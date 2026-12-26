@@ -66,8 +66,22 @@ print(both.model.save())  # two-plates-3.ecad.json
 ```
 
 - `changes_in(path)` lists what changed in a file since Python last saved it, or saved a copy of it. If they changed your copy instead, use it on that one, then `open` it and carry on.
-- `compare(before, after)` does the same for any two files or models. Each change is a sentence, with `kind`, `where`, `before` and `after` as data. Things are matched by id, so a new name is a rename. The order of steps counts, and any other order doesn't.
-- `combine(ours, theirs)` takes a copy and another file, and finds the version both started from. Without `theirs`, that is the file the copy was made from. Neither file is changed.
+- `compare(before, after)` does the same for any two files or models. Each change is a sentence, with `kind`, `where`, `before` and `after` as data. Things are matched by id, so a new name is a rename. The order of steps counts, and any other order doesn't. Variables have no id: a new name reads as a rename if a formula uses the variable, and otherwise as one removed and one added.
+- `combine(ours, theirs)` takes a copy and another file, and finds the newest version both came from. Without `theirs`, it takes the file that was last combined into the copy, or else the one it was copied from. Neither file is changed.
+
+You can keep going like this, round after round. Combine your newest copy, and only what they changed since the last time comes in, including what they undid.
+
+`print(both)` shows everything, starting with which files and which starting version it used:
+
+```
+Both started from two-plates.ecad.json (version 42ce81a5).
+ours: two-plates-2.ecad.json
+  Variable length changed from 60 to 90 mm.
+theirs: two-plates.ecad.json
+  Variable pin changed from 6 to 8 mm.
+```
+
+The same as data: `both.files`, `both.started_from`, `both.ours` and `both.theirs` (the changes on each side), `both.conflicts` and `both.warnings`.
 
 If both changed the same thing, `both.conflicts` lists it, and `both.model` raises `ConflictError` until you choose. Print a conflict to see both sides:
 
@@ -77,11 +91,17 @@ variables/length/value
   theirs: Variable length changed from 60 to 80 mm.
 ```
 
-Then choose a side for each, by its first line: `ecad.combine(path, choose={"variables/length/value": "theirs"})`. Things that only clash together are one choice, such as a sketch that one side removed and the other built on.
+Then choose a side for each, by its first line: `ecad.combine(path, choose={"variables/length/value": "theirs"})`. Things that only clash together are one choice, such as a sketch that one side removed and the other built on. Two new steps with the same id are one choice too, so one of them is left out. Add it again under another name if you want both.
 
-New steps from both sides are all kept, theirs after yours. If both cut or add to the same part, the order can matter, so look at the result.
+Look at `both.warnings` before you rely on the result. It says when:
 
-**Where the old versions are:** the app saves over the file it has open, so `save()` keeps the version it started from, and the one it wrote, in a hidden folder called `.everydaycad` beside the file. You can delete it, but `changes_in` and `combine` then raise `MissingVersion` for the files that are there now. `combine` still works if you pass the old version as `base`.
+- both sides added or moved steps of the same part, because their order can change the shape
+- something can't be built any more, such as a sketch with a size from one side and a constraint from the other that don't agree
+- another file that your copy came from has changed too, and wasn't combined
+
+**Where the old versions are:** the app saves over the file it has open, so `save()` keeps the version it started from, and the one it wrote, in a hidden folder called `.everydaycad`. Each version stays beside the file it belongs to, even if you save the copy somewhere else.
+
+The folder holds full old versions, including anything you have since taken out. **Leave it out when you share a folder.** You can also delete it, but `changes_in` and `combine` then raise `MissingVersion` for the files that are there now. `combine` still works if you pass the old version as `base`. If the folder can't be written, `save()` still saves, and warns.
 
 ## Finding and changing things
 

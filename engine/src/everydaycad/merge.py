@@ -8,13 +8,23 @@ that either answer gives a file that makes sense.
 
 import json
 import re
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from copy import copy
 from dataclasses import dataclass, field
+from functools import cached_property
 from itertools import chain
 from typing import Any, Literal
 
 from everydaycad import format
-from everydaycad.changes import LISTS, Change, Key, Snapshot, differences, overlaps
+from everydaycad.changes import (
+    LISTS,
+    Change,
+    Key,
+    Snapshot,
+    differences,
+    overlaps,
+    rename_variables,
+)
 from everydaycad.format_types import EcadFile
 from everydaycad.formulas import Formulas
 
@@ -23,6 +33,14 @@ SIDES: tuple[Side, Side] = ("ours", "theirs")
 
 EVERYTHING = "everything"
 MISSING = object()
+UNSURE = object()
+# Fields that only mean something together. What one side does to the first can make
+# nonsense of what the other does to the second.
+TOGETHER = {
+    "dimensions": {"items", "value"},
+    "steps": {"sketch", "areas"},
+    "shapes": {"start", "end", "center"},
+}
 ITEM_NAME = re.compile(r"(?<![a-z0-9/-])([a-z0-9-]+)/([a-z]+[0-9]+)(?![a-z0-9])")
 
 
@@ -45,16 +63,54 @@ class Conflict:
 
 
 def merge(
-    base: EcadFile,
+    base: EcadFile | Sequence[EcadFile],
     ours: EcadFile,
     theirs: EcadFile,
     choose: Mapping[str, Side] | None = None,
 ) -> tuple[EcadFile | None, list[Conflict]]:
     """Both sets of changes in one file, or the conflicts that are still open.
 
-    `choose` settles conflicts by their key.
+    `choose` settles conflicts by their key. With several bases, whatever they don't
+    agree on is a conflict, unless both sides have the same.
     """
-    return _Merge(base, ours, theirs).result(choose or {})
+    bases = [base] if isinstance(base, EcadFile) else base
+    return _Merge(bases, ours, theirs).result(choose or {})
+
+
+def shared_parts(
+    base: EcadFile, ours: EcadFile, theirs: EcadFile, combined: EcadFile
+) -> list[str]:
+    """A warning for each part where both sides added or moved steps.
+
+    Their order can change the shape, and neither side has seen this one.
+    """
+    old, a, b, new = (
+        {
+            (document.id, part.id): [
+                step.id
+                for step in document.steps
+                if step.part == part.id and step.kind != "sketch"
+            ]
+            for document in file.documents
+            for part in document.parts
+        }
+        for file in (base, ours, theirs, combined)
+    )
+
+    def rearranged(before: list[str], after: list[str]) -> bool:
+        left = [id for id in before if id in after]
+        return after != left
+
+    return [
+        f'Both added or moved steps of part "{part}", and the order can change its '
+        f"shape. It is now: {', '.join(steps)}. Check the part."
+        for (document, part), steps in new.items()
+        if (key := (document, part)) in a
+        and key in b
+        and a[key] != b[key]
+        and rearranged(old.get(key, []), a[key])
+        and rearranged(old.get(key, []), b[key])
+    ]
 
 
 class _Merge:
@@ -64,16 +120,22 @@ class _Merge:
     is in it when one side added it, removed it, or turned it into another kind.
     """
 
-    def __init__(self, base: EcadFile, ours: EcadFile, theirs: EcadFile) -> None:
+    def __init__(
+        self, bases: Sequence[EcadFile], ours: EcadFile, theirs: EcadFile
+    ) -> None:
         self.based_on = ours.based_on
         self.known = {p for file in (ours, theirs) for p in _problems(file)}
-        self.base = Snapshot(base)
+        self.base, *more = map(Snapshot, bases)
         self.sides: dict[Side, Snapshot] = {
             "ours": Snapshot(ours),
             "theirs": Snapshot(theirs),
         }
         self.all = [self.base, *self.sides.values()]
         old = self._cells(self.base)
+        for other in map(self._cells, more):
+            for cell in {**old, **other}:
+                if old.get(cell, MISSING) != other.get(cell, MISSING):
+                    old[cell] = UNSURE
         self.cells = {side: self._cells(file) for side, file in self.sides.items()}
         self.changed = {
             side: {
@@ -136,6 +198,26 @@ class _Merge:
                 return path
         return cell
 
+    @cached_property
+    def sentences(self) -> dict[Side, list[Change]]:
+        found: dict[Side, list[Change]] = {}
+        for side, file in self.sides.items():
+            base = copy(self.base)
+            renamed = list(rename_variables(base, file))
+            found[side] = [*renamed, *differences(base, file)]
+        return found
+
+    def _key(self, group: set[Key]) -> str:
+        """Named after a variable if there is one, ideally one that was there before."""
+
+        def order(unit: Key) -> tuple[bool, bool, int, Key]:
+            other = unit[0] != "variables"
+            new = unit[:2] not in self.base.things
+            # A variable that went, before the value of one that uses it.
+            return other, new, len(unit) if not other else 0, unit
+
+        return "/".join(min(group, key=order))
+
     # Finding conflicts
 
     def result(
@@ -149,7 +231,7 @@ class _Merge:
         }
         groups = self._settle([*groups, *filter(None, wrong.values())])
 
-        keys = {_key(group) for group in groups}
+        keys = {self._key(group) for group in groups}
         if odd := set(choose) - keys - {EVERYTHING}:
             there = ", ".join(sorted(keys)) or "none"
             raise ValueError(
@@ -159,17 +241,25 @@ class _Merge:
             raise ValueError(f'Choose "ours" or "theirs", not {", ".join(odd)}.')
 
         everything = set(self.units.values())
-        if side := choose.get(EVERYTHING):
-            return self._build(dict.fromkeys(everything, side))[0], []
-        if still_open := [group for group in groups if _key(group) not in choose]:
+        still_open = [group for group in groups if self._key(group) not in choose]
+        sides = {
+            unit: choose.get(self._key(group), "ours")
+            for group in groups
+            for unit in group
+        }
+        file, left = self._build(sides)
+        if EVERYTHING in choose:
+            if still_open or not left:
+                message = f'There is no conflict "{EVERYTHING}"'
+                raise ValueError(f"{message}, as long as the others can be settled.")
+            return self._build(dict.fromkeys(everything, choose[EVERYTHING]))[0], []
+        if still_open:
             return None, [
                 self._conflict(
-                    _key(group), group, [p for p in wrong if wrong[p] & group]
+                    self._key(group), group, [p for p in wrong if wrong[p] & group]
                 )
-                for group in sorted(still_open, key=_key)
+                for group in sorted(still_open, key=self._key)
             ]
-        sides = {unit: choose[_key(group)] for group in groups for unit in group}
-        file, left = self._build(sides)
         if left:
             return None, [self._conflict(EVERYTHING, everything, left)]
         return file, []
@@ -178,8 +268,8 @@ class _Merge:
         self, key: str, group: set[Key], why: list[format.Problem]
     ) -> Conflict:
         ours, theirs = (
-            [c for c in differences(self.base, self.sides[s]) if overlaps(c, group)]
-            for s in SIDES
+            [change for change in self.sentences[side] if overlaps(change, group)]
+            for side in SIDES
         )
         return Conflict(key, ours, theirs, [str(problem) for problem in why])
 
@@ -200,6 +290,8 @@ class _Merge:
                 name = (unit[:4], "moved")
             together.setdefault(name, set()).add(unit)
         yield from together.values()
+        yield from self._half_changes()
+        yield from self._two_names()
 
         for side, other in (SIDES, SIDES[::-1]):
             for cell, things in self.ties[side]:
@@ -207,8 +299,46 @@ class _Merge:
                 if cell in self.changed[side] and removed:
                     yield {self.units[cell], *removed}
 
+    def _half_changes(self) -> Iterator[set[Key]]:
+        """Fields that belong together, with one changed by each side."""
+        differ = {
+            cell
+            for cell in self.units
+            if self.units[cell] == cell
+            and self.cells["ours"][cell] != self.cells["theirs"][cell]
+        }
+        halves: dict[Key, set[Key]] = {}
+        for cell in differ:
+            if len(cell) > 2 and cell[-1] in TOGETHER.get(cell[-3], ()):
+                halves.setdefault(cell[:-1], set()).add(cell)
+        for cells in halves.values():
+            if all(cells & self.changed[side] for side in SIDES):
+                yield cells
+
+    def _two_names(self) -> Iterator[set[Key]]:
+        """A variable that each side gave another name."""
+        ours, theirs = (
+            {str(c.before): str(c.after) for c in rename_variables(copy(self.base), f)}
+            for f in self.sides.values()
+        )
+        for name in ours.keys() & theirs.keys():
+            names: dict[Side, str] = {"ours": ours[name], "theirs": theirs[name]}
+            if names["ours"] == names["theirs"]:
+                continue
+            found: set[Key] = {("variables", n) for n in (name, *names.values())}
+            for side in SIDES:
+                new = ("variables", names[side])
+                found |= {
+                    self.units[cell]
+                    for cell, paths in self.mentions[side].items()
+                    if new in paths and cell in self.changed[side]
+                }
+            yield found
+
     def _content(self, side: Side, unit: Key) -> dict[Key, Any]:
         cells = self.cells[side]
+        if unit in cells:
+            return {unit: cells[unit]}
         return {cell: cells[cell] for cell in cells if cell[: len(unit)] == unit}
 
     def _settle(self, groups: Iterable[set[Key]]) -> list[set[Key]]:
@@ -320,17 +450,13 @@ class _Merge:
         place = 0
         for id in theirs:
             if id in result:
-                place = result.index(id) + 1
+                place = max(place, result.index(id) + 1)
             elif id in ids:
                 while place < len(result) and result[place] not in theirs:
                     place += 1
                 result.insert(place, id)
                 place += 1
         return result
-
-
-def _key(group: set[Key]) -> str:
-    return "/".join(min(group))
 
 
 def _problems(file: EcadFile) -> list[format.Problem]:

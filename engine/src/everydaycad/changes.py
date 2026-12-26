@@ -10,7 +10,7 @@ from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from difflib import SequenceMatcher
-from typing import Any, Literal
+from typing import Any, Literal, override
 
 from everydaycad import format
 from everydaycad.format_types import EcadFile
@@ -44,6 +44,18 @@ class Change:
         return self.text
 
 
+class Unordered(list[str]):
+    """Names whose order means nothing."""
+
+    @override
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, list) and sorted(self) == sorted(other)
+
+    @override
+    def __ne__(self, other: object) -> bool:
+        return not self == other
+
+
 class Snapshot:
     """A file as a flat table: the fields of each thing, by the thing's path."""
 
@@ -67,6 +79,8 @@ class Snapshot:
                     message = f"{where} is there twice, so it can't be compared."
                     raise ValueError(f"{message} Give each its own id or name.")
                 order.append(id)
+                for group in item.get("groups", []):
+                    group["edges"] = Unordered(group["edges"])
                 self.things[here] = {}
                 self._add(item, here, name)
         if path:
@@ -76,7 +90,7 @@ class Snapshot:
 def compare(before: EcadFile, after: EcadFile) -> list[Change]:
     """What changed, one sentence each."""
     old, new = Snapshot(before), Snapshot(after)
-    renamed = list(_rename_variables(old, new))
+    renamed = list(rename_variables(old, new))
     return [*renamed, *differences(old, new)]
 
 
@@ -100,7 +114,7 @@ def differences(old: Snapshot, new: Snapshot) -> Iterator[Change]:
             yield from words.moved(path)
 
 
-def _rename_variables(old: Snapshot, new: Snapshot) -> Iterator[Change]:
+def rename_variables(old: Snapshot, new: Snapshot) -> Iterator[Change]:
     """Find variables that got another name, and use the new name in `old` too.
 
     It has to show: every formula that used the old name now uses the new one.
@@ -126,7 +140,8 @@ def _rename_variables(old: Snapshot, new: Snapshot) -> Iterator[Change]:
         [(other, old.things)] = fits
         old.things["variables", other] = old.things.pop(("variables", name))
         text = f"Variable {name} renamed to {other}."
-        yield Change("renamed", (f"variables/{other}",), text, name, other)
+        where = (f"variables/{name}", f"variables/{other}")
+        yield Change("renamed", where, text, name, other)
 
 
 def _swap(value: Any, name: str, other: str, key: str = "") -> Any:
@@ -260,18 +275,22 @@ class _Words:
         if before.get("kind") != after.get("kind"):
             was, now = self.thing(path, before), self.thing(path, after)
             text = f"{_capital(was)}{inside} is now {now}."
-            yield Change("changed", ("/".join(path),), text, before, after)
-            return
+            where = ("/".join((*path, "kind")),)
+            yield Change("changed", where, text, before["kind"], after["kind"])
         thing = self.thing(path) + inside
-        for field in after:
-            a, b = before[field], after[field]
-            if a != b:
+        for field in {**before, **after}:
+            # Another kind of thing can have other fields.
+            a, b = before.get(field), after.get(field)
+            if a != b and field != "kind" and (a or b or None not in (a, b)):
                 kind = "renamed" if field == "name" else "changed"
                 text = self._field(path, thing, field, a, b)
                 yield Change(kind, ("/".join((*path, field)),), text, a, b)
 
     def _field(self, path: Key, thing: str, field: str, a: Any, b: Any) -> str:
         unit = self._unit(path, field)
+        old_unit = unit
+        if path[-2] == "dimensions":  # an angle can become a distance
+            old_unit = _unit(path, field, self.old.things[path])
         if field == "name":
             was = self.thing(path, self.old.things[path])
             return f'{_capital(was)} renamed to "{b}".'
@@ -289,16 +308,17 @@ class _Words:
             return f"Added {what} {self._show(field, b, unit)} to {thing}."
         if b is None and field != "areas":
             return f"Removed {what} {self._show(field, a, unit)} from {thing}."
-        if type(a) is type(b) and not isinstance(a, str):
+        if type(a) is type(b) and not isinstance(a, str) and unit == old_unit:
             was = self._show(field, a)  # the unit once is enough
         else:
-            was = self._show(field, a, unit)
+            was = self._show(field, a, old_unit)
         now = self._show(field, b, unit)
         subject = thing if field == "value" else f"{what} of {thing}"
         return f"{_capital(subject)} changed from {was} to {now}."
 
     def in_sketch(self, sketch: Key) -> Iterator[Change]:
-        """Points, shapes and constraints are counted. Sizes get a sentence each."""
+        """More than three points, shapes and constraints are counted. Each size gets a
+        sentence of its own."""
         name = self.thing(sketch)
         old = [p for p in self.old.things if len(p) == 6 and p[:4] == sketch]
         new = [p for p in self.new.things if len(p) == 6 and p[:4] == sketch]
@@ -313,7 +333,10 @@ class _Words:
                 fields = {path[5]: things[path] for path in counted}
                 where = tuple("/".join(path) for path in counted)
                 link = "from" if verb == "Removed" else "to"
-                text = f"{verb} {_count(counted, things)} {link} {name}."
+                what = _count(counted, things)
+                if len(counted) < 4:
+                    what = _and([self.thing(path, things[path]) for path in counted])
+                text = f"{verb} {what} {link} {name}."
                 if verb == "Removed":
                     yield Change("removed", where, text, before=fields)
                 else:

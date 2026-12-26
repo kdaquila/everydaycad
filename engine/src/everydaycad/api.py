@@ -5,8 +5,9 @@ something asks for them, so they always match it. Loading this module doesn't lo
 CAD libraries, which take seconds. The first measurement does.
 """
 
-import hashlib
 import re
+import time
+import warnings
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from itertools import count
@@ -20,7 +21,7 @@ from everydaycad import format_types as ft
 from everydaycad.format import FormatError, Problem
 from everydaycad.format_types import Size
 from everydaycad.formulas import Formulas
-from everydaycad.kept import SUFFIX, keep
+from everydaycad.kept import SUFFIX, Seen, Source, keep, look, sha256
 
 if TYPE_CHECKING:
     from build123d import Compound, Solid, Vector
@@ -106,30 +107,25 @@ def new(name: str) -> "Model":
 
 def open(path: str | Path) -> "Model":
     """Open a file. Saving makes a new one beside it, and leaves this one alone."""
-    path = Path(path)
-    data = format.patiently(path.read_bytes)
-    file, _ = format.parse(data)
-    return Model(file, path, data)
+    seen = look(Path(path))
+    model = Model(format.parse(seen.data)[0], seen)
+    model.path = Path(path)
+    return model
 
 
-def _source(path: Path, data: bytes) -> ft.BasedOn:
-    return ft.BasedOn(file=path.name, sha256=hashlib.sha256(data).hexdigest())
+def _source(seen: Seen) -> ft.BasedOn:
+    return ft.BasedOn(file=seen.path.name, sha256=sha256(seen.data))
 
 
 class Model:
     """A file's data. `file` holds all of it, and can be edited directly too."""
 
-    def __init__(
-        self,
-        file: ft.EcadFile,
-        path: Path | None = None,
-        data: bytes | None = None,
-    ) -> None:
+    def __init__(self, file: ft.EcadFile, seen: Seen | None = None) -> None:
         self.file = file
-        self.path = path
+        self.path = seen.path if seen else None
         """The file this was opened from, or last saved as."""
-        self._source = _source(path, data) if path and data is not None else None
-        self._seen = [(path.name, data)] if path and data is not None else []
+        self._source = _source(seen) if seen else None
+        self._seen = [seen] if seen else []
         """The versions this was made from, which the next save keeps."""
         self._built: tuple[str, Rebuild] | None = None
 
@@ -293,7 +289,8 @@ class Model:
 
         Without a path, `hammer.ecad.json` becomes `hammer-2.ecad.json` beside it, or
         the next free number. An existing file is only replaced when you give its path
-        and `overwrite=True`. What it was made from is kept too, for `combine`.
+        and `overwrite=True`. This also keeps the versions that `changes_in` and
+        `combine` need, and warns if it can't.
         """
         if path is None and overwrite:
             raise ValueError("Give the path of the file to overwrite.")
@@ -324,6 +321,7 @@ class Model:
                 message = f"{target} was changed by something else. Open it again."
                 raise ValueError(message)
 
+        moment = time.time_ns()
         try:
             format.write_text(text, target, unchanged)
         except BaseException:
@@ -332,12 +330,26 @@ class Model:
             raise
         self.file.based_on = file.based_on
         self.path = target
-        written = text.encode()
-        self._source = _source(target, written)
-        for name, data in (*self._seen, (target.name, written)):
-            keep(target.parent, name, data)
-        self._seen = [(target.name, written)]
+        written = Seen(target.absolute(), text.encode(), moment)
+        self._source = _source(written)
+        self._keep(written)
+        self._seen = [written]
         return target
+
+    def _keep(self, written: Seen) -> None:
+        """The file is saved by now, so trouble here is only a warning."""
+        made_from: list[Source] = []
+        try:
+            for seen in self._seen:
+                made_from.append(keep(seen))
+            keep(written, made_from)
+        except OSError as error:
+            warnings.warn(
+                f"{written.path.name} is saved, but its history couldn't be kept: "
+                f"{error}. For this file, changes_in() won't work, and combine() may "
+                "need the version both started from as base.",
+                stacklevel=3,
+            )
 
     def _numbered(self) -> Iterator[Path]:
         """hammer-2, or one more than the highest number that is in the folder."""
