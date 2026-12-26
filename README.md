@@ -28,7 +28,7 @@ npm install
 npm run dev
 ```
 
-- `npm run dev` starts the page, which is only a placeholder for now, and the [local server](engine/src/everydaycad/server.py) that opens and saves files. It uses the files in `examples/`, or in the folder named by `EVERYDAYCAD_FOLDER`.
+- `npm run dev` starts the page and the [local server](engine/src/everydaycad/server.py) that opens and saves files. The page has the window and the 3D view, but no drawing tools yet, and doesn't show the files yet either. The server uses the files in `examples/`, or in the folder named by `EVERYDAYCAD_FOLDER`. Add `/gallery.html` to the page's address to see every shared piece of the interface.
 - `npm run check` runs every check on the page (`web/`) and the engine (`engine/`). GitHub runs the same command on Windows and Linux. The first run downloads the CAD libraries, about 240 MB.
 - `npm run fix` fixes formatting and the simpler lint problems.
 - `npm run generate` remakes the Python and TypeScript types after a change to the [file format](docs/file-format.md) or to the [messages](schema/messages.schema.json) between the page and the server.
@@ -36,9 +36,10 @@ npm run dev
 ## Read more
 
 - [Design decisions](docs/decisions.md)
+- [Interface](docs/interface.md), how to build a panel that fits in
 - [File format](docs/file-format.md), with an example
 - [Interactive mockup](docs/mockup/), a throwaway prototype of the interface. Its geometry is faked. To try it, serve the folder (for example `python -m http.server --directory docs/mockup`) and open the address it prints.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The engine will use separate packages with their own licenses, including build123d (Apache 2.0), and Open CASCADE and planegcs (LGPL).
+MIT, see [LICENSE](LICENSE). The page includes the Inter font (SIL Open Font License 1.1). The engine will use separate packages with their own licenses, including build123d (Apache 2.0), and Open CASCADE and planegcs (LGPL).

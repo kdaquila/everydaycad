@@ -1,8 +1,75 @@
+import { useEffect } from "react";
+
+import { onAction, onClick, onKeyDown } from "@/commands/shortcuts";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { hasChanges } from "@/state/file";
+import { hasDraft } from "@/state/window";
+import { ViewCube } from "@/view/ViewCube";
+import { Viewport } from "@/view/Viewport";
+import { CommandSearch } from "@/window/CommandSearch";
+import { Footer } from "@/window/Footer";
+import { ModelPanel } from "@/window/ModelPanel";
+import { SidePanel } from "@/window/SidePanel";
+import { ToolsPanel } from "@/window/ToolsPanel";
+import { TopBar } from "@/window/TopBar";
+import { VariablesPanel } from "@/window/VariablesPanel";
+import { VariableTool } from "@/window/VariableTool";
+import { ViewBar } from "@/window/ViewBar";
+
+/** Until files are saved, leaving the page would lose the work, so the browser asks first. */
+function askBeforeLeaving(event: BeforeUnloadEvent) {
+  if (hasChanges() || hasDraft()) event.preventDefault();
+}
+
 export function App() {
+  useEffect(() => {
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    // Capturing, so the old message is gone before the action can leave a new one.
+    window.addEventListener("keydown", onAction, { signal, capture: true });
+    window.addEventListener("pointerdown", onAction, { signal, capture: true });
+    window.addEventListener("keydown", onKeyDown, { signal });
+    window.addEventListener("click", onClick, { signal });
+    window.addEventListener("beforeunload", askBeforeLeaving, { signal });
+    return () => listeners.abort();
+  }, []);
+
   return (
-    <main>
-      <h1>EverydayCAD</h1>
-      <p>Just getting started. There's nothing to draw with yet.</p>
-    </main>
+    <TooltipProvider delay={500}>
+      <div className="flex h-full flex-col">
+        <TopBar />
+        <ResizablePanelGroup className="min-h-0 flex-1">
+          <SidePanel name="tools" title="Tools" size={176} minSize={150}>
+            <ToolsPanel />
+          </SidePanel>
+          <ResizableHandle />
+          <ResizablePanel minSize={200}>
+            <ResizablePanelGroup orientation="vertical">
+              <ResizablePanel minSize={120}>
+                <main className="relative h-full overflow-hidden">
+                  <Viewport />
+                  <div className="pointer-events-none absolute top-2 right-2 flex flex-col items-end gap-2 pl-2 *:pointer-events-auto">
+                    <ViewBar />
+                    <ViewCube />
+                  </div>
+                  <Footer />
+                </main>
+              </ResizablePanel>
+              <ResizableHandle />
+              <SidePanel name="variables" title="Variables" size={230} minSize={120}>
+                <VariablesPanel />
+              </SidePanel>
+            </ResizablePanelGroup>
+          </ResizablePanel>
+          <ResizableHandle />
+          <SidePanel name="model" title="Model" size={250} minSize={180}>
+            <ModelPanel />
+          </SidePanel>
+        </ResizablePanelGroup>
+      </div>
+      <VariableTool />
+      <CommandSearch />
+    </TooltipProvider>
   );
 }

@@ -1,0 +1,77 @@
+import { beforeEach, expect, test } from "vite-plus/test";
+
+import { emptyFile, useFile } from "@/state/file";
+import { useWindow } from "@/state/window";
+
+import { commandOf, commands, runCommand } from "./commands";
+import { searchCommands } from "./search";
+import { keyOf } from "./shortcuts";
+
+beforeEach(() => {
+  useFile.setState(emptyFile());
+  useWindow.setState({ notice: "" });
+});
+
+const found = (typed: string) => searchCommands(typed).map((command) => command.name);
+const names = () => useFile.getState().documents.map((document) => document.name);
+
+test("a tool that isn't built yet says so instead of running", () => {
+  runCommand(commandOf("extrude"));
+
+  expect(useWindow.getState().notice).toBe("Extrude isn't built yet.");
+});
+
+test("undo and redo are only available when there is something to undo or redo", () => {
+  const [undo, redo] = [commandOf("undo"), commandOf("redo")];
+  expect(undo.whyNot?.()).toBe("There's nothing to undo.");
+
+  runCommand(commandOf("newDocument"));
+  expect(undo.whyNot?.()).toBeUndefined();
+  expect(redo.whyNot?.()).toBe("There's nothing to redo.");
+
+  runCommand(undo);
+  expect(names()).toEqual(["Document 1"]);
+  runCommand(redo);
+  expect(names()).toEqual(["Document 1", "Document 2"]);
+});
+
+test("the last document can't be deleted, and others can be brought back", () => {
+  const remove = commandOf("deleteDocument");
+  expect(remove.whyNot?.()).toBe("A file needs at least one document.");
+
+  runCommand(commandOf("newDocument"));
+  runCommand(remove);
+  expect(names()).toEqual(["Document 1"]);
+  expect(useWindow.getState().notice).toBe("Deleted Document 2. Ctrl+Z brings it back.");
+
+  runCommand(commandOf("undo"));
+  expect(names()).toEqual(["Document 1", "Document 2"]);
+});
+
+test("no two commands share an id or a shortcut", () => {
+  const ids = commands.map((command) => command.id);
+  const keys = commands.flatMap((command) => command.keys ?? []);
+
+  expect(new Set(ids).size).toBe(ids.length);
+  expect(new Set(keys).size).toBe(keys.length);
+});
+
+test("search puts the closest names first, and also finds words in the menu's name", () => {
+  expect(found("re").slice(0, 2)).toEqual(["Rename document", "Redo"].toSorted().toReversed());
+  expect(found("VIEW top")).toEqual(["Top"]);
+  expect(found("nonsense")).toEqual([]);
+  expect(found("")).toHaveLength(commands.length);
+});
+
+test.each([
+  [{ key: "Home", code: "Numpad7" }, "7"],
+  [{ key: "7", code: "Digit7", ctrlKey: true }, "Ctrl+7"],
+  [{ key: "Home", code: "Home" }, "Home"],
+  [{ key: "Z", code: "KeyZ", ctrlKey: true, shiftKey: true }, "Ctrl+Shift+Z"],
+  [{ key: "z", code: "KeyZ", metaKey: true }, "Ctrl+Z"],
+  [{ key: "+", code: "Equal", shiftKey: true }, "+"],
+  [{ key: ",", code: "NumpadDecimal" }, "."],
+  [{ key: " ", code: "Space" }, "Space"],
+])("reads %o as %s", (press, name) => {
+  expect(keyOf(new KeyboardEvent("keydown", press))).toBe(name);
+});
