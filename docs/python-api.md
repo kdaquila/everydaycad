@@ -50,6 +50,39 @@ The first file it saves is [two-plates.ecad.json](../examples/two-plates.ecad.js
 
 `save()` writes a new file beside the one you opened, with the next free number, and `based_on` says where it came from. Ids stay the same, so the two can be compared. To replace a file, name it: `model.save("two-plates.ecad.json", overwrite=True)`.
 
+## Working with someone else
+
+You made `two-plates-2.ecad.json` from `two-plates.ecad.json`. Meanwhile someone opened the first one in the app and changed the pin. This reads what they changed, and carries on in a new copy that has both:
+
+```python
+import everydaycad as ecad
+
+for change in ecad.changes_in("two-plates.ecad.json"):
+    print(change)  # Variable pin changed from 6 to 8 mm.
+
+both = ecad.combine("two-plates-2.ecad.json")
+print(both.model.variables)  # {'length': 90.0, 'pin': 8.0}
+print(both.model.save())  # two-plates-3.ecad.json
+```
+
+- `changes_in(path)` lists what changed in a file since Python last saved it, or saved a copy of it. If they changed your copy instead, use it on that one, then `open` it and carry on.
+- `compare(before, after)` does the same for any two files or models. Each change is a sentence, with `kind`, `where`, `before` and `after` as data. Things are matched by id, so a new name is a rename. The order of steps counts, and any other order doesn't.
+- `combine(ours, theirs)` takes a copy and another file, and finds the version both started from. Without `theirs`, that is the file the copy was made from. Neither file is changed.
+
+If both changed the same thing, `both.conflicts` lists it, and `both.model` raises `ConflictError` until you choose. Print a conflict to see both sides:
+
+```
+variables/length/value
+  ours: Variable length changed from 60 to 90 mm.
+  theirs: Variable length changed from 60 to 80 mm.
+```
+
+Then choose a side for each, by its first line: `ecad.combine(path, choose={"variables/length/value": "theirs"})`. Things that only clash together are one choice, such as a sketch that one side removed and the other built on.
+
+New steps from both sides are all kept, theirs after yours. If both cut or add to the same part, the order can matter, so look at the result.
+
+**Where the old versions are:** the app saves over the file it has open, so `save()` keeps the version it started from, and the one it wrote, in a hidden folder called `.everydaycad` beside the file. You can delete it, but `changes_in` and `combine` then raise `MissingVersion` for the files that are there now. `combine` still works if you pass the old version as `base`.
+
 ## Finding and changing things
 
 - `model.parts`, `model.steps`, `model.sketches` and `model.extrudes` find things by id, or by name if only one has it: `model.sketches["Base outline"]`. If nothing fits, the error lists the ids there are. `model.variables` works by name.

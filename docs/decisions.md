@@ -33,6 +33,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - Sizes are a number in millimeters or a formula in text. Every step can carry a note.
 - Faces and edges have readable names, such as `plate/top`. When a face is split, each piece is named by what it touches.
 - If a name no longer fits exactly one face or edge, the step that uses it is flagged and you pick again. The app never guesses.
+- A copy says which version it came from. Saving a copy keeps that version in a hidden folder beside the files, because the app saves over the file it has open.
 
 ## Documents
 

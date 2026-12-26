@@ -331,7 +331,7 @@ def check(file: EcadFile) -> list[Problem]:
     ]
     problems += [
         Problem(where, f'There is no variable called "{name}". Add it, or change this.')
-        for where, key, text in _strings(file.model_dump(warnings=False))
+        for where, key, text in strings(file.model_dump(warnings=False))
         if key in SIZES
         for name in FORMULA_PART.findall(text)
         if name and name != "pi" and name not in variables
@@ -354,7 +354,8 @@ def _things(file: EcadFile, kind: Kind) -> Iterator[EcadDocument | Part | Step |
                 yield from document.joints
 
 
-def _steps_used(key: str, text: str) -> list[str]:
+def steps_used(key: str, text: str) -> list[str]:
+    """The ids of the steps that a field called `key` mentions."""
     if key == "sketch":
         return [text]
     return STEP_IN_NAME.findall(text) if key in GEOMETRY else []
@@ -362,8 +363,8 @@ def _steps_used(key: str, text: str) -> list[str]:
 
 def uses(step: Step) -> set[str]:
     """The ids of the steps that this one mentions: its sketch, and those in names."""
-    strings = _strings(step.model_dump(warnings=False))
-    return {id for _, key, text in strings for id in _steps_used(key, text)}
+    texts = strings(step.model_dump(warnings=False))
+    return {id for _, key, text in texts for id in steps_used(key, text)}
 
 
 def _check_document(document: EcadDocument) -> Iterator[Problem]:
@@ -375,8 +376,8 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
 
     for step in document.steps:
         here = f"{path}/steps/{step.id}"
-        for where, key, text in _strings(step.model_dump(warnings=False), here):
-            for id in _steps_used(key, text):
+        for where, key, text in strings(step.model_dump(warnings=False), here):
+            for id in steps_used(key, text):
                 if id not in steps:
                     yield Problem(where, f'There is no step "{id}". Pick another.')
                 elif id not in earlier:
@@ -453,7 +454,7 @@ def _check_sketch(sketch: Sketch, path: str) -> Iterator[Problem]:
     for id in _repeated(item.id for item in items):
         message = "This id is used more than once in the sketch. Give each its own."
         yield Problem(f"{path}/{id}", message)
-    for where, key, text in _strings(sketch.model_dump(warnings=False), path):
+    for where, key, text in strings(sketch.model_dump(warnings=False), path):
         if key in {"start", "end", "center"} and text not in points:
             yield Problem(where, f'There is no point "{text}" in this sketch.')
         elif key in {"items", "about"} and "/" not in text and text not in kinds:
@@ -504,11 +505,11 @@ def new_id(file: EcadFile, kind: Kind, name: str) -> str:
     )
     slug = "-".join(re.findall("[a-z0-9]+", plain)) or "item"
     taken = {thing.id for thing in _things(file, kind)}
-    for _, key, text in _strings(file.model_dump(warnings=False)):
+    for _, key, text in strings(file.model_dump(warnings=False)):
         if kind == "part" and key in {"part", "parts"}:
             taken.add(text)
         elif kind == "step":
-            taken.update(_steps_used(key, text))
+            taken.update(steps_used(key, text))
     names = (slug if n == 1 else f"{slug}-{n}" for n in count(1))
     return next(id for id in names if id not in taken)
 
@@ -516,13 +517,13 @@ def new_id(file: EcadFile, kind: Kind, name: str) -> str:
 def new_item_id(file: EcadFile, sketch: Sketch, prefix: str) -> str:
     """Make an id for something in a sketch, such as p1 for the prefix "p"."""
     taken: set[str] = set()
-    for _, key, text in _strings(sketch.model_dump(warnings=False)):
+    for _, key, text in strings(sketch.model_dump(warnings=False)):
         if key not in {"name", "note"}:
             taken.update(ITEM_IN_NAME.findall(text))
     # Areas and face names elsewhere can still mention a line that was deleted.
     for document in file.documents:
         for step in document.steps:
-            for _, key, text in _strings(step.model_dump(warnings=False)):
+            for _, key, text in strings(step.model_dump(warnings=False)):
                 if (key in GEOMETRY and "/" in text) or (
                     key == "around"
                     and isinstance(step, Extrude)
@@ -532,7 +533,8 @@ def new_item_id(file: EcadFile, sketch: Sketch, prefix: str) -> str:
     return next(id for n in count(1) if (id := f"{prefix}{n}") not in taken)
 
 
-def _strings(value: object, path: str = "") -> Iterator[tuple[str, str, str]]:
+def strings(value: object, path: str = "") -> Iterator[tuple[str, str, str]]:
+    """Every text in the data, with its path and the name of the field it is in."""
     for where, key, inner in _values(value, path):
         if isinstance(inner, str):
             yield where, key, inner

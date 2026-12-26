@@ -20,6 +20,7 @@ from everydaycad import format_types as ft
 from everydaycad.format import FormatError, Problem
 from everydaycad.format_types import Size
 from everydaycad.formulas import Formulas
+from everydaycad.kept import SUFFIX, keep
 
 if TYPE_CHECKING:
     from build123d import Compound, Solid, Vector
@@ -27,7 +28,6 @@ if TYPE_CHECKING:
     from everydaycad.picture import View
     from everydaycad.rebuild import Rebuild
 
-SUFFIX = ".ecad.json"
 CORNERS = ((0, 0), (1, 0), (1, 1), (0, 1))
 
 
@@ -109,7 +109,7 @@ def open(path: str | Path) -> "Model":
     path = Path(path)
     data = format.patiently(path.read_bytes)
     file, _ = format.parse(data)
-    return Model(file, path, _source(path, data))
+    return Model(file, path, data)
 
 
 def _source(path: Path, data: bytes) -> ft.BasedOn:
@@ -123,12 +123,14 @@ class Model:
         self,
         file: ft.EcadFile,
         path: Path | None = None,
-        source: ft.BasedOn | None = None,
+        data: bytes | None = None,
     ) -> None:
         self.file = file
         self.path = path
         """The file this was opened from, or last saved as."""
-        self._source = source
+        self._source = _source(path, data) if path and data is not None else None
+        self._seen = [(path.name, data)] if path and data is not None else []
+        """The versions this was made from, which the next save keeps."""
         self._built: tuple[str, Rebuild] | None = None
 
     # What is in it. Each of these finds things by id, or by name.
@@ -291,7 +293,7 @@ class Model:
 
         Without a path, `hammer.ecad.json` becomes `hammer-2.ecad.json` beside it, or
         the next free number. An existing file is only replaced when you give its path
-        and `overwrite=True`.
+        and `overwrite=True`. What it was made from is kept too, for `combine`.
         """
         if path is None and overwrite:
             raise ValueError("Give the path of the file to overwrite.")
@@ -330,7 +332,11 @@ class Model:
             raise
         self.file.based_on = file.based_on
         self.path = target
-        self._source = _source(target, text.encode())
+        written = text.encode()
+        self._source = _source(target, written)
+        for name, data in (*self._seen, (target.name, written)):
+            keep(target.parent, name, data)
+        self._seen = [(target.name, written)]
         return target
 
     def _numbered(self) -> Iterator[Path]:
