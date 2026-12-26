@@ -1,6 +1,7 @@
 """The local server, with a real connection and real files."""
 
 import asyncio
+import errno
 import json
 import os
 import socket
@@ -9,6 +10,7 @@ import sys
 import threading
 import time
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from pathlib import Path
 from subprocess import PIPE
 from typing import Any
@@ -17,7 +19,7 @@ import pytest
 from aiohttp import ClientSession, ClientWebSocketResponse, WSServerHandshakeError, web
 
 from everydaycad.format import parse, write
-from everydaycad.server import make_app
+from everydaycad.server import BIGGEST_MESSAGE, make_app
 
 ROOT = Path(__file__).parents[2]
 BRACKET = (ROOT / "examples" / "bracket.ecad.json").read_text(encoding="utf-8")
@@ -203,19 +205,20 @@ def test_a_file_that_breaks_goes_away_and_comes_back(tmp_path: Path):
 def test_never_saves_over_a_change_made_by_something_else(tmp_path: Path):
     async def test(browser: Browser) -> None:
         ws, opened = await browser.open()
-        for copy in ("bracket (kept copy)", "bracket (kept copy 2)"):
+        copies = {98: "bracket (kept copy)", 99: "bracket (kept copy 2)"}
+        for size, copy in copies.items():
             in_place(browser.path, "someone else's")
             reply = await ask(
                 ws,
                 kind="save",
                 name=NAME,
-                file=with_width(opened["file"], 99),
+                file=with_width(opened["file"], size),
                 revision=opened["revision"],
             )
             assert reply["kind"] == "conflict"
             assert reply["kept_as"] == f"{copy}.ecad.json"
             assert browser.path.read_text() == "someone else's"
-            assert width(browser.folder / reply["kept_as"]) == 99
+            assert width(browser.folder / reply["kept_as"]) == size
 
         # A new file doesn't replace one that is already there either.
         reply = await ask(ws, kind="save", name=NAME, file=opened["file"])
@@ -264,6 +267,60 @@ def test_saving_the_same_again_is_not_a_conflict(tmp_path: Path):
         await ws.close()
         again = await ask(await browser.connect(), **message)
         assert first == again
+
+    run(tmp_path, test)
+
+
+def test_sending_a_conflict_again_does_not_make_another_copy(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        in_place(browser.path, "someone else's")
+        message = {
+            "kind": "save",
+            "name": NAME,
+            "file": with_width(opened["file"], 99),
+            "revision": opened["revision"],
+        }
+        first = await ask(ws, **message)
+        await ws.close()
+        again = await ask(await browser.connect(), **message)
+        assert first == again
+        assert len(list(browser.folder.glob("*kept copy*"))) == 1
+
+    run(tmp_path, test)
+
+
+def test_says_what_kind_of_failure_it_was(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    def full(*_: object) -> None:
+        raise OSError(errno.ENOSPC, "No space left")
+
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        file = opened["file"]
+        missing = await ask(ws, kind="open", name="none.ecad.json")
+        assert missing["reason"] == "missing"
+        invalid = await ask(ws, kind="save", name=NAME, file={})
+        assert invalid["reason"] == "invalid"
+        monkeypatch.setattr(os, "replace", full)
+        revision = opened["revision"]
+        disk = await ask(ws, kind="save", name=NAME, file=file, revision=revision)
+        assert disk["reason"] == "disk"
+        assert "No space left" in disk["problems"][0]["message"]
+
+    run(tmp_path, test)
+
+
+def test_hangs_up_on_a_message_that_is_too_big(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        ws = await browser.connect()
+        with suppress(ConnectionError):
+            await ws.send_str(" " * (BIGGEST_MESSAGE + 1))
+        async for _ in ws:
+            pass
+        assert ws.closed
+        assert (await browser.open())[1]["kind"] == "opened"
 
     run(tmp_path, test)
 
@@ -405,7 +462,16 @@ def test_says_when_the_engine_does_not_load(tmp_path: Path):
     run(tmp_path, test, broken)
 
 
-@pytest.mark.parametrize("text", ["hello", '{"kind": "dance", "id": 1}', '{"id": 1}'])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "hello",
+        '{"kind": "dance", "id": 1}',
+        '{"id": 1}',
+        # Half an emoji.
+        '{"kind": "save", "id": 1, "name": "a.ecad.json", "file": {"a": "\\ud83d"}}',
+    ],
+)
 def test_survives_messages_it_does_not_know(tmp_path: Path, text: str):
     async def test(browser: Browser) -> None:
         ws, _ = await browser.open()

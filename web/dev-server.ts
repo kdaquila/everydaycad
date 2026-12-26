@@ -16,14 +16,14 @@ export interface Python {
 
 /** Runs the Python server beside `npm run dev`, and passes the page's connection to it. */
 export function pythonServer(): Plugin {
-  let python: Python | undefined;
+  let python: Awaited<ReturnType<typeof keepPythonRunning>> | undefined;
   return {
     name: "python-server",
     apply: (_config, { command, mode, isPreview }) =>
       command === "serve" && mode !== "test" && !isPreview,
     async config() {
       const folder = path.resolve(root, process.env.EVERYDAYCAD_FOLDER ?? "examples");
-      python = await startPython(["-m", "everydaycad.server", folder, "--port", "0"]);
+      python = await keepPythonRunning(["-m", "everydaycad.server", folder]);
       console.log(`Opening and saving files in ${folder}`);
       return { server: { proxy: { "/ws": { target: python.address, ws: true } } } };
     },
@@ -31,9 +31,43 @@ export function pythonServer(): Plugin {
       const mine = python;
       // Also runs when Vite restarts itself, which starts a new Python server first.
       server.httpServer?.on("close", () => void mine?.stop());
-      void mine?.exited.then((code) => {
-        if (code) server.config.logger.error("The Python server stopped. Restart `npm run dev`.");
-      });
+      mine?.gaveUp.catch((error: Error) => server.config.logger.error(error.message));
+    },
+  };
+}
+
+/**
+ * Start a Python server, and start it again on the same port if it dies, so that the page
+ * can save what it has. Gives up if it dies soon after starting.
+ */
+export async function keepPythonRunning(args: string[], soon = 10_000) {
+  let python = await startPython([...args, "--port", "0"]);
+  const { address } = python;
+  let stopping = false;
+
+  async function watch() {
+    for (;;) {
+      const started = Date.now();
+      const code = await python.exited;
+      if (stopping || code === 0) return;
+      if (Date.now() - started < soon) break;
+      console.log("The Python server stopped. Starting it again.");
+      await python.stop();
+      python = await startPython([...args, "--port", new URL(address).port]);
+      if (stopping || python.address !== address) {
+        await python.stop();
+        break;
+      }
+    }
+    if (!stopping) throw new Error("The Python server keeps stopping. Restart `npm run dev`.");
+  }
+
+  return {
+    address,
+    gaveUp: watch(),
+    stop() {
+      stopping = true;
+      return python.stop();
     },
   };
 }

@@ -20,7 +20,7 @@ from contextlib import suppress
 from itertools import count
 from pathlib import Path
 from threading import Thread
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from aiohttp import WSMsgType, web
@@ -28,7 +28,7 @@ from aiohttp.typedefs import Handler
 from pydantic import Field, TypeAdapter, ValidationError
 
 from everydaycad import format
-from everydaycad.format import FormatError, parse, patiently, to_text, write
+from everydaycad.format import FormatError, parse, patiently, to_text, write_text
 from everydaycad.message_types import (
     Broken,
     Changed,
@@ -49,6 +49,7 @@ from everydaycad.message_types import (
 ENDING = ".ecad.json"
 PORT = 4870
 LOOK_EVERY = 0.25  # seconds
+BIGGEST_MESSAGE = 64 * 1024 * 1024  # bytes, the same as in store.ts
 BUILT_PAGE = Path(__file__).parents[3] / "web" / "dist"
 
 # What a file on disk looks like from outside. None means that it isn't there.
@@ -62,6 +63,10 @@ log = logging.getLogger(__name__)
 
 class ChangedMeanwhile(Exception):
     """Something else wrote to the file since the page last saw it."""
+
+
+class NoSuchFile(Exception):
+    pass
 
 
 class Page:
@@ -131,7 +136,9 @@ class Server:
     async def connect(self, request: web.Request) -> web.WebSocketResponse:
         if "Origin" not in request.headers:  # Browsers always say where they come from.
             raise web.HTTPForbidden(text="Only the EverydayCAD page can connect here.")
-        socket = web.WebSocketResponse(timeout=1, compress=False, max_msg_size=0)
+        socket = web.WebSocketResponse(
+            timeout=1, compress=False, max_msg_size=BIGGEST_MESSAGE
+        )
         await socket.prepare(request)
         page = Page(socket)
         page.send(Files(kind="files", names=sorted(self._stamps)))
@@ -151,22 +158,30 @@ class Server:
         try:
             message = READ_MESSAGE.validate_json(text, strict=True)
         except ValidationError:
-            log.exception("The page sent something the server doesn't understand.")
-            problem = "The page and the server don't match. Reload the page."
-            return Failed(kind="failed", problems=_plain([format.Problem("", problem)]))
+            log.exception("The page sent something the server can't read.")
+            problem = "The server couldn't read what the page sent."
+            return _failed(None, "invalid", format.Problem("", problem))
         try:
             return await self._answer(page, message)
         except FormatError as error:
-            problems = error.problems
+            return _failed(message.id, "invalid", *error.problems)
+        except NoSuchFile:
+            problem = f'There is no file called "{message.name}" in this folder.'
+            return _failed(message.id, "missing", format.Problem("", problem))
         except OSError as error:
-            reason = error.strerror or str(error)
-            problems = [format.Problem("", f"The disk said no: {reason}.")]
+            problem = f"The disk said no: {error.strerror or error}."
+            return _failed(message.id, "disk", format.Problem("", problem))
         except Exception as error:
             log.exception("Something went wrong while answering the page.")
-            problems = [format.Problem("", f"Something went wrong: {error}")]
-        return Failed(kind="failed", reply_to=message.id, problems=_plain(problems))
+            problem = f"Something went wrong: {error}"
+            return _failed(message.id, "unknown", format.Problem("", problem))
 
     async def _answer(self, page: Page, message: PageMessage) -> ServerMessage:
+        """Only for quick work: a page's next message waits until this is done.
+
+        Long work, such as rebuilding solids, belongs in a task or process of its own,
+        which hands its reply to `page.send` when it is ready.
+        """
         match message:
             case Open():
                 return await self._open(page, message)
@@ -178,8 +193,7 @@ class Server:
         async with self._lock:
             if name not in await asyncio.to_thread(_look, self.folder):
                 page.known[name] = None
-                problem = f'There is no file called "{name}" in this folder.'
-                raise FormatError(format.Problem("", problem))
+                raise NoSuchFile
             data = await asyncio.to_thread(patiently, (self.folder / name).read_bytes)
             revision = page.known[name] = _revision(data)
             file, problems = parse(data)
@@ -221,19 +235,23 @@ class Server:
             problem += f" file name that ends in {ENDING}."
             raise FormatError(format.Problem("", problem))
         file, problems = parse(json.dumps(message.file))
-        revision = _revision(to_text(file).encode())
+        text = to_text(file, just_parsed=True)
+        revision = _revision(text.encode())
         stem = message.name.removesuffix(ENDING)
         copies = (f"{stem} (kept copy{n}){ENDING}" for n in _numbers())
-        # The same contents are fine: a page that lost its connection saves again.
+        # The same contents are fine: a page that lost its connection saves again,
+        # and may have a kept copy already.
         fine: set[str | None] = {None, message.revision, revision}
         name = message.name
         while True:
             try:
-                write(file, self.folder / name, _only_over(self.folder / name, fine))
+                write_text(
+                    text, self.folder / name, _only_over(self.folder / name, fine)
+                )
                 return name, revision, problems
             except ChangedMeanwhile:
                 name = next(copies)
-                fine = {None}
+                fine = {None, revision}
 
     # Watching the folder
 
@@ -283,6 +301,14 @@ class Server:
         for page in outdated:
             page.known[name] = revision
             page.send(news)
+
+
+def _failed(
+    id: int | None,
+    reason: Literal["missing", "invalid", "disk", "unknown"],
+    *problems: format.Problem,
+) -> Failed:
+    return Failed(kind="failed", reply_to=id, reason=reason, problems=_plain(problems))
 
 
 def _news(name: str, data: bytes | None) -> Changed | Broken | Removed:

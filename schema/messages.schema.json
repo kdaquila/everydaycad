@@ -126,12 +126,16 @@
       "type": "object",
       "description": "A message from the page couldn't be carried out. Nothing was changed.",
       "additionalProperties": false,
-      "required": ["kind", "problems"],
+      "required": ["kind", "reason", "problems"],
       "properties": {
         "kind": { "const": "failed" },
+        "reason": {
+          "enum": ["missing", "invalid", "disk", "unknown"],
+          "description": "missing: there is no such file. invalid: the file or message can't be used as it is. disk: reading or writing failed, and may work later."
+        },
         "reply_to": {
           "type": "integer",
-          "description": "Left out when the message couldn't be read at all."
+          "description": "Left out when the message couldn't be read at all. It is then the open or save under way."
         },
         "problems": { "$ref": "#/$defs/Problems" }
       }

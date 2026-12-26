@@ -10,6 +10,7 @@ import {
   undo,
   useFile,
 } from "@/state/file";
+import { useServer } from "@/server/store";
 import { say, setPanel, startingWindow, startVariable, useWindow } from "@/state/window";
 import { HOME } from "@/view/orbit";
 import { isOrthographic, useView } from "@/view/view";
@@ -241,6 +242,14 @@ test("leaving asks first when something would be lost", () => {
 
   act(() => useWindow.setState({ draft: { name: "wall", value: "", note: "" } }));
   expect(isAsked()).toBe(true);
+});
+
+test("leaving asks first while the open file isn't saved", () => {
+  act(() => useServer.setState({ saved: false }));
+  expect(isAsked()).toBe(true);
+
+  act(() => useServer.setState({ saved: true }));
+  expect(isAsked()).toBe(false);
 });
 
 test("without WebGL the view says so", () => {

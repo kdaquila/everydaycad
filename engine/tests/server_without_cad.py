@@ -2,7 +2,9 @@
 
 import argparse
 import asyncio
+import os
 from pathlib import Path
+from threading import Timer
 
 from everydaycad.server import make_app, serve
 
@@ -10,6 +12,9 @@ parser = argparse.ArgumentParser()
 parser.add_argument("folder", type=Path)
 parser.add_argument("--port", type=int)
 parser.add_argument("--stop-with", type=int)
+parser.add_argument("--crash-after", type=float, help="seconds")
 options = parser.parse_args()
+if options.crash_after is not None:
+    Timer(options.crash_after, os._exit, args=[3]).start()
 app = make_app(options.folder, options.folder, lambda: None)
 asyncio.run(serve(app, options.port, options.stop_with))

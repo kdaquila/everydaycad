@@ -123,9 +123,13 @@ class Failed(BaseModel):
         extra="forbid",
     )
     kind: Literal["failed"]
+    reason: Literal["missing", "invalid", "disk", "unknown"]
+    """
+    missing: there is no such file. invalid: the file or message can't be used as it is. disk: reading or writing failed, and may work later.
+    """
     reply_to: int | None = None
     """
-    Left out when the message couldn't be read at all.
+    Left out when the message couldn't be read at all. It is then the open or save under way.
     """
     problems: Problems
 

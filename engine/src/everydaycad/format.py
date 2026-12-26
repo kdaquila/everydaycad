@@ -98,8 +98,14 @@ def write(
 
     `check_first` runs right before the old file is replaced, and can raise to stop it.
     """
+    write_text(to_text(file), path, check_first)
+
+
+def write_text(
+    text: str, path: str | Path, check_first: Callable[[], None] | None = None
+) -> None:
+    """Save text from `to_text`. See `write`."""
     path = Path(path)
-    text = to_text(file)
     partial = path.with_name(f".{path.name}.{uuid4().hex}.partial")
 
     def replace() -> None:
@@ -134,10 +140,14 @@ def based_on(path: str | Path) -> BasedOn:
     return BasedOn(file=path.name, sha256=hashlib.sha256(data).hexdigest())
 
 
-def to_text(file: EcadFile) -> str:
-    """The one way to write this data. Anything left at its default is left out."""
-    # Checked first, which also turns every size into the number it is read back as.
-    file = _fit_schema(file.model_dump(exclude_defaults=True, warnings=False))
+def to_text(file: EcadFile, *, just_parsed: bool = False) -> str:
+    """The one way to write this data. Anything left at its default is left out.
+
+    A file that comes straight from `parse` doesn't need checking again.
+    """
+    if not just_parsed:
+        # This also turns every size into the number it is read back as.
+        file = _fit_schema(file.model_dump(exclude_defaults=True, warnings=False))
     return _layout(file.model_dump(exclude_defaults=True)) + "\n"
 
 

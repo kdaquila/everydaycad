@@ -1,12 +1,12 @@
 // @vitest-environment node
 // These use the real Python server and real files.
-import { mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vite-plus/test";
 
-import { type Python, startPython } from "../../dev-server.ts";
+import { keepPythonRunning, type Python, startPython } from "../../dev-server.ts";
 import type { EcadFile } from "../format";
 import { createServerStore } from "./store";
 
@@ -22,6 +22,7 @@ const wide = (width: number): EcadFile => ({
   variables: [{ name: "width", value: width }],
   documents: [],
 });
+const empty = { id: "d", name: "D", parts: [], steps: [], joints: [] };
 const width = (file: EcadFile | null) => file?.variables[0]?.value;
 const onDisk = async (name = "a.ecad.json") =>
   width(JSON.parse(await readFile(path.join(folder, name), "utf8")));
@@ -65,7 +66,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   disconnect();
-  for (const name of await readdir(folder)) await rm(path.join(folder, name));
+  for (const name of await readdir(folder)) await rm(path.join(folder, name), { recursive: true });
 });
 
 test("connects, lists files and opens one", async () => {
@@ -175,7 +176,138 @@ test("keeps the last good version when the file breaks or goes away", async () =
 
   await write(wide(9));
   await until(() => expect(width(state().file)).toBe(9));
+  expect(state().notice?.kind).toBe("replaced");
+});
+
+test("goes on saving after something the server couldn't read", async () => {
+  const half = "\ud83d";
+  state().change({ ...wide(2), documents: [{ ...empty, name: half }] });
+  await until(() => expect(state().notice?.kind).toBe("failed"));
+  expect(state().saved).toBe(false);
+
+  state().change(wide(3));
+  await until(() => expect(state().saved).toBe(true));
+
   expect(state().notice).toBeNull();
+  expect(await onDisk()).toBe(3);
+});
+
+/** A folder in place of the file makes every save fail, on Windows and Linux alike. */
+async function blockSaving() {
+  await rm(path.join(folder, "a.ecad.json"));
+  await mkdir(path.join(folder, "a.ecad.json"));
+}
+const allowSaving = () => rmdir(path.join(folder, "a.ecad.json"));
+
+test("tries again by itself when the disk refuses", async () => {
+  await blockSaving();
+  state().change(wide(2));
+  await until(() => expect(state().notice?.kind).toBe("failed"));
+  await allowSaving();
+
+  await until(() => expect(state().saved).toBe(true));
+
+  expect(await onDisk()).toBe(2);
+});
+
+test("doesn't call something saved after undoing a failed save", async () => {
+  const first = state().file;
+  if (!first) throw new Error("No file is open.");
+  await blockSaving();
+  state().change(wide(2));
+  await until(() => expect(state().notice?.kind).toBe("failed"));
+  await allowSaving();
+  await write(wide(77));
+  state().change(first);
+
+  await until(() => expect(state().saved).toBe(true));
+
+  expect(await onDisk(state().name ?? "")).toBe(width(state().file));
+  expect(await onDisk()).toBe(77);
+});
+
+test("can leave a file that can't be saved", async () => {
+  await write(wide(100), "b.ecad.json");
+  const wrong = { ...wide(2), nonsense: 1 };
+  state().change(wrong);
+  state().open("b.ecad.json");
+  await until(() => expect(state().notice?.kind).toBe("failed"));
+  expect(state().name).toBe("a.ecad.json");
+
+  state().open("b.ecad.json", { discard: true });
+  await until(() => expect(state().name).toBe("b.ecad.json"));
+
+  expect(state()).toMatchObject({ saved: true, notice: null });
+  expect(await onDisk()).toBe(1);
+});
+
+test("has what was there before when another program replaces the file", async () => {
+  state().change(wide(2));
+  await until(() => expect(state().saved).toBe(true));
+  await write(wide(50)); // From a program that read the file before that.
+
+  await until(() => expect(width(state().file)).toBe(50));
+
+  expect(state().notice).toEqual({ kind: "replaced", before: wide(2) });
+});
+
+test("notices a file that was repaired while disconnected", async () => {
+  const good = await readFile(path.join(folder, "a.ecad.json"));
+  await writeFile(path.join(folder, "a.ecad.json"), "{");
+  await until(() => expect(state().notice?.kind).toBe("broken"));
+  expect(state().saved).toBe(false);
+  await python.stop();
+  await writeFile(path.join(folder, "a.ecad.json"), good);
+  await startServer(port);
+
+  await until(() => expect(state().saved).toBe(true));
+
+  expect(state().notice).toBeNull();
+});
+
+test("notices a file that was deleted while disconnected", async () => {
+  await python.stop();
+  await rm(path.join(folder, "a.ecad.json"));
+  await startServer(port);
+
+  await until(() => expect(state().notice).toEqual({ kind: "removed" }));
+  expect(state().saved).toBe(false);
+  expect(await readdir(folder)).toEqual([]);
+
+  state().change(wide(2));
+  await until(() => expect(state().saved).toBe(true));
+  expect(await onDisk()).toBe(2);
+});
+
+test("refuses a file that is too big to send, and stays connected", async () => {
+  state().change({ ...wide(2), documents: [{ ...empty, name: "x".repeat(65 * 1024 * 1024) }] });
+
+  expect(state()).toMatchObject({ connection: "connected", saved: false });
+  expect(state().notice?.kind).toBe("failed");
+});
+
+test("starts the server again when it dies", async () => {
+  const args = ["tests/server_without_cad.py", folder, "--crash-after", "1"];
+  const kept = await keepPythonRunning(args, 0);
+  const other = createServerStore(`${kept.address.replace("http", "ws")}/ws`);
+  const seen: string[] = [];
+  other.subscribe(({ connection }) => {
+    if (connection !== seen.at(-1)) seen.push(connection);
+  });
+  const leave = other.getState().connect();
+
+  await until(() => expect(seen.slice(0, 3)).toEqual(["connected", "lost", "connected"]));
+
+  leave();
+  await kept.stop();
+  await kept.gaveUp;
+});
+
+test("gives up on a server that dies right away", async () => {
+  const args = ["tests/server_without_cad.py", folder, "--crash-after", "0.5"];
+  const { gaveUp } = await keepPythonRunning(args);
+
+  await expect(gaveUp).rejects.toThrow("keeps stopping");
 });
 
 test("says why a file can't be opened", async () => {

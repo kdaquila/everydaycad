@@ -97,7 +97,11 @@ export interface Conflict {
 export interface Failed {
   kind: "failed";
   /**
-   * Left out when the message couldn't be read at all.
+   * missing: there is no such file. invalid: the file or message can't be used as it is. disk: reading or writing failed, and may work later.
+   */
+  reason: "missing" | "invalid" | "disk" | "unknown";
+  /**
+   * Left out when the message couldn't be read at all. It is then the open or save under way.
    */
   reply_to?: number;
   problems: Problems;
