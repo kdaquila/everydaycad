@@ -1,0 +1,28 @@
+import type { CommandId } from "@/commands/commands";
+import { ToolGroup } from "@/pieces/ToolButton";
+
+import { CommandButton } from "./CommandButton";
+
+const groups: { title: string; tools: CommandId[] }[] = [
+  { title: "Sketch", tools: ["sketch", "pen", "rectangle", "circle", "dimension"] },
+  { title: "Constraints", tools: ["coincident", "level"] },
+  { title: "Solid", tools: ["extrude", "fillet", "hole"] },
+];
+
+/** The most used tools. The rest are in the menus. */
+export function ToolsPanel() {
+  return (
+    <div className="px-2 pb-3">
+      {groups.map(({ title, tools }) => (
+        <section key={title}>
+          <h3 className="px-0.5 pt-2.5 pb-1.5 text-small font-medium text-muted">{title}</h3>
+          <ToolGroup vertical>
+            {tools.map((id) => (
+              <CommandButton key={id} id={id} />
+            ))}
+          </ToolGroup>
+        </section>
+      ))}
+    </div>
+  );
+}

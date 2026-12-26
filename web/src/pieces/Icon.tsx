@@ -1,0 +1,167 @@
+import type { ReactNode } from "react";
+
+/* Our own drawings, 20 by 20. `f` is the part that gets the blue fill. */
+const f = { className: "fill-icon-fill stroke-icon-line" };
+const box = "M3 7l7-4 7 4v7l-7 4-7-4z";
+
+const drawings = {
+  sketch: (
+    <>
+      <path d="M3 13l5-9 9 3-4 9z" />
+      <path {...f} d="M9 11l5-5 2 2-5 5H9z" />
+    </>
+  ),
+  rectangle: (
+    <>
+      <path d="M4 5h12v10H4z" />
+      <circle {...f} cx="4" cy="5" r="1.6" />
+      <circle {...f} cx="16" cy="15" r="1.6" />
+    </>
+  ),
+  circle: (
+    <>
+      <circle cx="10" cy="10" r="7" />
+      <circle {...f} cx="10" cy="10" r="1.5" />
+    </>
+  ),
+  arc: <path d="M4 15a11 11 0 0112-11" />,
+  dimension: <path d="M3 5v10M17 5v10M3 10h14M6 7l-3 3 3 3M14 7l3 3-3 3" />,
+  coincident: (
+    <>
+      <path d="M3 15L15 3" />
+      <circle {...f} cx="9" cy="9" r="2.6" />
+    </>
+  ),
+  level: (
+    <>
+      <path d="M3 16h9M16 3v9" />
+      <circle {...f} cx="3.5" cy="16" r="1.7" />
+      <circle {...f} cx="16" cy="3.5" r="1.7" />
+    </>
+  ),
+  extrude: (
+    <>
+      <path d="M3 12l7-3 7 3-7 4z" />
+      <path {...f} d="M10 11V2M7 5l3-3 3 3" />
+    </>
+  ),
+  revolve: (
+    <>
+      <path d="M10 2v16" />
+      <path {...f} d="M12 5h4v10h-4z" />
+      <path d="M7 5c-5 2-5 8 0 10" />
+    </>
+  ),
+  sweep: (
+    <>
+      <path d="M3 16C3 8 9 9 16 4" />
+      <circle {...f} cx="3.5" cy="15" r="2" />
+    </>
+  ),
+  loft: <path d="M3 16h14M7 5h6M3 16L7 5M17 16L13 5" />,
+  hole: (
+    <>
+      <path d="M3 6.5h14V16H3z" />
+      <path {...f} d="M8 6.5h4V13l-2 1.5L8 13z" />
+    </>
+  ),
+  fillet: (
+    <>
+      <path d="M4 17V10a6 6 0 016-6h7" />
+      <path {...f} d="M4 10a6 6 0 016-6" />
+      <path d="M4 4h1M4 7V4h3" strokeDasharray="1 2" />
+    </>
+  ),
+  chamfer: <path d="M4 17v-7l6-6h7" />,
+  shell: (
+    <>
+      <path d="M3 5h14v11H3z" />
+      <path d="M6 5v8h8V5" />
+    </>
+  ),
+  pattern: <path d="M3 3h5v5H3zM12 3h5v5h-5zM3 12h5v5H3zM12 12h5v5h-5z" />,
+  mirror: <path d="M10 2v16M8 5L3 15h5zM12 5l5 10h-5z" />,
+  joint: (
+    <>
+      <circle {...f} cx="10" cy="10" r="2" />
+      <path d="M10 10V3M10 10l6 4M10 10l-6 4" />
+    </>
+  ),
+  part: <path d={`${box}M3 7l7 4 7-4M10 11v7`} />,
+  undo: <path d="M7 5L3 9l4 4M3 9h9a4 4 0 010 8H9" />,
+  redo: <path d="M13 5l4 4-4 4M17 9H8a4 4 0 000 8h3" />,
+  delete: <path d="M4 6h12M8 6V4h4v2M6 6l1 11h6l1-11" />,
+  file: <path d="M5 2h7l4 4v12H5zM12 2v4h4" />,
+  home: <path d="M3 10l7-6 7 6M5 9v7h10V9" />,
+  save: <path d="M4 4h10l2 2v10H4zM7 4v4h6V4M7 16v-5h6v5" />,
+  snap: <path d="M4 3v7a6 6 0 0012 0V3h-4v7a2 2 0 01-4 0V3zM4 6h4M12 6h4" />,
+  grid: <path d="M3 3h14v14H3zM3 8h14M3 12.5h14M8 3v14M12.5 3v14" />,
+  origin: (
+    <>
+      <path d="M8 12V3M8 12h9M8 12l-5 5" />
+      <circle {...f} cx="8" cy="12" r="2" />
+    </>
+  ),
+  xray: (
+    <>
+      <path d="M3 3h10v10H3z" strokeDasharray="2 2" />
+      <path d="M7 7h10v10H7z" />
+    </>
+  ),
+  wireframe: <path d={`${box}M3 7l7 4 7-4M10 11v7`} />,
+  shaded: <path {...f} d={box} />,
+  edges: (
+    <>
+      <path {...f} d={box} />
+      <path className="stroke-icon-line" d="M3 7l7 4 7-4M10 11v7" />
+    </>
+  ),
+  materials: (
+    <>
+      <circle cx="10" cy="10" r="7" />
+      <path {...f} d="M10 3a7 7 0 010 14c-4-4-4-10 0-14z" />
+    </>
+  ),
+  orthographic: <path d="M4 7h9v9H4zM4 7l4-3h9v9l-4 3M13 7l4-3" />,
+  perspective: <path d="M3 5h10v11H3zM3 5l8-1h6v7l-4 5M13 5l4-1" />,
+  corner: (
+    <>
+      <path d="M4 16V4h12" />
+      <circle {...f} cx="4" cy="4" r="2" />
+    </>
+  ),
+  // Plain ones, for the window itself.
+  search: (
+    <>
+      <circle cx="9" cy="9" r="5.5" />
+      <path d="M13 13l4 4" />
+    </>
+  ),
+  check: <path d="M4 10.5l4 4 8-9" />,
+  close: <path d="M5 5l10 10M15 5L5 15" />,
+  plus: <path d="M10 4v12M4 10h12" />,
+  minus: <path d="M4 10h12" />,
+  more: <path d="M5 10h.01M10 10h.01M15 10h.01" strokeWidth="2.5" />,
+  rename: <path d="M4 16l1-4 8-8 3 3-8 8zM11 6l3 3" />,
+  copy: <path d="M7 7h9v9H7zM13 7V4H4v9h3" />,
+  down: <path d="M6 8l4 4 4-4" />,
+  up: <path d="M6 12l4-4 4 4" />,
+  left: <path d="M10 6l-4 4 4 4M15 6l-4 4 4 4" />,
+  right: <path d="M10 6l4 4-4 4M5 6l4 4-4 4" />,
+} satisfies Record<string, ReactNode>;
+
+export type IconName = keyof typeof drawings;
+
+export function Icon({ name }: { name: IconName }) {
+  return (
+    <svg
+      className="pointer-events-none size-icon shrink-0 fill-none stroke-current stroke-[1.5]"
+      viewBox="0 0 20 20"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {drawings[name]}
+    </svg>
+  );
+}
