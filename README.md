@@ -1,0 +1,29 @@
+# <img src="assets/logo.svg" alt="" width="36" height="36" align="absmiddle"> EverydayCAD
+
+A free, lightweight CAD app for hobbyists, with a modern interface and a Python API that AI agents can use too.
+
+**Status: just getting started.** There's nothing to install yet. The design is settled, and the work is planned in the [issues](https://github.com/kdaquila/everydaycad/issues).
+
+## The idea
+
+- **Quick to sketch in.** One pen for lines and curves, constraints that explain themselves, and tools that work out what you mean from what you click.
+- **Made for everyday things.** It's for modeling parts, printing them and enjoying it, not for running a factory.
+- **Two ways in, one file.** The app and the Python API edit the same plain JSON file and share one engine. An agent can build a part, you can open it and change it, and the agent can read what you changed.
+- **Runs on your machine.** You start it from a terminal, and it opens in your browser.
+
+## Planned pieces
+
+| Piece | Built with |
+|---|---|
+| App | React, Vite, TypeScript |
+| Engine and API | Python, with Open CASCADE for solids and planegcs for constraints |
+| Install | npm, with uv fetching Python |
+
+## Read more
+
+- [Design decisions](docs/decisions.md)
+- [Interactive mockup](docs/mockup/), a throwaway prototype of the interface. Its geometry is faked. To try it, serve the folder (for example `python -m http.server --directory docs/mockup`) and open the address it prints.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The engine will use separate packages with their own licenses, including Open CASCADE and planegcs (LGPL).

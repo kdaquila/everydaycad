@@ -1,0 +1,112 @@
+# Design decisions
+
+What EverydayCAD should be, settled before the build. The [mockup](mockup/) shows the general look. Where the two disagree, this page wins.
+
+## Principles
+
+- It's for modeling things as a hobby. It doesn't manage production.
+- You click what you have, and the tool works out what you mean.
+- Anything that can't be used right now is greyed out, and hovering says why.
+- Nothing you've done is thrown away without asking. Esc never discards work.
+- Parts stay based on sketches and steps. Imported parts without history are for looking at and building around.
+
+## Architecture
+
+- A local app, started from a terminal, that opens in the browser. No Electron or Tauri.
+- React, Vite and TypeScript for the page. A Python engine behind a local server: Open CASCADE (`cadquery-ocp`) for solids and `planegcs` for constraints.
+- Installed and started through npm. uv fetches Python and the engine.
+- The Python API is the engine itself, and can do everything the app can. A thin version comes early and is used to test every later piece. No MCP server.
+- Still open: whether solids are built through build123d or with `cadquery-ocp` directly. The first issue tests both.
+- To prove first: that dragging a constrained sketch through the local server feels instant. If not, the solver can run in the page while dragging.
+
+## File format
+
+- Plain JSON controlled by a JSON Schema. Python and TypeScript types are generated from it.
+- The file is the only source of truth. It holds decisions, never calculated shapes or the camera.
+- Easy to diff: permanent ids, and always the same order and layout.
+- Two checks on opening: the schema, then the meaning (a step that points at a missing sketch, a fillet too big for its edge).
+- A version number, with older files upgraded automatically.
+- Sizes are a number in millimeters or a formula in text. Every step can carry a note.
+- Faces and edges have readable names, such as `plate/top`.
+
+## Documents
+
+- One file open at a time, holding one or more documents. No tabs, and no links between files.
+- Documents in a file can use each other's parts. Importing another file copies it in as a new document.
+- Documents are listed in a searchable dropdown, with rename, duplicate and delete.
+
+## Window
+
+- A "Model" layout plus layouts you save yourself. No separate rendering panel.
+- Parts and steps list on the right, grouped by part. Rename and group steps.
+- Fusion-style view cube, Blender's number pad shortcuts, orthographic or perspective.
+- A readout at the bottom right measures the selection. Click a number to copy it.
+- Near the mouse, edges win over faces.
+- Variables sit in a grid, are shared across the file, and work in every number field.
+- Materials per part, and lighting presets.
+- The panel for the current tool can be dragged by its title bar.
+
+## Sketching
+
+- Start on a face, or pick the XY, XZ or YZ plane. The document's origin and the face's outline are there to build on, for reference only.
+- Leave with the check mark or Enter. "Back to sketch" appears at the top left when the view has turned away.
+- Snapping only helps with placing. Hold Ctrl to flip it.
+- Constraints are only added on purpose, with one exception: an end left by trimming stays attached to what it was cut against.
+- If the thing a constraint is tied to disappears, the shape stays put, the sketch is flagged, and you pick a new target.
+
+### Pen
+
+- One pen draws lines and curves. Click for a corner, click and drag for a curve.
+- Every point is real once clicked. Enter, Esc and double-click all stop drawing and keep everything. Clicking the first point closes the shape. Ctrl+Z takes back one point at a time, even while drawing. A hint by the cursor says how to finish.
+- Point types: Corner, Automatic, Symmetric, Smooth (in line, each with its own length) and Free. Each point remembers its type, so there are no keys to hold.
+- Selecting a whole shape shows its handles. Clicking a single point also shows a small dropdown for its type.
+- Right-click a point: draw from here, delete and leave a gap (Del), dissolve with no gap (Shift+Del), point type. Right-click a line or curve: add a point, straight or curved, construction line, delete. Hovering over a delete choice lights up the dimensions that would go too.
+
+### Other shapes
+
+- Rectangle, circle, arc, polygon, slot, point and conic curve, with one way to draw each. Constraints do the rest.
+- Construction lines only, with no separate centerline. Dimensioning to one offers the diameter.
+- Mirror, copy and paste, project outside edges, and trace a picture.
+
+### Trimming and moving
+
+- No Trim tool. Click once for the whole line, again for the piece between the nearest crossings, then press Delete.
+- Crossing lines split a sketch into areas, and Extrude takes the areas you click.
+- No Move tool. Drag the filled middle or a full selection, or type an exact distance beside it. A round handle turns the shape. Alt-drag copies.
+- If something is held, it slides where it can. If it can't move at all, what holds it lights up. A blocked turn handle offers to fix it.
+
+### Constraints
+
+- Coincident covers midpoint, concentric, collinear and pierce, decided by what you click.
+- Also Horizontal / Vertical, Tangent, Equal, Parallel, Perpendicular and Symmetry.
+- One Dimension tool works out horizontal, vertical or direct distance, radius, diameter and angle.
+- Every constraint has an icon you can click, and every dimension is drawn in full.
+
+## Solids
+
+- Extrude, Revolve, Sweep and Loft all start with the same choice: Add, Cut or New part. The panel shows only what fits that choice, with the rest under More.
+- Sweep can follow a helix.
+- Box, Cylinder, Sphere, Pipe and Coil are shortcuts that leave ordinary sketches and steps.
+- Hole does everything inside a hole, threads included. Thread does the outside of rods. Threads can be marked or really modeled.
+- Fillet, Chamfer, Shell, Combine and Move/Copy.
+- One Pattern tool for rows, circles and paths. Mirror is separate.
+- Plane, Axis and Point work from what you click.
+
+## Assemblies
+
+- A UCS (user coordinate system) is a point with its own directions. Joints attach to it, and sketches can start on it. Ready-made ones appear while picking.
+- One Joint tool: Rigid, Revolute, Slider, Cylindrical, Pin-Slot, Planar and Ball. A switch says whether parts move into place or stay where they are.
+- The joint's panel has limits, offset, a slider and a play button. Motion Link ties movements together.
+- Create Relationships (Align, Angle, Center, Tangent) removes freedom one step at a time.
+- Rigid Group, Ground, Duplicate With Joints, and dragging parts to move them.
+- Animation happens in Blender or a game engine.
+
+## Import and export
+
+- One Export: STEP, STL, 3MF, DXF, and glTF with parts named and pivoting at their joints.
+- One Import that goes by file type: STEP as solids, STL or OBJ as a mesh to look at, DXF or SVG as lines in a sketch.
+- Insert part places a part from another document in the same file.
+
+## Left out on purpose
+
+Bill of materials, 2D drawings, sheet metal, surfaces, sculpting, simulation, motion studies, a renderer, and editing parts that have no history.
