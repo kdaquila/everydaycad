@@ -10,6 +10,9 @@
       "type": "integer",
       "const": 1
     },
+    "based_on": {
+      "$ref": "#/$defs/BasedOn"
+    },
     "variables": {
       "type": "array",
       "items": {
@@ -27,7 +30,7 @@
     "Id": {
       "type": "string",
       "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
-      "description": "A permanent id, made from the name when the thing is created. Renaming never changes it. Unique in the file."
+      "description": "A permanent id, made from the name when the thing is created. Renaming never changes it. No two documents, parts, steps or joints in the file share one, but a part and a step can."
     },
     "ItemId": {
       "type": "string",
@@ -55,6 +58,24 @@
           "minLength": 1
         }
       ]
+    },
+    "BasedOn": {
+      "type": "object",
+      "description": "The file this one was copied from.",
+      "additionalProperties": false,
+      "required": ["file", "sha256"],
+      "properties": {
+        "file": {
+          "type": "string",
+          "pattern": "^[^/\\\\]+$",
+          "description": "Its name, without the folder."
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "The SHA-256 of its bytes."
+        }
+      }
     },
     "Variable": {
       "type": "object",
@@ -166,7 +187,7 @@
           "$ref": "#/$defs/Id"
         },
         "on": {
-          "description": "A plane through the origin, or a flat face.",
+          "description": "The plane the sketch lies in. XY faces +Z, with x along +X and y along +Y. XZ faces -Y, with x along +X and y along +Z. YZ faces +X, with x along +Y and y along +Z. Their 0, 0 is the document's origin. On a flat face, the sketch faces out of the solid. Its x direction is world Z crossed with the facing direction, or +X when the face points straight up or down. Its y direction is the facing direction crossed with x. Its 0, 0 is the document's origin moved straight onto the plane of the face.",
           "anyOf": [
             {
               "type": "string",
@@ -528,13 +549,21 @@
       }
     },
     "Area": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "pattern": "^-?[a-z]+[0-9]+$"
-      },
-      "minItems": 1,
-      "description": "One area of a sketch: the shapes around its outside. The area is on the left of each, going from start to end, or inside a circle. A minus sign means the other side."
+      "type": "object",
+      "description": "One area of a sketch, named by what surrounds it.",
+      "additionalProperties": false,
+      "required": ["around"],
+      "properties": {
+        "around": {
+          "type": "array",
+          "description": "The shapes around its outside. The area is on the left of each, going from start to end, or inside a circle. A minus sign means the other side. In order, walking round with the area on the left, starting from the shape that comes first in the sketch.",
+          "items": {
+            "type": "string",
+            "pattern": "^-?[a-z]+[0-9]+$"
+          },
+          "minItems": 1
+        }
+      }
     },
     "Extent": {
       "description": "How far an extrude goes.",
@@ -551,6 +580,24 @@
       ],
       "discriminator": {
         "propertyName": "kind"
+      }
+    },
+    "FilletGroup": {
+      "type": "object",
+      "description": "Edges rounded by the same radius.",
+      "additionalProperties": false,
+      "required": ["edges", "radius"],
+      "properties": {
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GeometryName"
+          },
+          "minItems": 1
+        },
+        "radius": {
+          "$ref": "#/$defs/Size"
+        }
       }
     },
     "DistanceExtent": {
@@ -599,7 +646,7 @@
       "type": "object",
       "description": "Rounds edges.",
       "additionalProperties": false,
-      "required": ["id", "name", "kind", "part", "edges", "radius"],
+      "required": ["id", "name", "kind", "part", "groups"],
       "properties": {
         "id": {
           "$ref": "#/$defs/Id"
@@ -618,6 +665,21 @@
         "part": {
           "$ref": "#/$defs/Id"
         },
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FilletGroup"
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "ChamferGroup": {
+      "type": "object",
+      "description": "Edges bevelled by the same distance.",
+      "additionalProperties": false,
+      "required": ["edges", "distance"],
+      "properties": {
         "edges": {
           "type": "array",
           "items": {
@@ -625,16 +687,16 @@
           },
           "minItems": 1
         },
-        "radius": {
+        "distance": {
           "$ref": "#/$defs/Size"
         }
       }
     },
     "Chamfer": {
       "type": "object",
-      "description": "Bevels edges, by the same distance on both sides.",
+      "description": "Bevels edges, by the same distance on both sides of each.",
       "additionalProperties": false,
-      "required": ["id", "name", "kind", "part", "edges", "distance"],
+      "required": ["id", "name", "kind", "part", "groups"],
       "properties": {
         "id": {
           "$ref": "#/$defs/Id"
@@ -653,15 +715,12 @@
         "part": {
           "$ref": "#/$defs/Id"
         },
-        "edges": {
+        "groups": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/GeometryName"
+            "$ref": "#/$defs/ChamferGroup"
           },
           "minItems": 1
-        },
-        "distance": {
-          "$ref": "#/$defs/Size"
         }
       }
     },
@@ -712,7 +771,7 @@
           },
           "minItems": 3,
           "maxItems": 3,
-          "description": "Which way the line points. Its length doesn't matter."
+          "description": "Which way the line points. Its length doesn't matter, but it can't be zero."
         },
         "limits": {
           "$ref": "#/$defs/Limits"

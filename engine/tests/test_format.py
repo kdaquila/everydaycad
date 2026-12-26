@@ -1,9 +1,12 @@
 """The file format: reading, checking, upgrading and writing."""
 
 import difflib
+import hashlib
 import json
+import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -11,8 +14,16 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from everydaycad import format
-from everydaycad.format import FormatError, new_id, new_item_id, parse, read, to_text
-from everydaycad.format_types import EcadFile, Extrude, Line, Point, Sketch
+from everydaycad.format import (
+    FormatError,
+    based_on,
+    new_id,
+    new_item_id,
+    parse,
+    read,
+    to_text,
+)
+from everydaycad.format_types import Area, EcadFile, Extrude, Line, Point, Sketch
 
 ROOT = Path(__file__).parents[2]
 EXAMPLES = sorted((ROOT / "examples").glob("*.ecad.json"))
@@ -98,17 +109,33 @@ def test_text_in_any_language_stays_readable():
 @pytest.mark.parametrize(
     ("old", "new", "message"),
     [
-        (', "distance": 8', "", "bracket/steps/body/extent/distance: is missing."),
-        ('"extent": {', '"depth": 3, "extent": {', "body/depth: isn't a field"),
+        (', "distance": 8', "", "steps/plate/extent/distance: is missing."),
+        ('"extent": {', '"depth": 3, "extent": {', "plate/depth: isn't a field"),
+        ('"distance": 8', '"distance": 8, "taper": 2', "plate/extent/taper: isn't a"),
+        ("[60, 0]", "[60]", "points/p2/at/item 2: is missing."),
+        ("[60, 0]", "[60, 0, 0]", "points/p2/at: should have at most 2 items, not 3."),
+        ('["p1", "origin"]', '["p1"]', "constraints/c1/items/item 2: is missing."),
+        ('["l1"]', "[]", "constraints/c2/items: should have at least 1 item, not 0."),
+        (
+            '"note": "Loose fit for an M5 screw"',
+            '"note": null',
+            "hole/note: can't be null",
+        ),
         ("[60, 0]", '["60", 0]', "points/p2/at/item 1: should be a valid number."),
         (
             '"radius": 5',
             '"radius": true',
-            "corners/radius: should be a valid number, or",
+            "item 1/radius: should be a valid number, or",
         ),
-        ('"radius": 5', '"radius": 1e999', "A number is infinite"),
+        ('"radius": 5', '"radius": 1e999', "radius: is too big"),
+        ('"radius": 5', '"radius": 1' + "0" * 400, "radius: is too big"),
+        (
+            '"version": 1,',
+            '"version": 1, "based_on": {"file": "a/b", "sha256": "' + "0" * 64 + '"},',
+            "based_on/file: should be a file name with no folder",
+        ),
         ('"kind": "fillet"', '"kind": "round"', 'corners: "round" should be one of'),
-        ("body/p1", "top edge", '"top edge" isn\'t written the right way.'),
+        ("plate/p1", "top edge", '"top edge" isn\'t written the right way.'),
     ],
 )
 def test_refuses_what_does_not_fit_the_schema(old: str, new: str, message: str):
@@ -123,6 +150,12 @@ def test_refuses_what_does_not_fit_the_schema(old: str, new: str, message: str):
     ("text", "message"),
     [
         ("{", "This isn't valid JSON"),
+        ("1" * 5000, "This isn't valid JSON"),
+        ("[" * 100_000, "nested too deeply"),
+        (
+            '{"version": 1, "variables": ' + "[" * 400 + "]" * 400 + "}",
+            "nested too deeply",
+        ),
         ("[]", "should be a JSON object"),
         ('{"version": 1, "version": 1}', '"version" is written 2 times'),
         ("{}", "version: should be a whole number"),
@@ -148,20 +181,43 @@ def test_refuses_to_save_what_it_could_not_open(tmp_path: Path):
 @pytest.mark.parametrize(
     ("old", "new", "where", "message"),
     [
-        ('h": "outline"', 'h": "gone"', "body/sketch", 'There is no step "gone".'),
-        ('h": "outline"', 'h": "hole"', "body/sketch", '"hole" has to come before'),
-        ('h": "hole-outline"', 'h": "body"', "hole/sketch", '"body" isn\'t a sketch.'),
-        ('"XY"', '"body/top"', "outline/on", '"body" has to come before'),
-        ("body/p1", "body/top[near gone/left]", "edges/item 1", 'no step "gone"'),
-        ('[["o1"]]', '[["-o2"]]', "hole/areas", '"hole-outline" has no shape "o2".'),
+        ('h": "outline"', 'h": "gone"', "plate/sketch", 'There is no step "gone".'),
+        ('h": "outline"', 'h": "hole"', "plate/sketch", '"hole" has to come before'),
+        (
+            'h": "hole-outline"',
+            'h": "plate"',
+            "hole/sketch",
+            '"plate" isn\'t a sketch.',
+        ),
+        ('"XY"', '"plate/top"', "outline/on", '"plate" has to come before'),
+        ("plate/p1", "plate/top[near gone/left]", "edges/item 1", 'no step "gone"'),
+        ('["o1"] }', '["-o2"] }', "hole/areas", '"hole-outline" has no shape "o2".'),
         ('t": "plate"', 't": "lid"', "outline/part", 'There is no part "lid".'),
         ('"cut"', '"new"', "hole/operation", 'Part "plate" is already made.'),
-        ('"new"', '"add"', "body/part", 'No earlier step makes part "plate".'),
+        ('"new"', '"add"', "plate/part", 'No earlier step makes part "plate".'),
         ('"start": "p1"', '"start": "l2"', "shapes/l1/start", 'There is no point "l2"'),
         ('["l1"]', '["l9"]', "constraints/c2/items/item 1", 'no point or shape "l9"'),
         ('"id": "d2"', '"id": "d1"', "outline/d1", "used more than once"),
         ('": 5', '": "2 mm + min(pi, widht)"', "radius", 'no variable called "widht".'),
-        ('"id": "bracket"', '"id": "body"', "body", "used more than once"),
+        ('"id": "hole"', '"id": "plate"', "plate", "More than one step has this id."),
+        ('"name": "hole"', '"name": "cm"', "variables/cm", "already use this name."),
+        (
+            '"end": "p2"',
+            '"end": "p1"',
+            "shapes/l1",
+            "starts and ends at the same point",
+        ),
+        ('"radius": 3', '"radius": 0', "o1/radius", "has to be more than 0."),
+        ('"radius": 5', '"radius": -5', "item 1/radius", "has to be more than 0."),
+        ('"value": "hole"', '"value": 0', "d3/value", "has to be more than 0."),
+        ('["l1"]', '["p1"]', "c2/items", "needs a line, or a point and a point."),
+        (
+            '"coincident"',
+            '"parallel"',
+            "c1/items",
+            '"parallel" needs a line and a line.',
+        ),
+        ('"diameter"', '"angle"', "d3/items", '"angle" needs a line and a line.'),
         ('"name": "hole"', '"name": "width"', "variables/width", "Two variables"),
     ],
 )
@@ -172,14 +228,107 @@ def test_reports_what_does_not_make_sense(old: str, new: str, where: str, messag
     assert parse(to_text(file))[0] == file  # it can still be saved, to fix later
 
 
-def test_joint_needs_its_parts():
+@pytest.mark.parametrize(
+    ("old", "new", "problem"),
+    [
+        (
+            '["base", "arm"]',
+            '["base", "leg"]',
+            'parts: There is no part "leg". Add it, or pick another.',
+        ),
+        (
+            '["base", "arm"]',
+            '["arm", "arm"]',
+            "parts: A joint needs two different parts.",
+        ),
+        (
+            "[0, 0, 1]",
+            "[0, 0, 0]",
+            "direction: This points nowhere. At least one number can't be 0.",
+        ),
+        ('"min": -45', '"min": 90', "limits: min is more than max. Swap them."),
+        ('"about": "l3"', '"about": "p1"', "about: This has to be a line."),
+    ],
+)
+def test_reports_a_joint_or_symmetry_that_cannot_work(old: str, new: str, problem: str):
     text = (ROOT / "examples" / "swing-arm.ecad.json").read_text(encoding="utf-8")
-    _, problems = parse(text.replace('["base", "arm"]', '["base", "leg"]'))
+    assert old in text
 
-    assert [str(problem) for problem in problems] == [
-        'documents/swing-arm/joints/pivot/parts: There is no part "leg". '
-        "Add it, or pick another."
+    assert [str(p).rsplit("/", 1)[1] for p in parse(text.replace(old, new))[1]] == [
+        problem
     ]
+
+
+def test_outside_edges_and_either_order_fit_a_constraint():
+    text = changed('["p1", "origin"]', '["plate/top", "p1"]').replace(
+        '"l1"]', '"l1", "p1"]'
+    )
+
+    _, problems = parse(text)
+
+    # The edge comes later than this sketch, but it can be tied to. A lone line and a
+    # point have no level between them. A distance between them is fine.
+    assert [p.where.rsplit("steps/outline/")[1] for p in problems] == [
+        "constraints/c1/items/item 1",
+        "constraints/c2/items",
+    ]
+
+
+def test_formulas_can_hold_units_functions_and_powers_of_ten():
+    text = changed('"radius": 5', '"radius": "1e3 mm + 2.5E-1in * sin(30 deg) + pi"')
+
+    assert parse(text)[1] == []
+
+
+def test_big_numbers_are_written_the_same_after_reopening():
+    file = bracket()
+    outline(file).points[2].at = (10**16, 0.1)
+    text = to_text(file)
+
+    assert to_text(parse(text)[0]) == text
+
+
+def test_writers_and_readers_at_once_never_see_a_broken_file(tmp_path: Path):
+    path = tmp_path / "bracket.ecad.json"
+    file = bracket()
+    format.write(file, path)
+
+    def write_or_read(turn: int) -> bool:
+        if turn % 2:
+            format.write(file, path)
+        return read(path)[0] == file
+
+    with ThreadPoolExecutor(4) as pool:
+        assert all(pool.map(write_or_read, range(80)))
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_a_blocked_save_keeps_the_old_file_and_cleans_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = tmp_path / "bracket.ecad.json"
+    path.write_text("old", encoding="utf-8")
+
+    def blocked(*_: object) -> None:
+        raise PermissionError
+
+    monkeypatch.setattr(os, "replace", blocked)
+    with pytest.raises(PermissionError):
+        format.write(bracket(), path)
+
+    assert path.read_text(encoding="utf-8") == "old"
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_a_copy_says_what_it_came_from():
+    path = ROOT / "examples" / "bracket.ecad.json"
+    file = bracket()
+    file.based_on = based_on(path)
+    text = to_text(file)
+
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    assert f'  "based_on": {{ "file": "{path.name}", "sha256": "{digest}" }},\n' in text
+    assert parse(text) == (file, [])
 
 
 def test_upgrades_run_in_order(monkeypatch: pytest.MonkeyPatch):
@@ -199,11 +348,14 @@ def test_new_ids_are_readable_and_never_taken():
     file = bracket()
     steps = file.documents[0].steps
 
-    assert new_id(file, "Mounting Plate (Größe 2)") == "mounting-plate-grosse-2"
-    assert new_id(file, "Plate") == "plate-2"
-    assert new_id(file, "二") == "item"
+    assert new_id(file, "step", "Mounting Plate (Größe 2)") == "mounting-plate-grosse-2"
+    assert new_id(file, "step", "Plate") == "plate-2"
+    assert new_id(file, "joint", "Plate") == "plate"
+    assert new_id(file, "part", "二") == "item"
     del steps[1]  # other steps still mention its faces
-    assert new_id(file, "Body") == "body-2"
+    assert new_id(file, "step", "Plate") == "plate-2"
+    file.documents[0].parts.clear()
+    assert new_id(file, "part", "Plate") == "plate-2"
 
 
 def test_new_item_ids_skip_what_is_still_referred_to():
@@ -213,9 +365,9 @@ def test_new_item_ids_skip_what_is_still_referred_to():
     assert isinstance(hole, Extrude)
 
     assert new_item_id(file, sketch, "l") == "l5"
-    hole.sketch, hole.areas = sketch.id, [["-l5"]]
+    hole.sketch, hole.areas = sketch.id, [Area(around=["-l5"])]
     assert new_item_id(file, sketch, "l") == "l6"
-    del sketch.points[3]  # a line, and the edge body/p4, still mention p4
+    del sketch.points[3]  # a line, and the edge plate/p4, still mention p4
     sketch.shapes.append(Line(id="l6", kind="line", start="p1", end="p5"))
     assert new_item_id(file, sketch, "p") == "p6"
 

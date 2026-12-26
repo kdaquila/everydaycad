@@ -5,24 +5,43 @@ may want only the format. The types in `format_types.py` are generated from
 `schema/ecad.schema.json`.
 """
 
+import hashlib
 import json
 import os
 import re
+import sys
+import time
 import unicodedata
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+from uuid import uuid4
 
 from pydantic import ValidationError
 from pydantic_core import ErrorDetails
 
-from everydaycad.format_types import EcadDocument, EcadFile, Extrude, Sketch
+from everydaycad.format_types import (
+    BasedOn,
+    Chamfer,
+    Constraint,
+    Dimension,
+    EcadDocument,
+    EcadFile,
+    Extrude,
+    Fillet,
+    Joint,
+    Line,
+    Part,
+    Sketch,
+    Step,
+    SymmetryConstraint,
+)
 
 type Json = dict[str, Any]
-type Found = tuple[str, str, str]
+type Kind = Literal["document", "part", "step", "joint"]
 
 # The first entry turns version 1 into version 2, and so on.
 UPGRADES: list[Callable[[Json], Json]] = []
@@ -49,7 +68,7 @@ class FormatError(ValueError):
 
 def read(path: str | Path) -> tuple[EcadFile, list[Problem]]:
     """Open a file. See `parse`."""
-    return parse(Path(path).read_bytes())
+    return parse(_patiently(Path(path).read_bytes))
 
 
 def parse(text: str | bytes) -> tuple[EcadFile, list[Problem]]:
@@ -60,7 +79,11 @@ def parse(text: str | bytes) -> tuple[EcadFile, list[Problem]]:
     """
     try:
         data: object = json.loads(text, object_pairs_hook=_no_repeats)
-    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+    except FormatError:
+        raise
+    except RecursionError as error:
+        raise FormatError(Problem("", "The file is nested too deeply.")) from error
+    except ValueError as error:
         raise FormatError(Problem("", f"This isn't valid JSON: {error}.")) from error
     if not isinstance(data, dict):
         raise FormatError(Problem("", "The file should be a JSON object, {...}."))
@@ -72,16 +95,39 @@ def write(file: EcadFile, path: str | Path) -> None:
     """Save a file, replacing the old one only once the new one is complete."""
     path = Path(path)
     text = to_text(file)
-    partial = path.with_name(path.name + ".partial")
-    partial.write_text(text, encoding="utf-8", newline="\n")
-    os.replace(partial, path)
+    partial = path.with_name(f".{path.name}.{uuid4().hex}.partial")
+    try:
+        with partial.open("x", encoding="utf-8", newline="\n") as out:
+            out.write(text)
+            out.flush()
+            os.fsync(out.fileno())
+        _patiently(lambda: os.replace(partial, path))
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+def _patiently[T](action: Callable[[], T]) -> T:
+    """Windows can refuse for a moment while another program has the file open."""
+    for wait in (0.02, 0.05, 0.1, 0.2, 0.5):
+        try:
+            return action()
+        except PermissionError:
+            time.sleep(wait)
+    return action()
+
+
+def based_on(path: str | Path) -> BasedOn:
+    """The `based_on` entry for a copy of this file."""
+    path = Path(path)
+    data = _patiently(path.read_bytes)
+    return BasedOn(file=path.name, sha256=hashlib.sha256(data).hexdigest())
 
 
 def to_text(file: EcadFile) -> str:
     """The one way to write this data. Anything left at its default is left out."""
-    data = file.model_dump(exclude_defaults=True, warnings=False)
-    _fit_schema(data)
-    return _layout(data) + "\n"
+    # Checked first, which also turns every size into the number it is read back as.
+    file = _fit_schema(file.model_dump(exclude_defaults=True, warnings=False))
+    return _layout(file.model_dump(exclude_defaults=True)) + "\n"
 
 
 def upgrade(data: Json) -> Json:
@@ -115,38 +161,60 @@ def _no_repeats(pairs: list[tuple[str, Any]]) -> Json:
 
 def _fit_schema(data: Json) -> EcadFile:
     try:
-        text = json.dumps(data, allow_nan=False)
-    except ValueError as error:
-        message = "A number is infinite, or isn't a number."
-        raise FormatError(Problem("", message)) from error
+        unusable = list(_unusable(data))
+        text = "" if unusable else json.dumps(data)
+    except RecursionError as error:
+        raise FormatError(Problem("", "The file is nested too deeply.")) from error
+    if unusable:
+        raise FormatError(*unusable)
     try:
         # Strict, so "10" isn't taken as 10. Only JSON input lets a list be a tuple.
         return EcadFile.model_validate_json(text, strict=True)
     except ValidationError as error:
         found: dict[str, list[str]] = {}
         for detail in error.errors():
-            missing = detail["type"] == "missing"
-            where = _path(data, detail["loc"], missing)
-            found.setdefault(where, []).append(_plain(detail))
+            found.setdefault(_path(data, detail), []).append(_plain(detail))
         raise FormatError(
             *(Problem(where, f"{', or '.join(m)}.") for where, m in found.items())
         ) from error
 
 
-def _path(data: object, loc: tuple[int | str, ...], missing: bool) -> str:
+def _unusable(data: Json) -> Iterator[Problem]:
+    """Values that pydantic lets through, but the schema or JSON doesn't."""
+    for where, _, value in _values(data):
+        if value is None:
+            yield Problem(where, "can't be null. Give it a value, or leave it out.")
+        elif isinstance(value, int | float) and not abs(value) <= sys.float_info.max:
+            yield Problem(where, "is too big, or isn't a number.")
+
+
+def _path(data: object, detail: ErrorDetails) -> str:
     """Follow pydantic's location through the data, using ids in place of numbers.
 
     It also contains names of types, which lead nowhere in the data and are skipped.
+    A "kind" is one of those, and can look like a field: an extent has the kind
+    "distance" and a distance.
     """
+    loc = detail["loc"]
+    ends_in_field = detail["type"] in {"missing", "extra_forbidden"}
     path: list[str] = []
-    for key in loc:
+    kind_seen = False
+    for key in loc[:-1] if ends_in_field else loc:
+        if isinstance(data, dict) and key == data.get("kind") and not kind_seen:
+            kind_seen = True
+            continue
         if isinstance(data, dict) and key in data:
             data = data[key]
             path.append(str(key))
-        elif isinstance(data, (list, tuple)) and isinstance(key, int):
+        elif isinstance(data, list) and isinstance(key, int):
             data = data[key]
             path.append(_label(data, key))
-    return "/".join([*path, str(loc[-1])] if missing else path)
+        else:
+            continue
+        kind_seen = False
+    if ends_in_field:
+        path.append(_label(None, loc[-1]) if isinstance(loc[-1], int) else loc[-1])
+    return "/".join(path)
 
 
 def _plain(detail: ErrorDetails) -> str:
@@ -160,6 +228,10 @@ def _plain(detail: ErrorDetails) -> str:
         case "union_tag_invalid":
             context = detail.get("ctx", {})
             return f'"{context["tag"]}" should be one of {context["expected_tags"]}'
+        case "json_invalid" if "recursion" in detail["msg"]:
+            return "The file is nested too deeply"
+        case "string_pattern_mismatch" if detail["loc"][0] == "based_on":
+            return "should be a file name with no folder, or a SHA-256 in small letters"
         case "string_pattern_mismatch":
             return (
                 f'"{detail["input"]}" isn\'t written the right way. Ids look like '
@@ -167,7 +239,8 @@ def _plain(detail: ErrorDetails) -> str:
                 '"plate/top", and variables like "wall_width"'
             )
         case _:
-            return detail["msg"].replace("Input should", "should")
+            message = detail["msg"].replace(" after validation", "")
+            return re.sub("^(Input|List|Tuple|String) should", "should", message)
 
 
 # Checking the meaning, and making ids. Both go by field name, so a new kind of step
@@ -175,32 +248,57 @@ def _plain(detail: ErrorDetails) -> str:
 
 SIZES = {"value", "distance", "radius", "min", "max", "at"}
 GEOMETRY = {"on", "face", "edges", "items", "about"}
-IDS = {"id", "part", "parts", "sketch"}
+
+UNITS = {"mm", "cm", "m", "in", "deg"}
+FUNCTIONS = {"sqrt", "abs", "round", "floor", "ceil", "min", "max", "sin", "cos", "tan"}
+RESERVED = UNITS | FUNCTIONS | {"pi"}
 
 # In a face or edge name, whatever stands right before a slash is a step id.
 STEP_IN_NAME = re.compile(r"(?<![a-z0-9/-])([a-z0-9-]+)/")
 ITEM_IN_NAME = re.compile(r"(?<![a-z0-9])[a-z]+[0-9]+(?![a-z0-9])")
 # A number with its unit is matched first, so that the unit isn't taken for a variable.
 FORMULA_PART = re.compile(
-    r"(?:\d+\.?\d*|\.\d+)(?:\s*(?:mm|cm|m|in|deg)\b)?|([A-Za-z_]\w*)\b(?!\s*\()"
+    r"(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?"
+    rf"(?:\s*(?:{'|'.join(UNITS)})\b)?|([A-Za-z_]\w*)\b(?!\s*\()"
 )
+
+# What a constraint or dimension can hold, by the first letters below. Order only
+# matters for a midpoint.
+LETTERS = {"point": "p", "line": "l", "arc": "a", "circle": "c", "curve": "s"}
+NAMES = {letter: f"a {name}" for name, letter in LETTERS.items()} | {"a": "an arc"}
+FITS = {
+    "horizontal": "l pp",
+    "vertical": "l pp",
+    "coincident": "pp pl pa pc ps ll",
+    "midpoint": "pl",
+    "tangent": "la lc ls aa ac as cc cs ss",
+    "equal": "ll aa ac cc",
+    "parallel": "ll",
+    "perpendicular": "ll",
+    "symmetric": "pp ll aa cc ss",
+    "distance": "l pp pl ll",
+    "radius": "a c",
+    "diameter": "a c pl ll",
+    "angle": "ll",
+}
 
 
 def check(file: EcadFile) -> list[Problem]:
-    """Find ids used twice, and references to things that aren't there (yet)."""
+    """Find what fits the schema but doesn't make sense, such as a missing sketch."""
     variables = [variable.name for variable in file.variables]
-    ids = [
-        item.id
-        for document in file.documents
-        for item in (document, *document.parts, *document.steps, *document.joints)
-    ]
     problems = [
-        Problem(id, "This id is used more than once. Give each thing its own.")
-        for id in _repeated(ids)
+        Problem(id, f"More than one {kind} has this id. Give each its own.")
+        for kind in ("document", "part", "step", "joint")
+        for id in _repeated(thing.id for thing in _things(file, kind))
     ]
     problems += [
         Problem(f"variables/{name}", "Two variables have this name. Rename one.")
         for name in _repeated(variables)
+    ]
+    problems += [
+        Problem(f"variables/{name}", "Formulas already use this name. Pick another.")
+        for name in variables
+        if name in RESERVED
     ]
     problems += [
         Problem(where, f'There is no variable called "{name}". Add it, or change this.')
@@ -214,6 +312,25 @@ def check(file: EcadFile) -> list[Problem]:
     return problems
 
 
+def _things(file: EcadFile, kind: Kind) -> Iterator[EcadDocument | Part | Step | Joint]:
+    for document in file.documents:
+        match kind:
+            case "document":
+                yield document
+            case "part":
+                yield from document.parts
+            case "step":
+                yield from document.steps
+            case "joint":
+                yield from document.joints
+
+
+def _steps_used(key: str, text: str) -> list[str]:
+    if key == "sketch":
+        return [text]
+    return STEP_IN_NAME.findall(text) if key in GEOMETRY else []
+
+
 def _check_document(document: EcadDocument) -> Iterator[Problem]:
     path = f"documents/{document.id}"
     parts = {part.id for part in document.parts}
@@ -224,13 +341,7 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
     for step in document.steps:
         here = f"{path}/steps/{step.id}"
         for where, key, text in _strings(step.model_dump(), here):
-            if key == "sketch":
-                used = [text]
-            elif key in GEOMETRY:
-                used = STEP_IN_NAME.findall(text)
-            else:
-                continue
-            for id in used:
+            for id in _steps_used(key, text):
                 if id not in steps:
                     yield Problem(where, f'There is no step "{id}". Pick another.')
                 elif id not in earlier:
@@ -256,23 +367,53 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
             sketch = steps.get(step.sketch)
             if isinstance(sketch, Sketch):
                 shapes = {shape.id for shape in sketch.shapes}
-                for shape in {s.removeprefix("-") for a in step.areas or [] for s in a}:
+                for shape in {
+                    name.removeprefix("-")
+                    for area in step.areas or []
+                    for name in area.around
+                }:
                     if shape not in shapes:
                         message = f'Sketch "{sketch.id}" has no shape "{shape}".'
                         yield Problem(f"{here}/areas", message)
             elif sketch:
                 yield Problem(f"{here}/sketch", f'"{sketch.id}" isn\'t a sketch.')
+        elif isinstance(step, Fillet):
+            for number, group in enumerate(step.groups, 1):
+                yield from _above_zero(
+                    group.radius, f"{here}/groups/item {number}/radius"
+                )
+        elif isinstance(step, Chamfer):
+            for number, group in enumerate(step.groups, 1):
+                yield from _above_zero(
+                    group.distance, f"{here}/groups/item {number}/distance"
+                )
 
     for joint in document.joints:
+        here = f"{path}/joints/{joint.id}"
         for part in joint.parts:
             if part not in parts:
                 message = f'There is no part "{part}". Add it, or pick another.'
-                yield Problem(f"{path}/joints/{joint.id}/parts", message)
+                yield Problem(f"{here}/parts", message)
+        if joint.parts[0] == joint.parts[1]:
+            yield Problem(f"{here}/parts", "A joint needs two different parts.")
+        if not any(joint.direction):
+            message = "This points nowhere. At least one number can't be 0."
+            yield Problem(f"{here}/direction", message)
+        if joint.limits:
+            low, high = joint.limits.min, joint.limits.max
+            if not isinstance(low, str) and not isinstance(high, str) and low > high:
+                yield Problem(f"{here}/limits", "min is more than max. Swap them.")
+
+
+def _above_zero(size: float | str, where: str) -> Iterator[Problem]:
+    if not isinstance(size, str) and size <= 0:
+        yield Problem(where, "This has to be more than 0.")
 
 
 def _check_sketch(sketch: Sketch, path: str) -> Iterator[Problem]:
+    kinds = {"origin": "p"} | {point.id: "p" for point in sketch.points}
+    kinds |= {shape.id: LETTERS[shape.kind] for shape in sketch.shapes}
     points = {point.id for point in sketch.points}
-    drawn = points | {shape.id for shape in sketch.shapes}
     items = [*sketch.points, *sketch.shapes, *sketch.constraints, *sketch.dimensions]
     for id in _repeated(item.id for item in items):
         message = "This id is used more than once in the sketch. Give each its own."
@@ -280,28 +421,59 @@ def _check_sketch(sketch: Sketch, path: str) -> Iterator[Problem]:
     for where, key, text in _strings(sketch.model_dump(), path):
         if key in {"start", "end", "center"} and text not in points:
             yield Problem(where, f'There is no point "{text}" in this sketch.')
-        elif (
-            key in {"items", "about"}
-            and "/" not in text
-            and text not in drawn | {"origin"}
-        ):
+        elif key in {"items", "about"} and "/" not in text and text not in kinds:
             yield Problem(where, f'There is no point or shape "{text}" in this sketch.')
 
+    for shape in sketch.shapes:
+        here = f"{path}/shapes/{shape.id}"
+        if isinstance(shape, Line) and shape.start == shape.end:
+            yield Problem(here, "This line starts and ends at the same point.")
+        elif shape.kind == "circle":
+            yield from _above_zero(shape.radius, f"{here}/radius")
+    for constraint in sketch.constraints:
+        yield from _check_items(constraint, kinds, f"{path}/constraints")
+    for dimension in sketch.dimensions:
+        yield from _check_items(dimension, kinds, f"{path}/dimensions")
+        if dimension.kind in {"radius", "diameter"}:
+            where = f"{path}/dimensions/{dimension.id}/value"
+            yield from _above_zero(dimension.value, where)
 
-def new_id(file: EcadFile, name: str) -> str:
-    """Make a permanent id from a name, for a document, part, step or joint."""
+
+def _check_items(
+    rule: Constraint | Dimension, kinds: dict[str, str], path: str
+) -> Iterator[Problem]:
+    """Something outside the sketch, or missing from it, is taken to fit."""
+    here = f"{path}/{rule.id}"
+    found = [kinds.get(item, "") for item in rule.items]
+    options = FITS[rule.kind].split()
+    orders = [found] if rule.kind == "midpoint" else [found, found[::-1]]
+    if not any(_fits(order, option) for order in orders for option in options):
+        wanted = ", or ".join(" and ".join(NAMES[x] for x in o) for o in options)
+        yield Problem(f"{here}/items", f'"{rule.kind}" needs {wanted}.')
+    if isinstance(rule, SymmetryConstraint) and kinds.get(rule.about, "l") != "l":
+        yield Problem(f"{here}/about", "This has to be a line.")
+
+
+def _fits(found: Sequence[str], option: str) -> bool:
+    return len(found) == len(option) and all(
+        letter in {"", wanted} for letter, wanted in zip(found, option, strict=True)
+    )
+
+
+def new_id(file: EcadFile, kind: Kind, name: str) -> str:
+    """Make a permanent id from a name, for a new document, part, step or joint."""
     plain = (
         unicodedata.normalize("NFKD", name.casefold())
         .encode("ascii", "ignore")
         .decode()
     )
     slug = "-".join(re.findall("[a-z0-9]+", plain)) or "item"
-    taken: set[str] = set()
+    taken = {thing.id for thing in _things(file, kind)}
     for _, key, text in _strings(file.model_dump()):
-        if key in IDS:
+        if kind == "part" and key in {"part", "parts"}:
             taken.add(text)
-        elif key in GEOMETRY:
-            taken.update(STEP_IN_NAME.findall(text))
+        elif kind == "step":
+            taken.update(_steps_used(key, text))
     names = (slug if n == 1 else f"{slug}-{n}" for n in count(1))
     return next(id for id in names if id not in taken)
 
@@ -317,7 +489,7 @@ def new_item_id(file: EcadFile, sketch: Sketch, prefix: str) -> str:
         for step in document.steps:
             for _, key, text in _strings(step.model_dump()):
                 if (key in GEOMETRY and "/" in text) or (
-                    key == "areas"
+                    key == "around"
                     and isinstance(step, Extrude)
                     and step.sketch == sketch.id
                 ):
@@ -325,15 +497,23 @@ def new_item_id(file: EcadFile, sketch: Sketch, prefix: str) -> str:
     return next(id for n in count(1) if (id := f"{prefix}{n}") not in taken)
 
 
-def _strings(value: object, path: str = "", key: str = "") -> Iterator[Found]:
-    """Every piece of text, with its path and the name of the field it is in."""
+def _strings(value: object, path: str = "") -> Iterator[tuple[str, str, str]]:
+    for where, key, inner in _values(value, path):
+        if isinstance(inner, str):
+            yield where, key, inner
+
+
+def _values(
+    value: object, path: str = "", key: str = ""
+) -> Iterator[tuple[str, str, object]]:
+    """Every single value, with its path and the name of the field it is in."""
     if isinstance(value, dict):
         for name, inner in value.items():
-            yield from _strings(inner, f"{path}/{name}".lstrip("/"), name)
+            yield from _values(inner, f"{path}/{name}".lstrip("/"), name)
     elif isinstance(value, (list, tuple)):
         for index, inner in enumerate(value):
-            yield from _strings(inner, f"{path}/{_label(inner, index)}", key)
-    elif isinstance(value, str):
+            yield from _values(inner, f"{path}/{_label(inner, index)}", key)
+    else:
         yield path, key, value
 
 

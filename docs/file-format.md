@@ -37,8 +37,8 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
           ]
         },
         {
-          "id": "body",
-          "name": "Body",
+          "id": "disc",
+          "name": "Disc",
           "kind": "extrude",
           "note": "Thin enough to stack.",
           "part": "disc",
@@ -54,9 +54,13 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
 ```
 
 - **Sizes** are in millimetres and angles in degrees. Each is a number, or a formula in text.
-- **Ids never change**, even when the name does. Ids of documents, parts, steps and joints are unique in the file. Ids inside a sketch are unique in that sketch.
-- **Faces and edges** are named after the step that made them, such as `body/top`.
+- **Ids never change**, even when the name does. No two parts in the file share an id, and the same goes for documents, steps and joints. A part and the step that makes it can. Ids inside a sketch are unique in that sketch.
+- **Faces and edges** are named after the step that made them, such as `disc/top`.
 - **Steps run in order**, and can only use what comes before them.
+- **Areas**, when an extrude takes only some of a sketch, are named by the shapes around them.
+- **A copy can say what it came from**, in `based_on`: the name of the other file and the SHA-256 of its bytes. `based_on(path)` in `everydaycad.format` makes the entry.
+
+Which way each sketch plane faces, and where its 0, 0 is, is written under `on` in the schema.
 
 ## Reading and writing
 

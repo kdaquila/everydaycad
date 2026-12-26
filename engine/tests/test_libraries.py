@@ -1,7 +1,7 @@
 """The two CAD libraries install and give right answers."""
 
 import pytest
-from build123d import Box
+from build123d import Box, Plane
 from planegcs import Sketch, SolveStatus
 
 
@@ -11,6 +11,19 @@ def test_build123d_makes_a_box():
     assert box.is_valid
     assert box.volume == pytest.approx(60 * 40 * 8)
     assert len(box.faces()) == 6
+
+
+def test_build123d_planes_face_the_way_the_file_format_says():
+    facing_x_y = {
+        name: [tuple(way) for way in (plane.z_dir, plane.x_dir, plane.y_dir)]
+        for name, plane in {"XY": Plane.XY, "XZ": Plane.XZ, "YZ": Plane.YZ}.items()
+    }
+
+    assert facing_x_y == {
+        "XY": [(0, 0, 1), (1, 0, 0), (0, 1, 0)],
+        "XZ": [(0, -1, 0), (1, 0, 0), (0, 0, 1)],
+        "YZ": [(1, 0, 0), (0, 1, 0), (0, 0, 1)],
+    }
 
 
 def test_planegcs_solves_a_line():

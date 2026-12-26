@@ -43,8 +43,8 @@
           ]
         },
         {
-          "id": "base-plate",
-          "name": "Base plate",
+          "id": "base",
+          "name": "Base",
           "kind": "extrude",
           "part": "base",
           "operation": "new",
@@ -56,15 +56,16 @@
           "name": "Base corner",
           "kind": "chamfer",
           "part": "base",
-          "edges": ["base-plate/p1"],
-          "distance": 3
+          "groups": [
+            { "edges": ["base/p1"], "distance": 3 }
+          ]
         },
         {
           "id": "arm-outline",
           "name": "Arm outline",
           "kind": "sketch",
           "part": "arm",
-          "on": "base-plate/top",
+          "on": "base/top",
           "points": [
             { "id": "p1", "at": [20, 15] },
             { "id": "p2", "at": [20, 21] },
@@ -94,8 +95,8 @@
           ]
         },
         {
-          "id": "arm-body",
-          "name": "Arm body",
+          "id": "arm",
+          "name": "Arm",
           "kind": "extrude",
           "part": "arm",
           "operation": "new",

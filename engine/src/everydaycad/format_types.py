@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 type Id = Annotated[str, Field(pattern="^[a-z0-9]+(-[a-z0-9]+)*$")]
 """
-A permanent id, made from the name when the thing is created. Renaming never changes it. Unique in the file.
+A permanent id, made from the name when the thing is created. Renaming never changes it. No two documents, parts, steps or joints in the file share one, but a part and a step can.
 """
 
 
@@ -41,6 +41,24 @@ type Size = float | Size1
 """
 A number, or a formula in text such as "width / 2". Millimetres for lengths, degrees for angles.
 """
+
+
+class BasedOn(BaseModel):
+    """
+    The file this one was copied from.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    file: Annotated[str, Field(pattern="^[^/\\\\]+$")]
+    """
+    Its name, without the folder.
+    """
+    sha256: Annotated[str, Field(pattern="^[0-9a-f]{64}$")]
+    """
+    The SHA-256 of its bytes.
+    """
 
 
 class Variable(BaseModel):
@@ -205,13 +223,33 @@ class Dimension(BaseModel):
     value: Size
 
 
-type AreaItem = Annotated[str, Field(pattern="^-?[a-z]+[0-9]+$")]
+type AroundItem = Annotated[str, Field(pattern="^-?[a-z]+[0-9]+$")]
 
 
-type Area = Annotated[list[AreaItem], Field(min_length=1)]
-"""
-One area of a sketch: the shapes around its outside. The area is on the left of each, going from start to end, or inside a circle. A minus sign means the other side.
-"""
+class Area(BaseModel):
+    """
+    One area of a sketch, named by what surrounds it.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    around: Annotated[list[AroundItem], Field(min_length=1)]
+    """
+    The shapes around its outside. The area is on the left of each, going from start to end, or inside a circle. A minus sign means the other side. In order, walking round with the area on the left, starting from the shape that comes first in the sketch.
+    """
+
+
+class FilletGroup(BaseModel):
+    """
+    Edges rounded by the same radius.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    edges: Annotated[list[GeometryName], Field(min_length=1)]
+    radius: Size
 
 
 class DistanceExtent(BaseModel):
@@ -262,13 +300,24 @@ class Fillet(BaseModel):
     kind: Literal["fillet"]
     note: str | None = None
     part: Id
+    groups: Annotated[list[FilletGroup], Field(min_length=1)]
+
+
+class ChamferGroup(BaseModel):
+    """
+    Edges bevelled by the same distance.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     edges: Annotated[list[GeometryName], Field(min_length=1)]
-    radius: Size
+    distance: Size
 
 
 class Chamfer(BaseModel):
     """
-    Bevels edges, by the same distance on both sides.
+    Bevels edges, by the same distance on both sides of each.
     """
 
     model_config = ConfigDict(
@@ -279,8 +328,7 @@ class Chamfer(BaseModel):
     kind: Literal["chamfer"]
     note: str | None = None
     part: Id
-    edges: Annotated[list[GeometryName], Field(min_length=1)]
-    distance: Size
+    groups: Annotated[list[ChamferGroup], Field(min_length=1)]
 
 
 class Limits(BaseModel):
@@ -346,7 +394,7 @@ class Revolute(BaseModel):
     """
     direction: tuple[float, float, float]
     """
-    Which way the line points. Its length doesn't matter.
+    Which way the line points. Its length doesn't matter, but it can't be zero.
     """
     limits: Limits | None = None
 
@@ -366,7 +414,7 @@ class Sketch(BaseModel):
     part: Id | None = None
     on: Literal["XY", "XZ", "YZ"] | GeometryName
     """
-    A plane through the origin, or a flat face.
+    The plane the sketch lies in. XY faces +Z, with x along +X and y along +Y. XZ faces -Y, with x along +X and y along +Z. YZ faces +X, with x along +Y and y along +Z. Their 0, 0 is the document's origin. On a flat face, the sketch faces out of the solid. Its x direction is world Z crossed with the facing direction, or +X when the face points straight up or down. Its y direction is the facing direction crossed with x. Its 0, 0 is the document's origin moved straight onto the plane of the face.
     """
     points: list[Point]
     shapes: list[Shape]
@@ -436,5 +484,6 @@ class EcadFile(BaseModel):
         extra="forbid",
     )
     version: Literal[1]
+    based_on: BasedOn | None = None
     variables: list[Variable]
     documents: list[EcadDocument]

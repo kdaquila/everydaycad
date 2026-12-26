@@ -10,7 +10,7 @@
  */
 export type Size = number | string;
 /**
- * A permanent id, made from the name when the thing is created. Renaming never changes it. Unique in the file.
+ * A permanent id, made from the name when the thing is created. Renaming never changes it. No two documents, parts, steps or joints in the file share one, but a part and a step can.
  */
 export type Id = string;
 export type Step = Sketch | Extrude | Fillet | Chamfer;
@@ -36,12 +36,6 @@ export type Constraint = LevelConstraint | PairConstraint | SymmetryConstraint;
  */
 export type SketchReference = string;
 /**
- * One area of a sketch: the shapes around its outside. The area is on the left of each, going from start to end, or inside a circle. A minus sign means the other side.
- *
- * @minItems 1
- */
-export type Area = [string, ...string[]];
-/**
  * How far an extrude goes.
  */
 export type Extent = DistanceExtent | FaceExtent | OpenExtent;
@@ -51,8 +45,22 @@ export type Extent = DistanceExtent | FaceExtent | OpenExtent;
  */
 export interface EcadFile {
   version: 1;
+  based_on?: BasedOn;
   variables: Variable[];
   documents: EcadDocument[];
+}
+/**
+ * The file this one was copied from.
+ */
+export interface BasedOn {
+  /**
+   * Its name, without the folder.
+   */
+  file: string;
+  /**
+   * The SHA-256 of its bytes.
+   */
+  sha256: string;
 }
 /**
  * A named size that formulas anywhere in the file can use.
@@ -92,7 +100,7 @@ export interface Sketch {
   note?: string;
   part?: Id;
   /**
-   * A plane through the origin, or a flat face.
+   * The plane the sketch lies in. XY faces +Z, with x along +X and y along +Y. XZ faces -Y, with x along +X and y along +Z. YZ faces +X, with x along +Y and y along +Z. Their 0, 0 is the document's origin. On a flat face, the sketch faces out of the solid. Its x direction is world Z crossed with the facing direction, or +X when the face points straight up or down. Its y direction is the facing direction crossed with x. Its 0, 0 is the document's origin moved straight onto the plane of the face.
    */
   on: "XY" | "XZ" | "YZ" | GeometryName;
   points: Point[];
@@ -243,6 +251,17 @@ export interface Extrude {
   reverse?: boolean;
 }
 /**
+ * One area of a sketch, named by what surrounds it.
+ */
+export interface Area {
+  /**
+   * The shapes around its outside. The area is on the left of each, going from start to end, or inside a circle. A minus sign means the other side. In order, walking round with the area on the left, starting from the shape that comes first in the sketch.
+   *
+   * @minItems 1
+   */
+  around: [string, ...string[]];
+}
+/**
  * By a distance.
  */
 export interface DistanceExtent {
@@ -274,11 +293,20 @@ export interface Fillet {
   /**
    * @minItems 1
    */
+  groups: [FilletGroup, ...FilletGroup[]];
+}
+/**
+ * Edges rounded by the same radius.
+ */
+export interface FilletGroup {
+  /**
+   * @minItems 1
+   */
   edges: [GeometryName, ...GeometryName[]];
   radius: Size;
 }
 /**
- * Bevels edges, by the same distance on both sides.
+ * Bevels edges, by the same distance on both sides of each.
  */
 export interface Chamfer {
   id: Id;
@@ -286,6 +314,15 @@ export interface Chamfer {
   kind: "chamfer";
   note?: string;
   part: Id;
+  /**
+   * @minItems 1
+   */
+  groups: [ChamferGroup, ...ChamferGroup[]];
+}
+/**
+ * Edges bevelled by the same distance.
+ */
+export interface ChamferGroup {
   /**
    * @minItems 1
    */
@@ -313,7 +350,7 @@ export interface Revolute {
    */
   at: [Size, Size, Size];
   /**
-   * Which way the line points. Its length doesn't matter.
+   * Which way the line points. Its length doesn't matter, but it can't be zero.
    *
    * @minItems 3
    * @maxItems 3

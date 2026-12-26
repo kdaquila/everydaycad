@@ -43,8 +43,8 @@
           ]
         },
         {
-          "id": "body",
-          "name": "Body",
+          "id": "plate",
+          "name": "Plate",
           "kind": "extrude",
           "part": "plate",
           "operation": "new",
@@ -56,7 +56,7 @@
           "name": "Hole outline",
           "kind": "sketch",
           "part": "plate",
-          "on": "body/top",
+          "on": "plate/top",
           "points": [
             { "id": "p1", "at": [30, 20] }
           ],
@@ -78,7 +78,9 @@
           "part": "plate",
           "operation": "cut",
           "sketch": "hole-outline",
-          "areas": [["o1"]],
+          "areas": [
+            { "around": ["o1"] }
+          ],
           "extent": { "kind": "all" },
           "reverse": true
         },
@@ -87,8 +89,10 @@
           "name": "Round corners",
           "kind": "fillet",
           "part": "plate",
-          "edges": ["body/p1", "body/p2", "body/p3", "body/p4"],
-          "radius": 5
+          "groups": [
+            { "edges": ["plate/p1", "plate/p2"], "radius": 5 },
+            { "edges": ["plate/p3", "plate/p4"], "radius": 10 }
+          ]
         }
       ],
       "joints": []
