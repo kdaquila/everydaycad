@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import type { EcadFile, Variable } from "@/format";
+import { isSame } from "@/isSame";
 import { useServer } from "@/server/store";
 
 import * as edits from "./edits";
@@ -10,16 +11,17 @@ import * as edits from "./edits";
  * which saves it. This adds which document is shown, and the versions to undo and redo.
  */
 
-/** A version of the whole file, and the document that was shown. */
-interface Version {
+/** One change: the whole file on the other side of it, and the document shown before and after. */
+interface Step {
   file: EcadFile;
-  currentId: string;
+  from: string;
+  to: string;
 }
 
 interface FileState {
   currentId: string;
-  past: Version[];
-  future: Version[];
+  past: Step[];
+  future: Step[];
 }
 
 export const useFile = create<FileState>(() => ({ currentId: "", past: [], future: [] }));
@@ -33,7 +35,20 @@ export const shortName = (name: string) => name.replace(/\.ecad\.json$/, "");
 
 // Undo and redo
 
-/** Whatever replaced the file from outside is one more version, so undo brings back the one before. */
+/** Versions made here share most of their parts, but those from outside are whole copies. */
+const MOST_FROM_OUTSIDE = 50;
+const fromOutside = new WeakSet<EcadFile>();
+
+/** Drops the oldest versions of other programs, and never one that was made here. */
+function trim(past: Step[]) {
+  let extra = past.filter(({ file }) => fromOutside.has(file)).length - MOST_FROM_OUTSIDE;
+  return past.filter(({ file }) => !fromOutside.has(file) || extra-- <= 0);
+}
+
+/** True while a change made here is on its way to `useServer`. */
+let isOurs = false;
+
+/** Whatever replaced the file from outside is one more step, so undo brings back the version before. */
 useServer.subscribe((now, before) => {
   if (!now.file || now.file === before.file) return;
   if (!before.file || now.name !== before.name) {
@@ -41,26 +56,39 @@ useServer.subscribe((now, before) => {
     return;
   }
   keepRowKeys(before.file, now.file);
+  if (isOurs) return;
+  fromOutside.add(now.file);
   const { currentId, past, future } = get();
-  const last = { file: before.file, currentId };
-  // Nobody here chose to give up what could be redone, so that stays in the history too.
-  const undone = future.length ? [last, ...future] : [];
-  set({ past: [...past, ...undone, last], future: [] });
+  const here = { from: currentId, to: currentId };
+  // Nobody here chose to give up what could be redone. So the history goes there and back.
+  const steps: Step[] = [];
+  let file = before.file;
+  for (const step of future) {
+    steps.push({ ...step, file });
+    file = step.file;
+  }
+  if (future.length) steps.push({ ...here, file });
+  set({ past: trim([...past, ...steps, { ...here, file: before.file }]), future: [] });
 });
 
 /** Show a version, and save it. */
-function show({ file, currentId }: Version, past: Version[], future: Version[]) {
-  useServer.getState().change(file);
-  set({ currentId, past, future });
+function show(file: EcadFile, state: FileState) {
+  const { change: save, dismissNotice } = useServer.getState();
+  isOurs = true;
+  save(file);
+  isOurs = false;
+  set(state);
+  // By now it is old news that another program's version is showing.
+  if (useServer.getState().notice?.kind === "replaced") dismissNotice();
 }
 
 /** Every change made here goes through this, so every change is saved and can be undone. */
 function change(edit: (file: EcadFile) => EcadFile, currentId = get().currentId) {
   const file = openFile();
   const next = file && edit(file);
-  if (!next || next === file) return;
-  const { past, currentId: before } = get();
-  show({ file: next, currentId }, [...past, { file, currentId: before }], []);
+  if (!next || isSame(next, file)) return;
+  const { past, currentId: from } = get();
+  show(next, { currentId, past: [...past, { file, from, to: currentId }], future: [] });
 }
 
 export const canUndo = () => get().past.length > 0;
@@ -68,24 +96,22 @@ export const canRedo = () => get().future.length > 0;
 
 export function undo() {
   const file = openFile();
-  const { currentId, past, future } = get();
-  const last = past.at(-1);
-  if (file && last) show(last, past.slice(0, -1), [{ file, currentId }, ...future]);
-  forgetReplaced();
+  const { past, future } = get();
+  const step = past.at(-1);
+  if (!file || !step) return;
+  show(step.file, {
+    currentId: step.from,
+    past: past.slice(0, -1),
+    future: [{ ...step, file }, ...future],
+  });
 }
 
 export function redo() {
   const file = openFile();
-  const { currentId, past, future } = get();
-  const [next, ...rest] = future;
-  if (file && next) show(next, [...past, { file, currentId }], rest);
-  forgetReplaced();
-}
-
-/** The news that another program's version is showing is old once you go to another version. */
-function forgetReplaced() {
-  const { notice, dismissNotice } = useServer.getState();
-  if (notice?.kind === "replaced") dismissNotice();
+  const { past, future } = get();
+  const [step, ...rest] = future;
+  if (!file || !step) return;
+  show(step.file, { currentId: step.to, past: [...past, { ...step, file }], future: rest });
 }
 
 // Files
@@ -96,7 +122,9 @@ export function fileNameProblem(typed: string) {
   if (!name) return "Type a name.";
   if (/[<>:"/\\|?*]/.test(name)) return 'Leave out < > : " / \\ | ? and *.';
   if (name.startsWith(".")) return "Don't start with a dot.";
-  const taken = useServer.getState().files.map((file) => file.toLowerCase());
+  // The open file may have been deleted, but it still has its name.
+  const { files, name: open } = useServer.getState();
+  const taken = [...(files ?? []), open ?? ""].map((file) => file.toLowerCase());
   if (taken.includes(`${shortName(name)}${ENDING}`.toLowerCase()))
     return "There's already a file with this name.";
   return undefined;
@@ -202,6 +230,12 @@ function keepRowKeys(before: EcadFile, after: EcadFile) {
     keys.delete(variable.name);
     if (key && !rowKeys.has(variable)) rowKeys.set(variable, key);
   }
+  // What is left was renamed, if something new is in the same place.
+  before.variables.forEach(({ name }, index) => {
+    const key = keys.get(name);
+    const renamed = after.variables[index];
+    if (key && renamed && !rowKeys.has(renamed)) rowKeys.set(renamed, key);
+  });
 }
 
 export const addVariable = (variable: Variable) =>
@@ -210,10 +244,14 @@ export const addVariable = (variable: Variable) =>
 export const changeVariable = (variable: Variable, next: Partial<Variable>) =>
   change((file) => {
     const changed = edits.changeVariable(file, variable, next);
-    const now = changed.variables[file.variables.indexOf(variable)];
+    const now = changed.variables[edits.indexOfVariable(file.variables, variable)];
     if (now) rowKeys.set(now, rowKey(variable));
     return changed;
   });
 
-export const deleteVariable = (variable: Variable) =>
+/** Gives back how many sizes still need it. */
+export function deleteVariable(variable: Variable) {
   change((file) => edits.removeVariable(file, variable));
+  const file = openFile();
+  return file ? edits.countMissing(file, variable.name) : 0;
+}

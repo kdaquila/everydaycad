@@ -27,8 +27,10 @@ const setChoosing = (choosingDocument: boolean) =>
   useWindow.setState({ choosingDocument, renamingId: undefined });
 
 function RenameField({ document }: { document: EcadDocument }) {
+  // Another program can rename it meanwhile. Only typing something else overrules that.
+  const [start] = useState(document.name);
   const keep = (typed: string) => {
-    renameDocument(document.id, typed);
+    if (typed !== start) renameDocument(document.id, typed);
     useWindow.setState({ renamingId: undefined });
   };
   const input = useRef<HTMLInputElement>(null);
@@ -40,7 +42,7 @@ function RenameField({ document }: { document: EcadDocument }) {
     <Input
       ref={input}
       aria-label={`New name for ${document.name}`}
-      defaultValue={document.name}
+      defaultValue={start}
       onBlur={(event) => keep(event.target.value)}
       onKeyDown={(event) => {
         if (event.key !== "Enter" && event.key !== "Escape") return;

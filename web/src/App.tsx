@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 
-import { onAction, onClick, onKeyDown } from "@/commands/shortcuts";
+import { finishField, hasUnusableText, onAction, onClick, onKeyDown } from "@/commands/shortcuts";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useServer } from "@/server/store";
@@ -21,7 +21,8 @@ import { ViewBar } from "@/window/ViewBar";
 
 /** Leaving the page would lose work that isn't saved, so the browser asks first. */
 function askBeforeLeaving(event: BeforeUnloadEvent) {
-  if (hasDraft() || !useServer.getState().saved) event.preventDefault();
+  finishField();
+  if (hasDraft() || hasUnusableText() || !useServer.getState().saved) event.preventDefault();
 }
 
 export function App() {

@@ -49,7 +49,7 @@ export function TopBar() {
   const name = useServer((server) => server.name);
   // Saving takes a moment after every change. Only say so when something is in the way.
   const isStuck = useServer(
-    ({ saved, connection, notice }) => !saved && (connection !== "connected" || notice !== null),
+    ({ saved, stuck, connection }) => !saved && (stuck || connection !== "connected"),
   );
   return (
     <header className="flex h-tool shrink-0 items-center gap-3 bg-bar px-2">

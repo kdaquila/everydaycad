@@ -8,6 +8,7 @@ import {
   duplicateDocument,
   nameProblem,
   newFile,
+  removeVariable,
   renameDocument,
   toSize,
 } from "./edits";
@@ -108,6 +109,16 @@ test("an empty note isn't kept", () => {
   expect(changeVariable(file, file.variables[0]!, { note: "" }).variables).toEqual([
     { name: "wall", value: 3 },
   ]);
+});
+
+test("a variable is still found after another program rewrote the file", () => {
+  const file = withVariables({ name: "wall", value: 3 });
+  const old = { name: "wall", value: 1 };
+
+  expect(changeVariable(file, old, { note: "Thin" }).variables).toEqual([
+    { name: "wall", value: 3, note: "Thin" },
+  ]);
+  expect(removeVariable(file, old).variables).toEqual([]);
 });
 
 test.each([

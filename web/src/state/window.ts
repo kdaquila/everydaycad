@@ -1,7 +1,10 @@
 import { create } from "zustand";
 
+import type { Variable } from "@/format";
+import { useServer } from "@/server/store";
+
 import { toSize, valueProblem } from "./edits";
-import { addVariable, deleteDocument, nameProblem, openFile } from "./file";
+import { addVariable, deleteDocument, deleteVariable, nameProblem, openFile } from "./file";
 
 export type PanelName = "tools" | "model" | "variables";
 
@@ -49,6 +52,13 @@ export const startingWindow = (width: number): WindowState => ({
 
 export const useWindow = create<WindowState>(() => startingWindow(window.innerWidth));
 const { getState: get, setState: set } = useWindow;
+
+/** What was being typed belongs to the file that was open. */
+useServer.subscribe((now, before) => {
+  if (now.name !== before.name && now.file !== before.file) {
+    set({ draft: undefined, renamingId: undefined });
+  }
+});
 
 export const say = (notice: string) => set({ notice });
 
@@ -102,4 +112,10 @@ export function escape() {
   say("");
   if (hasDraft()) finishTool();
   else cancelTool();
+}
+
+export function removeVariable(variable: Variable) {
+  const count = deleteVariable(variable);
+  const uses = count === 1 ? "1 size still uses it" : `${count} sizes still use it`;
+  say(`Deleted ${variable.name}${count ? `, but ${uses}` : ""}. Ctrl+Z brings it back.`);
 }

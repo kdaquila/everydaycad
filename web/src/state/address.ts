@@ -14,10 +14,14 @@ function openFromAddress() {
 
 /** Keeps the open file's name in the address, so that reloading the page opens it again. */
 export function followAddress() {
-  useServer.subscribe(({ name }, before) => {
-    if (name && name !== before.name) {
-      window.history.replaceState(null, "", `#${new URLSearchParams({ file: name })}`);
-    }
+  useServer.subscribe(({ name, notice }, before) => {
+    // A file that couldn't be opened makes way for the one that is.
+    const hasFailed =
+      notice !== before.notice && notice?.kind === "failed" && notice.name === fileInAddress();
+    if (name === before.name && !hasFailed) return;
+    const { pathname, search } = window.location;
+    const hash = name ? `#${new URLSearchParams({ file: name })}` : "";
+    window.history.replaceState(null, "", `${pathname}${search}${hash}`);
   });
   window.addEventListener("hashchange", openFromAddress);
   openFromAddress();

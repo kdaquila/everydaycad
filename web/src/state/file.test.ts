@@ -15,6 +15,7 @@ import {
   fileNameProblem,
   newDocument,
   openAnother,
+  openDocument,
   openFile,
   redo,
   renameDocument,
@@ -115,6 +116,32 @@ test("the history is about one file, but goes on in a kept copy", () => {
   expect(currentDocument()?.name).toBe("Other");
 });
 
+test("redo goes back to the document where the change was", () => {
+  newDocument();
+  add("wall", 3);
+  openDocument("document-1");
+  undo();
+  expect(currentDocument()?.name).toBe("Document 2");
+  openDocument("document-1");
+
+  redo();
+  expect(currentDocument()?.name).toBe("Document 2");
+});
+
+test("only the oldest versions of other programs are dropped from a long history", () => {
+  add("mine", 1);
+  for (let value = 1; value <= 60; value++) replaceFile({ name: "wall", value });
+
+  const seen = [];
+  while (canUndo()) {
+    undo();
+    seen.push(values()?.[0]);
+  }
+  expect(seen).toHaveLength(52);
+  expect(seen.slice(0, 1)).toEqual(["wall = 59"]);
+  expect(seen.slice(-3)).toEqual(["wall = 10", "mine = 1", undefined]);
+});
+
 test("another document is shown when the current one is gone", () => {
   newDocument();
   replaceFile();
@@ -142,6 +169,7 @@ test("a new file needs a usable name of its own", () => {
 
   expect(fileNameProblem("plate")).toContain("already");
   expect(fileNameProblem("plate.ecad.json")).toContain("already");
+  expect(fileNameProblem("test")).toContain("already"); // Open, though not in the folder.
   expect(fileNameProblem("a/b")).toContain("Leave out");
   expect(fileNameProblem("plate 2")).toBeUndefined();
 });

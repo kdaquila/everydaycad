@@ -8,8 +8,8 @@ import { EmptyState } from "@/pieces/EmptyState";
 import { Icon } from "@/pieces/Icon";
 import { useServer } from "@/server/store";
 import { toSize, valueProblem } from "@/state/edits";
-import { changeVariable, deleteVariable, nameProblem, rowKey, useVariables } from "@/state/file";
-import { say } from "@/state/window";
+import { changeVariable, nameProblem, rowKey, useVariables } from "@/state/file";
+import { removeVariable } from "@/state/window";
 
 /** Keeps what is typed when you leave it. If that can't be used, it stays there and says why. */
 function Cell({
@@ -104,14 +104,7 @@ function VariableRow({ variable }: { variable: Variable }) {
         onKeep={(typed) => changeVariable(variable, { note: typed })}
       />
       <td className="w-control border-t border-raised">
-        <Button
-          size="icon"
-          aria-label={`Delete ${name}`}
-          onClick={() => {
-            deleteVariable(variable);
-            say(`Deleted ${name}. Ctrl+Z brings it back.`);
-          }}
-        >
+        <Button size="icon" aria-label={`Delete ${name}`} onClick={() => removeVariable(variable)}>
           <Icon name="close" />
         </Button>
       </td>

@@ -70,8 +70,16 @@ for name, (page, python) in json.load(sys.stdin).items():
         "python": format.to_text(scope["model"].file) if python else None,
         "problems": [str(problem) for problem in problems],
     }
-print(json.dumps(results))
+lists = {name: sorted(getattr(format, name)) for name in ("SIZES", "GEOMETRY", "UNITS", "FUNCTIONS")}
+print(json.dumps({"results": results, "lists": lists}))
 `;
+
+interface Output {
+  results: Record<string, { page: string; python: string | null; problems: string[] }>;
+  lists: Record<string, string[]>;
+}
+
+const sorted = (names: Iterable<string>) => [...names].toSorted();
 
 test("the page and the Python API make the same changes", () => {
   const input = Object.fromEntries(
@@ -82,12 +90,42 @@ test("the page and the Python API make the same changes", () => {
     ["run", "--locked", "python", "-X", "utf8", "-c", script, example],
     { cwd: path.join(root, "engine"), input: JSON.stringify(input), encoding: "utf8" },
   );
-  const results: Record<string, { page: string; python: string | null; problems: string[] }> =
-    JSON.parse(output);
+  const { results, lists }: Output = JSON.parse(output);
 
   const wrong = Object.entries(results).filter(
     ([, { page, python, problems }]) => problems.length > 0 || (python !== null && page !== python),
   );
   expect(Object.keys(results)).toEqual(Object.keys(changes));
   expect(wrong).toEqual([]);
+  expect(lists).toEqual({
+    SIZES: sorted(edits.SIZES),
+    GEOMETRY: sorted(edits.GEOMETRY),
+    UNITS: sorted(edits.UNITS),
+    FUNCTIONS: sorted(edits.FUNCTIONS),
+  });
 }, 60_000);
+
+interface Schema {
+  $defs: Record<string, { properties?: Record<string, object> }>;
+}
+
+/** The fields that hold one of these, directly, in a list or as one of several options. */
+function fieldsWith(...types: string[]) {
+  const file = path.join(root, "schema/ecad.schema.json");
+  const schema: Schema = JSON.parse(readFileSync(file, "utf8"));
+  const fields = Object.values(schema.$defs).flatMap(({ properties = {} }) =>
+    Object.entries(properties)
+      .filter(([, field]) =>
+        types.some((type) => JSON.stringify(field).includes(`"#/$defs/${type}"`)),
+      )
+      .map(([name]) => name),
+  );
+  return sorted(new Set(fields));
+}
+
+test("every field in the schema that holds a size or refers to something is known", () => {
+  // Otherwise a copy could still refer to the original.
+  expect(fieldsWith("Size")).toEqual(sorted(edits.SIZES));
+  expect(fieldsWith("Id")).toEqual(sorted(["id", ...edits.PARTS, ...edits.STEPS]));
+  expect(fieldsWith("GeometryName", "SketchReference")).toEqual(sorted(edits.GEOMETRY));
+});

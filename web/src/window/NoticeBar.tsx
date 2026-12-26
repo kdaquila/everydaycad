@@ -1,8 +1,10 @@
+import type { MouseEvent } from "react";
+
 import { Button } from "@/components/ui/button";
 import type { Problem } from "@/server/messages";
 import { type Notice, useServer } from "@/server/store";
 import { Icon } from "@/pieces/Icon";
-import { openAnother, shortName } from "@/state/file";
+import { openAnother, shortName, undo } from "@/state/file";
 
 const list = (problems: Problem[]) =>
   problems.map(({ where, message }) => (where ? `${where}: ${message}` : message)).join(" ");
@@ -10,7 +12,7 @@ const list = (problems: Problem[]) =>
 function textOf(notice: Notice) {
   switch (notice.kind) {
     case "replaced":
-      return "Another program changed this file, and you see its version now. Ctrl+Z brings back the one before.";
+      return "Another program changed this file, and you see its version now. Undo brings back the one before.";
     case "kept-copy":
       return `Another program changed ${shortName(notice.original)} at the same time, so both versions are kept. Yours is now in ${shortName(notice.copy)}, which is open.`;
     case "broken":
@@ -27,6 +29,7 @@ function textOf(notice: Notice) {
 
 /** What can be done about it, besides going on. */
 function actionOf(notice: Notice) {
+  if (notice.kind === "replaced") return { name: "Undo", run: undo };
   if (notice.kind === "kept-copy") {
     const { original } = notice;
     return { name: `Open ${shortName(original)}`, run: () => openAnother(original) };
@@ -42,10 +45,21 @@ function actionOf(notice: Notice) {
   return undefined;
 }
 
+/**
+ * Leaving a field keeps what is typed there, and that change could take this bar away before
+ * the click lands. So clicking here leaves the field alone.
+ */
+const stay = (event: MouseEvent) => event.preventDefault();
+
 /** News about the open file. Unlike the message in the footer, it stays until you close it. */
 export function NoticeBar() {
   const notice = useServer((server) => server.notice);
   const isLost = useServer((server) => server.connection === "lost");
+  /** The file that has to wait before it can open. */
+  const next = useServer(({ opening, name, stuck, connection }) =>
+    opening !== name && (stuck || connection !== "connected") ? opening : null,
+  );
+  const isSaved = useServer((server) => server.saved);
   const action = notice && actionOf(notice);
   return (
     // Always here, because screen readers only notice changes to something that already was.
@@ -56,19 +70,25 @@ export function NoticeBar() {
           here, and are saved once it is back.
         </p>
       )}
+      {next && (
+        <p className="border-t border-border bg-tabs px-3 py-1.5">
+          {shortName(next)} opens once {isSaved ? "the connection is back" : "this file is saved"}.
+        </p>
+      )}
       {notice && (
         <div className="flex items-center gap-2 border-t border-border bg-tabs pl-3">
           <p className="max-h-24 min-w-0 flex-1 overflow-y-auto py-1.5 wrap-anywhere">
             {textOf(notice)}
           </p>
           {action && (
-            <Button variant="link" onClick={action.run}>
+            <Button variant="link" onMouseDown={stay} onClick={action.run}>
               {action.name}
             </Button>
           )}
           <Button
             size="icon"
             aria-label="Close this message"
+            onMouseDown={stay}
             onClick={() => useServer.getState().dismissNotice()}
           >
             <Icon name="close" />

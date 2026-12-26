@@ -8,13 +8,27 @@ import type { EcadDocument, EcadFile, Size, Variable } from "@/format";
  * file in both, down to the new ids. `edits.python.test.ts` compares them.
  */
 
-// Field names and formulas. `format.py` has the same lists.
+// Field names and formulas. A test compares these with the schema and `format.py`.
 
-const SIZES = new Set(["value", "distance", "radius", "min", "max", "at"]);
-const GEOMETRY = new Set(["on", "face", "edges", "items", "about"]);
+export const SIZES = new Set(["value", "distance", "radius", "min", "max", "at"]);
+export const PARTS = new Set(["part", "parts"]);
+export const STEPS = new Set(["sketch"]);
+/** Fields that can name a face or edge. */
+export const GEOMETRY = new Set(["on", "face", "edges", "items", "about"]);
 
-const UNITS = ["mm", "cm", "m", "in", "deg"];
-const FUNCTIONS = ["sqrt", "abs", "round", "floor", "ceil", "min", "max", "sin", "cos", "tan"];
+export const UNITS = ["mm", "cm", "m", "in", "deg"];
+export const FUNCTIONS = [
+  "sqrt",
+  "abs",
+  "round",
+  "floor",
+  "ceil",
+  "min",
+  "max",
+  "sin",
+  "cos",
+  "tan",
+];
 const RESERVED = new Set([...UNITS, ...FUNCTIONS, "pi"]);
 
 /** In a face or edge name, whatever stands right before a slash is a step id. */
@@ -66,8 +80,8 @@ function takenIds(file: EcadFile, kind: Kind) {
       : file.documents.flatMap((document): { id: string }[] => document[`${kind}s`]);
   const taken = new Set(things.map((thing) => thing.id));
   mapText(file, (text, field) => {
-    if (kind === "part" && (field === "part" || field === "parts")) taken.add(text);
-    if (kind === "step" && field === "sketch") taken.add(text);
+    if (kind === "part" && PARTS.has(field)) taken.add(text);
+    if (kind === "step" && STEPS.has(field)) taken.add(text);
     if (kind === "step" && GEOMETRY.has(field)) {
       for (const [id] of text.matchAll(STEP_IN_NAME)) taken.add(id);
     }
@@ -150,8 +164,8 @@ export function duplicateDocument(file: EcadFile, id: string): EcadFile {
 
   const follow = <Data>(data: Data) =>
     mapText(data, (text, field) => {
-      if (field === "part" || field === "parts") return part(text);
-      if (field === "sketch") return step(text);
+      if (PARTS.has(field)) return part(text);
+      if (STEPS.has(field)) return step(text);
       return GEOMETRY.has(field) ? text.replace(STEP_IN_NAME, step) : text;
     });
   const name = `${original.name} copy`;
@@ -174,13 +188,20 @@ export function toSize(typed: string): Size {
   return isNumber && Number.isFinite(Number(text)) ? Number(text) : text;
 }
 
+/** Where a variable is now. By name if it was replaced by a newer version of itself. */
+export function indexOfVariable(variables: Variable[], variable: Variable) {
+  const index = variables.indexOf(variable);
+  return index < 0 ? variables.findIndex(({ name }) => name === variable.name) : index;
+}
+
 /** What is wrong with a variable's name, or nothing. `current` is the variable that has it now. */
 export function nameProblem(variables: Variable[], typed: string, current?: Variable) {
   const name = typed.trim();
   if (!name) return "Type a name.";
   if (!/^[a-z_]\w*$/i.test(name)) return "Use letters, digits and _, and don't start with a digit.";
   if (RESERVED.has(name)) return "Formulas already use this name. Pick another.";
-  if (variables.some((variable) => variable !== current && variable.name === name))
+  const own = current && indexOfVariable(variables, current);
+  if (variables.some((variable, index) => index !== own && variable.name === name))
     return `There's already a variable called ${name}.`;
   return undefined;
 }
@@ -189,8 +210,10 @@ export const valueProblem = (typed: string) =>
   typed.trim() ? undefined : "Type a number or a formula.";
 
 /** The file leaves out a note that says nothing. */
-const tidy = ({ name, value, note }: Variable): Variable =>
-  note ? { name, value, note } : { name, value };
+function tidy(variable: Variable): Variable {
+  const { note, ...rest } = variable;
+  return note ? variable : rest;
+}
 
 export const addVariable = (file: EcadFile, variable: Variable): EcadFile => ({
   ...file,
@@ -203,9 +226,12 @@ export function changeVariable(
   variable: Variable,
   next: Partial<Variable>,
 ): EcadFile {
-  const changed = tidy({ ...variable, ...next });
-  const variables = file.variables.map((each) => (each === variable ? changed : each));
-  const old = variable.name;
+  const index = indexOfVariable(file.variables, variable);
+  const before = file.variables[index];
+  if (!before) return file;
+  const changed = tidy({ ...before, ...next });
+  const variables = file.variables.with(index, changed);
+  const old = before.name;
   // Formulas keep the old name if it still means something: the number pi, or another
   // variable with the same name, which is a problem that renaming one of them solves.
   const stays = old === "pi" || variables.some(({ name }) => name === old);
@@ -218,7 +244,21 @@ export function changeVariable(
   );
 }
 
-export const removeVariable = (file: EcadFile, variable: Variable): EcadFile => ({
-  ...file,
-  variables: file.variables.filter((each) => each !== variable),
-});
+export function removeVariable(file: EcadFile, variable: Variable): EcadFile {
+  const index = indexOfVariable(file.variables, variable);
+  if (index < 0) return file;
+  return { ...file, variables: file.variables.toSpliced(index, 1) };
+}
+
+/** How many sizes in the file need a variable that isn't there any more. */
+export function countMissing(file: EcadFile, name: string) {
+  if (name === "pi" || file.variables.some((variable) => variable.name === name)) return 0;
+  let count = 0;
+  mapText(file, (text, field) => {
+    if (SIZES.has(field) && [...text.matchAll(FORMULA_PART)].some(([, used]) => used === name)) {
+      count++;
+    }
+    return text;
+  });
+  return count;
+}

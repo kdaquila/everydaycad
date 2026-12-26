@@ -209,10 +209,15 @@ test("tries again by itself when the disk refuses", async () => {
   await blockSaving();
   state().change(wide(2));
   await until(() => expect(state().notice?.kind).toBe("failed"));
+  state().dismissNotice();
+  state().open("b.ecad.json");
+  expect(state()).toMatchObject({ saved: false, stuck: true, opening: "b.ecad.json" });
+  await write(wide(100), "b.ecad.json");
   await allowSaving();
 
-  await until(() => expect(state().saved).toBe(true));
+  await until(() => expect(state().name).toBe("b.ecad.json"));
 
+  expect(state()).toMatchObject({ stuck: false, opening: null });
   expect(await onDisk()).toBe(2);
 });
 
@@ -247,14 +252,14 @@ test("can leave a file that can't be saved", async () => {
   expect(await onDisk()).toBe(1);
 });
 
-test("has what was there before when another program replaces the file", async () => {
+test("says so when another program replaces the file", async () => {
   state().change(wide(2));
   await until(() => expect(state().saved).toBe(true));
   await write(wide(50)); // From a program that read the file before that.
 
   await until(() => expect(width(state().file)).toBe(50));
 
-  expect(state().notice).toEqual({ kind: "replaced", before: wide(2) });
+  expect(state().notice).toEqual({ kind: "replaced" });
 });
 
 test("notices a file that was repaired while disconnected", async () => {
@@ -328,6 +333,34 @@ test("saves the current file before making a new one, which is then open", async
 
   expect(await onDisk("new.ecad.json")).toBe(6);
   expect(state().notice).toBeNull();
+});
+
+test("makes a new file with the name of the open one, if that was deleted", async () => {
+  await remove("a.ecad.json");
+  await until(() => expect(state().notice?.kind).toBe("removed"));
+  state().create("a.ecad.json", wide(5));
+
+  await until(() => expect(width(state().file)).toBe(5));
+  expect(state()).toMatchObject({ name: "a.ecad.json", saved: true, opening: null });
+  expect(await onDisk()).toBe(5);
+
+  state().change(wide(6));
+  await until(() => expect(state().saved).toBe(true));
+  expect(await onDisk()).toBe(6);
+  expect(await readdir(folder)).toEqual(["a.ecad.json"]);
+});
+
+test("a new layout alone isn't news, and doesn't get in the way of saving", async () => {
+  const before = state().file;
+  await writeFile(path.join(folder, "a.ecad.json"), JSON.stringify(wide(1), null, 7));
+  // The server looks four times a second, and waits until a file has settled.
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  expect(state().file).toBe(before);
+  expect(state().notice).toBeNull();
+
+  state().change(wide(2));
+  await until(() => expect(state().saved).toBe(true));
+  expect(await readdir(folder)).toEqual(["a.ecad.json"]);
 });
 
 test("never makes a new file over one that is there", async () => {

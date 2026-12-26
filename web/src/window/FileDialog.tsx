@@ -18,14 +18,17 @@ import { say, useWindow } from "@/state/window";
 const close = () => useWindow.setState({ fileDialog: undefined });
 
 function FileList() {
-  const files = useServer((server) => server.files);
+  const answer = useServer((server) => server.files);
+  const files = answer ?? [];
   const current = useServer((server) => server.name);
   return (
     <Command label="Open file" loop>
       <CommandInput placeholder="Search files" />
       <CommandList>
         <CommandEmpty>
-          {files.length ? "No file has that name." : "There are no files in this folder yet."}
+          {!answer && "Looking for files…"}
+          {answer &&
+            (files.length ? "No file has that name." : "There are no files in this folder yet.")}
         </CommandEmpty>
         {files.map((name) => (
           <CommandItem

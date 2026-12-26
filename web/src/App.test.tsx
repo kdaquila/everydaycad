@@ -1,13 +1,27 @@
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
 import type { Variable } from "@/format";
 import { useServer } from "@/server/store";
 import { newFile } from "@/state/edits";
-import { currentDocument, deleteVariable, newDocument, openFile, undo } from "@/state/file";
+import {
+  canUndo,
+  currentDocument,
+  deleteVariable,
+  newDocument,
+  openFile,
+  undo,
+} from "@/state/file";
 import { openForTest } from "@/state/openForTest";
-import { say, setPanel, startingWindow, startVariable, useWindow } from "@/state/window";
+import {
+  say,
+  setPanel,
+  startingWindow,
+  startRename,
+  startVariable,
+  useWindow,
+} from "@/state/window";
 import { HOME } from "@/view/orbit";
 import { isOrthographic, useView } from "@/view/view";
 
@@ -176,7 +190,7 @@ test("a complaint goes away once it no longer holds", async () => {
   const complaint = screen.getByText("There's already a variable called gap.");
   expect(name.getAttribute("aria-describedby")).toBe(complaint.id);
 
-  act(() => deleteVariable(openFile()!.variables[1]!));
+  act(() => void deleteVariable(openFile()!.variables[1]!));
   expect(screen.queryByText("There's already a variable called gap.")).toBeNull();
 });
 
@@ -263,11 +277,13 @@ test("typing is kept when another program changes the file, and undo brings back
 
   const before = openFile()!;
   const file = { ...before, variables: [{ name: "wall", value: 4 }] };
-  act(() => useServer.setState({ file, notice: { kind: "replaced", before } }));
+  act(() => useServer.setState({ file, notice: { kind: "replaced" } }));
   expect(news()).toContain("Another program changed this file");
   expect(value).toHaveProperty("value", "5");
   await user.keyboard("{Enter}");
   expect(variables()).toEqual(["wall = 5"]);
+
+  expect(news()).toBe("");
 
   act(() => undo());
   expect(variables()).toEqual(["wall = 4"]);
@@ -335,4 +351,130 @@ test("after the file window closes, shortcuts reach the view", async () => {
   await waitFor(() => expect(screen.queryByLabelText("File name")).toBeNull());
 
   expect(document.activeElement).toBe(document.body);
+});
+
+test("the Undo in the news works while a field has the focus, and leaves what is typed", async () => {
+  act(() => {
+    openVariables({ name: "wall", value: 3 });
+    setPanel("variables", true);
+  });
+  const value = screen.getByLabelText("Value of wall");
+  await user.clear(value);
+  await user.keyboard("5");
+  const file = { ...openFile()!, variables: [{ name: "wall", value: 4 }] };
+  act(() => useServer.setState({ file, notice: { kind: "replaced" } }));
+
+  // Not `user.click`: without a layout, the divider between the panels takes the focus first.
+  const button = within(screen.getByRole("region", { name: "News" })).getByText("Undo");
+  expect(fireEvent.mouseDown(button)).toBe(false); // So the browser leaves the focus alone.
+  fireEvent.click(button);
+
+  expect(variables()).toEqual(["wall = 3"]);
+  expect(document.activeElement).toBe(value);
+  expect(value).toHaveProperty("value", "5");
+});
+
+test("leaving a document's name alone doesn't undo another program's new name", async () => {
+  act(() => startRename("document-1"));
+  const field = await screen.findByLabelText("New name for Document 1");
+  const renamed = { ...openFile()!, documents: [{ ...documents()[0]!, name: "Bracket" }] };
+  act(() => useServer.setState({ file: renamed }));
+
+  act(() => field.focus());
+  await user.keyboard("{Escape}");
+
+  expect(documents()[0]?.name).toBe("Bracket");
+});
+
+test("typing stays in its row when another program renames the variable", async () => {
+  act(() => {
+    openVariables({ name: "wall", value: 3 });
+    setPanel("variables", true);
+  });
+  await user.clear(screen.getByLabelText("Value of wall"));
+  await user.keyboard("5");
+  const file = { ...openFile()!, variables: [{ name: "side", value: 3 }] };
+  act(() => useServer.setState({ file }));
+
+  await user.keyboard("{Enter}");
+  expect(variables()).toEqual(["side = 5"]);
+});
+
+test("Ctrl+S and leaving keep what is typed in a cell", async () => {
+  act(() => {
+    openVariables({ name: "wall", value: 3 });
+    setPanel("variables", true);
+  });
+  const value = screen.getByLabelText("Value of wall");
+  await user.clear(value);
+  await user.keyboard("5{Control>}s{/Control}");
+  expect(variables()).toEqual(["wall = 5"]);
+  expect(document.activeElement).toBe(value);
+
+  act(() => useServer.setState({ saved: true }));
+  await user.keyboard("6");
+  expect(isAsked()).toBe(true);
+  expect(variables()).toEqual(["wall = 56"]);
+
+  act(() => useServer.setState({ saved: true }));
+  await user.clear(value);
+  expect(isAsked()).toBe(true); // An empty value can't be kept.
+});
+
+test("typing the same number another way isn't a change", async () => {
+  act(() => {
+    openVariables({ name: "wall", value: 60 });
+    setPanel("variables", true);
+  });
+  await user.clear(screen.getByLabelText("Value of wall"));
+  await user.keyboard("60.0{Enter}");
+
+  expect(canUndo()).toBe(false);
+  expect(screen.getByLabelText("Value of wall")).toHaveProperty("value", "60");
+});
+
+test("it still says that the file isn't saved after the news is closed", async () => {
+  act(() => useServer.setState({ saved: false, stuck: true, notice: { kind: "removed" } }));
+  await user.click(screen.getByRole("button", { name: "Close this message" }));
+
+  expect(screen.getByText("(not saved)")).toBeDefined();
+});
+
+test("says when another file has to wait", () => {
+  act(() => useServer.setState({ saved: false, stuck: true, opening: "plate.ecad.json" }));
+  expect(news()).toBe("plate opens once this file is saved.");
+
+  act(() => useServer.setState({ stuck: false }));
+  expect(news()).toBe("");
+});
+
+test("deleting a variable says how many sizes still use it", async () => {
+  act(() => {
+    openVariables(
+      { name: "wall", value: 3 },
+      { name: "gap", value: "wall * wall" },
+      { name: "sum", value: "wall + gap" },
+    );
+    setPanel("variables", true);
+  });
+  await user.click(screen.getByRole("button", { name: "Delete sum" }));
+  expect(footer()).toBe("Deleted sum. Ctrl+Z brings it back.");
+  await user.click(screen.getByRole("button", { name: "Delete wall" }));
+  expect(footer()).toBe("Deleted wall, but 1 size still uses it. Ctrl+Z brings it back.");
+});
+
+test("a half-filled variable goes away when another file opens", () => {
+  act(() => useWindow.setState({ draft: { name: "wall", value: "", note: "" } }));
+  act(() => useServer.setState({ name: "other.ecad.json", file: newFile("Other") }));
+
+  expect(newVariable()).toBeNull();
+});
+
+test("an empty folder is only called empty once the server has answered", () => {
+  act(() => useServer.setState({ files: null }));
+  act(() => useWindow.setState({ fileDialog: "open" }));
+  expect(screen.getByText("Looking for files…")).toBeDefined();
+
+  act(() => useServer.setState({ files: [] }));
+  expect(screen.getByText("There are no files in this folder yet.")).toBeDefined();
 });
