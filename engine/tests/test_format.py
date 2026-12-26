@@ -379,3 +379,10 @@ def test_example_in_the_docs_is_written_the_way_we_write():
 
     assert problems == []
     assert to_text(file) == example
+
+
+@pytest.mark.parametrize("path", EXAMPLES, ids=lambda path: path.name)
+def test_skipping_the_second_check_gives_the_same_text(path: Path):
+    file, _ = read(path)
+
+    assert to_text(file, just_parsed=True) == to_text(file)

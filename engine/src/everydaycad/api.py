@@ -304,12 +304,8 @@ class Model:
         in_place = _same_file(path, self.path)
         if self._source and not in_place:
             file.based_on = self._source
-        data = format.to_text(file).encode()  # refuses bad data before any writing
-        if path and in_place and overwrite and self._source:
-            now = format.based_on(path)
-            if now.sha256 != self._source.sha256:
-                message = f"{path} was changed by something else. Open it again first."
-                raise ValueError(message)
+        text = format.to_text(file)  # refuses bad data before any writing
+        opened = self._source if in_place else None
 
         if path is None:
             target = next(p for p in self._numbered() if _claim(p))
@@ -320,15 +316,21 @@ class Model:
             if not claimed and not overwrite:
                 message = f"{target} already exists. Pass overwrite=True to replace it."
                 raise FileExistsError(message)
+
+        def unchanged() -> None:
+            if opened and format.based_on(target).sha256 != opened.sha256:
+                message = f"{target} was changed by something else. Open it again."
+                raise ValueError(message)
+
         try:
-            format.write(file, target)
+            format.write_text(text, target, unchanged)
         except BaseException:
             if claimed:
                 target.unlink()
             raise
         self.file.based_on = file.based_on
         self.path = target
-        self._source = _source(target, data)
+        self._source = _source(target, text.encode())
         return target
 
     def _numbered(self) -> Iterator[Path]:
@@ -465,8 +467,6 @@ class Part:
             if distance is None
             else self._by_distance(distance)
         )
-        if reverse is None:
-            reverse = "/" in sketch.on
         name = f"{self.name} cut" if name is None else name
         return self._extrude(sketch, extent, name, "cut", reverse, note)
 
@@ -476,15 +476,20 @@ class Part:
         extent: ft.Extent,
         name: str,
         operation: Literal["add", "cut", "new"],
-        reverse: bool,
+        reverse: bool | None,
         note: str | None,
     ) -> "Extrude":
+        if not isinstance(sketch, Sketch):  # a script may pass an id
+            message = "Pass the sketch itself, as add_sketch gave it back"
+            raise TypeError(f'{message}, or model.sketches["its id"].')
         if sketch._model is not self._model or not sketch._is_here():
             raise ValueError(f'Sketch "{sketch.id}" isn\'t in this model.')
         if sketch._home is not self._home:
             raise ValueError(f'Sketch "{sketch.id}" is in another document.')
         if not self._is_here():
             raise ValueError(f'Part "{self.id}" isn\'t in this model.')
+        if reverse is None:  # a cut from a face goes into the solid
+            reverse = "/" in sketch.on
         step = _make(
             ft.Extrude,
             id=format.new_id(self._model.file, "step", name),

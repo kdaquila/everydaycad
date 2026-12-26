@@ -1,0 +1,199 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Message",
+  "description": "What the page and the local server say to each other over the WebSocket, as JSON text. Binary messages are kept free for large shapes.",
+  "oneOf": [{ "$ref": "#/$defs/PageMessage" }, { "$ref": "#/$defs/ServerMessage" }],
+  "$defs": {
+    "PageMessage": {
+      "description": "From the page. Each one gets exactly one reply, which carries its id in reply_to.",
+      "oneOf": [{ "$ref": "#/$defs/Open" }, { "$ref": "#/$defs/Save" }]
+    },
+    "ServerMessage": {
+      "description": "From the server: replies, and news it sends by itself.",
+      "oneOf": [
+        { "$ref": "#/$defs/Opened" },
+        { "$ref": "#/$defs/Saved" },
+        { "$ref": "#/$defs/Conflict" },
+        { "$ref": "#/$defs/Failed" },
+        { "$ref": "#/$defs/Files" },
+        { "$ref": "#/$defs/Engine" },
+        { "$ref": "#/$defs/Changed" },
+        { "$ref": "#/$defs/Broken" },
+        { "$ref": "#/$defs/Removed" }
+      ]
+    },
+    "FileName": {
+      "type": "string",
+      "description": "The name of a file in the server's folder, such as bracket.ecad.json."
+    },
+    "Revision": {
+      "type": "string",
+      "description": "Which contents of a file is meant: the SHA-256 of its bytes."
+    },
+    "Content": {
+      "type": "object",
+      "description": "A whole EverydayCAD file. Python checks it with everydaycad.format.",
+      "additionalProperties": {},
+      "tsType": "import(\"../format\").EcadFile"
+    },
+    "Problem": {
+      "type": "object",
+      "description": "Something to fix, in plain words.",
+      "additionalProperties": false,
+      "required": ["where", "message"],
+      "properties": {
+        "where": {
+          "type": "string",
+          "description": "A path of ids and field names in the file, or empty."
+        },
+        "message": { "type": "string" }
+      }
+    },
+    "Problems": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/Problem" }
+    },
+    "Open": {
+      "type": "object",
+      "description": "Open a file. The reply is opened or failed. News about the file follows from then on.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "name"],
+      "properties": {
+        "kind": { "const": "open" },
+        "id": { "type": "integer" },
+        "name": { "$ref": "#/$defs/FileName" }
+      }
+    },
+    "Save": {
+      "type": "object",
+      "description": "Save a file. The reply is saved, conflict or failed.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "name", "file"],
+      "properties": {
+        "kind": { "const": "save" },
+        "id": { "type": "integer" },
+        "name": { "$ref": "#/$defs/FileName" },
+        "file": { "$ref": "#/$defs/Content" },
+        "revision": {
+          "$ref": "#/$defs/Revision",
+          "description": "What the page last knew to be on disk. Left out for a new file."
+        }
+      }
+    },
+    "Opened": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to", "name", "revision", "file", "problems"],
+      "properties": {
+        "kind": { "const": "opened" },
+        "reply_to": { "type": "integer" },
+        "name": { "$ref": "#/$defs/FileName" },
+        "revision": { "$ref": "#/$defs/Revision" },
+        "file": { "$ref": "#/$defs/Content" },
+        "problems": { "$ref": "#/$defs/Problems" }
+      }
+    },
+    "Saved": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to", "name", "revision", "problems"],
+      "properties": {
+        "kind": { "const": "saved" },
+        "reply_to": { "type": "integer" },
+        "name": { "$ref": "#/$defs/FileName" },
+        "revision": { "$ref": "#/$defs/Revision" },
+        "problems": { "$ref": "#/$defs/Problems" }
+      }
+    },
+    "Conflict": {
+      "type": "object",
+      "description": "Something else had changed the file, so it was left alone and the page's version was saved beside it.",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to", "name", "kept_as", "revision", "problems"],
+      "properties": {
+        "kind": { "const": "conflict" },
+        "reply_to": { "type": "integer" },
+        "name": { "$ref": "#/$defs/FileName" },
+        "kept_as": { "$ref": "#/$defs/FileName" },
+        "revision": {
+          "$ref": "#/$defs/Revision",
+          "description": "The contents of the file named in kept_as."
+        },
+        "problems": { "$ref": "#/$defs/Problems" }
+      }
+    },
+    "Failed": {
+      "type": "object",
+      "description": "A message from the page couldn't be carried out. Nothing was changed.",
+      "additionalProperties": false,
+      "required": ["kind", "reason", "problems"],
+      "properties": {
+        "kind": { "const": "failed" },
+        "reason": {
+          "enum": ["missing", "invalid", "disk", "unknown"],
+          "description": "missing: there is no such file. invalid: the file or message can't be used as it is. disk: reading or writing failed, and may work later."
+        },
+        "reply_to": {
+          "type": "integer",
+          "description": "Left out when the message couldn't be read at all. It is then the open or save under way."
+        },
+        "problems": { "$ref": "#/$defs/Problems" }
+      }
+    },
+    "Files": {
+      "type": "object",
+      "description": "The files in the folder. Sent on connecting, and whenever the list changes.",
+      "additionalProperties": false,
+      "required": ["kind", "names"],
+      "properties": {
+        "kind": { "const": "files" },
+        "names": { "type": "array", "items": { "$ref": "#/$defs/FileName" } }
+      }
+    },
+    "Engine": {
+      "type": "object",
+      "description": "Whether the CAD libraries are loaded. Sent on connecting, and when it changes.",
+      "additionalProperties": false,
+      "required": ["kind", "status"],
+      "properties": {
+        "kind": { "const": "engine" },
+        "status": { "enum": ["loading", "ready", "failed"] },
+        "message": { "type": "string", "description": "What went wrong, if it failed." }
+      }
+    },
+    "Changed": {
+      "type": "object",
+      "description": "Something else changed the file on disk. This is what it holds now.",
+      "additionalProperties": false,
+      "required": ["kind", "name", "revision", "file", "problems"],
+      "properties": {
+        "kind": { "const": "changed" },
+        "name": { "$ref": "#/$defs/FileName" },
+        "revision": { "$ref": "#/$defs/Revision" },
+        "file": { "$ref": "#/$defs/Content" },
+        "problems": { "$ref": "#/$defs/Problems" }
+      }
+    },
+    "Broken": {
+      "type": "object",
+      "description": "Something else changed the file on disk, and it can't be opened any more.",
+      "additionalProperties": false,
+      "required": ["kind", "name", "problems"],
+      "properties": {
+        "kind": { "const": "broken" },
+        "name": { "$ref": "#/$defs/FileName" },
+        "problems": { "$ref": "#/$defs/Problems" }
+      }
+    },
+    "Removed": {
+      "type": "object",
+      "description": "The file was deleted or renamed.",
+      "additionalProperties": false,
+      "required": ["kind", "name"],
+      "properties": {
+        "kind": { "const": "removed" },
+        "name": { "$ref": "#/$defs/FileName" }
+      }
+    }
+  }
+}

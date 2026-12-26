@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { onAction, onClick, onKeyDown } from "@/commands/shortcuts";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { useServer } from "@/server/store";
 import { hasChanges } from "@/state/file";
 import { hasDraft } from "@/state/window";
 import { ViewCube } from "@/view/ViewCube";
@@ -17,9 +18,9 @@ import { VariablesPanel } from "@/window/VariablesPanel";
 import { VariableTool } from "@/window/VariableTool";
 import { ViewBar } from "@/window/ViewBar";
 
-/** Until files are saved, leaving the page would lose the work, so the browser asks first. */
+/** Leaving the page would lose work that isn't saved, so the browser asks first. */
 function askBeforeLeaving(event: BeforeUnloadEvent) {
-  if (hasChanges() || hasDraft()) event.preventDefault();
+  if (hasChanges() || hasDraft() || !useServer.getState().saved) event.preventDefault();
 }
 
 export function App() {

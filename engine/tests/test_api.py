@@ -4,11 +4,13 @@ import hashlib
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import cast
 
 import pytest
 
 import everydaycad as ecad
 from everydaycad import format
+from everydaycad.api import Sketch
 from everydaycad.format import FormatError, to_text
 from everydaycad.format_types import Revolute
 
@@ -375,3 +377,31 @@ def test_bad_data_is_a_problem_and_not_a_crash():
     assert "name" in str(model.problems[0])
     with pytest.raises(ecad.BuildError):
         print(model.parts["plate"].volume)
+
+
+def test_an_id_in_place_of_a_sketch_is_explained():
+    model = plate()
+    before = to_text(model.file)
+    part = model.parts["plate"]
+    id = cast(Sketch, "outline")
+    for change in (lambda: part.extrude(id, 3), lambda: part.cut(id)):
+        with pytest.raises(TypeError, match="Pass the sketch itself"):
+            change()
+    assert to_text(model.file) == before
+
+
+def test_a_change_right_before_replacing_is_noticed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = plate().save(tmp_path / "plate.ecad.json")
+    model = ecad.open(path)
+    write_text = format.write_text
+
+    def late(text: str, target: Path, check: Callable[[], None]) -> None:
+        path.write_text("someone else's work")
+        write_text(text, target, check)
+
+    monkeypatch.setattr(format, "write_text", late)
+    with pytest.raises(ValueError, match="changed by something else"):
+        model.save(path, overwrite=True)
+    assert path.read_text() == "someone else's work"

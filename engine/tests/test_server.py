@@ -1,0 +1,532 @@
+"""The local server, with a real connection and real files."""
+
+import asyncio
+import errno
+import json
+import os
+import socket
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Awaitable, Callable
+from contextlib import suppress
+from pathlib import Path
+from subprocess import PIPE
+from typing import Any
+
+import pytest
+from aiohttp import ClientSession, ClientWebSocketResponse, WSServerHandshakeError, web
+
+from everydaycad.format import parse, write
+from everydaycad.server import BIGGEST_MESSAGE, make_app
+
+ROOT = Path(__file__).parents[2]
+BRACKET = (ROOT / "examples" / "bracket.ecad.json").read_text(encoding="utf-8")
+NAME = "bracket.ecad.json"
+
+type Message = dict[str, Any]
+
+
+class Browser:
+    """Stands in for the page."""
+
+    def __init__(self, session: ClientSession, address: str, folder: Path) -> None:
+        self.session = session
+        self.address = address
+        self.folder = folder
+        self.path = folder / NAME
+
+    async def connect(self) -> ClientWebSocketResponse:
+        ws = await self.session.ws_connect(
+            f"{self.address}/ws", headers={"Origin": self.address}, max_msg_size=0
+        )
+        assert (await hear(ws))["kind"] == "files"
+        assert (await hear(ws))["kind"] == "engine"
+        return ws
+
+    async def open(self) -> tuple[ClientWebSocketResponse, Message]:
+        ws = await self.connect()
+        return ws, await ask(ws, kind="open", name=NAME)
+
+
+async def hear(ws: ClientWebSocketResponse, wait: float = 5) -> Message:
+    return await ws.receive_json(timeout=wait)
+
+
+async def hear_nothing(ws: ClientWebSocketResponse) -> None:
+    with pytest.raises(asyncio.TimeoutError):
+        await hear(ws, wait=1)
+
+
+async def ask(ws: ClientWebSocketResponse, **message: object) -> Message:
+    """Send a message and get its reply, skipping news about the list of files."""
+    await ws.send_json({"id": 1, **message})
+    while (reply := await hear(ws))["kind"] == "files":
+        pass
+    assert reply["reply_to"] == 1
+    return reply
+
+
+def with_width(file: Message, width: int) -> Message:
+    file = json.loads(json.dumps(file))
+    file["variables"][0]["value"] = width
+    return file
+
+
+def width(path: Path) -> object:
+    return json.loads(path.read_text(encoding="utf-8"))["variables"][0]["value"]
+
+
+def run(
+    folder: Path,
+    test: Callable[[Browser], Awaitable[None]],
+    load_engine: Callable[[], None] = lambda: None,
+) -> None:
+    async def go() -> None:
+        page = folder / "page"
+        page.mkdir()
+        (page / "index.html").write_text("the page")
+        runner = web.AppRunner(make_app(folder, page, load_engine), shutdown_timeout=1)
+        await runner.setup()
+        await web.TCPSite(runner, "127.0.0.1", 0).start()
+        address = f"http://127.0.0.1:{runner.addresses[0][1]}"
+        try:
+            async with ClientSession() as session:
+                await test(Browser(session, address, folder))
+        finally:
+            await runner.cleanup()
+
+    (folder / NAME).write_text(BRACKET, encoding="utf-8", newline="\n")
+    asyncio.run(go())
+
+
+def test_opens_and_saves(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        assert opened["file"] == json.loads(BRACKET)
+        assert opened["problems"] == []
+
+        # Saving what was opened changes nothing in the file.
+        same = await ask(
+            ws,
+            kind="save",
+            name=NAME,
+            file=opened["file"],
+            revision=opened["revision"],
+        )
+        assert same["revision"] == opened["revision"]
+        assert browser.path.read_text(encoding="utf-8") == BRACKET
+
+        revision = opened["revision"]
+        for size in range(100, 120):
+            file = with_width(opened["file"], size)
+            saved = await ask(ws, kind="save", name=NAME, file=file, revision=revision)
+            assert saved["kind"] == "saved"
+            revision = saved["revision"]
+        assert width(browser.path) == 119
+        await hear_nothing(ws)  # The server's own saves aren't news.
+
+    run(tmp_path, test)
+
+
+def test_says_what_does_not_make_sense(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        file = opened["file"]
+        file["documents"][0]["parts"] = []
+        saved = await ask(
+            ws, kind="save", name=NAME, file=file, revision=opened["revision"]
+        )
+        assert saved["kind"] == "saved"
+        assert saved["problems"][0].keys() == {"where", "message"}
+
+        before = browser.path.read_bytes()
+        file["variables"] = "none"
+        failed = await ask(
+            ws, kind="save", name=NAME, file=file, revision=saved["revision"]
+        )
+        assert failed["kind"] == "failed"
+        assert failed["problems"][0]["where"] == "variables"
+        assert browser.path.read_bytes() == before
+
+    run(tmp_path, test)
+
+
+def in_place(path: Path, text: str) -> None:
+    path.write_text(text, encoding="utf-8", newline="\n")
+
+
+def swapped(path: Path, text: str) -> None:
+    write(parse(text)[0], path)
+
+
+def removed_then_made(path: Path, text: str) -> None:
+    path.unlink()
+    in_place(path, text)
+
+
+@pytest.mark.parametrize("change", [in_place, swapped, removed_then_made])
+def test_tells_when_something_else_changes_the_file(
+    tmp_path: Path, change: Callable[[Path, str], None]
+):
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        # The same length, so that only the time and the contents differ.
+        text = BRACKET.replace('"value": 60', '"value": 61', 1)
+        assert text != BRACKET
+        change(browser.path, text)
+        news = await hear(ws)
+        while news["kind"] == "files":
+            news = await hear(ws)
+        assert news["kind"] == "changed"
+        assert news["file"] == json.loads(text)
+        assert news["revision"] != opened["revision"]
+        await hear_nothing(ws)
+
+    run(tmp_path, test)
+
+
+def test_a_file_that_breaks_goes_away_and_comes_back(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        ws, _ = await browser.open()
+        in_place(browser.path, "{")
+        assert (await hear(ws))["kind"] == "broken"
+        browser.path.unlink()
+        assert (await hear(ws)) == {"kind": "files", "names": []}
+        assert (await hear(ws)) == {"kind": "removed", "name": NAME}
+        in_place(browser.path, BRACKET)
+        assert (await hear(ws)) == {"kind": "files", "names": [NAME]}
+        assert (await hear(ws))["kind"] == "changed"
+
+    run(tmp_path, test)
+
+
+def test_never_saves_over_a_change_made_by_something_else(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        copies = {98: "bracket (kept copy)", 99: "bracket (kept copy 2)"}
+        for size, copy in copies.items():
+            in_place(browser.path, "someone else's")
+            reply = await ask(
+                ws,
+                kind="save",
+                name=NAME,
+                file=with_width(opened["file"], size),
+                revision=opened["revision"],
+            )
+            assert reply["kind"] == "conflict"
+            assert reply["kept_as"] == f"{copy}.ecad.json"
+            assert browser.path.read_text() == "someone else's"
+            assert width(browser.folder / reply["kept_as"]) == size
+
+        # A new file doesn't replace one that is already there either.
+        reply = await ask(ws, kind="save", name=NAME, file=opened["file"])
+        assert reply["kind"] == "conflict"
+
+    run(tmp_path, test)
+
+
+def test_a_change_during_the_save_itself_is_noticed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    real = os.fsync
+
+    def slow_disk(handle: int) -> None:
+        real(handle)
+        in_place(tmp_path / NAME, "someone else's")
+
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        monkeypatch.setattr(os, "fsync", slow_disk)
+        reply = await ask(
+            ws,
+            kind="save",
+            name=NAME,
+            file=with_width(opened["file"], 99),
+            revision=opened["revision"],
+        )
+        assert reply["kind"] == "conflict"
+        assert browser.path.read_text() == "someone else's"
+
+    run(tmp_path, test)
+
+
+def test_saving_the_same_again_is_not_a_conflict(tmp_path: Path):
+    """The page does this when the connection drops before it hears back."""
+
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        message = {
+            "kind": "save",
+            "name": NAME,
+            "file": with_width(opened["file"], 99),
+            "revision": opened["revision"],
+        }
+        first = await ask(ws, **message)
+        await ws.close()
+        again = await ask(await browser.connect(), **message)
+        assert first == again
+
+    run(tmp_path, test)
+
+
+def test_sending_a_conflict_again_does_not_make_another_copy(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        in_place(browser.path, "someone else's")
+        message = {
+            "kind": "save",
+            "name": NAME,
+            "file": with_width(opened["file"], 99),
+            "revision": opened["revision"],
+        }
+        first = await ask(ws, **message)
+        await ws.close()
+        again = await ask(await browser.connect(), **message)
+        assert first == again
+        assert len(list(browser.folder.glob("*kept copy*"))) == 1
+
+    run(tmp_path, test)
+
+
+def test_says_what_kind_of_failure_it_was(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    def full(*_: object) -> None:
+        raise OSError(errno.ENOSPC, "No space left")
+
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        file = opened["file"]
+        missing = await ask(ws, kind="open", name="none.ecad.json")
+        assert missing["reason"] == "missing"
+        invalid = await ask(ws, kind="save", name=NAME, file={})
+        assert invalid["reason"] == "invalid"
+        monkeypatch.setattr(os, "replace", full)
+        revision = opened["revision"]
+        disk = await ask(ws, kind="save", name=NAME, file=file, revision=revision)
+        assert disk["reason"] == "disk"
+        assert "No space left" in disk["problems"][0]["message"]
+
+    run(tmp_path, test)
+
+
+def test_hangs_up_on_a_message_that_is_too_big(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        ws = await browser.connect()
+        with suppress(ConnectionError):
+            await ws.send_str(" " * (BIGGEST_MESSAGE + 1))
+        async for _ in ws:
+            pass
+        assert ws.closed
+        assert (await browser.open())[1]["kind"] == "opened"
+
+    run(tmp_path, test)
+
+
+def test_two_pages_hear_about_each_other(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        one, opened = await browser.open()
+        two, _ = await browser.open()
+        saved = await ask(
+            one,
+            kind="save",
+            name=NAME,
+            file=with_width(opened["file"], 99),
+            revision=opened["revision"],
+        )
+        news = await hear(two)
+        assert (news["kind"], news["revision"]) == ("changed", saved["revision"])
+        await hear_nothing(one)
+
+    run(tmp_path, test)
+
+
+def test_lists_new_files(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        ws = await browser.connect()
+        (browser.folder / "notes.txt").touch()
+        (browser.folder / "folder.ecad.json").mkdir()
+        in_place(browser.folder / "bracket-2.ecad.json", BRACKET)
+        names = ["bracket-2.ecad.json", NAME]
+        assert await hear(ws) == {"kind": "files", "names": names}
+
+    run(tmp_path, test)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "../secret.ecad.json",
+        "..\\secret.ecad.json",
+        "page/new.ecad.json",
+        "C:new.ecad.json",
+        "/new.ecad.json",
+        "a:b.ecad.json",
+        "CON.ecad.json",
+        ".ecad.json",
+        "new.json",
+        "new.ecad.json\0",
+        "",
+    ],
+)
+def test_only_touches_its_own_files(tmp_path: Path, name: str):
+    folder = tmp_path / "inside"
+    folder.mkdir()
+    (tmp_path / "secret.ecad.json").write_text(BRACKET, encoding="utf-8")
+
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        before = sorted(tmp_path.rglob("*"))
+        for message in ({"kind": "open"}, {"kind": "save", "file": opened["file"]}):
+            assert (await ask(ws, name=name, **message))["kind"] == "failed"
+        assert sorted(tmp_path.rglob("*")) == before
+
+    run(folder, test)
+
+
+def test_does_not_follow_links_out_of_the_folder(tmp_path: Path):
+    folder = tmp_path / "inside"
+    folder.mkdir()
+    secret = tmp_path / "secret.ecad.json"
+    secret.write_text(BRACKET, encoding="utf-8")
+    try:
+        (folder / "link.ecad.json").symlink_to(secret)
+    except OSError:
+        pytest.skip("Windows only lets some users make links.")
+
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        reply = await ask(ws, kind="open", name="link.ecad.json")
+        assert reply["kind"] == "failed"
+        reply = await ask(ws, kind="save", name="link.ecad.json", file=opened["file"])
+        assert reply["kind"] == "conflict"
+
+    run(folder, test)
+
+
+def test_turns_other_websites_away(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        port = browser.address.rsplit(":", 1)[1]
+        ours = {"Host": f"localhost:{port}", "Origin": f"http://localhost:{port}"}
+        nothing: dict[str, str] = {}
+        for headers in (
+            {"Origin": "https://example.com"},
+            {"Origin": "http://localhost:3000"},
+            {"Origin": "null"},
+            {"Host": "example.com", "Origin": "http://example.com"},
+            {"Host": f"localhost.example.com:{port}"},
+            nothing,
+        ):
+            with pytest.raises(WSServerHandshakeError, match="403"):
+                await browser.session.ws_connect(
+                    f"{browser.address}/ws", headers=headers
+                )
+            if headers:
+                reply = await browser.session.get(browser.address, headers=headers)
+                assert reply.status == 403
+        await browser.session.ws_connect(f"{browser.address}/ws", headers=ours)
+
+        reply = await browser.session.get(browser.address)
+        assert await reply.text() == "the page"
+
+    run(tmp_path, test)
+
+
+def test_answers_while_the_engine_loads(tmp_path: Path):
+    loaded = threading.Event()
+
+    def load() -> None:
+        assert loaded.wait(10)
+
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        assert opened["kind"] == "opened"
+        loaded.set()
+        assert await hear(ws) == {"kind": "engine", "status": "ready"}
+
+    run(tmp_path, test, load)
+
+
+def test_says_when_the_engine_does_not_load(tmp_path: Path):
+    def broken() -> None:
+        time.sleep(0.5)
+        raise ImportError("no such library")
+
+    async def test(browser: Browser) -> None:
+        news = await hear(await browser.connect())
+        assert news["status"] == "failed"
+        assert "no such library" in news["message"]
+
+    run(tmp_path, test, broken)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "hello",
+        '{"kind": "dance", "id": 1}',
+        '{"id": 1}',
+        # Half an emoji.
+        '{"kind": "save", "id": 1, "name": "a.ecad.json", "file": {"a": "\\ud83d"}}',
+    ],
+)
+def test_survives_messages_it_does_not_know(tmp_path: Path, text: str):
+    async def test(browser: Browser) -> None:
+        ws, _ = await browser.open()
+        await ws.send_str(text)
+        assert (await hear(ws))["kind"] == "failed"
+        assert (await ask(ws, kind="open", name=NAME))["kind"] == "opened"
+
+    run(tmp_path, test)
+
+
+def test_the_real_command(tmp_path: Path):
+    """It moves to a free port, loads the CAD libraries, and stops with its parent."""
+
+    async def go() -> None:
+        hung_up = asyncio.Event()
+
+        async def parent(_: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            await hung_up.wait()
+            writer.close()
+
+        listener = await asyncio.start_server(parent, "127.0.0.1", 0)
+        taken = str(listener.sockets[0].getsockname()[1])
+        server = await asyncio.create_subprocess_exec(
+            *(sys.executable, "-m", "everydaycad.server", str(tmp_path)),
+            *("--port", taken, "--stop-with", taken),
+            stdin=PIPE,  # Left open, as npm run dev may do.
+            stdout=PIPE,
+        )
+        assert server.stdout
+        assert (await server.stdout.readline()).startswith(b"Port")
+        address = (await server.stdout.readline()).decode().split()[-1]
+        async with (
+            ClientSession() as session,
+            session.ws_connect(f"{address}/ws", headers={"Origin": address}) as ws,
+        ):
+            assert (await hear(ws))["kind"] == "files"
+            assert (await hear(ws))["status"] == "loading"
+            assert (await hear(ws, wait=90))["status"] == "ready"
+        hung_up.set()
+        assert await asyncio.wait_for(server.wait(), 10) == 0
+        listener.close()
+
+    asyncio.run(go())
+
+
+def test_stops_while_the_cad_libraries_load(tmp_path: Path):
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        port = str(listener.getsockname()[1])
+        server = subprocess.Popen(
+            [
+                *(sys.executable, "-m", "everydaycad.server", str(tmp_path)),
+                *("--port", "0", "--stop-with", port),
+            ],
+            stderr=PIPE,
+        )
+        listener.accept()[0].close()
+        _, errors = server.communicate(timeout=20)
+    assert (server.returncode, errors) == (0, b"")
