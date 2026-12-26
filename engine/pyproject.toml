@@ -1,0 +1,28 @@
+[project]
+name = "everydaycad"
+version = "0.0.0"
+description = "The EverydayCAD engine and Python API"
+license = "MIT"
+requires-python = "==3.13.*"
+dependencies = ["build123d==0.15.0", "planegcs==0.9.6"]
+
+[dependency-groups]
+dev = ["pyrefly", "pytest", "ruff"]
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv]
+required-version = ">=0.13.9"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.pyrefly]
+preset = "strict"
+project-includes = ["src", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-config --strict-markers"

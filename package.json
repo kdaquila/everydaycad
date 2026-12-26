@@ -1,0 +1,17 @@
+{
+  "name": "everydaycad-workspace",
+  "private": true,
+  "license": "MIT",
+  "workspaces": [
+    "web"
+  ],
+  "type": "module",
+  "scripts": {
+    "dev": "vp -C web dev",
+    "check": "vp run --log grouped check:all",
+    "fix": "vp check --fix && uv run --directory engine ruff check --fix && uv run --directory engine ruff format"
+  },
+  "engines": {
+    "node": ">=26"
+  }
+}

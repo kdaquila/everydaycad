@@ -14,6 +14,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 
 - A local app, started from a terminal, that opens in the browser. No Electron or Tauri.
 - React, Vite and TypeScript for the page. A Python engine behind a local server: build123d (on Open CASCADE) for solids and `planegcs` for checking constraints.
+- Checked with Vite+ (Vitest, Oxlint, Oxfmt) for the page, and Ruff, Pyrefly and pytest for the engine.
 - Installed and started through npm. uv fetches Python and the engine.
 - The Python API is the engine itself, and can do everything the app can. A thin version comes early and is used to test every later piece. No MCP server.
 - Steps that change a shape call Open CASCADE directly through its bindings (`nanocct`), so faces keep their names. build123d does the rest.

@@ -15,9 +15,22 @@ A free, lightweight CAD app for hobbyists, with a modern interface and a Python 
 
 | Piece | Built with |
 |---|---|
-| App | React, Vite, TypeScript |
+| App | React and TypeScript, with Vite+ for building, testing and checking |
 | Engine and API | Python, with build123d (on Open CASCADE) for solids and planegcs for constraints |
 | Install | npm, with uv fetching Python |
+
+## Working on it
+
+You need [Node](https://nodejs.org) 26 and [uv](https://docs.astral.sh/uv/). uv fetches the right Python by itself.
+
+```
+npm install
+npm run dev
+```
+
+- `npm run dev` opens the page, which is only a placeholder for now.
+- `npm run check` runs every check on the page (`web/`) and the engine (`engine/`). GitHub runs the same command on Windows and Linux. The first run downloads the CAD libraries, about 240 MB.
+- `npm run fix` fixes formatting and the simpler lint problems.
 
 ## Read more
 
