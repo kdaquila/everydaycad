@@ -13,11 +13,13 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 ## Architecture
 
 - A local app, started from a terminal, that opens in the browser. No Electron or Tauri.
-- React, Vite and TypeScript for the page. A Python engine behind a local server: build123d (on Open CASCADE) for solids and `planegcs` for constraints.
+- React, Vite and TypeScript for the page. A Python engine behind a local server: build123d (on Open CASCADE) for solids and `planegcs` for checking constraints.
 - Installed and started through npm. uv fetches Python and the engine.
 - The Python API is the engine itself, and can do everything the app can. A thin version comes early and is used to test every later piece. No MCP server.
-- build123d is the starting point for solids. If the first tests show it gets in the way, we use its Open CASCADE bindings (`nanocct`) directly.
-- To prove first: that dragging a constrained sketch through the local server feels instant. If not, the solver can run in the page while dragging.
+- Steps that change a shape call Open CASCADE directly through its bindings (`nanocct`), so faces keep their names. build123d does the rest.
+- A small solver of our own handles dragging and Rattle, because `planegcs` is too slow for that on big slanted sketches. Solving stays in the local server.
+- Windows first. Linux should work but is untested. Mac is not planned.
+- The tests behind these choices are in the [engine findings](engine-findings.md).
 
 ## File format
 
@@ -27,7 +29,8 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - Two checks on opening: the schema, then the meaning (a step that points at a missing sketch, a fillet too big for its edge).
 - A version number, with older files upgraded automatically.
 - Sizes are a number in millimeters or a formula in text. Every step can carry a note.
-- Faces and edges have readable names, such as `plate/top`.
+- Faces and edges have readable names, such as `plate/top`. When a face is split, each piece is named by what it touches.
+- If a name no longer fits exactly one face or edge, the step that uses it is flagged and you pick again. The app never guesses.
 
 ## Documents
 
@@ -73,7 +76,14 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - No Trim tool. Click once for the whole line, again for the piece between the nearest crossings, then press Delete.
 - Crossing lines split a sketch into areas, and Extrude takes the areas you click.
 - No Move tool. Drag the filled middle or a full selection, or type an exact distance beside it. A round handle turns the shape. Alt-drag copies.
-- If something is held, it slides where it can. If it can't move at all, what holds it lights up. A blocked turn handle offers to fix it.
+- Dragging something constrained follows one freedom at a time, whichever best fits the pull. It moves as little as possible, close to what you grabbed, and stays where you leave it.
+- If it can't move at all, what holds it lights up. A blocked turn handle offers to fix it.
+
+### Seeing what's loose
+
+- Color shows which parts of a sketch can still move.
+- Rattle is a play button that sways each remaining freedom in turn, with next and back. Stopping puts everything back, and nothing is saved.
+- A small solver indicator stays quiet while solving is fast and stands out when it slows down. Hover for the details.
 
 ### Constraints
 
