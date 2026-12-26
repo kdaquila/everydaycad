@@ -4,7 +4,15 @@ const ignorePatterns = [".claude/**", "docs/mockup/**", "engine/**", "experiment
 const engine = "uv run --no-sync --directory engine";
 
 export default defineConfig({
-  fmt: { ignorePatterns: [...ignorePatterns, "**/*.md", "**/*.ecad.json", "web/src/format.ts"] },
+  fmt: {
+    ignorePatterns: [
+      ...ignorePatterns,
+      "**/*.md",
+      "**/*.ecad.json",
+      "web/src/format.ts",
+      "web/src/server/messages.ts",
+    ],
+  },
   lint: {
     ignorePatterns,
     plugins: ["eslint", "typescript", "unicorn", "oxc", "react", "jsx-a11y", "import", "vitest"],
@@ -26,6 +34,8 @@ export default defineConfig({
         dependsOn: [
           "types:python",
           "types:typescript",
+          "messages:python",
+          "messages:typescript",
           "web:check",
           "web:test",
           "web:build",
@@ -35,15 +45,22 @@ export default defineConfig({
           "engine:test",
         ],
       },
-      // These two fail when the types no longer match the schema. `npm run generate` fixes that.
+      // These four fail when the types no longer match the schemas. `npm run generate` fixes that.
       "types:python": {
         command: `${engine} datamodel-codegen --check`,
         dependsOn: ["engine:install"],
       },
       "types:typescript":
         "json2ts schema/ecad.schema.json node_modules/.tmp/format.ts && git diff --no-index --exit-code web/src/format.ts node_modules/.tmp/format.ts",
+      "messages:python": {
+        command: `${engine} datamodel-codegen --profile messages --check`,
+        dependsOn: ["engine:install"],
+      },
+      "messages:typescript":
+        "json2ts schema/messages.schema.json node_modules/.tmp/messages.ts && git diff --no-index --exit-code web/src/server/messages.ts node_modules/.tmp/messages.ts",
       "web:check": "vp check --continue-on-error --deny-warnings",
-      "web:test": { command: "vp test run", cwd: "web" },
+      // Some of these start the Python server.
+      "web:test": { command: "vp test run", cwd: "web", dependsOn: ["engine:install"] },
       "web:build": { command: "vp build", cwd: "web" },
       "engine:install": "uv sync --locked --directory engine",
       "engine:lint": { command: `${engine} ruff check`, dependsOn: ["engine:install"] },

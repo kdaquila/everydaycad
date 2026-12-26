@@ -68,7 +68,7 @@ class FormatError(ValueError):
 
 def read(path: str | Path) -> tuple[EcadFile, list[Problem]]:
     """Open a file. See `parse`."""
-    return parse(_patiently(Path(path).read_bytes))
+    return parse(patiently(Path(path).read_bytes))
 
 
 def parse(text: str | bytes) -> tuple[EcadFile, list[Problem]]:
@@ -91,22 +91,33 @@ def parse(text: str | bytes) -> tuple[EcadFile, list[Problem]]:
     return file, check(file)
 
 
-def write(file: EcadFile, path: str | Path) -> None:
-    """Save a file, replacing the old one only once the new one is complete."""
+def write(
+    file: EcadFile, path: str | Path, check_first: Callable[[], None] | None = None
+) -> None:
+    """Save a file, replacing the old one only once the new one is complete.
+
+    `check_first` runs right before the old file is replaced, and can raise to stop it.
+    """
     path = Path(path)
     text = to_text(file)
     partial = path.with_name(f".{path.name}.{uuid4().hex}.partial")
+
+    def replace() -> None:
+        if check_first:
+            check_first()
+        os.replace(partial, path)
+
     try:
         with partial.open("x", encoding="utf-8", newline="\n") as out:
             out.write(text)
             out.flush()
             os.fsync(out.fileno())
-        _patiently(lambda: os.replace(partial, path))
+        patiently(replace)
     finally:
         partial.unlink(missing_ok=True)
 
 
-def _patiently[T](action: Callable[[], T]) -> T:
+def patiently[T](action: Callable[[], T]) -> T:
     """Windows can refuse for a moment while another program has the file open."""
     for wait in (0.02, 0.05, 0.1, 0.2, 0.5):
         try:
@@ -119,7 +130,7 @@ def _patiently[T](action: Callable[[], T]) -> T:
 def based_on(path: str | Path) -> BasedOn:
     """The `based_on` entry for a copy of this file."""
     path = Path(path)
-    data = _patiently(path.read_bytes)
+    data = patiently(path.read_bytes)
     return BasedOn(file=path.name, sha256=hashlib.sha256(data).hexdigest())
 
 

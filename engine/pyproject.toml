@@ -4,7 +4,12 @@ version = "0.0.0"
 description = "The EverydayCAD engine and Python API"
 license = "MIT"
 requires-python = "==3.13.*"
-dependencies = ["build123d==0.15.0", "planegcs==0.9.6", "pydantic==2.14.4"]
+dependencies = [
+    "aiohttp==3.14.5",
+    "build123d==0.15.0",
+    "planegcs==0.9.6",
+    "pydantic==2.14.4",
+]
 
 [dependency-groups]
 dev = ["datamodel-code-generator", "jsonschema", "types-jsonschema", "pyrefly", "pytest", "ruff"]
@@ -20,7 +25,9 @@ required-version = ">=0.13.9"
 select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
 
 [tool.ruff.lint.per-file-ignores]
-"src/everydaycad/format_types.py" = ["E501"] # generated, with the schema's long descriptions
+# Generated, with the schemas' long descriptions.
+"src/everydaycad/format_types.py" = ["E501"]
+"src/everydaycad/message_types.py" = ["E501"]
 
 # Makes format_types.py from the schema. `npm run generate` runs it.
 [tool.datamodel-codegen]
@@ -40,6 +47,11 @@ use-field-description = true
 use-schema-description = true
 use-tuple-for-fixed-length-arrays = true
 use-type-alias = true
+
+# The same for the messages between the page and the server.
+[tool.datamodel-codegen.profiles.messages]
+input = "../schema/messages.schema.json"
+output = "src/everydaycad/message_types.py"
 
 [tool.pyrefly]
 preset = "strict"
