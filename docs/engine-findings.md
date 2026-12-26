@@ -1,0 +1,133 @@
+# Engine findings
+
+Results of [issue 7, "Prove the engine"](https://github.com/kdaquila/everydaycad/issues/7). Measured on 2026-12-26 on one Windows 11 PC (Intel i5-11400) with Python 3.13, build123d 0.15.0, nanocct 8.0.2.2 and planegcs 0.9.6. The test code was throwaway.
+
+## Choices
+
+| Choice | Verdict |
+|---|---|
+| build123d for solids | **Confirmed**, with direct Open CASCADE calls (`nanocct`) for the steps that change a shape |
+| Lasting names from the kernel's history | **Confirmed** for extrude, cut, join and fillet. Other steps not tested |
+| planegcs for constraints | **Confirmed for checking a sketch, not for dragging**: too slow on big slanted sketches, and there is no ready-made Mac version |
+| Our own small solver for dragging | **Confirmed as a prototype**, on the constraint types in the test sketches |
+| Dragging one freedom at a time, plus Rattle | **Confirmed by hand**: the user tried the test page and loved both |
+| Local server while dragging | **Confirmed by measurement**, about 1 ms of overhead, and by hand: the lag on the 212-constraint sketch was gone once it was simplified first |
+| One npm command to start | **Confirmed on Windows**, if uv is already installed |
+
+## Installing and speed
+
+| | Result |
+|---|---|
+| Installing the packages with nothing cached, Python already there | 42 s |
+| Very first start, fetching Python too | page answers in 26 s, engine ready in 31 s |
+| Later starts | page answers in under 1 s, engine ready in about 5 s |
+| Download / disk space | about 240 MB / about 570 MB |
+| Plate with a hole and a fillet | about 12 ms |
+| Six-step part with names | about 18 ms |
+
+Most of the start time is loading build123d, so the page should open first and load the engine behind it.
+
+About 100 MB is `threejs-materials`, which build123d loads but we probably don't need. It can be left out with a small workaround: a uv override and a stub module.
+
+## Lasting names
+
+This is the topological naming problem (TNP): after an edit, a reference to a face or edge can land on the wrong one. Open CASCADE can report what each face came from. We name faces when a step makes them, then carry the names through every later step. A plate was built in 24 versions (resized, hole moved, fillets added, steps inserted, faces split, merged and removed), and every name was checked against the geometry.
+
+| Method | Right face | Correctly refused | Wrong face |
+|---|---|---|---|
+| Kernel history | 109 | 10 | 0 |
+| Numbering the faces (on 20 of the versions) | 37 | – | 32 |
+
+- build123d keeps this history for booleans, fillets and chamfers, but in a private attribute (`_history`). Its extrude drops the link between a sketch line and the side it makes.
+- Calling `nanocct` directly for these steps gives the same results without the private attribute, and fills the extrude gap.
+- **Split faces:** each piece is named by what it touches, such as "the top, near the left side". If a name no longer fits exactly one face, the app flags the step that uses it and asks which face was meant. It never guesses. The test code reports these cases; the asking is still to build.
+- An early version of that rule did pick a wrong face, when the piece it wanted had been cut away. The fix: a lone remaining piece only counts if it still touches something the name mentions.
+- **Random IDs (UUIDs) don't replace this.** Every rebuild makes new faces, so something still has to work out which new face gets which ID. They could work for steps and sketch lines, which are saved in the file.
+
+**Not tested:** revolve, sweep, loft, shell, chamfer, pattern, mirror, and adding or removing sketch lines.
+
+## Dragging a constrained sketch
+
+Every move goes from the browser to a local Python server over a WebSocket, through planegcs and back. Target: 16 ms typical, 33 ms for the slowest 1%. Round trips measured in a browser, sent back to back:
+
+| Sketch | Typical | Slowest 1% | Target |
+|---|---|---|---|
+| 11 constraints | 0.7 ms | 1.4 ms | Pass |
+| 48 constraints | 2.0 ms | 11.5 ms | Pass |
+| 212 constraints | 46 ms | 1,600 ms | **Fail** |
+| 212 constraints, simplified first | 2.3 ms | 10.2 ms | Pass |
+
+The solver takes nearly all the time, so moving it into the page would save only about 1 ms.
+
+**Simplifying first** means giving equal values one shared unknown, and turning everything already fixed into plain numbers before the solver sees it. Sharing alone barely helps; the second part makes the difference. The user's constraints don't change, and every one was rechecked after each move with separate formulas.
+
+**The limit:** it only helps when most lines are horizontal or vertical. For outlines made only of slanted lines with fillets (solver time, gentle dragging):
+
+| Constraints | Typical | Simplified |
+|---|---|---|
+| 101 | 27 ms | 24 ms |
+| 181 | 137 ms | 128 ms |
+
+### A solver that only follows real links
+
+planegcs treats every point as if it could affect every other one, and redoes a large matrix calculation several times per move. A prototype in Python (numpy and scipy) works only with the links that exist, and moves as little as possible. Solver time per move, including fast and unreachable pulls:
+
+| Sketch | planegcs, typical | FreeCAD 26.3, typical | Prototype, typical | Prototype, slowest 1% |
+|---|---|---|---|---|
+| Straight, 212 constraints | 45 ms | 46 ms | **2.2 ms** | 12 ms |
+| Slanted, 181 constraints | 137 ms | 179 ms | **2.5 ms** | 13 ms |
+| Mixed, 192 constraints | not measured | not measured | **4.4 ms** | 13 ms |
+
+- The prototype needs no simplifying first. Constraints held to about 1e-10, and no shapes flipped.
+- The slanted planegcs and FreeCAD runs used 60 gentle moves. The prototype's 250 moves on that sketch also included hard ones.
+- FreeCAD was run without its window, through the same function its sketch editor calls. It is as slow as planegcs on these sketches, so there is no trick there to copy.
+- Speeding up planegcs itself helped by about three times at best, to 43 ms on the slanted sketch. That isn't enough.
+- **Not tested:** the prototype's round trip through the browser, and constraint types beyond those in the test sketches. planegcs would still be used to find conflicts.
+
+### The design: show what's loose, one freedom at a time
+
+People mostly drag a constrained sketch to find out what is still loose, so the design starts from that. Exact changes are made by typing a number. A test page was built on the prototype solver's equations, and the user tried it and loved both Rattle and the dragging.
+
+- **Color** shows which parts can still move.
+- **Rattle** plays the remaining freedoms one after another as a gentle sway. Stopping puts everything back, and nothing is saved.
+- **Dragging is Rattle by hand.** Pull a point and it follows the one freedom that best fits the pull, moving as little as possible, close to the selection. It stays where you leave it, and undo takes it back.
+- **A held point says so.** Still to build: lighting up what holds it.
+
+Checked by script on seven sketches, from a plain rectangle to 181 slanted constraints:
+
+- The number of freedoms matched planegcs every time (0 to 70), and together they covered every possible movement.
+- Constraints held to about 2e-11 in every sway and drag, nothing flipped, and the starting shape was left untouched.
+- Choosing what a pull moves took at most 28 ms, once per drag. After that the page follows a path it already has, with no server trip per mouse move.
+
+Still rough:
+
+- Playing all 70 freedoms of the slanted sketch takes about two minutes. Playing only the selected part would help.
+- A few freedoms on the large sketch move 48 points at once.
+- Pulling a rectangle's corner changes its width or its height, not both.
+- A circle's size can be rattled but not dragged.
+
+**Not tested:** a steady 60 frames per second, touch, other browsers, and shapes that start in an awkward position, such as perfectly lined-up links.
+
+### For the constraint solver issue
+
+The first four notes apply if planegcs is ever used for dragging.
+
+- Pull the dragged point with constraints added as `driving=False`. planegcs then treats them as a wish, and the real constraints win.
+- Accept only `Success`. `Converged` can leave constraints unmet.
+- Check for flips, and go back to the last good shape when one happens. Without this, 29 of 400 moves on the large sketch flipped.
+- When a move fails, the point currently stops instead of sliding.
+- Run `diagnose()` when constraints change, not on every move (40 ms on the large sketch).
+- Show a small solver indicator while sketching: quiet when solving is fast, noticeable when it struggles, with the timing and constraint count on hover. It covers slower PCs and very big sketches.
+
+**Not tested:** ellipses and splines, slower PCs.
+
+## Starting with npm
+
+`npm start` works, and so does running a locally packed copy from another folder. Nothing was published. Stopping or killing the launcher left no Python processes behind, and a taken port is handled.
+
+- **uv must already be installed.** There is no official uv package on npm. Start with a clear message. Later, offer to download a pinned uv release and check it against a known checksum.
+- **An interrupted install stays broken**, because uv reports it as fine. The launcher should note when an install finishes, and rebuild if that note is missing.
+- **Keep the Python environment in a per-user folder**, not inside `node_modules` or the npx cache.
+- **Mac:** planegcs has ready-made builds only for Windows and Linux on x86-64. Mac needs our own build, or the WebAssembly version in the page. nanocct does support Mac.
+
+**Not tested:** Mac, Linux, slow or offline networks, closing the terminal window. Ctrl+C was simulated, not pressed by hand.
