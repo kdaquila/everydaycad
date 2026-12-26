@@ -5,9 +5,9 @@ import errno
 import json
 import os
 import socket
+import struct
 import subprocess
 import sys
-import threading
 import time
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
@@ -15,15 +15,25 @@ from pathlib import Path
 from subprocess import PIPE
 from typing import Any
 
+import numpy as np
 import pytest
-from aiohttp import ClientSession, ClientWebSocketResponse, WSServerHandshakeError, web
+from aiohttp import (
+    ClientSession,
+    ClientWebSocketResponse,
+    WSMsgType,
+    WSServerHandshakeError,
+    web,
+)
 
 from everydaycad.format import parse, write
+from everydaycad.format_types import EcadFile
+from everydaycad.rebuild import Rebuild
 from everydaycad.server import BIGGEST_MESSAGE, make_app
 
 ROOT = Path(__file__).parents[2]
 BRACKET = (ROOT / "examples" / "bracket.ecad.json").read_text(encoding="utf-8")
 NAME = "bracket.ecad.json"
+TWO_PLATES = ROOT / "examples" / "two-plates.ecad.json"
 
 type Message = dict[str, Any]
 
@@ -81,7 +91,7 @@ def width(path: Path) -> object:
 def run(
     folder: Path,
     test: Callable[[Browser], Awaitable[None]],
-    load_engine: Callable[[], None] = lambda: None,
+    load_engine: Callable[[], None] | None = None,
 ) -> None:
     async def go() -> None:
         page = folder / "page"
@@ -434,28 +444,26 @@ def test_turns_other_websites_away(tmp_path: Path):
     run(tmp_path, test)
 
 
+def slow_to_load() -> None:
+    time.sleep(1)
+
+
 def test_answers_while_the_engine_loads(tmp_path: Path):
-    loaded = threading.Event()
-
-    def load() -> None:
-        assert loaded.wait(10)
-
     async def test(browser: Browser) -> None:
         ws, opened = await browser.open()
         assert opened["kind"] == "opened"
-        loaded.set()
-        assert await hear(ws) == {"kind": "engine", "status": "ready"}
+        assert await hear(ws, wait=20) == {"kind": "engine", "status": "ready"}
 
-    run(tmp_path, test, load)
+    run(tmp_path, test, slow_to_load)
+
+
+def broken() -> None:
+    raise ImportError("no such library")
 
 
 def test_says_when_the_engine_does_not_load(tmp_path: Path):
-    def broken() -> None:
-        time.sleep(0.5)
-        raise ImportError("no such library")
-
     async def test(browser: Browser) -> None:
-        news = await hear(await browser.connect())
+        news = await hear(await browser.connect(), wait=20)
         assert news["status"] == "failed"
         assert "no such library" in news["message"]
 
@@ -480,6 +488,129 @@ def test_survives_messages_it_does_not_know(tmp_path: Path, text: str):
         assert (await ask(ws, kind="open", name=NAME))["kind"] == "opened"
 
     run(tmp_path, test)
+
+
+# Building the solids, away from everything above
+
+CRASHES, NEVER_ENDS = 666, 777
+
+
+def strange_engine() -> None:
+    """The real one, with two widths that go wrong."""
+    from everydaycad import rebuild as module
+
+    real = module.rebuild
+
+    def strange(file: EcadFile, is_outdated: Callable[[], bool]) -> Rebuild:
+        width = file.variables[0].value
+        if width == CRASHES:
+            os._exit(3)
+        while width == NEVER_ENDS:
+            if is_outdated():
+                raise module.Outdated
+            sum(range(100_000))  # busy, as Open CASCADE would be
+        return real(file, is_outdated)
+
+    module.rebuild = strange  # pyrefly: ignore[bad-assignment]
+
+
+async def shapes(ws: ClientWebSocketResponse) -> tuple[Message, bytes]:
+    """The next shapes, skipping other news."""
+    while (message := await ws.receive(timeout=60)).type is not WSMsgType.BINARY:
+        assert message.type is WSMsgType.TEXT
+    [length] = struct.unpack_from("<I", message.data)
+    return json.loads(message.data[4 : 4 + length]), message.data[4 + length :]
+
+
+def test_sends_shapes_that_match_their_measures(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        (tmp_path / NAME).write_bytes(TWO_PLATES.read_bytes())
+        ws, opened = await browser.open()
+        head, numbers = await shapes(ws)
+        assert (head["name"], head["revision"]) == (NAME, opened["revision"])
+        assert head["problems"] == []
+        assert [part["id"] for part in head["parts"]] == ["base", "arm"]
+
+        for part in head["parts"]:
+            count = sum(face["triangles"] for face in part["faces"])
+            along = sum(edge["points"] for edge in part["edges"])
+            take: list[Any] = []
+            for rows, kind in (
+                *((part["points"], "<f4"), (part["points"], "<f4")),
+                *((count, "<u4"), (along, "<f4")),
+            ):
+                take.append(np.frombuffer(numbers, kind, rows * 3).reshape(-1, 3))
+                numbers = numbers[rows * 12 :]
+            points, normals, triangles, line = take
+            a, b, c = (points[triangles[:, i]] for i in range(3))
+            across = np.cross(b - a, c - a)
+            # Every triangle faces out, the way its normals say.
+            assert (np.sum(across * normals[triangles[:, 0]], axis=1) > 0).all()
+            areas = np.linalg.norm(across, axis=1) / 2
+            start = 0
+            for face in part["faces"]:
+                drawn = areas[start : start + face["triangles"]].sum()
+                assert abs(drawn / face["area"] - 1) < 0.01
+                start += face["triangles"]
+            inside = np.sum(a * across) / 6
+            assert abs(inside / part["volume"] - 1) < 0.01
+            assert {tuple(p) for p in line} <= {tuple(p) for p in points}
+        assert numbers == b""
+
+        await ws.send_json(
+            {
+                "kind": "measure",
+                "id": 7,
+                "name": NAME,
+                "revision": opened["revision"],
+                "items": [
+                    {"kind": "face", "part": "base", "name": "base/bottom"},
+                    {"kind": "face", "part": "arm", "name": "arm/top"},
+                ],
+            }
+        )
+        reply = await ws.receive_json(timeout=20)
+        assert reply == {"kind": "measured", "reply_to": 7, "distance": 8, "angle": 0}
+
+    run(tmp_path, test, strange_engine)
+
+
+def test_a_slow_or_crashing_rebuild_never_holds_up_saving(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        head, _ = await shapes(ws)
+        steps = "documents/bracket/steps"
+        assert [p["where"] for p in head["problems"]] == [f"{steps}/round-corners"]
+        assert [part["id"] for part in head["parts"]] == ["plate"]
+
+        # Saving goes on while a build is stuck, and that build gives way.
+        slowest, revision = 0.0, opened["revision"]
+        for size in (NEVER_ENDS, 71, NEVER_ENDS, 72, 73):
+            file = with_width(opened["file"], size)
+            start = time.perf_counter()
+            saved = await ask(ws, kind="save", name=NAME, file=file, revision=revision)
+            slowest = max(slowest, time.perf_counter() - start)
+            revision = saved["revision"]
+            await asyncio.sleep(0.05 if size == NEVER_ENDS else 0)
+        assert slowest < 1
+        head, _ = await shapes(ws)
+        while head["revision"] != revision:
+            head, _ = await shapes(ws)
+        widest = max(edge["length"] for edge in head["parts"][0]["edges"])
+        assert widest == 73
+
+        # After a crash it says so, starts again, and builds the next version.
+        for size in (CRASHES, 74):
+            file = with_width(opened["file"], size)
+            saved = await ask(ws, kind="save", name=NAME, file=file, revision=revision)
+            revision = saved["revision"]
+            head, _ = await shapes(ws)
+            assert head["revision"] == revision
+            if size == CRASHES:
+                assert "crashed the CAD engine" in head["problems"][0]["message"]
+        assert head["parts"]
+
+    run(tmp_path, test, strange_engine)
 
 
 def test_the_real_command(tmp_path: Path):

@@ -6,13 +6,13 @@
  */
 
 /**
- * What the page and the local server say to each other over the WebSocket, as JSON text. Binary messages are kept free for large shapes.
+ * What the page and the local server say to each other over the WebSocket, as JSON text. Only shapes are sent as a binary message.
  */
 export type Message = PageMessage | ServerMessage;
 /**
  * From the page. Each one gets exactly one reply, which carries its id in reply_to.
  */
-export type PageMessage = Open | Save;
+export type PageMessage = Open | Save | Measure;
 /**
  * The name of a file in the server's folder, such as bracket.ecad.json.
  */
@@ -28,8 +28,13 @@ export type Revision = string;
 /**
  * From the server: replies, and news it sends by itself.
  */
-export type ServerMessage = Opened | Saved | Conflict | Failed | Files | Engine | Changed | Broken | Removed;
+export type ServerMessage =
+  Opened | Saved | Conflict | Failed | Files | Engine | Changed | Broken | Removed | Measured | Shapes;
 export type Problems = Problem[];
+/**
+ * Unlike any other of its kind in the part. One that ends like (1 of 2) only counts pieces that nothing tells apart, so it means nothing after the next rebuild.
+ */
+export type ShapeName = string;
 
 /**
  * Open a file. The reply is opened or failed. News about the file follows from then on.
@@ -51,6 +56,37 @@ export interface Save {
    * What the page last knew to be on disk. Left out for a new file.
    */
   revision?: Revision;
+}
+/**
+ * Measure between two things that the page was sent. The reply is measured or failed, and may come after replies to later messages.
+ */
+export interface Measure {
+  kind: "measure";
+  id: number;
+  name: FileName;
+  /**
+   * The one that came with the shapes.
+   */
+  revision: Revision;
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  items: [Thing, Thing];
+}
+/**
+ * A part, or a face, edge or corner of one.
+ */
+export interface Thing {
+  kind: "part" | "face" | "edge" | "corner";
+  /**
+   * The part's id.
+   */
+  part: string;
+  /**
+   * Empty for the part itself.
+   */
+  name: string;
 }
 export interface Opened {
   kind: "opened";
@@ -148,4 +184,77 @@ export interface Broken {
 export interface Removed {
   kind: "removed";
   name: FileName;
+}
+export interface Measured {
+  kind: "measured";
+  reply_to: number;
+  /**
+   * The shortest way between them. Left out when the file has changed since, as newer shapes are then on their way.
+   */
+  distance?: number;
+  /**
+   * In degrees, from 0 to 90, between straight edges and flat faces.
+   */
+  angle?: number;
+}
+/**
+ * The solids of the open file, sent each time they have been rebuilt. This is a binary message. It starts with the length of this JSON, as 4 bytes, and the JSON itself, filled up with spaces so that the numbers after it start at a multiple of 4. The numbers follow part by part: the points and then the normals of its faces (3 floats each), the triangles (3 whole numbers each, counting points from 0 in each part), and the points along its edges (3 floats each). Every number takes 4 bytes, the lowest byte first.
+ */
+export interface Shapes {
+  kind: "shapes";
+  name: FileName;
+  revision: Revision;
+  parts: PartShape[];
+  /**
+   * Everything wrong with the file, steps that couldn't be built included. The parts are built without those steps.
+   */
+  problems: Problems;
+}
+export interface PartShape {
+  id: string;
+  /**
+   * In cubic mm.
+   */
+  volume: number;
+  /**
+   * How many points its faces have.
+   */
+  points: number;
+  faces: FaceShape[];
+  edges: EdgeShape[];
+  corners: CornerShape[];
+}
+export interface FaceShape {
+  name: ShapeName;
+  /**
+   * What the steps called it. Several when faces were joined into one.
+   */
+  names: string[];
+  /**
+   * How many triangles it has.
+   */
+  triangles: number;
+  area: number;
+  radius?: number;
+}
+export interface EdgeShape {
+  name: ShapeName;
+  /**
+   * How many points it is drawn with.
+   */
+  points: number;
+  length: number;
+  radius?: number;
+  /**
+   * Whether it goes all the way round.
+   */
+  closed: boolean;
+}
+export interface CornerShape {
+  name: ShapeName;
+  /**
+   * @minItems 3
+   * @maxItems 3
+   */
+  at: [number, number, number];
 }

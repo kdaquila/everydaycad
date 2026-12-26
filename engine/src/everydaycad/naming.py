@@ -1,5 +1,7 @@
 """Solids whose faces have names, and the steps that keep those names.
 
+`shapes.py` names edges and corners after the faces that meet there.
+
 Open CASCADE reports which face each step made or changed. build123d drops part of that,
 so the steps here call it directly. See "Lasting names" in `docs/engine-findings.md`.
 """
@@ -18,10 +20,6 @@ from nanocct.NCollection import NCollection_List
 from nanocct.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 
 
-class FaceNameError(ValueError):
-    """A name that doesn't fit exactly one face."""
-
-
 @dataclass(frozen=True)
 class NamedSolid:
     """A part. `shape` and `names` are what to show, measure and export.
@@ -33,6 +31,11 @@ class NamedSolid:
     raw: Solid | Compound
     """A compound when the part is in separate pieces."""
     raw_names: dict[Face, list[str]]
+    steps: tuple[str, ...]
+    """The steps that made it, in order."""
+    points: Mapping[frozenset[str], str]
+    """What two sides are called where they meet, after the sketch point that made that
+    edge: plate/l1 and plate/l2 meet at plate/p2."""
 
     @cached_property
     def _merged(self) -> tuple[Solid | Compound, dict[Face, list[str]]]:
@@ -46,7 +49,15 @@ class NamedSolid:
         )
         names: dict[Face, list[str]] = {face: [] for face in merged.faces()}
         _pass_on(self.raw_names, names, work.History().Modified)
+        for one in names.values():
+            one.sort(key=self.age)
         return merged, names
+
+    def age(self, name: str) -> tuple[int, str]:
+        """Sorts names by the step that made them. The oldest is the one to go by, as
+        later steps can only add names after it."""
+        step = name.partition("/")[0]
+        return self.steps.index(step) if step in self.steps else -1, name
 
     @property
     def shape(self) -> Solid | Compound:
@@ -60,12 +71,19 @@ class NamedSolid:
 
 
 def extrude(
-    step: str, face: Face, edges: Mapping[str, Edge], way: Vector, *, reverse: bool
+    step: str,
+    face: Face,
+    edges: Mapping[str, Edge],
+    points: Mapping[str, tuple[str, str]],
+    way: Vector,
+    *,
+    reverse: bool,
 ) -> NamedSolid:
     """Push a flat face along `way`.
 
     "top" is the end on the side the sketch faces, whichever way it was pushed. A side
-    is named after its line or circle, such as `plate/l1`.
+    is named after its line or circle, such as `plate/l1`. `points` says which two lines
+    meet at a point.
     """
     prism = BRepPrimAPI_MakePrism(face.wrapped, gp_Vec(way.X, way.Y, way.Z))
     solid = Solid(TopoDS.Solid(prism.Shape()))
@@ -73,7 +91,12 @@ def extrude(
     made = {(near if reverse else far): "top", (far if reverse else near): "bottom"}
     for id, edge in edges.items():
         made |= {_face(side): id for side in prism.Generated(edge.wrapped)}
-    return NamedSolid(solid, {f: [f"{step}/{made[f]}"] for f in solid.faces()})
+    names = {f: [f"{step}/{made[f]}"] for f in solid.faces()}
+    meeting = {
+        frozenset((f"{step}/{a}", f"{step}/{b}")): f"{step}/{point}"
+        for point, (a, b) in points.items()
+    }
+    return NamedSolid(solid, names, (step,), meeting)
 
 
 def combine(
@@ -100,7 +123,13 @@ def combine(
     solids = result.solids()
     if not solids:
         return None
-    return NamedSolid(solids[0] if len(solids) == 1 else result, names)
+    every = (first, *others)
+    return NamedSolid(
+        solids[0] if len(solids) == 1 else result,
+        names,
+        tuple(dict.fromkeys(step for solid in every for step in solid.steps)),
+        {pair: name for solid in every for pair, name in solid.points.items()},
+    )
 
 
 def _pass_on(
@@ -124,24 +153,3 @@ def _shapes(solids: Iterable[NamedSolid]) -> NCollection_List[TopoDS.TopoDS_Shap
 
 def _face(shape: TopoDS.TopoDS_Shape) -> Face:
     return Face(TopoDS.Face(shape))
-
-
-def find_face(name: str, solids: Iterable[NamedSolid]) -> Face:
-    """The one face with this name. Never a guess."""
-    solids = list(solids)
-    if "[" in name:
-        raise FaceNameError(
-            f'"{name}" can\'t be looked up yet, only names like plate/top.'
-        )
-    found = [
-        face for solid in solids for face, names in solid.names.items() if name in names
-    ]
-    if len(found) == 1:
-        return found[0]
-    if found:
-        raise FaceNameError(f'"{name}" is now {len(found)} faces. Pick another.')
-    step = name.partition("/")[0] + "/"
-    every = {n for solid in solids for names in solid.names.values() for n in names}
-    others = sorted(n for n in every if n.startswith(step)) or sorted(every)
-    hint = f"There is {', '.join(others)}." if others else "Pick another."
-    raise FaceNameError(f'There is no face "{name}" at this point. {hint}')

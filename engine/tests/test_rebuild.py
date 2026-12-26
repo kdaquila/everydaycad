@@ -134,7 +134,8 @@ def test_a_name_that_no_longer_fits_one_face_is_refused():
     part.add_sketch("Typo", on="plate/topp")
     part.add_sketch("Sketch", on="outline/top")
     assert problems(model) == [
-        'documents/test/steps/lost: "plate/top" is now 2 faces. Pick another.',
+        'documents/test/steps/lost: "plate/top" is now 2 faces: '
+        "plate/top[near plate/l2], plate/top[near plate/l4]. Pick one.",
         'documents/test/steps/typo: There is no face "plate/topp" at this point. '
         "There is plate/bottom, plate/l1, plate/l2, plate/l3, plate/l4, plate/top.",
         'documents/test/steps/sketch: There is no face "outline/top" at this point. '

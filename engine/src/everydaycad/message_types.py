@@ -202,14 +202,161 @@ class Removed(BaseModel):
     name: FileName
 
 
-type PageMessage = Open | Save
+class Thing(BaseModel):
+    """
+    A part, or a face, edge or corner of one.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["part", "face", "edge", "corner"]
+    part: str
+    """
+    The part's id.
+    """
+    name: str
+    """
+    Empty for the part itself.
+    """
+
+
+class Measured(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["measured"]
+    reply_to: int
+    distance: float | None = None
+    """
+    The shortest way between them. Left out when the file has changed since, as newer shapes are then on their way.
+    """
+    angle: float | None = None
+    """
+    In degrees, from 0 to 90, between straight edges and flat faces.
+    """
+
+
+type ShapeName = str
+"""
+Unlike any other of its kind in the part. One that ends like (1 of 2) only counts pieces that nothing tells apart, so it means nothing after the next rebuild.
+"""
+
+
+class FaceShape(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: ShapeName
+    names: list[str]
+    """
+    What the steps called it. Several when faces were joined into one.
+    """
+    triangles: int
+    """
+    How many triangles it has.
+    """
+    area: float
+    radius: float | None = None
+
+
+class EdgeShape(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: ShapeName
+    points: int
+    """
+    How many points it is drawn with.
+    """
+    length: float
+    radius: float | None = None
+    closed: bool
+    """
+    Whether it goes all the way round.
+    """
+
+
+class CornerShape(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: ShapeName
+    at: tuple[float, float, float]
+
+
+class Measure(BaseModel):
+    """
+    Measure between two things that the page was sent. The reply is measured or failed, and may come after replies to later messages.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["measure"]
+    id: int
+    name: FileName
+    revision: Revision
+    """
+    The one that came with the shapes.
+    """
+    items: tuple[Thing, Thing]
+
+
+class PartShape(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: str
+    volume: float
+    """
+    In cubic mm.
+    """
+    points: int
+    """
+    How many points its faces have.
+    """
+    faces: list[FaceShape]
+    edges: list[EdgeShape]
+    corners: list[CornerShape]
+
+
+type PageMessage = Open | Save | Measure
 """
 From the page. Each one gets exactly one reply, which carries its id in reply_to.
 """
 
 
+class Shapes(BaseModel):
+    """
+    The solids of the open file, sent each time they have been rebuilt. This is a binary message. It starts with the length of this JSON, as 4 bytes, and the JSON itself, filled up with spaces so that the numbers after it start at a multiple of 4. The numbers follow part by part: the points and then the normals of its faces (3 floats each), the triangles (3 whole numbers each, counting points from 0 in each part), and the points along its edges (3 floats each). Every number takes 4 bytes, the lowest byte first.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["shapes"]
+    name: FileName
+    revision: Revision
+    parts: list[PartShape]
+    problems: Problems
+    """
+    Everything wrong with the file, steps that couldn't be built included. The parts are built without those steps.
+    """
+
+
 type ServerMessage = (
-    Opened | Saved | Conflict | Failed | Files | Engine | Changed | Broken | Removed
+    Opened
+    | Saved
+    | Conflict
+    | Failed
+    | Files
+    | Engine
+    | Changed
+    | Broken
+    | Removed
+    | Measured
+    | Shapes
 )
 """
 From the server: replies, and news it sends by itself.
@@ -218,5 +365,5 @@ From the server: replies, and news it sends by itself.
 
 type Message = Annotated[PageMessage | ServerMessage, Field(title="Message")]
 """
-What the page and the local server say to each other over the WebSocket, as JSON text. Binary messages are kept free for large shapes.
+What the page and the local server say to each other over the WebSocket, as JSON text. Only shapes are sent as a binary message.
 """

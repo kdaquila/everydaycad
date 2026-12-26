@@ -1,6 +1,6 @@
 """Turns a file's steps into solids. Data in, solids with named faces out."""
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 
 from build123d import GeomType, Plane, Vector
@@ -18,10 +18,15 @@ from everydaycad.format_types import (
     Step,
 )
 from everydaycad.formulas import FormulaError, Formulas
-from everydaycad.naming import FaceNameError, NamedSolid, combine, extrude, find_face
+from everydaycad.naming import NamedSolid, combine, extrude
+from everydaycad.shapes import NameLost, find_face
 from everydaycad.solver import SketchError, SolvedSketch, solve
 
 PLANES = {"XY": Plane.XY, "XZ": Plane.XZ, "YZ": Plane.YZ}
+
+
+class Outdated(Exception):
+    """Nobody needs this rebuild any more."""
 
 
 class StepError(ValueError):
@@ -45,8 +50,11 @@ class Rebuild:
     left out, and the rest is built without it."""
 
 
-def rebuild(file: EcadFile) -> Rebuild:
-    """Build everything in a file from scratch."""
+def rebuild(file: EcadFile, is_outdated: Callable[[], bool] = lambda: False) -> Rebuild:
+    """Build everything in a file from scratch.
+
+    `is_outdated` is asked before each step. If it says yes, this raises `Outdated`.
+    """
     result = Rebuild(problems=check(file))
     formulas = Formulas(file.variables)
     for variable in file.variables:
@@ -56,7 +64,7 @@ def rebuild(file: EcadFile) -> Rebuild:
             problem = Problem(f"variables/{variable.name}", str(error))
             result.problems.append(problem)
     for document in file.documents:
-        _Builder(document, formulas, result).build()
+        _Builder(document, formulas, result).build(is_outdated)
         for joint in document.joints:
             here = f"documents/{document.id}/joints/{joint.id}"
             problems = _check_joint(joint, formulas, here)
@@ -95,8 +103,10 @@ class _Builder:
         self._steps = {step.id: step for step in document.steps}
         self._parts = [part.id for part in document.parts]
 
-    def build(self) -> None:
+    def build(self, is_outdated: Callable[[], bool]) -> None:
         for step in self._document.steps:
+            if is_outdated():
+                raise Outdated
             here = f"documents/{self._document.id}/steps/{step.id}"
             # A step that `check` found fault with is already listed. Skipping it means
             # the code below never meets a missing point or sketch.
@@ -104,7 +114,7 @@ class _Builder:
                 continue
             try:
                 self._carry_out(step)
-            except (StepError, SketchError, FormulaError, FaceNameError) as error:
+            except (StepError, SketchError, FormulaError, NameLost) as error:
                 self._result.problems.append(Problem(here, str(error)))
             except (
                 RuntimeError,
@@ -150,7 +160,9 @@ class _Builder:
 
         areas, way = self._push(step, sketch, result, part)
         pieces = [
-            extrude(step.id, area.face, area.edges, way, reverse=step.reverse)
+            extrude(
+                step.id, area.face, area.edges, area.points, way, reverse=step.reverse
+            )
             for area in _chosen(step, areas)
         ]
         if not pieces:

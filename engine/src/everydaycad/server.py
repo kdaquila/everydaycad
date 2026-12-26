@@ -19,7 +19,6 @@ from collections.abc import Callable, Iterable
 from contextlib import suppress
 from itertools import count
 from pathlib import Path
-from threading import Thread
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
@@ -36,6 +35,8 @@ from everydaycad.message_types import (
     Engine,
     Failed,
     Files,
+    Measure,
+    Measured,
     Open,
     Opened,
     PageMessage,
@@ -45,6 +46,7 @@ from everydaycad.message_types import (
     Saved,
     ServerMessage,
 )
+from everydaycad.worker import Answer, Build, Built, Loaded, News, Question, Worker
 
 ENDING = ".ecad.json"
 PORT = 4870
@@ -76,24 +78,36 @@ class Page:
         self.socket = socket
         # Every file the page has opened, with the revision it was last told about.
         self.known: dict[str, str | None] = {}
-        self._outbox = asyncio.Queue[str]()
+        # The name and revision of the file it has open, which it wants the shapes of.
+        self.showing: tuple[str, str] | None = None
+        self._outbox = asyncio.Queue[str | bytes]()
 
-    def send(self, message: ServerMessage) -> None:
+    def send(self, message: ServerMessage | bytes) -> None:
         """Messages go out in this order, and a slow page never holds up the others."""
-        self._outbox.put_nowait(message.model_dump_json(exclude_none=True))
+        self._outbox.put_nowait(
+            message
+            if isinstance(message, bytes)
+            else message.model_dump_json(exclude_none=True)
+        )
 
     async def deliver(self) -> None:
         with suppress(ConnectionError):
             while True:
-                await self.socket.send_str(await self._outbox.get())
+                message = await self._outbox.get()
+                if isinstance(message, bytes):
+                    await self.socket.send_bytes(message)
+                else:
+                    await self.socket.send_str(message)
 
 
 class Server:
-    def __init__(self, folder: Path, load_engine: Callable[[], None]) -> None:
+    def __init__(self, folder: Path, load_engine: Callable[[], None] | None) -> None:
         self.folder = folder.resolve(strict=True)
         self.pages: set[Page] = set()
         self.engine = Engine(kind="engine", status="loading")
-        self._load_engine = load_engine
+        self._worker = Worker(load_engine, self._hear) if load_engine else None
+        # The last shapes of each file that a page has open.
+        self._shapes: dict[str, Built] = {}
         # Held while files are read, written or compared, so that news and replies
         # are always in the order that things happened.
         self._lock = asyncio.Lock()
@@ -103,29 +117,55 @@ class Server:
     async def start(self, _app: web.Application) -> None:
         self._stamps = _look(self.folder)
         self._watching = asyncio.create_task(self._watch())
-        # A daemon, so that stopping doesn't have to wait for it.
-        loop = asyncio.get_running_loop()
-        Thread(target=self._load, args=[loop], daemon=True).start()
+        if self._worker:
+            self._working = asyncio.create_task(self._worker.run())
+        else:
+            self._hear(Loaded())
 
     async def stop(self, _app: web.Application) -> None:
         self._watching.cancel()
+        if self._worker:
+            self._working.cancel()
+            await asyncio.wait([self._working])
         for page in list(self.pages):
             await page.socket.close()
 
-    def _load(self, loop: asyncio.AbstractEventLoop) -> None:
-        try:
-            self._load_engine()
-            engine = Engine(kind="engine", status="ready")
-        except Exception as error:
-            log.exception("The CAD libraries didn't load.")
-            message = f"The CAD libraries didn't load: {error}"
-            engine = Engine(kind="engine", status="failed", message=message)
-        with suppress(RuntimeError):  # The server has already stopped.
-            loop.call_soon_threadsafe(self._engine_loaded, engine)
+    # Building
 
-    def _engine_loaded(self, engine: Engine) -> None:
-        self.engine = engine
-        self._tell_all(engine)
+    def _show(self, page: Page, name: str, revision: str, data: bytes) -> None:
+        """Send a page the shapes of what it now has open, once they are built."""
+        page.showing = name, revision
+        built = self._shapes.get(name)
+        if built and built.revision == revision:
+            page.send(built.message)
+        elif self._worker:
+            self._worker.give(Build(name, revision, data))
+
+    def _show_next(self, page: Page, name: str, revision: str, data: bytes) -> None:
+        """The same, but after the reply that is being made."""
+        asyncio.get_running_loop().call_soon(self._show, page, name, revision, data)
+
+    def _hear(self, news: News) -> None:
+        match news:
+            case Loaded(error=None):
+                self.engine = Engine(kind="engine", status="ready")
+                self._tell_all(self.engine)
+            case Loaded(error=error):
+                message = f"The CAD libraries didn't load: {error}"
+                self.engine = Engine(kind="engine", status="failed", message=message)
+                self._tell_all(self.engine)
+            case Built():
+                showing = {page.showing for page in self.pages}
+                self._shapes[news.name] = news
+                for name in self._shapes.keys() - {it[0] for it in showing if it}:
+                    del self._shapes[name]
+                for page in self.pages:
+                    if page.showing == (news.name, news.revision):
+                        page.send(news.message)
+            case Answer():
+                for page in self.pages:
+                    if id(page) == news.asker:
+                        page.send(news.measured)
 
     def _tell_all(self, message: ServerMessage) -> None:
         for page in self.pages:
@@ -148,13 +188,15 @@ class Server:
         try:
             async for message in socket:
                 if message.type is WSMsgType.TEXT:
-                    page.send(await self._reply(page, message.data))
+                    reply = await self._reply(page, message.data)
+                    if reply:
+                        page.send(reply)
         finally:
             self.pages.discard(page)
             delivery.cancel()
         return socket
 
-    async def _reply(self, page: Page, text: str) -> ServerMessage:
+    async def _reply(self, page: Page, text: str) -> ServerMessage | None:
         try:
             message = READ_MESSAGE.validate_json(text, strict=True)
         except ValidationError:
@@ -176,17 +218,22 @@ class Server:
             problem = f"Something went wrong: {error}"
             return _failed(message.id, "unknown", format.Problem("", problem))
 
-    async def _answer(self, page: Page, message: PageMessage) -> ServerMessage:
+    async def _answer(self, page: Page, message: PageMessage) -> ServerMessage | None:
         """Only for quick work: a page's next message waits until this is done.
 
-        Long work, such as rebuilding solids, belongs in a task or process of its own,
-        which hands its reply to `page.send` when it is ready.
+        Anything that needs the CAD libraries goes to the worker, and `_hear` sends its
+        reply when it is ready.
         """
         match message:
             case Open():
                 return await self._open(page, message)
             case Save():
                 return await self._save(page, message)
+            case Measure():
+                if not self._worker:
+                    return Measured(kind="measured", reply_to=message.id)
+                self._worker.give(Question(id(page), message))
+                return None
 
     async def _open(self, page: Page, message: Open) -> Opened:
         name = message.name
@@ -197,6 +244,7 @@ class Server:
             data = await asyncio.to_thread(patiently, (self.folder / name).read_bytes)
             revision = page.known[name] = _revision(data)
             file, problems = parse(data)
+            self._show_next(page, name, revision, data)
             return Opened(
                 kind="opened",
                 reply_to=message.id,
@@ -208,8 +256,9 @@ class Server:
 
     async def _save(self, page: Page, message: Save) -> Saved | Conflict:
         async with self._lock:
-            name, revision, found = await asyncio.to_thread(self._store, message)
+            name, revision, text, found = await asyncio.to_thread(self._store, message)
             page.known[name] = revision
+            self._show_next(page, name, revision, text)
         problems = _plain(found)
         if name == message.name:
             return Saved(
@@ -228,7 +277,7 @@ class Server:
             problems=problems,
         )
 
-    def _store(self, message: Save) -> tuple[str, str, list[format.Problem]]:
+    def _store(self, message: Save) -> tuple[str, str, bytes, list[format.Problem]]:
         """Write the file, or a copy beside it if something else changed it."""
         if not _allowed(message.name):
             problem = f'"{message.name}" can\'t be used as a name. It should be a plain'
@@ -248,7 +297,7 @@ class Server:
                 write_text(
                     text, self.folder / name, _only_over(self.folder / name, fine)
                 )
-                return name, revision, problems
+                return name, revision, text.encode(), problems
             except ChangedMeanwhile:
                 name = next(copies)
                 fine = {None, revision}
@@ -301,6 +350,9 @@ class Server:
         for page in outdated:
             page.known[name] = revision
             page.send(news)
+            is_open = page.showing is not None and page.showing[0] == name
+            if is_open and data is not None and isinstance(news, Changed):
+                self._show(page, name, news.revision, data)
 
 
 def _failed(
@@ -401,8 +453,10 @@ async def only_our_page(request: web.Request, handler: Handler) -> web.StreamRes
 
 
 def make_app(
-    folder: Path, page: Path, load_engine: Callable[[], None]
+    folder: Path, page: Path, load_engine: Callable[[], None] | None
 ) -> web.Application:
+    """`load_engine` runs in the process that builds the solids. Without it, nothing is
+    built, for tests that don't need it."""
     server = Server(folder, load_engine)
     app = web.Application(middlewares=[only_our_page])
     app.on_startup.append(server.start)

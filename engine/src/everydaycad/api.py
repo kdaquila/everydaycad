@@ -22,8 +22,9 @@ from everydaycad.format_types import Size
 from everydaycad.formulas import Formulas
 
 if TYPE_CHECKING:
-    from build123d import Compound, Solid, Vector
+    from build123d import Compound, Solid
 
+    from everydaycad.measure import Corner, Edge, Exact, Face, Measured
     from everydaycad.picture import View
     from everydaycad.rebuild import Rebuild
 
@@ -130,6 +131,7 @@ class Model:
         """The file this was opened from, or last saved as."""
         self._source = source
         self._built: tuple[str, Rebuild] | None = None
+        self._measured: dict[str, Measured] = {}
 
     # What is in it. Each of these finds things by id, or by name.
 
@@ -259,6 +261,7 @@ class Model:
             return Rebuild(problems=list(error.problems))
         if self._built is None or self._built[0] != text:
             self._built = (text, rebuild(format.parse(text)[0]))
+            self._measured = {}
         return self._built[1]
 
     @property
@@ -358,20 +361,6 @@ def _claim(path: Path) -> bool:
     except FileExistsError:
         return False
     return True
-
-
-@dataclass(frozen=True)
-class Face:
-    """One face of a part, as measured."""
-
-    names: list[str]
-    """Usually one. Two faces that were joined into one keep both names."""
-    kind: str
-    """Such as "plane" or "cylinder"."""
-    area: float
-    center: tuple[float, float, float]
-    normal: tuple[float, float, float]
-    """Which way it faces, out of the solid. For a round face, at its middle."""
 
 
 class Part:
@@ -556,31 +545,73 @@ class Part:
     @property
     def size(self) -> tuple[float, float, float]:
         """The part's box in x, y and z."""
-        return _triple(self.solid.bounding_box().size)
+        from everydaycad.measure import triple
+
+        return triple(self.solid.bounding_box().size)
 
     @property
-    def faces(self) -> list[Face]:
-        solid = self.solid
-        names = self._model.rebuild().parts[self.id].names
-        return [
-            Face(
-                names=names[face],
-                kind=face.geom_type.name.lower(),
-                area=_tidy(face.area),
-                center=_triple(face.center()),
-                normal=_triple(face.normal_at()),
-            )
-            for face in solid.faces()
-        ]
+    def faces(self) -> list["Face"]:
+        return self._measured().faces
+
+    @property
+    def edges(self) -> list["Edge"]:
+        """Where two faces meet."""
+        return self._measured().edges
+
+    @property
+    def corners(self) -> list["Corner"]:
+        """Where edges end."""
+        return self._measured().corners
+
+    def face(self, name: str) -> "Face":
+        """The one face with this name, such as `plate/top`. Raises an error that says
+        what there is, if the name doesn't fit exactly one."""
+        return self._measured().face(name)
+
+    def edge(self, name: str) -> "Edge":
+        """The one edge with this name, such as `plate/l1 & plate/top`."""
+        return self._measured().edge(name)
+
+    def corner(self, name: str) -> "Corner":
+        """The one corner with this name, such as `plate/l1 & plate/l2 & plate/top`."""
+        return self._measured().corner(name)
+
+    def _measured(self) -> "Measured":
+        from everydaycad.measure import measure
+
+        _ = self.solid  # raises if it can't be built
+        known = self._model._measured
+        if self.id not in known:
+            known[self.id] = measure(self._model.rebuild().parts[self.id])
+        return known[self.id]
+
+
+type Measurable = "Part | Face | Edge | Corner"
+
+
+def distance(a: Measurable, b: Measurable) -> float:
+    """The shortest way between two parts, faces, edges or corners. 0 if they touch."""
+    from everydaycad import measure
+
+    return measure.distance(_exact(a), _exact(b))
+
+
+def angle(a: Measurable, b: Measurable) -> float | None:
+    """Between two straight edges or flat faces, from 0 to 90 degrees. None for
+    anything else."""
+    from everydaycad import measure
+
+    return measure.angle(_exact(a), _exact(b))
+
+
+def _exact(thing: Measurable) -> "Exact":
+    return thing.solid if isinstance(thing, Part) else thing.exact
 
 
 def _tidy(value: float) -> float:
-    """Drop what is only rounding error, so that 8 doesn't show as 7.999999999."""
-    return round(value, 6) + 0.0
+    from everydaycad.measure import tidy
 
-
-def _triple(vector: "Vector") -> tuple[float, float, float]:
-    return _tidy(vector.X), _tidy(vector.Y), _tidy(vector.Z)
+    return tidy(value)
 
 
 def _blocks(problem: Problem, document: str, steps: set[str]) -> bool:

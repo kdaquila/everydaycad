@@ -16,5 +16,5 @@ parser.add_argument("--crash-after", type=float, help="seconds")
 options = parser.parse_args()
 if options.crash_after is not None:
     Timer(options.crash_after, os._exit, args=[3]).start()
-app = make_app(options.folder, options.folder, lambda: None)
+app = make_app(options.folder, options.folder, None)
 asyncio.run(serve(app, options.port, options.stop_with))
