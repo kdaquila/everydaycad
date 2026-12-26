@@ -4,6 +4,7 @@
   "type": "module",
   "dependencies": {
     "@base-ui/react": "1.10.0",
+    "@fontsource-variable/inter": "6.0.0",
     "@react-three/fiber": "9.8.2",
     "class-variance-authority": "0.7.1",
     "cmdk": "1.1.1",

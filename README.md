@@ -42,4 +42,4 @@ npm run dev
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The engine will use separate packages with their own licenses, including build123d (Apache 2.0), and Open CASCADE and planegcs (LGPL).
+MIT, see [LICENSE](LICENSE). The page includes the Inter font (SIL Open Font License 1.1). The engine will use separate packages with their own licenses, including build123d (Apache 2.0), and Open CASCADE and planegcs (LGPL).
