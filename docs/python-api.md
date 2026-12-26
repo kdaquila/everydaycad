@@ -82,6 +82,7 @@ In a file you opened, `model.extrudes["base"].top` does the same. Faces that end
 | `part.corner("base/l1 & base/l2 & base/top")` | the faces that meet there | `at` |
 
 - Names stay the same when sizes change. When a face is cut in two, each piece is named by what it touches, such as `plate/top[near plate/l4]`.
+- A name holds as long as what it says is true for exactly one thing, even if that goes by another name now. So after a big change, `plate/top[near groove/l4]` is whichever piece touches that side.
 - A name that no longer fits exactly one thing raises an error that lists what there is instead. It never picks one for you.
 - If nothing tells two pieces apart, they are only counted, such as `(1 of 2)`. These have `lasting=False` and can't be looked up.
 - `ecad.distance(a, b)` is the shortest way between two parts, faces, edges or corners. `ecad.angle(a, b)` is between straight edges or flat faces, from 0 to 90 degrees, and None for anything else.

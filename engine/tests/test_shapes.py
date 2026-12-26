@@ -1,12 +1,17 @@
 """Faces, edges and corners have names that last, and can be measured by them."""
 
-from math import pi
+import random
+from math import cos, pi, sin, sqrt
 
 import pytest
+from build123d import Edge as CadEdge
+from build123d import Face as CadFace
+from build123d import Vector, Wire
 
 import everydaycad as ecad
 from everydaycad.api import Part
-from everydaycad.shapes import NameLost
+from everydaycad.naming import extrude
+from everydaycad.shapes import NameLost, find_shapes
 
 
 def plate(width: float = 60) -> tuple[ecad.Model, Part]:
@@ -144,3 +149,136 @@ def test_distance_and_angle():
     sketch.rectangle(5, 5, at=(100, 0))
     other.extrude(sketch, 5)
     assert ecad.distance(part, other) == 40
+
+
+def boss(part: Part) -> None:
+    """On top of the plate, and flush with it all around."""
+    sketch = part.add_sketch("Boss outline", on="plate/top")
+    sketch.rectangle(60, 40)
+    part.extrude(sketch, 10, name="Boss")
+
+
+def test_an_edge_keeps_the_names_of_all_the_points_that_made_it():
+    _, part = plate()
+    boss(part)
+    whole = part.edge("plate/p1")
+    assert part.edge("boss/p1") == whole
+    assert whole.length == 18
+
+    # With the plate's own piece cut away, its name doesn't move to the boss's.
+    bite = part.add_sketch("Bite outline", on="plate/bottom")
+    bite.rectangle(10, 10, at=(0, -10))
+    part.cut(bite, 8, name="Bite")
+    assert part.edge("boss/p1").ends == [(0, 0, 8), (0, 0, 18)]
+    with pytest.raises(NameLost):
+        part.edge("plate/p1")
+
+
+def test_a_line_and_an_arc_that_meet_twice_make_two_edges():
+    line = CadEdge.make_line((-10, 0), (10, 0))
+    arc = CadEdge.make_three_point_arc((10, 0), (0, 10), (-10, 0))
+    face = CadFace(Wire([line, arc]))
+    sides = {
+        "l1": face.edges().sort_by_distance((0, 0))[0],
+        "a1": face.edges().sort_by_distance((0, 10))[0],
+    }
+    left, right = sorted(face.vertices(), key=lambda vertex: vertex.X)
+    ends = {"p1": left, "p2": right}
+    solid = extrude("disc", face, sides, ends, Vector(0, 0, 5), reverse=False)
+    rising = {
+        edge.name: edge.shape.center().X
+        for edge in find_shapes(solid).edges
+        if len(edge.points) == 1
+    }
+    assert rising == {"disc/p1": -10, "disc/p2": 10}
+
+
+def looked_up(part: Part) -> int:
+    """Checks that every name finds its own thing again. Returns how many there were."""
+    count = 0
+    for things, find in (
+        (part.faces, part.face),
+        (part.edges, part.edge),
+        (part.corners, part.corner),
+    ):
+        assert len({thing.name for thing in things}) == len(things)
+        for thing in things:
+            if thing.lasting:
+                assert find(thing.name) is thing
+                count += 1
+    return count
+
+
+def test_every_name_that_is_listed_can_be_looked_up():
+    _, part = plate()
+    more = part.add_sketch("More outline", on="plate/l2")
+    shape = more.rectangle(40, 8)
+    annex = part.extrude(more, 40, name="Annex")
+    across = part.add_sketch("Across outline", on=annex.side(shape.top_line))
+    across.rectangle(8, 40, at=(75, 0))
+    part.cut(across, 3, name="Across")
+    # The far piece is only the annex's, but the near one has that name as well.
+    with pytest.raises(NameLost):
+        part.face(annex.side(shape.top_line))
+    assert looked_up(part) > 30
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_names_in_random_models(seed: int):
+    chance = random.Random(seed)
+    _, part = plate()
+    for step in range(5):
+        place = chance.choice(["XY", "XZ", "plate/bottom"])
+        sketch = part.add_sketch(f"S{step}", on=place)
+        width, height = chance.choice([5, 10, 60]), chance.choice([4, 8, 40])
+        at = (chance.choice([-5, 0, 20, 45]), chance.choice([-20, 0, 4]))
+        sketch.rectangle(width, height, at=at)
+        if chance.random() < 0.5:
+            made = part.cut(sketch, chance.choice([None, 3]), name=f"Cut {step}")
+        else:
+            made = part.extrude(sketch, chance.choice([8, 12]), name=f"Add {step}")
+        try:
+            assert part.volume
+        except ecad.BuildError:  # It missed the part.
+            made.remove()
+            sketch.remove()
+    assert looked_up(part) > 20
+
+
+def test_curved_edges_and_faces_are_measured_exactly():
+    # A round hole, straight down through a steep slope.
+    model = ecad.new("Test")
+    wedge = model.add_part("Wedge")
+    outline = wedge.add_sketch("Outline", on="XZ")
+    corners = [(0, 0), (60, 0), (60, 10), (0, 310)]
+    for start, end in zip(corners, corners[1:] + corners[:1], strict=True):
+        outline._line(outline._point(*start), outline._point(*end))
+    wedge.extrude(outline, 40)
+    hole = wedge.add_sketch("Hole outline")
+    hole.circle(20, at=(30, -20))
+    wedge.cut(hole, name="Hole")
+    [slanted] = [edge for edge in wedge.edges if edge.kind == "ellipse"]
+    assert slanted.length == pytest.approx(213.938602, abs=1e-5)
+
+    # Two round holes that cross.
+    block = model.add_part("Block")
+    outline = block.add_sketch("Block outline")
+    outline.rectangle(60, 40)
+    block.extrude(outline, 40)
+    down, across = block.add_sketch("Down"), block.add_sketch("Across", on="XZ")
+    down.circle(17, at=(30, 20))
+    block.cut(down, name="Down hole")
+    before = block.volume
+    across.circle(16, at=(30, 20))
+    block.cut(across, name="Across hole")
+    assert block.face("down-hole/o1").area == pytest.approx(1657.17656, abs=1e-4)
+    # What the second hole adds, by slices straight across both.
+    slices, radius, other = 200_000, 8.0, 8.5
+    both = 0.0
+    for i in range(slices):
+        turn = pi * ((i + 0.5) / slices - 0.5)  # evens out the ends
+        x = radius * sin(turn)
+        both += 4 * radius * cos(turn) * sqrt(other**2 - x**2) * radius * cos(turn)
+    both *= pi / slices
+    expected = before - pi * radius**2 * 40 + both
+    assert block.volume == pytest.approx(expected, abs=1e-4)

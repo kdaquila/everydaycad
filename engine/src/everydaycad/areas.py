@@ -24,8 +24,8 @@ class SketchArea:
     face: Face
     edges: dict[str, Edge]
     """Which line or circle each edge of the face is, holes included."""
-    points: dict[str, tuple[str, str]]
-    """Which two lines meet at a point."""
+    points: dict[str, Vertex]
+    """Where its lines meet. Of points held together, the first one counts."""
     depth: int
     """How many outlines it is inside of, besides its own."""
 
@@ -80,7 +80,9 @@ def find_areas(sketch: Sketch, solved: SolvedSketch, plane: Plane) -> list[Sketc
         }
         for inner, outline in enumerate(outlines)
     ]
-    points = _meeting_points(lines, vertices)
+    names: dict[Vertex, str] = {}
+    for point, vertex in vertices.items():
+        names.setdefault(vertex, point)
     areas: list[SketchArea] = []
     for index, outline in enumerate(outlines):
         depth = len(around_it[index])
@@ -92,23 +94,11 @@ def find_areas(sketch: Sketch, solved: SolvedSketch, plane: Plane) -> list[Sketc
         face = Face(outline.wire, [hole.wire for hole in holes])
         ids = [_plain(id) for one in (outline, *holes) for id in one.around]
         used = {id: edges[id] for id in ids}
-        ends = {p: pair for p, pair in points.items() if pair[0] in used}
-        areas.append(SketchArea(outline.around, face, used, ends, depth))
+        ends = [vertices[lines[id].start] for id in used if id in lines]
+        ends += [vertices[lines[id].end] for id in used if id in lines]
+        points = {names[vertex]: vertex for vertex in ends}
+        areas.append(SketchArea(outline.around, face, used, points, depth))
     return areas
-
-
-def _meeting_points(
-    lines: dict[str, Line], vertices: dict[str, Vertex]
-) -> dict[str, tuple[str, str]]:
-    """The two lines at each corner. Of points held together, the first one counts."""
-    names: dict[Vertex, str] = {}
-    for point, vertex in vertices.items():
-        names.setdefault(vertex, point)
-    meeting: dict[str, list[str]] = {}
-    for line in lines.values():
-        for end in (line.start, line.end):
-            meeting.setdefault(names[vertices[end]], []).append(line.id)
-    return {point: (ids[0], ids[1]) for point, ids in meeting.items()}
 
 
 def _in_space(plane: Plane, at: tuple[float, float]) -> Vector:

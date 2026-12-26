@@ -3,6 +3,7 @@
 import asyncio
 import errno
 import json
+import multiprocessing
 import os
 import socket
 import struct
@@ -29,6 +30,7 @@ from everydaycad.format import parse, write
 from everydaycad.format_types import EcadFile
 from everydaycad.rebuild import Rebuild
 from everydaycad.server import BIGGEST_MESSAGE, make_app
+from everydaycad.worker import PATIENCE, Build, Loaded, work
 
 ROOT = Path(__file__).parents[2]
 BRACKET = (ROOT / "examples" / "bracket.ecad.json").read_text(encoding="utf-8")
@@ -492,19 +494,24 @@ def test_survives_messages_it_does_not_know(tmp_path: Path, text: str):
 
 # Building the solids, away from everything above
 
-CRASHES, NEVER_ENDS = 666, 777
+CRASHES, NEVER_ENDS, STUCK, SLOW = 666, 777, 888, 999
 
 
 def strange_engine() -> None:
-    """The real one, with two widths that go wrong."""
+    """The real one, with some widths that go wrong."""
     from everydaycad import rebuild as module
 
     real = module.rebuild
 
     def strange(file: EcadFile, is_outdated: Callable[[], bool]) -> Rebuild:
         width = file.variables[0].value
-        if width == CRASHES:
+        if width in (CRASHES, CRASHES + 1):
+            time.sleep(1)
             os._exit(3)
+        while width == STUCK:  # as one endless step would be, which asks nobody
+            time.sleep(0.05)
+        if width == SLOW:
+            time.sleep(1)
         while width == NEVER_ENDS:
             if is_outdated():
                 raise module.Outdated
@@ -575,42 +582,212 @@ def test_sends_shapes_that_match_their_measures(tmp_path: Path):
     run(tmp_path, test, strange_engine)
 
 
-def test_a_slow_or_crashing_rebuild_never_holds_up_saving(tmp_path: Path):
+class Showing:
+    """A page with a file open, as `store.ts` would have it."""
+
+    def __init__(self, ws: ClientWebSocketResponse, opened: Message) -> None:
+        self.ws = ws
+        self.name = opened["name"]
+        self.file = opened["file"]
+        self.revision = opened["revision"]
+        self.last_id = 100
+
+    @classmethod
+    async def open(cls, browser: Browser, name: str = NAME) -> "Showing":
+        ws = await browser.connect()
+        await ws.send_json({"kind": "open", "id": 1, "name": name})
+        while (opened := await hear(ws, 90))["kind"] != "opened":
+            pass
+        return cls(ws, opened)
+
+    async def widen(self, width: int) -> float:
+        """Changes the width, and returns how long saving took."""
+        start = time.perf_counter()
+        self.last_id += 1
+        file = with_width(self.file, width)
+        await self.ws.send_json(
+            {
+                **{"kind": "save", "id": self.last_id, "name": self.name},
+                **{"file": file, "revision": self.revision},
+            }
+        )
+        self.revision = (await self.reply())["revision"]
+        return time.perf_counter() - start
+
+    async def reply(self) -> Message:
+        while True:
+            message = await self.ws.receive(timeout=30)
+            if message.type is WSMsgType.TEXT:
+                reply = json.loads(message.data)
+                if reply.get("reply_to") == self.last_id:
+                    return reply
+
+    async def shapes(self) -> Message:
+        """Those of what it now shows, skipping older ones."""
+        while True:
+            head, _ = await shapes(self.ws)
+            if (head["name"], head["revision"]) == (self.name, self.revision):
+                return head
+
+    async def ask_distance(self) -> None:
+        self.last_id += 1
+        bottom, top = (
+            {"kind": "face", "part": "plate", "name": f"plate/{side}"}
+            for side in ("l2", "l4")
+        )
+        await self.ws.send_json(
+            {
+                **{"kind": "measure", "id": self.last_id, "name": self.name},
+                **{"revision": self.revision, "items": [bottom, top]},
+            }
+        )
+
+    async def distance(self) -> float | None:
+        await self.ask_distance()
+        return (await self.reply()).get("distance")
+
+
+def longest(head: Message) -> float:
+    return max(edge["length"] for edge in head["parts"][0]["edges"])
+
+
+def said(head: Message) -> list[str]:
+    return [problem["message"] for problem in head["problems"]]
+
+
+def test_a_slow_rebuild_never_holds_up_saving(tmp_path: Path):
     async def test(browser: Browser) -> None:
-        ws, opened = await browser.open()
-        head, _ = await shapes(ws)
+        page = await Showing.open(browser)
+        head = await page.shapes()
         steps = "documents/bracket/steps"
         assert [p["where"] for p in head["problems"]] == [f"{steps}/round-corners"]
         assert [part["id"] for part in head["parts"]] == ["plate"]
 
-        # Saving goes on while a build is stuck, and that build gives way.
-        slowest, revision = 0.0, opened["revision"]
+        # Saving goes on while a build is busy, and that build gives way.
+        slowest = 0.0
         for size in (NEVER_ENDS, 71, NEVER_ENDS, 72, 73):
-            file = with_width(opened["file"], size)
-            start = time.perf_counter()
-            saved = await ask(ws, kind="save", name=NAME, file=file, revision=revision)
-            slowest = max(slowest, time.perf_counter() - start)
-            revision = saved["revision"]
+            slowest = max(slowest, await page.widen(size))
             await asyncio.sleep(0.05 if size == NEVER_ENDS else 0)
         assert slowest < 1
-        head, _ = await shapes(ws)
-        while head["revision"] != revision:
-            head, _ = await shapes(ws)
-        widest = max(edge["length"] for edge in head["parts"][0]["edges"])
-        assert widest == 73
-
-        # After a crash it says so, starts again, and builds the next version.
-        for size in (CRASHES, 74):
-            file = with_width(opened["file"], size)
-            saved = await ask(ws, kind="save", name=NAME, file=file, revision=revision)
-            revision = saved["revision"]
-            head, _ = await shapes(ws)
-            assert head["revision"] == revision
-            if size == CRASHES:
-                assert "crashed the CAD engine" in head["problems"][0]["message"]
-        assert head["parts"]
+        assert longest(await page.shapes()) == 73
 
     run(tmp_path, test, strange_engine)
+
+
+def test_a_crash_is_blamed_on_what_was_being_built(tmp_path: Path):
+    (tmp_path / "other.ecad.json").write_text(BRACKET, encoding="utf-8")
+
+    async def test(browser: Browser) -> None:
+        page = await Showing.open(browser)
+        other = await Showing.open(browser, "other.ecad.json")
+        await page.shapes()
+        await other.shapes()
+        await page.widen(CRASHES)
+        await asyncio.sleep(0.2)
+        await other.widen(75)
+        await other.ask_distance()
+        head = await page.shapes()
+        assert any("crashed the CAD engine" in message for message in said(head))
+        # What was waiting is still done: the question, and the other page's build.
+        assert (await other.reply())["distance"] == 75
+        assert longest(await other.shapes()) == 75
+
+        # An undo while it crashes shows the good version, and only that.
+        await page.widen(CRASHES + 1)
+        await asyncio.sleep(0.2)
+        await page.widen(74)
+        assert longest(await page.shapes()) == 74
+        assert await page.distance() == 74
+
+    run(tmp_path, test, strange_engine)
+
+
+def test_a_build_that_never_ends_only_stops_when_others_wait(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr("everydaycad.worker.PATIENCE", 1)
+    (tmp_path / "other.ecad.json").write_text(BRACKET, encoding="utf-8")
+
+    async def test(browser: Browser) -> None:
+        page = await Showing.open(browser)
+        other = await Showing.open(browser, "other.ecad.json")
+        await page.shapes()
+        await other.shapes()
+        await page.widen(STUCK)
+        with pytest.raises(TimeoutError):  # Nothing waits, so it may take its time.
+            await page.ws.receive(timeout=3)
+        await other.widen(75)
+        assert longest(await other.shapes()) == 75
+        # It gets a second try, until something waits for that too.
+        await other.widen(76)
+        assert longest(await other.shapes()) == 76
+        assert any("took too long" in message for message in said(await page.shapes()))
+        # And then the page can go on.
+        await page.widen(77)
+        assert longest(await page.shapes()) == 77
+
+    run(tmp_path, test, strange_engine)
+
+
+def test_measures_whatever_is_shown(tmp_path: Path):
+    names = [f"{letter}.ecad.json" for letter in "abcde"]
+    for name in names:
+        (tmp_path / name).write_text(BRACKET, encoding="utf-8")
+
+    async def test(browser: Browser) -> None:
+        # More files than the worker keeps.
+        pages = [await Showing.open(browser, name) for name in names]
+        for page in pages:
+            await page.shapes()
+        width = await pages[0].distance()
+        assert width
+        # Back to what it was, while the change is being built.
+        page = pages[1]
+        await page.widen(int(width))
+        await page.widen(SLOW)
+        await asyncio.sleep(0.1)
+        await page.widen(int(width))
+        assert await page.distance() == width
+        # For what isn't shown any more, the answer comes too, without a distance.
+        page.last_id += 1
+        page.revision = "0" * 64
+        assert await page.distance() is None
+
+    run(tmp_path, test, strange_engine)
+
+
+def test_a_new_file_does_not_wait_for_the_old_one(tmp_path: Path):
+    (tmp_path / "other.ecad.json").write_text(BRACKET, encoding="utf-8")
+
+    async def test(browser: Browser) -> None:
+        page = await Showing.open(browser)
+        await page.shapes()
+        await page.widen(NEVER_ENDS)
+        await asyncio.sleep(0.1)
+        start = time.perf_counter()
+        await page.ws.send_json({"kind": "open", "id": 900, "name": "other.ecad.json"})
+        page.last_id = 900
+        page.revision, page.name = (await page.reply())["revision"], "other.ecad.json"
+        await page.shapes()
+        assert time.perf_counter() - start < PATIENCE - 1
+
+    run(tmp_path, test, strange_engine)
+
+
+def test_a_stuck_build_ends_when_the_server_is_gone():
+    ours, theirs = multiprocessing.get_context("spawn").Pipe()
+    process = multiprocessing.get_context("spawn").Process(
+        target=work, args=(theirs, strange_engine), daemon=True
+    )
+    process.start()
+    theirs.close()
+    assert ours.recv() == Loaded()
+    file = with_width(json.loads(BRACKET), STUCK)
+    ours.send(Build(NAME, "r", json.dumps(file).encode()))
+    assert not ours.poll(1)
+    ours.close()  # As when the server is killed.
+    process.join(10)
+    assert process.exitcode == 0
 
 
 def test_the_real_command(tmp_path: Path):

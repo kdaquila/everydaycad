@@ -35,6 +35,10 @@ export type Problems = Problem[];
  * Unlike any other of its kind in the part. One that ends like (1 of 2) only counts pieces that nothing tells apart, so it means nothing after the next rebuild.
  */
 export type ShapeName = string;
+/**
+ * Places in the part's list of faces, starting at 0.
+ */
+export type FacePlaces = number[];
 
 /**
  * Open a file. The reply is opened or failed. News about the file follows from then on.
@@ -189,7 +193,7 @@ export interface Measured {
   kind: "measured";
   reply_to: number;
   /**
-   * The shortest way between them. Left out when the file has changed since, as newer shapes are then on their way.
+   * The shortest way between them. Left out when it couldn't be measured, such as when the file has changed since.
    */
   distance?: number;
   /**
@@ -236,6 +240,10 @@ export interface FaceShape {
   triangles: number;
   area: number;
   radius?: number;
+  /**
+   * The faces next to it.
+   */
+  beside: FacePlaces;
 }
 export interface EdgeShape {
   name: ShapeName;
@@ -249,6 +257,18 @@ export interface EdgeShape {
    * Whether it goes all the way round.
    */
   closed: boolean;
+  /**
+   * The names it has from the sketch points that made it.
+   */
+  names: string[];
+  /**
+   * The two that meet there.
+   */
+  faces: FacePlaces;
+  /**
+   * The others at its ends.
+   */
+  beside: FacePlaces;
 }
 export interface CornerShape {
   name: ShapeName;
@@ -257,4 +277,12 @@ export interface CornerShape {
    * @maxItems 3
    */
   at: [number, number, number];
+  /**
+   * Those that meet there.
+   */
+  faces: FacePlaces;
+  /**
+   * The others at the far ends of its edges.
+   */
+  beside: FacePlaces;
 }

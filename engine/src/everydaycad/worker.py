@@ -2,19 +2,23 @@
 
 A thread wouldn't do, because Open CASCADE holds Python up until it is done.
 
-`Worker` is the server's end, and `work` is what runs in the other process. They send
-each other the classes below. Only the newest contents of a file are worth building, so
-older ones are dropped, even halfway.
+`Worker` is the server's end, and `work` is what runs in the other process. It gets one
+job at a time and always sends one reply, so if it stops, that job is the one to blame.
+Work that nobody waits for any more is dropped, even halfway.
 """
 
 import asyncio
 import logging
 import multiprocessing
+import os
 import signal
+import time
+from asyncio import FIRST_COMPLETED
 from collections.abc import Callable, Iterable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
-from threading import Condition, Thread
+from queue import Queue
+from threading import Thread
 from typing import TYPE_CHECKING, Any, Protocol
 
 from everydaycad import message_types as mt
@@ -24,7 +28,8 @@ from everydaycad.message_types import Measure, Measured, Shapes
 if TYPE_CHECKING:
     from everydaycad.drawing import Drawing
 
-KEPT = 4  # files whose solids stay ready for measuring
+KEPT = 4  # builds whose solids stay ready for measuring
+PATIENCE = 5  # seconds that other work waits for a job that doesn't end
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +52,18 @@ class Built:
 class Question:
     asker: int
     measure: Measure
+    build: Build
+    """What to measure, in case it isn't ready any more."""
+
+
+@dataclass(frozen=True)
+class Drop:
+    """The job under way isn't needed any more."""
+
+
+@dataclass(frozen=True)
+class Dropped:
+    """The reply to a job that was dropped."""
 
 
 @dataclass(frozen=True)
@@ -64,6 +81,7 @@ class Loaded:
 
 type Job = Build | Question
 type News = Built | Answer | Loaded
+type Reply = Built | Answer | Dropped
 
 
 class Pipe(Protocol):
@@ -76,35 +94,32 @@ class Pipe(Protocol):
 class Worker:
     """Keeps the other process running, and passes messages to and from it."""
 
-    def __init__(self, load: Callable[[], None], hear: Callable[[News], None]) -> None:
+    def __init__(
+        self,
+        load: Callable[[], None],
+        hear: Callable[[News], None],
+        is_wanted: Callable[[Job], bool],
+    ) -> None:
         self._load = load
         self._hear = hear
-        self._builds: dict[str, Build] = {}
-        self._questions: list[Question] = []
-        self._under_way: dict[str, Build] = {}
+        self._is_wanted = is_wanted
+        self._waiting: list[tuple[float, Job]] = []  # with when each was given
+        self._stopped: Build | None = None  # the last one that took too long
         self._wake = asyncio.Event()
 
     def give(self, job: Job) -> None:
-        """This never waits. A newer build of the same file replaces an older one."""
-        if isinstance(job, Question):
-            self._questions.append(job)
-        elif self._is_under_way(job):
-            self._builds.pop(job.name, None)
-        else:
-            self._builds[job.name] = job
-        self._wake.set()
+        """This never waits."""
+        self._waiting.append((time.monotonic(), job))
+        self.look_again()
 
-    def _is_under_way(self, build: Build | Built) -> bool:
-        now = self._under_way.get(build.name)
-        return now is not None and now.revision == build.revision
+    def look_again(self) -> None:
+        """What is wanted has changed."""
+        self._wake.set()
 
     async def run(self) -> None:
         """Until cancelled, or until the CAD libraries turn out not to load."""
         while await self._run_once():
             log.error("The CAD engine stopped. Starting it again.")
-            for build in self._under_way.values():
-                self._hear(Built(build.name, build.revision, _crashed(build)))
-            self._under_way = {}
 
     async def _run_once(self) -> bool:
         """Whether it got as far as loading, so that trying again makes sense."""
@@ -118,41 +133,89 @@ class Worker:
             self._hear(loaded or Loaded("It stopped while loading."))
             if not isinstance(loaded, Loaded) or loaded.error:
                 return False
-            sending = asyncio.create_task(self._send(ours))
-            try:
-                while news := await self._receive(ours):
-                    if isinstance(news, Built) and self._is_under_way(news):
-                        del self._under_way[news.name]
-                    self._hear(news)
-            finally:
-                sending.cancel()
+            while await self._do(await self._next(), ours):
+                pass
             return True
         finally:
             if process.pid:
                 process.kill()
 
-    async def _receive(self, pipe: Pipe) -> News | None:
+    async def _next(self) -> Job:
+        """Questions first, as those are quick."""
+        while True:
+            self._forget_unwanted()
+            if self._waiting:
+                self._waiting.sort(key=lambda it: isinstance(it[1], Build))
+                return self._waiting.pop(0)[1]
+            self._wake.clear()
+            await self._wake.wait()
+
+    def _forget_unwanted(self) -> None:
+        for _, job in self._waiting:
+            if isinstance(job, Question) and not self._is_wanted(job):
+                self._hear(_no_answer(job))
+        self._waiting = [it for it in self._waiting if self._is_wanted(it[1])]
+
+    async def _do(self, job: Job, pipe: Pipe) -> bool:
+        """Whether the process can go on after this job."""
+        started = time.monotonic()
+        with suppress(OSError):  # It stopped, which `receiving` finds out too.
+            await asyncio.to_thread(pipe.send, job)
+        receiving = asyncio.create_task(self._receive(pipe))
+        dropped = False
+        while not receiving.done():
+            self._wake.clear()
+            self._forget_unwanted()
+            if not dropped and not self._is_wanted(job):
+                dropped = True
+                with suppress(OSError):
+                    await asyncio.to_thread(pipe.send, Drop())
+            left = None  # A long job is left alone while nothing else waits.
+            if self._waiting:
+                first = min(given for given, _ in self._waiting)
+                left = max(first, started) + PATIENCE - time.monotonic()
+                if left <= 0:
+                    self._give_up(job)
+                    return False
+            waking = asyncio.create_task(self._wake.wait())
+            await asyncio.wait(
+                {receiving, waking}, timeout=left, return_when=FIRST_COMPLETED
+            )
+            waking.cancel()
+
+        reply: Reply | None = receiving.result()
+        if isinstance(reply, Built | Answer):
+            self._hear(reply)
+        elif isinstance(job, Question):
+            self._hear(_no_answer(job))
+        elif reply is None:
+            self._hear(_failed(job, "crashed the CAD engine. Undo the last change."))
+        return reply is not None
+
+    def _give_up(self, job: Job) -> None:
+        log.error("The CAD engine takes too long, and other work waits.")
+        if isinstance(job, Question):
+            self._hear(_no_answer(job))
+        elif job == self._stopped:
+            self._hear(_failed(job, "took too long. Undo the last change."))
+        elif self._is_wanted(job):  # It gets one more try, after the others.
+            self._stopped = job
+            self._waiting.append((time.monotonic(), job))
+
+    async def _receive(self, pipe: Pipe) -> Any:
         with suppress(EOFError, OSError):
             return await asyncio.to_thread(pipe.recv)
         return None
 
-    async def _send(self, pipe: Pipe) -> None:
-        with suppress(OSError):
-            while True:
-                await self._wake.wait()
-                self._wake.clear()
-                while self._questions or self._builds:
-                    if self._questions:
-                        job = self._questions.pop(0)
-                    else:
-                        job = self._builds.pop(next(iter(self._builds)))
-                        self._under_way[job.name] = job
-                    await asyncio.to_thread(pipe.send, job)
+
+def _no_answer(question: Question) -> Answer:
+    measured = Measured(kind="measured", reply_to=question.measure.id)
+    return Answer(question.asker, measured)
 
 
-def _crashed(build: Build) -> bytes:
-    message = "Building this file crashed the CAD engine. Undo the last change."
-    return pack(build, [], [Problem("", message)])
+def _failed(build: Build, what: str) -> Built:
+    problem = Problem("", f"Building this file {what}")
+    return Built(build.name, build.revision, pack(build, [], [problem]))
 
 
 def pack(
@@ -190,56 +253,48 @@ def work(pipe: Pipe, load: Callable[[], None]) -> None:
 
 
 class _Desk:
-    """Takes the jobs one by one, questions first."""
+    """Does the jobs one by one."""
 
     def __init__(self, pipe: Pipe) -> None:
         self._pipe = pipe
-        self._changed = Condition()
-        self._closed = False
-        self._builds: dict[str, Build] = {}
-        self._questions: list[Question] = []
-        self._ready: dict[str, tuple[str, dict[str, Drawing]]] = {}
+        self._jobs = Queue[Job]()
+        self._is_dropped = False
+        self._ready: dict[Build, dict[str, Drawing]] = {}
 
     def work(self) -> None:
-        # Another thread, so that newer jobs are seen while one is under way.
+        # Another thread, so that `Drop` is seen while a job is under way.
         Thread(target=self._listen, daemon=True).start()
-        while job := self._next():
+        while True:
+            self._pipe.send(self._do(self._jobs.get()))
+
+    def _do(self, job: Job) -> Reply:
+        from everydaycad.rebuild import Outdated
+
+        try:
             if isinstance(job, Build):
-                self._build(job)
-            else:
-                self._pipe.send(Answer(job.asker, self._measure(job.measure)))
+                return self._build(job)
+            if job.build not in self._ready:
+                self._build(job.build)
+            return self._measure(job)
+        except Outdated:
+            return Dropped()
 
     def _listen(self) -> None:
         with suppress(EOFError, OSError):
             while True:
-                job: Job = self._pipe.recv()
-                with self._changed:
-                    if isinstance(job, Build):
-                        self._builds[job.name] = job
-                    else:
-                        self._questions.append(job)
-                    self._changed.notify()
-        with self._changed:
-            self._closed = True  # The server is gone, however it ended.
-            self._changed.notify()
+                job: Job | Drop = self._pipe.recv()
+                self._is_dropped = isinstance(job, Drop)
+                if not isinstance(job, Drop):
+                    self._jobs.put(job)
+        # The server is gone, however it ended. A build may never notice by itself.
+        os._exit(0)
 
-    def _next(self) -> Job | None:
-        with self._changed:
-            self._changed.wait_for(
-                lambda: self._closed or self._questions or self._builds
-            )
-            if self._closed:
-                return None
-            if self._questions:
-                return self._questions.pop(0)
-            return self._builds.pop(next(iter(self._builds)))
-
-    def _build(self, build: Build) -> None:
+    def _build(self, build: Build) -> Built:
         from everydaycad.drawing import draw
         from everydaycad.rebuild import Outdated, rebuild
 
         def is_outdated() -> bool:
-            return self._closed or build.name in self._builds
+            return self._is_dropped
 
         drawings: dict[str, Drawing] = {}
         problems: list[Problem] = []
@@ -248,7 +303,7 @@ class _Desk:
             problems += built.problems
             for id, solid in built.parts.items():
                 if is_outdated():
-                    return
+                    raise Outdated
                 try:
                     drawings[id] = draw(id, solid)
                 except Exception as error:  # The other parts can still be shown.
@@ -256,29 +311,25 @@ class _Desk:
                     message = f"This part can't be drawn: {error}"
                     problems.append(Problem(f"parts/{id}", message))
         except Outdated:
-            return
+            raise
         except Exception as error:
             log.exception("Something went wrong while building a file.")
             problems.append(Problem("", f"This file can't be built: {error}"))
-        self._ready.pop(build.name, None)
-        self._ready[build.name] = build.revision, drawings
+        self._ready[build] = drawings
         if len(self._ready) > KEPT:
             del self._ready[next(iter(self._ready))]
         message = pack(build, list(drawings.values()), problems)
-        self._pipe.send(Built(build.name, build.revision, message))
+        return Built(build.name, build.revision, message)
 
-    def _measure(self, question: Measure) -> Measured:
+    def _measure(self, question: Question) -> Answer:
         from everydaycad.measure import angle, distance
 
-        measured = Measured(kind="measured", reply_to=question.id)
-        ready = self._ready.get(question.name)
-        if ready is None or ready[0] != question.revision:
-            return measured
-        drawings = ready[1]
+        answer = _no_answer(question)
+        drawings = self._ready[question.build]
         try:
-            a, b = (drawings[item.part].find(item) for item in question.items)
-            measured.distance = distance(a, b)
-            measured.angle = angle(a, b)
+            a, b = (drawings[it.part].find(it) for it in question.measure.items)
+            answer.measured.distance = distance(a, b)
+            answer.measured.angle = angle(a, b)
         except Exception:
             log.exception("Something went wrong while measuring.")
-        return measured
+        return answer

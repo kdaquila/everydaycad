@@ -14,6 +14,10 @@ const madeBy = (selected: Picked[]) =>
 
 const isAt = (problem: Problem, where: string) => `${problem.where}/`.startsWith(`${where}/`);
 
+const messagesAt = (problems: Problem[], where: string) => [
+  ...new Set(problems.filter((problem) => isAt(problem, where)).map(({ message }) => message)),
+];
+
 function Rows({ document, problems }: { document: EcadDocument; problems: Problem[] }) {
   const selected = useSelection((state) => state.selected);
   const makers = madeBy(selected);
@@ -28,7 +32,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
         isInside
         isSelected={isIn(selected, thing)}
         isRelated={makers.has(step.id)}
-        problem={problems.find((problem) => isAt(problem, where))?.message}
+        problems={messagesAt(problems, where)}
         onClick={(event) => select(thing, event.shiftKey)}
       />
     );
@@ -49,7 +53,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
               name={part.name}
               isHeading
               isSelected={isIn(selected, thing)}
-              problem={problems.find((problem) => isAt(problem, `parts/${part.id}`))?.message}
+              problems={messagesAt(problems, `parts/${part.id}`)}
               onClick={(event) => select(thing, event.shiftKey)}
             />
             {steps.map(row)}

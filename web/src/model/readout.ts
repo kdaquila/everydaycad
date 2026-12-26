@@ -63,7 +63,6 @@ export function factsOf(selected: Picked[], solids: Solids | null, gap?: Measure
   const facts: Fact[] = [];
   if (gap?.distance !== undefined) facts.push(length("Distance", gap.distance));
   if (gap?.angle) facts.push({ label: "Angle", value: gap.angle, unit: "°", decimals: 2 });
-  if (found.length > 2) facts.push({ label: "Selected", value: found.length, decimals: 0 });
   if (found.every(({ edge }) => edge))
     facts.push(length("Total length", sum(found.map(({ edge }) => edge?.length))));
   if (found.every(({ face }) => face))

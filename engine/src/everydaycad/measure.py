@@ -5,9 +5,15 @@ from dataclasses import dataclass, field
 
 import build123d as cad
 from build123d import GeomType, Vector
+from nanocct.BRepAdaptor import BRepAdaptor_Curve
+from nanocct.BRepGProp import BRepGProp
+from nanocct.GCPnts import GCPnts_AbscissaPoint
+from nanocct.GProp import GProp_GProps
 
 from everydaycad.naming import NamedSolid
 from everydaycad.shapes import Found, Shapes, find, find_shapes
+
+PRECISE = 1e-7  # how far off an answer may be, for its size
 
 type Place = tuple[float, float, float]
 type Exact = cad.Face | cad.Edge | cad.Vertex | cad.Solid | cad.Compound
@@ -106,7 +112,7 @@ def _face(found: Found[cad.Face], names: list[str]) -> Face:
         names=names,
         lasting=found.lasting,
         kind=kind.name.lower(),
-        area=tidy(face.area),
+        area=tidy(area(face)),
         radius=tidy(face.radius) if round and face.radius else None,
         center=triple(face.center()),
         normal=triple(face.normal_at()),
@@ -121,7 +127,7 @@ def _edge(found: Found[cad.Edge]) -> Edge:
         name=found.name,
         lasting=found.lasting,
         kind=edge.geom_type.name.lower(),
-        length=tidy(edge.length),
+        length=tidy(length(edge)),
         radius=tidy(edge.radius) if circle else None,
         center=triple(edge.arc_center) if circle else None,
         ends=[] if edge.is_closed else [triple(edge @ 0), triple(edge @ 1)],
@@ -132,6 +138,35 @@ def _edge(found: Found[cad.Edge]) -> Edge:
 def _corner(found: Found[cad.Vertex]) -> Corner:
     at = triple(Vector(found.shape))
     return Corner(found.name, found.lasting, at, found.shape)
+
+
+def length(edge: cad.Edge) -> float:
+    # Open CASCADE's quick way can be 1% off where a slanted face cuts a round one.
+    return GCPnts_AbscissaPoint.Length_s(BRepAdaptor_Curve(edge.wrapped), PRECISE)
+
+
+def area(face: cad.Face) -> float:
+    result = GProp_GProps()
+    if _is_simple(face):
+        BRepGProp.SurfaceProperties_s(face.wrapped, result)
+    else:
+        BRepGProp.SurfaceProperties_s(face.wrapped, result, PRECISE)
+    return result.Mass()
+
+
+def volume(solid: cad.Solid | cad.Compound) -> float:
+    result = GProp_GProps()
+    if _is_simple(solid):
+        BRepGProp.VolumeProperties_s(solid.wrapped, result)
+    else:
+        BRepGProp.VolumeProperties_s(solid.wrapped, result, PRECISE)
+    return result.Mass()
+
+
+def _is_simple(shape: cad.Face | cad.Solid | cad.Compound) -> bool:
+    """Whether the quick way is exact, which it is without any freely curved edges."""
+    simple = {GeomType.LINE, GeomType.CIRCLE}
+    return all(edge.geom_type in simple for edge in shape.edges())
 
 
 def distance(a: Exact, b: Exact) -> float:

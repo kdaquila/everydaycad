@@ -10,21 +10,29 @@ const square = (z: number): Place[] => [
   [0, 10, z],
 ];
 
-/** The top (at z = 10) and bottom of a 10 mm cube, with an edge and a corner of each. */
+/**
+ * The top (at z = 10) and bottom of a 10 mm cube, with an edge and a corner of each. Two of its sides
+ * are there by name only.
+ */
 export function solidForTest(id = "plate"): Solid {
-  const face = (side: string, start: number) => ({
+  const [TOP, BOTTOM, L1, L2] = [0, 1, 2, 3];
+  const face = (side: string, start: number, triangles: number, beside: number[]) => ({
     name: `${id}/${side}`,
     names: [`${id}/${side}`],
     lasting: true,
     area: 100,
-    triangles: 2,
+    triangles,
     start,
+    beside,
   });
   const edge = (side: string, z: number) => ({
     name: `${id}/l1 & ${id}/${side}`,
     lasting: true,
     length: 10,
     closed: false,
+    names: [],
+    faces: [L1, side === "top" ? TOP : BOTTOM],
+    beside: [L2],
     points: 2,
     line: new Float32Array([0, 0, z, 10, 0, z]),
   });
@@ -32,6 +40,8 @@ export function solidForTest(id = "plate"): Solid {
     name: `${id}/l1 & ${id}/l2 & ${id}/${side}`,
     lasting: true,
     at,
+    faces: [L1, L2, side === "top" ? TOP : BOTTOM],
+    beside: [],
   });
   return {
     id,
@@ -39,7 +49,12 @@ export function solidForTest(id = "plate"): Solid {
     positions: new Float32Array([...square(10), ...square(0)].flat()),
     normals: new Float32Array(24),
     triangles: new Uint32Array([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]),
-    faces: [face("top", 0), face("bottom", 2)],
+    faces: [
+      face("top", 0, 2, [L1, L2]),
+      face("bottom", 2, 2, [L1, L2]),
+      face("l1", 4, 0, [TOP, BOTTOM, L2]),
+      face("l2", 4, 0, [TOP, BOTTOM, L1]),
+    ],
     edges: [edge("top", 10), edge("bottom", 0)],
     corners: [corner("top", [10, 0, 10]), corner("bottom", [10, 0, 0])],
   };

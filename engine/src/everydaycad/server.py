@@ -46,7 +46,16 @@ from everydaycad.message_types import (
     Saved,
     ServerMessage,
 )
-from everydaycad.worker import Answer, Build, Built, Loaded, News, Question, Worker
+from everydaycad.worker import (
+    Answer,
+    Build,
+    Built,
+    Job,
+    Loaded,
+    News,
+    Question,
+    Worker,
+)
 
 ENDING = ".ecad.json"
 PORT = 4870
@@ -78,8 +87,9 @@ class Page:
         self.socket = socket
         # Every file the page has opened, with the revision it was last told about.
         self.known: dict[str, str | None] = {}
-        # The name and revision of the file it has open, which it wants the shapes of.
-        self.showing: tuple[str, str] | None = None
+        # The contents of the file it has open, and whether it was sent their shapes.
+        self.showing: Build | None = None
+        self.is_drawn = False
         self._outbox = asyncio.Queue[str | bytes]()
 
     def send(self, message: ServerMessage | bytes) -> None:
@@ -105,7 +115,9 @@ class Server:
         self.folder = folder.resolve(strict=True)
         self.pages: set[Page] = set()
         self.engine = Engine(kind="engine", status="loading")
-        self._worker = Worker(load_engine, self._hear) if load_engine else None
+        self._worker = (
+            Worker(load_engine, self._hear, self._is_wanted) if load_engine else None
+        )
         # The last shapes of each file that a page has open.
         self._shapes: dict[str, Built] = {}
         # Held while files are read, written or compared, so that news and replies
@@ -134,12 +146,22 @@ class Server:
 
     def _show(self, page: Page, name: str, revision: str, data: bytes) -> None:
         """Send a page the shapes of what it now has open, once they are built."""
-        page.showing = name, revision
+        page.showing = Build(name, revision, data)
         built = self._shapes.get(name)
-        if built and built.revision == revision:
+        page.is_drawn = built is not None and built.revision == revision
+        if built and page.is_drawn:
             page.send(built.message)
         elif self._worker:
-            self._worker.give(Build(name, revision, data))
+            self._worker.give(page.showing)
+        if self._worker:  # What it showed before may be under way.
+            self._worker.look_again()
+
+    def _is_wanted(self, job: Job) -> bool:
+        if isinstance(job, Build):
+            return any(page.showing == job and not page.is_drawn for page in self.pages)
+        return any(
+            id(page) == job.asker and page.showing == job.build for page in self.pages
+        )
 
     def _show_next(self, page: Page, name: str, revision: str, data: bytes) -> None:
         """The same, but after the reply that is being made."""
@@ -155,12 +177,14 @@ class Server:
                 self.engine = Engine(kind="engine", status="failed", message=message)
                 self._tell_all(self.engine)
             case Built():
-                showing = {page.showing for page in self.pages}
+                showing = {page.showing.name for page in self.pages if page.showing}
                 self._shapes[news.name] = news
-                for name in self._shapes.keys() - {it[0] for it in showing if it}:
+                for name in self._shapes.keys() - showing:
                     del self._shapes[name]
                 for page in self.pages:
-                    if page.showing == (news.name, news.revision):
+                    now = page.showing
+                    if now and (now.name, now.revision) == (news.name, news.revision):
+                        page.is_drawn = True
                         page.send(news.message)
             case Answer():
                 for page in self.pages:
@@ -230,9 +254,11 @@ class Server:
             case Save():
                 return await self._save(page, message)
             case Measure():
-                if not self._worker:
+                now = page.showing
+                asked = (message.name, message.revision)
+                if not self._worker or not now or (now.name, now.revision) != asked:
                     return Measured(kind="measured", reply_to=message.id)
-                self._worker.give(Question(id(page), message))
+                self._worker.give(Question(id(page), message, now))
                 return None
 
     async def _open(self, page: Page, message: Open) -> Opened:
@@ -350,7 +376,7 @@ class Server:
         for page in outdated:
             page.known[name] = revision
             page.send(news)
-            is_open = page.showing is not None and page.showing[0] == name
+            is_open = page.showing is not None and page.showing.name == name
             if is_open and data is not None and isinstance(news, Changed):
                 self._show(page, name, news.revision, data)
 

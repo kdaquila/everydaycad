@@ -38,6 +38,34 @@ describe.each([
   });
 });
 
+test("of two edges that lie behind each other, the one in front is picked", () => {
+  const lens = above(new OrthographicCamera(-10, 10, 10, -10, 1, 100));
+  const turned = { ...solid, edges: solid.edges.toReversed(), corners: solid.corners.toReversed() };
+  for (const seeThrough of [false, true]) {
+    for (let y = 296; y <= 304; y += 0.5) {
+      expect(pick([turned], lens, 200, y, seeThrough)?.name).toBe("plate/l1 & plate/top");
+    }
+    expect(pick([turned], lens, 301, 299, seeThrough)?.name).toBe(
+      "plate/l1 & plate/l2 & plate/top",
+    );
+  }
+});
+
+test("an edge that starts behind the camera can be picked", () => {
+  const camera = new PerspectiveCamera(50, 1, 0.1, 1000);
+  // 1 mm above the middle of the edge, looking along it and a little down.
+  camera.position.set(5, 0, 11);
+  camera.up.set(0, 0, 1);
+  camera.lookAt(9, 0, 10);
+  camera.updateMatrixWorld();
+  const lens = { camera, width: 400, height: 400 };
+  expect(pick([solid], lens, 200, 200)).toMatchObject({ name: "plate/l1 & plate/top" });
+  // Behind the camera nothing is picked, though the same sums would put it on screen.
+  camera.lookAt(5, 0, 20);
+  camera.updateMatrixWorld();
+  expect(pick([solid], lens, 200, 200, true)).toBeNull();
+});
+
 test("something behind a face only counts when you can see through", () => {
   const lens = above(new PerspectiveCamera((Math.atan(0.25) * 360) / Math.PI, 1, 1, 100));
   // Perspective draws the edge at the bottom, 50 mm away, nearer the middle: at 280.

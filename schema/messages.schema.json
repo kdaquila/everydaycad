@@ -242,7 +242,7 @@
         "reply_to": { "type": "integer" },
         "distance": {
           "type": "number",
-          "description": "The shortest way between them. Left out when the file has changed since, as newer shapes are then on their way."
+          "description": "The shortest way between them. Left out when it couldn't be measured, such as when the file has changed since."
         },
         "angle": {
           "type": "number",
@@ -286,7 +286,7 @@
     "FaceShape": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "names", "triangles", "area"],
+      "required": ["name", "names", "triangles", "area", "beside"],
       "properties": {
         "name": { "$ref": "#/$defs/ShapeName" },
         "names": {
@@ -296,25 +296,33 @@
         },
         "triangles": { "type": "integer", "description": "How many triangles it has." },
         "area": { "type": "number" },
-        "radius": { "type": "number" }
+        "radius": { "type": "number" },
+        "beside": { "$ref": "#/$defs/FacePlaces", "description": "The faces next to it." }
       }
     },
     "EdgeShape": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "points", "length", "closed"],
+      "required": ["name", "points", "length", "closed", "names", "faces", "beside"],
       "properties": {
         "name": { "$ref": "#/$defs/ShapeName" },
         "points": { "type": "integer", "description": "How many points it is drawn with." },
         "length": { "type": "number" },
         "radius": { "type": "number" },
-        "closed": { "type": "boolean", "description": "Whether it goes all the way round." }
+        "closed": { "type": "boolean", "description": "Whether it goes all the way round." },
+        "names": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "The names it has from the sketch points that made it."
+        },
+        "faces": { "$ref": "#/$defs/FacePlaces", "description": "The two that meet there." },
+        "beside": { "$ref": "#/$defs/FacePlaces", "description": "The others at its ends." }
       }
     },
     "CornerShape": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "at"],
+      "required": ["name", "at", "faces", "beside"],
       "properties": {
         "name": { "$ref": "#/$defs/ShapeName" },
         "at": {
@@ -322,8 +330,18 @@
           "items": { "type": "number" },
           "minItems": 3,
           "maxItems": 3
+        },
+        "faces": { "$ref": "#/$defs/FacePlaces", "description": "Those that meet there." },
+        "beside": {
+          "$ref": "#/$defs/FacePlaces",
+          "description": "The others at the far ends of its edges."
         }
       }
+    },
+    "FacePlaces": {
+      "type": "array",
+      "items": { "type": "integer" },
+      "description": "Places in the part's list of faces, starting at 0."
     }
   }
 }

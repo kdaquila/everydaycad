@@ -1,36 +1,41 @@
-import { describe } from "@/model/names";
-import { useOpenDocument } from "@/model/open";
+import { useEffect, useState } from "react";
+
 import { useSelection } from "@/model/selection";
 import { useServer } from "@/server/store";
 import { useWindow } from "@/state/window";
 
 import { Readout } from "./Readout";
+import { ThingName } from "./ThingName";
 
-/** What the mouse is over, else what just happened, else what is selected. */
+const LONG = 1000; // milliseconds. Most changes are built sooner, and need no message.
+
+/** Whether something has been going on for a while. */
+function useIsLong(isGoingOn: boolean) {
+  const [isLong, setIsLong] = useState(false);
+  useEffect(() => {
+    if (!isGoingOn) return undefined;
+    const timer = setTimeout(() => setIsLong(true), LONG);
+    return () => {
+      clearTimeout(timer);
+      setIsLong(false);
+    };
+  }, [isGoingOn]);
+  return isGoingOn && isLong;
+}
+
+/** What the mouse is over, else what just happened, else what is going on. */
 function Message() {
-  const document = useOpenDocument();
   const hovered = useSelection((state) => state.hovered);
-  const selected = useSelection((state) => state.selected);
   const said = useWindow((state) => state.hovered || state.notice);
-  const isWaiting = useServer(({ file, solids }) => Boolean(file && !solids));
+  const isFirst = useServer(({ file, solids }) => Boolean(file && !solids));
+  const isSlow = useIsLong(useServer((state) => state.isBuilding));
   const engine = useServer((state) => state.engine);
 
-  const thing = hovered ?? (said || selected.length > 1 ? undefined : selected[0]);
-  if (thing) {
-    // The engine's name too, as that is what scripts and agents call it.
-    const isNamed = thing.kind !== "part" && thing.kind !== "step";
-    return (
-      <>
-        {describe(thing, document)}
-        {isNamed && <span className="ml-2 text-muted">{thing.name}</span>}
-      </>
-    );
-  }
+  if (hovered) return <ThingName thing={hovered} />;
   if (said) return <span>{said}</span>;
-  if (selected.length > 1) return `${selected.length} selected`;
   if (engine === "failed") return "The CAD engine didn't start, so parts can't be shown.";
-  if (isWaiting) return engine === "loading" ? "Starting the CAD engine…" : "Building the parts…";
-  return null;
+  if (isFirst) return engine === "loading" ? "Starting the CAD engine…" : "Building the parts…";
+  return isSlow ? "Still building the last change…" : null;
 }
 
 /** Along the bottom of the view: what is going on at the left, and measurements at the right. */

@@ -5,6 +5,8 @@ import { say, useWindow } from "@/state/window";
 import { gridStep } from "@/view/orbit";
 import { useView } from "@/view/view";
 
+import { ThingName } from "./ThingName";
+
 async function copy(text: string) {
   try {
     await navigator.clipboard.writeText(text);
@@ -14,7 +16,7 @@ async function copy(text: string) {
   }
 }
 
-/** Measures what is selected. Click a number to copy it. */
+/** Says what is selected, and its measurements. Click a number to copy it. */
 export function Readout() {
   const selected = useSelection((state) => state.selected);
   const solids = useServer((state) => state.solids);
@@ -26,6 +28,14 @@ export function Readout() {
       aria-label="Measurements"
       className="ml-auto flex flex-wrap overflow-hidden rounded-control bg-bar/90 text-muted tabular-nums"
     >
+      {selected.length > 1 && (
+        <span className="px-2.5 py-1.5 text-text">{selected.length} selected</span>
+      )}
+      {selected.length === 1 && selected[0] && (
+        <span className="px-2.5 py-1.5">
+          <ThingName thing={selected[0]} />
+        </span>
+      )}
       {facts.map((fact) => (
         <button
           key={fact.label}

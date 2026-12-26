@@ -1,4 +1,4 @@
-import { type Camera, OrthographicCamera, Vector3 } from "three";
+import { type Camera, OrthographicCamera, PerspectiveCamera, Vector3 } from "three";
 
 import type { Thing } from "@/server/messages";
 import type { Solid } from "@/server/shapes";
@@ -6,6 +6,8 @@ import type { Solid } from "@/server/shapes";
 /** How near the mouse has to be, in pixels. Edges reach less far, or thin sides couldn't be hit. */
 const CORNER_REACH = 7;
 const EDGE_REACH = 5;
+/** Closer together than this, in pixels, two things look like one. */
+const SAME_PLACE = 1;
 
 /** What the picture was drawn with, and how big it is in pixels. */
 export interface Lens {
@@ -134,48 +136,58 @@ interface Near {
 /** Corners and edges close to the mouse, whether or not something is in front of them. */
 function findNear(solids: Solid[], { camera, width, height }: Lens, x: number, y: number) {
   const matrix = camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse).elements;
-  /** Where a point is on screen, and how much perspective shrinks it. */
-  const toScreen = (px: number, py: number, pz: number) => {
-    const w = matrix[3] * px + matrix[7] * py + matrix[11] * pz + matrix[15];
+  // Nothing nearer to the camera than this is drawn. Without perspective, `w` is always 1.
+  const nearest = camera instanceof PerspectiveCamera ? camera.near : 0;
+  /** `w` is how much perspective shrinks a point: how far in front of the camera it is. */
+  const depth = ({ x: px, y: py, z: pz }: Vector3) =>
+    matrix[3] * px + matrix[7] * py + matrix[11] * pz + matrix[15];
+  const toScreen = (place: Vector3) => {
+    const { x: px, y: py, z: pz } = place;
+    const w = depth(place);
     const right = (matrix[0] * px + matrix[4] * py + matrix[8] * pz + matrix[12]) / w;
     const up = (matrix[1] * px + matrix[5] * py + matrix[9] * pz + matrix[13]) / w;
-    return { x: ((right + 1) / 2) * width, y: ((1 - up) / 2) * height, w };
+    return { x: ((right + 1) / 2) * width, y: ((1 - up) / 2) * height, w, place };
+  };
+  /** The part of a line that is in front of the camera. */
+  const cut = (from: Vector3, to: Vector3) => {
+    const [a, b] = [depth(from) - nearest, depth(to) - nearest];
+    if (a <= 0 && b <= 0) return null;
+    const crossing = () => toScreen(from.clone().lerp(to, (a + 1e-9) / (a - b)));
+    return [a > 0 ? toScreen(from) : crossing(), b > 0 ? toScreen(to) : crossing()] as const;
   };
 
   const corners: Near[] = [];
   const edges: Near[] = [];
   for (const solid of solids) {
     for (const { name, at } of solid.corners) {
-      const screen = toScreen(...at);
+      const { place, w, ...screen } = toScreen(new Vector3(...at));
       const off = Math.hypot(screen.x - x, screen.y - y);
-      if (screen.w > 0 && off <= CORNER_REACH) {
-        const thing = { kind: "corner", part: solid.id, name } as const;
-        corners.push({ thing, off, place: new Vector3(...at) });
+      if (w > nearest && off <= CORNER_REACH) {
+        corners.push({ thing: { kind: "corner", part: solid.id, name }, off, place });
       }
     }
     for (const { name, line } of solid.edges) {
-      let nearest = EDGE_REACH;
+      let closest = EDGE_REACH;
       let place: Vector3 | undefined;
-      let before = toScreen(line[0]!, line[1]!, line[2]!);
+      let before = new Vector3().fromArray(line);
       for (let i = 3; i < line.length; i += 3) {
-        const [a, b] = [before, toScreen(line[i]!, line[i + 1]!, line[i + 2]!)];
-        before = b;
-        if (a.w <= 0 || b.w <= 0) continue;
+        const ends = cut(before, (before = new Vector3().fromArray(line, i)));
+        if (!ends) continue;
+        const [a, b] = ends;
         const [dx, dy] = [b.x - a.x, b.y - a.y];
         const along = ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1);
         const part = Math.min(Math.max(along, 0), 1);
         const off = Math.hypot(a.x + dx * part - x, a.y + dy * part - y);
-        if (off >= nearest) continue;
-        nearest = off;
+        if (off >= closest) continue;
+        closest = off;
         // Halfway on screen isn't halfway in space, as the far end looks shorter.
         const real = (part * a.w) / (b.w + part * (a.w - b.w));
-        place = new Vector3().fromArray(line, i - 3).lerp(new Vector3().fromArray(line, i), real);
+        place = a.place.clone().lerp(b.place, real);
       }
-      if (place) edges.push({ thing: { kind: "edge", part: solid.id, name }, off: nearest, place });
+      if (place) edges.push({ thing: { kind: "edge", part: solid.id, name }, off: closest, place });
     }
   }
-  const byDistance = (a: Near, b: Near) => a.off - b.off;
-  return [...corners.toSorted(byDistance), ...edges.toSorted(byDistance)];
+  return [corners, edges];
 }
 
 /**
@@ -195,6 +207,15 @@ export function pick(solids: Solid[], lens: Lens, x: number, y: number, seeThrou
     const hit = castRay(solids, ray);
     return !hit || hit.distance >= distance - slack;
   };
-  const near = findNear(solids, lens, x, y).find(isVisible);
-  return near?.thing ?? castRay(solids, rayAt(lens, x, y))?.thing ?? null;
+  const way = camera.getWorldDirection(new Vector3());
+  for (const things of findNear(solids, lens, x, y)) {
+    const sorted = things.toSorted((a, b) => a.off - b.off);
+    const closest = sorted.find(isVisible);
+    if (!closest) continue;
+    // Seen straight on, things lie exactly behind each other. The front one is the one you see.
+    const same = sorted.filter((each) => Math.abs(each.off - closest.off) < SAME_PLACE);
+    const front = same.toSorted((a, b) => a.place.dot(way) - b.place.dot(way)).find(isVisible);
+    return (front ?? closest).thing;
+  }
+  return castRay(solids, rayAt(lens, x, y))?.thing ?? null;
 }

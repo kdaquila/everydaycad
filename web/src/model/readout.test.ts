@@ -38,7 +38,7 @@ test("a whole circle has a diameter, and part of one a radius", () => {
 test("two things have a distance, and more of them a total", () => {
   const gap = { kind: "measured", reply_to: 1, distance: 10 } as const;
   expect(said([face, bottom], gap)).toEqual(["Distance 10", "Total area 200"]);
-  expect(said([edge, edge, edge])).toEqual(["Selected 3", "Total length 30"]);
+  expect(said([edge, edge, edge])).toEqual(["Total length 30"]);
   expect(pairOf([face, bottom])).toEqual([face, bottom]);
   expect(pairOf([face])).toBeUndefined();
   expect(pairOf([face, { kind: "step", part: "plate", name: "plate" }])).toBeUndefined();

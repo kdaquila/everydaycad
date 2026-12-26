@@ -1,8 +1,9 @@
 """Solids whose faces have names, and the steps that keep those names.
 
-`shapes.py` names edges and corners after the faces that meet there.
+Edges that a sketch point made have a name too. `shapes.py` names the other edges, and
+the corners, after the faces that meet there.
 
-Open CASCADE reports which face each step made or changed. build123d drops part of that,
+Open CASCADE reports what each step made or changed. build123d drops part of that,
 so the steps here call it directly. See "Lasting names" in `docs/engine-findings.md`.
 """
 
@@ -11,7 +12,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import Literal
 
-from build123d import Compound, Edge, Face, Solid, Vector
+from build123d import Compound, Edge, Face, Solid, Vector, Vertex
 from nanocct import TopoDS
 from nanocct.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from nanocct.BRepPrimAPI import BRepPrimAPI_MakePrism
@@ -33,12 +34,14 @@ class NamedSolid:
     raw_names: dict[Face, list[str]]
     steps: tuple[str, ...]
     """The steps that made it, in order."""
-    points: Mapping[frozenset[str], str]
-    """What two sides are called where they meet, after the sketch point that made that
-    edge: plate/l1 and plate/l2 meet at plate/p2."""
+    raw_edges: dict[Edge, list[str]]
+    """The edges between two sides of an extrude, named after the sketch point that made
+    them, such as plate/p2."""
 
     @cached_property
-    def _merged(self) -> tuple[Solid | Compound, dict[Face, list[str]]]:
+    def _merged(
+        self,
+    ) -> tuple[Solid | Compound, dict[Face, list[str]], dict[Edge, list[str]]]:
         work = ShapeUpgrade_UnifySameDomain(self.raw.wrapped)
         work.Build()
         shape = work.Shape()
@@ -47,11 +50,12 @@ class NamedSolid:
             if isinstance(self.raw, Solid)
             else Compound(TopoDS.Compound(shape))
         )
-        names: dict[Face, list[str]] = {face: [] for face in merged.faces()}
-        _pass_on(self.raw_names, names, work.History().Modified)
-        for one in names.values():
+        history = work.History()
+        names = _pass_on(self.raw_names.items(), merged.faces(), history.Modified)
+        edges = _pass_on(self.raw_edges.items(), merged.edges(), history.Modified)
+        for one in (*names.values(), *edges.values()):
             one.sort(key=self.age)
-        return merged, names
+        return merged, names, edges
 
     def age(self, name: str) -> tuple[int, str]:
         """Sorts names by the step that made them. The oldest is the one to go by, as
@@ -69,12 +73,17 @@ class NamedSolid:
         names, and a face that was split passes its name to every piece."""
         return self._merged[1]
 
+    @property
+    def edge_names(self) -> dict[Edge, list[str]]:
+        """The same for every edge. Most have none of their own."""
+        return self._merged[2]
+
 
 def extrude(
     step: str,
     face: Face,
     edges: Mapping[str, Edge],
-    points: Mapping[str, tuple[str, str]],
+    points: Mapping[str, Vertex],
     way: Vector,
     *,
     reverse: bool,
@@ -82,8 +91,8 @@ def extrude(
     """Push a flat face along `way`.
 
     "top" is the end on the side the sketch faces, whichever way it was pushed. A side
-    is named after its line or circle, such as `plate/l1`. `points` says which two lines
-    meet at a point.
+    is named after its line or circle, such as `plate/l1`, and the edge between two
+    sides after their point, such as `plate/p1`.
     """
     prism = BRepPrimAPI_MakePrism(face.wrapped, gp_Vec(way.X, way.Y, way.Z))
     solid = Solid(TopoDS.Solid(prism.Shape()))
@@ -92,11 +101,12 @@ def extrude(
     for id, edge in edges.items():
         made |= {_face(side): id for side in prism.Generated(edge.wrapped)}
     names = {f: [f"{step}/{made[f]}"] for f in solid.faces()}
-    meeting = {
-        frozenset((f"{step}/{a}", f"{step}/{b}")): f"{step}/{point}"
-        for point, (a, b) in points.items()
+    rising = {
+        Edge(TopoDS.Edge(edge)): [f"{step}/{id}"]
+        for id, point in points.items()
+        for edge in prism.Generated(point.wrapped)
     }
-    return NamedSolid(solid, names, (step,), meeting)
+    return NamedSolid(solid, names, (step,), rising)
 
 
 def combine(
@@ -111,37 +121,40 @@ def combine(
         raise RuntimeError("the solids can't be combined")
 
     result = Compound(TopoDS.Compound(work.Shape()))
-    names: dict[Face, list[str]] = {face: [] for face in result.faces()}
-    for before in (first, *others):
-        kept = {
-            face: old
-            for face, old in before.raw_names.items()
-            if not work.IsDeleted(face.wrapped)
-        }
-        _pass_on(kept, names, work.Modified)
+
+    def gone(thing: Face | Edge) -> bool:
+        return work.IsDeleted(thing.wrapped)
+
+    every = (first, *others)
+    faces = [it for one in every for it in one.raw_names.items() if not gone(it[0])]
+    edges = [it for one in every for it in one.raw_edges.items() if not gone(it[0])]
+    names = _pass_on(faces, result.faces(), work.Modified)
+    edge_names = _pass_on(edges, result.edges(), work.Modified)
 
     solids = result.solids()
     if not solids:
         return None
-    every = (first, *others)
     return NamedSolid(
         solids[0] if len(solids) == 1 else result,
         names,
         tuple(dict.fromkeys(step for solid in every for step in solid.steps)),
-        {pair: name for solid in every for pair, name in solid.points.items()},
+        {edge: names for edge, names in edge_names.items() if names},
     )
 
 
-def _pass_on(
-    old: Mapping[Face, list[str]],
-    new: dict[Face, list[str]],
+def _pass_on[T: (Face, Edge)](
+    old: Iterable[tuple[T, list[str]]],
+    new: Iterable[T],
     modified: Callable[[TopoDS.TopoDS_Shape], Iterable[TopoDS.TopoDS_Shape]],
-) -> None:
-    """Give each new face the names of the old faces it came from."""
-    for face, names in old.items():
-        for piece in [_face(piece) for piece in modified(face.wrapped)] or [face]:
-            if piece in new:
-                new[piece] += [name for name in names if name not in new[piece]]
+) -> dict[T, list[str]]:
+    """Give each new face or edge the names of the old ones it came from."""
+    result: dict[T, list[str]] = {thing: [] for thing in new}
+    for thing, names in old:
+        same = [type(thing)(piece) for piece in modified(thing.wrapped)] or [thing]
+        for piece in same:
+            if piece in result:
+                result[piece] += [n for n in names if n not in result[piece]]
+    return result
 
 
 def _shapes(solids: Iterable[NamedSolid]) -> NCollection_List[TopoDS.TopoDS_Shape]:

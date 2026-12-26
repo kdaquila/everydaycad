@@ -57,8 +57,10 @@ afterEach(() => {
 
 test("solids are shown until another file is opened, and late ones are ignored", () => {
   const message = messageForTest(solidForTest());
+  expect(store.getState().isBuilding).toBe(true);
   socket().hear(message);
   expect(store.getState().solids?.parts[0]?.id).toBe("plate");
+  expect(store.getState().isBuilding).toBe(false);
   openFile("b.ecad.json");
   expect(store.getState().solids).toBeNull();
   socket().hear(message);

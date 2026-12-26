@@ -133,7 +133,7 @@ export function Gallery() {
             isInside
             icon="extrude"
             name="Extrude 1"
-            problem="Draw a closed outline first."
+            problems={["Draw a closed outline first."]}
             onClick={nothing}
           />
         </State>

@@ -229,7 +229,7 @@ class Measured(BaseModel):
     reply_to: int
     distance: float | None = None
     """
-    The shortest way between them. Left out when the file has changed since, as newer shapes are then on their way.
+    The shortest way between them. Left out when it couldn't be measured, such as when the file has changed since.
     """
     angle: float | None = None
     """
@@ -243,46 +243,10 @@ Unlike any other of its kind in the part. One that ends like (1 of 2) only count
 """
 
 
-class FaceShape(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    name: ShapeName
-    names: list[str]
-    """
-    What the steps called it. Several when faces were joined into one.
-    """
-    triangles: int
-    """
-    How many triangles it has.
-    """
-    area: float
-    radius: float | None = None
-
-
-class EdgeShape(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    name: ShapeName
-    points: int
-    """
-    How many points it is drawn with.
-    """
-    length: float
-    radius: float | None = None
-    closed: bool
-    """
-    Whether it goes all the way round.
-    """
-
-
-class CornerShape(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    name: ShapeName
-    at: tuple[float, float, float]
+type FacePlaces = list[int]
+"""
+Places in the part's list of faces, starting at 0.
+"""
 
 
 class Measure(BaseModel):
@@ -303,6 +267,78 @@ class Measure(BaseModel):
     items: tuple[Thing, Thing]
 
 
+class FaceShape(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: ShapeName
+    names: list[str]
+    """
+    What the steps called it. Several when faces were joined into one.
+    """
+    triangles: int
+    """
+    How many triangles it has.
+    """
+    area: float
+    radius: float | None = None
+    beside: FacePlaces
+    """
+    The faces next to it.
+    """
+
+
+class EdgeShape(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: ShapeName
+    points: int
+    """
+    How many points it is drawn with.
+    """
+    length: float
+    radius: float | None = None
+    closed: bool
+    """
+    Whether it goes all the way round.
+    """
+    names: list[str]
+    """
+    The names it has from the sketch points that made it.
+    """
+    faces: FacePlaces
+    """
+    The two that meet there.
+    """
+    beside: FacePlaces
+    """
+    The others at its ends.
+    """
+
+
+class CornerShape(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: ShapeName
+    at: tuple[float, float, float]
+    faces: FacePlaces
+    """
+    Those that meet there.
+    """
+    beside: FacePlaces
+    """
+    The others at the far ends of its edges.
+    """
+
+
+type PageMessage = Open | Save | Measure
+"""
+From the page. Each one gets exactly one reply, which carries its id in reply_to.
+"""
+
+
 class PartShape(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -319,12 +355,6 @@ class PartShape(BaseModel):
     faces: list[FaceShape]
     edges: list[EdgeShape]
     corners: list[CornerShape]
-
-
-type PageMessage = Open | Save | Measure
-"""
-From the page. Each one gets exactly one reply, which carries its id in reply_to.
-"""
 
 
 class Shapes(BaseModel):

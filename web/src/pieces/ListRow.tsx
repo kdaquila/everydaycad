@@ -11,7 +11,7 @@ export function ListRow({
   isInside,
   isSelected,
   isRelated,
-  problem,
+  problems = [],
   onClick,
   actions,
 }: {
@@ -25,7 +25,7 @@ export function ListRow({
   /** Has to do with what is selected, such as the step that made a face. */
   isRelated?: boolean;
   /** What is wrong with it. */
-  problem?: string;
+  problems?: string[];
   onClick: MouseEventHandler;
   actions?: ReactNode;
 }) {
@@ -51,9 +51,11 @@ export function ListRow({
           <Icon name={icon} />
           <span className="truncate">{name}</span>
         </span>
-        {problem && (
-          <span className="block pb-1.5 pl-7.5 text-small text-error-text">{problem}</span>
-        )}
+        {problems.map((problem) => (
+          <span key={problem} className="block pb-1.5 pl-7.5 text-small text-error-text">
+            {problem}
+          </span>
+        ))}
       </button>
       {actions}
     </div>

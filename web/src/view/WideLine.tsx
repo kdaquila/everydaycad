@@ -23,6 +23,10 @@ export function WideLine({ points, color, width, onTop = false }: Props) {
       linewidth: width,
       depthTest: !onTop,
       transparent: onTop,
+      // An edge of a part that lies on the same line is drawn in front.
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
     });
     return Object.assign(new Line2(geometry, material), { renderOrder: onTop ? 1 : 0 });
   }, [points, color, width, onTop]);

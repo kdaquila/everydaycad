@@ -1,19 +1,22 @@
 """Finds the faces, edges and corners of a part, and gives each one a lasting name.
 
 - A face is named by the step that made it: `plate/top`.
-- An edge is named by the two faces it lies between: `plate/l1 & plate/top`. Where two
-  sides of the same extrude meet, it is named after their sketch point: `plate/p2`.
+- An edge is named by the two faces it lies between: `plate/l1 & plate/top`. An edge
+  that a sketch point made, between two sides of an extrude, is named after that point:
+  `plate/p2`.
 - A corner is named by all the faces that meet there: `plate/l1 & plate/l2 & plate/top`.
 - When a name fits several things, because a step split one, each is told apart by what
   else it touches: `plate/top[near plate/l4]`.
 
-A name is only ever looked up by what it says. If it doesn't fit exactly one thing, it
-is refused, never guessed.
+A name is only ever looked up by what it says, and holds as long as that is true for
+exactly one thing. Otherwise it is refused, never guessed.
 """
 
 import re
-from collections.abc import Iterable, Iterator, Sequence, Set
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass
+from functools import partial
+from typing import Any
 
 from build123d import Edge, Face, Vertex
 
@@ -36,25 +39,14 @@ class Found[T: (Face, Edge, Vertex)]:
     lasting: bool
     """Whether the name can be looked up again. It can't if nothing tells the pieces of
     something apart. They are then only counted, as in `plate/top (2 of 3)`."""
-    faces: tuple[tuple[str, ...], ...]
-    """The names of the face itself, or of each face that meets there."""
-    touches: Set[str]
-    """The names of the faces next to it."""
-    point: str | None = None
-    """The sketch point that made this edge."""
-
-    def fits(self, name: str) -> bool:
-        base, near = _split(name)
-        if not self.touches >= near:
-            return False
-        if base == self.point:
-            return True
-        meeting = base.split(AND)
-        return (
-            len(meeting) == len(self.faces)
-            and all(any(name in face for face in self.faces) for name in meeting)
-            and all(any(name in face for name in meeting) for face in self.faces)
-        )
+    faces: list[int]
+    """The face itself, or each face that meets there, as places in `Shapes.faces`."""
+    beside: list[int]
+    """The faces next to it, in the same way."""
+    points: list[str]
+    """For an edge, the names it has from the sketch points that made it."""
+    fits: Callable[[str], bool]
+    """Whether a name is true for it. The page follows the same rule in `fits.ts`."""
 
 
 @dataclass(frozen=True)
@@ -98,83 +90,113 @@ def find_shapes(solid: NamedSolid) -> Shapes:
             onward[a] |= around[b]
             onward[b] |= around[a]
 
-    def named(faces: Iterable[Face]) -> tuple[tuple[str, ...], ...]:
-        return tuple(
-            sorted((names[face] for face in faces), key=lambda n: [*map(solid.age, n)])
-        )
+    def named[T: (Face, Edge, Vertex)](
+        shape: T, faces: Iterable[Face], beside: Set[Face], points: list[str]
+    ) -> _Unnamed[T]:
+        ordered = sorted(faces, key=lambda face: [*map(solid.age, names[face])])
+        return _Unnamed(shape, ordered, beside - set(ordered), points)
 
-    def every(faces: Set[Face]) -> set[str]:
-        return {name for face in faces for name in names[face]}
+    def at_ends(edge: Edge) -> set[Face]:
+        return {face for vertex in ends[edge] for face in around.get(vertex, ())}
 
-    def point(faces: Sequence[Face]) -> str | None:
-        a, b = (names[face] for face in faces)
-        pairs = (frozenset((x, y)) for x in a for y in b)
-        return next(
-            (solid.points[pair] for pair in pairs if pair in solid.points), None
-        )
-
+    namer = _Namer(solid, names)
+    points = solid.edge_names
     return Shapes(
-        _name(solid, [(f, named([f]), every(next_to[f]), None) for f in names]),
-        _name(
-            solid,
+        namer.name([named(face, [face], next_to[face], []) for face in names]),
+        namer.name(
             [
-                (
-                    edge,
-                    named(sides),
-                    every(
-                        {f for v in ends[edge] for f in around.get(v, set())}
-                        - set(sides)
-                    ),
-                    point(sides),
-                )
+                named(edge, sides, at_ends(edge), points.get(edge, []))
                 for edge, sides in edges.items()
-            ],
+            ]
         ),
-        _name(
-            solid,
-            [(v, named(f), every(onward[v] - f), None) for v, f in around.items()],
-        ),
+        namer.name([named(v, faces, onward[v], []) for v, faces in around.items()]),
     )
 
 
-type _Unnamed[T: (Face, Edge, Vertex)] = tuple[
-    T, tuple[tuple[str, ...], ...], set[str], str | None
-]
+@dataclass(frozen=True)
+class _Unnamed[T: (Face, Edge, Vertex)]:
+    shape: T
+    faces: list[Face]
+    beside: Set[Face]
+    points: list[str]
 
 
-def _name[T: (Face, Edge, Vertex)](
-    solid: NamedSolid, things: list[_Unnamed[T]]
-) -> list[Found[T]]:
-    # The oldest name of each face is the one to go by.
-    bases = [
-        point or AND.join(names[0] if names else "?" for names in faces)
-        for _, faces, _, point in things
-    ]
-    alike: dict[str, list[int]] = {}
-    for index, base in enumerate(bases):
-        alike.setdefault(base, []).append(index)
+class _Namer:
+    def __init__(
+        self, solid: NamedSolid, names: Mapping[Face, tuple[str, ...]]
+    ) -> None:
+        self._age = solid.age
+        self._names = names
+        self._places = {face: place for place, face in enumerate(names)}
 
-    found: list[Found[T]] = []
-    for index, (shape, faces, touches, point) in enumerate(things):
-        base = bases[index]
-        group = alike[base]
-        others = [things[other][2] for other in group if other != index]
-        near = _tell_apart(sorted(touches, key=solid.age), others)
-        lasting = near is not None and all(faces)
-        if not lasting:
-            name = f"{base} ({group.index(index) + 1} of {len(group)})"
-        else:
-            name = f"{base}[near {', '.join(near)}]" if near else base
-        found.append(Found(shape, name, lasting, faces, touches, point))
-    return found
+    def name[T: (Face, Edge, Vertex)](
+        self, things: list[_Unnamed[T]]
+    ) -> list[Found[T]]:
+        """Names each thing so that nothing else in the list fits what it is called."""
+        # Which things have a face with this name. Trying each name on each thing would
+        # take too long.
+        having: dict[str, set[int]] = {}
+        for index, thing in enumerate(things):
+            for face in thing.faces:
+                for name in self._names[face]:
+                    having.setdefault(name, set()).add(index)
+            for name in thing.points:
+                having.setdefault(name, set()).add(index)
+
+        found: list[Found[T]] = []
+        for index, thing in enumerate(things):
+            # The oldest name of each face is the one to go by.
+            oldest = [next(iter(self._names[face]), "?") for face in thing.faces]
+            base = thing.points[0] if thing.points else AND.join(oldest)
+            # Everything the name would fit, whatever that itself is called.
+            alike = set.intersection(
+                *(having.get(name, set()) for name in base.split(AND))
+            )
+            group = sorted(i for i in alike if self._fits(things[i], base)) or [index]
+            others = [self._beside(things[i]) for i in group if i != index]
+            near = _tell_apart(sorted(self._beside(thing), key=self._age), others)
+            lasting = near is not None and "?" not in oldest
+            if not lasting:
+                name = f"{base} ({group.index(index) + 1} of {len(group)})"
+            else:
+                name = f"{base}[near {', '.join(near)}]" if near else base
+            found.append(
+                Found(
+                    thing.shape,
+                    name,
+                    lasting,
+                    [self._places[face] for face in thing.faces],
+                    sorted(self._places[face] for face in thing.beside),
+                    thing.points,
+                    partial(self._fits, thing),
+                )
+            )
+        return found
+
+    def _beside(self, thing: _Unnamed[Any]) -> set[str]:
+        return {name for face in thing.beside for name in self._names[face]}
+
+    def _fits(self, thing: _Unnamed[Any], name: str) -> bool:
+        base, near = _split(name)
+        if near and not self._beside(thing) >= near:
+            return False
+        if base in thing.points:
+            return True
+        meeting = base.split(AND)
+        faces = [self._names[face] for face in thing.faces]
+        return (
+            len(meeting) == len(faces)
+            and all(any(name in face for face in faces) for name in meeting)
+            and all(any(name in face for name in meeting) for face in faces)
+        )
 
 
-def _tell_apart(touches: list[str], others: list[set[str]]) -> list[str] | None:
-    """The fewest of these that no single one of the others touches too."""
+def _tell_apart(beside: list[str], others: list[set[str]]) -> list[str] | None:
+    """The fewest of these that no single one of the others is next to as well."""
     near: list[str] = []
     while others:
         best = min(
-            touches, key=lambda name: sum(name in one for one in others), default=None
+            beside, key=lambda name: sum(name in one for one in others), default=None
         )
         left = [one for one in others if best in one]
         if best is None or len(left) == len(others):

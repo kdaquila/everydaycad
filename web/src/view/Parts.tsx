@@ -6,7 +6,6 @@ import {
   CanvasTexture,
   Color,
   DoubleSide,
-  Float32BufferAttribute,
   MeshLambertMaterial,
 } from "three";
 
@@ -15,6 +14,7 @@ import { isIn, type Picked, useSelection } from "@/model/selection";
 import type { Face, Solid } from "@/server/shapes";
 import { useServer } from "@/server/store";
 
+import { edgePieces } from "./edgePieces";
 import { themeColor } from "./themeColor";
 import { useView, zoomToFit } from "./view";
 import { WideLine } from "./WideLine";
@@ -56,7 +56,12 @@ function makeMaterials(color: string, isXray: boolean, isWireframe: boolean) {
   const light = plain.clone().lerp(new Color(themeColor("light")), 0.35);
   return [
     new MeshLambertMaterial({ ...options, color: plain, visible: !isWireframe }),
-    new MeshLambertMaterial({ ...options, color: light, visible: !isWireframe }),
+    // In a wireframe there is nothing to light up, so the face itself shines through.
+    new MeshLambertMaterial({
+      ...options,
+      color: light,
+      ...(isWireframe && { transparent: true, opacity: 0.3, depthWrite: false }),
+    }),
     new MeshLambertMaterial({
       ...options,
       opacity: isXray ? 0.8 : 1,
@@ -97,15 +102,6 @@ function makeFaces({ positions, normals, triangles }: Solid) {
     .setIndex(new BufferAttribute(triangles, 1));
 }
 
-/** Every edge as separate pieces, which can all be drawn in one go. */
-function makeEdges({ edges }: Solid) {
-  const pieces: number[] = [];
-  for (const { line } of edges) {
-    for (let i = 3; i < line.length; i += 3) pieces.push(...line.subarray(i - 3, i + 3));
-  }
-  return new BufferGeometry().setAttribute("position", new Float32BufferAttribute(pieces, 3));
-}
-
 function Part({ solid, index }: ShownPart) {
   const shading = useView((view) => view.shading);
   const isXray = useView((view) => view.xray);
@@ -114,7 +110,10 @@ function Part({ solid, index }: ShownPart) {
   const invalidate = useThree((state) => state.invalidate);
 
   const faces = useMemo(() => makeFaces(solid), [solid]);
-  const edges = useMemo(() => makeEdges(solid), [solid]);
+  const edges = useMemo(
+    () => new BufferGeometry().setAttribute("position", new BufferAttribute(edgePieces(solid), 3)),
+    [solid],
+  );
   const isWireframe = shading === "wireframe";
   const color = PART_COLORS[index % PART_COLORS.length]!;
   const materials = useMemo(

@@ -44,6 +44,8 @@ export interface ServerState {
   problems: Problem[];
   /** The solids of the open file, once built. They trail behind `file` while it changes. */
   solids: Solids | null;
+  /** Whether newer solids are still to come. */
+  isBuilding: boolean;
   /** Whether what the page has is on disk. */
   saved: boolean;
   notice: Notice | null;
@@ -100,7 +102,9 @@ function serverState(url: () => string): StateCreator<ServerState> {
     function receiveSolids(solids: Solids) {
       const { name, solids: before } = get();
       const isNews = solids.name !== before?.name || solids.revision !== before.revision;
-      if (solids.name === name && isNews) set({ solids });
+      if (solids.name !== name) return;
+      if (isNews) set({ solids });
+      set({ isBuilding: solids.revision !== revision });
     }
 
     function send(message: Open | Save) {
@@ -142,7 +146,8 @@ function serverState(url: () => string): StateCreator<ServerState> {
       const notice =
         untouched && before.file ? ({ kind: "replaced", before: before.file } as const) : null;
       const solids = name === before.name ? before.solids : null;
-      set({ name, file, solids, problems, saved: true, notice });
+      const isBuilding = solids?.revision !== found;
+      set({ name, file, solids, isBuilding, problems, saved: true, notice });
     }
 
     /** What the page has is no longer on disk. It isn't saved again until it changes. */
@@ -211,7 +216,8 @@ function serverState(url: () => string): StateCreator<ServerState> {
       waiting = null;
       revision = reply.revision;
       onDisk = request.file;
-      set({ problems: reply.problems, saved: !unsent });
+      const isBuilding = get().solids?.revision !== revision;
+      set({ problems: reply.problems, isBuilding, saved: !unsent });
       if (reply.kind === "conflict") {
         const { name: original, kept_as: copy } = reply;
         set({ name: copy, notice: { kind: "kept-copy", original, copy } });
@@ -252,6 +258,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
       name: null,
       file: null,
       solids: null,
+      isBuilding: false,
       problems: [],
       saved: true,
       notice: null,

@@ -1,0 +1,28 @@
+import { Box3, Vector3 } from "three";
+
+import type { Solid } from "@/server/shapes";
+
+const LONGEST_PIECE = 1 / 100; // of the part's size
+
+/**
+ * Every edge as separate pieces, which can all be drawn in one go. Long ones are cut up, as rounding
+ * would put a line behind its faces when an end is far behind the camera.
+ */
+export function edgePieces({ edges, positions }: Solid) {
+  const { min, max } = new Box3().setFromArray(positions);
+  const longest = min.distanceTo(max) * LONGEST_PIECE;
+  const pieces: number[] = [];
+  const [from, to, at] = [new Vector3(), new Vector3(), new Vector3()];
+  for (const { line } of edges) {
+    for (let i = 3; i < line.length; i += 3) {
+      from.fromArray(line, i - 3);
+      to.fromArray(line, i);
+      const count = Math.ceil(from.distanceTo(to) / longest) || 1;
+      for (let piece = 0; piece < count; piece++) {
+        pieces.push(...at.lerpVectors(from, to, piece / count));
+        pieces.push(...at.lerpVectors(from, to, (piece + 1) / count));
+      }
+    }
+  }
+  return new Float32Array(pieces);
+}

@@ -540,7 +540,9 @@ class Part:
     @property
     def volume(self) -> float:
         """In cubic mm."""
-        return _tidy(self.solid.volume)
+        from everydaycad.measure import volume
+
+        return _tidy(volume(self.solid))
 
     @property
     def size(self) -> tuple[float, float, float]:

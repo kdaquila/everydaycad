@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { onKeyDown } from "@/commands/shortcuts";
@@ -6,7 +6,7 @@ import type { EcadFile } from "@/format";
 import { hover, type Picked, select, useSelection } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
 import { useServer } from "@/server/store";
-import type { Solids } from "@/server/shapes";
+import type { Solid, Solids } from "@/server/shapes";
 import { useWindow } from "@/state/window";
 
 import { Footer } from "./Footer";
@@ -45,6 +45,7 @@ const solids: Solids = {
   parts: [solidForTest()],
   problems: [
     { where: "documents/d/steps/arm", message: "This sketch isn't closed." },
+    { where: "documents/d/steps/arm/distance", message: "No size." },
     { where: "", message: "Something else." },
   ],
 };
@@ -52,7 +53,7 @@ const selected = () => useSelection.getState().selected;
 const row = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name}`) });
 
 beforeEach(() => {
-  useServer.setState({ name: "a.ecad.json", file, solids, engine: "ready" });
+  useServer.setState({ name: "a.ecad.json", file, solids, engine: "ready", isBuilding: false });
   select(null);
   hover(null);
 });
@@ -67,9 +68,9 @@ test("a row selects its part or step, and Shift adds", () => {
   expect(row("Slab").getAttribute("aria-current")).toBe("true");
 });
 
-test("a problem is shown on its own step, and the rest above the list", () => {
+test("every problem of a step is shown on it, and the rest above the list", () => {
   render(<PartsList />);
-  expect(row("Arm ?This").textContent).toContain("This sketch isn't closed.");
+  expect(row("Arm ?This").textContent).toBe("ArmThis sketch isn't closed.No size.");
   expect(screen.getByRole("region", { name: "Other problems" }).textContent).toBe(
     "Something else.",
   );
@@ -92,12 +93,53 @@ test("a rebuild keeps what still has its name, and drops the rest", () => {
   expect(selected()).toEqual([{ ...top, name: "older/top" }]);
 });
 
-test("the footer names the selection, and copies a number", async () => {
+const rebuild = (solid: Solid, revision: string) =>
+  useServer.setState({ solids: { ...solids, revision, parts: [solid] } });
+
+test("the selection keeps a name while it is still true", () => {
+  const near = { ...top, name: "plate/top[near plate/l1]" };
+  select(near);
+  rebuild(solidForTest(), "r2");
+  expect(selected()).toEqual([top]);
+
+  // Now it isn't next to that side any more.
+  select(near);
+  const solid = solidForTest();
+  solid.faces[0]!.beside = [3];
+  rebuild(solid, "r3");
+  expect(selected()).toEqual([]);
+});
+
+test("the selection is named beside its numbers, and the mouse has its own label", () => {
+  select(top);
+  hover(edge);
+  render(<Footer />);
+  const measured = screen.getByRole("region", { name: "Measurements" });
+  expect(measured.textContent).toMatch(/^Top of Slabplate\/topArea 100 mm²/);
+  expect(screen.getByRole("status").textContent).toBe("Edge of Plate partplate/l1 & plate/top");
+  act(() => hover(null));
+  expect(screen.getByRole("status").textContent).toBe("");
+});
+
+const said = () => screen.getByRole("status").textContent;
+
+test("a build that takes long says so, and stops saying so when it is done", async () => {
+  vi.useFakeTimers();
+  render(<Footer />);
+  act(() => useServer.setState({ isBuilding: true }));
+  expect(said()).toBe("");
+  act(() => void vi.advanceTimersByTime(1100));
+  expect(said()).toBe("Still building the last change…");
+  act(() => useServer.setState({ isBuilding: false }));
+  expect(said()).toBe("");
+  vi.useRealTimers();
+});
+
+test("clicking a number copies it", async () => {
   const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue();
   vi.stubGlobal("navigator", { clipboard: { writeText } });
   select(top);
   render(<Footer />);
-  expect(screen.getByRole("status").textContent).toBe("Top of Slabplate/top");
   fireEvent.click(screen.getByRole("button", { name: /Area/ }));
   expect(writeText).toHaveBeenCalledWith("100");
   vi.unstubAllGlobals();

@@ -5,6 +5,7 @@ import type { Solid } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { useFile } from "@/state/file";
 
+import { fits } from "./fits";
 import { openDocument, shownParts } from "./open";
 
 /** Something you can select. Its name is the engine's, or the id of a step. */
@@ -40,18 +41,17 @@ export function hover(thing: Picked | null) {
 /** Pieces that nothing tells apart are only counted, so the next rebuild may count differently. */
 const isOnlyCounted = (name: string) => /\(\d+ of \d+\)$/.test(name);
 
-/** The same thing in a rebuilt part, or nothing if its name no longer fits exactly one. */
+/**
+ * The same thing in a rebuilt part, or nothing if its name no longer fits exactly one. It may go by
+ * another name now, such as when faces were joined.
+ */
 function findAgain(thing: Picked, solid: Solid | undefined): Picked[] {
   if (!solid || isOnlyCounted(thing.name)) return [];
   if (thing.kind === "part") return [thing];
-  const list = { face: solid.faces, edge: solid.edges, corner: solid.corners, step: [] }[
-    thing.kind
-  ];
-  if (list.some(({ name }) => name === thing.name)) return [thing];
-  // A face that was joined to another one goes by the older name of the two.
-  const joined = solid.faces.filter(({ names }) => names.includes(thing.name));
-  if (thing.kind !== "face" || joined.length !== 1 || !joined[0]) return [];
-  return [{ ...thing, name: joined[0].name }];
+  const { faces, edges, corners } = solid;
+  const list = { face: faces, edge: edges, corner: corners, step: [] }[thing.kind];
+  const [found, ...others] = list.filter((each) => fits(thing.name, each, faces));
+  return found && !others.length ? [{ ...thing, name: found.name }] : [];
 }
 
 /** Keeps what is still there after the file or its solids changed. */

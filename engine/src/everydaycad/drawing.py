@@ -15,8 +15,9 @@ from nanocct.TopLoc import TopLoc_Location
 from numpy.typing import NDArray
 
 from everydaycad import message_types as mt
-from everydaycad.measure import Exact, Measured, measure
+from everydaycad.measure import Exact, Measured, measure, volume
 from everydaycad.naming import NamedSolid
+from everydaycad.shapes import NameLost
 
 type Floats = NDArray[np.float32]
 type Mesh = tuple[Floats, Floats, NDArray[np.uint32]]
@@ -45,11 +46,15 @@ class Drawing:
                 things = self.measured.edges
             case "corner":
                 things = self.measured.corners
-        return next(each.exact for each in things if each.name == thing.name)
+        for each in things:
+            if each.name == thing.name:
+                return each.exact
+        raise NameLost(f'There is no {thing.kind} "{thing.name}".')
 
 
 def draw(id: str, solid: NamedSolid) -> Drawing:
     measured = measure(solid)
+    shapes = measured.shapes
     size = solid.shape.bounding_box().diagonal
     BRepMesh_IncrementalMesh(
         solid.shape.wrapped, size * FLATNESS, False, SMOOTHNESS, True
@@ -75,7 +80,7 @@ def draw(id: str, solid: NamedSolid) -> Drawing:
     ]
     part = mt.PartShape(
         id=id,
-        volume=solid.shape.volume,
+        volume=volume(solid.shape),
         points=int(before[-1]),
         faces=[
             mt.FaceShape(
@@ -84,8 +89,11 @@ def draw(id: str, solid: NamedSolid) -> Drawing:
                 triangles=len(mesh[2]),
                 area=face.area,
                 radius=face.radius,
+                beside=found.beside,
             )
-            for face, mesh in zip(measured.faces, meshes.values(), strict=True)
+            for face, mesh, found in zip(
+                measured.faces, meshes.values(), shapes.faces, strict=True
+            )
         ],
         edges=[
             mt.EdgeShape(
@@ -94,10 +102,20 @@ def draw(id: str, solid: NamedSolid) -> Drawing:
                 length=edge.length,
                 radius=edge.radius,
                 closed=not edge.ends,
+                names=found.points,
+                faces=found.faces,
+                beside=found.beside,
             )
-            for edge, line in zip(measured.edges, along_edges, strict=True)
+            for edge, line, found in zip(
+                measured.edges, along_edges, shapes.edges, strict=True
+            )
         ],
-        corners=[mt.CornerShape(name=c.name, at=c.at) for c in measured.corners],
+        corners=[
+            mt.CornerShape(
+                name=corner.name, at=corner.at, faces=found.faces, beside=found.beside
+            )
+            for corner, found in zip(measured.corners, shapes.corners, strict=True)
+        ],
     )
     points = [points for points, _, _ in meshes.values()]
     normals = [normals for _, normals, _ in meshes.values()]
