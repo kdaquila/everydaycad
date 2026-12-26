@@ -1,0 +1,167 @@
+{
+  "version": 1,
+  "variables": [
+    { "name": "length", "value": 60 },
+    { "name": "pin", "value": 6, "note": "Loose fit for an M5 bolt" }
+  ],
+  "documents": [
+    {
+      "id": "two-plates",
+      "name": "Two plates",
+      "parts": [
+        { "id": "base", "name": "Base" },
+        { "id": "arm", "name": "Arm" }
+      ],
+      "steps": [
+        {
+          "id": "base-outline",
+          "name": "Base outline",
+          "kind": "sketch",
+          "part": "base",
+          "on": "XY",
+          "points": [
+            { "id": "p1", "at": [0, 0] },
+            { "id": "p2", "at": [60, 0] },
+            { "id": "p3", "at": [60, 40] },
+            { "id": "p4", "at": [0, 40] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p1", "end": "p2" },
+            { "id": "l2", "kind": "line", "start": "p2", "end": "p3" },
+            { "id": "l3", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l4", "kind": "line", "start": "p4", "end": "p1" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "coincident", "items": ["p1", "origin"] },
+            { "id": "c2", "kind": "horizontal", "items": ["l1"] },
+            { "id": "c3", "kind": "vertical", "items": ["l2"] },
+            { "id": "c4", "kind": "horizontal", "items": ["l3"] },
+            { "id": "c5", "kind": "vertical", "items": ["l4"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "distance", "items": ["l1"], "value": "length" },
+            { "id": "d2", "kind": "distance", "items": ["l2"], "value": 40 }
+          ]
+        },
+        {
+          "id": "base",
+          "name": "Base",
+          "kind": "extrude",
+          "part": "base",
+          "operation": "new",
+          "sketch": "base-outline",
+          "extent": { "kind": "distance", "distance": 4 }
+        },
+        {
+          "id": "arm-outline",
+          "name": "Arm outline",
+          "kind": "sketch",
+          "part": "arm",
+          "on": "base/top",
+          "points": [
+            { "id": "p1", "at": [40, 0] },
+            { "id": "p2", "at": [60, 0] },
+            { "id": "p3", "at": [60, 70] },
+            { "id": "p4", "at": [40, 70] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p1", "end": "p2" },
+            { "id": "l2", "kind": "line", "start": "p2", "end": "p3" },
+            { "id": "l3", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l4", "kind": "line", "start": "p4", "end": "p1" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "horizontal", "items": ["origin", "p1"] },
+            { "id": "c2", "kind": "horizontal", "items": ["l1"] },
+            { "id": "c3", "kind": "vertical", "items": ["l2"] },
+            { "id": "c4", "kind": "horizontal", "items": ["l3"] },
+            { "id": "c5", "kind": "vertical", "items": ["l4"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "horizontal", "items": ["origin", "p1"], "value": "length - 20" },
+            { "id": "d2", "kind": "distance", "items": ["l1"], "value": 20 },
+            { "id": "d3", "kind": "distance", "items": ["l2"], "value": 70 }
+          ]
+        },
+        {
+          "id": "arm",
+          "name": "Arm",
+          "kind": "extrude",
+          "part": "arm",
+          "operation": "new",
+          "sketch": "arm-outline",
+          "extent": { "kind": "distance", "distance": 4 }
+        },
+        {
+          "id": "base-hole-outline",
+          "name": "Base hole outline",
+          "kind": "sketch",
+          "part": "base",
+          "on": "base/top",
+          "points": [
+            { "id": "p1", "at": [50, 20] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 3 }
+          ],
+          "constraints": [],
+          "dimensions": [
+            { "id": "d1", "kind": "horizontal", "items": ["origin", "p1"], "value": "length - 10" },
+            { "id": "d2", "kind": "vertical", "items": ["origin", "p1"], "value": 20 },
+            { "id": "d3", "kind": "diameter", "items": ["o1"], "value": "pin" }
+          ]
+        },
+        {
+          "id": "base-hole",
+          "name": "Base hole",
+          "kind": "extrude",
+          "part": "base",
+          "operation": "cut",
+          "sketch": "base-hole-outline",
+          "extent": { "kind": "all" },
+          "reverse": true
+        },
+        {
+          "id": "arm-hole-outline",
+          "name": "Arm hole outline",
+          "kind": "sketch",
+          "part": "arm",
+          "on": "arm/top",
+          "points": [
+            { "id": "p1", "at": [50, 20] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 3 }
+          ],
+          "constraints": [],
+          "dimensions": [
+            { "id": "d1", "kind": "horizontal", "items": ["origin", "p1"], "value": "length - 10" },
+            { "id": "d2", "kind": "vertical", "items": ["origin", "p1"], "value": 20 },
+            { "id": "d3", "kind": "diameter", "items": ["o1"], "value": "pin" }
+          ]
+        },
+        {
+          "id": "arm-hole",
+          "name": "Arm hole",
+          "kind": "extrude",
+          "part": "arm",
+          "operation": "cut",
+          "sketch": "arm-hole-outline",
+          "extent": { "kind": "all" },
+          "reverse": true
+        }
+      ],
+      "joints": [
+        {
+          "id": "pin",
+          "name": "Pin",
+          "kind": "revolute",
+          "parts": ["base", "arm"],
+          "at": ["length - 10", 20, 4],
+          "direction": [0, 0, 1],
+          "limits": { "min": -90, "max": 90 }
+        }
+      ]
+    }
+  ]
+}

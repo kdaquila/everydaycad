@@ -302,7 +302,7 @@ def check(file: EcadFile) -> list[Problem]:
     ]
     problems += [
         Problem(where, f'There is no variable called "{name}". Add it, or change this.')
-        for where, key, text in _strings(file.model_dump())
+        for where, key, text in _strings(file.model_dump(warnings=False))
         if key in SIZES
         for name in FORMULA_PART.findall(text)
         if name and name != "pi" and name not in variables
@@ -340,7 +340,7 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
 
     for step in document.steps:
         here = f"{path}/steps/{step.id}"
-        for where, key, text in _strings(step.model_dump(), here):
+        for where, key, text in _strings(step.model_dump(warnings=False), here):
             for id in _steps_used(key, text):
                 if id not in steps:
                     yield Problem(where, f'There is no step "{id}". Pick another.')
@@ -418,7 +418,7 @@ def _check_sketch(sketch: Sketch, path: str) -> Iterator[Problem]:
     for id in _repeated(item.id for item in items):
         message = "This id is used more than once in the sketch. Give each its own."
         yield Problem(f"{path}/{id}", message)
-    for where, key, text in _strings(sketch.model_dump(), path):
+    for where, key, text in _strings(sketch.model_dump(warnings=False), path):
         if key in {"start", "end", "center"} and text not in points:
             yield Problem(where, f'There is no point "{text}" in this sketch.')
         elif key in {"items", "about"} and "/" not in text and text not in kinds:
@@ -469,7 +469,7 @@ def new_id(file: EcadFile, kind: Kind, name: str) -> str:
     )
     slug = "-".join(re.findall("[a-z0-9]+", plain)) or "item"
     taken = {thing.id for thing in _things(file, kind)}
-    for _, key, text in _strings(file.model_dump()):
+    for _, key, text in _strings(file.model_dump(warnings=False)):
         if kind == "part" and key in {"part", "parts"}:
             taken.add(text)
         elif kind == "step":
@@ -481,13 +481,13 @@ def new_id(file: EcadFile, kind: Kind, name: str) -> str:
 def new_item_id(file: EcadFile, sketch: Sketch, prefix: str) -> str:
     """Make an id for something in a sketch, such as p1 for the prefix "p"."""
     taken: set[str] = set()
-    for _, key, text in _strings(sketch.model_dump()):
+    for _, key, text in _strings(sketch.model_dump(warnings=False)):
         if key not in {"name", "note"}:
             taken.update(ITEM_IN_NAME.findall(text))
     # Areas and face names elsewhere can still mention a line that was deleted.
     for document in file.documents:
         for step in document.steps:
-            for _, key, text in _strings(step.model_dump()):
+            for _, key, text in _strings(step.model_dump(warnings=False)):
                 if (key in GEOMETRY and "/" in text) or (
                     key == "around"
                     and isinstance(step, Extrude)

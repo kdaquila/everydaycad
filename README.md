@@ -37,6 +37,7 @@ npm run dev
 
 - [Design decisions](docs/decisions.md)
 - [File format](docs/file-format.md), with an example
+- [Python API](docs/python-api.md), with an example
 - [Interactive mockup](docs/mockup/), a throwaway prototype of the interface. Its geometry is faked. To try it, serve the folder (for example `python -m http.server --directory docs/mockup`) and open the address it prints.
 
 ## License

@@ -4,7 +4,13 @@ version = "0.0.0"
 description = "The EverydayCAD engine and Python API"
 license = "MIT"
 requires-python = "==3.13.*"
-dependencies = ["build123d==0.15.0", "planegcs==0.9.6", "pydantic==2.14.4"]
+dependencies = [
+  "build123d==0.15.0",
+  "nanocct==8.0.2.2",
+  "numpy>=2,<3",
+  "planegcs==0.9.6",
+  "pydantic==2.14.4",
+]
 
 [dependency-groups]
 dev = ["datamodel-code-generator", "jsonschema", "types-jsonschema", "pyrefly", "pytest", "ruff"]

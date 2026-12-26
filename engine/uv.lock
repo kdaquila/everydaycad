@@ -235,6 +235,8 @@ version = "0.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "build123d" },
+    { name = "nanocct" },
+    { name = "numpy" },
     { name = "planegcs" },
     { name = "pydantic" },
 ]
@@ -252,6 +254,8 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "build123d", specifier = "==0.15.0" },
+    { name = "nanocct", specifier = "==8.0.2.2" },
+    { name = "numpy", specifier = ">=2,<3" },
     { name = "planegcs", specifier = "==0.9.6" },
     { name = "pydantic", specifier = "==2.14.4" },
 ]
