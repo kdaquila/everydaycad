@@ -8,7 +8,7 @@ Results of [issue 7, "Prove the engine"](https://github.com/kdaquila/everydaycad
 |---|---|
 | build123d for solids | **Confirmed**, with direct Open CASCADE calls (`nanocct`) for the steps that change a shape |
 | Lasting names from the kernel's history | **Confirmed** for extrude, cut, join and fillet. Other steps not tested |
-| planegcs for constraints | **Confirmed for checking a sketch, not for dragging**: too slow on big slanted sketches, and there is no ready-made Mac version |
+| planegcs for constraints | **Confirmed for checking a sketch, not for dragging**: too slow on big slanted sketches |
 | Our own small solver for dragging | **Confirmed as a prototype**, on the constraint types in the test sketches |
 | Dragging one freedom at a time, plus Rattle | **Confirmed by hand**: the user tried the test page and loved both |
 | Local server while dragging | **Confirmed by measurement**, about 1 ms of overhead, and by hand: the lag on the 212-constraint sketch was gone once it was simplified first |
@@ -128,6 +128,6 @@ The first four notes apply if planegcs is ever used for dragging.
 - **uv must already be installed.** There is no official uv package on npm. Start with a clear message. Later, offer to download a pinned uv release and check it against a known checksum.
 - **An interrupted install stays broken**, because uv reports it as fine. The launcher should note when an install finishes, and rebuild if that note is missing.
 - **Keep the Python environment in a per-user folder**, not inside `node_modules` or the npx cache.
-- **Mac:** planegcs has ready-made builds only for Windows and Linux on x86-64. Mac needs our own build, or the WebAssembly version in the page. nanocct does support Mac.
+- **Platforms:** planegcs has ready-made builds for Windows and Linux on x86-64. Mac support is not planned.
 
-**Not tested:** Mac, Linux, slow or offline networks, closing the terminal window. Ctrl+C was simulated, not pressed by hand.
+**Not tested:** Linux, slow or offline networks, closing the terminal window. Ctrl+C was simulated, not pressed by hand.
