@@ -5,11 +5,13 @@ other, but can't touch or cross yet.
 """
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
-from itertools import combinations
 
-from build123d import BoundBox, Edge, Face, Plane, Vector, Vertex, Wire
+import numpy as np
+from build123d import Edge, Face, Plane, Vector, Vertex, Wire
 from nanocct.BRepBuilderAPI import BRepBuilderAPI_MakeEdge
+from numpy.typing import NDArray
 
 from everydaycad.format_types import Circle, Line, Sketch
 from everydaycad.solver import CLOSE_ENOUGH, SketchError, SolvedSketch
@@ -66,14 +68,14 @@ def find_areas(sketch: Sketch, solved: SolvedSketch, plane: Plane) -> list[Sketc
     outlines.sort(key=lambda outline: order.index(_plain(outline.around[0])))
 
     # Nothing crosses, so one point of an outline says where all of it is.
-    boxes = [outline.wire.bounding_box() for outline in outlines]
+    near = _near([outline.wire for outline in outlines])
     filled = [Face(outline.wire) for outline in outlines]
     around_it = [
         {
             outer
             for outer in range(len(outlines))
             if outer != inner
-            and _overlap(boxes[outer], boxes[inner])
+            and near[outer, inner]
             and filled[outer].is_inside(outline.wire.position_at(0))
         }
         for inner, outline in enumerate(outlines)
@@ -113,12 +115,14 @@ def _in_space(plane: Plane, at: tuple[float, float]) -> Vector:
     return plane.origin + plane.x_dir * at[0] + plane.y_dir * at[1]
 
 
-def _overlap(a: BoundBox, b: BoundBox) -> bool:
-    """Whether two boxes come near each other. Far quicker than an exact test."""
-    return all(
-        low <= high + CLOSE_ENOUGH
-        for low, high in zip((*a.min, *b.min), (*b.max, *a.max), strict=True)
-    )
+def _near(shapes: Sequence[Edge | Wire]) -> NDArray[np.bool_]:
+    """Whether the boxes around two shapes touch, for every two. Far quicker than an
+    exact test, and that is then only needed for these."""
+    boxes = [shape.bounding_box() for shape in shapes]
+    low = np.array([tuple(box.min) for box in boxes]).reshape(-1, 3)
+    high = np.array([tuple(box.max) for box in boxes]).reshape(-1, 3) + CLOSE_ENOUGH
+    below = (low[:, None] <= high[None]).all(axis=2)
+    return below & below.T
 
 
 def _plain(id: str) -> str:
@@ -191,10 +195,9 @@ def _refuse_crossings(
     ends = {
         id: {vertices[line.start], vertices[line.end]} for id, line in lines.items()
     }
-    boxes = {id: edge.bounding_box() for id, edge in edges.items()}
-    for a, b in combinations(edges, 2):
-        if not _overlap(boxes[a], boxes[b]):
-            continue
+    ids = list(edges)
+    for one, other in np.argwhere(np.triu(_near(list(edges.values())), 1)):
+        a, b = ids[one], ids[other]
         joined = ends.get(a, set()) & ends.get(b, set())
         if not joined and edges[a].distance_to(edges[b]) < CLOSE_ENOUGH:
             message = f"{a} and {b} touch or cross, and that can't be built yet."

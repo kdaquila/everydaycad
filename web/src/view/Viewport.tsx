@@ -1,12 +1,16 @@
 import { Canvas } from "@react-three/fiber";
+import { cn } from "cn";
 import { useRef, useState } from "react";
 
+import { useSelection } from "@/model/selection";
 import { useWindow } from "@/state/window";
 
 import { Camera } from "./Camera";
 import { Grid } from "./Grid";
 import { Origin } from "./Origin";
+import { Parts } from "./Parts";
 import { useMouse } from "./useMouse";
+import { usePicking } from "./usePicking";
 
 const hasWebGL = () => Boolean(document.createElement("canvas").getContext("webgl2"));
 
@@ -17,14 +21,22 @@ export function Viewport() {
   const showOrigin = useWindow((state) => state.showOrigin);
   const [canDraw] = useState(hasWebGL);
   useMouse(ref);
+  usePicking(ref);
+  const isOverPart = useSelection((state) => state.hovered !== null);
 
   return (
-    <section ref={ref} aria-label="3D view" className="absolute inset-0 touch-none bg-view">
+    <section
+      ref={ref}
+      aria-label="3D view"
+      className={cn("absolute inset-0 touch-none bg-view", isOverPart && "cursor-pointer")}
+    >
       {canDraw ? (
-        <Canvas frameloop="demand" flat>
+        // Colors are mixed the way the mockup did, not the way light really adds up.
+        <Canvas frameloop="demand" flat linear legacy>
           <Camera />
           {showGrid && <Grid />}
           {showOrigin && <Origin />}
+          <Parts />
         </Canvas>
       ) : (
         <p className="flex h-full items-center justify-center p-8 text-center text-muted">

@@ -6,6 +6,8 @@ import type {
   Changed,
   Engine,
   Failed,
+  Measure,
+  Measured,
   Open,
   Opened,
   Problem,
@@ -13,7 +15,9 @@ import type {
   Saved,
   Conflict,
   ServerMessage,
+  Thing,
 } from "./messages";
+import { readShapes, type Solids } from "./shapes";
 
 /** Something the user should hear about. */
 export type Notice =
@@ -38,6 +42,8 @@ export interface ServerState {
   file: EcadFile | null;
   /** What doesn't make sense in the file, as of the last time it was opened or saved. */
   problems: Problem[];
+  /** The solids of the open file, once built. They trail behind `file` while it changes. */
+  solids: Solids | null;
   /** Whether what the page has is on disk. */
   saved: boolean;
   notice: Notice | null;
@@ -52,6 +58,11 @@ export interface ServerState {
    */
   change: (file: EcadFile) => void;
   dismissNotice: () => void;
+  /**
+   * Measure between two things in `solids`. Null if that didn't work, or if the file has changed
+   * since, as new solids are then on their way.
+   */
+  measure: (items: [Thing, Thing]) => Promise<Measured | null>;
 }
 
 const RECONNECT_AFTER = 1000; // milliseconds
@@ -60,8 +71,8 @@ const BIGGEST_MESSAGE = 64 * 1024 * 1024; // bytes, the same as in server.py
 
 /**
  * One open or save is under way at a time. Changes made meanwhile are saved together
- * afterwards, so quick changes never race each other. Other requests, such as a drag or a
- * rebuild, shouldn't wait for these, so they need their own way to match up replies.
+ * afterwards, so quick changes never race each other. Measuring doesn't wait for these, and has its
+ * own list of replies to come.
  */
 function serverState(url: () => string): StateCreator<ServerState> {
   return (set, get) => {
@@ -78,6 +89,19 @@ function serverState(url: () => string): StateCreator<ServerState> {
     /** The same as an object, or null when the disk holds something else. */
     let onDisk: EcadFile | null = null;
     let saveAgain: ReturnType<typeof setTimeout> | undefined;
+    const measuring = new Map<number, (measured: Measured | null) => void>();
+
+    function finishMeasuring(id: number, measured: Measured | null) {
+      measuring.get(id)?.(measured);
+      measuring.delete(id);
+    }
+
+    /** The solids of a file that is no longer open came too late. */
+    function receiveSolids(solids: Solids) {
+      const { name, solids: before } = get();
+      const isNews = solids.name !== before?.name || solids.revision !== before.revision;
+      if (solids.name === name && isNews) set({ solids });
+    }
 
     function send(message: Open | Save) {
       const text = JSON.stringify(message);
@@ -117,7 +141,8 @@ function serverState(url: () => string): StateCreator<ServerState> {
       onDisk = file;
       const notice =
         untouched && before.file ? ({ kind: "replaced", before: before.file } as const) : null;
-      set({ name, file, problems, saved: true, notice });
+      const solids = name === before.name ? before.solids : null;
+      set({ name, file, solids, problems, saved: true, notice });
     }
 
     /** What the page has is no longer on disk. It isn't saved again until it changes. */
@@ -152,8 +177,13 @@ function serverState(url: () => string): StateCreator<ServerState> {
         case "removed":
           if (message.name === get().name) lost({ kind: "removed" });
           return;
+        case "measured":
+          finishMeasuring(message.reply_to, message);
+          return;
         case "failed":
-          if (waiting && (message.reply_to ?? waiting.id) === waiting.id) {
+          if (message.reply_to !== undefined && measuring.has(message.reply_to)) {
+            finishMeasuring(message.reply_to, null);
+          } else if (waiting && (message.reply_to ?? waiting.id) === waiting.id) {
             receiveFailure(message, waiting);
           }
           return;
@@ -167,10 +197,13 @@ function serverState(url: () => string): StateCreator<ServerState> {
           }
           next();
           return;
-        default:
+        case "saved":
+        case "conflict":
           if (waiting?.kind === "save" && message.reply_to === waiting.id) {
             receiveSaved(message, waiting);
           }
+          return;
+        case "shapes": // Only ever sent as a binary message.
       }
     }
 
@@ -218,6 +251,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
       files: [],
       name: null,
       file: null,
+      solids: null,
       problems: [],
       saved: true,
       notice: null,
@@ -227,7 +261,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
 
         function start() {
           const current = new WebSocket(url());
-          current.binaryType = "arraybuffer"; // For large shapes, later.
+          current.binaryType = "arraybuffer";
           socket = current;
           current.addEventListener("open", () => {
             set({ connection: "connected" });
@@ -239,11 +273,15 @@ function serverState(url: () => string): StateCreator<ServerState> {
           });
           current.addEventListener("message", ({ data }) => {
             // The server and these types come from the same schema.
-            if (typeof data !== "string") return;
+            if (data instanceof ArrayBuffer) {
+              receiveSolids(readShapes(data));
+              return;
+            }
             const message: ServerMessage = JSON.parse(data);
             receive(message);
           });
           current.addEventListener("close", () => {
+            for (const id of measuring.keys()) finishMeasuring(id, null);
             if (socket !== current) return;
             set({ connection: "lost" });
             retry = setTimeout(start, RECONNECT_AFTER);
@@ -280,6 +318,17 @@ function serverState(url: () => string): StateCreator<ServerState> {
 
       dismissNotice() {
         set({ notice: null });
+      },
+
+      measure(items) {
+        const { solids, connection } = get();
+        if (!solids || connection !== "connected") return Promise.resolve(null);
+        const { name, revision: built } = solids;
+        const message: Measure = { kind: "measure", id: ++lastId, name, revision: built, items };
+        socket?.send(JSON.stringify(message));
+        return new Promise((resolve) => {
+          measuring.set(message.id, resolve);
+        });
       },
     };
   };

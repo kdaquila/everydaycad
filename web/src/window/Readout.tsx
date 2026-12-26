@@ -1,0 +1,48 @@
+import { factsOf, show, useGap } from "@/model/readout";
+import { useSelection } from "@/model/selection";
+import { useServer } from "@/server/store";
+import { say, useWindow } from "@/state/window";
+import { gridStep } from "@/view/orbit";
+import { useView } from "@/view/view";
+
+async function copy(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    say(`Copied ${text}.`);
+  } catch {
+    say("The browser didn't allow copying.");
+  }
+}
+
+/** Measures what is selected. Click a number to copy it. */
+export function Readout() {
+  const selected = useSelection((state) => state.selected);
+  const solids = useServer((state) => state.solids);
+  const facts = factsOf(selected, solids, useGap(selected));
+  const showGrid = useWindow((state) => state.showGrid);
+  const step = useView((view) => gridStep(view.pose.distance));
+  return (
+    <section
+      aria-label="Measurements"
+      className="ml-auto flex flex-wrap overflow-hidden rounded-control bg-bar/90 text-muted tabular-nums"
+    >
+      {facts.map((fact) => (
+        <button
+          key={fact.label}
+          type="button"
+          title="Click to copy"
+          className="pointer-events-auto px-2.5 py-1.5 hover:bg-raised"
+          onClick={() => void copy(show(fact, false))}
+        >
+          {fact.label}{" "}
+          <span className="text-text">
+            {show(fact)}
+            {fact.unit === "°" ? "°" : fact.unit && ` ${fact.unit}`}
+          </span>
+        </button>
+      ))}
+      {!selected.length && <span className="px-2.5 py-1.5">Nothing selected</span>}
+      {showGrid && <span className="px-2.5 py-1.5">Grid {step} mm</span>}
+    </section>
+  );
+}

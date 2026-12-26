@@ -1,6 +1,8 @@
 import { Box3, Vector3 } from "three";
 import { create } from "zustand";
 
+import { shownParts } from "@/model/open";
+
 import { between, fit, HOME, isSquare, lookFrom, opposite, type Pose, turn, zoom } from "./orbit";
 
 /** The camera is part of the window, not the file, so moving it can't be undone or saved. */
@@ -11,6 +13,9 @@ interface View {
   /** The same, but only until the view turns away from the side it faces. */
   facing: boolean;
   aspect: number;
+  shading: "wireframe" | "shaded" | "edges";
+  /** Whether you can see and click through the parts. */
+  xray: boolean;
 }
 
 export const useView = create<View>(() => ({
@@ -18,6 +23,8 @@ export const useView = create<View>(() => ({
   orthographic: false,
   facing: false,
   aspect: 1,
+  shading: "edges",
+  xray: false,
 }));
 const { getState: get, setState: set } = useView;
 
@@ -85,7 +92,17 @@ export const face = (x: number, y: number, z: number) => flyTo(lookFrom(heading(
 export const turnBy = (yaw: number, pitch: number) => flyTo(turn(heading().pose, yaw, pitch));
 export const turnAround = () => flyTo(opposite(heading().pose));
 export const zoomBy = (factor: number) => flyTo(zoom(heading().pose, factor));
-export const zoomToFit = () => flyTo(fit(heading().pose, originBox, get().aspect));
+
+/** Shows all of every part, or the origin while there are none. */
+export function zoomToFit() {
+  const box = new Box3();
+  const point = new Vector3();
+  for (const { solid } of shownParts()) {
+    for (let i = 0; i < solid.positions.length; i += 3)
+      box.expandByPoint(point.fromArray(solid.positions, i));
+  }
+  flyTo(fit(heading().pose, box.isEmpty() ? originBox : box, get().aspect));
+}
 
 export function switchProjection() {
   const wasOrthographic = isOrthographic(get());

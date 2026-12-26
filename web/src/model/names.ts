@@ -1,0 +1,29 @@
+import type { EcadDocument } from "@/format";
+
+import type { Picked } from "./selection";
+
+/** The steps that a face, edge or corner is named after: base and hole in `hole/o1 & base/top`. */
+export const stepsIn = (name: string) =>
+  [...name.matchAll(/([a-z\d]+(?:-[a-z\d]+)*)\//g)].map((match) => match[1]);
+
+/** What to call something, such as "Top of Base plate". */
+export function describe({ kind, part, name }: Picked, document: EcadDocument | undefined) {
+  const partName = document?.parts.find(({ id }) => id === part)?.name ?? part;
+  if (kind === "part") return partName;
+  if (kind === "edge") return `Edge of ${partName}`;
+  if (kind === "corner") return `Corner of ${partName}`;
+  const [stepId, side] = name.replace(/\[.*/, "").split("/");
+  const step = document?.steps.find(({ id }) => id === stepId);
+  if (kind === "step") return step?.name ?? name;
+  const isCut = step?.kind === "extrude" && step.operation === "cut";
+  const where = side?.startsWith("top")
+    ? "Top"
+    : side?.startsWith("bottom")
+      ? isCut
+        ? "Floor"
+        : "Bottom"
+      : isCut
+        ? "Wall"
+        : "Side";
+  return `${where} of ${step?.name ?? partName}`;
+}

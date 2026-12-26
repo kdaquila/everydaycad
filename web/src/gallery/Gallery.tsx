@@ -13,6 +13,8 @@ const colors = [
   ["bar", "tabs", "surface", "well", "input", "raised", "float", "view", "tip", "gap", "border"],
   ["text", "muted", "unavailable", "link", "error-text", "focus"],
   ["accent", "selected", "selected-row", "ok", "warning", "error"],
+  ["part-1", "part-2", "part-3", "part-4", "part-5", "edge", "edge-alone"],
+  ["hovered", "selected-face", "selected-glow", "light", "light-below"],
   ["held", "loose", "moving", "axis-x", "axis-y", "axis-z", "plane"],
 ];
 
@@ -117,6 +119,23 @@ export function Gallery() {
         </State>
         <State name="Selected">
           <ListRow isSelected icon="sketch" name="Sketch 1" onClick={nothing} />
+        </State>
+        <State name="In a group">
+          <ListRow isHeading icon="part" name="Plate" onClick={nothing} />
+          <ListRow
+            isInside
+            isRelated
+            icon="sketch"
+            name="Made what is selected"
+            onClick={nothing}
+          />
+          <ListRow
+            isInside
+            icon="extrude"
+            name="Extrude 1"
+            problem="Draw a closed outline first."
+            onClick={nothing}
+          />
         </State>
       </Piece>
       <Piece name="Button">

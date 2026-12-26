@@ -1,0 +1,109 @@
+import type { EcadDocument, Step } from "@/format";
+import { useOpenDocument, useProblems } from "@/model/open";
+import { stepsIn } from "@/model/names";
+import { isIn, type Picked, select, useSelection } from "@/model/selection";
+import { EmptyState } from "@/pieces/EmptyState";
+import { ListRow } from "@/pieces/ListRow";
+import type { Problem } from "@/server/messages";
+
+/** Steps that a selected face, edge or corner is named after. */
+const madeBy = (selected: Picked[]) =>
+  new Set(
+    selected.flatMap(({ kind, name }) => (kind === "step" || kind === "part" ? [] : stepsIn(name))),
+  );
+
+const isAt = (problem: Problem, where: string) => `${problem.where}/`.startsWith(`${where}/`);
+
+function Rows({ document, problems }: { document: EcadDocument; problems: Problem[] }) {
+  const selected = useSelection((state) => state.selected);
+  const makers = madeBy(selected);
+  const row = (step: Step) => {
+    const thing: Picked = { kind: "step", part: step.part ?? "", name: step.id };
+    const where = `documents/${document.id}/steps/${step.id}`;
+    return (
+      <ListRow
+        key={step.id}
+        icon={step.kind === "extrude" && step.operation === "cut" ? "hole" : step.kind}
+        name={step.name}
+        isInside
+        isSelected={isIn(selected, thing)}
+        isRelated={makers.has(step.id)}
+        problem={problems.find((problem) => isAt(problem, where))?.message}
+        onClick={(event) => select(thing, event.shiftKey)}
+      />
+    );
+  };
+
+  const loose = document.steps.filter(
+    (step) => !document.parts.some((part) => part.id === step.part),
+  );
+  return (
+    <>
+      {document.parts.map((part) => {
+        const thing: Picked = { kind: "part", part: part.id, name: "" };
+        const steps = document.steps.filter((step) => step.part === part.id);
+        return (
+          <section key={part.id} aria-label={part.name} className="mb-2">
+            <ListRow
+              icon="part"
+              name={part.name}
+              isHeading
+              isSelected={isIn(selected, thing)}
+              problem={problems.find((problem) => isAt(problem, `parts/${part.id}`))?.message}
+              onClick={(event) => select(thing, event.shiftKey)}
+            />
+            {steps.map(row)}
+            {!steps.length && <p className="px-9 py-1 text-small text-muted">No steps yet</p>}
+          </section>
+        );
+      })}
+      {loose.length > 0 && (
+        <section aria-label="Not in a part">
+          <h3 className="px-2 py-1.5 text-small text-muted">Not in a part</h3>
+          {loose.map(row)}
+        </section>
+      )}
+    </>
+  );
+}
+
+/** Problems that no row in the list can show, with where they are. */
+function OtherProblems({ document, problems }: { document?: EcadDocument; problems: Problem[] }) {
+  const here = [
+    ...(document?.steps.map(({ id }) => `documents/${document.id}/steps/${id}`) ?? []),
+    ...(document?.parts.map(({ id }) => `parts/${id}`) ?? []),
+  ];
+  const others = problems.filter((problem) => !here.some((where) => isAt(problem, where)));
+  if (!others.length) return null;
+  return (
+    <section aria-label="Other problems" className="px-2 py-1.5 text-small">
+      {others.map(({ where, message }) => (
+        <p key={`${where} ${message}`} className="mb-1.5">
+          {where && (
+            <span className="block text-muted">{where.split("/").slice(-2).join(" ")}</span>
+          )}
+          <span className="text-error-text">{message}</span>
+        </p>
+      ))}
+    </section>
+  );
+}
+
+/** The parts of the open document, each with the steps that make it. */
+export function PartsList() {
+  const document = useOpenDocument();
+  const problems = useProblems();
+  const isEmpty = !document?.parts.length && !document?.steps.length;
+  return (
+    <div className="px-2 pb-2">
+      <OtherProblems document={document} problems={problems} />
+      {isEmpty || !document ? (
+        <EmptyState title="No parts yet">
+          Parts and the steps that make them will be listed here.
+        </EmptyState>
+      ) : (
+        <Rows document={document} problems={problems} />
+      )}
+    </div>
+  );
+}

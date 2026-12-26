@@ -52,6 +52,20 @@
   --color-loose: #5cb0ff;
   --color-moving: #58d68d;
 
+  /* Parts, their edges, and what lights them. A part takes the next color in the list. */
+  --color-part-1: #a9bccd;
+  --color-part-2: #d3b184;
+  --color-part-3: #a8c3a0;
+  --color-part-4: #c5a6bd;
+  --color-part-5: #c3c08f;
+  --color-edge: #15181b;
+  --color-edge-alone: #dfe4e8;
+  --color-hovered: #ffd0a8;
+  --color-selected-face: #ff9d57;
+  --color-selected-glow: #6b3208;
+  --color-light: #ffffff;
+  --color-light-below: #59626b;
+
   --color-axis-x: #f0616d;
   --color-axis-y: #7cc04b;
   --color-axis-z: #5a9cf8;

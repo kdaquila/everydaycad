@@ -1,0 +1,80 @@
+import type { Problem, Shapes } from "@/server/messages";
+import type { Solid } from "@/server/shapes";
+
+type Place = [number, number, number];
+
+const square = (z: number): Place[] => [
+  [0, 0, z],
+  [10, 0, z],
+  [10, 10, z],
+  [0, 10, z],
+];
+
+/** The top (at z = 10) and bottom of a 10 mm cube, with an edge and a corner of each. */
+export function solidForTest(id = "plate"): Solid {
+  const face = (side: string, start: number) => ({
+    name: `${id}/${side}`,
+    names: [`${id}/${side}`],
+    lasting: true,
+    area: 100,
+    triangles: 2,
+    start,
+  });
+  const edge = (side: string, z: number) => ({
+    name: `${id}/l1 & ${id}/${side}`,
+    lasting: true,
+    length: 10,
+    closed: false,
+    points: 2,
+    line: new Float32Array([0, 0, z, 10, 0, z]),
+  });
+  const corner = (side: string, at: Place) => ({
+    name: `${id}/l1 & ${id}/l2 & ${id}/${side}`,
+    lasting: true,
+    at,
+  });
+  return {
+    id,
+    volume: 1000,
+    positions: new Float32Array([...square(10), ...square(0)].flat()),
+    normals: new Float32Array(24),
+    triangles: new Uint32Array([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]),
+    faces: [face("top", 0), face("bottom", 2)],
+    edges: [edge("top", 10), edge("bottom", 0)],
+    corners: [corner("top", [10, 0, 10]), corner("bottom", [10, 0, 0])],
+  };
+}
+
+/** The message the server sends for it. */
+export function messageForTest(solid: Solid, problems: Problem[] = []): ArrayBuffer {
+  const { id, volume, positions, normals, triangles, faces, edges, corners } = solid;
+  const shapes: Shapes = {
+    kind: "shapes",
+    name: "a.ecad.json",
+    revision: "r1",
+    problems,
+    parts: [
+      {
+        id,
+        volume,
+        points: positions.length / 3,
+        corners,
+        faces: faces.map(({ start: _start, ...face }) => face),
+        edges: edges.map(({ line: _line, ...edge }) => edge),
+      },
+    ],
+  };
+  const text = new TextEncoder().encode(JSON.stringify(shapes));
+  const length = Math.ceil(text.length / 4) * 4;
+  const numbers = [positions, normals, triangles, ...edges.map(({ line }) => line)];
+  const total = numbers.reduce((sum, { byteLength }) => sum + byteLength, 0);
+  const message = new Uint8Array(4 + length + total).fill(32);
+  new DataView(message.buffer).setUint32(0, length, true);
+  message.set(text, 4);
+  let at = 4 + length;
+  for (const { buffer, byteOffset, byteLength } of numbers) {
+    message.set(new Uint8Array(buffer, byteOffset, byteLength), at);
+    at += byteLength;
+  }
+  return message.buffer;
+}

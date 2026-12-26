@@ -68,7 +68,24 @@ In a formula, a length is always worked out in mm, so `round(2.5 in)` is 64 mm (
 - `plate.top` is the end on the side its sketch faces, and `plate.bottom` is the other end. For a pocket cut into a face, `bottom` is its floor.
 - `plate.side(shape.right_line)` is the side that one line or circle made. `rectangle` gives back `bottom_line`, `right_line`, `top_line` and `left_line`, and `circle` gives back `circle_id`.
 
-In a file you opened, `model.extrudes["base"].top` does the same. `part.faces` lists every face with its names, area, center and direction. Faces that end up flush are joined, and the joined face has all their names. Any of them works.
+In a file you opened, `model.extrudes["base"].top` does the same. Faces that end up flush are joined, and the joined face has all their names. Any of them works.
+
+## Finding and measuring faces, edges and corners
+
+`part.faces`, `part.edges` and `part.corners` list everything on a part. The names are the ones the app shows at the bottom left, so you and the person can talk about the same edge.
+
+| | Name | Measures |
+| --- | --- | --- |
+| `part.face("base/top")` | step and side | `area`, `radius` if round, `center`, `normal` |
+| `part.edge("base/l1 & base/top")` | the two faces that meet there | `length`, `radius` and `center` if round, `ends` |
+| `part.edge("base/p2")` | the sketch corner it was pulled up from | the same |
+| `part.corner("base/l1 & base/l2 & base/top")` | the faces that meet there | `at` |
+
+- Names stay the same when sizes change. When a face is cut in two, each piece is named by what it touches, such as `plate/top[near plate/l4]`.
+- A name that no longer fits exactly one thing raises an error that lists what there is instead. It never picks one for you.
+- If nothing tells two pieces apart, they are only counted, such as `(1 of 2)`. These have `lasting=False` and can't be looked up.
+- `ecad.distance(a, b)` is the shortest way between two parts, faces, edges or corners. `ecad.angle(a, b)` is between straight edges or flat faces, from 0 to 90 degrees, and None for anything else.
+- `exact` is the build123d shape, for anything else.
 
 ## Which way a sketch points
 
@@ -95,7 +112,7 @@ Measuring a part raises `BuildError`, which says what to fix, if a step that par
 
 An `extrude` that adds nothing or doesn't touch the part, and a `cut` that misses it, are problems too.
 
-**Can't be built yet:** arcs and curves, outlines that touch or cross, fillets, chamfers, extruding up to a face, and sketches on a face that was split. Joints are checked and saved, but nothing moves. New steps always go at the end. A file that uses these still opens and saves.
+**Can't be built yet:** arcs and curves, outlines that touch or cross, fillets, chamfers, and extruding up to a face. Joints are checked and saved, but nothing moves. New steps always go at the end. A file that uses these still opens and saves.
 
 ## Pictures
 

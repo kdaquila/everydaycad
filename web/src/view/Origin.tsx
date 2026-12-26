@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { DoubleSide } from "three";
-import { Line2 } from "three/addons/lines/Line2.js";
-import { LineGeometry } from "three/addons/lines/LineGeometry.js";
-import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 
+import { useShownParts } from "@/model/open";
+import { useSelection } from "@/model/selection";
 import { useWindow } from "@/state/window";
 
 import { themeColor } from "./themeColor";
 import { PLANE_SIZE } from "./view";
+import { WideLine } from "./WideLine";
 
 const NEAR = PLANE_SIZE * 0.08;
 const FAR = PLANE_SIZE;
@@ -33,24 +33,10 @@ const AXES = [
   { color: "axis-z", points: [0, 0, 0, 0, 0, FAR * 1.3] },
 ];
 
-/** A line with a width in pixels, which plain WebGL lines can't have. */
-function WideLine({ points, color, width }: { points: number[]; color: string; width: number }) {
-  const line = useMemo(() => {
-    const geometry = new LineGeometry().setPositions(points);
-    return new Line2(geometry, new LineMaterial({ color: themeColor(color), linewidth: width }));
-  }, [points, color, width]);
-  useEffect(
-    () => () => {
-      line.geometry.dispose();
-      line.material.dispose();
-    },
-    [line],
-  );
-  return <primitive object={line} />;
-}
-
 function Plane({ name, rotation }: (typeof PLANES)[number]) {
-  const [isHovered, setHovered] = useState(false);
+  const [isUnderMouse, setHovered] = useState(false);
+  const isCovered = useSelection((state) => state.hovered !== null);
+  const isHovered = isUnderMouse && !isCovered;
   const hover = (now: boolean) => {
     setHovered(now);
     useWindow.setState({ hovered: now ? name : "" });
@@ -79,12 +65,12 @@ function Plane({ name, rotation }: (typeof PLANES)[number]) {
   );
 }
 
+/** The axes, and the planes to start on. Those would only be in the way once there are parts. */
 export function Origin() {
+  const isEmpty = useShownParts().length === 0;
   return (
     <>
-      {PLANES.map((plane) => (
-        <Plane key={plane.name} {...plane} />
-      ))}
+      {isEmpty && PLANES.map((plane) => <Plane key={plane.name} {...plane} />)}
       {AXES.map((axis) => (
         <WideLine key={axis.color} width={3} {...axis} />
       ))}

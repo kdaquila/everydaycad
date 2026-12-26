@@ -1,0 +1,93 @@
+import { useEffect, useState } from "react";
+
+import type { Measured, Thing } from "@/server/messages";
+import type { Solids } from "@/server/shapes";
+import { useServer } from "@/server/store";
+
+import type { Picked } from "./selection";
+
+export interface Fact {
+  label: string;
+  value: number;
+  unit?: string;
+  /** At most this many decimals. */
+  decimals: number;
+}
+
+const length = (label: string, value: number) => ({ label, value, unit: "mm", decimals: 3 });
+const area = (label: string, value: number) => ({ label, value, unit: "mm²", decimals: 2 });
+
+export const show = ({ value, decimals }: Fact, grouped = true) =>
+  value.toLocaleString("en-US", { maximumFractionDigits: decimals, useGrouping: grouped });
+
+const sum = (values: (number | undefined)[]) =>
+  values.reduce<number>((total, value) => total + (value ?? 0), 0);
+
+/** Two parts, faces, edges or corners are measured against each other. */
+export function pairOf(selected: Picked[]): [Thing, Thing] | undefined {
+  const things = selected.filter((each) => each.kind !== "step");
+  const [a, b] = things;
+  return a && b && selected.length === 2 && things.length === 2 ? [a, b] : undefined;
+}
+
+/** What to say about the selection. All of it was measured by the engine, not on the triangles. */
+export function factsOf(selected: Picked[], solids: Solids | null, gap?: Measured): Fact[] {
+  const found = selected.map((thing) => {
+    const solid = solids?.parts.find(({ id }) => id === thing.part);
+    const named = <Item extends { name: string }>(list?: Item[]) =>
+      list?.find(({ name }) => name === thing.name);
+    return {
+      volume: thing.kind === "part" ? solid?.volume : undefined,
+      face: thing.kind === "face" ? named(solid?.faces) : undefined,
+      edge: thing.kind === "edge" ? named(solid?.edges) : undefined,
+      corner: thing.kind === "corner" ? named(solid?.corners) : undefined,
+    };
+  });
+  const [first] = found;
+  if (!first) return [];
+
+  if (found.length === 1) {
+    const { volume, face, edge, corner } = first;
+    if (volume !== undefined)
+      return [{ label: "Volume", value: volume / 1000, unit: "cm³", decimals: 3 }];
+    if (face)
+      return [...(face.radius ? [length("Radius", face.radius)] : []), area("Area", face.area)];
+    if (edge) {
+      const { radius, closed } = edge;
+      const round = closed ? length("Diameter", (radius ?? 0) * 2) : length("Radius", radius ?? 0);
+      return [...(radius ? [round] : []), length("Length", edge.length)];
+    }
+    return (corner?.at ?? []).map((value, axis) => length("XYZ".charAt(axis), value));
+  }
+
+  const facts: Fact[] = [];
+  if (gap?.distance !== undefined) facts.push(length("Distance", gap.distance));
+  if (gap?.angle) facts.push({ label: "Angle", value: gap.angle, unit: "°", decimals: 2 });
+  if (found.length > 2) facts.push({ label: "Selected", value: found.length, decimals: 0 });
+  if (found.every(({ edge }) => edge))
+    facts.push(length("Total length", sum(found.map(({ edge }) => edge?.length))));
+  if (found.every(({ face }) => face))
+    facts.push(area("Total area", sum(found.map(({ face }) => face?.area))));
+  return facts;
+}
+
+/** Asks the engine how far apart two selected things are. */
+export function useGap(selected: Picked[]) {
+  const solids = useServer((state) => state.solids);
+  const [gap, setGap] = useState<{ selected: Picked[]; solids: Solids; measured: Measured }>();
+  useEffect(() => {
+    const pair = pairOf(selected);
+    if (!pair || !solids) return undefined;
+    let isWanted = true;
+    void useServer
+      .getState()
+      .measure(pair)
+      .then((measured) => {
+        if (isWanted && measured) setGap({ selected, solids, measured });
+      });
+    return () => {
+      isWanted = false;
+    };
+  }, [selected, solids]);
+  return gap && gap.selected === selected && gap.solids === solids ? gap.measured : undefined;
+}

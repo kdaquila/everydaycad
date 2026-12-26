@@ -1,4 +1,5 @@
-import { escape, finishTool, say } from "@/state/window";
+import { select } from "@/model/selection";
+import { escape, finishTool, say, useWindow } from "@/state/window";
 
 import { commands, runCommand } from "./commands";
 
@@ -52,7 +53,11 @@ export function onKeyDown(event: KeyboardEvent) {
 
   const isOnButton = Boolean(target?.closest("button"));
 
-  if (key === "Escape" && !isInPopup) escape();
+  if (key === "Escape" && !isInPopup) {
+    // One thing at a time: a tool panel first, then the selection.
+    if (!useWindow.getState().draft) select(null);
+    escape();
+  }
   // Inside a tool panel, Enter reaches its OK button by itself.
   if (key === "Enter" && !isBusy && !isOnButton) finishTool();
   const command = byKey.get(key);

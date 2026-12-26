@@ -5,7 +5,7 @@ import { moveTo, useView, zoomAt } from "./view";
 
 const RADIANS_PER_PIXEL = 0.008;
 /** How far the mouse may slip during a click before it counts as a drag. */
-const SLIP = 3;
+export const SLIP = 3;
 
 /** Turns by dragging. */
 export const orbitBy = (dx: number, dy: number) =>

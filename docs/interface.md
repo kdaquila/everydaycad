@@ -15,7 +15,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 | A button for a command | `CommandButton` (in `window/`), joined up with `ToolGroup` |
 | A button for something else on a toolbar | `ToolButton` |
 | A line in a menu | `MenuAction` |
-| A thing in a list | `ListRow` |
+| A thing in a list, in a group or not, with its problem | `ListRow` |
 | A list with nothing in it | `EmptyState` |
 
 - Every tool is a command in `commands/commands.ts`. Menus, toolbars, search and shortcuts read from there, so add it once.
@@ -23,6 +23,13 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - `h-control` (32 px) is for controls and rows, `h-tool` (36 px) for tools and title bars. Text is `text-base`, or `text-small` for hints, headings and problems.
 - Sketch lines are `held`, `loose` or `moving`. Things you picked are `selected`.
 - Controls from shadcn/ui are in `components/ui/`. After adding one, swap its colors and sizes for ours and drop the parts you don't use.
+
+## Parts and picking
+
+- `model/open.ts` says what is shown: the open document, its solids and its problems. Read them from there, so nothing else depends on where they come from.
+- `model/selection.ts` holds what is selected and what the mouse is over, by the engine's names. Call `select` and `hover`; never keep a face's number, as the next rebuild changes it. The selection stays through a rebuild if the name still fits.
+- `view/pick.ts` finds what is at a pixel. Corners win over edges, and edges over faces.
+- Every measurement comes from the engine. Never measure the triangles, as those are only close.
 
 ## Tool panels
 

@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import type { ReactNode } from "react";
+import type { MouseEventHandler, ReactNode } from "react";
 
 import { Icon, type IconName } from "./Icon";
 
@@ -7,26 +7,53 @@ import { Icon, type IconName } from "./Icon";
 export function ListRow({
   icon,
   name,
+  isHeading,
+  isInside,
   isSelected,
+  isRelated,
+  problem,
   onClick,
   actions,
 }: {
   icon: IconName;
   name: string;
+  /** For the first row of a group. */
+  isHeading?: boolean;
+  /** For the rows under it. */
+  isInside?: boolean;
   isSelected?: boolean;
-  onClick: () => void;
+  /** Has to do with what is selected, such as the step that made a face. */
+  isRelated?: boolean;
+  /** What is wrong with it. */
+  problem?: string;
+  onClick: MouseEventHandler;
   actions?: ReactNode;
 }) {
   return (
-    <div className={cn("flex rounded-control hover:bg-raised", isSelected && "bg-selected-row")}>
+    <div
+      className={cn(
+        "flex rounded-control hover:bg-raised",
+        isRelated && "bg-raised",
+        isSelected && "bg-selected-row hover:bg-selected-row",
+      )}
+    >
       <button
         type="button"
         aria-current={isSelected}
-        className="flex h-control min-w-0 flex-1 items-center gap-2.5 rounded-control px-2 text-left"
+        className={cn(
+          "min-w-0 flex-1 rounded-control px-2 text-left",
+          isInside && "pl-6",
+          isHeading && "font-semibold",
+        )}
         onClick={onClick}
       >
-        <Icon name={icon} />
-        <span className="truncate">{name}</span>
+        <span className="flex h-control items-center gap-2.5">
+          <Icon name={icon} />
+          <span className="truncate">{name}</span>
+        </span>
+        {problem && (
+          <span className="block pb-1.5 pl-7.5 text-small text-error-text">{problem}</span>
+        )}
       </button>
       {actions}
     </div>
