@@ -153,3 +153,7 @@ An `extrude` that adds nothing or doesn't touch the part, and a `cut` that misse
 ## Pictures
 
 `model.picture(path, view)` takes "corner" (the default), "front", "back", "left", "right", "top" or "bottom". It needs no window or graphics card.
+
+## Blender and Godot
+
+`model.export("plates.glb")` saves every part, with its hinges, for renders and animation. [Blender and Godot](blender-and-godot.md) says how to use it.

@@ -2,7 +2,8 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, expect, test } from "vite-plus/test";
 
 import { commandOf } from "@/commands/commands";
-import { addVariable, emptyFile, useFile } from "@/state/file";
+import { addVariable } from "@/state/file";
+import { openForTest } from "@/state/openForTest";
 import { useWindow } from "@/state/window";
 
 import { useCommandState } from "./useCommandState";
@@ -10,7 +11,7 @@ import { useCommandState } from "./useCommandState";
 afterEach(cleanup);
 
 test("a button only draws again when its own command changes", () => {
-  useFile.setState(emptyFile());
+  openForTest();
   let draws = 0;
   const { result } = renderHook(() => {
     draws++;
