@@ -1,5 +1,7 @@
 import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
+import { say } from "@/state/window";
+
 import { Icon } from "./Icon";
 import { Tip } from "./Tip";
 
@@ -50,7 +52,8 @@ export function ToolPanel({ title, whyNotOk, onOk, onCancel, children }: Props) 
       }}
       onSubmit={(event) => {
         event.preventDefault();
-        if (!whyNotOk) onOk();
+        if (whyNotOk) say(whyNotOk);
+        else onOk();
       }}
     >
       <header

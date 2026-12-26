@@ -1,4 +1,4 @@
-import { escape, finishTool } from "@/state/window";
+import { escape, finishTool, say } from "@/state/window";
 
 import { commands, runCommand } from "./commands";
 
@@ -33,6 +33,15 @@ const byKey = new Map(
 /** These need the keyboard for themselves. */
 const FIELDS = "input, textarea, select";
 const POPUPS = "[role=menu], [role=dialog]";
+
+/** After a mouse click on a button the view gets the keyboard back, so Space won't press it again. */
+export function onClick(event: MouseEvent) {
+  const button = document.activeElement?.closest<HTMLElement>("button:not([aria-haspopup])");
+  if (event.detail > 0) button?.blur();
+}
+
+/** A message lasts until the next thing you do. */
+export const onAction = () => say("");
 
 export function onKeyDown(event: KeyboardEvent) {
   if (event.defaultPrevented) return;

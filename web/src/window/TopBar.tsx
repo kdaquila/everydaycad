@@ -4,7 +4,7 @@ import { DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { Menubar, MenubarContent, MenubarMenu, MenubarTrigger } from "@/components/ui/menubar";
 import { type Command, commands, MENUS, commandOf, runCommand } from "@/commands/commands";
 import { MenuAction } from "@/pieces/MenuAction";
-import { useFile } from "@/state/file";
+import { hasChanges, useFile } from "@/state/file";
 
 import { CommandButton } from "./CommandButton";
 import { useCommandState } from "./useCommandState";
@@ -46,13 +46,13 @@ function Menus() {
 
 export function TopBar() {
   const name = useFile((file) => file.name);
-  const hasChanges = useFile((file) => file.past.length > 0);
+  const isChanged = useFile(hasChanges);
   return (
     <header className="flex h-tool shrink-0 items-center gap-3 bg-bar px-2">
       <Menus />
       <p className="flex-1 truncate text-center font-medium max-sm:invisible">
         {name}
-        {hasChanges && <span className="font-normal text-muted"> (not saved)</span>}
+        {isChanged && <span className="font-normal text-muted"> (not saved)</span>}
       </p>
       <div className="flex items-center">
         <CommandButton id="undo" compact />

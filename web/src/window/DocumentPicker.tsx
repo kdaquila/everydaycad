@@ -8,23 +8,25 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { type CommandId, commandOf, runCommand } from "@/commands/commands";
+import { commandOf, runCommand } from "@/commands/commands";
+import type { EcadDocument } from "@/format";
 import { Icon } from "@/pieces/Icon";
 import { ListRow } from "@/pieces/ListRow";
 import { MenuAction } from "@/pieces/MenuAction";
 import {
   currentDocument,
-  type Document,
+  duplicateDocument,
   openDocument,
   renameDocument,
   useFile,
+  whyNotDeleteDocument,
 } from "@/state/file";
-import { useWindow } from "@/state/window";
+import { removeDocument, startRename, useWindow } from "@/state/window";
 
 const setChoosing = (choosingDocument: boolean) =>
   useWindow.setState({ choosingDocument, renamingId: undefined });
 
-function RenameField({ document }: { document: Document }) {
+function RenameField({ document }: { document: EcadDocument }) {
   const keep = (typed: string) => {
     renameDocument(document.id, typed);
     useWindow.setState({ renamingId: undefined });
@@ -51,39 +53,27 @@ function RenameField({ document }: { document: Document }) {
   );
 }
 
-/** The menu's commands work on the open document, so it opens the one they are for first. */
-function RowMenu({ document }: { document: Document }) {
-  const action = (id: CommandId, name: string) => {
-    const command = commandOf(id);
-    return (
-      <MenuAction
-        icon={command.icon}
-        name={name}
-        whyNot={command.whyNot?.()}
-        onClick={() => {
-          openDocument(document.id);
-          runCommand(command);
-        }}
-      />
-    );
-  };
+function RowMenu({ document: { id, name } }: { document: EcadDocument }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        render={<Button size="icon" aria-label={`Options for ${document.name}`} />}
-      >
+      <DropdownMenuTrigger render={<Button size="icon" aria-label={`Options for ${name}`} />}>
         <Icon name="more" />
       </DropdownMenuTrigger>
       <DropdownMenuContent>
-        {action("renameDocument", "Rename")}
-        {action("duplicateDocument", "Duplicate")}
-        {action("deleteDocument", "Delete")}
+        <MenuAction icon="rename" name="Rename" onClick={() => startRename(id)} />
+        <MenuAction icon="copy" name="Duplicate" onClick={() => duplicateDocument(id)} />
+        <MenuAction
+          icon="delete"
+          name="Delete"
+          whyNot={whyNotDeleteDocument()}
+          onClick={() => removeDocument(id)}
+        />
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
-function choose(document: Document) {
+function choose(document: EcadDocument) {
   openDocument(document.id);
   setChoosing(false);
 }

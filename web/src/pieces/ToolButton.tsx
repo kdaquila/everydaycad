@@ -28,17 +28,7 @@ type Props = Omit<ComponentProps<"button">, "name"> &
   };
 
 /** A button for a tool. When it can't be used it goes grey, but it can still be focused and explain itself. */
-export function ToolButton({
-  icon,
-  name,
-  shortcut,
-  help,
-  whyNot,
-  compact,
-  isOn,
-  onClick,
-  ...props
-}: Props) {
+export function ToolButton({ icon, name, shortcut, help, whyNot, compact, isOn, ...props }: Props) {
   return (
     <Tip {...{ name, shortcut, help, whyNot }} side={compact ? "bottom" : "right"}>
       <button
@@ -52,11 +42,6 @@ export function ToolButton({
             : "h-tool w-full gap-2.5 px-2.5 text-left",
         )}
         {...props}
-        onClick={(event) => {
-          // After a mouse click the view gets the keyboard back, so shortcuts keep working.
-          if (event.detail > 0) event.currentTarget.blur();
-          onClick?.(event);
-        }}
       >
         <span className={cn("contents", whyNot && "[&_svg]:opacity-45")}>
           <Icon name={icon} />

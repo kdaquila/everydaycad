@@ -1,7 +1,7 @@
 import { type RefObject, useEffect } from "react";
 
-import { pan, turn, zoom } from "./orbit";
-import { moveTo, useView } from "./view";
+import { pan, turn } from "./orbit";
+import { moveTo, useView, zoomAt } from "./view";
 
 const RADIANS_PER_PIXEL = 0.008;
 /** How far the mouse may slip during a click before it counts as a drag. */
@@ -36,6 +36,8 @@ export function onDrag(
   element.addEventListener(
     "pointermove",
     (event) => {
+      // The button may have been let go outside, before the drag was captured.
+      if (event.buttons === 0) end();
       if (!last) return;
       const [dx, dy] = [event.clientX - last.x, event.clientY - last.y];
       if (!last.dragging && Math.hypot(dx, dy) < SLIP) return;
@@ -74,7 +76,7 @@ export function useMouse(ref: RefObject<HTMLElement | null>) {
       // Firefox counts in lines, everyone else in pixels.
       const pixels = event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 33 : 1);
       const factor = Math.exp(Math.max(-120, Math.min(120, pixels)) * 0.0013);
-      moveTo(zoom(useView.getState().pose, factor, pointer));
+      zoomAt(factor, pointer);
     };
     // Chrome starts scrolling on a middle press unless this is stopped.
     const stopScrolling = (event: MouseEvent) => event.button === 1 && event.preventDefault();

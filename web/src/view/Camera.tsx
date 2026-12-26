@@ -9,13 +9,14 @@ export type ViewCamera = PerspectiveCamera | OrthographicCamera;
 
 export function place(camera: ViewCamera, pose: Pose, aspect: number) {
   const { distance, target } = pose;
+  const isFlat = camera instanceof OrthographicCamera;
   // Without perspective the distance changes nothing on screen, so stay far enough to clip nothing.
-  const away = camera instanceof OrthographicCamera ? distance * 20 : distance;
+  const away = isFlat ? Math.max(20_000, distance * 20) : distance;
   camera.position.copy(target).addScaledVector(axes(pose).back, away);
   turnTo(pose, camera.quaternion);
-  camera.near = distance / 100;
-  camera.far = distance * 100;
-  if (camera instanceof OrthographicCamera) {
+  camera.near = isFlat ? 0 : distance / 100;
+  camera.far = isFlat ? away * 2 : distance * 100;
+  if (isFlat) {
     const half = halfHeight(pose);
     Object.assign(camera, { top: half, bottom: -half, left: -half * aspect, right: half * aspect });
   } else {

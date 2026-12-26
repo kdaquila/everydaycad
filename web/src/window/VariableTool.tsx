@@ -13,7 +13,7 @@ export function VariableTool() {
   const draft = useWindow((state) => state.draft);
   if (!draft) return null;
   const type = (typed: Partial<VariableDraft>) =>
-    useWindow.setState({ draft: { ...draft, ...typed }, notice: "" });
+    useWindow.setState({ draft: { ...draft, ...typed } });
   return (
     <ToolPanel
       title="New variable"

@@ -1,12 +1,17 @@
 import type { Command } from "@/commands/commands";
 import { useFile } from "@/state/file";
 import { useWindow } from "@/state/window";
-import { isOrthographic, useView } from "@/view/view";
+import { useView } from "@/view/view";
+
+/** Asks again whenever a store changes, but only draws again when the answer is different. */
+function useAnswer<Answer>(ask?: () => Answer) {
+  const answer = () => ask?.();
+  useFile(answer);
+  useWindow(answer);
+  return useView(answer);
+}
 
 /** Whether a command can be used, kept up to date with everything that decides it. */
 export function useCommandState(command: Command) {
-  useFile();
-  useWindow();
-  useView(isOrthographic);
-  return { whyNot: command.whyNot?.(), isOn: command.isOn?.() };
+  return { whyNot: useAnswer(command.whyNot), isOn: useAnswer(command.isOn) };
 }

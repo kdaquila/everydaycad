@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { usePanelRef } from "react-resizable-panels";
 
 import { type PanelProps, ResizablePanel } from "@/components/ui/resizable";
@@ -28,13 +28,14 @@ export function SidePanel({
 }) {
   const isOpen = useWindow((state) => state.open[name]);
   const panel = usePanelRef();
+  const lastSize = useRef(size);
   const isSideways = !isOpen && name !== "variables";
 
   useEffect(() => {
     if (isOpen === !panel.current?.isCollapsed()) return;
-    if (isOpen) panel.current?.resize(size);
+    if (isOpen) panel.current?.resize(lastSize.current);
     else panel.current?.collapse();
-  }, [isOpen, panel, size]);
+  }, [isOpen, panel]);
 
   const [whenOpen, whenFolded] = arrows[name];
   return (
@@ -48,6 +49,7 @@ export function SidePanel({
       className="flex flex-col bg-surface"
       onResize={() => {
         const nowOpen = !panel.current?.isCollapsed();
+        if (nowOpen) lastSize.current = panel.current?.getSize().inPixels ?? size;
         if (nowOpen !== useWindow.getState().open[name]) setPanel(name, nowOpen);
       }}
     >
@@ -74,7 +76,10 @@ export function SidePanel({
           <Icon name={isOpen ? whenOpen : whenFolded} />
         </button>
       </h2>
-      {isOpen && <div className="min-h-0 flex-1 overflow-auto">{children}</div>}
+      {/* Only hidden while folded, so half-typed text is still there afterwards. */}
+      <div hidden={!isOpen} className="min-h-0 flex-1 overflow-auto">
+        {children}
+      </div>
     </ResizablePanel>
   );
 }

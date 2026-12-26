@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-import { addVariable, nameProblem, valueProblem } from "./file";
+import { addVariable, deleteDocument, nameProblem, toSize, useFile, valueProblem } from "./file";
 
 export type PanelName = "tools" | "model" | "variables";
 
@@ -53,12 +53,30 @@ export const setPanel = (name: PanelName, open: boolean) =>
 
 export const resetPanels = () => set({ open: startingWindow(window.innerWidth).open });
 
+/** Opens the list of documents, with the name of this one ready to change. */
+export function startRename(id: string) {
+  setPanel("model", true);
+  set({ choosingDocument: true, renamingId: id });
+}
+
+export function removeDocument(id: string) {
+  const name = useFile.getState().documents.find((document) => document.id === id)?.name;
+  deleteDocument(id);
+  say(`Deleted ${name}. Ctrl+Z brings it back.`);
+}
+
 export function startVariable() {
   set({ draft: get().draft ?? { name: "", value: "", note: "" } });
 }
 
 export const whyNotFinish = ({ name, value }: VariableDraft) =>
   nameProblem(name) ?? valueProblem(value);
+
+/** Whether a tool panel holds something that would be lost. */
+export function hasDraft() {
+  const { draft } = get();
+  return Boolean(draft && (draft.name || draft.value || draft.note));
+}
 
 export const cancelTool = () => set({ draft: undefined });
 
@@ -70,16 +88,14 @@ export function finishTool() {
     say(problem);
     return;
   }
-  addVariable({ name: draft.name.trim(), value: draft.value.trim(), note: draft.note.trim() });
+  addVariable({ name: draft.name.trim(), value: toSize(draft.value), note: draft.note.trim() });
   set({ draft: undefined, notice: "" });
   setPanel("variables", true);
 }
 
 /** Esc keeps what has been done. It only closes a tool panel that is finished or still empty. */
 export function escape() {
-  const { draft } = get();
-  const isEmpty = draft && !draft.name && !draft.value && !draft.note;
   say("");
-  if (isEmpty) cancelTool();
-  else finishTool();
+  if (hasDraft()) finishTool();
+  else cancelTool();
 }

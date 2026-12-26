@@ -12,4 +12,5 @@ window.matchMedia = (query) =>
     addListener() {},
     removeListener() {},
   });
+HTMLCanvasElement.prototype.getContext = () => null;
 Element.prototype.scrollIntoView = () => {};

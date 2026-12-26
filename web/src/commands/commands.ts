@@ -1,7 +1,7 @@
 import type { IconName } from "@/pieces/Icon";
 import {
-  currentDocument,
-  deleteDocument,
+  canRedo,
+  canUndo,
   duplicateDocument,
   newDocument,
   redo,
@@ -9,7 +9,14 @@ import {
   useFile,
   whyNotDeleteDocument,
 } from "@/state/file";
-import { resetPanels, say, setPanel, startVariable, useWindow } from "@/state/window";
+import {
+  removeDocument,
+  resetPanels,
+  say,
+  startRename,
+  startVariable,
+  useWindow,
+} from "@/state/window";
 import {
   face,
   goHome,
@@ -61,10 +68,7 @@ const list = [
     name: "Rename document",
     menu: "File",
     icon: "rename",
-    run: () => {
-      setPanel("model", true);
-      useWindow.setState({ choosingDocument: true, renamingId: currentId() });
-    },
+    run: () => startRename(currentId()),
   },
   {
     id: "duplicateDocument",
@@ -79,11 +83,7 @@ const list = [
     menu: "File",
     icon: "delete",
     whyNot: whyNotDeleteDocument,
-    run: () => {
-      const name = currentDocument(useFile.getState())?.name;
-      deleteDocument(currentId());
-      say(`Deleted ${name}. Ctrl+Z brings it back.`);
-    },
+    run: () => removeDocument(currentId()),
   },
   later({ id: "open", name: "Open file…", menu: "File", icon: "file", startsGroup: true }),
   {
@@ -104,7 +104,7 @@ const list = [
     menu: "Edit",
     icon: "undo",
     keys: ["Ctrl+Z"],
-    whyNot: () => (useFile.getState().past.length ? undefined : "There's nothing to undo."),
+    whyNot: () => (canUndo() ? undefined : "There's nothing to undo."),
     run: undo,
   },
   {
@@ -113,7 +113,7 @@ const list = [
     menu: "Edit",
     icon: "redo",
     keys: ["Ctrl+Y", "Ctrl+Shift+Z"],
-    whyNot: () => (useFile.getState().future.length ? undefined : "There's nothing to redo."),
+    whyNot: () => (canRedo() ? undefined : "There's nothing to redo."),
     run: redo,
   },
   later({ id: "delete", name: "Delete", menu: "Edit", icon: "delete", keys: ["Delete"] }),

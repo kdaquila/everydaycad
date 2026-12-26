@@ -1,17 +1,19 @@
 import { cn } from "cn";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { commandOf, runCommand } from "@/commands/commands";
+import type { Variable } from "@/format";
 import { EmptyState } from "@/pieces/EmptyState";
 import { Icon } from "@/pieces/Icon";
 import {
   changeVariable,
   deleteVariable,
   nameProblem,
+  rowKey,
+  toSize,
   useFile,
   valueProblem,
-  type Variable,
 } from "@/state/file";
 import { say } from "@/state/window";
 
@@ -29,20 +31,41 @@ function Cell({
   onKeep: (typed: string) => void;
   placeholder?: string;
 }) {
-  const [problem, setProblem] = useState<string>();
+  const [typed, setTyped] = useState(value);
+  const [lastValue, setLastValue] = useState(value);
+  const [hasLeft, setLeft] = useState(false);
+  const problemId = useId();
+
+  // A change from elsewhere, such as undo, shows up here unless there is typing in the way.
+  if (value !== lastValue) {
+    setLastValue(value);
+    if (typed === lastValue) setTyped(value);
+  }
+  // What was wrong can be put right elsewhere, but only leaving the cell keeps its text.
+  const problem =
+    hasLeft && typed !== value
+      ? (check(typed) ?? "This can be used now. Click it and press Enter.")
+      : undefined;
+
   return (
     <td className="border-t border-raised">
       <input
         aria-label={label}
         aria-invalid={Boolean(problem)}
+        aria-describedby={problem && problemId}
         autoComplete="off"
         className="h-control w-full px-2 placeholder:text-unavailable hover:bg-well focus:bg-input"
-        defaultValue={value}
-        onBlur={(event) => {
-          const typed = event.target.value.trim();
-          const found = check(typed);
-          setProblem(found);
-          if (!found && typed !== value) onKeep(typed);
+        value={typed}
+        onChange={(event) => {
+          setTyped(event.target.value);
+          setLeft(false);
+        }}
+        onBlur={() => {
+          setLeft(true);
+          if (typed === value || check(typed)) return;
+          // The kept text may be tidier than what was typed, and it is what shows from now on.
+          setTyped(value);
+          if (typed.trim() !== value) onKeep(typed.trim());
         }}
         onKeyDown={(event) => {
           if (event.key !== "Enter" && event.key !== "Escape") return;
@@ -51,47 +74,46 @@ function Cell({
         }}
         {...props}
       />
-      {problem && <p className="px-2 pb-1.5 text-small text-error-text">{problem}</p>}
+      {problem && (
+        <p id={problemId} className="px-2 pb-1.5 text-small text-error-text">
+          {problem}
+        </p>
+      )}
     </td>
   );
 }
 
-function VariableRow({ variable }: { variable: Variable }) {
-  const { id, name, value, note } = variable;
-  const isNumber = Number.isFinite(Number(value));
+function VariableRow({ variable: { name, value, note } }: { variable: Variable }) {
+  const isNumber = typeof value === "number";
   return (
     <tr>
-      {/* The keys start a cell afresh when undo changes its value. */}
       <Cell
-        key={`name ${name}`}
         label="Name"
         value={name}
-        check={(typed) => nameProblem(typed, id)}
-        onKeep={(typed) => changeVariable(id, { name: typed })}
+        check={(typed) => nameProblem(typed, name)}
+        onKeep={(typed) => changeVariable(name, { name: typed })}
       />
       <Cell
-        key={`value ${value}`}
         label={`Value of ${name}`}
-        value={value}
+        value={String(value)}
         check={valueProblem}
-        onKeep={(typed) => changeVariable(id, { value: typed })}
+        onKeep={(typed) => changeVariable(name, { value: toSize(typed) })}
       />
       <td className={cn("border-t border-raised px-2", !isNumber && "text-muted")}>
-        {isNumber ? `${Number(value)} mm` : "Formulas aren't worked out yet"}
+        {isNumber ? `${value} mm` : "Formulas aren't worked out yet"}
       </td>
       <Cell
-        key={`note ${note}`}
         label={`Note for ${name}`}
-        value={note}
+        value={note ?? ""}
         placeholder="Add a note"
-        onKeep={(typed) => changeVariable(id, { note: typed })}
+        onKeep={(typed) => changeVariable(name, { note: typed })}
       />
       <td className="w-control border-t border-raised">
         <Button
           size="icon"
           aria-label={`Delete ${name}`}
           onClick={() => {
-            deleteVariable(id);
+            deleteVariable(name);
             say(`Deleted ${name}. Ctrl+Z brings it back.`);
           }}
         >
@@ -121,7 +143,7 @@ export function VariablesPanel() {
           </thead>
           <tbody>
             {variables.map((variable) => (
-              <VariableRow key={variable.id} variable={variable} />
+              <VariableRow key={rowKey(variable)} variable={variable} />
             ))}
           </tbody>
         </table>

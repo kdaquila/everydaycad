@@ -1,9 +1,16 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
-import { emptyFile, useFile } from "@/state/file";
-import { startingWindow, useWindow } from "@/state/window";
+import {
+  currentDocument,
+  deleteVariable,
+  emptyFile,
+  newDocument,
+  undo,
+  useFile,
+} from "@/state/file";
+import { say, setPanel, startingWindow, startVariable, useWindow } from "@/state/window";
 import { HOME } from "@/view/orbit";
 import { isOrthographic, useView } from "@/view/view";
 
@@ -65,7 +72,7 @@ test("Esc keeps a finished variable, and leaves an unfinished one open", async (
 
   await user.type(screen.getByLabelText("Name"), "wall{Escape}");
   expect(useWindow.getState().draft?.name).toBe("wall");
-  expect(screen.getByText("Type a number or a formula.", { selector: "output" })).toBeDefined();
+  expect(screen.getByText("Type a number or a formula.", { selector: "output *" })).toBeDefined();
 
   await user.type(screen.getByLabelText(/^Value/), "3{Escape}");
   expect(useWindow.getState().draft).toBeUndefined();
@@ -74,7 +81,7 @@ test("Esc keeps a finished variable, and leaves an unfinished one open", async (
 
 test("the variables grid keeps text it can't use, and says what's wrong", async () => {
   act(() => {
-    useFile.setState({ variables: [{ id: "1", name: "wall", value: "3", note: "" }] });
+    useFile.setState({ variables: [{ name: "wall", value: 3 }] });
     useWindow.setState({ open: { tools: true, model: true, variables: true } });
   });
   const name = screen.getByLabelText("Name");
@@ -103,4 +110,139 @@ test("a document can be found and renamed in the dropdown", async () => {
   await user.keyboard("Bracket{Escape}");
 
   expect(useFile.getState().documents[0]?.name).toBe("Bracket");
+});
+
+const newVariable = () => screen.queryByRole("form", { name: "New variable" });
+
+test("a tool started from a menu by keyboard keeps the focus", async () => {
+  act(() => screen.getByRole("menuitem", { name: "File" }).focus());
+  await user.keyboard("{Enter}");
+  await screen.findByRole("menuitem", { name: /Rename document/ });
+  await user.keyboard("Rename{Enter}");
+
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByLabelText("New name for Document 1")),
+  );
+});
+
+test("Esc gives the focus back to the menu's button", async () => {
+  const file = screen.getByRole("menuitem", { name: "File" });
+  act(() => file.focus());
+  await user.keyboard("{Enter}");
+  await screen.findByRole("menuitem", { name: /Rename document/ });
+  await user.keyboard("{Escape}");
+
+  await waitFor(() => expect(document.activeElement).toBe(file));
+});
+
+test("renaming a variable leaves the next cell ready for typing", async () => {
+  act(() => {
+    useFile.setState({ variables: [{ name: "wall", value: 3 }] });
+    useWindow.setState({ open: { tools: true, model: true, variables: true } });
+  });
+  await user.clear(screen.getByLabelText("Name"));
+  await user.keyboard("side{Tab}");
+
+  expect(document.activeElement).toBe(screen.getByLabelText("Value of side"));
+  await user.keyboard("7{Enter}");
+  expect(variables()).toEqual(["side = 7"]);
+
+  act(() => undo());
+  expect(screen.getByLabelText("Value of side")).toHaveProperty("value", "3");
+});
+
+const fold = (isOpen: boolean) => act(() => setPanel("variables", isOpen));
+
+test("folding a panel keeps text that couldn't be used", async () => {
+  act(() => useFile.setState({ variables: [{ name: "wall", value: 3 }] }));
+  fold(true);
+  await user.clear(screen.getByLabelText("Name"));
+  await user.keyboard("2 walls{Enter}");
+
+  fold(false);
+  fold(true);
+
+  expect(screen.getByLabelText("Name")).toHaveProperty("value", "2 walls");
+});
+
+test("a complaint goes away once it no longer holds", async () => {
+  act(() => {
+    useFile.setState({
+      variables: [
+        { name: "wall", value: 3 },
+        { name: "gap", value: 1 },
+      ],
+    });
+    setPanel("variables", true);
+  });
+  const name = screen.getAllByLabelText("Name")[0]!;
+  await user.clear(name);
+  await user.keyboard("gap{Enter}");
+  const complaint = screen.getByText("There's already a variable called gap.");
+  expect(name.getAttribute("aria-describedby")).toBe(complaint.id);
+
+  act(() => deleteVariable("gap"));
+  expect(screen.queryByText("There's already a variable called gap.")).toBeNull();
+});
+
+test("a grey OK says what is missing", async () => {
+  act(() => startVariable());
+  await user.keyboard("wall{Enter}");
+
+  expect(screen.getByText("Type a number or a formula.", { selector: "output *" })).toBeDefined();
+  expect(newVariable()).not.toBeNull();
+});
+
+test("one Esc is enough while the mouse rests on OK", async () => {
+  act(() => startVariable());
+  await user.hover(screen.getByRole("button", { name: "OK" }));
+  await screen.findByText("Enter");
+
+  await user.keyboard("{Escape}");
+  expect(screen.queryByText("Enter")).toBeNull();
+  expect(newVariable()).toBeNull();
+});
+
+test("changing another document from its menu doesn't open it", async () => {
+  act(() => newDocument());
+  await user.click(screen.getByRole("button", { name: "Current document: Document 2" }));
+  await user.click(screen.getByRole("button", { name: "Options for Document 1" }));
+  await user.click(await screen.findByRole("menuitem", { name: /Delete/ }));
+
+  expect(currentDocument(useFile.getState())?.name).toBe("Document 2");
+  expect(useFile.getState().documents).toHaveLength(1);
+});
+
+const footer = () => document.querySelector("output")?.textContent;
+
+test("a hovered name covers a message, which lasts until the next action", async () => {
+  act(() => say("Deleted wall."));
+  act(() => useWindow.setState({ hovered: "Top" }));
+  expect(footer()).toBe("Top");
+
+  act(() => useWindow.setState({ hovered: "" }));
+  expect(footer()).toBe("Deleted wall.");
+  await user.keyboard("0");
+  expect(footer()).toBe("");
+});
+
+test("a mouse click doesn't leave the keyboard on a button", async () => {
+  for (const name of ["Model", "Variables", "New variable"]) {
+    await user.click(screen.getAllByRole("button", { name })[0]!);
+    expect(document.activeElement?.tagName).not.toBe("BUTTON");
+  }
+});
+
+const isAsked = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+
+test("leaving asks first when something would be lost", () => {
+  act(() => startVariable());
+  expect(isAsked()).toBe(false);
+
+  act(() => useWindow.setState({ draft: { name: "wall", value: "", note: "" } }));
+  expect(isAsked()).toBe(true);
+});
+
+test("without WebGL the view says so", () => {
+  expect(screen.getByText(/can't show the 3D view/)).toBeDefined();
 });

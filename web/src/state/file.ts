@@ -1,27 +1,14 @@
 import { create } from "zustand";
 
+import type { EcadDocument, EcadFile, Size, Variable } from "@/format";
+
 /*
  * A stand-in for the open file, kept in memory only. The real file will replace this store, so
  * nothing outside it should depend on how the contents are kept.
  */
 
-export interface Document {
-  id: string;
-  name: string;
-}
-
-export interface Variable {
-  id: string;
-  name: string;
-  /** A number in millimeters, or a formula. */
-  value: string;
-  note: string;
-}
-
-interface Contents {
-  documents: Document[];
+interface Contents extends Pick<EcadFile, "documents" | "variables"> {
   currentId: string;
-  variables: Variable[];
 }
 
 interface FileState extends Contents {
@@ -30,10 +17,22 @@ interface FileState extends Contents {
   future: Contents[];
 }
 
-const newId = () => crypto.randomUUID();
+/** A new document with a permanent id made from its name, the same way the engine does it. */
+function makeDocument(name: string, others: EcadDocument[] = []): EcadDocument {
+  const plain = name.normalize("NFKD").replace(/[^\p{ASCII}]/gu, "");
+  const slug =
+    plain
+      .toLowerCase()
+      .match(/[a-z\d]+/g)
+      ?.join("-") ?? "item";
+  const taken = new Set(others.map((document) => document.id));
+  let id = slug;
+  for (let number = 2; taken.has(id); number++) id = `${slug}-${number}`;
+  return { id, name, parts: [], steps: [], joints: [] };
+}
 
 export function emptyFile(): FileState {
-  const first = { id: newId(), name: "Document 1" };
+  const first = makeDocument("Document 1");
   return {
     name: "Untitled",
     documents: [first],
@@ -52,6 +51,10 @@ const contents = ({ documents, currentId, variables }: FileState): Contents => (
   currentId,
   variables,
 });
+
+export const canUndo = (file = get()) => file.past.length > 0;
+export const canRedo = (file = get()) => file.future.length > 0;
+export const hasChanges = canUndo;
 
 /** Every change goes through here, so every change can be undone. */
 function change(next: Partial<Contents>) {
@@ -82,7 +85,7 @@ export function newDocument() {
   const taken = new Set(documents.map((document) => document.name));
   let number = 1;
   while (taken.has(`Document ${number}`)) number++;
-  const added = { id: newId(), name: `Document ${number}` };
+  const added = makeDocument(`Document ${number}`, documents);
   change({ documents: [...documents, added], currentId: added.id });
 }
 
@@ -97,15 +100,12 @@ export function renameDocument(id: string, typed: string) {
 
 export function duplicateDocument(id: string) {
   const { documents } = get();
-  const copy = { id: newId(), name: "" };
-  change({
-    documents: documents.flatMap((document) =>
-      document.id === id
-        ? [document, { ...document, ...copy, name: `${document.name} copy` }]
-        : [document],
-    ),
-    currentId: copy.id,
-  });
+  const index = documents.findIndex((document) => document.id === id);
+  const original = documents[index];
+  if (!original) return;
+  // Only the name for now. Copying parts and steps means giving them new ids.
+  const copy = makeDocument(`${original.name} copy`, documents);
+  change({ documents: documents.toSpliced(index + 1, 0, copy), currentId: copy.id });
 }
 
 export const whyNotDeleteDocument = () =>
@@ -123,12 +123,31 @@ export function deleteDocument(id: string) {
   });
 }
 
-/** What is wrong with a variable's name, or nothing. */
-export function nameProblem(typed: string, ownId?: string) {
+/** Words that formulas already use. `format.py` has the same list. */
+const UNITS = ["mm", "cm", "m", "in", "deg"];
+const FUNCTIONS = ["sqrt", "abs", "round", "floor", "ceil", "min", "max", "sin", "cos", "tan"];
+const RESERVED = new Set([...UNITS, ...FUNCTIONS, "pi"]);
+
+/** Finds variables in a formula. A number takes its unit along, so `3 m` isn't a variable. */
+const FORMULA_PART = new RegExp(
+  `(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?(?:\\s*(?:${UNITS.join("|")})\\b)?|([A-Za-z_]\\w*)\\b(?!\\s*\\()`,
+  "g",
+);
+
+/** Plain numbers are kept as numbers, and anything else as a formula. */
+export function toSize(typed: string): Size {
+  const text = typed.trim();
+  const number = Number(text);
+  return text && Number.isFinite(number) ? number : text;
+}
+
+/** What is wrong with a variable's name, or nothing. `current` is the name it has now. */
+export function nameProblem(typed: string, current?: string) {
   const name = typed.trim();
   if (!name) return "Type a name.";
   if (!/^[a-z_]\w*$/i.test(name)) return "Use letters, digits and _, and don't start with a digit.";
-  if (get().variables.some((variable) => variable.name === name && variable.id !== ownId))
+  if (RESERVED.has(name)) return "Formulas already use this name. Pick another.";
+  if (name !== current && get().variables.some((variable) => variable.name === name))
     return `There's already a variable called ${name}.`;
   return undefined;
 }
@@ -136,25 +155,36 @@ export function nameProblem(typed: string, ownId?: string) {
 export const valueProblem = (typed: string) =>
   typed.trim() ? undefined : "Type a number or a formula.";
 
-export function addVariable(variable: Omit<Variable, "id">) {
-  change({ variables: [...get().variables, { ...variable, id: newId() }] });
+/** The file leaves out a note that says nothing. */
+const tidy = ({ name, value, note }: Variable): Variable =>
+  note ? { name, value, note } : { name, value };
+
+export const addVariable = (variable: Variable) =>
+  change({ variables: [...get().variables, tidy(variable)] });
+
+/** Names can change, so a row in a list needs something else to recognise its variable by. */
+const rowKeys = new WeakMap<Variable, string>();
+export function rowKey(variable: Variable) {
+  const key = rowKeys.get(variable) ?? crypto.randomUUID();
+  rowKeys.set(variable, key);
+  return key;
 }
 
-export function changeVariable(id: string, next: Partial<Omit<Variable, "id">>) {
-  const { variables } = get();
-  const old = variables.find((variable) => variable.id === id);
-  if (!old) return;
-  const changed = { ...old, ...next };
+export function changeVariable(name: string, next: Partial<Variable>) {
   // Formulas that use a renamed variable follow it.
-  const uses = new RegExp(`\\b${old.name}\\b`, "g");
+  const follow = (value: Size) =>
+    typeof value === "number"
+      ? value
+      : value.replace(FORMULA_PART, (part, used) => (used === name ? (next.name ?? name) : part));
   change({
-    variables: variables.map((variable) => {
-      const now = variable.id === id ? changed : variable;
-      return { ...now, value: now.value.replace(uses, changed.name) };
+    variables: get().variables.map((variable) => {
+      const now = variable.name === name ? { ...variable, ...next } : variable;
+      const changed = tidy({ ...now, value: follow(now.value) });
+      rowKeys.set(changed, rowKey(variable));
+      return changed;
     }),
   });
 }
 
-export function deleteVariable(id: string) {
-  change({ variables: get().variables.filter((variable) => variable.id !== id) });
-}
+export const deleteVariable = (name: string) =>
+  change({ variables: get().variables.filter((variable) => variable.name !== name) });

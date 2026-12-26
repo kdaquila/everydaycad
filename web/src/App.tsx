@@ -1,9 +1,10 @@
 import { useEffect } from "react";
 
-import { onKeyDown } from "@/commands/shortcuts";
+import { onAction, onClick, onKeyDown } from "@/commands/shortcuts";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useFile } from "@/state/file";
+import { hasChanges } from "@/state/file";
+import { hasDraft } from "@/state/window";
 import { ViewCube } from "@/view/ViewCube";
 import { Viewport } from "@/view/Viewport";
 import { CommandSearch } from "@/window/CommandSearch";
@@ -18,17 +19,20 @@ import { ViewBar } from "@/window/ViewBar";
 
 /** Until files are saved, leaving the page would lose the work, so the browser asks first. */
 function askBeforeLeaving(event: BeforeUnloadEvent) {
-  if (useFile.getState().past.length) event.preventDefault();
+  if (hasChanges() || hasDraft()) event.preventDefault();
 }
 
 export function App() {
   useEffect(() => {
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("beforeunload", askBeforeLeaving);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("beforeunload", askBeforeLeaving);
-    };
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    // Capturing, so the old message is gone before the action can leave a new one.
+    window.addEventListener("keydown", onAction, { signal, capture: true });
+    window.addEventListener("pointerdown", onAction, { signal, capture: true });
+    window.addEventListener("keydown", onKeyDown, { signal });
+    window.addEventListener("click", onClick, { signal });
+    window.addEventListener("beforeunload", askBeforeLeaving, { signal });
+    return () => listeners.abort();
   }, []);
 
   return (
