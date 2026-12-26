@@ -58,6 +58,8 @@ def read_options() -> argparse.Namespace:
         parser.error(f"There is no file {options.model}.")
     if options.picture.suffix.lower() != ".png":
         parser.error("The picture's name has to end in .png.")
+    if set("{}") & set(str(options.picture.resolve())):
+        parser.error("Blender can't save to a path with { or } in it. Pick another.")
     return options
 
 
@@ -139,7 +141,7 @@ def add_lights() -> None:
     that gives flat tops a sheen."""
     for name, place, width, power, color in (
         ("Key", (-2.6, 0.1, 1.9), 0.8, 105, (1.0, 0.95, 0.88)),
-        ("Fill", (2.4, -2.0, 1.2), 2.6, 14, (0.86, 0.93, 1.0)),
+        ("Fill", (2.4, -2.0, 1.2), 2.6, 30, (0.86, 0.93, 1.0)),
         ("Back", (-0.9, 2.6, 1.5), 1.5, 9, (1.0, 1.0, 1.0)),
     ):
         lamp = bpy.data.lights.new(name, "AREA")

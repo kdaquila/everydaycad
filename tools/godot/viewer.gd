@@ -40,7 +40,7 @@ func open(path: String) -> bool:
 	if document.append_from_file(path, state) == OK:
 		scene = document.generate_scene(state)
 	if scene == null:
-		label.text = "Couldn't open %s. Give its full path." % path
+		label.text = "Couldn't open %s. Is it a whole .glb file, and is this its full path?" % path
 		return false
 	if model:
 		model.free()
@@ -74,9 +74,11 @@ func _fit() -> void:
 ## triangles smaller than about a square millimeter.
 func _make_solid(part: MeshInstance3D) -> void:
 	var zoom := model.scale.x
-	var corners := part.mesh.get_faces()
-	for i in corners.size():
-		corners[i] *= zoom
+	var corners := PackedVector3Array()  # not get_faces(), which rounds to 0.1 mm
+	for i in part.mesh.get_surface_count():
+		var surface := part.mesh.surface_get_arrays(i)
+		for corner: int in surface[Mesh.ARRAY_INDEX]:
+			corners.append(surface[Mesh.ARRAY_VERTEX][corner] * zoom)
 	var shape := ConcavePolygonShape3D.new()
 	shape.set_faces(corners)
 	var collider := CollisionShape3D.new()

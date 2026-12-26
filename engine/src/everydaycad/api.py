@@ -299,8 +299,7 @@ class Model:
         joints = [p for p in built.problems if "/joints/" in p.where]
         if joints:
             raise BuildError(joints)
-        data = to_glb(self.file, built.parts)
-        format.patiently(lambda: path.write_bytes(data))
+        format.write_bytes(to_glb(self.file, built.parts), path)
         return path
 
     # Saving it

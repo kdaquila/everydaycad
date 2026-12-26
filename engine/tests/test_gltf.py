@@ -227,7 +227,7 @@ def test_joints_that_cannot_be_exported(tmp_path: Path):
     model, [a, b, c] = plates("A", "B", "C")
     hinge(model, a, c, (0, 0, 0))
     hinge(model, b, c, (0, 0, 0))
-    with pytest.raises(ecad.BuildError, match="Swap the parts"):
+    with pytest.raises(ecad.BuildError, match="turn its direction round"):
         model.export(tmp_path / "two.glb")
 
 
@@ -247,3 +247,21 @@ def test_a_broken_model_is_not_exported(tmp_path: Path):
     with pytest.raises(ecad.BuildError, match="base-hole"):
         model.export(path)
     assert not path.exists()
+
+
+def test_a_failed_export_keeps_the_old_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    model = ecad.open(EXAMPLE)
+    path = model.export(tmp_path / "plates.glb")
+    before = path.read_bytes()
+
+    def full(_: int) -> None:
+        raise OSError("The disk is full.")
+
+    monkeypatch.setattr("os.fsync", full)
+    model.set_variable("length", 90)
+    with pytest.raises(OSError, match="full"):
+        model.export(path)
+    assert path.read_bytes() == before
+    assert list(tmp_path.iterdir()) == [path]

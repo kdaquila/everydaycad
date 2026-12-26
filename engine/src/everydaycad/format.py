@@ -105,6 +105,13 @@ def write_text(
     text: str, path: str | Path, check_first: Callable[[], None] | None = None
 ) -> None:
     """Save text from `to_text`. See `write`."""
+    write_bytes(text.encode(), path, check_first)
+
+
+def write_bytes(
+    data: bytes, path: str | Path, check_first: Callable[[], None] | None = None
+) -> None:
+    """Save any file the same safe way. See `write`."""
     path = Path(path)
     partial = path.with_name(f".{path.name}.{uuid4().hex}.partial")
 
@@ -114,8 +121,8 @@ def write_text(
         os.replace(partial, path)
 
     try:
-        with partial.open("x", encoding="utf-8", newline="\n") as out:
-            out.write(text)
+        with partial.open("xb") as out:
+            out.write(data)
             out.flush()
             os.fsync(out.fileno())
         patiently(replace)

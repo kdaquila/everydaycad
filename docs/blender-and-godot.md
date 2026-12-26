@@ -12,15 +12,19 @@ Exporting again replaces the file. Neither program changes it, and neither is ne
 
 ## A picture from Blender
 
+On Windows, in PowerShell:
+
 ```
-blender --background --factory-startup --python-exit-code 1 --python tools/blender/render.py -- plates.glb plates.png --swing 40
+& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --factory-startup --python-exit-code 1 --python tools/blender/render.py -- plates.glb plates.png --swing 40
 ```
+
+That is where Blender's installer puts it. For another version, change the number. On Linux, start with `blender` instead.
 
 - `--swing 40` turns every hinge 40° from where it was built, within its limits. Leave it out to see the parts as built.
 - `--draft` makes a rougher picture at half the size, in seconds.
 - `--width` and `--height` set the size, 1600 by 1200 if you leave them out.
 
-The finished picture uses the graphics card if Blender can. Without one it can take a few minutes. On Windows, `blender` is usually at `C:\Program Files\Blender Foundation\Blender 5.3\blender.exe`.
+The finished picture uses the graphics card if Blender can. Without one it can take a few minutes.
 
 The script lights the model, puts it on a plain backdrop and fits it in the picture, whatever its size. It deepens the file's colors and softens how sharp edges catch the light. The shapes stay exactly as exported.
 
@@ -58,6 +62,8 @@ It is ordinary glTF 2.0: in meters, with Y up, so x, y, z in the app is x, z, -y
 - **`extras.faces` on a mesh** lists the part's faces: their `names`, as in the app, and which triangles are theirs, by `start` and `count`.
 
 Blender shows `extras` as custom properties. Its importer turns the model Z up again, so an axis of x, y, z is x, -z, y there. Godot keeps `extras` as the metadata `extras`.
+
+If you add the file to a Godot project of your own, Godot's importer gives a meaning to some endings of a part's name, such as `-col`, `-colonly`, `-noimp`, `-rigid` and `-wheel`. A part called "Lid-noimp" is left out, for example. Rename such a part, or turn off "Use Name Suffixes" and "Use Node Type Suffixes" when importing. The viewer here isn't affected.
 
 Parts that aren't made yet are left out. The parts of every document in the file are included.
 

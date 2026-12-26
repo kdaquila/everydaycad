@@ -241,7 +241,8 @@ def _holders(home: EcadDocument, solids: Mapping[str, NamedSolid]) -> dict[str, 
         if moving in holders:
             message = (
                 f'Part "{moving}" already turns on joint "{holders[moving].id}", and '
-                "can only be exported under one part. Swap the parts of one of them."
+                "can only be exported under one part. Swap the parts of one of them, "
+                "and turn its direction round so that angles still go the same way."
             )
             problems.append(Problem(here, message))
         holders[moving] = joint

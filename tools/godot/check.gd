@@ -50,46 +50,64 @@ func _check(viewer: Node3D, hinge: RefCounted) -> void:
 	hinge.high = limits[1]
 	hinge.turn_to(0)
 
-	# Look along the axis, and find a spot on the part itself to grab.
+	# Look along the axis, from whichever side the part can be seen, and grab it there.
+	var start := rad_to_deg(hinge.angle)  # not 0 if the limits leave that out
+	var low := rad_to_deg(hinge.low)
+	var high := rad_to_deg(hinge.high)
 	var up := Vector3.UP if absf(axis.y) < 0.9 else Vector3.FORWARD
-	camera.look_at_from_position(center + axis * 2, center, up)
-	var arm := _find_arm(viewer, hinge, center, axis)
+	var arm := Vector3.ZERO
+	for way: int in [1, -1]:
+		if arm == Vector3.ZERO:
+			camera.look_at_from_position(center + axis * way * 2, center, up)
+			arm = _find_arm(viewer, hinge, center, axis)
 	_expect("a click finds the part", arm != Vector3.ZERO)
 	if arm == Vector3.ZERO:
 		return
 	var at := func(degrees: float) -> Vector2:
-		return camera.unproject_position(center + arm.rotated(axis, deg_to_rad(degrees)))
-	viewer._grab(at.call(0))
+		return camera.unproject_position(center + arm.rotated(axis, deg_to_rad(degrees - start)))
+	viewer._grab(at.call(start))
 	_expect("and grabs it", viewer.held == hinge)
-	_drag(at, 0, 30)
-	_expect("dragged to 30, it is at %.2f" % rad_to_deg(hinge.angle), absf(rad_to_deg(hinge.angle) - 30) < 0.5)
-	for way: int in [1, -1]:
-		var end: float = rad_to_deg(hinge.high if way > 0 else hinge.low)
+	var goal := clampf(start + 30, low, high)
+	_drag(at, start, goal)
+	_expect_angle("dragged", hinge, goal, 0.5)
+	_drag(at, goal, start)
+	for end: float in [high, low]:
 		if is_inf(end):
 			continue
-		_drag(at, 0, end + way * 60)
-		_expect("dragged past %.0f, it stops at %.2f" % [end, rad_to_deg(hinge.angle)], absf(rad_to_deg(hinge.angle) - end) < 0.01)
-		_drag(at, end + way * 60, 0)
-		_expect("and comes back to %.2f" % rad_to_deg(hinge.angle), absf(rad_to_deg(hinge.angle)) < 0.5)
+		var past := end + (60 if end == high else -60)
+		_drag(at, start, past)
+		_expect_angle("dragged past its limit", hinge, end, 0.01)
+		_drag(at, past, start)
+		_expect_angle("and back", hinge, start, 0.5)
 
 	# From the side, the axis is square to the view.
-	camera.look_at_from_position(center + arm.normalized() * 2, center, axis)
-	_drag(at, 0, 20)
-	_expect("seen edge on, it is at %.2f" % rad_to_deg(hinge.angle), absf(rad_to_deg(hinge.angle) - 20) < 1)
-	_mouse(InputEventMouseButton.new(), at.call(20))
+	camera.look_at_from_position(center + arm.slide(axis).normalized() * 2, center, axis)
+	goal = start + 20 if start + 20 <= high else maxf(start - 20, low)
+	_drag(at, start, goal)
+	_expect_angle("dragged, seen edge on", hinge, goal, 1)
+	_mouse(InputEventMouseButton.new(), at.call(goal))
 	_expect("letting go lets go", viewer.held == null)
 	hinge.turn_to(0)
 
 
-## The farthest place from the hinge where a click hits this part and no other.
+func _expect_angle(what: String, hinge: RefCounted, goal: float, margin: float) -> void:
+	var angle := rad_to_deg(hinge.angle)
+	_expect("%s to %.2f, it is at %.2f" % [what, goal, angle], absf(angle - goal) < margin)
+
+
+## The farthest triangle from the hinge where a click hits this part and no other.
 func _find_arm(viewer: Node3D, hinge: RefCounted, center: Vector3, axis: Vector3) -> Vector3:
-	var flat := axis.cross(Vector3(0.3, 0.5, 0.7)).normalized()
-	for i in range(40, 2, -1):
-		for degrees in range(0, 360, 10):
-			var spot := flat.rotated(axis, deg_to_rad(degrees)) * i * 0.02
-			var hit: Dictionary = viewer._hit(viewer.camera.unproject_position(center + spot))
-			if hit and hit["hinge"] == hinge:
-				return hit["position"] - center
+	var corners: PackedVector3Array = hinge.part.mesh.get_faces()
+	var spots: Array[Vector3] = []
+	for i in range(0, corners.size(), 3):
+		var middle := (corners[i] + corners[i + 1] + corners[i + 2]) / 3
+		spots.append(hinge.part.to_global(middle) - center)
+	spots.sort_custom(func(a: Vector3, b: Vector3) -> bool:
+		return a.slide(axis).length() > b.slide(axis).length())
+	for spot in spots:
+		var hit: Dictionary = viewer._hit(viewer.camera.unproject_position(center + spot))
+		if hit and hit["hinge"] == hinge:
+			return hit["position"] - center
 	return Vector3.ZERO
 
 
