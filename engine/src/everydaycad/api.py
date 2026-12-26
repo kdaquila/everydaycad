@@ -284,6 +284,25 @@ class Model:
         path.write_bytes(draw(solids, view, size))
         return path
 
+    def export(self, path: str | Path) -> Path:
+        """Save every part and joint as a `.glb` for Blender and Godot, replacing any
+        older one of that name. See `docs/blender-and-godot.md`."""
+        from everydaycad.gltf import to_glb
+
+        path = Path(path)
+        if path.suffix.lower() != ".glb":
+            raise ValueError("The name of an export has to end in .glb.")
+        made = [part.solid for part in self.parts.values() if part._has_steps()]
+        if not made:
+            raise ValueError("There is nothing to export yet.")
+        built = self.rebuild()
+        joints = [p for p in built.problems if "/joints/" in p.where]
+        if joints:
+            raise BuildError(joints)
+        data = to_glb(self.file, built.parts)
+        format.patiently(lambda: path.write_bytes(data))
+        return path
+
     # Saving it
 
     def save(self, path: str | Path | None = None, *, overwrite: bool = False) -> Path:

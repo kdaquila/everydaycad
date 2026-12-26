@@ -7,7 +7,7 @@ A free, lightweight CAD app for hobbyists, with a modern interface and a Python 
 ## The idea
 
 - **Quick to sketch in.** One pen for lines and curves, constraints that explain themselves, and tools that work out what you mean from what you click.
-- **Made for everyday things.** It's for modeling parts, printing them and enjoying it, not for running a factory.
+- **Made for everyday things.** It's for modeling parts and taking them further, into renders, animation and analysis, not for running a factory.
 - **Two ways in, one file.** The app and the Python API edit the same plain JSON file and share one engine. An agent can build a part, you can open it and change it, and the agent can read what you changed.
 - **Runs on your machine.** You start it from a terminal, and it opens in your browser.
 
@@ -39,6 +39,7 @@ npm run dev
 - [Interface](docs/interface.md), how to build a panel that fits in
 - [File format](docs/file-format.md), with an example
 - [Python API](docs/python-api.md), with an example
+- [Blender and Godot](docs/blender-and-godot.md), for good-looking pictures and parts you can swing
 - [Interactive mockup](docs/mockup/), a throwaway prototype of the interface. Its geometry is faked. To try it, serve the folder (for example `python -m http.server --directory docs/mockup`) and open the address it prints.
 
 ## License

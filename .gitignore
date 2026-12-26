@@ -6,4 +6,7 @@ __pycache__/
 .DS_Store
 .pytest_cache/
 .ruff_cache/
+.godot/
+*.glb
+*.glb.import
 .claude/worktrees/
