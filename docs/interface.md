@@ -21,6 +21,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - Every tool is a command in `commands/commands.ts`. Menus, toolbars, search and shortcuts read from there, so add it once.
 - Colors, sizes, corners and type come from `theme.css`. Never write a color value. Tailwind's own colors are switched off. A size that only one piece needs, such as how wide it is, can stay in that piece. As soon as a second one needs it, name it in `theme.css`.
 - `h-control` (32 px) is for controls and rows, `h-tool` (36 px) for tools and title bars. Text is `text-base`, or `text-small` for hints, headings and problems.
+- Every change to the file is a function in `state/edits.ts`, from one file to the next. Call it through `state/file.ts`, which saves the result and makes it something to undo. Do that when an action is finished, never during a drag or while typing. If the Python API can make the same change, add it to `edits.python.test.ts`.
 - Sketch lines are `held`, `loose` or `moving`. Things you picked are `selected`.
 - Controls from shadcn/ui are in `components/ui/`. After adding one, swap its colors and sizes for ours and drop the parts you don't use.
 
@@ -36,6 +37,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - Plain and short. Sentence case. Name what you see, not how it works.
 - Buttons and menu lines start with a verb or are the tool's name. End one with "…" if it asks for a file.
 - Reasons and problems are full sentences that say what to do: "Draw a sketch first."
+- News about the open file, such as another program changing it, goes in the bar under the menus (`NoticeBar`) and stays until it is closed.
 - After deleting, say how to get it back: "Deleted wall. Ctrl+Z brings it back."
 - Write shortcuts as Ctrl+Z.
 

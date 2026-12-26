@@ -40,6 +40,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - Documents in a file can use each other's parts. Importing another file copies it in as a new document.
 - Documents are listed in a searchable dropdown, with rename, duplicate and delete.
 - The app saves by itself after each change. Undo is the safety net.
+- When another program changes the open file, the app shows that version, and undo brings back the one before. If both change it at the same time, both versions are kept, in two files. Only a change in the very instant of saving can still be missed.
 
 ## Window
 

@@ -1,16 +1,17 @@
 import { useEffect } from "react";
 
-import { onAction, onClick, onKeyDown } from "@/commands/shortcuts";
+import { finishField, hasUnusableText, onAction, onClick, onKeyDown } from "@/commands/shortcuts";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useServer } from "@/server/store";
-import { hasChanges } from "@/state/file";
 import { hasDraft } from "@/state/window";
 import { ViewCube } from "@/view/ViewCube";
 import { Viewport } from "@/view/Viewport";
 import { CommandSearch } from "@/window/CommandSearch";
+import { FileDialog } from "@/window/FileDialog";
 import { Footer } from "@/window/Footer";
 import { ModelPanel } from "@/window/ModelPanel";
+import { NoticeBar } from "@/window/NoticeBar";
 import { SidePanel } from "@/window/SidePanel";
 import { ToolsPanel } from "@/window/ToolsPanel";
 import { TopBar } from "@/window/TopBar";
@@ -20,7 +21,8 @@ import { ViewBar } from "@/window/ViewBar";
 
 /** Leaving the page would lose work that isn't saved, so the browser asks first. */
 function askBeforeLeaving(event: BeforeUnloadEvent) {
-  if (hasChanges() || hasDraft() || !useServer.getState().saved) event.preventDefault();
+  finishField();
+  if (hasDraft() || hasUnusableText() || !useServer.getState().saved) event.preventDefault();
 }
 
 export function App() {
@@ -40,6 +42,7 @@ export function App() {
     <TooltipProvider delay={500}>
       <div className="flex h-full flex-col">
         <TopBar />
+        <NoticeBar />
         <ResizablePanelGroup className="min-h-0 flex-1">
           <SidePanel name="tools" title="Tools" size={176} minSize={150}>
             <ToolsPanel />
@@ -71,6 +74,7 @@ export function App() {
       </div>
       <VariableTool />
       <CommandSearch />
+      <FileDialog />
     </TooltipProvider>
   );
 }
