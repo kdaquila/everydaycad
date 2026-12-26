@@ -13,10 +13,10 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 ## Architecture
 
 - A local app, started from a terminal, that opens in the browser. No Electron or Tauri.
-- React, Vite and TypeScript for the page. A Python engine behind a local server: Open CASCADE (`cadquery-ocp`) for solids and `planegcs` for constraints.
+- React, Vite and TypeScript for the page. A Python engine behind a local server: build123d (on Open CASCADE) for solids and `planegcs` for constraints.
 - Installed and started through npm. uv fetches Python and the engine.
 - The Python API is the engine itself, and can do everything the app can. A thin version comes early and is used to test every later piece. No MCP server.
-- Still open: whether solids are built through build123d or with `cadquery-ocp` directly. The first issue tests both.
+- build123d is the starting point for solids. If the first tests show it gets in the way, we use its Open CASCADE bindings (`nanocct`) directly.
 - To prove first: that dragging a constrained sketch through the local server feels instant. If not, the solver can run in the page while dragging.
 
 ## File format

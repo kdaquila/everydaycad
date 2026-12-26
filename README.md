@@ -16,7 +16,7 @@ A free, lightweight CAD app for hobbyists, with a modern interface and a Python 
 | Piece | Built with |
 |---|---|
 | App | React, Vite, TypeScript |
-| Engine and API | Python, with Open CASCADE for solids and planegcs for constraints |
+| Engine and API | Python, with build123d (on Open CASCADE) for solids and planegcs for constraints |
 | Install | npm, with uv fetching Python |
 
 ## Read more
@@ -26,4 +26,4 @@ A free, lightweight CAD app for hobbyists, with a modern interface and a Python 
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The engine will use separate packages with their own licenses, including Open CASCADE and planegcs (LGPL).
+MIT, see [LICENSE](LICENSE). The engine will use separate packages with their own licenses, including build123d (Apache 2.0), and Open CASCADE and planegcs (LGPL).
