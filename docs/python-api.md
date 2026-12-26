@@ -50,6 +50,59 @@ The first file it saves is [two-plates.ecad.json](../examples/two-plates.ecad.js
 
 `save()` writes a new file beside the one you opened, with the next free number, and `based_on` says where it came from. Ids stay the same, so the two can be compared. To replace a file, name it: `model.save("two-plates.ecad.json", overwrite=True)`.
 
+## Working with someone else
+
+You made `two-plates-2.ecad.json` from `two-plates.ecad.json`. Meanwhile someone opened the first one in the app and changed the pin. This reads what they changed, and carries on in a new copy that has both:
+
+```python
+import everydaycad as ecad
+
+for change in ecad.changes_in("two-plates.ecad.json"):
+    print(change)  # Variable pin changed from 6 to 8 mm.
+
+both = ecad.combine("two-plates-2.ecad.json")
+print(both.model.variables)  # {'length': 90.0, 'pin': 8.0}
+print(both.model.save())  # two-plates-3.ecad.json
+```
+
+- `changes_in(path)` lists what changed in a file since Python last saved it, or saved a copy of it. If they changed your copy instead, use it on that one, then `open` it and carry on.
+- `compare(before, after)` does the same for any two files or models. Each change is a sentence, with `kind`, `where`, `before` and `after` as data. Things are matched by id, so a new name is a rename. The order of steps counts, and any other order doesn't. Variables have no id: a new name reads as a rename if a formula uses the variable, and otherwise as one removed and one added.
+- `combine(ours, theirs)` takes a copy and another file, and finds the newest version both came from. Without `theirs`, it takes the file that was last combined into the copy, or else the one it was copied from. Neither file is changed.
+
+You can keep going like this, round after round. Combine your newest copy, and only what they changed since the last time comes in, including what they undid.
+
+`print(both)` shows everything, starting with which files and which starting version it used:
+
+```
+Both started from two-plates.ecad.json (version 42ce81a5).
+ours: two-plates-2.ecad.json
+  Variable length changed from 60 to 90 mm.
+theirs: two-plates.ecad.json
+  Variable pin changed from 6 to 8 mm.
+```
+
+The same as data: `both.files`, `both.started_from`, `both.ours` and `both.theirs` (the changes on each side), `both.conflicts` and `both.warnings`.
+
+If both changed the same thing, `both.conflicts` lists it, and `both.model` raises `ConflictError` until you choose. Print a conflict to see both sides:
+
+```
+variables/length/value
+  ours: Variable length changed from 60 to 90 mm.
+  theirs: Variable length changed from 60 to 80 mm.
+```
+
+Then choose a side for each, by its first line: `ecad.combine(path, choose={"variables/length/value": "theirs"})`. Things that only clash together are one choice, such as a sketch that one side removed and the other built on. Two new steps with the same id are one choice too, so one of them is left out. Add it again under another name if you want both.
+
+Look at `both.warnings` before you rely on the result. It says when:
+
+- both sides added or moved steps of the same part, because their order can change the shape
+- something can't be built any more, such as a sketch with a size from one side and a constraint from the other that don't agree
+- another file that your copy came from has changed too, and wasn't combined
+
+**Where the old versions are:** the app saves over the file it has open, so `save()` keeps the version it started from, and the one it wrote, in a hidden folder called `.everydaycad`. Each version stays beside the file it belongs to, even if you save the copy somewhere else.
+
+The folder holds full old versions, including anything you have since taken out. **Leave it out when you share a folder.** You can also delete it, but `changes_in` and `combine` then raise `MissingVersion` for the files that are there now. `combine` still works if you pass the old version as `base`. If the folder can't be written, `save()` still saves, and warns.
+
 ## Finding and changing things
 
 - `model.parts`, `model.steps`, `model.sketches` and `model.extrudes` find things by id, or by name if only one has it: `model.sketches["Base outline"]`. If nothing fits, the error lists the ids there are. `model.variables` works by name.
@@ -118,3 +171,7 @@ An `extrude` that adds nothing or doesn't touch the part, and a `cut` that misse
 ## Pictures
 
 `model.picture(path, view)` takes "corner" (the default), "front", "back", "left", "right", "top" or "bottom". It needs no window or graphics card.
+
+## Blender and Godot
+
+`model.export("plates.glb")` saves every part, with its hinges, for renders and animation. [Blender and Godot](blender-and-godot.md) says how to use it.

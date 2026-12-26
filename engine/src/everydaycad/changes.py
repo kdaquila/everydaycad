@@ -1,0 +1,450 @@
+"""Says in plain language what changed between two versions of a file.
+
+Things are matched by id, and variables by name. The order of anything but steps
+doesn't count as a change.
+"""
+
+import json
+import re
+from collections import Counter
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+from difflib import SequenceMatcher
+from typing import Any, Literal, override
+
+from everydaycad import format
+from everydaycad.format_types import EcadFile
+
+# A path of ids and field names, such as ("variables", "length", "value").
+type Key = tuple[str, ...]
+type Fields = dict[str, Any]
+
+LISTS = {
+    "": ["variables", "documents"],
+    "documents": ["parts", "steps", "joints"],
+    "steps": ["points", "shapes", "constraints", "dimensions"],
+}
+
+# Fields whose own name doesn't read well in a sentence.
+CALLED = {"at": "position", "on": "plane", "about": "mirror line"}
+
+
+@dataclass(frozen=True)
+class Change:
+    """One change. `str` gives the sentence."""
+
+    kind: Literal["added", "removed", "changed", "renamed", "moved"]
+    where: tuple[str, ...]
+    """Every place it covers, such as "variables/length/value"."""
+    text: str
+    before: object = None
+    after: object = None
+
+    def __str__(self) -> str:
+        return self.text
+
+
+class Unordered(list[str]):
+    """Names whose order means nothing."""
+
+    @override
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, list) and sorted(self) == sorted(other)
+
+    @override
+    def __ne__(self, other: object) -> bool:
+        return not self == other
+
+
+class Snapshot:
+    """A file as a flat table: the fields of each thing, by the thing's path."""
+
+    def __init__(self, file: EcadFile) -> None:
+        self.things: dict[Key, Fields] = {}
+        self.orders: dict[Key, list[str]] = {}
+        same, _ = format.parse(format.to_text(file))
+        self._add(same.model_dump(mode="json"), (), "")
+
+    def _add(self, fields: Fields, path: Key, kind: str) -> None:
+        for name in LISTS.get(kind, []):
+            if name not in fields:
+                continue  # only a sketch has points
+            order: list[str] = []
+            self.orders[*path, name] = order
+            for item in fields.pop(name):
+                id = item.pop("name" if name == "variables" else "id")
+                here = (*path, name, id)
+                if here in self.things:
+                    where = "/".join(here)
+                    message = f"{where} is there twice, so it can't be compared."
+                    raise ValueError(f"{message} Give each its own id or name.")
+                order.append(id)
+                for group in item.get("groups", []):
+                    group["edges"] = Unordered(group["edges"])
+                self.things[here] = {}
+                self._add(item, here, name)
+        if path:
+            self.things[path] = fields
+
+
+def compare(before: EcadFile, after: EcadFile) -> list[Change]:
+    """What changed, one sentence each."""
+    old, new = Snapshot(before), Snapshot(after)
+    renamed = list(rename_variables(old, new))
+    return [*renamed, *differences(old, new)]
+
+
+def differences(old: Snapshot, new: Snapshot) -> Iterator[Change]:
+    """What changed, with a renamed variable as one removed and one added."""
+    words = _Words(old, new)
+    for path in old.things:
+        if path not in new.things and path[:-2] in {(), *new.things} and len(path) < 6:
+            yield words.removed(path)
+    for path in new.things:
+        if len(path) == 6 or (len(path) == 4 and path[:2] not in old.things):
+            continue  # part of a sketch or document that is described as a whole
+        if path not in old.things:
+            yield words.added(path)
+            continue
+        yield from words.changed(path)
+        if new.things[path].get("kind") == "sketch":
+            yield from words.in_sketch(path)
+    for path in new.orders:
+        if path[-1] == "steps" and path in old.orders:
+            yield from words.moved(path)
+
+
+def rename_variables(old: Snapshot, new: Snapshot) -> Iterator[Change]:
+    """Find variables that got another name, and use the new name in `old` too.
+
+    It has to show: every formula that used the old name now uses the new one.
+    """
+    before, after = set(old.orders["variables",]), set(new.orders["variables",])
+    for name in sorted(before - after):
+        fits: list[tuple[str, dict[Key, Fields]]] = []
+        for other in sorted(after - before):
+            swapped = {
+                path: _swap(fields, name, other) for path, fields in old.things.items()
+            }
+            used = [
+                (new.things[path].get(field), value)
+                for path, fields in swapped.items()
+                if path in new.things
+                for field, value in fields.items()
+                if value != old.things[path][field]
+            ]
+            if used and all(now == expected for now, expected in used):
+                fits.append((other, swapped))
+        if len(fits) != 1:
+            continue
+        [(other, old.things)] = fits
+        old.things["variables", other] = old.things.pop(("variables", name))
+        text = f"Variable {name} renamed to {other}."
+        where = (f"variables/{name}", f"variables/{other}")
+        yield Change("renamed", where, text, name, other)
+
+
+def _swap(value: Any, name: str, other: str, key: str = "") -> Any:
+    if isinstance(value, dict):
+        return {k: _swap(v, name, other, k) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_swap(v, name, other, key) for v in value]
+    if isinstance(value, str) and key in format.SIZES:
+
+        def swap(part: re.Match[str]) -> str:
+            return other if part[1] == name else part[0]
+
+        return format.FORMULA_PART.sub(swap, value)
+    return value
+
+
+class _Words:
+    """Writes the sentences."""
+
+    def __init__(self, old: Snapshot, new: Snapshot) -> None:
+        self.old = old
+        self.new = new
+        self._units = {**_variable_units(old), **_variable_units(new)}
+        self._names = Counter(
+            (path[:-1], fields["name"])
+            for path, fields in new.things.items()
+            if "name" in fields
+        )
+        self._documents = len(new.orders["documents",])
+
+    # What things and values are called
+
+    def thing(self, path: Key, fields: Fields | None = None) -> str:
+        fields = fields or self.new.things.get(path) or self.old.things[path]
+        list_name, id = path[-2:]
+        kind = fields.get("kind", "")
+        match list_name:
+            case "variables":
+                return f"variable {id}"
+            case "points":
+                return f"point {id}"
+            case "shapes":
+                return f"{kind} {id}"
+            case "constraints":
+                return f"{kind} constraint {id}"
+            case "dimensions":
+                return f"dimension {id} ({kind}, {' to '.join(fields['items'])})"
+            case _:
+                what = kind if list_name == "steps" else list_name.removesuffix("s")
+                name = f'{what} "{fields["name"]}"'
+                if self._names[path[:-1], fields["name"]] > 1:
+                    name += f" ({id})"
+                if len(path) == 4 and self._documents > 1:
+                    name += f" in {self.thing(path[:2])}"
+                return name
+
+    def _unit(self, path: Key, field: str) -> str:
+        if path[-2] == "variables" and field == "value":
+            return self._units.get(path[-1], "")
+        fields = self.new.things.get(path) or self.old.things[path]
+        return _unit(path, field, fields)
+
+    def _show(self, field: str, value: Any, unit: str = "") -> str:
+        match field, value:
+            case "areas", None:
+                return "the whole sketch"
+            case "areas", _:
+                return " and ".join(f"({', '.join(a['around'])})" for a in value)
+            case "extent", {"kind": "distance"}:
+                return self._show("distance", value["distance"], " mm")
+            case "extent", {"kind": "face"}:
+                return f"up to {value['face']}"
+            case "extent", {"kind": "next"}:
+                return "up to the next face"
+            case "extent", _:
+                return "all the way through"
+            case "groups", _:
+                return " and ".join(
+                    self._show("radius", g.get("radius", g.get("distance")), " mm")
+                    + f" on {', '.join(g['edges'])}"
+                    for g in value
+                )
+            case "limits", {"min": low, "max": high}:
+                return self._show("value", [low, high], unit)
+            case _, list():
+                return f"({', '.join(self._show(field, v) for v in value)}){unit}"
+            case _, bool():
+                return "yes" if value else "no"
+            case _, int() | float():
+                return f"{_number(value)}{unit}"
+            case _, str() if field in {*format.SIZES, "note"}:
+                return json.dumps(value, ensure_ascii=False)
+            case _:
+                return str(value)
+
+    def _details(self, path: Key, fields: Fields) -> str:
+        """What to say about something that was added or removed."""
+        match path[-2]:
+            case "variables" | "dimensions":
+                value = self._show("value", fields["value"], self._unit(path, "value"))
+                return f", {value}"
+            case "joints":
+                return f" between {' and '.join(fields['parts'])}"
+            case "steps" if fields["kind"] == "sketch":
+                return f" on {fields['on']}"
+            case "steps" if fields["kind"] == "extrude":
+                how = {"new": "makes", "add": "adds to", "cut": "cuts"}
+                extent = self._show("extent", fields["extent"])
+                verb = how[fields["operation"]]
+                return f", which {verb} part {fields['part']}, {extent}"
+            case "steps":
+                return f", {self._show('groups', fields['groups'])}"
+            case _:
+                return ""
+
+    # The sentences
+
+    def added(self, path: Key, to: str = "") -> Change:
+        fields = self.new.things[path]
+        text = f"Added {self.thing(path, fields)}{self._details(path, fields)}{to}."
+        return Change("added", ("/".join(path),), text, after=fields)
+
+    def removed(self, path: Key, out_of: str = "") -> Change:
+        fields = self.old.things[path]
+        text = f"Removed {self.thing(path, fields)}{out_of}."
+        return Change("removed", ("/".join(path),), text, before=fields)
+
+    def changed(self, path: Key, inside: str = "") -> Iterator[Change]:
+        """The fields of one thing. `inside` says which sketch it is in."""
+        before, after = self.old.things[path], self.new.things[path]
+        if before.get("kind") != after.get("kind"):
+            was, now = self.thing(path, before), self.thing(path, after)
+            text = f"{_capital(was)}{inside} is now {now}."
+            where = ("/".join((*path, "kind")),)
+            yield Change("changed", where, text, before["kind"], after["kind"])
+        thing = self.thing(path) + inside
+        for field in {**before, **after}:
+            # Another kind of thing can have other fields.
+            a, b = before.get(field), after.get(field)
+            if a != b and field != "kind" and (a or b or None not in (a, b)):
+                kind = "renamed" if field == "name" else "changed"
+                text = self._field(path, thing, field, a, b)
+                yield Change(kind, ("/".join((*path, field)),), text, a, b)
+
+    def _field(self, path: Key, thing: str, field: str, a: Any, b: Any) -> str:
+        unit = self._unit(path, field)
+        old_unit = unit
+        if path[-2] == "dimensions":  # an angle can become a distance
+            old_unit = _unit(path, field, self.old.things[path])
+        if field == "name":
+            was = self.thing(path, self.old.things[path])
+            return f'{_capital(was)} renamed to "{b}".'
+        if field == "reverse":
+            return f"{_capital(thing)} now goes the opposite way."
+        if field == "construction":
+            now = "is now" if b else "is no longer"
+            return f"{_capital(thing)} {now} a construction line."
+        if field == "extent" and a["kind"] == b["kind"] == "distance":
+            field, a, b, unit = "distance", a["distance"], b["distance"], " mm"
+        what = CALLED.get(field, field.replace("_", " "))
+        if field == "radius" and path[-2] == "shapes":
+            what = "drawn radius"  # a dimension may say otherwise
+        if a is None and field != "areas":
+            return f"Added {what} {self._show(field, b, unit)} to {thing}."
+        if b is None and field != "areas":
+            return f"Removed {what} {self._show(field, a, unit)} from {thing}."
+        if type(a) is type(b) and not isinstance(a, str) and unit == old_unit:
+            was = self._show(field, a)  # the unit once is enough
+        else:
+            was = self._show(field, a, old_unit)
+        now = self._show(field, b, unit)
+        subject = thing if field == "value" else f"{what} of {thing}"
+        return f"{_capital(subject)} changed from {was} to {now}."
+
+    def in_sketch(self, sketch: Key) -> Iterator[Change]:
+        """More than three points, shapes and constraints are counted. Each size gets a
+        sentence of its own."""
+        name = self.thing(sketch)
+        old = [p for p in self.old.things if len(p) == 6 and p[:4] == sketch]
+        new = [p for p in self.new.things if len(p) == 6 and p[:4] == sketch]
+        gone = [path for path in old if path not in self.new.things]
+        extra = [path for path in new if path not in self.old.things]
+        for paths, things, verb in (
+            (gone, self.old.things, "Removed"),
+            (extra, self.new.things, "Added"),
+        ):
+            counted = [path for path in paths if path[4] != "dimensions"]
+            if counted:
+                fields = {path[5]: things[path] for path in counted}
+                where = tuple("/".join(path) for path in counted)
+                link = "from" if verb == "Removed" else "to"
+                what = _count(counted, things)
+                if len(counted) < 4:
+                    what = _and([self.thing(path, things[path]) for path in counted])
+                text = f"{verb} {what} {link} {name}."
+                if verb == "Removed":
+                    yield Change("removed", where, text, before=fields)
+                else:
+                    yield Change("added", where, text, after=fields)
+        for path in gone:
+            if path[4] == "dimensions":
+                yield self.removed(path, f" from {name}")
+        for path in extra:
+            if path[4] == "dimensions":
+                yield self.added(path, f", to {name}")
+
+        moved: list[Key] = []
+        for path in new:
+            if path in self.old.things:
+                for change in self.changed(path, f" in {name}"):
+                    if path[4] == "points" and change.where[0].endswith("/at"):
+                        moved.append(path)
+                    else:
+                        yield change
+        if moved:
+            ids = [path[5] for path in moved]
+            what = _and(ids) if len(ids) < 4 else f"{len(ids)} points"
+            yield Change(
+                "changed",
+                tuple("/".join((*path, "at")) for path in moved),
+                f"Moved {what} in {name}, as drawn.",
+                {path[5]: self.old.things[path]["at"] for path in moved},
+                {path[5]: self.new.things[path]["at"] for path in moved},
+            )
+
+    def moved(self, steps: Key) -> Iterator[Change]:
+        before, after = self.old.orders[steps], self.new.orders[steps]
+        a = [id for id in before if id in after]
+        b = [id for id in after if id in before]
+        if a == b:
+            return
+        blocks = SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks()
+        still = {id for block in blocks for id in a[block.a : block.a + block.size]}
+        moves: list[str] = []
+        for id in b:
+            if id not in still:
+                place = after.index(id)
+                previous = self.thing((*steps, after[place - 1])) if place else ""
+                to = f"after {previous}" if place else "the start"
+                moves.append(f"{self.thing((*steps, id))} to {to}")
+        where = "/".join((*steps[:-1], "order"))
+        yield Change("moved", (where,), f"Moved {_and(moves)}.", before, after)
+
+
+def _count(paths: Iterable[Key], things: dict[Key, Fields]) -> str:
+    kinds = Counter(
+        things[path]["kind"] if path[4] == "shapes" else path[4].removesuffix("s")
+        for path in paths
+    )
+    return _and([f"{n} {kind}{'s' if n > 1 else ''}" for kind, n in kinds.items()])
+
+
+def _and(words: list[str]) -> str:
+    return " and ".join([", ".join(words[:-1]), words[-1]] if words[1:] else words)
+
+
+def _capital(text: str) -> str:
+    return text[0].upper() + text[1:]
+
+
+def _number(value: float) -> str:
+    whole = float(value).is_integer() and abs(value) < 1e15
+    return str(int(value) if whole else value)
+
+
+def _unit(path: Key, field: str, fields: Fields) -> str:
+    if field == "limits" or (field == "value" and fields.get("kind") == "angle"):
+        return " degrees"
+    return " mm" if field in {"value", "radius", "at"} else ""
+
+
+def _variable_units(file: Snapshot) -> dict[str, str]:
+    """The unit of each variable, as far as formulas show it.
+
+    In `length - 10`, length has the unit of the whole. Anything harder is left out:
+    in `width / holes`, holes is only a number.
+    """
+    found: dict[str, set[str]] = {}
+    pairs: list[tuple[str, str]] = []  # these two have the same unit
+    for path, fields in file.things.items():
+        for field, value in fields.items():
+            for _, key, text in format.strings({field: value}):
+                if key not in format.SIZES or "(" in text:
+                    continue
+                for term in re.split("[+-]", text):
+                    name = term.strip()
+                    if ("variables", name) not in file.things:
+                        continue
+                    if path[-2] == "variables":
+                        pairs.append((name, path[-1]))
+                    else:
+                        inner = field not in {"limits", "value"}
+                        unit = " mm" if inner else _unit(path, field, fields)
+                        found.setdefault(name, set()).add(unit)
+    for _ in pairs:
+        for a, b in pairs:
+            both = found.get(a, set()) | found.get(b, set())
+            if both:
+                found[a], found[b] = both, both
+    return {name: next(iter(units)) for name, units in found.items() if len(units) == 1}
+
+
+def overlaps(change: Change, places: Iterable[Key]) -> bool:
+    """Whether a change is in, or around, one of these places."""
+    keys = [tuple(where.split("/")) for where in change.where]
+    return any(a[: len(b)] == b[: len(a)] for a in keys for b in places)

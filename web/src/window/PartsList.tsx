@@ -1,10 +1,11 @@
 import type { EcadDocument, Step } from "@/format";
-import { useOpenDocument, useProblems } from "@/model/open";
+import { useProblems } from "@/model/open";
 import { stepsIn } from "@/model/names";
 import { isIn, type Picked, select, useSelection } from "@/model/selection";
 import { EmptyState } from "@/pieces/EmptyState";
 import { ListRow } from "@/pieces/ListRow";
 import type { Problem } from "@/server/messages";
+import { useCurrentDocument } from "@/state/file";
 
 /** Steps that a selected face, edge or corner is named after. */
 const madeBy = (selected: Picked[]) =>
@@ -95,7 +96,7 @@ function OtherProblems({ document, problems }: { document?: EcadDocument; proble
 
 /** The parts of the open document, each with the steps that make it. */
 export function PartsList() {
-  const document = useOpenDocument();
+  const document = useCurrentDocument();
   const problems = useProblems();
   const isEmpty = !document?.parts.length && !document?.steps.length;
   return (

@@ -1,0 +1,70 @@
+# Blender and Godot
+
+One `.glb` file takes a model to [Blender](https://www.blender.org) for good-looking pictures, and to [Godot](https://godotengine.org) to move its parts by hand. Export it from Python:
+
+```python
+import everydaycad as ecad
+
+ecad.open("examples/two-plates.ecad.json").export("plates.glb")
+```
+
+Exporting again replaces the file. Neither program changes it, and neither is needed for the rest of EverydayCAD. Both scripts below are tried with Blender 5.3 and Godot 4.8.
+
+## A picture from Blender
+
+On Windows, in PowerShell:
+
+```
+& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --factory-startup --python-exit-code 1 --python tools/blender/render.py -- plates.glb plates.png --swing 40
+```
+
+That is where Blender's installer puts it. For another version, change the number. On Linux, start with `blender` instead.
+
+- `--swing 40` turns every hinge 40° from where it was built, within its limits. Leave it out to see the parts as built.
+- `--draft` makes a rougher picture at half the size, in seconds.
+- `--width` and `--height` set the size, 1600 by 1200 if you leave them out.
+
+The finished picture uses the graphics card if Blender can. Without one it can take a few minutes.
+
+The script lights the model, puts it on a plain backdrop and fits it in the picture, whatever its size. It deepens the file's colors and softens how sharp edges catch the light. The shapes stay exactly as exported.
+
+## Swinging parts in Godot
+
+```
+godot --path tools/godot -- C:/full/path/to/plates.glb
+```
+
+Drag a part to swing it, within its hinge's limits. Drag the background to look around, and scroll to zoom. To see another file, or a newer export, drop it on the window. Godot needs the full path, because `--path` changes the folder it looks in.
+
+This tries every hinge with a pretend mouse, without opening a window:
+
+```
+godot_console --headless --path tools/godot --script check.gd -- C:/full/path/to/plates.glb
+```
+
+`godot_console` is Godot for a terminal on Windows. Elsewhere it is just `godot`.
+
+## What is in the file
+
+It is ordinary glTF 2.0: in meters, with Y up, so x, y, z in the app is x, z, -y in the file.
+
+- **One node per part**, with the part's name. A part that turns sits under the part that holds it, and its origin is on the hinge, so turning the node about the hinge's axis swings the part. All other parts keep the document's origin.
+- **`extras` on a node** has `part`, the part's id. Go by this and not by the name, because names can repeat, and both programs change some of them.
+- **`extras.hinge`**, on the part that turns:
+
+  | Field | What it is |
+  | --- | --- |
+  | `id`, `name` | The joint's |
+  | `fixed`, `moving` | The ids of the two parts |
+  | `axis` | Which way the hinge points, in the file's own directions. Positive angles turn by the right-hand rule. |
+  | `min`, `max` | In degrees from where the part was built. Both are missing if it turns freely. |
+
+- **`extras.faces` on a mesh** lists the part's faces: their `names`, as in the app, and which triangles are theirs, by `start` and `count`.
+
+Blender shows `extras` as custom properties. Its importer turns the model Z up again, so an axis of x, y, z is x, -z, y there. Godot keeps `extras` as the metadata `extras`.
+
+If you add the file to a Godot project of your own, Godot's importer gives a meaning to some endings of a part's name, such as `-col`, `-colonly`, `-noimp`, `-rigid` and `-wheel`. A part called "Lid-noimp" is left out, for example. Rename such a part, or turn off "Use Name Suffixes" and "Use Node Type Suffixes" when importing. The viewer here isn't affected.
+
+Parts that aren't made yet are left out. The parts of every document in the file are included.
+
+**Can't be exported yet:** joints that make a loop, and a part that turns on two others, because a node can only sit under one other. The error names the joint.

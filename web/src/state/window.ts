@@ -1,6 +1,10 @@
 import { create } from "zustand";
 
-import { addVariable, deleteDocument, nameProblem, toSize, useFile, valueProblem } from "./file";
+import type { Variable } from "@/format";
+import { useServer } from "@/server/store";
+
+import { toSize, valueProblem } from "./edits";
+import { addVariable, deleteDocument, deleteVariable, nameProblem, openFile } from "./file";
 
 export type PanelName = "tools" | "model" | "variables";
 
@@ -15,6 +19,8 @@ interface WindowState {
   open: Record<PanelName, boolean>;
   searching: boolean;
   choosingDocument: boolean;
+  /** Which of the windows about files is showing. */
+  fileDialog: "open" | "new" | undefined;
   renamingId: string | undefined;
   draft: VariableDraft | undefined;
   /** Says what just happened, or why nothing did. */
@@ -29,6 +35,7 @@ const start: WindowState = {
   open: { tools: true, model: true, variables: false },
   searching: false,
   choosingDocument: false,
+  fileDialog: undefined,
   renamingId: undefined,
   draft: undefined,
   notice: "",
@@ -46,6 +53,13 @@ export const startingWindow = (width: number): WindowState => ({
 export const useWindow = create<WindowState>(() => startingWindow(window.innerWidth));
 const { getState: get, setState: set } = useWindow;
 
+/** What was being typed belongs to the file that was open. */
+useServer.subscribe((now, before) => {
+  if (now.name !== before.name && now.file !== before.file) {
+    set({ draft: undefined, renamingId: undefined });
+  }
+});
+
 export const say = (notice: string) => set({ notice });
 
 export const setPanel = (name: PanelName, open: boolean) =>
@@ -60,7 +74,7 @@ export function startRename(id: string) {
 }
 
 export function removeDocument(id: string) {
-  const name = useFile.getState().documents.find((document) => document.id === id)?.name;
+  const name = openFile()?.documents.find((document) => document.id === id)?.name;
   deleteDocument(id);
   say(`Deleted ${name}. Ctrl+Z brings it back.`);
 }
@@ -98,4 +112,10 @@ export function escape() {
   say("");
   if (hasDraft()) finishTool();
   else cancelTool();
+}
+
+export function removeVariable(variable: Variable) {
+  const count = deleteVariable(variable);
+  const uses = count === 1 ? "1 size still uses it" : `${count} sizes still use it`;
+  say(`Deleted ${variable.name}${count ? `, but ${uses}` : ""}. Ctrl+Z brings it back.`);
 }

@@ -1,0 +1,267 @@
+"""An exported `.glb` is read back: names, sizes, pivots, hinges and faces."""
+
+import json
+import struct
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+
+import everydaycad as ecad
+from everydaycad.api import Part
+from everydaycad.format_types import Size
+
+EXAMPLE = Path(__file__).parents[2] / "examples" / "two-plates.ecad.json"
+UP = (0, 0, 1)
+
+type Json = dict[str, Any]
+
+
+class Glb:
+    """A `.glb` file, read without any of our own code."""
+
+    def __init__(self, path: Path) -> None:
+        raw = path.read_bytes()
+        magic, version, size, length, kind = struct.unpack_from("<4sIII4s", raw)
+        assert (magic, version, size, kind) == (b"glTF", 2, len(raw), b"JSON")
+        self.json: Json = json.loads(raw[20 : 20 + length])
+        [size, kind] = struct.unpack_from("<I4s", raw, 20 + length)
+        self.data = raw[28 + length :]
+        assert (size, kind) == (len(self.data), b"BIN\0")
+        self.nodes: list[Json] = self.json["nodes"]
+        self.parts: dict[str, Json] = {n["extras"]["part"]: n for n in self.nodes}
+
+    def children(self, part: str) -> list[str]:
+        places = self.parts[part].get("children", [])
+        return [self.nodes[place]["extras"]["part"] for place in places]
+
+    @property
+    def roots(self) -> list[str]:
+        [scene] = self.json["scenes"]
+        return [self.nodes[place]["extras"]["part"] for place in scene["nodes"]]
+
+    def mesh(self, part: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """The part's points, normals and triangles, in the part's own space."""
+        [piece] = self.json["meshes"][self.parts[part]["mesh"]]["primitives"]
+        points = self._list(piece["attributes"]["POSITION"], np.float32, 3)
+        normals = self._list(piece["attributes"]["NORMAL"], np.float32, 3)
+        return (
+            points,
+            normals,
+            self._list(piece["indices"], np.uint32, 1).reshape(-1, 3),
+        )
+
+    def _list(self, index: int, kind: type, width: int) -> np.ndarray:
+        accessor = self.json["accessors"][index]
+        view = self.json["bufferViews"][accessor["bufferView"]]
+        count = accessor["count"] * width
+        assert view["byteLength"] == count * 4
+        return np.frombuffer(self.data, kind, count, view["byteOffset"]).reshape(
+            -1, width
+        )
+
+    def faces(self, part: str) -> list[Json]:
+        return self.json["meshes"][self.parts[part]["mesh"]]["extras"]["faces"]
+
+    def box(self, part: str) -> tuple[list[float], list[float]]:
+        """Its lowest and highest corner in mm, measured from its own origin."""
+        points = self.mesh(part)[0] * 1000
+        return points.min(axis=0).round(3).tolist(), points.max(axis=0).round(
+            3
+        ).tolist()
+
+
+def plates(*names: str) -> tuple[ecad.Model, list[Part]]:
+    """A row of small square plates, 20 mm apart."""
+    model = ecad.new("Plates")
+    parts: list[Part] = []
+    for i, name in enumerate(names):
+        part = model.add_part(name)
+        sketch = part.add_sketch(f"{name} outline")
+        sketch.rectangle(10, 10, at=(20 * i, 0))
+        part.extrude(sketch, 2)
+        parts.append(part)
+    return model, parts
+
+
+def hinge(
+    model: ecad.Model, fixed: Part, moving: Part, at: tuple[Size, Size, Size]
+) -> None:
+    model.add_revolute("Pin", fixed, moving, at=at, direction=UP)
+
+
+def test_the_example(tmp_path: Path):
+    model = ecad.open(EXAMPLE)
+    glb = Glb(model.export(tmp_path / "plates.glb"))
+
+    assert [node["name"] for node in glb.nodes] == ["Base", "Arm"]
+    assert glb.roots == ["base"]
+    assert glb.children("base") == ["arm"]
+
+    # CAD x, y, z is glTF x, z, -y. The hinge is at 50, 20, 4.
+    assert glb.parts["base"]["translation"] == [0, 0, 0]
+    assert glb.box("base") == ([0, 0, -40], [60, 4, 0])
+    assert glb.parts["arm"]["translation"] == [0.05, 0.004, -0.02]
+    assert glb.box("arm") == ([-10, 0, -50], [10, 4, 20])
+
+    assert "hinge" not in glb.parts["base"]["extras"]
+    assert glb.parts["arm"]["extras"]["hinge"] == {
+        "id": "pin",
+        "name": "Pin",
+        "fixed": "base",
+        "moving": "arm",
+        "axis": [0, 1, 0],
+        "min": -90,
+        "max": 90,
+    }
+
+
+def test_the_hinge_follows_its_formulas(tmp_path: Path):
+    model = ecad.open(EXAMPLE)
+    model.set_variable("length", 90)
+    model.set_variable("reach", 30)
+    limits = model.file.documents[0].joints[0].limits
+    assert limits
+    limits.max = "reach * 2"
+
+    glb = Glb(model.export(tmp_path / "plates.glb"))
+    assert glb.parts["arm"]["translation"] == [0.08, 0.004, -0.02]
+    assert glb.box("arm") == ([-10, 0, -50], [10, 4, 20])
+    assert glb.parts["arm"]["extras"]["hinge"]["max"] == 60
+
+
+def test_faces_keep_their_names_and_triangles(tmp_path: Path):
+    model = ecad.open(EXAMPLE)
+    glb = Glb(model.export(tmp_path / "plates.glb"))
+    for id, part in model.parts.items():
+        points, normals, triangles = glb.mesh(id)
+        a, b, c = (points[triangles[:, i]] for i in range(3))
+        flat = np.cross(b - a, c - a)
+        assert np.allclose(np.linalg.norm(normals, axis=1), 1, atol=1e-6)
+        assert (np.einsum("ij,ij->i", flat, normals[triangles[:, 0]]) > 0).all()
+
+        faces = glb.faces(id)
+        assert [face["names"] for face in faces] == [f.names for f in part.faces]
+        start = 0
+        for face, measured in zip(faces, part.faces, strict=True):
+            assert face["start"] == start
+            start += face["count"]
+            area = np.linalg.norm(flat[face["start"] : start], axis=1).sum() / 2 * 1e6
+            assert area == pytest.approx(measured.area, rel=2e-3)
+            if measured.kind == "plane":
+                x, y, z = measured.normal
+                assert np.allclose(normals[triangles[face["start"]]], (x, z, -y))
+        assert start == len(triangles)
+
+
+def test_a_round_face_is_smooth(tmp_path: Path):
+    glb = Glb(ecad.open(EXAMPLE).export(tmp_path / "plates.glb"))
+    points, normals, triangles = glb.mesh("arm")  # its origin is in the hole's middle
+    [wall] = [f for f in glb.faces("arm") if f["names"] == ["arm-hole/o1"]]
+    corners = triangles[wall["start"] : wall["start"] + wall["count"]].ravel()
+    inward = -points[corners][:, [0, 2]] / 0.003
+    assert np.allclose(normals[corners][:, [0, 2]], inward, atol=1e-5)
+
+
+def test_the_same_model_gives_the_same_file(tmp_path: Path):
+    model = ecad.open(EXAMPLE)
+    model.picture(tmp_path / "coarse.png")  # leaves a rougher mesh on the solids
+    after = model.export(tmp_path / "after.glb").read_bytes()
+    assert ecad.open(EXAMPLE).export(tmp_path / "a.glb").read_bytes() == after
+    assert model.export(tmp_path / "after.glb").read_bytes() == after
+
+
+def test_joints_in_a_row(tmp_path: Path):
+    model, [a, b, c, loose] = plates("A", "B", "C", "Loose")
+    hinge(model, b, c, (40, 5, 2))  # listed before the one that holds it
+    hinge(model, a, b, (20, 0, 0))
+    glb = Glb(model.export(tmp_path / "row.glb"))
+    assert glb.roots == ["a", "loose"]
+    assert glb.children("a") == ["b"]
+    assert glb.children("b") == ["c"]
+    assert glb.parts["b"]["translation"] == [0.02, 0, 0]
+    assert glb.parts["c"]["translation"] == [0.02, 0.002, -0.005]  # from b's hinge
+    assert glb.box("c") == ([0, -2, -5], [10, 0, 5])
+    assert glb.parts[loose.id]["translation"] == [0, 0, 0]
+    assert glb.box("loose") == ([60, 0, -10], [70, 2, 0])
+
+
+def test_a_hinge_without_limits_that_leans(tmp_path: Path):
+    model, [a, b] = plates("A", "B")
+    model.add_revolute("Pin", a, b, at=(0, 0, 0), direction=(0, -3, 4))
+    found = Glb(model.export(tmp_path / "lean.glb")).parts["b"]["extras"]["hinge"]
+    assert found["axis"] == pytest.approx([0, 0.8, 0.6])
+    assert "min" not in found
+    assert "max" not in found
+
+
+def test_odd_and_repeated_names(tmp_path: Path):
+    names = ["Lid 1.5/left: 100%", "Lid 1.5/left: 100%", 'Größe «ä» 蓋\n"x"', "%"]
+    model, _ = plates(*names)
+    glb = Glb(model.export(tmp_path / "odd.glb"))
+    assert [node["name"] for node in glb.nodes] == names
+    assert list(glb.parts) == list(model.parts)
+    assert len(glb.parts) == 4
+
+
+def test_a_part_that_is_still_empty_is_left_out(tmp_path: Path):
+    model, [a] = plates("A")
+    empty = model.add_part("Empty")
+    assert list(Glb(model.export(tmp_path / "a.glb")).parts) == ["a"]
+
+    hinge(model, a, empty, (0, 0, 0))
+    with pytest.raises(ecad.BuildError, match='Nothing makes part "empty" yet'):
+        model.export(tmp_path / "b.glb")
+    assert not (tmp_path / "b.glb").exists()
+
+
+def test_joints_that_cannot_be_exported(tmp_path: Path):
+    model, [a, b, c] = plates("A", "B", "C")
+    hinge(model, a, b, (0, 0, 0))
+    hinge(model, b, c, (0, 0, 0))
+    hinge(model, c, a, (0, 0, 0))
+    with pytest.raises(ecad.BuildError, match="pin-3: This closes a loop"):
+        model.export(tmp_path / "loop.glb")
+
+    model, [a, b, c] = plates("A", "B", "C")
+    hinge(model, a, c, (0, 0, 0))
+    hinge(model, b, c, (0, 0, 0))
+    with pytest.raises(ecad.BuildError, match="turn its direction round"):
+        model.export(tmp_path / "two.glb")
+
+
+def test_a_broken_model_is_not_exported(tmp_path: Path):
+    path = tmp_path / "plates.glb"
+    with pytest.raises(ValueError, match="nothing to export"):
+        ecad.new("Empty").export(path)
+    model = ecad.open(EXAMPLE)
+    with pytest.raises(ValueError, match=r"end in \.glb"):
+        model.export(tmp_path / "plates.stl")
+
+    model.file.documents[0].joints[0].at = ("lenght", 0, 0)
+    with pytest.raises(ecad.BuildError, match="lenght"):
+        model.export(path)
+    model = ecad.open(EXAMPLE)
+    model.set_variable("pin", 200)  # the hole is bigger than the part
+    with pytest.raises(ecad.BuildError, match="base-hole"):
+        model.export(path)
+    assert not path.exists()
+
+
+def test_a_failed_export_keeps_the_old_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    model = ecad.open(EXAMPLE)
+    path = model.export(tmp_path / "plates.glb")
+    before = path.read_bytes()
+
+    def full(_: int) -> None:
+        raise OSError("The disk is full.")
+
+    monkeypatch.setattr("os.fsync", full)
+    model.set_variable("length", 90)
+    with pytest.raises(OSError, match="full"):
+        model.export(path)
+    assert path.read_bytes() == before
+    assert list(tmp_path.iterdir()) == [path]

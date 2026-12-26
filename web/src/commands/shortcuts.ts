@@ -1,3 +1,5 @@
+import { flushSync } from "react-dom";
+
 import { select } from "@/model/selection";
 import { escape, finishTool, say, useWindow } from "@/state/window";
 
@@ -41,6 +43,17 @@ export function onClick(event: MouseEvent) {
   if (event.detail > 0) button?.blur();
 }
 
+/** Keeps what is typed in the current field, as leaving it would, and goes on typing there. */
+export function finishField() {
+  const field = document.activeElement;
+  if (!(field instanceof HTMLInputElement)) return;
+  flushSync(() => field.blur());
+  field.focus();
+}
+
+/** Whether a field holds text that can't be used, and so isn't in the file. */
+export const hasUnusableText = () => Boolean(document.querySelector("input[aria-invalid=true]"));
+
 /** A message lasts until the next thing you do. */
 export const onAction = () => say("");
 
@@ -66,5 +79,6 @@ export function onKeyDown(event: KeyboardEvent) {
   // Space presses the button that has the focus.
   if (key === "Space" && isOnButton) return;
   event.preventDefault();
+  if (command.id === "save") finishField();
   runCommand(command);
 }

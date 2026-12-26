@@ -3,10 +3,10 @@ import { create } from "zustand";
 import type { Thing } from "@/server/messages";
 import type { Solid } from "@/server/shapes";
 import { useServer } from "@/server/store";
-import { useFile } from "@/state/file";
+import { currentDocument, useFile } from "@/state/file";
 
 import { fits } from "./fits";
-import { openDocument, shownParts } from "./open";
+import { shownParts } from "./open";
 
 /** Something you can select. Its name is the engine's, or the id of a step. */
 export type Picked = Thing | { kind: "step"; part: string; name: string };
@@ -59,7 +59,7 @@ function refresh() {
   const { selected, hovered } = get();
   if (!selected.length && !hovered) return;
   const solids = new Map(shownParts().map(({ solid }) => [solid.id, solid]));
-  const steps = new Set(openDocument()?.steps.map(({ id }) => id));
+  const steps = new Set(currentDocument()?.steps.map(({ id }) => id));
   const keep = (thing: Picked) =>
     thing.kind === "step"
       ? steps.has(thing.name)

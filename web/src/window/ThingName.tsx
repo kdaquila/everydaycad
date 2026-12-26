@@ -1,10 +1,10 @@
 import { describe } from "@/model/names";
-import { useOpenDocument } from "@/model/open";
+import { useCurrentDocument } from "@/state/file";
 import type { Picked } from "@/model/selection";
 
 /** Such as "Top of Base", with the engine's name, as that is what scripts and agents call it. */
 export function ThingName({ thing }: { thing: Picked }) {
-  const document = useOpenDocument();
+  const document = useCurrentDocument();
   const isNamed = thing.kind !== "part" && thing.kind !== "step";
   return (
     <>

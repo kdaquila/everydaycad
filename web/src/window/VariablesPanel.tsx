@@ -6,16 +6,10 @@ import { commandOf, runCommand } from "@/commands/commands";
 import type { Variable } from "@/format";
 import { EmptyState } from "@/pieces/EmptyState";
 import { Icon } from "@/pieces/Icon";
-import {
-  changeVariable,
-  deleteVariable,
-  nameProblem,
-  rowKey,
-  toSize,
-  useFile,
-  valueProblem,
-} from "@/state/file";
-import { say } from "@/state/window";
+import { useServer } from "@/server/store";
+import { toSize, valueProblem } from "@/state/edits";
+import { changeVariable, nameProblem, rowKey, useVariables } from "@/state/file";
+import { removeVariable } from "@/state/window";
 
 /** Keeps what is typed when you leave it. If that can't be used, it stays there and says why. */
 function Cell({
@@ -83,21 +77,22 @@ function Cell({
   );
 }
 
-function VariableRow({ variable: { name, value, note } }: { variable: Variable }) {
+function VariableRow({ variable }: { variable: Variable }) {
+  const { name, value, note } = variable;
   const isNumber = typeof value === "number";
   return (
     <tr>
       <Cell
         label="Name"
         value={name}
-        check={(typed) => nameProblem(typed, name)}
-        onKeep={(typed) => changeVariable(name, { name: typed })}
+        check={(typed) => nameProblem(typed, variable)}
+        onKeep={(typed) => changeVariable(variable, { name: typed })}
       />
       <Cell
         label={`Value of ${name}`}
         value={String(value)}
         check={valueProblem}
-        onKeep={(typed) => changeVariable(name, { value: toSize(typed) })}
+        onKeep={(typed) => changeVariable(variable, { value: toSize(typed) })}
       />
       <td className={cn("border-t border-raised px-2", !isNumber && "text-muted")}>
         {isNumber ? `${value} mm` : "Formulas aren't worked out yet"}
@@ -106,17 +101,10 @@ function VariableRow({ variable: { name, value, note } }: { variable: Variable }
         label={`Note for ${name}`}
         value={note ?? ""}
         placeholder="Add a note"
-        onKeep={(typed) => changeVariable(name, { note: typed })}
+        onKeep={(typed) => changeVariable(variable, { note: typed })}
       />
       <td className="w-control border-t border-raised">
-        <Button
-          size="icon"
-          aria-label={`Delete ${name}`}
-          onClick={() => {
-            deleteVariable(name);
-            say(`Deleted ${name}. Ctrl+Z brings it back.`);
-          }}
-        >
+        <Button size="icon" aria-label={`Delete ${name}`} onClick={() => removeVariable(variable)}>
           <Icon name="close" />
         </Button>
       </td>
@@ -126,7 +114,9 @@ function VariableRow({ variable: { name, value, note } }: { variable: Variable }
 
 /** The sizes that have a name. They are shared by every document in the file. */
 export function VariablesPanel() {
-  const variables = useFile((file) => file.variables);
+  const variables = useVariables();
+  const isOpen = useServer(({ file }) => file !== null);
+  if (!isOpen) return <EmptyState title="No file open">Open one to see its variables.</EmptyState>;
   return (
     <div className="px-2.5 pb-3">
       {variables.length ? (
