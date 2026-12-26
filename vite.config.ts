@@ -1,10 +1,10 @@
 import { defineConfig } from "vite-plus";
 
-const ignorePatterns = ["docs/mockup/**", "engine/**", "experiments/**"];
+const ignorePatterns = [".claude/**", "docs/mockup/**", "engine/**", "experiments/**"];
 const engine = "uv run --no-sync --directory engine";
 
 export default defineConfig({
-  fmt: { ignorePatterns: [...ignorePatterns, "**/*.md"] },
+  fmt: { ignorePatterns: [...ignorePatterns, "**/*.md", "**/*.ecad.json", "web/src/format.ts"] },
   lint: {
     ignorePatterns,
     plugins: ["eslint", "typescript", "unicorn", "oxc", "react", "jsx-a11y", "import", "vitest"],
@@ -24,6 +24,8 @@ export default defineConfig({
       "check:all": {
         command: "node --version",
         dependsOn: [
+          "types:python",
+          "types:typescript",
           "web:check",
           "web:test",
           "web:build",
@@ -33,6 +35,13 @@ export default defineConfig({
           "engine:test",
         ],
       },
+      // These two fail when the types no longer match the schema. `npm run generate` fixes that.
+      "types:python": {
+        command: `${engine} datamodel-codegen --check`,
+        dependsOn: ["engine:install"],
+      },
+      "types:typescript":
+        "json2ts schema/ecad.schema.json node_modules/.tmp/format.ts && git diff --no-index --exit-code web/src/format.ts node_modules/.tmp/format.ts",
       "web:check": "vp check --continue-on-error --deny-warnings",
       "web:test": { command: "vp test run", cwd: "web" },
       "web:build": { command: "vp build", cwd: "web" },

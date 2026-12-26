@@ -4,10 +4,10 @@ version = "0.0.0"
 description = "The EverydayCAD engine and Python API"
 license = "MIT"
 requires-python = "==3.13.*"
-dependencies = ["build123d==0.15.0", "planegcs==0.9.6"]
+dependencies = ["build123d==0.15.0", "planegcs==0.9.6", "pydantic==2.14.4"]
 
 [dependency-groups]
-dev = ["pyrefly", "pytest", "ruff"]
+dev = ["datamodel-code-generator", "jsonschema", "types-jsonschema", "pyrefly", "pytest", "ruff"]
 
 [build-system]
 requires = ["uv_build>=0.13.9,<0.14"]
@@ -18,6 +18,28 @@ required-version = ">=0.13.9"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/everydaycad/format_types.py" = ["E501"] # generated, with the schema's long descriptions
+
+# Makes format_types.py from the schema. `npm run generate` runs it.
+[tool.datamodel-codegen]
+input = "../schema/ecad.schema.json"
+output = "src/everydaycad/format_types.py"
+input-file-type = "jsonschema"
+output-model-type = "pydantic_v2.BaseModel"
+target-python-version = "3.13"
+formatters = ["ruff-check", "ruff-format"]
+disable-future-imports = true
+disable-timestamp = true
+enum-field-as-literal = "all"
+extra-fields = "forbid"
+strict-nullable = true
+use-annotated = true
+use-field-description = true
+use-schema-description = true
+use-tuple-for-fixed-length-arrays = true
+use-type-alias = true
 
 [tool.pyrefly]
 preset = "strict"
