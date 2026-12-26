@@ -1,0 +1,109 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter/wght.css";
+
+/*
+ * The whole look of the app. Tailwind's own colors, type sizes, corners and shadows are switched
+ * off, so a class only works if it is one of these. docs/interface.md says when to use which.
+ */
+@theme static {
+  --color-*: initial;
+  --text-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+
+  /* Surfaces, from the window's edges inward. */
+  --color-bar: #17191a;
+  --color-tabs: #202325;
+  --color-surface: #282b2e;
+  --color-well: #1f2123;
+  --color-input: #1a1c1e;
+  --color-raised: #33373b;
+  --color-float: #24272a;
+  --color-view: #3b4045;
+  --color-tip: #e6edf5;
+
+  --color-gap: #141516;
+  --color-border: #45494d;
+  --color-focus: #7db4ff;
+
+  --color-text: #eceeef;
+  --color-muted: #a9afb4;
+  --color-unavailable: #7d8388;
+  --color-link: #8fc0ff;
+  --color-on-accent: #ffffff;
+  --color-on-tip: #16202b;
+  --color-on-tip-muted: #4b5968;
+  --color-on-tip-warning: #9a3d00;
+
+  --color-accent: #2f7de1;
+  --color-selected: #ff9142;
+  --color-selected-row: #4a3524;
+  --color-ok: #2f9e57;
+  --color-warning: #e0a03a;
+  --color-error: #d9534f;
+  --color-error-text: #ff9d97;
+  --color-icon-fill: #6fb0ff;
+  --color-icon-line: #a9d0ff;
+
+  /* What a line in a sketch can do: nothing, still move, or moving right now. */
+  --color-held: #ffffff;
+  --color-loose: #5cb0ff;
+  --color-moving: #58d68d;
+
+  --color-axis-x: #f0616d;
+  --color-axis-y: #7cc04b;
+  --color-axis-z: #5a9cf8;
+  --color-grid: #4b5258;
+  --color-grid-strong: #6a737b;
+  --color-plane: #ffa05c;
+  --color-plane-edge: #ffc18f;
+  --color-cube: #d3d7dc;
+  --color-cube-edge: #3a4046;
+  --color-cube-text: #1b2025;
+  --color-cube-hover: #5ca6ff;
+
+  /* Text: small for labels and hints, base for everything else, large for search. */
+  --text-small: 13px;
+  --text-small--line-height: 1.35;
+  --text-base: 14px;
+  --text-base--line-height: 1.4;
+  --text-large: 16px;
+  --text-large--line-height: 1.4;
+
+  /* Heights: controls, menu rows and list rows; then tools, tabs and title bars. */
+  --spacing: 4px;
+  --spacing-control: 32px;
+  --spacing-tool: 36px;
+  --spacing-icon: 20px;
+
+  /* Corners: controls, then anything that floats. */
+  --radius-control: 6px;
+  --radius-float: 8px;
+
+  --shadow-float: 0 10px 34px #000a, 0 0 0 1px #0008;
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply overflow-hidden bg-gap font-sans text-base text-text select-none;
+  }
+  input {
+    @apply select-text;
+  }
+  button {
+    @apply cursor-pointer;
+  }
+  :focus-visible {
+    @apply outline-2 -outline-offset-2 outline-focus;
+  }
+}

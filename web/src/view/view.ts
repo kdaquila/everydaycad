@@ -1,0 +1,94 @@
+import { Box3, Vector3 } from "three";
+import { create } from "zustand";
+
+import { between, fit, HOME, isSquare, lookFrom, opposite, type Pose, turn, zoom } from "./orbit";
+
+/** The camera is part of the window, not the file, so moving it can't be undone or saved. */
+interface View {
+  pose: Pose;
+  /** Parallel lines stay parallel, because someone asked for it. */
+  orthographic: boolean;
+  /** The same, but only until the view turns away from the side it faces. */
+  facing: boolean;
+  aspect: number;
+}
+
+export const useView = create<View>(() => ({
+  pose: HOME,
+  orthographic: false,
+  facing: false,
+  aspect: 1,
+}));
+const { getState: get, setState: set } = useView;
+
+export const isOrthographic = (view: View) => view.orthographic || view.facing;
+
+/** How far the origin planes reach, in millimeters. */
+export const PLANE_SIZE = 50;
+const originBox = new Box3(new Vector3(), new Vector3(PLANE_SIZE, PLANE_SIZE, PLANE_SIZE));
+
+const FLIGHT_MS = 300;
+/** The move that is under way, and where it ends. */
+let flight: Pick<View, "pose" | "facing"> | undefined;
+let frame = 0;
+
+function stop() {
+  cancelAnimationFrame(frame);
+  flight = undefined;
+}
+
+/** Where the view is heading, so that quick key presses add up. */
+const heading = () => flight ?? get();
+const isTurned = (from: Pose, to: Pose) => from.yaw !== to.yaw || from.pitch !== to.pitch;
+
+/** Moves with the mouse, at once. */
+export function moveTo(pose: Pose) {
+  const turned = isTurned(get().pose, pose);
+  stop();
+  set(turned ? { pose, facing: false } : { pose });
+}
+
+export function flyTo(pose: Pose) {
+  const from = get().pose;
+  // Only turning decides this, so zooming keeps the perspective that was chosen.
+  const facing = isTurned(heading().pose, pose) ? isSquare(pose) : heading().facing;
+  stop();
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    set({ pose, facing });
+    return;
+  }
+  flight = { pose, facing };
+  if (!facing) set({ facing });
+  const start = performance.now();
+  const step = (now: number) => {
+    const time = Math.min(Math.max((now - start) / FLIGHT_MS, 0), 1);
+    if (time === 1 && flight) {
+      set(flight);
+      stop();
+      return;
+    }
+    set({ pose: between(from, pose, 1 - (1 - time) ** 3) });
+    frame = requestAnimationFrame(step);
+  };
+  frame = requestAnimationFrame(step);
+}
+
+/** Zooms with the wheel. During a turn it changes where the turn ends, instead of stopping it. */
+export function zoomAt(factor: number, pointer: { right: number; up: number }) {
+  const pose = zoom(heading().pose, factor, pointer);
+  if (flight) flyTo(pose);
+  else moveTo(pose);
+}
+
+export const goHome = () => flyTo(HOME);
+export const face = (x: number, y: number, z: number) => flyTo(lookFrom(heading().pose, x, y, z));
+export const turnBy = (yaw: number, pitch: number) => flyTo(turn(heading().pose, yaw, pitch));
+export const turnAround = () => flyTo(opposite(heading().pose));
+export const zoomBy = (factor: number) => flyTo(zoom(heading().pose, factor));
+export const zoomToFit = () => flyTo(fit(heading().pose, originBox, get().aspect));
+
+export function switchProjection() {
+  const wasOrthographic = isOrthographic(get());
+  if (flight) flight.facing = false;
+  set({ orthographic: !wasOrthographic, facing: false });
+}

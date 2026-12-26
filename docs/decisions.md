@@ -14,6 +14,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 
 - A local app, started from a terminal, that opens in the browser. No Electron or Tauri.
 - React, Vite and TypeScript for the page. A Python engine behind a local server: build123d (on Open CASCADE) for solids and `planegcs` for checking constraints.
+- The page uses three.js through React Three Fiber, Zustand for state, Tailwind CSS for styling, and shadcn/ui (on Base UI) for its controls. [Interface](interface.md) says how to use them.
 - Checked with Vite+ (Vitest, Oxlint, Oxfmt) for the page, and Ruff, Pyrefly and pytest for the engine.
 - Installed and started through npm. uv fetches Python and the engine.
 - The Python API is the engine itself, and can do everything the app can. A thin version comes early and is used to test every later piece. No MCP server.
@@ -38,6 +39,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - One file open at a time, holding one or more documents. No tabs, and no links between files.
 - Documents in a file can use each other's parts. Importing another file copies it in as a new document.
 - Documents are listed in a searchable dropdown, with rename, duplicate and delete.
+- The app saves by itself after each change. Undo is the safety net.
 
 ## Window
 

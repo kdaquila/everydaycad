@@ -1,0 +1,15 @@
+@import "../theme.css";
+
+/* Lets the page show a piece as if it were hovered or focused: <div data-show="hover">. */
+@custom-variant hover {
+  &:hover {
+    @slot;
+  }
+  [data-show="hover"] & {
+    @slot;
+  }
+}
+
+[data-show="focus"] :is(button, input) {
+  @apply outline-2 -outline-offset-2 outline-focus;
+}

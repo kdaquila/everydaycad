@@ -1,0 +1,420 @@
+import type { IconName } from "@/pieces/Icon";
+import {
+  canRedo,
+  canUndo,
+  duplicateDocument,
+  newDocument,
+  redo,
+  undo,
+  useFile,
+  whyNotDeleteDocument,
+} from "@/state/file";
+import {
+  removeDocument,
+  resetPanels,
+  say,
+  startRename,
+  startVariable,
+  useWindow,
+} from "@/state/window";
+import {
+  face,
+  goHome,
+  isOrthographic,
+  switchProjection,
+  turnAround,
+  turnBy,
+  useView,
+  zoomBy,
+  zoomToFit,
+} from "@/view/view";
+
+export const MENUS = ["File", "Edit", "Create", "Modify", "Assemble", "View"] as const;
+
+export interface Command {
+  id: string;
+  name: string;
+  menu: (typeof MENUS)[number];
+  icon: IconName;
+  /** Names as `keyOf` gives them. The first one is shown. */
+  keys?: string[];
+  /** What it does, for tools whose name doesn't say it all. */
+  help?: string;
+  /** Draws a line above it in its menu. */
+  startsGroup?: boolean;
+  /** For things that are switched on and off. */
+  isOn?: () => boolean;
+  /** Why it can't be used right now, or nothing when it can. */
+  whyNot?: () => string | undefined;
+  run: () => void;
+}
+
+/** A tool that is planned but not built yet. */
+const later = <const Id extends string>(
+  command: Omit<Command, "id" | "run" | "whyNot"> & { id: Id },
+): Command & { id: Id } => ({
+  ...command,
+  whyNot: () => `${command.name.replace("…", "")} isn't built yet.`,
+  run: () => {},
+});
+
+const currentId = () => useFile.getState().currentId;
+const STEP = Math.PI / 12;
+
+const list = [
+  { id: "newDocument", name: "New document", menu: "File", icon: "file", run: newDocument },
+  {
+    id: "renameDocument",
+    name: "Rename document",
+    menu: "File",
+    icon: "rename",
+    run: () => startRename(currentId()),
+  },
+  {
+    id: "duplicateDocument",
+    name: "Duplicate document",
+    menu: "File",
+    icon: "copy",
+    run: () => duplicateDocument(currentId()),
+  },
+  {
+    id: "deleteDocument",
+    name: "Delete document",
+    menu: "File",
+    icon: "delete",
+    whyNot: whyNotDeleteDocument,
+    run: () => removeDocument(currentId()),
+  },
+  later({ id: "open", name: "Open file…", menu: "File", icon: "file", startsGroup: true }),
+  {
+    id: "save",
+    name: "Save",
+    menu: "File",
+    icon: "save",
+    keys: ["Ctrl+S"],
+    whyNot: () => "Saving isn't built yet. It will happen by itself after each change.",
+    run: () => {},
+  },
+  later({ id: "import", name: "Import…", menu: "File", icon: "part", startsGroup: true }),
+  later({ id: "export", name: "Export…", menu: "File", icon: "file" }),
+
+  {
+    id: "undo",
+    name: "Undo",
+    menu: "Edit",
+    icon: "undo",
+    keys: ["Ctrl+Z"],
+    whyNot: () => (canUndo() ? undefined : "There's nothing to undo."),
+    run: undo,
+  },
+  {
+    id: "redo",
+    name: "Redo",
+    menu: "Edit",
+    icon: "redo",
+    keys: ["Ctrl+Y", "Ctrl+Shift+Z"],
+    whyNot: () => (canRedo() ? undefined : "There's nothing to redo."),
+    run: redo,
+  },
+  later({ id: "delete", name: "Delete", menu: "Edit", icon: "delete", keys: ["Delete"] }),
+  {
+    id: "search",
+    name: "Search actions",
+    menu: "Edit",
+    icon: "search",
+    keys: ["Space"],
+    startsGroup: true,
+    run: () => useWindow.setState({ searching: true }),
+  },
+
+  later({
+    id: "sketch",
+    name: "New sketch",
+    menu: "Create",
+    icon: "sketch",
+    keys: ["S"],
+    help: "Starts a 2D drawing on a plane or a flat face.",
+  }),
+  later({
+    id: "pen",
+    name: "Pen",
+    menu: "Create",
+    icon: "rename",
+    keys: ["P"],
+    help: "Draws lines and curves. Click for a corner, or click and drag for a curve.",
+  }),
+  later({
+    id: "rectangle",
+    name: "Rectangle",
+    menu: "Create",
+    icon: "rectangle",
+    keys: ["R"],
+    help: "Draws a rectangle from two opposite corners.",
+  }),
+  later({
+    id: "circle",
+    name: "Circle",
+    menu: "Create",
+    icon: "circle",
+    keys: ["C"],
+    help: "Draws a circle from its center.",
+  }),
+  later({ id: "arc", name: "Arc", menu: "Create", icon: "arc" }),
+  later({
+    id: "extrude",
+    name: "Extrude",
+    menu: "Create",
+    icon: "extrude",
+    keys: ["E"],
+    help: "Pushes a sketch out into a solid, or into one to cut it.",
+    startsGroup: true,
+  }),
+  later({ id: "revolve", name: "Revolve", menu: "Create", icon: "revolve" }),
+  later({ id: "sweep", name: "Sweep", menu: "Create", icon: "sweep" }),
+  later({ id: "loft", name: "Loft", menu: "Create", icon: "loft" }),
+
+  later({
+    id: "hole",
+    name: "Hole",
+    menu: "Modify",
+    icon: "hole",
+    help: "Makes a hole, with its threads if you want them.",
+  }),
+  later({
+    id: "fillet",
+    name: "Fillet",
+    menu: "Modify",
+    icon: "fillet",
+    keys: ["F"],
+    help: "Rounds sharp edges.",
+  }),
+  later({ id: "chamfer", name: "Chamfer", menu: "Modify", icon: "chamfer" }),
+  later({ id: "shell", name: "Shell", menu: "Modify", icon: "shell" }),
+  later({ id: "pattern", name: "Pattern", menu: "Modify", icon: "pattern", startsGroup: true }),
+  later({ id: "mirror", name: "Mirror", menu: "Modify", icon: "mirror" }),
+  later({
+    id: "dimension",
+    name: "Dimension",
+    menu: "Modify",
+    icon: "dimension",
+    keys: ["D"],
+    help: "Sets a length, distance, radius or angle, depending on what you click.",
+    startsGroup: true,
+  }),
+  later({
+    id: "coincident",
+    name: "Coincident",
+    menu: "Modify",
+    icon: "coincident",
+    help: "Keeps a point on another point, a line or a middle.",
+  }),
+  later({
+    id: "level",
+    name: "Horizontal / Vertical",
+    menu: "Modify",
+    icon: "level",
+    help: "Keeps two points level, or one straight above the other.",
+  }),
+  {
+    id: "newVariable",
+    name: "New variable",
+    menu: "Modify",
+    icon: "dimension",
+    help: "Gives a size a name you can use anywhere in the file.",
+    startsGroup: true,
+    isOn: () => Boolean(useWindow.getState().draft),
+    run: startVariable,
+  },
+
+  later({
+    id: "joint",
+    name: "Joint",
+    menu: "Assemble",
+    icon: "joint",
+    help: "Connects two parts and says how they may move.",
+  }),
+  later({ id: "insertPart", name: "Insert part…", menu: "Assemble", icon: "part" }),
+
+  {
+    id: "front",
+    name: "Front",
+    menu: "View",
+    icon: "part",
+    keys: ["1"],
+    run: () => face(0, -1, 0),
+  },
+  { id: "right", name: "Right", menu: "View", icon: "part", keys: ["3"], run: () => face(1, 0, 0) },
+  { id: "top", name: "Top", menu: "View", icon: "part", keys: ["7"], run: () => face(0, 0, 1) },
+  {
+    id: "back",
+    name: "Back",
+    menu: "View",
+    icon: "part",
+    keys: ["Ctrl+1"],
+    run: () => face(0, 1, 0),
+  },
+  {
+    id: "left",
+    name: "Left",
+    menu: "View",
+    icon: "part",
+    keys: ["Ctrl+3"],
+    run: () => face(-1, 0, 0),
+  },
+  {
+    id: "bottom",
+    name: "Bottom",
+    menu: "View",
+    icon: "part",
+    keys: ["Ctrl+7"],
+    run: () => face(0, 0, -1),
+  },
+  {
+    id: "opposite",
+    name: "Opposite side",
+    menu: "View",
+    icon: "mirror",
+    keys: ["9"],
+    run: turnAround,
+  },
+  {
+    id: "turnLeft",
+    name: "Turn left",
+    menu: "View",
+    icon: "left",
+    keys: ["4"],
+    startsGroup: true,
+    run: () => turnBy(-STEP, 0),
+  },
+  {
+    id: "turnRight",
+    name: "Turn right",
+    menu: "View",
+    icon: "right",
+    keys: ["6"],
+    run: () => turnBy(STEP, 0),
+  },
+  {
+    id: "turnUp",
+    name: "Turn up",
+    menu: "View",
+    icon: "up",
+    keys: ["8"],
+    run: () => turnBy(0, STEP),
+  },
+  {
+    id: "turnDown",
+    name: "Turn down",
+    menu: "View",
+    icon: "down",
+    keys: ["2"],
+    run: () => turnBy(0, -STEP),
+  },
+  {
+    id: "zoomIn",
+    name: "Zoom in",
+    menu: "View",
+    icon: "plus",
+    keys: ["+", "="],
+    startsGroup: true,
+    run: () => zoomBy(0.8),
+  },
+  {
+    id: "zoomOut",
+    name: "Zoom out",
+    menu: "View",
+    icon: "minus",
+    keys: ["-"],
+    run: () => zoomBy(1.25),
+  },
+  {
+    id: "zoomToFit",
+    name: "Zoom to fit",
+    menu: "View",
+    icon: "part",
+    keys: ["Home"],
+    run: zoomToFit,
+  },
+  later({
+    id: "zoomToSelection",
+    name: "Zoom to selection",
+    menu: "View",
+    icon: "corner",
+    keys: ["."],
+  }),
+  { id: "home", name: "Reset view", menu: "View", icon: "home", keys: ["H"], run: goHome },
+  {
+    id: "orthographic",
+    name: "Orthographic",
+    menu: "View",
+    icon: "orthographic",
+    keys: ["5"],
+    help: "Parallel lines stay parallel. Off, things shrink with distance.",
+    startsGroup: true,
+    isOn: () => isOrthographic(useView.getState()),
+    run: switchProjection,
+  },
+  {
+    id: "showGrid",
+    name: "Grid",
+    menu: "View",
+    icon: "grid",
+    help: "Shows the grid on the ground.",
+    isOn: () => useWindow.getState().showGrid,
+    run: () => useWindow.setState(({ showGrid }) => ({ showGrid: !showGrid })),
+  },
+  {
+    id: "showOrigin",
+    name: "Origin",
+    menu: "View",
+    icon: "origin",
+    help: "Shows the origin, its axes and the XY, XZ and YZ planes.",
+    isOn: () => useWindow.getState().showOrigin,
+    run: () => useWindow.setState(({ showOrigin }) => ({ showOrigin: !showOrigin })),
+  },
+  later({
+    id: "xray",
+    name: "X-ray",
+    menu: "View",
+    icon: "xray",
+    keys: ["Alt+Z"],
+    startsGroup: true,
+  }),
+  later({ id: "wireframe", name: "Wireframe", menu: "View", icon: "wireframe" }),
+  later({ id: "shaded", name: "Shaded", menu: "View", icon: "shaded" }),
+  later({ id: "edges", name: "Shaded with edges", menu: "View", icon: "edges" }),
+  later({ id: "materials", name: "Material preview", menu: "View", icon: "materials" }),
+  {
+    id: "modelLayout",
+    name: "Model layout",
+    menu: "View",
+    icon: "part",
+    help: "Opens and folds the panels the way they were at the start.",
+    startsGroup: true,
+    run: resetPanels,
+  },
+  later({
+    id: "saveLayout",
+    name: "Save layout",
+    menu: "View",
+    icon: "plus",
+    help: "Keeps this arrangement of panels as a layout of your own.",
+  }),
+] as const satisfies Command[];
+
+export type CommandId = (typeof list)[number]["id"];
+
+/** Every action in the app. Menus, toolbars, search and shortcuts all read from this list. */
+export const commands: readonly Command[] = list;
+
+export function commandOf(id: CommandId): Command {
+  const command = commands.find((each) => each.id === id);
+  if (!command) throw new Error(`There is no command called ${id}.`);
+  return command;
+}
+
+export function runCommand(command: Command) {
+  const reason = command.whyNot?.();
+  say(reason ?? "");
+  if (!reason) command.run();
+}
