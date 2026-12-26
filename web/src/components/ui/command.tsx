@@ -10,7 +10,11 @@ export function CommandDialog({
     <Dialog.Root {...props}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-40" />
-        <Dialog.Popup className="fixed top-1/6 left-1/2 z-50 w-115 max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-float bg-float p-2 shadow-float outline-none">
+        <Dialog.Popup
+          // The view gets the keyboard back, not the menu's button that opened this.
+          finalFocus={false}
+          className="fixed top-1/6 left-1/2 z-50 w-115 max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-float bg-float p-2 shadow-float outline-none"
+        >
           <Dialog.Title className="sr-only">{title}</Dialog.Title>
           {children}
         </Dialog.Popup>

@@ -1,12 +1,15 @@
 import type { IconName } from "@/pieces/Icon";
+import { useServer } from "@/server/store";
 import {
   canRedo,
   canUndo,
+  currentDocument,
   duplicateDocument,
   newDocument,
   redo,
   undo,
-  useFile,
+  whyNoDocument,
+  whyNoFile,
   whyNotDeleteDocument,
 } from "@/state/file";
 import {
@@ -58,16 +61,33 @@ const later = <const Id extends string>(
   run: () => {},
 });
 
-const currentId = () => useFile.getState().currentId;
+const currentId = () => currentDocument()?.id ?? "";
 const STEP = Math.PI / 12;
 
+/** Only useful after something went wrong. */
+function whyNotSave() {
+  const { saved, connection } = useServer.getState();
+  if (whyNoFile()) return whyNoFile();
+  if (saved) return "Everything is saved. That happens by itself after each change.";
+  if (connection !== "connected") return "There's no connection. It saves once that is back.";
+  return undefined;
+}
+
 const list = [
-  { id: "newDocument", name: "New document", menu: "File", icon: "file", run: newDocument },
+  {
+    id: "newDocument",
+    name: "New document",
+    menu: "File",
+    icon: "file",
+    whyNot: whyNoFile,
+    run: newDocument,
+  },
   {
     id: "renameDocument",
     name: "Rename document",
     menu: "File",
     icon: "rename",
+    whyNot: whyNoDocument,
     run: () => startRename(currentId()),
   },
   {
@@ -75,6 +95,7 @@ const list = [
     name: "Duplicate document",
     menu: "File",
     icon: "copy",
+    whyNot: whyNoDocument,
     run: () => duplicateDocument(currentId()),
   },
   {
@@ -85,15 +106,32 @@ const list = [
     whyNot: whyNotDeleteDocument,
     run: () => removeDocument(currentId()),
   },
-  later({ id: "open", name: "Open file…", menu: "File", icon: "file", startsGroup: true }),
+  {
+    id: "newFile",
+    name: "New file…",
+    menu: "File",
+    icon: "plus",
+    startsGroup: true,
+    run: () => useWindow.setState({ fileDialog: "new" }),
+  },
+  {
+    id: "open",
+    name: "Open file…",
+    menu: "File",
+    icon: "file",
+    run: () => useWindow.setState({ fileDialog: "open" }),
+  },
   {
     id: "save",
     name: "Save",
     menu: "File",
     icon: "save",
     keys: ["Ctrl+S"],
-    whyNot: () => "Saving isn't built yet. It will happen by itself after each change.",
-    run: () => {},
+    whyNot: whyNotSave,
+    run: () => {
+      const { file, change } = useServer.getState();
+      if (file) change(file);
+    },
   },
   later({ id: "import", name: "Import…", menu: "File", icon: "part", startsGroup: true }),
   later({ id: "export", name: "Export…", menu: "File", icon: "file" }),
@@ -222,6 +260,7 @@ const list = [
     icon: "dimension",
     help: "Gives a size a name you can use anywhere in the file.",
     startsGroup: true,
+    whyNot: whyNoFile,
     isOn: () => Boolean(useWindow.getState().draft),
     run: startVariable,
   },

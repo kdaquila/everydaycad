@@ -1,4 +1,5 @@
 import type { Command } from "@/commands/commands";
+import { useServer } from "@/server/store";
 import { useFile } from "@/state/file";
 import { useWindow } from "@/state/window";
 import { useView } from "@/view/view";
@@ -7,6 +8,7 @@ import { useView } from "@/view/view";
 function useAnswer<Answer>(ask?: () => Answer) {
   const answer = () => ask?.();
   useFile(answer);
+  useServer(answer);
   useWindow(answer);
   return useView(answer);
 }

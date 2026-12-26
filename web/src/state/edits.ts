@@ -1,0 +1,224 @@
+import type { EcadDocument, EcadFile, Size, Variable } from "@/format";
+
+/*
+ * Every change the page makes to a file, as a function from one file to the next. Whatever
+ * a change leaves alone is shared between the two, so keeping old versions costs little.
+ *
+ * The Python API has edits of its own, in `api.py`. The same change has to give the same
+ * file in both, down to the new ids. `edits.python.test.ts` compares them.
+ */
+
+// Field names and formulas. `format.py` has the same lists.
+
+const SIZES = new Set(["value", "distance", "radius", "min", "max", "at"]);
+const GEOMETRY = new Set(["on", "face", "edges", "items", "about"]);
+
+const UNITS = ["mm", "cm", "m", "in", "deg"];
+const FUNCTIONS = ["sqrt", "abs", "round", "floor", "ceil", "min", "max", "sin", "cos", "tan"];
+const RESERVED = new Set([...UNITS, ...FUNCTIONS, "pi"]);
+
+/** In a face or edge name, whatever stands right before a slash is a step id. */
+const STEP_IN_NAME = /(?<![a-z0-9/-])[a-z0-9-]+(?=\/)/g;
+
+/**
+ * Finds variables in a formula. A number takes its unit along, so `3 m` isn't a variable.
+ * Python counts é as part of a word and JavaScript's \w doesn't, so letters are spelled out.
+ */
+const LETTER = String.raw`[\p{L}\p{N}_]`;
+const FORMULA_PART = new RegExp(
+  String.raw`(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?:\s*(?:${UNITS.join("|")})(?!${LETTER}))?` +
+    String.raw`|([A-Za-z_]${LETTER}*)(?!${LETTER})(?!\s*\()`,
+  "gu",
+);
+
+/** The same data with some of its text changed. Whatever has no change in it stays the same object. */
+function mapText<Data>(
+  data: Data,
+  change: (text: string, field: string) => string,
+  field = "",
+): Data {
+  let result: unknown = data;
+  if (typeof data === "string") {
+    result = change(data, field);
+  } else if (Array.isArray(data)) {
+    const items = data.map((item: unknown) => mapText(item, change, field));
+    if (items.some((item, index) => item !== data[index])) result = items;
+  } else if (typeof data === "object" && data !== null) {
+    const before = Object.entries(data);
+    const after = before.map(([name, value]) => [name, mapText(value, change, name)] as const);
+    if (after.some(([, value], index) => value !== before[index]?.[1])) {
+      result = Object.fromEntries(after);
+    }
+  }
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Only text inside it changed.
+  return result as Data;
+}
+
+// Ids
+
+type Kind = "document" | "part" | "step" | "joint";
+
+/** Every id of this kind that is in use, or is still mentioned after its owner was deleted. */
+function takenIds(file: EcadFile, kind: Kind) {
+  const things =
+    kind === "document"
+      ? file.documents
+      : file.documents.flatMap((document): { id: string }[] => document[`${kind}s`]);
+  const taken = new Set(things.map((thing) => thing.id));
+  mapText(file, (text, field) => {
+    if (kind === "part" && (field === "part" || field === "parts")) taken.add(text);
+    if (kind === "step" && field === "sketch") taken.add(text);
+    if (kind === "step" && GEOMETRY.has(field)) {
+      for (const [id] of text.matchAll(STEP_IN_NAME)) taken.add(id);
+    }
+    return text;
+  });
+  return taken;
+}
+
+/** Makes a permanent id from a name. The steps are in the same order as in `format.new_id`. */
+function pickId(taken: Set<string>, name: string) {
+  const plain = name.toLowerCase().replaceAll("ß", "ss").normalize("NFKD");
+  const slug =
+    plain
+      .replace(/\P{ASCII}/gu, "")
+      .match(/[a-z0-9]+/g)
+      ?.join("-") ?? "item";
+  let id = slug;
+  for (let number = 2; taken.has(id); number++) id = `${slug}-${number}`;
+  return id;
+}
+
+export const newId = (file: EcadFile, kind: Kind, name: string) =>
+  pickId(takenIds(file, kind), name);
+
+// Files and documents
+
+const emptyDocument = (id: string, name: string): EcadDocument => ({
+  id,
+  name,
+  parts: [],
+  steps: [],
+  joints: [],
+});
+
+/** A new file, with one document of this name. */
+export function newFile(name: string): EcadFile {
+  return addDocument({ version: 1, variables: [], documents: [] }, name);
+}
+
+export function addDocument(file: EcadFile, name: string): EcadFile {
+  const added = emptyDocument(newId(file, "document", name), name);
+  return { ...file, documents: [...file.documents, added] };
+}
+
+export function renameDocument(file: EcadFile, id: string, name: string): EcadFile {
+  if (!file.documents.some((document) => document.id === id && document.name !== name)) return file;
+  return {
+    ...file,
+    documents: file.documents.map((document) =>
+      document.id === id ? { ...document, name } : document,
+    ),
+  };
+}
+
+export const removeDocument = (file: EcadFile, id: string): EcadFile => ({
+  ...file,
+  documents: file.documents.filter((document) => document.id !== id),
+});
+
+/** Puts a copy right after the original. It has ids of its own, and only refers to itself. */
+export function duplicateDocument(file: EcadFile, id: string): EcadFile {
+  const index = file.documents.findIndex((document) => document.id === id);
+  const original = file.documents[index];
+  if (!original) return file;
+
+  /** From each old id to a new one. */
+  function newIds(kind: Kind, things: { id: string; name: string }[]) {
+    const taken = takenIds(file, kind);
+    const ids = new Map<string, string>();
+    for (const thing of things) {
+      const made = pickId(taken, thing.name);
+      taken.add(made);
+      ids.set(thing.id, made);
+    }
+    return (old: string) => ids.get(old) ?? old;
+  }
+  const part = newIds("part", original.parts);
+  const step = newIds("step", original.steps);
+  const joint = newIds("joint", original.joints);
+
+  const follow = <Data>(data: Data) =>
+    mapText(data, (text, field) => {
+      if (field === "part" || field === "parts") return part(text);
+      if (field === "sketch") return step(text);
+      return GEOMETRY.has(field) ? text.replace(STEP_IN_NAME, step) : text;
+    });
+  const name = `${original.name} copy`;
+  const copy: EcadDocument = {
+    id: newId(file, "document", name),
+    name,
+    parts: original.parts.map((each) => ({ ...each, id: part(each.id) })),
+    steps: original.steps.map((each) => ({ ...follow(each), id: step(each.id) })),
+    joints: original.joints.map((each) => ({ ...follow(each), id: joint(each.id) })),
+  };
+  return { ...file, documents: file.documents.toSpliced(index + 1, 0, copy) };
+}
+
+// Variables
+
+/** Plain numbers are kept as numbers, and anything else as a formula. */
+export function toSize(typed: string): Size {
+  const text = typed.trim();
+  const isNumber = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(text);
+  return isNumber && Number.isFinite(Number(text)) ? Number(text) : text;
+}
+
+/** What is wrong with a variable's name, or nothing. `current` is the variable that has it now. */
+export function nameProblem(variables: Variable[], typed: string, current?: Variable) {
+  const name = typed.trim();
+  if (!name) return "Type a name.";
+  if (!/^[a-z_]\w*$/i.test(name)) return "Use letters, digits and _, and don't start with a digit.";
+  if (RESERVED.has(name)) return "Formulas already use this name. Pick another.";
+  if (variables.some((variable) => variable !== current && variable.name === name))
+    return `There's already a variable called ${name}.`;
+  return undefined;
+}
+
+export const valueProblem = (typed: string) =>
+  typed.trim() ? undefined : "Type a number or a formula.";
+
+/** The file leaves out a note that says nothing. */
+const tidy = ({ name, value, note }: Variable): Variable =>
+  note ? { name, value, note } : { name, value };
+
+export const addVariable = (file: EcadFile, variable: Variable): EcadFile => ({
+  ...file,
+  variables: [...file.variables, tidy(variable)],
+});
+
+/** Changes one variable of this file. Formulas anywhere in the file follow a new name. */
+export function changeVariable(
+  file: EcadFile,
+  variable: Variable,
+  next: Partial<Variable>,
+): EcadFile {
+  const changed = tidy({ ...variable, ...next });
+  const variables = file.variables.map((each) => (each === variable ? changed : each));
+  const old = variable.name;
+  // Formulas keep the old name if it still means something: the number pi, or another
+  // variable with the same name, which is a problem that renaming one of them solves.
+  const stays = old === "pi" || variables.some(({ name }) => name === old);
+  const renamed = { ...file, variables };
+  if (stays) return renamed;
+  return mapText(renamed, (text, field) =>
+    SIZES.has(field)
+      ? text.replace(FORMULA_PART, (part, used) => (used === old ? changed.name : part))
+      : text,
+  );
+}
+
+export const removeVariable = (file: EcadFile, variable: Variable): EcadFile => ({
+  ...file,
+  variables: file.variables.filter((each) => each !== variable),
+});

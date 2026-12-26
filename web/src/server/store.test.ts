@@ -10,6 +10,9 @@ import { keepPythonRunning, type Python, startPython } from "../../dev-server.ts
 import type { EcadFile } from "../format";
 import { createServerStore } from "./store";
 
+// Starting Python takes seconds on a busy computer.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+
 let folder: string;
 let python: Python;
 let port: number;
@@ -28,6 +31,9 @@ const onDisk = async (name = "a.ecad.json") =>
   width(JSON.parse(await readFile(path.join(folder, name), "utf8")));
 const write = (file: EcadFile, name = "a.ecad.json") =>
   writeFile(path.join(folder, name), JSON.stringify(file));
+/** Windows refuses while the server is looking at a file, so this tries again for a while. */
+const remove = (name = "") =>
+  rm(path.join(folder, name), { recursive: true, maxRetries: 10, retryDelay: 50 });
 const until = (check: () => unknown) => vi.waitFor(check, { timeout: 10_000, interval: 10 });
 
 /** Node's WebSocket doesn't say where it comes from by itself, as a browser does. */
@@ -53,7 +59,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await python.stop();
-  await rm(folder, { recursive: true });
+  await remove();
 });
 
 beforeEach(async () => {
@@ -66,7 +72,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   disconnect();
-  for (const name of await readdir(folder)) await rm(path.join(folder, name), { recursive: true });
+  for (const name of await readdir(folder)) await remove(name);
 });
 
 test("connects, lists files and opens one", async () => {
@@ -170,7 +176,7 @@ test("keeps the last good version when the file breaks or goes away", async () =
   await until(() => expect(state().notice?.kind).toBe("broken"));
   expect(width(state().file)).toBe(1);
 
-  await rename(path.join(folder, "a.ecad.json"), path.join(folder, "b.ecad.json"));
+  await until(() => rename(path.join(folder, "a.ecad.json"), path.join(folder, "b.ecad.json")));
   await until(() => expect(state().notice?.kind).toBe("removed"));
   expect(width(state().file)).toBe(1);
 
@@ -194,7 +200,7 @@ test("goes on saving after something the server couldn't read", async () => {
 
 /** A folder in place of the file makes every save fail, on Windows and Linux alike. */
 async function blockSaving() {
-  await rm(path.join(folder, "a.ecad.json"));
+  await remove("a.ecad.json");
   await mkdir(path.join(folder, "a.ecad.json"));
 }
 const allowSaving = () => rmdir(path.join(folder, "a.ecad.json"));
@@ -267,7 +273,7 @@ test("notices a file that was repaired while disconnected", async () => {
 
 test("notices a file that was deleted while disconnected", async () => {
   await python.stop();
-  await rm(path.join(folder, "a.ecad.json"));
+  await remove("a.ecad.json");
   await startServer(port);
 
   await until(() => expect(state().notice).toEqual({ kind: "removed" }));
@@ -308,6 +314,38 @@ test("gives up on a server that dies right away", async () => {
   const { gaveUp } = await keepPythonRunning(args);
 
   await expect(gaveUp).rejects.toThrow("keeps stopping");
+});
+
+test("saves the current file before making a new one, which is then open", async () => {
+  state().change(wide(2));
+  state().create("new.ecad.json", wide(5));
+  state().change(wide(3)); // Still a.ecad.json.
+
+  await until(() => expect(state().name).toBe("new.ecad.json"));
+  expect(await onDisk()).toBe(3);
+  state().change(wide(6));
+  await until(() => expect(state().saved).toBe(true));
+
+  expect(await onDisk("new.ecad.json")).toBe(6);
+  expect(state().notice).toBeNull();
+});
+
+test("never makes a new file over one that is there", async () => {
+  await write(wide(100), "b.ecad.json");
+  state().create("b.ecad.json", wide(5));
+
+  await until(() => expect(state().name).toBe("b (kept copy).ecad.json"));
+
+  expect(width(state().file)).toBe(5);
+  expect(await onDisk("b.ecad.json")).toBe(100);
+});
+
+test("stays in the current file when a new one can't be made", async () => {
+  state().create("a/b.ecad.json", wide(5));
+
+  await until(() => expect(state().notice).toMatchObject({ kind: "failed", doing: "create" }));
+
+  expect(state()).toMatchObject({ name: "a.ecad.json", saved: true });
 });
 
 test("says why a file can't be opened", async () => {

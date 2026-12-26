@@ -25,8 +25,8 @@ export type Notice =
   | { kind: "removed" }
   /** Something else replaced the open file. This is what the page had before. */
   | { kind: "replaced"; before: EcadFile }
-  /** Opening or saving didn't work. */
-  | { kind: "failed"; problems: Problem[] };
+  /** Opening, saving or creating the file with this name didn't work. */
+  | { kind: "failed"; doing: "open" | "save" | "create"; name: string; problems: Problem[] };
 
 export interface ServerState {
   connection: "connecting" | "connected" | "lost";
@@ -46,6 +46,8 @@ export interface ServerState {
   connect: () => () => void;
   /** Open a file, after saving the current one, or throwing away its unsaved changes. */
   open: (name: string, options?: { discard: boolean }) => void;
+  /** Save a new file and open it, after saving the current one. */
+  create: (name: string, file: EcadFile) => void;
   /**
    * Replace the open file's contents and save it. Call this when an action is finished,
    * never during a drag: each save leaves another program's change a tiny chance to be lost.
@@ -69,8 +71,8 @@ function serverState(url: () => string): StateCreator<ServerState> {
     let lastId = 0;
     /** The open or save under way. Sent again after a lost connection. */
     let waiting: Open | Save | null = null;
-    /** The file to open next. */
-    let wanted: { name: string; discard?: boolean } | null = null;
+    /** The file to open next. A new one comes with its contents, and has to be saved first. */
+    let wanted: { name: string; discard?: boolean; contents?: EcadFile } | null = null;
     /** Whether there are changes that still have to be sent. */
     let unsent = false;
     /** What the page last knew to be on disk. */
@@ -78,6 +80,9 @@ function serverState(url: () => string): StateCreator<ServerState> {
     /** The same as an object, or null when the disk holds something else. */
     let onDisk: EcadFile | null = null;
     let saveAgain: ReturnType<typeof setTimeout> | undefined;
+
+    /** Whether the open file is being saved right now, rather than a new one. */
+    const isSaving = () => waiting?.kind === "save" && waiting.name === get().name;
 
     function send(message: Open | Save) {
       const text = JSON.stringify(message);
@@ -96,6 +101,8 @@ function serverState(url: () => string): StateCreator<ServerState> {
       if (name && file && unsent && !wanted?.discard) {
         waiting = { kind: "save", id: ++lastId, name, file, ...(revision && { revision }) };
         unsent = false;
+      } else if (wanted?.contents) {
+        waiting = { kind: "save", id: ++lastId, name: wanted.name, file: wanted.contents };
       } else if (wanted) {
         waiting = { kind: "open", id: ++lastId, name: wanted.name };
       }
@@ -103,7 +110,12 @@ function serverState(url: () => string): StateCreator<ServerState> {
     }
 
     /** Take over what is on disk. Changes that weren't sent are gone after this. */
-    function show({ name, file, problems, revision: found }: Opened | Changed) {
+    function show({
+      name,
+      file,
+      problems,
+      revision: found,
+    }: Pick<Opened | Changed, "name" | "file" | "problems" | "revision">) {
       const before = get();
       const untouched = name === before.name && !unsent;
       unsent = false;
@@ -143,7 +155,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
         case "changed":
           if (message.name !== get().name) return;
           // With changes of our own, the next save finds out and keeps both.
-          if (unsent || waiting?.kind === "save") onDisk = null;
+          if (unsent || isSaving()) onDisk = null;
           else show(message);
           return;
         case "broken":
@@ -174,7 +186,22 @@ function serverState(url: () => string): StateCreator<ServerState> {
       }
     }
 
+    /** A new file is on disk. If that name was just taken, it has another one. */
+    function receiveCreated(reply: Saved | Conflict, { file }: Save) {
+      waiting = null;
+      const name = reply.kind === "conflict" ? reply.kept_as : reply.name;
+      // If the open file was changed since asking, save that first. The new one can be opened after.
+      const isWanted = wanted?.contents === file;
+      if (isWanted) wanted = unsent ? { name } : null;
+      if (!unsent) show({ name, file, revision: reply.revision, problems: reply.problems });
+      next();
+    }
+
     function receiveSaved(reply: Saved | Conflict, request: Save) {
+      if (request.name !== get().name) {
+        receiveCreated(reply, request);
+        return;
+      }
       waiting = null;
       revision = reply.revision;
       onDisk = request.file;
@@ -190,11 +217,20 @@ function serverState(url: () => string): StateCreator<ServerState> {
     }
 
     function receiveFailure({ reason, problems }: Failed, request: Open | Save) {
+      const isOurs = request.name === get().name;
+      const failed = (doing: "open" | "save" | "create") =>
+        ({ kind: "failed", doing, name: request.name, problems }) as const;
       waiting = null;
+      if (request.kind === "save" && !isOurs) {
+        if (wanted?.contents === request.file) wanted = null;
+        set({ notice: failed("create") });
+        next();
+        return;
+      }
       if (request.kind === "save") {
         unsent = true;
         onDisk = null; // Whatever is there now, it isn't known. Undoing has to save too.
-        set({ saved: false, notice: { kind: "failed", problems } });
+        set({ saved: false, notice: failed("save") });
         if (reason === "disk") {
           clearTimeout(saveAgain);
           saveAgain = setTimeout(next, SAVE_AGAIN_AFTER);
@@ -204,11 +240,11 @@ function serverState(url: () => string): StateCreator<ServerState> {
         return;
       }
       if (wanted?.name === request.name) wanted = null;
-      if (request.name !== get().name) set({ notice: { kind: "failed", problems } });
+      if (!isOurs) set({ notice: failed("open") });
       // The open file, looked at again after a lost connection.
       else if (reason === "missing") lost({ kind: "removed" });
       else if (reason === "invalid") lost({ kind: "broken", problems });
-      else set({ notice: { kind: "failed", problems } });
+      else set({ notice: failed("open") });
       next();
     }
 
@@ -263,7 +299,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
 
       open(name, { discard } = { discard: false }) {
         wanted = { name, discard };
-        if (discard && waiting?.kind === "save") {
+        if (discard && isSaving()) {
           // Its reply no longer matters.
           waiting = null;
           unsent = true;
@@ -271,9 +307,14 @@ function serverState(url: () => string): StateCreator<ServerState> {
         next();
       },
 
+      create(name, contents) {
+        wanted = { name, contents };
+        next();
+      },
+
       change(file) {
         if (!get().name) throw new Error("Open a file before changing it.");
-        unsent = file !== onDisk || waiting?.kind === "save";
+        unsent = file !== onDisk || isSaving();
         set({ file, saved: !unsent });
         next();
       },

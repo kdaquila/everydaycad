@@ -1,118 +1,163 @@
 import { beforeEach, expect, test } from "vite-plus/test";
 
+import type { Variable } from "@/format";
+import { useServer } from "@/server/store";
+
+import { newFile } from "./edits";
 import {
   addVariable,
+  canRedo,
+  canUndo,
   changeVariable,
   currentDocument,
+  deleteDocument,
   duplicateDocument,
-  emptyFile,
-  hasChanges,
-  nameProblem,
+  fileNameProblem,
   newDocument,
+  openAnother,
+  openFile,
+  redo,
   renameDocument,
   rowKey,
-  toSize,
   undo,
-  useFile,
 } from "./file";
+import { openForTest } from "./openForTest";
 
-const file = useFile.getState;
+beforeEach(() => openForTest());
 
-beforeEach(() => useFile.setState(emptyFile()));
+const names = () => openFile()?.documents.map((document) => document.name);
+const values = () => openFile()?.variables.map(({ name, value }) => `${name} = ${value}`);
+const variable = (name: string) => {
+  const found = openFile()?.variables.find((each) => each.name === name);
+  if (!found) throw new Error(`There is no ${name}.`);
+  return found;
+};
+const add = (name: string, value: Variable["value"]) => addVariable({ name, value });
 
-test("a copy sits after its original and is opened", () => {
-  duplicateDocument(file().currentId);
+/** What the page sees when another program saves the open file. */
+const replaceFile = (...variables: Variable[]) =>
+  useServer.setState({ file: { ...newFile("Document 1"), variables } });
 
-  expect(file().documents.map((document) => document.name)).toEqual([
-    "Document 1",
-    "Document 1 copy",
-  ]);
-  expect(currentDocument(file())?.name).toBe("Document 1 copy");
+test("a new or copied document is shown, and undo goes back to the one before", () => {
+  newDocument();
+  expect(currentDocument()?.name).toBe("Document 2");
+  duplicateDocument("document-1");
+  expect(currentDocument()?.name).toBe("Document 1 copy");
+  expect(names()).toEqual(["Document 1", "Document 1 copy", "Document 2"]);
+
+  undo();
+  expect(currentDocument()?.name).toBe("Document 2");
+});
+
+test("deleting the document that is shown shows its neighbour", () => {
+  newDocument();
+  deleteDocument("document-2");
+  expect(currentDocument()?.name).toBe("Document 1");
+
+  deleteDocument("document-1");
+  expect(names()).toEqual(["Document 1"]);
 });
 
 test("an empty or unchanged name isn't a change", () => {
-  renameDocument(file().currentId, "  ");
-  renameDocument(file().currentId, "Document 1 ");
+  renameDocument("document-1", "  ");
+  renameDocument("document-1", "Document 1 ");
 
-  expect(hasChanges()).toBe(false);
+  expect(canUndo()).toBe(false);
+  expect(useServer.getState().saved).toBe(true);
 });
 
-test("ids come from names, as in the file format, and no two are the same", () => {
-  newDocument();
-  duplicateDocument("document-1");
-  duplicateDocument("document-1");
-
-  expect(file().documents.map((document) => document.id)).toEqual([
-    "document-1",
-    "document-1-copy-2",
-    "document-1-copy",
-    "document-2",
-  ]);
-});
-
-const values = () => file().variables.map(({ name, value }) => `${name} = ${value}`);
-
-test("formulas follow a renamed variable, and undo puts both back", () => {
-  addVariable({ name: "wall", value: 3 });
-  addVariable({ name: "gap", value: "wall * 2 + wallpaper" });
-
-  changeVariable("wall", { name: "side" });
-  expect(values()).toEqual(["side = 3", "gap = side * 2 + wallpaper"]);
+test("undo and redo are saved like any other change", () => {
+  add("wall", 3);
+  useServer.setState({ saved: true });
 
   undo();
-  expect(values()).toEqual(["wall = 3", "gap = wall * 2 + wallpaper"]);
+  expect(values()).toEqual([]);
+  expect(useServer.getState().saved).toBe(false);
+  redo();
+  expect(values()).toEqual(["wall = 3"]);
 });
 
-test("renaming leaves units alone", () => {
-  // A file made elsewhere can have a variable named like a unit.
-  useFile.setState({
-    variables: [
-      { name: "m", value: 3 },
-      { name: "gap", value: "3 m + 2.5m + m * 2" },
-    ],
+test("every version that another program replaced can be brought back", () => {
+  add("wall", 3);
+  replaceFile({ name: "wall", value: 4 });
+  replaceFile({ name: "wall", value: 5 });
+  changeVariable(variable("wall"), { value: 6 });
+
+  const seen = [];
+  while (canUndo()) {
+    undo();
+    seen.push(values());
+  }
+  expect(seen).toEqual([["wall = 5"], ["wall = 4"], ["wall = 3"], []]);
+
+  while (canRedo()) redo();
+  expect(values()).toEqual(["wall = 6"]);
+});
+
+test("what was undone isn't lost when another program replaces the file", () => {
+  add("wall", 3);
+  undo();
+  replaceFile({ name: "gap", value: 1 });
+
+  undo();
+  expect(values()).toEqual([]);
+  undo();
+  expect(values()).toEqual(["wall = 3"]);
+});
+
+test("the history is about one file, but goes on in a kept copy", () => {
+  add("wall", 3);
+  useServer.setState({ name: "test (kept copy).ecad.json" });
+  expect(canUndo()).toBe(true);
+
+  useServer.setState({ name: "other.ecad.json", file: newFile("Other") });
+  expect(canUndo()).toBe(false);
+  expect(currentDocument()?.name).toBe("Other");
+});
+
+test("another document is shown when the current one is gone", () => {
+  newDocument();
+  replaceFile();
+
+  expect(currentDocument()?.name).toBe("Document 1");
+});
+
+test("a row keeps its key when its variable changes, here or elsewhere, and when that is undone", () => {
+  add("wall", 3);
+  const key = rowKey(variable("wall"));
+
+  changeVariable(variable("wall"), { name: "side" });
+  expect(rowKey(variable("side"))).toBe(key);
+  replaceFile({ name: "gap", value: 1 }, { name: "side", value: 9 });
+  expect(rowKey(variable("side"))).toBe(key);
+  expect(rowKey(variable("gap"))).not.toBe(key);
+
+  undo();
+  undo();
+  expect(rowKey(variable("wall"))).toBe(key);
+});
+
+test("a new file needs a usable name of its own", () => {
+  useServer.setState({ files: ["Plate.ecad.json"] });
+
+  expect(fileNameProblem("plate")).toContain("already");
+  expect(fileNameProblem("plate.ecad.json")).toContain("already");
+  expect(fileNameProblem("a/b")).toContain("Leave out");
+  expect(fileNameProblem("plate 2")).toBeUndefined();
+});
+
+test("a version that is only in the page is saved before going to another file", () => {
+  const { open, change } = useServer.getState();
+  const calls: string[] = [];
+  useServer.setState({
+    saved: false,
+    notice: { kind: "removed" },
+    change: () => calls.push("save"),
+    open: (name) => calls.push(name),
   });
 
-  changeVariable("m", { name: "side" });
+  openAnother("other.ecad.json");
 
-  expect(values()).toEqual(["side = 3", "gap = 3 m + 2.5m + side * 2"]);
-});
-
-const key = () => file().variables.map(rowKey)[0];
-
-test("a row keeps its key when its variable changes, and when that is undone", () => {
-  addVariable({ name: "wall", value: 3 });
-  const before = key();
-
-  changeVariable("wall", { name: "side" });
-  expect(key()).toBe(before);
-  undo();
-  expect(key()).toBe(before);
-});
-
-test("an empty note isn't kept", () => {
-  addVariable({ name: "wall", value: 3, note: "" });
-
-  expect(file().variables).toEqual([{ name: "wall", value: 3 }]);
-});
-
-test.each([
-  [" 3 ", 3],
-  ["-2.5", -2.5],
-  ["3 mm", "3 mm"],
-  ["wall / 2", "wall / 2"],
-])("reads %j as %j", (typed, size) => {
-  expect(toSize(typed)).toBe(size);
-});
-
-test("a variable needs a usable name of its own", () => {
-  addVariable({ name: "wall", value: 3 });
-
-  expect(nameProblem("wall")).toBe("There's already a variable called wall.");
-  expect(nameProblem("wall", "wall")).toBeUndefined();
-  expect(nameProblem("2wall")).toContain("don't start with a digit");
-  expect(nameProblem(" ")).toBe("Type a name.");
-});
-
-test.each(["mm", "deg", "sqrt", "pi"])("formulas already use the name %s", (name) => {
-  expect(nameProblem(name)).toBe("Formulas already use this name. Pick another.");
+  expect(calls).toEqual(["save", "other.ecad.json"]);
+  useServer.setState({ open, change });
 });

@@ -1,6 +1,7 @@
 import { beforeEach, expect, test } from "vite-plus/test";
 
-import { emptyFile, useFile } from "@/state/file";
+import { openFile } from "@/state/file";
+import { openForTest } from "@/state/openForTest";
 import { useWindow } from "@/state/window";
 
 import { commandOf, commands, runCommand } from "./commands";
@@ -8,12 +9,12 @@ import { searchCommands } from "./search";
 import { keyOf } from "./shortcuts";
 
 beforeEach(() => {
-  useFile.setState(emptyFile());
+  openForTest();
   useWindow.setState({ notice: "" });
 });
 
 const found = (typed: string) => searchCommands(typed).map((command) => command.name);
-const names = () => useFile.getState().documents.map((document) => document.name);
+const names = () => openFile()?.documents.map((document) => document.name);
 
 test("a tool that isn't built yet says so instead of running", () => {
   runCommand(commandOf("extrude"));

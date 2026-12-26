@@ -4,7 +4,8 @@ import { DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { Menubar, MenubarContent, MenubarMenu, MenubarTrigger } from "@/components/ui/menubar";
 import { type Command, commands, MENUS, commandOf, runCommand } from "@/commands/commands";
 import { MenuAction } from "@/pieces/MenuAction";
-import { hasChanges, useFile } from "@/state/file";
+import { useServer } from "@/server/store";
+import { shortName } from "@/state/file";
 
 import { CommandButton } from "./CommandButton";
 import { useCommandState } from "./useCommandState";
@@ -45,14 +46,17 @@ function Menus() {
 }
 
 export function TopBar() {
-  const name = useFile((file) => file.name);
-  const isChanged = useFile(hasChanges);
+  const name = useServer((server) => server.name);
+  // Saving takes a moment after every change. Only say so when something is in the way.
+  const isStuck = useServer(
+    ({ saved, connection, notice }) => !saved && (connection !== "connected" || notice !== null),
+  );
   return (
     <header className="flex h-tool shrink-0 items-center gap-3 bg-bar px-2">
       <Menus />
       <p className="flex-1 truncate text-center font-medium max-sm:invisible">
-        {name}
-        {isChanged && <span className="font-normal text-muted"> (not saved)</span>}
+        {name ? shortName(name) : "No file open"}
+        {isStuck && <span className="font-normal text-muted"> (not saved)</span>}
       </p>
       <div className="flex items-center">
         <CommandButton id="undo" compact />

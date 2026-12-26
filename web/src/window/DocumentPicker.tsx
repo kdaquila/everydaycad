@@ -9,16 +9,16 @@ import {
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { commandOf, runCommand } from "@/commands/commands";
+import { useServer } from "@/server/store";
 import type { EcadDocument } from "@/format";
 import { Icon } from "@/pieces/Icon";
 import { ListRow } from "@/pieces/ListRow";
 import { MenuAction } from "@/pieces/MenuAction";
 import {
-  currentDocument,
   duplicateDocument,
   openDocument,
   renameDocument,
-  useFile,
+  useCurrentDocument,
   whyNotDeleteDocument,
 } from "@/state/file";
 import { removeDocument, startRename, useWindow } from "@/state/window";
@@ -79,8 +79,8 @@ function choose(document: EcadDocument) {
 }
 
 function DocumentList() {
-  const documents = useFile((file) => file.documents);
-  const currentId = useFile((file) => file.currentId);
+  const documents = useServer(({ file }) => file?.documents) ?? [];
+  const currentId = useCurrentDocument()?.id;
   const renamingId = useWindow((state) => state.renamingId);
   const [typed, setTyped] = useState("");
 
@@ -111,7 +111,9 @@ function DocumentList() {
           />
         ),
       )}
-      {!found.length && <p className="px-2 py-1.5 text-muted">No document has that name.</p>}
+      {!found.length && documents.length > 0 && (
+        <p className="px-2 py-1.5 text-muted">No document has that name.</p>
+      )}
       <Button
         variant="link"
         className="mt-1 w-full justify-start px-2"
@@ -129,7 +131,7 @@ function DocumentList() {
 
 /** Shows the open document. Click it for the others. */
 export function DocumentPicker() {
-  const name = useFile((file) => currentDocument(file)?.name);
+  const name = useCurrentDocument()?.name ?? "No documents yet";
   const isOpen = useWindow((state) => state.choosingDocument);
   return (
     <Popover open={isOpen} onOpenChange={setChoosing}>

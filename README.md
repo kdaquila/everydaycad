@@ -28,7 +28,7 @@ npm install
 npm run dev
 ```
 
-- `npm run dev` starts the page and the [local server](engine/src/everydaycad/server.py) that opens and saves files. The page has the window and the 3D view, but no drawing tools yet, and doesn't show the files yet either. The server uses the files in `examples/`, or in the folder named by `EVERYDAYCAD_FOLDER`. Add `/gallery.html` to the page's address to see every shared piece of the interface.
+- `npm run dev` starts the page and the [local server](engine/src/everydaycad/server.py) that opens and saves files. The page opens files, changes their documents and variables, and saves by itself, with undo and redo. It has no drawing tools yet. The server uses the files in `examples/`, or in the folder named by `EVERYDAYCAD_FOLDER`. Add `/gallery.html` to the page's address to see every shared piece of the interface.
 - `npm run check` runs every check on the page (`web/`) and the engine (`engine/`). GitHub runs the same command on Windows and Linux. The first run downloads the CAD libraries, about 240 MB.
 - `npm run fix` fixes formatting and the simpler lint problems.
 - `npm run generate` remakes the Python and TypeScript types after a change to the [file format](docs/file-format.md) or to the [messages](schema/messages.schema.json) between the page and the server.

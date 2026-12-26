@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
-import { addVariable, deleteDocument, nameProblem, toSize, useFile, valueProblem } from "./file";
+import { toSize, valueProblem } from "./edits";
+import { addVariable, deleteDocument, nameProblem, openFile } from "./file";
 
 export type PanelName = "tools" | "model" | "variables";
 
@@ -15,6 +16,8 @@ interface WindowState {
   open: Record<PanelName, boolean>;
   searching: boolean;
   choosingDocument: boolean;
+  /** Which of the windows about files is showing. */
+  fileDialog: "open" | "new" | undefined;
   renamingId: string | undefined;
   draft: VariableDraft | undefined;
   /** Says what just happened, or why nothing did. */
@@ -29,6 +32,7 @@ const start: WindowState = {
   open: { tools: true, model: true, variables: false },
   searching: false,
   choosingDocument: false,
+  fileDialog: undefined,
   renamingId: undefined,
   draft: undefined,
   notice: "",
@@ -60,7 +64,7 @@ export function startRename(id: string) {
 }
 
 export function removeDocument(id: string) {
-  const name = useFile.getState().documents.find((document) => document.id === id)?.name;
+  const name = openFile()?.documents.find((document) => document.id === id)?.name;
   deleteDocument(id);
   say(`Deleted ${name}. Ctrl+Z brings it back.`);
 }
