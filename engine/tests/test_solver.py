@@ -158,7 +158,7 @@ def test_circles():
     ("size", "message"),
     [
         (("distance", "l1", 0), "d1 has to be more than 0"),
-        (("horizontal", "origin p1", -5), "d1 can't be less than 0"),
+        (("horizontal", "origin p1", -5), "d1 is -5, and can't be less than 0"),
         (("distance", "l1", "3 deg"), "d1: This needs a length"),
         (("angle", "l1 l2", 90), "d1 can't be solved yet: angle on l1 and l2"),
         (("distance", "p1 plate/l1", 5), "d1 can't be solved yet"),
@@ -177,5 +177,5 @@ def test_refuses_a_line_that_turned_round():
         rules,
         [("horizontal", "origin p3", 5), ("vertical", "origin p3", 0)],
     )
-    with pytest.raises(SketchError, match="l1 turned right round"):
+    with pytest.raises(SketchError, match="l1 would turn right round"):
         solved(drawn)

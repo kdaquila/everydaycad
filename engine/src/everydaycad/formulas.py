@@ -6,6 +6,7 @@ angle is caught and explained. The rules are those of `docs/mockup/expr.js`.
 
 import math
 import re
+from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 
@@ -59,9 +60,10 @@ class Formulas:
     """Works out sizes, using one file's variables."""
 
     def __init__(self, variables: Iterable[Variable] = ()) -> None:
+        variables = list(variables)
         self._variables = {variable.name: variable.value for variable in variables}
+        self._times = Counter(variable.name for variable in variables)
         self._known: dict[str, Quantity] = {}
-        self._busy: list[str] = []
 
     def length(self, size: Size) -> float:
         """A size in mm. A plain number counts as mm."""
@@ -70,33 +72,65 @@ class Formulas:
             raise FormulaError(f"This needs a length, but the result is {result}.")
         return result.value
 
+    def angle(self, size: Size) -> float:
+        """A size in degrees. A plain number counts as degrees."""
+        result = self.quantity(size)
+        if not result.plain and (result.length, result.angle) != (0, 1):
+            raise FormulaError(f"This needs an angle, but the result is {result}.")
+        return result.value
+
     def quantity(self, size: Size) -> Quantity:
-        if not isinstance(size, str):
-            return Quantity(size)
-        try:
-            result = _Parser(size, self._variable).result()
-        except RecursionError as error:
-            raise FormulaError("This formula is nested too deeply.") from error
-        except (OverflowError, ZeroDivisionError) as error:
-            raise FormulaError("That doesn't work out to a number.") from error
+        if isinstance(size, str):
+            try:
+                result = _Parser(size, self._variable).result()
+            except RecursionError as error:
+                raise FormulaError("This formula is nested too deeply.") from error
+            except FormulaError:
+                raise
+            except (
+                ArithmeticError,
+                ValueError,
+            ) as error:  # such as the sine of infinity
+                raise FormulaError("That doesn't work out to a number.") from error
+        elif isinstance(size, int | float):
+            result = Quantity(size)
+        else:
+            raise FormulaError("This has to be a number, or a formula in text.")
         if not math.isfinite(result.value):
             raise FormulaError("That doesn't work out to a number.")
         return result
 
     def _variable(self, name: str) -> Quantity:
-        if name in self._known:  # also keeps long chains of variables quick
-            return self._known[name]
-        if name in self._busy:
-            loop = [*self._busy[self._busy.index(name) :], name]
-            raise FormulaError(f"Going in circles: {' needs '.join(loop)}.")
+        """Works out what a variable needs before the variable itself.
+
+        Going one at a time keeps long chains quick, and clear of Python's limit on how
+        deep calls can go.
+        """
+        path: list[str] = [] if name in self._known else [name]
+        while path:
+            size = self._size(path[-1])
+            needs = (
+                token["name"]
+                for token in TOKEN.finditer(size if isinstance(size, str) else "")
+                if token["name"] in self._variables and token["name"] not in self._known
+            )
+            need = next(needs, None)
+            if need is None:
+                self._known[path[-1]] = self.quantity(size)
+                path.pop()
+            elif need in path:
+                loop = [*path[path.index(need) :], need]
+                raise FormulaError(f"Going in circles: {' needs '.join(loop)}.")
+            else:
+                path.append(need)
+        return self._known[name]
+
+    def _size(self, name: str) -> Size:
         if name not in self._variables:
             raise FormulaError(f'There is no variable called "{name}".')
-        self._busy.append(name)
-        try:
-            self._known[name] = self.quantity(self._variables[name])
-        finally:
-            self._busy.pop()
-        return self._known[name]
+        if self._times[name] > 1:
+            raise FormulaError(f'Two variables are called "{name}". Rename one.')
+        return self._variables[name]
 
 
 def _same_units(a: Quantity, b: Quantity, verb: str) -> tuple[Quantity, Quantity]:

@@ -115,7 +115,10 @@ class _Solver:
             (ax, ay), (bx, by) = self._start[start], self._start[end]
             (cx, cy), (dx, dy) = solved.points[start], solved.points[end]
             if (bx - ax) * (dx - cx) + (by - ay) * (dy - cy) < 0:
-                message = f"Line {id} turned right round. Draw it closer to its size."
+                message = (
+                    f"Line {id} would turn right round to fit. Change the `at` of "
+                )
+                message += "its points in the file to nearer where they should end up."
                 raise SketchError(message)
 
     def _pair(self, items: list[str]) -> tuple[str, str] | None:
@@ -187,7 +190,13 @@ class _Solver:
         if kind in {"horizontal", "vertical"} and pair:
             size = self._formulas.length(dimension.value)
             if size < 0:
-                raise SketchError(f"{dimension.id} can't be less than 0.")
+                message = (
+                    f"{dimension.id} is {size:g}, and can't be less than 0. For the "
+                )
+                message += (
+                    "other side, move the point's `at` there, and use a plus size."
+                )
+                raise SketchError(message)
             return [self._along(kind, pair, size)]
         if kind == "distance" and pair:
             size = self._above_zero(dimension)

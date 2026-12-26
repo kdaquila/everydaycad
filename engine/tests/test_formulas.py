@@ -62,6 +62,9 @@ def test_works_out(formula: float | str, expected: float):
         ("(-8) ^ 0.5", "doesn't work out"),
         ("9 ^ 9 ^ 9", "doesn't work out"),
         ("1e999", "doesn't work out"),
+        ("sin(1e400)", "doesn't work out"),
+        ("floor(1e400 * 0)", "doesn't work out"),
+        (float("nan"), "doesn't work out"),
         ("sqrt(-1)", "negative number"),
         ("3 mm + 2 deg", "add a length and an angle"),
         ("3 mm * 2 mm", "the result is an area"),
@@ -73,7 +76,7 @@ def test_works_out(formula: float | str, expected: float):
         ("width.real", "expect"),
     ],
 )
-def test_refuses(formula: str, message: str):
+def test_refuses(formula: float | str, message: str):
     with pytest.raises(FormulaError, match=message):
         Formulas(VARIABLES).length(formula)
 
@@ -85,12 +88,13 @@ def test_a_failed_variable_can_be_asked_for_again():
             formulas.length("a")
 
 
-def test_long_chains_of_variables_stay_quick():
+def test_long_chains_of_variables_work_and_stay_quick():
     chain = [Variable(name="v0", value=1)]
     chain += [
-        Variable(name=f"v{n}", value=f"v{n - 1} + v{n - 1}") for n in range(1, 60)
+        Variable(name=f"v{n}", value=f"(v{n - 1} + v{n - 1}) / 2")
+        for n in range(1, 5000)
     ]
-    assert Formulas(chain).length("v59") == 2**59
+    assert Formulas(chain).length("v4999") == 1
 
 
 def test_loads_without_the_cad_libraries():
@@ -102,3 +106,17 @@ def test_loads_without_the_cad_libraries():
         [sys.executable, "-c", code], capture_output=True, text=True, check=True
     )
     assert result.stdout.strip() == "set()"
+
+
+def test_a_variable_written_twice_is_refused():
+    twice = [Variable(name="a", value=1), Variable(name="a", value=2)]
+    with pytest.raises(FormulaError, match='Two variables are called "a"'):
+        Formulas(twice).length("a")
+
+
+def test_angles():
+    assert Formulas(VARIABLES).angle("tilt + 5") == 35
+    with pytest.raises(
+        FormulaError, match="needs an angle, but the result is a length"
+    ):
+        Formulas(VARIABLES).angle("5 mm")

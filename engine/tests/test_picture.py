@@ -3,6 +3,7 @@
 import struct
 import zlib
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 import pytest
@@ -86,3 +87,23 @@ def test_only_writes_pictures(tmp_path: Path):
     with pytest.raises(ValueError, match="nothing to draw"):
         model.picture(tmp_path / "test.png")
     assert list(tmp_path.iterdir()) == []
+
+
+def test_lines_behind_a_thin_sheet_do_not_show():
+    model = ecad.new("Test")
+    part = model.add_part("Sheet")
+    outline = part.add_sketch("Outline")
+    outline.rectangle(200, 150)
+    part.extrude(outline, 0.4)
+    below = part.add_sketch("Below")
+    below.circle(60, at=(100, 75))
+    part.cut(below, 0.2)
+    for view in ("top", "corner"):
+        image = pixels(draw([part.solid], view))
+        inner = image[450, 340:860]  # across the middle, clear of the outline
+        assert (inner == inner[0]).all()
+
+
+def test_an_unknown_view():
+    with pytest.raises(ValueError, match=r'no view "iso"\. Pick one of corner, front'):
+        draw([Solid.make_box(1, 1, 1)], cast(View, "iso"))

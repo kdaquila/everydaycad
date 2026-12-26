@@ -1,6 +1,6 @@
 """Turns a file's steps into solids. Data in, solids with named faces out."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 
 from build123d import GeomType, Plane, Vector
@@ -12,6 +12,7 @@ from everydaycad.format_types import (
     EcadDocument,
     EcadFile,
     Extrude,
+    Joint,
     OpenExtent,
     Sketch,
     Step,
@@ -56,7 +57,30 @@ def rebuild(file: EcadFile) -> Rebuild:
             result.problems.append(problem)
     for document in file.documents:
         _Builder(document, formulas, result).build()
+        for joint in document.joints:
+            here = f"documents/{document.id}/joints/{joint.id}"
+            problems = _check_joint(joint, formulas, here)
+            result.problems.extend(p for p in problems if p not in result.problems)
     return result
+
+
+def _check_joint(joint: Joint, formulas: Formulas, here: str) -> Iterator[Problem]:
+    """Nothing moves yet, but the sizes still have to make sense."""
+    for index, size in enumerate(joint.at, 1):
+        try:
+            formulas.length(size)
+        except FormulaError as error:
+            yield Problem(f"{here}/at/item {index}", str(error))
+    if not joint.limits:
+        return
+    angles: list[float] = []
+    for name, size in (("min", joint.limits.min), ("max", joint.limits.max)):
+        try:
+            angles.append(formulas.angle(size))
+        except FormulaError as error:
+            yield Problem(f"{here}/limits/{name}", str(error))
+    if len(angles) == 2 and angles[0] > angles[1]:
+        yield Problem(f"{here}/limits", "min is more than max. Swap them.")
 
 
 class _Builder:
@@ -82,7 +106,10 @@ class _Builder:
                 self._carry_out(step)
             except (StepError, SketchError, FormulaError, FaceNameError) as error:
                 self._result.problems.append(Problem(here, str(error)))
-            except RuntimeError as error:  # what Open CASCADE's own errors arrive as
+            except (
+                RuntimeError,
+                ValueError,
+            ) as error:  # Open CASCADE's, and build123d's
                 message = f"Open CASCADE couldn't build this: {error}."
                 self._result.problems.append(Problem(here, message))
 
@@ -121,45 +148,62 @@ class _Builder:
             message = f'Part "{step.part}" wasn\'t made. Fix the step that makes it.'
             raise StepError(message)
 
-        areas = find_areas(sketch, result.solved, result.plane)
-        way = result.plane.z_dir * (-1 if step.reverse else 1)
-        way *= self._how_far(step, part, result.plane.origin, way)
-        tool: NamedSolid | None = None
-        for area in _chosen(step, areas):
-            piece = extrude(step.id, area.face, area.edges, way, reverse=step.reverse)
-            tool = combine("add", tool, piece) if tool else piece
-        if tool is None:
+        areas, way = self._push(step, sketch, result, part)
+        pieces = [
+            extrude(step.id, area.face, area.edges, way, reverse=step.reverse)
+            for area in _chosen(step, areas)
+        ]
+        if not pieces:
             raise StepError(f'Sketch "{step.sketch}" has no closed outline.')
         if part is None or step.operation == "new":
-            return tool
+            new = combine("add", pieces[0], pieces[1:]) if pieces[1:] else pieces[0]
+            assert new
+            return new
 
-        changed = combine(step.operation, part, tool)
+        changed = combine(step.operation, part, pieces)
         if changed is None:
             raise StepError("This cuts the whole part away.")
-        if step.operation == "cut" and _same(changed.shape.volume, part.shape.volume):
-            message = "This cut misses the part. It may have to go the other way."
+        if _same(changed.shape.volume, part.shape.volume):
+            if step.operation == "add":
+                raise StepError("This adds nothing. It is all inside the part.")
+            message = "This cut misses the part. Check where the sketch is, and which "
+            raise StepError(message + 'way the cut goes ("reverse" turns it round).')
+        if step.operation == "add" and _pieces(changed) > _pieces(part):
+            message = "Some of this doesn't touch the part. Move it, or make it a part."
             raise StepError(message)
         return changed
 
-    def _how_far(
-        self, step: Extrude, part: NamedSolid | None, start: Vector, way: Vector
-    ) -> float:
+    def _push(
+        self,
+        step: Extrude,
+        sketch: Sketch,
+        result: SketchResult,
+        part: NamedSolid | None,
+    ) -> tuple[list[SketchArea], Vector]:
+        """The areas to push, and how far and which way."""
+        plane = result.plane
+        way = plane.z_dir * (-1 if step.reverse else 1)
         match step.extent:
             case DistanceExtent():
                 distance = self._formulas.length(step.extent.distance)
                 if distance <= 0:
                     raise StepError("The distance has to be more than 0.")
-                return distance
             case OpenExtent(kind="all") if step.operation == "cut" and part:
-                # Just past the far corner of the part's box.
+                # Just past the far side of a ball around the part.
                 box = part.shape.bounding_box()
-                size = box.max - box.min
-                furthest = (box.center() - start).dot(way) + size.length / 2
-                return max(furthest, 0) + 1
+                size = (box.max - box.min).length
+                offset = (box.center() - plane.origin).dot(way)
+                distance = max(offset + size / 2, 0) + 1
+                if sketch.on in PLANES:  # both ways, as the part can be on either side
+                    back = max(size / 2 - offset, 0) + 1
+                    start = plane.origin - way * back
+                    plane = Plane(start, plane.x_dir, plane.z_dir)
+                    distance += back
             case OpenExtent(kind="all"):
                 raise StepError("Going through all only works for a cut.")
             case _:
                 raise StepError(f'Going to "{step.extent.kind}" can\'t be built yet.')
+        return find_areas(sketch, result.solved, plane), way * distance
 
 
 def _chosen(step: Extrude, areas: list[SketchArea]) -> Iterable[SketchArea]:
@@ -175,6 +219,10 @@ def _chosen(step: Extrude, areas: list[SketchArea]) -> Iterable[SketchArea]:
             raise StepError(f"{message}{names or 'none'}.")
         chosen[name] = by_name[name]
     return chosen.values()
+
+
+def _pieces(part: NamedSolid) -> int:
+    return len(part.raw.solids())
 
 
 def _same(a: float, b: float) -> bool:

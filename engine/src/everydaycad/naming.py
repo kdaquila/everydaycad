@@ -4,8 +4,9 @@ Open CASCADE reports which face each step made or changed. build123d drops part 
 so the steps here call it directly. See "Lasting names" in `docs/engine-findings.md`.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import cached_property
 from typing import Literal
 
 from build123d import Compound, Edge, Face, Solid, Vector
@@ -13,6 +14,8 @@ from nanocct import TopoDS
 from nanocct.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from nanocct.BRepPrimAPI import BRepPrimAPI_MakePrism
 from nanocct.gp import gp_Vec
+from nanocct.NCollection import NCollection_List
+from nanocct.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 
 
 class FaceNameError(ValueError):
@@ -21,14 +24,39 @@ class FaceNameError(ValueError):
 
 @dataclass(frozen=True)
 class NamedSolid:
-    shape: Solid | Compound
-    """A compound when the part is in separate pieces."""
-    names: dict[Face, list[str]]
-    """The names of every face. Two faces that were joined into one keep both names, and
-    a face that was split passes its name to every piece."""
+    """A part. `shape` and `names` are what to show, measure and export.
 
-    def faces_called(self, name: str) -> list[Face]:
-        return [face for face, names in self.names.items() if name in names]
+    The steps work on `raw`, where faces that lie flush are still apart. Otherwise a
+    name could end up on the rest of a face after its own piece is cut away.
+    """
+
+    raw: Solid | Compound
+    """A compound when the part is in separate pieces."""
+    raw_names: dict[Face, list[str]]
+
+    @cached_property
+    def _merged(self) -> tuple[Solid | Compound, dict[Face, list[str]]]:
+        work = ShapeUpgrade_UnifySameDomain(self.raw.wrapped)
+        work.Build()
+        shape = work.Shape()
+        merged = (
+            Solid(TopoDS.Solid(shape))
+            if isinstance(self.raw, Solid)
+            else Compound(TopoDS.Compound(shape))
+        )
+        names: dict[Face, list[str]] = {face: [] for face in merged.faces()}
+        _pass_on(self.raw_names, names, work.History().Modified)
+        return merged, names
+
+    @property
+    def shape(self) -> Solid | Compound:
+        return self._merged[0]
+
+    @property
+    def names(self) -> dict[Face, list[str]]:
+        """The names of every face. Faces that lie flush are one face with all their
+        names, and a face that was split passes its name to every piece."""
+        return self._merged[1]
 
 
 def extrude(
@@ -49,30 +77,49 @@ def extrude(
 
 
 def combine(
-    operation: Literal["add", "cut"], solid: NamedSolid, tool: NamedSolid
+    operation: Literal["add", "cut"], first: NamedSolid, others: Sequence[NamedSolid]
 ) -> NamedSolid | None:
-    """Join two solids, or cut the second out of the first. None if nothing is left."""
-    kind = BRepAlgoAPI_Fuse if operation == "add" else BRepAlgoAPI_Cut
-    work = kind(solid.shape.wrapped, tool.shape.wrapped)
+    """Join solids, or cut the others out of the first. None if nothing is left."""
+    work = BRepAlgoAPI_Fuse() if operation == "add" else BRepAlgoAPI_Cut()
+    work.SetArguments(_shapes([first]))
+    work.SetTools(_shapes(others))
+    work.Build()
     if not work.IsDone() or work.HasErrors():
-        raise RuntimeError("the two solids can't be combined")
-    work.SimplifyResult()  # makes one face of two that lie flush
+        raise RuntimeError("the solids can't be combined")
 
     result = Compound(TopoDS.Compound(work.Shape()))
     names: dict[Face, list[str]] = {face: [] for face in result.faces()}
-    for before in (solid, tool):
-        for face, old in before.names.items():
-            if work.IsDeleted(face.wrapped):
-                continue
-            pieces = [_face(piece) for piece in work.Modified(face.wrapped)] or [face]
-            for piece in pieces:
-                if piece in names:
-                    names[piece] += [n for n in old if n not in names[piece]]
+    for before in (first, *others):
+        kept = {
+            face: old
+            for face, old in before.raw_names.items()
+            if not work.IsDeleted(face.wrapped)
+        }
+        _pass_on(kept, names, work.Modified)
 
     solids = result.solids()
     if not solids:
         return None
     return NamedSolid(solids[0] if len(solids) == 1 else result, names)
+
+
+def _pass_on(
+    old: Mapping[Face, list[str]],
+    new: dict[Face, list[str]],
+    modified: Callable[[TopoDS.TopoDS_Shape], Iterable[TopoDS.TopoDS_Shape]],
+) -> None:
+    """Give each new face the names of the old faces it came from."""
+    for face, names in old.items():
+        for piece in [_face(piece) for piece in modified(face.wrapped)] or [face]:
+            if piece in new:
+                new[piece] += [name for name in names if name not in new[piece]]
+
+
+def _shapes(solids: Iterable[NamedSolid]) -> NCollection_List[TopoDS.TopoDS_Shape]:
+    shapes = NCollection_List[TopoDS.TopoDS_Shape]()
+    for solid in solids:
+        shapes.Append(solid.raw.wrapped)
+    return shapes
 
 
 def _face(shape: TopoDS.TopoDS_Shape) -> Face:
@@ -86,7 +133,9 @@ def find_face(name: str, solids: Iterable[NamedSolid]) -> Face:
         raise FaceNameError(
             f'"{name}" can\'t be looked up yet, only names like plate/top.'
         )
-    found = [face for solid in solids for face in solid.faces_called(name)]
+    found = [
+        face for solid in solids for face, names in solid.names.items() if name in names
+    ]
     if len(found) == 1:
         return found[0]
     if found:

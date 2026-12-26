@@ -68,7 +68,7 @@ class FormatError(ValueError):
 
 def read(path: str | Path) -> tuple[EcadFile, list[Problem]]:
     """Open a file. See `parse`."""
-    return parse(_patiently(Path(path).read_bytes))
+    return parse(patiently(Path(path).read_bytes))
 
 
 def parse(text: str | bytes) -> tuple[EcadFile, list[Problem]]:
@@ -101,12 +101,12 @@ def write(file: EcadFile, path: str | Path) -> None:
             out.write(text)
             out.flush()
             os.fsync(out.fileno())
-        _patiently(lambda: os.replace(partial, path))
+        patiently(lambda: os.replace(partial, path))
     finally:
         partial.unlink(missing_ok=True)
 
 
-def _patiently[T](action: Callable[[], T]) -> T:
+def patiently[T](action: Callable[[], T]) -> T:
     """Windows can refuse for a moment while another program has the file open."""
     for wait in (0.02, 0.05, 0.1, 0.2, 0.5):
         try:
@@ -119,7 +119,7 @@ def _patiently[T](action: Callable[[], T]) -> T:
 def based_on(path: str | Path) -> BasedOn:
     """The `based_on` entry for a copy of this file."""
     path = Path(path)
-    data = _patiently(path.read_bytes)
+    data = patiently(path.read_bytes)
     return BasedOn(file=path.name, sha256=hashlib.sha256(data).hexdigest())
 
 
@@ -177,6 +177,14 @@ def _fit_schema(data: Json) -> EcadFile:
         raise FormatError(
             *(Problem(where, f"{', or '.join(m)}.") for where, m in found.items())
         ) from error
+
+
+def explain(error: ValidationError) -> str:
+    """What is wrong with one thing that code tried to make, in plain words."""
+    found: dict[str, list[str]] = {}
+    for detail in error.errors():
+        found.setdefault(str(detail["loc"][0]), []).append(_plain(detail))
+    return " ".join(f"{field} {', or '.join(m)}." for field, m in found.items())
 
 
 def _unusable(data: Json) -> Iterator[Problem]:
@@ -329,6 +337,12 @@ def _steps_used(key: str, text: str) -> list[str]:
     if key == "sketch":
         return [text]
     return STEP_IN_NAME.findall(text) if key in GEOMETRY else []
+
+
+def uses(step: Step) -> set[str]:
+    """The ids of the steps that this one mentions: its sketch, and those in names."""
+    strings = _strings(step.model_dump(warnings=False))
+    return {id for _, key, text in strings for id in _steps_used(key, text)}
 
 
 def _check_document(document: EcadDocument) -> Iterator[Problem]:

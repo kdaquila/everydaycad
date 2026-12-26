@@ -1,5 +1,6 @@
 """Steps become solids with named faces, and what can't be built is said."""
 
+import time
 from collections.abc import Callable
 from math import pi
 from pathlib import Path
@@ -9,7 +10,7 @@ import pytest
 import everydaycad as ecad
 from everydaycad.api import Part, Sketch
 from everydaycad.format import parse, read, to_text
-from everydaycad.format_types import Area, Extrude, FaceExtent, OpenExtent
+from everydaycad.format_types import Area, FaceExtent, OpenExtent
 from everydaycad.rebuild import rebuild
 
 EXAMPLES = Path(__file__).parents[2] / "examples"
@@ -165,19 +166,17 @@ def test_picking_areas(areas: list[list[str]], volume: float):
     sketch.rectangle(20, 20)
     sketch.circle(10, at=(10, 10))
     step = part.extrude(sketch, 1)
-    step.areas = [Area(around=around) for around in areas]
+    step.data.areas = [Area(around=around) for around in areas]
     assert part.volume == pytest.approx(volume)
 
 
 def test_lines_drawn_in_any_direction_make_an_outline():
     model, part = plate()
-    lines = model.sketches["outline"].step.shapes
+    lines = model.sketches["outline"].data.shapes
     for line in lines[1:3]:
         assert line.kind == "line"
         line.start, line.end = line.end, line.start
-    step = model.steps["plate"]
-    assert isinstance(step, Extrude)
-    step.areas = [Area(around=["l1", "-l2", "-l3", "l4"])]
+    model.extrudes["plate"].data.areas = [Area(around=["l1", "-l2", "-l3", "l4"])]
     assert part.volume == pytest.approx(60 * 40 * 8)
     assert names(part)["plate/l2"] == pytest.approx(40 * 8)
 
@@ -204,21 +203,136 @@ def test_a_cut_by_distance_from_a_plane_and_the_other_way():
     step = part.cut(sketch, 2, name="Slot")
     assert part.volume == pytest.approx(60 * 40 * 8 - 200)
     assert names(part)["slot/top"] == pytest.approx(100)
-    step.reverse = True
+    step.data.reverse = True
     assert "cut misses the part" in problems(model)[0]
 
 
-def test_a_part_can_be_in_pieces_until_something_joins_them():
-    _, part = plate()
+def test_an_add_has_to_touch_and_to_add_something():
+    model, part = plate()
+    inner = part.add_sketch("Inner outline")
+    inner.rectangle(10, 10, at=(5, 5))
+    step = part.extrude(inner, 3)
+    assert "adds nothing" in problems(model)[0]
+    step.remove()
     far = part.add_sketch("Far outline")
     far.rectangle(10, 40, at=(70, 0))
+    far.rectangle(5, 40, at=(60, 0))  # this one touches
     part.extrude(far, 8)
-    assert part.volume == pytest.approx(70 * 40 * 8)
-    bridge = part.add_sketch("Bridge outline")
-    bridge.rectangle(10, 40, at=(60, 0))
-    part.extrude(bridge, 8)
-    assert part.volume == pytest.approx(80 * 40 * 8)
+    assert "doesn't touch the part" in problems(model)[0]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_a_cut_through_all_from_a_plane_goes_both_ways(reverse: bool):
+    model = ecad.new("Test")
+    part = model.add_part("Shaft")
+    outline = part.add_sketch("Outline", on="XZ")
+    outline.circle(20)
+    part.extrude(outline, 100)
+    slot = part.add_sketch("Slot outline")
+    slot.rectangle(30, 10, at=(-15, -50))
+    part.cut(slot, reverse=reverse)
+    assert model.problems == []
+    assert part.volume == pytest.approx(pi * 100 * 90)
+
+
+def test_a_cut_through_all_from_a_face_goes_one_way():
+    _, part = plate()
+    pocket = part.add_sketch("Pocket outline", on="plate/top")
+    pocket.rectangle(20, 20, at=(5, 5))
+    floor = part.cut(pocket, 5, name="Pocket")
+    post = part.add_sketch("Post outline", on="plate/top")
+    post.rectangle(5, 5, at=(40, 20))
+    part.extrude(post, 10)
+    hole = part.add_sketch("Hole outline", on=floor.bottom)
+    hole.rectangle(2, 2, at=(8, 8))
+    part.cut(hole)
+    assert part.volume == pytest.approx(60 * 40 * 8 - 2000 + 250 - 4 * 3)
+
+
+def test_a_flush_face_that_was_cut_away_loses_its_name():
+    model, part = plate()
+    wing = part.add_sketch("Wing outline")
+    wing.rectangle(20, 40, at=(60, 0))
+    top = part.extrude(wing, 8, name="Wing").top
+    assert names(part)["wing/top"] == names(part)["plate/top"]
+    slice = part.add_sketch("Slice outline")
+    slice.rectangle(20, 40, at=(60, 0))
+    part.cut(slice)
+    part.add_sketch("Lost", on=top)
+    assert "wing/top" not in names(part)
+    assert part.size == (60, 40, 8)
     assert len(part.faces) == 6
+    assert 'no face "wing/top"' in problems(model)[0]
+
+
+def test_a_sketch_on_flush_faces_that_overlap():
+    model, part = plate()
+    wing = part.add_sketch("Wing outline")
+    wing.rectangle(40, 40, at=(40, 0))
+    push = part.extrude(wing, 8, name="Wing")
+    for name in ("plate/top", push.top):
+        part.add_sketch("On top", on=name)
+    assert model.problems == []
+    assert names(part)["wing/top"] == pytest.approx(80 * 40)
+
+
+def test_parts_with_the_same_name_keep_their_own_faces():
+    model = ecad.new("Legs")
+    for index, height in enumerate((10, 30)):
+        leg = model.add_part("Leg")
+        sketch = leg.add_sketch("Leg")
+        shape = sketch.rectangle(10, 10, at=(50 * index, 0))
+        push = leg.extrude(sketch, height)
+        peg = leg.add_sketch("Peg", on=push.top)
+        peg.circle(4, at=(50 * index + 5, 5))
+        leg.extrude(peg, 5)
+        assert leg.size == (10, 10, height + 5)
+        [side] = [f for f in leg.faces if push.side(shape.right_line) in f.names]
+        assert side.normal == (1, 0, 0)
+        with pytest.raises(ValueError, match='no line or circle "l99"'):
+            push.side("l99")
+
+
+def test_joint_sizes_are_worked_out():
+    model, part = plate()
+    arm = model.add_part("Arm")
+    model.set_variable("low", 10)
+    joint = model.add_revolute(
+        "Pin", part, arm, at=(0, 0, 0), direction=(0, 0, 1), limits=("low", "5 deg")
+    )
+    assert problems(model) == [
+        "documents/test/joints/pin/limits: min is more than max. Swap them."
+    ]
+    joint.at = ("1 +", "5 deg", 0)
+    assert joint.limits
+    joint.limits.min = "5 mm"
+    assert problems(model) == [
+        "documents/test/joints/pin/at/item 1: The formula stops too early.",
+        "documents/test/joints/pin/at/item 2: "
+        "This needs a length, but the result is an angle.",
+        "documents/test/joints/pin/limits/min: "
+        "This needs an angle, but the result is a length.",
+    ]
+    assert part.volume == 60 * 40 * 8  # a joint doesn't shape it
+
+
+def test_a_formula_that_makes_no_number_is_a_problem_and_not_a_crash():
+    model, _ = plate()
+    model.set_variable("a", 1)
+    model.file.variables[0].value = "sin(1e400)"
+    assert "doesn't work out to a number" in problems(model)[0]
+
+
+def test_a_hundred_holes_build_quickly():
+    model, part = plate()
+    sketch = part.add_sketch("Holes", on="plate/top")
+    for index in range(100):
+        sketch.circle(2, at=(3 + 5 * (index % 10), 3 + 3.5 * (index // 10)))
+    part.cut(sketch)
+    start = time.perf_counter()
+    assert model.problems == []
+    assert time.perf_counter() - start < 3  # 0.3 s here, and it once took 9
+    assert part.volume == pytest.approx(60 * 40 * 8 - 100 * pi * 8)
 
 
 def crossing(sketch: Sketch) -> None:
@@ -226,8 +340,10 @@ def crossing(sketch: Sketch) -> None:
 
 
 def loose(sketch: Sketch) -> None:
-    sketch.step.shapes.pop()
-    sketch.step.constraints.pop()
+    sketch.data.shapes.pop()
+    sketch.data.constraints[:] = [
+        rule for rule in sketch.data.constraints if "l4" not in rule.items
+    ]
 
 
 def branching(sketch: Sketch) -> None:
@@ -235,7 +351,7 @@ def branching(sketch: Sketch) -> None:
 
 
 def flat(sketch: Sketch) -> None:
-    sketch.set_dimension("d1", 0)
+    sketch.data.dimensions[0].value = 0  # the API refuses it, but a file can say it
 
 
 @pytest.mark.parametrize(
@@ -257,8 +373,7 @@ def test_says_why_a_sketch_makes_no_solid(
 
 def test_says_what_an_extrude_cannot_do():
     model, _ = plate()
-    step = model.steps["plate"]
-    assert isinstance(step, Extrude)
+    step = model.extrudes["plate"].data
     step.extent = OpenExtent(kind="all")
     assert "only works for a cut" in problems(model)[0]
     step.extent = OpenExtent(kind="next")
@@ -273,8 +388,6 @@ def test_a_broken_step_leaves_the_rest_standing():
     sketch.circle(6, at=(30, 20))
     part.cut(sketch)
     model.set_variable("depth", 5)
-    step = model.steps["plate"]
-    assert isinstance(step, Extrude)
     sketch.set_dimension("d3", "depth")
     model.file.variables.clear()
     built = model.rebuild()

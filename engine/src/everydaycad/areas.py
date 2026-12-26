@@ -8,7 +8,7 @@ import math
 from dataclasses import dataclass
 from itertools import combinations
 
-from build123d import Edge, Face, Plane, Vector, Vertex, Wire
+from build123d import BoundBox, Edge, Face, Plane, Vector, Vertex, Wire
 from nanocct.BRepBuilderAPI import BRepBuilderAPI_MakeEdge
 
 from everydaycad.format_types import Circle, Line, Sketch
@@ -64,14 +64,17 @@ def find_areas(sketch: Sketch, solved: SolvedSketch, plane: Plane) -> list[Sketc
     outlines.sort(key=lambda outline: order.index(_plain(outline.around[0])))
 
     # Nothing crosses, so one point of an outline says where all of it is.
+    boxes = [outline.wire.bounding_box() for outline in outlines]
+    filled = [Face(outline.wire) for outline in outlines]
     around_it = [
         {
             outer
-            for outer, other in enumerate(outlines)
-            if other is not outline
-            and Face(other.wire).is_inside(outline.wire.position_at(0))
+            for outer in range(len(outlines))
+            if outer != inner
+            and _overlap(boxes[outer], boxes[inner])
+            and filled[outer].is_inside(outline.wire.position_at(0))
         }
-        for outline in outlines
+        for inner, outline in enumerate(outlines)
     ]
     areas: list[SketchArea] = []
     for index, outline in enumerate(outlines):
@@ -90,6 +93,14 @@ def find_areas(sketch: Sketch, solved: SolvedSketch, plane: Plane) -> list[Sketc
 
 def _in_space(plane: Plane, at: tuple[float, float]) -> Vector:
     return plane.origin + plane.x_dir * at[0] + plane.y_dir * at[1]
+
+
+def _overlap(a: BoundBox, b: BoundBox) -> bool:
+    """Whether two boxes come near each other. Far quicker than an exact test."""
+    return all(
+        low <= high + CLOSE_ENOUGH
+        for low, high in zip((*a.min, *b.min), (*b.max, *a.max), strict=True)
+    )
 
 
 def _plain(id: str) -> str:
@@ -162,7 +173,10 @@ def _refuse_crossings(
     ends = {
         id: {vertices[line.start], vertices[line.end]} for id, line in lines.items()
     }
+    boxes = {id: edge.bounding_box() for id, edge in edges.items()}
     for a, b in combinations(edges, 2):
+        if not _overlap(boxes[a], boxes[b]):
+            continue
         joined = ends.get(a, set()) & ends.get(b, set())
         if not joined and edges[a].distance_to(edges[b]) < CLOSE_ENOUGH:
             message = f"{a} and {b} touch or cross, and that can't be built yet."

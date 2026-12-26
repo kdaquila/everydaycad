@@ -15,16 +15,16 @@ model.set_variable("pin", 6, note="Loose fit for an M5 bolt")
 base = model.add_part("Base")
 outline = base.add_sketch("Base outline")
 outline.rectangle("length", 40)
-base.extrude(outline, 4)
+base_plate = base.extrude(outline, 4)
 
 arm = model.add_part("Arm")
-outline = arm.add_sketch("Arm outline", on="base/top")
+outline = arm.add_sketch("Arm outline", on=base_plate.top)
 outline.rectangle(20, 70, at=("length - 20", 0))
-arm.extrude(outline, 4)
+arm_plate = arm.extrude(outline, 4)
 
 # One hole in each, in line. A cut goes all the way through unless you give a distance.
-for part in (base, arm):
-    hole = part.add_sketch(f"{part.name} hole outline", on=f"{part.id}/top")
+for part, plate in ((base, base_plate), (arm, arm_plate)):
+    hole = part.add_sketch(f"{part.name} hole outline", on=plate.top)
     hole.circle("pin", at=("length - 10", 20))
     part.cut(hole, name=f"{part.name} hole")
 
@@ -52,23 +52,50 @@ The first file it saves is [two-plates.ecad.json](../examples/two-plates.ecad.js
 
 ## Finding and changing things
 
-- `model.parts`, `model.sketches`, `model.steps` and `model.variables` are looked up by id or name: `model.steps["base"]`.
-- A step is the file's own data, so changing a field changes the model: `model.steps["base"].extent.distance = 6`. The [schema](../schema/ecad.schema.json) lists the fields. `model.file` is the whole file.
-- `sketch.dimensions` lists a sketch's sizes, and `sketch.set_dimension("d1", 80)` changes one.
+- `model.parts`, `model.steps`, `model.sketches` and `model.extrudes` find things by id, or by name if only one has it: `model.sketches["Base outline"]`. If nothing fits, the error lists the ids there are. `model.variables` works by name.
+- `model.set_variable("length", 80)` and `sketch.set_dimension(id, 80)` change a size. Both refuse a formula that doesn't work out, and leave the model as it was.
+- `sketch.rectangle(...)` gives back `width_id` and `height_id`, and `sketch.circle(...)` gives back `diameter_id`, for `set_dimension`. `sketch.dimensions` lists them all.
+- `sketch.remove_dimension(id)` takes a size out. The shape stays as big as it is now.
+- Steps and parts have `rename(name)` and `remove()`. Renaming keeps the id. Removing something that is still used is refused, and says what uses it.
+- For anything else, `step.data` is the step as it is in the file, and changing a field changes the model: `model.extrudes["base"].data.reverse = True`. The [schema](../schema/ecad.schema.json) lists the fields. `model.file` is the whole file.
+
+In a formula, a length is always worked out in mm, so `round(2.5 in)` is 64 mm (63.5 rounded), not 3 inches.
 
 ## Faces
 
-A face is named after the step that made it. An extrude makes `top`, on the side its sketch faces, `bottom` at the other end, and a side for each line or circle, such as `base/l2`. `rectangle` and `circle` return those ids, so `f"base/{shape.right}"` is a side. `part.faces` lists every face with its names, area, center and direction.
+`extrude` and `cut` give back the step they made, which names its faces for you:
 
-Every step has its own id, so a sketch called "Boss" gets `boss` and the extrude after it gets `boss-2`. To be sure, use the id that comes back: `boss = part.extrude(...)`, then `f"{boss.id}/top"`.
+- `plate.top` is the end on the side its sketch faces, and `plate.bottom` is the other end. For a pocket cut into a face, `bottom` is its floor.
+- `plate.side(shape.right_line)` is the side that one line or circle made. `rectangle` gives back `bottom_line`, `right_line`, `top_line` and `left_line`, and `circle` gives back `circle_id`.
 
-A sketch on a face measures from the document's origin, moved straight onto that face.
+In a file you opened, `model.extrudes["base"].top` does the same. `part.faces` lists every face with its names, area, center and direction. Faces that end up flush are joined, and the joined face has all their names. Any of them works.
+
+## Which way a sketch points
+
+A sketch on a plane measures from the document's origin. A sketch on a face measures from the origin moved straight onto that face, not from the face's corner.
+
+| Sketch on | Faces | x goes | y goes |
+| --- | --- | --- | --- |
+| "XY", or a face that looks up | +Z | +X | +Y |
+| "XZ", or a face that looks to the front | -Y | +X | +Z |
+| "YZ", or a face that looks right | +X | +Y | +Z |
+| a face that looks down | -Z | +X | -Y |
+| a face that looks to the back | +Y | -X | +Z |
+| a face that looks left | -X | -Y | +Z |
+
+`extrude` goes the way the sketch faces, and `reverse=True` turns it round. For `cut`:
+
+- From a face, it goes into the solid. `reverse=True` turns it round.
+- From a plane, with a distance, it goes the way the plane faces. `reverse=True` turns it round.
+- From a plane, all the way through means both ways, so `reverse` makes no difference.
 
 ## When something is wrong
 
-Measuring or drawing raises `BuildError`, which says which steps to fix. `model.problems` lists the same without raising, and `model.rebuild()` gives whatever could still be built.
+Measuring a part raises `BuildError`, which says what to fix, if a step that part depends on has a problem. Problems elsewhere don't stop it. Drawing needs every part to be right. `model.problems` lists everything without raising, and `model.rebuild()` gives whatever could still be built.
 
-**Can't be built yet:** arcs and curves, outlines that touch or cross, fillets, chamfers, extruding up to a face, and sketches on a face that was split. Joints are saved, but nothing moves. A file that uses these still opens and saves.
+An `extrude` that adds nothing or doesn't touch the part, and a `cut` that misses it, are problems too.
+
+**Can't be built yet:** arcs and curves, outlines that touch or cross, fillets, chamfers, extruding up to a face, and sketches on a face that was split. Joints are checked and saved, but nothing moves. New steps always go at the end. A file that uses these still opens and saves.
 
 ## Pictures
 

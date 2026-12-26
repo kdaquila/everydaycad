@@ -1,14 +1,16 @@
 """Editing, saving copies, and measuring through the Python API."""
 
 import hashlib
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
 import everydaycad as ecad
+from everydaycad import format
 from everydaycad.format import FormatError, to_text
-from everydaycad.format_types import Extrude, Revolute
+from everydaycad.format_types import Revolute
 
 
 def plate(length: float = 60) -> ecad.Model:
@@ -51,6 +53,8 @@ def test_numbers_already_taken_are_skipped(tmp_path: Path):
     saved(tmp_path, "plate-2.ecad.json")
     assert ecad.open(original).save().name == "plate-3.ecad.json"
     assert ecad.open(tmp_path / "plate-2.ecad.json").save().name == "plate-4.ecad.json"
+    saved(tmp_path, "plate-9.ecad.json")
+    assert ecad.open(original).save().name == "plate-10.ecad.json"
 
 
 def test_saving_twice_makes_two_files_each_based_on_the_last(tmp_path: Path):
@@ -105,7 +109,7 @@ def test_a_failed_save_leaves_nothing_behind(tmp_path: Path):
     with pytest.raises(ValueError, match=r"\.ecad\.json"):
         model.save(tmp_path / "plate.json")
     step = model.steps["plate"]
-    step.name = ""
+    step.data.name = ""
     with pytest.raises(FormatError):
         model.save(tmp_path / "plate.ecad.json")
     assert list(tmp_path.iterdir()) == []
@@ -115,10 +119,9 @@ def test_changing_the_data_directly_changes_the_part():
     model = plate()
     part = model.parts["plate"]
     assert part.volume == 60 * 40 * 8
-    step = model.steps["plate"]
-    assert isinstance(step, Extrude)
-    assert step.extent.kind == "distance"
-    step.extent.distance = 10
+    extent = model.extrudes["plate"].data.extent
+    assert extent.kind == "distance"
+    extent.distance = 10
     model.sketches["outline"].set_dimension("d2", "length / 3")
     assert part.size == (60, 20, 10)
 
@@ -127,7 +130,8 @@ def test_bad_values_are_refused_before_anything_changes():
     model = plate()
     before = to_text(model.file)
     sketch = model.sketches["outline"]
-    for change in (
+    part = model.parts["plate"]
+    changes: list[Callable[[], object]] = [
         lambda: model.set_variable("length", "lenght + 1"),
         lambda: model.set_variable("mm", 1),
         lambda: model.set_variable("length", "length * 2"),
@@ -135,9 +139,23 @@ def test_bad_values_are_refused_before_anything_changes():
         lambda: sketch.set_dimension("d9", 3),
         lambda: sketch.rectangle(5, "wide"),
         lambda: sketch.circle(5, at=("wide", 0)),
-    ):
-        with pytest.raises(ValueError):
+        lambda: sketch.circle(0),
+        lambda: sketch.rectangle(-5, 5),
+        lambda: sketch.rectangle(5, float("nan")),
+        lambda: part.extrude(sketch, 0),
+        lambda: part.extrude(sketch, "wide"),
+        lambda: part.cut(sketch, -1),
+        lambda: part.extrude(sketch, 1, name=""),
+        lambda: part.add_sketch("Side", on="top"),
+        lambda: part.rename(""),
+        lambda: model.set_variable("my width", 3),
+        lambda: model.parts["plat"],
+    ]
+    for change in changes:
+        with pytest.raises((ValueError, KeyError)) as error:
             change()
+        assert "pydantic" not in str(error.value)
+        assert "\n" not in str(error.value)
     assert to_text(model.file) == before
 
 
@@ -159,7 +177,7 @@ def test_places_left_of_and_below_the_origin(
     sketch.circle(4, at=at)
     pin.extrude(sketch, 1)
     [top] = [face for face in pin.faces if face.names == ["pin/top"]]
-    assert next(iter(sketch.dimensions.values())) == value
+    assert sketch.dimensions["d2"] == value  # d1 is the diameter
     assert top.center == (*center, 1)
 
 
@@ -169,9 +187,11 @@ def test_ids_from_a_shape_name_its_sides():
     sketch = part.add_sketch("Hole outline", on="plate/top")
     hole = sketch.circle(6, at=(30, 20))
     cut = part.cut(sketch)
-    [side] = [face for face in part.faces if face.names == [f"{cut.id}/{hole.circle}"]]
+    [side] = [
+        face for face in part.faces if face.names == [f"{cut.id}/{hole.circle_id}"]
+    ]
     assert side.kind == "cylinder"
-    assert sketch.dimensions[hole.diameter] == 6
+    assert sketch.dimensions[hole.diameter_id] == 6
 
 
 def test_a_hinge_is_stored(tmp_path: Path):
@@ -190,15 +210,168 @@ def test_a_hinge_is_stored(tmp_path: Path):
     assert stored == Revolute.model_validate(joint.model_dump())
 
 
-def test_measuring_a_broken_model_says_what_to_fix():
+def test_measuring_a_broken_part_says_what_to_fix():
     model = plate()
     part = model.parts["plate"]
-    part.add_sketch("Lost", on="plate/nowhere")
-    with pytest.raises(ecad.BuildError, match="steps/lost: There is no face") as error:
+    hole = part.add_sketch("Hole outline", on="plate/nowhere")
+    hole.circle(5, at=(9, 9))
+    assert part.volume == 60 * 40 * 8  # nothing uses that sketch yet
+    part.cut(hole)
+    with pytest.raises(ecad.BuildError, match="hole-outline: There is no face"):
         print(part.volume)
-    assert error.value.problems == model.problems
+
+
+def test_only_problems_a_part_depends_on_stop_it(tmp_path: Path):
+    model = plate()
+    base = model.parts["plate"]
+    arm = model.add_part("Arm")
+    sketch = arm.add_sketch("Arm outline", on=model.extrudes["plate"].top)
+    sketch.rectangle(5, 5)
+    push = arm.extrude(sketch, 3)
+    assert push.data.extent.kind == "distance"
+    push.data.extent.distance = -3
+    assert base.volume == 60 * 40 * 8
+    with pytest.raises(ecad.BuildError, match="steps/arm: The distance"):
+        print(arm.volume)
+
+    push.data.extent.distance = 3
+    model.sketches["outline"].data.dimensions[0].value = -1
+    with pytest.raises(ecad.BuildError, match="steps/outline"):
+        print(arm.volume)  # it stands on the plate
 
 
 def test_measuring_an_empty_part():
     with pytest.raises(ecad.BuildError, match="Nothing makes it yet"):
         print(plate().add_part("Arm").volume)
+
+
+def test_finding_things_by_id_or_name():
+    model = plate()
+    assert model.parts["Plate"].id == "plate"
+    assert model.sketches["Outline"].id == "outline"
+    with pytest.raises(KeyError, match='no part "Plat"') as error:
+        print(model.parts["Plat"])
+    assert str(error.value) == 'There is no part "Plat". There is: plate.'
+    model.add_part("Plate")
+    with pytest.raises(KeyError, match="Use an id: plate, plate-2"):
+        print(model.parts["Plate"])
+    assert "nothing" not in model.parts
+
+
+def test_lookups_cannot_be_written_to():
+    model = plate()
+    with pytest.raises(TypeError, match="Use set_variable"):
+        model.variables["length"] = 9
+    with pytest.raises(TypeError, match="Use set_dimension"):
+        model.sketches["outline"].dimensions["d1"] = 9
+
+
+def test_things_from_elsewhere_are_refused():
+    model, other = plate(), plate()
+    part = model.parts["plate"]
+    with pytest.raises(ValueError, match='"outline" isn\'t in this model'):
+        part.extrude(other.sketches["outline"], 3)
+    with pytest.raises(ValueError, match='"plate" isn\'t in this model'):
+        model.add_revolute(
+            "Pin", part, other.parts["plate"], at=(0, 0, 0), direction=(0, 0, 1)
+        )
+    away = model.add_part("Away").add_sketch("Away outline")
+    away.remove()
+    with pytest.raises(ValueError, match="isn't in this model"):
+        part.extrude(away, 3)
+    model.file.documents += ecad.new("Second").file.documents
+    second = model.add_part("Far", document="second")
+    with pytest.raises(ValueError, match="in another document"):
+        second.extrude(model.sketches["outline"], 3)
+
+
+def test_renaming_keeps_the_id():
+    model = plate()
+    model.parts["plate"].rename("Base")
+    model.steps["plate"].rename("Base push")
+    assert model.parts["Base"].id == "plate"
+    assert model.steps["Base push"].id == "plate"
+    assert model.parts["plate"].volume == 60 * 40 * 8
+
+
+def test_only_what_nothing_uses_can_be_removed():
+    model = plate()
+    part = model.parts["plate"]
+    hole = part.add_sketch("Hole outline", on=model.extrudes["plate"].top)
+    hole.circle(5, at=(9, 9))
+    cut = part.cut(hole, name="Hole")
+    with pytest.raises(
+        ValueError, match='"plate" is still used by step "hole-outline"'
+    ):
+        model.steps["plate"].remove()
+    with pytest.raises(ValueError, match='still used by step "hole"'):
+        hole.remove()
+    with pytest.raises(
+        ValueError, match='Part "plate" is still used by step "outline"'
+    ):
+        part.remove()
+    for step in (cut, hole, model.steps["plate"], model.steps["outline"]):
+        step.remove()
+    part.remove()
+    assert not model.steps
+    assert not model.parts
+
+
+def test_a_part_that_was_added_to_cannot_lose_its_first_step():
+    model = plate()
+    part = model.parts["plate"]
+    tab = part.add_sketch("Tab outline")
+    tab.rectangle(10, 40, at=("length", 0))
+    part.extrude(tab, 8, name="Tab")
+    with pytest.raises(ValueError, match='still used by step "tab"'):
+        model.steps["plate"].remove()
+
+
+def test_removing_a_dimension_keeps_the_size():
+    model = plate()
+    sketch = model.sketches["outline"]
+    model.set_variable("length", 500)
+    sketch.remove_dimension("d1")
+    assert list(sketch.dimensions) == ["d2"]
+    assert model.parts["plate"].size == (500, 40, 8)
+
+
+def test_sizes_come_before_places():
+    sketch = plate().parts["plate"].add_sketch("More")
+    shape = sketch.rectangle(5, 6, at=(1, 2))
+    assert (shape.width_id, shape.height_id) == ("d1", "d2")
+    assert dict(sketch.dimensions) == {"d1": 5, "d2": 6, "d3": 1, "d4": 2}
+
+
+def test_a_write_right_after_opening_is_noticed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    original = saved(tmp_path)
+    parse = format.parse
+
+    def slow(data: str | bytes) -> object:
+        with original.open("a") as file:
+            file.write("\n")
+        return parse(data)
+
+    monkeypatch.setattr(format, "parse", slow)
+    model = ecad.open(original)
+    with pytest.raises(ValueError, match="changed by something else"):
+        model.save(original, overwrite=True)
+
+
+def test_a_differently_spelled_path_is_the_same_file(tmp_path: Path):
+    original = saved(tmp_path)
+    (tmp_path / "sub").mkdir()
+    same = tmp_path / "sub" / ".." / "plate.ecad.json"
+    model = ecad.open(original)
+    model.save(same, overwrite=True)
+    assert ecad.open(original).file.based_on is None
+
+
+def test_bad_data_is_a_problem_and_not_a_crash():
+    model = plate()
+    model.steps["plate"].data.name = ""
+    assert "name" in str(model.problems[0])
+    with pytest.raises(ecad.BuildError):
+        print(model.parts["plate"].volume)

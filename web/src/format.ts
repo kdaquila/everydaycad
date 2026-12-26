@@ -147,7 +147,7 @@ export interface Arc {
   construction?: boolean;
 }
 /**
- * A whole circle. The radius is where it stands now. A dimension is what fixes it.
+ * A whole circle. The radius is only where solving starts from. Without a dimension or a constraint on its size, it stays that way.
  */
 export interface Circle {
   id: ItemId;
@@ -276,7 +276,7 @@ export interface FaceExtent {
   face: GeometryName;
 }
 /**
- * Up to the next face, or through everything.
+ * Up to the next face, or through everything (all). From the XY, XZ or YZ plane, all goes both ways, and reverse makes no difference. From a face it goes one way, so a cut into the solid needs reverse.
  */
 export interface OpenExtent {
   kind: "next" | "all";

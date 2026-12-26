@@ -32,11 +32,11 @@
             { "id": "l4", "kind": "line", "start": "p4", "end": "p1" }
           ],
           "constraints": [
-            { "id": "c1", "kind": "coincident", "items": ["p1", "origin"] },
-            { "id": "c2", "kind": "horizontal", "items": ["l1"] },
-            { "id": "c3", "kind": "vertical", "items": ["l2"] },
-            { "id": "c4", "kind": "horizontal", "items": ["l3"] },
-            { "id": "c5", "kind": "vertical", "items": ["l4"] }
+            { "id": "c1", "kind": "horizontal", "items": ["l1"] },
+            { "id": "c2", "kind": "vertical", "items": ["l2"] },
+            { "id": "c3", "kind": "horizontal", "items": ["l3"] },
+            { "id": "c4", "kind": "vertical", "items": ["l4"] },
+            { "id": "c5", "kind": "coincident", "items": ["p1", "origin"] }
           ],
           "dimensions": [
             { "id": "d1", "kind": "distance", "items": ["l1"], "value": "length" },
@@ -71,16 +71,16 @@
             { "id": "l4", "kind": "line", "start": "p4", "end": "p1" }
           ],
           "constraints": [
-            { "id": "c1", "kind": "horizontal", "items": ["origin", "p1"] },
-            { "id": "c2", "kind": "horizontal", "items": ["l1"] },
-            { "id": "c3", "kind": "vertical", "items": ["l2"] },
-            { "id": "c4", "kind": "horizontal", "items": ["l3"] },
-            { "id": "c5", "kind": "vertical", "items": ["l4"] }
+            { "id": "c1", "kind": "horizontal", "items": ["l1"] },
+            { "id": "c2", "kind": "vertical", "items": ["l2"] },
+            { "id": "c3", "kind": "horizontal", "items": ["l3"] },
+            { "id": "c4", "kind": "vertical", "items": ["l4"] },
+            { "id": "c5", "kind": "horizontal", "items": ["origin", "p1"] }
           ],
           "dimensions": [
-            { "id": "d1", "kind": "horizontal", "items": ["origin", "p1"], "value": "length - 20" },
-            { "id": "d2", "kind": "distance", "items": ["l1"], "value": 20 },
-            { "id": "d3", "kind": "distance", "items": ["l2"], "value": 70 }
+            { "id": "d1", "kind": "distance", "items": ["l1"], "value": 20 },
+            { "id": "d2", "kind": "distance", "items": ["l2"], "value": 70 },
+            { "id": "d3", "kind": "horizontal", "items": ["origin", "p1"], "value": "length - 20" }
           ]
         },
         {
@@ -106,9 +106,9 @@
           ],
           "constraints": [],
           "dimensions": [
-            { "id": "d1", "kind": "horizontal", "items": ["origin", "p1"], "value": "length - 10" },
-            { "id": "d2", "kind": "vertical", "items": ["origin", "p1"], "value": 20 },
-            { "id": "d3", "kind": "diameter", "items": ["o1"], "value": "pin" }
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": "pin" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": "length - 10" },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 20 }
           ]
         },
         {
@@ -135,9 +135,9 @@
           ],
           "constraints": [],
           "dimensions": [
-            { "id": "d1", "kind": "horizontal", "items": ["origin", "p1"], "value": "length - 10" },
-            { "id": "d2", "kind": "vertical", "items": ["origin", "p1"], "value": 20 },
-            { "id": "d3", "kind": "diameter", "items": ["o1"], "value": "pin" }
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": "pin" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": "length - 10" },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 20 }
           ]
         },
         {
