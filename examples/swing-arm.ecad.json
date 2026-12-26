@@ -1,0 +1,120 @@
+{
+  "version": 1,
+  "variables": [
+    { "name": "thickness", "value": 4 }
+  ],
+  "documents": [
+    {
+      "id": "swing-arm",
+      "name": "Swing arm",
+      "parts": [
+        { "id": "base", "name": "Base" },
+        { "id": "arm", "name": "Arm" }
+      ],
+      "steps": [
+        {
+          "id": "base-outline",
+          "name": "Base outline",
+          "kind": "sketch",
+          "part": "base",
+          "on": "XY",
+          "points": [
+            { "id": "p1", "at": [0, 0] },
+            { "id": "p2", "at": [40, 0] },
+            { "id": "p3", "at": [40, 30] },
+            { "id": "p4", "at": [0, 30] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p1", "end": "p2" },
+            { "id": "l2", "kind": "line", "start": "p2", "end": "p3" },
+            { "id": "l3", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l4", "kind": "line", "start": "p4", "end": "p1" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "coincident", "items": ["p1", "origin"] },
+            { "id": "c2", "kind": "horizontal", "items": ["l1"] },
+            { "id": "c3", "kind": "vertical", "items": ["l2"] },
+            { "id": "c4", "kind": "horizontal", "items": ["l3"] },
+            { "id": "c5", "kind": "vertical", "items": ["l4"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "distance", "items": ["l1"], "value": 40 },
+            { "id": "d2", "kind": "distance", "items": ["l2"], "value": 30 }
+          ]
+        },
+        {
+          "id": "base",
+          "name": "Base",
+          "kind": "extrude",
+          "part": "base",
+          "operation": "new",
+          "sketch": "base-outline",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "base-corner",
+          "name": "Base corner",
+          "kind": "chamfer",
+          "part": "base",
+          "groups": [
+            { "edges": ["base/p1"], "distance": 3 }
+          ]
+        },
+        {
+          "id": "arm-outline",
+          "name": "Arm outline",
+          "kind": "sketch",
+          "part": "arm",
+          "on": "base/top",
+          "points": [
+            { "id": "p1", "at": [20, 15] },
+            { "id": "p2", "at": [20, 21] },
+            { "id": "p3", "at": [20, 9] },
+            { "id": "p4", "at": [70, 9], "type": "smooth" },
+            { "id": "p5", "at": [70, 21], "type": "smooth" },
+            { "id": "p6", "at": [70, 15] }
+          ],
+          "shapes": [
+            { "id": "a1", "kind": "arc", "center": "p1", "start": "p2", "end": "p3" },
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "s1", "kind": "curve", "start": "p4", "end": "p5", "start_handle": [8, 0], "end_handle": [8, 0] },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p2" },
+            { "id": "l3", "kind": "line", "start": "p1", "end": "p6", "construction": true }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "horizontal", "items": ["l3"] },
+            { "id": "c2", "kind": "tangent", "items": ["a1", "l1"] },
+            { "id": "c3", "kind": "tangent", "items": ["a1", "l2"] },
+            { "id": "c4", "kind": "symmetric", "items": ["p4", "p5"], "about": "l3" }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "radius", "items": ["a1"], "value": 6 },
+            { "id": "d2", "kind": "distance", "items": ["l3"], "value": 50 },
+            { "id": "d3", "kind": "horizontal", "items": ["origin", "p1"], "value": 20 },
+            { "id": "d4", "kind": "vertical", "items": ["origin", "p1"], "value": 15 }
+          ]
+        },
+        {
+          "id": "arm",
+          "name": "Arm",
+          "kind": "extrude",
+          "part": "arm",
+          "operation": "new",
+          "sketch": "arm-outline",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        }
+      ],
+      "joints": [
+        {
+          "id": "pivot",
+          "name": "Pivot",
+          "kind": "revolute",
+          "parts": ["base", "arm"],
+          "at": [20, 15, "thickness"],
+          "direction": [0, 0, 1],
+          "limits": { "min": -45, "max": 45 }
+        }
+      ]
+    }
+  ]
+}

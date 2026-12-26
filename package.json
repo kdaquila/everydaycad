@@ -9,7 +9,11 @@
   "scripts": {
     "dev": "vp -C web dev",
     "check": "vp run --log grouped check:all",
+    "generate": "json2ts schema/ecad.schema.json web/src/format.ts && uv run --directory engine datamodel-codegen",
     "fix": "vp check --fix && uv run --directory engine ruff check --fix && uv run --directory engine ruff format"
+  },
+  "devDependencies": {
+    "json-schema-to-typescript": "^17.0.2"
   },
   "engines": {
     "node": ">=26"

@@ -1,0 +1,796 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EcadFile",
+  "type": "object",
+  "description": "An EverydayCAD file (.ecad.json). Lengths are in millimetres and angles in degrees.",
+  "additionalProperties": false,
+  "required": ["version", "variables", "documents"],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "based_on": {
+      "$ref": "#/$defs/BasedOn"
+    },
+    "variables": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Variable"
+      }
+    },
+    "documents": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EcadDocument"
+      }
+    }
+  },
+  "$defs": {
+    "Id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "description": "A permanent id, made from the name when the thing is created. Renaming never changes it. No two documents, parts, steps or joints in the file share one, but a part and a step can."
+    },
+    "ItemId": {
+      "type": "string",
+      "pattern": "^[a-z]+[0-9]+$",
+      "description": "The short id of something inside a sketch, such as p1. Unique in that sketch."
+    },
+    "GeometryName": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*/.+$",
+      "description": "A face or edge: the id of the step that made it, a slash, then the step's own name for it, such as plate/top or plate/top[near plate/left]. A slash only ever follows a step id."
+    },
+    "SketchReference": {
+      "type": "string",
+      "pattern": "^([a-z]+[0-9]+|origin|[a-z0-9]+(-[a-z0-9]+)*/.+)$",
+      "description": "What a constraint or dimension is tied to: an item in the same sketch, the document's origin, or a face or edge outside the sketch."
+    },
+    "Size": {
+      "description": "A number, or a formula in text such as \"width / 2\". Millimetres for lengths, degrees for angles.",
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string",
+          "minLength": 1
+        }
+      ]
+    },
+    "BasedOn": {
+      "type": "object",
+      "description": "The file this one was copied from.",
+      "additionalProperties": false,
+      "required": ["file", "sha256"],
+      "properties": {
+        "file": {
+          "type": "string",
+          "pattern": "^[^/\\\\]+$",
+          "description": "Its name, without the folder."
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "The SHA-256 of its bytes."
+        }
+      }
+    },
+    "Variable": {
+      "type": "object",
+      "description": "A named size that formulas anywhere in the file can use.",
+      "additionalProperties": false,
+      "required": ["name", "value"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "value": {
+          "$ref": "#/$defs/Size"
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    },
+    "EcadDocument": {
+      "type": "object",
+      "description": "Parts, the steps that build them, and the joints between them.",
+      "additionalProperties": false,
+      "required": ["id", "name", "parts", "steps", "joints"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Part"
+          }
+        },
+        "steps": {
+          "type": "array",
+          "description": "In the order they are carried out.",
+          "items": {
+            "$ref": "#/$defs/Step"
+          }
+        },
+        "joints": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Joint"
+          }
+        }
+      }
+    },
+    "Part": {
+      "type": "object",
+      "description": "One solid thing. Steps build it.",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "Step": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Sketch"
+        },
+        {
+          "$ref": "#/$defs/Extrude"
+        },
+        {
+          "$ref": "#/$defs/Fillet"
+        },
+        {
+          "$ref": "#/$defs/Chamfer"
+        }
+      ],
+      "discriminator": {
+        "propertyName": "kind"
+      }
+    },
+    "Sketch": {
+      "type": "object",
+      "description": "Flat shapes to build from.",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "on", "points", "shapes", "constraints", "dimensions"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "sketch"
+        },
+        "note": {
+          "type": "string"
+        },
+        "part": {
+          "$ref": "#/$defs/Id"
+        },
+        "on": {
+          "description": "The plane the sketch lies in. XY faces +Z, with x along +X and y along +Y. XZ faces -Y, with x along +X and y along +Z. YZ faces +X, with x along +Y and y along +Z. Their 0, 0 is the document's origin. On a flat face, the sketch faces out of the solid. Its x direction is world Z crossed with the facing direction, or +X when the face points straight up or down. Its y direction is the facing direction crossed with x. Its 0, 0 is the document's origin moved straight onto the plane of the face.",
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": ["XY", "XZ", "YZ"]
+            },
+            {
+              "$ref": "#/$defs/GeometryName"
+            }
+          ]
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Point"
+          }
+        },
+        "shapes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Shape"
+          }
+        },
+        "constraints": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Constraint"
+          }
+        },
+        "dimensions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Dimension"
+          }
+        }
+      }
+    },
+    "Point": {
+      "type": "object",
+      "description": "A point in a sketch. Shapes that share a point are joined there.",
+      "additionalProperties": false,
+      "required": ["id", "at"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ItemId"
+        },
+        "at": {
+          "$ref": "#/$defs/Position"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["corner", "automatic", "symmetric", "smooth", "free"],
+          "default": "corner",
+          "description": "How the curves on each side of the point meet."
+        }
+      }
+    },
+    "Position": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "x and y in the sketch."
+    },
+    "Shape": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Line"
+        },
+        {
+          "$ref": "#/$defs/Arc"
+        },
+        {
+          "$ref": "#/$defs/Circle"
+        },
+        {
+          "$ref": "#/$defs/Curve"
+        }
+      ],
+      "discriminator": {
+        "propertyName": "kind"
+      }
+    },
+    "Line": {
+      "type": "object",
+      "description": "A straight line between two points.",
+      "additionalProperties": false,
+      "required": ["id", "kind", "start", "end"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ItemId"
+        },
+        "kind": {
+          "type": "string",
+          "const": "line"
+        },
+        "start": {
+          "$ref": "#/$defs/ItemId"
+        },
+        "end": {
+          "$ref": "#/$defs/ItemId"
+        },
+        "construction": {
+          "type": "boolean",
+          "default": false,
+          "description": "True for a construction line, which only guides other shapes."
+        }
+      }
+    },
+    "Arc": {
+      "type": "object",
+      "description": "Part of a circle, going counter-clockwise from start to end.",
+      "additionalProperties": false,
+      "required": ["id", "kind", "center", "start", "end"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ItemId"
+        },
+        "kind": {
+          "type": "string",
+          "const": "arc"
+        },
+        "center": {
+          "$ref": "#/$defs/ItemId"
+        },
+        "start": {
+          "$ref": "#/$defs/ItemId"
+        },
+        "end": {
+          "$ref": "#/$defs/ItemId"
+        },
+        "construction": {
+          "type": "boolean",
+          "default": false,
+          "description": "True for a construction line, which only guides other shapes."
+        }
+      }
+    },
+    "Circle": {
+      "type": "object",
+      "description": "A whole circle. The radius is where it stands now. A dimension is what fixes it.",
+      "additionalProperties": false,
+      "required": ["id", "kind", "center", "radius"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ItemId"
+        },
+        "kind": {
+          "type": "string",
+          "const": "circle"
+        },
+        "center": {
+          "$ref": "#/$defs/ItemId"
+        },
+        "radius": {
+          "type": "number"
+        },
+        "construction": {
+          "type": "boolean",
+          "default": false,
+          "description": "True for a construction line, which only guides other shapes."
+        }
+      }
+    },
+    "Curve": {
+      "type": "object",
+      "description": "A cubic curve between two points. Each handle is measured from its own point. Without one, an automatic point works it out, and any other point has none.",
+      "additionalProperties": false,
+      "required": ["id", "kind", "start", "end"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ItemId"
+        },
+        "kind": {
+          "type": "string",
+          "const": "curve"
+        },
+        "start": {
+          "$ref": "#/$defs/ItemId"
+        },
+        "end": {
+          "$ref": "#/$defs/ItemId"
+        },
+        "start_handle": {
+          "$ref": "#/$defs/Position"
+        },
+        "end_handle": {
+          "$ref": "#/$defs/Position"
+        },
+        "construction": {
+          "type": "boolean",
+          "default": false,
+          "description": "True for a construction line, which only guides other shapes."
+        }
+      }
+    },
+    "Constraint": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/LevelConstraint"
+        },
+        {
+          "$ref": "#/$defs/PairConstraint"
+        },
+        {
+          "$ref": "#/$defs/SymmetryConstraint"
+        }
+      ],
+      "discriminator": {
+        "propertyName": "kind"
+      }
+    },
+    "LevelConstraint": {
+      "type": "object",
+      "description": "Keeps one line, or two points, level or upright.",
+      "additionalProperties": false,
+      "required": ["id", "kind", "items"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ItemId"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["horizontal", "vertical"]
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SketchReference"
+          },
+          "minItems": 1,
+          "maxItems": 2
+        }
+      }
+    },
+    "PairConstraint": {
+      "type": "object",
+      "description": "Ties two things together. Coincident also covers a point on a line, and two lines in line. Midpoint takes the point first, then the line.",
+      "additionalProperties": false,
+      "required": ["id", "kind", "items"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ItemId"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["coincident", "midpoint", "tangent", "equal", "parallel", "perpendicular"]
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SketchReference"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      }
+    },
+    "SymmetryConstraint": {
+      "type": "object",
+      "description": "Mirrors two things across a line.",
+      "additionalProperties": false,
+      "required": ["id", "kind", "items", "about"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ItemId"
+        },
+        "kind": {
+          "type": "string",
+          "const": "symmetric"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SketchReference"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "about": {
+          "$ref": "#/$defs/SketchReference"
+        }
+      }
+    },
+    "Dimension": {
+      "type": "object",
+      "description": "A size given to one thing, or between two. An angle goes counter-clockwise from the first line to the second, each pointing from its start to its end.",
+      "additionalProperties": false,
+      "required": ["id", "kind", "items", "value"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ItemId"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["horizontal", "vertical", "distance", "radius", "diameter", "angle"]
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SketchReference"
+          },
+          "minItems": 1,
+          "maxItems": 2
+        },
+        "value": {
+          "$ref": "#/$defs/Size"
+        }
+      }
+    },
+    "Extrude": {
+      "type": "object",
+      "description": "Pushes areas of a sketch into a solid, along the way the sketch faces.",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "part", "operation", "sketch", "extent"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "extrude"
+        },
+        "note": {
+          "type": "string"
+        },
+        "part": {
+          "$ref": "#/$defs/Id"
+        },
+        "operation": {
+          "type": "string",
+          "enum": ["add", "cut", "new"],
+          "description": "\"new\" makes the part. \"add\" and \"cut\" change it."
+        },
+        "sketch": {
+          "$ref": "#/$defs/Id"
+        },
+        "areas": {
+          "type": "array",
+          "description": "Left out, it takes the whole sketch, and an outline inside another is a hole.",
+          "items": {
+            "$ref": "#/$defs/Area"
+          },
+          "minItems": 1
+        },
+        "extent": {
+          "$ref": "#/$defs/Extent"
+        },
+        "reverse": {
+          "type": "boolean",
+          "default": false,
+          "description": "True to go the opposite way."
+        }
+      }
+    },
+    "Area": {
+      "type": "object",
+      "description": "One area of a sketch, named by what surrounds it.",
+      "additionalProperties": false,
+      "required": ["around"],
+      "properties": {
+        "around": {
+          "type": "array",
+          "description": "The shapes around its outside. The area is on the left of each, going from start to end, or inside a circle. A minus sign means the other side. In order, walking round with the area on the left, starting from the shape that comes first in the sketch.",
+          "items": {
+            "type": "string",
+            "pattern": "^-?[a-z]+[0-9]+$"
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "Extent": {
+      "description": "How far an extrude goes.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/DistanceExtent"
+        },
+        {
+          "$ref": "#/$defs/FaceExtent"
+        },
+        {
+          "$ref": "#/$defs/OpenExtent"
+        }
+      ],
+      "discriminator": {
+        "propertyName": "kind"
+      }
+    },
+    "FilletGroup": {
+      "type": "object",
+      "description": "Edges rounded by the same radius.",
+      "additionalProperties": false,
+      "required": ["edges", "radius"],
+      "properties": {
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GeometryName"
+          },
+          "minItems": 1
+        },
+        "radius": {
+          "$ref": "#/$defs/Size"
+        }
+      }
+    },
+    "DistanceExtent": {
+      "type": "object",
+      "description": "By a distance.",
+      "additionalProperties": false,
+      "required": ["kind", "distance"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "distance"
+        },
+        "distance": {
+          "$ref": "#/$defs/Size"
+        }
+      }
+    },
+    "FaceExtent": {
+      "type": "object",
+      "description": "Up to a face.",
+      "additionalProperties": false,
+      "required": ["kind", "face"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "face"
+        },
+        "face": {
+          "$ref": "#/$defs/GeometryName"
+        }
+      }
+    },
+    "OpenExtent": {
+      "type": "object",
+      "description": "Up to the next face, or through everything.",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["next", "all"]
+        }
+      }
+    },
+    "Fillet": {
+      "type": "object",
+      "description": "Rounds edges.",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "part", "groups"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "fillet"
+        },
+        "note": {
+          "type": "string"
+        },
+        "part": {
+          "$ref": "#/$defs/Id"
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FilletGroup"
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "ChamferGroup": {
+      "type": "object",
+      "description": "Edges bevelled by the same distance.",
+      "additionalProperties": false,
+      "required": ["edges", "distance"],
+      "properties": {
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GeometryName"
+          },
+          "minItems": 1
+        },
+        "distance": {
+          "$ref": "#/$defs/Size"
+        }
+      }
+    },
+    "Chamfer": {
+      "type": "object",
+      "description": "Bevels edges, by the same distance on both sides of each.",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "part", "groups"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "chamfer"
+        },
+        "note": {
+          "type": "string"
+        },
+        "part": {
+          "$ref": "#/$defs/Id"
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChamferGroup"
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "Joint": {
+      "$ref": "#/$defs/Revolute"
+    },
+    "Revolute": {
+      "type": "object",
+      "description": "A hinge. The second part turns around a line fixed to the first.",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "parts", "at", "direction"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "revolute"
+        },
+        "note": {
+          "type": "string"
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "at": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Size"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "A point on the line, in the document."
+        },
+        "direction": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Which way the line points. Its length doesn't matter, but it can't be zero."
+        },
+        "limits": {
+          "$ref": "#/$defs/Limits"
+        }
+      }
+    },
+    "Limits": {
+      "type": "object",
+      "description": "How far a joint can turn from where the parts were built.",
+      "additionalProperties": false,
+      "required": ["min", "max"],
+      "properties": {
+        "min": {
+          "$ref": "#/$defs/Size"
+        },
+        "max": {
+          "$ref": "#/$defs/Size"
+        }
+      }
+    }
+  }
+}

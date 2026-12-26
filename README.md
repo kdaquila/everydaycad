@@ -31,11 +31,13 @@ npm run dev
 - `npm run dev` serves the page. It has the window and the 3D view, but no drawing tools yet. Add `/gallery.html` to its address to see every shared piece of the interface.
 - `npm run check` runs every check on the page (`web/`) and the engine (`engine/`). GitHub runs the same command on Windows and Linux. The first run downloads the CAD libraries, about 240 MB.
 - `npm run fix` fixes formatting and the simpler lint problems.
+- `npm run generate` remakes the Python and TypeScript types after a change to the [file format](docs/file-format.md).
 
 ## Read more
 
 - [Design decisions](docs/decisions.md)
 - [Interface](docs/interface.md), how to build a panel that fits in
+- [File format](docs/file-format.md), with an example
 - [Interactive mockup](docs/mockup/), a throwaway prototype of the interface. Its geometry is faked. To try it, serve the folder (for example `python -m http.server --directory docs/mockup`) and open the address it prints.
 
 ## License
