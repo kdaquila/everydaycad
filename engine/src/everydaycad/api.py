@@ -28,10 +28,13 @@ if TYPE_CHECKING:
 
     from everydaycad.cutaway import Axis
     from everydaycad.measure import Corner, Edge, Exact, Face, Measured
+    from everydaycad.motion import Motion, Sway
     from everydaycad.overlaps import Overlap
     from everydaycad.picture import View
     from everydaycad.rebuild import Rebuild
+    from everydaycad.relations import Place
 
+MOST_PULLS = 200  # for one drag, which takes a second or two at worst
 CORNERS = ((0, 0), (1, 0), (1, 1), (0, 1))
 
 
@@ -1121,13 +1124,64 @@ class Sketch(Step[ft.Sketch]):
         """Take out a dimension. The shape stays the size it is now."""
         dimension = self._dimension_called(id)
         if result := self._model.rebuild().sketches.get(self.id):
-            for point in self.data.points:
-                x, y = result.solved.points[point.id]
-                point.at = (_tidy(x), _tidy(y))
-            for shape in self.data.shapes:
-                if isinstance(shape, ft.Circle):
-                    shape.radius = _tidy(result.solved.radii[shape.id])
+            self._put(result.solved)
         self.data.dimensions.remove(dimension)
+
+    # What is loose. These raise SketchError if the sketch can't be solved. Its
+    # `clashing` lists the constraints and dimensions that can't all be true.
+
+    @property
+    def loose(self) -> list[str]:
+        """The points and shapes that can still move or change size."""
+        return self._motion().loose
+
+    @property
+    def freedoms(self) -> list[list[str]]:
+        """Each way that is left to move, as the points and circles that move with it.
+        Empty when everything is fixed."""
+        return self._motion().list_freedoms()
+
+    def sway(self, freedom: int) -> "Sway":
+        """Play one of `freedoms`, by its place in that list. Changes nothing."""
+        return self._motion().sway(freedom)
+
+    def drag(
+        self,
+        item: str,
+        to: tuple[float, float],
+        at: tuple[float, float] | None = None,
+    ) -> tuple[float, float]:
+        """Pull a point, line, circle or arc, and leave it as near to `to` as it can go.
+
+        It follows the one freedom that best fits the pull, and every constraint holds.
+        `at` is where to take hold of a line, circle or arc. Gives back where that place
+        ended up.
+        """
+        drag = self._motion().grab(item, at)
+        for _ in range(MOST_PULLS):
+            before = drag.at
+            drag.pull(to)
+            if math.dist(before, drag.at) < 1e-4:
+                break
+        self._put(drag.place)
+        return _tidy(drag.at[0]), _tidy(drag.at[1])
+
+    def _motion(self) -> "Motion":
+        from everydaycad.motion import look_at
+
+        return look_at(self.data, self._model.file.variables)
+
+    def _put(self, place: "Place") -> None:
+        """Write down where everything is. What didn't move stays as it was written."""
+        for point in self.data.points:
+            x, y = place.points[point.id]
+            if math.dist(point.at, (x, y)) > 1e-6:
+                point.at = (_tidy(x), _tidy(y))
+        for shape in self.data.shapes:
+            if isinstance(shape, ft.Circle):
+                radius = place.radii[shape.id]
+                if abs(shape.radius - radius) > 1e-6:
+                    shape.radius = _tidy(radius)
 
     def _dimension_called(self, id: str) -> ft.Dimension:
         self._check_here()

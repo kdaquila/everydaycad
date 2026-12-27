@@ -33,17 +33,23 @@ from everydaycad.message_types import (
     Failed,
     Files,
     GetVersion,
+    Grab,
     ListVersions,
+    Look,
     Measure,
     Measured,
     NameVersion,
     Open,
     PageMessage,
+    Pull,
+    Rattle,
     Renamed,
     Save,
     ServerMessage,
     ShowVersion,
+    Sway,
 )
+from everydaycad.sketch_desk import SketchDesk
 from everydaycad.worker import (
     Answer,
     Build,
@@ -81,6 +87,7 @@ class Page:
         self.is_drawn = False
         # The pictures it waits for. Only the last ones it asked for count.
         self.pictures: Draw | None = None
+        self.sketching = SketchDesk()
         self._outbox = asyncio.Queue[str | bytes]()
 
     def send(self, message: ServerMessage | bytes) -> None:
@@ -228,8 +235,8 @@ class Server:
             return await self._answer(page, message)
         except FormatError as error:
             return _failed(message.id, "invalid", *error.problems)
-        except NoSuchFile:
-            problem = f'There is no file called "{message.name}" in this folder.'
+        except NoSuchFile as error:
+            problem = f'There is no file called "{error}" in this folder.'
             return _failed(message.id, "missing", format.Problem("", problem))
         except NotNow as error:
             problem = "The file can't be read any more."
@@ -280,6 +287,9 @@ class Server:
                     return without_pictures(page.pictures)
                 self._worker.give(page.pictures)
                 return None
+            case Look() | Grab() | Pull() | Rattle() | Sway():
+                # Not in the worker, where a drag would wait for the solids.
+                return await asyncio.to_thread(page.sketching.answer, message)
 
     async def _in_folder[M, R](self, action: Callable[[M], R], message: M) -> R:
         async with self._lock:

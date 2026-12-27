@@ -10,6 +10,7 @@ from everydaycad.api import (
     new,
     open,
 )
+from everydaycad.relations import SketchError
 from everydaycad.versions import (
     ConflictError,
     MissingVersion,
@@ -27,6 +28,7 @@ __all__ = [
     "Model",
     "PastVersion",
     "PathPoint",
+    "SketchError",
     "angle",
     "changes_in",
     "closest_points",

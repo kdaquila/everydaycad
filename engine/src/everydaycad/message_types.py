@@ -407,6 +407,197 @@ class ShowVersion(BaseModel):
     version: VersionId
 
 
+type SketchContent = dict[str, Any]
+"""
+A sketch as it is in the file, or as the page has it. Python checks it.
+"""
+
+
+type Variables = list[dict[str, Any]]
+"""
+The file's variables, for sizes that use them.
+"""
+
+
+class SketchPlace(BaseModel):
+    """
+    Where things in a sketch are, by id.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    points: dict[str, Spot]
+    radii: dict[str, float]
+    """
+    Of circles and arcs.
+    """
+
+
+class Look(BaseModel):
+    """
+    Ask what is loose in a sketch, and what clashes. The reply is looked or failed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["look"]
+    id: int
+    sketch: SketchContent
+    variables: Variables
+
+
+class Looked(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["looked"]
+    reply_to: int
+    place: SketchPlace | None = None
+    """
+    Where everything is once solved. Left out when it can't be solved.
+    """
+    freedoms: int | None = None
+    """
+    In how many ways it can still move. Left out when it can't be solved.
+    """
+    loose: list[str]
+    """
+    The points and shapes that can still move or change size.
+    """
+    clashing: list[str]
+    """
+    The constraints and dimensions that can't all be true at once.
+    """
+    problem: str | None = None
+    """
+    Why it can't be solved, in plain words.
+    """
+
+
+class Grab(BaseModel):
+    """
+    Take hold of something in a sketch, to drag it. The page's last drag ends. The reply is grabbed or failed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["grab"]
+    id: int
+    sketch: SketchContent
+    variables: Variables
+    item: str
+    """
+    A point, line, circle or arc.
+    """
+    at: Spot | None = None
+    """
+    Where to hold a line, circle or arc. The nearest place on it is used.
+    """
+
+
+class Grabbed(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["grabbed"]
+    reply_to: int
+    can_move: bool
+    at: Spot
+    """
+    The place that is held.
+    """
+
+
+class Pull(BaseModel):
+    """
+    Bring what is held as near to a place as it can go. The first pull decides which freedom it follows until the next grab, so wait until the mouse has moved a few pixels. Send the next one after the reply. The reply is pulled or failed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["pull"]
+    id: int
+    to: Spot
+
+
+class Pulled(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["pulled"]
+    reply_to: int
+    at: Spot
+    """
+    Where the held place is now.
+    """
+    place: SketchPlace
+    """
+    Everything that this drag moves. The rest is where it was.
+    """
+
+
+class Rattle(BaseModel):
+    """
+    Ask for every freedom that is left in a sketch. The reply is rattled or failed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["rattle"]
+    id: int
+    sketch: SketchContent
+    variables: Variables
+
+
+class Rattled(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["rattled"]
+    reply_to: int
+    freedoms: list[list[str]]
+    """
+    The points, circles and arcs that move with each one.
+    """
+
+
+class Sway(BaseModel):
+    """
+    Play one freedom from the last rattle. The reply is swayed or failed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["sway"]
+    id: int
+    freedom: int
+    """
+    Its place in the list, starting at 0.
+    """
+
+
+class Swayed(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["swayed"]
+    reply_to: int
+    frames: list[SketchPlace]
+    """
+    From one end of the sway to the other. Each has just what moves.
+    """
+    rest: int
+    """
+    The frame where everything is as it was, starting at 0.
+    """
+
+
 class Problem(BaseModel):
     """
     Something to fix, in plain words.
@@ -717,7 +908,18 @@ class Side(BaseModel):
 
 
 type PageMessage = (
-    Open | Save | Measure | ListVersions | GetVersion | NameVersion | ShowVersion
+    Open
+    | Save
+    | Measure
+    | ListVersions
+    | GetVersion
+    | NameVersion
+    | ShowVersion
+    | Look
+    | Grab
+    | Pull
+    | Rattle
+    | Sway
 )
 """
 From the page. Each one gets exactly one reply, which carries its id in reply_to.
@@ -793,6 +995,11 @@ type ServerMessage = (
     | VersionContents
     | VersionNamed
     | Pictures
+    | Looked
+    | Grabbed
+    | Pulled
+    | Rattled
+    | Swayed
 )
 """
 From the server: replies, and news it sends by itself.

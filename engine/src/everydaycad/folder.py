@@ -116,7 +116,7 @@ class Folder:
         _check(name)
         now = self.now(name, is_there=name in self.look(), known=known)
         if now.data is None:
-            raise NoSuchFile
+            raise NoSuchFile(name)
         file, problems = parse(now.data)
         opened = mt.Opened(
             kind="opened",
@@ -210,7 +210,7 @@ class Folder:
                 raise saving.Taken
             saved = saving.save(request, PATIENCE)
         except saving.Gone:
-            raise NoSuchFile from None
+            raise NoSuchFile(message.name) from None
         except (saving.Taken, saving.Unreadable, saving.CannotKeep) as error:
             if (
                 message.aside
@@ -377,7 +377,7 @@ def is_allowed(name: str) -> bool:
 
 def _check(name: str) -> None:
     if not is_allowed(name):
-        raise NoSuchFile
+        raise NoSuchFile(name)
 
 
 def _is_plain(path: Path) -> bool:

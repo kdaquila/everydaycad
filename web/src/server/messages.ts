@@ -12,7 +12,8 @@ export type Message = PageMessage | ServerMessage;
 /**
  * From the page. Each one gets exactly one reply, which carries its id in reply_to.
  */
-export type PageMessage = Open | Save | Measure | ListVersions | GetVersion | NameVersion | ShowVersion;
+export type PageMessage =
+  Open | Save | Measure | ListVersions | GetVersion | NameVersion | ShowVersion | Look | Grab | Pull | Rattle | Sway;
 /**
  * The name of a file in the server's folder, such as bracket.ecad.json.
  */
@@ -29,6 +30,21 @@ export type Content = import("../format").EcadFile;
  * One version in the history of a file.
  */
 export type VersionId = string;
+/**
+ * A sketch as it is in the file, or as the page has it. Python checks it.
+ */
+export type SketchContent = import("../format").Sketch;
+/**
+ * The file's variables, for sizes that use them.
+ */
+export type Variables = import("../format").Variable[];
+/**
+ * x and y in a sketch.
+ *
+ * @minItems 2
+ * @maxItems 2
+ */
+export type Spot = [number, number];
 /**
  * From the server: replies, and news it sends by itself.
  */
@@ -48,7 +64,12 @@ export type ServerMessage =
   | Versions
   | VersionContents
   | VersionNamed
-  | Pictures;
+  | Pictures
+  | Looked
+  | Grabbed
+  | Pulled
+  | Rattled
+  | Swayed;
 export type Problems = Problem[];
 /**
  * Unlike any other of its kind in the part. One that ends like (1 of 2) only counts pieces that nothing tells apart, so it means nothing after the next rebuild.
@@ -63,13 +84,6 @@ export type Place = [number, number, number];
  * Places in the part's list of faces, starting at 0.
  */
 export type FacePlaces = number[];
-/**
- * x and y in a sketch.
- *
- * @minItems 2
- * @maxItems 2
- */
-export type Spot = [number, number];
 
 /**
  * Open a file. The reply is opened or failed. News about the file follows from then on.
@@ -189,6 +203,60 @@ export interface ShowVersion {
   id: number;
   name: FileName;
   version: VersionId;
+}
+/**
+ * Ask what is loose in a sketch, and what clashes. The reply is looked or failed.
+ */
+export interface Look {
+  kind: "look";
+  id: number;
+  sketch: SketchContent;
+  variables: Variables;
+}
+/**
+ * Take hold of something in a sketch, to drag it. The page's last drag ends. The reply is grabbed or failed.
+ */
+export interface Grab {
+  kind: "grab";
+  id: number;
+  sketch: SketchContent;
+  variables: Variables;
+  /**
+   * A point, line, circle or arc.
+   */
+  item: string;
+  /**
+   * Where to hold a line, circle or arc. The nearest place on it is used.
+   */
+  at?: Spot;
+}
+/**
+ * Bring what is held as near to a place as it can go. The first pull decides which freedom it follows until the next grab, so wait until the mouse has moved a few pixels. Send the next one after the reply. The reply is pulled or failed.
+ */
+export interface Pull {
+  kind: "pull";
+  id: number;
+  to: Spot;
+}
+/**
+ * Ask for every freedom that is left in a sketch. The reply is rattled or failed.
+ */
+export interface Rattle {
+  kind: "rattle";
+  id: number;
+  sketch: SketchContent;
+  variables: Variables;
+}
+/**
+ * Play one freedom from the last rattle. The reply is swayed or failed.
+ */
+export interface Sway {
+  kind: "sway";
+  id: number;
+  /**
+   * Its place in the list, starting at 0.
+   */
+  freedom: number;
 }
 export interface Opened {
   kind: "opened";
@@ -623,4 +691,83 @@ export interface Side {
    */
   picture?: string;
   problems: Problems;
+}
+export interface Looked {
+  kind: "looked";
+  reply_to: number;
+  /**
+   * Where everything is once solved. Left out when it can't be solved.
+   */
+  place?: SketchPlace;
+  /**
+   * In how many ways it can still move. Left out when it can't be solved.
+   */
+  freedoms?: number;
+  /**
+   * The points and shapes that can still move or change size.
+   */
+  loose: string[];
+  /**
+   * The constraints and dimensions that can't all be true at once.
+   */
+  clashing: string[];
+  /**
+   * Why it can't be solved, in plain words.
+   */
+  problem?: string;
+}
+/**
+ * Where things in a sketch are, by id.
+ */
+export interface SketchPlace {
+  points: {
+    [k: string]: Spot;
+  };
+  /**
+   * Of circles and arcs.
+   */
+  radii: {
+    [k: string]: number;
+  };
+}
+export interface Grabbed {
+  kind: "grabbed";
+  reply_to: number;
+  can_move: boolean;
+  /**
+   * The place that is held.
+   */
+  at: Spot;
+}
+export interface Pulled {
+  kind: "pulled";
+  reply_to: number;
+  /**
+   * Where the held place is now.
+   */
+  at: Spot;
+  /**
+   * Everything that this drag moves. The rest is where it was.
+   */
+  place: SketchPlace;
+}
+export interface Rattled {
+  kind: "rattled";
+  reply_to: number;
+  /**
+   * The points, circles and arcs that move with each one.
+   */
+  freedoms: string[][];
+}
+export interface Swayed {
+  kind: "swayed";
+  reply_to: number;
+  /**
+   * From one end of the sway to the other. Each has just what moves.
+   */
+  frames: SketchPlace[];
+  /**
+   * The frame where everything is as it was, starting at 0.
+   */
+  rest: number;
 }
