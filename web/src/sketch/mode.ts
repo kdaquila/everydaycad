@@ -1,5 +1,6 @@
 import { Box2, MathUtils, Vector2, Vector3 } from "three";
 
+import { whyNotBesideAreas } from "@/area/state";
 import { shownParts } from "@/model/open";
 import { isSame } from "@/isSame";
 import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model/selection";
@@ -77,7 +78,8 @@ export function startOn(thing: Picked): Start | string {
 export const whyNotStart = () =>
   files.whyNoDocument() ??
   (get().open ? "Finish the sketch first." : undefined) ??
-  (isPlacing() ? "Finish the plane first." : undefined);
+  (isPlacing() ? "Finish the plane first." : undefined) ??
+  whyNotBesideAreas();
 
 /** Starts on the plane or face that is selected, or else asks for one. */
 export function startSketch(tool?: string) {

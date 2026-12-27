@@ -184,7 +184,7 @@ def test_a_line_and_an_arc_that_meet_twice_make_two_edges():
     }
     left, right = sorted(face.vertices(), key=lambda vertex: vertex.X)
     ends = {"p1": left, "p2": right}
-    solid = extrude("disc", face, sides, ends, Vector(0, 0, 5), reverse=False)
+    solid = extrude("disc", face, sides.items(), ends, Vector(0, 0, 5), reverse=False)
     rising = {
         edge.name: edge.shape.center().X
         for edge in find_shapes(solid).edges

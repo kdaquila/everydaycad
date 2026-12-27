@@ -17,11 +17,12 @@ from nanocct.TopLoc import TopLoc_Location
 from numpy.typing import NDArray
 
 from everydaycad import message_types as mt
-from everydaycad.measure import Exact, Measured, measure, volume
+from everydaycad.measure import Exact, Measured, measure, tidy, volume
 from everydaycad.naming import NamedSolid
 from everydaycad.places import SketchPlace, face_plane
+from everydaycad.rebuild import SketchResult
 from everydaycad.shapes import NameLost
-from everydaycad.solver import SolvedSketch
+from everydaycad.solver import SketchError
 
 type Floats = NDArray[np.float32]
 type Mesh = tuple[Floats, Floats, NDArray[np.uint32]]
@@ -136,8 +137,10 @@ def draw(id: str, solid: NamedSolid) -> Drawing:
 
 
 def draw_sketch(
-    id: str, place: SketchPlace, solved: SolvedSketch | None
+    id: str, place: SketchPlace, result: SketchResult | None
 ) -> mt.SketchShape:
+    """`result` is None if it couldn't be solved."""
+    solved = result.solved if result else None
     return mt.SketchShape(
         id=id,
         plane=_plane(place.plane),
@@ -147,7 +150,32 @@ def draw_sketch(
         ],
         points=solved.points if solved else {},
         radii=solved.radii if solved else {},
+        areas=_areas(result) if result else None,
     )
+
+
+def _areas(result: SketchResult) -> list[mt.AreaShape] | None:
+    try:
+        found = result.areas
+    except SketchError:  # The step that uses it says what is wrong.
+        return None
+    return [
+        mt.AreaShape(
+            around=area.around,
+            size=tidy(area.size),
+            outlines=[
+                [
+                    (tidy(point.real), tidy(point.imag))
+                    for run in outline
+                    for point in run.points()[:-1]
+                ]
+                for outline in (area.region.outside, *area.region.holes)
+            ],
+            is_in_whole=index in found.in_whole,
+            problem=area.problem,
+        )
+        for index, area in enumerate(found.areas)
+    ]
 
 
 def draw_plane(id: str, plane: Plane) -> mt.PlaneShape:

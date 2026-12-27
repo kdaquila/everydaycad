@@ -14,9 +14,9 @@ from hashlib import sha256
 
 from build123d import Plane
 
+from everydaycad.areas import FlatSketch
 from everydaycad.naming import NamedSolid
 from everydaycad.places import SketchPlace
-from everydaycad.solver import SolvedSketch
 
 FACES = 60_000
 """How many faces all the solids can have together, counting those of each step."""
@@ -71,6 +71,8 @@ class Refused:
     """A step or sketch that can't be built, with the reason in plain words."""
 
     why: str
+    is_area_lost: bool = False
+    """Whether another area has to be picked. The problem is listed at `areas` then."""
 
 
 @dataclass(frozen=True)
@@ -87,10 +89,11 @@ def _count(place: SketchPlace) -> int:
     return 1 + sum(len(edge.points) for edge in place.outline)
 
 
-def _count_solved(solved: SolvedSketch | Refused) -> int:
-    if isinstance(solved, Refused):
+def _count_flat(flat: FlatSketch | Refused) -> int:
+    if isinstance(flat, Refused):
         return 1
-    return 1 + len(solved.points) + len(solved.radii)
+    # Its areas are found later, and take several times as much as its points.
+    return 1 + len(flat.solved.points) + 8 * len(flat.source.shapes)
 
 
 @dataclass
@@ -104,9 +107,10 @@ class Memory:
     made: Shelf[Refused | None] = field(default_factory=lambda: Shelf(200_000))
     """Whether each of those steps could be built. This is small, so it stays when the
     solid has to go, and the steps after it still don't have to be redone."""
-    solved: Shelf[SolvedSketch | Refused] = field(
-        default_factory=lambda: Shelf(300_000, _count_solved)
+    flat: Shelf[FlatSketch | Refused] = field(
+        default_factory=lambda: Shelf(300_000, _count_flat)
     )
+    """Each sketch as it was solved, with its areas."""
     places: Shelf[SketchPlace] = field(default_factory=lambda: Shelf(500_000, _count))
     """Where sketches on faces lie."""
     bases: Shelf[Plane] = field(default_factory=lambda: Shelf(100_000))

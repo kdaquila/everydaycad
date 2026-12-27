@@ -898,6 +898,12 @@ def test_sends_shapes_that_match_their_measures(tmp_path: Path):
         assert arm["plane"] == {"at": [0, 0, 4], "x": [1, 0, 0], "y": [0, 1, 0]}
         assert len(arm["outline"]) == 4
         assert base_hole["radii"] == {"o1": 3}
+        [area] = base_hole["areas"]
+        assert (area["around"], area["is_in_whole"]) == (["o1"], True)
+        assert area["size"] == pytest.approx(9 * np.pi)
+        [outline] = area["outlines"]
+        assert all(abs(np.hypot(x - 50, y - 20) - 3) < 1e-6 for x, y in outline)
+        assert "problem" not in area
         faces = {face["name"]: face for face in head["parts"][0]["faces"]}
         assert faces["base/top"]["plane"] == arm["plane"]
         assert "plane" not in faces["base-hole/o1"]

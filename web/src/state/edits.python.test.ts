@@ -143,6 +143,10 @@ apart.rename(model.file, {tuple(each["where"]): each["id"] for each in ids})`,
     edits.putOn(plates, "arm-outline", "base/bottom"),
     'model.sketches["arm-outline"].put_on("base/bottom")',
   ],
+  "other areas of a sketch": [
+    edits.pickAreas(plates, "base", [["l1", "l2", "l3", "l4"], ["-l1"]]),
+    'model.extrudes["base"].pick_areas([["l1", "l2", "l3", "l4"], ["-l1"]])',
+  ],
   "a sketch on a plane": [
     edits.addSketch(plates, "two-plates", { name: "Sketch 1", on: "XZ" }),
     'model.add_sketch("Sketch 1", on="XZ")',

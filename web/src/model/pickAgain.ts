@@ -1,5 +1,6 @@
 import { create } from "zustand";
 
+import { isPickingAreas, whyNotBesideAreas } from "@/area/state";
 import type { Thing } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { isPlacing, usePlane } from "@/plane/state";
@@ -55,6 +56,10 @@ export function startPickAgain(where: string) {
   }
   if (isPlacing()) {
     say("Finish the plane first.");
+    return;
+  }
+  if (isPickingAreas()) {
+    say(whyNotBesideAreas() ?? "");
     return;
   }
   if (hasDraft()) {

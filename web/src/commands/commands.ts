@@ -1,4 +1,6 @@
 import type { IconName } from "@/pieces/Icon";
+import { editAreas, whyNotEditAreas } from "@/area/mode";
+import { isPickingAreas, whyNotBesideAreas } from "@/area/state";
 import { isPlacing } from "@/plane/state";
 import { editPlane, startPlane, whyNotEditPlane, whyNotPlane } from "@/plane/mode";
 import { useServer } from "@/server/store";
@@ -85,7 +87,9 @@ const drawing = <const Id extends string>(
   ...command,
   menu: "Create",
   whyNot: () =>
-    drawingTools.has(command.id) ? whyNoDocument() : `${command.name} isn't built yet.`,
+    drawingTools.has(command.id)
+      ? (whyNoDocument() ?? whyNotBesideAreas())
+      : `${command.name} isn't built yet.`,
   isOn: () => useSketch.getState().tool === command.id,
   run: () => startTool(command.id),
 });
@@ -310,6 +314,16 @@ const list = [
     help: "Pushes a sketch out into a solid, or into one to cut it.",
     startsGroup: true,
   }),
+  {
+    id: "pickAreas",
+    name: "Pick areas",
+    menu: "Create",
+    icon: "extrude",
+    help: "Changes which areas of its sketch an extrude or a cut takes. Select it in the list first.",
+    isOn: isPickingAreas,
+    whyNot: () => whyNotEditAreas(selectedStep()),
+    run: () => editAreas(selectedStep()),
+  },
   later({ id: "revolve", name: "Revolve", menu: "Create", icon: "revolve" }),
   later({ id: "sweep", name: "Sweep", menu: "Create", icon: "sweep" }),
   later({ id: "loft", name: "Loft", menu: "Create", icon: "loft" }),
@@ -363,7 +377,7 @@ const list = [
     icon: "dimension",
     help: "Gives a size a name you can use anywhere in the file.",
     startsGroup: true,
-    whyNot: whyNoFile,
+    whyNot: () => whyNoFile() ?? whyNotBesideAreas(),
     isOn: () => Boolean(useWindow.getState().draft),
     run: startVariable,
   },

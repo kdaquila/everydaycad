@@ -1,5 +1,7 @@
 import { flushSync } from "react-dom";
 
+import { escapeAreas, finishAreas } from "@/area/mode";
+import { isPickingAreas } from "@/area/state";
 import { escapePickAgain, finishPickAgain, isPickingAgain } from "@/model/pickAgain";
 import { select } from "@/model/selection";
 import { escapePlane, finishPlane } from "@/plane/mode";
@@ -74,7 +76,7 @@ export function onKeyDown(event: KeyboardEvent) {
     // One thing at a time: a tool panel first, then the selection.
     if (isPickingAgain()) {
       escapePickAgain();
-    } else if (useWindow.getState().draft || !(escapePlane() || onEscape())) {
+    } else if (useWindow.getState().draft || !(escapeAreas() || escapePlane() || onEscape())) {
       if (!useWindow.getState().draft) select(null);
       escape();
     }
@@ -83,6 +85,7 @@ export function onKeyDown(event: KeyboardEvent) {
   if (key === "Enter" && !isBusy && !isOnButton) {
     if (isPickingAgain()) finishPickAgain();
     else if (useWindow.getState().draft) finishTool();
+    else if (isPickingAreas()) finishAreas();
     else if (isPlacing()) finishPlane();
     else onEnter();
   }

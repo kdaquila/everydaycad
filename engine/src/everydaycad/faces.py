@@ -1,0 +1,144 @@
+"""Makes flat faces out of areas, for the steps that push them into solids.
+
+Each edge lies exactly on the line, circle or curve it is a part of. So a side is one
+smooth face, and the sides that two steps make from one line are in the same plane.
+"""
+
+from dataclasses import dataclass
+
+from build123d import Edge, Face, Plane, Vector, Vertex
+from nanocct import TopoDS
+from nanocct.BRep import BRep_Builder
+from nanocct.BRepBuilderAPI import (
+    BRepBuilderAPI_MakeEdge,
+    BRepBuilderAPI_MakeFace,
+    BRepBuilderAPI_MakeVertex,
+)
+from nanocct.Geom import Geom_BezierCurve, Geom_Circle, Geom_Line
+from nanocct.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Lin, gp_Pln, gp_Pnt
+from nanocct.NCollection import NCollection_Array1
+from nanocct.TopAbs import TopAbs_Orientation
+
+from everydaycad.areas import AreaLost, Outline, Region, Run, SketchAreas
+from everydaycad.flat import Bent, Round, Straight
+
+EXACT = 1e-7  # mm, what Open CASCADE takes to be the same place
+
+
+@dataclass(frozen=True)
+class FlatFace:
+    face: Face
+    edges: list[tuple[str, Edge]]
+    """Which line, arc, circle or curve each edge of the face is a part of. An edge can
+    be of several that lie on top of each other, and one can have several edges."""
+    points: dict[str, Vertex]
+    """The sketch points where two sides meet. Of several at one place, the first."""
+
+
+def make_face(areas: SketchAreas, region: Region, plane: Plane) -> FlatFace:
+    return _Maker(areas, plane).make(region)
+
+
+class _Maker:
+    def __init__(self, areas: SketchAreas, plane: Plane) -> None:
+        self._areas = areas
+        self._plane = plane
+        self._builder = BRep_Builder()
+        self._corners: dict[int, TopoDS.TopoDS_Vertex] = {}
+        self._edges: list[tuple[str, Edge]] = []
+        self._points: dict[str, Vertex] = {}
+
+    def make(self, region: Region) -> FlatFace:
+        plane = self._plane
+        flat = gp_Pln(_point(plane.origin), gp_Dir(*plane.z_dir))
+        made = BRepBuilderAPI_MakeFace(flat, self._wire(region.outside), True)
+        for hole in region.holes:
+            made.Add(self._wire(hole))
+        face = Face(made.Face())
+        if not made.IsDone() or not face.is_valid:
+            raise AreaLost(
+                "Open CASCADE can't make a flat face of this outline. Shapes in it may "
+                "almost touch. Move or resize something a little."
+            )
+        return FlatFace(face, self._edges, self._points)
+
+    def _wire(self, outline: Outline) -> TopoDS.TopoDS_Wire:
+        wire = TopoDS.TopoDS_Wire()
+        self._builder.MakeWire(wire)
+        for before, run in zip([outline[-1], *outline], outline, strict=False):
+            edge = self._edge(run)
+            self._edges += [(id, Edge(edge)) for id in run.ids]
+            way = (
+                TopAbs_Orientation.TopAbs_REVERSED
+                if run.is_backward
+                else TopAbs_Orientation.TopAbs_FORWARD
+            )
+            self._builder.Add(wire, edge.Oriented(way))
+            sides = {*before.ids, *run.ids}
+            for point, ending in self._areas.names.get(run.start, ()):
+                if ending & sides:
+                    self._points[point] = Vertex(self._corners[run.start])
+                    break
+        wire.Closed(True)
+        return wire
+
+    def _edge(self, run: Run) -> TopoDS.TopoDS_Edge:
+        shape, plane = run.shape, self._plane
+        first, last = (run.end, run.start) if run.is_backward else (run.start, run.end)
+        start = self._corner(first, shape.at(run.t0))
+        end = self._corner(last, shape.at(run.t1))
+        match shape:
+            case Straight():
+                way = plane.x_dir * (shape.end - shape.start).real
+                way += plane.y_dir * (shape.end - shape.start).imag
+                line = gp_Lin(_point(self._place(shape.start)), gp_Dir(*way))
+                size = way.length
+                made = BRepBuilderAPI_MakeEdge(
+                    Geom_Line(line), start, end, run.t0 * size, run.t1 * size
+                )
+            case Round():
+                axes = gp_Ax2(
+                    _point(self._place(shape.center)),
+                    gp_Dir(*plane.z_dir),
+                    gp_Dir(*plane.x_dir),
+                )
+                made = BRepBuilderAPI_MakeEdge(
+                    Geom_Circle(gp_Circ(axes, shape.radius)),
+                    start,
+                    end,
+                    shape.angle + shape.turn * run.t0,
+                    shape.angle + shape.turn * run.t1,
+                )
+            case Bent():
+                poles, t0, t1 = shape.poles, run.t0, run.t1
+                if first == last:
+                    # As a part of a longer curve, Open CASCADE can lose a loop when it
+                    # cuts with it, and says nothing. So it gets a curve of its own.
+                    poles, t0, t1 = shape.hull(t0, t1), 0.0, 1.0
+                placed = NCollection_Array1[gp_Pnt](1, 4)
+                for number, pole in enumerate(poles, 1):
+                    placed.SetValue(number, _point(self._place(pole)))
+                made = BRepBuilderAPI_MakeEdge(
+                    Geom_BezierCurve(placed), start, end, t0, t1
+                )
+        if not made.IsDone():
+            raise RuntimeError(f"{run.ids[0]} makes no edge")
+        return made.Edge()
+
+    def _corner(self, corner: int, end: complex) -> TopoDS.TopoDS_Vertex:
+        """The vertex of a corner, wide enough to reach where a shape ends there."""
+        place = self._areas.corners[corner]
+        if corner not in self._corners:
+            made = BRepBuilderAPI_MakeVertex(_point(self._place(place)))
+            self._corners[corner] = made.Vertex()
+        vertex = self._corners[corner]
+        self._builder.UpdateVertex(vertex, abs(end - place) * 1.01 + EXACT)
+        return vertex
+
+    def _place(self, at: complex) -> Vector:
+        plane = self._plane
+        return plane.origin + plane.x_dir * at.real + plane.y_dir * at.imag
+
+
+def _point(at: Vector) -> gp_Pnt:
+    return gp_Pnt(at.X, at.Y, at.Z)

@@ -504,6 +504,38 @@
           "type": "object",
           "additionalProperties": { "type": "number" },
           "description": "The same for the size of each circle."
+        },
+        "areas": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/AreaShape" },
+          "description": "What its lines close off, to pick from. No two overlap. Left out if the sketch couldn't be solved."
+        }
+      }
+    },
+    "AreaShape": {
+      "type": "object",
+      "description": "An area of a sketch.",
+      "additionalProperties": false,
+      "required": ["around", "size", "outlines", "is_in_whole"],
+      "properties": {
+        "around": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Its name, ready to go in the areas of an extrude."
+        },
+        "size": { "type": "number", "description": "In square mm, without its holes." },
+        "outlines": {
+          "type": "array",
+          "items": { "type": "array", "items": { "$ref": "#/$defs/Spot" } },
+          "description": "Its outside, and then the holes in it. Points close together, to draw it and to find it under the mouse. The first one isn't there again at the end."
+        },
+        "is_in_whole": {
+          "type": "boolean",
+          "description": "Whether an extrude that names no areas takes it. None are where lines cross, as it can't do without names there."
+        },
+        "problem": {
+          "type": "string",
+          "description": "Why it can't be used, if it can't."
         }
       }
     },

@@ -56,9 +56,9 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
 - **Sizes** are in millimetres and angles in degrees. Each is a number, or a formula in text.
 - **Ids never change**, even when the name does. No two parts in the file share an id, and the same goes for documents, steps and joints. A part and the step that makes it can. Ids inside a sketch are unique in that sketch.
 - **Faces and edges** are named after the step that made them, such as `disc/top`.
-  - An extrude's `top` is the end on the side its sketch faces, even when it goes the opposite way. The other end is `bottom`, and each side is named after its line or circle, such as `plate/l1`.
+  - An extrude's `top` is the end on the side its sketch faces, even when it goes the opposite way. The other end is `bottom`, and each side is named after the line, arc, circle or curve that made it, such as `plate/l1`. If that made several sides, each says what it touches, like a piece of a face that was split.
   - A piece of a face that was split says what it touches, such as `plate/top[near plate/l4]`.
-  - An edge is named after the two faces that meet there, such as `plate/l1 & plate/top`. An edge between two sides of the same extrude is named after the sketch point it starts from, such as `plate/p2`, and keeps that name when other steps change the faces beside it.
+  - An edge is named after the two faces that meet there, such as `plate/l1 & plate/top`. An edge between two sides of the same extrude is named after the sketch point it starts from, such as `plate/p2`, and keeps that name when other steps change the faces beside it. Where two lines cross without a point, it goes by the two sides: `plate/l1 & plate/o1`.
   - A step whose name no longer fits exactly one face is a problem to fix, and isn't built. It never moves to another face by itself.
 - **A line, arc, circle or curve can have a name** too, such as `"name": "felt seat"`, and the side it makes shares it. Going by names is only for looking things up: the file itself always uses the id.
   - So `plate/l1` stays right when the name changes, and `"on": "plate/felt seat"` is a problem that says to write `plate/l1`.
@@ -78,7 +78,15 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - It is measured from `on`: XY, XZ, YZ, a flat face, another plane, a straight line of a sketch (`row/l1`), or a straight edge. An edge also needs `face`, which says which of its two faces the leans are measured from.
   - Each lean is the angle seen from the side, so the plane faces along (tan `toward_x`, tan `toward_y`, 1) in the x, y and facing direction of what it is measured from. The rest is under `LeanPlace` in the schema.
   - Files without planes stay as they were. A version from before planes can't open a file that has one.
-- **Areas**, when an extrude takes only some of a sketch, are named by the shapes around them.
+- **Areas** are what the lines of a sketch close off, cut up wherever they cross. An extrude takes the ones in `areas`, each by the shapes around it: `"areas": [{ "around": ["l1", "l6", "-o1"] }]`.
+  - The shapes are in order, walking round the outside with the area on the left. A minus sign means that the area is on the right of a line, going from its start to its end, or outside a circle. Which one comes first doesn't matter, but the order does: a band across a ring leaves two pieces with the same shapes around them, in another order.
+  - Only the outside counts. So a hole can be added, moved or taken out, and the name stays. What is inside the hole is an area of its own.
+  - So a picked area survives new sizes, and lines elsewhere. When a line cuts it in two, or a shape beside it goes away, no area may have that name any more. Then the step is a problem at `areas`, and isn't built. It never takes the closest one.
+  - Two areas can have the same name, if a curve crosses something several times. Neither can be used, until a point on the curve gives them different ones. **This is the one way a name can move:** if a single change takes away the picked one of the two and makes the other, its name fits just that one, and nothing can tell. Moving a circle from one side of a U-shaped curve to the other does it.
+  - Areas side by side become one, without a line between them. Areas that only meet in one point can't be used together, as the solid would have no thickness there.
+  - Without `areas`, an extrude takes the whole sketch, and an outline inside another is a hole. That only works when nothing crosses, touches or has a loose end. A line that is drawn across it later makes it a problem too.
+  - Lines on top of each other count as one. In `around` only the first one in the sketch is named, and the side has the names of all of them.
+  - An area with a loose line floating inside can't be used, as that may be a hole that was meant to be closed. Loose ends that stick out of an outline are ignored.
 - **A copy can say what it came from**, in `based_on`: the name of the other file and the SHA-256 of its bytes. `based_on(path)` in `everydaycad.format` makes the entry. Older versions are never in the file itself. They are in [its history](shared-file.md).
 - **Two files can be compared and combined** without the app or the CAD libraries: `compare` in `everydaycad.changes`, and `merge` in `everydaycad.merge`.
 

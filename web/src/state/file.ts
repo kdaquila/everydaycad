@@ -315,6 +315,10 @@ export function takeBackInSketch(id: string, changes: { before: Sketch; after: S
 export const putOn = (sketch: string, on: string) =>
   change((file) => edits.putOn(file, sketch, on));
 
+/** Lets an extrude take these areas of its sketch. */
+export const pickAreas = (extrude: string, areas: string[][]) =>
+  change((file) => edits.pickAreas(file, extrude, areas));
+
 export const removeStep = (id: string) => change((file) => edits.removeStep(file, id));
 
 // Planes

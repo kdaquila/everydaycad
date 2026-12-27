@@ -601,6 +601,10 @@ export interface SketchShape {
   radii: {
     [k: string]: number;
   };
+  /**
+   * What its lines close off, to pick from. No two overlap. Left out if the sketch couldn't be solved.
+   */
+  areas?: AreaShape[];
 }
 export interface OutlineEdge {
   /**
@@ -611,6 +615,31 @@ export interface OutlineEdge {
    * Of a circle, or part of one.
    */
   center?: Spot;
+}
+/**
+ * An area of a sketch.
+ */
+export interface AreaShape {
+  /**
+   * Its name, ready to go in the areas of an extrude.
+   */
+  around: string[];
+  /**
+   * In square mm, without its holes.
+   */
+  size: number;
+  /**
+   * Its outside, and then the holes in it. Points close together, to draw it and to find it under the mouse. The first one isn't there again at the end.
+   */
+  outlines: Spot[][];
+  /**
+   * Whether an extrude that names no areas takes it. None are where lines cross, as it can't do without names there.
+   */
+  is_in_whole: boolean;
+  /**
+   * Why it can't be used, if it can't.
+   */
+  problem?: string;
 }
 export interface PlaneShape {
   /**

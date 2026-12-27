@@ -380,9 +380,7 @@ class _Desk:
             problems += built.problems
             planes += [draw_plane(id, plane) for id, plane in built.planes.items()]
             for id, place in built.places.items():
-                result = built.sketches.get(id)
-                solved = result.solved if result else None
-                sketches.append(draw_sketch(id, place, solved))
+                sketches.append(draw_sketch(id, place, built.sketches.get(id)))
             for id, solid in built.parts.items():
                 if self._is_dropped:
                     raise Outdated

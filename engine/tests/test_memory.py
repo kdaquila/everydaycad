@@ -327,7 +327,7 @@ def test_random_edits_give_the_same_as_from_scratch(seed: int):
 def test_the_same_with_hardly_any_memory(seed: int):
     def tiny() -> Memory:
         memory = Memory()
-        for name in ("solids", "made", "solved", "places", "bases", "candidates"):
+        for name in ("solids", "made", "flat", "places", "bases", "candidates"):
             shelf: Shelf[Any] = getattr(memory, name)
             shelf._limit = 20 if name == "solids" else 5
         return memory

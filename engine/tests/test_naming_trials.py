@@ -60,7 +60,9 @@ def box(step: str, x: float, y: float, z: float, at: Place = (0, 0, 0)) -> Named
     a, b, c = at
     base = Outline((a, b, c), (a + x, b, c), (a + x, b + y, c), (a, b + y, c))
     way = Vector(0, 0, z)
-    return extrude(step, Face(base.wire), base.lines, base.points, way, reverse=False)
+    return extrude(
+        step, Face(base.wire), base.lines.items(), base.points, way, reverse=False
+    )
 
 
 def named(step: str, solid: Solid, made: Mapping[Face, str]) -> NamedSolid:

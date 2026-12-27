@@ -175,7 +175,7 @@ class NamedSolid:
 def extrude(
     step: str,
     face: Face,
-    edges: Mapping[str, Edge],
+    edges: Iterable[tuple[str, Edge]],
     points: Mapping[str, Vertex],
     way: Vector,
     *,
@@ -185,20 +185,22 @@ def extrude(
     """Push a flat face along `way`.
 
     "top" is the end on the side the sketch faces, whichever way it was pushed. A side
-    is named after its line or circle, such as `plate/l1`, and the edge between two
-    sides after their point, such as `plate/p1`. `called` has the names that people gave
-    to lines and circles, by id.
+    is named after its line, arc, circle or curve, such as `plate/l1`, and the edge
+    between two sides after their point, such as `plate/p1`. `edges` says which is
+    which. Several sides can come from one line, and one side from two lines that lie on
+    top of each other. `called` has the names that people gave to lines, by id.
     """
     prism = BRepPrimAPI_MakePrism(face.wrapped, gp_Vec(way.X, way.Y, way.Z))
     solid = Solid(TopoDS.Solid(prism.Shape()))
     near, far = _face(prism.FirstShape()), _face(prism.LastShape())
-    made = {(near if reverse else far): "top", (far if reverse else near): "bottom"}
-    for id, edge in edges.items():
-        made |= {_face(side): id for side in prism.Generated(edge.wrapped)}
-    names = {f: [f"{step}/{made[f]}"] for f in solid.faces()}
-    for face_names, id in zip(names.values(), map(made.get, names), strict=True):
-        if called and id in called:
-            face_names.append(f"{step}/{called[id]}")
+    names: dict[Face, list[str]] = {face: [] for face in solid.faces()}
+    names[near if reverse else far].append(f"{step}/top")
+    names[far if reverse else near].append(f"{step}/bottom")
+    for id, edge in edges:
+        for side in prism.Generated(edge.wrapped):
+            names[_face(side)].append(f"{step}/{id}")
+            if called and id in called:
+                names[_face(side)].append(f"{step}/{called[id]}")
     rising = {
         Edge(TopoDS.Edge(edge)): [f"{step}/{id}"]
         for id, point in points.items()

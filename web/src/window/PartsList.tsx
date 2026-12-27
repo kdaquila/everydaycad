@@ -1,3 +1,5 @@
+import { areasOf } from "@/area/areas";
+import { editAreas } from "@/area/mode";
 import type { EcadDocument, Step } from "@/format";
 import { useProblems } from "@/model/open";
 import { stepsIn } from "@/model/names";
@@ -8,6 +10,7 @@ import { ListRow } from "@/pieces/ListRow";
 import type { Problem } from "@/server/messages";
 import { editSketch } from "@/sketch/mode";
 import { editPlane } from "@/plane/mode";
+import { useBuilt } from "@/sketch/built";
 import { useCurrentDocument } from "@/state/file";
 
 /** Steps that a selected face, edge or corner is named after. */
@@ -19,8 +22,10 @@ const madeBy = (selected: Picked[]) =>
 const isAt = (problem: Problem, where: string) => `${problem.where}/`.startsWith(`${where}/`);
 
 /** Whether something else has to be picked. A plane can also be on a line, which has no choices. */
-const canPickAgain = ({ where, choices }: Problem) =>
-  Boolean(choices?.length) || /\/place\/(?:on|face)$/.test(where);
+const canPickAgain = ({ where, choices }: Problem, step: Step) =>
+  step.kind === "extrude"
+    ? where.endsWith("/areas") && areasOf(step.sketch).length > 0
+    : Boolean(choices?.length) || /\/place\/(?:on|face)$/.test(where);
 
 const messagesAt = (problems: Problem[], where: string) => [
   ...new Set(problems.filter((problem) => isAt(problem, where)).map(({ message }) => message)),
@@ -32,17 +37,21 @@ function openerOf({ kind, id }: Step) {
   return kind === "plane" ? () => editPlane(id) : undefined;
 }
 
-/** A plane can be measured from more than a face, so it asks in its own panel. */
-const pickAgain = ({ kind, id }: Step, where: string) =>
-  kind === "plane" ? editPlane(id, true) : startPickAgain(where);
+/** A plane can be measured from more than a face, so it asks in its own panel. Areas do too. */
+function pickAgain({ kind, id }: Step, where: string) {
+  if (kind === "plane") editPlane(id, true);
+  else if (kind === "extrude") editAreas(id);
+  else startPickAgain(where);
+}
 
 function Rows({ document, problems }: { document: EcadDocument; problems: Problem[] }) {
   const selected = useSelection((state) => state.selected);
+  useBuilt(); // For the areas there are.
   const makers = madeBy(selected);
   const row = (step: Step) => {
     const thing: Picked = { kind: "step", part: step.part ?? "", name: step.id };
     const where = `documents/${document.id}/steps/${step.id}`;
-    const lost = problems.find((problem) => canPickAgain(problem) && isAt(problem, where));
+    const lost = problems.find((problem) => canPickAgain(problem, step) && isAt(problem, where));
     return (
       <ListRow
         key={step.id}
