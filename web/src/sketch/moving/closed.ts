@@ -14,6 +14,8 @@ export interface Closed {
   ids: string[];
   /** Points close together. */
   outline: Position[];
+  /** No other one has this. Both halves of a circle that was cut have the same lines around them. */
+  key: string;
 }
 
 /** One answer for all points that a constraint holds together. */
@@ -42,7 +44,7 @@ export function closedShapes(sketch: Sketch): Closed[] {
     const outline = drawn.get(shape.id);
     if (shape.construction || !outline) return [];
     if (shape.kind === "circle") {
-      found.push({ ids: [shape.id], outline });
+      found.push({ ids: [shape.id], outline, key: shape.id });
       return [];
     }
     return [{ id: shape.id, from: cornerOf(shape.start), to: cornerOf(shape.end) }];
@@ -70,7 +72,7 @@ export function closedShapes(sketch: Sketch): Closed[] {
       .filter(({ id }) => ids.includes(id))
       .flatMap(({ from, to }) => [from, to]);
     if (corner === start.from && corners.every((each) => at.get(each)?.length === 2))
-      found.push({ ids, outline });
+      found.push({ ids, outline, key: ids.join() });
   }
   return found;
 }
@@ -104,7 +106,8 @@ export const otherAreas = (sketch: Sketch): Closed[] => {
   const closed = new Set(closedShapes(sketch).flatMap(({ ids }) => ids));
   return areasOf(sketch.id).flatMap(({ around, outlines: [outline] }) => {
     const ids = [...new Set(around.map((name) => name.replace(/^-/, "")))];
-    return !outline || ids.every((id) => closed.has(id)) ? [] : [{ ids, outline }];
+    if (!outline || ids.every((id) => closed.has(id))) return [];
+    return [{ ids, outline, key: [...ids, ...outline.slice(0, 2)].join() }];
   });
 };
 

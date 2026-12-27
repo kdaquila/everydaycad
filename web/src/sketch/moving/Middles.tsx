@@ -54,7 +54,7 @@ export function Middles({ sketch, isMoving }: { sketch: Sketch; isMoving: boolea
   return (
     <>
       {filled.map((shape) => (
-        <Filling key={shape.ids.join()} outline={shape.outline} look="plain" />
+        <Filling key={shape.key} outline={shape.outline} look="plain" />
       ))}
       {all.map((shape) => {
         const look = isAll(shape, selected)
@@ -62,7 +62,7 @@ export function Middles({ sketch, isMoving }: { sketch: Sketch; isMoving: boolea
           : isAll(shape, aimed)
             ? "aimed"
             : undefined;
-        return look && <Filling key={shape.ids.join()} outline={shape.outline} look={look} />;
+        return look && <Filling key={shape.key} outline={shape.outline} look={look} />;
       })}
     </>
   );

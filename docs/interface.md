@@ -79,7 +79,7 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 - Exact amounts are `shift` and turning is `hold_turn` and `turn` in `messages.schema.json`. Both keep the selection rigid (`body.py`), unlike a drag, which follows one freedom.
 - `clear.ts` keeps the box, the round handle and the size field off the sketch's panel, and the first two off labels too.
 - `hold_turn` also says what would let something turn that can't (`turning.py`). `withFix` in `pieces.ts` makes that change. `turnAlong` turns what the engine doesn't know about: the handles of curves, and labels that someone placed.
-- `withCopy`, `withFix` and `turnHandles` do the same as Python, and `edits.python.test.ts` checks it. **A new kind of constraint, dimension or shape has to be handled in both.**
+- `withCopy`, `withFix` and `turnAlong` do the same as Python, and `edits.python.test.ts` checks it. **A new kind of constraint, dimension or shape has to be handled in both.**
 
 **Constraints and what is loose:**
 
