@@ -247,6 +247,30 @@ def find_face(name: str, solids: Iterable[NamedSolid]) -> Face:
     raise _missing("face", name, _names(solids))
 
 
+def find_edge(
+    name: str, solids: Iterable[NamedSolid]
+) -> tuple[Edge, list[Found[Face]]]:
+    """The one edge with this name in any of these parts, and the two faces that meet
+    there. Never a guess."""
+    meeting = _split(name)[0].split(AND)
+    every: list[Found[Edge]] = []
+    faces: list[list[Found[Face]]] = []
+    for solid in solids:
+        known = {
+            each
+            for names in (*solid.names.values(), *solid.edge_names.values())
+            for each in names
+        }
+        if known.issuperset(
+            meeting
+        ):  # Only then is it worth finding what touches what.
+            shapes = find_shapes(solid)
+            every += shapes.edges
+            faces += [[shapes.faces[at] for at in e.faces] for e in shapes.edges]
+    index = find("edge", name, every)
+    return every[index].shape, faces[index]
+
+
 def _names(solids: Iterable[NamedSolid]) -> Iterator[str]:
     for solid in solids:
         for names in solid.names.values():

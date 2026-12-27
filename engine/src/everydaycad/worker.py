@@ -243,6 +243,7 @@ def pack(
     drawings: Sequence["Drawing"],
     problems: Iterable[Problem],
     sketches: Sequence[mt.SketchShape] = (),
+    planes: Sequence[mt.PlaneShape] = (),
 ) -> bytes:
     """The binary `Shapes` message. The schema says how it is laid out."""
     shapes = Shapes(
@@ -251,6 +252,7 @@ def pack(
         revision=build.revision,
         parts=[drawing.part for drawing in drawings],
         sketches=list(sketches),
+        planes=list(planes) or None,
         problems=to_messages(problems),
     )
     text = shapes.model_dump_json(exclude_none=True).encode()
@@ -314,7 +316,7 @@ class _Desk:
         os._exit(0)
 
     def _build(self, build: Build) -> Built:
-        from everydaycad.drawing import draw, draw_sketch
+        from everydaycad.drawing import draw, draw_plane, draw_sketch
         from everydaycad.rebuild import Outdated, rebuild
 
         def is_outdated() -> bool:
@@ -322,10 +324,12 @@ class _Desk:
 
         drawings: dict[str, Drawing] = {}
         sketches: list[mt.SketchShape] = []
+        planes: list[mt.PlaneShape] = []
         problems: list[Problem] = []
         try:
             built = rebuild(parse(build.data)[0], is_outdated)
             problems += built.problems
+            planes += [draw_plane(id, plane) for id, plane in built.planes.items()]
             for id, place in built.places.items():
                 result = built.sketches.get(id)
                 solved = result.solved if result else None
@@ -347,7 +351,7 @@ class _Desk:
         self._ready[build] = drawings
         if len(self._ready) > KEPT:
             del self._ready[next(iter(self._ready))]
-        message = pack(build, list(drawings.values()), problems, sketches)
+        message = pack(build, list(drawings.values()), problems, sketches, planes)
         return Built(build.name, build.revision, message)
 
     def _measure(self, question: Question) -> Answer:

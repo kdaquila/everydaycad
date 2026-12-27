@@ -89,7 +89,7 @@ def shared_parts(
             (document.id, part.id): [
                 step.id
                 for step in document.steps
-                if step.part == part.id and step.kind != "sketch"
+                if step.part == part.id and step.kind not in {"sketch", "plane"}
             ]
             for document in file.documents
             for part in document.parts
@@ -492,7 +492,9 @@ def _mentions(file: Snapshot, cell: Key, value: Any) -> Iterator[Key]:
             found.append((*document, "steps", step))
         if key in format.GEOMETRY:  # base/l2 is the side that line l2 made
             for step, item in ITEM_NAME.findall(text):
-                sketch = file.things.get((*document, "steps", step), {}).get("sketch")
+                made = file.things.get((*document, "steps", step), {})
+                # A plane can lean from a line of the sketch itself.
+                sketch = step if made.get("kind") == "sketch" else made.get("sketch")
                 for name in ("points", "shapes"):
                     found.append((*document, "steps", sketch or "", name, item))
         yield from (path for path in found if path in file.things)

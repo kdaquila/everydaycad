@@ -307,6 +307,17 @@ class SketchPlane(BaseModel):
     y: Place
 
 
+class PlaneShape(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: str
+    """
+    The step's id.
+    """
+    plane: SketchPlane
+
+
 class SketchShape(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -439,6 +450,10 @@ class Shapes(BaseModel):
     sketches: list[SketchShape]
     """
     Every sketch whose plane or face was found.
+    """
+    planes: list[PlaneShape] | None = None
+    """
+    Every plane that a step made. Left out if there are none.
     """
     problems: Problems
     """

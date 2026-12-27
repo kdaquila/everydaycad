@@ -26,7 +26,7 @@ LISTS = {
 }
 
 # Fields whose own name doesn't read well in a sentence.
-CALLED = {"at": "position", "on": "plane", "about": "mirror line"}
+CALLED = {"at": "position", "on": "plane", "about": "mirror line", "place": "lean"}
 
 
 @dataclass(frozen=True)
@@ -81,8 +81,9 @@ class Snapshot:
                 order.append(id)
                 for group in item.get("groups", []):
                     group["edges"] = Unordered(group["edges"])
-                if extent := item.get("extent"):  # what is left out stays out
-                    item["extent"] = {k: v for k, v in extent.items() if v is not None}
+                for field in ("extent", "place"):  # what is left out stays out
+                    if value := item.get(field):
+                        item[field] = {k: v for k, v in value.items() if v is not None}
                 self.things[here] = {}
                 self._add(item, here, name)
         if path:
@@ -224,6 +225,17 @@ class _Words:
                 return "up to the next face"
             case "extent", _:
                 return "all the way through"
+            case "place", _:
+                leans = [
+                    f"{self._show('toward_x', value[lean], ' degrees')} toward {axis}"
+                    for lean, axis in (("toward_x", "x"), ("toward_y", "y"))
+                    if value[lean]
+                ]
+                text = f"{' and '.join(leans) or '0 degrees'} from {value['on']}"
+                if face := value.get("face"):
+                    text += f" on {face}"
+                at = value.get("at")
+                return f"{text} at {self._show('at', at, ' mm')}" if at else text
             case "groups", _:
                 return " and ".join(
                     self._show("radius", g.get("radius", g.get("distance")), " mm")
@@ -253,6 +265,8 @@ class _Words:
                 return f" between {' and '.join(fields['parts'])}"
             case "steps" if fields["kind"] == "sketch":
                 return f" on {fields['on']}"
+            case "steps" if fields["kind"] == "plane":
+                return f", leaning {self._show('place', fields['place'])}"
             case "steps" if fields["kind"] == "extrude":
                 how = {"new": "makes", "add": "adds to", "cut": "cuts"}
                 extent = self._show("extent", fields["extent"])
@@ -453,6 +467,8 @@ def _variable_units(file: Snapshot) -> dict[str, str]:
                     else:
                         inner = field not in {"limits", "value"}
                         unit = " mm" if inner else _unit(path, field, fields)
+                        if key in format.LEANS:
+                            unit = " degrees"
                         found.setdefault(name, set()).add(unit)
     for _ in pairs:
         for a, b in pairs:

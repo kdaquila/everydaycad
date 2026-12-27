@@ -270,6 +270,11 @@
           "items": { "$ref": "#/$defs/SketchShape" },
           "description": "Every sketch whose plane or face was found."
         },
+        "planes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/PlaneShape" },
+          "description": "Every plane that a step made. Left out if there are none."
+        },
         "problems": {
           "$ref": "#/$defs/Problems",
           "description": "Everything wrong with the file, steps that couldn't be built included. The parts are built without those steps."
@@ -312,6 +317,15 @@
       "items": { "type": "number" },
       "minItems": 2,
       "maxItems": 2
+    },
+    "PlaneShape": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "plane"],
+      "properties": {
+        "id": { "type": "string", "description": "The step's id." },
+        "plane": { "$ref": "#/$defs/SketchPlane" }
+      }
     },
     "SketchShape": {
       "type": "object",

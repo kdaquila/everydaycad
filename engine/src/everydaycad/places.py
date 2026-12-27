@@ -1,8 +1,12 @@
-"""Where sketches lie. The rules are under `on` in the file's schema."""
+"""Where sketches and planes lie. The rules are in the file's schema: under `on` for
+sketches, and under `LeanPlace` for planes."""
 
 from dataclasses import dataclass, field
+from math import cos, radians, sin, tan
 
 from build123d import Edge, Face, GeomType, Plane, Vector
+from nanocct.BRepAdaptor import BRepAdaptor_Curve
+from nanocct.TopAbs import TopAbs_Orientation
 
 PLANES = {"XY": Plane.XY, "XZ": Plane.XZ, "YZ": Plane.YZ}
 
@@ -24,7 +28,7 @@ class OutlineEdge:
 class SketchPlace:
     plane: Plane
     outline: list[OutlineEdge] = field(default_factory=list)
-    """Around the face, and around the holes in it. Empty on XY, XZ and YZ."""
+    """Around the face, and around the holes in it. Empty on a plane."""
 
 
 def face_plane(face: Face) -> Plane | None:
@@ -36,6 +40,50 @@ def face_plane(face: Face) -> Plane | None:
     if across.length < 1e-9:
         across = Vector(1, 0, 0)
     return Plane(out * face.center().dot(out), across, out)
+
+
+def _spot_in(plane: Plane, at: Spot) -> Vector:
+    return plane.origin + plane.x_dir * at[0] + plane.y_dir * at[1]
+
+
+def line_plane(plane: Plane, start: Spot, end: Spot) -> Plane | None:
+    """Along a line of a sketch on this plane, or None if the line has no length."""
+    at = _spot_in(plane, start)
+    along = _spot_in(plane, end) - at
+    return Plane(at, along, plane.z_dir) if along.length > 1e-9 else None
+
+
+def edge_plane(edge: Edge, face: Face) -> Plane | None:
+    """Along a straight edge of a flat face, with the face on the left. None if either
+    isn't."""
+    if edge.geom_type != GeomType.LINE or face.geom_type != GeomType.PLANE:
+        return None
+    # Open CASCADE turns the edges of a face so that the face is on their left. The same
+    # edge goes the other way round in the face on its other side.
+    own = next(each for each in face.edges() if each == edge)
+    curve = BRepAdaptor_Curve(own.wrapped)
+    ends = [
+        Vector(curve.Value(at))
+        for at in (curve.FirstParameter(), curve.LastParameter())
+    ]
+    if own.wrapped.Orientation() == TopAbs_Orientation.TopAbs_REVERSED:
+        ends.reverse()
+    return Plane(ends[0], ends[1] - ends[0], face.normal_at())
+
+
+def leaning(base: Plane, at: Spot, toward_x: float, toward_y: float) -> Plane:
+    """A plane that leans away from another one by these angles, about this point."""
+    a, b = radians(toward_x), radians(toward_y)
+    if toward_x and toward_y:
+        out = Vector(tan(a), tan(b), 1)
+    else:  # one of these is 0, and the other can be a right angle or more
+        out = Vector(sin(a), sin(b), cos(a) * cos(b))
+    across = Vector(cos(a), 0, -sin(a))
+
+    def turned(way: Vector) -> Vector:
+        return base.x_dir * way.X + base.y_dir * way.Y + base.z_dir * way.Z
+
+    return Plane(_spot_in(base, at), turned(across), turned(out))
 
 
 def place_on(face: Face) -> SketchPlace | None:

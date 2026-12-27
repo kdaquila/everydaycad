@@ -87,6 +87,37 @@ class Part(BaseModel):
     note: str | None = None
 
 
+class LeanPlace(BaseModel):
+    """
+    Leans away from something flat, in one direction or two. Each lean is the angle you see from the side: toward_x when looking along the y direction of what it is measured from, and toward_y when looking along x. So the order of the two makes no difference: the plane faces along (tan toward_x, tan toward_y, 1), in the x, y and facing direction of what it is measured from. Its own x direction is that x, tipped down by toward_x, and its y direction is the facing direction crossed with x.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["lean"]
+    on: Literal["XY", "XZ", "YZ"] | GeometryName
+    """
+    What it is measured from. XY, XZ, YZ, a flat face or another plane have the 0, 0 and directions that a sketch on them has. A straight line in a sketch, such as row/l1, has its 0, 0 at the start of the line, x along it, and y to its left in the sketch. A straight edge goes with one of its two faces, in face. Its x goes along the edge with that face on the left, its 0, 0 is where the edge starts that way, and y goes into the face.
+    """
+    face: GeometryName | None = None
+    """
+    For an edge, and only then: which of its two faces the leans are measured from.
+    """
+    at: tuple[Size, Size] | None = None
+    """
+    Where the plane's own 0, 0 is, in the x and y of what it is measured from. It leans about this point. Left out, it is 0, 0.
+    """
+    toward_x: Size = 0
+    """
+    How far the way it faces leans toward x, in degrees. From -180 to 180, or between -90 and 90 if it leans both ways.
+    """
+    toward_y: Size = 0
+    """
+    The same toward y.
+    """
+
+
 type Position = tuple[float, float]
 """
 x and y in the sketch.
@@ -294,7 +325,7 @@ class FaceExtent(BaseModel):
 
 class OpenExtent(BaseModel):
     """
-    Up to the next face, or through everything (all). From the XY, XZ or YZ plane, all goes both ways, and reverse makes no difference. From a face it goes one way, so a cut into the solid needs reverse.
+    Up to the next face, or through everything (all). From a plane, all goes both ways, and reverse makes no difference. From a face it goes one way, so a cut into the solid needs reverse.
     """
 
     model_config = ConfigDict(
@@ -357,6 +388,9 @@ class Limits(BaseModel):
     )
     min: Size
     max: Size
+
+
+type PlanePlace = LeanPlace
 
 
 class Point(BaseModel):
@@ -430,12 +464,28 @@ class Sketch(BaseModel):
     part: Id | None = None
     on: Literal["XY", "XZ", "YZ"] | GeometryName
     """
-    The plane the sketch lies in. XY faces +Z, with x along +X and y along +Y. XZ faces -Y, with x along +X and y along +Z. YZ faces +X, with x along +Y and y along +Z. Their 0, 0 is the document's origin. On a flat face, the sketch faces out of the solid. Its x direction is world Z crossed with the facing direction, or +X when the face points straight up or down. Its y direction is the facing direction crossed with x. Its 0, 0 is the document's origin moved straight onto the plane of the face.
+    The plane the sketch lies in. XY faces +Z, with x along +X and y along +Y. XZ faces -Y, with x along +X and y along +Z. YZ faces +X, with x along +Y and y along +Z. Their 0, 0 is the document's origin. On a flat face, the sketch faces out of the solid. Its x direction is world Z crossed with the facing direction, or +X when the face points straight up or down. Its y direction is the facing direction crossed with x. Its 0, 0 is the document's origin moved straight onto the plane of the face. A plane that a step made is that step's id and /plane, such as pin-plane/plane. LeanPlace says which way that one faces.
     """
     points: list[Point]
     shapes: list[Shape]
     constraints: list[Constraint]
     dimensions: list[Dimension]
+
+
+class PlaneStep(BaseModel):
+    """
+    A plane to sketch on, or to measure other planes from. Its name is its id and /plane, such as pin-plane/plane.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Id
+    name: Annotated[str, Field(min_length=1)]
+    kind: Literal["plane"]
+    note: str | None = None
+    part: Id | None = None
+    place: PlanePlace
 
 
 class Extrude(BaseModel):
@@ -474,7 +524,9 @@ class Extrude(BaseModel):
 type Joint = Revolute
 
 
-type Step = Annotated[Sketch | Extrude | Fillet | Chamfer, Field(discriminator="kind")]
+type Step = Annotated[
+    Sketch | PlaneStep | Extrude | Fillet | Chamfer, Field(discriminator="kind")
+]
 
 
 class EcadDocument(BaseModel):
