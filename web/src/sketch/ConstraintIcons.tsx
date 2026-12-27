@@ -1,0 +1,266 @@
+import { cn } from "cn";
+import { useState } from "react";
+
+import type { Position, Sketch } from "@/format";
+import { Icon } from "@/pieces/Icon";
+import { Tip } from "@/pieces/Tip";
+import { useServer } from "@/server/store";
+import { useCurrentDocument } from "@/state/file";
+import { lensOf } from "@/view/lens";
+import { useView } from "@/view/view";
+
+import { solvedIn, useBuilt } from "./built";
+import { type Anchor, placeIcons } from "./iconPlaces";
+import { edgeCalled, isOutside } from "./outside";
+import { toPixel } from "./plane";
+import { useRattle } from "./rattle";
+import { type Constraint, KINDS, ruleName } from "./rules";
+import { useShown } from "./SketchView";
+import { useSolving } from "./solving";
+import { useOpenSketch, useSketch } from "./state";
+import { hoverItem, selectItems, useEditing } from "./tools/editing/editing";
+
+/* A small icon for each constraint in the open sketch, beside what it holds. */
+
+interface Where {
+  at: Position;
+  /** For something straight. */
+  ends?: [Position, Position];
+  radius?: number;
+}
+
+const middle = ([ax, ay]: Position, [bx, by]: Position): Position => [(ax + bx) / 2, (ay + by) / 2];
+
+/** Where each thing that a constraint can hold is. */
+function finder(sketch: Sketch) {
+  const { points, radii } = solvedIn(sketch);
+  return (id: string): Where | undefined => {
+    if (id === "origin") return { at: [0, 0] };
+    if (isOutside(id)) {
+      const edge = edgeCalled(sketch, id);
+      const [a, b] = edge?.points ?? [];
+      return a && (b ? { at: middle(a, b), ends: [a, b] } : { at: a, radius: edge?.radius });
+    }
+    const point = points.get(id);
+    if (point) return { at: point };
+    const shape = sketch.shapes.find((each) => each.id === id);
+    if (shape?.kind === "circle" || shape?.kind === "arc") {
+      const center = points.get(shape.center);
+      const start = shape.kind === "arc" ? points.get(shape.start) : undefined;
+      const radius =
+        shape.kind === "circle"
+          ? radii.get(id)
+          : start && center && Math.hypot(start[0] - center[0], start[1] - center[1]);
+      return center && { at: center, radius };
+    }
+    const [a, b] = shape ? [points.get(shape.start), points.get(shape.end)] : [];
+    return a && b && { at: middle(a, b), ends: [a, b] };
+  };
+}
+
+/** Where a circle touches something. */
+function touch(round: Where, other: Where): Position {
+  const [x, y] = round.at;
+  if (!other.ends) {
+    const [dx, dy] = [other.at[0] - x, other.at[1] - y];
+    const far = Math.hypot(dx, dy) || 1;
+    // Inside the other one, they touch on the far side.
+    const isInside = far < Math.max(round.radius ?? 0, other.radius ?? 0);
+    const side = isInside && (round.radius ?? 0) < (other.radius ?? 0) ? -1 : 1;
+    const reach = (side * (round.radius ?? 0)) / far;
+    return [x + dx * reach, y + dy * reach];
+  }
+  const [[ax, ay], [bx, by]] = other.ends;
+  const [wx, wy] = [bx - ax, by - ay];
+  const part = ((x - ax) * wx + (y - ay) * wy) / (wx * wx + wy * wy || 1);
+  return [ax + wx * part, ay + wy * part];
+}
+
+/** What the icon goes beside. */
+function spotOf(
+  rule: Constraint,
+  find: ReturnType<typeof finder>,
+  sketch: Sketch,
+): Where | undefined {
+  const items = rule.items.map(find);
+  const there = items.filter((where) => where !== undefined);
+  const [first, second] = there;
+  const last = there.at(-1);
+  // One end can be lost. Its icon is then what there is to remove.
+  if (!first || !last) return undefined;
+  switch (rule.kind) {
+    case "coincident":
+    case "midpoint":
+      return there.find(({ ends, radius }) => !ends && radius === undefined) ?? first;
+    case "tangent":
+      if (!second) return first;
+      return { at: first.radius === undefined ? touch(second, first) : touch(first, second) };
+    case "symmetric":
+      return { at: middle(first.at, last.at) };
+    case "polygon": {
+      const [x, y] = there.reduce(([ax, ay], { at }) => [ax + at[0], ay + at[1]], [0, 0]);
+      return { at: [x / there.length, y / there.length] };
+    }
+    case "perpendicular": {
+      const [a, b] = rule.items.map((id) => {
+        const shape = sketch.shapes.find((each) => each.id === id);
+        return shape?.kind === "line" ? [shape.start, shape.end] : [];
+      });
+      const shared = a?.find((id) => b?.includes(id));
+      return (shared && find(shared)) || last;
+    }
+    default:
+      // Equal circles: on the rim, as the middle already has the center.
+      return last.radius === undefined
+        ? last
+        : {
+            at: [last.at[0] + last.radius * Math.SQRT1_2, last.at[1] + last.radius * Math.SQRT1_2],
+          };
+  }
+}
+
+/** The constraints of the open sketch that can't be found their other end any more, and why. */
+function useLost(sketch: Sketch | undefined) {
+  const document = useCurrentDocument();
+  const problems = useServer((state) => state.solids?.problems);
+  const start = `documents/${document?.id}/steps/${sketch?.id}/constraints/`;
+  return new Map(
+    problems?.flatMap(({ where, message }) =>
+      where.startsWith(start) ? [[where.slice(start.length), message] as const] : [],
+    ),
+  );
+}
+
+export function ConstraintIcons() {
+  const saved = useOpenSketch();
+  return saved && <Icons saved={saved} />;
+}
+
+function Icons({ saved }: { saved: Sketch }) {
+  // The view moving is what moves these.
+  useView();
+  useBuilt();
+  const document = useCurrentDocument();
+  const sketch = useShown(saved);
+  const place = useSketch((state) => state.open?.place);
+  const element = useSketch((state) => state.element);
+  const isDrawing = useSketch((state) => state.tool !== undefined);
+  const isSwaying = useRattle((state) => state.freedoms !== undefined);
+  const { selected, hovered, moving } = useEditing();
+  const { holding, clashing } = useSolving();
+  const lost = useLost(saved);
+  const [sides] = useState(() => new Map<string, number>());
+  if (!place || !element || !sketch.constraints.length) return null;
+
+  const lens = lensOf(element);
+  const pixel = (at: Position) => toPixel(place.plane, at, lens);
+  const find = finder(sketch);
+  const anchors = sketch.constraints.flatMap((rule): Anchor[] => {
+    const where = spotOf(rule, find, sketch);
+    if (!where) return [];
+    const at = pixel(where.at);
+    if (!where.ends) return [{ id: rule.id, ...at }];
+    const [a, b] = [pixel(where.ends[0]), pixel(where.ends[1])];
+    const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    return [{ id: rule.id, ...at, along: { x: (b.x - a.x) / length, y: (b.y - a.y) / length } }];
+  });
+  const places = placeIcons(
+    anchors,
+    {
+      points: [...solvedIn(sketch).points.values(), [0, 0] satisfies Position].map(pixel),
+      lines: sketch.shapes.flatMap(({ id }) => {
+        const ends = find(id)?.ends;
+        return ends ? [[pixel(ends[0]), pixel(ends[1])]] : [];
+      }),
+    },
+    sides,
+  );
+  // A tool takes what is under the icons, and nothing should be in the way of a drag.
+  const isInert = isDrawing || isSwaying || moving !== undefined;
+  const lit = new Set([...selected, ...holding, ...(hovered ? [hovered] : [])]);
+
+  return (
+    <fieldset aria-label="Constraints" className="contents">
+      <svg className="absolute size-full overflow-visible" aria-hidden="true">
+        {sketch.constraints.map((rule) => {
+          if (!lit.has(rule.id) || rule.kind === "polygon") return null;
+          const ends = rule.items.flatMap((id) => {
+            const where = find(id);
+            return where ? [where.at] : [];
+          });
+          return (
+            <polyline
+              key={rule.id}
+              points={ends
+                .map(pixel)
+                .map(({ x, y }) => `${x},${y}`)
+                .join(" ")}
+              className="fill-none stroke-selected stroke-[1.5]"
+              strokeDasharray="5 4"
+            />
+          );
+        })}
+      </svg>
+      {sketch.constraints.map((rule) => {
+        const at = places.get(rule.id);
+        if (!at) return null;
+        const why = lost.get(rule.id);
+        const isWrong = why !== undefined || clashing.includes(rule.id);
+        const isSelected = selected.includes(rule.id);
+        const isLit = lit.has(rule.id);
+        const isSmall = at.isSmall && !isLit;
+        const name = ruleName(saved, rule, document);
+        return (
+          <Tip
+            key={rule.id}
+            name={name}
+            shortcut="Del"
+            help={why ?? (isWrong ? "This clashes with others. Remove one of them." : undefined)}
+            side="bottom"
+          >
+            <button
+              type="button"
+              aria-label={name}
+              aria-pressed={isSelected}
+              data-small={at.isSmall || undefined}
+              className={cn(
+                "absolute flex -translate-1/2 items-center justify-center border text-text [&_svg]:size-4",
+                isInert ? "pointer-events-none" : "pointer-events-auto",
+                isSmall ? "size-2.5 rounded-full [&_svg]:hidden" : "size-5 rounded-[5px]",
+                isLit ? "z-10 border-text" : "border-bar",
+                isWrong
+                  ? "bg-rule-wrong"
+                  : isSelected || holding.includes(rule.id)
+                    ? "bg-rule-selected"
+                    : isLit
+                      ? "bg-rule-hovered"
+                      : "bg-rule",
+              )}
+              style={{ left: at.x, top: at.y }}
+              onClick={({ shiftKey }) => {
+                const others = selected.filter((id) => id !== rule.id);
+                if (!shiftKey) selectItems([rule.id]);
+                else selectItems(isSelected ? others : [...others, rule.id]);
+              }}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                selectItems([rule.id]);
+                const { clientX: x, clientY: y } = event;
+                useEditing.setState({ menu: { x, y, id: rule.id, along: 0 } });
+              }}
+              onPointerEnter={() => hoverItem(rule.id)}
+              onPointerLeave={() => hoverItem(undefined)}
+              onFocus={() => hoverItem(rule.id)}
+              onBlur={() => hoverItem(undefined)}
+              onWheel={({ nativeEvent }) =>
+                element.dispatchEvent(new WheelEvent(nativeEvent.type, nativeEvent))
+              }
+            >
+              <Icon name={KINDS[rule.kind].icon} />
+            </button>
+          </Tip>
+        );
+      })}
+    </fieldset>
+  );
+}

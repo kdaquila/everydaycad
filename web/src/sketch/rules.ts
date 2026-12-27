@@ -1,0 +1,71 @@
+import type { EcadDocument, Sketch } from "@/format";
+import { stepsIn } from "@/model/names";
+import type { IconName } from "@/pieces/Icon";
+
+import { isOutside } from "./outside";
+import { itemsOf } from "./tools/editing/reshape";
+
+/* What constraints and dimensions are called. */
+
+export type Constraint = Sketch["constraints"][number];
+export type Rule = Constraint | Sketch["dimensions"][number];
+
+export const rulesOf = (sketch: Sketch): Rule[] => [...sketch.constraints, ...sketch.dimensions];
+
+export const KINDS: Record<Constraint["kind"], { name: string; icon: IconName }> = {
+  coincident: { name: "Coincident", icon: "coincident" },
+  midpoint: { name: "Midpoint", icon: "midpoint" },
+  horizontal: { name: "Horizontal", icon: "horizontal" },
+  vertical: { name: "Vertical", icon: "vertical" },
+  tangent: { name: "Tangent", icon: "tangent" },
+  equal: { name: "Equal", icon: "equal" },
+  parallel: { name: "Parallel", icon: "parallel" },
+  perpendicular: { name: "Perpendicular", icon: "perpendicular" },
+  symmetric: { name: "Symmetry", icon: "mirror" },
+  polygon: { name: "Polygon", icon: "polygon" },
+};
+
+const isDimension = (rule: Rule): rule is Sketch["dimensions"][number] => "value" in rule;
+
+/** What something in a sketch is called: its own name, or else what it is. */
+export function itemName(sketch: Sketch, id: string, document?: EcadDocument) {
+  if (id === "origin") return "origin";
+  if (isOutside(id)) {
+    const step = document?.steps.find((each) => each.id === stepsIn(id)[0]);
+    return step ? `edge of ${step.name}` : "outside edge";
+  }
+  const shape = sketch.shapes.find((each) => each.id === id);
+  return shape ? (shape.name ?? shape.kind) : "point";
+}
+
+/** Such as "Equal, line to line". */
+export function ruleName(sketch: Sketch, rule: Rule, document?: EcadDocument) {
+  if (isDimension(rule)) return `Dimension ${rule.value}`;
+  const { name } = KINDS[rule.kind];
+  if (rule.kind === "polygon") return `${name}, ${rule.items.length} sides`;
+  const items = rule.items.map((id) => itemName(sketch, id, document));
+  const about =
+    rule.kind === "symmetric" ? ` across ${itemName(sketch, rule.about, document)}` : "";
+  return `${name}, ${items.join(" to ")}${about}`;
+}
+
+const SHOWN = 4;
+
+/** These in one phrase, such as "Horizontal and 2 × Equal". */
+export function rulesInWords(sketch: Sketch, ids: string[]) {
+  const counts = new Map<string, number>();
+  for (const rule of rulesOf(sketch)) {
+    if (!ids.includes(rule.id)) continue;
+    const name = isDimension(rule) ? `dimension ${rule.value}` : KINDS[rule.kind].name;
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  const names = [...counts].map(([name, count]) => (count > 1 ? `${count} × ${name}` : name));
+  if (names.length > SHOWN) return `${ids.length} constraints and dimensions`;
+  return [names.slice(0, -1).join(", "), names.at(-1)].filter(Boolean).join(" and ");
+}
+
+/** The points and shapes that a constraint or dimension is about. */
+export const itemsOfRule = (sketch: Sketch, id: string) => {
+  const rule = rulesOf(sketch).find((each) => each.id === id);
+  return rule ? itemsOf(rule) : [];
+};

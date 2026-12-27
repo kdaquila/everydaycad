@@ -1,9 +1,16 @@
 import type { Position, Sketch } from "@/format";
+import { isSame } from "@/isSame";
+import { useServer } from "@/server/store";
 import { solvedIn } from "@/sketch/built";
 import { lengthOf, minus } from "@/sketch/handles";
+import { stopRattle } from "@/sketch/rattle";
+import { rulesInWords, rulesOf } from "@/sketch/rules";
+import { isSameSketch } from "@/sketch/sameSketch";
+import { useSolving } from "@/sketch/solving";
 import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
 import type { DrawingTool, Spot } from "@/sketch/tools";
-import { changeSketch } from "@/state/file";
+import { changeSketch, isMadeHere } from "@/state/file";
+import { capital, whoMade } from "@/state/who";
 import { say } from "@/state/window";
 
 import {
@@ -20,7 +27,8 @@ import {
 } from "./editing/editing";
 import { HandleLines } from "./editing/HandleLines";
 import { deleteItems, ItemMenu, TypeList } from "./editing/Menus";
-import { type Drag, type Hold, movingPoints, startDrag } from "./editing/move";
+import { type Drag, type Hold, type Refusal, startDrag, withAllPlaces } from "./editing/move";
+import { pointsOf } from "./editing/reshape";
 
 /** Moving less than this while the button is down, in pixels, is still a click. */
 const SLIP = 4;
@@ -29,30 +37,44 @@ interface Press {
   /** The sketch when the button went down. If it changes meanwhile, the drag is over. */
   sketch: Sketch;
   exact: Position;
-  hold?: Hold;
-  /** Where the drag is measured from: the point itself, or the place on a line. */
-  from: Position;
   drag?: Drag;
+  /** Whether the mouse has moved enough. */
+  isDragging?: boolean;
+  /** What moves with the mouse, which can't snap to itself. */
+  along: string[];
   /** What to select if this turns out to be a click. */
   onClick?: string[];
-  isHeld?: boolean;
+  /** What was said about why it doesn't move, to say it only once. */
+  refused?: string;
 }
 let press: Press | undefined;
+/** Let go of, but the engine still has to say where that is. */
+let landing: Press | undefined;
 
 const cursor = (now: string) => {
   const { element } = useSketch.getState();
   if (element) element.style.cursor = now;
 };
 
+const allOf = (sketch: Sketch, id: string) => {
+  const shape = sketch.shapes.find((each) => each.id === id);
+  return shape ? [id, ...pointsOf(shape)] : [id];
+};
+
 /** What dragging this item takes hold of. Alone, the outside of a circle or arc changes its size. */
 function holdOn(sketch: Sketch, id: string, selected: string[]): Hold {
-  const kind = sketch.shapes.find((shape) => shape.id === id)?.kind;
-  const isAlone = selected.length === 1;
-  if (isAlone && (kind === "circle" || kind === "arc")) return { kind: "rim", id };
-  return { kind: "items", ids: selected };
+  const shape = sketch.shapes.find((each) => each.id === id);
+  const rules = new Set(rulesOf(sketch).map((rule) => rule.id));
+  const others = selected.filter((each) => each !== id && !rules.has(each));
+  // The engine only knows the ends of a curve. So it moves by one of them, and all of it comes along.
+  if (shape?.kind === "curve") return { kind: "item", id: shape.start, others: [id, ...others] };
+  return { kind: "item", id, others };
 }
 
 function onPress(spot: Spot) {
+  stopRattle();
+  land();
+  if (useSolving.getState().holding.length) useSolving.setState({ holding: [] });
   const sketch = openSketch();
   if (!sketch) return false;
   const { selected } = useEditing.getState();
@@ -60,7 +82,7 @@ function onPress(spot: Spot) {
   const handle = handleUnder(sketch, selected, spot);
   if (handle) {
     const hold = { kind: "handle", curve: handle.shape.id, side: handle.side } as const;
-    press = { sketch, exact, hold, from: exact };
+    press = start({ sketch, exact, along: [handle.shape.id] }, hold, exact);
     return true;
   }
   const hit = itemUnder(sketch, spot);
@@ -69,64 +91,123 @@ function onPress(spot: Spot) {
   const isSelected = selected.includes(id);
   if (spot.event.shiftKey) {
     selectItems(isSelected ? selected.filter((each) => each !== id) : [...selected, id]);
-    press = { sketch, exact, from: exact };
+    press = { sketch, exact, along: [] };
     return true;
   }
   const now = isSelected ? selected : [id];
   if (!isSelected) selectItems(now);
   const from = solvedIn(sketch).points.get(id) ?? spot.at;
-  press = { sketch, exact, from, hold: holdOn(sketch, id, now), onClick: [id] };
+  const along = touching(sketch, new Set(now.flatMap((each) => allOf(sketch, each))));
+  press = start({ sketch, exact, along, onClick: [id] }, holdOn(sketch, id, now), from);
   return true;
 }
 
-const HELD = "A constraint or dimension holds this, so it can't move that way.";
+/** Takes hold right away, so that the engine is ready once the mouse moves. */
+function start(now: Press, hold: Hold, from: Position): Press {
+  const { sketch } = now;
+  now.drag = startDrag(
+    sketch,
+    hold,
+    from,
+    (moving, moved) => {
+      if (press !== now && landing !== now) return;
+      now.refused = undefined;
+      const moves = touching(sketch, new Set(moved));
+      now.along = [...new Set([...now.along, ...moves])];
+      useEditing.setState({ moving, moves });
+    },
+    (why) => {
+      if (press === now || landing === now) refuse(now, why);
+    },
+  );
+  return now;
+}
 
-function onDrag({ at, exact, pixel }: Spot) {
-  if (!press?.hold) return;
-  const { sketch, hold, from } = press;
-  if (openSketch() !== sketch) {
-    letGo();
-    return;
-  }
-  if (!press.drag) {
+const ASIDE = "This can't move that way. Pull it another way.";
+
+/** Says why it doesn't move, and lights up what holds it. */
+function refuse(now: Press, why: Refusal) {
+  const { sketch } = now;
+  if (why.kind === "held") useSolving.setState({ holding: why.by });
+  const reason =
+    why.kind === "failed"
+      ? why.reason
+      : why.kind === "aside"
+        ? ASIDE
+        : `This can't move. ${why.by.length ? `It is held by ${rulesInWords(sketch, why.by)}.` : ""}`;
+  if (now.refused !== reason) say(reason);
+  now.refused = reason;
+}
+
+function onDrag({ at, exact, name, pixel }: Spot) {
+  if (!press?.drag) return;
+  if (!press.isDragging) {
     if (lengthOf(minus(exact, press.exact)) < SLIP * pixel) return;
-    const now = press;
-    press.drag = startDrag(sketch, hold, from, (moving) => {
-      if (press !== now) return;
-      if (moving) useEditing.setState({ moving });
-      else if (!now.isHeld) say(HELD);
-      now.isHeld = !moving;
-    });
+    press.isDragging = true;
     cursor("grabbing");
   }
-  press.drag.pull(at);
+  press.drag.pull({ at, exact, name });
 }
 
+/** Forgets the drag, and shows the sketch as it is saved. */
 function letGo() {
+  for (const each of [press, landing]) each?.drag?.stop();
   press = undefined;
+  landing = undefined;
   cursor("");
-  if (useEditing.getState().moving) useEditing.setState({ moving: undefined });
+  if (useEditing.getState().moving) useEditing.setState({ moving: undefined, moves: [] });
 }
 
-/** Saves what was dragged, as one step to undo. */
+/** Saves what was let go of as it is shown now, as one step to undo. */
+function land() {
+  if (!landing) return;
+  const { sketch } = landing;
+  const { moving, moves } = useEditing.getState();
+  letGo();
+  const now = openSketch();
+  if (moving && moving !== sketch && now && isSameSketch(now, sketch))
+    changeSketch(sketch.id, () => withAllPlaces(moving, moves));
+}
+
 function onRelease(spot?: Spot) {
   if (spot) onDrag(spot);
   if (!press) return false;
-  const { sketch, drag, onClick } = press;
-  const { moving } = useEditing.getState();
-  letGo();
-  if (moving && moving !== sketch && openSketch() === sketch) changeSketch(sketch.id, () => moving);
-  if (!drag && onClick) selectItems(onClick);
-  return drag !== undefined;
+  const { drag, isDragging, onClick } = press;
+  if (!isDragging) {
+    letGo();
+    if (onClick) selectItems(onClick);
+    return false;
+  }
+  landing = press;
+  press = undefined;
+  cursor("");
+  const now = landing;
+  const last = drag?.finish();
+  if (last)
+    void last.then(() => {
+      if (landing === now) land();
+    });
+  else land();
+  return true;
 }
 
-/** What moves with the mouse, which can't snap to itself. */
-function ignored() {
-  if (!press?.drag || !press.hold) return [];
-  const { sketch, hold } = press;
-  if (hold.kind === "items") return touching(sketch, movingPoints(sketch, hold.ids));
-  return [hold.kind === "rim" ? hold.id : hold.curve];
-}
+/** Someone else can change the sketch in the middle of a drag. What they did stays, and the drag is over. */
+useServer.subscribe((now, before) => {
+  const held = press ?? landing;
+  if (!held || now.file === before.file) return;
+  const sketch = openSketch();
+  const isSameSize = isSame(now.file?.variables, before.file?.variables);
+  if (sketch && isSameSize && isSameSketch(sketch, held.sketch)) return;
+  const wasDragged = held.isDragging && !isMadeHere();
+  letGo();
+  if (!wasDragged) return;
+  // Who it was can come right after the change itself.
+  queueMicrotask(() => {
+    const { notice } = useServer.getState();
+    const who = capital(whoMade(notice?.kind === "news" ? notice.by : []));
+    say(`${who} changed this sketch during your drag, so what you dragged went back.`);
+  });
+});
 
 function Preview() {
   const saved = useOpenSketch();
@@ -160,6 +241,7 @@ export const tools: DrawingTool[] = [
     release: (spot) => void onRelease(spot),
     move(spot) {
       const sketch = openSketch();
+      if (landing) return;
       if (!sketch || useEditing.getState().menu) return;
       const handle = handleUnder(sketch, useEditing.getState().selected, spot);
       const hit = handle ? undefined : itemUnder(sketch, spot);
@@ -176,9 +258,10 @@ export const tools: DrawingTool[] = [
       const hit = openMenu(spot);
       if (hit) selectItems([hit.id]);
     },
-    stop: () => onRelease(),
+    stop: () => onRelease() || stopRattle(),
     escape() {
-      if (press?.drag) {
+      if (stopRattle()) return true;
+      if (press?.isDragging) {
         letGo();
         return true;
       }
@@ -192,9 +275,11 @@ export const tools: DrawingTool[] = [
       else say("Click what to delete first.");
     },
     leave() {
+      stopRattle();
+      land();
       letGo();
       clearEditing();
     },
-    ignored,
+    ignored: () => (press?.isDragging ? press.along : []),
   },
 ];

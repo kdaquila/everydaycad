@@ -24,6 +24,8 @@ export interface Spot extends Snapped {
 export interface DrawingTool {
   /** The id of its command, or "select" for what the mouse does when no tool is in use. */
   id: string;
+  /** Whether it takes what is there already. Then nothing shows where a new point would land. */
+  isPicking?: boolean;
   /** What to do next, for the bottom left. Just text. */
   Hint?: ComponentType;
   /** Drawn in the 3D view, in the sketch's x and y. */

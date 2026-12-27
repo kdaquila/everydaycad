@@ -78,7 +78,7 @@ export const itemsOf = (rule: Rule): string[] => [
 const refersTo = (rule: Rule, ids: Set<string>) => itemsOf(rule).some((item) => ids.has(item));
 
 /** All that hangs together with these through shapes, constraints and dimensions. */
-function tiedTo(sketch: Sketch, ids: string[]) {
+export function tiedTo(sketch: Sketch, ids: string[]) {
   const there = new Set([...sketch.points, ...sketch.shapes].map(({ id }) => id));
   const groups = [
     ...sketch.shapes.map((shape) => [shape.id, ...pointsOf(shape)]),
@@ -98,16 +98,23 @@ function tiedTo(sketch: Sketch, ids: string[]) {
  * shown. Without this, it jumps back to where it was drawn once they are gone. Nothing else is
  * touched, as someone else could be changing that.
  */
-export function whereShown(
-  sketch: Sketch,
-  { points, radii }: { points: Places; radii: ReadonlyMap<string, number> },
-  lost: string[],
-): Sketch {
+export function whereShown(sketch: Sketch, solved: Solved, lost: string[]): Sketch {
   const rules = [...sketch.constraints, ...sketch.dimensions];
-  const tied = tiedTo(
-    sketch,
-    rules.flatMap((rule) => (lost.includes(rule.id) ? itemsOf(rule) : [])),
-  );
+  const items = rules.flatMap((rule) => (lost.includes(rule.id) ? itemsOf(rule) : []));
+  return writeDown(sketch, solved, tiedTo(sketch, items));
+}
+
+interface Solved {
+  points: Places;
+  radii: ReadonlyMap<string, number>;
+}
+
+/** The sketch with these points and circles written down where they were solved to be. */
+export function writeDown(
+  sketch: Sketch,
+  { points, radii }: Solved,
+  tied: ReadonlySet<string>,
+): Sketch {
   return {
     ...sketch,
     points: sketch.points.map((point) => {
@@ -388,17 +395,19 @@ export const pointsOf = (shape: Shape) =>
 const withoutRules = (sketch: Sketch, gone: Set<string>): Sketch => ({
   ...sketch,
   constraints: sketch.constraints.flatMap((rule): Rule<"constraints">[] => {
+    if (gone.has(rule.id)) return [];
     if (rule.kind !== "polygon" || !rule.center || !gone.has(rule.center))
       return refersTo(rule, gone) ? [] : [rule];
     const { center: _, ...rest } = rule;
     return refersTo(rest, gone) ? [] : [rest];
   }),
-  dimensions: sketch.dimensions.filter((rule) => !refersTo(rule, gone)),
+  dimensions: sketch.dimensions.filter((rule) => !refersTo(rule, gone) && !gone.has(rule.id)),
 });
 
 /**
  * Takes out points and shapes, and what can't be there without them: the lines at a point, points
- * that nothing uses any more, and constraints and dimensions. `kept` are points to leave alone.
+ * that nothing uses any more, and constraints and dimensions. Those can go by themselves too.
+ * `kept` are points to leave alone.
  */
 export function remove(sketch: Sketch, ids: string[], kept: string[] = []): Sketch {
   const gone = new Set(ids);

@@ -3,6 +3,7 @@ import { useSelection } from "@/model/selection";
 import { usePlane } from "@/plane/state";
 import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
+import { useRattle } from "@/sketch/rattle";
 import { useSketch } from "@/sketch/state";
 import { useFile } from "@/state/file";
 import { useWindow } from "@/state/window";
@@ -17,6 +18,7 @@ function useAnswer<Answer>(ask?: () => Answer) {
   useSelection(answer);
   useBuilt(answer);
   useSketch(answer);
+  useRattle(answer);
   usePlane(answer);
   return useView(answer);
 }

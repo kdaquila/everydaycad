@@ -4,6 +4,7 @@ import { vi } from "vite-plus/test";
 
 import { App } from "@/App";
 import type { Position, Sketch } from "@/format";
+import { settled } from "@/sketch/engineForTest";
 import { ORIGIN_PLANES, toPixel } from "@/sketch/plane";
 import { useSketch } from "@/sketch/state";
 import { currentDocument } from "@/state/file";
@@ -32,6 +33,7 @@ export async function openInPage(sketch: Sketch) {
   // A real press on the view takes the keyboard away from the list.
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   await nextFrame();
+  await act(settled);
 }
 
 const view = () => screen.getByRole("region", { name: "3D view" });
@@ -59,9 +61,11 @@ export async function hold(from: Position, to: Position, meanwhile: () => unknow
   fireEvent.pointerDown(view(), { ...over(from), button: 0, buttons: 1 });
   fireEvent.pointerMove(view(), { ...over(to), buttons: 1 });
   await nextFrame();
+  await act(settled);
   await meanwhile();
   fireEvent.pointerUp(view(), { ...over(to), button: 0 });
   await nextFrame();
+  await act(settled);
 }
 
 /** Presses the button at the first place, and lets go at the last one. */
@@ -72,9 +76,11 @@ export async function drag(...places: Position[]) {
   for (const at of others) {
     fireEvent.pointerMove(view(), { ...over(at), buttons: 1 });
     await nextFrame();
+    await act(settled);
   }
   fireEvent.pointerUp(view(), { ...over(places.at(-1)!), button: 0 });
   await nextFrame();
+  await act(settled);
 }
 
 export async function click(at: Position, keys: { shiftKey?: boolean } = {}) {
@@ -84,6 +90,7 @@ export async function click(at: Position, keys: { shiftKey?: boolean } = {}) {
   fireEvent.pointerUp(view(), { ...mouse, button: 0 });
   fireEvent.click(view(), mouse);
   await nextFrame();
+  await act(settled);
 }
 
 export async function doubleClick(at: Position) {

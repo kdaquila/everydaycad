@@ -12,7 +12,10 @@ import {
   whyNotOpen,
   whyNotStart,
 } from "@/sketch/mode";
+import { startRattle, stopRattle, useRattle } from "@/sketch/rattle";
 import { useSketch } from "@/sketch/state";
+import { constrainSelected } from "@/sketch/tools/constraints";
+import type { ToolId } from "@/sketch/tools/constraints/pairing";
 import { drawingTools, toolCalled } from "@/sketch/tools";
 import {
   canRedo,
@@ -88,6 +91,21 @@ const drawing = <const Id extends string>(
     drawingTools.has(command.id) ? whyNoDocument() : `${command.name} isn't built yet.`,
   isOn: () => useSketch.getState().tool === command.id,
   run: () => startTool(command.id),
+});
+
+const whyNotSketching = () => (useSketch.getState().open ? undefined : "Open a sketch first.");
+
+/** A tool that holds things in the open sketch. If what is selected fits, it does that right away. */
+const constraint = <const Id extends ToolId>(
+  command: Omit<Command, "id" | "menu" | "run" | "whyNot" | "isOn"> & { id: Id },
+): Command & { id: Id } => ({
+  ...command,
+  menu: "Modify",
+  whyNot: whyNotSketching,
+  isOn: () => useSketch.getState().tool === command.id,
+  run: () => {
+    if (!constrainSelected(command.id)) startTool(command.id);
+  },
 });
 
 /** The tool that deletes things in the open sketch. */
@@ -342,20 +360,66 @@ const list = [
     help: "Sets a length, distance, radius or angle, depending on what you click.",
     startsGroup: true,
   }),
-  later({
+  constraint({
     id: "coincident",
     name: "Coincident",
-    menu: "Modify",
     icon: "coincident",
-    help: "Keeps a point on another point, a line or a middle.",
+    help: "Holds a point on another point, a line, its middle, a circle, or an edge of a part. Two circles share a center, and two lines end up in line.",
   }),
-  later({
+  constraint({
     id: "level",
     name: "Horizontal / Vertical",
-    menu: "Modify",
     icon: "level",
-    help: "Keeps two points level, or one straight above the other.",
+    help: "Keeps a line or two points level or upright, whichever is nearer.",
   }),
+  constraint({
+    id: "tangent",
+    name: "Tangent",
+    icon: "tangent",
+    help: "Lets a circle or arc just touch a line, or another circle or arc.",
+  }),
+  constraint({
+    id: "equal",
+    name: "Equal",
+    icon: "equal",
+    help: "Keeps lines equally long, or circles and arcs the same size.",
+  }),
+  constraint({
+    id: "parallel",
+    name: "Parallel",
+    icon: "parallel",
+    help: "Keeps lines pointing the same way.",
+  }),
+  constraint({
+    id: "perpendicular",
+    name: "Perpendicular",
+    icon: "perpendicular",
+    help: "Keeps two lines at a right angle.",
+  }),
+  constraint({
+    id: "symmetric",
+    name: "Symmetry",
+    icon: "mirror",
+    help: "Mirrors two points, lines or circles across a line.",
+  }),
+  constraint({
+    id: "regular",
+    name: "Regular polygon",
+    icon: "polygon",
+    help: "Makes all sides and corners of a closed shape equal, and keeps them that way.",
+  }),
+  {
+    id: "rattle",
+    name: "Rattle",
+    menu: "Modify",
+    icon: "play",
+    help: "Sways each way that the sketch can still move, one after the other. Nothing is saved.",
+    whyNot: whyNotSketching,
+    isOn: () => Boolean(useRattle.getState().freedoms),
+    run: () => {
+      if (!stopRattle()) void startRattle();
+    },
+  },
   {
     id: "newVariable",
     name: "New variable",

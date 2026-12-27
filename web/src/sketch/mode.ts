@@ -25,6 +25,7 @@ import { flyTo, heading, useView } from "@/view/view";
 import { type Place, placeOf, solvedIn, useBuilt } from "./built";
 import { linesOf } from "./lines";
 import { ORIGIN_PLANES, type Plane, planeOf, toSketch, toSpace } from "./plane";
+import { isSameSketch } from "./sameSketch";
 import { holdsPlane, isUsed, planesWithoutLine } from "./shown";
 import { type Open, openSketch, type Start, useSketch } from "./state";
 import { toolCalled } from "./tools";
@@ -332,16 +333,6 @@ type Drawn = Pick<Open, "before" | "earlier" | "others">;
 
 /** The changes by others in the open sketch, with what ✗ had to go back to before and after each. */
 let crossed: { from: EcadFile; to: EcadFile; before: Drawn; after: Drawn }[] = [];
-
-/** The server leaves out what is the default, so that is no difference. */
-const isSameSketch = (a: Sketch, b: Sketch) => {
-  const [first, second] = [a, b].map((sketch) =>
-    JSON.stringify(sketch, (key, value: unknown) =>
-      value === false || (key === "type" && value === "corner") ? undefined : value,
-    ),
-  );
-  return isSame(JSON.parse(first!), JSON.parse(second!));
-};
 
 /** What someone else changes in the open sketch isn't for ✗ to undo. */
 function followOthers(was: ServerState, now: ServerState) {

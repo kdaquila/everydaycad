@@ -370,7 +370,7 @@ test("cancelling a sketch on a plane only takes back what was drawn", () => {
   const drawing: Sketch = { ...row, id: "pin", name: "Pin", on: "pin-plane/plane" };
   open([pinPlane, drawing], [built]);
   const { solids } = useServer.getState();
-  const shape = { id: "pin", plane: built.plane, outline: [], points: {}, radii: {} };
+  const shape = { id: "pin", plane: built.plane, outline: [], points: {}, radii: {}, outside: {} };
   act(() => useServer.setState({ solids: { ...solids!, sketches: [shape] } }));
   act(() => editSketch("pin"));
   expect(useSketch.getState().open).toBeDefined();

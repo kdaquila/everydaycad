@@ -82,6 +82,81 @@ def solve(sketch: Sketch, formulas: Formulas) -> SolvedSketch:
     what clashes.
     """
     start = drawn(sketch)
+    try:
+        return _solve_from(sketch, formulas, start)
+    except SketchError as error:
+        # Two lines at exactly a right angle are as far from parallel whichever way they
+        # turn, so nothing says where to go. So one of them starts where it should end.
+        rules = relations(sketch, formulas, start)
+        turned = _turn(rules, start, error.clashing)
+        if not turned:
+            raise
+        try:
+            return _solve_from(sketch, formulas, turned)
+        except SketchError:
+            ids = _find_chain(rules, error.clashing)
+            if not ids:
+                raise error from None
+            message = f"These can't all be true at once: {', '.join(ids)}."
+            raise SketchError(message, ids) from None
+
+
+def _find_chain(rules: Rules, clashing: Sequence[str]) -> list[str]:
+    """What settles the way that a line points, if one of these wants another way: such
+    as a level line, an upright one, and a constraint that they are parallel."""
+    level = frozenset[str]()  # stands for the sketch's own directions
+    links: list[tuple[str, frozenset[str], frozenset[str]]] = []
+    for id, rule in rules:
+        match rule:
+            case Turned(a, b):
+                links.append((id, frozenset(a), frozenset(b)))
+            case Gap(_, a, b, 0):
+                links.append((id, frozenset((a, b)), level))
+            case _:
+                pass
+    for wrong, first, last in links:
+        if wrong not in clashing:
+            continue
+        reached = {first: [wrong]}
+        queue = [first]
+        for line in queue:  # It grows on the way, so this finds the shortest chain.
+            for id, a, b in links:
+                if id == wrong or line not in (a, b):
+                    continue
+                other = b if line == a else a
+                if other not in reached:
+                    reached[other] = [*reached[line], id]
+                    queue.append(other)
+        if last in reached:
+            return sorted(set(reached[last]), key=lambda id: (len(id), id))
+    return []
+
+
+def _turn(rules: Rules, start: Place, clashing: Sequence[str]) -> Place | None:
+    """The first line that each of these is about, turned square about the point it
+    shares with the other line, or else about its middle. None if there is nothing to turn."""
+    points = dict(start.points)
+    for id, rule in rules:
+        match rule:
+            case Turned(a, b):
+                lines = [b, a]
+            case Gap(_, a, b):
+                lines = [(a, b)]
+            case _:
+                continue
+        free = [it for it in lines if not (is_fixed(it[0]) or is_fixed(it[1]))]
+        if id not in clashing or not free:
+            continue
+        a, b = free[0]
+        shared = [it for line in lines if line != (a, b) for it in line if it in (a, b)]
+        (ax, ay), (bx, by) = points[a], points[b]
+        x, y = points[shared[0]] if shared else ((ax + bx) / 2, (ay + by) / 2)
+        for point, (px, py) in ((a, (ax, ay)), (b, (bx, by))):
+            points[point] = (x - (py - y), y + (px - x))
+    return None if points == start.points else replace(start, points=points)
+
+
+def _solve_from(sketch: Sketch, formulas: Formulas, start: Place) -> SolvedSketch:
     rules = relations(sketch, formulas, start)
     if solved := _touch_up(sketch, rules, start):
         return solved
