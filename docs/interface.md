@@ -16,6 +16,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 | A button for something else on a toolbar | `ToolButton` |
 | A line in a menu | `MenuAction` |
 | A thing in a list, in a group or not, with its problem | `ListRow` |
+| Another name for a thing in a list | `RenameField` |
 | A list with nothing in it | `EmptyState` |
 
 - Every tool is a command in `commands/commands.ts`. Menus, toolbars, search and shortcuts read from there, so add it once.
@@ -44,6 +45,21 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - **Material preview** is one of the ways to show the parts (`shading` in `view/view.ts`). `view/realMaterial.ts` has its materials and lights. They do their own exposure, so the grid, lines, dots and pins keep their colors in every light. A selected part keeps its look and gets a wide outline, so you can see what you pick for it. Everywhere else, a part is one plain color, with edges in `edge`, or in `edge-on-dark` if the part is dark.
 - The Material panel is in `web/src/material/`. A color that is still being picked is in `trying.ts` and only the view shows it. The file gets it once, at the end.
 - Every measurement comes from the engine. Never measure the triangles, as those are only close.
+
+## The list of parts and steps
+
+`window/PartsList.tsx` draws it. What is in it and what can be done with it is in `web/src/list/`.
+
+- `rows.ts` turns the document into rows, and has no state. `state.ts` holds what is folded, which row is being renamed and which one the keyboard is at. Only the page knows that, never the file. `actions.ts` is what the mouse, the keys and the commands share.
+- Selecting goes through `model/selection.ts`, like everywhere else. A group isn't a thing of its own there: clicking it selects its steps.
+- It has to stay quick with 200 parts. Every row is remembered (`memo`), so give it things that stay the same object while nothing about it changes, and never look through all steps or problems for each row.
+- To let a new kind of step be opened from the list, add it to `openerOf`.
+
+**Deleting** is in `web/src/deleting/`, and `state/removing.ts` works out what goes along, by the same rules as `removing.py`.
+
+- `startDeleting` also lets the engine try it, because some things only show then, such as an extrude that goes up to whatever comes next. If nothing else is affected, it is deleted right away. If something is, or the engine can't say, `DeleteTool` names it first.
+- What is in `doomed` lights up in the list and in the view. Anything new that a step can draw in the view should look at that too.
+- `model/effects.ts` compares two builds: what moved, what changed shape and what is broken. `sketch/afterwards.ts` uses it to say what a change to the lines of a sketch moved. Call `watchOthers(id)` right before a change that can do that.
 
 ## Sketch mode
 
@@ -80,7 +96,7 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 - `editing.ts` holds what is selected in the open sketch, what is being dragged, and what a delete choice would take with it (`doomed`). Dimensions and constraints that go too are in there by id, so whatever draws them can light them up. It is a store of its own, because a change in `state.ts` makes the page look at the mouse again.
 - `move.ts` works out where things go in a drag. `startDrag` takes hold in the engine, and `follow` sends the newest place of the mouse once the last answer is there. The file only changes when you let go. If someone else changes the sketch meanwhile, theirs stays, the drag goes back, and a message says so. A change elsewhere in the file doesn't stop the drag.
 - `reshape.ts` changes a sketch without the mouse: point types, handles, adding a point, deleting, and closing the gap. Lines that a constraint or dimension holds stay straight. Polygon is the exception: splitting, bending or deleting a side takes the constraint away, because what is left isn't a polygon. Deleting its center only drops the center.
-- `penPath.ts` is what one click of the pen adds. `Sketch.path` in Python makes the same lines and curves, and `edits.python.test.ts` checks that they agree. It can only go on from corners that are there already, and Python has no functions yet to move, split or delete whole lines: that takes `sketch.data`.
+- `penPath.ts` is what one click of the pen adds. `Sketch.path` in Python makes the same lines and curves, and `edits.python.test.ts` checks that they agree. It can only go on from corners that are there already.
 - `piece.ts` is the second click: a piece of a line between the nearest crossings. It only counts on a line that is already the one thing selected. The engine (`trim.py`) finds the piece and sends the sketch without it, so the page works nothing out. Delete saves that. If the file changes meanwhile, the page asks again, and Delete waits for the answer. That piece then goes whatever is selected by that time. Until the answer nobody knows what the piece is, and it must never take the whole line instead. So if a piece can't be found any more, nothing stays selected. Moving its line lets go of it. `PieceView.tsx` draws the piece, and has the hint.
 
 **Moving, turning and copying** are in `sketch/moving/`. There is no tool for it, so `tools/select.tsx` calls it:

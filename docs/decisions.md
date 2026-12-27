@@ -53,6 +53,8 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 
 - A "Model" layout plus layouts you save yourself. No separate rendering panel.
 - Parts and steps list on the right, grouped by part. Rename and group steps.
+- A sketch or plane is in the list once, in the part it was made in. When other parts use it, it says so there.
+- Before a delete, all that needs it is named and lights up. It goes too, unless you choose to keep it and pick something else for it. If nothing needs it, it goes right away.
 - Fusion-style view cube, Blender's number pad shortcuts, orthographic or perspective.
 - A readout at the bottom right measures the selection. Click a number to copy it.
 - Near the mouse, edges win over faces.

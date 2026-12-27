@@ -198,9 +198,18 @@ print(bracket.volume)  # 6400.0
 - `set_variable` and `set_dimension` take a `note`, and so do `add_part`, `add_sketch`, `add_revolute`, `extrude` and `cut`. `part.note` reads or changes the one on a part.
 - `part.material = "brass"` says what a part is made of, and `part.color = "#c0392b"` gives it a color of its own. `None` takes either away, and `add_part` takes both too. See [Materials](#materials).
 - `sketch.name_shape(id, "felt seat")` names a line, arc, circle or curve, and `None` takes the name away. `sketch.shape("felt seat")` finds it again, by name or id.
+- `sketch.add_point("l1", at=(20, 0))` makes two lines of one, or two arcs. `sketch.close_gap("p2")` takes out a point between two lines and makes one of them. `sketch.remove_items("l1", "d2")` deletes lines, points, constraints and dimensions, with what can't be there without them.
+  - Each gives back `lost`, `moved`, `reshaped` and `broken`: what went too, what is somewhere else now, which other parts changed shape, and which steps have a problem now. A plane that leans from a line moves when that line does, for example.
+  - Areas that extrudes take are followed through `add_point` and `close_gap`.
 - `sketch.remove_dimension(id)` takes a size out. The shape stays as big as it is now.
 - `sketch.put_on(plate.top)` moves a sketch to another face, plane or UCS.
-- Steps and parts have `rename(name)` and `remove()`. Renaming keeps the id. Removing something that is still used is refused, and says what uses it.
+- Steps and parts have `rename(name)`, which keeps the id. `step.group = "Bolts"` puts a step in a group in the list of the app, and `None` takes it out. Neither builds any shape again.
+- `step.dependents` lists the steps that can't be there without this one, straight away or by way of another. `part.dependents` lists those in other parts.
+- `remove()` takes out a step or part. If anything else would break it is refused, and says what. To go on anyway:
+  - `remove(dependents="remove")` takes out all that needs it too. That is what the app picks first.
+  - `remove(dependents="keep")` leaves those steps, with a problem each, for you to point at something else.
+  - A part goes with its steps and joints, and the notes on it. Its sketches, planes and so on that other parts use stay, in no part, and are listed in `freed`.
+  - It gives back what went in `steps`, `parts`, `joints` and `notes`, and what that did to the rest in `moved`, `reshaped` and `broken`.
 - For anything else, `step.data` is the step as it is in the file, and changing a field changes the model: `model.extrudes["base"].data.reverse = True`. The [schema](../schema/ecad.schema.json) lists the fields. `model.file` is the whole file, as a Pydantic model.
 
 In a formula, a length is always worked out in mm, so `round(2.5 in)` is 64 mm (63.5 rounded), not 3 inches.
