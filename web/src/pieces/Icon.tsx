@@ -107,6 +107,7 @@ const drawings = {
   delete: <path d="M4 6h12M8 6V4h4v2M6 6l1 11h6l1-11" />,
   file: <path d="M5 2h7l4 4v12H5zM12 2v4h4" />,
   home: <path d="M3 10l7-6 7 6M5 9v7h10V9" />,
+  history: <path d="M4 10a6.5 6.5 0 102-4.7L4 7M4 3v4h4M10.5 6.5V10l2.5 2" />,
   save: <path d="M4 4h10l2 2v10H4zM7 4v4h6V4M7 16v-5h6v5" />,
   snap: <path d="M4 3v7a6 6 0 0012 0V3h-4v7a2 2 0 01-4 0V3zM4 6h4M12 6h4" />,
   grid: <path d="M3 3h14v14H3zM3 8h14M3 12.5h14M8 3v14M12.5 3v14" />,

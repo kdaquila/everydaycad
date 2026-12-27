@@ -7,6 +7,7 @@ import { openSketch } from "@/sketch/state";
 import { newItemId } from "@/state/edits";
 import { changeSketch } from "@/state/file";
 
+import { onNewItemIds } from "./editing";
 import { changePoint, keepHandles, setHandle, smoothHandle, tidySpot } from "./reshape";
 
 /* The line that the pen is drawing. Everything clicked so far is in the file already. */
@@ -117,6 +118,24 @@ function keyOf(sketch: Sketch, id: string) {
   const { at, type } = sketch.points.find((point) => point.id === id) ?? {};
   return JSON.stringify([sketch.id, id, type, at]);
 }
+
+/** The line goes on from your own point, also when someone else added one with the same id. */
+onNewItemIds((follow) => {
+  const { clicked, pressed, aim } = get();
+  const move = (landing: Landing) =>
+    landing.id === undefined ? landing : { ...landing, id: follow(landing.id) };
+  set({
+    clicked: clicked.map(follow),
+    ...(pressed && { pressed: move(pressed) }),
+    ...(aim && { aim: move(aim) }),
+  });
+  const handles = [...waiting];
+  waiting.clear();
+  for (const [key, handle] of handles) {
+    const [sketch, id, ...rest]: string[] = JSON.parse(key);
+    waiting.set(JSON.stringify([sketch, follow(id ?? ""), ...rest]), handle);
+  }
+});
 
 /** Which of the points clicked are still there. The last one is where the next line starts. */
 export function clickedIn(sketch: Sketch, { clicked }: Pen) {

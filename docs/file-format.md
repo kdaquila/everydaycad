@@ -74,7 +74,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
 - **Dimensions** are never negative. A horizontal or vertical one keeps its two points on the sides where they are drawn.
 - **Steps run in order**, and can only use what comes before them.
 - **Areas**, when an extrude takes only some of a sketch, are named by the shapes around them.
-- **A copy can say what it came from**, in `based_on`: the name of the other file and the SHA-256 of its bytes. `based_on(path)` in `everydaycad.format` makes the entry. The Python API also [keeps that version](python-api.md#working-with-someone-else), because the app saves over the file it has open.
+- **A copy can say what it came from**, in `based_on`: the name of the other file and the SHA-256 of its bytes. `based_on(path)` in `everydaycad.format` makes the entry. Older versions are never in the file itself. They are in [its history](shared-file.md).
 - **Two files can be compared and combined** without the app or the CAD libraries: `compare` in `everydaycad.changes`, and `merge` in `everydaycad.merge`.
 
 Which way each sketch plane faces, and where its 0, 0 is, is written under `on` in the schema.

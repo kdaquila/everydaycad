@@ -1,10 +1,14 @@
-import { cleanup, screen } from "@testing-library/react";
+import { act, cleanup, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
-import type { Position } from "@/format";
+import type { EcadDocument, Position, Sketch } from "@/format";
+import { useServer } from "@/server/store";
 import { linesOf } from "@/sketch/lines";
 import { useSketch } from "@/sketch/state";
-import { canUndo } from "@/state/file";
+import { changeIds } from "@/state/edits";
+import { canUndo, currentDocument } from "@/state/file";
+
+type Step = EcadDocument["steps"][number];
 
 import {
   choose,
@@ -77,6 +81,73 @@ test("Ctrl+Z takes back one point at a time while drawing, and drawing goes on f
   for (let left = 0; left < 3; left++) await undoOnce();
   expect(places()).toEqual([]);
   expect(canUndo()).toBe(false);
+});
+
+/** An agent's save comes in while the pen is in use. Yours get these new ids first. */
+function agentDraws(theirs: Partial<Sketch>, ids: Record<string, string> = {}) {
+  const { file } = useServer.getState();
+  const { id: document } = currentDocument()!;
+  const newIds = Object.entries(ids).map(([old, id]) => ({
+    where: [
+      "documents",
+      document,
+      "steps",
+      sketchNow().id,
+      old.startsWith("p") ? "points" : "shapes",
+      old,
+    ],
+    id,
+  }));
+  act(() => {
+    if (newIds.length) useServer.setState({ file: changeIds(file!, newIds), newIds });
+    const mine = sketchNow();
+    const both = {
+      ...mine,
+      points: [...mine.points, ...(theirs.points ?? [])],
+      shapes: [...mine.shapes, ...(theirs.shapes ?? [])],
+    };
+    const now = useServer.getState().file!;
+    const change = (step: Step) => (step.id === both.id ? both : step);
+    const documents = now.documents.map((each) => ({ ...each, steps: each.steps.map(change) }));
+    useServer.setState({ file: { ...now, documents } });
+  });
+}
+
+test("drawing goes on from your own point when an agent draws in between", async () => {
+  await click([10, 10]);
+  await click([40, 10]);
+  agentDraws({ points: [{ id: "p7", at: [80, 80] }] });
+  await click([40, 30]);
+  expect(shapes().at(-1)).toMatchObject({ start: "p2" });
+
+  // Now the agent's point has the id that yours had.
+  const mine = sketchNow().points.at(-1)!.id;
+  agentDraws({ points: [{ id: mine, at: [90, 90] }] }, { [mine]: "p20" });
+  await click([10, 40]);
+  expect(shapes().at(-1)).toMatchObject({ start: "p20" });
+
+  // One click at a time, and what the agent drew only goes in a step of its own.
+  await undoOnce();
+  expect(places()).toContainEqual([90, 90]);
+  expect(places()).toContainEqual([40, 30]);
+  expect(places()).not.toContainEqual([10, 40]);
+});
+
+test("an agent's save while the button is down doesn't stop the click", async () => {
+  await click([10, 10]);
+  await hold([40, 10], [40, 20], () =>
+    agentDraws({ points: [{ id: "p1", at: [90, 90] }] }, { p1: "p5" }),
+  );
+  expect(shapes()).toHaveLength(1);
+  expect(shapes()[0]).toMatchObject({ kind: "curve", start: "p5" });
+  expect(places()).toContainEqual([90, 90]);
+});
+
+test("a handle that waits for its curve follows its point's new id", async () => {
+  await drag([10, 10], [10, 20]);
+  agentDraws({ points: [{ id: "p1", at: [90, 90] }] }, { p1: "p5" });
+  await click([40, 10]);
+  expect(shapes()[0]).toMatchObject({ kind: "curve", start: "p5", start_handle: [0, 10] });
 });
 
 test("a curve goes on from where undo and redo left it", async () => {

@@ -13,6 +13,7 @@ import { solvedIn } from "../../built";
 import { linesOf } from "../../lines";
 import { openSketch, useOpenSketch, useSketch } from "../../state";
 import type { DrawingTool, Spot } from "../../tools";
+import { onNewItemIds } from "../editing/editing";
 import { type Corner, Draft } from "./draft";
 
 /** A shape that is drawn by clicking a few places. */
@@ -38,6 +39,13 @@ interface Drawing {
 const useDrawing = create<Drawing>(() => ({ placed: [] }));
 const forget = () => useDrawing.setState({ placed: [], next: undefined });
 const follow = ({ at, id }: Spot) => useDrawing.setState({ next: { at, id } });
+
+/** The shape stays on your own points, also when someone else added one with the same id. */
+onNewItemIds((change) => {
+  const { placed, next } = useDrawing.getState();
+  const move = (place: Corner) => (place.id ? { ...place, id: change(place.id) } : place);
+  useDrawing.setState({ placed: placed.map(move), next: next && move(next) });
+});
 
 const EMPTY: Sketch = {
   id: "drawing",

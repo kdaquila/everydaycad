@@ -2,9 +2,10 @@ import { create } from "zustand";
 
 import type { EcadDocument, EcadFile, Sketch, Variable } from "@/format";
 import { isSame } from "@/isSame";
-import { useServer } from "@/server/store";
+import { type OpenClash, type OutsideNews, useServer } from "@/server/store";
 
 import * as edits from "./edits";
+import { whoMade } from "./who";
 
 /*
  * The open file, and everything that can be done to it. The file itself is in `useServer`,
@@ -16,6 +17,10 @@ interface Step {
   file: EcadFile;
   from: string;
   to: string;
+  /** Who made it, if that was someone else. */
+  by?: string;
+  /** What it left to settle. Undoing it settles that too, with your side. */
+  clashes?: OpenClash[];
 }
 
 interface FileState {
@@ -47,6 +52,10 @@ function trim(past: Step[]) {
 
 /** True while a change made here is on its way to `useServer`. */
 let isOurs = false;
+export const isMadeHere = () => isOurs;
+
+/** Clashes that came in before the file changed because of them. */
+const hasStep = new WeakSet<OpenClash>();
 
 /** Whatever replaced the file from outside is one more step, so undo brings back the version before. */
 useServer.subscribe((now, before) => {
@@ -57,6 +66,22 @@ useServer.subscribe((now, before) => {
   }
   keepRowKeys(before.file, now.file);
   if (isOurs) return;
+  if (now.newIds && now.newIds !== before.newIds) {
+    // Only ids are different. The older versions get them too, or undoing would hit other things.
+    const ids = now.newIds;
+    const follow = (step: Step) => ({
+      ...step,
+      file: edits.changeIds(step.file, ids),
+      from: edits.newIdOf(ids, "documents", step.from),
+      to: edits.newIdOf(ids, "documents", step.to),
+    });
+    set(({ currentId, past, future }) => ({
+      currentId: edits.newIdOf(ids, "documents", currentId),
+      past: past.map(follow),
+      future: future.map(follow),
+    }));
+    return;
+  }
   fromOutside.add(now.file);
   const { currentId, past, future } = get();
   const here = { from: currentId, to: currentId };
@@ -68,42 +93,57 @@ useServer.subscribe((now, before) => {
     file = step.file;
   }
   if (future.length) steps.push({ ...here, file });
-  set({ past: trim([...past, ...steps, { ...here, file: before.file }]), future: [] });
+  const news = now.notice?.kind === "news" && now.notice !== before.notice ? now.notice : null;
+  const clashes = now.clashes.filter((clash) => clash.isUndoable && !hasStep.has(clash));
+  for (const clash of clashes) hasStep.add(clash);
+  const authors = [...(news?.by ?? []), ...clashes.flatMap((clash) => clash.by)];
+  const step: Step = {
+    ...here,
+    file: before.file,
+    ...((news ?? clashes.length) && { by: whoMade(authors) }),
+    ...(clashes.length && { clashes }),
+  };
+  set({ past: trim([...past, ...steps, step]), future: [] });
 });
 
-/** Show a version, and save it. */
-function show(file: EcadFile, state: FileState) {
-  const { change: save, dismissNotice } = useServer.getState();
+/** Show a version, and save it. The note is for the history. */
+function show(file: EcadFile, state: FileState, note?: string) {
   isOurs = true;
-  save(file);
+  useServer.getState().change(file, note);
   isOurs = false;
   set(state);
-  // By now it is old news that another program's version is showing.
-  if (useServer.getState().notice?.kind === "replaced") dismissNotice();
 }
 
 /** Every change made here goes through this, so every change is saved and can be undone. */
-function change(edit: (file: EcadFile) => EcadFile, currentId = get().currentId) {
+function change(edit: (file: EcadFile) => EcadFile, currentId = get().currentId, note?: string) {
   const file = openFile();
   const next = file && edit(file);
   if (!next || isSame(next, file)) return;
   const { past, currentId: from } = get();
-  show(next, { currentId, past: [...past, { file, from, to: currentId }], future: [] });
+  show(next, { currentId, past: [...past, { file, from, to: currentId }], future: [] }, note);
 }
 
 export const canUndo = () => get().past.length > 0;
 export const canRedo = () => get().future.length > 0;
 
-export function undo() {
+/** Gives back what to say about it, which is only something if it was someone else's change. */
+export function undo(): string {
   const file = openFile();
   const { past, future } = get();
   const step = past.at(-1);
-  if (!file || !step) return;
+  if (!file || !step) return "";
+  const { notice, dismissNotice } = useServer.getState();
+  if (notice?.kind === "news" && notice.after === file) dismissNotice();
+  // Your side is back, so there is nothing to choose, unless this is done again.
+  const { clashes: open } = useServer.getState();
+  const clashes = step.clashes?.filter((clash) => open.includes(clash));
+  if (clashes) useServer.setState({ clashes: open.filter((clash) => !clashes.includes(clash)) });
   show(step.file, {
     currentId: step.from,
     past: past.slice(0, -1),
-    future: [{ ...step, file }, ...future],
+    future: [{ ...step, file, ...(clashes && { clashes }) }, ...future],
   });
+  return step.by ? `Undid what ${step.by} changed. Ctrl+Y brings it back.` : "";
 }
 
 export function redo() {
@@ -111,7 +151,35 @@ export function redo() {
   const { past, future } = get();
   const [step, ...rest] = future;
   if (!file || !step) return;
+  const { clashes: open } = useServer.getState();
+  if (step.clashes?.length) useServer.setState({ clashes: [...open, ...step.clashes] });
   show(step.file, { currentId: step.to, past: [...past, { ...step, file }], future: rest });
+}
+
+/** Takes back what someone else changed, and only that, whatever has been done since. */
+export function undoNews(news: OutsideNews): string {
+  const { apply, dismissNotice } = useServer.getState();
+  if (news.after === openFile() && canUndo()) return undo();
+  const who = whoMade(news.by);
+  apply({ before: news.after, after: news.before, note: `Undid what ${who} changed.` });
+  dismissNotice();
+  return `Undid what ${who} changed, and kept what came after it.`;
+}
+
+/** Settles a clash with your side of it. */
+export function takeMine(clash: OpenClash) {
+  const { apply, dismissClash } = useServer.getState();
+  apply({ before: clash.base, after: clash.file, note: "" });
+  dismissClash(clash);
+}
+
+/** Goes back to an old version, as one more change. Gives back whether it was any different. */
+export function goBackTo(file: EcadFile, note: string) {
+  const before = openFile();
+  change(() => file, undefined, note);
+  const isOther = openFile() !== before;
+  if (isOther) useServer.setState({ clashes: [] }); // The choice is that whole version now.
+  return isOther;
 }
 
 // Files
@@ -223,6 +291,20 @@ export function addSketch(on: string, part?: string) {
 /** Changes a sketch. Call it once for each finished action, as each call is one step to undo. */
 export const changeSketch = (id: string, edit: (sketch: Sketch, file: EcadFile) => Sketch) =>
   change((file) => edits.changeSketch(file, id, (sketch) => edit(sketch, file)));
+
+/** Takes back older changes to a sketch, the last one first, and keeps what others did since. */
+export function takeBackInSketch(id: string, changes: { before: Sketch; after: Sketch }[]) {
+  const file = openFile();
+  const { apply } = useServer.getState();
+  if (!file) return;
+  for (const { before, after } of changes.toReversed()) {
+    apply({
+      before: edits.changeSketch(file, id, () => after),
+      after: edits.changeSketch(file, id, () => before),
+      note: `Undid changes to ${before.name}.`,
+    });
+  }
+}
 
 export const putOn = (sketch: string, on: string) =>
   change((file) => edits.putOn(file, sketch, on));

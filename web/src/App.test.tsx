@@ -2,8 +2,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
-import type { Variable } from "@/format";
-import { useServer } from "@/server/store";
+import type { EcadFile, Variable } from "@/format";
+import type { Author, PastVersion } from "@/server/messages";
+import { type OutsideNews, useServer } from "@/server/store";
 import { newFile } from "@/state/edits";
 import {
   canUndo,
@@ -17,6 +18,7 @@ import { openForTest } from "@/state/openForTest";
 import {
   say,
   setPanel,
+  showHistory,
   startingWindow,
   startRename,
   startVariable,
@@ -96,7 +98,7 @@ test("Esc keeps a finished variable, and leaves an unfinished one open", async (
 test("the variables grid keeps text it can't use, and says what's wrong", async () => {
   act(() => {
     openVariables({ name: "wall", value: 3 });
-    useWindow.setState({ open: { tools: true, model: true, variables: true } });
+    useWindow.setState({ open: { tools: true, model: true, history: false, variables: true } });
   });
   const name = screen.getByLabelText("Name");
 
@@ -152,7 +154,7 @@ test("Esc gives the focus back to the menu's button", async () => {
 test("renaming a variable leaves the next cell ready for typing", async () => {
   act(() => {
     openVariables({ name: "wall", value: 3 });
-    useWindow.setState({ open: { tools: true, model: true, variables: true } });
+    useWindow.setState({ open: { tools: true, model: true, history: false, variables: true } });
   });
   await user.clear(screen.getByLabelText("Name"));
   await user.keyboard("side{Tab}");
@@ -161,7 +163,7 @@ test("renaming a variable leaves the next cell ready for typing", async () => {
   await user.keyboard("7{Enter}");
   expect(variables()).toEqual(["side = 7"]);
 
-  act(() => undo());
+  act(() => void undo());
   expect(screen.getByLabelText("Value of side")).toHaveProperty("value", "3");
 });
 
@@ -264,6 +266,17 @@ test("without WebGL the view says so", () => {
   expect(screen.getByText(/can't show the 3D view/)).toBeDefined();
 });
 
+const claude: Author = { kind: "script", name: "Claude" };
+const newsOf = (before: EcadFile, after: EcadFile): OutsideNews => ({
+  kind: "news",
+  by: [claude],
+  note: "Thicker.",
+  changes: ["Wall is 4 now."],
+  before,
+  after,
+  earlier: 0,
+});
+
 const news = () => screen.getByRole("region", { name: "News" }).textContent;
 
 test("typing is kept when another program changes the file, and undo brings back what was there", async () => {
@@ -277,17 +290,17 @@ test("typing is kept when another program changes the file, and undo brings back
 
   const before = openFile()!;
   const file = { ...before, variables: [{ name: "wall", value: 4 }] };
-  act(() => useServer.setState({ file, notice: { kind: "replaced" } }));
-  expect(news()).toContain("Another program changed this file");
+  act(() => useServer.setState({ file, notice: newsOf(before, file) }));
+  expect(news()).toContain("Claude changed this file: “Thicker”. Wall is 4 now.");
   expect(value).toHaveProperty("value", "5");
   await user.keyboard("{Enter}");
   expect(variables()).toEqual(["wall = 5"]);
 
-  expect(news()).toBe("");
+  expect(news()).toContain("Claude");
 
-  act(() => undo());
+  act(() => void undo());
   expect(variables()).toEqual(["wall = 4"]);
-  act(() => undo());
+  act(() => void undo());
   expect(variables()).toEqual(["wall = 3", "gap = 1"]);
   expect(news()).toBe("");
 });
@@ -298,7 +311,9 @@ test("every kind of news is shown, and can be closed", async () => {
   const kinds = [
     [{ kind: "kept-copy", original: name, copy: "plate (kept copy).ecad.json" }, "both versions"],
     [{ kind: "broken", problems }, "variables/wall: is missing."],
-    [{ kind: "removed" }, "deleted or renamed"],
+    [{ kind: "removed" }, "This file was deleted"],
+    [{ kind: "elsewhere" }, "for another folder"],
+    [{ kind: "warning", text: "Careful." }, "Careful."],
     [{ kind: "failed", doing: "save", name, problems }, "Couldn't save plate."],
   ] as const;
   for (const [notice, text] of kinds) {
@@ -361,8 +376,9 @@ test("the Undo in the news works while a field has the focus, and leaves what is
   const value = screen.getByLabelText("Value of wall");
   await user.clear(value);
   await user.keyboard("5");
-  const file = { ...openFile()!, variables: [{ name: "wall", value: 4 }] };
-  act(() => useServer.setState({ file, notice: { kind: "replaced" } }));
+  const before = openFile()!;
+  const file = { ...before, variables: [{ name: "wall", value: 4 }] };
+  act(() => useServer.setState({ file, notice: newsOf(before, file) }));
 
   // Not `user.click`: without a layout, the divider between the panels takes the focus first.
   const button = within(screen.getByRole("region", { name: "News" })).getByText("Undo");
@@ -372,6 +388,151 @@ test("the Undo in the news works while a field has the focus, and leaves what is
   expect(variables()).toEqual(["wall = 3"]);
   expect(document.activeElement).toBe(value);
   expect(value).toHaveProperty("value", "5");
+  expect(news()).toBe("");
+  expect(footer()).toBe("Undid what Claude changed. Ctrl+Y brings it back.");
+});
+
+test("the Undo in the news leaves what was done after it alone", () => {
+  act(() => openVariables({ name: "wall", value: 3 }));
+  const before = openFile()!;
+  const after = { ...before, variables: [{ name: "wall", value: 4 }] };
+  const applied: unknown[] = [];
+  const { apply } = useServer.getState();
+  act(() =>
+    useServer.setState({
+      file: after,
+      notice: newsOf(before, after),
+      apply: (difference) => applied.push(difference),
+    }),
+  );
+  act(() => newDocument());
+  fireEvent.click(within(screen.getByRole("region", { name: "News" })).getByText("Undo"));
+
+  expect(applied).toEqual([{ before: after, after: before, note: "Undid what Claude changed." }]);
+  expect(documents()).toHaveLength(2);
+  expect(news()).toBe("");
+  act(() => useServer.setState({ apply }));
+});
+
+test("a clash shows both sides, and either can be used", () => {
+  const applied: unknown[] = [];
+  const { apply } = useServer.getState();
+  const base = openFile()!;
+  const file = { ...base, variables: [{ name: "wall", value: 5 }] };
+  const sides = { mine: ["Wall is 5 now."], theirs: ["Wall is 4 now."] };
+  const clash = { ...sides, base, file, by: [claude], isUndoable: true };
+  act(() =>
+    useServer.setState({ clashes: [clash], apply: (difference) => applied.push(difference) }),
+  );
+  expect(news()).toContain("You and Claude changed the same thing");
+  expect(news()).toContain("Yours: Wall is 5 now. Theirs: Wall is 4 now.");
+  fireEvent.click(screen.getByText("Keep theirs"));
+  expect(news()).toBe("");
+  expect(applied).toEqual([]);
+
+  act(() => useServer.setState({ clashes: [clash] }));
+  fireEvent.click(screen.getByText("Use mine"));
+  expect(news()).toBe("");
+  expect(applied).toEqual([{ before: base, after: file, note: "" }]);
+  act(() => useServer.setState({ apply }));
+});
+
+const hour = 60 * 60 * 1000;
+const versions: PastVersion[] = [
+  { id: "3", time: Date.now(), by: [claude], note: "Thicker.", changes: ["A.", "B."], now: true },
+  { id: "2", time: Date.now(), by: [{ kind: "you" }], changes: ["C.", "D.", "E."], combined: true },
+  { id: "1", time: Date.now() - 24 * hour, by: [], changes: [], called: "Start" },
+];
+
+/** Stands in for the server's part of the history. */
+function withHistory() {
+  const asked: unknown[] = [];
+  const old = { ...newFile("Document 1"), variables: [{ name: "wall", value: 1 }] };
+  useServer.setState({
+    listVersions: (count) => {
+      asked.push(count);
+      return Promise.resolve({
+        kind: "versions",
+        reply_to: 1,
+        name: "test.ecad.json",
+        more: true,
+        versions,
+      });
+    },
+    readVersion: (id) => Promise.resolve(id === "1" ? old : null),
+    nameVersion: (id, called) => {
+      asked.push([id, called]);
+      return Promise.resolve(true);
+    },
+  });
+  return asked;
+}
+
+async function choose(version: RegExp, action: string) {
+  // Not `user.click`: without a layout, the divider between the panels takes it.
+  const button = screen.getByRole("button", { name: version });
+  act(() => button.focus());
+  await user.keyboard("{Enter}");
+  await user.click(await screen.findByRole("menuitem", { name: new RegExp(action) }));
+}
+
+test("the history says who changed what, and goes back to a version", async () => {
+  const asked = withHistory();
+  act(() => showHistory());
+  const today = await screen.findByRole("region", { name: "Today" });
+  expect(today.textContent).toContain("ClaudeOpen nowThicker.");
+  expect(today.textContent).toContain("C. And 2 more changes.");
+  expect(screen.getByRole("region", { name: "Yesterday" }).textContent).toContain("Start");
+
+  await user.click(within(today).getByText("You"));
+  expect(today.textContent).toContain("C.D.E.");
+
+  await choose(/^Options for Start/, "Go back");
+  await waitFor(() => expect(variables()).toEqual(["wall = 1"]));
+  expect(footer()).toContain("This is “Start”. Ctrl+Z undoes that.");
+  act(() => void undo());
+  expect(variables()).toEqual([]);
+
+  await choose(/^Options for You/, "Go back");
+  await waitFor(() => expect(footer()).toContain("can't be read"));
+  expect(variables()).toEqual([]);
+
+  await user.click(screen.getByRole("button", { name: "Show older versions" }));
+  expect(asked.at(-1)).toBe(100);
+});
+
+test("a version can be given a name", async () => {
+  const asked = withHistory();
+  act(() => showHistory());
+  await screen.findByRole("region", { name: "Today" });
+  await choose(/^Options for Claude/, "Name this version");
+  await screen.findByLabelText("Name of this version");
+  await user.keyboard("Fits{Enter}");
+
+  expect(asked).toContainEqual(["3", "Fits"]);
+  await waitFor(() => expect(screen.queryByLabelText("Name of this version")).toBeNull());
+  expect(asked.at(-1)).toBe(50); // The list is asked for again.
+});
+
+test("both sides of a combined version are shown next to the result", async () => {
+  withHistory();
+  const sides = ["Yours", "Claude's", "Both together"].map((title) => ({
+    title,
+    changes: [`${title} changes.`],
+    problems: [],
+    ...(title === "Yours" && { picture: "data:image/png;base64,AAAA" }),
+  }));
+  useServer.setState({
+    showSides: () => Promise.resolve({ kind: "pictures", reply_to: 1, sides }),
+  });
+  act(() => showHistory());
+  await screen.findByRole("region", { name: "Today" });
+  await choose(/^Options for You/, "See both versions");
+
+  const dialog = await screen.findByRole("dialog", { name: "Both versions" });
+  await waitFor(() => expect(within(dialog).getAllByRole("region")).toHaveLength(3));
+  expect(within(dialog).getByRole("img").getAttribute("src")).toContain("AAAA");
+  expect(dialog.textContent).toContain("There is nothing to draw.");
 });
 
 test("leaving a document's name alone doesn't undo another program's new name", async () => {

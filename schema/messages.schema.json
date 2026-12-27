@@ -10,6 +10,10 @@
         { "$ref": "#/$defs/Open" },
         { "$ref": "#/$defs/Save" },
         { "$ref": "#/$defs/Measure" },
+        { "$ref": "#/$defs/ListVersions" },
+        { "$ref": "#/$defs/GetVersion" },
+        { "$ref": "#/$defs/NameVersion" },
+        { "$ref": "#/$defs/ShowVersion" },
         { "$ref": "#/$defs/Look" },
         { "$ref": "#/$defs/Grab" },
         { "$ref": "#/$defs/Pull" },
@@ -30,12 +34,17 @@
         { "$ref": "#/$defs/Broken" },
         { "$ref": "#/$defs/Removed" },
         { "$ref": "#/$defs/Measured" },
+        { "$ref": "#/$defs/Shapes" },
+        { "$ref": "#/$defs/Renamed" },
+        { "$ref": "#/$defs/Versions" },
+        { "$ref": "#/$defs/VersionContents" },
+        { "$ref": "#/$defs/VersionNamed" },
+        { "$ref": "#/$defs/Pictures" },
         { "$ref": "#/$defs/Looked" },
         { "$ref": "#/$defs/Grabbed" },
         { "$ref": "#/$defs/Pulled" },
         { "$ref": "#/$defs/Rattled" },
-        { "$ref": "#/$defs/Swayed" },
-        { "$ref": "#/$defs/Shapes" }
+        { "$ref": "#/$defs/Swayed" }
       ]
     },
     "FileName": {
@@ -70,9 +79,66 @@
         }
       }
     },
-    "Problems": {
-      "type": "array",
-      "items": { "$ref": "#/$defs/Problem" }
+    "Problems": { "type": "array", "items": { "$ref": "#/$defs/Problem" } },
+    "Author": {
+      "type": "object",
+      "description": "Who made a version.",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "enum": ["you", "script", "other"],
+          "description": "you: in the app. script: with the Python API, so an agent too. other: a program that isn't part of EverydayCAD."
+        },
+        "name": { "type": "string", "description": "What a script calls itself, if it says." }
+      }
+    },
+    "VersionId": { "type": "string", "description": "One version in the history of a file." },
+    "News": {
+      "type": "object",
+      "description": "What someone else changed.",
+      "additionalProperties": false,
+      "required": ["by", "changes"],
+      "properties": {
+        "by": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Author" },
+          "description": "Everyone who made some of it."
+        },
+        "note": { "type": "string", "description": "What they say they did, if it was one save." },
+        "changes": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Plain sentences."
+        }
+      }
+    },
+    "Clash": {
+      "type": "object",
+      "description": "Both sides changed the same things. The file has what was there, and the page's own version is in the history.",
+      "additionalProperties": false,
+      "required": ["mine", "theirs", "file", "by"],
+      "properties": {
+        "mine": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "What the page's side changed, in plain sentences."
+        },
+        "theirs": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "What the other side changed instead."
+        },
+        "file": {
+          "$ref": "#/$defs/Content",
+          "description": "What was saved, but with the page's side of every clash."
+        },
+        "by": {
+          "type": "array",
+          "description": "Who is on the other side.",
+          "items": { "$ref": "#/$defs/Author" }
+        }
+      }
     },
     "Open": {
       "type": "object",
@@ -82,12 +148,16 @@
       "properties": {
         "kind": { "const": "open" },
         "id": { "type": "integer" },
-        "name": { "$ref": "#/$defs/FileName" }
+        "name": { "$ref": "#/$defs/FileName" },
+        "revision": {
+          "$ref": "#/$defs/Revision",
+          "description": "What the page last knew to be on disk, if it had the file open. Then the reply can say what changed since."
+        }
       }
     },
     "Save": {
       "type": "object",
-      "description": "Save a file. The reply is saved, conflict or failed.",
+      "description": "Save a file. If someone else has changed it meanwhile, both changes are combined. The reply is saved, conflict or failed.",
       "additionalProperties": false,
       "required": ["kind", "id", "name", "file"],
       "properties": {
@@ -95,9 +165,29 @@
         "id": { "type": "integer" },
         "name": { "$ref": "#/$defs/FileName" },
         "file": { "$ref": "#/$defs/Content" },
-        "revision": {
+        "base": {
+          "$ref": "#/$defs/Content",
+          "description": "The contents that the page's changes were made to. Left out for a new file."
+        },
+        "save_id": {
+          "type": "string",
+          "description": "Its own for every save. Sending the same save again has no further effect."
+        },
+        "seen": {
           "$ref": "#/$defs/Revision",
-          "description": "What the page last knew to be on disk. Left out for a new file."
+          "description": "The newest contents of the file that the page has shown. Only used to tell who made the changes that are new to it."
+        },
+        "note": {
+          "type": "string",
+          "description": "What to say about it in the history, if the changes themselves don't."
+        },
+        "make": {
+          "type": "boolean",
+          "description": "Make the file again if it was deleted. Otherwise the reply is failed, with missing."
+        },
+        "aside": {
+          "type": "boolean",
+          "description": "This isn't what the page shows, but an older version to go back to, or the page's side of a clash. So the news in the reply is about what changed since seen."
         }
       }
     },
@@ -111,7 +201,11 @@
         "name": { "$ref": "#/$defs/FileName" },
         "revision": { "$ref": "#/$defs/Revision" },
         "file": { "$ref": "#/$defs/Content" },
-        "problems": { "$ref": "#/$defs/Problems" }
+        "problems": { "$ref": "#/$defs/Problems" },
+        "news": {
+          "$ref": "#/$defs/News",
+          "description": "What changed since the revision that the page sent."
+        }
       }
     },
     "Saved": {
@@ -123,12 +217,52 @@
         "reply_to": { "type": "integer" },
         "name": { "$ref": "#/$defs/FileName" },
         "revision": { "$ref": "#/$defs/Revision" },
-        "problems": { "$ref": "#/$defs/Problems" }
+        "problems": { "$ref": "#/$defs/Problems" },
+        "file": {
+          "$ref": "#/$defs/Content",
+          "description": "What the file holds now, if that isn't what was sent, because of changes that someone else made."
+        },
+        "news": { "$ref": "#/$defs/News", "description": "What else is in it now." },
+        "before": {
+          "$ref": "#/$defs/Content",
+          "description": "The file without that news, for a save that was sent aside. Otherwise that is what was sent."
+        },
+        "shown": {
+          "$ref": "#/$defs/Content",
+          "description": "What the page would show with this save and without that news, if that isn't before. That happens when this save clashes with what the page shows itself."
+        },
+        "renamed": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/NewId" },
+          "description": "New ids for things in what was sent, because someone else had added something with the same id."
+        },
+        "clash": { "$ref": "#/$defs/Clash" },
+        "combined": {
+          "$ref": "#/$defs/VersionId",
+          "description": "Given when both sides had changes, for show_version."
+        },
+        "warning": {
+          "type": "string",
+          "description": "Something that needs attention, though the file is saved."
+        }
+      }
+    },
+    "NewId": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["where", "id"],
+      "properties": {
+        "where": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Such as documents, lid for a document, or documents, lid, steps, hole. For something in a sketch, that goes on with the likes of points, p1. All with the ids that were sent."
+        },
+        "id": { "type": "string" }
       }
     },
     "Conflict": {
       "type": "object",
-      "description": "Something else had changed the file, so it was left alone and the page's version was saved beside it.",
+      "description": "The page's version was saved beside the file, which was left alone. That happens when a new file's name is taken, when the file can't be read any more, or when both sides changed the same thing and there is no history to keep one of them in.",
       "additionalProperties": false,
       "required": ["kind", "reply_to", "name", "kept_as", "revision", "problems"],
       "properties": {
@@ -151,8 +285,8 @@
       "properties": {
         "kind": { "const": "failed" },
         "reason": {
-          "enum": ["missing", "invalid", "disk", "unknown"],
-          "description": "missing: there is no such file. invalid: the file or message can't be used as it is. disk: reading or writing failed, and may work later."
+          "enum": ["missing", "invalid", "unreadable", "disk", "unknown"],
+          "description": "missing: there is no such file. invalid: the file or message can't be used as it is. unreadable: this was sent aside, and the file on disk can't be read, so there is nothing to change it in. disk: reading or writing failed, and may work later."
         },
         "reply_to": {
           "type": "integer",
@@ -165,9 +299,13 @@
       "type": "object",
       "description": "The files in the folder. Sent on connecting, and whenever the list changes.",
       "additionalProperties": false,
-      "required": ["kind", "names"],
+      "required": ["kind", "folder", "names"],
       "properties": {
         "kind": { "const": "files" },
+        "folder": {
+          "type": "string",
+          "description": "Tells one folder from another, without saying where it is. The server can be started again for another one while a page is open."
+        },
         "names": { "type": "array", "items": { "$ref": "#/$defs/FileName" } }
       }
     },
@@ -192,7 +330,11 @@
         "name": { "$ref": "#/$defs/FileName" },
         "revision": { "$ref": "#/$defs/Revision" },
         "file": { "$ref": "#/$defs/Content" },
-        "problems": { "$ref": "#/$defs/Problems" }
+        "problems": { "$ref": "#/$defs/Problems" },
+        "news": {
+          "$ref": "#/$defs/News",
+          "description": "What is different from what the page last knew."
+        }
       }
     },
     "Broken": {
@@ -410,12 +552,7 @@
       "required": ["name", "at", "faces", "beside"],
       "properties": {
         "name": { "$ref": "#/$defs/ShapeName" },
-        "at": {
-          "type": "array",
-          "items": { "type": "number" },
-          "minItems": 3,
-          "maxItems": 3
-        },
+        "at": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
         "faces": { "$ref": "#/$defs/FacePlaces", "description": "Those that meet there." },
         "beside": {
           "$ref": "#/$defs/FacePlaces",
@@ -427,6 +564,163 @@
       "type": "array",
       "items": { "type": "integer" },
       "description": "Places in the part's list of faces, starting at 0."
+    },
+    "Renamed": {
+      "type": "object",
+      "description": "The file has another name now. Its contents and history are the same.",
+      "additionalProperties": false,
+      "required": ["kind", "name", "to"],
+      "properties": {
+        "kind": { "const": "renamed" },
+        "name": { "$ref": "#/$defs/FileName" },
+        "to": { "$ref": "#/$defs/FileName" }
+      }
+    },
+    "ListVersions": {
+      "type": "object",
+      "description": "Ask for a file's history. The reply is versions or failed.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "name", "count"],
+      "properties": {
+        "kind": { "const": "list_versions" },
+        "id": { "type": "integer" },
+        "name": { "$ref": "#/$defs/FileName" },
+        "count": { "type": "integer", "minimum": 1, "description": "How many of the newest ones." }
+      }
+    },
+    "Versions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to", "name", "versions", "more"],
+      "properties": {
+        "kind": { "const": "versions" },
+        "reply_to": { "type": "integer" },
+        "name": { "$ref": "#/$defs/FileName" },
+        "versions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/PastVersion" },
+          "description": "Newest first."
+        },
+        "more": { "type": "boolean", "description": "Whether there are older ones." }
+      }
+    },
+    "PastVersion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "time", "by", "changes"],
+      "properties": {
+        "id": { "$ref": "#/$defs/VersionId" },
+        "time": { "type": "integer", "description": "In milliseconds since 1970." },
+        "by": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Author" },
+          "description": "Several when older versions were cleaned up."
+        },
+        "note": { "type": "string", "description": "What they say they did." },
+        "called": { "type": "string", "description": "The name you gave it." },
+        "changes": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "What changed since the version before it, in plain sentences."
+        },
+        "now": { "type": "boolean", "description": "Whether the file holds this one." },
+        "unused": {
+          "type": "boolean",
+          "description": "It clashed with other changes, so the file never held it."
+        },
+        "combined": {
+          "type": "boolean",
+          "description": "It has the changes of two sides, for show_version."
+        }
+      }
+    },
+    "GetVersion": {
+      "type": "object",
+      "description": "Ask for the contents of an old version. The reply is version_contents or failed.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "name", "version"],
+      "properties": {
+        "kind": { "const": "get_version" },
+        "id": { "type": "integer" },
+        "name": { "$ref": "#/$defs/FileName" },
+        "version": { "$ref": "#/$defs/VersionId" }
+      }
+    },
+    "VersionContents": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to", "file"],
+      "properties": {
+        "kind": { "const": "version_contents" },
+        "reply_to": { "type": "integer" },
+        "file": { "$ref": "#/$defs/Content" }
+      }
+    },
+    "NameVersion": {
+      "type": "object",
+      "description": "Give a version a name, or take it away. One with a name is never cleaned up. The reply is version_named or failed.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "name", "version", "called"],
+      "properties": {
+        "kind": { "const": "name_version" },
+        "id": { "type": "integer" },
+        "name": { "$ref": "#/$defs/FileName" },
+        "version": { "$ref": "#/$defs/VersionId" },
+        "called": { "type": "string", "description": "Empty for no name." }
+      }
+    },
+    "VersionNamed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to"],
+      "properties": {
+        "kind": { "const": "version_named" },
+        "reply_to": { "type": "integer" }
+      }
+    },
+    "ShowVersion": {
+      "type": "object",
+      "description": "Ask for pictures of a combined version and its two sides. The reply is pictures or failed, and may come after replies to later messages.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "name", "version"],
+      "properties": {
+        "kind": { "const": "show_version" },
+        "id": { "type": "integer" },
+        "name": { "$ref": "#/$defs/FileName" },
+        "version": { "$ref": "#/$defs/VersionId" }
+      }
+    },
+    "Pictures": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to", "sides"],
+      "properties": {
+        "kind": { "const": "pictures" },
+        "reply_to": { "type": "integer" },
+        "sides": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Side" },
+          "description": "One side, the other side, and both together."
+        }
+      }
+    },
+    "Side": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "changes", "problems"],
+      "properties": {
+        "title": { "type": "string", "description": "Whose version it is." },
+        "changes": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "What that side changed."
+        },
+        "picture": {
+          "type": "string",
+          "description": "A PNG as a data URL. Left out when it can't be drawn."
+        },
+        "problems": { "$ref": "#/$defs/Problems" }
+      }
     },
     "SketchContent": {
       "type": "object",

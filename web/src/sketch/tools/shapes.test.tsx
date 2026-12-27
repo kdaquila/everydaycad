@@ -4,7 +4,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { App } from "@/App";
 import type { Position, Sketch } from "@/format";
-import { changeSketch, currentDocument, undo } from "@/state/file";
+import { useServer } from "@/server/store";
+import { changeIds, changeSketch as withSketch } from "@/state/edits";
+import { changeSketch, currentDocument, openFile, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
 import { lensOf } from "@/view/lens";
@@ -90,7 +92,7 @@ test("R draws a rectangle from any two opposite corners, and one undo takes it a
   expect(ties()).toEqual(["horizontal l1", "vertical l2", "horizontal l3", "vertical l4"]);
   expect(sketch().dimensions).toEqual([]);
 
-  act(undo);
+  await act(undo);
   expect(sketch().points).toHaveLength(0);
   expect(useSketch.getState().tool).toBe("rectangle");
 });
@@ -116,9 +118,9 @@ test("a corner that lands on a point of the sketch uses it, and undoing that poi
   expect(sketch().points).toHaveLength(4);
   expect(sketch().shapes[0]).toMatchObject({ start: "p1", end: "p2" });
 
-  act(undo);
+  await act(undo);
   await click([20.1, 10.1]);
-  act(undo);
+  await act(undo);
   expect(sketch().points).toHaveLength(0);
   await click([40, 30]);
   expect(places()).toContainEqual([20, 10]);
@@ -275,4 +277,26 @@ test("a slot goes from center to center, as wide as the third click says", async
     "tangent l2 a2",
     "equal a1 a2",
   ]);
+});
+
+test("a half drawn shape stays on your own point when an agent's point gets its id", async () => {
+  pick("point");
+  await click([20, 10]);
+  await user.keyboard("r");
+  await click([20, 10]);
+  const { id: document } = currentDocument()!;
+  const newIds = [
+    { where: ["documents", document, "steps", sketch().id, "points", "p1"], id: "p9" },
+  ];
+  act(() => {
+    useServer.setState({ file: changeIds(openFile()!, newIds), newIds });
+    const points = [...sketch().points, { id: "p1", at: [-40, -30] satisfies Position }];
+    const file = withSketch(openFile()!, sketch().id, (now) => ({ ...now, points }));
+    useServer.setState({ file });
+  });
+  await click([40, 30]);
+
+  expect(sketch().points).toHaveLength(5);
+  expect(sketch().shapes[0]).toMatchObject({ start: "p9" });
+  expect(linesOf(sketch()).flatMap(({ points }) => points)).not.toContainEqual([-40, -30]);
 });

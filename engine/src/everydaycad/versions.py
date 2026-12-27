@@ -2,13 +2,15 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
-from everydaycad import changes, format
+from everydaycad import changes, disk, format, saving
+from everydaycad.apart import in_words, set_apart
 from everydaycad.api import Model
 from everydaycad.changes import Change
 from everydaycad.format_types import EcadFile
-from everydaycad.kept import History, Seen, Version, look, sha256
+from everydaycad.kept import History, Home, Seen, Source, Version, look, sha256
 from everydaycad.merge import Conflict, Side, merge, shared_parts
 
 
@@ -21,7 +23,7 @@ class ConflictError(ValueError):
 
     def __init__(self, conflicts: list[Conflict]) -> None:
         listed = "\n".join(map(str, conflicts))
-        hint = 'Choose with combine(..., choose={"the first line": "ours"}).'
+        hint = 'Choose with choose={"the first line": "ours"}, or "theirs".'
         super().__init__(f"Both changed the same thing. {hint}\n{listed}")
         self.conflicts = conflicts
 
@@ -31,18 +33,138 @@ def compare(before: str | Path | Model, after: str | Path | Model) -> list[Chang
     return changes.compare(_file(before), _file(after))
 
 
-def changes_in(path: str | Path) -> list[Change]:
-    """What changed in a file since Python last saved it, or made a copy of it."""
+def changes_in(path: str | Path, *, by: str = "") -> list[Change]:
+    """What others changed in a file since a script last saved it, or a copy of it.
+
+    `by` only counts saves by that name, if more than one agent works on the file.
+    """
     path = Path(path)
     now = _file(path)
     history = History(path.parent)
-    for version in reversed(history.of(path)):
-        if data := history.contents(version):
+    versions = history.of(path)
+    own = {version.id for version in versions}
+    copied = {
+        source.id
+        for version in history.all()
+        for source in version.made_from or ()
+        if not by and version.id not in own
+    }
+    for version in reversed(versions):
+        author = version.author
+        saved = author and author.kind == "script" and by in {"", author.name}
+        if (saved or version.id in copied) and (data := history.contents(version)):
             return changes.compare(format.parse(data)[0], now)
+    who = f'"{by}"' if by else "a script"
     raise MissingVersion(
-        f"No earlier version of {path.name} is kept beside it. Python keeps one "
-        "when it saves the file or a copy of it. compare() works on any two files."
+        f"There is no version of {path.name} that {who} saved, so there is nothing to "
+        "compare with. history() lists what is there, and compare() works on any two "
+        "files."
     )
+
+
+@dataclass(frozen=True)
+class PastVersion:
+    """One version in the history of a file. Print it to see what it is."""
+
+    path: Path
+    id: str
+    time: datetime
+    by: list[str]
+    """Who made it. "you" is the person in the app."""
+    note: str
+    """What they said about it."""
+    name: str
+    """The name it was given, with `rename`."""
+    changes: list[str]
+    """What changed since the version before it."""
+    is_unused: bool
+    """Kept because it clashed with another or was cut off. The file never had it."""
+    is_combined: bool
+
+    def __str__(self) -> str:
+        who = saving.and_list(self.by) or "before the history started"
+        marks = [f'"{self.name}"'] * bool(self.name) + ["not used"] * self.is_unused
+        first = ", ".join([f"{self.time:%Y-%m-%d %H:%M}", who, *marks])
+        said = [self.note] * bool(self.note) + self.changes
+        return "\n  ".join([f"{first} ({self.id})", *said])
+
+    def open(self) -> Model:
+        """This old version as a model. Saving it goes back to it.
+
+        That is one more change on top, so everything after it stays in the history. If
+        the file was deleted, say where to save it.
+        """
+        file = self._read()
+        if not self.path.exists():
+            return Model(file)
+        model = Model(file, look(self.path))
+        model.path = self.path
+        return model
+
+    def sides(self) -> tuple[Model, Model]:
+        """What was combined into this one: what they had, and what the others had.
+
+        Two changes can each be fine and still not go together. To check that, make a
+        picture of both and of the version itself.
+        """
+        home = Home(self.path.parent)
+        with home.locked():
+            sides = self._find(home).sides
+            ours = home.contents(sides.ours) if sides else None
+            theirs = home.contents(sides.theirs) if sides else None
+        if ours is None or theirs is None:
+            raise MissingVersion("What this was combined from isn't in the history.")
+        return Model(format.parse(ours)[0]), Model(format.parse(theirs)[0])
+
+    def rename(self, name: str) -> None:
+        """Give this version a name. One with a name is never cleaned up."""
+        home = Home(self.path.parent)
+        with home.locked():
+            version = self._find(home)
+            home.write(version.model_copy(update={"called": name.strip()}))
+
+    def _find(self, home: Home) -> Version:
+        for version in home.versions(self.path.name):
+            if version.id == self.id:
+                return version
+        raise MissingVersion("This version isn't in the history any more.")
+
+    def _read(self) -> EcadFile:
+        home = Home(self.path.parent)
+        with home.locked():
+            data = home.contents(self._find(home).sha256)
+        if data is None:
+            raise MissingVersion("What this version held isn't there any more.")
+        return format.parse(data)[0]
+
+
+def history(path: str | Path) -> list[PastVersion]:
+    """Every version of a file that is kept, the newest first. Also of a deleted one."""
+    path = Path(path).absolute()
+    home = Home(path.parent)
+    versions: list[Version] = []
+    if home.path.is_dir():
+        with home.locked():
+            saving.recover(home)
+            if (data := disk.read_if_there(path)) is not None:
+                saving.note_outside(home, path, data)
+            versions = home.versions(path.name)
+    if not versions and not path.exists():
+        raise FileNotFoundError(f"{path} doesn't exist, and has no history.")
+    return [
+        PastVersion(
+            path=path,
+            id=version.id,
+            time=datetime.fromtimestamp(version.time / 10**9),
+            by=[str(author) for author in version.by],
+            note=version.note,
+            name=version.called,
+            changes=list(version.changes),
+            is_unused=version.unused,
+            is_combined=version.sides is not None and not version.unused,
+        )
+        for version in reversed(versions)
+    ]
 
 
 @dataclass(frozen=True)
@@ -63,7 +185,7 @@ class Combined:
 
     @property
     def model(self) -> Model:
-        """The combined model. Saving it makes a new copy, and changes neither file."""
+        """The combined model. Saving it changes "ours", and never "theirs"."""
         if self._model is None:
             raise ConflictError(self.conflicts)
         return self._model
@@ -87,7 +209,9 @@ def combine(
     base: str | Path | None = None,
     choose: Mapping[str, Side] | None = None,
 ) -> Combined:
-    """Combine a copy with what has changed in another file since they were the same.
+    """Bring what has changed in another file into a copy that was made of it.
+
+    Only needed with a second file. `save` combines changes to one file by itself.
 
     Without `theirs`, that is the file that was last combined into `ours`, or else the
     one it was copied from. `base` is the version both started from, and is found by
@@ -104,8 +228,9 @@ def combine(
     else:
         starts, named = _starts(history, mine, other)
     a, b = (format.parse(seen.data)[0] for seen in (mine, other))
+    a, renamed = set_apart(starts, a, b)
     file, conflicts = merge(starts, a, b, choose)
-    warnings = _left_out(history, mine, other)
+    warnings = [*in_words(renamed), *_left_out(history, mine, other)]
     model = None
     if file:
         model = Model(file, mine)
@@ -137,9 +262,10 @@ def _other_file(mine: Seen) -> Path:
         seen.add(version.id)
         sources = history.sources(version)
         if version.made_from and len(version.made_from) > 1:
-            names.insert(0, version.made_from[-1].file)
+            names.insert(0, _name_now(history, version.made_from[-1]))
             break
-        names += [source.file for source in sources if source.file != mine.path.name]
+        others = (_name_now(history, source) for source in sources)
+        names += [name for name in others if name != mine.path.name]
         version = history.find(sources[0]) if sources else None
     if not names:
         raise ValueError(f"{mine.path.name} isn't a copy. Say what to combine it with.")
@@ -150,6 +276,12 @@ def _other_file(mine: Seen) -> Path:
             "more. Say where it is now: combine(ours, theirs)."
         )
     return path
+
+
+def _name_now(history: History, source: Source) -> str:
+    """What the file is called that this is a version of. It may have a new name."""
+    version = history.find(source) if source.id else None
+    return version.file if version else source.file
 
 
 def _starts(
@@ -208,7 +340,7 @@ def _left_out(history: History, mine: Seen, other: Seen) -> list[str]:
         for path, version in newest.items()
         if path not in {mine.path, other.path}
         and path.exists()
-        and sha256(format.patiently(path.read_bytes)) != version.sha256
+        and sha256(disk.read(path)) != version.sha256
     ]
 
 

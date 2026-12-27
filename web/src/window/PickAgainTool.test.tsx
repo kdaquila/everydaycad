@@ -79,7 +79,7 @@ test("a face picked from the list goes into the sketch, and can be undone", () =
   fireEvent.click(screen.getByRole("button", { name: "OK" }));
   expect(sketchNow()).toEqual({ ...sketch, on: "plate/top" });
   expect(isPickingAgain()).toBe(false);
-  act(undo);
+  act(() => void undo());
   expect(sketchNow()).toEqual(sketch);
 });
 
