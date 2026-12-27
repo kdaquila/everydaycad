@@ -9,7 +9,7 @@ import math
 import re
 import time
 import warnings
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
@@ -903,6 +903,65 @@ class Circle:
     diameter_id: str
 
 
+type Way = tuple[float, float]
+type PointType = Literal["corner", "automatic", "symmetric", "smooth", "free"]
+
+
+@dataclass(frozen=True)
+class PathPoint:
+    """A point of a path that curves go through. A plain corner is just (x, y).
+
+    A handle is how far the curve reaches out from the point: `ahead` is the one towards
+    the next point, and `behind` the one towards the point before. The types are those
+    in the app:
+
+    - "automatic" works out both by itself, so it takes neither.
+    - "symmetric" has them in line and equally long, so it only takes `ahead`.
+    - "smooth" has them in line, each with its own length.
+    - "free" lets each go its own way. Leave one out for none.
+    """
+
+    x: float
+    y: float
+    type: PointType = "symmetric"
+    ahead: Way | None = None
+    behind: Way | None = None
+
+    def handles(self) -> tuple[Way | None, Way | None]:
+        """The one behind and the one ahead, once they fit the type."""
+        where = f"The {self.type} point at ({self.x:g}, {self.y:g})"
+        ahead, behind = self.ahead, self.behind
+        match self.type:
+            case "corner" | "automatic":
+                if ahead or behind:
+                    raise ValueError(f"{where} can't have handles.")
+            case "symmetric":
+                if ahead is None or behind is not None:
+                    message = f"{where} needs a handle ahead, and none behind."
+                    raise ValueError(f"{message} That one follows.")
+                behind = (-ahead[0], -ahead[1])
+            case "smooth":
+                if ahead is None or behind is None:
+                    raise ValueError(f"{where} needs a handle ahead and one behind.")
+                turn = ahead[0] * behind[1] - ahead[1] * behind[0]
+                along = ahead[0] * behind[0] + ahead[1] * behind[1]
+                if along >= 0 or abs(turn) > 1e-6 * -along:
+                    message = f"The handles of {where[0].lower()}{where[1:]}"
+                    raise ValueError(f"{message} have to point opposite ways.")
+            case "free":
+                pass
+        return behind, ahead
+
+
+@dataclass(frozen=True)
+class DrawnPath:
+    """The ids of what a path added, or went through, in order."""
+
+    points: list[str]
+    shapes: list[str]
+    """Its lines and curves, from each point to the next."""
+
+
 class Sketch(Step[ft.Sketch]):
     """One sketch of a model."""
 
@@ -1005,6 +1064,101 @@ class Sketch(Step[ft.Sketch]):
         diameter_id = self._dimension("diameter", [id], diameter)
         self._place(center, at)
         return Circle(id, diameter_id)
+
+    def path(
+        self,
+        points: Sequence[tuple[float, float] | PathPoint | str],
+        *,
+        closed: bool = False,
+        construction: bool = False,
+    ) -> DrawnPath:
+        """Add lines and curves from point to point, like the pen in the app.
+
+        Each point is (x, y) for a corner, a `PathPoint` for a curve through it, or the
+        id of a corner that is already in the sketch. Between two points it is a line,
+        unless one of them bends it. `closed` goes on to the first point again.
+        """
+        if len(points) < 2:
+            raise ValueError("A path needs more points than that.")
+        there = {point.id: point for point in self.data.points}
+        given: list[PathPoint | str] = []
+        for point in points:
+            if isinstance(point, str):
+                if point not in there:
+                    raise ValueError(f'Sketch "{self.id}" has no point "{point}".')
+                if there[point].type != "corner":
+                    raise ValueError(f"{point} is {there[point].type}, not a corner.")
+                given.append(point)
+            elif isinstance(point, PathPoint):
+                given.append(point)
+            else:
+                given.append(PathPoint(*point, type="corner"))
+        nothing = (None, None)
+        handles = [nothing if isinstance(p, str) else p.handles() for p in given]
+        bends = [isinstance(p, PathPoint) and p.type == "automatic" for p in given]
+        if (
+            closed
+            and len(points) == 2
+            and not any(bends)
+            and not any(map(any, handles))
+        ):
+            raise ValueError("Two corners have nothing to close. Add another point.")
+        after = [*given[1:], given[0]] if closed else given[1:]
+        for one, other in zip(given, after, strict=False):
+            if isinstance(one, str) and one == other:
+                hint = (
+                    " closed=True goes back to the first point itself."
+                    if closed
+                    else ""
+                )
+                raise ValueError(f"The path goes from {one} to itself.{hint}")
+        # Refuse bad numbers before anything is added.
+        places = [
+            None
+            if isinstance(p, str)
+            else _make(ft.Point, id="p1", at=(p.x, p.y), type=p.type)
+            for p in given
+        ]
+        for pair in handles:
+            for handle in pair:
+                if handle is not None:
+                    _make(ft.Point, id="p1", at=handle)
+
+        ids: list[str] = []
+        shapes: list[str] = []
+
+        def join(a: int, b: int) -> None:
+            start, end = handles[a][1], handles[b][0]
+            ends = {"start": ids[a], "end": ids[b], "construction": construction}
+            if start or end or bends[a] or bends[b]:
+                found = {"start_handle": start, "end_handle": end}
+                curve = _make(
+                    ft.Curve,
+                    id=self._new_id("s"),
+                    kind="curve",
+                    **ends,
+                    **{key: value for key, value in found.items() if value},
+                )
+                self.data.shapes.append(curve)
+                shapes.append(curve.id)
+            else:
+                line = _make(ft.Line, id=self._new_id("l"), kind="line", **ends)
+                self.data.shapes.append(line)
+                shapes.append(line.id)
+
+        for index, (point, place) in enumerate(zip(given, places, strict=True)):
+            if place is None:
+                assert isinstance(point, str)
+                ids.append(point)
+            else:
+                place.id = self._new_id("p")
+                self.data.points.append(place)
+                ids.append(place.id)
+            if index:
+                join(index - 1, index)
+        if closed:
+            join(len(ids) - 1, 0)
+        return DrawnPath(ids, shapes)
 
     # The pieces those are made of
 

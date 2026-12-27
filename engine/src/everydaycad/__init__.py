@@ -3,6 +3,7 @@
 from everydaycad.api import (
     BuildError,
     Model,
+    PathPoint,
     angle,
     closest_points,
     distance,
@@ -22,6 +23,7 @@ __all__ = [
     "ConflictError",
     "MissingVersion",
     "Model",
+    "PathPoint",
     "angle",
     "changes_in",
     "closest_points",

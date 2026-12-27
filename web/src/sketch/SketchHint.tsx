@@ -15,6 +15,6 @@ export function SketchHint() {
   }
   if (Hint) return <Hint />;
   return sketch?.shapes.length
-    ? "Press ✓ or Enter to finish."
+    ? "Drag points and lines to move them. Press ✓ or Enter to finish."
     : "Pick a tool to draw with, or press ✓ or Enter to finish.";
 }
