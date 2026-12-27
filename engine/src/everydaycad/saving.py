@@ -168,13 +168,14 @@ class _Attempt:
         self.ours = format.parse(to_text(request.file))[0]
         self.data = to_text(self.ours, just_parsed=True).encode()
         self.current = read_if_there(self.path)
-        if self.current is None and request.base and not request.make:
+        if self.current is None and request.base:
             known = {request.seen, _hash(request.base)}
             renamed = home and find_renamed(home, self.path.name, known)
-            if not renamed:
+            if renamed:
+                self.path = renamed
+                self.current = read_if_there(renamed)
+            elif not request.make:
                 raise Gone(errno.ENOENT, "It was deleted or moved", str(self.path))
-            self.path = renamed
-            self.current = read_if_there(renamed)
         self.renamed: Renames = {}
         self.versions: list[Version] = []
         if home:
@@ -244,6 +245,12 @@ class _Attempt:
         if base is not theirs:
             file, conflicts = combine(base, self.ours, theirs)
         earlier: EcadFile | None = None
+        touched: set[str] = set()
+
+        def is_open(conflict: Conflict) -> bool:
+            here = {where for change in conflict.ours for where in change.where}
+            return bool(pending and conflict.key in pending.asked and here & touched)
+
         if not conflicts and pending and pending.sides and self.home:
             # A script that asked and is run again opens the file with the other
             # side's change in it, and would replace that without anyone choosing.
@@ -252,7 +259,13 @@ class _Attempt:
                 start = format.parse(data)[0]
                 # It has their new things already, and maybe changed them.
                 again = combine(start, self.ours, theirs, apart=False)[1]
-                if any(conflict.key in pending.asked for conflict in again):
+                # What it didn't touch this time is only what it read in the file.
+                touched = {
+                    where
+                    for change in compare(base, self.ours)
+                    for where in change.where
+                }
+                if any(is_open(conflict) for conflict in again):
                     earlier, conflicts = start, again
         shown: dict[str, str] = {}
         chosen: dict[str, Side] = {}
@@ -261,7 +274,7 @@ class _Attempt:
             still_open: list[Conflict] = []
             for conflict in conflicts:
                 key = conflict.key
-                if earlier and pending and key not in pending.asked:
+                if earlier and not is_open(conflict):
                     others[key] = "ours"
                     continue
                 shown[key] = _signature(conflict)

@@ -466,6 +466,10 @@ class Saved(BaseModel):
     """
     The file without that news, for a save that was sent aside. Otherwise that is what was sent.
     """
+    shown: Content | None = None
+    """
+    What the page would show with this save and without that news, if that isn't before. That happens when this save clashes with what the page shows itself.
+    """
     renamed: list[NewId] | None = None
     """
     New ids for things in what was sent, because someone else had added something with the same id.

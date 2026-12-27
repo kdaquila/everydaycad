@@ -265,6 +265,10 @@ export interface Saved {
    */
   before?: Content;
   /**
+   * What the page would show with this save and without that news, if that isn't before. That happens when this save clashes with what the page shows itself.
+   */
+  shown?: Content;
+  /**
    * New ids for things in what was sent, because someone else had added something with the same id.
    */
   renamed?: NewId[];

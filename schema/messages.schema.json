@@ -217,6 +217,10 @@
           "$ref": "#/$defs/Content",
           "description": "The file without that news, for a save that was sent aside. Otherwise that is what was sent."
         },
+        "shown": {
+          "$ref": "#/$defs/Content",
+          "description": "What the page would show with this save and without that news, if that isn't before. That happens when this save clashes with what the page shows itself."
+        },
         "renamed": {
           "type": "array",
           "items": { "$ref": "#/$defs/NewId" },

@@ -1034,3 +1034,31 @@ def test_a_new_name_that_was_cut_off_is_finished(
             ecad.history(lid)
     assert len(ecad.history(lid)) == count
     assert history(path) == []
+
+
+def test_a_script_is_not_asked_about_what_it_left_alone(path: Path):
+    model = ecad.open(path)
+    model.set_variable("length", 30)
+    app(path, variable("length", 50))
+    with pytest.raises(ecad.ConflictError):
+        model.save(by="Claude")
+    again = ecad.open(path)
+    again.set_variable("pin", 9)
+    app(path, variable("length", 55))
+    with pytest.warns(UserWarning, match="from 50 to 55"):
+        again.save(by="Claude")
+    assert values(path) == {"length": 55, "pin": 9}
+
+
+def test_giving_the_path_still_follows_a_new_name(path: Path):
+    app(path, variable("length", 90))
+    model = ecad.open(path)
+    model.set_variable("pin", 9)
+    lid = path.rename(path.with_name("lid.ecad.json"))
+    assert model.save(path) == lid
+    assert not path.exists()
+    lid.unlink()
+    with pytest.raises(FileNotFoundError):
+        model.save(lid)
+    assert model.save(lid) == lid
+    assert values(lid) == {"length": 90, "pin": 9}

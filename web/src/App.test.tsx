@@ -419,7 +419,8 @@ test("a clash shows both sides, and either can be used", () => {
   const { apply } = useServer.getState();
   const base = openFile()!;
   const file = { ...base, variables: [{ name: "wall", value: 5 }] };
-  const clash = { base, file, by: [claude], mine: ["Wall is 5 now."], theirs: ["Wall is 4 now."] };
+  const sides = { mine: ["Wall is 5 now."], theirs: ["Wall is 4 now."] };
+  const clash = { ...sides, base, file, by: [claude], isUndoable: true };
   act(() =>
     useServer.setState({ clashes: [clash], apply: (difference) => applied.push(difference) }),
   );

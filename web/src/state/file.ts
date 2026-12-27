@@ -94,7 +94,7 @@ useServer.subscribe((now, before) => {
   }
   if (future.length) steps.push({ ...here, file });
   const news = now.notice?.kind === "news" && now.notice !== before.notice ? now.notice : null;
-  const clashes = now.clashes.filter((clash) => !hasStep.has(clash));
+  const clashes = now.clashes.filter((clash) => clash.isUndoable && !hasStep.has(clash));
   for (const clash of clashes) hasStep.add(clash);
   const authors = [...(news?.by ?? []), ...clashes.flatMap((clash) => clash.by)];
   const step: Step = {

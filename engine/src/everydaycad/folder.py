@@ -239,6 +239,9 @@ class Folder:
                 came_in = saving.what_changed(before, saved.mine or saved.file)
                 if came_in:
                     reply.before = _content(before)
+                    shows, _ = saving.settle(request.base, saved.ours, page, "theirs")
+                    if shows != before:
+                        reply.shown = _content(shows)
         if came_in:
             reply.news = _said(saved.by, saved.note, came_in)
         if saved.renamed:

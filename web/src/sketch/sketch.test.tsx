@@ -17,6 +17,7 @@ import {
   changeVariable,
   currentDocument,
   openFile,
+  redo,
   undo,
 } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
@@ -253,7 +254,7 @@ test("✗ leaves what an agent changed in the sketch meanwhile", async () => {
   const before = drawing("old");
   expect(sketch()).toEqual({ ...before, points: [...before.points, c] });
   expect(apply).not.toHaveBeenCalled();
-  expect(footer("Undid your changes to old, and kept what Claude changed.")).not.toBeNull();
+  expect(footer("Undid your changes to old, and nothing that Claude did.")).not.toBeNull();
 });
 
 test("✗ also takes back what was drawn before the agent's change, and only that", async () => {
@@ -271,6 +272,32 @@ test("✗ also takes back what was drawn before the agent's change, and only tha
   expect(before.documents[0]?.steps).toEqual([{ ...drawing("old"), shapes: [] }]);
   expect(after.documents[0]?.steps).toEqual([drawing("old")]);
   expect(sketch()?.note).toBe("Agent");
+});
+
+test("✗ doesn't bring back what an agent did and the person undid", async () => {
+  act(() => openCube([drawing("old")]));
+  await user.dblClick(screen.getByText("old"));
+  agentChanges((now) => ({ ...now, note: "Agent" }));
+  act(() => void undo());
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(sketch()).toEqual(drawing("old"));
+
+  await user.dblClick(screen.getByText("old"));
+  agentChanges((now) => ({ ...now, note: "Agent" }));
+  act(() => void undo());
+  act(redo);
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(sketch()?.note).toBe("Agent");
+});
+
+test("leaving out what is the default doesn't count as a change by someone else", async () => {
+  await user.keyboard("s{Enter}");
+  const line = { id: "l", kind: "line", start: "a", end: "b", construction: false } as const;
+  act(() => changeSketch("sketch-1", (now) => ({ ...now, shapes: [line] })));
+  agentChanges((now) => ({ ...now, shapes: [{ id: "l", kind: "line", start: "a", end: "b" }] }));
+
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(sketch()).toBeUndefined();
 });
 
 test("✗ keeps a new sketch that an agent drew in", async () => {

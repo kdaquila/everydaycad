@@ -16,7 +16,7 @@ import { flyTo, heading, useView } from "@/view/view";
 import { type Place, placeOf, solvedIn, useBuilt } from "./built";
 import { linesOf } from "./lines";
 import { ORIGIN_PLANES, type Plane, planeOf, toSketch, toSpace } from "./plane";
-import { openSketch, type Start, useSketch } from "./state";
+import { type Open, openSketch, type Start, useSketch } from "./state";
 import { toolCalled } from "./tools";
 
 /* Starting a sketch, drawing in it, and leaving it. */
@@ -134,6 +134,7 @@ function enter(sketch: { id: string; place: Place; before?: Sketch }) {
   select(null);
   hover(null);
   const nobody = { earlier: [], others: [] };
+  crossed = [];
   set({ open: { ...sketch, ...nobody, view: { pose, facing } }, tool: undefined, mark: undefined });
   backToSketch();
 }
@@ -258,7 +259,7 @@ export function cancelSketch() {
     files.takeBackInSketch(sketch.id, earlier);
     say(
       others.length
-        ? `Undid your changes to ${sketch.name}, and kept what ${who} changed.`
+        ? `Undid your changes to ${sketch.name}, and nothing that ${who} did.`
         : `Undid the changes to ${sketch.name}. Ctrl+Z brings them back.`,
     );
   } else if (others.length) {
@@ -309,10 +310,33 @@ function follow() {
 }
 files.useFile.subscribe(follow);
 
+type Drawn = Pick<Open, "before" | "earlier" | "others">;
+
+/** The changes by others in the open sketch, with what ✗ had to go back to before and after each. */
+let crossed: { from: EcadFile; to: EcadFile; before: Drawn; after: Drawn }[] = [];
+
+/** The server leaves out what is the default, so that is no difference. */
+const isSameSketch = (a: Sketch, b: Sketch) => {
+  const [first, second] = [a, b].map((sketch) =>
+    JSON.stringify(sketch, (key, value: unknown) =>
+      value === false || (key === "type" && value === "corner") ? undefined : value,
+    ),
+  );
+  return isSame(JSON.parse(first!), JSON.parse(second!));
+};
+
 /** What someone else changes in the open sketch isn't for ✗ to undo. */
 function followOthers(was: ServerState, now: ServerState) {
   const { open } = get();
-  if (!open || !was.file || !now.file || now.file === was.file || files.isMadeHere()) return;
+  if (!open || !was.file || !now.file || now.file === was.file) return;
+  if (files.isMadeHere()) {
+    // Undoing what someone else did counts as well. Then ✗ doesn't bring it back.
+    const undone = crossed.find(({ from, to }) => from === now.file && to === was.file);
+    const redone = crossed.find(({ from, to }) => from === was.file && to === now.file);
+    const drawn = undone?.before ?? redone?.after;
+    if (drawn) set({ open: { ...open, ...drawn } });
+    return;
+  }
   if (now.newIds && now.newIds !== was.newIds) {
     const ids = now.newIds;
     const document = oldDocumentId(ids, files.useFile.getState().currentId);
@@ -330,15 +354,22 @@ function followOthers(was: ServerState, now: ServerState) {
     file.documents.flatMap(({ steps }) => steps).find((step) => step.id === open.id);
   const mine = find(was.file);
   const both = find(now.file);
-  if (mine?.kind !== "sketch" || both?.kind !== "sketch" || isSame(mine, both)) return;
+  if (mine?.kind !== "sketch" || both?.kind !== "sketch" || isSameSketch(mine, both)) return;
   const by = now.notice?.kind === "news" && now.notice !== was.notice ? now.notice.by : [];
   const clashes = now.clashes.filter((clash) => !was.clashes.includes(clash));
-  const found = [...by, ...clashes.flatMap((clash) => clash.by)];
-  const others = [...open.others, ...(found.length ? found : [{ kind: "other" } as const])];
+  // Without news, this is something that was asked for here, such as "Use mine".
+  const others = [...open.others, ...by, ...clashes.flatMap((clash) => clash.by)];
   const { before } = open;
   const drawn = before && !isSame(before, mine) ? [{ before, after: mine }] : [];
-  const earlier = [...open.earlier, ...drawn];
-  set({ open: { ...open, others, earlier, ...(before && { before: both }) } });
+  const after = { others, earlier: [...open.earlier, ...drawn], before: before && both };
+  const { others: othersBefore, earlier } = open;
+  crossed.push({
+    from: was.file,
+    to: now.file,
+    before: { others: othersBefore, earlier, before },
+    after,
+  });
+  set({ open: { ...open, ...after } });
 }
 
 /** What ✗ goes back to has to use the names that the variables have by now. */

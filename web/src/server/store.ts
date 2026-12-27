@@ -65,6 +65,8 @@ export interface OutsideNews {
 export interface OpenClash extends Clash {
   /** What the file held after that. */
   base: EcadFile;
+  /** Whether undoing the change that it came with brings your side back. */
+  isUndoable: boolean;
   combined?: string;
 }
 
@@ -485,11 +487,12 @@ function serverState(url: () => string): StateCreator<ServerState> {
       const shown = get().file;
       const now = reply.file ?? request.file;
       const more = { ...(combined && { combined }), ...(warning && { warning }) };
-      if (clash) {
-        const found = { ...clash, base: now, ...(combined && { combined }) };
-        set({ clashes: [...get().clashes, found] });
-      }
+      const { clashes: known } = get();
+      const isUndoable = !request.aside || (reply.before !== undefined && !reply.shown);
+      const found = clash && { ...clash, base: now, isUndoable, ...(combined && { combined }) };
+      const clashes = found ? [...known, found] : known;
       if (unsent) {
+        set({ clashes });
         // The changes made since are still without what came in. The next save brings that.
         if (!request.aside) base = sent;
         onDisk = null;
@@ -501,7 +504,8 @@ function serverState(url: () => string): StateCreator<ServerState> {
       if (request.aside) {
         if (news && reply.before) {
           // First only what was asked for. What someone else did is a step of its own.
-          set({ file: reply.before });
+          const first = reply.shown ?? reply.before;
+          if (!isSame(first, shown)) set({ file: first });
           notice = newsOf(reply.before, clash?.file ?? now, news, more);
         }
       } else if (news) {
@@ -510,7 +514,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
       } else if (warning && !(notice?.kind === "warning" && notice.text === warning)) {
         notice = { kind: "warning", text: warning };
       }
-      set({ saved: !asides.length, notice, ...(now !== shown && { file: now }) });
+      set({ saved: !asides.length, notice, clashes, ...(now !== shown && { file: now }) });
     }
 
     function receiveFailure({ reason, problems }: Failed, request: Open | Save) {

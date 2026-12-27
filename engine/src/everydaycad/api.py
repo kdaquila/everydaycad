@@ -130,6 +130,7 @@ class Model:
         self._base: ft.EcadFile | None = None
         """Its own file, when this model had everything that was in it."""
         self._asked: dict[str, str] = {}
+        self._is_gone = False
         if seen:
             self._remember(seen)
         self._built: tuple[str, Rebuild] | None = None
@@ -393,7 +394,7 @@ class Model:
             choose=choose or {},
             asked=self._asked,
             replace=overwrite,
-            make=path is not None,
+            make=path is not None and self._is_gone,
             made_from=tuple(filter(None, map(_kept, others))),
         )
         try:
@@ -407,6 +408,7 @@ class Model:
             message = f"{target} already exists. Pass overwrite=True to replace it."
             raise FileExistsError(message) from None
         except saving.Gone:
+            self._is_gone = True  # After this, giving the path is on purpose.
             raise FileNotFoundError(
                 f"{target} was deleted or moved, so nothing was saved. Say where to "
                 "save it: save(path)."
@@ -433,6 +435,7 @@ class Model:
         self._seen = [seen]
         self._base = format.parse(seen.data)[0]
         self._asked: dict[str, str] = {}
+        self._is_gone = False
 
     def _warn(
         self, saved: saving.Saved, ours: ft.EcadFile, base: ft.EcadFile | None

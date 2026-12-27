@@ -202,6 +202,27 @@ test("undoing two changes of someone else never brings one back", async () => {
   expect(sizes(await disk())).toEqual({ x: 2, y: 5, z: 1 });
 });
 
+test("undoing an old change of someone else can clash with what came after it", async () => {
+  await write(make({ x: 2, y: 1, z: 1 }));
+  await until(() => expect(state().notice?.kind).toBe("news"));
+  const first = state().notice;
+  if (first?.kind !== "news") throw new Error("There is no news.");
+  set("x", 7);
+  await settled();
+  await meanwhile(() => void page.undoNews(first), make({ x: 7, y: 1, z: 9 }));
+  expect(sizes(file())).toEqual({ x: 7, y: 1, z: 9 });
+  expect(state().clashes).toHaveLength(1);
+
+  // This only takes back the news. What clashed is still to be settled.
+  page.undo();
+  await settled();
+  expect(sizes(await disk())).toEqual({ x: 7, y: 1, z: 1 });
+  expect(state().clashes).toHaveLength(1);
+  page.takeMine(state().clashes[0]!);
+  await settled();
+  expect(sizes(await disk())).toEqual({ x: 1, y: 1, z: 1 });
+});
+
 test("a new document from each side: the page goes on in its own", async () => {
   const theirs = make({ x: 1, y: 1, z: 1 }, [doc("d", "D"), doc("document-1", "Theirs")]);
   await meanwhile(() => {
