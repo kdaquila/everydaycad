@@ -219,7 +219,7 @@ def test_measuring_a_broken_part_says_what_to_fix():
     hole.circle(5, at=(9, 9))
     assert part.volume == 60 * 40 * 8  # nothing uses that sketch yet
     part.cut(hole)
-    with pytest.raises(ecad.BuildError, match="hole-outline: There is no face"):
+    with pytest.raises(ecad.BuildError, match="hole-outline/on: There is no face"):
         print(part.volume)
 
 

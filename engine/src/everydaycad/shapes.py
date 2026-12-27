@@ -221,6 +221,9 @@ def find[T: (Face, Edge, Vertex)](
         return fitting[0]
     if fitting:
         plural = {"face": "faces", "edge": "edges", "corner": "corners"}[what]
+        if not any(things[index].lasting for index in fitting):
+            message = f'"{name}" is now {len(fitting)} {plural}, and nothing tells them'
+            raise NameLost(f"{message} apart. Use another {what}.")
         names = ", ".join(sorted(things[index].name for index in fitting))
         raise NameLost(f'"{name}" is now {len(fitting)} {plural}: {names}. Pick one.')
     raise _missing(what, name, [thing.name for thing in things])

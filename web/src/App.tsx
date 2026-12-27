@@ -14,6 +14,7 @@ import { FileDialog } from "@/window/FileDialog";
 import { Footer } from "@/window/Footer";
 import { ModelPanel } from "@/window/ModelPanel";
 import { NoticeBar } from "@/window/NoticeBar";
+import { PickAgainTool } from "@/window/PickAgainTool";
 import { SidePanel } from "@/window/SidePanel";
 import { ToolsPanel } from "@/window/ToolsPanel";
 import { TopBar } from "@/window/TopBar";
@@ -77,6 +78,7 @@ export function App() {
       </div>
       <SketchPanel />
       <VariableTool />
+      <PickAgainTool />
       <CommandSearch />
       <FileDialog />
     </TooltipProvider>

@@ -19,6 +19,7 @@ from typing import Literal
 from build123d import Compound, Edge, Face, Solid, Vector, Vertex
 from nanocct import TopoDS
 from nanocct.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
+from nanocct.BRepBuilderAPI import BRepBuilderAPI_Copy
 from nanocct.BRepPrimAPI import BRepPrimAPI_MakePrism
 from nanocct.BRepTools import BRepTools_History
 from nanocct.gp import gp_Vec
@@ -50,21 +51,54 @@ class NamedSolid:
     def _merged(
         self,
     ) -> tuple[Solid | Compound, dict[Face, list[str]], dict[Edge, list[str]]]:
-        work = _unify(self.raw)
-        if self.kept and (kept := self._separating(work.History())):
-            work = _unify(self.raw, kept)
-        shape = work.Shape()
-        merged = (
-            Solid(TopoDS.Solid(shape))
-            if isinstance(self.raw, Solid)
-            else Compound(TopoDS.Compound(shape))
-        )
-        history = work.History()
-        names = _pass_on(self.raw_names.items(), merged.faces(), history.Modified)
-        edges = _pass_on(self.raw_edges.items(), merged.edges(), history.Modified)
+        # Where round faces just touch, joining faces can break the solid. Then only
+        # edges are joined.
+        merged, names, edges = self._merge(faces_too=True)
+        if not merged.is_valid:
+            merged, names, edges = self._merge(faces_too=False)
         for one in (*names.values(), *edges.values()):
             one.sort(key=self.age)
         return merged, names, edges
+
+    def _merge(
+        self, *, faces_too: bool
+    ) -> tuple[Solid | Compound, dict[Face, list[str]], dict[Edge, list[str]]]:
+        copy = self._copy()
+        work = _unify(copy.raw, faces_too=faces_too)
+        if self.kept and (kept := copy._separating(work.History())):
+            places = [copy.kept.index(edge) for edge in kept]
+            copy = self._copy()
+            work = _unify(copy.raw, [copy.kept[it] for it in places], faces_too)
+        merged = self._like_raw(work.Shape())
+        modified = work.History().Modified
+        return (
+            merged,
+            _pass_on(copy.raw_names.items(), merged.faces(), modified),
+            _pass_on(copy.raw_edges.items(), merged.edges(), modified),
+        )
+
+    def _copy(self) -> "NamedSolid":
+        """For joining faces, which can also break the solid that it is given."""
+        work = BRepBuilderAPI_Copy(self.raw.wrapped)
+
+        def edge(old: Edge) -> Edge:
+            return Edge(TopoDS.Edge(work.ModifiedShape(old.wrapped)))
+
+        return NamedSolid(
+            self._like_raw(work.Shape()),
+            {
+                _face(work.ModifiedShape(face.wrapped)): names
+                for face, names in self.raw_names.items()
+            },
+            self.steps,
+            {edge(old): names for old, names in self.raw_edges.items()},
+            tuple(map(edge, self.kept)),
+        )
+
+    def _like_raw(self, shape: TopoDS.TopoDS_Shape) -> Solid | Compound:
+        if isinstance(self.raw, Solid):
+            return Solid(TopoDS.Solid(shape))
+        return Compound(TopoDS.Compound(shape))
 
     def _separating(self, history: BRepTools_History) -> list[Edge]:
         """The kept lines that have another face on each side, once all else is merged.
@@ -220,10 +254,10 @@ def combine(
 
 
 def _unify(
-    shape: Solid | Compound, kept: Iterable[Edge] = ()
+    shape: Solid | Compound, kept: Iterable[Edge] = (), faces_too: bool = True
 ) -> ShapeUpgrade_UnifySameDomain:
     """Make faces that lie flush into one, except across the lines to keep."""
-    work = ShapeUpgrade_UnifySameDomain(shape.wrapped)
+    work = ShapeUpgrade_UnifySameDomain(shape.wrapped, True, faces_too, False)
     for edge in kept:
         work.KeepShape(edge.wrapped)
     work.Build()

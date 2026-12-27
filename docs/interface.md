@@ -29,6 +29,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 
 - `model/open.ts` says what is shown: the open document, its solids and its problems. Read them from there, so nothing else depends on where they come from.
 - `model/selection.ts` holds what is selected and what the mouse is over, by the engine's names. Call `select` and `hover`; never keep a face's number, as the next rebuild changes it. The selection stays through a rebuild while its name is still true, by the rule in `model/fits.ts`, which is the same as in `shapes.py`.
+- `model/pickAgain.ts` asks for another face when a step's own is lost. The engine's problem lists the `choices`, as the faces at that step can differ from those in the view. A click only counts if it can be just one of them. For now only sketches use it. When fillets, chamfers and "up to a face" are built, they can too. It can't start while a sketch is open, and starting or opening a sketch ends it, as both need the mouse.
 - `view/pick.ts` finds what is at a pixel. Corners win over edges, and edges over faces.
 - Every measurement comes from the engine. Never measure the triangles, as those are only close.
 
