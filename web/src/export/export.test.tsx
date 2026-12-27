@@ -156,12 +156,15 @@ test("a part with a problem is named in the panel, and nothing is saved", async 
 test("nothing is saved once the panel is closed, and it can't be asked for twice", async () => {
   let resolve: ((made: ExportedFile) => void) | undefined;
   exportParts.mockReturnValue(new Promise((done) => (resolve = done)));
+  const stopExport = vi.fn<() => void>();
+  useServer.setState({ stopExport });
   start();
   await ok();
   expect(button("OK").ariaDisabled).toBe("true");
   await ok();
   expect(exportParts).toHaveBeenCalledTimes(1);
   press("Cancel");
+  expect(stopExport).toHaveBeenCalledTimes(1);
   await act(async () => resolve?.({ data: new Uint8Array(1) }));
   expect(saved).toEqual([]);
 });

@@ -301,6 +301,51 @@ def test_every_part_with_a_problem_is_named(tmp_path: Path, ending: str):
     assert model.export(path, [good]).exists()
 
 
+def test_broken_parts_with_the_same_name_are_all_counted(tmp_path: Path):
+    model = ecad.new("Test")
+    for _ in range(2):
+        part = model.add_part("Bracket")
+        sketch = part.add_sketch("Outline")
+        sketch.rectangle(10, 10)
+        part.extrude(sketch, 5)
+        part.cut(sketch)
+    with pytest.raises(ecad.BuildError) as caught:
+        model.export(tmp_path / "out.step")
+    assert caught.value.about == (
+        'Nothing was exported, because "Bracket" (2 parts) have a problem.'
+    )
+    assert len(caught.value.problems) == 2
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "é" * 36,
+        "日" * 200,
+        "😀" * 18,
+        "取り付けプレート右側・上部のステンレス製のもの",
+        "x" * 70 + "'",
+        "x" * 70 + "\\y",
+        r"\X2\00E9\X0\ \S\a A\N\B",
+        "'x'); */ /*",
+        "Plate (5')",
+        "NAME-0-",
+        "mixé日😀'\\z" * 15,
+    ],
+)
+def test_step_keeps_any_name(tmp_path: Path, name: str):
+    model = ecad.new(name)
+    for _ in range(2):
+        part = model.add_part(name)
+        sketch = part.add_sketch("Outline")
+        sketch.rectangle(10, 10)
+        part.extrude(sketch, 5)
+    path = model.export(tmp_path / "out.step")
+    assert path.read_bytes().isascii()
+    found = read_step(path)
+    assert [part.name for part in found] == [name, name]
+
+
 def test_what_is_wrong_with_the_question(made: ecad.Model, tmp_path: Path):
     with pytest.raises(ValueError, match="Only STL has a fineness"):
         made.export(tmp_path / "a.step", fineness="fine")

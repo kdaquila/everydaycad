@@ -12,6 +12,7 @@
         { "$ref": "#/$defs/Measure" },
         { "$ref": "#/$defs/Preview" },
         { "$ref": "#/$defs/Export" },
+        { "$ref": "#/$defs/StopExport" },
         { "$ref": "#/$defs/ListVersions" },
         { "$ref": "#/$defs/GetVersion" },
         { "$ref": "#/$defs/NameVersion" },
@@ -468,6 +469,16 @@
           "enum": ["coarse", "normal", "fine"],
           "description": "Only for stl. Normal if left out."
         }
+      }
+    },
+    "StopExport": {
+      "type": "object",
+      "description": "Nobody waits for the last export any more, so other work doesn't have to either. That export still gets its reply.",
+      "additionalProperties": false,
+      "required": ["kind", "id"],
+      "properties": {
+        "kind": { "const": "stop_export" },
+        "id": { "type": "integer" }
       }
     },
     "Exported": {

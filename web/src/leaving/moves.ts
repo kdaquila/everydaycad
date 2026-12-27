@@ -1,20 +1,23 @@
 import type { EcadDocument, EcadFile } from "@/format";
-import { useServer } from "@/server/store";
+import { type OutsideNews, useServer } from "@/server/store";
+import { useSketch } from "@/sketch/state";
 import {
   createFile,
   currentDocument,
   duplicateDocument,
+  isLastChange,
   newDocument,
   openAnother,
   openDocument,
   openFile,
   redoShows,
   shortName,
+  undoNews,
   undoShows,
 } from "@/state/file";
-import { removeDocument } from "@/state/window";
+import { removeDocument, say } from "@/state/window";
 
-import { leaveFor, unfinished, whenFinished } from "./leaving";
+import { leaveFor, unfinished, unfinishedInFile, whenFinished } from "./leaving";
 
 /* Every way to another document or file. Go through these, so that nothing unfinished is lost. */
 
@@ -45,6 +48,16 @@ export function showFile(name: string, stay?: () => void) {
 export const makeFile = (name: string) =>
   leaveFor({ doing: "Making a new file", go: () => createFile(name), isOtherFile: true });
 
+/**
+ * People can go on in this file until the other one is there. If they started something since, that
+ * one has to wait, and opens once this is settled. Gives back whether it waits.
+ */
+export function holdFile(name: string, stay: () => void) {
+  if (!useSketch.getState().open && !unfinishedInFile()) return false;
+  showFile(name, stay);
+  return true;
+}
+
 /** An old version may not have the document, or the step that a panel is about. */
 export function showVersion(file: EcadFile, go: () => void) {
   const move = { doing: "Going back to that version", go };
@@ -62,3 +75,13 @@ function whyNotStep(shows: string | undefined, doing: string) {
 }
 export const whyNotUndoYet = () => whyNotStep(undoShows(), "Undoing");
 export const whyNotRedoYet = () => whyNotStep(redoShows(), "Redoing");
+
+/** Takes back what someone else changed. That can have been in another document, or be this one. */
+export function takeBackNews(news: OutsideNews) {
+  const go = () => say(undoNews(news));
+  const whyNot = isLastChange(news) && whyNotUndoYet();
+  const isThere = news.before.documents.some(({ id }) => id === currentDocument()?.id);
+  if (whyNot) say(whyNot);
+  else if (isThere) go();
+  else leaveFor({ doing: "Undoing that", go });
+}

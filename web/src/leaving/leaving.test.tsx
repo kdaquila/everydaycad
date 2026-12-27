@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { App } from "@/App";
@@ -13,7 +13,7 @@ import { useNotes } from "@/notes/state";
 import { editPlaced, type as typePlane } from "@/plane/mode";
 import { usePlane } from "@/plane/state";
 import type { SketchPlane } from "@/server/messages";
-import { useServer } from "@/server/store";
+import { type OutsideNews, type ServerState, useServer } from "@/server/store";
 import { askAgain, typeSize, useSizing } from "@/sketch/dimensions/sizing";
 import { editSketch } from "@/sketch/mode";
 import { useSketch } from "@/sketch/state";
@@ -22,7 +22,7 @@ import { openForTest } from "@/state/openForTest";
 import { startingWindow, startVariable, useWindow } from "@/state/window";
 
 import { useLeaving } from "./leaving";
-import { showDocument, showFile, showVersion } from "./moves";
+import { holdFile, showDocument, showFile, showVersion } from "./moves";
 
 /* Every panel that can hold something unfinished, against every way to another document or file. */
 
@@ -280,6 +280,70 @@ test("a size that can't be used keeps the sketch open", async () => {
   expect(useSketch.getState().open?.id).toBe("drawn");
   expect(useSizing.getState().box).toMatchObject({ typed: "5 +", problem: "That isn't a size." });
   expect(useWindow.getState().notice).toContain("can't be used yet");
+});
+
+const newsOf = (before: EcadFile): OutsideNews => {
+  const after = openFile() ?? file;
+  return { kind: "news", by: [], note: "", changes: [], before, after, earlier: 0 };
+};
+const undoNews = () => {
+  const news = within(screen.getByRole("region", { name: "News" }));
+  fireEvent.click(news.getByRole("button", { name: "Undo" }));
+};
+const startPlane = () => {
+  act(panels.plane.begin);
+  act(panels.plane.change);
+};
+
+test("Undo in the news waits if it would go to another document", () => {
+  act(() => openDocument("lid"));
+  const next = { ...file, variables: [{ name: "wall", value: 3 }] };
+  const news = { ...newsOf(file), after: next };
+  act(() => useServer.setState({ file: next, notice: news }));
+  act(() => openDocument("base"));
+  startPlane();
+  undoNews();
+  expect(useWindow.getState().notice).toContain("Finish the plane first.");
+  expect(usePlane.getState().draft?.offset).toBe("7");
+  expect(openFile()).toBe(next);
+});
+
+test("Undo in the news asks before it takes away this document", () => {
+  const apply = vi.fn<ServerState["apply"]>();
+  const without = { ...file, documents: file.documents.slice(1) };
+  act(() => useServer.setState({ apply, notice: newsOf(without) }));
+  startPlane();
+  undoNews();
+  expect(asks()).toBe(true);
+  expect(apply).not.toHaveBeenCalled();
+  press("Throw it away");
+  expect(apply).toHaveBeenCalledTimes(1);
+});
+
+test("a file that comes in later waits for what was started since", () => {
+  const goBack = vi.fn<() => void>();
+  expect(holdFile("other.ecad.json", goBack)).toBe(false);
+  startPlane();
+  act(() => expect(holdFile("other.ecad.json", goBack)).toBe(true));
+  press("Stay here");
+  expect(goBack).toHaveBeenCalledTimes(1);
+  expect(usePlane.getState().draft?.offset).toBe("7");
+  act(() => void holdFile("other.ecad.json", goBack));
+  press("Finish it first");
+  expect(step("far")).toMatchObject(panels.plane.done);
+  expect(open).toHaveBeenCalledWith("other.ecad.json");
+});
+
+test("keys don't reach what is behind the question", () => {
+  startPlane();
+  goToLid();
+  const finish = screen.getByRole("button", { name: "Finish it first" });
+  finish.focus();
+  fireEvent.click(document.body, { detail: 1 });
+  expect(document.activeElement).toBe(finish);
+  fireEvent.keyDown(document.body, { key: "Enter", code: "Enter" });
+  expect(openFile()).toBe(file);
+  expect(asks()).toBe(true);
 });
 
 test("Undo and Redo wait if they would go to another document", () => {

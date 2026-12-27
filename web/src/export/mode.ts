@@ -42,6 +42,7 @@ export function whyNotExport() {
   if (isExtruding()) return whyNotBesideExtrude();
   if (isNoting()) return "Finish the note first.";
   if (hasDraft()) return "Finish the new variable first.";
+  if (usePickAgain.getState().chosen) return "Finish picking the face first.";
   const document = currentDocument();
   return document?.parts.some((part) => isMade(document, part))
     ? undefined
@@ -77,7 +78,9 @@ function forgetRefusal() {
 }
 
 export const cancelExport = () => {
-  if (isExporting()) set({ draft: undefined });
+  const { draft } = get();
+  if (draft?.isBusy) useServer.getState().stopExport();
+  if (draft) set({ draft: undefined });
 };
 
 export function whyNotReady(draft: Draft, parts: Part[]) {
@@ -137,7 +140,7 @@ export async function finishExport() {
   }
   const name = fileNameFor(!others.length ? only.name : home.name, format);
   download(made.data, name);
-  cancelExport();
+  set({ draft: undefined });
   const count = others.length ? `${parts.length} parts` : only.name;
   const size = made.triangles ? `, with ${made.triangles.toLocaleString("en")} triangles` : "";
   say(`Exported ${count}${size}. It's in your browser's downloads as ${name}.`);

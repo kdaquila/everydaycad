@@ -883,7 +883,7 @@ def strange_engine() -> None:
             sum(range(100_000))  # busy, as Open CASCADE would be
         return real(file, is_outdated, *others, **more)
 
-    module.rebuild = strange  # pyrefly: ignore[bad-assignment]
+    module.rebuild = strange
 
 
 class NoPipe:
@@ -1270,6 +1270,28 @@ def test_exports_what_the_page_has(tmp_path: Path, monkeypatch: pytest.MonkeyPat
 
         await send(206, page.file, format="step", parts=["gone"])
         assert (await answer(206))["kind"] == "not_exported"
+
+    run(tmp_path, test, strange_engine)
+
+
+def test_an_export_that_nobody_waits_for_steps_aside(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr("everydaycad.worker.PATIENCE", 0.5)
+
+    async def test(browser: Browser) -> None:
+        browser.path.write_bytes(TWO_PLATES.read_bytes())
+        page = await Showing.open(browser)
+        await page.shapes()
+        ask = {"kind": "export", "format": "step", "parts": ["base"]}
+        stuck = with_width(page.file, STUCK)
+        await page.ws.send_json({**ask, "id": 200, "file": stuck})
+        await asyncio.sleep(0.1)
+        await page.ws.send_json({"kind": "stop_export", "id": 201})
+        await page.ws.send_json({**ask, "id": 202, "file": page.file})
+        # Otherwise this would take a minute, and `shapes` doesn't wait that long.
+        head, _ = await shapes(page.ws)
+        assert head == {"kind": "exported", "reply_to": 202}
 
     run(tmp_path, test, strange_engine)
 

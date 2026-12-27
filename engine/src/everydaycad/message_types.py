@@ -292,6 +292,18 @@ class Export(BaseModel):
     """
 
 
+class StopExport(BaseModel):
+    """
+    Nobody waits for the last export any more, so other work doesn't have to either. That export still gets its reply.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["stop_export"]
+    id: int
+
+
 class Exported(BaseModel):
     """
     The file that was asked for. This is a binary message, which starts in the same way as shapes. After the JSON comes the file itself.
@@ -1416,6 +1428,7 @@ type PageMessage = (
     | Measure
     | Preview
     | Export
+    | StopExport
     | ListVersions
     | GetVersion
     | NameVersion

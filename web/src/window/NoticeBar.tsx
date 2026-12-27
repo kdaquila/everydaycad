@@ -2,13 +2,13 @@ import { cn } from "cn";
 import { type MouseEvent, type ReactNode, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { showFile } from "@/leaving/moves";
+import { showFile, takeBackNews } from "@/leaving/moves";
 import { Icon } from "@/pieces/Icon";
 import type { Problem } from "@/server/messages";
 import { type Notice, type OpenClash, type OutsideNews, useServer } from "@/server/store";
-import { shortName, undoNews, takeMine } from "@/state/file";
+import { shortName, takeMine } from "@/state/file";
 import { capital, sumUp, whoMade } from "@/state/who";
-import { say, showHistory, useWindow } from "@/state/window";
+import { showHistory, useWindow } from "@/state/window";
 
 const list = (problems: Problem[]) =>
   problems.map(({ where, message }) => (where ? `${where}: ${message}` : message)).join(" ");
@@ -67,7 +67,7 @@ function actionsOf(notice: Notice): Action[] {
   switch (notice.kind) {
     case "news":
       return [
-        { name: "Undo", run: () => say(undoNews(notice)) },
+        { name: "Undo", run: () => takeBackNews(notice) },
         ...seeBoth(notice.combined),
         { name: "History", run: showHistory },
       ];

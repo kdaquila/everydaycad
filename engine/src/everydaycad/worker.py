@@ -222,7 +222,8 @@ class Worker:
             left = None  # A long job is left alone while nothing else waits.
             if others or (self._waiting and isinstance(job, Preview)):
                 first = min(given for given, _ in others or self._waiting)
-                patience = EXPORT_PATIENCE if isinstance(job, Export) else PATIENCE
+                is_awaited = isinstance(job, Export) and not dropped
+                patience = EXPORT_PATIENCE if is_awaited else PATIENCE
                 left = max(first, started) + patience - time.monotonic()
                 if left <= 0:
                     self._give_up(job)

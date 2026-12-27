@@ -130,7 +130,7 @@ Notes that are pinned to a spot are in `web/src/notes/`. `mode.ts` writes, moves
 2. OK (✓) and Cancel (✗) are always in the title bar, in that order. Never add them at the bottom.
 3. A problem is shown under its own field, once something has been typed there. Until the panel is complete, OK is grey, and hovering over it or pressing Enter says what is missing.
 4. The title is the name of the tool or step.
-5. Going to another document or file never loses what is in a panel. If something was chosen or typed, a small window asks: finish it first, throw it away, or stay here. A panel as it started just closes, and an open sketch closes like with ✓, as all of it is saved already. Undo and Redo wait instead, if they would go to another document.
+5. Going to another document or file never loses what is in a panel. If something was chosen or typed, a small window asks: finish it first, throw it away, or stay here. A panel as it started just closes, as does a new note without any words, and an open sketch closes like with ✓, as all of it is saved already. Undo and Redo wait instead, if they would go to another document. If something is started while another file is still on its way, that file waits for the answer.
 
 That question is in `web/src/leaving/`. `leaving.ts` knows what each panel would lose, so a new kind of panel needs a few lines in `unfinished`. `moves.ts` has every way to another document or file. Call those, and never `openDocument` or `openAnother` by themselves.
 

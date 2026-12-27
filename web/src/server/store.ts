@@ -25,6 +25,7 @@ import type {
   Save,
   Saved,
   ServerMessage,
+  StopExport,
   Thing,
   Versions,
 } from "./messages";
@@ -128,6 +129,11 @@ export interface ServerState {
    * something with the same one. `file` has the new ids from that moment on.
    */
   newIds: NewId[] | null;
+  /**
+   * Asked when another file is ready to be shown. If it is held, the page stays with the open one,
+   * and whoever holds it opens it again later.
+   */
+  isHeld: (name: string) => boolean;
 
   /** Connect, and keep reconnecting. Call once. Returns a way to stop. */
   connect: () => () => void;
@@ -172,6 +178,8 @@ export interface ServerState {
   showPreview: (file: EcadFile) => Promise<Solids | string | null>;
   /** Make a file for other programs from the open one, as the page has it. */
   exportParts: (what: Omit<Export, "id" | "kind" | "file">) => Promise<ExportedFile | Refusal>;
+  /** Say that nobody waits for that file any more. */
+  stopExport: () => void;
   /**
    * Ask the engine about a sketch, or about sizes, as they are on the page. Nothing about that is saved. If it can't
    * be answered, this gives the reason in plain words instead.
@@ -202,7 +210,7 @@ type Answer =
   | Exclude<Extract<ServerMessage, { reply_to: number }>, Previewed | Exported>
   | Drawn
   | Made;
-type Question = Exclude<PageMessage, Open | Save>;
+type Question = Exclude<PageMessage, Open | Save | StopExport>;
 /** Without the id, for each kind by itself. */
 type WithoutId<Message> = Message extends unknown ? Omit<Message, "id"> : never;
 
@@ -509,6 +517,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
           waiting = null;
           // If something was changed since asking, save that first and ask again.
           if ((!unsent && !asides.length) || wanted?.discard || isElsewhere()) {
+            if (isHeldBack(message.name)) return;
             show(message);
             if (wanted?.name === message.name) want(null);
           }
@@ -528,6 +537,20 @@ function serverState(url: () => string): StateCreator<ServerState> {
       }
     }
 
+    /** Whether the page isn't done with the open file yet, so that another has to wait. */
+    function isHeldBack(name: string) {
+      if (name === get().name || !get().file) return false;
+      const { isHeld } = get();
+      const last = wanted;
+      if (last?.name === name) want(null);
+      if (isHeld(name)) {
+        next();
+        return true;
+      }
+      if (last?.name === name) want(last);
+      return false;
+    }
+
     /** A new file is on disk. If that name was just taken, it has another one. */
     function receiveCreated(reply: Saved | Conflict, { file }: Save) {
       waiting = null;
@@ -536,7 +559,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
       const isWanted = wanted?.contents === file;
       const canShow = !unsent && !asides.length;
       if (isWanted) want(canShow ? null : { name });
-      if (canShow) {
+      if (canShow && !isHeldBack(name)) {
         const { revision, problems } = reply;
         // Sent again after a while, it can have been changed already.
         const now = (reply.kind === "saved" && reply.file) || file;
@@ -687,6 +710,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
       notice: null,
       clashes: [],
       newIds: null,
+      isHeld: () => false,
 
       connect() {
         let retry: ReturnType<typeof setTimeout> | undefined;
@@ -810,6 +834,11 @@ function serverState(url: () => string): StateCreator<ServerState> {
         if (reply?.kind === "not_exported") return reply;
         if (reply?.kind === "failed") return refuse("Nothing was exported.", reply.problems);
         return refuse("Nothing was exported, because there's no connection to the engine.");
+      },
+
+      stopExport() {
+        const message: StopExport = { kind: "stop_export", id: ++lastId };
+        if (get().connection === "connected") socket?.send(JSON.stringify(message));
       },
 
       async askSketch<Kind extends keyof typeof SKETCH_REPLIES>(

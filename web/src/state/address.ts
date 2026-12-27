@@ -1,4 +1,4 @@
-import { showFile } from "@/leaving/moves";
+import { holdFile, showFile } from "@/leaving/moves";
 import { useServer } from "@/server/store";
 
 import { useWindow } from "./window";
@@ -21,6 +21,7 @@ function openFromAddress() {
 
 /** Keeps the open file's name in the address, so that reloading the page opens it again. */
 export function followAddress() {
+  useServer.setState({ isHeld: (name) => holdFile(name, showInAddress) });
   useServer.subscribe(({ name, notice }, before) => {
     // A file that couldn't be opened makes way for the one that is.
     const hasFailed =

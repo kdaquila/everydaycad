@@ -18,6 +18,7 @@ export type PageMessage =
   | Measure
   | Preview
   | Export
+  | StopExport
   | ListVersions
   | GetVersion
   | NameVersion
@@ -214,6 +215,13 @@ export interface Export {
    * Only for stl. Normal if left out.
    */
   fineness?: "coarse" | "normal" | "fine";
+}
+/**
+ * Nobody waits for the last export any more, so other work doesn't have to either. That export still gets its reply.
+ */
+export interface StopExport {
+  kind: "stop_export";
+  id: number;
 }
 /**
  * Ask for a file's history. The reply is versions or failed.

@@ -5,6 +5,7 @@ the error names every one of them.
 """
 
 import math
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
@@ -74,24 +75,28 @@ def _checked(fineness: "Fineness | float | None", kind: Kind) -> "Fineness | flo
 
 
 def _check_parts(parts: Sequence[Part]) -> None:
-    found: dict[str, list[Problem]] = {}
+    found: list[tuple[Part, Sequence[Problem]]] = []
     for part in parts:
         try:
             if not part.solid.is_valid:
                 message = "Its solid is broken. Change one of its last steps a little."
                 raise BuildError([Problem(f"parts/{part.id}", message)])
         except BuildError as error:
-            found[part.name] = error.problems
+            found.append((part, error.problems))
     if found:
         raise _refusal(found)
 
 
-def _refusal(found: Mapping[str, Sequence[Problem]]) -> BuildError:
-    """Several parts can have the same problem, such as a step they both need."""
-    problems = {str(it): it for problems in found.values() for it in problems}
-    names = [f'"{name}"' for name in found]
+def _refusal(found: Sequence[tuple[Part, Sequence[Problem]]]) -> BuildError:
+    """Several parts can have the same problem, such as a step they both need, and
+    several can have the same name."""
+    problems = {str(it): it for _, problems in found for it in problems}
+    names = [
+        f'"{name}"' if count == 1 else f'"{name}" ({count} parts)'
+        for name, count in Counter(part.name for part, _ in found).items()
+    ]
     listed = f"{', '.join(names[:-1])} and {names[-1]}" if names[1:] else names[0]
-    has = "have" if names[1:] else "has"
+    has = "have" if found[1:] else "has"
     about = f"Nothing was exported, because {listed} {has} a problem."
     return BuildError(list(problems.values()), about)
 
@@ -123,13 +128,13 @@ def _stl(parts: Sequence[Part], fineness: "Fineness | float") -> Exported:
     from everydaycad.stl import NotClosed, Triangles, to_stl, to_triangles
 
     meshes: list[Triangles] = []
-    open_ones: dict[str, list[Problem]] = {}
+    open_ones: list[tuple[Part, Sequence[Problem]]] = []
     for part in parts:
         try:
             meshes.append(to_triangles(part.solid, fineness))
         except NotClosed:
             message = "Its triangles leave a gap. Try another fineness, or use STEP."
-            open_ones[part.name] = [Problem(f"parts/{part.id}", message)]
+            open_ones.append((part, [Problem(f"parts/{part.id}", message)]))
     if open_ones:
         raise _refusal(open_ones)
     return Exported(to_stl(meshes), len(parts), sum(map(len, meshes)))

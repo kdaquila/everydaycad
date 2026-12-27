@@ -9,6 +9,7 @@ import { select } from "@/model/selection";
 import { escapePlacing, finishPlacing } from "@/plane/mode";
 import { escapeNote, finishNote, selectNote } from "@/notes/mode";
 import { isNoting } from "@/notes/state";
+import { useLeaving } from "@/leaving/leaving";
 import { isPlacing } from "@/plane/state";
 import { onEnter, onEscape } from "@/sketch/mode";
 import { escape, finishTool, say, useWindow } from "@/state/window";
@@ -50,7 +51,8 @@ const POPUPS = "[role=menu], [role=dialog]";
 /** After a mouse click on a button the view gets the keyboard back, so Space won't press it again. */
 export function onClick(event: MouseEvent) {
   const button = document.activeElement?.closest<HTMLElement>("button:not([aria-haspopup])");
-  if (event.detail > 0) button?.blur();
+  // A dialog keeps it, or keys would work behind that.
+  if (event.detail > 0 && !button?.closest("[role=dialog]")) button?.blur();
 }
 
 /** Keeps what is typed in the current field, as leaving it would, and goes on typing there. */
@@ -68,7 +70,7 @@ export const hasUnusableText = () => Boolean(document.querySelector("input[aria-
 export const onAction = () => say("");
 
 export function onKeyDown(event: KeyboardEvent) {
-  if (event.defaultPrevented) return;
+  if (event.defaultPrevented || useLeaving.getState().asking) return;
   const key = keyOf(event);
   const target = event.target instanceof Element ? event.target : null;
   const isInPopup = Boolean(target?.closest(POPUPS));

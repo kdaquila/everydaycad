@@ -618,5 +618,6 @@ model.export("arm.stl", [model.parts["arm"]], fineness="fine")
 | `"fine"` | 0.01 mm | 5° |
 | A number, such as `0.05` | That many mm | 15° |
 
+- Curves smaller than about 0.2 mm can turn more than that, as triangles don't get any smaller.
 - An STL file can't say what its units are. If another program asks, it is mm.
 - Every mesh is checked before it is written, and has no gaps. Several parts are separate meshes in one file, and most programs show them as one thing. Export them one at a time to keep them apart.

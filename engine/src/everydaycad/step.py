@@ -5,6 +5,10 @@ together in one assembly. Sizes are in millimeters.
 
 Open CASCADE writes the shapes and colors. It leaves out the material of a part in
 several pieces, so materials are added here, in the same place that it uses for others.
+
+It can't write every name. It cuts long ones in the middle of a letter, and leaves in
+what means something else in STEP. So it only gets a short word for each, and the real
+names replace those in the finished text.
 """
 
 import re
@@ -100,11 +104,12 @@ def to_step(name: str, parts: Sequence[StepPart]) -> bytes:
     if not writer.Transfer(document, STEPControl_StepModelType.STEPControl_AsIs):
         raise RuntimeError("Open CASCADE couldn't put the parts in a STEP file")
     model = writer.Writer().Model()
-    _Details(model, name, parts).add()
+    details = _Details(model, name, parts)
+    details.add()
     status, text = writer.WriteStream()
     if status != IFSelect_ReturnStatus.IFSelect_RetDone:
         raise RuntimeError("Open CASCADE couldn't write the STEP file")
-    return _only_ascii(text).encode("ascii")
+    return details.with_names(text).encode("ascii")
 
 
 class _Details:
@@ -116,6 +121,20 @@ class _Details:
         self._model = model
         self._name = name
         self._parts = parts
+        self._names: list[str] = []
+
+    def _word(self, name: str) -> TCollection_HAsciiString:
+        """Stands for a name until the text is there."""
+        self._names.append(name)
+        return _text(f"NAME-{len(self._names) - 1}-")
+
+    def with_names(self, text: str) -> str:
+        text, count = re.subn(
+            r"NAME-(\d+)-", lambda found: _in_step(self._names[int(found[1])]), text
+        )
+        if count < len(self._names):
+            raise RuntimeError("Open CASCADE left a name out of the STEP file")
+        return text
 
     def add(self) -> None:
         self._head()
@@ -124,7 +143,7 @@ class _Details:
             self._model.Entity(i) for i in range(1, self._model.NbEntities() + 1)
         ]:
             if isinstance(entity, StepRepr_NextAssemblyUsageOccurrence):
-                entity.SetName(_text(self._parts[int(_read(entity.Name()))].name))
+                entity.SetName(self._word(self._parts[int(_read(entity.Name()))].name))
             elif isinstance(entity, StepShape_ShapeDefinitionRepresentation):
                 found += self._product(entity)
         if found != len(self._parts):
@@ -132,7 +151,7 @@ class _Details:
 
     def _head(self) -> None:
         head = APIHeaderSection_MakeHeader(self._model)
-        head.SetName(_text(self._name))
+        head.SetName(self._word(self._name))
         head.SetOriginatingSystem(_text("EverydayCAD"))
         for blank in (head.SetAuthorValue, head.SetOrganizationValue):
             blank(1, _text(""))
@@ -148,17 +167,17 @@ class _Details:
         product = definition.Formation().OfProduct()
         called = _read(product.Name())
         if called == "whole":
-            product.SetName(_text(self._name))
+            product.SetName(self._word(self._name))
             product.SetId(_text("document"))
             return False
         part = self._parts[int(called)]
-        product.SetName(_text(part.name))
-        product.SetId(_text(f"parts/{part.id}"))
+        product.SetName(self._word(part.name))
+        product.SetId(self._word(f"parts/{part.id}"))
         content = entity.UsedRepresentation()
         context = content.ContextOfItems()
         for item in (content.ItemsValue(i + 1) for i in range(content.NbItems())):
             if isinstance(item, StepShape_ManifoldSolidBrep):
-                item.SetName(_text(part.name))
+                item.SetName(self._word(part.name))
         if part.material:
             owner = StepRepr_CharacterizedDefinition()
             owner.SetValue(definition)
@@ -172,7 +191,7 @@ class _Details:
         context: StepRepr_RepresentationContext,
     ) -> None:
         called = StepRepr_DescriptiveRepresentationItem()
-        called.Init(_text(name), _text(""))
+        called.Init(self._word(name), _text(""))
         items = Items(1, 1)
         items.SetValue(1, called)
         content = StepRepr_Representation()
@@ -211,14 +230,17 @@ def _read(text: TCollection_HAsciiString) -> str:
     return text.ToCString()
 
 
-def _only_ascii(text: str) -> str:
-    """STEP has its own way to write other letters. Open CASCADE writes them as they
-    are, which not every program can read."""
+def _in_step(name: str) -> str:
+    """A name as STEP writes it between quotes. It has its own way for other letters.
+    Quotes and comment marks go that way too, as Open CASCADE can't read a file with a
+    name like "Plate (5')" otherwise."""
 
     def code(found: re.Match[str]) -> str:
         letters = found[0]
+        if letters == "\\":
+            return letters * 2
         if max(letters) > "\uffff":
             return f"\\X4\\{letters.encode('utf-32-be').hex().upper()}\\X0\\"
         return f"\\X2\\{letters.encode('utf-16-be').hex().upper()}\\X0\\"
 
-    return re.sub(r"[^\x00-\x7f]+", code, text)
+    return re.sub(r"\\|[^ -~]+|'|/\*|\*/", code, name)

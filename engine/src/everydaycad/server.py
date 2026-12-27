@@ -53,6 +53,7 @@ from everydaycad.message_types import (
     ServerMessage,
     Shift,
     ShowVersion,
+    StopExport,
     Sway,
     Trim,
     Turn,
@@ -314,6 +315,11 @@ class Server:
                 data = json.dumps(message.file).encode()
                 page.export = worker.Export(id(page), message, data)
                 self._worker.give(page.export)
+                return None
+            case StopExport():
+                page.export = None
+                if self._worker:
+                    self._worker.look_again()
                 return None
             case ListVersions():
                 return await self._in_folder(self.folder.versions, message)
