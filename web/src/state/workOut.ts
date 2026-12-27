@@ -1,0 +1,41 @@
+import { useEffect, useState } from "react";
+
+import type { Quantity } from "@/server/messages";
+import { useServer } from "@/server/store";
+
+import { useVariables } from "./file";
+
+/**
+ * What these formulas come to with the variables of the open file, as the engine works them out. An
+ * answer is only given for the question it was for, so nothing old is ever shown as if it were new.
+ */
+export function useWorkedOut(formulas: string[]): (Quantity | undefined)[] {
+  const variables = useVariables();
+  const connection = useServer((state) => state.connection);
+  const [answer, setAnswer] = useState<{ asked: string; results: Quantity[] }>();
+  const asked = JSON.stringify([variables, formulas]);
+  useEffect(() => {
+    let isCurrent = true;
+    const [now, texts]: [typeof variables, string[]] = JSON.parse(asked);
+    if (texts.length && connection !== "lost")
+      void useServer
+        .getState()
+        .askSketch("work_out", { variables: now.map((each) => ({ ...each })), formulas: texts })
+        .then((reply) => {
+          if (isCurrent && typeof reply !== "string") setAnswer({ asked, results: reply.results });
+        });
+    return () => {
+      isCurrent = false;
+    };
+  }, [asked, connection]);
+  return formulas.map((_, index) => (answer?.asked === asked ? answer.results[index] : undefined));
+}
+
+/** Such as "40 mm" or "30°". A plain number, such as 2 * 3, can be used as either, so it stays one. */
+export function inWords({ value, length = 0, angle = 0 }: Quantity) {
+  if (value === undefined) return undefined;
+  const number = String(Math.round(value * 1000) / 1000 + 0);
+  if (angle === 1 && !length) return `${number}°`;
+  if (!length || angle) return number;
+  return `${number} mm${length === 2 ? "²" : length === 3 ? "³" : length === 1 ? "" : `^${length}`}`;
+}

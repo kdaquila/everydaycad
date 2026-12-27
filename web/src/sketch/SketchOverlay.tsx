@@ -5,6 +5,8 @@ import { Tip } from "@/pieces/Tip";
 import { useView } from "@/view/view";
 
 import { ConstraintIcons } from "./ConstraintIcons";
+import { DimensionLabels } from "./dimensions/DimensionLabels";
+import { SizeBox } from "./dimensions/SizeBox";
 import { backToSketch, hasTurnedAway } from "./mode";
 import { useSketch } from "./state";
 import { toolCalled } from "./tools";
@@ -68,6 +70,7 @@ export function SketchOverlay() {
   return (
     <div className="pointer-events-none absolute inset-0 isolate @container">
       <BackButton />
+      <DimensionLabels />
       <ConstraintIcons />
       <MarkDot />
       {Controls && (
@@ -75,6 +78,7 @@ export function SketchOverlay() {
           <Controls />
         </div>
       )}
+      <SizeBox />
     </div>
   );
 }

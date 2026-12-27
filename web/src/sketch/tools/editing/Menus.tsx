@@ -12,6 +12,9 @@ import { MenuAction } from "@/pieces/MenuAction";
 import { solvedIn } from "@/sketch/built";
 import { type PointType, typeOf } from "@/sketch/handles";
 import { toPixel } from "@/sketch/plane";
+import { askAgain, resetLabel, switchedIn, switchKind } from "@/sketch/dimensions/sizing";
+import { lostIn } from "@/sketch/lost";
+import { pickRuleAgain } from "@/sketch/pickRule";
 import { KINDS, type Rule, rulesOf } from "@/sketch/rules";
 import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
 import { usePixel } from "@/sketch/usePixel";
@@ -344,16 +347,50 @@ function ShapeMenu({ sketch, menu: { id, along } }: { sketch: Sketch; menu: Menu
 }
 
 function RuleMenu({ sketch, id }: { sketch: Sketch; id: string }) {
+  const rule = rulesOf(sketch).find((each) => each.id === id);
+  const dimension = sketch.dimensions.find((each) => each.id === id);
+  const other = dimension && switchedIn(sketch, dimension);
+  const isLost = rule && lostIn(sketch, rule) !== undefined;
   return (
-    <DeleteAction
-      sketch={sketch}
-      next={remove(sketch, [id])}
-      asked={[id]}
-      name="Delete"
-      shortcut="Del"
-      help="Everything stays where it is, and can move again."
-      onClick={() => deleteItems([id], false)}
-    />
+    <>
+      {isLost && (
+        <MenuAction
+          icon="rename"
+          name="Pick again"
+          help="What this was tied to is gone. Ties it to something else."
+          onClick={() => pickRuleAgain(sketch.id, id)}
+        />
+      )}
+      {dimension && !isLost && (
+        <MenuAction icon="dimension" name="Change the size" onClick={() => askAgain(id)} />
+      )}
+      {other && !isLost && (
+        <MenuAction
+          icon="circle"
+          name="Diameter"
+          isOn={dimension.kind === "diameter"}
+          onClick={() => switchKind(id)}
+        />
+      )}
+      {dimension?.label && (
+        <MenuAction
+          icon="undo"
+          name="Put the label back"
+          help="Lets the app find a place for it."
+          onClick={() => resetLabel(id)}
+        />
+      )}
+      {rule && (isLost || dimension) && <DropdownMenuSeparator />}
+      <DeleteAction
+        sketch={sketch}
+        next={remove(sketch, [id])}
+        asked={[id]}
+        name="Delete"
+        shortcut="Del"
+        help="Everything stays where it is, and can move again."
+        onClick={() => deleteItems([id], false)}
+      />
+    </>
   );
 }
 

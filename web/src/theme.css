@@ -64,6 +64,13 @@
   --color-rule-selected: #d0661c;
   --color-rule-wrong: #a33630;
 
+  /* The sizes in a sketch: their labels, and the lines and arrows that go with them. */
+  --color-size: #3b2a1c;
+  --color-size-hovered: #6b4a2c;
+  --color-size-selected: #a04c12;
+  --color-size-wrong: #8a2f2b;
+  --color-size-line: #ffd0a8;
+
   /* Parts, their edges, and what lights them. A part takes the next color in the list. */
   --color-part-1: #a9bccd;
   --color-part-2: #d3b184;

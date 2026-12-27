@@ -1,0 +1,115 @@
+import type { Position, Sketch } from "@/format";
+import { shownParts } from "@/model/open";
+import { useServer } from "@/server/store";
+import { solvedIn } from "@/sketch/built";
+import { lengthOf, minus } from "@/sketch/handles";
+import { edgeCalled, isOutside, partsToTie, whyNotTie } from "@/sketch/outside";
+import { flat } from "@/sketch/Planes";
+import { useOpenSketch, useSketch } from "@/sketch/state";
+import type { Spot } from "@/sketch/tools";
+import { currentDocument } from "@/state/file";
+import { lensOf, pixelIn } from "@/view/lens";
+import { Dot } from "@/view/Parts";
+import { pick as pickThing } from "@/view/pick";
+import { WideLine } from "@/view/WideLine";
+
+import { itemUnder } from "../editing/editing";
+import { type Kind, type Pick, pickOf } from "./pairing";
+
+/* Finding and showing what is picked for a constraint or dimension. */
+
+/** The middle of a line counts within this many pixels. */
+const MIDDLE_REACH = 9;
+
+function middleOf(sketch: Sketch, id: string): Position | undefined {
+  const line = sketch.shapes.find((shape) => shape.id === id);
+  const { points } = solvedIn(sketch);
+  const ends =
+    line?.kind === "line"
+      ? [points.get(line.start), points.get(line.end)]
+      : isOutside(id)
+        ? edgeCalled(sketch, id)?.points
+        : undefined;
+  const [a, b] = ends ?? [];
+  return a && b && [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+}
+
+/**
+ * What the mouse is on, of these kinds. Those of the sketch win over edges of parts. With
+ * `hasMiddles`, the middle of a line is something else than the line.
+ */
+export function pickUnder(sketch: Sketch, spot: Spot, kinds: Kind[], hasMiddles = false) {
+  const fits = (pick: Pick | undefined) => pick && kinds.includes(pick.kind);
+  const withMiddle = (pick: Pick): Pick => {
+    const middle = hasMiddles && pick.kind === "line" && middleOf(sketch, pick.id);
+    return middle && lengthOf(minus(middle, spot.exact)) < MIDDLE_REACH * spot.pixel
+      ? { ...pick, isMiddle: true }
+      : pick;
+  };
+  // At the end of a line, a tool that only takes lines should find the line.
+  const hit = itemUnder(sketch, spot, kinds.includes("point"));
+  const isAtOrigin = lengthOf(spot.exact) < MIDDLE_REACH * spot.pixel;
+  // Points win over the lines they lie on, and the origin is one.
+  if (hit?.kind !== "point" && kinds.includes("point") && isAtOrigin)
+    return { id: "origin", kind: "point" } satisfies Pick;
+  const inside = hit && pickOf(sketch, hit.id);
+  if (inside && fits(inside)) return withMiddle(inside);
+  const name = outsideUnder(sketch, spot);
+  const outside = name === undefined ? undefined : pickOf(sketch, name);
+  return outside && fits(outside) ? withMiddle(outside) : undefined;
+}
+
+/** The parts without edges that the sketch can't be tied to. Worked out again only for new ones. */
+let known: { solids: unknown; sketch: string; parts: ReturnType<typeof partsToTie> } | undefined;
+
+/** The edge under the mouse, or the face if it stands straight up from the sketch. */
+function outsideUnder(sketch: Sketch, { event }: Spot) {
+  const { element } = useSketch.getState();
+  const { solids } = useServer.getState();
+  if (!element || !solids) return undefined;
+  if (known?.solids !== solids || known.sketch !== sketch.id) {
+    const parts = partsToTie(
+      shownParts().map(({ solid }) => solid),
+      sketch,
+    );
+    known = { solids, sketch: sketch.id, parts };
+  }
+  const { x, y } = pixelIn(element, event);
+  const thing = pickThing(known.parts, lensOf(element), x, y, true, false);
+  if (thing?.kind === "face" && whyNotTie(currentDocument(), sketch, thing.name)) return undefined;
+  return thing?.name;
+}
+
+/** What is outside the sketch isn't drawn with it, so this lights it up, and middles too. */
+export function Lit({ picks, hovered }: { picks: Pick[]; hovered?: Pick }) {
+  const sketch = useOpenSketch();
+  if (!sketch) return null;
+  const all = [
+    ...picks.map((pick) => ({ pick, color: "selected" })),
+    ...(hovered ? [{ pick: hovered, color: "hovered" }] : []),
+  ];
+  return all.map(({ pick, color }) => {
+    const middle = pick.isMiddle && middleOf(sketch, pick.id);
+    const shape = isOutside(pick.id) ? edgeCalled(sketch, pick.id) : undefined;
+    const [at, end] = shape?.points ?? [];
+    return (
+      <group key={`${pick.id} ${color}`}>
+        {middle && <Dot at={[...middle, 0]} color={color} size={12} />}
+        {pick.id === "origin" && <Dot at={[0, 0, 0]} color={color} size={14} />}
+        {at && end && <WideLine points={flat([at, end])} color={color} width={3} onTop />}
+        {at && !end && shape?.radius === undefined && (
+          <Dot at={[...at, 0]} color={color} size={12} />
+        )}
+        {at && shape?.radius !== undefined && (
+          <WideLine points={flat(circle(at, shape.radius))} color={color} width={3} onTop />
+        )}
+      </group>
+    );
+  });
+}
+
+const circle = ([x, y]: Position, radius: number) =>
+  Array.from({ length: 65 }, (_, index): Position => {
+    const angle = (index / 64) * 2 * Math.PI;
+    return [x + radius * Math.cos(angle), y + radius * Math.sin(angle)];
+  });

@@ -34,6 +34,8 @@ import {
   whyNoFile,
   whyNotDeleteDocument,
 } from "@/state/file";
+import { afterAdding, isAdding } from "@/sketch/adding";
+import { startDimension } from "@/sketch/dimensions/start";
 import {
   isHistoryShown,
   removeDocument,
@@ -221,10 +223,11 @@ const list = [
     menu: "Edit",
     icon: "undo",
     keys: ["Ctrl+Z"],
-    whyNot: () => (canUndo() ? undefined : "There's nothing to undo."),
+    whyNot: () => (canUndo() || isAdding() ? undefined : "There's nothing to undo."),
     run: () => {
       settleTool();
-      say(undo());
+      // What was only just asked for is what this takes back.
+      afterAdding(() => say(undo()));
     },
   },
   {
@@ -389,7 +392,7 @@ const list = [
   later({ id: "shell", name: "Shell", menu: "Modify", icon: "shell" }),
   later({ id: "pattern", name: "Pattern", menu: "Modify", icon: "pattern", startsGroup: true }),
   later({ id: "mirror", name: "Mirror", menu: "Modify", icon: "mirror" }),
-  later({
+  {
     id: "dimension",
     name: "Dimension",
     menu: "Modify",
@@ -397,7 +400,10 @@ const list = [
     keys: ["D"],
     help: "Sets a length, distance, radius or angle, depending on what you click.",
     startsGroup: true,
-  }),
+    whyNot: whyNotSketching,
+    isOn: () => useSketch.getState().tool === "dimension",
+    run: startDimension,
+  },
   constraint({
     id: "coincident",
     name: "Coincident",

@@ -4,59 +4,25 @@ import { memo, useState } from "react";
 import type { Position, Sketch } from "@/format";
 import { Icon, type IconName } from "@/pieces/Icon";
 import { Tip } from "@/pieces/Tip";
-import { useServer } from "@/server/store";
 import { useCurrentDocument } from "@/state/file";
 import { lensOf } from "@/view/lens";
 import { useView } from "@/view/view";
 
 import { solvedIn, useBuilt } from "./built";
+import { labelsOf, placesOn } from "./dimensions/labels";
 import { type Anchor, placeIcons } from "./iconPlaces";
-import { edgeCalled, isOutside } from "./outside";
 import { toPixel } from "./plane";
 import { useRattle } from "./rattle";
+import { useLost } from "./lost";
+import { passWheel } from "./overlay";
 import { type Constraint, KINDS, ruleName } from "./rules";
 import { useShown } from "./SketchView";
 import { useSolving } from "./solving";
 import { useOpenSketch, useSketch } from "./state";
 import { hoverItem, selectItems, useEditing } from "./tools/editing/editing";
+import { type Find, finder, middle, type Where } from "./where";
 
 /* A small icon for each constraint in the open sketch, beside what it holds. */
-
-interface Where {
-  at: Position;
-  /** For something straight. */
-  ends?: [Position, Position];
-  radius?: number;
-}
-
-const middle = ([ax, ay]: Position, [bx, by]: Position): Position => [(ax + bx) / 2, (ay + by) / 2];
-
-/** Where each thing that a constraint can hold is. */
-function finder(sketch: Sketch) {
-  const { points, radii } = solvedIn(sketch);
-  return (id: string): Where | undefined => {
-    if (id === "origin") return { at: [0, 0] };
-    if (isOutside(id)) {
-      const edge = edgeCalled(sketch, id);
-      const [a, b] = edge?.points ?? [];
-      return a && (b ? { at: middle(a, b), ends: [a, b] } : { at: a, radius: edge?.radius });
-    }
-    const point = points.get(id);
-    if (point) return { at: point };
-    const shape = sketch.shapes.find((each) => each.id === id);
-    if (shape?.kind === "circle" || shape?.kind === "arc") {
-      const center = points.get(shape.center);
-      const start = shape.kind === "arc" ? points.get(shape.start) : undefined;
-      const radius =
-        shape.kind === "circle"
-          ? radii.get(id)
-          : start && center && Math.hypot(start[0] - center[0], start[1] - center[1]);
-      return center && { at: center, radius };
-    }
-    const [a, b] = shape ? [points.get(shape.start), points.get(shape.end)] : [];
-    return a && b && { at: middle(a, b), ends: [a, b] };
-  };
-}
 
 /** Where a circle touches something. */
 function touch(round: Where, other: Where): Position {
@@ -77,11 +43,7 @@ function touch(round: Where, other: Where): Position {
 }
 
 /** What the icon goes beside. */
-function spotOf(
-  rule: Constraint,
-  find: ReturnType<typeof finder>,
-  sketch: Sketch,
-): Where | undefined {
+function spotOf(rule: Constraint, find: Find, sketch: Sketch): Where | undefined {
   const items = rule.items.map(find);
   const there = items.filter((where) => where !== undefined);
   const [first, second] = there;
@@ -117,18 +79,6 @@ function spotOf(
             at: [last.at[0] + last.radius * Math.SQRT1_2, last.at[1] + last.radius * Math.SQRT1_2],
           };
   }
-}
-
-/** The constraints of the open sketch that can't be found their other end any more, and why. */
-function useLost(sketch: Sketch | undefined) {
-  const document = useCurrentDocument();
-  const problems = useServer((state) => state.solids?.problems);
-  const start = `documents/${document?.id}/steps/${sketch?.id}/constraints/`;
-  return new Map(
-    problems?.flatMap(({ where, message }) =>
-      where.startsWith(start) ? [[where.slice(start.length), message] as const] : [],
-    ),
-  );
 }
 
 export function ConstraintIcons() {
@@ -168,7 +118,10 @@ function Icons({ saved }: { saved: Sketch }) {
   const places = placeIcons(
     anchors,
     {
-      points: [...solvedIn(sketch).points.values(), [0, 0] satisfies Position].map(pixel),
+      points: [
+        ...[...solvedIn(sketch).points.values(), [0, 0] satisfies Position].map(pixel),
+        ...labelsOf(sketch, pixel).flatMap(placesOn),
+      ],
       lines: sketch.shapes.flatMap(({ id }) => {
         const ends = find(id)?.ends;
         return ends ? [[pixel(ends[0]), pixel(ends[1])]] : [];
@@ -225,17 +178,6 @@ function Icons({ saved }: { saved: Sketch }) {
       })}
     </fieldset>
   );
-}
-
-function onWheel(event: WheelEvent) {
-  event.preventDefault();
-  useSketch.getState().element?.dispatchEvent(new WheelEvent(event.type, event));
-}
-
-/** The wheel zooms the view over an icon too. Without its own listener, Ctrl would zoom the page. */
-function passWheel(icons: HTMLElement | null) {
-  icons?.addEventListener("wheel", onWheel, { passive: false });
-  return () => icons?.removeEventListener("wheel", onWheel);
 }
 
 const CLASHES = "This clashes with others. Remove one of them.";

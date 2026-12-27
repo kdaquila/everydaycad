@@ -84,6 +84,7 @@ const SKETCH_REPLIES = {
   pull: "pulled",
   rattle: "rattled",
   sway: "swayed",
+  work_out: "worked_out",
 } as const;
 type SketchReply<Kind extends keyof typeof SKETCH_REPLIES> = Extract<
   Answer,
@@ -158,7 +159,7 @@ export interface ServerState {
   /** Pictures of both sides of a combined version, and of the two together. */
   showSides: (version: string) => Promise<Pictures | null>;
   /**
-   * Ask the engine about a sketch, as it is on the page. Nothing about that is saved. If it can't
+   * Ask the engine about a sketch, or about sizes, as they are on the page. Nothing about that is saved. If it can't
    * be answered, this gives the reason in plain words instead.
    */
   askSketch: <Kind extends keyof typeof SKETCH_REPLIES>(

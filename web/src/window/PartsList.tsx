@@ -1,6 +1,6 @@
 import { areasOf } from "@/area/areas";
 import { editAreas } from "@/area/mode";
-import type { EcadDocument, Step } from "@/format";
+import type { EcadDocument, Sketch, Step } from "@/format";
 import { useProblems } from "@/model/open";
 import { stepsIn } from "@/model/names";
 import { startPickAgain } from "@/model/pickAgain";
@@ -11,6 +11,9 @@ import type { Problem } from "@/server/messages";
 import { editSketch } from "@/sketch/mode";
 import { editPlane } from "@/plane/mode";
 import { useBuilt } from "@/sketch/built";
+import { lostIn } from "@/sketch/lost";
+import { rulesOf } from "@/sketch/rules";
+import { pickRuleAgain } from "@/sketch/pickRule";
 import { useCurrentDocument } from "@/state/file";
 
 /** Steps that a selected face, edge or corner is named after. */
@@ -25,7 +28,16 @@ const isAt = (problem: Problem, where: string) => `${problem.where}/`.startsWith
 const canPickAgain = ({ where, choices }: Problem, step: Step) =>
   step.kind === "extrude"
     ? where.endsWith("/areas") && areasOf(step.sketch).length > 0
-    : Boolean(choices?.length) || /\/place\/(?:on|face)$/.test(where);
+    : Boolean(choices?.length) ||
+      /\/place\/(?:on|face)$/.test(where) ||
+      (step.kind === "sketch" && lostRule(where, step) !== undefined);
+
+/** The constraint or dimension that a problem is about, if what it was tied to is gone. */
+function lostRule(where: string, sketch: Sketch) {
+  const id = /\/(?:constraints|dimensions)\/([^/]+)/.exec(where)?.[1];
+  const rule = rulesOf(sketch).find((each) => each.id === id);
+  return rule && lostIn(sketch, rule) !== undefined ? rule.id : undefined;
+}
 
 const messagesAt = (problems: Problem[], where: string) => [
   ...new Set(problems.filter((problem) => isAt(problem, where)).map(({ message }) => message)),
@@ -38,8 +50,11 @@ function openerOf({ kind, id }: Step) {
 }
 
 /** A plane can be measured from more than a face, so it asks in its own panel. Areas do too. */
-function pickAgain({ kind, id }: Step, where: string) {
-  if (kind === "plane") editPlane(id, true);
+function pickAgain(step: Step, where: string) {
+  const { kind, id } = step;
+  const rule = step.kind === "sketch" ? lostRule(where, step) : undefined;
+  if (rule !== undefined) pickRuleAgain(id, rule);
+  else if (kind === "plane") editPlane(id, true);
   else if (kind === "extrude") editAreas(id);
   else startPickAgain(where);
 }
