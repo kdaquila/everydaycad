@@ -18,7 +18,11 @@ from typing import Literal
 
 from build123d import Compound, Edge, Face, Solid, Vector, Vertex
 from nanocct import TopoDS
-from nanocct.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
+from nanocct.BRepAlgoAPI import (
+    BRepAlgoAPI_Common,
+    BRepAlgoAPI_Cut,
+    BRepAlgoAPI_Fuse,
+)
 from nanocct.BRepBuilderAPI import BRepBuilderAPI_Copy
 from nanocct.BRepPrimAPI import BRepPrimAPI_MakePrism
 from nanocct.BRepTools import BRepTools_History
@@ -250,6 +254,30 @@ def combine(
         tuple(dict.fromkeys(step for solid in every for step in solid.steps)),
         {edge: names for edge, names in edge_names.items() if names},
         tuple(edge for edge in kept if edge in lines),
+    )
+
+
+def has_loose_piece(changed: NamedSolid, before: NamedSolid) -> bool:
+    """Whether a piece has nothing in it of what was there before the last add.
+
+    Counting pieces isn't enough: an add can join two and leave a loose one.
+    """
+
+    def is_old(face: Face) -> bool:
+        names = changed.raw_names[face]
+        return any(name.partition("/")[0] in before.steps for name in names)
+
+    def swallowed_some(piece: Solid) -> bool:
+        work = BRepAlgoAPI_Common(piece.wrapped, before.raw.wrapped)
+        if not work.IsDone() or work.HasErrors():
+            raise RuntimeError("the solids can't be compared")
+        return Compound(TopoDS.Compound(work.Shape())).volume > 0
+
+    # An old piece that is all inside the new shape has none of its faces left. Looking
+    # for that is slow, so it's only done for a piece without any old face.
+    return any(
+        not any(map(is_old, piece.faces())) and not swallowed_some(piece)
+        for piece in changed.raw.solids()
     )
 
 

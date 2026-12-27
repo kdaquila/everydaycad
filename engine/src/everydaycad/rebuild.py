@@ -18,7 +18,7 @@ from everydaycad.format_types import (
     Step,
 )
 from everydaycad.formulas import FormulaError, Formulas
-from everydaycad.naming import NamedSolid, combine, extrude
+from everydaycad.naming import NamedSolid, combine, extrude, has_loose_piece
 from everydaycad.places import PLANES, SketchPlace, place_on
 from everydaycad.shapes import NameLost, find_face, find_shapes
 from everydaycad.solver import SketchError, SolvedSketch, solve
@@ -248,7 +248,7 @@ class _Builder:
                 raise StepError("This adds nothing. It is all inside the part.")
             message = "This cut misses the part. Check where the sketch is, and which "
             raise StepError(message + 'way the cut goes ("reverse" turns it round).')
-        if step.operation == "add" and _pieces(changed) > _pieces(part):
+        if step.operation == "add" and has_loose_piece(changed, part):
             message = "Some of this doesn't touch the part. Move it, or make it a part."
             raise StepError(message)
         return changed
@@ -309,10 +309,6 @@ def _chosen(step: Extrude, areas: list[SketchArea]) -> Iterable[SketchArea]:
             raise StepError(f"{message}{names or 'none'}.")
         chosen[name] = by_name[name]
     return chosen.values()
-
-
-def _pieces(part: NamedSolid) -> int:
-    return len(part.raw.solids())
 
 
 def _same(a: float, b: float) -> bool:
