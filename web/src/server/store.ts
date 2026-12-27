@@ -18,6 +18,7 @@ import type {
   Opened,
   PageMessage,
   Pictures,
+  Previewed,
   Problem,
   Save,
   Saved,
@@ -158,6 +159,11 @@ export interface ServerState {
   /** Pictures of both sides of a combined version, and of the two together. */
   showSides: (version: string) => Promise<Pictures | null>;
   /**
+   * Build a version of the open file without saving it. Gives its solids, or why there are none in
+   * plain words. Null if a newer one took over, or if there is no connection. Ask again for those.
+   */
+  showPreview: (file: EcadFile) => Promise<Solids | string | null>;
+  /**
    * Ask the engine about a sketch, as it is on the page. Nothing about that is saved. If it can't
    * be answered, this gives the reason in plain words instead.
    */
@@ -167,7 +173,9 @@ export interface ServerState {
   ) => Promise<SketchReply<Kind> | string>;
 }
 
-type Answer = Extract<ServerMessage, { reply_to: number }>;
+/** The reply to a preview, with its solids if there are any. */
+type Drawn = Previewed & { solids?: Solids };
+type Answer = Exclude<Extract<ServerMessage, { reply_to: number }>, Previewed> | Drawn;
 type Question = Exclude<PageMessage, Open | Save>;
 /** Without the id, for each kind by itself. */
 type WithoutId<Message> = Message extends unknown ? Omit<Message, "id"> : never;
@@ -217,6 +225,8 @@ function serverState(url: () => string): StateCreator<ServerState> {
     let folder: string | undefined;
     let home: string | undefined;
     let saveAgain: ReturnType<typeof setTimeout> | undefined;
+    /** The last preview, as most of its parts are in the next one too. */
+    let previewed: Solids | undefined;
     const asked = new Map<number, (answer: Answer | Failed | null) => void>();
 
     function answer(id: number, message: Answer | Failed | null) {
@@ -248,6 +258,12 @@ function serverState(url: () => string): StateCreator<ServerState> {
 
     /** The solids of a file that is no longer open came too late. */
     function receiveSolids(solids: Solids) {
+      const { reply_to: id } = solids;
+      if (id !== undefined) {
+        answer(id, { kind: "previewed", reply_to: id, solids });
+        previewed = solids;
+        return;
+      }
       const { name, solids: before, revision } = get();
       const isNews = solids.name !== before?.name || solids.revision !== before.revision;
       if (solids.name !== name) return;
@@ -642,7 +658,8 @@ function serverState(url: () => string): StateCreator<ServerState> {
           current.addEventListener("message", ({ data }) => {
             // The server and these types come from the same schema.
             if (data instanceof ArrayBuffer) {
-              receiveSolids(readShapes(data, get().solids?.parts));
+              const known = [...(previewed?.parts ?? []), ...(get().solids?.parts ?? [])];
+              receiveSolids(readShapes(data, known));
               return;
             }
             const message: ServerMessage = JSON.parse(data);
@@ -736,6 +753,14 @@ function serverState(url: () => string): StateCreator<ServerState> {
       async showSides(version) {
         const { name } = get();
         return name ? ask("pictures", { kind: "show_version", name, version }) : null;
+      },
+
+      async showPreview(file) {
+        const { name } = get();
+        const reply = name ? await askAnything({ kind: "preview", name, file }) : null;
+        if (reply?.kind === "failed") return reply.problems.map((it) => it.message).join(" ");
+        if (reply?.kind !== "previewed") return null;
+        return reply.solids ?? reply.problem ?? null;
       },
 
       async askSketch<Kind extends keyof typeof SKETCH_REPLIES>(

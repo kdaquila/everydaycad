@@ -63,3 +63,50 @@ export function TextField({
 export function NumberField({ unit = "mm", ...props }: FieldProps & { unit?: string }) {
   return <TextField unit={unit} {...props} />;
 }
+
+/** For picking one of a few things. Each option is a value and what to call it. */
+export function SelectField({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: (readonly [value: string, name: string])[];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <LabelledRow label={label}>
+      <select
+        className="h-control w-full min-w-0 rounded-control border border-border bg-input px-1.5 text-text"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        {options.map(([each, name]) => (
+          <option key={each} value={each}>
+            {name}
+          </option>
+        ))}
+      </select>
+    </LabelledRow>
+  );
+}
+
+/** Something that is on or off. */
+export function CheckField({
+  label,
+  isOn,
+  onChange,
+}: {
+  label: string;
+  isOn: boolean;
+  onChange: () => void;
+}) {
+  return (
+    <label className="flex items-center gap-2">
+      <input type="checkbox" className="accent-accent" checked={isOn} onChange={onChange} />
+      {label}
+    </label>
+  );
+}

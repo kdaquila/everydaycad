@@ -1,5 +1,5 @@
 import { areasOf } from "@/area/areas";
-import { editAreas } from "@/area/mode";
+import { editExtrude } from "@/extrude/mode";
 import type { EcadDocument, Step } from "@/format";
 import { useProblems } from "@/model/open";
 import { stepsIn } from "@/model/names";
@@ -24,7 +24,8 @@ const isAt = (problem: Problem, where: string) => `${problem.where}/`.startsWith
 /** Whether something else has to be picked. A plane can also be on a line, which has no choices. */
 const canPickAgain = ({ where, choices }: Problem, step: Step) =>
   step.kind === "extrude"
-    ? where.endsWith("/areas") && areasOf(step.sketch).length > 0
+    ? where.endsWith("/extent/face") ||
+      (where.endsWith("/areas") && areasOf(step.sketch).length > 0)
     : Boolean(choices?.length) || /\/place\/(?:on|face)$/.test(where);
 
 const messagesAt = (problems: Problem[], where: string) => [
@@ -34,13 +35,14 @@ const messagesAt = (problems: Problem[], where: string) => [
 /** Opens a step to change it, if it has a panel for that. */
 function openerOf({ kind, id }: Step) {
   if (kind === "sketch") return () => editSketch(id);
-  return kind === "plane" ? () => editPlane(id) : undefined;
+  if (kind === "plane") return () => editPlane(id);
+  return kind === "extrude" ? () => editExtrude(id) : undefined;
 }
 
-/** A plane can be measured from more than a face, so it asks in its own panel. Areas do too. */
+/** Planes and extrudes ask in their own panel, as there is more to pick from than a list of faces. */
 function pickAgain({ kind, id }: Step, where: string) {
   if (kind === "plane") editPlane(id, true);
-  else if (kind === "extrude") editAreas(id);
+  else if (kind === "extrude") editExtrude(id);
   else startPickAgain(where);
 }
 

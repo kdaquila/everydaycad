@@ -7,7 +7,7 @@ import pytest
 
 import everydaycad as ecad
 from everydaycad.api import Extrude, Part, PathPoint, Sketch
-from everydaycad.format_types import FaceExtent
+from everydaycad.format_types import FaceExtent, PairConstraint
 from everydaycad.measure import volume
 
 
@@ -85,7 +85,7 @@ def test_up_to_a_hollow_face(half: float):
     ends = front.path([(6, 28), (12, 28), (12, 50), (-12, 50), (-12, 28), (-6, 28)])
     arc = front.arc((6, 28), (-6, 28), 10)
     front.data.constraints += [
-        ecad.format_types.PairConstraint(id=id, kind="coincident", items=(a, b))
+        PairConstraint(id=id, kind="coincident", items=(a, b))
         for id, a, b in (
             ("c90", ends.points[0], arc.start),
             ("c91", ends.points[-1], arc.end),

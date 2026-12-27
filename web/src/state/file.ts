@@ -3,6 +3,7 @@ import { create } from "zustand";
 import type {
   EcadDocument,
   EcadFile,
+  Extrude,
   LeanPlace,
   Note,
   NoteSpot,
@@ -287,9 +288,9 @@ export function deleteDocument(id: string) {
 export const sketchIn = (document: EcadDocument | undefined, id: string | undefined) =>
   document?.steps.find((step): step is Sketch => step.kind === "sketch" && step.id === id);
 
-/** The first of "Sketch 1", "Sketch 2" and so on that no step has yet. */
-function nextName(document: EcadDocument, kind: string) {
-  const taken = new Set(document.steps.map((step) => step.name));
+/** The first of "Sketch 1", "Sketch 2" and so on that nothing in the list has yet. */
+export function nextName({ parts, steps }: EcadDocument, kind: string) {
+  const taken = new Set([...parts, ...steps].map(({ name }) => name));
   let number = 1;
   while (taken.has(`${kind} ${number}`)) number++;
   return `${kind} ${number}`;
@@ -330,11 +331,15 @@ export function takeBackInSketch(
 export const putOn = (sketch: string, on: string) =>
   change((file) => edits.putOn(file, sketch, on));
 
-/** Lets an extrude take these areas of its sketch. */
-export const pickAreas = (extrude: string, areas: string[][]) =>
-  change((file) => edits.pickAreas(file, extrude, areas));
-
 export const removeStep = (id: string) => change((file) => edits.removeStep(file, id));
+
+// Extrudes
+
+export const extrudeIn = (document: EcadDocument | undefined, id: string | undefined) =>
+  document?.steps.find((step): step is Extrude => step.kind === "extrude" && step.id === id);
+
+/** Saves an extrude that was worked out, and shown, before. */
+export const saveExtrude = (edit: (file: EcadFile) => EcadFile) => change(edit);
 
 // Planes
 

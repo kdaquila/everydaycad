@@ -1,9 +1,9 @@
 import { useEffect } from "react";
 
-import { AreaTool } from "@/area/AreaTool";
 import { finishField, hasUnusableText, onAction, onClick, onKeyDown } from "@/commands/shortcuts";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { ExtrudeTool } from "@/extrude/ExtrudeTool";
 import { isNoteTyped } from "@/notes/mode";
 import { NotePins } from "@/notes/NotePins";
 import { NotesPanel } from "@/notes/NotesPanel";
@@ -101,7 +101,7 @@ export function App() {
       <NoteTool />
       <VariableTool />
       <PickAgainTool />
-      <AreaTool />
+      <ExtrudeTool />
       <CommandSearch />
       <FileDialog />
       <SidesDialog />

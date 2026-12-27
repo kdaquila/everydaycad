@@ -1,4 +1,4 @@
-import { isPickingAreas, whyNotBesideAreas } from "@/area/state";
+import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { Note, NoteSpot } from "@/format";
 import { isSame as isSameData } from "@/isSame";
 import { shownParts } from "@/model/open";
@@ -22,7 +22,7 @@ export function whyNotNote() {
   if (files.whyNoDocument()) return files.whyNoDocument();
   if (isNoting()) return "Finish the note first.";
   if (isPlacing()) return "Finish the plane first.";
-  if (isPickingAreas()) return whyNotBesideAreas();
+  if (isExtruding()) return whyNotBesideExtrude();
   if (hasDraft()) return "Finish the new variable first.";
   if (useSketch.getState().open) return "Finish the sketch first.";
   return shownParts().length ? undefined : "There's no part to pin a note to yet.";

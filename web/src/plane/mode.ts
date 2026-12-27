@@ -1,4 +1,4 @@
-import { isPickingAreas, whyNotBesideAreas } from "@/area/state";
+import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import { isSame } from "@/isSame";
 import type { EcadFile, LeanPlace, PlaneStep, Position, Size } from "@/format";
 import { hover, select, useSelection } from "@/model/selection";
@@ -34,7 +34,7 @@ export function whyNotPlane() {
   if (isPlacing()) return "Finish the plane first.";
   if (isNoting()) return "Finish the note first.";
   if (hasDraft()) return "Finish the new variable first.";
-  if (isPickingAreas()) return whyNotBesideAreas();
+  if (isExtruding()) return whyNotBesideExtrude();
   return useSketch.getState().open ? "Finish the sketch first." : undefined;
 }
 

@@ -283,10 +283,9 @@ def test_a_face_that_waits_for_another_step_is_not_picked_again():
     hole = part.add_sketch("Hole outline", on=push.top)
     hole.circle(5, at=(30, 20))
     push.data.extent = OpenExtent(kind="next")
-    assert problems(model) == [
-        'documents/test/steps/boss: Going to "next" can\'t be built yet.',
-        'documents/test/steps/hole-outline: Step "boss" has a problem. Fix that first.',
-    ]
+    [boss_problem, hole_problem] = problems(model)
+    assert "boss: Some of this misses everything" in boss_problem
+    assert hole_problem.endswith('outline: Step "boss" has a problem. Fix that first.')
     assert choices(model)["hole-outline"] == []
 
 

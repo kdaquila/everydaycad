@@ -10,6 +10,7 @@ import {
 } from "three";
 
 import { type ShownPart, useShownParts } from "@/model/open";
+import { usePreview } from "@/model/preview";
 import { isIn, type Picked, useSelection } from "@/model/selection";
 import type { Face, Solid } from "@/server/shapes";
 import { useServer } from "@/server/store";
@@ -71,7 +72,14 @@ function makeMaterials(color: string, isXray: boolean, isWireframe: boolean) {
   ];
 }
 
-function lookOf(face: Face, part: string, selected: Picked[], hovered: Picked | null) {
+function lookOf(
+  face: Face,
+  part: string,
+  selected: Picked[],
+  hovered: Picked | null,
+  step?: string,
+) {
+  if (step && face.names.some((name) => name.startsWith(`${step}/`))) return SELECTED;
   const isSelected = selected.some(
     (thing) =>
       (thing.kind === "step" && face.names.some((name) => name.startsWith(`${thing.name}/`))) ||
@@ -108,6 +116,7 @@ const Part = memo(function Part({ solid, index }: ShownPart) {
   const isXray = useView((view) => view.xray);
   const selected = useSelection((state) => state.selected);
   const hovered = useSelection((state) => state.hovered);
+  const step = usePreview((state) => state.preview?.step);
   const invalidate = useThree((state) => state.invalidate);
 
   const faces = useMemo(() => makeFaces(solid), [solid]);
@@ -126,10 +135,10 @@ const Part = memo(function Part({ solid, index }: ShownPart) {
   useEffect(() => () => materials.forEach((material) => material.dispose()), [materials]);
 
   useLayoutEffect(() => {
-    const looks = solid.faces.map((face) => lookOf(face, solid.id, selected, hovered));
+    const looks = solid.faces.map((face) => lookOf(face, solid.id, selected, hovered, step));
     applyLooks(faces, solid.faces, looks);
     invalidate();
-  }, [solid, faces, selected, hovered, invalidate]);
+  }, [solid, faces, selected, hovered, step, invalidate]);
 
   return (
     <>

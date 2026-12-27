@@ -1,7 +1,7 @@
 import { flushSync } from "react-dom";
 
-import { escapeAreas, finishAreas } from "@/area/mode";
-import { isPickingAreas } from "@/area/state";
+import { escapeExtrude, finishExtrude } from "@/extrude/mode";
+import { isExtruding } from "@/extrude/state";
 import { escapePickAgain, finishPickAgain, isPickingAgain } from "@/model/pickAgain";
 import { select } from "@/model/selection";
 import { escapePlane, finishPlane } from "@/plane/mode";
@@ -80,7 +80,7 @@ export function onKeyDown(event: KeyboardEvent) {
       escapePickAgain();
     } else if (
       useWindow.getState().draft ||
-      !(escapeAreas() || escapeNote() || escapePlane() || onEscape())
+      !(escapeExtrude() || escapeNote() || escapePlane() || onEscape())
     ) {
       if (!useWindow.getState().draft) {
         select(null);
@@ -93,7 +93,7 @@ export function onKeyDown(event: KeyboardEvent) {
   if (key === "Enter" && !isBusy && !isOnButton) {
     if (isPickingAgain()) finishPickAgain();
     else if (useWindow.getState().draft) finishTool();
-    else if (isPickingAreas()) finishAreas();
+    else if (isExtruding()) finishExtrude();
     else if (isNoting()) finishNote();
     else if (isPlacing()) finishPlane();
     else onEnter();

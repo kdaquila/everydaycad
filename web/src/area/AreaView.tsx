@@ -30,7 +30,7 @@ const ORDER: Look[] = ["blocked", "plain", "chosen", "aimed", "chosenAimed"];
 
 const corners = (outline: Position[]) => outline.map(([x, y]) => new Vector2(x, y));
 
-function Area({ area, look }: { area: AreaShape; look: Look }) {
+export function Area({ area, look }: { area: AreaShape; look: Look }) {
   const { shape, lines } = useMemo(() => {
     const [outside = [], ...holes] = area.outlines;
     const filled = new Shape(corners(outside));

@@ -358,7 +358,7 @@ class DistanceExtent(BaseModel):
 
 class FaceExtent(BaseModel):
     """
-    Up to a face.
+    Up to a face that an earlier step made, of this part or another one. A flat face stops it as if it went on for ever, and a round one as a whole cylinder. Any other face has to be in the way of all of it.
     """
 
     model_config = ConfigDict(
@@ -370,7 +370,7 @@ class FaceExtent(BaseModel):
 
 class OpenExtent(BaseModel):
     """
-    Up to the next face, or through everything (all). From a plane, all goes both ways, and reverse makes no difference. From a face it goes one way, so a cut into the solid needs reverse.
+    Up to what comes next, or through everything (all). For next, a new part stops at the other parts, an add at its own part, and a cut goes through the first wall it meets. Only a cut can go through all. From a plane, all goes both ways, and reverse makes no difference. From a face it goes one way, so a cut into the solid needs reverse.
     """
 
     model_config = ConfigDict(

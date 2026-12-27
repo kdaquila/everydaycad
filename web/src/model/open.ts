@@ -6,6 +6,8 @@ import type { Solid, Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { currentDocument, useCurrentDocument } from "@/state/file";
 
+import { usePreview } from "./preview";
+
 /* What the window shows of the open document: its solids, and what is wrong with it. */
 
 /** A part that can be drawn, with its place in the list, which decides its color. */
@@ -23,13 +25,28 @@ function show(document: EcadDocument | undefined, solids: Solids | null): ShownP
   });
 }
 
+type Preview = ReturnType<typeof usePreview.getState>["preview"];
+const inPreview = (preview: Preview, document: EcadDocument | undefined) =>
+  preview?.file.documents.find(({ id }) => id === document?.id);
+
+/** What the view shows: the parts as they are, or as they would be after what is being done. */
 export function useShownParts() {
   const document = useCurrentDocument();
   const solids = useServer((state) => state.solids);
-  return useMemo(() => show(document, solids), [document, solids]);
+  const preview = usePreview((state) => state.preview);
+  return useMemo(
+    () => (preview ? show(inPreview(preview, document), preview.solids) : show(document, solids)),
+    [document, solids, preview],
+  );
 }
 
-export const shownParts = () => show(currentDocument(), useServer.getState().solids);
+export function shownParts() {
+  const { preview } = usePreview.getState();
+  const document = currentDocument();
+  return preview
+    ? show(inPreview(preview, document), preview.solids)
+    : show(document, useServer.getState().solids);
+}
 
 /** Everything wrong with the file. The rebuild finds more than opening does, so it wins. */
 export function useProblems(): Problem[] {

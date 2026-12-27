@@ -1155,6 +1155,81 @@ def test_measures_whatever_is_shown(tmp_path: Path):
     run(tmp_path, test, strange_engine)
 
 
+def test_shows_a_version_that_is_not_saved(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        page = await Showing.open(browser)
+        await page.shapes()
+        before = (tmp_path / NAME).read_bytes()
+
+        async def preview(id: int, width: int) -> None:
+            file = with_width(page.file, width)
+            message = {"kind": "preview", "id": id, "name": page.name, "file": file}
+            await page.ws.send_json(message)
+
+        async def answer(id: int) -> Message:
+            page.last_id = id
+            return await page.reply()
+
+        await preview(200, 75)
+        head, _ = await shapes(page.ws)
+        assert (head["reply_to"], head["revision"]) == (200, "")
+        assert longest(head) == 75
+        assert (tmp_path / NAME).read_bytes() == before
+        # What is saved can still be measured, and isn't mixed up with it.
+        assert await page.distance() != 75
+
+        # Only the newest one counts, and each one gets an answer.
+        await preview(201, NEVER_ENDS)
+        await asyncio.sleep(0.1)
+        await preview(202, 76)
+        assert await answer(201) == {"kind": "previewed", "reply_to": 201}
+        head, _ = await shapes(page.ws)
+        assert (head["reply_to"], longest(head)) == (202, 76)
+
+        # Saving goes first, and ends it.
+        await preview(203, NEVER_ENDS)
+        await asyncio.sleep(0.1)
+        await page.widen(77)
+        head = await page.shapes()
+        assert longest(head) == 77
+        assert "reply_to" not in head
+
+        await preview(204, CRASHES)
+        reply = await answer(204)
+        assert reply["problem"] == "Building this crashes the CAD engine."
+        await preview(205, 78)
+        head, _ = await shapes(page.ws)
+        assert longest(head) == 78
+
+    run(tmp_path, test, strange_engine)
+
+
+def test_a_preview_never_stops_a_slow_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr("everydaycad.worker.PATIENCE", 0.2)
+
+    async def test(browser: Browser) -> None:
+        page = await Showing.open(browser)
+        known = said(await page.shapes())
+        await page.widen(SLOW)
+        file = with_width(page.file, 75)
+        message = {"kind": "preview", "id": 300, "name": page.name, "file": file}
+        await page.ws.send_json(message)
+        assert said(await page.shapes()) == known  # and not that it took too long
+        head, _ = await shapes(page.ws)
+        assert (head["reply_to"], longest(head)) == (300, 75)
+        # Nor does one that is stuck stop the next.
+        for id, width in ((301, STUCK), (302, 76)):
+            file = with_width(page.file, width)
+            await page.ws.send_json({**message, "id": id, "file": file})
+            await asyncio.sleep(0.1)
+        head, _ = await shapes(page.ws)
+        assert (head["reply_to"], longest(head)) == (302, 76)
+
+    run(tmp_path, test, strange_engine)
+
+
 def test_a_new_file_does_not_wait_for_the_old_one(tmp_path: Path):
     (tmp_path / "other.ecad.json").write_text(BRACKET, encoding="utf-8")
 

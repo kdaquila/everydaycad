@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-import { isPickingAreas, whyNotBesideAreas } from "@/area/state";
+import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { Thing } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { isNoting, useNotes } from "@/notes/state";
@@ -59,8 +59,8 @@ export function startPickAgain(where: string) {
     say("Finish the plane first.");
     return;
   }
-  if (isPickingAreas()) {
-    say(whyNotBesideAreas() ?? "");
+  if (isExtruding()) {
+    say(whyNotBesideExtrude() ?? "");
     return;
   }
   if (isNoting()) {

@@ -4,6 +4,8 @@ import { useRef, useState } from "react";
 
 import { AreaView } from "@/area/AreaView";
 import { useAreas } from "@/area/state";
+import { ExtrudeView } from "@/extrude/ExtrudeView";
+import { useAimed } from "@/extrude/pickSketch";
 import { useSelection } from "@/model/selection";
 import { PlaneView } from "@/plane/PlaneView";
 import { usePlane } from "@/plane/state";
@@ -34,6 +36,7 @@ export function Viewport() {
   const isOverStart = useSketch((state) => state.aimed !== undefined);
   const isOverBase = usePlane((state) => state.aimed !== undefined);
   const isOverArea = useAreas((state) => state.aimed !== undefined);
+  const isOverSketch = useAimed((state) => state.aimed !== undefined);
   const isDrawing = useSketch((state) => state.tool !== undefined);
 
   return (
@@ -42,7 +45,7 @@ export function Viewport() {
       aria-label="3D view"
       className={cn(
         "absolute inset-0 touch-none bg-view",
-        (isOverPart || isOverStart || isOverBase || isOverArea) && "cursor-pointer",
+        (isOverPart || isOverStart || isOverBase || isOverArea || isOverSketch) && "cursor-pointer",
         isDrawing && "cursor-crosshair",
       )}
     >
@@ -56,6 +59,7 @@ export function Viewport() {
           <SketchView />
           <PlaneView />
           <AreaView />
+          <ExtrudeView />
         </Canvas>
       ) : (
         <p className="flex h-full items-center justify-center p-8 text-center text-muted">

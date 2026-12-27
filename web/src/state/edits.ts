@@ -2,6 +2,7 @@ import type {
   Area,
   EcadDocument,
   EcadFile,
+  Extrude,
   LeanPlace,
   Note,
   NoteSpot,
@@ -494,18 +495,75 @@ export const changeSketch = (
 export const putOn = (file: EcadFile, sketch: string, on: string): EcadFile =>
   changeSketch(file, sketch, (before) => ({ ...before, on }));
 
-/** Lets an extrude take these areas of its sketch, each by the shapes around it. */
-export function pickAreas(file: EcadFile, id: string, areas: string[][]): EcadFile {
+/** Areas of a sketch the way the file has them, each by the shapes around it. */
+export function toAreas(areas: string[][]): Extrude["areas"] {
   const [first, ...others] = areas.flatMap(([shape, ...more]): Area[] =>
     shape === undefined ? [] : [{ around: [shape, ...more] }],
   );
-  if (!first) return file;
-  return changeSteps(file, (steps) =>
-    steps.map((step) =>
-      step.kind === "extrude" && step.id === id ? { ...step, areas: [first, ...others] } : step,
-    ),
-  );
+  return first && [first, ...others];
 }
+
+// Extrudes and cuts
+
+/** What there is to choose about one. Without areas it takes the whole sketch. */
+export type Push = Pick<
+  Extrude,
+  "part" | "operation" | "areas" | "extent" | "reverse" | "keep_lines"
+>;
+
+/** The file leaves out what makes no difference, like the Python API does. */
+const tidyPush = ({ part, operation, areas, extent, reverse, keep_lines }: Push): Push => ({
+  part,
+  operation,
+  ...(areas && { areas }),
+  extent,
+  ...(reverse && { reverse }),
+  ...(keep_lines && operation === "add" && { keep_lines }),
+});
+
+/** Adds an extrude or a cut at the end of a document's steps. */
+export function addExtrude(
+  file: EcadFile,
+  documentId: string,
+  { name, sketch, ...push }: Pick<Extrude, "name" | "sketch"> & Push,
+): EcadFile {
+  const id = newId(file, "step", name);
+  return addStep(file, documentId, { id, name, kind: "extrude", sketch, ...tidyPush(push) });
+}
+
+/** Adds a part with an extrude that makes it. A sketch that isn't in a part yet goes along. */
+export function extrudePart(
+  file: EcadFile,
+  documentId: string,
+  {
+    partName,
+    ...push
+  }: Pick<Extrude, "name" | "sketch"> & Omit<Push, "part" | "operation"> & { partName: string },
+): EcadFile {
+  const part = newId(file, "part", partName);
+  const added: EcadFile = {
+    ...file,
+    documents: file.documents.map((document) =>
+      document.id === documentId
+        ? { ...document, parts: [...document.parts, { id: part, name: partName }] }
+        : document,
+    ),
+  };
+  const joined = changeSketch(added, push.sketch, (sketch) =>
+    sketch.part ? sketch : { ...sketch, part },
+  );
+  return addExtrude(joined, documentId, { ...push, part, operation: "new" });
+}
+
+/** Changes everything that was chosen about an extrude or a cut. */
+export const changeExtrude = (file: EcadFile, id: string, push: Push): EcadFile =>
+  changeSteps(file, (steps) => {
+    const index = steps.findIndex((step) => step.id === id);
+    const step = steps[index];
+    if (step?.kind !== "extrude") return steps;
+    const { areas: _a, reverse: _r, keep_lines: _k, ...rest } = step;
+    return steps.with(index, { ...rest, ...tidyPush(push) });
+  });
 
 export const removeStep = (file: EcadFile, id: string): EcadFile =>
   changeSteps(file, (steps) =>

@@ -10,6 +10,7 @@ It listens on this computer only, turns other websites away, and only touches th
 
 import argparse
 import asyncio
+import json
 import logging
 import time
 from collections.abc import Callable
@@ -22,7 +23,7 @@ from aiohttp import WSMsgType, web
 from aiohttp.typedefs import Handler
 from pydantic import Field, TypeAdapter, ValidationError
 
-from everydaycad import format
+from everydaycad import format, worker
 from everydaycad.disk import Busy
 from everydaycad.folder import Folder, NoSuchFile, NotNow, Stamp, is_allowed, plain
 from everydaycad.format import FormatError
@@ -41,6 +42,8 @@ from everydaycad.message_types import (
     NameVersion,
     Open,
     PageMessage,
+    Preview,
+    Previewed,
     Pull,
     Rattle,
     Renamed,
@@ -87,6 +90,8 @@ class Page:
         self.is_drawn = False
         # The pictures it waits for. Only the last ones it asked for count.
         self.pictures: Draw | None = None
+        # What it wants to look at before saving. Only the last one counts.
+        self.preview: worker.Preview | None = None
         self.sketching = SketchDesk()
         self._outbox = asyncio.Queue[str | bytes]()
 
@@ -146,6 +151,7 @@ class Server:
     def _show(self, page: Page, name: str, revision: str, data: bytes) -> None:
         """Send a page the shapes of what it now has open, once they are built."""
         page.showing = Build(name, revision, data)
+        page.preview = None  # It was for what was open before.
         built = self._shapes.get(name)
         page.is_drawn = built is not None and built.revision == revision
         if built and page.is_drawn:
@@ -160,6 +166,8 @@ class Server:
             return any(page.showing == job and not page.is_drawn for page in self.pages)
         if isinstance(job, Draw):
             return any(page.pictures == job for page in self.pages)
+        if isinstance(job, worker.Preview):
+            return any(page.preview == job for page in self.pages)
         return any(
             id(page) == job.asker and page.showing == job.build for page in self.pages
         )
@@ -273,6 +281,14 @@ class Server:
                 if not self._worker or not now or (now.name, now.revision) != asked:
                     return Measured(kind="measured", reply_to=message.id)
                 self._worker.give(Question(id(page), message, now))
+                return None
+            case Preview():
+                if not self._worker:
+                    return Previewed(kind="previewed", reply_to=message.id)
+                data = json.dumps(message.file).encode()
+                build = Build(message.name, "", data)
+                page.preview = worker.Preview(id(page), message.id, build)
+                self._worker.give(page.preview)
                 return None
             case ListVersions():
                 return await self._in_folder(self.folder.versions, message)

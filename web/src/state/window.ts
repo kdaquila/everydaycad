@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-import { isPickingAreas, whyNotBesideAreas } from "@/area/state";
+import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 
 import type { Variable } from "@/format";
 import { useServer } from "@/server/store";
@@ -93,8 +93,8 @@ export function removeDocument(id: string) {
 }
 
 export function startVariable() {
-  if (isPickingAreas()) {
-    say(whyNotBesideAreas() ?? "");
+  if (isExtruding()) {
+    say(whyNotBesideExtrude() ?? "");
     return;
   }
   set({ draft: get().draft ?? { name: "", value: "", note: "" } });

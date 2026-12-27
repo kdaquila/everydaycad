@@ -240,6 +240,36 @@ class Measured(BaseModel):
     """
 
 
+class Preview(BaseModel):
+    """
+    Build a version of the open file that isn't saved, to look at it first. The reply is shapes with reply_to, or previewed when there are none. It may come after replies to later messages. Only the newest one of a page counts, and only until it saves or opens something.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["preview"]
+    id: int
+    name: FileName
+    file: Content
+
+
+class Previewed(BaseModel):
+    """
+    There are no shapes to show.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["previewed"]
+    reply_to: int
+    problem: str | None = None
+    """
+    What went wrong. Left out when it was no longer needed.
+    """
+
+
 type Place = tuple[float, float, float]
 
 
@@ -1013,6 +1043,7 @@ type PageMessage = (
     Open
     | Save
     | Measure
+    | Preview
     | ListVersions
     | GetVersion
     | NameVersion
@@ -1072,6 +1103,10 @@ class Shapes(BaseModel):
     )
     kind: Literal["shapes"]
     name: FileName
+    reply_to: int | None = None
+    """
+    The preview that these are for. Then the revision is empty. Left out for what is saved.
+    """
     revision: Revision
     parts: list[PartShape]
     sketches: list[SketchShape]
@@ -1104,6 +1139,7 @@ type ServerMessage = (
     | Removed
     | Measured
     | Shapes
+    | Previewed
     | Renamed
     | Versions
     | VersionContents

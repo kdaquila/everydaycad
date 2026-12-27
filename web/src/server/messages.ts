@@ -13,7 +13,19 @@ export type Message = PageMessage | ServerMessage;
  * From the page. Each one gets exactly one reply, which carries its id in reply_to.
  */
 export type PageMessage =
-  Open | Save | Measure | ListVersions | GetVersion | NameVersion | ShowVersion | Look | Grab | Pull | Rattle | Sway;
+  | Open
+  | Save
+  | Measure
+  | Preview
+  | ListVersions
+  | GetVersion
+  | NameVersion
+  | ShowVersion
+  | Look
+  | Grab
+  | Pull
+  | Rattle
+  | Sway;
 /**
  * The name of a file in the server's folder, such as bracket.ecad.json.
  */
@@ -60,6 +72,7 @@ export type ServerMessage =
   | Removed
   | Measured
   | Shapes
+  | Previewed
   | Renamed
   | Versions
   | VersionContents
@@ -160,6 +173,15 @@ export interface Thing {
    * Empty for the part itself.
    */
   name: string;
+}
+/**
+ * Build a version of the open file that isn't saved, to look at it first. The reply is shapes with reply_to, or previewed when there are none. It may come after replies to later messages. Only the newest one of a page counts, and only until it saves or opens something.
+ */
+export interface Preview {
+  kind: "preview";
+  id: number;
+  name: FileName;
+  file: Content;
 }
 /**
  * Ask for a file's history. The reply is versions or failed.
@@ -507,6 +529,10 @@ export interface Measured {
 export interface Shapes {
   kind: "shapes";
   name: FileName;
+  /**
+   * The preview that these are for. Then the revision is empty. Left out for what is saved.
+   */
+  reply_to?: number;
   revision: Revision;
   parts: PartShape[];
   /**
@@ -695,6 +721,17 @@ export interface PlaneShape {
 export interface NotePlace {
   id: string;
   at: Place;
+}
+/**
+ * There are no shapes to show.
+ */
+export interface Previewed {
+  kind: "previewed";
+  reply_to: number;
+  /**
+   * What went wrong. Left out when it was no longer needed.
+   */
+  problem?: string;
 }
 /**
  * The file has another name now. Its contents and history are the same.

@@ -1,6 +1,6 @@
 import { Box2, MathUtils, Vector2, Vector3 } from "three";
 
-import { whyNotBesideAreas } from "@/area/state";
+import { whyNotBesideExtrude } from "@/extrude/state";
 import { shownParts } from "@/model/open";
 import { isSame } from "@/isSame";
 import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model/selection";
@@ -82,7 +82,7 @@ export const whyNotStart = () =>
   (get().open ? "Finish the sketch first." : undefined) ??
   (isPlacing() ? "Finish the plane first." : undefined) ??
   (isNoting() ? "Finish the note first." : undefined) ??
-  whyNotBesideAreas();
+  whyNotBesideExtrude();
 
 /** Starts on the plane or face that is selected, or else asks for one. */
 export function startSketch(tool?: string) {

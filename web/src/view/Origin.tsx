@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { DoubleSide } from "three";
 
-import { useAreas } from "@/area/state";
+import { useExtrude } from "@/extrude/state";
 import { useShownParts } from "@/model/open";
 import { useSelection } from "@/model/selection";
 import { usePlane } from "@/plane/state";
@@ -74,13 +74,13 @@ export function Origin() {
   // Then these are drawn in a way that suits it.
   const isSketching = useSketch((state) => state.isPicking || state.open !== undefined);
   const draft = usePlane((state) => state.draft);
-  const isPickingAreas = useAreas((state) => state.picking !== undefined);
+  const isExtruding = useExtrude((state) => state.draft !== undefined);
   if (isSketching || (draft && !draft.base)) return null;
   return (
     <>
       {isEmpty &&
         !draft &&
-        !isPickingAreas &&
+        !isExtruding &&
         PLANES.map((plane) => <Plane key={plane.name} {...plane} />)}
       {AXES.map((axis) => (
         <WideLine key={axis.color} width={3} {...axis} />

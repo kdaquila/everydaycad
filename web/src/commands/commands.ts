@@ -1,6 +1,6 @@
 import type { IconName } from "@/pieces/Icon";
-import { editAreas, whyNotEditAreas } from "@/area/mode";
-import { isPickingAreas, whyNotBesideAreas } from "@/area/state";
+import { editExtrude, startExtrude, whyNotEditExtrude, whyNotExtrude } from "@/extrude/mode";
+import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import { isNoting } from "@/notes/state";
 import { startNote, whyNotNote } from "@/notes/mode";
 import { isPlacing } from "@/plane/state";
@@ -335,7 +335,7 @@ const list = [
     icon: "point",
     help: "Adds a point to build on.",
   }),
-  later({
+  {
     id: "extrude",
     name: "Extrude",
     menu: "Create",
@@ -343,16 +343,18 @@ const list = [
     keys: ["E"],
     help: "Pushes a sketch out into a solid, or into one to cut it.",
     startsGroup: true,
-  }),
+    isOn: isExtruding,
+    whyNot: whyNotExtrude,
+    run: startExtrude,
+  },
   {
-    id: "pickAreas",
-    name: "Pick areas",
+    id: "editExtrude",
+    name: "Edit extrude",
     menu: "Create",
     icon: "extrude",
-    help: "Changes which areas of its sketch an extrude or a cut takes. Select it in the list first.",
-    isOn: isPickingAreas,
-    whyNot: () => whyNotEditAreas(selectedStep()),
-    run: () => editAreas(selectedStep()),
+    help: "Opens the extrude or cut that is selected in the list. Double-clicking it does the same.",
+    whyNot: () => whyNotEditExtrude(selectedStep()),
+    run: () => editExtrude(selectedStep()),
   },
   later({ id: "revolve", name: "Revolve", menu: "Create", icon: "revolve" }),
   later({ id: "sweep", name: "Sweep", menu: "Create", icon: "sweep" }),
@@ -465,7 +467,7 @@ const list = [
     icon: "dimension",
     help: "Gives a size a name you can use anywhere in the file.",
     startsGroup: true,
-    whyNot: () => whyNoFile() ?? whyNotBesideAreas(),
+    whyNot: () => whyNoFile() ?? whyNotBesideExtrude(),
     isOn: () => Boolean(useWindow.getState().draft),
     run: startVariable,
   },

@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from everydaycad import message_types as mt
 from everydaycad.format import Problem, parse
-from everydaycad.message_types import Measure, Measured, Pictures, Shapes
+from everydaycad.message_types import Measure, Measured, Pictures, Previewed, Shapes
 
 if TYPE_CHECKING:
     from everydaycad.drawing import Drawing
@@ -63,6 +63,15 @@ class Question:
 
 
 @dataclass(frozen=True)
+class Preview:
+    """A version to look at before it is saved."""
+
+    asker: int
+    id: int
+    build: Build
+
+
+@dataclass(frozen=True)
 class Look:
     """What to draw of one version."""
 
@@ -93,7 +102,7 @@ class Dropped:
 @dataclass(frozen=True)
 class Answer:
     asker: int
-    reply: Measured | Pictures
+    reply: Measured | Pictures | Previewed | bytes
 
 
 @dataclass(frozen=True)
@@ -103,11 +112,11 @@ class Loaded:
     error: str | None = None
 
 
-type Job = Build | Question | Draw
+type Job = Build | Question | Preview | Draw
 type News = Built | Answer | Loaded
 type Reply = Built | Answer | Dropped
 
-ORDER = (Question, Build, Draw)
+ORDER = (Question, Build, Preview, Draw)
 
 
 class Pipe(Protocol):
@@ -198,8 +207,10 @@ class Worker:
                 with suppress(OSError):
                     await asyncio.to_thread(pipe.send, Drop())
             left = None  # A long job is left alone while nothing else waits.
-            if self._waiting:
-                first = min(given for given, _ in self._waiting)
+            # A preview can wait, so nothing else is stopped for one.
+            others = [it for it in self._waiting if not isinstance(it[1], Preview)]
+            if others or (self._waiting and isinstance(job, Preview)):
+                first = min(given for given, _ in others or self._waiting)
                 left = max(first, started) + PATIENCE - time.monotonic()
                 if left <= 0:
                     self._give_up(job)
@@ -213,6 +224,8 @@ class Worker:
         reply: Reply | None = receiving.result()
         if isinstance(reply, Built | Answer):
             self._hear(reply)
+        elif isinstance(job, Preview) and reply is None:
+            self._hear(_no_answer(job, "Building this crashes the CAD engine."))
         elif not isinstance(job, Build):
             self._hear(_no_answer(job))
         elif reply is None:
@@ -222,7 +235,7 @@ class Worker:
     def _give_up(self, job: Job) -> None:
         log.error("The CAD engine takes too long, and other work waits.")
         if not isinstance(job, Build):
-            self._hear(_no_answer(job))
+            self._hear(_no_answer(job, "Building this takes too long."))
         elif job == self._stopped:
             self._hear(_failed(job, "took too long. Undo the last change."))
         elif self._is_wanted(job):  # It gets one more try, after the others.
@@ -239,9 +252,12 @@ class Worker:
         return None
 
 
-def _no_answer(job: Question | Draw) -> Answer:
+def _no_answer(job: Question | Preview | Draw, problem: str | None = None) -> Answer:
     if isinstance(job, Draw):
         return Answer(job.asker, without_pictures(job))
+    if isinstance(job, Preview):
+        reply = Previewed(kind="previewed", reply_to=job.id, problem=problem)
+        return Answer(job.asker, reply)
     return Answer(job.asker, Measured(kind="measured", reply_to=job.measure.id))
 
 
@@ -280,11 +296,13 @@ def pack(
     sketches: Sequence[mt.SketchShape] = (),
     planes: Sequence[mt.PlaneShape] = (),
     notes: Sequence[mt.NotePlace] = (),
+    reply_to: int | None = None,
 ) -> bytes:
     """The binary `Shapes` message. The schema says how it is laid out."""
     shapes = Shapes(
         kind="shapes",
         name=build.name,
+        reply_to=reply_to,
         revision=build.revision,
         parts=[drawing.part for drawing in drawings],
         sketches=list(sketches),
@@ -339,6 +357,9 @@ class _Desk:
                 return self._build(job)
             if isinstance(job, Draw):
                 return self._draw(job)
+            if isinstance(job, Preview):
+                built = self._build(job.build, job.id)
+                return Answer(job.asker, built.message)
             if job.build not in self._ready:
                 self._build(job.build)
             return self._measure(job)
@@ -371,7 +392,7 @@ class _Desk:
                 return drawings[id]
         return None
 
-    def _build(self, build: Build) -> Built:
+    def _build(self, build: Build, reply_to: int | None = None) -> Built:
         from everydaycad.drawing import draw, draw_plane, draw_sketch
         from everydaycad.rebuild import Outdated
         from everydaycad.spots import find_notes
@@ -412,7 +433,13 @@ class _Desk:
         if len(self._ready) > KEPT:
             del self._ready[next(iter(self._ready))]
         message = pack(
-            build, list(drawings.values()), problems, sketches, planes, notes
+            build,
+            list(drawings.values()),
+            problems,
+            sketches,
+            planes,
+            notes,
+            reply_to,
         )
         return Built(build.name, build.revision, message)
 

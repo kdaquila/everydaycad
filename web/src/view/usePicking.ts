@@ -2,6 +2,9 @@ import { type RefObject, useEffect } from "react";
 
 import { aimArea, clickArea } from "@/area/pickArea";
 import { isPickingAreas, useAreas } from "@/area/state";
+import { chooseShown as chooseTarget } from "@/extrude/mode";
+import { aimSketch, clickSketch } from "@/extrude/pickSketch";
+import { useExtrude } from "@/extrude/state";
 import { shownParts } from "@/model/open";
 import { chooseShown, isPickingAgain } from "@/model/pickAgain";
 import { hover, select } from "@/model/selection";
@@ -27,7 +30,11 @@ function spotAt(element: HTMLElement, mouse: { x: number; y: number }) {
 }
 
 function pickAt(element: HTMLElement, mouse: { x: number; y: number }) {
-  if (!isPickingAgain()) return spotAt(element, mouse)?.thing ?? null;
+  return isPickingAgain() ? faceAt(element, mouse) : (spotAt(element, mouse)?.thing ?? null);
+}
+
+/** The face at a place, also where an edge or a corner is near. */
+function faceAt(element: HTMLElement, mouse: { x: number; y: number }) {
   const { x, y } = pixelIn(element, mouse);
   return pickFace(
     shownParts().map(({ solid }) => solid),
@@ -37,8 +44,17 @@ function pickAt(element: HTMLElement, mouse: { x: number; y: number }) {
   );
 }
 
+/* The face that an extrude goes up to. */
+const aimTarget = (element: HTMLElement, mouse: { x: number; y: number } | undefined) =>
+  hover(mouse ? faceAt(element, mouse) : null);
+const clickTarget = (element: HTMLElement, mouse: { x: number; y: number }) =>
+  chooseTarget(faceAt(element, mouse));
+
 /** What has the mouse instead of the selection, for tools that pick more than parts. */
 function takerOf() {
+  const { draft } = useExtrude.getState();
+  if (draft?.isPickingFace) return { aim: aimTarget, click: clickTarget };
+  if (draft && !draft.sketch) return { aim: aimSketch, click: clickSketch };
   if (isPickingAreas()) return { aim: aimArea, click: clickArea };
   return isPlacing() ? { aim: aimBase, click: clickBase } : undefined;
 }
@@ -137,8 +153,12 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     const stopAreas = useAreas.subscribe((now, before) => {
       if (now.picking !== before.picking) look();
     });
+    const stopExtrude = useExtrude.subscribe((now, before) => {
+      if (now.draft?.isPickingFace !== before.draft?.isPickingFace) look();
+    });
     return () => {
       listeners.abort();
+      stopExtrude();
       stopAreas();
       stopPlane();
       stopView();

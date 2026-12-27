@@ -10,6 +10,7 @@
         { "$ref": "#/$defs/Open" },
         { "$ref": "#/$defs/Save" },
         { "$ref": "#/$defs/Measure" },
+        { "$ref": "#/$defs/Preview" },
         { "$ref": "#/$defs/ListVersions" },
         { "$ref": "#/$defs/GetVersion" },
         { "$ref": "#/$defs/NameVersion" },
@@ -35,6 +36,7 @@
         { "$ref": "#/$defs/Removed" },
         { "$ref": "#/$defs/Measured" },
         { "$ref": "#/$defs/Shapes" },
+        { "$ref": "#/$defs/Previewed" },
         { "$ref": "#/$defs/Renamed" },
         { "$ref": "#/$defs/Versions" },
         { "$ref": "#/$defs/VersionContents" },
@@ -407,6 +409,32 @@
         }
       }
     },
+    "Preview": {
+      "type": "object",
+      "description": "Build a version of the open file that isn't saved, to look at it first. The reply is shapes with reply_to, or previewed when there are none. It may come after replies to later messages. Only the newest one of a page counts, and only until it saves or opens something.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "name", "file"],
+      "properties": {
+        "kind": { "const": "preview" },
+        "id": { "type": "integer" },
+        "name": { "$ref": "#/$defs/FileName" },
+        "file": { "$ref": "#/$defs/Content" }
+      }
+    },
+    "Previewed": {
+      "type": "object",
+      "description": "There are no shapes to show.",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to"],
+      "properties": {
+        "kind": { "const": "previewed" },
+        "reply_to": { "type": "integer" },
+        "problem": {
+          "type": "string",
+          "description": "What went wrong. Left out when it was no longer needed."
+        }
+      }
+    },
     "Shapes": {
       "type": "object",
       "description": "The solids of the open file, sent each time they have been rebuilt. This is a binary message. It starts with the length of this JSON, as 4 bytes, and the JSON itself, filled up with spaces so that the numbers after it start at a multiple of 4. The numbers follow part by part: the points and then the normals of its faces (3 floats each), the triangles (3 whole numbers each, counting points from 0 in each part), and the points along its edges (3 floats each). Every number takes 4 bytes, the lowest byte first.",
@@ -415,6 +443,10 @@
       "properties": {
         "kind": { "const": "shapes" },
         "name": { "$ref": "#/$defs/FileName" },
+        "reply_to": {
+          "type": "integer",
+          "description": "The preview that these are for. Then the revision is empty. Left out for what is saved."
+        },
         "revision": { "$ref": "#/$defs/Revision" },
         "parts": { "type": "array", "items": { "$ref": "#/$defs/PartShape" } },
         "sketches": {

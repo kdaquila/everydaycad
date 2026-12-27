@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { useAreas } from "@/area/state";
+import { useExtrude } from "@/extrude/state";
 import { useSelection } from "@/model/selection";
 import { isChanged } from "@/plane/mode";
 import { usePlane } from "@/plane/state";
@@ -37,12 +38,15 @@ function Message() {
   const engine = useServer((state) => state.engine);
   const picking = usePlane(({ draft }) => (draft && !draft.base ? draft : undefined));
   const isPickingAreas = useAreas((state) => state.picking !== undefined);
+  const extruding = useExtrude((state) => state.draft);
   const isSketching = useSketch((state) => state.isPicking || state.open !== undefined);
 
   if (hovered) return <ThingName thing={hovered} />;
   if (said) return <span>{said}</span>;
   if (picking)
     return `Click what the plane is measured from. ${isChanged(picking) ? "✗" : "Esc"} cancels.`;
+  if (extruding?.isPickingFace) return "Click the face that it goes up to.";
+  if (extruding && !extruding.sketch) return "Click an area of the sketch to push.";
   if (isPickingAreas) return "Click an area to take it, or to leave it out again.";
   if (isSketching) return <SketchHint />;
   if (engine === "failed") return "The CAD engine didn't start, so parts can't be shown.";
