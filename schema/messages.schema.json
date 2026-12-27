@@ -1203,6 +1203,10 @@
         },
         "picks": {
           "$ref": "#/$defs/AreaPicks"
+        },
+        "keep_start": {
+          "type": "boolean",
+          "description": "Whether the part at the start of a line keeps the id if two are left, as a plane is measured from there."
         }
       }
     },

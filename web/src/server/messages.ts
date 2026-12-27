@@ -321,6 +321,10 @@ export interface Trim {
   at: Spot;
   new_ids: NewItemIds;
   picks?: AreaPicks;
+  /**
+   * Whether the part at the start of a line keeps the id if two are left, as a plane is measured from there.
+   */
+  keep_start?: boolean;
 }
 /**
  * Ids that nothing in the file has or mentions, for what a trim adds. Not all of them are always used.

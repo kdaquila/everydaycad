@@ -710,6 +710,10 @@ class Trim(BaseModel):
     """
     new_ids: NewItemIds
     picks: AreaPicks | None = None
+    keep_start: bool | None = None
+    """
+    Whether the part at the start of a line keeps the id if two are left, as a plane is measured from there.
+    """
 
 
 class TrimCut(BaseModel):

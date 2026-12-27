@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, expect, test, vi } from "vite-plus/test
 import type { EcadFile, Extrude, Sketch } from "@/format";
 import { useServer } from "@/server/store";
 import { stopEngine, useEngine, settled } from "@/sketch/engineForTest";
+import { changeIds } from "@/state/edits";
 import { canUndo, currentDocument, openFile, undo } from "@/state/file";
 import { useWindow } from "@/state/window";
 
@@ -79,8 +80,8 @@ test("Delete right after the clicks waits for the engine, and takes only the pie
   await openInPage(crossed);
   await click([30, 0]);
   const { askSketch } = useServer.getState();
-  let answer = () => {};
-  const held = new Promise<void>((done) => (answer = done));
+  const waiting: (() => void)[] = [];
+  const held = new Promise<void>((done) => waiting.push(done));
   useServer.setState({
     askSketch: async (kind, question) => {
       if (kind === "trim") await held;
@@ -90,7 +91,7 @@ test("Delete right after the clicks waits for the engine, and takes only the pie
   await click([30, 0]);
   await user.keyboard("{Delete}");
   expect(sketchNow()).toEqual(crossed);
-  answer();
+  for (const answer of waiting) answer();
   await act(settled);
   useServer.setState({ askSketch });
   expect(sketchNow().shapes.map(({ id }) => id)).toEqual(["l1", "l4", "l2", "l3"]);
@@ -165,15 +166,75 @@ test("the piece is asked for again when the sketch changes", async () => {
   await openInPage(crossed);
   await click([50, 0]);
   await click([50, 0]);
-  const file = openFile()!;
-  const moved: EcadFile = structuredClone(file);
-  const sketch = moved.documents[0]!.steps[0] as Sketch;
-  for (const point of sketch.points) if (["p5", "p6"].includes(point.id)) point.at[0] = 45;
-  act(() => useServer.setState({ file: moved }));
-  await act(settled);
+  await change((sketch) => {
+    for (const point of sketch.points) if (["p5", "p6"].includes(point.id)) point.at[0] = 45;
+  });
   expect(pieceNow()?.cut?.piece[0]).toEqual([45, 0]);
   await user.keyboard("{Delete}");
   expect(sketchNow().points.at(-1)?.at).toEqual([45, 0]);
+});
+
+/** What the extrude takes. */
+const areas = () =>
+  currentDocument()!.steps.flatMap((step) => (step.kind === "extrude" ? [step.areas] : []))[0];
+
+/** Someone else changes the sketch. */
+async function change(edit: (sketch: Sketch) => void) {
+  const file: EcadFile = structuredClone(openFile()!);
+  const sketch = file.documents[0]!.steps.find((step) => step.kind === "sketch")!;
+  edit(sketch);
+  act(() => useServer.setState({ file }));
+  await act(settled);
+}
+
+test("a piece that nothing cuts out any more never leaves the whole line to delete", async () => {
+  await openInPage(crossed);
+  await click([50, 0]);
+  await click([50, 0]);
+  expect(pieceNow()?.cut).toBeDefined();
+  await change((sketch) => {
+    sketch.shapes = sketch.shapes.filter(({ id }) => id === "l1");
+  });
+  expect(pieceNow()).toBeUndefined();
+  expect(selected()).toEqual([]);
+  await user.keyboard("{Delete}");
+  expect(shapeOf("l1")).toBeDefined();
+});
+
+test("the piece stays picked when its line gets another id", async () => {
+  await openInPage(crossed);
+  await click([50, 0]);
+  await click([50, 0]);
+  const [document] = openFile()!.documents;
+  const where = ["documents", document!.id, "steps", crossed.id, "shapes", "l1"];
+  const newIds = [{ where, id: "l9" }];
+  act(() => useServer.setState({ file: changeIds(openFile()!, newIds), newIds }));
+  await act(settled);
+  expect(selected()).toEqual(["l9"]);
+  expect(pieceNow()?.id).toBe("l9");
+  await user.keyboard("{Delete}");
+  expect(shapeOf("l9")).toMatchObject({ start: "p1", end: "p7" });
+});
+
+test("says which planes move along", async () => {
+  await openInPage(crossed);
+  const file = structuredClone(openFile()!);
+  file.documents[0]!.steps.unshift({
+    id: "lean",
+    name: "Lean",
+    kind: "plane",
+    place: { kind: "lean", on: `${crossed.id}/l1` },
+  });
+  act(() => useServer.setState({ file }));
+  await act(settled);
+  await click([10, 0]);
+  await click([10, 0]);
+  expect(screen.getByText(/and moves Lean, which is measured/)).toBeTruthy();
+  await click([50, 0]);
+  expect(screen.queryByText(/and moves Lean/)).toBeNull();
+  await click([10, 0]);
+  await user.keyboard("{Delete}");
+  expect(said()).toContain("Lean moved along.");
 });
 
 test("dragging a selected line still moves it", async () => {
@@ -189,8 +250,14 @@ test("an extrude keeps the area it had, in the same step to undo", async () => {
   // Two upright lines across a box, with the areas at both ends taken.
   const box = sketchForTest(
     {
-      ...{ p1: [0, 0], p2: [60, 0], p3: [60, 40], p4: [0, 40] },
-      ...{ p5: [20, -10], p6: [20, 50], p7: [40, -10], p8: [40, 50] },
+      p1: [0, 0],
+      p2: [60, 0],
+      p3: [60, 40],
+      p4: [0, 40],
+      p5: [20, -10],
+      p6: [20, 50],
+      p7: [40, -10],
+      p8: [40, 50],
     },
     [
       line("l1", "p1", "p2"),
@@ -218,13 +285,15 @@ test("an extrude keeps the area it had, in the same step to undo", async () => {
   file.documents[0]!.steps.reverse();
   act(() => useServer.setState({ file }));
   await act(settled);
-  const areas = () =>
-    currentDocument()!.steps.flatMap((step) => (step.kind === "extrude" ? [step.areas] : []))[0];
 
   await click([30, 0]);
   await click([30, 0]);
   await user.keyboard("{Delete}");
-  expect(sketchNow().shapes.map(({ id }) => id).slice(0, 2)).toEqual(["l1", "l7"]);
+  expect(
+    sketchNow()
+      .shapes.map(({ id }) => id)
+      .slice(0, 2),
+  ).toEqual(["l1", "l7"]);
   expect(areas()?.map(({ around }) => around.toSorted())).toEqual([
     ["l1", "l3", "l4", "l5"],
     ["-l6", "l2", "l3", "l7"],

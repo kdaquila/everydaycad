@@ -43,6 +43,7 @@ from everydaycad.relations import Place, SketchError, Spot
 
 SAME = 2 * TOUCH  # mm. As near as this is the same place, as for areas.
 MOVED = 1e-5  # mm. Less than this isn't worth writing down.
+JUMPED = 1e-3  # mm. More than rounding and solving again can make.
 
 type Picks = Mapping[str, Sequence[Sequence[str]]]
 """The areas that each step takes, by the id of the step."""
@@ -70,6 +71,9 @@ class Trimmed:
     ends: dict[str, str | None]
     """The new end points, and what each is held to. None for one that was cut against a
     curve, as nothing can be held to a curve yet."""
+    loose: list[str]
+    """The ones of those that nothing keeps in place. A loop that was cut off leaves an
+    end that isn't held but isn't loose, as both halves share it."""
     constraints: list[str]
     """The ones that hold those ends."""
     picks: dict[str, list[list[str]]]
@@ -98,11 +102,16 @@ def trim(
     at: Spot,
     new_ids: NewIds,
     picks: Picks | None = None,
+    keep_start: bool = False,
 ) -> Trimmed | None:
     """The sketch without the piece of a shape that is nearest to `at`.
 
+    If two parts are left, `keep_start` gives the id to the one at the start of the
+    shape, as a plane is measured from there.
+
     None if nothing crosses the shape, as it is all one piece then. Raises `SketchError`
-    if the sketch can't be solved, or if `at` is right where two pieces meet.
+    if the sketch can't be solved, if `at` is right where two pieces meet, or if a
+    picked area would quietly turn into another one.
     """
     shape = next((it for it in sketch.shapes if it.id == id), None)
     if shape is None:
@@ -123,9 +132,27 @@ def trim(
         before = before or replace(cuts[-1], t=cuts[-1].t - 1)
         after = after or replace(cuts[0], t=cuts[0].t + 1)
     work = _Trimmer(sketch, solved, shape, flat, before, after, new_ids, picks or {})
-    result = work.trim()
-    look_at(result.sketch, variables, outside)  # Never hand over what can't be solved.
+    result = work.trim(keep_start)
+    # Never hand over what can't be solved, or what jumps when it is.
+    there = look_at(result.sketch, variables, outside).start
+    if _has_jumped(solved, there):
+        raise SketchError(
+            f"Without that piece of {id}, the constraints would move the rest. Take "
+            "out the constraints on it first."
+        )
     return result
+
+
+def _has_jumped(before: Place, after: Place) -> bool:
+    return any(
+        abs(complex(*at) - complex(*before.points[id])) > JUMPED
+        for id, at in after.points.items()
+        if id in before.points
+    ) or any(
+        abs(radius - before.radii[id]) > JUMPED
+        for id, radius in after.radii.items()
+        if id in before.radii
+    )
 
 
 def _find_cuts(sketch: Sketch, flats: Mapping[str, Flat], id: str) -> list[_Cut]:
@@ -186,9 +213,9 @@ class _Trimmer:
     new_ids: NewIds
     picks: Picks
 
-    def trim(self) -> Trimmed:
+    def trim(self, keep_start: bool) -> Trimmed:
         result = self._cut([self.shape.id, self.new_ids.shape])
-        if len(result.shapes) == 2 and result.picks:
+        if len(result.shapes) == 2 and result.picks and not keep_start:
             first, second = result.shapes
             used = {
                 name.removeprefix("-")
@@ -204,7 +231,7 @@ class _Trimmer:
 
     def _cut(self, ids: list[str]) -> Trimmed:
         old, own = self.old, self.shape
-        points, held = self._make_ends()
+        points, held, loose = self._make_ends()
         after = points[-1].id if self.after else None
         before = points[0].id if self.before else None
         left = self._what_is_left(ids, before, after)
@@ -268,19 +295,23 @@ class _Trimmer:
             self.after.t if self.after else 1,
             [shape.id for shape in left],
             held,
+            loose,
             [rule.id for rule in added],
             self._follow(sketch, points),
         )
 
     # The shapes
 
-    def _make_ends(self) -> tuple[list[Point], dict[str, str | None]]:
-        """The points where what is left ends now, and what each is held to."""
+    def _make_ends(self) -> tuple[list[Point], dict[str, str | None], list[str]]:
+        """The points where what is left ends now, what each is held to, and which are
+        loose."""
         cuts = [cut for cut in (self.before, self.after) if cut]
-        if len(cuts) == 2 and abs(cuts[0].place - cuts[1].place) <= SAME:
+        is_loop = len(cuts) == 2 and abs(cuts[0].place - cuts[1].place) <= SAME
+        if is_loop:
             cuts.pop()  # A loop was cut off, so what is left stays joined there.
         points: list[Point] = []
         held: dict[str, str | None] = {}
+        loose: list[str] = []
         is_curve = isinstance(self.shape, Curve)
         for id, cut in zip(self.new_ids.points, cuts, strict=False):
             at = _spot(cut.place)
@@ -288,7 +319,9 @@ class _Trimmer:
                 Point(id=id, at=at, type="free") if is_curve else Point(id=id, at=at)
             )
             held[id] = self._holder(cut)
-        return points, held
+            if not held[id] and (cut.others or not is_loop):
+                loose.append(id)
+        return points, held, loose
 
     def _holder(self, cut: _Cut) -> str | None:
         """What an end can be held to: a point that is there, or else the line itself.
@@ -431,12 +464,8 @@ class _Trimmer:
             # Two parts are only level together if their far ends are.
             return self._about_far_ends(rule) if is_split else rule
         if isinstance(rule, SymmetryConstraint):
-            if own.id not in rule.items:
-                return rule
-            others = {id for id in rule.items if id != own.id}
-            arcs = {it.id for it in self.old.shapes if isinstance(it, Arc)}
-            # A mirrored line or arc ends where the other one does.
-            return None if isinstance(own, Line) or others & arcs else rule
+            # Something mirrored ends where the other one does.
+            return None if own.id in rule.items else rule
         match rule.kind:
             case "midpoint":
                 return None
@@ -497,7 +526,8 @@ def _names_after(
     """What these areas are called now, or None if that is no different.
 
     Areas that became one are followed if all of them were picked. If only some were,
-    nobody can say what was meant. Those keep their old name, which fits nothing now.
+    nobody can say what was meant. Those keep their old name, so the step is flagged.
+    Raises `SketchError` if that name fits another area now, as nobody would notice.
     """
     into: dict[int, list[int]] = {}
     for index, name in enumerate(names):
@@ -508,10 +538,12 @@ def _names_after(
         except AreaLost:
             continue
     called: list[list[str] | None] = [[*name] for name in names]
+    followed: set[int] = set()
     for area, those in into.items():
         parts = {before.find(names[index]) for index in those}
         if not after.is_made_of(area, [before.areas[part].size for part in parts]):
             continue
+        followed |= {*those}
         name = after.areas[area].around
         try:
             is_same = len(those) == 1 and after.find(names[those[0]]) == area
@@ -522,8 +554,24 @@ def _names_after(
         called[those[0]] = [*name]
         for index in those[1:]:
             called[index] = None
+    for index, name in enumerate(names):
+        if index in followed or not _is_another(before, after, name):
+            continue
+        raise SketchError(
+            f"Without that piece, a solid would be built on a bigger area by the same "
+            f"name ({', '.join(name)}). Take that area out of the solid first."
+        )
     left = [name for name in called if name is not None]
     return None if left == [[*name] for name in names] else left
+
+
+def _is_another(before: SketchAreas, after: SketchAreas, name: Sequence[str]) -> bool:
+    """Whether this name fits something else after the change."""
+    try:
+        size = before.areas[before.find(name)].size
+        return not after.is_made_of(after.find(name), [size])
+    except AreaLost:
+        return False
 
 
 def as_areas(names: Sequence[Sequence[str]]) -> list[Area]:

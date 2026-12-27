@@ -11,7 +11,7 @@ import { itemIds } from "@/state/edits";
 import { currentDocument, openFile, putTrimmed } from "@/state/file";
 import { say } from "@/state/window";
 
-import { selectItems, useEditing } from "./editing";
+import { aheadOfSelection, selectItems, useEditing } from "./editing";
 import { deleteItems, goingIn, lostWords, NAMES } from "./Menus";
 
 /*
@@ -27,11 +27,14 @@ export interface Piece {
   /** What the engine said, and the file that was about. After a change, this is asked again. */
   cut?: TrimCut;
   file?: EcadFile;
+  /** The names of planes that move along, as they are measured from where the line starts. */
+  moves?: string[];
 }
 
 export const usePiece = create<{ piece?: Piece }>(() => ({}));
 const now = () => usePiece.getState().piece;
-const isOf = (piece: Piece) => now()?.id === piece.id && now()?.at === piece.at;
+/** Every click has its own `at`, while the line can get another id. */
+const isOf = (piece: Piece) => now()?.at === piece.at;
 
 /** What came of a question. With "whole", nothing crosses the line. */
 type Outcome = "piece" | "whole" | "nothing";
@@ -44,6 +47,12 @@ export function dropPiece() {
   usePiece.setState({ piece: undefined });
   useEditing.setState({ doomed: [] });
   return true;
+}
+
+/** Without a piece to show any more. The next Delete mustn't take the whole line instead. */
+function losePiece(piece: Piece) {
+  dropPiece();
+  if (piece.cut) selectItems([]);
 }
 
 /** Picks the piece of this shape that was clicked. The shape is the one thing that is selected. */
@@ -66,12 +75,23 @@ const picksOf = (sketch: Sketch): AreaPicks =>
     ) ?? [],
   );
 
+const planesOn = (sketch: Sketch, id: string) =>
+  currentDocument()?.steps.filter(
+    (step) => step.kind === "plane" && step.place.on === `${sketch.id}/${id}`,
+  ) ?? [];
+
+const startOf = (sketch: Sketch, id: string) => {
+  const shape = shapeIn(sketch, id);
+  return shape?.kind === "line" ? shape.start : undefined;
+};
+
 /** Asks what the piece is, again and again if the file changes meanwhile. */
 async function ask(piece: Piece): Promise<Outcome> {
   const file = openFile();
   const sketch = openSketch();
   const shape = sketch && shapeIn(sketch, piece.id);
   if (!file || !shape) return "nothing";
+  const planes = planesOn(sketch, piece.id);
   const newId = itemIds(file, sketch);
   const reply = await useServer.getState().askSketch("trim", {
     ...aboutSketch(sketch),
@@ -83,20 +103,24 @@ async function ask(piece: Piece): Promise<Outcome> {
       constraints: [newId("c"), newId("c")],
     },
     picks: picksOf(sketch),
+    keep_start: planes.length > 0,
   });
-  if (!isOf(piece)) return "nothing";
-  if (openFile() !== file) return ask(piece);
+  const still = now();
+  if (!still || !isOf(piece)) return "nothing";
+  if (openFile() !== file) return ask(still);
   if (typeof reply === "string") {
-    dropPiece();
+    losePiece(piece);
     say(reply);
     return "nothing";
   }
   if (!reply.cut) {
-    dropPiece();
+    losePiece(piece);
     say(`Nothing crosses this ${NAMES[shape.kind]}, so it's all one piece.`);
     return "whole";
   }
-  usePiece.setState({ piece: { ...piece, cut: reply.cut, file } });
+  const hasMoved = startOf(sketch, piece.id) !== startOf(reply.cut.sketch, piece.id);
+  const moves = hasMoved ? planes.map(({ name }) => name) : [];
+  usePiece.setState({ piece: { ...piece, cut: reply.cut, file, moves } });
   useEditing.setState({ doomed: goingIn(sketch, reply.cut.sketch) });
   return "piece";
 }
@@ -108,6 +132,11 @@ const isSelected = (id: string) => {
 useEditing.subscribe((state, before) => {
   const piece = now();
   if (piece && state.selected !== before.selected && !isSelected(piece.id)) dropPiece();
+});
+
+aheadOfSelection.push((follow) => {
+  const piece = now();
+  if (piece) usePiece.setState({ piece: { ...piece, id: follow(piece.id) } });
 });
 
 /** The piece stays picked when something changes, but it may not be the same any more. */
@@ -147,7 +176,7 @@ async function finish(piece: Piece) {
     deleteItems([piece.id], false);
 }
 
-function put({ id, cut }: Piece) {
+function put({ id, cut, moves }: Piece) {
   const sketch = openSketch();
   const shape = sketch && shapeIn(sketch, id);
   if (!cut || !shape) return;
@@ -158,5 +187,6 @@ function put({ id, cut }: Piece) {
   const free = cut.not_held
     ? " Where it met the curve, the new end is loose, as nothing can be held to a curve yet."
     : "";
-  say(`Deleted ${what}. Ctrl+Z brings it back.${free}`);
+  const along = moves?.length ? ` ${moves.join(", ")} moved along.` : "";
+  say(`Deleted ${what}. Ctrl+Z brings it back.${along}${free}`);
 }

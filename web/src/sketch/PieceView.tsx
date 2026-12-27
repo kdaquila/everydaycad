@@ -21,8 +21,11 @@ export function usePieceHint() {
   const sketch = useOpenSketch();
   const selected = useEditing((state) => state.selected);
   const isPiece = usePiece(({ piece }) => piece?.cut !== undefined);
+  const moves = usePiece(({ piece }) => piece?.moves?.join(", "));
   const [id] = selected;
   if (selected.length !== 1 || !sketch?.shapes.some((shape) => shape.id === id)) return undefined;
+  if (isPiece && moves)
+    return `Delete takes out this piece, and moves ${moves}, which is measured from the start of the line. Esc goes back to the whole line.`;
   return isPiece
     ? "Delete takes out this piece. Esc goes back to the whole line."
     : "Click it again for just the piece between crossings. Delete takes out all of it.";

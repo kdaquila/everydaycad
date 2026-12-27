@@ -12,6 +12,7 @@ from everydaycad import flat, format
 from everydaycad import format_types as ft
 from everydaycad.api import Part, Sketch
 from everydaycad.motion import look_at
+from everydaycad.trim import NewIds, trim
 
 ENOUGH = 2e-5  # mm. Places in a file are rounded.
 
@@ -132,7 +133,12 @@ def test_a_loop_is_cut_off_and_the_rest_stays_joined():
     )
     curve = flat.read_shapes(sketch.data, place(sketch))["s1"]
     top = curve.at(0.5)
-    result = sketch.trim("s1", (top.real, top.imag))
+    ids = NewIds(("p8", "p9"), "s9", ("c8", "c9"))
+    spot = (top.real, top.imag)
+    found = trim(sketch.data, [], {}, "s1", spot, ids)
+    assert found
+    assert found.loose == []
+    result = sketch.trim("s1", spot)
     assert len(result.shapes) == 2
     assert len(result.ends) == 1
     first, second = (sketch.shape(id) for id in result.shapes)
@@ -261,6 +267,28 @@ def test_a_polygon_isnt_one_any_more():
     assert sketch.loose
 
 
+def test_a_mirrored_circle_can_be_cut_and_isnt_mirrored_any_more():
+    _, _, sketch = drawing()
+    sketch.path([(0, -30), (0, 30)], construction=True)
+    sketch.circle(20, at=(-30, 0))
+    sketch.circle(20, at=(30, 0))
+    rule = sketch.symmetric("o1", "o2", "l1")
+    sketch.path([(30, -20), (30, 20)])
+    result = sketch.trim("o2", (40, 0))
+    assert result.lost == [rule]
+
+
+def test_an_arc_that_mirrors_itself_stays_where_it_is():
+    _, _, sketch = drawing()
+    sketch.path([(0, -30), (0, 30)], construction=True)
+    sketch.arc((20, 0), (-20, 0), 20)
+    rule = sketch.symmetric("a1", "a1", "l1")
+    sketch.path([(10, 5), (10, 30)])
+    result = sketch.trim("a1", (19, 6))
+    assert rule in result.lost
+    assert ends(sketch, "a1") == [(10, sqrt(300)), (-20, 0)]
+
+
 def test_nothing_jumps_when_a_constraint_goes():
     _, _, sketch = drawing()
     sketch.path([(0, 0), (40, 0)])
@@ -355,6 +383,53 @@ def test_an_area_that_grew_is_flagged_and_never_guessed():
     [problem] = model.problems
     assert problem.where.endswith("/areas")
     assert "Pick again" in problem.message
+
+
+def test_a_bigger_area_by_the_same_name_is_refused():
+    _, part, sketch = drawing()
+    sketch.circle(50, at=(30.25, 56.02))
+    bent = ecad.PathPoint
+    sketch.path(
+        [
+            bent(44.46, 18.84, "free", ahead=(50, 58)),
+            bent(63.64, 23.83, "free", behind=(-39, 44)),
+        ]
+    )
+    sketch.path(
+        [
+            bent(50.86, 42.2, "free", ahead=(-18, -44)),
+            bent(64.09, 77.44, "free", behind=(-41, -46)),
+        ]
+    )
+    [area] = [it for it in sketch.areas if it.around == ["o1", "-s1", "o1", "-s2"]]
+    part.extrude(sketch, 1, areas=[area])
+    before = sketch.data.model_copy(deep=True)
+    with pytest.raises(ecad.SketchError, match="bigger area by the same name"):
+        sketch.trim("o1", (49.57, 40.154))
+    assert sketch.data == before
+
+
+def test_a_plane_only_moves_if_the_start_of_its_line_goes():
+    model, part, sketch = drawing()
+    sketch.path([(0, 0), (100, 0), (100, 20), (0, 20)], closed=True)
+    sketch.path([(20, -10), (20, 30)])
+    sketch.path([(40, -10), (40, 30)])
+    # Only the half at the end is built on, which would give that one the id.
+    part.extrude(sketch, 5, areas=[sketch.area_at((70, 10))])
+    plane = part.add_plane("Lean", on=sketch.line("l1"), toward_x=0)
+    result = sketch.trim("l1", (30, 0))
+    assert result.shapes[0] == "l1"
+    assert result.moved == []
+    assert plane.origin == near((0, 0, 0))
+    assert model.problems == []
+
+    _, part, sketch = drawing()
+    sketch.path([(0, 0), (100, 0)])
+    sketch.path([(20, -10), (20, 30)])
+    plane = part.add_plane("Lean", on=sketch.line("l1"), toward_x=0)
+    result = sketch.trim("l1", (5, 0))
+    assert result.moved == [plane.id]
+    assert plane.origin == near((20, 0, 0))
 
 
 def test_a_rounded_corner_keeps_its_name():

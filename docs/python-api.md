@@ -132,9 +132,9 @@ The same as data: `both.files`, `both.started_from`, `both.ours`, `both.theirs`,
   - The id of a corner that is already there works as a point too, such as `leaf.points[0]`.
 - `trim("l1", at=(38, 0))` deletes the piece of a line, arc, circle or curve that is nearest to `at`, between the places where something crosses or touches it. It's what a second click and Delete do in the app.
   - Each new end stays on what it was cut against, and nothing else moves. An end that was cut against a curve is left loose, as nothing can be held to a curve yet.
-  - What is left keeps its id, and a circle becomes an arc. A piece out of the middle leaves two, and the second one gets a new id. If solids are only built on that one, it keeps the id instead.
-  - It gives back what is left in `shapes`, the new `ends`, the `constraints` that hold them, and `lost`: the constraints and dimensions that aren't true any more, such as the length.
-  - Areas that extrudes take are followed. If one grew because its edge is gone, the step is a problem at `areas`, unless all that it is made of was taken before.
+  - What is left keeps its id, and a circle becomes an arc. A piece out of the middle leaves two, and the second one gets a new id. If solids are only built on that one, it keeps the id instead, unless a plane is measured from the line.
+  - It gives back what is left in `shapes`, the new `ends`, the `constraints` that hold them, and `lost`: the constraints and dimensions that aren't true any more, such as the length. A plane that is measured from the line counts from its start. If that goes, the plane moves to the new start with all that is on it, and is listed in `moved`.
+  - Areas that extrudes take are followed. If one grew because its edge is gone, the step is a problem at `areas`, unless all that it is made of was taken before. In the rare case that a bigger area would have the same name, `trim` raises `SketchError` and changes nothing.
 - The first `extrude` makes the part. Later ones add to it, so a pin on a plate is a circle on `plate.top`, extruded. They have to touch the part.
 - `model.add_sketch(name, on="XY")` starts a sketch that isn't in a part yet, for someone to go on with in the app. `on` is "XY", "XZ", "YZ" or a face. To build something from it yourself, use `part.add_sketch` instead.
 - `extrude(sketch, 5, back=5)` goes both ways from the sketch, here 5 mm each way. `cut` takes `back` too.

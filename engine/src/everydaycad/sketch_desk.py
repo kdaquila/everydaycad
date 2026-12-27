@@ -117,7 +117,14 @@ def _trim(message: mt.Trim) -> mt.Trimmed:
     ids = NewIds((start, end), new.shape, (first, second))
     x, y = message.at
     found = trim(
-        sketch, variables, outside, message.item, (x, y), ids, message.picks or {}
+        sketch,
+        variables,
+        outside,
+        message.item,
+        (x, y),
+        ids,
+        message.picks,
+        bool(message.keep_start),
     )
     if not found:
         return mt.Trimmed(kind="trimmed", reply_to=message.id)
@@ -125,7 +132,7 @@ def _trim(message: mt.Trim) -> mt.Trimmed:
         piece=[(place.real, place.imag) for place in found.points()],
         sketch=found.sketch.model_dump(exclude_defaults=True, mode="json"),
         picks=found.picks,
-        not_held=sum(target is None for target in found.ends.values()),
+        not_held=len(found.loose),
     )
     return mt.Trimmed(kind="trimmed", reply_to=message.id, cut=cut)
 
