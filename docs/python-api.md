@@ -425,7 +425,7 @@ print(lever.face("peg/top").center)  # (70.0, 10.0, 22.0)
 | `add_point(name, ...)` | `at`: a point that is there already, or three sizes, `(x, y, z)` |
 | | `on=face, at=(x, y), offset=3`: that far along something flat, and out of it |
 | | `where=(a, b)`: where something straight goes through something else |
-| `add_ucs(name, at, ...)` | `at` is as for a point. `z` and `x` say what those go by: anything straight, or anything flat, which counts as the way it faces. Then `reverse=True` turns it over, `turn` turns it around z, and `offset=(x, y, z)` moves it along its own directions |
+| `add_ucs(name, at, ...)` | `at`: a point that is there already. `z` and `x` say what those go by: anything straight, or anything flat, which counts as the way it faces. Then `reverse=True` turns it over, `turn` turns it around z, and `offset=(x, y, z)` moves it along its own directions |
 
 - **Something flat** is "XY", "XZ", "YZ", a flat face, a plane or a UCS. **Something straight** is "X", "Y", "Z", an edge, a round face, a line of a sketch such as `sketch.line("l1")`, an axis, or a UCS, which goes by its z.
 - **A point that is there already** is a corner, a straight edge (its middle), a round edge or a face (its center), "origin", a point of a sketch such as `sketch.point_name("p1")`, or a point, plane or UCS that was added.

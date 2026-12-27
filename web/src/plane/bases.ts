@@ -235,7 +235,8 @@ export function spotOf({ on, at }: Base): Vector3 | undefined {
 
 /** What a direction goes by: something flat, or else something straight. */
 export const directionAt = (base: Base) =>
-  base.as === "flat" ? frameOf(base) : straightAt(base.on);
+  // The file doesn't say which it is, and a round face looks like a flat one there.
+  (base.as === "flat" ? frameOf(base) : undefined) ?? straightAt(base.on);
 
 /** Whether the view has it, so that a preview can be drawn. */
 export const isInView = (base: Base) =>

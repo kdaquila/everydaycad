@@ -980,11 +980,11 @@ class Part:
     ) -> "Ucs":
         """Add a coordinate system: a point with its own x, y and z.
 
-        `at` is as in `add_point`. `z` and `x` are what those two go by: anything
-        straight, or anything flat, which counts as the way it faces. Without them, z is
-        the document's Z, and x is as in a sketch on what z goes by. `reverse=True`
-        turns it over, `turn` is in degrees around z, and `offset` moves it along its
-        own x, y and z. Those happen in that order.
+        `at` is a point that is there already, as in `add_point`. `z` and `x` are what
+        those two go by: anything straight, or anything flat, which counts as the way it
+        faces. Without them, z is the document's Z, and x is as in a sketch on what z
+        goes by. `reverse=True` turns it over, `turn` is in degrees around z, and
+        `offset` moves it along its own x, y and z. Those happen in that order.
         """
         self._check_here()
         spot = _ucs(self._model, self._home, at, place)
@@ -1555,8 +1555,11 @@ def _name(home: ft.EcadDocument, thing: "Flat | Straight | Spotted") -> str:
     return thing.name
 
 
-def _ref(home: ft.EcadDocument, thing: Spotted) -> ft.PointRef:
+def _ref(home: ft.EcadDocument, thing: "Spotted | tuple[object, ...]") -> ft.PointRef:
     """The one point of something that is meant."""
+    if isinstance(thing, tuple):
+        message = f"This takes one point that is there already, not {thing}. For sizes,"
+        raise ValueError(f"{message} add a point with add_point first, and pass that.")
     on = _name(home, thing)
     kind = "point"
     if isinstance(thing, str):
@@ -1613,7 +1616,7 @@ def _refs(home: ft.EcadDocument, things: object, count: int) -> list[ft.PointRef
 def _one(
     home: ft.EcadDocument, thing: "Spotted | tuple[Spotted, ...] | None"
 ) -> ft.PointRef:
-    if thing is None or isinstance(thing, tuple):
+    if thing is None:
         raise ValueError("square_to also needs one point, in through.")
     return _ref(home, thing)
 

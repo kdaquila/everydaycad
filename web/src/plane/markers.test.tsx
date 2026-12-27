@@ -85,13 +85,27 @@ test("a UCS has a place, and its own z and x if they are picked", async () => {
   expect(places()).toEqual([["ucs", { at: { kind: "point", on: "origin" }, z: "Y", turn: 30 }]]);
 });
 
-test("Esc leaves nothing behind", async () => {
+const escape = () => act(() => void fireEvent.keyDown(document.body, { key: "Escape" }));
+
+test("Esc keeps what is ready, and closes a tool where nothing was picked", async () => {
   start("ucs");
-  await pick("Origin 0, 0");
-  act(() => void fireEvent.keyDown(document.body, { key: "Escape" }));
-  act(() => void fireEvent.keyDown(document.body, { key: "Escape" }));
+  escape();
   expect(usePlane.getState().draft).toBeUndefined();
   expect(places()).toEqual([]);
+
+  start("ucs");
+  await pick("Origin 0, 0");
+  escape();
+  expect(places()).toEqual([["ucs", { at: { kind: "point", on: "origin" } }]]);
+});
+
+test("Esc in the middle of picking says what is missing, or closes", async () => {
+  start("axis");
+  await pick("XY plane");
+  escape();
+  const { draft } = usePlane.getState();
+  expect(places()).toEqual([]);
+  expect(!draft || useWindow.getState().notice).toBeTruthy();
 });
 
 test("an axis that lost its edge can be picked again", async () => {

@@ -493,3 +493,11 @@ def test_they_survive_saving(model: ecad.Model, tmp_path: Path):
     assert again.axes["Hinge"].direction == (0, 0, -1)
     assert again.ucs["Frame"].origin == again.points["Tip"].at == (1, 2, 3)
     assert problems(again) == []
+
+
+def test_sizes_where_a_point_is_needed_say_what_to_do():
+    model = ecad.new("Sizes")
+    with pytest.raises(ValueError, match="add_point first"):
+        model.add_ucs("Frame", (1, 2, 3))  # pyrefly: ignore[bad-argument-type]
+    with pytest.raises(ValueError, match="add_point first"):
+        model.add_plane("Across", square_to="Z", through=(1, 2, 3))  # pyrefly: ignore[bad-argument-type]

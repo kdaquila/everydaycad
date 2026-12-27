@@ -273,7 +273,7 @@ export function PlaneView() {
         (pick, index) =>
           pick && (
             <Mark
-              key={`${pick.on} ${pick.at}`}
+              key={`${index} ${pick.on} ${pick.at}`}
               pick={{ ...pick, ...(draft.kind === "ucs" && index > 0 && directionOf(pick)) }}
               isPicked
             />

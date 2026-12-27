@@ -15,6 +15,8 @@ import { endsOf } from "./lean";
 export interface Line {
   at: Vector3;
   way: Vector3;
+  /** How far off the way can be, in radians, if it comes from the points of the view. */
+  slack?: number;
 }
 
 /** How far apart two directions may be, in radians, and count as one. */
@@ -44,30 +46,45 @@ export function upward(way: Vector3) {
   return new Vector3(x, y, z).multiplyScalar(first > 0 ? 1 : -1);
 }
 
+/** The points of the view are only this exact, so a short edge far away points less exactly. */
+const slackOf = (points: Vector3[], length: number) =>
+  (2 ** -22 * Math.max(...points.map((point) => Math.max(...point.toArray().map(Math.abs))))) /
+  length;
+
+/** How close to parallel two things can be before nothing sure can be said about them. */
+const limit = (...ways: (Plane | Line)[]) =>
+  Math.max(PARALLEL, ...ways.map((way) => (isPlane(way) ? 0 : (way.slack ?? 0))));
+
 /** Along a straight edge, or through the center of a round one. */
 export function edgeLine(edge: Solid["edges"][number]): Line | undefined {
   const ends = endsOf(edge);
   if (ends) {
     const [start, end] = ends;
-    return { at: start.clone().lerp(end, 0.5), way: upward(end.clone().sub(start)) };
+    const way = end.clone().sub(start);
+    const slack = slackOf([start, end], way.length());
+    return { at: start.clone().lerp(end, 0.5), way: upward(way), slack };
   }
   const { center, line } = edge;
   if (!center) return undefined;
-  const at = new Vector3(...center);
-  const spokes = Array.from({ length: line.length / 3 }, (_, index) =>
-    new Vector3().fromArray(line, index * 3).sub(at),
+  const points = Array.from({ length: line.length / 3 }, (_, index) =>
+    new Vector3().fromArray(line, index * 3),
   );
-  const [first] = spokes;
-  // The spoke that is most square to the first one gives the most exact answer.
-  const turned = spokes.map((spoke) => first!.clone().cross(spoke));
+  // Only from one of these to another. The center is more exact than they are, so a line from there
+  // to a level circle isn't quite level.
+  const [start] = points;
+  const chords = points.map((point) => point.clone().sub(start!));
+  const [longest] = chords.toSorted((a, b) => b.length() - a.length());
+  const turned = chords.map((chord) => longest!.clone().cross(chord));
   const [way] = turned.toSorted((a, b) => b.length() - a.length());
-  return way && way.length() > 0 ? { at, way: upward(way) } : undefined;
+  if (!way || way.length() === 0) return undefined;
+  const slack = slackOf(points, way.length() / longest!.length());
+  return { at: new Vector3(...center), way: upward(way), slack };
 }
 
 /** A direction, made square to another. Nothing if they are the same. */
-function laid(way: Vector3, out: Vector3) {
+function laid(way: Vector3, out: Vector3, least = PARALLEL) {
   const flat = way.clone().addScaledVector(out, -way.dot(out));
-  return flat.length() > PARALLEL ? flat.normalize() : undefined;
+  return flat.length() > least ? flat.normalize() : undefined;
 }
 
 /** Where two planes meet. */
@@ -132,15 +149,17 @@ const isPlane = (thing: Plane | Line): thing is Plane => "out" in thing;
 const wayOf = (thing: Plane | Line) => (isPlane(thing) ? thing.out : thing.way);
 
 /** Where a line goes through a plane, or another line. */
-export function crossing({ at, way }: Line, other: Plane | Line) {
+export function crossing(line: Line, other: Plane | Line) {
+  const { at, way } = line;
   if (isPlane(other)) {
     const slope = way.dot(other.out);
-    if (Math.abs(slope) < PARALLEL)
+    if (Math.abs(slope) < limit(line))
       throw new NoPlace("This runs along it, so it never goes through.");
     return at.clone().addScaledVector(way, other.at.clone().sub(at).dot(other.out) / slope);
   }
   const square = way.clone().cross(other.way);
-  if (square.length() < PARALLEL) throw new NoPlace("These two are parallel, so they never meet.");
+  if (square.length() < limit(line, other))
+    throw new NoPlace("These two are parallel, so they never meet.");
   const gap = other.at.clone().sub(at);
   const size = square.lengthSq();
   const here = at.clone().addScaledVector(way, gap.clone().cross(other.way).dot(square) / size);
@@ -166,7 +185,7 @@ export function coordinateSystem(
   const out = z ? wayOf(z).clone() : new Vector3(0, 0, 1);
   let along = z && isPlane(z) ? z.x.clone() : across(out);
   if (x) {
-    const flat = laid(wayOf(x), out);
+    const flat = laid(wayOf(x), out, limit(x, ...(z ? [z] : [])));
     if (!flat) throw new NoPlace("x goes the same way as z here. Pick something else for one.");
     along = flat;
   }
