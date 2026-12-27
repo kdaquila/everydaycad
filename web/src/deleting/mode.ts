@@ -1,0 +1,192 @@
+import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
+import type { EcadFile } from "@/format";
+import { compareBuilds, stepOf } from "@/model/effects";
+import { cancelPickAgain } from "@/model/pickAgain";
+import { hover, type Picked, select, useSelection } from "@/model/selection";
+import { isNoting } from "@/notes/state";
+import { isPlacing, whyNotBesidePlacing } from "@/plane/state";
+import { useServer } from "@/server/store";
+import { useBuilt } from "@/sketch/built";
+import { useSketch } from "@/sketch/state";
+import * as files from "@/state/file";
+import { carryOut, planRemoval } from "@/state/removing";
+import { hasDraft, say, useWindow } from "@/state/window";
+
+import { type Deletion, isDeleting, useDeleting, whyNotBesideDeleting } from "./state";
+import { inWords, listed } from "./words";
+
+/*
+ * Deleting steps and parts. If nothing else needs them they just go, as undo brings them back. If
+ * something does, a panel names all of it first, and it lights up. The engine tries it too, because
+ * some things only show then, such as an extrude that goes up to whatever comes next.
+ */
+
+const { getState: get, setState: set } = useDeleting;
+const NOTHING: ReadonlySet<string> = new Set();
+
+/** The steps and parts among these. */
+export const asked = (selected: Picked[]) => ({
+  steps: selected.flatMap(({ kind, name }) => (kind === "step" ? [name] : [])),
+  parts: selected.flatMap(({ kind, part }) => (kind === "part" ? [part] : [])),
+});
+
+export function whyNotDelete(things = useSelection.getState().selected) {
+  if (files.whyNoDocument()) return files.whyNoDocument();
+  if (isDeleting()) return "Press Enter or ✓ to delete, or Esc to keep everything.";
+  if (useSketch.getState().open) return "Finish the sketch first.";
+  if (isPlacing()) return whyNotBesidePlacing();
+  if (isExtruding()) return whyNotBesideExtrude();
+  if (isNoting()) return "Finish the note first.";
+  if (hasDraft()) return "Finish the new variable first.";
+  const { steps, parts } = asked(things);
+  return steps.length || parts.length ? undefined : "Select a step or part in the list first.";
+}
+
+/** How long to wait for the engine before showing the panel anyway, in milliseconds. */
+const PATIENCE = 400;
+let timer: ReturnType<typeof setTimeout> | undefined;
+
+/** Deletes these, or asks first if anything else has to do with them. */
+export function startDeleting(things = useSelection.getState().selected) {
+  const problem = whyNotDelete(things);
+  const document = files.currentDocument();
+  if (problem || !document) {
+    say(problem ?? "");
+    return;
+  }
+  cancelPickAgain();
+  useSketch.setState({ isPicking: false, aimed: undefined });
+  useWindow.setState({ draft: undefined });
+  hover(null);
+  const wanted = asked(things);
+  const removal = planRemoval(document, wanted);
+  const { dependents, joints, notes } = removal;
+  const isShown = Boolean(dependents.length || joints.length || notes.length);
+  put({ documentId: document.id, asked: wanted, removal, withDependents: true, isShown });
+  clearTimeout(timer);
+  timer = setTimeout(() => {
+    const { deletion } = get();
+    if (deletion && !deletion.isShown) set({ deletion: { ...deletion, isShown: true } });
+  }, PATIENCE);
+  void tryOut();
+}
+
+/** Shows what goes, and what is hurt by that. */
+function put(deletion: Deletion) {
+  const { removal, effects } = deletion;
+  const hurt = effects?.broken.flatMap((problem) => stepOf(problem) ?? []) ?? [];
+  set({ deletion, doomed: new Set([...removal.steps, ...removal.dependents, ...hurt]) });
+}
+
+const without = (file: EcadFile, { documentId, removal, withDependents }: Deletion) =>
+  carryOut(file, documentId, removal, withDependents);
+
+let asking: { file: EcadFile; withDependents: boolean } | undefined;
+
+/** Lets the engine build the file without it, once it has built the file as it is now. */
+async function tryOut() {
+  const { deletion } = get();
+  const file = files.openFile();
+  const { solids, connection, engine, showPreview } = useServer.getState();
+  if (!deletion || !file || deletion.effects || deletion.unknown) return;
+  if (connection !== "connected" || engine === "failed" || !solids) {
+    learn({ unknown: "The engine isn't ready, so it can't say what else this changes." });
+    return;
+  }
+  // Asked again when that is done.
+  if (useBuilt.getState().file !== file) return;
+  const { withDependents } = deletion;
+  if (asking?.file === file && asking.withDependents === withDependents) return;
+  const mine = { file, withDependents };
+  asking = mine;
+  const after = without(file, deletion);
+  const answer = await showPreview(after);
+  if (asking !== mine) return;
+  asking = undefined;
+  if (files.openFile() !== file) return;
+  if (answer === null || typeof answer === "string") {
+    learn({ unknown: "The engine couldn't try this, so more may change than is said here." });
+    return;
+  }
+  const document = after.documents.find(({ id }) => id === deletion.documentId);
+  if (!document) return;
+  const { steps, dependents } = deletion.removal;
+  const gone = new Set([...steps, ...(withDependents ? dependents : [])]);
+  const home = file.documents.find(({ id }) => id === deletion.documentId);
+  const changed = new Set(
+    home?.steps.flatMap(({ id, part }) => (part !== undefined && gone.has(id) ? [part] : [])),
+  );
+  learn({ effects: compareBuilds(solids, answer, document, changed) });
+}
+
+/** Without anything to tell, it is deleted right away. */
+function learn(found: Pick<Deletion, "effects" | "unknown">) {
+  const { deletion } = get();
+  if (!deletion) return;
+  const { moved = [], reshaped = [], broken = [] } = found.effects ?? {};
+  // Not knowing is something to tell too.
+  const isMore =
+    found.unknown !== undefined || moved.length > 0 || reshaped.length > 0 || broken.length > 0;
+  put({ ...deletion, ...found, isShown: deletion.isShown || isMore });
+  if (!deletion.isShown && !isMore) finishDeleting();
+}
+
+export function setWithDependents(withDependents: boolean) {
+  const { deletion } = get();
+  if (!deletion || deletion.withDependents === withDependents) return;
+  asking = undefined;
+  put({ ...deletion, withDependents, effects: undefined, unknown: undefined });
+  void tryOut();
+}
+
+export function cancelDeleting() {
+  if (!isDeleting()) return false;
+  clearTimeout(timer);
+  asking = undefined;
+  set({ deletion: undefined, doomed: NOTHING });
+  return true;
+}
+
+/** Enter or ✓. Says all that happened, also what was in the panel. */
+export function finishDeleting() {
+  const { deletion } = get();
+  const document = files.currentDocument();
+  cancelDeleting();
+  if (!deletion || document?.id !== deletion.documentId) return;
+  files.carryOut(deletion.removal, deletion.withDependents);
+  select(null);
+  say(inWords(deletion, document));
+}
+
+/** The file can change meanwhile, by an undo or by someone else. */
+function keepUp() {
+  const { deletion } = get();
+  if (!deletion) return;
+  const document = files.currentDocument();
+  const steps = deletion.asked.steps.filter((id) => document?.steps.some((it) => it.id === id));
+  const parts = deletion.asked.parts.filter((id) => document?.parts.some((it) => it.id === id));
+  if (document?.id !== deletion.documentId || !(steps.length || parts.length)) {
+    cancelDeleting();
+    return;
+  }
+  const wanted = { steps, parts };
+  asking = undefined;
+  put({
+    ...deletion,
+    asked: wanted,
+    removal: planRemoval(document, wanted),
+    effects: undefined,
+    unknown: undefined,
+    isShown: true, // It isn't what was asked for any more, so it doesn't go without a word.
+  });
+  void tryOut();
+}
+useServer.subscribe((now, was) => {
+  if (now.file !== was.file) keepUp();
+});
+files.useFile.subscribe((now, was) => {
+  if (now.currentId !== was.currentId) keepUp();
+});
+useBuilt.subscribe(() => void tryOut());
+
+export { isDeleting, listed, whyNotBesideDeleting };

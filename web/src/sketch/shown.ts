@@ -58,6 +58,12 @@ export function sayWhatLost(was: Sketch, document: EcadDocument | undefined): st
     .join(" ");
 }
 
+/** The same, about a change that isn't made yet. */
+export function whatLostBy(after: Sketch, was: Sketch, document: EcadDocument | undefined) {
+  const steps = document?.steps.map((step) => (step.id === was.id ? after : step)) ?? [];
+  return document ? sayWhatLost(was, { ...document, steps }) : "";
+}
+
 /** Whether a sketch that isn't open is in the view: nothing was made from it yet, or it is selected. */
 export const isShown = ({ id }: Sketch, document: EcadDocument, selected: Picked[]) =>
   selected.some(({ kind, name }) => kind === "step" && name === id) || !isUsed(id, document);

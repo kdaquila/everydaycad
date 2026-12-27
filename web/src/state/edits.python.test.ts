@@ -11,7 +11,9 @@ import { type Corner, Draft } from "../sketch/tools/shapes/draft";
 import * as shapes from "../sketch/tools/shapes/shapes";
 import { type From, type Landing, place } from "../sketch/tools/editing/penPath";
 import { turnAlong, withCopy, withFix } from "../sketch/moving/pieces";
+import * as reshape from "../sketch/tools/editing/reshape";
 import * as edits from "./edits";
+import { carryOut, planRemoval } from "./removing";
 
 const root = path.resolve(import.meta.dirname, "../../..");
 const example = path.join(root, "examples/two-plates.ecad.json");
@@ -168,6 +170,52 @@ const noted = edits.addNote(
     spot: { part: "base", kind: "corner", on: "base/l1 & base/l2 & base/top" },
   },
 );
+
+/** The example with the two notes, and a plane of the base that the arm uses. */
+const withLid = edits.addMarker(noted, "two-plates", {
+  kind: "plane",
+  name: "Lid",
+  part: "base",
+  place: { kind: "lean", on: "XY", offset: 9 },
+});
+const shared = edits.putOn(
+  {
+    ...withLid,
+    // It has to come before what uses it.
+    documents: withLid.documents.map((document) => ({
+      ...document,
+      steps: [...document.steps.slice(-1), ...document.steps.slice(0, -1)],
+    })),
+  },
+  "arm-hole-outline",
+  "lid/plane",
+);
+const sharedInPython = `model.file, _ = format.parse(${JSON.stringify(JSON.stringify(shared))})`;
+function removed(asked: { steps?: string[]; parts?: string[] }, withDependents: boolean) {
+  const [document] = shared.documents;
+  if (!document) throw new Error("The example has changed.");
+  return carryOut(shared, "two-plates", planRemoval(document, asked), withDependents);
+}
+
+/** The outline of the base, with an area picked beside its lines, and a change to those lines. */
+const picked = edits.changeExtrude(plates, "base", {
+  ...plateBase,
+  areas: edits.toAreas([["l1", "l2", "l3", "l4"]]),
+});
+const pickedInPython = 'model.extrudes["base"].pick_areas([["l1", "l2", "l3", "l4"]])\n';
+function reshaped(
+  edit: (sketch: Sketch, places: Map<string, [number, number]>) => Sketch | string,
+  follow: (sketch: Sketch) => (around: string[]) => string[],
+) {
+  let around: (names: string[]) => string[] = () => [];
+  const next = edits.changeSketch(picked, "base-outline", (sketch) => {
+    around = follow(sketch);
+    const after = edit(sketch, new Map(sketch.points.map(({ id, at }) => [id, [at[0], at[1]]])));
+    if (typeof after === "string") throw new Error(after);
+    return after;
+  });
+  return edits.followAreas(next, "base-outline", around);
+}
 
 /** Each change made here, and in Python. Without Python, the result only has to make sense. */
 const changes: Record<string, [EcadFile, python?: string]> = {
@@ -639,11 +687,66 @@ sketch.data.dimensions[:] = [ft.Dimension.model_validate(it) for it in json.load
 turn_along(sketch.data, ["l1", "l2", "l3", "l4"], math.radians(30))
 add_copy(sketch.data, ["l1", "l2", "l3", "l4"], (100, 0), sketch._new_id)`,
   ],
+  "a step without what needs it, which stays": [
+    removed({ steps: ["base-outline"] }, false),
+    `${sharedInPython}\nmodel.steps["base-outline"].remove("keep")`,
+  ],
+  "a step with all that needs it": [
+    removed({ steps: ["base-outline"] }, true),
+    `${sharedInPython}\nmodel.steps["base-outline"].remove("remove")`,
+  ],
+  "a part, but not its plane that another part uses": [
+    removed({ parts: ["base"] }, false),
+    `${sharedInPython}\nmodel.parts["base"].remove("keep")`,
+  ],
+  "a part with what needs it": [
+    removed({ parts: ["base"] }, true),
+    `${sharedInPython}\nmodel.parts["base"].remove("remove")`,
+  ],
+  "other names for a step and a part, and a group": [
+    edits.groupSteps(
+      edits.groupSteps(
+        edits.renamePart(edits.renameStep(plates, "base", "Slab"), "arm", "Lever"),
+        ["base-hole", "base-hole-outline", "base"],
+        "Pin hole",
+      ),
+      ["base"],
+      undefined,
+    ),
+    `
+model.steps["base"].rename("Slab")
+model.parts["arm"].rename("Lever")
+model.steps["base-hole"].group = model.steps["base-hole-outline"].group = "Pin hole"`,
+  ],
+  "a point on a line, beside an area that is picked": [
+    reshaped(
+      (sketch, places) => reshape.split(picked, sketch, places, "l2", 0.25)?.sketch ?? "No.",
+      () => (around) => reshape.aroundSplit(around, "l2", "l5"),
+    ),
+    `${pickedInPython}model.sketches["base-outline"].add_point("l2", (60, 10))`,
+  ],
+  "a gap that is closed, beside an area that is picked": [
+    reshaped(
+      (sketch, places) => reshape.dissolve(sketch, places, "p3"),
+      (sketch) => reshape.aroundJoined(sketch, "p3"),
+    ),
+    `${pickedInPython}model.sketches["base-outline"].close_gap("p3")`,
+  ],
+  "a line that is taken out": [
+    edits.changeSketch(plates, "base-outline", (sketch) => reshape.remove(sketch, ["l3"])),
+    'model.sketches["base-outline"].remove_items("l3")',
+  ],
   "a renamed variable": [edits.changeVariable(plates, length, { name: "long" })],
   "a copied document": [
     edits.duplicateDocument(edits.duplicateDocument(plates, "two-plates"), "two-plates"),
   ],
 };
+
+/** These leave something that has to be pointed at something else. */
+const TO_MEND = [
+  "a step without what needs it, which stays",
+  "a part, but not its plane that another part uses",
+];
 
 const script = `
 import json, sys
@@ -684,7 +787,8 @@ test("the page and the Python API make the same changes", () => {
   const { results, lists }: Output = JSON.parse(output);
 
   const wrong = Object.entries(results).filter(
-    ([, { page, python, problems }]) => problems.length > 0 || (python !== null && page !== python),
+    ([name, { page, python, problems }]) =>
+      problems.length > 0 !== TO_MEND.includes(name) || (python !== null && page !== python),
   );
   expect(Object.keys(results)).toEqual(Object.keys(changes));
   expect(wrong).toEqual([]);

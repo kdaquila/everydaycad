@@ -15,6 +15,8 @@ import type { Author } from "@/server/messages";
 import { type OpenClash, type OutsideNews, useServer } from "@/server/store";
 
 import * as edits from "./edits";
+import * as removing from "./removing";
+import type { Removal } from "./removing";
 import { whoMade } from "./who";
 
 /*
@@ -333,6 +335,32 @@ export const putOn = (sketch: string, on: string) =>
 /** Takes a piece out of a line, as one step to undo. The engine says what is left. */
 export const putTrimmed = (sketch: Sketch, picks: Record<string, string[][]>) =>
   change((file) => edits.putTrimmed(file, sketch, picks));
+
+/** Changes the lines of a sketch, and lets the extrudes that take some of its areas follow. */
+export const changeLines = (
+  id: string,
+  edit: (sketch: Sketch, file: EcadFile) => Sketch,
+  follow: (around: string[]) => string[],
+) =>
+  change((file) => {
+    const next = edits.changeSketch(file, id, (sketch) => edit(sketch, file));
+    return edits.followAreas(next, id, follow);
+  });
+
+// Steps and parts, for the list
+
+export const renameStep = (id: string, typed: string) =>
+  typed.trim() && change((file) => edits.renameStep(file, id, typed.trim()));
+
+export const renamePart = (id: string, typed: string) =>
+  typed.trim() && change((file) => edits.renamePart(file, id, typed.trim()));
+
+export const groupSteps = (ids: string[], group: string | undefined) =>
+  change((file) => edits.groupSteps(file, ids, group));
+
+/** Takes out steps and parts, as was worked out and shown before. */
+export const carryOut = (removal: Removal, withDependents: boolean) =>
+  change((file) => removing.carryOut(file, currentDocument()?.id ?? "", removal, withDependents));
 
 export const removeStep = (id: string) => change((file) => edits.removeStep(file, id));
 

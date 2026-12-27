@@ -41,6 +41,7 @@ const LOOKS = {
   /** While it isn't what you are working on. */
   faint: ["plane", 0.22, "plane-edge", 1.25],
   selected: ["selected", 0.45, "selected", 2.5],
+  doomed: ["error", 0.45, "error", 2.5],
 } as const;
 
 export function Square({ square, look }: { square: PlaneSquare; look: keyof typeof LOOKS }) {

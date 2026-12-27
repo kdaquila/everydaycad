@@ -1,3 +1,4 @@
+import { isDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadFile, Position, Size } from "@/format";
 import { isSame } from "@/isSame";
@@ -70,6 +71,7 @@ export function whyNotPlace() {
   if (isNoting()) return "Finish the note first.";
   if (hasDraft()) return "Finish the new variable first.";
   if (isExtruding()) return whyNotBesideExtrude();
+  if (isDeleting()) return whyNotBesideDeleting();
   return useSketch.getState().open ? "Finish the sketch first." : undefined;
 }
 

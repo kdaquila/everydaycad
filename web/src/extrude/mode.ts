@@ -1,3 +1,4 @@
+import { whyNotBesideDeleting } from "@/deleting/state";
 import { Vector3 } from "three";
 
 import { hideAreas, isChosen, showAreas } from "@/area/mode";
@@ -48,7 +49,7 @@ function whyNotNow() {
   if (isPlacing()) return whyNotBesidePlacing();
   if (isNoting()) return "Finish the note first.";
   if (hasDraft()) return "Finish the new variable first.";
-  return whyNotBesideExtrude();
+  return whyNotBesideExtrude() ?? whyNotBesideDeleting();
 }
 
 const sketches = () =>

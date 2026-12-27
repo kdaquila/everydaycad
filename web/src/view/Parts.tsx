@@ -7,8 +7,10 @@ import {
   Color,
   DoubleSide,
   MeshLambertMaterial,
+  type MeshLambertMaterialParameters,
 } from "three";
 
+import { useDeleting } from "@/deleting/state";
 import { type ShownPart, useShownParts } from "@/model/open";
 import { usePreview } from "@/model/preview";
 import { isIn, type Picked, useSelection } from "@/model/selection";
@@ -45,6 +47,7 @@ function PlainLights() {
 const PLAIN = 0;
 const HOVERED = 1;
 const SELECTED = 2;
+const DOOMED = 3;
 
 /** Changes only the color, as new materials would have to be compiled for each step of a drag. */
 function paint(materials: { color: Color }[], look: Look, shading: View["shading"]) {
@@ -82,6 +85,7 @@ function makeMaterials(look: Look, isXray: boolean, shading: View["shading"]) {
         color: orange.clone().multiplyScalar(0.2),
         emissive: orange.clone().multiplyScalar(0.75),
       }),
+      doomedMaterial(options, isXray),
     ];
   }
   return [
@@ -97,8 +101,18 @@ function makeMaterials(look: Look, isXray: boolean, shading: View["shading"]) {
       color: themeColor("selected-face"),
       emissive: themeColor("selected-glow"),
     }),
+    doomedMaterial(options, isXray),
   ];
 }
+
+/** For what is about to be deleted, in every way of shading. */
+const doomedMaterial = (options: MeshLambertMaterialParameters, isXray: boolean) =>
+  new MeshLambertMaterial({
+    ...options,
+    opacity: isXray ? 0.8 : 1,
+    color: themeColor("doomed-face"),
+    emissive: themeColor("doomed-glow"),
+  });
 
 const clear = (opacity: number) => ({ transparent: true, opacity, depthWrite: false });
 
@@ -115,8 +129,10 @@ function stateOf(
   part: string,
   selected: Picked[],
   hovered: Picked | null,
+  doomed: ReadonlySet<string>,
   step?: string,
 ) {
+  if (doomed.size && face.names.some((name) => doomed.has(name.split("/", 1)[0]!))) return DOOMED;
   if (step && isMadeBy(step, face)) return SELECTED;
   const isSelected = selected.some(
     (thing) =>
@@ -155,6 +171,7 @@ const Part = memo(function Part({ solid, index, material, color: saved }: ShownP
   const selected = useSelection((state) => state.selected);
   const hovered = useSelection((state) => state.hovered);
   const step = usePreview((state) => state.preview?.step);
+  const doomed = useDeleting((state) => state.doomed);
   const invalidate = useThree((state) => state.invalidate);
 
   const faces = useMemo(() => makeFaces(solid), [solid]);
@@ -186,10 +203,12 @@ const Part = memo(function Part({ solid, index, material, color: saved }: ShownP
 
   useLayoutEffect(() => {
     const things = isOutlined ? selected.filter((thing) => !isAllOf(thing, solid)) : selected;
-    const states = solid.faces.map((face) => stateOf(face, solid.id, things, hovered, step));
+    const states = solid.faces.map((face) =>
+      stateOf(face, solid.id, things, hovered, doomed, step),
+    );
     applyStates(faces, solid.faces, states);
     invalidate();
-  }, [solid, faces, selected, hovered, isOutlined, step, invalidate]);
+  }, [solid, faces, selected, hovered, isOutlined, doomed, step, invalidate]);
 
   return (
     <>

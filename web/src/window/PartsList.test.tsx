@@ -71,7 +71,7 @@ test("a row selects its part or step, and Shift adds", () => {
 
 test("every problem of a step is shown on it, and the rest above the list", () => {
   render(<PartsList />);
-  expect(row("Arm ?This").textContent).toBe("ArmThis sketch isn't closed.No size.");
+  expect(row("Arm ?This").textContent).toBe("Arm!This sketch isn't closed.No size.");
   expect(screen.getByRole("region", { name: "Other problems" }).textContent).toBe(
     "Something else.",
   );

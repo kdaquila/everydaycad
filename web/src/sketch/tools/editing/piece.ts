@@ -6,7 +6,7 @@ import { useServer } from "@/server/store";
 import { inLine } from "@/sketch/adding";
 import { useBuilt } from "@/sketch/built";
 import { isOutside, outsideOf } from "@/sketch/outside";
-import { sayWhatLost } from "@/sketch/shown";
+import { whatLostBy } from "@/sketch/shown";
 import { aboutSketch } from "@/sketch/solving";
 import { openSketch, useSketch } from "@/sketch/state";
 import { goesByMiddle, itemIds, leansOn } from "@/state/edits";
@@ -86,13 +86,6 @@ function measuredFrom(sketch: Sketch, id: string) {
   };
 }
 
-/** What can't work any more once the sketch is like this. */
-function lostBy(sketch: Sketch, after: Sketch) {
-  const document = currentDocument();
-  const steps = document?.steps.map((step) => (step.id === sketch.id ? after : step)) ?? [];
-  return document && sayWhatLost(sketch, { ...document, steps });
-}
-
 const startOf = (sketch: Sketch, id: string) => {
   const shape = shapeIn(sketch, id);
   return shape?.kind === "line" ? shape.start : undefined;
@@ -140,7 +133,7 @@ async function find(current: () => Piece | undefined): Promise<Found | undefined
       cut: reply.cut,
       file,
       moves: moving.map(({ name }) => name),
-      lost: lostBy(sketch, reply.cut.sketch),
+      lost: whatLostBy(reply.cut.sketch, sketch, currentDocument()),
     };
   }
 }

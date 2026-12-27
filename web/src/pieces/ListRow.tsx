@@ -1,65 +1,126 @@
 import { cn } from "cn";
-import type { MouseEventHandler, ReactNode } from "react";
+import { type MouseEventHandler, type ReactNode, useEffect, useRef } from "react";
 
 import { Button } from "@/components/ui/button";
 
 import { Icon, type IconName } from "./Icon";
 
+const INDENT = ["", "pl-4", "pl-9"];
+const UNDER_NAME = ["ml-7", "ml-7", "ml-7"];
+
 /** One thing in a list. Its actions, such as a menu, sit at the end. */
 export function ListRow({
   icon,
   name,
+  detail,
   isHeading,
-  isInside,
+  depth = 0,
+  fold,
   isSelected,
   isRelated,
+  isDoomed,
+  isCurrent,
   problems = [],
+  flags = 0,
   fix,
   onClick,
   onDoubleClick,
+  onContextMenu,
   actions,
 }: {
   icon: IconName;
   name: string;
+  /** More about it, in small text under the name. */
+  detail?: string;
   /** For the first row of a group. */
   isHeading?: boolean;
-  /** For the rows under it. */
-  isInside?: boolean;
+  /** How many rows this one is inside. */
+  depth?: 0 | 1 | 2;
+  /** For a row that can hide the ones inside it. */
+  fold?: { isFolded: boolean; onFold: () => void };
   isSelected?: boolean;
   /** Has to do with what is selected, such as the step that made a face. */
   isRelated?: boolean;
+  /** Is about to be deleted, or won't work without what is. */
+  isDoomed?: boolean;
+  /**
+   * For a list that the arrow keys move through. Only one of its rows has this, which is the one that
+   * Tab goes to. Leave it out if every row can be reached with Tab.
+   */
+  isCurrent?: boolean;
   /** What is wrong with it. */
   problems?: string[];
+  /** How many things are wrong in the rows that are folded away. */
+  flags?: number;
   /** What can be done about that. */
   fix?: { name: string; run: () => void };
   onClick: MouseEventHandler;
   onDoubleClick?: MouseEventHandler;
+  onContextMenu?: MouseEventHandler;
   actions?: ReactNode;
 }) {
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!isCurrent || !button.current) return;
+    button.current.scrollIntoView({ block: "nearest" });
+    // The keyboard goes along, but only if it was in the list.
+    if (document.activeElement?.closest("[data-row]")) button.current.focus();
+  }, [isCurrent]);
+  const isFlagged = problems.length > 0;
   return (
     <div
       className={cn(
-        "flex rounded-control hover:bg-raised",
+        "group/row flex rounded-control hover:bg-raised",
+        INDENT[depth],
         isRelated && "bg-raised",
         isSelected && "bg-selected-row hover:bg-selected-row",
+        isDoomed && "bg-doomed-row hover:bg-doomed-row",
       )}
+      onContextMenu={onContextMenu}
     >
-      <div className="min-w-0 flex-1">
+      {fold && (
         <button
           type="button"
-          aria-current={isSelected}
+          tabIndex={-1}
+          aria-label={`${fold.isFolded ? "Unfold" : "Fold"} ${name}`}
+          aria-expanded={!fold.isFolded}
           className={cn(
-            "w-full rounded-control px-2 text-left",
-            isInside && "pl-6",
-            isHeading && "font-semibold",
+            "-mr-1.5 flex h-control w-5 shrink-0 items-center justify-center text-muted hover:text-text",
+            fold.isFolded && "-rotate-90",
           )}
+          onClick={fold.onFold}
+        >
+          <Icon name="down" />
+        </button>
+      )}
+      <div className="min-w-0 flex-1">
+        <button
+          ref={button}
+          type="button"
+          data-row={isCurrent === undefined ? undefined : ""}
+          tabIndex={isCurrent === false ? -1 : undefined}
+          aria-current={isSelected}
+          className={cn("w-full rounded-control px-2 text-left", isHeading && "font-semibold")}
           onClick={onClick}
           onDoubleClick={onDoubleClick}
         >
           <span className="flex h-control items-center gap-2.5">
             <Icon name={icon} />
             <span className="truncate">{name}</span>
+            {(isFlagged || flags > 0) && (
+              <span
+                className="ml-auto flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full bg-warning px-1 text-small leading-none font-bold text-on-tip"
+                aria-hidden="true"
+              >
+                {flags > 1 ? flags : "!"}
+              </span>
+            )}
           </span>
+          {detail && (
+            <span className="-mt-1 block truncate pb-1.5 pl-7.5 text-small text-muted">
+              {detail}
+            </span>
+          )}
           {problems.map((problem) => (
             <span key={problem} className="block pb-1.5 pl-7.5 text-small text-error-text">
               {problem}
@@ -69,7 +130,7 @@ export function ListRow({
         {fix && (
           <Button
             variant="link"
-            className={cn("mb-1 ml-7", isInside && "ml-11")}
+            className={cn("mb-1", UNDER_NAME[depth])}
             aria-label={`${fix.name}: ${name}`}
             onClick={fix.run}
           >
