@@ -381,10 +381,7 @@
       "type": "object",
       "description": "Where things in a sketch are, by id.",
       "additionalProperties": false,
-      "required": [
-        "points",
-        "radii"
-      ],
+      "required": ["points", "radii"],
       "properties": {
         "points": {
           "type": "object",
@@ -405,12 +402,7 @@
       "type": "object",
       "description": "Ask what is loose in a sketch, and what clashes. The reply is looked or failed.",
       "additionalProperties": false,
-      "required": [
-        "kind",
-        "id",
-        "sketch",
-        "variables"
-      ],
+      "required": ["kind", "id", "sketch", "variables"],
       "properties": {
         "kind": {
           "const": "look"
@@ -429,12 +421,7 @@
     "Looked": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "kind",
-        "reply_to",
-        "loose",
-        "clashing"
-      ],
+      "required": ["kind", "reply_to", "loose", "clashing"],
       "properties": {
         "kind": {
           "const": "looked"
@@ -474,13 +461,7 @@
       "type": "object",
       "description": "Take hold of something in a sketch, to drag it. The page's last drag ends. The reply is grabbed or failed.",
       "additionalProperties": false,
-      "required": [
-        "kind",
-        "id",
-        "sketch",
-        "variables",
-        "item"
-      ],
+      "required": ["kind", "id", "sketch", "variables", "item"],
       "properties": {
         "kind": {
           "const": "grab"
@@ -507,12 +488,7 @@
     "Grabbed": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "kind",
-        "reply_to",
-        "can_move",
-        "at"
-      ],
+      "required": ["kind", "reply_to", "can_move", "at"],
       "properties": {
         "kind": {
           "const": "grabbed"
@@ -533,11 +509,7 @@
       "type": "object",
       "description": "Bring what is held as near to a place as it can go. The first pull decides which freedom it follows until the next grab, so wait until the mouse has moved a few pixels. Send the next one after the reply. The reply is pulled or failed.",
       "additionalProperties": false,
-      "required": [
-        "kind",
-        "id",
-        "to"
-      ],
+      "required": ["kind", "id", "to"],
       "properties": {
         "kind": {
           "const": "pull"
@@ -553,12 +525,7 @@
     "Pulled": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "kind",
-        "reply_to",
-        "at",
-        "place"
-      ],
+      "required": ["kind", "reply_to", "at", "place"],
       "properties": {
         "kind": {
           "const": "pulled"
@@ -580,12 +547,7 @@
       "type": "object",
       "description": "Ask for every freedom that is left in a sketch. The reply is rattled or failed.",
       "additionalProperties": false,
-      "required": [
-        "kind",
-        "id",
-        "sketch",
-        "variables"
-      ],
+      "required": ["kind", "id", "sketch", "variables"],
       "properties": {
         "kind": {
           "const": "rattle"
@@ -604,11 +566,7 @@
     "Rattled": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "kind",
-        "reply_to",
-        "freedoms"
-      ],
+      "required": ["kind", "reply_to", "freedoms"],
       "properties": {
         "kind": {
           "const": "rattled"
@@ -632,11 +590,7 @@
       "type": "object",
       "description": "Play one freedom from the last rattle. The reply is swayed or failed.",
       "additionalProperties": false,
-      "required": [
-        "kind",
-        "id",
-        "freedom"
-      ],
+      "required": ["kind", "id", "freedom"],
       "properties": {
         "kind": {
           "const": "sway"
@@ -653,12 +607,7 @@
     "Swayed": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "kind",
-        "reply_to",
-        "frames",
-        "rest"
-      ],
+      "required": ["kind", "reply_to", "frames", "rest"],
       "properties": {
         "kind": {
           "const": "swayed"
