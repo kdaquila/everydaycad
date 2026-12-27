@@ -232,7 +232,9 @@ Built for [issue 64](https://github.com/kdaquila/everydaycad/issues/64), with bu
 | One part of 162 steps | near the end | 9.5 s | 1.3–1.9 s | 0.1–0.2 s |
 | | in the middle | 12 s | 6–10 s | 0.1–0.2 s |
 | | near the start | not timed, but everything was rebuilt | 10–14 s | 0.1–0.3 s |
+| One part with 1,444 holes | only a note | 26 s, as everything was rebuilt | 0.35 s | not timed |
 
+- **It was measured again** with picked areas, notes and constraints in. Nothing got slower: one of the 190 parts took 0.3–0.4 s, one of the 88 took 1.1 s, and the long part took 0.8 s near the end, 4.5 s in the middle and 6 s near the start. The faster times for the long part may only mean that the PC was less busy.
 - **Before, building took about 60% of the time in the file with 190 parts, and drawing 30%.** Now both are done only for what changed. Most of what is left is reading and checking the file.
 - **An early change to a long part is still slow.** Every step after it has to be redone, and the last ones take longest, as the part has the most faces by then.
 - **Opening a file is as slow as it was.** Nothing is remembered on disk.
@@ -241,6 +243,8 @@ Built for [issue 64](https://github.com/kdaquila/everydaycad/issues/64), with bu
 How it works, in [memory.py](../engine/src/everydaycad/memory.py):
 
 - **Nothing is ever marked as out of date.** Each result is stored under a key made from everything it was worked out from: the text of the step, what its variables come to, where its sketch lies, and the key of the part before it. If any of that changes, the key does too, and nothing is found under it. So a result can be missing, but never old.
+- **A sketch tied to an edge of an earlier step** has where that edge lies in its key, and whether it was found. An extrude has the areas it takes in its key, with the rest of its text.
+- **Notes aren't part of any key.** Where they are is worked out from the finished parts on every build, so changing one builds and draws nothing.
 - **Checks, the order of steps and problems aren't remembered.** They are worked out every time, so a message is never about an earlier file.
 - **Only refusals of our own are remembered.** After an error from Open CASCADE, the step is tried again each time.
 - **Memory has a limit.** The solids of all steps can have 60,000 faces together, and the ones not used for the longest go first. Changing the long part 21 times levelled off at about 310 MB for the whole process.

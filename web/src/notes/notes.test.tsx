@@ -4,6 +4,7 @@ import { Vector3 } from "three";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { App } from "@/App";
+import { useAreas } from "@/area/state";
 import { commandOf, runCommand } from "@/commands/commands";
 import type { EcadFile, Note } from "@/format";
 import { select, useSelection } from "@/model/selection";
@@ -17,12 +18,12 @@ import { usePlane } from "@/plane/state";
 import { startPlane } from "@/plane/mode";
 import { isPickingAgain, startPickAgain } from "@/model/pickAgain";
 import { changeNote as edited } from "@/state/edits";
-import { startingWindow, useWindow } from "@/state/window";
+import { startingWindow, startVariable, useWindow } from "@/state/window";
 import { lensOf } from "@/view/lens";
 import { HOME } from "@/view/orbit";
 import { useView } from "@/view/view";
 
-import { editNote, finishNote } from "./mode";
+import { editNote, finishNote, type } from "./mode";
 import { useNotes } from "./state";
 
 const user = userEvent.setup();
@@ -324,6 +325,42 @@ test("a note takes the mouse over from picking a lost face again", async () => {
   expect(isPickingAgain()).toBe(false);
   await click(7, 4, 10);
   expect(useNotes.getState().draft?.spot?.on).toBe("plate/top");
+});
+
+test.each(["pen", "rectangle", "circle"] as const)("the %s doesn't throw a note away", (tool) => {
+  open([note("a")]);
+  act(() => editNote("a"));
+  act(() => type("Not saved yet"));
+  act(() => runCommand(commandOf(tool)));
+  expect(said()).toBe("Finish the note first.");
+  expect(field().value).toBe("Not saved yet");
+  expect(currentDocument()?.steps).toEqual([]);
+});
+
+test("the pen doesn't leave a plane open behind it", () => {
+  open();
+  act(() => startPlane());
+  expect(commandOf("pen").whyNot?.()).toBe("Finish the plane first.");
+});
+
+test("a note takes the place of a new variable that is still empty", () => {
+  open();
+  act(() => startVariable());
+  act(() => runCommand(commandOf("note")));
+  expect(useWindow.getState().draft).toBeUndefined();
+  expect(field()).toBeDefined();
+});
+
+test("there are no pins in the way of picking areas", () => {
+  open([note("a")]);
+  expect(pin(/About a/)).not.toBeNull();
+  act(() =>
+    useAreas.setState({
+      picking: { documentId: "document-1", sketch: "outline", isChanged: false },
+    }),
+  );
+  expect(pin(/About a/)).toBeNull();
+  act(() => useAreas.setState({ picking: undefined }));
 });
 
 test("there are no pins in the way of the plane tool", () => {

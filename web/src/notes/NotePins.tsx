@@ -2,6 +2,7 @@ import { cn } from "cn";
 import { useEffect, useState } from "react";
 import { Vector3 } from "three";
 
+import { useAreas } from "@/area/state";
 import { isSame as isSameData } from "@/isSame";
 import { type ShownPart, useShownParts } from "@/model/open";
 import { usePickAgain } from "@/model/pickAgain";
@@ -160,14 +161,16 @@ export function NotePins() {
   const isSketching = useSketch((state) => state.isPicking || state.open !== undefined);
   const isPicking = usePickAgain((state) => state.where !== "");
   const isPlacing = usePlane((state) => state.draft !== undefined);
+  const isPickingAreas = useAreas((state) => state.picking !== undefined);
   const isNoting = useNotes((state) => state.draft !== undefined);
+  const isInTheWay = isSketching || isPicking || isPlacing || isPickingAreas;
   return (
     <section
       ref={setElement}
       aria-label="Notes in the view"
       className="pointer-events-none absolute inset-0 overflow-hidden"
     >
-      {element && !isSketching && !isPicking && !isPlacing && (notes.length > 0 || isNoting) && (
+      {element && !isInTheWay && (notes.length > 0 || isNoting) && (
         <Pins element={element} notes={notes} />
       )}
     </section>

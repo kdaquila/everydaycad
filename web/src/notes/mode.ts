@@ -8,7 +8,7 @@ import { useSketch } from "@/sketch/state";
 import { isPlacing } from "@/plane/state";
 import { newIdOf, oldDocumentId, withNewIds } from "@/state/edits";
 import * as files from "@/state/file";
-import { hasDraft, say, showNotes } from "@/state/window";
+import { hasDraft, say, showNotes, useWindow } from "@/state/window";
 import type { Spotted } from "@/view/pick";
 
 import { makeSpot, PICK_SPOT, thingAt } from "./spots";
@@ -52,6 +52,7 @@ export function startNote() {
 function begin(draft: Draft) {
   select(null);
   hover(null);
+  useWindow.setState({ draft: undefined });
   // Only one thing at a time can be picked for.
   useSketch.setState({ isPicking: false, aimed: undefined });
   set({ draft, selected: draft.id });

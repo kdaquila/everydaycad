@@ -354,6 +354,17 @@ test("Esc folds the news first, and leaves everything else as it is", async () =
   document.removeEventListener("keydown", onKey);
 });
 
+test("Esc closes a dialog before the news behind it", async () => {
+  const file = openFile()!;
+  act(() => useServer.setState({ notice: newsOf(file, file) }));
+  await user.click(screen.getByText("More"));
+  act(() => useWindow.setState({ searching: true }));
+  await screen.findByRole("dialog");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.getByText("Less")).toBeDefined();
+});
+
 test("every kind of news is shown, and can be closed", async () => {
   const problems = [{ where: "variables/wall", message: "is missing." }];
   const name = "plate.ecad.json";

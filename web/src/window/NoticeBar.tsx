@@ -186,6 +186,9 @@ function News({ items }: { items: [Item, ...Item[]] }) {
     // Before the sketch gets it, as Esc goes back one thing at a time.
     const fold = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      // A dialog or menu that was opened after it closes first.
+      if (event.target instanceof Element && event.target.closest("[role=dialog], [role=menu]"))
+        return;
       event.stopPropagation();
       setIsOpen(false);
     };
