@@ -309,7 +309,7 @@ export function cancelSketch() {
   if (before) {
     if (isSame(sketch, before) && !earlier.length) return;
     files.changeSketch(sketch.id, () => before);
-    files.takeBackInSketch(sketch.id, earlier);
+    files.takeBackInSketch(sketch.id, earlier, others);
     const undid = others.length
       ? `Undid your changes to ${sketch.name}, and nothing that ${who} did.`
       : `Undid the changes to ${sketch.name}. Ctrl+Z brings them back.`;

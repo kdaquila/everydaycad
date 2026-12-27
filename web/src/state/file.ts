@@ -2,6 +2,7 @@ import { create } from "zustand";
 
 import type { EcadDocument, EcadFile, LeanPlace, PlaneStep, Sketch, Variable } from "@/format";
 import { isSame } from "@/isSame";
+import type { Author } from "@/server/messages";
 import { type OpenClash, type OutsideNews, useServer } from "@/server/store";
 
 import * as edits from "./edits";
@@ -299,7 +300,11 @@ export const changeSketch = (id: string, edit: (sketch: Sketch, file: EcadFile) 
   change((file) => edits.changeSketch(file, id, (sketch) => edit(sketch, file)));
 
 /** Takes back older changes to a sketch, the last one first, and keeps what others did since. */
-export function takeBackInSketch(id: string, changes: { before: Sketch; after: Sketch }[]) {
+export function takeBackInSketch(
+  id: string,
+  changes: { before: Sketch; after: Sketch }[],
+  others: Author[] = [],
+) {
   const file = openFile();
   const { apply } = useServer.getState();
   if (!file) return;
@@ -308,6 +313,7 @@ export function takeBackInSketch(id: string, changes: { before: Sketch; after: S
       before: edits.changeSketch(file, id, () => after),
       after: edits.changeSketch(file, id, () => before),
       note: `Undid changes to ${before.name}.`,
+      others,
     });
   }
 }
