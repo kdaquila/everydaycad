@@ -2237,7 +2237,8 @@ class Trimmed:
     moved: list[str]
     """The planes, axes, points and UCSs that moved along, with all that is on them. A
     plane that leans from this line counts from its start, so it goes to the new one.
-    What goes by the middle of the line goes to the new middle."""
+    What goes by the middle of the line goes to the new middle. What used an end point
+    that went with the piece has lost its place, and is in `model.problems`."""
 
 
 type Drawn = str | Rectangle | Circle | Arc | Polygon | Slot | DrawnPath

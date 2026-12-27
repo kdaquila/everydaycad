@@ -8,7 +8,7 @@ import { useCurrentDocument } from "@/state/file";
 import { Dot } from "@/view/Parts";
 import { WideLine } from "@/view/WideLine";
 
-import { type Place, placeOf, solvedIn, useBuilt, useShownBuilt } from "./built";
+import { type Built, type Place, placeOf, solvedIn, useBuilt, useShownBuilt } from "./built";
 import { linesOf } from "./lines";
 import type { Plane } from "./plane";
 import { AXIS_COLORS, flat, OnPlane, Planes } from "./Planes";
@@ -25,14 +25,15 @@ import { usePiece } from "./tools/editing/piece";
 
 function Lines({
   sketch,
+  built,
   colorOf,
   width,
 }: {
   sketch: Sketch;
+  built: Built;
   colorOf: (id: string) => string;
   width: number;
 }) {
-  const built = useBuilt();
   const lines = useMemo(
     () =>
       linesOf(sketch, solvedIn(sketch, built)).map((line) => ({
@@ -153,7 +154,7 @@ function OpenSketch({ sketch: saved, place }: { sketch: Sketch; place: Place }) 
   return (
     <OnPlane plane={place.plane}>
       <References place={place} />
-      <Lines sketch={sketch} colorOf={colorOf} width={3} />
+      <Lines sketch={sketch} built={built} colorOf={colorOf} width={3} />
       {[...points].map(([id, [x, y]]) => (
         <PointDot key={id} at={[x, y, 0]} color={colorOf(id)} size={12} />
       ))}
@@ -179,6 +180,7 @@ function OtherSketches() {
       <OnPlane key={step.id} plane={place.plane}>
         <Lines
           sketch={step}
+          built={built}
           colorOf={() => (chosen.has(step.id) ? "selected" : "held")}
           width={2}
         />

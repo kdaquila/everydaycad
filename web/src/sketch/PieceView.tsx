@@ -22,11 +22,12 @@ export function usePieceHint() {
   const selected = useEditing((state) => state.selected);
   const isPiece = usePiece(({ piece }) => piece?.cut !== undefined);
   const moves = usePiece(({ piece }) => piece?.moves?.join(", "));
+  const lost = usePiece(({ piece }) => piece?.lost);
   const [id] = selected;
   if (selected.length !== 1 || !sketch?.shapes.some((shape) => shape.id === id)) return undefined;
-  if (isPiece && moves)
-    return `Delete takes out this piece, and moves ${moves}, which is measured from the line. Esc goes back to the whole line.`;
+  const along = moves ? `, and moves ${moves}, which is measured from the line` : "";
+  const after = lost ? ` Then ${lost}` : "";
   return isPiece
-    ? "Delete takes out this piece. Esc goes back to the whole line."
+    ? `Delete takes out this piece${along}.${after} Esc goes back to the whole line.`
     : "Drag it to move it, or Alt-drag to copy it. Click it again for just the piece between crossings.";
 }

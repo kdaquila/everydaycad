@@ -695,3 +695,17 @@ def test_what_goes_by_the_middle_of_a_trimmed_line_moves_along():
     assert along.id not in result.moved
     assert near(20) == model.rebuild().points[middle.id].X
     assert model.problems == []
+
+
+def test_what_used_an_end_that_was_trimmed_off_is_a_problem():
+    model = ecad.new("Test")
+    sketch = model.add_part("Part").add_sketch("Lines")
+    sketch.path([(0, 0), (40, 0)])
+    sketch.path([(30, -10), (30, 10)])
+    tip = model.add_point("Tip", sketch.point_name("p2"))
+    start = model.add_point("Start", sketch.point_name("p1"))
+    result = sketch.trim("l1", (38, 0))
+    assert result.moved == []
+    assert len(model.problems) == 1
+    assert tip.id in str(model.problems[0])
+    assert start.id in model.rebuild().points

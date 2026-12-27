@@ -256,6 +256,28 @@ test("says that what goes by the middle of the line moves along, whichever end g
   }
 });
 
+test("says what used an end point that goes with the piece", async () => {
+  await openInPage(crossed);
+  const file = openFile()!;
+  const tip = { kind: "point", on: `${crossed.id}/p2` } as const;
+  const steps: EcadFile["documents"][number]["steps"] = [
+    ...file.documents[0]!.steps,
+    { id: "tip", name: "Tip", kind: "point", place: tip },
+  ];
+  const documents = [{ ...file.documents[0]!, steps }];
+  act(() => useServer.setState({ file: { ...file, documents } }));
+  const lost = "Tip needs something else to be measured from now.";
+  // The start stays, and so does the point.
+  await click([10, 0]);
+  await click([10, 0]);
+  expect(pieceNow()?.cut).toBeDefined();
+  expect(screen.queryByText(/Tip needs/)).toBeNull();
+  await click([50, 0]);
+  expect(screen.getByText(new RegExp(`this piece\\. Then ${lost} Esc`))).toBeTruthy();
+  await user.keyboard("{Delete}");
+  expect(said()).toContain(`Ctrl+Z brings it back. ${lost}`);
+});
+
 test("dragging a selected line still moves it", async () => {
   const free = { ...crossed, constraints: [], dimensions: [] };
   await openInPage(free);

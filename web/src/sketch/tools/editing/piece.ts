@@ -6,6 +6,7 @@ import { useServer } from "@/server/store";
 import { inLine } from "@/sketch/adding";
 import { useBuilt } from "@/sketch/built";
 import { isOutside, outsideOf } from "@/sketch/outside";
+import { sayWhatLost } from "@/sketch/shown";
 import { aboutSketch } from "@/sketch/solving";
 import { openSketch, useSketch } from "@/sketch/state";
 import { goesByMiddle, itemIds, leansOn } from "@/state/edits";
@@ -30,6 +31,8 @@ export interface Piece {
   file?: EcadFile;
   /** The names of planes and such that move along, as they count from its start or middle. */
   moves?: string[];
+  /** What to say about the ones that use a point which goes with the piece. */
+  lost?: string;
 }
 
 export const usePiece = create<{ piece?: Piece }>(() => ({}));
@@ -83,12 +86,19 @@ function measuredFrom(sketch: Sketch, id: string) {
   };
 }
 
+/** What can't work any more once the sketch is like this. */
+function lostBy(sketch: Sketch, after: Sketch) {
+  const document = currentDocument();
+  const steps = document?.steps.map((step) => (step.id === sketch.id ? after : step)) ?? [];
+  return document && sayWhatLost(sketch, { ...document, steps });
+}
+
 const startOf = (sketch: Sketch, id: string) => {
   const shape = shapeIn(sketch, id);
   return shape?.kind === "line" ? shape.start : undefined;
 };
 
-type Found = Pick<Piece, "cut" | "file" | "moves"> | { why: string; isWhole?: boolean };
+type Found = Pick<Piece, "cut" | "file" | "moves" | "lost"> | { why: string; isWhole?: boolean };
 
 /**
  * Asks what the piece is, again and again if the file changes meanwhile. `current` is the piece with
@@ -126,7 +136,12 @@ async function find(current: () => Piece | undefined): Promise<Found | undefined
       };
     const hasMoved = startOf(sketch, piece.id) !== startOf(reply.cut.sketch, piece.id);
     const moving = hasMoved ? [...leaning, ...halfway] : halfway;
-    return { cut: reply.cut, file, moves: moving.map(({ name }) => name) };
+    return {
+      cut: reply.cut,
+      file,
+      moves: moving.map(({ name }) => name),
+      lost: lostBy(sketch, reply.cut.sketch),
+    };
   }
 }
 
@@ -205,7 +220,7 @@ useSketch.subscribe((state) => {
   if (!state.open) leaving.clear();
 });
 
-function put({ id, cut, moves }: Piece) {
+function put({ id, cut, moves, lost: needs }: Piece) {
   const sketch = openSketch();
   const shape = sketch && shapeIn(sketch, id);
   if (!cut || !shape) return;
@@ -217,5 +232,5 @@ function put({ id, cut, moves }: Piece) {
     ? " Where it met the curve, the new end is loose, as nothing can be held to a curve yet."
     : "";
   const along = moves?.length ? ` ${moves.join(", ")} moved along.` : "";
-  say(`Deleted ${what}. Ctrl+Z brings it back.${along}${free}`);
+  say(`Deleted ${what}. Ctrl+Z brings it back.${along}${needs ? ` ${needs}` : ""}${free}`);
 }

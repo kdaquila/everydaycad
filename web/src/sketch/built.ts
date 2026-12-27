@@ -11,7 +11,7 @@ import { sketchIn } from "@/state/file";
 import { ORIGIN_PLANES, type Plane, planeOf } from "./plane";
 
 /** The last file that the engine built, and its sketches as they came out. */
-interface Built {
+export interface Built {
   file: EcadFile | null;
   sketches: Map<string, SketchShape>;
   /** The open sketch as it was solved since, which is quicker than building everything. */
