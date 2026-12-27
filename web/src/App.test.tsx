@@ -99,7 +99,7 @@ test("the variables grid keeps text it can't use, and says what's wrong", async 
   act(() => {
     openVariables({ name: "wall", value: 3 });
     useWindow.setState({
-      open: { tools: true, model: true, notes: false, history: false, variables: true },
+      open: { ...useWindow.getState().open, variables: true },
     });
   });
   const name = screen.getByLabelText("Name");
@@ -157,7 +157,7 @@ test("renaming a variable leaves the next cell ready for typing", async () => {
   act(() => {
     openVariables({ name: "wall", value: 3 });
     useWindow.setState({
-      open: { tools: true, model: true, notes: false, history: false, variables: true },
+      open: { ...useWindow.getState().open, variables: true },
     });
   });
   await user.clear(screen.getByLabelText("Name"));

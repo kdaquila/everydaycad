@@ -58,7 +58,7 @@ export function Viewport() {
     >
       {canDraw ? (
         // Colors are mixed the way the mockup did, not the way light really adds up.
-        <Canvas frameloop="demand" flat linear legacy>
+        <Canvas frameloop="demand" flat linear legacy shadows="percentage">
           <Camera />
           {showGrid && <Grid />}
           {showOrigin && <Origin />}

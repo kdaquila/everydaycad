@@ -4,6 +4,7 @@ import { finishField, hasUnusableText, onAction, onClick, onKeyDown } from "@/co
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ExtrudeTool } from "@/extrude/ExtrudeTool";
+import { MaterialPanel } from "@/material/MaterialPanel";
 import { isNoteTyped } from "@/notes/mode";
 import { NotePins } from "@/notes/NotePins";
 import { NotesPanel } from "@/notes/NotesPanel";
@@ -86,6 +87,8 @@ export function App() {
                   <ModelPanel />
                 </div>
               </ResizablePanel>
+              <ResizableHandle />
+              <MaterialPanel />
               <ResizableHandle />
               <NotesPanel />
               <ResizableHandle />

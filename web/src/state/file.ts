@@ -1,6 +1,15 @@
 import { create } from "zustand";
 
-import type { EcadDocument, EcadFile, Extrude, Note, NoteSpot, Sketch, Variable } from "@/format";
+import type {
+  EcadDocument,
+  EcadFile,
+  Extrude,
+  Material,
+  Note,
+  NoteSpot,
+  Sketch,
+  Variable,
+} from "@/format";
 import { isSame } from "@/isSame";
 import type { Author } from "@/server/messages";
 import { type OpenClash, type OutsideNews, useServer } from "@/server/store";
@@ -367,6 +376,15 @@ export const changeNote = (id: string, next: Partial<Pick<Note, "text" | "spot" 
 
 export const removeNote = (id: string) =>
   change((file) => edits.removeNote(file, currentDocument()?.id ?? "", id));
+
+// Materials
+
+/** A material brings its own color, so one that was picked before goes away. */
+export const setMaterial = (parts: string[], material: Material | undefined) =>
+  change((file) => edits.changeLook(file, parts, { material, color: undefined }));
+
+export const setColor = (parts: string[], color: string | undefined) =>
+  change((file) => edits.changeLook(file, parts, { color }));
 
 // Variables
 

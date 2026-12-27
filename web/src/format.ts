@@ -13,6 +13,10 @@ export type Size = number | string;
  * A permanent id, made from the name when the thing is created. Renaming never changes it. No two documents, parts, steps or joints in the file share one, but a part and a step can.
  */
 export type Id = string;
+/**
+ * What a part is made of. It says how the part looks, and other programs can read it. It changes no shape.
+ */
+export type Material = "steel" | "cast iron" | "brass" | "aluminum" | "wood" | "felt" | "plastic" | "acrylic";
 export type Step = Sketch | PlaneStep | AxisStep | PointStep | UcsStep | Extrude | Fillet | Chamfer;
 /**
  * A face or edge: the id of the step that made it, a slash, then the step's own name for it, such as plate/top or plate/top[near plate/left]. A slash only ever follows a step id.
@@ -121,6 +125,11 @@ export interface EcadDocument {
 export interface Part {
   id: Id;
   name: string;
+  material?: Material;
+  /**
+   * Its own color, instead of the one its material has. Red, green and blue, as written for a screen, such as #c0392b.
+   */
+  color?: string;
   note?: string;
 }
 /**

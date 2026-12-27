@@ -120,6 +120,10 @@ def note_part(raw: Json) -> None:
     raw["documents"][0]["parts"][0]["note"] = "Birch"
 
 
+def part_look(**fields: str) -> Edit:
+    return lambda raw: raw["documents"][0]["parts"][0].update(fields)
+
+
 def both_extent(distance: object, back: object) -> Edit:
     extent = {"kind": "distance", "distance": distance, "back": back}
     return field("base", "extent", extent)
@@ -247,6 +251,8 @@ def move_points(raw: Json) -> None:
             ],
         ),
         (note_part, ['Added note "Birch" to part "Base".']),
+        (part_look(material="wood"), ['Part "Base" is now made of wood.']),
+        (part_look(color="#c0392b"), ['Added color #c0392b to part "Base".']),
         (
             inside("dimensions", note="Fits"),
             [
@@ -294,6 +300,16 @@ def test_each_change_is_one_plain_sentence(edit: Edit, sentences: list[str]):
             inside("shapes", name="seat"),
             inside("shapes", name="seat", construction=True),
             'Line l2 "seat" in sketch "Arm outline" is now a construction line.',
+        ),
+        (
+            part_look(material="wood"),
+            part_look(material="cast iron"),
+            'Part "Base" is now made of cast iron instead of wood.',
+        ),
+        (
+            part_look(material="wood"),
+            part_look(),
+            'Part "Base" is no longer made of wood.',
         ),
         (
             both_extent(4, 2),
@@ -444,6 +460,14 @@ def test_notes_names_and_ways_to_extrude_are_combined():
         variable("length", 90),
     ]
     assert merged(ours, theirs) == (edited(*ours, *theirs), [])
+
+
+def test_a_material_from_one_side_and_a_color_from_the_other_are_combined():
+    ours, theirs = part_look(material="wood"), part_look(color="#c0392b")
+    both = part_look(material="wood", color="#c0392b")
+    assert merged([ours], [theirs]) == (edited(both), [])
+    conflict = both_ways([ours], [part_look(material="steel")])
+    assert conflict.key.endswith("parts/base/material")
 
 
 def test_naming_one_line_twice_is_a_choice():

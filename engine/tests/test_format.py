@@ -135,6 +135,16 @@ def test_text_in_any_language_stays_readable():
             "based_on/file: should be a file name with no folder",
         ),
         ('"kind": "fillet"', '"kind": "round"', 'corners: "round" should be one of'),
+        (
+            '"name": "Plate" }',
+            '"name": "Plate", "material": "unobtainium" }',
+            "plate/material: should be 'steel', 'cast iron',",
+        ),
+        (
+            '"name": "Plate" }',
+            '"name": "Plate", "color": "red" }',
+            'plate/color: should be a # and six digits or small letters, such as "#',
+        ),
         ("plate/p1", "top edge", '"top edge" isn\'t written the right way.'),
     ],
 )

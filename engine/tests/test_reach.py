@@ -1,6 +1,7 @@
 """Extrudes that go up to something. Each volume is worked out by hand."""
 
-from math import asin, pi, sqrt
+from collections.abc import Callable
+from math import asin, cos, pi, radians, sqrt
 from typing import Any
 
 import pytest
@@ -9,6 +10,7 @@ import everydaycad as ecad
 from everydaycad.api import Extrude, Part, PathPoint, Sketch
 from everydaycad.format_types import FaceExtent, PairConstraint
 from everydaycad.measure import volume
+from everydaycad.rebuild import rebuild
 
 
 def near(value: float) -> Any:
@@ -468,3 +470,122 @@ def test_a_face_in_the_plane_of_the_sketch_is_refused():
     post = model.add_part("Post")
     post.extrude(square(post, 5, at=20), up_to=step.side("l3"))
     assert "touches the sketch or cuts through it" in problem(model)
+
+
+def flat_places(
+    model: ecad.Model, on: Extrude
+) -> dict[str, tuple[Any, Callable[[float, float], float]]]:
+    """Every kind of thing with a plane of its own, facing up, and how high it is."""
+    slab, part = on, model.parts["slab"]
+    corners = [
+        part.corner(f"slab/l{a} & slab/l{b} & slab/top")
+        for a, b in ((1, 2), (2, 3), (3, 4))
+    ]
+    rod = model.add_part("Rod")
+    front = rod.add_sketch("Rod front", on=model.add_plane("Up", "XZ", offset=-60))
+    front.circle(8, at=(0, "high + 14"))
+    side = rod.extrude(front, 5).side("o1")
+    leaning = model.add_plane("Slope", slab.top, toward_x=30)
+    return {
+        "offset": (
+            model.add_plane("Offset", slab.top, offset="gap"),
+            lambda high, gap: high + gap,
+        ),
+        "middle": (
+            model.add_plane("Middle", between=(slab.top, "XY")),
+            lambda high, gap: high / 2,
+        ),
+        "through": (
+            model.add_plane("Through", through=(corners[0], corners[1], corners[2])),
+            lambda high, gap: high,
+        ),
+        "square": (
+            model.add_plane("Square to", square_to="Z", through=corners[0]),
+            lambda high, gap: high,
+        ),
+        "touching": (
+            model.add_plane("Touching", touching=side, angle=90),
+            lambda high, gap: high + 18,
+        ),
+        "leaning": (leaning, lambda high, gap: high),
+        "ucs": (
+            model.add_ucs("Frame", part.face(slab.top), offset=(1, 2, "gap")),
+            lambda high, gap: high + gap,
+        ),
+        "leaning ucs": (
+            model.add_ucs("Sloping frame", part.face(slab.top), z=leaning),
+            lambda high, gap: high,
+        ),
+    }
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        *("offset", "middle", "through", "square", "touching"),
+        *("leaning", "ucs", "leaning ucs"),
+    ],
+)
+def test_from_every_kind_of_plane_up_to_a_face(kind: str):
+    """And the solid follows when the plane moves, though its name stays the same."""
+    model = ecad.new("Test")
+    model.set_variable("high", 10)
+    model.set_variable("gap", 5)
+    slab = model.add_part("Slab")
+    outline = slab.add_sketch("Outline")
+    outline.rectangle(40, 40, at=(-20, -20))
+    base = slab.extrude(outline, "high", name="Slab")
+    _, _, sides = bar(model, "Roof", (-100, 60), (100, 60), (100, 70), (-100, 70))
+    on, height = flat_places(model, base)[kind]
+    post = model.add_part("Post", material="brass")
+    disc = post.add_sketch("Disc", on=on)
+    disc.circle(6)
+    step = post.extrude(disc, up_to=sides[0])
+    slope = cos(radians(30)) if "leaning" in kind else 1
+
+    def from_scratch() -> float:
+        return volume(rebuild(model.file).parts["post"].shape)
+
+    for high, gap in ((10, 5), (16, 5), (16, 9), (10, 5)):
+        model.set_variable("high", high)
+        model.set_variable("gap", gap)
+        z = height(high, gap)
+        assert size(post) == near(pi * 9 * (60 - z) / slope)
+        assert from_scratch() == near(pi * 9 * (60 - z) / slope)
+    # Other ways to go from there.
+    step.go(7)
+    assert size(post) == near(pi * 9 * 7)
+
+
+@pytest.mark.parametrize("kind", ["plane", "ucs"])
+def test_a_cut_from_inside_a_part_goes_both_ways(kind: str):
+    model = ecad.new("Test")
+    slab = model.add_part("Slab")
+    outline = slab.add_sketch("Outline")
+    outline.rectangle(40, 40, at=(-20, -20))
+    slab.extrude(outline, 10)
+    halfway = (
+        slab.add_plane("Halfway", between=("slab/top", "XY"))
+        if kind == "plane"
+        else slab.add_ucs("Halfway", offset=(0, 0, 5))
+    )
+    disc = slab.add_sketch("Disc", on=halfway)
+    disc.circle(6)
+    cut = slab.cut(disc)
+    assert not cut.data.reverse
+    assert size(slab) == near(40 * 40 * 10 - pi * 9 * 10)
+    cut.go(up_to="slab/top")
+    assert size(slab) == near(40 * 40 * 10 - pi * 9 * 5)
+
+
+def test_from_a_leaning_plane_up_to_a_round_face():
+    """Along the length of the cylinder, so that only the lean makes it longer."""
+    model = ecad.new("Test")
+    pipe = rods(model, (50, 10))
+    ucs = model.add_ucs("Frame", z=model.add_plane("Slope", "XY", toward_y=30))
+    post = model.add_part("Post")
+    post.extrude(square(post, 4, on=ucs.ucs), up_to=pipe.face("rods/o1").name)
+    # The sketch goes through the origin, and what it loses on one side of that it gains
+    # on the other.
+    under = 8 * 50 - under_arc(10, 4)
+    assert size(post) == near(under * 10 / cos(radians(30)))

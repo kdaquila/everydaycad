@@ -48,9 +48,8 @@ export const isOnlyCounted = (name: string) => /\(\d+ of \d+\)$/.test(name);
  */
 function findAgain(thing: Picked, solid: Solid | undefined): Picked[] {
   if (!solid || isOnlyCounted(thing.name)) return [];
-  if (thing.kind === "part") return [thing];
   const { faces, edges, corners } = solid;
-  const list = { face: faces, edge: edges, corner: corners, step: [] }[thing.kind];
+  const list = { face: faces, edge: edges, corner: corners, part: [], step: [] }[thing.kind];
   const [found, ...others] = list.filter((each) => fits(thing.name, each, faces));
   return found && !others.length ? [{ ...thing, name: found.name }] : [];
 }
@@ -60,13 +59,13 @@ function refresh() {
   const { selected, hovered } = get();
   if (!selected.length && !hovered) return;
   const solids = new Map(shownParts().map(({ solid }) => [solid.id, solid]));
-  const steps = new Set(currentDocument()?.steps.map(({ id }) => id));
-  const keep = (thing: Picked) =>
-    thing.kind === "step"
-      ? steps.has(thing.name)
-        ? [thing]
-        : []
-      : findAgain(thing, solids.get(thing.part));
+  // Parts and steps are also in the list when they have no shape yet.
+  const { steps = [], parts = [] } = currentDocument() ?? {};
+  const keep = (thing: Picked) => {
+    if (thing.kind === "step") return steps.some(({ id }) => id === thing.name) ? [thing] : [];
+    if (thing.kind === "part") return parts.some(({ id }) => id === thing.part) ? [thing] : [];
+    return findAgain(thing, solids.get(thing.part));
+  };
   set({ selected: selected.flatMap(keep), hovered: hovered && (keep(hovered)[0] ?? null) });
 }
 

@@ -50,7 +50,7 @@ export function whyNotOperation(
   return operation === "cut" ? "There's no part yet to cut." : "There's no part yet to add to.";
 }
 
-const isOnPlane = ({ on }: Sketch) => on in ORIGIN_PLANES || on.endsWith("/plane");
+const isOnPlane = ({ on }: Sketch) => on in ORIGIN_PLANES || /\/(?:plane|ucs)$/.test(on);
 
 /** Whether it usually goes against the way the sketch faces: a cut goes into the face it is on. */
 export const usualReverse = (operation: Extrude["operation"], sketch: Sketch | undefined) =>

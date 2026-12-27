@@ -223,7 +223,7 @@ def place(dice: random.Random, steps: list[Data], part: str | None = None) -> st
     own = [step for step in every if part in (None, step["part"])]
     extrudes = [step["id"] for step in (own if dice.random() < 0.8 else every)]
     planes = [step for step in steps if step["kind"] in {"plane", "ucs"}]
-    if planes and dice.random() < 0.15:
+    if planes and dice.random() < 0.4:
         plane = dice.choice(planes)
         return f"{plane['id']}/{plane['kind']}"
     if not extrudes or dice.random() < 0.15:
@@ -320,7 +320,7 @@ def marker(dice: random.Random, steps: list[Data], part: str, id: str) -> Data:
     def either() -> str:
         return dice.choice([flat, straight])()
 
-    kind = dice.choice(["plane", "axis", "point", "ucs"])
+    kind = dice.choice(["plane", "plane", "axis", "point", "ucs", "ucs"])
     ways: dict[str, list[Callable[[], Data]]] = {
         "plane": [
             lambda: {"kind": "lean", "on": flat(), "offset": size(dice)},
@@ -346,6 +346,7 @@ def marker(dice: random.Random, steps: list[Data], part: str, id: str) -> Data:
         ],
         "ucs": [
             lambda: {"at": point()},
+            lambda: {"at": point(), "offset": [0, 0, dice.choice(["a / 2", 2])]},
             lambda: {"at": point(), "z": either(), "turn": dice.choice([0, "tilt"])},
             lambda: {
                 **{"at": point(), "z": either(), "x": either()},
@@ -416,7 +417,8 @@ def new_steps(
         extent["distance"] = dice.choice([4, "a", "6 +\nb / 2"])
     if dice.random() < 0.3:
         extent["back"] = size(dice)
-    if not is_first and dice.random() < 0.4:
+    is_placed = on.endswith(("/plane", "/ucs"))
+    if not is_first and dice.random() < (0.7 if is_placed else 0.4):
         extent = until(dice, steps, on)
     sketch = {
         "id": f"{id}-s",
@@ -479,7 +481,7 @@ def edit(dice: random.Random, data: Data, number: int) -> None:
     sketches = [step for step in steps if step["kind"] == "sketch"] or [step]
     extrudes = [step for step in steps if step["kind"] == "extrude"] or [step]
     # What breaks the most, less often.
-    match dice.choice([*range(9), *range(15), 15, 15, 16, 16, 17, 17, 17, 18, 18]):
+    match dice.choice([*range(9), *range(15), 15, 15, 16, 16, 17, 17, 17, 18, 18, 19]):
         case 0 | 1:
             variable = dice.choice(data["variables"][:3])
             variable["value"] = dice.choice([size(dice), 3, 5, 9])
@@ -543,6 +545,15 @@ def edit(dice: random.Random, data: Data, number: int) -> None:
                 while fresh.get("kind") != step["kind"]:
                     fresh = marker(dice, steps[: steps.index(step)], "", "x")
                 step["place"] = fresh["place"]
+        case 19:
+            part = dice.choice(document["parts"])
+            field, looks = dice.choice(
+                [
+                    ("material", ["brass", "acrylic", None]),
+                    ("color", ["#c0392b", "#112233", None]),
+                ]
+            )
+            part[field] = dice.choice(looks)
         case _:
             document["parts"].reverse()
             step = dice.choice(extrudes)

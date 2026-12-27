@@ -5,7 +5,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import { App } from "@/App";
 import { hideAreas } from "@/area/mode";
 import { commandOf, runCommand } from "@/commands/commands";
-import type { EcadFile, Extrude, Position, Sketch } from "@/format";
+import type { EcadFile, Extrude, Position, Sketch, Step } from "@/format";
+import { shownParts } from "@/model/open";
 import { usePreview } from "@/model/preview";
 import { select, useSelection } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
@@ -17,7 +18,7 @@ import { cancelSketch, editSketch } from "@/sketch/mode";
 import { sayWhatLost } from "@/sketch/shown";
 import { useSketch } from "@/sketch/state";
 import { changeIds, changeVariable } from "@/state/edits";
-import { changeSketch, openFile, undo } from "@/state/file";
+import { changeSketch, openFile, setMaterial, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
 import { lensOf } from "@/view/lens";
@@ -664,4 +665,50 @@ test("cancelling a sketch also names what was made from a point, or from what is
   expect(sayWhatLost(was, { ...now, steps: [kept, push({ sketch: "row" }), tied] })).toBe(
     "Next needs something that this took away. Pick it again.",
   );
+});
+
+test("from a coordinate system, a cut goes the way it faces, as from a plane", () => {
+  const [d] = base.documents;
+  const steps = d!.steps.map((step) => (step.id === "boss" ? { ...step, on: "frame/ucs" } : step));
+  const ucs: Step = {
+    id: "frame",
+    name: "Frame",
+    kind: "ucs",
+    place: { at: { kind: "point", on: "origin" } },
+  };
+  open({
+    ...base,
+    documents: [{ ...d!, steps: [...steps.slice(0, 2), ucs, ...steps.slice(2)] }],
+  });
+  start();
+  fireEvent.click(button("Cut"));
+  expect(draft().reverse).toBe(false);
+});
+
+test("a material picked while a preview is shown is there at once", async () => {
+  answer = { ...solidsWith(), parts: [solidForTest("plate")] };
+  open(withStep(cut));
+  pickStep("cut");
+  run("editExtrude");
+  act(() => useExtrude.setState({ draft: { ...draft(), isPickingFace: true } }));
+  await settle();
+  expect(usePreview.getState().preview).toBeDefined();
+  answer = null; // The next one isn't there yet.
+  act(() => setMaterial(["plate"], "brass"));
+  expect(shownParts().map(({ material }) => material)).toEqual(["brass"]);
+  expect(isExtruding()).toBe(true);
+});
+
+const looks = () => shownParts().map(({ solid, ...look }) => ({ id: solid.id, ...look }));
+
+test("a new part has the look that it keeps after it is saved", async () => {
+  const solids = { ...solidsWith(), parts: [solidForTest("plate"), solidForTest("part-1")] };
+  answer = solids;
+  start("loose");
+  await settle();
+  const before = looks();
+  expect(before).toHaveLength(2);
+  fireEvent.click(button(/^OK/));
+  act(() => useServer.setState({ solids }));
+  expect(looks()).toEqual(before);
 });

@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 
-import type { EcadDocument } from "@/format";
+import type { EcadDocument, Part } from "@/format";
 import type { Problem } from "@/server/messages";
 import type { Solid, Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
@@ -10,24 +10,37 @@ import { usePreview } from "./preview";
 
 /* What the window shows of the open document: its solids, and what is wrong with it. */
 
-/** A part that can be drawn, with its place in the list, which decides its color. */
+/** A part that can be drawn. Its place in the list decides its color if it has none of its own. */
 export interface ShownPart {
   solid: Solid;
   index: number;
+  material: Part["material"];
+  color: Part["color"];
 }
 
 function show(document: EcadDocument | undefined, solids: Solids | null): ShownPart[] {
   if (!document || !solids) return [];
   const byId = new Map(solids.parts.map((solid) => [solid.id, solid]));
-  return document.parts.flatMap(({ id }, index) => {
+  return document.parts.flatMap(({ id, material, color }, index) => {
     const solid = byId.get(id);
-    return solid ? [{ solid, index }] : [];
+    return solid ? [{ solid, index, material, color }] : [];
   });
 }
 
-type Preview = ReturnType<typeof usePreview.getState>["preview"];
-const inPreview = (preview: Preview, document: EcadDocument | undefined) =>
-  preview?.file.documents.find(({ id }) => id === document?.id);
+type Preview = NonNullable<ReturnType<typeof usePreview.getState>["preview"]>;
+
+/** Materials and colors come from the file that is open, as they can change under a preview. */
+function showPreview({ file, solids }: Preview, document: EcadDocument | undefined): ShownPart[] {
+  const looks = new Map(document?.parts.map((part) => [part.id, part]));
+  const parts = show(
+    file.documents.find(({ id }) => id === document?.id),
+    solids,
+  );
+  return parts.map((shown) => {
+    const { material, color } = looks.get(shown.solid.id) ?? shown;
+    return { ...shown, material, color };
+  });
+}
 
 /** What the view shows: the parts as they are, or as they would be after what is being done. */
 export function useShownParts() {
@@ -35,7 +48,7 @@ export function useShownParts() {
   const solids = useServer((state) => state.solids);
   const preview = usePreview((state) => state.preview);
   return useMemo(
-    () => (preview ? show(inPreview(preview, document), preview.solids) : show(document, solids)),
+    () => (preview ? showPreview(preview, document) : show(document, solids)),
     [document, solids, preview],
   );
 }
@@ -43,9 +56,7 @@ export function useShownParts() {
 export function shownParts() {
   const { preview } = usePreview.getState();
   const document = currentDocument();
-  return preview
-    ? show(inPreview(preview, document), preview.solids)
-    : show(document, useServer.getState().solids);
+  return preview ? showPreview(preview, document) : show(document, useServer.getState().solids);
 }
 
 /** Everything wrong with the file. The rebuild finds more than opening does, so it wins. */

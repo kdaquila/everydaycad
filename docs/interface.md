@@ -40,6 +40,9 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - A tool that changes a solid, such as Fillet, can use previews the same way.
 - `view/pick.ts` finds what is at a pixel. Corners win over edges, and edges over faces.
 - A part the engine sends again unchanged has the same `key`, and stays the same object (`server/shapes.ts`). So `Parts.tsx` only draws the parts that changed. Never change a solid in place.
+- `view/looks.ts` says how a part looks, from its material, its color and its place in the list. The numbers for materials and lights are in the engine's `looks.json`, which `looks.py` reads as well, so pictures from Python look the same. To add a material, put it there and in the schema.
+- **Material preview** is one of the ways to show the parts (`shading` in `view/view.ts`). `view/realMaterial.ts` has its materials and lights. They do their own exposure, so the grid, lines, dots and pins keep their colors in every light. A selected part keeps its look and gets a wide outline, so you can see what you pick for it. Everywhere else, a part is one plain color, with edges in `edge`, or in `edge-on-dark` if the part is dark.
+- The Material panel is in `web/src/material/`. A color that is still being picked is in `trying.ts` and only the view shows it. The file gets it once, at the end.
 - Every measurement comes from the engine. Never measure the triangles, as those are only close.
 
 ## Sketch mode

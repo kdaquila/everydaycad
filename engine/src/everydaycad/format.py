@@ -294,6 +294,8 @@ def _plain(detail: ErrorDetails) -> str:
             return "The file is nested too deeply"
         case "string_pattern_mismatch" if detail["loc"][0] == "based_on":
             return "should be a file name with no folder, or a SHA-256 in small letters"
+        case "string_pattern_mismatch" if detail["loc"][-1] == "color":
+            return 'should be a # and six digits or small letters, such as "#c0392b"'
         case "string_pattern_mismatch":
             return (
                 f'"{detail["input"]}" isn\'t written the right way. Ids look like '

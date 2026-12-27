@@ -1,0 +1,153 @@
+import { act, cleanup, render } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test } from "vite-plus/test";
+
+import { App } from "@/App";
+import { useAreas } from "@/area/state";
+import { commandOf, runCommand } from "@/commands/commands";
+import { editExtrude } from "@/extrude/mode";
+import { useExtrude } from "@/extrude/state";
+import type { EcadFile, Note, Sketch } from "@/format";
+import { startPickAgain } from "@/model/pickAgain";
+import { solidForTest } from "@/model/solidForTest";
+import { editNote, type } from "@/notes/mode";
+import { useNotes } from "@/notes/state";
+import { editPlaced } from "@/plane/mode";
+import { usePlane } from "@/plane/state";
+import type { SketchPlane } from "@/server/messages";
+import { useServer } from "@/server/store";
+import { editSketch } from "@/sketch/mode";
+import { useSketch } from "@/sketch/state";
+import { openFile, setMaterial } from "@/state/file";
+import { openForTest } from "@/state/openForTest";
+import { startingWindow, useWindow } from "@/state/window";
+
+/* Every tool that has something unsaved, against every way to start another one. */
+
+const sketch: Sketch = {
+  id: "drawn",
+  name: "Drawn",
+  kind: "sketch",
+  on: "XY",
+  points: [{ id: "p1", at: [0, 0] }],
+  shapes: [{ id: "o1", kind: "circle", center: "p1", radius: 5 }],
+  constraints: [],
+  dimensions: [],
+};
+const note: Note = {
+  id: "n",
+  text: "Look",
+  spot: { part: "plate", kind: "face", on: "plate/top" },
+};
+const file: EcadFile = {
+  version: 1,
+  variables: [],
+  documents: [
+    {
+      id: "d",
+      name: "D",
+      parts: [{ id: "plate", name: "Plate" }],
+      steps: [
+        sketch,
+        {
+          id: "plate",
+          name: "Push",
+          kind: "extrude",
+          part: "plate",
+          operation: "new",
+          sketch: "drawn",
+          extent: { kind: "distance", distance: 10 },
+        },
+        { id: "far", name: "Far", kind: "plane", place: { kind: "lean", on: "XY", offset: 5 } },
+        { id: "frame", name: "Frame", kind: "ucs", place: { at: { kind: "point", on: "origin" } } },
+      ],
+      joints: [],
+      notes: [note],
+    },
+  ],
+};
+const LOST = "documents/d/steps/drawn/on";
+
+beforeEach(() => {
+  usePlane.setState(usePlane.getInitialState(), true);
+  useNotes.setState(useNotes.getInitialState(), true);
+  useSketch.setState(useSketch.getInitialState(), true);
+  useExtrude.setState(useExtrude.getInitialState(), true);
+  useWindow.setState(startingWindow(1366));
+  openForTest(file);
+  const plane: SketchPlane = { at: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0] };
+  useServer.setState({
+    solids: {
+      name: "test.ecad.json",
+      revision: "1",
+      parts: [solidForTest("plate")],
+      sketches: [
+        { id: "drawn", plane, outline: [], points: {}, radii: {}, outside: {}, areas: [] },
+      ],
+      planes: [{ id: "far", plane }],
+      problems: [{ where: LOST, message: "gone", choices: [] }],
+    },
+    showPreview: () => Promise.resolve(null),
+  });
+  render(<App />);
+});
+afterEach(cleanup);
+
+const run = (id: Parameters<typeof commandOf>[0]) => () => runCommand(commandOf(id));
+const starts = {
+  "a new sketch": run("sketch"),
+  "the pen": run("pen"),
+  "a rectangle": run("rectangle"),
+  "a plane": run("plane"),
+  "an axis": run("axis"),
+  "a point": run("placePoint"),
+  "a UCS": run("ucs"),
+  "an extrude": run("extrude"),
+  "a note": run("note"),
+  "a variable": run("newVariable"),
+  "changing a sketch": () => editSketch("drawn"),
+  "changing an extrude": () => editExtrude("plate"),
+  "changing a plane": () => editPlaced("far"),
+  "changing a UCS": () => editPlaced("frame"),
+  "changing a note": () => editNote("n"),
+  "picking a lost face again": () => startPickAgain(LOST),
+};
+const open = {
+  "a plane": starts["changing a plane"],
+  "a UCS": starts["changing a UCS"],
+  "a new axis": starts["an axis"],
+  "an extrude": starts["changing an extrude"],
+  "a sketch": starts["changing a sketch"],
+  "a note": () => {
+    editNote("n");
+    type("Not saved yet");
+  },
+};
+const now = () => ({
+  plane: usePlane.getState().draft,
+  extrude: useExtrude.getState().draft,
+  areas: useAreas.getState().picking,
+  note: useNotes.getState().draft,
+  sketch: useSketch.getState().open?.id,
+});
+const isOpen = () => Object.entries(now()).filter(([name, it]) => it && name !== "areas").length;
+
+test.each(Object.entries(open))("nothing takes over from %s", (_, begin) => {
+  act(begin);
+  const before = now();
+  expect(isOpen()).toBe(1);
+  for (const [name, start] of Object.entries(starts)) {
+    // While sketching, the pen and the rectangle are tools of the sketch.
+    if (before.sketch && ["the pen", "a rectangle"].includes(name)) continue;
+    act(start);
+    expect({ name, ...now() }).toEqual({ name, ...before });
+  }
+  expect(openFile()).toEqual(file);
+});
+
+test.each(Object.entries(open))("a material can be picked beside %s", (_, begin) => {
+  act(begin);
+  const before = now();
+  act(() => setMaterial(["plate"], "brass"));
+  expect(now()).toEqual(before);
+  expect(openFile()?.documents[0]?.parts[0]?.material).toBe("brass");
+});

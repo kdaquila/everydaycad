@@ -26,7 +26,7 @@ That is where Blender's installer puts it. For another version, change the numbe
 
 The finished picture uses the graphics card if Blender can. Without one it can take a few minutes. It says which one it uses. Warnings that CUEW or HIPEW failed only mean that there is no NVIDIA or AMD card.
 
-The script lights the model, puts it on a plain backdrop and fits it in the picture, whatever its size. It deepens the file's colors and softens how sharp edges catch the light. The shapes stay exactly as exported.
+The script lights the model, puts it on a plain backdrop and fits it in the picture, whatever its size. Steel, brass and other [materials](python-api.md#materials) look as they do in the file. Parts without a material get satin paint, a bit deeper than the color in the file. Sharp edges catch the light a bit softer. The shapes stay exactly as exported.
 
 ## Swinging parts in Godot
 
@@ -59,6 +59,11 @@ It is ordinary glTF 2.0: in meters, with Y up, so x, y, z in the app is x, z, -y
   | `axis` | Which way the hinge points, in the file's own directions. Positive angles turn by the right-hand rule. |
   | `min`, `max` | In degrees from where the part was built. Both are missing if it turns freely. |
 
+- **Materials** use only what every glTF program knows: a color, how metallic and how rough it is, and `alphaMode: BLEND` for clear acrylic. There are no textures.
+  - One that comes from the part's material has its name, such as `brass`, and the same name in `extras.material`. Parts with the same material and color share it.
+  - A part without a material has one of its own, with the part's name and no `extras`.
+  - The part's node has `extras.material` too, so a program can look up what a part is made of without its look. It is missing if nobody said.
+  - Two materials can both be called `brass` if their colors differ. Blender calls the second one `brass.001`, and leaves `extras` as they were.
 - **`extras.faces` on a mesh** lists the part's faces: their `names`, as in the app, and which triangles are theirs, by `start` and `count`.
 
 Blender shows `extras` as custom properties. Its importer turns the model Z up again, so an axis of x, y, z is x, -z, y there. Godot keeps `extras` as the metadata `extras`.

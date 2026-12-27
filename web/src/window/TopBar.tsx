@@ -2,27 +2,13 @@ import { Fragment } from "react";
 
 import { DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { Menubar, MenubarContent, MenubarMenu, MenubarTrigger } from "@/components/ui/menubar";
-import { type Command, commands, MENUS, commandOf, runCommand } from "@/commands/commands";
-import { MenuAction } from "@/pieces/MenuAction";
+import { commands, MENUS, commandOf, runCommand } from "@/commands/commands";
 import { useServer } from "@/server/store";
 import { shortName } from "@/state/file";
 
 import { CommandButton } from "./CommandButton";
+import { CommandMenuItem } from "./CommandMenuItem";
 import { NoticeBar } from "./NoticeBar";
-import { useCommandState } from "./useCommandState";
-
-function CommandMenuItem({ command }: { command: Command }) {
-  return (
-    <MenuAction
-      icon={command.icon}
-      name={command.name}
-      shortcut={command.keys?.[0]}
-      help={command.help}
-      {...useCommandState(command)}
-      onClick={() => runCommand(command)}
-    />
-  );
-}
 
 function Menus() {
   return (

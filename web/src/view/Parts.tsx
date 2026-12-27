@@ -12,19 +12,23 @@ import {
 import { type ShownPart, useShownParts } from "@/model/open";
 import { usePreview } from "@/model/preview";
 import { isIn, type Picked, useSelection } from "@/model/selection";
+import { useTrying } from "@/material/trying";
 import type { Face, Solid } from "@/server/shapes";
 import { useServer } from "@/server/store";
 
 import { edgePieces } from "./edgePieces";
+import { isDark, type Look, lookOf } from "./looks";
+import { Outline } from "./Outline";
+import { linear, realMaterial } from "./realMaterial";
+import { RealLights } from "./RealLights";
 import { themeColor } from "./themeColor";
-import { useView, zoomToFit } from "./view";
+import { useView, type View, zoomToFit } from "./view";
 import { WideLine } from "./WideLine";
 
-const PART_COLORS = ["part-1", "part-2", "part-3", "part-4", "part-5"];
 /** Three.js measures light differently from the mockup's version, by exactly this much. */
 const BRIGHTNESS = 0.62 * Math.PI;
 
-function Lights() {
+function PlainLights() {
   return (
     <>
       <hemisphereLight args={[themeColor("light"), themeColor("light-below"), BRIGHTNESS]} />
@@ -41,9 +45,18 @@ const PLAIN = 0;
 const HOVERED = 1;
 const SELECTED = 2;
 
-/** Looks for a face: as it is, under the mouse, and selected. */
-function makeMaterials(color: string, isXray: boolean, isWireframe: boolean) {
-  const plain = new Color(themeColor(color));
+/** Changes only the color, as new materials would have to be compiled for each step of a drag. */
+function paint(materials: { color: Color }[], look: Look, shading: View["shading"]) {
+  const [plain, lighter] = materials;
+  const read = shading === "materials" ? linear : (text: string) => new Color(text);
+  const color = read(look.color);
+  plain?.color.copy(color);
+  lighter?.color.copy(color).lerp(read(themeColor("light")), 0.35);
+}
+
+/** How a face is drawn: as it is, under the mouse, and selected. `paint` colors the first two. */
+function makeMaterials(look: Look, isXray: boolean, shading: View["shading"]) {
+  const isWireframe = shading === "wireframe";
   const options = {
     side: DoubleSide,
     // Pushes faces back a little, so that the lines along their edges are never hidden.
@@ -54,13 +67,27 @@ function makeMaterials(color: string, isXray: boolean, isWireframe: boolean) {
     opacity: isXray ? 0.42 : 1,
     depthWrite: !isXray,
   };
-  const light = plain.clone().lerp(new Color(themeColor("light")), 0.35);
+  if (shading === "materials") {
+    // Something clear stays clear. X-ray makes everything else so.
+    const seen = look.opacity < 1 ? { ...options, ...clear(look.opacity) } : options;
+    const orange = new Color(themeColor("selected-face"));
+    return [
+      realMaterial(look, seen),
+      realMaterial(look, seen),
+      // Mostly its own glow, so that it is as orange in every light.
+      new MeshLambertMaterial({
+        ...options,
+        opacity: isXray ? 0.8 : 1,
+        color: orange.clone().multiplyScalar(0.2),
+        emissive: orange.clone().multiplyScalar(0.75),
+      }),
+    ];
+  }
   return [
-    new MeshLambertMaterial({ ...options, color: plain, visible: !isWireframe }),
+    new MeshLambertMaterial({ ...options, visible: !isWireframe }),
     // In a wireframe there is nothing to light up, so the face itself shines through.
     new MeshLambertMaterial({
       ...options,
-      color: light,
       ...(isWireframe && { transparent: true, opacity: 0.3, depthWrite: false }),
     }),
     new MeshLambertMaterial({
@@ -72,7 +99,9 @@ function makeMaterials(color: string, isXray: boolean, isWireframe: boolean) {
   ];
 }
 
-function lookOf(
+const clear = (opacity: number) => ({ transparent: true, opacity, depthWrite: false });
+
+function stateOf(
   face: Face,
   part: string,
   selected: Picked[],
@@ -91,14 +120,14 @@ function lookOf(
   return isHovered ? HOVERED : PLAIN;
 }
 
-/** Draws neighbouring faces that look the same in one go. */
-function applyLooks(geometry: BufferGeometry, faces: Face[], looks: number[]) {
+/** Draws neighbouring faces in the same state in one go. */
+function applyStates(geometry: BufferGeometry, faces: Face[], states: number[]) {
   geometry.clearGroups();
   let start = 0;
   faces.forEach((face, index) => {
     const end = face.start + face.triangles;
-    if (looks[index] === looks[index + 1]) return;
-    geometry.addGroup(start * 3, (end - start) * 3, looks[index]);
+    if (states[index] === states[index + 1]) return;
+    geometry.addGroup(start * 3, (end - start) * 3, states[index]);
     start = end;
   });
 }
@@ -111,7 +140,7 @@ function makeFaces({ positions, normals, triangles }: Solid) {
 }
 
 /** In a big file most parts stay the same after a change, and those are left alone. */
-const Part = memo(function Part({ solid, index }: ShownPart) {
+const Part = memo(function Part({ solid, index, material, color: saved }: ShownPart) {
   const shading = useView((view) => view.shading);
   const isXray = useView((view) => view.xray);
   const selected = useSelection((state) => state.selected);
@@ -125,27 +154,46 @@ const Part = memo(function Part({ solid, index }: ShownPart) {
     [solid],
   );
   const isWireframe = shading === "wireframe";
-  const color = PART_COLORS[index % PART_COLORS.length]!;
+  const isReal = shading === "materials";
+  // In Material preview, a selected part only gets orange edges, or you couldn't see its material.
+  const isOutlined =
+    isReal && selected.some(({ kind, part }) => kind === "part" && part === solid.id);
+  const tried = useTrying((state) => (state.parts.includes(solid.id) ? state.color : undefined));
+  const color = tried ?? saved;
+  const look = useMemo(() => lookOf({ material, color }, index), [material, color, index]);
+  const surface = useMemo(() => lookOf({ material }, 0), [material]);
   const materials = useMemo(
-    () => makeMaterials(color, isXray, isWireframe),
-    [color, isXray, isWireframe],
+    () => makeMaterials(surface, isXray, shading),
+    [surface, isXray, shading],
   );
+  useLayoutEffect(() => {
+    paint(materials, look, shading);
+    invalidate();
+  }, [materials, look, shading, invalidate]);
+  const edgeColor = isWireframe ? "edge-alone" : isDark(look) ? "edge-on-dark" : "edge";
   useEffect(() => () => faces.dispose(), [faces]);
   useEffect(() => () => edges.dispose(), [edges]);
-  useEffect(() => () => materials.forEach((material) => material.dispose()), [materials]);
+  useEffect(() => () => materials.forEach((each) => each.dispose()), [materials]);
 
   useLayoutEffect(() => {
-    const looks = solid.faces.map((face) => lookOf(face, solid.id, selected, hovered, step));
-    applyLooks(faces, solid.faces, looks);
+    const things = isOutlined ? selected.filter(({ kind }) => kind !== "part") : selected;
+    const states = solid.faces.map((face) => stateOf(face, solid.id, things, hovered, step));
+    applyStates(faces, solid.faces, states);
     invalidate();
-  }, [solid, faces, selected, hovered, step, invalidate]);
+  }, [solid, faces, selected, hovered, isOutlined, step, invalidate]);
 
   return (
     <>
-      <mesh geometry={faces} material={materials} />
-      {shading !== "shaded" && (
+      <mesh
+        geometry={faces}
+        material={materials}
+        castShadow={isReal && look.opacity === 1}
+        receiveShadow={isReal}
+      />
+      {isOutlined && <Outline edges={edges} />}
+      {(shading === "edges" || isWireframe) && (
         <lineSegments geometry={edges}>
-          <lineBasicMaterial color={themeColor(isWireframe ? "edge-alone" : "edge")} />
+          <lineBasicMaterial color={themeColor(edgeColor)} />
         </lineSegments>
       )}
     </>
@@ -220,13 +268,14 @@ export function Parts() {
   const selected = useSelection((state) => state.selected);
   const hovered = useSelection((state) => state.hovered);
   const isOpen = useServer((state) => state.solids !== null);
+  const isReal = useView((view) => view.shading === "materials");
   useEffect(() => {
     if (isOpen) zoomToFit();
   }, [isOpen]);
 
   return (
     <>
-      <Lights />
+      {isReal ? <RealLights parts={parts} /> : <PlainLights />}
       {parts.map((part) => (
         <Part key={part.solid.id} {...part} />
       ))}

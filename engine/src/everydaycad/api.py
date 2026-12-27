@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 
     from everydaycad.areas import SketchAreas
     from everydaycad.cutaway import Axis as CutAxis
+    from everydaycad.looks import Light
     from everydaycad.measure import Corner, Edge, Exact, Face, Measured
     from everydaycad.measure import Place as Spot
     from everydaycad.memory import Memory
@@ -314,12 +315,21 @@ class Model:
         self.file.variables.append(changed)
 
     def add_part(
-        self, name: str, document: str | None = None, *, note: str | None = None
+        self,
+        name: str,
+        document: str | None = None,
+        *,
+        material: ft.Material | None = None,
+        color: str | None = None,
+        note: str | None = None,
     ) -> "Part":
-        """Add a part. It stays empty until something is extruded into it."""
+        """Add a part. It stays empty until something is extruded into it.
+
+        See `Part.material` and `Part.color` for those."""
         home = self._document(document)
         id = format.new_id(self.file, "part", name)
-        part = _make(ft.Part, id=id, name=name, note=note)
+        look = {"material": material, "color": color}
+        part = _make(ft.Part, id=id, name=name, **look, note=note)
         home.parts.append(part)
         return Part(self, part, home)
 
@@ -530,8 +540,10 @@ class Model:
 
         try:
             text = format.to_text(self.file)
-            if self.notes:  # They build nothing, so what is built can stay.
-                text = format.to_text(_without_notes(self.file))
+            parts = [part for home in self.file.documents for part in home.parts]
+            if self.notes or any(part.material or part.color for part in parts):
+                # They build nothing, so what is built can stay.
+                text = format.to_text(_only_shapes(self.file))
         except FormatError as error:
             return Rebuild(problems=list(error.problems))
         if self._built is None or self._built[0] != text:
@@ -592,14 +604,17 @@ class Model:
         across: Size | None = None,
         cut: "Mapping[CutAxis, Size] | None" = None,
         parts: Iterable["Part"] | None = None,
+        light: "Light | None" = None,
     ) -> Path:
         """Save a PNG of every part, replacing any older picture of that name.
 
         `view` is a side to look from, or the direction from the model to the viewer.
         `close_up` puts a part, face, edge, corner, note or point in the middle, and
         `across` is how many mm the picture shows from left to right. `cut={"y": 20}`
-        takes away what is in front of y = 20. `parts` draws only those.
+        takes away what is in front of y = 20. `parts` draws only those. `light` is
+        "studio", "workshop" or "outdoors", to see what the materials look like.
         """
+        from everydaycad.looks import look_of
         from everydaycad.picture import draw
 
         path = Path(path)
@@ -621,7 +636,8 @@ class Model:
             close_up=None if close_up is None else _exact(close_up, length),
             across=None if across is None else length(across),
             cut={axis: length(at) for axis, at in cut.items()} if cut else None,
-            colors=[order.index(part.id) for part in shown],
+            looks=[look_of(part._part, order.index(part.id)) for part in shown],
+            light=light,
         )
         path.write_bytes(picture)
         return path
@@ -875,6 +891,30 @@ class Part:
     @note.setter
     def note(self, note: str | None) -> None:
         self._part.note = _make(ft.Part, id=self.id, name=self.name, note=note).note
+
+    @property
+    def material(self) -> ft.Material | None:
+        """What it is made of: "steel", "cast iron", "brass", "aluminum", "wood",
+        "felt", "plastic", "acrylic", or None. It changes how the part looks, and goes
+        along in an export. It changes no shape."""
+        return self._part.material
+
+    @material.setter
+    def material(self, material: ft.Material | None) -> None:
+        self._check_here()
+        made = _make(ft.Part, id=self.id, name=self.name, material=material)
+        self._part.material = made.material
+
+    @property
+    def color(self) -> str | None:
+        """Its own color, such as "#c0392b", or None for the one its material has."""
+        return self._part.color
+
+    @color.setter
+    def color(self, color: str | None) -> None:
+        self._check_here()
+        made = _make(ft.Part, id=self.id, name=self.name, color=color)
+        self._part.color = made.color
 
     def remove(self) -> None:
         """Take out a part that no step or joint uses."""
@@ -1365,6 +1405,17 @@ class Note:
         spot = self.data.spot
         state = ", done" if self.done else ""
         return f'Note("{self.text}" on {spot.on} of part {spot.part}{state})'
+
+
+def _only_shapes(file: ft.EcadFile) -> ft.EcadFile:
+    def plain(part: ft.Part) -> ft.Part:
+        return ft.Part(id=part.id, name=part.name, note=part.note)
+
+    documents = [
+        it.model_copy(update={"parts": [plain(part) for part in it.parts]})
+        for it in file.documents
+    ]
+    return _without_notes(file.model_copy(update={"documents": documents}))
 
 
 def _without_notes(file: ft.EcadFile) -> ft.EcadFile:

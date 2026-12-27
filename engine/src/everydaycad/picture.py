@@ -1,4 +1,4 @@
-"""Draws solids as a PNG: shaded faces, dark edges, in the mockup's colors.
+"""Draws solids as a PNG: shaded faces, dark edges, in the color of each part.
 
 This is a plain software renderer on numpy, which build123d already needs. It opens no
 window and needs no graphics card or driver, so it gives the same picture everywhere.
@@ -21,6 +21,15 @@ from nanocct.BRepMesh import BRepMesh_IncrementalMesh
 from numpy.typing import NDArray
 
 from everydaycad.cutaway import Cut, Opened, cut_away, find_clashes
+from everydaycad.looks import (
+    LIGHTS,
+    PART_COLORS,
+    Lamps,
+    Light,
+    Look,
+    is_dark,
+    screen_color,
+)
 from everydaycad.measure import Exact, Place
 from everydaycad.overlaps import run
 
@@ -38,10 +47,9 @@ VIEWS: dict[View, tuple[float, float, float]] = {
     "bottom": (0, 0, -1),
 }
 
-# All of this is from docs/mockup: each part's color, then the lights.
-PART_COLORS = ["#a9bccd", "#d3b184", "#a8c3a0", "#c5a6bd", "#c3c08f"]
+# All of this is from docs/mockup, except the edges of a dark part.
 BACKGROUND = "#3b4045"
-EDGE = "#15181b"
+EDGE, EDGE_ON_DARK = "#15181b", "#8d969e"
 SKY, GROUND, LAMP = "#ffffff", "#59626b", (-120, -190, 260)
 BRIGHTNESS = 0.62
 
@@ -64,15 +72,25 @@ def draw(
     close_up: Exact | Place | None = None,
     across: float | None = None,
     cut: Cut | None = None,
-    colors: Sequence[int] | None = None,
+    looks: Sequence[Look] | None = None,
+    light: Light | None = None,
 ) -> bytes:
     """A PNG of the parts, each in its own color, filling the picture.
 
     `view` can also be the direction from the parts to the viewer. `close_up` is what to
     put in the middle, and `across` how many mm fit from left to right. `cut` takes away
-    what is in front of a place on an axis. `colors` says which of `PART_COLORS` each
-    part has, instead of taking them in order.
+    what is in front of a place on an axis. `looks` says how each part looks, instead of
+    taking `PART_COLORS` in order. Without a `light`, only their colors count.
     """
+    if light is not None and light not in LIGHTS:
+        raise ValueError(
+            f'There is no light "{light}". Pick one of {", ".join(LIGHTS)}.'
+        )
+    if looks is None:
+        looks = [
+            Look(PART_COLORS[i % len(PART_COLORS)], 0.45, 0, 1)
+            for i in range(len(parts))
+        ]
     toward = _toward(view)
     _check_size(size)
     if across is not None and not across > 0:
@@ -138,41 +156,67 @@ def draw(
 
         trim = in_picture
         meshes = [_mesh(part.shape, part.made, detail, trim) for part in shown]
-    image = np.full((height, width, 3), _color(BACKGROUND))
+    image = np.full((height, width, 3), screen_color(BACKGROUND))
     depth = np.full((height, width), -np.inf)
-    for index, (corners, normals, striped) in enumerate(meshes):
-        color = _color(
-            PART_COLORS[(colors or range(len(parts)))[index] % len(PART_COLORS)]
-        )
+    # What you can see through comes last, over what is behind it.
+    closeness = [float(np.sum(m[0] @ toward)) / (len(m[0]) or 1) for m in meshes]
+    clear = [i for i, look in enumerate(looks) if light and look.opacity < 1]
+    clear.sort(key=closeness.__getitem__)
+    lamps = Lamps(light, toward) if light else None
+    solid = depth
+
+    def paint(index: int) -> None:
+        nonlocal image, depth
+        corners, normals, striped = meshes[index]
+        look = looks[index]
+        opacity = look.opacity if light else 1
+        onto, near = image, solid
+        if opacity < 1:
+            onto, near = image.copy(), solid.copy()
         triangles = to_pixels(corners).reshape(-1, 3, 3)
-        shades = _light(normals).reshape(-1, 3, 3) * color
         ab, ac = triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0]
         # Below 0 faces the viewer. As y goes down, the usual rule is turned round.
         facing = ab[:, 0] * ac[:, 1] - ab[:, 1] * ac[:, 0] < -1e-9
         facing &= (triangles.max(axis=1)[:, :2] > 0).all(axis=1)
         facing &= (triangles.min(axis=1)[:, :2] < (width, height)).all(axis=1)
+        normals = normals.reshape(-1, 3, 3)[facing].reshape(-1, 3)
+        if lamps:
+            shades = lamps.on(normals, look)
+        else:
+            shades = _light(normals) * screen_color(look.color)
         # So that two parts beside each other can be told apart.
         leaning = 1 if index % 2 else -1
         for triangle, shade, stripes in zip(
-            triangles[facing], shades[facing], striped[facing], strict=True
+            triangles[facing], shades.reshape(-1, 3, 3), striped[facing], strict=True
         ):
-            _fill(image, depth, triangle, shade, leaning if stripes else 0)
+            _fill(onto, near, triangle, shade, leaning if stripes else 0)
+        if opacity < 1:
+            image += (onto - image) * opacity
+            depth = np.maximum(depth, near)
+
+    for index in range(len(meshes)):
+        if index not in clear:
+            paint(index)
     if len(shown) > 1:
         # Just in front of both parts, which are equally far away there.
         for clash in find_clashes(shown):
             corners, _, _ = _mesh(Compound([clash]), frozenset(), detail, trim)
-            red = np.tile(_color(CLASH), (3, 1))
+            red = np.tile(screen_color(CLASH), (3, 1))
             triangles = to_pixels(corners).reshape(-1, 3, 3)
             triangles[:, :, 2] += 0.25
             for triangle in triangles:
-                _fill(image, depth, triangle, red, 0)
+                _fill(image, solid, triangle, red, 0)
+    for index in clear:
+        paint(index)
+    depth = np.maximum(depth, solid)
     if np.isneginf(depth).all():
         message = "There is nothing to see there. Look at another place"
         raise ValueError(f"{message}, or change how many mm go across.")
-    behind = _farthest_near(depth)
-    for part in shown:
+    behind = _farthest_near(solid)
+    for part, look in zip(shown, looks, strict=True):
+        ink = screen_color(EDGE_ON_DARK if is_dark(look) else EDGE)
         for line in _edge_lines(part, to_pixels, width, height):
-            _stroke(image, behind, line)
+            _stroke(image, behind, line, ink)
 
     small = image.reshape(size[1], FINER, size[0], FINER, 3).mean(axis=(1, 3))
     return _png((small * 255).round().astype(np.uint8))
@@ -225,10 +269,6 @@ def _subject(thing: Exact | Place | None, low: Array, high: Array) -> Array:
 
 def _unit(vector: Array) -> Array:
     return vector / np.linalg.norm(vector)
-
-
-def _color(text: str) -> Array:
-    return np.array([int(text[i : i + 2], 16) / 255 for i in (1, 3, 5)])
 
 
 def _all_of(face: Face) -> list[Face]:
@@ -313,7 +353,7 @@ def _edge_lines(
 def _light(normals: Array) -> Array:
     """The mockup's lights: a soft one from the sky, and a lamp."""
     up = normals[:, 2:] / 2 + 0.5
-    sky = _color(GROUND) * (1 - up) + _color(SKY) * up
+    sky = screen_color(GROUND) * (1 - up) + screen_color(SKY) * up
     lamp = np.maximum(normals @ _unit(np.array(LAMP, dtype=float)), 0)
     return BRIGHTNESS * (sky + lamp[:, None])
 
@@ -364,8 +404,8 @@ def _farthest_near(depth: Array) -> Array:
     return np.minimum(np.minimum(across[:-2], across[1:-1]), across[2:])
 
 
-def _stroke(image: Array, behind: Array, points: Array) -> None:
-    """Draw a dark line along the points, where nothing is in front of it.
+def _stroke(image: Array, behind: Array, points: Array, ink: Array) -> None:
+    """Draw a line along the points, where nothing is in front of it.
 
     A line lies right where faces meet, so it is compared with the farthest thing beside
     it. That is what keeps a line behind a thin wall from showing through, unless the
@@ -387,7 +427,7 @@ def _stroke(image: Array, behind: Array, points: Array) -> None:
         front = z + 0.5 > behind[y, x]
         for dx in range(-1, FINER):
             for dy in range(-1, FINER):
-                image[y[front] + dy, x[front] + dx] = _color(EDGE)
+                image[y[front] + dy, x[front] + dx] = ink
 
 
 def _inside(

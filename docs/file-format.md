@@ -69,6 +69,11 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - Between two curves, the one towards the next point goes along the direction to that point minus the direction to the previous one, each with length 1. The other one goes the opposite way. Beside a straight line or an arc, it carries on in line with that.
   - If the point isn't shared by exactly two lines, it has no length. Construction lines and other lines don't count for each other.
 - **A `note`** can go on variables, parts, dimensions, steps and joints.
+- **A part can say what it is made of**, in `material`: `steel`, `cast iron`, `brass`, `aluminum`, `wood`, `felt`, `plastic` or `acrylic`. `color` gives it a color of its own, such as `"#c0392b"`, always `#` and six digits or small letters. Either can be left out.
+  - They change how the part looks, and no shape. Without a `color` it has the one of its material, and without either, one that goes by its place in the list.
+  - Only the name is in the file. What each material looks like is in `engine/src/everydaycad/looks.json`. There are no physical properties, such as density, yet.
+  - The light in the view isn't in the file.
+  - A version from before materials can't open a file that has either. Files without them stay as they were.
 - **An extrude can go both ways** from its sketch. `distance` is how far it goes forward, and `back` how far the other way: `{ "kind": "distance", "distance": 5, "back": 5 }`.
 - **An extrude can stop at something** instead of after a distance: `{ "kind": "face", "face": "lid/bottom" }` goes up to a face that an earlier step made, of any part, and `{ "kind": "next" }` up to whatever comes next. `{ "kind": "all" }` goes through everything, which only a cut can.
   - A flat face stops it as if it went on for ever, and a round one as a whole cylinder. Any other face has to be in the way of all of it.

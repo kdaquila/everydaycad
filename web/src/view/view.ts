@@ -3,17 +3,20 @@ import { create } from "zustand";
 
 import { shownParts } from "@/model/open";
 
+import type { Light } from "./looks";
 import { between, fit, HOME, isSquare, lookFrom, opposite, type Pose, turn, zoom } from "./orbit";
 
 /** The camera is part of the window, not the file, so moving it can't be undone or saved. */
-interface View {
+export interface View {
   pose: Pose;
   /** Parallel lines stay parallel, because someone asked for it. */
   orthographic: boolean;
   /** The same, but only until the view turns away from the side it faces. */
   facing: boolean;
   aspect: number;
-  shading: "wireframe" | "shaded" | "edges";
+  /** With "materials" you see what the parts are made of, in the light that was picked. */
+  shading: "wireframe" | "shaded" | "edges" | "materials";
+  light: Light;
   /** Whether you can see and click through the parts. */
   xray: boolean;
 }
@@ -24,6 +27,7 @@ export const useView = create<View>(() => ({
   facing: false,
   aspect: 1,
   shading: "edges",
+  light: "studio",
   xray: false,
 }));
 const { getState: get, setState: set } = useView;

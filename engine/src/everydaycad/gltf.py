@@ -28,8 +28,8 @@ from everydaycad.api import BuildError
 from everydaycad.format import Problem
 from everydaycad.format_types import EcadDocument, EcadFile, Joint, Part
 from everydaycad.formulas import Formulas
+from everydaycad.looks import Look, linear_color, look_of
 from everydaycad.naming import NamedSolid
-from everydaycad.picture import PART_COLORS
 
 type Array = NDArray[np.float64]
 type Json = dict[str, Any]
@@ -62,6 +62,7 @@ class _Writer:
         self._nodes: list[Json] = []
         self._meshes: list[Json] = []
         self._materials: list[Json] = []
+        self._shared: dict[tuple[str, Look], int] = {}
 
     def write(self, file: EcadFile) -> bytes:
         roots = [root for home in file.documents for root in self._document(home)]
@@ -103,6 +104,8 @@ class _Writer:
             joint = holders.get(part.id)
             above = pivots.get(joint.parts[0], origin) if joint else origin
             extras: Json = {"part": part.id}
+            if part.material:
+                extras["material"] = part.material
             if joint:
                 extras["hinge"] = self._hinge(joint)
             nodes[part.id] = len(self._nodes)
@@ -173,23 +176,37 @@ class _Writer:
                 "NORMAL": self._add(facing, "VEC3", FLOATS, CORNERS),
             },
             "indices": self._add(order, "SCALAR", WHOLE_NUMBERS, TRIANGLES),
-            "material": index,
+            "material": self._material(part, index),
         }
         self._meshes.append(
             {"name": part.name, "primitives": [piece], "extras": {"faces": faces}}
         )
-        color = PART_COLORS[index % len(PART_COLORS)]
-        self._materials.append(
-            {
-                "name": part.name,
+        return index
+
+    def _material(self, part: Part, place: int) -> int:
+        """Parts of the same material and color share one. Without a material, the part
+        has its own, by its own name."""
+        look = look_of(part, place)
+        key = (part.material, look) if part.material else (f"parts/{part.id}", look)
+        if key not in self._shared:
+            self._shared[key] = len(self._materials)
+            material: Json = {
+                "name": part.material or part.name,
                 "pbrMetallicRoughness": {
-                    "baseColorFactor": [*_linear(color), 1],
-                    "metallicFactor": 0,
-                    "roughnessFactor": 0.45,
+                    "baseColorFactor": [
+                        *linear_color(look.color).round(4).tolist(),
+                        look.opacity,
+                    ],
+                    "metallicFactor": look.metalness,
+                    "roughnessFactor": look.roughness,
                 },
             }
-        )
-        return index
+            if look.opacity < 1:
+                material["alphaMode"] = "BLEND"
+            if part.material:
+                material["extras"] = {"material": part.material}
+            self._materials.append(material)
+        return self._shared[key]
 
     def _add(
         self,
@@ -284,12 +301,3 @@ def _y_up(vectors: Array) -> Array:
 
 def _meters(points: Array) -> Array:
     return _y_up(points) / 1000
-
-
-def _linear(color: str) -> list[float]:
-    """glTF wants colors by amount of light, not as they are written for a screen."""
-    parts = [int(color[i : i + 2], 16) / 255 for i in (1, 3, 5)]
-    return [
-        round(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4, 4)
-        for c in parts
-    ]

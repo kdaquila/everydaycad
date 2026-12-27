@@ -6,6 +6,7 @@ import type {
   Extrude,
   Note,
   NoteSpot,
+  Part,
   PlaneStep,
   PointStep,
   Size,
@@ -683,6 +684,24 @@ export const changeNote = (
     const { done, ...note } = { ...notes[index]!, ...next };
     return notes.with(index, done ? { ...note, done } : note);
   });
+
+/** Changes what parts are made of, or their color. Something left undefined is taken off. */
+export const changeLook = (
+  file: EcadFile,
+  parts: string[],
+  next: Partial<Pick<Part, "material" | "color">>,
+): EcadFile => ({
+  ...file,
+  documents: file.documents.map((document) => {
+    if (!document.parts.some(({ id }) => parts.includes(id))) return document;
+    const changed = document.parts.map((part) => {
+      if (!parts.includes(part.id)) return part;
+      const { material, color, ...rest } = { ...part, ...next };
+      return { ...rest, ...(material && { material }), ...(color && { color }) };
+    });
+    return { ...document, parts: changed };
+  }),
+});
 
 export const removeNote = (file: EcadFile, documentId: string, id: string): EcadFile =>
   changeNotes(file, documentId, (notes) =>
