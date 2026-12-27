@@ -7,6 +7,8 @@ import path from "node:path";
 import { expect, test } from "vite-plus/test";
 
 import type { EcadFile } from "../format";
+import { type Corner, Draft } from "../sketch/tools/shapes/draft";
+import * as shapes from "../sketch/tools/shapes/shapes";
 import * as edits from "./edits";
 
 const root = path.resolve(import.meta.dirname, "../../..");
@@ -45,6 +47,21 @@ model = ecad.new(${JSON.stringify(name)})
 id = format.new_id(model.file, "document", ${JSON.stringify(name)})
 document = model.file.documents[0].model_copy(update={"id": id})
 model.file.documents.append(document)`;
+
+/** The example with a shape that is drawn by clicking these places. */
+const withShape = (add: (draft: Draft) => boolean) =>
+  edits.changeSketch(plates, "base-outline", (sketch) => {
+    const draft = new Draft(sketch, edits.itemIds(plates, sketch));
+    add(draft);
+    return draft.sketch;
+  });
+/** Python also gives it sizes and a place. Clicking doesn't, so those are taken off. */
+const shapeInPython = (call: string, constraints: number) => `
+data = model.sketches["base-outline"].data
+sizes, ties = len(data.dimensions), len(data.constraints)
+model.sketches["base-outline"].${call}
+del data.dimensions[sizes:], data.constraints[ties + ${constraints}:]`;
+const at = (x: number, y: number): Corner => ({ at: [x, y] });
 
 /** Each change made here, and in Python. Without Python, the result only has to make sense. */
 const changes: Record<string, [EcadFile, python?: string]> = {
@@ -89,6 +106,34 @@ const changes: Record<string, [EcadFile, python?: string]> = {
       points: [...sketch.points, { id: edits.newItemId(plates, sketch, "p"), at: [1, 2] }],
     })),
     'model.sketches["base-outline"]._point(1, 2)',
+  ],
+  "a point": [
+    withShape((draft) => shapes.addPoint(draft, [at(3, 4)])),
+    shapeInPython("point((3, 4))", 0),
+  ],
+  "a rectangle": [
+    withShape((draft) => shapes.addRectangle(draft, [at(80, 30), at(70, 10)])),
+    shapeInPython("rectangle(10, 20, at=(70, 10))", 4),
+  ],
+  "a circle": [
+    withShape((draft) => shapes.addCircle(draft, [at(10, 10), at(13, 14)])),
+    shapeInPython("circle(10, at=(10, 10))", 0),
+  ],
+  "an arc": [
+    withShape((draft) => shapes.addArc(draft, [at(0, 0), at(16, 0), at(8, -4)])),
+    shapeInPython("arc((0, 0), (16, 0), 10)", 0),
+  ],
+  "a long arc": [
+    withShape((draft) => shapes.addArc(draft, [at(0, 0), at(16, 0), at(8, -16)])),
+    shapeInPython("arc((0, 0), (16, 0), 10, long=True)", 0),
+  ],
+  "a polygon": [
+    withShape((draft) => shapes.addPolygon(draft, [at(5, 6), at(-5, 6 - 10 * Math.sqrt(3))], 6)),
+    shapeInPython("polygon(6, 40, at=(5, 6))", 11),
+  ],
+  "a slot": [
+    withShape((draft) => shapes.addSlot(draft, [at(1, 2), at(31, 42), at(1, 12)])),
+    shapeInPython("slot((1, 2), (31, 42), 12)", 5),
   ],
   "a change beside what the page has no controls for": [
     edits.changeVariable(withExtras(), pin, { value: 7 }),

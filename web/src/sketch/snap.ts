@@ -37,8 +37,8 @@ export interface Snapped {
 }
 
 /** Without rounding error, such as 0.30000000000000004. */
-const tidy = (value: number) => Math.round(value * 1e6) / 1e6 + 0;
-const tidySpot = ([x, y]: Position): Position => [tidy(x), tidy(y)];
+export const tidy = (value: number) => Math.round(value * 1e6) / 1e6 + 0;
+export const tidySpot = ([x, y]: Position): Position => [tidy(x), tidy(y)];
 
 const isAt = (a: Position, b: Position) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6;
 
