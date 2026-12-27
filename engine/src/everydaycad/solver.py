@@ -5,7 +5,7 @@ Dragging is in `motion`, because planegcs is too slow for that on big sketches.
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import planegcs
@@ -57,7 +57,7 @@ __all__ = [
 
 CLOSE_ENOUGH = 1e-6  # mm
 MET = 1e-9  # mm, how well our own solving meets every equation
-SHORT = 1e-3  # mm, what counts as nothing for a line, unless it was drawn that short
+SHORT = 0.01  # mm, what counts as nothing for a line, unless it was drawn that short
 BARELY = 0.01  # mm, how far things may shift when a sketch is all but solved
 
 type Rules = list[tuple[str, Relation]]
@@ -86,32 +86,62 @@ def solve(sketch: Sketch, formulas: Formulas) -> SolvedSketch:
     if solved := _touch_up(sketch, rules, start):
         return solved
     flipped: SketchError | None = None
-    if found := _Checker(sketch, rules, start).solve():
+    found = _Checker(sketch, rules, start).solve()
+    if found:
         # planegcs stops a little early. This makes it exact, and checks it.
-        shrunk = _find_shrunk(sketch, start, found)
-        flipped = None if shrunk else _find_flips(sketch, start, found)
         solved = _touch_up(sketch, rules, found)
-        if solved and not shrunk and not flipped:
+        flipped = _find_flips(sketch, start, solved or found)
+        if _find_shrunk(sketch, start, solved or found):
+            found = flipped = None  # No use to anyone.
+        elif solved and not flipped:
             return solved
     # planegcs doesn't look at which side things are on. Going down from where they are
-    # drawn often finds the right one.
-    try:
-        nearest = _closest(sketch, rules, start)
-        wrong = _find_flips(sketch, start, nearest)
-        if not wrong:
-            return _touch_up(sketch, rules, nearest) or nearest
-    except SketchError as error:
-        wrong = error
-    # In a rough drawing, a line may turn so far that another side is the only one left.
-    if found and not flipped and not _find_shrunk(sketch, start, found):
-        sides = relations(sketch, formulas, found)
-        sided = [
-            new if isinstance(old[1], Beside | LineTouches) else old
-            for old, new in zip(rules, sides, strict=True)
-        ]
-        if solved := _touch_up(sketch, sided, found):
+    # drawn often finds the right one. With circles there are two ways to do that, and
+    # each finds some that the other misses.
+    wrong: SketchError | None = None
+    for halve in (False, True) if start.radii else (False,):
+        try:
+            nearest = _closest(sketch, rules, start, halve=halve)
+            flaw = _find_flips(sketch, start, nearest)
+            if not flaw:
+                return nearest
+        except SketchError as error:
+            flaw = error
+        wrong = wrong or flaw
+    # In a rough drawing, a line may turn so far that it passes a point beside it.
+    if found and not flipped:
+        passed = [(id, _pass(sketch, rule, start, found)) for id, rule in rules]
+        solved = _touch_up(sketch, passed, found)
+        if (
+            solved
+            and not _find_shrunk(sketch, start, solved)
+            and not _find_flips(sketch, start, solved)
+        ):
             return solved
-    raise flipped or wrong
+    raise flipped or wrong or SketchError("This sketch can't be solved.")
+
+
+def _pass(sketch: Sketch, rule: Relation, start: Place, found: Place) -> Relation:
+    """The same relation, on the other side if its line turns past what is beside it.
+
+    That is so if turning the drawn line about its middle, and moving nothing else,
+    already puts it there."""
+    match rule:
+        case Beside(point, line, size):
+            side = size
+        case LineTouches(circle, line, side):
+            point = centers(sketch)[circle]
+        case _:
+            return rule
+    (ax, ay), (bx, by) = _ends(start, *line)
+    (cx, cy), (dx, dy) = _ends(found, *line)
+    x, y = start.points[point]
+    across = (dx - cx) * (y - (ay + by) / 2) - (dy - cy) * (x - (ax + bx) / 2)
+    if across * side >= 0:
+        return rule
+    if isinstance(rule, Beside):
+        return replace(rule, size=-rule.size)
+    return replace(rule, side=1 if rule.side < 0 else -1)
 
 
 def check(sketch: Sketch, formulas: Formulas) -> SketchCheck:
@@ -289,15 +319,16 @@ class _Checker:
                 return [gcs.tangent_circle_circle(circles[a], circles[b])]
 
 
-def _closest(sketch: Sketch, rules: Rules, start: Place) -> Place:
+def _closest(sketch: Sketch, rules: Rules, start: Place, *, halve: bool) -> Place:
     """Solve it going down from `start`, without lines that shrink to nothing.
 
     If that isn't possible, what is still off is what clashes, such as three lengths
     that can't make a triangle. planegcs doesn't name those.
     """
-    found, off = _descend(sketch, rules, start)
+    found, off = _descend(sketch, rules, start, halve=halve)
     stay: list[Segment] = []
     while max(off.values(), default=0) < CLOSE_ENOUGH:
+        found = _touch_up(sketch, rules, found) or found
         shrunk = _find_shrunk(sketch, start, found)
         if not shrunk:
             return found
@@ -305,11 +336,11 @@ def _closest(sketch: Sketch, rules: Rules, start: Place) -> Place:
         if not new:
             # They only fit without any length. So what is off when the lines are
             # asked to stay is what clashes.
-            _, off = _descend(sketch, rules, start, stay)
+            _, off = _descend(sketch, rules, start, stay, halve=halve)
             break
         stay += new
-        longer, _ = _descend(sketch, rules, start, stay)
-        found, off = _descend(sketch, rules, longer)
+        longer, _ = _descend(sketch, rules, start, stay, halve=halve)
+        found, off = _descend(sketch, rules, longer, halve=halve)
     most = max(off.values(), default=0)
     ids = [id for id, much in off.items() if much > most / 100]
     message = f"There seems to be no way to meet all of these: {', '.join(ids)}."
@@ -317,15 +348,25 @@ def _closest(sketch: Sketch, rules: Rules, start: Place) -> Place:
 
 
 def _descend(
-    sketch: Sketch, rules: Rules, start: Place, stay: Sequence[Segment] = ()
+    sketch: Sketch,
+    rules: Rules,
+    start: Place,
+    stay: Sequence[Segment] = (),
+    *,
+    halve: bool,
 ) -> tuple[Place, dict[str, float]]:
     """Get as near as possible to meeting everything, and to the length that the lines
-    in `stay` have. Gives how far off each constraint and dimension still is, in mm."""
+    in `stay` have. Gives how far off each constraint and dimension still is, in mm.
+
+    A step that would take a radius to 0 is made smaller. With `halve`, only that radius
+    changes less, and the rest of the step stays."""
     layout = Layout(start, centers(sketch))
     every = [rule for _, rule in rules]
     every += [Apart(a, b, math.dist(*_ends(start, a, b))) for a, b in stay]
     equations, source = make(every, layout, start, share=False)
-    radii = list(layout.radii.values())
+    # Without sharing, each radius has an unknown of its own.
+    radii = np.array(list(layout.radii.values()), dtype=np.intp)
+    radius = equations.unknown[radii]
     unknowns = np.zeros(equations.count)
     errors, slopes = equations.both(unknowns)
     caution = 1e-3
@@ -336,10 +377,14 @@ def _descend(
         square = slopes.T @ slopes
         square.flat[:: len(square) + 1] += caution
         step = solve_square(square, pull)
-        next_errors, next_slopes = equations.both(unknowns - step)
-        shrinks = (equations.coordinates(unknowns - step)[radii] <= 0).any()
+        least = equations.coordinates(unknowns)[radii] / 2 - equations.base[radii]
+        next = unknowns - step
+        if halve:
+            next[radius] = np.maximum(next[radius], least)
+        shrinks = (equations.coordinates(next)[radii] <= 0).any()
+        next_errors, next_slopes = equations.both(next)
         if not shrinks and next_errors @ next_errors < errors @ errors:
-            unknowns, errors, slopes = unknowns - step, next_errors, next_slopes
+            unknowns, errors, slopes = next, next_errors, next_slopes
             caution = max(caution / 5, 1e-12)
         else:
             caution *= 4

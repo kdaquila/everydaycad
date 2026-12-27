@@ -404,3 +404,61 @@ def test_a_rough_line_may_turn_past_a_point_beside_it():
     solved = solve(sketch, Formulas())
     assert worst(sketch, solved) < 1e-6
     assert not flips(sketch, drawn(sketch), solved)
+
+
+def boxed() -> tuple[Drawing, str, str]:
+    """A fixed box of 20 by 15, with its left and right sides."""
+    drawing = Drawing()
+    corner, *_, bottom, right, _, left = drawing.rectangle(0, 0, 20, 15)
+    drawing.rule("coincident", corner, "origin")
+    drawing.size("distance", 20, bottom)
+    drawing.size("distance", 15, right)
+    return drawing, left, right
+
+
+def test_nothing_passes_a_line_that_does_not_turn():
+    drawing, left, right = boxed()
+    point = drawing.point(10, 7)
+    drawing.size("distance", 30, point, left)
+    drawing.size("distance", 10, point, right)
+    with pytest.raises(SketchError, match="no way to meet"):
+        solve(drawing.sketch(), Formulas())
+
+    drawing, left, right = boxed()
+    center = drawing.point(10, 7)
+    circle = drawing.circle(center, 3)
+    drawing.rule("tangent", circle, right)
+    drawing.size("distance", 26, center, left)
+    drawing.size("radius", 6, circle)
+    with pytest.raises(SketchError, match="no way to meet"):
+        solve(drawing.sketch(), Formulas())
+
+
+def test_a_circle_stays_on_its_side_of_a_line():
+    drawing = Drawing()
+    point, center = drawing.point(5.6, 2.3), drawing.point(10.3, -3.6)
+    line = drawing.line(drawing.point(8, 12.2), drawing.point(24.2, -25))
+    drawing.rule("tangent", line, drawing.circle(center, 2.84))
+    drawing.size("horizontal", 26.2, center, point)
+    sketch = drawing.sketch()
+    solved = solve(sketch, Formulas())
+    assert worst(sketch, solved) < 1e-6
+    (ax, ay), (bx, by) = solved.points["p3"], solved.points["p4"]
+    x, y = solved.points[center]
+    assert (bx - ax) * (y - ay) - (by - ay) * (x - ax) < 0
+
+
+def test_the_answer_itself_is_checked():
+    drawing = Drawing()
+    at = [(18.5, -22.6), (-26.5, 20.3), (-2.7, 26.3), (27.4, 23.6), (-5.8, 3.4)]
+    center, start, end, far, other = (drawing.point(*spot) for spot in at)
+    drawing.arc(center, start, end)
+    drawing.rule("coincident", end, drawing.line(far, start))
+    drawing.size("vertical", 21.6, other, end)
+    sketch = drawing.sketch()
+    try:
+        solved = solve(sketch, Formulas())
+    except SketchError:
+        return
+    assert worst(sketch, solved) < 1e-6
+    assert not flips(sketch, drawn(sketch), solved)
