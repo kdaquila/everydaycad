@@ -3,6 +3,7 @@ import type { Note, NoteSpot } from "@/format";
 import { isSame as isSameData } from "@/isSame";
 import { shownParts } from "@/model/open";
 import { hover, isSame, select, useSelection } from "@/model/selection";
+import { whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
 import { isPlacing, whyNotBesidePlacing } from "@/plane/state";
@@ -23,6 +24,7 @@ export function whyNotNote() {
   if (isNoting()) return "Finish the note first.";
   if (isPlacing()) return whyNotBesidePlacing();
   if (isExtruding()) return whyNotBesideExtrude();
+  if (whyNotBesideSection()) return whyNotBesideSection();
   if (hasDraft()) return "Finish the new variable first.";
   if (useSketch.getState().open) return "Finish the sketch first.";
   return shownParts().length ? undefined : "There's no part to pin a note to yet.";

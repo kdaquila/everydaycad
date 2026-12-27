@@ -13,24 +13,27 @@ import { CommandMenuItem } from "./CommandMenuItem";
 const groups: CommandId[][] = [
   ["snapping"],
   ["showGrid", "showOrigin", "xray"],
+  ["section"],
   ["orthographic", "zoomToFit"],
   ["wireframe", "shaded", "edges", "materials"],
 ];
 
+const sectioning: CommandId[] = ["editSection", "flipSection"];
+/** For Material preview. Picking one shows it right away. */
 const lights: CommandId[] = ["studio", "workshop", "outdoors"];
 
-/** The light for Material preview. Picking one shows it right away. */
-function LightMenu() {
+/** More about a button, in a menu behind the arrow beside it. */
+function MoreMenu({ label, ids }: { label: string; ids: CommandId[] }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label="Light"
+        aria-label={label}
         className="flex h-control w-5 items-center justify-center text-muted hover:bg-raised hover:text-text aria-expanded:bg-raised"
       >
         <Icon name="down" />
       </DropdownMenuTrigger>
       <DropdownMenuContent>
-        {lights.map((id) => (
+        {ids.map((id) => (
           <CommandMenuItem key={id} command={commandOf(id)} />
         ))}
       </DropdownMenuContent>
@@ -46,7 +49,8 @@ export function ViewBar() {
           {ids.map((id) => (
             <CommandButton key={id} id={id} compact />
           ))}
-          {ids.includes("materials") && <LightMenu />}
+          {ids.includes("section") && <MoreMenu label="Section" ids={sectioning} />}
+          {ids.includes("materials") && <MoreMenu label="Light" ids={lights} />}
         </ToolGroup>
       ))}
     </div>

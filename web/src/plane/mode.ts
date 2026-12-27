@@ -3,6 +3,7 @@ import type { EcadFile, Position, Size } from "@/format";
 import { isSame } from "@/isSame";
 import { hover, type Picked, select, useSelection } from "@/model/selection";
 import { isNoting } from "@/notes/state";
+import { whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
 import type { Plane } from "@/sketch/plane";
 import { useSketch } from "@/sketch/state";
@@ -70,7 +71,7 @@ export function whyNotPlace() {
   if (isNoting()) return "Finish the note first.";
   if (hasDraft()) return "Finish the new variable first.";
   if (isExtruding()) return whyNotBesideExtrude();
-  return useSketch.getState().open ? "Finish the sketch first." : undefined;
+  return useSketch.getState().open ? "Finish the sketch first." : whyNotBesideSection();
 }
 
 /** What was selected by itself after it was made or changed here. */

@@ -79,8 +79,9 @@ def draw(
 
     `view` can also be the direction from the parts to the viewer. `close_up` is what to
     put in the middle, and `across` how many mm fit from left to right. `cut` takes away
-    what is in front of a place on an axis. `looks` says how each part looks, instead of
-    taking `PART_COLORS` in order. Without a `light`, only their colors count.
+    what is in front of a place on an axis, or of a plane. `looks` says how each part
+    looks, instead of taking `PART_COLORS` in order. Without a `light`, only their
+    colors count.
     """
     if light is not None and light not in LIGHTS:
         raise ValueError(

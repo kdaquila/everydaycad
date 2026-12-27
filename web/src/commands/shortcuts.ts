@@ -8,6 +8,8 @@ import { escapePlacing, finishPlacing } from "@/plane/mode";
 import { escapeNote, finishNote, selectNote } from "@/notes/mode";
 import { isNoting } from "@/notes/state";
 import { isPlacing } from "@/plane/state";
+import { escapeSection, finishSection } from "@/section/mode";
+import { isSectioning } from "@/section/state";
 import { onEnter, onEscape } from "@/sketch/mode";
 import { escape, finishTool, say, useWindow } from "@/state/window";
 
@@ -80,7 +82,7 @@ export function onKeyDown(event: KeyboardEvent) {
       escapePickAgain();
     } else if (
       useWindow.getState().draft ||
-      !(escapeExtrude() || escapeNote() || escapePlacing() || onEscape())
+      !(escapeExtrude() || escapeNote() || escapePlacing() || escapeSection() || onEscape())
     ) {
       if (!useWindow.getState().draft) {
         select(null);
@@ -96,6 +98,7 @@ export function onKeyDown(event: KeyboardEvent) {
     else if (isExtruding()) finishExtrude();
     else if (isNoting()) finishNote();
     else if (isPlacing()) finishPlacing();
+    else if (isSectioning()) finishSection();
     else onEnter();
   }
   const command = byKey.get(key);

@@ -5,6 +5,15 @@ import { isNoting } from "@/notes/state";
 import { startNote, whyNotNote } from "@/notes/mode";
 import { type Kind, usePlane } from "@/plane/state";
 import { editPlaced, startPlacing, whyNotEditPlaced, whyNotPlace } from "@/plane/mode";
+import {
+  flipSection,
+  openSection,
+  switchSection,
+  whyNotEditSection,
+  whyNotFlip,
+  whyNotSection,
+} from "@/section/mode";
+import { useSection, whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
 import {
   backToSketch,
@@ -522,7 +531,7 @@ const list = [
     menu: "Modify",
     icon: "dimension",
     help: "Gives a size a name you can use anywhere in the file.",
-    whyNot: () => whyNoFile() ?? whyNotBesideExtrude(),
+    whyNot: () => whyNoFile() ?? whyNotBesideExtrude() ?? whyNotBesideSection(),
     isOn: () => Boolean(useWindow.getState().draft),
     run: startVariable,
   },
@@ -702,6 +711,34 @@ const list = [
     startsGroup: true,
     isOn: () => useView.getState().xray,
     run: () => useView.setState(({ xray }) => ({ xray: !xray })),
+  },
+  {
+    id: "section",
+    name: "Section view",
+    menu: "View",
+    icon: "section",
+    help: "Cuts the view open to look inside. The parts stay as they are.",
+    isOn: () => useSection.getState().isOn,
+    whyNot: whyNotSection,
+    run: switchSection,
+  },
+  {
+    id: "editSection",
+    name: "Move section",
+    menu: "View",
+    icon: "section",
+    help: "Picks another plane or face to cut along, or another distance.",
+    whyNot: whyNotEditSection,
+    run: openSection,
+  },
+  {
+    id: "flipSection",
+    name: "Flip section",
+    menu: "View",
+    icon: "mirror",
+    help: "Shows the other side of the cut.",
+    whyNot: whyNotFlip,
+    run: flipSection,
   },
   {
     id: "wireframe",

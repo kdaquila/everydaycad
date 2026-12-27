@@ -9,10 +9,12 @@ import {
   MeshLambertMaterial,
 } from "three";
 
-import { type ShownPart, useShownParts } from "@/model/open";
+import { useShownParts } from "@/model/open";
 import { usePreview } from "@/model/preview";
 import { isIn, type Picked, useSelection } from "@/model/selection";
 import { useTrying } from "@/material/trying";
+import { isMadeByCut } from "@/section/cut";
+import { useVisibleParts, type VisiblePart } from "@/section/shown";
 import type { Face, Solid } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
@@ -23,6 +25,7 @@ import { Outline } from "./Outline";
 import { linear, realMaterial } from "./realMaterial";
 import { RealLights } from "./RealLights";
 import { themeColor } from "./themeColor";
+import { striped } from "./stripes";
 import { fitted, useView, type View, zoomToFit } from "./view";
 import { WideLine } from "./WideLine";
 
@@ -45,14 +48,32 @@ function PlainLights() {
 const PLAIN = 0;
 const HOVERED = 1;
 const SELECTED = 2;
+/** What a section view made: as it is, and with the part or step selected. */
+const CUT = 3;
+const CUT_SELECTED = 4;
 
 /** Changes only the color, as new materials would have to be compiled for each step of a drag. */
 function paint(materials: { color: Color }[], look: Look, shading: View["shading"]) {
-  const [plain, lighter] = materials;
+  const [plain, lighter, , cut] = materials;
   const read = shading === "materials" ? linear : (text: string) => new Color(text);
   const color = read(look.color);
   plain?.color.copy(color);
+  cut?.color.copy(color);
   lighter?.color.copy(color).lerp(read(themeColor("light")), 0.35);
+}
+
+/** What a section view cut through. There is no surface in a wireframe, so only its outline shows. */
+function makeCutMaterials(
+  look: Look,
+  isXray: boolean,
+  shading: View["shading"],
+  leansBack: boolean,
+) {
+  const [plain, , selected] = makeMaterials(look, isXray, shading);
+  return [plain!, selected!].map((each) => {
+    each.visible = shading !== "wireframe";
+    return striped(each, leansBack);
+  });
 }
 
 /** How a face is drawn: as it is, under the mouse, and selected. `paint` colors the first two. */
@@ -117,6 +138,7 @@ function stateOf(
   hovered: Picked | null,
   step?: string,
 ) {
+  if (isMadeByCut(face)) return CUT;
   if (step && isMadeBy(step, face)) return SELECTED;
   const isSelected = selected.some(
     (thing) =>
@@ -149,7 +171,8 @@ function makeFaces({ positions, normals, triangles }: Solid) {
 }
 
 /** In a big file most parts stay the same after a change, and those are left alone. */
-const Part = memo(function Part({ solid, index, material, color: saved }: ShownPart) {
+const Part = memo(function Part(part: VisiblePart) {
+  const { solid, whole, outline, index, material, color: saved } = part;
   const shading = useView((view) => view.shading);
   const isXray = useView((view) => view.xray);
   const selected = useSelection((state) => state.selected);
@@ -158,22 +181,29 @@ const Part = memo(function Part({ solid, index, material, color: saved }: ShownP
   const invalidate = useThree((state) => state.invalidate);
 
   const faces = useMemo(() => makeFaces(solid), [solid]);
-  const edges = useMemo(
-    () => new BufferGeometry().setAttribute("position", new BufferAttribute(edgePieces(solid), 3)),
-    [solid],
-  );
+  const edges = useMemo(() => {
+    const lines = [...solid.edges.map(({ line }) => line), ...outline];
+    return new BufferGeometry().setAttribute(
+      "position",
+      new BufferAttribute(edgePieces(solid, lines), 3),
+    );
+  }, [solid, outline]);
   const isWireframe = shading === "wireframe";
   const isReal = shading === "materials";
   // In Material preview, a selected part only gets orange edges, or you couldn't see its material.
   // A step that made all of it, such as the one that was just added, counts as the part.
-  const isOutlined = isReal && selected.some((thing) => isAllOf(thing, solid));
+  const isWhole = selected.some((thing) => isAllOf(thing, whole));
+  const isOutlined = isReal && isWhole;
   const tried = useTrying((state) => (state.parts.includes(solid.id) ? state.color : undefined));
   const color = tried ?? saved;
   const look = useMemo(() => lookOf({ material, color }, index), [material, color, index]);
   const surface = useMemo(() => lookOf({ material }, 0), [material]);
   const materials = useMemo(
-    () => makeMaterials(surface, isXray, shading),
-    [surface, isXray, shading],
+    () => [
+      ...makeMaterials(surface, isXray, shading),
+      ...makeCutMaterials(surface, isXray, shading, index % 2 === 1),
+    ],
+    [surface, isXray, shading, index],
   );
   useLayoutEffect(() => {
     paint(materials, look, shading);
@@ -185,11 +215,14 @@ const Part = memo(function Part({ solid, index, material, color: saved }: ShownP
   useEffect(() => () => materials.forEach((each) => each.dispose()), [materials]);
 
   useLayoutEffect(() => {
-    const things = isOutlined ? selected.filter((thing) => !isAllOf(thing, solid)) : selected;
-    const states = solid.faces.map((face) => stateOf(face, solid.id, things, hovered, step));
+    const things = isOutlined ? selected.filter((thing) => !isAllOf(thing, whole)) : selected;
+    const states = solid.faces.map((face) => {
+      const state = stateOf(face, solid.id, things, hovered, step);
+      return state === CUT && isWhole && !isOutlined ? CUT_SELECTED : state;
+    });
     applyStates(faces, solid.faces, states);
     invalidate();
-  }, [solid, faces, selected, hovered, isOutlined, step, invalidate]);
+  }, [solid, whole, faces, selected, hovered, isWhole, isOutlined, step, invalidate]);
 
   return (
     <>
@@ -259,12 +292,21 @@ export function Dot({
 
 /** An edge or a corner that is selected or under the mouse, over everything else. */
 function Mark({ thing, isSelected }: { thing: Picked; isSelected: boolean }) {
-  const parts = useShownParts();
+  const parts = useVisibleParts();
   const solid = parts.find((part) => part.solid.id === thing.part)?.solid;
   const color = isSelected ? "selected" : "hovered";
   if (thing.kind === "edge") {
-    const edge = solid?.edges.find(({ name }) => name === thing.name);
-    return edge && <WideLine points={edge.line} color={color} width={isSelected ? 4 : 3} onTop />;
+    // A section view can leave more than one piece of it.
+    const pieces = solid?.edges.filter(({ name }) => name === thing.name);
+    return pieces?.map(({ line }) => (
+      <WideLine
+        key={line.slice(0, 3).join()}
+        points={line}
+        color={color}
+        width={isSelected ? 4 : 3}
+        onTop
+      />
+    ));
   }
   if (thing.kind !== "corner") return null;
   const corner = solid?.corners.find(({ name }) => name === thing.name);
@@ -273,7 +315,9 @@ function Mark({ thing, isSelected }: { thing: Picked; isSelected: boolean }) {
 
 /** The parts of the open document. */
 export function Parts() {
+  // The light and the shadows on the ground stay as they are when the view is cut open.
   const parts = useShownParts();
+  const visible = useVisibleParts();
   const selected = useSelection((state) => state.selected);
   const hovered = useSelection((state) => state.hovered);
   const isOpen = useServer((state) => state.solids !== null);
@@ -292,7 +336,7 @@ export function Parts() {
   return (
     <>
       {isReal ? <RealLights parts={parts} /> : <PlainLights />}
-      {parts.map((part) => (
+      {visible.map((part) => (
         <Part key={part.solid.id} {...part} />
       ))}
       {hovered && !isIn(selected, hovered) && <Mark thing={hovered} isSelected={false} />}

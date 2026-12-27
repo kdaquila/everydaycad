@@ -13,6 +13,8 @@ import { editNote, type } from "@/notes/mode";
 import { useNotes } from "@/notes/state";
 import { editPlaced } from "@/plane/mode";
 import { usePlane } from "@/plane/state";
+import { openSection } from "@/section/mode";
+import { useSection } from "@/section/state";
 import type { SketchPlane } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { editSketch } from "@/sketch/mode";
@@ -72,6 +74,7 @@ beforeEach(() => {
   useNotes.setState(useNotes.getInitialState(), true);
   useSketch.setState(useSketch.getInitialState(), true);
   useExtrude.setState(useExtrude.getInitialState(), true);
+  useSection.setState(useSection.getInitialState(), true);
   useWindow.setState(startingWindow(1366));
   openForTest(file);
   const plane: SketchPlane = { at: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0] };
@@ -105,6 +108,7 @@ const starts = {
   "an extrude": run("extrude"),
   "a note": run("note"),
   "a variable": run("newVariable"),
+  "a section": run("section"),
   "changing a sketch": () => editSketch("drawn"),
   "changing an extrude": () => editExtrude("plate"),
   "changing a plane": () => editPlaced("far"),
@@ -118,6 +122,7 @@ const open = {
   "a new axis": starts["an axis"],
   "an extrude": starts["changing an extrude"],
   "a sketch": starts["changing a sketch"],
+  "a section": openSection,
   "a note": () => {
     editNote("n");
     type("Not saved yet");
@@ -129,6 +134,7 @@ const now = () => ({
   areas: useAreas.getState().picking,
   note: useNotes.getState().draft,
   sketch: useSketch.getState().open?.id,
+  section: useSection.getState().isOpen,
 });
 const isOpen = () => Object.entries(now()).filter(([name, it]) => it && name !== "areas").length;
 
@@ -138,6 +144,8 @@ test.each(Object.entries(open))("nothing takes over from %s", (_, begin) => {
   expect(isOpen()).toBe(1);
   for (const [name, start] of Object.entries(starts)) {
     // While sketching, the pen, the rectangle and the dimension are tools of the sketch.
+    // The button of a section turns it off again, which takes nothing over.
+    if (before.section && name === "a section") continue;
     if (before.sketch && ["the pen", "a rectangle", "a dimension"].includes(name)) continue;
     act(start);
     expect({ name, ...now() }).toEqual({ name, ...before });

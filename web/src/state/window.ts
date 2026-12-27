@@ -1,8 +1,9 @@
 import { create } from "zustand";
 
-import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
+import { whyNotBesideExtrude } from "@/extrude/state";
 
 import type { Variable } from "@/format";
+import { whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
 
 import { toSize, valueProblem } from "./edits";
@@ -102,8 +103,9 @@ export function removeDocument(id: string) {
 }
 
 export function startVariable() {
-  if (isExtruding()) {
-    say(whyNotBesideExtrude() ?? "");
+  const problem = whyNotBesideExtrude() ?? whyNotBesideSection();
+  if (problem) {
+    say(problem);
     return;
   }
   set({ draft: get().draft ?? { name: "", value: "", note: "" } });

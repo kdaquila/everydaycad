@@ -4,6 +4,7 @@ import { useExtrude } from "@/extrude/state";
 import { useSelection } from "@/model/selection";
 import { useNotes } from "@/notes/state";
 import { usePlane } from "@/plane/state";
+import { useSection } from "@/section/state";
 import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
 import { useRattle } from "@/sketch/rattle";
@@ -26,6 +27,7 @@ function useAnswer<Answer>(ask?: () => Answer) {
   useAreas(answer);
   useExtrude(answer);
   useNotes(answer);
+  useSection(answer);
   return useView(answer);
 }
 

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import (
     TYPE_CHECKING,
     Literal,
+    Required,
     TypedDict,
     Unpack,
     cast,
@@ -40,6 +41,7 @@ if TYPE_CHECKING:
 
     from everydaycad.areas import SketchAreas
     from everydaycad.cutaway import Axis as CutAxis
+    from everydaycad.cutaway import Cut
     from everydaycad.looks import Light
     from everydaycad.measure import Corner, Edge, Exact, Face, Measured
     from everydaycad.measure import Place as Spot
@@ -190,6 +192,13 @@ class UcsWords(TypedDict, total=False):
     reverse: bool
     turn: Size
     offset: tuple[Size, Size, Size]
+
+
+class CutWords(TypedDict, total=False):
+    """A cut along something flat, for `Model.picture`."""
+
+    on: Required[Flat]
+    distance: Size
 
 
 class Model:
@@ -611,7 +620,7 @@ class Model:
         *,
         close_up: "Measurable | tuple[Size, Size, Size] | None" = None,
         across: Size | None = None,
-        cut: "Mapping[CutAxis, Size] | None" = None,
+        cut: "Mapping[CutAxis, Size] | CutWords | None" = None,
         parts: Iterable["Part"] | None = None,
         light: "Light | None" = None,
     ) -> Path:
@@ -620,8 +629,10 @@ class Model:
         `view` is a side to look from, or the direction from the model to the viewer.
         `close_up` puts a part, face, edge, corner, note or point in the middle, and
         `across` is how many mm the picture shows from left to right. `cut={"y": 20}`
-        takes away what is in front of y = 20. `parts` draws only those. `light` is
-        "studio", "workshop" or "outdoors", to see what the materials look like.
+        takes away what is in front of y = 20, and `cut={"on": face, "distance": -2}`
+        what is in front of a flat face, plane or UCS, moved the way that faces. `parts`
+        draws only those. `light` is "studio", "workshop" or "outdoors", to see what the
+        materials look like.
         """
         from everydaycad.looks import look_of
         from everydaycad.picture import draw
@@ -644,12 +655,82 @@ class Model:
             size,
             close_up=None if close_up is None else _exact(close_up, length),
             across=None if across is None else length(across),
-            cut={axis: length(at) for axis, at in cut.items()} if cut else None,
+            cut=self._cut(cut, length) if cut else None,
             looks=[look_of(part._part, order.index(part.id)) for part in shown],
             light=light,
         )
         path.write_bytes(picture)
         return path
+
+    def _cut(
+        self,
+        cut: "Mapping[CutAxis, Size] | CutWords",
+        length: Callable[[Size], float],
+    ) -> "Cut":
+        """Where a picture is cut open, in numbers."""
+        from everydaycad.cutaway import Along
+
+        if "on" not in cut:
+            return {axis: length(at) for axis, at in cut.items()}
+        words = dict(cut)
+        on, distance = words.pop("on"), words.pop("distance", 0)
+        if words:
+            message = 'A cut along something flat only has "on" and "distance"'
+            raise ValueError(f'{message}, not "{next(iter(words))}".')
+        return Along(self._flat(cast("Flat", on)), length(cast("Size", distance)))
+
+    def _flat(self, on: Flat) -> "ExactPlane":
+        """Where something flat lies."""
+        from everydaycad.measure import Face
+        from everydaycad.places import PLANES, face_plane
+
+        match on:
+            case Plane() | Ucs():
+                if on._model is not self:
+                    raise ValueError(f'"{on.id}" isn\'t in this model.')
+                return on.exact
+            case Face():
+                plane = face_plane(on.exact)
+                if plane is None:
+                    raise ValueError(f'"{on.name}" isn\'t flat. Pick a flat face.')
+                return plane
+            case str():
+                pass
+            case _:  # a script can pass anything
+                message = "Cut along a flat face, a plane, a UCS or a name"
+                raise TypeError(f"{message}, not {type(on).__name__}.")
+        if on in PLANES:
+            return PLANES[on]
+        id, _, item = on.partition("/")
+        if item == "plane" and id in self.planes:
+            return self.planes[id].exact
+        if item == "ucs" and id in self.ucs:
+            return self.ucs[id].exact
+        return self._flat(self._face_called(on))
+
+    def _face_called(self, name: str) -> "Face":
+        """The one face of any part with this name, such as `plate/top`."""
+        from everydaycad.shapes import NameLost
+
+        found: list[Face] = []
+        lost: NameLost | None = None
+        for part in self._these(None):
+            try:
+                found.append(part.face(format.with_ids(part._home, name)))
+            except NameLost as error:
+                # The part it is named after has the most to say about it.
+                makes = part._home.steps
+                is_own = any(
+                    step.id == name.partition("/")[0] and step.part == part.id
+                    for step in makes
+                )
+                lost = error if is_own or lost is None else lost
+        if len(found) == 1:
+            return found[0]
+        if found:
+            message = f'More than one part has a face "{name}". Pass the face itself'
+            raise ValueError(f'{message}, such as part.face("{name}").')
+        raise lost or ValueError(f'There is no face "{name}".')
 
     def overlaps(self, parts: Iterable["Part"] | None = None) -> list["Overlap"]:
         """Every place where two parts take up the same space, biggest first.

@@ -553,6 +553,7 @@ An `extrude` that adds nothing or doesn't touch the part, and a `cut` that misse
 | `close_up=arm.face("arm-hole/o1")` | Puts a part, face, edge, corner or point in the middle, up close. It never shows less than 1/8 of the model, so for a small hole, give `across` too. |
 | `across=20` | How many mm the picture shows from left to right. |
 | `cut={"y": 20}` | Cuts everything open at y = 20, and takes away the side you look from. |
+| `cut={"on": plate.top, "distance": -2}` | Cuts along anything flat, here 2 mm below the top of the plate. |
 | `parts=[arm]` | Draws only these. Each keeps its color. |
 | `light="studio"` | Shows what the parts are made of, in a light: "studio", "workshop" or "outdoors". |
 | `size=(1200, 900)` | The picture's size in pixels. |
@@ -561,8 +562,9 @@ An `extrude` that adds nothing or doesn't touch the part, and a `cut` that misse
 - Without a `light`, every color is plain and nothing is see-through, which is best for checking shapes. With one, metal reflects and acrylic is clear, as in the app's Material preview, but there are no shadows. It can take a second or two longer.
 - On dark parts the edges are light instead of dark.
 - Faces that a cut made have stripes, and everything else is plain. `cut={"x": 50, "y": 20}` takes out only the corner between the two.
+- `"on"` can be a flat face, a plane, a coordinate system (then it is its XY plane), or a name, such as `"XZ"` or `"plate/top"`. `"distance"` goes the way that faces, and is 0 if you leave it out. XZ faces -Y, as in a sketch. Either way the side you look from goes, so there is nothing to flip. It is the same cut as Section view in the app, and neither changes the model.
 - Where two parts overlap, a cut through both is solid red there.
-- From the front or back, cut in y. From the left or right, x. From the top or bottom, z. From a corner, any of them.
+- From the front or back, cut in y. From the left or right, x. From the top or bottom, z. From a corner, any of them. Along a face or plane, look from anywhere but its edge.
 - A close-up doesn't move other things out of the way. If something is in front, pick another view, cut it away, or leave it out with `parts`.
 - There is no perspective, so with `across` you can measure in the picture: at 1200 pixels wide, `across=20` is 60 pixels for each mm. That only holds for what you look at straight on.
 
