@@ -297,3 +297,87 @@ test("drawing goes on from a point that is there already", async () => {
   await click([40, 40]);
   expect(shapes()).toEqual([line("l1", "p1", "p2"), line("l2", "p2", "p3")]);
 });
+
+/** A circle, a triangle that is a polygon around its center, and a point by itself. */
+const drawnBefore = () =>
+  sketchForTest(
+    { c: [-30, 0], a: [10, 10], b: [50, 10], t: [30, 44.64], m: [30, 21.55], q: [0, 50] },
+    [
+      { id: "round", kind: "circle", center: "c", radius: 5 },
+      line("ab", "a", "b"),
+      line("bt", "b", "t"),
+      line("ta", "t", "a"),
+    ],
+    {
+      constraints: [{ id: "poly", kind: "polygon", items: ["ab", "bt", "ta"], center: "m" }],
+    },
+  );
+
+async function openDrawn() {
+  cleanup();
+  vi.restoreAllMocks();
+  await openInPage(drawnBefore());
+  await user.keyboard("p");
+}
+
+test.each<[string, Position]>([
+  ["the center of a circle", [-30, 0]],
+  ["the corner of a polygon", [50, 10]],
+  ["the center of a polygon", [30, 21.55]],
+  ["a point by itself", [0, 50]],
+])("Delete keeps %s, also when the pen went there", async (_, at) => {
+  await openDrawn();
+  const before = sketchNow();
+  await click(at);
+  await user.keyboard("{Delete}");
+  expect(sketchNow()).toEqual(before);
+  expect(screen.getByText(/^Went back one point/)).toBeDefined();
+
+  await click([80, 60]);
+  await click(at);
+  expect(shapes()).toHaveLength(5);
+  await user.keyboard("{Delete}");
+  expect(shapes()).toEqual(before.shapes);
+  expect(places()).toHaveLength(7);
+  await user.keyboard("{Delete}");
+  expect(sketchNow()).toEqual(before);
+});
+
+test("Delete keeps a side that the pen only went along", async () => {
+  await openDrawn();
+  const before = sketchNow();
+  await click([10, 10]);
+  await click([50, 10]);
+  expect(sketchNow()).toEqual(before);
+  await user.keyboard("{Delete}");
+  expect(sketchNow()).toEqual(before);
+  // It goes on from the point before.
+  await click([10, -20]);
+  expect(shapes().at(-1)).toMatchObject({ start: "a" });
+});
+
+test("Delete takes back one click, also when the pen went back over its own line", async () => {
+  await click([10, 10]);
+  await click([40, 10]);
+  await click([10, 10]);
+  await user.keyboard("{Delete}");
+  expect(shapes()).toHaveLength(1);
+  await user.keyboard("{Delete}");
+  expect(shapes()).toEqual([]);
+  expect(places()).toEqual([[10, 10]]);
+});
+
+test("Delete takes back the pen's own line after it got a new id", async () => {
+  await click([10, 10]);
+  await click([40, 10]);
+  agentDraws(
+    { points: [{ id: "p2", at: [90, 90] }], shapes: [line("l1", "p1", "p2")] },
+    { p2: "p5", l1: "l5" },
+  );
+  await user.keyboard("{Delete}");
+  expect(shapes()).toEqual([line("l1", "p1", "p2")]);
+  expect(places()).toEqual([
+    [10, 10],
+    [90, 90],
+  ]);
+});

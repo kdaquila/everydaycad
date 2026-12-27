@@ -305,6 +305,12 @@ test("typing is kept when another program changes the file, and undo brings back
   expect(news()).toBe("");
 });
 
+test("news lies over the view, so that the view keeps its size", () => {
+  const bar = screen.getByRole("region", { name: "News" });
+  expect(bar.closest("main")).not.toBeNull();
+  expect(bar.closest(".absolute")).not.toBeNull();
+});
+
 test("every kind of news is shown, and can be closed", async () => {
   const problems = [{ where: "variables/wall", message: "is missing." }];
   const name = "plate.ecad.json";

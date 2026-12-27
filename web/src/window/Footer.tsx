@@ -50,7 +50,7 @@ function Message() {
 /** Along the bottom of the view: what is going on at the left, and measurements at the right. */
 export function Footer() {
   return (
-    <div className="pointer-events-none absolute inset-x-2.5 bottom-2.5 flex flex-wrap-reverse items-end justify-between gap-2">
+    <div className="flex flex-wrap-reverse items-end justify-between gap-2">
       {/* Always here, because screen readers only notice changes to something that already was. */}
       <output className="max-w-full rounded-control bg-bar/90 px-2.5 py-1.5 empty:hidden">
         <Message />

@@ -96,16 +96,25 @@ export function place(
   return { sketch: next, id: to, added: curve.id };
 }
 
+/** One click of the pen, and what it added. Without that, it landed on what was there already. */
+export interface Click {
+  /** The point it landed on. */
+  id: string;
+  isNew?: boolean;
+  /** The line or curve that it drew to there. */
+  line?: string;
+}
+
 interface Pen {
-  /** The points clicked so far. Undo can take some away again, and redo bring them back. */
-  clicked: string[];
+  /** The clicks so far. Undo can take their points away again, and redo bring them back. */
+  clicks: Click[];
   /** Where the button went down, while it is held. */
   pressed?: Landing;
   /** Where the next click would land. */
   aim?: Landing;
 }
 
-export const usePen = create<Pen>(() => ({ clicked: [] }));
+export const usePen = create<Pen>(() => ({ clicks: [] }));
 const { getState: get, setState: set } = usePen;
 
 /**
@@ -121,11 +130,15 @@ function keyOf(sketch: Sketch, id: string) {
 
 /** The line goes on from your own point, also when someone else added one with the same id. */
 onNewItemIds((follow) => {
-  const { clicked, pressed, aim } = get();
+  const { clicks, pressed, aim } = get();
   const move = (landing: Landing) =>
     landing.id === undefined ? landing : { ...landing, id: follow(landing.id) };
   set({
-    clicked: clicked.map(follow),
+    clicks: clicks.map(({ id, line, ...click }) => ({
+      ...click,
+      id: follow(id),
+      ...(line && { line: follow(line) }),
+    })),
     ...(pressed && { pressed: move(pressed) }),
     ...(aim && { aim: move(aim) }),
   });
@@ -137,11 +150,13 @@ onNewItemIds((follow) => {
   }
 });
 
-/** Which of the points clicked are still there. The last one is where the next line starts. */
-export function clickedIn(sketch: Sketch, { clicked }: Pen) {
+/** The clicks whose points are still there. The last one is where the next line starts. */
+export function clicksIn(sketch: Sketch, { clicks }: Pen) {
   const there = new Set(sketch.points.map(({ id }) => id));
-  return clicked.filter((id) => there.has(id));
+  return clicks.filter(({ id }) => there.has(id));
 }
+
+export const clickedIn = (sketch: Sketch, pen: Pen) => clicksIn(sketch, pen).map(({ id }) => id);
 
 /** Where the next line starts, and the handle it starts with. */
 export function fromIn(sketch: Sketch, places: Places, pen: Pen): From | undefined {
@@ -172,13 +187,13 @@ export function closes(sketch: Sketch, pen: Pen, id: string | undefined) {
 
 export function forget() {
   waiting.clear();
-  set({ clicked: [], pressed: undefined, aim: undefined });
+  set({ clicks: [], pressed: undefined, aim: undefined });
 }
 
-export const startFrom = (id: string) => set({ clicked: [id], pressed: undefined });
+export const startFrom = (id: string) => set({ clicks: [{ id }], pressed: undefined });
 
 /** Goes on from the point before the last one. */
-export const goBack = (sketch: Sketch) => set({ clicked: clickedIn(sketch, get()).slice(0, -1) });
+export const goBack = (sketch: Sketch) => set({ clicks: clicksIn(sketch, get()).slice(0, -1) });
 
 /** Puts what was clicked in the file, as one step to undo. */
 export function finishClick(landing: Landing) {
@@ -199,20 +214,21 @@ export function finishClick(landing: Landing) {
       changePoint(isAutomatic ? keepHandles(now, places, id) : now, id, { type }),
     );
   } else {
-    let landed = "";
+    let click: Click | undefined;
     changeSketch(sketch.id, (now, file) => {
       const placed = place(file, now, places, from, landing);
-      landed = placed.id;
+      const isNew = !now.points.some((point) => point.id === placed.id);
+      click = { id: placed.id, isNew, ...(placed.added && { line: placed.added }) };
       return placed.sketch;
     });
     if (isClosing) {
       forget();
       return;
     }
-    set({ clicked: [...clickedIn(sketch, get()), landed] });
+    if (click) set({ clicks: [...clicksIn(sketch, get()), click] });
   }
   const now = openSketch();
-  const last = get().clicked.at(-1);
+  const last = get().clicks.at(-1)?.id;
   if (!now || !last) return;
   if (pull) waiting.set(keyOf(now, last), pull);
   else waiting.delete(keyOf(now, last));

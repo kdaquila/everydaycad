@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import type { MouseEvent, ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -85,6 +86,9 @@ function actionsOf(notice: Notice): Action[] {
   }
 }
 
+const card =
+  "pointer-events-auto shrink-0 rounded-float border-l-4 border-accent bg-float py-1.5 pr-1.5 pl-3 shadow-float";
+
 /**
  * Leaving a field keeps what is typed there, and that change could take this bar away before
  * the click lands. So clicking here leaves the field alone.
@@ -101,8 +105,8 @@ function Row({
   children: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-end border-t border-border bg-tabs pl-3">
-      <p className="max-h-24 min-w-0 flex-1 basis-80 overflow-y-auto py-1.5 pr-2 wrap-anywhere">
+    <div className={cn(card, "flex flex-wrap items-center justify-end")}>
+      <p className="max-h-24 min-w-0 flex-1 basis-80 overflow-y-auto pr-2 wrap-anywhere">
         {children}
       </p>
       {actions.map(({ name, run }) => (
@@ -131,7 +135,10 @@ function ClashRow({ clash }: { clash: OpenClash }) {
   );
 }
 
-/** News about the open file. Unlike the message in the footer, it stays until you close it. */
+/**
+ * News about the open file. Unlike the message in the footer, it stays until you close it. It lies
+ * over the bottom of the view, so that nothing moves under the mouse when it comes or goes.
+ */
 export function NoticeBar() {
   const notice = useServer((server) => server.notice);
   const clashes = useServer((server) => server.clashes);
@@ -143,15 +150,19 @@ export function NoticeBar() {
   const isSaved = useServer((server) => server.saved);
   return (
     // Always here, because screen readers only notice changes to something that already was.
-    <section aria-label="News" aria-live="polite" className="shrink-0">
+    <section
+      aria-label="News"
+      aria-live="polite"
+      className="flex max-h-[40vh] w-full max-w-3xl flex-col gap-2 overflow-y-auto"
+    >
       {isLost && (
-        <p className="border-t border-border bg-tabs px-3 py-1.5">
+        <p className={card}>
           The connection to EverydayCAD on this computer is lost. Trying again. Your changes stay
           here, and are saved once it is back.
         </p>
       )}
       {next && (
-        <p className="border-t border-border bg-tabs px-3 py-1.5">
+        <p className={card}>
           {shortName(next)} opens once {isSaved ? "the connection is back" : "this file is saved"}.
         </p>
       )}

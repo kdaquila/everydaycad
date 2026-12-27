@@ -48,7 +48,6 @@ export function App() {
     <TooltipProvider delay={500}>
       <div className="flex h-full flex-col">
         <TopBar />
-        <NoticeBar />
         <ResizablePanelGroup className="min-h-0 flex-1">
           <SidePanel name="tools" title="Tools" size={176} minSize={150}>
             <ToolsPanel />
@@ -64,7 +63,10 @@ export function App() {
                     <ViewBar />
                     <ViewCube />
                   </div>
-                  <Footer />
+                  <div className="pointer-events-none absolute inset-x-2.5 bottom-2.5 flex flex-col gap-2">
+                    <NoticeBar />
+                    <Footer />
+                  </div>
                 </main>
               </ResizablePanel>
               <ResizableHandle />

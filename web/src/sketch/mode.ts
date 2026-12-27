@@ -17,7 +17,7 @@ import {
   withNewItems,
 } from "@/state/edits";
 import * as files from "@/state/file";
-import { whoMade } from "@/state/who";
+import { someone, whoMade } from "@/state/who";
 import { say, useWindow } from "@/state/window";
 import { axes, lookFrom, type Pose, rollTo } from "@/view/orbit";
 import { flyTo, heading, useView } from "@/view/view";
@@ -258,6 +258,43 @@ export function finishSketch() {
   if (sketch) select({ kind: "step", part: sketch.part ?? "", name: sketch.id });
 }
 
+interface Outcome {
+  /** What to say until it is known how it went. */
+  meanwhile: string;
+  /** What to say when all of it worked, or some of it clashed with what they did. */
+  done: () => string;
+  clashed: (who: string) => string;
+  /** What to say when it couldn't be saved, if the page doesn't show it as done either. */
+  failed?: string;
+}
+
+/** Says how it went once the server has answered, unless there is something newer to read by then. */
+function sayWhenSaved({ meanwhile, done, clashed, failed }: Outcome) {
+  const { clashes: known, notice: old } = useServer.getState();
+  let said = meanwhile;
+  const change = (text: string) => {
+    said = text;
+    say(text);
+  };
+  say(meanwhile);
+  const stop = useServer.subscribe((now, was) => {
+    const isOther = now.name !== was.name && now.file !== was.file;
+    if (isOther || useWindow.getState().notice !== said) {
+      stop();
+      if (isOther && said === meanwhile && failed) say("");
+      return;
+    }
+    const hasFailed = now.notice?.kind === "failed" && now.notice !== old;
+    if (hasFailed && failed) change(failed);
+    if (!now.saved) return; // It may be tried again.
+    stop();
+    if (hasFailed) return;
+    const by = now.clashes.filter((clash) => !known.includes(clash)).flatMap((clash) => clash.by);
+    const isClash = now.clashes.some((clash) => !known.includes(clash));
+    change(isClash ? clashed(whoMade(by)) : done());
+  });
+}
+
 /**
  * Puts everything back to how it was before the sketch was opened. Undo brings it back. What someone
  * else changed in it meanwhile stays.
@@ -276,17 +313,39 @@ export function cancelSketch() {
     const undid = others.length
       ? `Undid your changes to ${sketch.name}, and nothing that ${who} did.`
       : `Undid the changes to ${sketch.name}. Ctrl+Z brings them back.`;
-    const lost = planesWithoutLine(sketch, files.currentDocument());
-    const names = lost.map(({ name }) => name).join(" and ");
-    const need = lost.length > 1 ? "need" : "needs";
-    say(lost.length ? `${undid} ${names} ${need} another line to lean from now.` : undid);
+    const withPlanes = (text: string) => {
+      const lost = planesWithoutLine(sketch, files.currentDocument());
+      const names = lost.map(({ name }) => name).join(" and ");
+      const need = lost.length > 1 ? "need" : "needs";
+      return lost.length ? `${text} ${names} ${need} another line to lean from now.` : text;
+    };
+    // Only the server can take back what was drawn before someone else's change.
+    const waits = earlier.length > 0 && {
+      meanwhile: `Undoing your changes to ${sketch.name}…`,
+      failed: `Couldn't undo all of your changes to ${sketch.name}.`,
+    };
+    sayWhenSaved({
+      meanwhile: withPlanes(undid),
+      done: () => withPlanes(undid),
+      clashed: (them) =>
+        withPlanes(
+          `Undid your changes to ${sketch.name}, except where ${them} changed the same thing. Choose above which to keep.`,
+        ),
+      ...waits,
+    });
   } else if (others.length) {
     say(`Kept ${sketch.name}, because ${who} changed it too.`);
   } else if ([isUsed, holdsPlane].some((check) => check(sketch.id, files.currentDocument()))) {
     say(`Kept ${sketch.name}, because another step uses it.`);
   } else {
     files.removeStep(sketch.id);
-    if (!isEmpty(sketch)) say(`Deleted ${sketch.name}. Ctrl+Z brings it back.`);
+    const deleted = isEmpty(sketch) ? "" : `Deleted ${sketch.name}. Ctrl+Z brings it back.`;
+    sayWhenSaved({
+      meanwhile: deleted,
+      done: () => deleted,
+      clashed: (them) =>
+        `${sketch.name} is still there, because ${them} changed it too. Choose above which to keep.`,
+    });
   }
 }
 
@@ -387,10 +446,10 @@ function followOthers(was: ServerState, now: ServerState) {
   const mine = find(was.file);
   const both = find(now.file);
   if (mine?.kind !== "sketch" || both?.kind !== "sketch" || isSameSketch(mine, both)) return;
-  const by = now.notice?.kind === "news" && now.notice !== was.notice ? now.notice.by : [];
+  const by = now.notice?.kind === "news" && now.notice !== was.notice ? someone(now.notice.by) : [];
   const clashes = now.clashes.filter((clash) => !was.clashes.includes(clash));
   // Without news, this is something that was asked for here, such as "Use mine".
-  const others = [...open.others, ...by, ...clashes.flatMap((clash) => clash.by)];
+  const others = [...open.others, ...by, ...clashes.flatMap((clash) => someone(clash.by))];
   const { before } = open;
   const drawn = before && !isSame(before, mine) ? [{ before, after: mine }] : [];
   const after = { others, earlier: [...open.earlier, ...drawn], before: before && both };
