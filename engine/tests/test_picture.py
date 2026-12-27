@@ -366,6 +366,23 @@ def test_a_cut_along_a_face_does_not_stripe_it(tmp_path: Path):
     assert not (pin == plate[0, 0]).all()
 
 
+@pytest.mark.parametrize("keep_lines", [True, False])
+def test_a_cut_keeps_the_lines_that_the_part_has(keep_lines: bool):
+    # Two 20 mm blocks side by side, so their tops meet in the middle of the picture.
+    part = ecad.new("Test").add_part("Block")
+    left = part.add_sketch("Left")
+    left.rectangle(20, 20)
+    part.extrude(left, 20)
+    right = part.add_sketch("Right")
+    right.rectangle(20, 20, at=(20, 0))
+    part.extrude(right, 20, keep_lines=keep_lines)
+    cuts: list[dict[Axis, float] | None] = [None, {"y": 5}]
+    for cut in cuts:
+        image = pixels(draw([part.solid], (0, -1, 1), SIZE, across=48, cut=cut))
+        assert is_shown(image)[31, 72:88].all()  # on top, 2.5 mm behind the middle
+        assert len(darkness(image[31, 72:88])) == (1 if keep_lines else 0)
+
+
 def test_nearly_straight_down_is_straight_down():
     box = [Solid.make_box(40, 20, 10)]
     down = (math.cos(math.pi / 2), 0, math.sin(math.pi / 2))

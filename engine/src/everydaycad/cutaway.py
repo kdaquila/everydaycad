@@ -1,10 +1,11 @@
 """Cuts parts open for a picture. The model itself isn't changed."""
 
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from itertools import combinations
 from typing import Literal
 
-from build123d import Compound, Face, Plane, Solid
+from build123d import Compound, Edge, Face, Plane, Solid
 from nanocct import TopoDS
 from nanocct.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut
 from nanocct.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
@@ -69,10 +70,17 @@ def _cut(part: Solid | Compound, space: Solid) -> tuple[Solid | Compound, set[Fa
 
     # Where the cut runs along a face that was there already, it made nothing.
     made = (pieces(space) - pieces(part)) & set(left.faces())
-    # The cut splits a round face where it closes on itself. This joins it again, but
-    # not what the cut made with a face that was already level with it.
+    # The cut splits a round face at its seam, where it closes on itself. This joins it
+    # again there, and keeps every other line, such as one between two level faces.
+    beside = Counter(edge for face in part.faces() for edge in set(face.edges()))
+    seams = {
+        Edge(TopoDS.Edge(piece))
+        for edge, faces in beside.items()
+        if faces == 1
+        for piece in (*work.Modified(edge.wrapped), edge.wrapped)
+    }
     join = ShapeUpgrade_UnifySameDomain(left.wrapped)
-    for edge in {edge for face in made for edge in face.edges()}:
+    for edge in set(left.edges()) - seams:
         join.KeepShape(edge.wrapped)
     join.Build()
     history = join.History()
