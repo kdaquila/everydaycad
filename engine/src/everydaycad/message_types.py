@@ -269,6 +269,10 @@ class AreaShape(BaseModel):
     """
     Its outside, and then the holes in it. Points close together, to draw it and to find it under the mouse. The first one isn't there again at the end.
     """
+    is_in_whole: bool
+    """
+    Whether an extrude that names no areas takes it. None are where lines cross, as it can't do without names there.
+    """
     problem: str | None = None
     """
     Why it can't be used, if it can't.

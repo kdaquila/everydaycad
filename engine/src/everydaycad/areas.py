@@ -166,8 +166,14 @@ class SketchAreas:
         """
         if self.flaw:
             raise AreaLost(self.flaw)
-        inside = [i for i, depth in enumerate(self._depths) if depth % 2 == 0]
-        return self._together(inside)
+        return self._together(sorted(self.in_whole))
+
+    @property
+    def in_whole(self) -> set[int]:
+        """The areas that `whole` takes."""
+        if self.flaw:
+            return set()
+        return {i for i, depth in enumerate(self._depths) if depth % 2 == 0}
 
     def pick(self, names: Iterable[Sequence[str]]) -> list[Region]:
         """The areas with these names, joined where they lie side by side."""
@@ -189,7 +195,7 @@ class SketchAreas:
         if fitting:
             message = f"{len(fitting)} areas have {said} around them, and nothing tells"
             raise AreaLost(f"{message} them apart. Use others, or change the sketch.")
-        raise AreaLost(f"No area has {said} around it. {self._what_there_is(around)}")
+        raise AreaLost(f"There is no area with {said} around it. Pick again.")
 
     def at(self, spot: Spot) -> int:
         """Which area this place is in. Raises `AreaLost` if it's on a line, or in
@@ -206,13 +212,10 @@ class SketchAreas:
                 _goes_round(hole, place) for hole in holes
             ):
                 return index
-        raise AreaLost(f"{said} isn't inside any area. {self._what_there_is(())}")
+        raise AreaLost(f"{said} isn't inside any area. {self._what_there_is()}")
 
-    def _what_there_is(self, around: Sequence[str]) -> str:
-        """The areas that are most like the one that was asked for come first."""
-        wanted = set(around)
-        likely = sorted(self.areas, key=lambda it: -len(wanted & set(it.around)))
-        names = [", ".join(area.around) for area in likely[:MOST_LISTED]]
+    def _what_there_is(self) -> str:
+        names = [", ".join(area.around) for area in self.areas[:MOST_LISTED]]
         more = len(self.areas) - len(names)
         names += [f"{more} more"] if more else []
         return f"There is: {'; '.join(names) or 'none'}."

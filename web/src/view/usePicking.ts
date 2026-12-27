@@ -1,5 +1,7 @@
 import { type RefObject, useEffect } from "react";
 
+import { aimArea, clickArea } from "@/area/pickArea";
+import { isPickingAreas, useAreas } from "@/area/state";
 import { shownParts } from "@/model/open";
 import { chooseShown, isPickingAgain } from "@/model/pickAgain";
 import { hover, select } from "@/model/selection";
@@ -23,6 +25,12 @@ function pickAt(element: HTMLElement, mouse: { x: number; y: number }) {
   return pick(solids, lensOf(element), x, y, seeThrough);
 }
 
+/** What has the mouse instead of the selection, for tools that pick more than parts. */
+function takerOf() {
+  if (isPickingAreas()) return { aim: aimArea, click: clickArea };
+  return isPlacing() ? { aim: aimBase, click: clickBase } : undefined;
+}
+
 /**
  * Hover lights things up. Click selects, with Shift to add, and a double click selects the whole
  * part. While sketching, `useSketchMouse` has the mouse instead.
@@ -41,9 +49,10 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         if (pressed || isSketching()) return;
-        if (!isPlacing()) hover(mouse ? pickAt(element, mouse) : null);
+        const taker = takerOf();
+        if (!taker) hover(mouse ? pickAt(element, mouse) : null);
         // Without a mouse here, the keyboard may be on a button in the panel.
-        else if (mouse) aimBase(element, mouse);
+        else if (mouse) taker.aim(element, mouse);
       });
     };
     const onMove = ({ clientX: x, clientY: y, buttons, pointerType }: PointerEvent) => {
@@ -62,14 +71,15 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     };
     const onLeave = () => {
       mouse = undefined;
-      if (isPlacing()) aimBase(element, undefined);
+      takerOf()?.aim(element, undefined);
       look();
     };
     const onClick = (event: MouseEvent) => {
       // The second click of a double click is for the whole part.
       if (wasDragged || event.detail > 1 || isSketching()) return;
-      if (isPlacing()) {
-        clickBase(element, event);
+      const taker = takerOf();
+      if (taker) {
+        taker.click(element, event);
         return;
       }
       const thing = pickAt(element, event);
@@ -77,7 +87,7 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
       else select(thing, event.shiftKey);
     };
     const onDoubleClick = (event: MouseEvent) => {
-      const isTaken = wasDragged || isSketching() || isPickingAgain() || isPlacing();
+      const isTaken = wasDragged || isSketching() || isPickingAgain() || Boolean(takerOf());
       const thing = isTaken ? null : pickAt(element, event);
       if (thing) select({ kind: "part", part: thing.part, name: "" });
     };
@@ -102,8 +112,12 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     const stopPlane = usePlane.subscribe((now, before) => {
       if (now.draft !== before.draft) look();
     });
+    const stopAreas = useAreas.subscribe((now, before) => {
+      if (now.picking !== before.picking) look();
+    });
     return () => {
       listeners.abort();
+      stopAreas();
       stopPlane();
       stopView();
       stopSketch();

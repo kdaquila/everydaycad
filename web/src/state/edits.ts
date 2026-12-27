@@ -1,4 +1,5 @@
 import type {
+  Area,
   EcadDocument,
   EcadFile,
   LeanPlace,
@@ -479,6 +480,19 @@ export const changeSketch = (
 /** Moves a sketch to another plane or face. */
 export const putOn = (file: EcadFile, sketch: string, on: string): EcadFile =>
   changeSketch(file, sketch, (before) => ({ ...before, on }));
+
+/** Lets an extrude take these areas of its sketch, each by the shapes around it. */
+export function pickAreas(file: EcadFile, id: string, areas: string[][]): EcadFile {
+  const [first, ...others] = areas.flatMap(([shape, ...more]): Area[] =>
+    shape === undefined ? [] : [{ around: [shape, ...more] }],
+  );
+  if (!first) return file;
+  return changeSteps(file, (steps) =>
+    steps.map((step) =>
+      step.kind === "extrude" && step.id === id ? { ...step, areas: [first, ...others] } : step,
+    ),
+  );
+}
 
 export const removeStep = (file: EcadFile, id: string): EcadFile =>
   changeSteps(file, (steps) =>

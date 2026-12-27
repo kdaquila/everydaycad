@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { useAreas } from "@/area/state";
 import { useSelection } from "@/model/selection";
 import { isChanged } from "@/plane/mode";
 import { usePlane } from "@/plane/state";
@@ -35,12 +36,14 @@ function Message() {
   const isSlow = useIsLong(useServer((state) => state.isBuilding));
   const engine = useServer((state) => state.engine);
   const picking = usePlane(({ draft }) => (draft && !draft.base ? draft : undefined));
+  const isPickingAreas = useAreas((state) => state.picking !== undefined);
   const isSketching = useSketch((state) => state.isPicking || state.open !== undefined);
 
   if (hovered) return <ThingName thing={hovered} />;
   if (said) return <span>{said}</span>;
   if (picking)
     return `Click what the plane is measured from. ${isChanged(picking) ? "✗" : "Esc"} cancels.`;
+  if (isPickingAreas) return "Click an area to take it, or to leave it out again.";
   if (isSketching) return <SketchHint />;
   if (engine === "failed") return "The CAD engine didn't start, so parts can't be shown.";
   if (isFirst) return engine === "loading" ? "Starting the CAD engine…" : "Building the parts…";

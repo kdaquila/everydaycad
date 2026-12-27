@@ -71,7 +71,20 @@ Another agent then attacked the names of the steps that exist today, with about 
 - **A round face can stay in two halves** where something touches it exactly. Its name is then refused, although it looks like one face.
 - **After later steps join two pieces again,** a click in the view can pick the name of the other piece. Both lie in the same plane, and the panel shows the name before you confirm.
 
-**Not tested:** edge names after a shell, fillet, chamfer or copy, a helix, a sweep that isn't flat, curved outlines, fillets that swallow a whole face, shells with uneven walls, circular patterns, and real parts with many of these steps in a row.
+**Not tested:** edge names after a shell, fillet, chamfer or copy, a helix, a sweep that isn't flat, fillets that swallow a whole face, shells with uneven walls, circular patterns, and real parts with many of these steps in a row.
+
+## Areas and curved outlines
+
+Tested for [issue 24](https://github.com/kdaquila/everydaycad/issues/24).
+
+- **Areas are found without Open CASCADE**, in `flat.py` and `areas.py`. Its own way of splitting faces gives pieces without saying which side of which line they are on, and that is what their names are made of.
+- **What is picked is joined in the sketch**, before anything is pushed out. So there are no booleans between neighbors, and no seams to clean up.
+- **Two shapes count as touching within 0.000005 mm.** Curves are halved until they are that close to straight. Where two only just touch, that is one place and not two.
+- **Curves become solids as they are**, as Bézier edges. A curve that is straight makes a flat side, or a sketch couldn't go on it.
+- **Open CASCADE measures curved solids badly by default.** Asked for 0.0000001, volumes were up to 4 millionths off, and 20 millionths for a part in several pieces, though the solids were right. It is now asked for much more, one piece at a time.
+- **An edge between two sides that cross without a point** is named by those two. If the same two cross again, their edges are only counted, and a later step can't use them. A point where they cross fixes that.
+
+Checked on about 1,300 random sketches against [Shapely](https://shapely.readthedocs.io), and about 8,700 random solids of lines, arcs, circles and curves: volume, names, and where each side is. The few differences with Shapely were places where shapes exactly touch, which it draws as short straight lines.
 
 ## Dragging a constrained sketch
 

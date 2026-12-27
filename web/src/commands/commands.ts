@@ -1,4 +1,6 @@
 import type { IconName } from "@/pieces/Icon";
+import { editAreas, whyNotEditAreas } from "@/area/mode";
+import { isPickingAreas } from "@/area/state";
 import { isPlacing } from "@/plane/state";
 import { editPlane, startPlane, whyNotEditPlane, whyNotPlane } from "@/plane/mode";
 import { useServer } from "@/server/store";
@@ -310,6 +312,16 @@ const list = [
     help: "Pushes a sketch out into a solid, or into one to cut it.",
     startsGroup: true,
   }),
+  {
+    id: "pickAreas",
+    name: "Pick areas",
+    menu: "Create",
+    icon: "extrude",
+    help: "Changes which areas of its sketch an extrude or a cut takes. Select it in the list first.",
+    isOn: isPickingAreas,
+    whyNot: () => whyNotEditAreas(selectedStep()),
+    run: () => editAreas(selectedStep()),
+  },
   later({ id: "revolve", name: "Revolve", menu: "Create", icon: "revolve" }),
   later({ id: "sweep", name: "Sweep", menu: "Create", icon: "sweep" }),
   later({ id: "loft", name: "Loft", menu: "Create", icon: "loft" }),

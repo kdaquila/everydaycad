@@ -629,6 +629,10 @@ export interface AreaShape {
    */
   outlines: Spot[][];
   /**
+   * Whether an extrude that names no areas takes it. None are where lines cross, as it can't do without names there.
+   */
+  is_in_whole: boolean;
+  /**
    * Why it can't be used, if it can't.
    */
   problem?: string;

@@ -126,7 +126,7 @@ The same as data: `both.files`, `both.started_from`, `both.ours`, `both.theirs`,
   - `polygon(sides, side=..., at=...)` or `polygon(sides, across=..., at=...)` is placed by its center, with its bottom level. `side` is how long each side is. `across` is the distance between opposite sides, so it needs an even number of them: a hexagon for a 13 mm wrench is `polygon(6, across=13)`.
   - `slot(start, end, width)` goes from the center of one round end to the center of the other.
   - `point(at)` is a point to build on, and gives back its id.
-- `path(points)` draws lines and curves from point to point, like the pen in the app: `leaf = sketch.path([(0, 0), ecad.PathPoint(30, 20, ahead=(0, 10)), (0, 40)], closed=True)`. `(x, y)` is a corner, and `PathPoint` bends the line through it. `closed=True` goes on to the first point again. `construction=True` makes guide lines. Curves can't be extruded yet.
+- `path(points)` draws lines and curves from point to point, like the pen in the app: `leaf = sketch.path([(0, 0), ecad.PathPoint(30, 20, ahead=(0, 10)), (0, 40)], closed=True)`. `(x, y)` is a corner, and `PathPoint` bends the line through it. `closed=True` goes on to the first point again. `construction=True` makes guide lines.
   - `ahead` is the handle of the curve that leaves the point, measured from the point, and `behind` the one of the curve that arrives. With the type `"symmetric"`, which is the default, `ahead` is enough.
   - The other types are `"smooth"` (in line, each with its own length), `"free"`, and `"automatic"`, which works the handles out by itself.
   - The id of a corner that is already there works as a point too, such as `leaf.points[0]`.
@@ -134,8 +134,50 @@ The same as data: `both.files`, `both.started_from`, `both.ours`, `both.theirs`,
 - `model.add_sketch(name, on="XY")` starts a sketch that isn't in a part yet, for someone to go on with in the app. `on` is "XY", "XZ", "YZ" or a face. To build something from it yourself, use `part.add_sketch` instead.
 - `extrude(sketch, 5, back=5)` goes both ways from the sketch, here 5 mm each way. `cut` takes `back` too.
 - Shapes never join because they touch or line up, only when you extrude into the same part. Flush faces then become one. `extrude(sketch, 8, keep_lines=True)` keeps the line where the new shape meets the part, and so a face on each side of it. A later add that is flush with both sides, past the end of the line, joins them, unless it has `keep_lines` too.
+- Where lines cross, or for only some of a sketch, say which [areas](#areas-of-a-sketch) to take: `extrude(sketch, 5, areas=[sketch.area_at((5, 5))])`. `cut` has `areas` too.
 - Every distance can be a formula, such as `"thickness + 0.4"`. `extrude` and `cut` take a `name` for the step.
 - A hinge's `limits` are in degrees, counted from where the part is built. `direction` is the way its axis points, and positive angles turn by the right-hand rule.
+
+## Areas of a sketch
+
+Lines that cross split a sketch into areas. An extrude takes the whole sketch only when nothing in it crosses, touches or has a loose end. Otherwise pick areas, or `model.problems` asks for them:
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Bracket")
+bracket = model.add_part("Bracket")
+sketch = bracket.add_sketch("Bracket outline")
+sketch.rectangle(60, 20, at=(0, 20))
+sketch.rectangle(20, 60, at=(20, 0))
+sketch.circle(10, at=(30, 30))
+
+for area in sketch.areas:
+    print(area.size, area.around)
+# 400.0 ['l1', 'l2', 'l3', '-l6']
+# 321.460184 ['l1', 'l6', 'l3', 'l8']
+# 400.0 ['l1', '-l8', 'l3', 'l4']
+# 400.0 ['-l1', 'l8', 'l5', 'l6']
+# 400.0 ['-l3', 'l6', 'l7', 'l8']
+# 78.539816 ['o1']
+
+# The left arm, the middle and the top arm.
+places = [(10, 30), (22, 22), (30, 50)]
+plate = bracket.extrude(sketch, 4, areas=[sketch.area_at(at) for at in places])
+print(bracket.volume)  # 4485.840735
+
+# Everything but the bottom arm, and without the hole.
+plate.pick_areas([area for area in sketch.areas if area != sketch.area_at((30, 10))])
+print(bracket.volume)  # 6400.0
+```
+
+- `sketch.areas` lists them all. Each has `size`, in square mm, and `around`, its name: the shapes around its outside in order, with a minus sign where the area is on the other side. No two areas overlap. What is inside a hole is an area of its own.
+- `sketch.area_at((x, y))` is the one around a place. The place isn't kept: the file has the shapes around the area. So check with `area_at` again after a big change to the sketch, if you go by places.
+- In `areas=`, a name works too, with ids or the names you gave shapes: `areas=[["l1", "l6", "-hole"]]`.
+- `plate.pick_areas(...)` takes others, and `plate.areas` says which it has. None means the whole sketch.
+- Areas side by side become one. Those that only meet in one point can't be used together.
+- After a change that leaves no area with that name, the step is a problem at `areas`. It never takes another one instead. Look at what was meant, and call `pick_areas`.
+- `area.problem` says why one can't be used, if it can't.
 
 ## Finding and changing things
 
@@ -144,7 +186,7 @@ The same as data: `both.files`, `both.started_from`, `both.ours`, `both.theirs`,
 - `sketch.rectangle(...)` gives back `width_id` and `height_id`, and `sketch.circle(...)` gives back `diameter_id`, for `set_dimension`. `sketch.dimensions` lists them all.
 - `sketch.arc(...)` gives back `arc_id`, `start`, `end`, `center` and `radius_id`. `sketch.polygon(...)` gives back `lines`, `center` and `size_id`, and `sketch.slot(...)` gives back `right_line`, `left_line`, `start_arc`, `end_arc` and `width_id`.
 - `set_variable` and `set_dimension` take a `note`, and so do `add_part`, `add_sketch`, `add_revolute`, `extrude` and `cut`. `part.note` reads or changes the one on a part.
-- `sketch.name_shape(id, "felt seat")` names a line or circle, and `None` takes the name away. `sketch.shape("felt seat")` finds it again, by name or id.
+- `sketch.name_shape(id, "felt seat")` names a line, arc, circle or curve, and `None` takes the name away. `sketch.shape("felt seat")` finds it again, by name or id.
 - `sketch.remove_dimension(id)` takes a size out. The shape stays as big as it is now.
 - `sketch.put_on(plate.top)` moves a sketch to another face or plane.
 - Steps and parts have `rename(name)` and `remove()`. Renaming keeps the id. Removing something that is still used is refused, and says what uses it.
@@ -171,7 +213,7 @@ Everything between points, lines, arcs and circles can be solved. A distance bet
 `extrude` and `cut` give back the step they made, which names its faces for you:
 
 - `plate.top` is the end on the side its sketch faces, and `plate.bottom` is the other end. For a pocket cut into a face, `bottom` is its floor.
-- `plate.side(shape.right_line)` is the side that one line or circle made. `rectangle` gives back `bottom_line`, `right_line`, `top_line` and `left_line`, and `circle` gives back `circle_id`.
+- `plate.side(shape.right_line)` is the side that one line, arc, circle or curve made. `rectangle` gives back `bottom_line`, `right_line`, `top_line` and `left_line`, and `circle` gives back `circle_id`.
 - A side also has the name of its line. After `outline.name_shape(shape.right_line, "felt seat")`, `part.face("plate/felt seat")` finds the same face as `plate/l2`, and `add_sketch` takes that name too. The id is still what the file keeps and what lists show, so renaming breaks nothing. If two lines share a name, `add_sketch` and `side` raise an error with their ids. `part.face` does too, as long as both still have a side.
 
 In a file you opened, `model.extrudes["base"].top` does the same. Faces that end up flush are joined, unless you keep the line between them, and the joined face has all their names. Any of them works.
@@ -305,7 +347,7 @@ Measuring a part raises `BuildError`, which says what to fix, if a step that par
 
 An `extrude` that adds nothing or doesn't touch the part, and a `cut` that misses it, are problems too.
 
-**Can't be built yet:** arcs and curves, outlines that touch or cross, fillets, chamfers, and extruding up to a face. Joints are checked and saved, but nothing moves. New steps always go at the end. A file that uses these still opens and saves.
+**Can't be built yet:** fillets, chamfers, and extruding up to a face. Joints are checked and saved, but nothing moves. New steps always go at the end. A file that uses these still opens and saves.
 
 ## Pictures
 

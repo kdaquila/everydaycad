@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 
+import { AreaTool } from "@/area/AreaTool";
 import { finishField, hasUnusableText, onAction, onClick, onKeyDown } from "@/commands/shortcuts";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -93,6 +94,7 @@ export function App() {
       <PlaneTool />
       <VariableTool />
       <PickAgainTool />
+      <AreaTool />
       <CommandSearch />
       <FileDialog />
       <SidesDialog />

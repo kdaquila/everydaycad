@@ -148,7 +148,7 @@ def draw_sketch(
 
 def _areas(result: SketchResult) -> list[mt.AreaShape] | None:
     try:
-        areas = result.areas.areas
+        found = result.areas
     except SketchError:  # The step that uses it says what is wrong.
         return None
     return [
@@ -163,9 +163,10 @@ def _areas(result: SketchResult) -> list[mt.AreaShape] | None:
                 ]
                 for outline in (area.region.outside, *area.region.holes)
             ],
+            is_in_whole=index in found.in_whole,
             problem=area.problem,
         )
-        for area in areas
+        for index, area in enumerate(found.areas)
     ]
 
 

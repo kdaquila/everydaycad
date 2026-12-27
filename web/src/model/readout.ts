@@ -23,6 +23,9 @@ export const show = ({ value, decimals }: Fact, grouped = true) =>
 /** Only the number, as precise as a measured length. */
 export const asLength = (value: number) => show(length("", value));
 
+/** The same for a measured area. */
+export const asArea = (value: number) => show(area("", value));
+
 const sum = (values: (number | undefined)[]) =>
   values.reduce<number>((total, value) => total + (value ?? 0), 0);
 
