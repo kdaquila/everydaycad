@@ -314,7 +314,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
       // Another program may only have changed the layout.
       if (untouched && (revision === seen || isSame(file, before.file))) {
         settled(before.file, revision);
-        set({ revision, problems, saved: true, stuck: false });
+        set({ revision, problems, saved: !asides.length, stuck: false });
         clearNotice();
         return;
       }
@@ -326,7 +326,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
       if (isOther) asides = [];
       const clashes = isOther ? [] : before.clashes;
       const now = { name, file, revision, solids, isBuilding, problems, notice, clashes };
-      set({ ...now, saved: true, stuck: false });
+      set({ ...now, saved: !asides.length, stuck: false });
     }
 
     /** What the page has is no longer on disk. It isn't saved again until it changes. */
@@ -460,7 +460,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
         else settled(request.file, revision);
         const notice = { kind: "kept-copy", original, copy } as const;
         // Clashes and older news are about the other file.
-        set({ name: copy, saved: !unsent, notice, clashes: [] });
+        set({ name: copy, saved: !unsent && !asides.length, notice, clashes: [] });
         if (wanted?.name === original && !wanted.contents) want({ ...wanted, name: copy });
       } else {
         clearNotice();
@@ -510,7 +510,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
       } else if (warning && !(notice?.kind === "warning" && notice.text === warning)) {
         notice = { kind: "warning", text: warning };
       }
-      set({ saved: true, notice, ...(now !== shown && { file: now }) });
+      set({ saved: !asides.length, notice, ...(now !== shown && { file: now }) });
     }
 
     function receiveFailure({ reason, problems }: Failed, request: Open | Save) {
@@ -547,7 +547,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
         } else {
           unsent = true;
         }
-        const isSaved = !unsent && get().file === base;
+        const isSaved = !unsent && !asides.length && get().file === base;
         set({ saved: isSaved, stuck: !isSaved, notice: failed("save") });
         if (reason === "disk") {
           clearTimeout(saveAgain);
@@ -640,12 +640,13 @@ function serverState(url: () => string): StateCreator<ServerState> {
         if (!get().name) throw new Error("Open a file before changing it.");
         unsent = file !== onDisk || isSaving();
         note = about;
-        set({ file, saved: !unsent });
+        set({ file, saved: !unsent && !asides.length });
         next();
       },
 
       apply(difference) {
         asides = [...asides, difference];
+        set({ saved: false });
         next();
       },
 

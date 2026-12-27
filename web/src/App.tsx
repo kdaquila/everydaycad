@@ -15,6 +15,7 @@ import { Footer } from "@/window/Footer";
 import { HistoryPanel } from "@/window/HistoryPanel";
 import { ModelPanel } from "@/window/ModelPanel";
 import { NoticeBar } from "@/window/NoticeBar";
+import { PickAgainTool } from "@/window/PickAgainTool";
 import { SidePanel } from "@/window/SidePanel";
 import { SidesDialog } from "@/window/SidesDialog";
 import { ToolsPanel } from "@/window/ToolsPanel";
@@ -89,6 +90,7 @@ export function App() {
       </div>
       <SketchPanel />
       <VariableTool />
+      <PickAgainTool />
       <CommandSearch />
       <FileDialog />
       <SidesDialog />

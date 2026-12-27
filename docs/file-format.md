@@ -59,6 +59,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - An extrude's `top` is the end on the side its sketch faces, even when it goes the opposite way. The other end is `bottom`, and each side is named after its line or circle, such as `plate/l1`.
   - A piece of a face that was split says what it touches, such as `plate/top[near plate/l4]`.
   - An edge is named after the two faces that meet there, such as `plate/l1 & plate/top`. An edge between two sides of the same extrude is named after the sketch point it starts from, such as `plate/p2`, and keeps that name when other steps change the faces beside it.
+  - A step whose name no longer fits exactly one face is a problem to fix, and isn't built. It never moves to another face by itself.
 - **A line, arc, circle or curve can have a name** too, such as `"name": "felt seat"`, and the side it makes shares it. Going by names is only for looking things up: the file itself always uses the id.
   - So `plate/l1` stays right when the name changes, and `"on": "plate/felt seat"` is a problem that says to write `plate/l1`.
   - Two lines can share a name. Using that name to put a sketch on a side, or in the file, is refused, and the error says which ids have it.

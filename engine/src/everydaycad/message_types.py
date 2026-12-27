@@ -23,24 +23,6 @@ A whole EverydayCAD file. Python checks it with everydaycad.format.
 """
 
 
-class Problem(BaseModel):
-    """
-    Something to fix, in plain words.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    where: str
-    """
-    A path of ids and field names in the file, or empty.
-    """
-    message: str
-
-
-type Problems = list[Problem]
-
-
 class Author(BaseModel):
     """
     Who made a version.
@@ -168,22 +150,6 @@ class Save(BaseModel):
     """
 
 
-class Opened(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    kind: Literal["opened"]
-    reply_to: int
-    name: FileName
-    revision: Revision
-    file: Content
-    problems: Problems
-    news: News | None = None
-    """
-    What changed since the revision that the page sent.
-    """
-
-
 class NewId(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -193,45 +159,6 @@ class NewId(BaseModel):
     Such as documents, lid for a document, or documents, lid, steps, hole. All with the ids that were sent.
     """
     id: str
-
-
-class Conflict(BaseModel):
-    """
-    The page's version was saved beside the file, which was left alone. That happens when a new file's name is taken, when the file can't be read any more, or when both sides changed the same thing and there is no history to keep one of them in.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    kind: Literal["conflict"]
-    reply_to: int
-    name: FileName
-    kept_as: FileName
-    revision: Revision
-    """
-    The contents of the file named in kept_as.
-    """
-    problems: Problems
-
-
-class Failed(BaseModel):
-    """
-    A message from the page couldn't be carried out. Nothing was changed.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    kind: Literal["failed"]
-    reason: Literal["missing", "invalid", "unreadable", "disk", "unknown"]
-    """
-    missing: there is no such file. invalid: the file or message can't be used as it is. unreadable: this was sent aside, and the file on disk can't be read, so there is nothing to change it in. disk: reading or writing failed, and may work later.
-    """
-    reply_to: int | None = None
-    """
-    Left out when the message couldn't be read at all. It is then the open or save under way.
-    """
-    problems: Problems
 
 
 class Files(BaseModel):
@@ -264,38 +191,6 @@ class Engine(BaseModel):
     """
     What went wrong, if it failed.
     """
-
-
-class Changed(BaseModel):
-    """
-    Something else changed the file on disk. This is what it holds now.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    kind: Literal["changed"]
-    name: FileName
-    revision: Revision
-    file: Content
-    problems: Problems
-    news: News | None = None
-    """
-    What is different from what the page last knew.
-    """
-
-
-class Broken(BaseModel):
-    """
-    Something else changed the file on disk, and it can't be opened any more.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    kind: Literal["broken"]
-    name: FileName
-    problems: Problems
 
 
 class Removed(BaseModel):
@@ -512,23 +407,42 @@ class ShowVersion(BaseModel):
     version: VersionId
 
 
-class Side(BaseModel):
+class Problem(BaseModel):
+    """
+    Something to fix, in plain words.
+    """
+
     model_config = ConfigDict(
         extra="forbid",
     )
-    title: str
+    where: str
     """
-    Whose version it is.
+    A path of ids and field names in the file, or empty.
     """
-    changes: list[str]
+    message: str
+    choices: list[Thing] | None = None
     """
-    What that side changed.
+    When the name of a face or edge is lost, what there is to pick from at that step. A name goes in the field that where leads to.
     """
-    picture: str | None = None
-    """
-    A PNG as a data URL. Left out when it can't be drawn.
-    """
+
+
+type Problems = list[Problem]
+
+
+class Opened(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["opened"]
+    reply_to: int
+    name: FileName
+    revision: Revision
+    file: Content
     problems: Problems
+    news: News | None = None
+    """
+    What changed since the revision that the page sent.
+    """
 
 
 class Saved(BaseModel):
@@ -565,6 +479,77 @@ class Saved(BaseModel):
     """
     Something that needs attention, though the file is saved.
     """
+
+
+class Conflict(BaseModel):
+    """
+    The page's version was saved beside the file, which was left alone. That happens when a new file's name is taken, when the file can't be read any more, or when both sides changed the same thing and there is no history to keep one of them in.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["conflict"]
+    reply_to: int
+    name: FileName
+    kept_as: FileName
+    revision: Revision
+    """
+    The contents of the file named in kept_as.
+    """
+    problems: Problems
+
+
+class Failed(BaseModel):
+    """
+    A message from the page couldn't be carried out. Nothing was changed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["failed"]
+    reason: Literal["missing", "invalid", "unreadable", "disk", "unknown"]
+    """
+    missing: there is no such file. invalid: the file or message can't be used as it is. unreadable: this was sent aside, and the file on disk can't be read, so there is nothing to change it in. disk: reading or writing failed, and may work later.
+    """
+    reply_to: int | None = None
+    """
+    Left out when the message couldn't be read at all. It is then the open or save under way.
+    """
+    problems: Problems
+
+
+class Changed(BaseModel):
+    """
+    Something else changed the file on disk. This is what it holds now.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["changed"]
+    name: FileName
+    revision: Revision
+    file: Content
+    problems: Problems
+    news: News | None = None
+    """
+    What is different from what the page last knew.
+    """
+
+
+class Broken(BaseModel):
+    """
+    Something else changed the file on disk, and it can't be opened any more.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["broken"]
+    name: FileName
+    problems: Problems
 
 
 class Measure(BaseModel):
@@ -708,16 +693,23 @@ class Versions(BaseModel):
     """
 
 
-class Pictures(BaseModel):
+class Side(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    kind: Literal["pictures"]
-    reply_to: int
-    sides: list[Side]
+    title: str
     """
-    One side, the other side, and both together.
+    Whose version it is.
     """
+    changes: list[str]
+    """
+    What that side changed.
+    """
+    picture: str | None = None
+    """
+    A PNG as a data URL. Left out when it can't be drawn.
+    """
+    problems: Problems
 
 
 type PageMessage = (
@@ -744,6 +736,18 @@ class PartShape(BaseModel):
     faces: list[FaceShape]
     edges: list[EdgeShape]
     corners: list[CornerShape]
+
+
+class Pictures(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["pictures"]
+    reply_to: int
+    sides: list[Side]
+    """
+    One side, the other side, and both together.
+    """
 
 
 class Shapes(BaseModel):

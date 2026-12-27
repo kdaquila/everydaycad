@@ -306,6 +306,9 @@ export function takeBackInSketch(id: string, changes: { before: Sketch; after: S
   }
 }
 
+export const putOn = (sketch: string, on: string) =>
+  change((file) => edits.putOn(file, sketch, on));
+
 export const removeStep = (id: string) => change((file) => edits.removeStep(file, id));
 
 // Variables

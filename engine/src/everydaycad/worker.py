@@ -254,6 +254,21 @@ def _failed(build: Build, what: str) -> Built:
     return Built(build.name, build.revision, pack(build, [], [problem]))
 
 
+def to_messages(problems: Iterable[Problem]) -> list[mt.Problem]:
+    return [
+        mt.Problem(
+            where=problem.where,
+            message=problem.message,
+            choices=[
+                mt.Thing(kind=it.kind, part=it.part, name=it.name)
+                for it in problem.choices
+            ]
+            or None,
+        )
+        for problem in problems
+    ]
+
+
 def pack(
     build: Build,
     drawings: Sequence["Drawing"],
@@ -267,7 +282,7 @@ def pack(
         revision=build.revision,
         parts=[drawing.part for drawing in drawings],
         sketches=list(sketches),
-        problems=[mt.Problem(where=p.where, message=p.message) for p in problems],
+        problems=to_messages(problems),
     )
     text = shapes.model_dump_json(exclude_none=True).encode()
     text += b" " * (-len(text) % 4)
