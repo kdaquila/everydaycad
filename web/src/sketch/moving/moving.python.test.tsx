@@ -17,7 +17,7 @@ import {
   user,
 } from "@/sketch/tools/editing/mouseForTest";
 import { line, sketchForTest } from "@/sketch/tools/editing/sketchForTest";
-import { canUndo, undo } from "@/state/file";
+import { canUndo, redo, undo } from "@/state/file";
 import { useWindow } from "@/state/window";
 import { lensOf } from "@/view/lens";
 
@@ -142,6 +142,18 @@ test("a hole is dragged by itself, and the shape around it leaves it behind", as
   expect(placesNow()).toEqual([...shifted([5, 0]), [20, 20]]);
 });
 
+test("a middle keeps to the grid, whatever the mouse comes across", async () => {
+  await openInPage({
+    ...level,
+    points: [...level.points, { id: "p5", at: [71.3, 21.7] }],
+    shapes: [...level.shapes, { id: "o1", kind: "circle", center: "p5", radius: 4.1 }],
+  });
+  await drag([22, 17], [50, 17], [71, 21.5]);
+  const [x, y] = placesNow()[0]!;
+  expect([x % 5, y % 5]).toEqual([0, 0]);
+  expect(x).toBeGreaterThan(50);
+});
+
 test("what holds a middle that can't move lights up", async () => {
   await openInPage(pinned);
   await hold([12, 7], [20, 7], () => {
@@ -159,6 +171,9 @@ test("typing moves it by exactly that much", async () => {
   await act(settled);
   expect(placesNow()).toEqual(shifted([5, -1.25]));
   expect(box(/Move along X/)).toHaveProperty("value", "");
+  await user.keyboard("{Control>}z{/Control}");
+  expect(placesNow()).toEqual(shifted([0, 0]));
+  act(() =>  redo());
   await typeIn(box(/Move along X/), "nonsense{Enter}");
   await act(settled);
   expect(notice()).toMatch(/nonsense/);
