@@ -634,7 +634,7 @@ def test_says_who_changed_a_file_that_has_no_history_yet(tmp_path: Path):
 
 
 def test_names_the_agent_though_what_the_page_had_was_never_kept(tmp_path: Path):
-    """Another program changed the file while the server was off, and then an agent did."""
+    """Another program changed the file with the server off, and then an agent did."""
     path = tmp_path / NAME
     in_place(path, BRACKET.replace('"value": 60', '"value": 61', 1))
     as_agent(path, "extra", 5)
