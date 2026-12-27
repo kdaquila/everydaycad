@@ -4,8 +4,16 @@ You and an AI agent build a small hinge together, passing one file back and fort
 
 ## Before you start
 
-- Install [Node](https://nodejs.org) 26, [uv](https://docs.astral.sh/uv/), [Blender](https://www.blender.org) 5.3 and [Godot](https://godotengine.org) 4.8.
-- Open PowerShell in your copy of this repo, and get everything ready. The first time downloads about 240 MB.
+- Install [Node](https://nodejs.org) 26, [uv](https://docs.astral.sh/uv/), [Blender](https://www.blender.org) 5.3 and [Godot](https://godotengine.org) 4.8. Skip the ones you have:
+
+```powershell
+winget install --exact --id OpenJS.NodeJS.LTS
+winget install --exact --id astral-sh.uv
+winget install --exact --id BlenderFoundation.Blender
+winget install --exact --id GodotEngine.GodotEngine
+```
+
+- Open a new PowerShell, so that it finds them, in your copy of this repo. Then get everything ready. The first time downloads about 240 MB.
 
 ```powershell
 npm ci
@@ -69,6 +77,8 @@ The finished picture takes about a minute and a half without a fast graphics car
 **You should see** the agent say that `length` went from 90 back to 60 mm, then `hinge-3.ecad.json`, `hinge.glb`, and `hinge-finished.png`: the finished picture, with the arm swung.
 
 ## 6. You swing it
+
+The app is still running in your PowerShell. Open another one in the repo's folder:
 
 ```powershell
 godot --path tools/godot -- $HOME\hinge\hinge.glb

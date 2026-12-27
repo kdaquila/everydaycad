@@ -825,7 +825,9 @@ def test_the_real_command(tmp_path: Path):
     asyncio.run(go())
 
 
-def test_stops_while_the_cad_libraries_load(tmp_path: Path):
+# At 0.2 s, the process for the CAD libraries is only just starting.
+@pytest.mark.parametrize("after", [0, 0.2])
+def test_stops_while_the_cad_libraries_load(tmp_path: Path, after: float):
     with socket.create_server(("127.0.0.1", 0)) as listener:
         port = str(listener.getsockname()[1])
         server = subprocess.Popen(
@@ -835,6 +837,8 @@ def test_stops_while_the_cad_libraries_load(tmp_path: Path):
             ],
             stderr=PIPE,
         )
-        listener.accept()[0].close()
+        parent, _ = listener.accept()
+        time.sleep(after)
+        parent.close()
         _, errors = server.communicate(timeout=20)
     assert (server.returncode, errors) == (0, b"")

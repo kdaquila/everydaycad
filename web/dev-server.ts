@@ -59,7 +59,8 @@ export async function keepPythonRunning(args: string[], soon = 10_000) {
         break;
       }
     }
-    if (!stopping) throw new Error("The Python server keeps stopping. Restart `npm run dev`.");
+    if (!stopping)
+      throw new Error("The Python server keeps stopping. Press Ctrl+C, then start it again.");
   }
 
   return {

@@ -89,6 +89,7 @@ class Pipe(Protocol):
 
     def send(self, obj: Any, /) -> None: ...
     def recv(self) -> Any: ...
+    def poll(self, timeout: float, /) -> bool: ...
 
 
 class Worker:
@@ -203,7 +204,11 @@ class Worker:
             self._waiting.append((time.monotonic(), job))
 
     async def _receive(self, pipe: Pipe) -> Any:
+        # Not just `recv`, which can't be cancelled. On Windows it would wait forever if
+        # the process was stopped before it took over its end, and the server with it.
         with suppress(EOFError, OSError):
+            while not await asyncio.to_thread(pipe.poll, 0.2):
+                pass
             return await asyncio.to_thread(pipe.recv)
         return None
 

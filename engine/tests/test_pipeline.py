@@ -11,6 +11,7 @@ from test_gltf import Glb
 from test_server import Browser, ask, run
 
 import everydaycad as ecad
+from everydaycad.format import read
 
 UP = (0, 0, 1)
 
@@ -102,15 +103,20 @@ def test_a_model_goes_back_and_forth(tmp_path: Path):
             assert [face["names"] for face in after.faces(part)] == names
 
         # The person changes the copy, putting back what they had changed.
+        came_from = read(second)[0].based_on
+        assert came_from and came_from.file == first.name
         await person_sets(page, second.name, "length", 60)
+        assert read(second)[0].based_on == came_from
         assert changes(second) == ["Variable length changed from 90 to 60 mm."]
         assert ecad.open(second).save().name == "hinge-3.ecad.json"
 
-        # Or they stay in their own file. The agent's change is kept either way.
+        # Or they stay in their own file, and both sides' changes come together.
         await person_sets(page, first.name, "length", 60)
+        await person_sets(page, first.name, "thickness", 5)
         third = ecad.combine(tmp_path / "hinge-3.ecad.json", first).model
         assert third.variables["length"] == 60
         assert third.variables["arm_length"] == 80
+        assert third.variables["thickness"] == 5
 
         # Both change the same thing: nobody guesses.
         mine = ecad.open(third.save())
