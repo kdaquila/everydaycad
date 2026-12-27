@@ -1062,3 +1062,20 @@ def test_giving_the_path_still_follows_a_new_name(path: Path):
         model.save(lid)
     assert model.save(lid) == lid
     assert values(lid) == {"length": 90, "pin": 9}
+
+
+def test_drawing_in_one_sketch_at_the_same_time_keeps_both(path: Path):
+    """The agent's script takes a while, and someone draws with the pen meanwhile."""
+    model = ecad.open(path)
+    outline = next(iter(model.sketches.values()))
+    app = ecad.open(path)
+    outline.path([(100, 100), (110, 100)])
+    next(iter(app.sketches.values())).path([(200, 200), (220, 200)])
+    app.save(by="App")
+    with pytest.warns(UserWarning, match="Someone else drew in sketch"):
+        model.save(by="Claude")
+    now = next(iter(ecad.open(path).sketches.values())).data
+    places = [point.at for point in now.points]
+    assert {(100, 100), (110, 100), (200, 200), (220, 200)} <= {*places}
+    ids = [each.id for each in (*now.points, *now.shapes)]
+    assert len(ids) == len({*ids})

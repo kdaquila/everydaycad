@@ -139,6 +139,41 @@ const drawings = {
   ),
   orthographic: <path d="M4 7h9v9H4zM4 7l4-3h9v9l-4 3M13 7l4-3" />,
   perspective: <path d="M3 5h10v11H3zM3 5l8-1h6v7l-4 5M13 5l4-1" />,
+  line: (
+    <>
+      <path d="M4 16L16 4" />
+      <circle {...f} cx="4" cy="16" r="1.8" />
+      <circle {...f} cx="16" cy="4" r="1.8" />
+    </>
+  ),
+  construction: <path d="M3 17L17 3" strokeDasharray="3 2.5" />,
+  // How lines go through a point.
+  automatic: (
+    <>
+      <path d="M3 16C4 8 6 5 10 5s6 3 7 11" />
+      <circle {...f} cx="10" cy="5" r="2" />
+    </>
+  ),
+  symmetric: (
+    <>
+      <path d="M4 17c0-6 2-10 6-10s6 4 6 10M3 7h14" />
+      <circle {...f} cx="10" cy="7" r="2" />
+      <path d="M3 5.5v3M17 5.5v3" />
+    </>
+  ),
+  smooth: (
+    <>
+      <path d="M4 17c0-6 2-10 6-10s6 4 6 10M7 7h10" />
+      <circle {...f} cx="10" cy="7" r="2" />
+      <path d="M6 5.5v3M17 5.5v3" />
+    </>
+  ),
+  free: (
+    <>
+      <path d="M3 16c1-5 3-7 7-7 3 0 5 3 6 7M10 9L4 5M10 9l5-6" />
+      <circle {...f} cx="10" cy="9" r="2" />
+    </>
+  ),
   corner: (
     <>
       <path d="M4 16V4h12" />

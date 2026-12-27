@@ -76,12 +76,14 @@ useServer.subscribe((now, before) => {
   followed = now.newIds;
   if (now.newIds && now.newIds !== before.newIds) {
     const ids = now.newIds;
-    const document = oldDocumentId(ids, useFile.getState().currentId);
+    const old = oldDocumentId(ids, useFile.getState().currentId);
+    const document = before.file?.documents.find((each) => each.id === old);
+    if (!document) return;
     const follow = (thing: Picked) => ({
       ...withNewIds({ part: thing.part }, document, ids),
       name:
         thing.kind === "step"
-          ? newIdOf(ids, "documents", document, "steps", thing.name)
+          ? newIdOf(ids, "documents", old, "steps", thing.name)
           : withNewIds({ on: thing.name }, document, ids).on,
     });
     const { selected, hovered } = get();

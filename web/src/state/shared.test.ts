@@ -265,6 +265,66 @@ test("work on a new thing goes on in it, though its id changed on the way", asyn
   expect(state().clashes).toEqual([]);
 });
 
+const line = (id: string, start: string, end: string) =>
+  ({ id, kind: "line", start, end }) as const;
+
+function outline(from: EcadFile) {
+  const [step] = from.documents[0]!.steps;
+  if (step?.kind !== "sketch") throw new Error("The sketch is gone.");
+  return step;
+}
+
+/** Every line, by where it starts and ends. */
+function lines(from: EcadFile) {
+  const { points, shapes } = outline(from);
+  const x = (id: string) => points.find((each) => each.id === id)?.at[0] ?? 0;
+  return shapes
+    .flatMap((each) => (each.kind === "line" ? [[x(each.start), x(each.end)] as const] : []))
+    .toSorted((a, b) => a[0] - b[0] || a[1] - b[1]);
+}
+
+test("points and lines from both sides stay, though they had the same ids", async () => {
+  const drawn = (points: ReturnType<typeof point>[], shapes: Sketch["shapes"]) =>
+    make({ x: 1, y: 1, z: 1 }, [doc("d", "D", [{ ...sketch("s"), points, shapes }])]);
+  const first = point("p1", 0);
+  await open(drawn([first], []));
+
+  held = [];
+  state().change(drawn([first, point("p2", 10)], [line("l1", "p1", "p2")]));
+  await write(drawn([first, point("p2", 99)], [line("l1", "p1", "p2")]));
+  // The next click comes before the page has heard anything, and has the id that p2 gets.
+  state().change(
+    drawn(
+      [first, point("p2", 10), point("p3", 20)],
+      [line("l1", "p1", "p2"), line("l2", "p2", "p3")],
+    ),
+  );
+  const waiting = held;
+  held = null;
+  for (const send of waiting) send();
+  await settled();
+
+  const both = [
+    [0, 10],
+    [0, 99],
+    [10, 20],
+  ];
+  expect(lines(file())).toEqual(both);
+  expect(lines(await disk())).toEqual(both);
+  expect(state().clashes).toEqual([]);
+  expect(outline(file()).points.find(({ id }) => id === "p2")?.at).toEqual([99, 0]);
+
+  // Undo still takes back one thing at a time, and never what the other side drew.
+  while (page.canUndo()) {
+    page.undo();
+    await settled();
+    const left = lines(file());
+    expect(lines(await disk())).toEqual(left);
+    expect(left.every((each) => both.some((known) => String(known) === String(each)))).toBe(true);
+  }
+  expect(lines(file())).toEqual([]);
+});
+
 test("taking back changes to a sketch keeps what someone else drew in it", async () => {
   const before = sketch("s");
   const withPoints = (...points: ReturnType<typeof point>[]) =>

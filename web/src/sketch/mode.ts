@@ -6,7 +6,14 @@ import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model
 import type { Solid } from "@/server/shapes";
 import { type ServerState, useServer } from "@/server/store";
 import type { EcadFile, Position, Sketch, Variable } from "@/format";
-import { newIdOf, oldDocumentId, renameInFormulas, withNewIds } from "@/state/edits";
+import {
+  changeIds,
+  newIdOf,
+  oldDocumentId,
+  renameInFormulas,
+  withNewIds,
+  withNewItems,
+} from "@/state/edits";
 import * as files from "@/state/file";
 import { whoMade } from "@/state/who";
 import { say, useWindow } from "@/state/window";
@@ -285,7 +292,7 @@ export function onEscape() {
   const { isPicking, open, tool } = get();
   if (isPicking) {
     stopPicking();
-  } else if (open && !stopTool()) {
+  } else if (open && !toolCalled(tool)?.escape?.() && !stopTool()) {
     if (tool) {
       toolCalled(tool)?.leave?.();
       set({ tool: undefined });
@@ -339,15 +346,29 @@ function followOthers(was: ServerState, now: ServerState) {
   }
   if (now.newIds && now.newIds !== was.newIds) {
     const ids = now.newIds;
-    const document = oldDocumentId(ids, files.useFile.getState().currentId);
-    const id = newIdOf(ids, "documents", document, "steps", open.id);
-    const change = (sketch: Sketch) => ({ ...withNewIds(sketch, document, ids), id });
-    const earlier = open.earlier.map(({ before, after }) => ({
-      before: change(before),
-      after: change(after),
+    const old = oldDocumentId(ids, files.useFile.getState().currentId);
+    const document = was.file.documents.find((each) => each.id === old);
+    if (!document) return;
+    const id = newIdOf(ids, "documents", old, "steps", open.id);
+    const change = (sketch: Sketch) => ({
+      ...withNewIds(withNewItems(sketch, old, ids), document, ids),
+      id,
+    });
+    const changeAll = (drawn: Drawn): Drawn => ({
+      others: drawn.others,
+      before: drawn.before && change(drawn.before),
+      earlier: drawn.earlier.map(({ before, after }) => ({
+        before: change(before),
+        after: change(after),
+      })),
+    });
+    crossed = crossed.map(({ from, to, before, after }) => ({
+      from: changeIds(from, ids),
+      to: changeIds(to, ids),
+      before: changeAll(before),
+      after: changeAll(after),
     }));
-    const { before } = open;
-    set({ open: { ...open, id, earlier, ...(before && { before: change(before) }) } });
+    set({ open: { ...open, id, ...changeAll(open) } });
     return;
   }
   const find = (file: EcadFile) =>

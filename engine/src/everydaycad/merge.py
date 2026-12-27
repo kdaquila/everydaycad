@@ -7,7 +7,6 @@ that either answer gives a file that makes sense.
 """
 
 import json
-import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass, field
@@ -16,7 +15,7 @@ from itertools import chain
 from typing import Any, Literal
 
 from everydaycad import format
-from everydaycad.apart import set_apart
+from everydaycad.apart import ITEM_NAME, set_apart
 from everydaycad.changes import (
     LISTS,
     Change,
@@ -42,7 +41,6 @@ TOGETHER = {
     "steps": {"sketch", "areas"},
     "shapes": {"start", "end", "center"},
 }
-ITEM_NAME = re.compile(r"(?<![a-z0-9/-])([a-z0-9-]+)/([a-z]+[0-9]+)(?![a-z0-9])")
 
 
 @dataclass(frozen=True)

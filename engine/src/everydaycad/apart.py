@@ -15,10 +15,16 @@ from everydaycad import format_types as ft
 
 type Path = tuple[str, ...]
 type Renames = dict[Path, str]
-"""New ids, by paths such as ("documents", "lid", "steps", "hole")."""
+"""New ids, by paths such as ("documents", "lid", "steps", "hole"). Those of points and
+lines go on with the likes of "points", "p1"."""
 type Item = ft.Part | ft.Step | ft.Joint
+type InSketch = ft.Point | ft.Shape | ft.Constraint | ft.Dimension
 
 NUMBER = re.compile(r"-[0-9]+$")
+# In a face or edge name: base/l2 is the side that line l2 made.
+ITEM_NAME = re.compile(r"(?<![a-z0-9/-])([a-z0-9-]+)/([a-z]+[0-9]+)(?![a-z0-9])")
+# In a sketch, these fields hold the ids of points and lines. A size can look like one.
+DRAWN_ON = {"start", "end", "center", "items", "about"}
 # With the same of these, two steps do the same job, and one of them is a choice.
 JOB = {"part", "parts", "sketch", "around", "edges"}
 
@@ -50,7 +56,10 @@ def set_apart(
         if is_apart:
             renames["documents", id] = _free(id, taken)
         elif id in other:
-            found = _different(known, document, other[id])
+            drawn = _drawn_apart(before, document, other[id])
+            renames |= {("documents", id, *path): new for path, new in drawn.items()}
+            moved = {(path[1], path[-1]) for path in drawn}
+            found = _different(known, document, other[id], moved)
         # An id is only there once in the whole file, whatever document it is in.
         for path in new:
             home = homes.get(path)
@@ -73,6 +82,9 @@ def rename(file: ft.EcadFile, renames: Mapping[Path, str]) -> None:
                 if path[:-1] == (*here, kind)
             }
             for kind in ("parts", "steps")
+        )
+        _rename_drawn(
+            document, {path[2:]: new for path, new in renames.items() if len(path) == 6}
         )
         other_name = _renamer(parts, steps)
         for kind, item in _items(document):
@@ -100,11 +112,133 @@ def _renamer(
 
 
 def in_words(renames: Renames) -> list[str]:
+    drawn: dict[str, list[tuple[str, str]]] = {}
+    for path, new in renames.items():
+        if len(path) == 6:
+            drawn.setdefault(path[3], []).append((path[-1], new))
     return [
         f'Someone else added "{path[-1]}" to {path[-2]} too. Both are in it, and '
         f'yours has the id "{new}" now.'
         for path, new in renames.items()
+        if len(path) < 6
+    ] + [
+        f'Someone else drew in sketch "{sketch}" too, with the same ids. Both are in '
+        f"it, and yours changed: {', '.join(f'{old} is {new}' for old, new in ids)}."
+        for sketch, ids in drawn.items()
     ]
+
+
+# Inside a sketch
+
+
+def _in_sketch(sketch: ft.Sketch) -> Iterator[tuple[str, InSketch]]:
+    yield from (("points", point) for point in sketch.points)
+    yield from (("shapes", shape) for shape in sketch.shapes)
+    yield from (("constraints", rule) for rule in sketch.constraints)
+    yield from (("dimensions", size) for size in sketch.dimensions)
+
+
+def _sketches(document: ft.EcadDocument) -> dict[str, ft.Sketch]:
+    return {step.id: step for step in document.steps if isinstance(step, ft.Sketch)}
+
+
+def _drawn_apart(
+    before: Sequence[ft.EcadDocument], ours: ft.EcadDocument, theirs: ft.EcadDocument
+) -> dict[Path, str]:
+    """New ids for what we drew in a sketch where they drew something else."""
+    old = [_sketches(document) for document in before]
+    others = _sketches(theirs)
+    renames: dict[Path, str] = {}
+    for id, sketch in _sketches(ours).items():
+        known = {
+            (kind, item.id)
+            for sketches in old
+            if id in sketches
+            for kind, item in _in_sketch(sketches[id])
+        }
+        if id not in others or not any(id in sketches for sketches in old):
+            continue
+        mine, other = (
+            {
+                (kind, item.id): item
+                for kind, item in _in_sketch(each)
+                if (kind, item.id) not in known
+            }
+            for each in (sketch, others[id])
+        )
+        shared = mine.keys() & other.keys()
+        found = {path for path in shared if _drawn(mine[path]) != _drawn(other[path])}
+        size = -1
+        while size != len(found):  # A line between points that differ isn't the same.
+            size = len(found)
+            moved = {name for _, name in found}
+            found |= {path for path in shared if moved & _drawn_on(mine[path])}
+        if not found:
+            continue
+        taken = {
+            name
+            for document in (*before, ours, theirs)
+            for step in document.steps
+            for _, key, text in format.strings(step.model_dump(mode="json"))
+            if key not in {"name", "note"}
+            for name in format.ITEM_IN_NAME.findall(text)
+        }
+        for path in mine:
+            if path in found:
+                stem = path[-1].rstrip("0123456789")
+                new = next(n for i in count(1) if (n := f"{stem}{i}") not in taken)
+                taken.add(new)
+                renames["steps", id, *path] = new
+    return renames
+
+
+def _drawn(item: InSketch) -> dict[str, object]:
+    """What makes it the same thing. One line has one name, and one size."""
+    return item.model_dump(exclude={"id", "name", "construction", "value", "note"})
+
+
+def _drawn_on(item: InSketch) -> set[str]:
+    texts = format.strings(item.model_dump(mode="json"))
+    return {text for _, key, text in texts if key in DRAWN_ON}
+
+
+def _rename_drawn(document: ft.EcadDocument, renames: Mapping[Path, str]) -> None:
+    ids: dict[str, dict[str, str]] = {}
+    for (_, sketch, _, item), new in renames.items():
+        ids.setdefault(sketch, {})[item] = new
+    if not ids:
+        return
+    made_from = _made_from(document)
+
+    def in_name(found: re.Match[str]) -> str:
+        there = ids.get(made_from.get(found[1], ""), {})
+        return f"{found[1]}/{there.get(found[2], found[2])}"
+
+    for _, thing in _items(document):
+        sketch = made_from.get(thing.id, "") if isinstance(thing, ft.Extrude) else ""
+        around = ids.get(sketch, {})
+
+        def other_name(key: str, text: str, around: Mapping[str, str] = around) -> str:
+            if key == "around":
+                plain = text.lstrip("-")
+                return text[: -len(plain)] + around.get(plain, plain)
+            return ITEM_NAME.sub(in_name, text) if key in format.GEOMETRY else text
+
+        _replace(thing, other_name)
+        if isinstance(thing, ft.Sketch) and (here := ids.get(thing.id)):
+            for _, item in _in_sketch(thing):
+                item.id = here.get(item.id, item.id)
+                _replace(
+                    item,
+                    lambda key, text, here=here: (
+                        here.get(text, text) if key in DRAWN_ON else text
+                    ),
+                )
+
+
+def _made_from(document: ft.EcadDocument) -> dict[str, str]:
+    """The sketch of each extrude."""
+    return {s.id: s.sketch for s in document.steps if isinstance(s, ft.Extrude)}
 
 
 def _items(document: ft.EcadDocument) -> Iterator[tuple[str, Item]]:
@@ -130,9 +264,16 @@ def _free(id: str, taken: set[str]) -> str:
 
 
 def _different(
-    known: set[tuple[str, str]], ours: ft.EcadDocument, theirs: ft.EcadDocument
+    known: set[tuple[str, str]],
+    ours: ft.EcadDocument,
+    theirs: ft.EcadDocument,
+    moved: set[tuple[str, str]],
 ) -> set[Path]:
-    """What both added under one id, though it isn't the same thing."""
+    """What both added under one id, though it isn't the same thing.
+
+    `moved` is what got another id inside sketches.
+    """
+    made_from = _made_from(ours)
     mine, others = (
         {
             (kind, item.id): item
@@ -153,7 +294,7 @@ def _different(
             is_same = mine[path] == others[path]
         else:
             is_same = _job(mine[path]) == _job(others[path])
-        if not is_same:
+        if not is_same or moved & set(_drawn_used(mine[path], made_from)):
             found.add(path)
     while True:  # What looks the same, but uses something that isn't, isn't either.
         more = {
@@ -182,6 +323,16 @@ def _uses(item: Item) -> Iterator[Path]:
         if key in {"part", "parts"}:
             yield "parts", text
         yield from (("steps", step) for step in format.steps_used(key, text))
+
+
+def _drawn_used(item: Item, made_from: Mapping[str, str]) -> Iterator[tuple[str, str]]:
+    """The points and lines that a step uses, with their sketches."""
+    for _, key, text in format.strings(item.model_dump(mode="json")):
+        if key == "around" and isinstance(item, ft.Extrude):
+            yield item.sketch, text.lstrip("-")
+        elif key in format.GEOMETRY:
+            for step, name in ITEM_NAME.findall(text):
+                yield made_from.get(step, ""), name
 
 
 def _replace(model: BaseModel, change: Callable[[str, str], str]) -> None:

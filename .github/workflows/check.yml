@@ -18,6 +18,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
+        # The second one installs and starts a packed copy. It publishes nothing.
+        run: [check, "check:package"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -33,4 +35,4 @@ jobs:
           version: 0.13.9
           cache-dependency-glob: engine/uv.lock
       - run: npm ci
-      - run: npm run check
+      - run: npm run ${{ matrix.run }}

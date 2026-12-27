@@ -156,7 +156,7 @@ class NewId(BaseModel):
     )
     where: list[str]
     """
-    Such as documents, lid for a document, or documents, lid, steps, hole. All with the ids that were sent.
+    Such as documents, lid for a document, or documents, lid, steps, hole. For something in a sketch, that goes on with the likes of points, p1. All with the ids that were sent.
     """
     id: str
 

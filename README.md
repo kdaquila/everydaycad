@@ -2,7 +2,7 @@
 
 A free, lightweight CAD app for hobbyists, with a modern interface and a Python API that AI agents can use too.
 
-**Status: just getting started.** There's nothing to install yet, but you can [try it](docs/try-it.md) from a copy of this repo. The design is settled, and the work is planned in the [issues](https://github.com/kdaquila/everydaycad/issues).
+**Status: just getting started.** It isn't on npm yet, but you can [try it](docs/try-it.md) from a copy of this repo. The design is settled, and the work is planned in the [issues](https://github.com/kdaquila/everydaycad/issues).
 
 ## The idea
 
@@ -25,6 +25,20 @@ There are no drawing tools yet, but an AI agent can build parts, and you can ope
 
 `npm start C:\my\folder` opens the app on the files in a folder.
 
+### As it will be installed
+
+Once it is published, `npx everydaycad C:\my\folder` will do the same without a copy of the repo. You can already try that with a packed copy, which publishes nothing. In the repo's folder:
+
+```powershell
+npm pack
+npx --package .\everydaycad-0.0.0.tgz everydaycad C:\my\folder
+```
+
+- It needs [Node](https://nodejs.org) 26 and [uv](https://docs.astral.sh/uv/), and says how to get uv if it's missing.
+- The first start sets up Python and the CAD libraries, about 240 MB to download and 570 MB on disk. They go in `%LOCALAPPDATA%\EverydayCAD` on Windows and `~/.local/share/everydaycad` on Linux. Set `EVERYDAYCAD_HOME` to use another folder, best an empty one. To uninstall, delete that folder. uv keeps its own copies of the downloads, and Python itself, which other projects may use too. `uv cache clean` removes the downloads.
+- An install that was cut off is noticed and done again. A new version sets up its own Python, then removes the old one unless it is still running.
+- It uses port 4870, or another one if that is taken. Set `BROWSER` to `none` to only print the address.
+
 ## Working on it
 
 You need [Node](https://nodejs.org) 26 and [uv](https://docs.astral.sh/uv/). uv fetches the right Python by itself.
@@ -36,6 +50,7 @@ npm run dev
 
 - `npm run dev` starts the page and the [local server](engine/src/everydaycad/server.py) that opens and saves files. The page opens files, changes their documents and variables, and saves by itself, with undo and redo. It has no drawing tools yet. The server uses the files in `examples/`, or in the folder named by `EVERYDAYCAD_FOLDER`. Add `/gallery.html` to the page's address to see every shared piece of the interface.
 - `npm run check` runs every check on the page (`web/`) and the engine (`engine/`). GitHub runs the same command on Windows and Linux. The first run downloads the CAD libraries, about 240 MB.
+- `npm run check:package` packs the app, then installs and starts that copy in a temporary folder, cuts an install off to see that it recovers, and checks that stopping leaves nothing running. It takes about a minute, and GitHub runs it too.
 - `npm run fix` fixes formatting and the simpler lint problems.
 - `npm run generate` remakes the Python and TypeScript types after a change to the [file format](docs/file-format.md) or to the [messages](schema/messages.schema.json) between the page and the server.
 
@@ -51,4 +66,4 @@ npm run dev
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The page includes the Inter font (SIL Open Font License 1.1). The engine will use separate packages with their own licenses, including build123d (Apache 2.0), and Open CASCADE and planegcs (LGPL).
+MIT, see [LICENSE](LICENSE). The page includes the Inter font (SIL Open Font License 1.1) and some npm packages, whose licenses come with the built page. The engine will use separate packages with their own licenses, including build123d (Apache 2.0), and Open CASCADE and planegcs (LGPL).

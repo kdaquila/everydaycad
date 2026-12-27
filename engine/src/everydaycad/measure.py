@@ -174,6 +174,12 @@ def distance(a: Exact, b: Exact) -> float:
     return tidy(a.distance_to(b))
 
 
+def closest_points(a: Exact, b: Exact) -> tuple[Place, Place]:
+    """Where the shortest way between them starts and ends."""
+    _, start, end = a.distance_to_with_closest_points(b)
+    return triple(start), triple(end)
+
+
 def angle(a: Exact, b: Exact) -> float | None:
     """Between two straight edges or flat faces, from 0 to 90 degrees."""
     ways = [_way(thing) for thing in (a, b)]

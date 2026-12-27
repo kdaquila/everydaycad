@@ -18,7 +18,7 @@ import everydaycad as ecad
 from everydaycad import format, kept
 from everydaycad.changes import Change, compare
 from everydaycad.folder import Folder
-from everydaycad.format_types import EcadFile
+from everydaycad.format_types import EcadFile, Line, Sketch
 from everydaycad.merge import Conflict, Side, _Merge, merge
 
 EXAMPLES = Path(__file__).parents[2] / "examples"
@@ -523,6 +523,81 @@ def test_the_same_new_step_on_both_sides_is_there_once():
     assert (ids(file), conflicts) == (["boss-outline", "boss"], [])
 
 
+def draw(*at: tuple[float, float], to: str = "p1") -> Edit:
+    """Goes on from a point in the arm's outline, like the pen."""
+
+    def edit(raw: Json) -> None:
+        outline = step(raw, "arm-outline")
+        last = to
+        for spot in at:
+            point = f"p{len(outline['points']) + 1}"
+            line = f"l{len(outline['shapes']) + 1}"
+            outline["points"].append({"id": point, "at": list(spot)})
+            ends = {"start": last, "end": point}
+            outline["shapes"].append({"id": line, "kind": "line", **ends})
+            last = point
+
+    return edit
+
+
+def test_what_both_drew_in_one_sketch_is_all_kept():
+    def use(raw: Json) -> None:
+        outline = step(raw, "arm-outline")
+        length = {"kind": "distance", "items": ["l5"], "value": 7}
+        outline["dimensions"].append({"id": "d9", **length})
+        outline["constraints"].append({"id": "c9", "kind": "vertical", "items": ["l6"]})
+        cut = extrude("notch", "arm-outline", "arm")
+        add_step(cut | {"areas": [{"around": ["l5", "-l6"]}]})(raw)
+        add_step(sketch("s", "notch/l5"))(raw)
+
+    file, conflicts = merged([draw((1, 1), (2, 2)), use], [draw((8, 8)), use_nine])
+    assert file and conflicts == []
+    assert format.check(file) == []
+    [outline] = [s for s in file.documents[0].steps if s.id == "arm-outline"]
+    assert isinstance(outline, Sketch)
+    where = {point.id: point.at for point in outline.points}
+    lines = {
+        (where[s.start], where[s.end]): s.id
+        for s in outline.shapes
+        if isinstance(s, Line)
+    }
+    assert lines[(40, 0), (8, 8)] == "l5"
+    first, second = lines[(40, 0), (1, 1)], lines[(1, 1), (2, 2)]
+    assert len({"l5", first, second}) == 3
+    held = {tuple(size.items) for size in outline.dimensions}
+    assert {(first,), ("l5",)} <= held
+    steps = {each.id: each.model_dump() for each in file.documents[0].steps}
+    assert steps["notch"]["areas"] == [{"around": [first, f"-{second}"]}]
+    assert steps["s"]["on"] == f"notch/{first}"
+
+
+def use_nine(raw: Json) -> None:
+    length = {"kind": "distance", "items": ["l5"], "value": 9}
+    step(raw, "arm-outline")["dimensions"].append({"id": "d9", **length})
+
+
+def test_a_hole_from_each_side_in_one_sketch():
+    file, conflicts = merged([add_hole(10)], [add_hole(20)])
+    assert file and conflicts == []
+    assert format.check(file) == []
+    [holes] = [s for s in file.documents[0].steps if s.id == "base-hole-outline"]
+    assert isinstance(holes, Sketch)
+    assert [point.at[0] for point in holes.points] == [50, 10, 20]
+    assert [size.items for size in holes.dimensions if size.kind == "diameter"] == [
+        ["o1"],
+        [holes.shapes[1].id],
+        ["o2"],
+    ]
+
+
+def test_two_sizes_for_one_line_are_a_choice():
+    def size(value: float) -> Edit:
+        new = {"id": "d9", "kind": "distance", "items": ["l3"], "value": value}
+        return lambda raw: step(raw, "arm-outline")["dimensions"].append(dict(new))
+
+    both_ways([size(7)], [size(8)])
+
+
 def test_new_parts_and_documents_with_the_same_id_are_both_kept():
     def lid(on: str) -> Edit:
         def edit(raw: Json) -> None:
@@ -637,7 +712,6 @@ def make_parallel(raw: Json) -> None:
             [add_step(extrude("slab", "base-outline"))],
             [add_step(extrude("slab", "base-outline", reverse=True))],
         ),
-        ([add_hole(10)], [add_hole(20)]),
         # Same steps, moved differently
         (
             [to_the_end],

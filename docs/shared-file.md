@@ -68,7 +68,9 @@ A note that is still marked as under way says that a save was cut off. The next 
 - **In the app:** the file keeps what the agent saved. The message has both values, and a button to use yours. Everything of yours that doesn't clash goes in at once. Your whole version is in the history as unused. Ctrl+Z right after also settles it, with your side, and Ctrl+Y asks again.
 - **In Python:** `save()` raises `ConflictError` with both values, and writes nothing. The agent asks, then calls `save(choose=...)`. If the other side changes that value again in the meantime, it asks again. A choice only counts for the values that were shown. The agent's version is in the history as unused until it saves.
 
-**New things with the same id** don't clash, such as a hole from each side. Both stay. The one that is saved second gets a new id, and what uses it follows (`apart.py`). The other one keeps its id, as others may know it by that. If both act on the same thing, such as two fillets of the same edge, it is still a choice. So are new points and lines with the same id in one sketch.
+**New things with the same id** don't clash, such as a hole from each side. Both stay. The one that is saved second gets a new id, and what uses it follows (`apart.py`). The other one keeps its id, as others may know it by that. If both act on the same thing, such as two fillets of the same edge, it is still a choice.
+
+**The same goes for what is drawn in a sketch.** A script that runs for a few seconds while you use the pen picks the same ids as the pen, such as `p3` and `l2`. Both drawings stay, and the pen goes on from your own point. Two sizes for one line are a choice, as it can only have one.
 
 Changes can also be fine alone and wrong together. So every combined version remembers both sides, and can be shown as three pictures: yours, theirs, and both together.
 
