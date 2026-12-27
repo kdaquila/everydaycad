@@ -507,6 +507,20 @@ export function pickAreas(file: EcadFile, id: string, areas: string[][]): EcadFi
   );
 }
 
+/**
+ * Puts in what the engine made of a sketch without a piece of a line. `picks` are the extrudes whose
+ * areas go by other names now, with all the areas they take. `Sketch.trim` in Python does the same.
+ */
+export const putTrimmed = (
+  file: EcadFile,
+  sketch: Sketch,
+  picks: Record<string, string[][]>,
+): EcadFile => {
+  let next = changeSketch(file, sketch.id, () => sketch);
+  for (const [step, areas] of Object.entries(picks)) next = pickAreas(next, step, areas);
+  return next;
+};
+
 export const removeStep = (file: EcadFile, id: string): EcadFile =>
   changeSteps(file, (steps) =>
     steps.some((step) => step.id === id) ? steps.filter((step) => step.id !== id) : steps,

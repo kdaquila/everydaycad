@@ -1,4 +1,4 @@
-"""Answers the page's messages about a sketch: what is loose, dragging, and Rattle.
+"""Answers the page's messages about a sketch: what is loose, dragging, Rattle and trim.
 
 The page sends the sketch along, so none of this touches the file or waits for a save.
 The page saves the places it was sent when a drag ends.
@@ -20,8 +20,16 @@ from everydaycad.relations import Place, SketchError, inside
 if TYPE_CHECKING:
     from everydaycad.motion import Drag, Motion
 
-type Question = mt.Look | mt.Grab | mt.Pull | mt.Rattle | mt.Sway | mt.WorkOut
-type Reply = mt.Looked | mt.Grabbed | mt.Pulled | mt.Rattled | mt.Swayed | mt.WorkedOut
+type Question = mt.Look | mt.Grab | mt.Pull | mt.Rattle | mt.Sway | mt.WorkOut | mt.Trim
+type Reply = (
+    mt.Looked
+    | mt.Grabbed
+    | mt.Pulled
+    | mt.Rattled
+    | mt.Swayed
+    | mt.WorkedOut
+    | mt.Trimmed
+)
 
 
 class SketchDesk:
@@ -47,6 +55,8 @@ class SketchDesk:
                     return self._sway(message)
                 case mt.WorkOut():
                     return _work_out(message)
+                case mt.Trim():
+                    return _trim(message)
         except SketchError as error:
             raise FormatError(Problem("", str(error))) from error
 
@@ -130,6 +140,35 @@ def _variables(variables: mt.Variables) -> list[ft.Variable]:
         raise SketchError(format.explain(error)) from error
 
 
+def _trim(message: mt.Trim) -> mt.Trimmed:
+    from everydaycad.trim import NewIds, trim
+
+    sketch, variables, outside = _read(message)
+    new = message.new_ids
+    (start, end), (first, second) = new.points, new.constraints
+    ids = NewIds((start, end), new.shape, (first, second))
+    x, y = message.at
+    found = trim(
+        sketch,
+        variables,
+        outside,
+        message.item,
+        (x, y),
+        ids,
+        message.picks,
+        bool(message.keep_start),
+    )
+    if not found:
+        return mt.Trimmed(kind="trimmed", reply_to=message.id)
+    cut = mt.TrimCut(
+        piece=[(place.real, place.imag) for place in found.points()],
+        sketch=found.sketch.model_dump(exclude_defaults=True, mode="json"),
+        picks=found.picks,
+        not_held=len(found.loose),
+    )
+    return mt.Trimmed(kind="trimmed", reply_to=message.id, cut=cut)
+
+
 def _motion(message: mt.Grab | mt.Rattle) -> "Motion":
     from everydaycad.motion import look_at
 
@@ -138,7 +177,7 @@ def _motion(message: mt.Grab | mt.Rattle) -> "Motion":
 
 
 def _read(
-    message: mt.Look | mt.Grab | mt.Rattle,
+    message: mt.Look | mt.Grab | mt.Rattle | mt.Trim,
 ) -> tuple[ft.Sketch, list[ft.Variable], Outside]:
     try:
         sketch = ft.Sketch.model_validate(message.sketch)

@@ -744,9 +744,12 @@ def new_id(file: EcadFile, kind: Kind, name: str) -> str:
     return next(id for id in names if id not in taken)
 
 
-def new_item_id(file: EcadFile, sketch: Sketch, prefix: str) -> str:
-    """Make an id for something in a sketch, such as p1 for the prefix "p"."""
-    taken: set[str] = set()
+def new_item_id(
+    file: EcadFile, sketch: Sketch, prefix: str, also: Iterable[str] = ()
+) -> str:
+    """Make an id for something in a sketch, such as p1 for the prefix "p". `also` are
+    more ids to stay clear of."""
+    taken = {*also}
     for _, key, text in strings(sketch.model_dump(warnings=False)):
         if key not in {"name", "note"}:
             taken.update(ITEM_IN_NAME.findall(text))

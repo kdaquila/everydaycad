@@ -1563,6 +1563,24 @@ class DrawnPath:
     """Its lines and curves, from each point to the next."""
 
 
+@dataclass(frozen=True)
+class Trimmed:
+    """The ids of what a trim left, added and took along."""
+
+    shapes: list[str]
+    """What is left of the shape: one, or two if the piece was in the middle."""
+    ends: list[str]
+    """The new end points."""
+    constraints: list[str]
+    """What holds those ends to what they were cut against. An end that was cut against
+    a curve has none, as nothing can be held to a curve yet."""
+    lost: list[str]
+    """The constraints and dimensions that went too, as they aren't true any more."""
+    moved: list[str]
+    """The planes that are measured from this line. They count from where it starts, so
+    they moved to its new start, with all that is on them."""
+
+
 class Sketch(Step[ft.Sketch]):
     """One sketch of a model."""
 
@@ -1651,6 +1669,69 @@ class Sketch(Step[ft.Sketch]):
         if not named:
             raise ValueError("The list of areas is empty.")
         return named
+
+    def trim(self, shape: str, at: tuple[Size, Size]) -> Trimmed:
+        """Delete a piece of a line, arc, circle or curve, between the nearest places
+        where something crosses or touches it.
+
+        `at` says which piece: the one nearest to there. The new ends stay on what they
+        were cut against, and nothing else in the sketch moves. Raises `SketchError` if
+        nothing crosses the shape, or if it can't be done without moving the rest or
+        quietly changing what a solid is built on. Then nothing changes.
+        """
+        from everydaycad.relations import SketchError
+        from everydaycad.trim import NewIds, as_areas, trim
+
+        self._check_here()
+        old = self.shape(shape)
+
+        def new_ids(prefix: str) -> tuple[str, str]:
+            first = self._new_id(prefix)
+            file, data = self._model.file, self.data
+            return first, format.new_item_id(file, data, prefix, [first])
+
+        letter = {"line": "l", "arc": "a", "circle": "a", "curve": "s"}[old.kind]
+        ids = NewIds(new_ids("p"), self._new_id(letter), new_ids("c"))
+        steps = {
+            step.id: step
+            for step in self._home.steps
+            if isinstance(step, ft.Extrude) and step.sketch == self.id and step.areas
+        }
+        picks = {
+            id: [area.around for area in step.areas or []] for id, step in steps.items()
+        }
+        planes = [
+            step.id
+            for step in self._home.steps
+            if isinstance(step, ft.PlaneStep) and step.place.on == f"{self.id}/{old.id}"
+        ]
+        found = trim(
+            self.data,
+            self._model.file.variables,
+            self._outside(),
+            old.id,
+            self._spot(at),
+            ids,
+            picks,
+            keep_start=bool(planes),
+        )
+        if not found:
+            message = f"Nothing crosses {old.id}, so it is all one piece."
+            raise SketchError(message)
+        new = found.sketch
+        left = {rule.id for rule in (*new.constraints, *new.dimensions)}
+        rules = (*self.data.constraints, *self.data.dimensions)
+        lost = [rule.id for rule in rules if rule.id not in left]
+        self.data.points = new.points
+        self.data.shapes = new.shapes
+        self.data.constraints = new.constraints
+        self.data.dimensions = new.dimensions
+        for id, names in found.picks.items():
+            steps[id].areas = as_areas(names)
+        left_of_it = self.shape(old.id)
+        has_start = getattr(left_of_it, "start", None) == getattr(old, "start", None)
+        moved = [] if has_start else planes
+        return Trimmed(found.shapes, [*found.ends], found.constraints, lost, moved)
 
     def set_dimension(self, id: str, value: Size, note: str | None = None) -> None:
         """Change a dimension. Leaving out the note keeps the old one."""

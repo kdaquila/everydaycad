@@ -81,6 +81,8 @@ Tested for [issue 24](https://github.com/kdaquila/everydaycad/issues/24).
 - **What is picked is joined in the sketch**, before anything is pushed out. So there are no booleans between neighbors, and no seams to clean up.
 - **Two shapes count as touching within 0.000005 mm.** Curves are halved until they are that close to straight. Where two only just touch, that is one place and not two.
 - **Curves become solids as they are**, as Bézier edges. A curve that is straight makes a flat side, or a sketch couldn't go on it.
+- **Taking a piece out of a line** (`trim.py`) uses the same crossings as areas, and construction lines count too. What is left keeps its id. When two pieces are left, only one can, so that is the first one, unless solids are only built on the other. A plane that is measured from the line needs its start, so then it is always the first. Picked areas are followed by a place inside each. Areas that became one are only followed if all of them were picked. A bigger area can have the very same name as the one that was picked, about once in 600 random cuts, so that is refused.
+- **An end that was cut against a curve isn't held to it,** as the solver can't keep a point on a curve yet. A constraint that can't be solved would stop the whole sketch.
 - **Open CASCADE measures curved solids badly by default.** Asked for 0.0000001, volumes were up to 4 millionths off, and 20 millionths for a part in several pieces, though the solids were right. It is now asked for much more, one piece at a time.
 - **An edge between two sides that cross without a point** is named by those two. If the same two cross again, their edges are only counted, and a later step can't use them. A point where they cross fixes that.
 

@@ -708,6 +708,76 @@ class Quantity(BaseModel):
     """
 
 
+class NewItemIds(BaseModel):
+    """
+    Ids that nothing in the file has or mentions, for what a trim adds. Not all of them are always used.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    points: tuple[str, str]
+    shape: str
+    constraints: tuple[str, str]
+
+
+type AreaPicks = dict[str, list[list[str]]]
+"""
+The areas of a sketch that each extrude takes, by the id of that step. An area goes by the shapes around it.
+"""
+
+
+class Trim(BaseModel):
+    """
+    Ask for the piece of a line, arc, circle or curve between the nearest crossings, and what the sketch is without it. Nothing changes until the page saves that. The reply is trimmed or failed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["trim"]
+    id: int
+    sketch: SketchContent
+    variables: Variables
+    outside: Outside | None = None
+    item: str
+    """
+    The line, arc, circle or curve.
+    """
+    at: Spot
+    """
+    Which piece. The nearest one is used.
+    """
+    new_ids: NewItemIds
+    picks: AreaPicks | None = None
+    keep_start: bool | None = None
+    """
+    Whether the part at the start of a line keeps the id if two are left, as a plane is measured from there.
+    """
+
+
+class TrimCut(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    piece: list[Spot]
+    """
+    The piece, as points close together to draw it.
+    """
+    sketch: SketchContent
+    """
+    The sketch without the piece.
+    """
+    picks: AreaPicks
+    """
+    The extrudes whose areas go by other names then, with all the areas they take.
+    """
+    not_held: int
+    """
+    How many of the new ends aren't held to what they were cut against, as that is a curve.
+    """
+
+
 class Problem(BaseModel):
     """
     Something to fix, in plain words.
@@ -1061,6 +1131,18 @@ class WorkedOut(BaseModel):
     """
 
 
+class Trimmed(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["trimmed"]
+    reply_to: int
+    cut: TrimCut | None = None
+    """
+    Left out when nothing crosses it, as it is all one piece then.
+    """
+
+
 type PageMessage = (
     Open
     | Save
@@ -1075,6 +1157,7 @@ type PageMessage = (
     | Rattle
     | Sway
     | WorkOut
+    | Trim
 )
 """
 From the page. Each one gets exactly one reply, which carries its id in reply_to.
@@ -1168,6 +1251,7 @@ type ServerMessage = (
     | Rattled
     | Swayed
     | WorkedOut
+    | Trimmed
 )
 """
 From the server: replies, and news it sends by itself.

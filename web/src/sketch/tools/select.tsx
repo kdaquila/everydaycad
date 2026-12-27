@@ -28,7 +28,9 @@ import {
 import { HandleLines } from "./editing/HandleLines";
 import { deleteItems, ItemMenu, TypeList } from "./editing/Menus";
 import { type Drag, type Hold, type Refusal, startDrag, withAllPlaces } from "./editing/move";
+import { deletePiece, dropPiece, pickPiece } from "./editing/piece";
 import { pointsOf } from "./editing/reshape";
+import { PieceLine } from "../PieceView";
 
 /** Moving less than this while the button is down, in pixels, is still a click. */
 const SLIP = 4;
@@ -44,6 +46,8 @@ interface Press {
   along: string[];
   /** What to select if this turns out to be a click. */
   onClick?: string[];
+  /** The line to pick a piece of instead, as it is all that was selected already. */
+  pieceOf?: string;
   /** What was said about why it doesn't move, to say it only once. */
   refused?: string;
 }
@@ -98,7 +102,8 @@ function onPress(spot: Spot) {
   if (!isSelected) selectItems(now);
   const from = solvedIn(sketch).points.get(id) ?? spot.at;
   const along = touching(sketch, new Set(now.flatMap((each) => allOf(sketch, each))));
-  press = start({ sketch, exact, along, onClick: [id] }, holdOn(sketch, id, now), from);
+  const pieceOf = isSelected && selected.length === 1 && hit.kind === "shape" ? id : undefined;
+  press = start({ sketch, exact, along, onClick: [id], pieceOf }, holdOn(sketch, id, now), from);
   return true;
 }
 
@@ -176,10 +181,11 @@ function land() {
 function onRelease(spot?: Spot) {
   if (spot) onDrag(spot);
   if (!press) return false;
-  const { drag, isDragging, onClick } = press;
+  const { drag, isDragging, onClick, pieceOf, exact } = press;
   if (!isDragging) {
     letGo();
-    if (onClick) selectItems(onClick);
+    if (pieceOf) pickPiece(pieceOf, exact);
+    else if (onClick) selectItems(onClick);
     return false;
   }
   landing = press;
@@ -227,7 +233,14 @@ function Preview() {
   const moving = useEditing((state) => state.moving);
   const selected = useEditing((state) => state.selected);
   const sketch = moving ?? saved;
-  return sketch && <HandleLines handles={handlesShown(sketch, selected)} />;
+  return (
+    sketch && (
+      <>
+        <HandleLines handles={handlesShown(sketch, selected)} />
+        {!moving && <PieceLine />}
+      </>
+    )
+  );
 }
 
 function Controls() {
@@ -265,9 +278,11 @@ export const tools: DrawingTool[] = [
     doubleClick(spot) {
       const sketch = openSketch();
       const hit = sketch && itemUnder(sketch, spot);
+      dropPiece();
       if (sketch && hit?.kind === "shape") selectItems(wholeShape(sketch, hit.id));
     },
     menu(spot) {
+      dropPiece();
       const hit = openMenu(spot);
       if (hit) selectItems([hit.id]);
     },
@@ -278,11 +293,13 @@ export const tools: DrawingTool[] = [
         letGo();
         return true;
       }
+      if (dropPiece()) return true;
       const hasAny = useEditing.getState().selected.length > 0;
       selectItems([]);
       return hasAny;
     },
     remove(closeGap) {
+      if (deletePiece()) return;
       const { selected } = useEditing.getState();
       if (selected.length) deleteItems(selected, closeGap);
       else say("Click what to delete first.");

@@ -19,7 +19,8 @@
         { "$ref": "#/$defs/Pull" },
         { "$ref": "#/$defs/Rattle" },
         { "$ref": "#/$defs/Sway" },
-        { "$ref": "#/$defs/WorkOut" }
+        { "$ref": "#/$defs/WorkOut" },
+        { "$ref": "#/$defs/Trim" }
       ]
     },
     "ServerMessage": {
@@ -46,7 +47,8 @@
         { "$ref": "#/$defs/Pulled" },
         { "$ref": "#/$defs/Rattled" },
         { "$ref": "#/$defs/Swayed" },
-        { "$ref": "#/$defs/WorkedOut" }
+        { "$ref": "#/$defs/WorkedOut" },
+        { "$ref": "#/$defs/Trimmed" }
       ]
     },
     "FileName": {
@@ -1200,6 +1202,122 @@
         "problem": {
           "type": "string",
           "description": "In plain words."
+        }
+      }
+    },
+    "NewItemIds": {
+      "type": "object",
+      "description": "Ids that nothing in the file has or mentions, for what a trim adds. Not all of them are always used.",
+      "additionalProperties": false,
+      "required": ["points", "shape", "constraints"],
+      "properties": {
+        "points": {
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "shape": {
+          "type": "string"
+        },
+        "constraints": {
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      }
+    },
+    "AreaPicks": {
+      "type": "object",
+      "description": "The areas of a sketch that each extrude takes, by the id of that step. An area goes by the shapes around it.",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "Trim": {
+      "type": "object",
+      "description": "Ask for the piece of a line, arc, circle or curve between the nearest crossings, and what the sketch is without it. Nothing changes until the page saves that. The reply is trimmed or failed.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "sketch", "variables", "item", "at", "new_ids"],
+      "properties": {
+        "kind": {
+          "const": "trim"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "sketch": {
+          "$ref": "#/$defs/SketchContent"
+        },
+        "variables": {
+          "$ref": "#/$defs/Variables"
+        },
+        "outside": {
+          "$ref": "#/$defs/Outside"
+        },
+        "item": {
+          "type": "string",
+          "description": "The line, arc, circle or curve."
+        },
+        "at": {
+          "$ref": "#/$defs/Spot",
+          "description": "Which piece. The nearest one is used."
+        },
+        "new_ids": {
+          "$ref": "#/$defs/NewItemIds"
+        },
+        "picks": {
+          "$ref": "#/$defs/AreaPicks"
+        },
+        "keep_start": {
+          "type": "boolean",
+          "description": "Whether the part at the start of a line keeps the id if two are left, as a plane is measured from there."
+        }
+      }
+    },
+    "Trimmed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to"],
+      "properties": {
+        "kind": {
+          "const": "trimmed"
+        },
+        "reply_to": {
+          "type": "integer"
+        },
+        "cut": {
+          "$ref": "#/$defs/TrimCut",
+          "description": "Left out when nothing crosses it, as it is all one piece then."
+        }
+      }
+    },
+    "TrimCut": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["piece", "sketch", "picks", "not_held"],
+      "properties": {
+        "piece": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Spot" },
+          "description": "The piece, as points close together to draw it."
+        },
+        "sketch": {
+          "$ref": "#/$defs/SketchContent",
+          "description": "The sketch without the piece."
+        },
+        "picks": {
+          "$ref": "#/$defs/AreaPicks",
+          "description": "The extrudes whose areas go by other names then, with all the areas they take."
+        },
+        "not_held": {
+          "type": "integer",
+          "description": "How many of the new ends aren't held to what they were cut against, as that is a curve."
         }
       }
     }

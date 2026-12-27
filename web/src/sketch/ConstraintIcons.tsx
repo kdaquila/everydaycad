@@ -96,7 +96,7 @@ function Icons({ saved }: { saved: Sketch }) {
   const element = useSketch((state) => state.element);
   const isDrawing = useSketch((state) => state.tool !== undefined);
   const isSwaying = useRattle((state) => state.freedoms !== undefined);
-  const { selected, hovered, moving } = useEditing();
+  const { selected, hovered, doomed, moving } = useEditing();
   const holding = useSolving((state) => state.holding);
   const clashing = useSolving((state) => state.clashing);
   const lost = useLost(saved);
@@ -131,7 +131,7 @@ function Icons({ saved }: { saved: Sketch }) {
   );
   // A tool takes what is under the icons, and nothing should be in the way of a drag.
   const isInert = isDrawing || isSwaying || moving !== undefined;
-  const lit = new Set([...selected, ...holding, ...(hovered ? [hovered] : [])]);
+  const lit = new Set([...selected, ...holding, ...doomed, ...(hovered ? [hovered] : [])]);
 
   return (
     <fieldset ref={passWheel} aria-label="Constraints" className="contents">
@@ -172,6 +172,7 @@ function Icons({ saved }: { saved: Sketch }) {
             isLit={lit.has(rule.id)}
             isSelected={selected.includes(rule.id)}
             isHolding={holding.includes(rule.id)}
+            isDoomed={doomed.includes(rule.id)}
             problem={why ?? (clashing.includes(rule.id) ? CLASHES : undefined)}
           />
         );
@@ -201,16 +202,20 @@ const RuleIcon = memo(function RuleIcon(props: {
   isLit: boolean;
   isSelected: boolean;
   isHolding: boolean;
+  /** Whether it would go along with what is about to be deleted. */
+  isDoomed: boolean;
   problem?: string;
 }) {
-  const { id, name, x, y, isSmall, isInert, isLit, isSelected, isHolding, problem } = props;
-  const color = problem
-    ? "bg-rule-wrong"
-    : isSelected || isHolding
-      ? "bg-rule-selected"
-      : isLit
-        ? "bg-rule-hovered"
-        : "bg-rule";
+  const { id, name, x, y, isSmall, isInert, isLit, isSelected, isHolding, isDoomed, problem } =
+    props;
+  const color =
+    isDoomed || problem
+      ? "bg-rule-wrong"
+      : isSelected || isHolding
+        ? "bg-rule-selected"
+        : isLit
+          ? "bg-rule-hovered"
+          : "bg-rule";
   return (
     <Tip name={name} shortcut={isSelected ? "Del" : undefined} help={problem} side="bottom">
       <button

@@ -76,7 +76,11 @@ export function onNewItemIds(change: (follow: (id: string) => string) => void) {
     change((id) => newItemIdOf(ids, currentId, open.id, id));
   });
 }
+type NewIds = Parameters<Parameters<typeof onNewItemIds>[0]>[0];
+/** What has to know the new ids before the selection has them, as it goes by the selection. */
+export const aheadOfSelection: ((follow: NewIds) => void)[] = [];
 onNewItemIds((change) => {
+  for (const tell of aheadOfSelection) tell(change);
   const { selected, hovered, menu, doomed } = get();
   set({
     selected: selected.map(change),
