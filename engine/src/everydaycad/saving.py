@@ -565,10 +565,12 @@ def settle(
     base: EcadFile, ours: EcadFile, theirs: EcadFile, side: Side
 ) -> tuple[EcadFile, list[Conflict]]:
     """Combine, with one side of everything that clashes. Also says what did."""
-    file, clashes = combine(base, ours, theirs)
-    still_open = clashes
+    file, still_open = combine(base, ours, theirs)
+    clashes: list[Conflict] = []
     choose: dict[str, Side] = {}
     while still_open:
+        # Settling some can bring up others, and nobody may miss those.
+        clashes += still_open
         choose |= {conflict.key: side for conflict in still_open}
         file, still_open = combine(base, ours, theirs, choose)
     assert file

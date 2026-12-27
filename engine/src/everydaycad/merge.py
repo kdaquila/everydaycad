@@ -391,6 +391,15 @@ class _Merge:
         things = {thing}
         if where[2:3] == ("steps",):
             things.add((*where[:2], "order"))
+        if where[-1] == "operation":  # Both sides made the same part.
+            things |= {
+                cell[:-1]
+                for side in SIDES
+                for cell, value in self.cells[side].items()
+                if cell[:-2] == thing[:-1]
+                and (cell[-1], value) == ("operation", "new")
+                and self._part_of(side, cell[:-1]) & self._part_of(None, thing)
+            }
         for side in SIDES:
             for cell, paths in self.mentions[side].items():
                 if cell[: len(thing)] == thing and cell in self.changed[side]:
@@ -400,6 +409,10 @@ class _Merge:
             for unit in self.units.values()
             if any(unit[: len(path)] == path for path in things)
         }
+
+    def _part_of(self, side: Side | None, step: Key) -> set[object]:
+        """The part that a step works on, on one side or either."""
+        return {self.cells[s].get((*step, "part")) for s in SIDES if side in {s, None}}
 
     def _is_thing(self, path: Key) -> bool:
         return any(path in file.things for file in self.sides.values())

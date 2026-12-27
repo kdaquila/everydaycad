@@ -3,6 +3,7 @@ import { create } from "zustand";
 import type { Position, Sketch } from "@/format";
 import { useCurrentDocument, currentDocument, sketchIn } from "@/state/file";
 import type { Pose } from "@/view/orbit";
+import type { Author } from "@/server/messages";
 
 import type { Place } from "./built";
 
@@ -26,8 +27,15 @@ export interface Open {
   id: string;
   /** The last place it is known to have been, so losing its face doesn't take the view away. */
   place: Place;
-  /** What it was when it was opened, or nothing if it was new then. */
+  /**
+   * What it was when it was opened, or nothing if it was new then. Once someone else has changed
+   * the sketch, this is what it was right after that.
+   */
   before?: Sketch;
+  /** What was drawn here before each time that someone else changed the sketch. */
+  earlier: { before: Sketch; after: Sketch }[];
+  /** Who did that. */
+  others: Author[];
   /** Where the view was, to go back to. */
   view: { pose: Pose; facing: boolean };
 }

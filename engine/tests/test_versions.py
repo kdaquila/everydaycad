@@ -19,7 +19,7 @@ from everydaycad import format, kept
 from everydaycad.changes import Change, compare
 from everydaycad.folder import Folder
 from everydaycad.format_types import EcadFile
-from everydaycad.merge import Conflict, Side, merge
+from everydaycad.merge import Conflict, Side, _Merge, merge
 
 EXAMPLES = Path(__file__).parents[2] / "examples"
 
@@ -670,8 +670,15 @@ def test_a_side_line_that_the_other_removed_is_a_conflict():
     ]
 
 
-def test_what_only_the_whole_file_explains_is_one_big_choice():
-    """Both start the same empty part, under different ids."""
+def test_what_only_the_whole_file_explains_is_one_big_choice(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """As a last resort, for a problem that can't be put down to any change."""
+
+    def nobody(*_: object) -> set[tuple[str, ...]]:
+        return set()
+
+    monkeypatch.setattr(_Merge, "_blame", nobody)
 
     def lid(raw: Json) -> None:
         raw["documents"][0]["parts"].append({"id": "lid", "name": "Lid"})
@@ -682,12 +689,9 @@ def test_what_only_the_whole_file_explains_is_one_big_choice():
 
     base, ours, theirs = edited(lid), edited(*start("a")), edited(*start("b"))
     _, [conflict] = merge(base, ours, theirs)
-    assert conflict.why
-    choose: dict[str, Side] = {conflict.key: "theirs"}
-    _, [conflict] = merge(base, ours, theirs, choose)
     assert conflict.key == "everything"
     assert "already made" in conflict.why[0]
-    file, _ = merge(base, ours, theirs, {**choose, "everything": "theirs"})
+    file, _ = merge(base, ours, theirs, {"everything": "theirs"})
     assert file and compare(file, theirs) == []
 
 
@@ -1185,3 +1189,27 @@ def test_every_change_of_the_last_round_comes_in(tmp_path: Path):
         assert model.variables["length"] == length
         model.set_variable("pin", rnd.choice([5, 6, 7]))
         newest = new_copy(model)
+
+
+def test_a_part_that_both_started_shows_both_starts():
+    def start(id: str) -> Edit:
+        new = {"id": id, "name": id, "kind": "extrude", "part": "lid"}
+        new |= {"sketch": "base-outline", "operation": "new"}
+        extent: Json = {"kind": "distance", "distance": 5}
+        return add_step({**new, "extent": extent})
+
+    def lid(raw: Json) -> None:
+        raw["documents"][0]["parts"].append({"id": "lid", "name": "Lid"})
+
+    base = edited(lid)
+    ours, theirs = (
+        edited(lid, start("post"), variable("pin", 9)),
+        edited(lid, start("rib")),
+    )
+    _, [conflict] = merge(base, ours, theirs)
+    assert ["post" in str(c) for c in conflict.ours] == [True]
+    assert ["rib" in str(c) for c in conflict.theirs] == [True]
+    file, _ = merge(base, ours, theirs, {conflict.key: "ours"})
+    assert file == ours
+    file, _ = merge(base, ours, theirs, {conflict.key: "theirs"})
+    assert file == edited(lid, start("rib"), variable("pin", 9))

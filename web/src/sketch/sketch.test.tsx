@@ -8,7 +8,7 @@ import { select, useSelection } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
 import type { SketchShape } from "@/server/messages";
 import { useServer } from "@/server/store";
-import { newFile } from "@/state/edits";
+import { changeSketch as withSketch, newFile } from "@/state/edits";
 import {
   addVariable,
   canRedo,
@@ -227,6 +227,61 @@ test("✗ puts a sketch back the way it was, and undo brings the changes back", 
   act(() => void undo());
   expect(sketch()?.shapes).toHaveLength(0);
   expect(canRedo()).toBe(true);
+});
+
+/** An agent changes the open sketch, as the server would tell it. */
+function agentChanges(edit: (sketch: Sketch) => Sketch) {
+  act(() => {
+    const before = openFile()!;
+    const file = withSketch(before, sketch()!.id, edit);
+    const by = [{ kind: "script", name: "Claude" } as const];
+    const news = { by, note: "", changes: [], before, after: file, earlier: 0 };
+    useServer.setState({ file, notice: { ...news, kind: "news" } });
+  });
+}
+
+test("✗ leaves what an agent changed in the sketch meanwhile", async () => {
+  const apply = vi.spyOn(useServer.getState(), "apply").mockImplementation(() => {});
+  act(() => openCube([drawing("old")]));
+  await user.dblClick(screen.getByText("old"));
+  const c = { id: "c", at: [5, 5] satisfies Position };
+  agentChanges((now) => ({ ...now, points: [...now.points, c] }));
+  act(() => changeSketch("old", (now) => ({ ...now, shapes: [] })));
+
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+  const before = drawing("old");
+  expect(sketch()).toEqual({ ...before, points: [...before.points, c] });
+  expect(apply).not.toHaveBeenCalled();
+  expect(footer("Undid your changes to old, and kept what Claude changed.")).not.toBeNull();
+});
+
+test("✗ also takes back what was drawn before the agent's change, and only that", async () => {
+  const apply = vi.spyOn(useServer.getState(), "apply").mockImplementation(() => {});
+  act(() => openCube([drawing("old")]));
+  await user.dblClick(screen.getByText("old"));
+  act(() => changeSketch("old", (now) => ({ ...now, shapes: [] })));
+  agentChanges((now) => ({ ...now, note: "Agent" }));
+
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+  // The server puts this together with the agent's change.
+  expect(apply).toHaveBeenCalledOnce();
+  const { before, after } = apply.mock.calls[0]![0];
+  expect(before.documents[0]?.steps).toEqual([{ ...drawing("old"), shapes: [] }]);
+  expect(after.documents[0]?.steps).toEqual([drawing("old")]);
+  expect(sketch()?.note).toBe("Agent");
+});
+
+test("✗ keeps a new sketch that an agent drew in", async () => {
+  await user.keyboard("s{Enter}");
+  agentChanges((now) => ({ ...drawing(now.id), name: now.name }));
+
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+  expect(isOpen()).toBe(false);
+  expect(sketch()?.points).toHaveLength(2);
+  expect(footer("Kept Sketch 1, because Claude changed it too.")).not.toBeNull();
 });
 
 test("✗ keeps a new sketch that another step uses by now", async () => {

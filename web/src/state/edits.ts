@@ -1,4 +1,5 @@
 import type { EcadDocument, EcadFile, Size, Sketch, Variable } from "@/format";
+import { isSame } from "@/isSame";
 
 /*
  * Every change the page makes to a file, as a function from one file to the next. Whatever
@@ -202,6 +203,89 @@ export function duplicateDocument(file: EcadFile, id: string): EcadFile {
     joints: original.joints.map((each) => ({ ...follow(each), id: joint(each.id) })),
   };
   return { ...file, documents: file.documents.toSpliced(index + 1, 0, copy) };
+}
+
+/** A thing in a file that got another id, and where it was. */
+export interface NewId {
+  /** Such as documents, lid, steps, hole, with the old ids. */
+  where: string[];
+  id: string;
+}
+
+/** Changes the text in something from a document to go with the new ids of parts and steps. */
+export function withNewIds<Data>(data: Data, documentId: string, ids: NewId[]): Data {
+  const find = (kind: string) => {
+    const found = ids.filter(
+      ({ where }) => where.length === 4 && where[1] === documentId && where[2] === kind,
+    );
+    const map = new Map(found.map(({ where, id }) => [where[3], id]));
+    return (old: string) => map.get(old) ?? old;
+  };
+  const part = find("parts");
+  const step = find("steps");
+  return mapText(data, (text, field) => {
+    if (PARTS.has(field)) return part(text);
+    if (STEPS.has(field)) return step(text);
+    return GEOMETRY.has(field) ? text.replace(STEP_IN_NAME, step) : text;
+  });
+}
+
+/** The id that a document had before, if it is one of these now. */
+export const oldDocumentId = (ids: NewId[], now: string) =>
+  ids.find(({ where, id }) => where.length === 2 && id === now)?.where[1] ?? now;
+
+export const newIdOf = (ids: NewId[], ...where: string[]) =>
+  ids.find((each) => isSame(each.where, where))?.id ?? where.at(-1) ?? "";
+
+/** New ids for whatever has one of these by now, though it is something else. */
+export function makeRoom(file: EcadFile, ids: NewId[]): NewId[] {
+  const wanted = new Set(ids.map(({ id }) => id));
+  const kinds = ["document", "part", "step", "joint"] as const;
+  const taken = new Set([...wanted, ...kinds.flatMap((kind) => [...takenIds(file, kind)])]);
+  const room: NewId[] = [];
+  const move = (...where: string[]) => {
+    const old = where.at(-1) ?? "";
+    if (!wanted.has(old)) return;
+    const id = pickId(taken, old.replace(/-\d+$/, ""));
+    taken.add(id);
+    room.push({ where, id });
+  };
+  for (const { id, parts, steps, joints } of file.documents) {
+    move("documents", id);
+    for (const [kind, items] of Object.entries({ parts, steps, joints }))
+      for (const item of items) move("documents", id, kind, item.id);
+  }
+  return room;
+}
+
+/** Gives things in a file other ids, everywhere they are used, like `apart.rename`. */
+export function changeIds(file: EcadFile, ids: NewId[]): EcadFile {
+  // An old version can have something else by that id. Then it is left as it was.
+  const isTaken = ({ where, id }: NewId) =>
+    file.documents.some((document) =>
+      where.length === 2
+        ? document.id === id
+        : [...document.parts, ...document.steps, ...document.joints].some((it) => it.id === id),
+    );
+  const free = ids.filter((each) => !isTaken(each));
+  const documents = file.documents.map((document) => {
+    if (!free.some(({ where }) => where[1] === document.id)) return document;
+    const follow = <Item extends { id: string }>(kind: string, items: Item[]) =>
+      items.map((item) => {
+        const id = newIdOf(free, "documents", document.id, kind, item.id);
+        const next = withNewIds(item, document.id, free);
+        return id === item.id ? next : { ...next, id };
+      });
+    return {
+      ...document,
+      id: newIdOf(free, "documents", document.id),
+      parts: follow("parts", document.parts),
+      steps: follow("steps", document.steps),
+      joints: follow("joints", document.joints),
+    };
+  });
+  const isChanged = documents.some((document, index) => document !== file.documents[index]);
+  return isChanged ? { ...file, documents } : file;
 }
 
 // Sketches

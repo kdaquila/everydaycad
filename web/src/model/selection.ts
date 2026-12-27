@@ -3,6 +3,7 @@ import { create } from "zustand";
 import type { Thing } from "@/server/messages";
 import type { Solid } from "@/server/shapes";
 import { useServer } from "@/server/store";
+import { newIdOf, oldDocumentId, withNewIds } from "@/state/edits";
 import { currentDocument, useFile } from "@/state/file";
 
 import { fits } from "./fits";
@@ -69,9 +70,29 @@ function refresh() {
   set({ selected: selected.flatMap(keep), hovered: hovered && (keep(hovered)[0] ?? null) });
 }
 
+let followed = useServer.getState().newIds;
+
 useServer.subscribe((now, before) => {
+  followed = now.newIds;
+  if (now.newIds && now.newIds !== before.newIds) {
+    const ids = now.newIds;
+    const document = oldDocumentId(ids, useFile.getState().currentId);
+    const follow = (thing: Picked) => ({
+      ...withNewIds({ part: thing.part }, document, ids),
+      name:
+        thing.kind === "step"
+          ? newIdOf(ids, "documents", document, "steps", thing.name)
+          : withNewIds({ on: thing.name }, document, ids).on,
+    });
+    const { selected, hovered } = get();
+    set({
+      selected: selected.map((thing) => ({ ...thing, ...follow(thing) })),
+      hovered: hovered && { ...hovered, ...follow(hovered) },
+    });
+  }
   if (now.solids !== before.solids || now.file !== before.file) refresh();
 });
 useFile.subscribe((now, before) => {
-  if (now.currentId !== before.currentId) refresh();
+  // With new ids, what is selected gets those first, right after this.
+  if (now.currentId !== before.currentId && useServer.getState().newIds === followed) refresh();
 });

@@ -3,6 +3,7 @@ import { createStore, type StateCreator } from "zustand/vanilla";
 
 import type { EcadFile } from "../format";
 import { isSame } from "../isSame";
+import { changeIds, makeRoom } from "../state/edits";
 import type {
   Author,
   Changed,
@@ -11,6 +12,7 @@ import type {
   Engine,
   Failed,
   Measured,
+  NewId,
   News,
   Open,
   Opened,
@@ -91,6 +93,11 @@ export interface ServerState {
   notice: Notice | null;
   /** What still has to be settled, oldest first. */
   clashes: OpenClash[];
+  /**
+   * The last time that things in the page's version got other ids, as someone else had added
+   * something with the same one. `file` has the new ids from that moment on.
+   */
+  newIds: NewId[] | null;
 
   /** Connect, and keep reconnecting. Call once. Returns a way to stop. */
   connect: () => () => void;
@@ -246,11 +253,9 @@ function serverState(url: () => string): StateCreator<ServerState> {
         unsent = false;
         note = "";
       } else if (canSave && aside) {
-        waiting = {
-          ...newSave(name, aside.after, aside.before),
-          note: aside.note,
-          aside: true,
-        };
+        // This isn't the whole file, so it can't make it again.
+        const { make: _, ...save } = newSave(name, aside.after, aside.before);
+        waiting = { ...save, note: aside.note, aside: true };
         asides = asides.slice(1);
       } else if (wanted?.contents) {
         creating = newSave(wanted.name, wanted.contents, null);
@@ -273,6 +278,11 @@ function serverState(url: () => string): StateCreator<ServerState> {
       seen = revision;
       isGone = false;
       home = folder;
+    }
+
+    /** Send a difference again, before any others. */
+    function again({ base: before, file: after, note: about = "" }: Save) {
+      if (before) asides = [{ before, after, note: about }, ...asides];
     }
 
     /** Tells what someone else did, and how much of it was never dismissed. */
@@ -339,7 +349,8 @@ function serverState(url: () => string): StateCreator<ServerState> {
       set({ connection: "connected" });
       if (name && isElsewhere()) {
         // What was on its way is for the other folder.
-        if (isSaving()) unsent = true;
+        if (waiting?.kind === "save" && waiting.aside) again(waiting);
+        else if (isSaving()) unsent = true;
         waiting = null;
         set({ saved: false, stuck: true, notice: { kind: "elsewhere" } });
         next();
@@ -426,7 +437,9 @@ function serverState(url: () => string): StateCreator<ServerState> {
       if (isWanted) want(canShow ? null : { name });
       if (canShow) {
         const { revision, problems } = reply;
-        show({ kind: "changed", name, file, revision, problems });
+        // Sent again after a while, it can have been changed already.
+        const now = (reply.kind === "saved" && reply.file) || file;
+        show({ kind: "changed", name, file: now, revision, problems });
       }
       next();
     }
@@ -446,9 +459,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
         if (unsent) base = request.file;
         else settled(request.file, revision);
         const notice = { kind: "kept-copy", original, copy } as const;
-        if (request.aside && !unsent) set({ file: request.file });
         // Clashes and older news are about the other file.
-        asides = [];
         set({ name: copy, saved: !unsent, notice, clashes: [] });
         if (wanted?.name === original && !wanted.contents) want({ ...wanted, name: copy });
       } else {
@@ -460,7 +471,17 @@ function serverState(url: () => string): StateCreator<ServerState> {
 
     /** What the server saved can have more in it than what it was sent. */
     function receiveCombined(reply: Saved, request: Save) {
-      const { news, clash, combined, warning, revision } = reply;
+      const { news, clash, combined, warning, revision, renamed } = reply;
+      let sent = request.file;
+      const current = get().file;
+      if (renamed && !request.aside && current) {
+        // Something that was added since the page sent this can have taken a new id already.
+        const room = makeRoom(current, renamed);
+        if (room.length) set({ file: changeIds(current, room), newIds: room });
+        sent = changeIds(sent, renamed);
+        const file = current === request.file ? sent : changeIds(get().file ?? current, renamed);
+        set({ file, newIds: renamed });
+      }
       const shown = get().file;
       const now = reply.file ?? request.file;
       const more = { ...(combined && { combined }), ...(warning && { warning }) };
@@ -470,7 +491,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
       }
       if (unsent) {
         // The changes made since are still without what came in. The next save brings that.
-        if (!request.aside) base = request.file;
+        if (!request.aside) base = sent;
         onDisk = null;
         set({ saved: false });
         return;
@@ -478,10 +499,14 @@ function serverState(url: () => string): StateCreator<ServerState> {
       settled(now, revision);
       let notice = get().notice;
       if (request.aside) {
-        if (news && shown) notice = newsOf(shown, now, news, more);
+        if (news && reply.before) {
+          // First only what was asked for. What someone else did is a step of its own.
+          set({ file: reply.before });
+          notice = newsOf(reply.before, clash?.file ?? now, news, more);
+        }
       } else if (news) {
         // Undoing it doesn't touch what clashed.
-        notice = newsOf(request.file, clash?.file ?? now, news, more);
+        notice = newsOf(sent, clash?.file ?? now, news, more);
       } else if (warning && !(notice?.kind === "warning" && notice.text === warning)) {
         notice = { kind: "warning", text: warning };
       }
@@ -501,6 +526,14 @@ function serverState(url: () => string): StateCreator<ServerState> {
       }
       if (request.kind === "save") {
         onDisk = null; // Whatever is there now, it isn't known. Undoing has to save too.
+        if (request.aside && (reason === "missing" || reason === "unreadable")) {
+          // There is nothing to change it in. So save the whole file first.
+          again(request);
+          unsent = true;
+          isGone = reason === "missing";
+          next();
+          return;
+        }
         if (reason === "missing") {
           // Making it again is up to the user, unless there is more to save already.
           const goesOn = unsent;
@@ -509,9 +542,8 @@ function serverState(url: () => string): StateCreator<ServerState> {
           else want(null);
           return;
         }
-        if (request.aside && request.base) {
-          const again = { before: request.base, after: request.file, note: request.note ?? "" };
-          if (reason === "disk") asides = [again, ...asides];
+        if (request.aside) {
+          if (reason === "disk") again(request);
         } else {
           unsent = true;
         }
@@ -549,6 +581,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
       opening: null,
       notice: null,
       clashes: [],
+      newIds: null,
 
       connect() {
         let retry: ReturnType<typeof setTimeout> | undefined;

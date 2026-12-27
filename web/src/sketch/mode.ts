@@ -4,10 +4,11 @@ import { shownParts } from "@/model/open";
 import { isSame } from "@/isSame";
 import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model/selection";
 import type { Solid } from "@/server/shapes";
-import { useServer } from "@/server/store";
-import type { Position, Sketch, Variable } from "@/format";
-import { renameInFormulas } from "@/state/edits";
+import { type ServerState, useServer } from "@/server/store";
+import type { EcadFile, Position, Sketch, Variable } from "@/format";
+import { newIdOf, oldDocumentId, renameInFormulas, withNewIds } from "@/state/edits";
 import * as files from "@/state/file";
+import { whoMade } from "@/state/who";
 import { say, useWindow } from "@/state/window";
 import { lookFrom, type Pose } from "@/view/orbit";
 import { flyTo, heading, useView } from "@/view/view";
@@ -132,7 +133,8 @@ function enter(sketch: { id: string; place: Place; before?: Sketch }) {
   const { pose, facing } = heading();
   select(null);
   hover(null);
-  set({ open: { ...sketch, view: { pose, facing } }, tool: undefined, mark: undefined });
+  const nobody = { earlier: [], others: [] };
+  set({ open: { ...sketch, ...nobody, view: { pose, facing } }, tool: undefined, mark: undefined });
   backToSketch();
 }
 
@@ -239,17 +241,28 @@ export function finishSketch() {
 const isUsed = (id: string) =>
   files.currentDocument()?.steps.some((step) => step.kind === "extrude" && step.sketch === id);
 
-/** Puts everything back to how it was before the sketch was opened. Undo brings it back. */
+/**
+ * Puts everything back to how it was before the sketch was opened. Undo brings it back. What someone
+ * else changed in it meanwhile stays.
+ */
 export function cancelSketch() {
   const { open } = get();
   const sketch = openSketch();
   leave();
   if (!open || !sketch) return;
-  const { before } = open;
+  const { before, earlier, others } = open;
+  const who = whoMade(others);
   if (before) {
-    if (isSame(sketch, before)) return;
+    if (isSame(sketch, before) && !earlier.length) return;
     files.changeSketch(sketch.id, () => before);
-    say(`Undid the changes to ${sketch.name}. Ctrl+Z brings them back.`);
+    files.takeBackInSketch(sketch.id, earlier);
+    say(
+      others.length
+        ? `Undid your changes to ${sketch.name}, and kept what ${who} changed.`
+        : `Undid the changes to ${sketch.name}. Ctrl+Z brings them back.`,
+    );
+  } else if (others.length) {
+    say(`Kept ${sketch.name}, because ${who} changed it too.`);
   } else if (isUsed(sketch.id)) {
     say(`Kept ${sketch.name}, because another step uses it.`);
   } else {
@@ -286,12 +299,47 @@ export function onEscape() {
 
 // Keeping up with the file
 
+let followed = useServer.getState().newIds;
+
 /** Undo, another program or opening another document can take the sketch away. */
 function follow() {
+  if (useServer.getState().newIds !== followed) return; // The sketch gets its new id first.
   if (get().open && !openSketch()) leave();
   if (get().isPicking && !files.currentDocument()) stopPicking();
 }
 files.useFile.subscribe(follow);
+
+/** What someone else changes in the open sketch isn't for ✗ to undo. */
+function followOthers(was: ServerState, now: ServerState) {
+  const { open } = get();
+  if (!open || !was.file || !now.file || now.file === was.file || files.isMadeHere()) return;
+  if (now.newIds && now.newIds !== was.newIds) {
+    const ids = now.newIds;
+    const document = oldDocumentId(ids, files.useFile.getState().currentId);
+    const id = newIdOf(ids, "documents", document, "steps", open.id);
+    const change = (sketch: Sketch) => ({ ...withNewIds(sketch, document, ids), id });
+    const earlier = open.earlier.map(({ before, after }) => ({
+      before: change(before),
+      after: change(after),
+    }));
+    const { before } = open;
+    set({ open: { ...open, id, earlier, ...(before && { before: change(before) }) } });
+    return;
+  }
+  const find = (file: EcadFile) =>
+    file.documents.flatMap(({ steps }) => steps).find((step) => step.id === open.id);
+  const mine = find(was.file);
+  const both = find(now.file);
+  if (mine?.kind !== "sketch" || both?.kind !== "sketch" || isSame(mine, both)) return;
+  const by = now.notice?.kind === "news" && now.notice !== was.notice ? now.notice.by : [];
+  const clashes = now.clashes.filter((clash) => !was.clashes.includes(clash));
+  const found = [...by, ...clashes.flatMap((clash) => clash.by)];
+  const others = [...open.others, ...(found.length ? found : [{ kind: "other" } as const])];
+  const { before } = open;
+  const drawn = before && !isSame(before, mine) ? [{ before, after: mine }] : [];
+  const earlier = [...open.earlier, ...drawn];
+  set({ open: { ...open, others, earlier, ...(before && { before: both }) } });
+}
 
 /** What ✗ goes back to has to use the names that the variables have by now. */
 function followNames(was: Variable[], now: Variable[]) {
@@ -301,7 +349,8 @@ function followNames(was: Variable[], now: Variable[]) {
     const { open } = get();
     const { name } = now[index]!;
     if (!open?.before || name === old || old === "pi" || names.has(old)) return;
-    set({ open: { ...open, before: renameInFormulas(open.before, old, name) } });
+    const { before, earlier } = renameInFormulas(open, old, name);
+    set({ open: { ...open, before, earlier } });
   });
 }
 
@@ -311,6 +360,8 @@ useServer.subscribe((now, was) => {
     leave();
     stopPicking();
   }
+  followed = now.newIds;
+  followOthers(was, now);
   followNames(was.file?.variables ?? [], now.file?.variables ?? []);
   follow();
 });
