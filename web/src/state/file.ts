@@ -1,9 +1,11 @@
 import { create } from "zustand";
 
 import type {
+  Chamfer,
   EcadDocument,
   EcadFile,
   Extrude,
+  Fillet,
   Material,
   Note,
   NoteSpot,
@@ -341,7 +343,13 @@ export const removeStep = (id: string) => change((file) => edits.removeStep(file
 export const extrudeIn = (document: EcadDocument | undefined, id: string | undefined) =>
   document?.steps.find((step): step is Extrude => step.kind === "extrude" && step.id === id);
 
-/** Saves an extrude that was worked out, and shown, before. */
+export const roundsIn = (document: EcadDocument | undefined, id: string | undefined) =>
+  document?.steps.find(
+    (step): step is Fillet | Chamfer =>
+      (step.kind === "fillet" || step.kind === "chamfer") && step.id === id,
+  );
+
+/** Saves an extrude, fillet or chamfer that was worked out, and shown, before. */
 export const saveExtrude = (edit: (file: EcadFile) => EcadFile) => change(edit);
 
 // Planes, axes, points and coordinate systems

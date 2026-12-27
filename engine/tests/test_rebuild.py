@@ -52,22 +52,20 @@ def test_the_two_plates_example():
     )
 
 
-def test_the_bracket_example_up_to_its_fillet():
+def test_the_bracket_example():
     file, _ = read(EXAMPLES / "bracket.ecad.json")
     built = rebuild(file)
-    assert [str(problem) for problem in built.problems] == [
-        "documents/bracket/steps/round-corners: A fillet can't be built yet."
-    ]
+    assert built.problems == []
+    # A round corner takes a square away, and gives a quarter of a circle back.
+    corners = (1 - pi / 4) * (2 * 5**2 + 2 * 10**2) * 8
     volume = built.parts["plate"].shape.volume
-    assert volume == pytest.approx(60 * 40 * 8 - pi * 3**2 * 8)
+    assert volume == pytest.approx(60 * 40 * 8 - pi * 3**2 * 8 - corners)
 
 
-def test_the_swing_arm_example_up_to_its_chamfer():
+def test_the_swing_arm_example():
     file, _ = read(EXAMPLES / "swing-arm.ecad.json")
     built = rebuild(file)
-    assert [str(problem) for problem in built.problems] == [
-        "documents/swing-arm/steps/base-corner: A chamfer can't be built yet.",
-    ]
+    assert built.problems == []
     # Half a circle, a straight part, and the curve. That has its handles straight out,
     # so it covers 3/5 of a box as deep as they are long.
     outline = pi * 6**2 / 2 + 12 * 50 + 12 * 8 * 3 / 5

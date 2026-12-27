@@ -1,5 +1,6 @@
 import { create } from "zustand";
 
+import { isBlending, whyNotBesideBlend } from "@/blend/state";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 
 import type { Variable } from "@/format";
@@ -104,6 +105,10 @@ export function removeDocument(id: string) {
 export function startVariable() {
   if (isExtruding()) {
     say(whyNotBesideExtrude() ?? "");
+    return;
+  }
+  if (isBlending()) {
+    say(whyNotBesideBlend() ?? "");
     return;
   }
   set({ draft: get().draft ?? { name: "", value: "", note: "" } });

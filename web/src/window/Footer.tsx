@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 
 import { useAreas } from "@/area/state";
+import { useBlend } from "@/blend/state";
+import { PICK_EDGES } from "@/blend/choices";
 import { useExtrude } from "@/extrude/state";
 import { useSelection } from "@/model/selection";
 import { askFor, isChanged } from "@/plane/mode";
@@ -39,6 +41,7 @@ function Message() {
   const picking = usePlane(({ draft }) => (draft && askFor(draft) ? draft : undefined));
   const isPickingAreas = useAreas((state) => state.picking !== undefined);
   const extruding = useExtrude((state) => state.draft);
+  const blending = useBlend((state) => state.draft);
   const isSketching = useSketch((state) => state.isPicking || state.open !== undefined);
 
   if (hovered) return <ThingName thing={hovered} />;
@@ -46,6 +49,7 @@ function Message() {
   if (picking) return `${askFor(picking)} ${isChanged(picking) ? "✗" : "Esc"} cancels.`;
   if (extruding?.isPickingFace) return "Click the face that it goes up to.";
   if (extruding && !extruding.sketch) return "Click an area of the sketch to push.";
+  if (blending) return PICK_EDGES[blending.kind];
   if (isPickingAreas) return "Click an area to take it, or to leave it out again.";
   if (isSketching) return <SketchHint />;
   if (engine === "failed") return "The CAD engine didn't start, so parts can't be shown.";

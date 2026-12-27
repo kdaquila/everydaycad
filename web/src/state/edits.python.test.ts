@@ -263,6 +263,45 @@ apart.rename(model.file, {tuple(each["where"]): each["id"] for each in ids})`,
     `model.add_part("Part 1").extrude(
     model.sketches["base-outline"], up_to="next", reverse=True, name="Extrude 1")`,
   ],
+  "a fillet with two sizes, on a chamfer": [
+    edits.addRounds(
+      edits.addRounds(plates, "two-plates", {
+        kind: "chamfer",
+        name: "Chamfer 1",
+        part: "arm",
+        groups: [{ edges: ["arm/p1"], distance: 1.5 }],
+      }),
+      "two-plates",
+      {
+        kind: "fillet",
+        name: "Fillet 1",
+        part: "arm",
+        groups: [
+          { edges: ["arm/top & chamfer-1/side(arm/p1)", "arm/p2"], radius: "pin / 4" },
+          { edges: ["arm/p3"], radius: 2 },
+        ],
+      },
+    ),
+    `arm = model.parts["arm"]
+bevel = arm.chamfer("arm/p1", 1.5, name="Chamfer 1")
+fillet = arm.fillet(["arm/top & " + bevel.side("arm/p1"), "arm/p2"], "pin / 4", name="Fillet 1")
+fillet.add("arm/p3", 2)`,
+  ],
+  "a chamfer with another size and fewer edges": [
+    edits.changeRounds(
+      edits.addRounds(plates, "two-plates", {
+        kind: "chamfer",
+        name: "Chamfer 1",
+        part: "arm",
+        groups: [{ edges: ["arm/p1", "arm/p2"], distance: 1.5 }],
+      }),
+      "chamfer-1",
+      { kind: "chamfer", groups: [{ edges: ["arm/p2"], distance: "pin / 8" }] },
+    ),
+    `bevel = model.parts["arm"].chamfer(["arm/p1", "arm/p2"], 1.5, name="Chamfer 1")
+bevel.take_out("arm/p1")
+bevel.resize("pin / 8")`,
+  ],
   "a sketch on a plane": [
     edits.addSketch(plates, "two-plates", { name: "Sketch 1", on: "XZ" }),
     'model.add_sketch("Sketch 1", on="XZ")',

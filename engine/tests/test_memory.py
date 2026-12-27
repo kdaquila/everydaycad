@@ -366,6 +366,35 @@ def marker(dice: random.Random, steps: list[Data], part: str, id: str) -> Data:
     return {**step, "part": dice.choice([part, None])}
 
 
+def an_edge(dice: random.Random, extrudes: list[Data]) -> str:
+    """One that a rectangle has. It may be gone, or never have been there."""
+    step = dice.choice(extrudes)["id"]
+    line = f"{step}/l{dice.randint(1, 4)}"
+    flat = f"{step}/{dice.choice(['top', 'bottom'])}"
+    return dice.choice([f"{step}/p{dice.randint(1, 4)}", f"{line} & {flat}"])
+
+
+def blended(
+    dice: random.Random, extrudes: list[Data], part: str, id: str, size: Any = 0
+) -> Data:
+    """A fillet or a chamfer, now and then with two sizes."""
+    kind = dice.choice(["fillet", "chamfer"])
+    names = list(dict.fromkeys(an_edge(dice, extrudes) for _ in range(3)))
+    field = "radius" if kind == "fillet" else "distance"
+    groups = [names] if dice.random() < 0.6 else [names[:1], names[1:]]
+    return {
+        "id": id,
+        "name": id,
+        "kind": kind,
+        "part": part,
+        "groups": [
+            {"edges": edges, field: size or dice.choice([0.5, 0.3, 1, "a / 12"])}
+            for edges in groups
+            if edges
+        ],
+    }
+
+
 def new_steps(
     dice: random.Random, steps: list[Data], part: str, id: str, variables: list[Data]
 ) -> list[Data]:
@@ -392,6 +421,9 @@ def new_steps(
                 },
             }
         ]
+    here = [s for s in steps if s["kind"] == "extrude" and s["part"] == part]
+    if here and dice.random() < 0.25:
+        return [blended(dice, here, part, id)]
     is_first = not any(
         step["kind"] == "extrude" and step["part"] == part for step in steps
     )
@@ -488,7 +520,9 @@ def edit(dice: random.Random, data: Data, number: int) -> None:
     sketches = [step for step in steps if step["kind"] == "sketch"] or [step]
     extrudes = [step for step in steps if step["kind"] == "extrude"] or [step]
     # What breaks the most, less often.
-    match dice.choice([*range(9), *range(15), 15, 15, 16, 16, 17, 17, 17, 18, 18, 19]):
+    match dice.choice(
+        [*range(9), *range(15), 15, 15, 16, 16, 17, 17, 17, 18, 18, 19, 20, 20]
+    ):
         case 0 | 1:
             variable = dice.choice(data["variables"][:3])
             variable["value"] = dice.choice([size(dice), 3, 5, 9])
@@ -564,6 +598,12 @@ def edit(dice: random.Random, data: Data, number: int) -> None:
                 ]
             )
             part[field] = dice.choice(looks)
+        case 20:
+            made = [it for it in steps if "groups" in it]
+            if made and extrudes != [steps[at]]:
+                step = dice.choice(made)
+                other = dice.choice([0.4, 0.8, "a / 10", 9])
+                step.update(blended(dice, extrudes, step["part"], step["id"], other))
         case _:
             document["parts"].reverse()
             step = dice.choice(extrudes)
@@ -702,6 +742,13 @@ class Counter:
             return real(step, *args, **kwargs)
 
         monkeypatch.setattr(reach, "extrude", counted)
+        real_blend = module.blend
+
+        def counted_blend(step: str, *args: Any) -> object:
+            self._done.append(step)
+            return real_blend(step, *args)
+
+        monkeypatch.setattr(module, "blend", counted_blend)
 
     def build(self, model: ecad.Model) -> tuple[Rebuild, list[str]]:
         self._done.clear()
@@ -765,6 +812,34 @@ def test_only_what_changed_is_built_again(counter: Counter):
     model.steps["base"].rename("Another name")
     model.steps["base"].data.note = "width"
     assert counter.build(model)[1] == []
+
+
+def test_a_fillet_is_built_again_when_its_edges_or_sizes_change(counter: Counter):
+    model = two_parts()
+    base, lid = model.parts["base"], model.parts["lid"]
+    model.set_variable("soft", 2)
+    corners = base.fillet(["base/p1", "base/p2"], "soft", name="Corners")
+    lid.chamfer("lid/p1", 1, name="Bevel")
+    done = counter.build(model)[1]
+    assert done == ["base", "post", "pin", "lid", "corners", "bevel"]
+    assert counter.build(model)[1] == []
+
+    model.set_variable("soft", 3)
+    assert counter.build(model)[1] == ["corners"]
+    corners.add("base/p3", 1)
+    assert counter.build(model)[1] == ["corners"]
+    corners.take_out("base/p1")
+    assert counter.build(model)[1] == ["corners"]
+    model.set_variable("post", 7)
+    assert counter.build(model)[1] == ["post", "pin", "corners"]
+
+    model.set_variable("soft", 90)  # and that it can't be done is remembered too
+    built, done = counter.build(model)
+    assert done == ["corners"]
+    assert len(built.problems) == 1
+    again, done = counter.build(model)
+    assert done == []
+    assert again.problems == built.problems
 
 
 def test_the_value_of_a_formula_counts_and_not_how_it_is_written(counter: Counter):

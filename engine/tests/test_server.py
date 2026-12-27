@@ -1031,8 +1031,10 @@ class Showing:
         return (await self.reply()).get("distance")
 
 
-def longest(head: Message) -> float:
-    return max(edge["length"] for edge in head["parts"][0]["edges"])
+def width_of(head: Message) -> float:
+    """The longest edge runs between two corners that are rounded by 5 mm."""
+    longest = max(edge["length"] for edge in head["parts"][0]["edges"])
+    return round(longest + 2 * 5, 6)
 
 
 def said(head: Message) -> list[str]:
@@ -1043,8 +1045,7 @@ def test_a_slow_rebuild_never_holds_up_saving(tmp_path: Path):
     async def test(browser: Browser) -> None:
         page = await Showing.open(browser)
         head = await page.shapes()
-        steps = "documents/bracket/steps"
-        assert [p["where"] for p in head["problems"]] == [f"{steps}/round-corners"]
+        assert head["problems"] == []
         assert [part["id"] for part in head["parts"]] == ["plate"]
 
         # Saving goes on while a build is busy, and that build gives way.
@@ -1053,7 +1054,7 @@ def test_a_slow_rebuild_never_holds_up_saving(tmp_path: Path):
             slowest = max(slowest, await page.widen(size))
             await asyncio.sleep(0.05 if size == NEVER_ENDS else 0)
         assert slowest < 1
-        assert longest(await page.shapes()) == 73
+        assert width_of(await page.shapes()) == 73
 
     run(tmp_path, test, strange_engine)
 
@@ -1074,13 +1075,13 @@ def test_a_crash_is_blamed_on_what_was_being_built(tmp_path: Path):
         assert any("crashed the CAD engine" in message for message in said(head))
         # What was waiting is still done: the question, and the other page's build.
         assert (await other.reply())["distance"] == 75
-        assert longest(await other.shapes()) == 75
+        assert width_of(await other.shapes()) == 75
 
         # An undo while it crashes shows the good version, and only that.
         await page.widen(CRASHES + 1)
         await asyncio.sleep(0.2)
         await page.widen(74)
-        assert longest(await page.shapes()) == 74
+        assert width_of(await page.shapes()) == 74
         assert await page.distance() == 74
 
     run(tmp_path, test, strange_engine)
@@ -1100,7 +1101,7 @@ def test_after_a_crash_everything_is_as_built_from_scratch(tmp_path: Path):
                 [length] = struct.unpack_from("<I", message)
                 scratch = json.loads(message[4 : 4 + length])
                 assert head == {**scratch, "revision": page.revision}
-                assert longest(head) == width
+                assert width_of(head) == width
 
     run(tmp_path, test, strange_engine)
 
@@ -1120,14 +1121,14 @@ def test_a_build_that_never_ends_only_stops_when_others_wait(
         with pytest.raises(TimeoutError):  # Nothing waits, so it may take its time.
             await page.ws.receive(timeout=3)
         await other.widen(75)
-        assert longest(await other.shapes()) == 75
+        assert width_of(await other.shapes()) == 75
         # It gets a second try, until something waits for that too.
         await other.widen(76)
-        assert longest(await other.shapes()) == 76
+        assert width_of(await other.shapes()) == 76
         assert any("took too long" in message for message in said(await page.shapes()))
         # And then the page can go on.
         await page.widen(77)
-        assert longest(await page.shapes()) == 77
+        assert width_of(await page.shapes()) == 77
 
     run(tmp_path, test, strange_engine)
 
@@ -1177,7 +1178,7 @@ def test_shows_a_version_that_is_not_saved(tmp_path: Path):
         await preview(200, 75)
         head, _ = await shapes(page.ws)
         assert (head["reply_to"], head["revision"]) == (200, "")
-        assert longest(head) == 75
+        assert width_of(head) == 75
         assert (tmp_path / NAME).read_bytes() == before
         # What is saved can still be measured, and isn't mixed up with it.
         assert await page.distance() != 75
@@ -1188,14 +1189,14 @@ def test_shows_a_version_that_is_not_saved(tmp_path: Path):
         await preview(202, 76)
         assert await answer(201) == {"kind": "previewed", "reply_to": 201}
         head, _ = await shapes(page.ws)
-        assert (head["reply_to"], longest(head)) == (202, 76)
+        assert (head["reply_to"], width_of(head)) == (202, 76)
 
         # Saving goes first, and ends it.
         await preview(203, NEVER_ENDS)
         await asyncio.sleep(0.1)
         await page.widen(77)
         head = await page.shapes()
-        assert longest(head) == 77
+        assert width_of(head) == 77
         assert "reply_to" not in head
 
         await preview(204, CRASHES)
@@ -1203,7 +1204,7 @@ def test_shows_a_version_that_is_not_saved(tmp_path: Path):
         assert reply["problem"] == "Building this crashes the CAD engine."
         await preview(205, 78)
         head, _ = await shapes(page.ws)
-        assert longest(head) == 78
+        assert width_of(head) == 78
 
     run(tmp_path, test, strange_engine)
 
@@ -1222,14 +1223,14 @@ def test_a_preview_never_stops_a_slow_build(
         await page.ws.send_json(message)
         assert said(await page.shapes()) == known  # and not that it took too long
         head, _ = await shapes(page.ws)
-        assert (head["reply_to"], longest(head)) == (300, 75)
+        assert (head["reply_to"], width_of(head)) == (300, 75)
         # Nor does one that is stuck stop the next.
         for id, width in ((301, STUCK), (302, 76)):
             file = with_width(page.file, width)
             await page.ws.send_json({**message, "id": id, "file": file})
             await asyncio.sleep(0.1)
         head, _ = await shapes(page.ws)
-        assert (head["reply_to"], longest(head)) == (302, 76)
+        assert (head["reply_to"], width_of(head)) == (302, 76)
 
     run(tmp_path, test, strange_engine)
 
@@ -1248,7 +1249,7 @@ def test_a_preview_steps_aside_for_the_file_of_another_page(tmp_path: Path):
         await asyncio.sleep(0.1)
         start = time.perf_counter()
         await page.widen(77)
-        assert longest(await page.shapes()) == 77
+        assert width_of(await page.shapes()) == 77
         assert time.perf_counter() - start < PATIENCE - 1
         # It is still there afterwards, until something newer takes over.
         file = with_width(other.file, 78)
@@ -1256,7 +1257,7 @@ def test_a_preview_steps_aside_for_the_file_of_another_page(tmp_path: Path):
         other.last_id = 400
         assert await other.reply() == {"kind": "previewed", "reply_to": 400}
         head, _ = await shapes(other.ws)
-        assert (head["reply_to"], longest(head)) == (401, 78)
+        assert (head["reply_to"], width_of(head)) == (401, 78)
 
     run(tmp_path, test, strange_engine)
 
@@ -1274,7 +1275,7 @@ def test_a_preview_right_after_saving_counts(tmp_path: Path):
         page.last_id = 499
         assert (await page.reply())["kind"] == "saved"
         heads = [(await shapes(page.ws))[0] for _ in range(2)]
-        assert [longest(head) for head in heads] == [70, 75]
+        assert [width_of(head) for head in heads] == [70, 75]
         assert heads[1]["reply_to"] == 500
 
     run(tmp_path, test, strange_engine)

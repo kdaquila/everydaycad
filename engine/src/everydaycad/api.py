@@ -287,6 +287,24 @@ class Model:
             ),
         )
 
+    @property
+    def fillets(self) -> Lookup["Fillet"]:
+        return self._find(
+            "fillet",
+            lambda step, home: (
+                Fillet(self, step, home) if isinstance(step, ft.Fillet) else None
+            ),
+        )
+
+    @property
+    def chamfers(self) -> Lookup["Chamfer"]:
+        return self._find(
+            "chamfer",
+            lambda step, home: (
+                Chamfer(self, step, home) if isinstance(step, ft.Chamfer) else None
+            ),
+        )
+
     def _find[T](
         self, what: str, wrap: Callable[[ft.Step, ft.EcadDocument], T | None]
     ) -> Lookup[T]:
@@ -1148,6 +1166,55 @@ class Part:
         )
         self._home.steps.append(step)
         return Extrude(self._model, step, self._home)
+
+    def fillet(
+        self,
+        edges: "Edged | Iterable[Edged]",
+        radius: Size,
+        *,
+        name: str | None = None,
+        note: str | None = None,
+    ) -> "Fillet":
+        """Round edges, inside corners as well as outside ones.
+
+        Pass edges, or their names, such as `plate.edge("plate/p1")` or
+        "plate/l1 & plate/top". Those that an edge runs on into smoothly are rounded
+        too. For more sizes in the same step, call `add` on what this gives back. That
+        makes corners where different sizes meet come out right.
+        """
+        self._check_here()
+        group = _fillet_group(self._model, self._home, edges, radius)
+        step = _make(
+            ft.Fillet,
+            **self._blend_words("fillet", name or f"{self.name} fillet", note),
+            groups=[group],
+        )
+        self._home.steps.append(step)
+        return Fillet(self._model, step, self._home)
+
+    def chamfer(
+        self,
+        edges: "Edged | Iterable[Edged]",
+        distance: Size,
+        *,
+        name: str | None = None,
+        note: str | None = None,
+    ) -> "Chamfer":
+        """Bevel edges, by the same distance on both sides. The rest is as in
+        `fillet`."""
+        self._check_here()
+        group = _chamfer_group(self._model, self._home, edges, distance)
+        step = _make(
+            ft.Chamfer,
+            **self._blend_words("chamfer", name or f"{self.name} chamfer", note),
+            groups=[group],
+        )
+        self._home.steps.append(step)
+        return Chamfer(self._model, step, self._home)
+
+    def _blend_words(self, kind: str, name: str, note: str | None) -> dict[str, object]:
+        id = format.new_id(self._model.file, "step", name)
+        return {"id": id, "name": name, "kind": kind, "note": note, "part": self.id}
 
     def _has_steps(self) -> bool:
         return any(
@@ -2090,6 +2157,145 @@ class Extrude(Step[ft.Extrude]):
         self._check_here()
         sketch = self._model.sketches[self.data.sketch]
         self.data.areas = None if areas is None else sketch._name_areas(areas)
+
+
+type Edged = Edge | str
+
+
+def _edges(home: ft.EcadDocument, edges: "Edged | Iterable[Edged]") -> list[str]:
+    from everydaycad.measure import Edge
+
+    several = [edges] if isinstance(edges, str | Edge) else list(edges)
+    if not several:
+        raise ValueError("Pass at least one edge.")
+    names: list[str] = []
+    for each in several:
+        if not isinstance(each, str | Edge):  # a script can pass anything
+            message = f"Pass edges, or their names, not {type(each).__name__}"
+            raise TypeError(f'{message}. They are in part.edges and part.edge("…").')
+        name = _name(home, each)
+        if format.is_plane(name) or format.kind_of(home, name) == "face":
+            message = f'"{name}" isn\'t an edge. An edge goes by the two faces beside'
+            raise ValueError(f'{message} it, such as "plate/l1 & plate/top".')
+        if name not in names:
+            names.append(name)
+    return names
+
+
+def _fillet_group(
+    model: Model, home: ft.EcadDocument, edges: "Edged | Iterable[Edged]", radius: Size
+) -> ft.FilletGroup:
+    _above_zero(model, "The radius", radius)
+    return _make(ft.FilletGroup, edges=_edges(home, edges), radius=radius)
+
+
+def _chamfer_group(
+    model: Model,
+    home: ft.EcadDocument,
+    edges: "Edged | Iterable[Edged]",
+    distance: Size,
+) -> ft.ChamferGroup:
+    _above_zero(model, "The distance", distance)
+    return _make(ft.ChamferGroup, edges=_edges(home, edges), distance=distance)
+
+
+class _Blend[T: ft.Fillet | ft.Chamfer](Step[T]):
+    """What a fillet and a chamfer have in common."""
+
+    @property
+    def edges(self) -> list[str]:
+        """The names of the edges that were picked, of all sizes. Not those that they
+        run on into."""
+        return [name for group in self.data.groups for name in group.edges]
+
+    def side(self, edge: "Edged") -> str:
+        """The name of the new face where this edge was."""
+        [name] = _edges(self._home, edge)
+        steps = [step.id for step in self._home.steps]
+        meeting = name.partition("[")[0].split(" & ")
+        meeting.sort(key=lambda each: format.age(each, steps))
+        return f"{self.id}/side({'+'.join(meeting)})"
+
+    def take_out(self, edges: "Edged | Iterable[Edged]") -> None:
+        """Leave these edges as they were."""
+        self._check_here()
+        names = _edges(self._home, edges)
+        if missing := [name for name in names if name not in self.edges]:
+            there = ", ".join(self.edges)
+            raise ValueError(f'"{missing[0]}" isn\'t in this step. There is: {there}.')
+        if not {*self.edges} - {*names}:
+            raise ValueError("That is every edge. Remove the step instead.")
+        for group in self.data.groups:
+            group.edges[:] = [name for name in group.edges if name not in names]
+        for place in reversed(range(len(self.data.groups))):
+            if not self.data.groups[place].edges:
+                del self.data.groups[place]
+
+    def _new(self, names: Iterable[str]) -> None:
+        self._check_here()
+        if twice := [name for name in names if name in self.edges]:
+            message = f'"{twice[0]}" has a size in this step already.'
+            raise ValueError(f"{message} Change it with resize, or take it out first.")
+
+    def _of(self, edge: "Edged | None") -> int | None:
+        """Which of the sizes is the one of this edge."""
+        self._check_here()
+        if edge is None:
+            return None
+        [name] = _edges(self._home, edge)
+        for place, group in enumerate(self.data.groups):
+            if name in group.edges:
+                return place
+        there = ", ".join(self.edges)
+        raise ValueError(f'"{name}" isn\'t in this step. There is: {there}.')
+
+
+class Fillet(_Blend[ft.Fillet]):
+    """Rounded edges. One step can have several sizes."""
+
+    @property
+    def sizes(self) -> list[tuple[Size, list[str]]]:
+        """Each radius, with the edges that have it."""
+        return [(group.radius, [*group.edges]) for group in self.data.groups]
+
+    def add(self, edges: "Edged | Iterable[Edged]", radius: Size) -> None:
+        """Round more edges in the same step, with a radius of their own."""
+        group = _fillet_group(self._model, self._home, edges, radius)
+        self._new(group.edges)
+        self.data.groups.append(group)
+
+    def resize(self, radius: Size, edge: "Edged | None" = None) -> None:
+        """Change the radius that this edge has, together with the others that share it.
+        Without an edge, of all of them."""
+        place = self._of(edge)
+        _above_zero(self._model, "The radius", radius)
+        for at, group in enumerate(self.data.groups):
+            if place in (None, at):
+                group.radius = radius
+
+
+class Chamfer(_Blend[ft.Chamfer]):
+    """Bevelled edges. One step can have several sizes."""
+
+    @property
+    def sizes(self) -> list[tuple[Size, list[str]]]:
+        """Each distance, with the edges that have it."""
+        return [(group.distance, [*group.edges]) for group in self.data.groups]
+
+    def add(self, edges: "Edged | Iterable[Edged]", distance: Size) -> None:
+        """Bevel more edges in the same step, by a distance of their own."""
+        group = _chamfer_group(self._model, self._home, edges, distance)
+        self._new(group.edges)
+        self.data.groups.append(group)
+
+    def resize(self, distance: Size, edge: "Edged | None" = None) -> None:
+        """Change the distance that this edge has, together with the others that share
+        it. Without an edge, of all of them."""
+        place = self._of(edge)
+        _above_zero(self._model, "The distance", distance)
+        for at, group in enumerate(self.data.groups):
+            if place in (None, at):
+                group.distance = distance
 
 
 @dataclass(frozen=True)

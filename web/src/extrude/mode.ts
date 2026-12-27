@@ -3,6 +3,7 @@ import { Vector3 } from "three";
 import { hideAreas, isChosen, showAreas } from "@/area/mode";
 import { areasOf } from "@/area/areas";
 import { useAreas } from "@/area/state";
+import { isBlending, whyNotBesideBlend } from "@/blend/state";
 import type { EcadFile, Extrude } from "@/format";
 import { isSame } from "@/isSame";
 import { fits } from "@/model/fits";
@@ -48,6 +49,7 @@ function whyNotNow() {
   if (isPlacing()) return whyNotBesidePlacing();
   if (isNoting()) return "Finish the note first.";
   if (hasDraft()) return "Finish the new variable first.";
+  if (isBlending()) return whyNotBesideBlend();
   return whyNotBesideExtrude();
 }
 

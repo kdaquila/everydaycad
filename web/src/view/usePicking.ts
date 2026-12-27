@@ -2,6 +2,8 @@ import { type RefObject, useEffect } from "react";
 
 import { aimArea, clickArea } from "@/area/pickArea";
 import { isPickingAreas, useAreas } from "@/area/state";
+import { aimEdge, clickEdge } from "@/blend/pickEdge";
+import { isBlending, useBlend } from "@/blend/state";
 import { useArrow } from "@/extrude/arrow";
 import { chooseShown as chooseTarget } from "@/extrude/mode";
 import { aimSketch, clickSketch } from "@/extrude/pickSketch";
@@ -58,6 +60,7 @@ function takerOf() {
   if (useArrow.getState().isAimed) return { aim: () => {}, click: () => {} };
   if (draft?.isPickingFace) return { aim: aimTarget, click: clickTarget };
   if (draft && !draft.sketch) return { aim: aimSketch, click: clickSketch };
+  if (isBlending()) return { aim: aimEdge, click: clickEdge };
   if (isPickingAreas()) return { aim: aimArea, click: clickArea };
   return isPlacing() ? { aim: aimBase, click: clickBase } : undefined;
 }
@@ -159,8 +162,12 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     const stopExtrude = useExtrude.subscribe((now, before) => {
       if (now.draft?.isPickingFace !== before.draft?.isPickingFace) look();
     });
+    const stopBlend = useBlend.subscribe((now, before) => {
+      if (!now.draft !== !before.draft) look();
+    });
     return () => {
       listeners.abort();
+      stopBlend();
       stopExtrude();
       stopAreas();
       stopPlane();

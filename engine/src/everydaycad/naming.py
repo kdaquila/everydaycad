@@ -10,7 +10,6 @@ Open CASCADE reports what each step made or changed. build123d drops part of tha
 so the steps here call it directly. See "Lasting names" in `docs/engine-findings.md`.
 """
 
-import re
 from collections.abc import Callable, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass
 from functools import cached_property
@@ -31,6 +30,8 @@ from nanocct.BRepTools import BRepTools_History
 from nanocct.gp import gp_Vec
 from nanocct.NCollection import NCollection_List
 from nanocct.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
+
+from everydaycad.format import age
 
 THINNEST = 1e-6  # mm. Anything thinner is only rounding error.
 
@@ -56,21 +57,17 @@ class NamedSolid:
     keep two faces apart."""
 
     @cached_property
-    def _merged(
-        self,
-    ) -> tuple[Solid | Compound, dict[Face, list[str]], dict[Edge, list[str]]]:
+    def _merged(self) -> "_Merged":
         # Where round faces just touch, joining faces can break the solid. Then only
         # edges are joined.
-        merged, names, edges = self._merge(faces_too=True)
-        if not merged.is_valid:
-            merged, names, edges = self._merge(faces_too=False)
-        for one in (*names.values(), *edges.values()):
+        merged = self._merge(faces_too=True)
+        if not merged.shape.is_valid:
+            merged = self._merge(faces_too=False)
+        for one in (*merged.names.values(), *merged.edges.values()):
             one.sort(key=self.age)
-        return merged, names, edges
+        return merged
 
-    def _merge(
-        self, *, faces_too: bool
-    ) -> tuple[Solid | Compound, dict[Face, list[str]], dict[Edge, list[str]]]:
+    def _merge(self, *, faces_too: bool) -> "_Merged":
         copy = self.copy()  # Joining can also break the solid that it is given.
         work = _unify(copy.raw, faces_too=faces_too)
         if self.kept and (kept := copy._separating(work.History())):
@@ -78,12 +75,43 @@ class NamedSolid:
             copy = self.copy()
             work = _unify(copy.raw, [copy.kept[it] for it in places], faces_too)
         merged = self._like_raw(work.Shape())
-        modified = work.History().Modified
-        return (
+        history = work.History()
+        return _Merged(
             merged,
-            pass_on(copy.raw_names.items(), merged.faces(), modified),
-            pass_on(copy.raw_edges.items(), merged.edges(), modified),
+            pass_on(copy.raw_names.items(), merged.faces(), history.Modified),
+            pass_on(copy.raw_edges.items(), merged.edges(), history.Modified),
+            copy,
+            history,
         )
+
+    @cached_property
+    def raw_faces_in(self) -> dict[Face, list[Face]]:
+        """The faces of `raw` that each face of `shape` was joined from."""
+        copies = zip(self.raw_names, self._merged.copy.raw_names, strict=True)
+        return _joined_from(copies, self.names, self._merged.history)
+
+    @cached_property
+    def raw_edges_in(self) -> dict[Edge, list[Edge]]:
+        """The same for edges, without the seams."""
+        old, copied = self.raw.edges(), self._merged.copy.raw.edges()
+        # Open CASCADE can say that a seam became the edge that it was in line with.
+        seams = set(self.seams)
+        copies = [it for it in zip(old, copied, strict=True) if it[0] not in seams]
+        return _joined_from(copies, self.shape.edges(), self._merged.history)
+
+    @cached_property
+    def seams(self) -> list[Edge]:
+        """The edges of `raw` between two faces that are one in `shape`."""
+        joined = {raw: at for at, raws in self.raw_faces_in.items() for raw in raws}
+        beside: dict[Edge, list[Face]] = {}
+        for face in self.raw_names:
+            for edge in dict.fromkeys(face.edges()):
+                beside.setdefault(edge, []).append(face)
+        return [
+            edge
+            for edge, faces in beside.items()
+            if len(faces) == 2 and joined.get(faces[0]) == joined.get(faces[1])
+        ]
 
     def copy(self) -> "NamedSolid":
         """One that shares nothing with this, so changing it leaves this as it is."""
@@ -153,24 +181,46 @@ class NamedSolid:
         """Sorts names by the step that made them, and those with an id before those
         that people gave. The first is the one to go by, as later steps can only add
         names after it."""
-        step, _, own = name.partition("/")
-        age = self.steps.index(step) if step in self.steps else -1
-        return age, not re.fullmatch("top|bottom|[a-z]+[0-9]+", own), name
+        return age(name, self.steps)
 
     @property
     def shape(self) -> Solid | Compound:
-        return self._merged[0]
+        return self._merged.shape
 
     @property
     def names(self) -> dict[Face, list[str]]:
         """The names of every face. Faces that lie flush are one face with all their
         names, and a face that was split passes its name to every piece."""
-        return self._merged[1]
+        return self._merged.names
 
     @property
     def edge_names(self) -> dict[Edge, list[str]]:
         """The same for every edge. Most have none of their own."""
-        return self._merged[2]
+        return self._merged.edges
+
+
+@dataclass(frozen=True)
+class _Merged:
+    """A part with its flush faces joined, and what they were joined from."""
+
+    shape: Solid | Compound
+    names: dict[Face, list[str]]
+    edges: dict[Edge, list[str]]
+    copy: NamedSolid
+    history: BRepTools_History
+    """From the copy to `shape`."""
+
+
+def _joined_from[T: (Face, Edge)](
+    copies: Iterable[tuple[T, T]], joined: Iterable[T], history: BRepTools_History
+) -> dict[T, list[T]]:
+    result: dict[T, list[T]] = {thing: [] for thing in joined}
+    for old, copied in copies:
+        pieces = [type(old)(it) for it in history.Modified(copied.wrapped)]
+        for piece in pieces or [copied]:
+            if piece in result:
+                result[piece].append(old)
+    return result
 
 
 def extrude(

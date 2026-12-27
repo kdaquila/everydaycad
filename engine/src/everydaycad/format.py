@@ -36,6 +36,7 @@ from everydaycad.format_types import (
     EcadFile,
     Extrude,
     Fillet,
+    FilletGroup,
     Joint,
     LeanPlace,
     LevelConstraint,
@@ -496,6 +497,8 @@ def kind_of(document: EcadDocument, name: str) -> Literal["face", "edge"] | None
         return "edge"
     steps = {step.id: step for step in document.steps}
     made = steps.get(id)
+    if isinstance(made, (Fillet, Chamfer)):
+        return "face"
     sketch = steps.get(made.sketch) if isinstance(made, Extrude) else None
     if not isinstance(sketch, Sketch):
         return None
@@ -503,6 +506,14 @@ def kind_of(document: EcadDocument, name: str) -> Literal["face", "edge"] | None
         return "edge"
     ends = {"top", "bottom"}
     return "face" if item in ends | {shape.id for shape in sketch.shapes} else None
+
+
+def age(name: str, steps: Sequence[str]) -> tuple[int, bool, str]:
+    """Sorts the names of faces and edges by the step that made them, given all steps in
+    order, and those with an id before those that people gave."""
+    step, _, own = name.partition("/")
+    place = steps.index(step) if step in steps else -1
+    return place, not re.fullmatch("top|bottom|[a-z]+[0-9]+", own), name
 
 
 def lean_problem(toward_x: float, toward_y: float) -> str | None:
@@ -727,16 +738,8 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
                         yield Problem(f"{here}/areas", message)
             elif sketch:
                 yield Problem(f"{here}/sketch", f'"{sketch.id}" isn\'t a sketch.')
-        elif isinstance(step, Fillet):
-            for number, group in enumerate(step.groups, 1):
-                yield from _above_zero(
-                    group.radius, f"{here}/groups/item {number}/radius"
-                )
-        elif isinstance(step, Chamfer):
-            for number, group in enumerate(step.groups, 1):
-                yield from _above_zero(
-                    group.distance, f"{here}/groups/item {number}/distance"
-                )
+        elif isinstance(step, (Fillet, Chamfer)):
+            yield from _check_blend(document, step, here)
 
     for note in document.notes or []:
         yield from _check_note(document, note, path)
@@ -756,6 +759,25 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
             low, high = joint.limits.min, joint.limits.max
             if not isinstance(low, str) and not isinstance(high, str) and low > high:
                 yield Problem(f"{here}/limits", "min is more than max. Swap them.")
+
+
+def _check_blend(
+    document: EcadDocument, step: Fillet | Chamfer, here: str
+) -> Iterator[Problem]:
+    seen: set[str] = set()
+    for number, group in enumerate(step.groups, 1):
+        there = f"{here}/groups/item {number}"
+        if isinstance(group, FilletGroup):
+            yield from _above_zero(group.radius, f"{there}/radius")
+        else:
+            yield from _above_zero(group.distance, f"{there}/distance")
+        for place, name in enumerate(group.edges, 1):
+            where = f"{there}/edges/item {place}"
+            if name in seen:
+                yield Problem(where, f'"{name}" is in this step twice. Take one out.')
+            elif is_plane(name) or kind_of(document, name) == "face":
+                yield Problem(where, f'"{name}" isn\'t an edge. Pick an edge.')
+            seen.add(name)
 
 
 def wrong_spot(spot: NoteSpot) -> str | None:

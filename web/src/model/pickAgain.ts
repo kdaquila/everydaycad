@@ -1,5 +1,6 @@
 import { create } from "zustand";
 
+import { isBlending, whyNotBesideBlend } from "@/blend/state";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { Thing } from "@/server/messages";
 import { useServer } from "@/server/store";
@@ -61,6 +62,10 @@ export function startPickAgain(where: string) {
   }
   if (isExtruding()) {
     say(whyNotBesideExtrude() ?? "");
+    return;
+  }
+  if (isBlending()) {
+    say(whyNotBesideBlend() ?? "");
     return;
   }
   if (isNoting()) {

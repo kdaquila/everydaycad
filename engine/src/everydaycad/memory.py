@@ -75,6 +75,18 @@ class Refused:
     field: str = ""
     """The one that needs something else picked, if one does, such as `areas`. The
     problem is listed there then."""
+    wrong: "tuple[Wrong, ...]" = ()
+    """For a step that can have several such fields. `why` is empty then."""
+
+
+@dataclass(frozen=True)
+class Wrong:
+    """One field of a step that has to change."""
+
+    field: str
+    why: str
+    lost: str = ""
+    """The name in it, if that can't be found."""
 
 
 @dataclass(frozen=True)
@@ -90,6 +102,8 @@ class Candidates:
     other_faces: list[tuple[str, list[str]]]
     """Those that are neither."""
     round_edges: list[str]
+    other_edges: list[str]
+    """Those that are neither straight nor part of a circle."""
     corners: list[str]
 
     def __len__(self) -> int:

@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 
 import { AreaView } from "@/area/AreaView";
 import { useAreas } from "@/area/state";
+import { BlendView } from "@/blend/BlendView";
 import { isArrowHeld, useArrow, useArrowMouse } from "@/extrude/arrow";
 import { ExtrudeView } from "@/extrude/ExtrudeView";
 import { useAimed } from "@/extrude/pickSketch";
@@ -67,6 +68,7 @@ export function Viewport() {
           <PlaneView />
           <AreaView />
           <ExtrudeView />
+          <BlendView />
         </Canvas>
       ) : (
         <p className="flex h-full items-center justify-center p-8 text-center text-muted">

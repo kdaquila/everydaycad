@@ -9,12 +9,14 @@ time. `tests/test_memory.py` compares this with building from scratch.
 
 from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass, field, replace
+from math import floor, log10
 from typing import Any, Literal
 
-from build123d import Axis, Face, GeomType, Plane, Vector
+from build123d import Axis, Edge, Face, GeomType, Plane, Vector
 from pydantic import BaseModel
 
 from everydaycad.areas import AreaLost, FlatSketch, SketchAreas
+from everydaycad.blend import Group, NotBlended, blend
 from everydaycad.faces import make_face
 from everydaycad.format import (
     CALLED,
@@ -35,12 +37,15 @@ from everydaycad.format_types import (
     AlongAxis,
     Arc,
     AxisStep,
+    Chamfer,
     Circle,
     DistanceExtent,
     EcadDocument,
     EcadFile,
     Extrude,
     FaceExtent,
+    Fillet,
+    FilletGroup,
     Joint,
     LeanPlace,
     Line,
@@ -69,6 +74,7 @@ from everydaycad.memory import (
     Plain,
     Refused,
     Shelf,
+    Wrong,
     key_of,
     plane_key,
 )
@@ -151,6 +157,14 @@ class PickAgain(StepError):
         self.field = field
         self.name = name
         """The name that can't be used."""
+
+
+class WrongFields(StepError):
+    """A step that can't be built until each of these fields is changed."""
+
+    def __init__(self, wrong: Iterable[Wrong]) -> None:
+        super().__init__("")
+        self.wrong = tuple(wrong)
 
 
 class _Astray(Exception):
@@ -315,7 +329,9 @@ class _Bench:
         return self._held.get(made.key) or self.memory.solid(made.key)
 
 
-type Wanted = Literal["flat", "round", "other", "straight", "circle", "corner"]
+type Wanted = Literal[
+    "flat", "round", "other", "straight", "circle", "curved", "corner"
+]
 
 
 class _Builder:
@@ -354,6 +370,9 @@ class _Builder:
                     for where, key, text in strings(place, "place"):
                         if key in GEOMETRY:
                             self._add_choices(step, here, where, text)
+                elif isinstance(step, (Fillet, Chamfer)):
+                    for where, _, text in _edges_in(step):
+                        self._add_choices(step, here, where, text)
                 continue
             try:
                 self._carry_out(step)
@@ -364,6 +383,9 @@ class _Builder:
                     choices = tuple(it for it in choices if it.name in error.among)
                 problem = Problem(where, str(error), choices)
                 self._result.problems.append(problem)
+            except WrongFields as error:
+                wrong = [self._wrong_field(step, here, it) for it in error.wrong]
+                self._result.problems.extend(wrong)
             except AreaLost as error:
                 self._result.problems.append(Problem(f"{here}/areas", str(error)))
             except (StepError, NoPlace, SketchError, FormulaError) as error:
@@ -374,6 +396,17 @@ class _Builder:
             ) as error:  # Open CASCADE's, and build123d's
                 message = f"Open CASCADE couldn't build this: {error}."
                 self._result.problems.append(Problem(here, message))
+
+    def _wrong_field(self, step: Step, here: str, wrong: Wrong) -> Problem:
+        where = f"{here}/{wrong.field}"
+        if not wrong.lost:
+            return Problem(where, wrong.why)
+        for maker in steps_used("on", wrong.lost):
+            if self._has_problem(maker):  # It may come back by itself.
+                message = f'Step "{maker}" has a problem. Fix that first.'
+                return Problem(where, message)
+        choices = self._choices(step, wrong.field, wrong.lost)
+        return Problem(where, wrong.why, choices)
 
     def _has_problem(self, step: str, fine: Collection[str] = ()) -> bool:
         """Apart from those in the fields in `fine`."""
@@ -399,6 +432,8 @@ class _Builder:
         maker = base.partition("/")[0] + "/"
         found: list[tuple[Choice, list[str]]] = []
         for part, there in self._candidates():
+            if isinstance(step, (Fillet, Chamfer)) and part != step.part:
+                continue
             for what in wanted:
                 match what:
                     case "flat" | "round" | "other":
@@ -408,8 +443,12 @@ class _Builder:
                             "other": there.other_faces,
                         }[what]
                         found += [(Choice("face", part, it), all) for it, all in faces]
-                    case "straight" | "circle":
-                        edges = there.edges if what == "straight" else there.round_edges
+                    case "straight" | "circle" | "curved":
+                        edges = {
+                            "straight": there.edges,
+                            "circle": there.round_edges,
+                            "curved": there.other_edges,
+                        }[what]
                         found += [(Choice("edge", part, it), [it]) for it in edges]
                     case "corner":
                         found += [
@@ -427,6 +466,8 @@ class _Builder:
         """What kinds of things fit in a field, and are most like what was in it."""
         if field == TARGET:  # An extrude can go up to any face.
             return ("flat", "round", "other")
+        if isinstance(step, (Fillet, Chamfer)):
+            return ("straight", "circle", "curved")
         if not isinstance(step, MARKERS):
             return ("flat",)
         place, spot = step.place, field.split("/")[1]
@@ -495,8 +536,8 @@ class _Builder:
                 self._result.ucs[step.id] = self._ucs(step)
             case Extrude():
                 self._extrude(step)
-            case _:
-                raise StepError(f"A {step.kind} can't be built yet.")
+            case Fillet() | Chamfer():
+                self._blend(step)
 
     def _text(self, step: Step) -> Key:
         """Stands for all that a step says, and what each variable in it comes to."""
@@ -907,16 +948,44 @@ class _Builder:
             before.key if before else None,
             stop_key,
         )
+        refused = self._make(step, key, before, extruding.build)
+        if refused and refused.field == TARGET:
+            assert isinstance(step.extent, FaceExtent)
+            raise PickAgain(TARGET, step.extent.face, refused.why)
+        if refused:
+            raise (AreaLost if refused.field == "areas" else StepError)(refused.why)
+
+    def _blend(self, step: Fillet | Chamfer) -> None:
+        before = self._bench.parts.get(step.part)
+        if before is None:
+            message = f'Part "{step.part}" wasn\'t made. Fix the step that makes it.'
+            raise StepError(message)
+        key = key_of(self._text(step), before.key)
+        blending = _Blending(step, self._formulas)
+        refused = self._make(step, key, before, blending.build)
+        if refused:
+            raise WrongFields(refused.wrong)
+
+    def _make(
+        self,
+        step: Extrude | Fillet | Chamfer,
+        key: Key,
+        before: _Made | None,
+        build: Callable[[NamedSolid | None], NamedSolid],
+    ) -> Refused | None:
+        """Carry out a step that changes a part, or say why it can't be."""
         steps = (before.steps if before else frozenset()) | {step.id}
-        made = _Made(key, before, steps, extruding.build)
+        made = _Made(key, before, steps, build)
         solid = None
         if key in self._memory.made:
             refused = self._memory.made.get(key)
         else:
             solid_before = self._bench.solid(before) if before else None
             try:
-                solid = extruding.build(solid_before)
+                solid = build(solid_before)
                 refused = None
+            except WrongFields as error:
+                refused = Refused("", wrong=error.wrong)
             except (StepError, SketchError, FormulaError, AreaLost) as error:
                 _raise_if_too_deep(error)
                 at = "areas" if isinstance(error, AreaLost) else ""
@@ -927,12 +996,9 @@ class _Builder:
                 refused = Refused(str(error))
             # Any other error is Open CASCADE's. Those are tried again every time.
             self._memory.made.put(key, refused)
-        if refused and refused.field == TARGET:
-            assert isinstance(step.extent, FaceExtent)
-            raise PickAgain(TARGET, step.extent.face, refused.why)
-        if refused:
-            raise (AreaLost if refused.field == "areas" else StepError)(refused.why)
-        self._bench.put(step.part, made, solid)
+        if not refused:
+            self._bench.put(step.part, made, solid)
+        return refused
 
     def _stop(self, step: Extrude) -> tuple["_Stop", Plain]:
         """What an extrude goes up to, apart from its own part, and what that is made
@@ -1062,6 +1128,98 @@ class _Extruding:
         ]
 
 
+@dataclass(frozen=True)
+class _Blending:
+    """One fillet or chamfer. It can only get at what is in its key: see `_blend`."""
+
+    step: Fillet | Chamfer
+    formulas: Formulas
+
+    def build(self, part: NamedSolid | None) -> NamedSolid:
+        assert part
+        shapes = find_shapes(part)
+        wrong: list[Wrong] = []
+        groups: list[Group] = []
+        for number, (size_name, size, names) in enumerate(self._groups(), 1):
+            here = f"groups/item {number}"
+            found: list[Edge] = []
+            for place, name in enumerate(names, 1):
+                try:
+                    found.append(shapes.edges[find("edge", name, shapes.edges)].shape)
+                except NameLost as error:
+                    where = f"{here}/edges/item {place}"
+                    wrong.append(Wrong(where, str(error), name))
+            try:
+                length = self.formulas.length(size)
+                if length <= 0:
+                    message = f"The {size_name} has to be more than 0."
+                    wrong.append(Wrong(f"{here}/{size_name}", message))
+            except FormulaError as error:
+                _raise_if_too_deep(error)
+                length = 0.0
+                wrong.append(Wrong(f"{here}/{size_name}", str(error)))
+            groups.append(Group(length, found))
+        if wrong:
+            raise WrongFields(wrong)
+        try:
+            return blend(self.step.id, self.step.kind, part, groups)
+        except NotBlended as error:
+            raise WrongFields(
+                [self._explain(error, groups[error.group].size)]
+            ) from error
+
+    def _groups(self) -> Iterator[tuple[str, float | str, list[str]]]:
+        for group in self.step.groups:
+            if isinstance(group, FilletGroup):
+                yield "radius", group.radius, group.edges
+            else:
+                yield "distance", group.distance, group.edges
+
+    def _explain(self, error: NotBlended, size: float) -> Wrong:
+        here = f"groups/item {error.group + 1}"
+        size_name, _, names = list(self._groups())[error.group]
+        name = names[error.edge]
+        done = "rounded" if self.step.kind == "fillet" else "bevelled"
+        about = {
+            "smooth": f'The faces beside "{name}" already run on into each other, so '
+            f"there is nothing to be {done}. Take it out.",
+            "clash": f'"{name}" runs on smoothly into an edge with another size. Give '
+            "both the same size, or take one out.",
+            "touching": f'"{name}" ends where two walls only just touch, so it can\'t '
+            f"be {done}. Move or resize one of them a little.",
+        }
+        if why := about.get(error.why):
+            return Wrong(f"{here}/edges/item {error.edge + 1}", why)
+        if error.is_unsure:
+            message = f'"{name}", or an edge before it in this step, can\'t be {done}. '
+            message += "Finding out which takes too long, so try them one by one."
+            return Wrong(f"{here}/edges/item {error.edge + 1}", message)
+        if error.why == "slow":
+            message = f'Open CASCADE doesn\'t finish when "{name}" is {done} by '
+            message += f"{size:g} mm, so it was stopped. Try another size."
+            return Wrong(f"{here}/{size_name}", message)
+        message = f'"{name}" can\'t be {done} by {size:g} mm'
+        if error.alone:
+            message += " together with the edges before it in this step, though it "
+            message += "works alone. Try another size, or a step of its own."
+        elif error.works:
+            message += f". It works up to about {_a_little_less(error.works)} mm."
+        else:
+            message += ". Try another size, or another edge."
+        return Wrong(f"{here}/{size_name}", message)
+
+
+def _a_little_less(size: float) -> str:
+    """The first two digits, without rounding up."""
+    last = 10.0 ** (floor(log10(size)) - 1)
+    return f"{floor(size / last * (1 + 1e-9)) * last:g}"
+
+
+def _edges_in(step: Fillet | Chamfer) -> list[tuple[str, str, str]]:
+    texts = strings(step.model_dump(warnings=False, include={"groups"}))
+    return [it for it in texts if it[1] == "edges"]
+
+
 def _spots(fixed: Fixed) -> Plain:
     return fixed.radius, tuple(fixed.points)
 
@@ -1128,5 +1286,11 @@ def _find_candidates(solid: NamedSolid) -> Candidates:
         round_faces=faces[GeomType.CYLINDER],
         other_faces=faces[None],
         round_edges=edges(GeomType.CIRCLE),
+        other_edges=[
+            edge.name
+            for edge in shapes.edges
+            if edge.lasting
+            and edge.shape.geom_type not in {GeomType.LINE, GeomType.CIRCLE}
+        ],
         corners=[corner.name for corner in shapes.corners if corner.lasting],
     )

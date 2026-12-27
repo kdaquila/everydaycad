@@ -1,4 +1,5 @@
 import { areasOf } from "@/area/areas";
+import { editBlend } from "@/blend/mode";
 import { editExtrude } from "@/extrude/mode";
 import type { EcadDocument, Sketch, Step } from "@/format";
 import { useProblems } from "@/model/open";
@@ -55,11 +56,14 @@ const messagesAt = (problems: Problem[], where: string) => [
   ...new Set(problems.filter((problem) => isAt(problem, where)).map(({ message }) => message)),
 ];
 
+const isRounds = ({ kind }: Step) => kind === "fillet" || kind === "chamfer";
+
 /** Opens a step to change it, if it has a panel for that. */
 function openerOf(step: Step) {
   const { kind, id } = step;
   if (kind === "sketch") return () => editSketch(id);
   if (isMarker(step)) return () => editPlaced(id);
+  if (isRounds(step)) return () => editBlend(id);
   return kind === "extrude" ? () => editExtrude(id) : undefined;
 }
 
@@ -78,6 +82,7 @@ function pickAgain(step: Step, problems: Problem[], where: string) {
       problems.flatMap((problem) => lostField(problem, id)),
     );
   else if (kind === "extrude") editExtrude(id);
+  else if (isRounds(step)) editBlend(id);
   else startPickAgain(where);
 }
 

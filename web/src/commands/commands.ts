@@ -1,4 +1,6 @@
 import type { IconName } from "@/pieces/Icon";
+import { editBlend, startBlend, whyNotBlend, whyNotEditBlend } from "@/blend/mode";
+import { type Kind as BlendKind, useBlend, whyNotBesideBlend } from "@/blend/state";
 import { editExtrude, startExtrude, whyNotEditExtrude, whyNotExtrude } from "@/extrude/mode";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import { isNoting } from "@/notes/state";
@@ -117,6 +119,18 @@ const placing = <const Id extends string>(
   whyNot: whyNotPlace,
   isOn: () => usePlane.getState().draft?.kind === kind,
   run: () => startPlacing(kind),
+});
+
+/** A tool that rounds or bevels edges. */
+const blending = <const Id extends string>(
+  kind: BlendKind,
+  command: Omit<Command, "id" | "menu" | "run" | "whyNot" | "isOn"> & { id: Id },
+): Command & { id: Id } => ({
+  ...command,
+  menu: "Modify",
+  whyNot: whyNotBlend,
+  isOn: () => useBlend.getState().draft?.kind === kind,
+  run: () => startBlend(kind),
 });
 
 /** A light for Material preview. Picking one shows it right away. */
@@ -422,15 +436,28 @@ const list = [
     icon: "hole",
     help: "Makes a hole, with its threads if you want them.",
   }),
-  later({
+  blending("fillet", {
     id: "fillet",
     name: "Fillet",
-    menu: "Modify",
     icon: "fillet",
     keys: ["F"],
-    help: "Rounds sharp edges.",
+    help: "Rounds edges. One step can have several sizes.",
   }),
-  later({ id: "chamfer", name: "Chamfer", menu: "Modify", icon: "chamfer" }),
+  blending("chamfer", {
+    id: "chamfer",
+    name: "Chamfer",
+    icon: "chamfer",
+    help: "Bevels edges. One step can have several sizes.",
+  }),
+  {
+    id: "editBlend",
+    name: "Edit fillet or chamfer",
+    menu: "Modify",
+    icon: "fillet",
+    help: "Opens the fillet or chamfer that is selected in the list. Double-clicking it does the same.",
+    whyNot: () => whyNotEditBlend(selectedStep()),
+    run: () => editBlend(selectedStep()),
+  },
   later({ id: "shell", name: "Shell", menu: "Modify", icon: "shell" }),
   later({ id: "pattern", name: "Pattern", menu: "Modify", icon: "pattern", startsGroup: true }),
   later({ id: "mirror", name: "Mirror", menu: "Modify", icon: "mirror" }),
@@ -522,7 +549,7 @@ const list = [
     menu: "Modify",
     icon: "dimension",
     help: "Gives a size a name you can use anywhere in the file.",
-    whyNot: () => whyNoFile() ?? whyNotBesideExtrude(),
+    whyNot: () => whyNoFile() ?? whyNotBesideExtrude() ?? whyNotBesideBlend(),
     isOn: () => Boolean(useWindow.getState().draft),
     run: startVariable,
   },

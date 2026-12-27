@@ -1,9 +1,11 @@
 import type {
   Area,
   AxisStep,
+  Chamfer,
   EcadDocument,
   EcadFile,
   Extrude,
+  Fillet,
   Note,
   NoteSpot,
   Part,
@@ -581,6 +583,33 @@ export const changeExtrude = (file: EcadFile, id: string, push: Push): EcadFile 
     const { areas: _a, reverse: _r, keep_lines: _k, ...rest } = step;
     return steps.with(index, { ...rest, ...tidyPush(push) });
   });
+
+// Fillets and chamfers
+
+/** What there is to choose about a fillet or a chamfer: the edges that get each size. */
+export type Rounds = Pick<Fillet, "kind" | "groups"> | Pick<Chamfer, "kind" | "groups">;
+
+/** Adds a fillet or a chamfer at the end of a document's steps. */
+export function addRounds(
+  file: EcadFile,
+  documentId: string,
+  { name, part, ...rounds }: { name: string; part: string } & Rounds,
+): EcadFile {
+  const id = newId(file, "step", name);
+  return addStep(file, documentId, { id, name, part, ...rounds });
+}
+
+/** Changes the edges and sizes of a fillet or a chamfer. */
+export const changeRounds = (file: EcadFile, id: string, rounds: Rounds): EcadFile =>
+  changeSteps(file, (steps) =>
+    steps.map((step) => {
+      if (step.id !== id) return step;
+      if (step.kind === "fillet" && rounds.kind === "fillet") return { ...step, ...rounds };
+      if (step.kind === "chamfer" && rounds.kind === "chamfer") return { ...step, ...rounds };
+      return step;
+    }),
+  );
+
 /** Lets an extrude take these areas of its sketch, each by the shapes around it. */
 function pickAreas(file: EcadFile, id: string, picks: string[][]): EcadFile {
   const areas = toAreas(picks);

@@ -1,3 +1,4 @@
+import { isBlending, whyNotBesideBlend } from "@/blend/state";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { Note, NoteSpot } from "@/format";
 import { isSame as isSameData } from "@/isSame";
@@ -23,6 +24,7 @@ export function whyNotNote() {
   if (isNoting()) return "Finish the note first.";
   if (isPlacing()) return whyNotBesidePlacing();
   if (isExtruding()) return whyNotBesideExtrude();
+  if (isBlending()) return whyNotBesideBlend();
   if (hasDraft()) return "Finish the new variable first.";
   if (useSketch.getState().open) return "Finish the sketch first.";
   return shownParts().length ? undefined : "There's no part to pin a note to yet.";

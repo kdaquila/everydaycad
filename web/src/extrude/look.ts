@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { useAreas } from "@/area/state";
 import type { EcadDocument, EcadFile } from "@/format";
 import { isSame } from "@/isSame";
+import { makeAsker } from "@/model/asking";
 import { isSameShape } from "@/model/isSameShape";
 import { usePreview } from "@/model/preview";
 import type { Problem, Thing } from "@/server/messages";
@@ -40,7 +41,7 @@ export const useLook = create<LookState>(() => ({}));
 const { getState: get, setState: set } = useLook;
 
 /** The file as it was right before a step, to pick from what was there then. */
-const before = (file: EcadFile, home: string, id: string): EcadFile => ({
+export const before = (file: EcadFile, home: string, id: string): EcadFile => ({
   ...file,
   documents: file.documents.map((document) => {
     if (document.id !== home) return document;
@@ -58,51 +59,21 @@ function want(): LookState["wanted"] {
   return fileWith(draft, file, document);
 }
 
-/** How long an answer may take before something newer goes first, in milliseconds. */
-const PATIENCE = 300;
-let asked: { file: EcadFile; at: number } | undefined;
-let timer: ReturnType<typeof setTimeout> | undefined;
-
-/** One at a time, or nothing would be shown while something changes all the time. */
-function ask() {
-  clearTimeout(timer);
-  const { wanted } = get();
-  if (!wanted || wanted.file === asked?.file || useServer.getState().connection !== "connected")
-    return;
-  const left = asked ? asked.at + PATIENCE - Date.now() : 0;
-  if (left > 0) {
-    timer = setTimeout(ask, left);
-    return;
-  }
-  const mine = { file: wanted.file, at: Date.now() };
-  asked = mine;
-  void useServer
-    .getState()
-    .showPreview(wanted.file)
-    .then((solids) => {
-      if (asked !== mine) return;
-      const now = get().wanted;
-      if (now && solids !== null) {
-        // It may be a little old, but it is newer than what is shown.
-        if (typeof solids === "string") {
-          set({ look: { file: mine.file, problem: solids, choices: [], breaks: [] } });
-        } else {
-          usePreview.setState({ preview: { file: mine.file, solids, step: wanted.step } });
-          if (wanted.step) set({ look: judge(mine.file, solids.problems, wanted.step) });
-        }
-      }
-      // What was asked for stays, so that the same isn't asked again. Without an answer, something
-      // else took over, and what comes of that asks for it again.
-      const isOther = now?.file !== mine.file;
-      if (isOther || solids === null) asked = undefined;
-      if (isOther) ask();
-      // Opening the file again after a lost connection drops the question, and changes nothing here.
-      else if (solids === null) timer = setTimeout(ask, PATIENCE);
-    });
-}
+const { ask, forget } = makeAsker(
+  () => get().wanted?.file,
+  (file, solids) => {
+    const step = get().wanted?.step;
+    if (typeof solids === "string") {
+      set({ look: { file, problem: solids, choices: [], breaks: [] } });
+      return;
+    }
+    usePreview.setState({ preview: { file, solids, step } });
+    if (step) set({ look: judge(file, solids.problems, step) });
+  },
+);
 
 /** What the engine found wrong, that isn't wrong already in what is saved. */
-function judge(file: EcadFile, problems: Problem[], step: string): Look {
+export function judge(file: EcadFile, problems: Problem[], step: string): Look {
   const home = file.documents.find(({ id }) => id === currentDocument()?.id);
   const at = `documents/${home?.id}/steps/`;
   const isAt = ({ where }: Problem, id: string) => `${where}/`.startsWith(`${at}${id}/`);
@@ -140,6 +111,13 @@ export function holdPreview(file: EcadFile) {
   return kept;
 }
 
+export const isHolding = () => held !== undefined;
+
+/** For when something newer is shown instead. */
+export const stopHolding = () => {
+  held = undefined;
+};
+
 function letGo() {
   const { file, solids } = useServer.getState();
   if (!held || (solids === held.solids && isSameShape(file, held.file))) return;
@@ -152,8 +130,7 @@ function keepUp() {
   const next = want();
   if (!next) {
     if (!wanted && !look) return;
-    clearTimeout(timer);
-    asked = undefined;
+    forget();
     set({ wanted: undefined, look: undefined });
     if (!held) usePreview.setState({ preview: undefined });
     return;
@@ -182,7 +159,7 @@ useFile.subscribe(keepUp);
 useBuilt.subscribe(keepUp); // The save can come after the solids.
 useServer.subscribe((now, was) => {
   if (now.connection !== was.connection) {
-    asked = undefined; // An answer that was on its way is lost.
+    forget(); // An answer that was on its way is lost.
     ask();
   }
   if (now.file === was.file && now.solids === was.solids) return;

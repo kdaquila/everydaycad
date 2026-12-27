@@ -2,6 +2,7 @@ import { cn } from "cn";
 import { useEffect, useState } from "react";
 import { Vector3 } from "three";
 
+import { useBlend } from "@/blend/state";
 import { useExtrude } from "@/extrude/state";
 import { isSame as isSameData } from "@/isSame";
 import { type ShownPart, useShownParts } from "@/model/open";
@@ -162,8 +163,9 @@ export function NotePins() {
   const isPicking = usePickAgain((state) => state.where !== "");
   const isPlacing = usePlane((state) => state.draft !== undefined);
   const isExtruding = useExtrude((state) => state.draft !== undefined);
+  const isBlending = useBlend((state) => state.draft !== undefined);
   const isNoting = useNotes((state) => state.draft !== undefined);
-  const isInTheWay = isSketching || isPicking || isPlacing || isExtruding;
+  const isInTheWay = isSketching || isPicking || isPlacing || isExtruding || isBlending;
   return (
     <section
       ref={setElement}

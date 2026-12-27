@@ -1,5 +1,6 @@
 import { Box2, MathUtils, Vector2, Vector3 } from "three";
 
+import { whyNotBesideBlend } from "@/blend/state";
 import { whyNotBesideExtrude } from "@/extrude/state";
 import { shownParts } from "@/model/open";
 import { isSame } from "@/isSame";
@@ -84,7 +85,8 @@ export const whyNotStart = () =>
   (get().open ? "Finish the sketch first." : undefined) ??
   whyNotBesidePlacing() ??
   (isNoting() ? "Finish the note first." : undefined) ??
-  whyNotBesideExtrude();
+  whyNotBesideExtrude() ??
+  whyNotBesideBlend();
 
 /** Starts on the plane or face that is selected, or else asks for one. */
 export function startSketch(tool?: string) {

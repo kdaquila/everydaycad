@@ -1,5 +1,7 @@
 import { flushSync } from "react-dom";
 
+import { escapeBlend, finishBlend } from "@/blend/mode";
+import { isBlending } from "@/blend/state";
 import { escapeExtrude, finishExtrude } from "@/extrude/mode";
 import { isExtruding } from "@/extrude/state";
 import { escapePickAgain, finishPickAgain, isPickingAgain } from "@/model/pickAgain";
@@ -80,7 +82,7 @@ export function onKeyDown(event: KeyboardEvent) {
       escapePickAgain();
     } else if (
       useWindow.getState().draft ||
-      !(escapeExtrude() || escapeNote() || escapePlacing() || onEscape())
+      !(escapeExtrude() || escapeBlend() || escapeNote() || escapePlacing() || onEscape())
     ) {
       if (!useWindow.getState().draft) {
         select(null);
@@ -94,6 +96,7 @@ export function onKeyDown(event: KeyboardEvent) {
     if (isPickingAgain()) finishPickAgain();
     else if (useWindow.getState().draft) finishTool();
     else if (isExtruding()) finishExtrude();
+    else if (isBlending()) finishBlend();
     else if (isNoting()) finishNote();
     else if (isPlacing()) finishPlacing();
     else onEnter();

@@ -3,6 +3,8 @@ import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
 import { App } from "@/App";
 import { useAreas } from "@/area/state";
+import { editBlend } from "@/blend/mode";
+import { useBlend } from "@/blend/state";
 import { commandOf, runCommand } from "@/commands/commands";
 import { editExtrude } from "@/extrude/mode";
 import { useExtrude } from "@/extrude/state";
@@ -57,6 +59,13 @@ const file: EcadFile = {
           sketch: "drawn",
           extent: { kind: "distance", distance: 10 },
         },
+        {
+          id: "soft",
+          name: "Soft",
+          kind: "fillet",
+          part: "plate",
+          groups: [{ edges: ["plate/l1 & plate/top"], radius: 1 }],
+        },
         { id: "far", name: "Far", kind: "plane", place: { kind: "lean", on: "XY", offset: 5 } },
         { id: "frame", name: "Frame", kind: "ucs", place: { at: { kind: "point", on: "origin" } } },
       ],
@@ -72,6 +81,7 @@ beforeEach(() => {
   useNotes.setState(useNotes.getInitialState(), true);
   useSketch.setState(useSketch.getInitialState(), true);
   useExtrude.setState(useExtrude.getInitialState(), true);
+  useBlend.setState(useBlend.getInitialState(), true);
   useWindow.setState(startingWindow(1366));
   openForTest(file);
   const plane: SketchPlane = { at: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0] };
@@ -103,10 +113,13 @@ const starts = {
   "a point": run("placePoint"),
   "a UCS": run("ucs"),
   "an extrude": run("extrude"),
+  "a fillet": run("fillet"),
+  "a chamfer": run("chamfer"),
   "a note": run("note"),
   "a variable": run("newVariable"),
   "changing a sketch": () => editSketch("drawn"),
   "changing an extrude": () => editExtrude("plate"),
+  "changing a fillet": () => editBlend("soft"),
   "changing a plane": () => editPlaced("far"),
   "changing a UCS": () => editPlaced("frame"),
   "changing a note": () => editNote("n"),
@@ -117,6 +130,8 @@ const open = {
   "a UCS": starts["changing a UCS"],
   "a new axis": starts["an axis"],
   "an extrude": starts["changing an extrude"],
+  "a new chamfer": starts["a chamfer"],
+  "a fillet": starts["changing a fillet"],
   "a sketch": starts["changing a sketch"],
   "a note": () => {
     editNote("n");
@@ -126,6 +141,7 @@ const open = {
 const now = () => ({
   plane: usePlane.getState().draft,
   extrude: useExtrude.getState().draft,
+  blend: useBlend.getState().draft,
   areas: useAreas.getState().picking,
   note: useNotes.getState().draft,
   sketch: useSketch.getState().open?.id,

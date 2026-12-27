@@ -1,0 +1,529 @@
+"""Rounds and bevels the edges of a part, and names the faces that this makes.
+
+`blending.py` calls Open CASCADE, in a process of its own. This decides what to ask it,
+carries the names over, and finds out which edge can't be done if it says no.
+
+A new face is named after what was there before: `soft/side(plate/p1)` was the edge
+`plate/p1`, and `soft/side(plate/l1+plate/top)` the one between those two faces. So a
+name says what it came from, and not what it happens to touch.
+
+It works on `raw`, like every other step, where flush faces are still apart. The lines
+between those can be in Open CASCADE's way, though nobody sees them. Then it is done on
+the joined shape, and the lines are put back afterwards.
+"""
+
+import atexit
+import json
+import subprocess
+import sys
+from collections.abc import Iterable, Mapping, Sequence
+from contextlib import suppress
+from dataclasses import dataclass
+from io import BytesIO
+from pathlib import Path
+from threading import Lock
+from time import monotonic
+from typing import IO, Any, Literal
+
+from build123d import Compound, Edge, Face, Solid, Vertex
+from nanocct import TopoDS
+from nanocct.BinTools import BinTools
+from nanocct.BOPTools import BOPTools_AlgoTools3D
+from nanocct.BRepAlgoAPI import BRepAlgoAPI_Splitter
+from nanocct.gp import gp_Pnt, gp_Pnt2d
+from nanocct.IntTools import IntTools_Context
+from nanocct.NCollection import (
+    NCollection_IndexedMap__TopoDS_Shape__TopTools_ShapeMapHasher as Numbered,
+)
+from nanocct.NCollection import NCollection_List
+from nanocct.TopAbs import TopAbs_ShapeEnum
+from nanocct.TopExp import TopExp
+
+from everydaycad.naming import NamedSolid, carry_out, pass_on
+
+type Kind = Literal["fillet", "chamfer"]
+type Why = Literal[
+    "smooth",  # nothing to round, as the faces already run on into each other
+    "clash",  # it runs on into an edge with another size
+    "touching",  # it ends where two walls only just touch
+    "failed",
+    "broken",  # Open CASCADE made something, but it isn't a sound solid
+    "open",
+    "loose",
+    "unsaved",
+    "crashed",
+    "slow",
+]
+CERTAIN = {"smooth", "clash", "touching"}
+"""Those are about one edge, whatever else is in the step."""
+
+SAME = 1e-5  # mm
+BUDGET = 4  # seconds to find out which edge it is
+PATIENCE = 3
+"""Seconds that one may take, and a bit more for a large part. Nearly all take a few
+hundredths of a second."""
+
+
+@dataclass(frozen=True)
+class Group:
+    """Edges of a part's `shape` that get the same size."""
+
+    size: float
+    edges: list[Edge]
+
+
+class NotBlended(ValueError):
+    """An edge that can't be rounded or bevelled."""
+
+    def __init__(self, why: Why, group: int, edge: int, works: float | None) -> None:
+        super().__init__(why)
+        self.why = why
+        self.group = group
+        self.edge = edge
+        self.works = works
+        """A smaller size that can be done, or None if there may not be one."""
+        self.alone = False
+        """Whether it would work without the edges before it."""
+        self.is_unsure = False
+        """Whether it can also be one of the edges before it."""
+
+
+def blend(
+    step: str, kind: Kind, solid: NamedSolid, groups: Sequence[Group]
+) -> NamedSolid:
+    """Round or bevel these edges, each with those that it runs on into smoothly.
+
+    Raises `NotBlended` if the result wouldn't be a sound solid.
+    """
+    work = _Blend(step, kind, solid)
+    done = work.attempt(groups)
+    return done if isinstance(done, NamedSolid) else work.blame(groups, done)
+
+
+@dataclass(frozen=True)
+class _No:
+    why: Why
+    edge: Edge | None = None
+    """The one it is about, in `shape`, if that is known."""
+
+
+@dataclass(frozen=True)
+class _Yes:
+    """What came of a solid, and what each face and edge of it became."""
+
+    shape: Compound
+    faces: dict[Face, list[Face]]
+    edges: dict[Edge, list[Edge]]
+    by_edge: list[tuple[Edge, list[Face]]]
+    by_corner: list[tuple[Vertex, list[Face]]]
+
+
+class _Blend:
+    def __init__(self, step: str, kind: Kind, solid: NamedSolid) -> None:
+        self._step = step
+        self._kind: Kind = kind
+        self._solid = solid
+        self._beside: dict[Edge, list[Face]] = {}
+        self._around: dict[Vertex, list[Face]] = {}
+        for face in solid.raw_names:
+            for edge in dict.fromkeys(face.edges()):
+                self._beside.setdefault(edge, []).append(face)
+            for vertex in dict.fromkeys(face.vertices()):
+                self._around.setdefault(vertex, []).append(face)
+
+    def attempt(self, groups: Sequence[Group]) -> NamedSolid | _No:
+        solid = self._solid
+        under = solid.raw_edges_in
+        raw_groups = [
+            Group(it.size, [raw for edge in it.edges for raw in under[edge]])
+            for it in groups
+        ]
+        found = _ask(self._kind, solid.raw, raw_groups)
+        if isinstance(found, _Yes):
+            return self._named(found)
+        if found.edge:
+            above = {raw: edge for edge, raws in under.items() for raw in raws}
+            found = _No(found.why, above[found.edge])
+        has_seams = len(solid.raw_names) > len(solid.names)
+        if found.why in CERTAIN or found.why == "slow" or not has_seams:
+            return found
+        joined = _ask(self._kind, solid.shape, groups)
+        if isinstance(joined, _No):
+            return found
+        return _Seams(self, solid, joined).put_back() or found
+
+    def blame(self, groups: Sequence[Group], no: _No) -> NamedSolid:
+        """Raises `NotBlended` about the edge that can't be done."""
+        flat = [(g, e) for g, it in enumerate(groups) for e in range(len(it.edges))]
+        if no.edge:
+            g, e = next(it for it in flat if groups[it[0]].edges[it[1]] == no.edge)
+            raise NotBlended(no.why, g, e, None)
+
+        def only(places: Iterable[tuple[int, int]]) -> list[Group]:
+            chosen: dict[int, list[Edge]] = {}
+            for g, e in places:
+                chosen.setdefault(g, []).append(groups[g].edges[e])
+            return [Group(groups[g].size, edges) for g, edges in chosen.items()]
+
+        # The first `low` can be done, and the first `high` can't.
+        low, high = 0, len(flat)
+        end = monotonic() + BUDGET
+        while high - low > 1 and monotonic() < end:
+            middle = (low + high) // 2
+            tried = self.attempt(only(flat[:middle]))
+            if isinstance(tried, _No):
+                high, no = middle, tried
+            else:
+                low = middle
+        g, e = flat[high - 1]
+        if high - low > 1:
+            error = NotBlended(no.why, g, e, None)
+            error.is_unsure = True
+            raise error
+        alone = self.attempt(only([(g, e)])) if high > 1 else no
+        error = NotBlended(no.why, g, e, None)
+        if isinstance(alone, NamedSolid):
+            error.alone = True
+            raise error
+        if alone.why not in {"crashed", "slow"}:
+            error.works = self._largest(groups[g].size, groups[g].edges[e])
+        raise error
+
+    def _largest(self, size: float, edge: Edge) -> float | None:
+        """About the largest size that this edge can have, a little below it."""
+        low, high = 0.0, size
+        for _ in range(6):
+            middle = (low + high) / 2
+            tried = self.attempt([Group(middle, [edge])])
+            if isinstance(tried, NamedSolid):
+                low = middle
+            elif tried.why in {"crashed", "slow"}:
+                return None
+            else:
+                high = middle
+        return low or None
+
+    # Names
+
+    def _named(self, found: _Yes) -> NamedSolid:
+        solid = self._solid
+        names = _handed_on(solid.raw_names, found.faces, found.shape.faces())
+        self.name_new(
+            names,
+            ((made, [edge]) for edge, made in found.by_edge),
+            ((made, vertex) for vertex, made in found.by_corner),
+        )
+        points: dict[Edge, list[str]] = {}
+        for edge, own in solid.raw_edges.items():
+            for piece in found.edges[edge]:
+                points.setdefault(piece, []).extend(own)
+        kept = [piece for edge in solid.kept for piece in found.edges.get(edge, [])]
+        return self.finish(found.shape, names, points, kept)
+
+    def name_new(
+        self,
+        names: dict[Face, list[str]],
+        sides: Iterable[tuple[list[Face], list[Edge]]],
+        corners: Iterable[tuple[list[Face], Vertex]],
+    ) -> None:
+        """`sides` says which edges of `raw` each new face was, and `corners` which
+        corner. One that comes from something without a name gets none either."""
+        for made, edges in sides:
+            self._add(names, made, "side", [self._called(edge) for edge in edges])
+        for made, vertex in corners:
+            around = [self._oldest(face) for face in self._around.get(vertex, [])]
+            self._add(names, made, "corner", around)
+
+    def _add(
+        self,
+        names: dict[Face, list[str]],
+        made: list[Face],
+        what: str,
+        sources: list[str | None],
+    ) -> None:
+        known = [source for source in dict.fromkeys(sources) if source]
+        if not known or None in sources:
+            return
+        name = f"{self._step}/{what}({'+'.join(sorted(known, key=self._solid.age))})"
+        for face in made:
+            if name not in names[face]:
+                names[face].append(name)
+
+    def _called(self, edge: Edge) -> str | None:
+        """What a new face says about the edge it was."""
+        if own := self._solid.raw_edges.get(edge):
+            return min(own, key=self._solid.age)
+        sides = [self._oldest(face) for face in self._beside[edge]]
+        named = [side for side in sides if side]
+        if len(named) != 2:
+            return None
+        return "+".join(sorted(named, key=self._solid.age))
+
+    def _oldest(self, face: Face) -> str | None:
+        return min(self._solid.raw_names[face], key=self._solid.age, default=None)
+
+    def finish(
+        self,
+        shape: Compound,
+        names: dict[Face, list[str]],
+        points: dict[Edge, list[str]],
+        kept: Iterable[Edge],
+    ) -> NamedSolid:
+        solids = shape.solids()
+        return NamedSolid(
+            solids[0] if len(solids) == 1 else shape,
+            names,
+            (*self._solid.steps, self._step),
+            points,
+            tuple(dict.fromkeys(kept)),
+        )
+
+
+class _Seams:
+    """Puts the lines between flush faces back into a joined shape that was blended.
+
+    Without them, a name could end up on the rest of a face after its own piece is cut
+    away. If anything about that isn't certain, it isn't done.
+    """
+
+    def __init__(self, blend: _Blend, solid: NamedSolid, found: _Yes) -> None:
+        self._blend = blend
+        self._solid = solid
+        self._found = found
+
+    def put_back(self) -> NamedSolid | None:
+        solid, found = self._solid, self._found
+        faces_in, edges_in = solid.raw_faces_in, solid.raw_edges_in
+        seams = solid.seams
+        work = BRepAlgoAPI_Splitter()
+        tools = NCollection_List[TopoDS.TopoDS_Shape]()
+        for seam in seams:
+            tools.Append(seam.wrapped)
+        shapes = NCollection_List[TopoDS.TopoDS_Shape]()
+        shapes.Append(found.shape.wrapped)
+        if not seams or not carry_out(work, shapes, tools):
+            return None
+        result = Compound(TopoDS.Compound(work.Shape()))
+        if not result.is_valid or len(result.solids()) != len(found.shape.solids()):
+            return None
+
+        def pieces[T: (Face, Edge)](things: Iterable[T], there: Iterable[T]) -> list[T]:
+            marked = pass_on(((it, ["x"]) for it in things), there, work.Modified)
+            return [piece for piece, mark in marked.items() if mark]
+
+        news, new_edges = result.faces(), result.edges()
+        names: dict[Face, list[str]] = {face: [] for face in news}
+        for joined, raws in faces_in.items():
+            for piece in pieces(found.faces[joined], news):
+                owner = _owner(piece, raws)
+                if owner is None:
+                    return None
+                names[piece] += solid.raw_names[owner]
+        # The lines between flush faces only cut those, and never what is new.
+        self._blend.name_new(
+            names,
+            ((pieces(made, news), edges_in[edge]) for edge, made in found.by_edge),
+            (
+                (pieces(made, news), self._corner(vertex))
+                for vertex, made in found.by_corner
+            ),
+        )
+        points: dict[Edge, list[str]] = {}
+        kept: list[Edge] = []
+        for joined, raws in edges_in.items():
+            for piece in pieces(found.edges[joined], new_edges):
+                owner = _owner_of_edge(piece, raws)
+                if owner and owner in solid.raw_edges:
+                    points.setdefault(piece, []).extend(solid.raw_edges[owner])
+                if owner in solid.kept:
+                    kept.append(piece)
+        for seam in solid.kept:  # Those that nothing keeps apart any more.
+            if seam in seams:
+                kept += pieces([seam], new_edges)
+        return self._blend.finish(result, names, points, kept)
+
+    def _corner(self, vertex: Vertex) -> Vertex:
+        """The corner of `raw` at the same place."""
+        return min(self._solid.raw.vertices(), key=vertex.distance_to)
+
+
+def _owner(piece: Face, raws: list[Face]) -> Face | None:
+    """The one face that all of a piece lies in."""
+    if len(raws) == 1:
+        return raws[0]
+    inside = gp_Pnt()
+    if BOPTools_AlgoTools3D.PointInFace_s(
+        piece.wrapped, inside, gp_Pnt2d(), IntTools_Context()
+    ):
+        return None
+    middle = Vertex(inside.X(), inside.Y(), inside.Z())
+    owners = [face for face in raws if face.distance_to(middle) < SAME]
+    if len(owners) != 1:
+        return None
+    border = [Vertex(*(edge @ at)) for edge in piece.edges() for at in (0, 0.3, 0.7)]
+    owner = owners[0]
+    return owner if all(owner.distance_to(it) < SAME for it in border) else None
+
+
+def _owner_of_edge(piece: Edge, raws: list[Edge]) -> Edge | None:
+    middle = Vertex(*(piece @ 0.5))
+    owners = [edge for edge in raws if edge.distance_to(middle) < SAME]
+    return owners[0] if len(owners) == 1 else None
+
+
+def _handed_on(
+    names: Mapping[Face, list[str]],
+    became: Mapping[Face, list[Face]],
+    news: Iterable[Face],
+) -> dict[Face, list[str]]:
+    result: dict[Face, list[str]] = {face: [] for face in news}
+    for face, own in names.items():
+        for piece in became[face]:
+            result[piece] += [name for name in own if name not in result[piece]]
+    return result
+
+
+# Asking the other process
+
+
+class _Helper:
+    """The process that calls Open CASCADE. It is started again when it crashes."""
+
+    def __init__(self) -> None:
+        self._process: subprocess.Popen[bytes] | None = None
+        self._is_ready = False
+        self._lock = Lock()
+
+    def prepare(self) -> None:
+        """Start it already, without waiting for it."""
+        with self._lock:
+            if not self._process:
+                self._process = self._start()
+
+    def ask(self, job: dict[str, Any], data: bytes) -> tuple[dict[str, Any], bytes]:
+        """Raises `EOFError` if it crashed or took too long."""
+        with self._lock:
+            process = self._wait_for_start()
+            try:
+                assert process.stdin and process.stdout
+                line = json.dumps({**job, "size": len(data)}).encode()
+                process.stdin.write(line + b"\n" + data)
+                process.stdin.flush()
+                return _receive(process.stdout)
+            except BaseException as error:  # Even Ctrl+C, as its reply may still come.
+                self.stop()
+                if isinstance(error, OSError):
+                    raise EOFError from error
+                raise
+
+    def _start(self) -> subprocess.Popen[bytes]:
+        self._is_ready = False
+        return subprocess.Popen(
+            [sys.executable, "-I", str(Path(__file__).with_name("blending.py"))],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+
+    def _wait_for_start(self) -> subprocess.Popen[bytes]:
+        process = self._process = self._process or self._start()
+        if self._is_ready:
+            return process
+        assert process.stdout
+        try:
+            _receive(process.stdout)
+        except EOFError as error:
+            self.stop()
+            message = "the part of EverydayCAD that rounds edges doesn't start"
+            raise RuntimeError(message) from error
+        self._is_ready = True
+        return process
+
+    def stop(self) -> None:
+        process, self._process = self._process, None
+        if process:
+            process.kill()
+            for stream in (process.stdin, process.stdout):
+                with suppress(OSError):
+                    if stream:
+                        stream.close()
+            process.wait()
+
+
+def _receive(stream: IO[bytes]) -> tuple[dict[str, Any], bytes]:
+    line = stream.readline()
+    if not line.endswith(b"\n"):
+        raise EOFError
+    header = json.loads(line)
+    data = stream.read(header["size"])
+    if len(data) < header["size"]:
+        raise EOFError
+    return header, data
+
+
+_helper = _Helper()
+atexit.register(_helper.stop)
+prepare = _helper.prepare
+
+
+def _ask(kind: Kind, shape: Solid | Compound, groups: Iterable[Group]) -> _Yes | _No:
+    # Numbered as `blending.py` does. build123d leaves out edges without any length.
+    edges = _numbered(shape, TopAbs_ShapeEnum.TopAbs_EDGE, Edge)
+    places = {edge: place for place, edge in enumerate(edges)}
+    seconds = PATIENCE + len(edges) / 50
+    job = {
+        "kind": kind,
+        "groups": [
+            {"size": it.size, "edges": [places[edge] for edge in it.edges]}
+            for it in groups
+        ],
+        "edges": len(edges),
+        "seconds": seconds,
+    }
+    data = BinTools.Write_s(shape.wrapped)
+    started = monotonic()
+    try:
+        reply, data = _helper.ask(job, data)
+    except EOFError:
+        return _No("slow" if monotonic() - started >= seconds else "crashed")
+    if "why" in reply:
+        edge = reply["edge"]
+        return _No(reply["why"], None if edge is None else edges[edge])
+
+    result = TopoDS.TopoDS_Shape()
+    BinTools.Read_s(result, BytesIO(data))
+    compound = Compound(TopoDS.Compound(result))
+    news = _numbered(compound, TopAbs_ShapeEnum.TopAbs_FACE, Face)
+    new_edges = _numbered(compound, TopAbs_ShapeEnum.TopAbs_EDGE, Edge)
+    vertices = _numbered(shape, TopAbs_ShapeEnum.TopAbs_VERTEX, Vertex)
+
+    def pick[T](things: Sequence[T], at: Iterable[int]) -> list[T]:
+        return [things[index] for index in at]
+
+    faces = _numbered(shape, TopAbs_ShapeEnum.TopAbs_FACE, Face)
+    return _Yes(
+        compound,
+        _paired(faces, reply["faces"], news),
+        _paired(edges, reply["edges"], new_edges),
+        [(edges[edge], pick(news, at)) for edge, at in reply["by_edge"]],
+        [(vertices[place], pick(news, at)) for place, at in reply["by_corner"]],
+    )
+
+
+def _numbered[T: (Face, Edge, Vertex)](
+    shape: Solid | Compound, kind: TopAbs_ShapeEnum, wrap: type[T]
+) -> list[T]:
+    found = Numbered()
+    TopExp.MapShapes_s(shape.wrapped, kind, found)
+    cast = {Face: TopoDS.Face, Edge: TopoDS.Edge, Vertex: TopoDS.Vertex}[wrap]
+    return [wrap(cast(found.FindKey(at))) for at in range(1, found.Extent() + 1)]
+
+
+def _paired[T: (Face, Edge)](
+    olds: list[T], places: list[list[int]], news: list[T]
+) -> dict[T, list[T]]:
+    """What each face or edge became."""
+    return {
+        old: [news[place] for place in at] for old, at in zip(olds, places, strict=True)
+    }

@@ -339,6 +339,9 @@ def work(pipe: Pipe, load: Callable[[], None]) -> None:
             error = str(failure)
         pipe.send(Loaded(error))
         if not error:
+            from everydaycad.blend import prepare
+
+            prepare()  # Or the first fillet would wait for this.
             _Desk(pipe).work()
 
 

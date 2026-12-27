@@ -1,0 +1,354 @@
+"""Fillets and chamfers: sizes, messages, and never a broken solid."""
+
+from math import pi, sqrt
+
+import pytest
+from build123d import GeomType, Vertex, export_step, import_step
+from test_blend_names import rod
+from test_naming_trials import box
+
+import everydaycad as ecad
+from everydaycad.api import Extrude, Part
+from everydaycad.blend import Group, NotBlended, blend
+from everydaycad.format import parse, to_text
+from everydaycad.measure import volume
+from everydaycad.naming import combine
+from everydaycad.rebuild import rebuild
+from everydaycad.shapes import find, find_shapes
+
+WIDE, DEEP, HIGH = 60, 40, 8
+CORNER = 1 - pi / 4
+"""What rounding a corner by 1 mm takes away from its square."""
+
+
+def plate(high: float | str = HIGH) -> tuple[ecad.Model, Part, Extrude]:
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    sketch = part.add_sketch("Outline")
+    sketch.rectangle(WIDE, DEEP)
+    return model, part, part.extrude(sketch, high, name="Plate")
+
+
+def disc(radius: float, high: float) -> tuple[ecad.Model, Part]:
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    sketch = part.add_sketch("Outline")
+    sketch.circle(2 * radius)
+    part.extrude(sketch, high, name="Disc")
+    return model, part
+
+
+def size_of(model: ecad.Model) -> float:
+    assert [str(problem) for problem in model.problems] == []
+    [part] = rebuild(model.file).parts.values()
+    assert part.shape.is_valid
+    return volume(part.shape)
+
+
+def problem(model: ecad.Model) -> tuple[str, str]:
+    [found] = model.problems
+    return found.where.rpartition("steps/")[2], found.message
+
+
+# Volumes, worked out by hand
+
+
+def test_round_corners():
+    model, part, _ = plate()
+    part.fillet(["plate/p1", "plate/p3"], 5)
+    expected = WIDE * DEEP * HIGH - 2 * CORNER * 5**2 * HIGH
+    assert size_of(model) == pytest.approx(expected, rel=1e-9)
+
+
+def test_bevelled_corners():
+    model, part, _ = plate()
+    part.chamfer(["plate/p1", "plate/p3"], 5)
+    assert size_of(model) == pytest.approx(WIDE * DEEP * HIGH - 2 * 5**2 / 2 * HIGH)
+
+
+def test_several_sizes_in_one_step_with_formulas():
+    model, part, _ = plate()
+    model.set_variable("soft", 4)
+    fillet = part.fillet("plate/p1", "soft")
+    fillet.add("plate/p2", "soft / 2")
+    fillet.add(["plate/p3", "plate/p4"], 6)
+    lost = CORNER * (4**2 + 2**2 + 2 * 6**2) * HIGH
+    assert size_of(model) == pytest.approx(WIDE * DEEP * HIGH - lost)
+    model.set_variable("soft", 8)
+    lost = CORNER * (8**2 + 4**2 + 2 * 6**2) * HIGH
+    assert size_of(model) == pytest.approx(WIDE * DEEP * HIGH - lost)
+
+
+def test_every_edge_of_a_box():
+    model, part, _ = plate()
+    lines = [f"plate/l{at} & plate/{end}" for at in range(1, 5) for end in ENDS]
+    part.fillet([*lines, *(f"plate/p{at}" for at in range(1, 5))], 2)
+    # A smaller box that everything within 2 mm of it was added to.
+    a, b, c = WIDE - 4, DEEP - 4, HIGH - 4
+    walls = 2 * 2 * (a * b + b * c + a * c)
+    expected = a * b * c + walls + pi * 2**2 * (a + b + c) + 4 / 3 * pi * 2**3
+    assert size_of(model) == pytest.approx(expected, rel=1e-6)
+
+
+ENDS = ("top", "bottom")
+
+
+def test_the_rim_of_a_disc():
+    model, part = disc(10, 6)
+    part.fillet("disc/o1 & disc/top", 2)
+    inner = 10 - 2
+    rounded = pi * (inner**2 * 2 + 2 * inner * pi * 2**2 / 4 + 2 / 3 * 2**3)
+    assert size_of(model) == pytest.approx(pi * 10**2 * 4 + rounded, rel=1e-6)
+
+    model, part = disc(10, 6)
+    part.chamfer("disc/o1 & disc/top", 2)
+    cone = pi * 2 / 3 * (10**2 + 10 * inner + inner**2)
+    assert size_of(model) == pytest.approx(pi * 10**2 * 4 + cone, rel=1e-6)
+
+
+@pytest.mark.parametrize("kind", ["fillet", "chamfer"])
+def test_an_inside_corner_gets_more_material(kind: str):
+    model, part, base = plate()
+    wall = part.add_sketch("Wall outline", on=base.top)
+    wall.rectangle(10, DEEP)
+    part.extrude(wall, 12, name="Wall")
+    getattr(part, kind)("plate/top & wall/l2", 3)
+    more = (CORNER if kind == "fillet" else 1 / 2) * 3**2 * DEEP
+    solid = WIDE * DEEP * HIGH + 10 * DEEP * 12
+    assert size_of(model) == pytest.approx(solid + more, rel=1e-9)
+
+
+def test_one_pick_takes_all_that_it_runs_on_into():
+    model, part, _ = plate()
+    part.fillet([f"plate/p{at}" for at in range(1, 5)], 5, name="Corners")
+    rim = part.chamfer("plate/l1 & plate/top", 1, name="Rim")
+    made = [name for face in part.faces for name in face.names if "rim/" in name]
+    assert len(made) == 8
+    assert rim.side("plate/l1 & plate/top") in made
+    assert "rim/side(plate/top+corners/side(plate/p3))" in made
+    # Straight pieces, and a ring that is cut off from each round corner.
+    straight = 2 * (WIDE - 10) + 2 * (DEEP - 10)
+    cone = pi * 1 / 3 * (5**2 + 5 * 4 + 4**2)
+    lost = straight / 2 + pi * 5**2 - cone
+    before = WIDE * DEEP * HIGH - 4 * CORNER * 5**2 * HIGH
+    assert size_of(model) == pytest.approx(before - lost, rel=1e-6)
+
+
+def test_a_part_in_two_pieces():
+    model, part, _ = plate()
+    slot = part.add_sketch("Slot")
+    slot.rectangle(4, DEEP, at=(28, 0))
+    part.cut(slot)
+    part.fillet(["plate/p1", "plate/p2"], 3)
+    [built] = rebuild(model.file).parts.values()
+    assert model.problems == []
+    assert len(built.shape.solids()) == 2
+    expected = (WIDE - 4) * DEEP * HIGH - 2 * CORNER * 9 * HIGH
+    assert volume(built.shape) == pytest.approx(expected)
+
+
+def test_later_steps_find_what_a_fillet_made():
+    model, part, _ = plate()
+    part.fillet("plate/p1", 5, name="Corner")
+    part.chamfer("plate/top & corner/side(plate/p1)", 1, name="Rim")
+    [face] = [it for it in part.faces if "corner/side(plate/p1)" in it.names]
+    assert face.area == pytest.approx(pi / 2 * 5 * (HIGH - 1))
+    assert model.problems == []
+    assert to_text(parse(to_text(model.file))[0]) == to_text(model.file)
+
+
+# What can't be done
+
+
+def test_too_big():
+    model, part, _ = plate()
+    fillet = part.fillet("plate/l1 & plate/top", 2, name="Rim")
+    fillet.add("plate/l3 & plate/top", 9)
+    where, message = problem(model)
+    assert where == "rim/groups/item 2/radius"
+    assert message.startswith('"plate/l3 & plate/top" can\'t be rounded by 9 mm. It ')
+    works = float(message.rpartition("about ")[2].removesuffix(" mm."))
+    assert 6 < works <= 8
+    fillet.resize(works, "plate/l3 & plate/top")
+    assert model.problems == []
+    # The part stays as it was before the step.
+    fillet.resize(9)
+    [built] = rebuild(model.file).parts.values()
+    assert volume(built.shape) == pytest.approx(WIDE * DEEP * HIGH)
+
+
+def test_only_together_with_another():
+    model, part, _ = plate()
+    part.fillet(["plate/l1 & plate/top", "plate/l1 & plate/bottom"], 5, name="Rim")
+    where, message = problem(model)
+    assert where == "rim/groups/item 1/radius"
+    assert "together with the edges before it" in message
+
+
+def test_two_sizes_that_run_on_into_each_other():
+    model, part, _ = plate()
+    part.fillet("plate/p1", 5, name="Corner")
+    rim = part.fillet("plate/l1 & plate/top", 1, name="Rim")
+    rim.add("plate/l4 & plate/top", 2)
+    where, message = problem(model)
+    assert where.startswith("rim/groups/item ")
+    assert "/edges/item 1" in where
+    assert "runs on smoothly into an edge with another size" in message
+
+
+def test_an_edge_that_is_smooth_already():
+    model, part, _ = plate()
+    part.fillet("plate/p1", 5, name="Corner")
+    part.fillet("plate/l1 & corner/side(plate/p1)", 1, name="Again")
+    where, message = problem(model)
+    assert where == "again/groups/item 1/edges/item 1"
+    assert "nothing to be rounded" in message
+
+
+def test_every_lost_edge_is_flagged_and_can_be_picked_again():
+    model, part, _ = plate()
+    fillet = part.fillet(["plate/p1", "plate/p9"], 2, name="Corners")
+    fillet.add("plate/l9 & plate/top", 1)
+    found = rebuild(model.file).problems
+    places = [it.where.rpartition("steps/")[2] for it in found]
+    assert places == [
+        "corners/groups/item 1/edges/item 2",
+        "corners/groups/item 2/edges/item 1",
+    ]
+    assert all("plate/p2" in [each.name for each in it.choices] for it in found)
+
+
+@pytest.mark.parametrize(
+    ("size", "says"),
+    [("0", "more than 0"), ("1 - 3", "more than 0"), ("nothing", "nothing")],
+)
+def test_a_size_that_is_none(size: str, says: str):
+    model, part, _ = plate()
+    fillet = part.fillet("plate/p1", 1, name="Corner")
+    fillet.data.groups[0].radius = size
+    where, message = problem(model)
+    assert where == "corner/groups/item 1/radius"
+    assert says in message
+
+
+def test_open_cascade_crashing_is_only_a_problem_of_that_edge():
+    """This takes the process along that it is done in."""
+    part = combine("add", box("plate", 60, 40, 15), [rod("boss", 3, 6, (10, 0, 15))])
+    assert part
+    edges = find_shapes(part).edges
+    name = "plate/l1 & plate/top[near plate/l2]"
+    edge = edges[find("edge", name, edges)].shape
+    with pytest.raises(NotBlended) as caught:
+        blend("soft", "fillet", part, [Group(3, [edge])])
+    assert caught.value.why == "crashed"
+    edge = edges[find("edge", "plate/p3", edges)].shape  # and the next one works
+    assert blend("soft", "fillet", part, [Group(3, [edge])]).shape.is_valid
+
+
+def test_taking_forever_ends(monkeypatch: pytest.MonkeyPatch):
+    part = box("plate", 20, 20, 8)
+    edge = find_shapes(part).edges[0].shape
+    monkeypatch.setattr("everydaycad.blend.PATIENCE", 0.001 - 12 / 50)
+    with pytest.raises(NotBlended) as caught:
+        blend("soft", "fillet", part, [Group(1, [edge])])
+    assert caught.value.why == "slow"
+    monkeypatch.undo()
+    assert blend("soft", "fillet", part, [Group(1, [edge])]).shape.is_valid
+
+
+def test_finding_the_edge_takes_no_longer_than_it_may(monkeypatch: pytest.MonkeyPatch):
+    model, part, _ = plate()
+    part.fillet([f"plate/p{at}" for at in range(1, 5)], 25, name="Corners")
+    monkeypatch.setattr("everydaycad.blend.BUDGET", 0)
+    where, message = problem(model)
+    assert where == "corners/groups/item 1/edges/item 4"
+    assert "or an edge before it" in message
+
+
+def test_an_edge_where_two_walls_only_just_touch():
+    """Open CASCADE never finishes this one."""
+    part = combine("add", box("plate", 40, 40, 8), [rod("rod", 5, 8, (15, 15, 8))])
+    assert part
+    part = combine("add", part, [box("wall", 10, 20, 8, (20, 5, 8))])
+    assert part
+    edges = find_shapes(part).edges
+    [name, *_] = [it.name for it in edges if it.name.startswith("plate/top & rod/o1")]
+    edge = edges[find("edge", name, edges)].shape
+    with pytest.raises(NotBlended) as caught:
+        blend("soft", "fillet", part, [Group(1, [edge])])
+    assert caught.value.why == "touching"
+
+
+def test_a_line_between_flush_faces_is_not_in_the_way():
+    """A boss flush with a corner of the plate. The line between their walls can't be
+    seen, but it stops Open CASCADE."""
+    part = combine("add", box("plate", 40, 30, 8), [box("boss", 12, 10, 8, (0, 0, 8))])
+    assert part
+    edges = find_shapes(part).edges
+    edge = edges[find("edge", "plate/p1", edges)].shape
+    before = volume(part.shape)
+    soft = blend("soft", "fillet", part, [Group(2, [edge])])
+    assert volume(soft.shape) == pytest.approx(before - CORNER * 4 * 16)
+    assert len(soft.raw_names) > len(soft.names)
+    assert all(soft.raw_names.values())
+
+
+def test_a_ball_in_the_corner_gets_a_name():
+    part = box("plate", 20, 20, 8)
+    edges = find_shapes(part).edges
+    names = ["plate/p1", "plate/l1 & plate/top", "plate/l4 & plate/top"]
+    picked = [edges[find("edge", name, edges)].shape for name in names]
+    soft = blend("soft", "fillet", part, [Group(2, picked)])
+    [ball] = [it for it in soft.raw_names if it.geom_type == GeomType.SPHERE]
+    assert soft.raw_names[ball] == ["soft/corner(plate/bottom+plate/l1+plate/l4)"] or (
+        soft.raw_names[ball] == ["soft/corner(plate/l1+plate/l4+plate/top)"]
+    )
+    assert ball.distance_to(Vertex(0, 0, 8)) == pytest.approx(2 * (sqrt(3) - 1))
+
+
+def test_what_is_made_can_be_saved_as_step(tmp_path_factory: pytest.TempPathFactory):
+    part = combine("add", box("plate", 30, 30, 8), [rod("rod", 6, 10, (15, 15, 8))])
+    assert part
+    edges = find_shapes(part).edges
+    edge = edges[find("edge", "plate/top & rod/o1", edges)].shape
+    soft = blend("soft", "fillet", part, [Group(3, [edge])])
+    file = tmp_path_factory.mktemp("step") / "part.step"
+    export_step(soft.shape, file)
+    again = import_step(file)
+    assert again.is_valid
+    assert again.volume == pytest.approx(soft.shape.volume, rel=1e-6)
+
+
+# From Python
+
+
+def test_sizes_can_be_read_and_changed():
+    model, part, _ = plate()
+    chamfer = part.chamfer(["plate/p1", "plate/p2"], 1, name="Corners", note="Soft")
+    chamfer.add(part.edge("plate/p3"), "2 + 1")
+    assert chamfer.sizes == [(1, ["plate/p1", "plate/p2"]), ("2 + 1", ["plate/p3"])]
+    chamfer.resize(2, "plate/p2")
+    chamfer.take_out("plate/p3")
+    assert chamfer.sizes == [(2, ["plate/p1", "plate/p2"])]
+    assert chamfer.edges == ["plate/p1", "plate/p2"]
+    assert model.chamfers["Corners"].sizes == chamfer.sizes
+    assert size_of(model) == pytest.approx(WIDE * DEEP * HIGH - 2 * 2 * HIGH)
+
+
+def test_what_python_refuses_right_away():
+    _, part, _ = plate()
+    fillet = part.fillet("plate/p1", 1)
+    with pytest.raises(ValueError, match="has a size in this step already"):
+        fillet.add("plate/p1", 2)
+    with pytest.raises(ValueError, match="Remove the step instead"):
+        fillet.take_out("plate/p1")
+    with pytest.raises(ValueError, match="isn't in this step"):
+        fillet.resize(2, "plate/p2")
+    with pytest.raises(ValueError, match="isn't an edge"):
+        part.fillet("plate/top", 1)
+    with pytest.raises(ValueError, match="radius"):
+        part.fillet("plate/p2", 0)
+    with pytest.raises(ValueError, match="at least one"):
+        part.fillet([], 1)
+    with pytest.raises(TypeError, match="not int"):
+        part.fillet([3], 1)  # type: ignore[arg-type]
