@@ -77,8 +77,11 @@ export function editNote(id: string) {
 }
 
 /** Where a note is in the view, unless its spot is gone. */
-export const placeOf = (id: string) =>
-  useServer.getState().solids?.notes?.find((note) => note.id === id)?.at;
+export function placeOf(id: string) {
+  const { placed } = get();
+  if (placed?.id === id) return placed.at;
+  return useServer.getState().solids?.notes?.find((note) => note.id === id)?.at;
+}
 
 export function type(text: string) {
   const { draft } = get();
@@ -112,7 +115,7 @@ export function cancelNote() {
 export function finishNote() {
   const { draft } = get();
   if (!draft) return;
-  const { id, before, spot } = draft;
+  const { id, before, spot, at } = draft;
   const text = draft.text.trim();
   const problem = whyNotFinish(draft);
   if (problem || !spot) {
@@ -125,10 +128,11 @@ export function finishNote() {
       ...(text !== before?.text && { text }),
       ...(!isSameData(spot, before?.spot) && { spot }),
     });
-    set({ selected: id });
+    set({ selected: id, ...(at && { placed: { id, at } }) });
     return;
   }
-  set({ selected: files.addNote(text, spot) });
+  const added = files.addNote(text, spot);
+  set({ selected: added, placed: added && at ? { id: added, at } : undefined });
   showNotes();
 }
 
@@ -183,18 +187,19 @@ useServer.subscribe((now, before) => {
   // Another file can have a note with the same id.
   if (now.name !== before.name && now.file !== before.file) {
     cancelNote();
-    set({ selected: undefined, clicked: undefined });
+    set({ selected: undefined, clicked: undefined, placed: undefined });
     return;
   }
   if (now.newIds && now.newIds !== before.newIds) {
     const ids = now.newIds;
-    const { draft, selected } = get();
+    const { draft, selected, placed } = get();
     const old = draft?.documentId ?? oldDocumentId(ids, files.useFile.getState().currentId);
     const home = before.file?.documents.find(({ id }) => id === old);
     const noteId = (id: string | undefined) => id && newIdOf(ids, "documents", old, "notes", id);
     const change = <Data>(data: Data) => (home ? withNewIds(data, home, ids) : data);
     set({
       selected: noteId(selected),
+      placed: placed && { ...placed, id: noteId(placed.id) ?? placed.id },
       ...(draft && {
         draft: {
           ...draft,
@@ -207,6 +212,7 @@ useServer.subscribe((now, before) => {
     });
   }
   followed = now.newIds;
+  if (now.solids !== before.solids) set({ placed: undefined });
   const { draft } = get();
   // What it was picked on may be somewhere else now, or gone.
   if (draft?.spot && now.solids !== before.solids && now.solids) {

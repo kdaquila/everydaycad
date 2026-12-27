@@ -1,4 +1,5 @@
 import { cn } from "cn";
+import { useEffect, useRef } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -35,19 +36,24 @@ function Row({ note, number, problem }: Numbered & { problem?: string }) {
   const document = useCurrentDocument();
   const isSelected = useNotes((state) => state.selected === note.id);
   const { id, text, done, by, spot } = note;
+  const row = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (isSelected) row.current?.scrollIntoView({ block: "nearest" });
+  }, [isSelected]);
   const where = describe({ kind: spot.kind, part: spot.part, name: spot.on }, document);
   return (
     <li
+      ref={row}
       className={cn(
-        "flex rounded-control hover:bg-raised",
+        "rounded-control hover:bg-raised",
         isSelected && "bg-selected-row hover:bg-selected-row",
       )}
     >
-      <div className="min-w-0 flex-1">
+      <div className="flex">
         <button
           type="button"
           aria-current={isSelected}
-          className="flex w-full gap-2.5 rounded-control px-2 py-1.5 text-left"
+          className="flex min-w-0 flex-1 gap-2.5 rounded-control px-2 py-1.5 text-left"
           onClick={() => selectNote(id)}
           onDoubleClick={() => editNote(id)}
         >
@@ -60,38 +66,40 @@ function Row({ note, number, problem }: Numbered & { problem?: string }) {
               {where}
               {by && `, from ${by}`}
             </span>
-            {problem && <span className="block text-small text-error-text">{problem}</span>}
           </span>
         </button>
-        {problem && (
+        <Tip name={done ? "Open again" : "Done"} side="bottom">
+          <Button
+            size="icon"
+            aria-label={`${done ? "Open again" : "Done"}: ${text}`}
+            onClick={() => changeNote(id, { done: !done })}
+          >
+            <Icon name={done ? "undo" : "check"} />
+          </Button>
+        </Tip>
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Button size="icon" aria-label={`Options for ${text}`} />}>
+            <Icon name="more" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <MenuAction icon="rename" name="Change or move" onClick={() => editNote(id)} />
+            <MenuAction icon="delete" name="Delete" onClick={() => removeNote(id)} />
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+      {problem && (
+        <div className="pr-2 pb-1 pl-9.5 text-small">
+          <p className="text-error-text">{problem}</p>
           <Button
             variant="link"
-            className="mb-1 ml-7"
+            className="-ml-2.5"
             aria-label={`Pin again: ${text}`}
             onClick={() => editNote(id)}
           >
             Pin again
           </Button>
-        )}
-      </div>
-      <Tip name={done ? "Open again" : "Done"} side="bottom">
-        <Button
-          size="icon"
-          aria-label={`${done ? "Open again" : "Done"}: ${text}`}
-          onClick={() => changeNote(id, { done: !done })}
-        >
-          <Icon name={done ? "undo" : "check"} />
-        </Button>
-      </Tip>
-      <DropdownMenu>
-        <DropdownMenuTrigger render={<Button size="icon" aria-label={`Options for ${text}`} />}>
-          <Icon name="more" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent>
-          <MenuAction icon="rename" name="Change or move" onClick={() => editNote(id)} />
-          <MenuAction icon="delete" name="Delete" onClick={() => removeNote(id)} />
-        </DropdownMenuContent>
-      </DropdownMenu>
+        </div>
+      )}
     </li>
   );
 }

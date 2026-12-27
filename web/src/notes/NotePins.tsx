@@ -1,10 +1,9 @@
 import { cn } from "cn";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Vector3 } from "three";
 
-import { useShownParts } from "@/model/open";
-import type { Place } from "@/server/messages";
-import type { Solid } from "@/server/shapes";
+import { type ShownPart, useShownParts } from "@/model/open";
+import type { NotePlace, Place } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
 import { lensOf } from "@/view/lens";
@@ -15,20 +14,46 @@ import { editNote, selectNote } from "./mode";
 import { type Numbered, useNumbered } from "./open";
 import { useNotes } from "./state";
 
-/** Where a place is in the view, in pixels, and whether something is in front of it. */
-function pixelOf(at: Place, lens: Lens, solids: Solid[]) {
-  const place = new Vector3(...at);
-  const { x, y, z } = place.clone().project(lens.camera);
+/** Where a place is in the view, in pixels. */
+function pixelOf(at: Place, { camera, width, height }: Lens) {
+  const { x, y, z } = new Vector3(...at).project(camera);
   if (z > 1) return undefined; // Behind the camera.
-  return {
-    left: ((x + 1) / 2) * lens.width,
-    top: ((1 - y) / 2) * lens.height,
-    isHidden: !canSee(solids, lens, place),
-  };
+  return { left: ((x + 1) / 2) * width, top: ((1 - y) / 2) * height };
+}
+
+const STILL = 100; // milliseconds without the view moving
+
+/**
+ * The notes with a part in front of them. On a part with many faces that takes too long to work out
+ * for every picture while the view turns, so it waits until that is over.
+ */
+function useHidden(element: HTMLElement, shown: ShownPart[], places: NotePlace[] | undefined) {
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const look = () => {
+      const solids = shown.map(({ solid }) => solid);
+      const lens = lensOf(element);
+      const behind = places?.filter(({ at }) => !canSee(solids, lens, new Vector3(...at))) ?? [];
+      setHidden(new Set(behind.map(({ id }) => id)));
+    };
+    const wait = () => {
+      clearTimeout(timer);
+      timer = setTimeout(look, STILL);
+    };
+    wait();
+    const stop = useView.subscribe(wait);
+    return () => {
+      stop();
+      clearTimeout(timer);
+    };
+  }, [element, shown, places]);
+  return hidden;
 }
 
 interface PinProps {
-  pixel: { left: number; top: number; isHidden: boolean };
+  pixel: { left: number; top: number };
+  isHidden: boolean;
   label: string;
   text?: string;
   /** The one that is selected, or being written. */
@@ -48,12 +73,12 @@ const Words = ({ text }: { text: string }) => (
   </span>
 );
 
-function Pin({ id, pixel, label, text = "", isOn }: PinProps & { id: string }) {
+function Pin({ id, pixel, isHidden, label, text = "", isOn }: PinProps & { id: string }) {
   const [isAimed, setAimed] = useState(false);
   const isOpen = isOn || isAimed;
   return (
     <div
-      className={cn("absolute", isOpen && "z-10", pixel.isHidden && !isOpen && "opacity-45")}
+      className={cn("absolute", isOpen && "z-10", isHidden && !isOpen && "opacity-45")}
       style={{ left: pixel.left, top: pixel.top }}
     >
       <button
@@ -78,15 +103,16 @@ function Pin({ id, pixel, label, text = "", isOn }: PinProps & { id: string }) {
 function Pins({ element, notes }: { element: HTMLElement; notes: Numbered[] }) {
   // The view moving is what moves them.
   useView();
-  const solids = useShownParts().map(({ solid }) => solid);
-  const places = new Map(
-    useServer((state) => state.solids?.notes)?.map(({ id, at }) => [id, at] as const),
-  );
+  const found = useServer((state) => state.solids?.notes);
+  const hidden = useHidden(element, useShownParts(), found);
+  const places = new Map(found?.map(({ id, at }) => [id, at] as const));
   const draft = useNotes((state) => state.draft);
   const selected = useNotes((state) => state.selected);
+  const placed = useNotes((state) => state.placed);
+  if (placed) places.set(placed.id, placed.at);
   const lens = lensOf(element);
   const at = draft?.at ?? (draft?.spot && draft.id ? places.get(draft.id) : undefined);
-  const spot = at && pixelOf(at, lens, solids);
+  const spot = at && pixelOf(at, lens);
   return (
     <>
       {notes.map(({ note, number }) => {
@@ -94,10 +120,13 @@ function Pins({ element, notes }: { element: HTMLElement; notes: Numbered[] }) {
         const isOn = selected === note.id;
         // Pins would only be in the way of picking a spot, and one that is done has had its use.
         if (!place || draft || (note.done && !isOn)) return null;
-        const pixel = pixelOf(place, lens, solids);
+        const pixel = pixelOf(place, lens);
         if (!pixel) return null;
         const label = number ? String(number) : "✓";
-        return <Pin key={note.id} {...{ id: note.id, pixel, label, text: note.text, isOn }} />;
+        const isHidden = hidden.has(note.id);
+        return (
+          <Pin key={note.id} {...{ id: note.id, pixel, isHidden, label, text: note.text, isOn }} />
+        );
       })}
       {spot && (
         <div className="absolute" style={{ left: spot.left, top: spot.top }} aria-hidden="true">
@@ -113,6 +142,15 @@ function Pins({ element, notes }: { element: HTMLElement; notes: Numbered[] }) {
 export function NotePins() {
   const notes = useNumbered();
   const [element, setElement] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    // The wheel zooms the view, also when the mouse is on a pin.
+    const passOn = (event: WheelEvent) => {
+      event.preventDefault();
+      element?.previousElementSibling?.dispatchEvent(new WheelEvent(event.type, event));
+    };
+    element?.addEventListener("wheel", passOn, { passive: false });
+    return () => element?.removeEventListener("wheel", passOn);
+  }, [element]);
   const isSketching = useSketch((state) => state.open !== undefined);
   const isNoting = useNotes((state) => state.draft !== undefined);
   return (

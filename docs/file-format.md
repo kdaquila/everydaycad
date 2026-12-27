@@ -68,7 +68,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - It is a third as long as the distance to the curve's other end.
   - Between two curves, the one towards the next point goes along the direction to that point minus the direction to the previous one, each with length 1. The other one goes the opposite way. Beside a straight line or an arc, it carries on in line with that.
   - If the point isn't shared by exactly two lines, it has no length. Construction lines and other lines don't count for each other.
-- **Notes** can go on variables, parts, dimensions, steps and joints, in `note`.
+- **A `note`** can go on variables, parts, dimensions, steps and joints.
 - **An extrude can go both ways** from its sketch. `distance` is how far it goes forward, and `back` how far the other way: `{ "kind": "distance", "distance": 5, "back": 5 }`.
 - **Shapes never join because they touch or line up**, only when a step adds one to a part. Flush faces then become one. With `"keep_lines": true` on that step, they stay apart, with a line where the new shape meets the part. Where the two overlap, the face counts as the part's. A line lasts while it keeps two faces apart: a later step without `keep_lines` that lies flush with both sides, past the line's end, makes them one.
 - **Dimensions** are never negative. A horizontal or vertical one keeps its two points on the sides where they are drawn.
@@ -78,6 +78,12 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - It is measured from `on`: XY, XZ, YZ, a flat face, another plane, a straight line of a sketch (`row/l1`), or a straight edge. An edge also needs `face`, which says which of its two faces the leans are measured from.
   - Each lean is the angle seen from the side, so the plane faces along (tan `toward_x`, tan `toward_y`, 1) in the x, y and facing direction of what it is measured from. The rest is under `LeanPlace` in the schema.
   - Files without planes stay as they were. A version from before planes can't open a file that has one.
+- **Notes pinned to a spot** are in a document's `notes`, which is left out when there are none. They build nothing.
+  - `{ "id": "rounder-here", "text": "Rounder here", "by": "Claude", "spot": { ... } }`. Without `by`, the person in the app wrote it. `"done": true` means it has been dealt with. It stays until someone deletes it.
+  - `spot` says which `part`, which `kind` (`face`, `edge` or `corner`), and what it is `on`, by its name: `{ "part": "base", "kind": "face", "on": "base/top", "measured_from": "base/top & base-hole/o1", "offset": [-4, 0] }`.
+  - `offset` is how far the exact spot is from `measured_from`: the corner, or the center of the full circle, that was nearest when it was pinned. So a note beside a hole stays beside that hole when the part gets longer. On a flat face it is x and y, the way a sketch on that face has them. On a round face it is x, y and z, and on an edge how far along. Without those two, the note is about all of the face or edge.
+  - If one of its names no longer fits exactly one thing, or the face doesn't reach that far any more, the note has lost its spot. That is a problem until it is pinned again or done. It is never moved to a guess.
+  - A version from before notes can't open a file that has one. Files without any stay as they were.
 - **Areas**, when an extrude takes only some of a sketch, are named by the shapes around them.
 - **A copy can say what it came from**, in `based_on`: the name of the other file and the SHA-256 of its bytes. `based_on(path)` in `everydaycad.format` makes the entry. Older versions are never in the file itself. They are in [its history](shared-file.md).
 - **Two files can be compared and combined** without the app or the CAD libraries: `compare` in `everydaycad.changes`, and `merge` in `everydaycad.merge`.

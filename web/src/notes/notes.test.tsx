@@ -102,6 +102,7 @@ const pickFrom = async (text: string, action: string) => {
 };
 
 beforeEach(() => {
+  Element.prototype.scrollIntoView = () => {};
   useWindow.setState(startingWindow(1366));
   useView.setState({ pose: HOME, orthographic: false, facing: false, aspect: WIDTH / HEIGHT });
   useNotes.setState(useNotes.getInitialState(), true);
@@ -132,6 +133,10 @@ test("T puts a note right where a face was clicked, and Enter keeps it", async (
     spot: { ...note("").spot, offset: [expect.closeTo(-3, 2), expect.closeTo(4, 2)] },
   });
   expect(made).not.toHaveProperty("by");
+  // The engine hasn't built it yet, but it was clicked right there.
+  expect(pin(/^Note 1: rounder here/)).not.toBeNull();
+  act(() => build());
+  expect(pin(/^Note 1/)).toBeNull();
   expect(useWindow.getState().open.notes).toBe(true);
   expect(listed()).toHaveLength(1);
   act(() => void undo());
@@ -239,6 +244,15 @@ test("a note that lost its spot says so, has no pin, and can be pinned again", a
   expect(notesNow()?.[1]?.spot.offset?.[0]).toBeCloseTo(-2, 1);
 });
 
+test("a pin behind the part is faint once the view is still", async () => {
+  open([note("a")]);
+  const look = () => pin(/About a/)!.parentElement!.className;
+  await act(() => new Promise((done) => setTimeout(done, 150)));
+  expect(look()).not.toContain("opacity");
+  act(() => build([{ id: "a", at: [5, 5, 0] }]));
+  await vi.waitFor(() => expect(look()).toContain("opacity"));
+});
+
 test("clicking a pin shows what it says and lights up the face, and Esc lets go", async () => {
   open([note("a")]);
   const found = pin(/^Note 1: About a/)!;
@@ -248,6 +262,9 @@ test("clicking a pin shows what it says and lights up the face, and Esc lets go"
   expect(useSelection.getState().selected).toEqual([
     { kind: "face", part: "plate", name: "plate/top" },
   ]);
+  const { distance } = useView.getState().pose;
+  fireEvent.wheel(found, { deltaY: -100, clientX: 400, clientY: 300 });
+  expect(useView.getState().pose.distance).toBeLessThan(distance);
   await user.keyboard("{Escape}");
   expect(useNotes.getState().selected).toBeUndefined();
 });

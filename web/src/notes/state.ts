@@ -24,6 +24,8 @@ interface NotesState {
   draft?: Draft;
   /** The note that is lit up in the list and in the view. */
   selected?: string;
+  /** Where a note was just put, until the engine has found it there too. */
+  placed?: { id: string; at: Place };
   /** The last thing that was clicked, as long as its part stays the same. */
   clicked?: { spotted: Spotted; solid: Solid };
 }

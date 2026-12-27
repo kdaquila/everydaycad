@@ -362,6 +362,8 @@ class Model:
 
         try:
             text = format.to_text(self.file)
+            if self.notes:  # They build nothing, so what is built can stay.
+                text = format.to_text(_without_notes(self.file))
         except FormatError as error:
             return Rebuild(problems=list(error.problems))
         if self._built is None or self._built[0] != text:
@@ -1105,6 +1107,11 @@ class Note:
         spot = self.data.spot
         state = ", done" if self.done else ""
         return f'Note("{self.text}" on {spot.on} of part {spot.part}{state})'
+
+
+def _without_notes(file: ft.EcadFile) -> ft.EcadFile:
+    documents = [it.model_copy(update={"notes": None}) for it in file.documents]
+    return file.model_copy(update={"documents": documents})
 
 
 def _note_text(text: str) -> str:

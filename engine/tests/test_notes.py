@@ -306,3 +306,13 @@ def test_what_a_hand_written_note_gets_wrong():
     file.documents[0].notes = [note, note]
     [problem] = format.check(file)
     assert problem.message.startswith("More than one note has this id.")
+
+
+def test_a_note_needs_no_rebuild(model: Model, base: Part):
+    solid = base.solid
+    note = base.add_note("rounder here", "base/top", (46, 20, 4))
+    note.text = "flatter"
+    assert base.solid is solid
+    assert near(note.at, 46, 20, 4)
+    model.set_variable("length", 90)
+    assert base.solid is not solid
