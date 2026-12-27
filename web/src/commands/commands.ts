@@ -11,7 +11,7 @@ import {
   whyNotStart,
 } from "@/sketch/mode";
 import { useSketch } from "@/sketch/state";
-import { drawingTools } from "@/sketch/tools";
+import { drawingTools, toolCalled } from "@/sketch/tools";
 import {
   canRedo,
   canUndo,
@@ -84,6 +84,25 @@ const drawing = <const Id extends string>(
   isOn: () => useSketch.getState().tool === command.id,
   run: () => startTool(command.id),
 });
+
+/** The tool that deletes things in the open sketch. */
+function remover() {
+  const { open, tool } = useSketch.getState();
+  return open && toolCalled(tool)?.remove;
+}
+
+/** So far only for what a drawing tool can delete in the open sketch. */
+const deleting = <const Id extends string>(
+  command: Omit<Command, "id" | "menu" | "run" | "whyNot"> & { id: Id },
+  closeGap: boolean,
+): Command & { id: Id } => {
+  return {
+    ...command,
+    menu: "Edit",
+    whyNot: () => (remover() ? undefined : "Delete isn't built yet."),
+    run: () => remover()?.(closeGap),
+  };
+};
 
 const currentId = () => currentDocument()?.id ?? "";
 const STEP = Math.PI / 12;
@@ -178,7 +197,11 @@ const list = [
     whyNot: () => (canRedo() ? undefined : "There's nothing to redo."),
     run: redo,
   },
-  later({ id: "delete", name: "Delete", menu: "Edit", icon: "delete", keys: ["Delete"] }),
+  deleting({ id: "delete", name: "Delete", icon: "delete", keys: ["Delete"] }, false),
+  deleting(
+    { id: "dissolve", name: "Delete and close the gap", icon: "delete", keys: ["Shift+Delete"] },
+    true,
+  ),
   {
     id: "search",
     name: "Search actions",

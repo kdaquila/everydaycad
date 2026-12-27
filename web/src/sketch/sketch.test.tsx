@@ -9,7 +9,16 @@ import { solidForTest } from "@/model/solidForTest";
 import type { SketchShape } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { newFile } from "@/state/edits";
-import { canRedo, canUndo, changeSketch, currentDocument, openFile, undo } from "@/state/file";
+import {
+  addVariable,
+  canRedo,
+  canUndo,
+  changeSketch,
+  changeVariable,
+  currentDocument,
+  openFile,
+  undo,
+} from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
 import { lensOf } from "@/view/lens";
@@ -349,4 +358,96 @@ test("a drawing tool gets the mouse, and Esc and Enter stop it before they leave
   expect(useSketch.getState().tool).toBeUndefined();
   expect(isOpen()).toBe(true);
   expect(sketch()?.shapes).toHaveLength(1);
+});
+
+test("opening another file with a sketch of the same id leaves the first one alone", async () => {
+  await user.keyboard("s{Enter}");
+  expect(sketch()?.id).toBe("sketch-1");
+  const file = openFile()!;
+  const documents = [{ ...file.documents[0]!, steps: [drawing("sketch-1")] }];
+
+  act(() => useServer.setState({ name: "other.ecad.json", file: { ...file, documents } }));
+
+  expect(isOpen()).toBe(false);
+  expect(sketch()).toEqual(drawing("sketch-1"));
+});
+
+test("✗ goes back to formulas with the new name of a variable", async () => {
+  const sized: Sketch = {
+    ...drawing("old"),
+    dimensions: [{ id: "d", kind: "distance", items: ["l"], value: "w" }],
+  };
+  act(() => {
+    openCube([sized]);
+    addVariable({ name: "w", value: 3 });
+  });
+  await user.dblClick(screen.getByText("old"));
+  act(() => changeVariable(openFile()!.variables[0]!, { name: "width" }));
+  act(() => changeSketch("old", (now) => ({ ...now, dimensions: [] })));
+
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+  expect(sketch()?.dimensions).toMatchObject([{ id: "d", value: "width" }]);
+});
+
+test("an open sketch doesn't keep the page busy", async () => {
+  await user.keyboard("s{Enter}");
+  await nextFrame();
+  let count = 0;
+  const stop = useSketch.subscribe(() => {
+    count++;
+  });
+  for (let frame = 0; frame < 5; frame++) await nextFrame();
+  stop();
+  expect(count).toBe(0);
+});
+
+test("Enter in a field of a tool stays in the sketch, and the shortcuts go on working", async () => {
+  drawingTools.set("pen", { id: "pen", Options: () => <input aria-label="Sides" /> });
+  await user.keyboard("p{Enter}");
+  expect(document.activeElement).not.toBe(screen.getByLabelText("Sides"));
+
+  await user.type(screen.getByLabelText("Sides"), "6{Enter}");
+  expect(isOpen()).toBe(true);
+  expect(document.activeElement).toBe(document.body);
+  await user.click(screen.getByRole("button", { name: "OK" }));
+  expect(isOpen()).toBe(false);
+});
+
+test("a tool hears about the end of a press, a new tool and Delete", async () => {
+  const heard: string[] = [];
+  const note = (what: string) => () => void heard.push(what);
+  drawingTools.set("pen", {
+    id: "pen",
+    press: note("press"),
+    release: note("release"),
+    stop: () => heard.push("stop") > 0,
+    leave: note("leave"),
+    remove: (closeGap) => void heard.push(closeGap ? "dissolve" : "delete"),
+  });
+  await user.keyboard("s{Enter}p");
+  heard.length = 0;
+
+  fireEvent.pointerDown(view(), { ...over([5, 5]), button: 0, buttons: 1 });
+  // The button was let go outside the view.
+  await move([9, 9]);
+  expect(heard).toEqual(["press", "release"]);
+
+  heard.length = 0;
+  await user.keyboard("{Delete}{Shift>}{Delete}{/Shift}p");
+  expect(heard).toEqual(["delete", "dissolve", "stop", "leave"]);
+});
+
+test("a double click on a plane doesn't draw", async () => {
+  const press = vi.fn<() => void>();
+  drawingTools.set("pen", { id: "pen", press });
+  await user.keyboard("p");
+  const ray = toPixel(ORIGIN_PLANES.XY!, [10, -10], lensOf(view()));
+  const mouse = { clientX: ray.x, clientY: ray.y };
+  fireEvent.click(view(), mouse);
+  expect(sketch()?.on).toBe("XY");
+
+  fireEvent.pointerDown(view(), { ...mouse, button: 0, buttons: 1 });
+
+  expect(press).not.toHaveBeenCalled();
 });

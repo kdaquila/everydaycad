@@ -299,6 +299,14 @@ export const addVariable = (file: EcadFile, variable: Variable): EcadFile => ({
   variables: [...file.variables, tidy(variable)],
 });
 
+/** Makes the formulas in part of a file use the new name of a variable. */
+export const renameInFormulas = <Data>(data: Data, old: string, name: string) =>
+  mapText(data, (text, field) =>
+    SIZES.has(field)
+      ? text.replace(FORMULA_PART, (part, used) => (used === old ? name : part))
+      : text,
+  );
+
 /** Changes one variable of this file. Formulas anywhere in the file follow a new name. */
 export function changeVariable(
   file: EcadFile,
@@ -315,12 +323,7 @@ export function changeVariable(
   // variable with the same name, which is a problem that renaming one of them solves.
   const stays = old === "pi" || variables.some(({ name }) => name === old);
   const renamed = { ...file, variables };
-  if (stays) return renamed;
-  return mapText(renamed, (text, field) =>
-    SIZES.has(field)
-      ? text.replace(FORMULA_PART, (part, used) => (used === old ? changed.name : part))
-      : text,
-  );
+  return stays ? renamed : renameInFormulas(renamed, old, changed.name);
 }
 
 export function removeVariable(file: EcadFile, variable: Variable): EcadFile {

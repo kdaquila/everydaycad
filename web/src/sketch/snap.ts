@@ -40,6 +40,8 @@ export interface Snapped {
 const tidy = (value: number) => Math.round(value * 1e6) / 1e6 + 0;
 const tidySpot = ([x, y]: Position): Position => [tidy(x), tidy(y)];
 
+const isAt = (a: Position, b: Position) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6;
+
 const middleOf = ([[ax, ay], [bx, by]]: [Position, Position]): Position => [
   (ax + bx) / 2,
   (ay + by) / 2,
@@ -49,7 +51,7 @@ const middleOf = ([[ax, ay], [bx, by]]: [Position, Position]): Position => [
 function pointsOn({ points, center }: Omit<SnapLine, "name">, endName?: string): SnapPoint[] {
   const [start, end] = [points[0], points.at(-1)];
   if (!start || !end) return [];
-  const isClosed = Math.hypot(start[0] - end[0], start[1] - end[1]) < 1e-6;
+  const isClosed = isAt(start, end);
   return [
     ...(endName && !isClosed ? [start, end].map((at) => ({ at, name: endName })) : []),
     ...(points.length === 2 ? [{ at: middleOf([start, end]), name: "Middle" }] : []),
@@ -130,7 +132,7 @@ export function snap(
   },
 ): Snapped {
   // Half squares, or fine enough to look free.
-  const unit = step.size / (isOn && step.shows ? 2 : 20);
+  const unit = step.size / (isOn && step.shows ? 2 : 100);
   const round = (value: number) => Math.round(value / unit) * unit;
   if (isOn) {
     const mouse = toPixel(at);
@@ -154,7 +156,12 @@ export function snap(
       if (off < Math.min(LINE_REACH, nearest?.off ?? Infinity))
         nearest = { off, at: spot, name: line.name };
     }
-    if (nearest) return { at: tidySpot(nearest.at), name: nearest.name };
+    if (nearest) {
+      const { at: spot, name } = nearest;
+      // The grid can move it along the line onto a point, such as its end.
+      const point = targets.points.find((each) => isAt(each.at, spot));
+      return { name, ...point, at: tidySpot(spot) };
+    }
   }
   return { at: tidySpot([round(at[0]), round(at[1])]) };
 }

@@ -42,6 +42,8 @@ interface SketchState {
   tool?: string;
   isSnapping: boolean;
   mark?: Mark;
+  /** The 3D view on the page. */
+  element?: HTMLElement;
 }
 
 export const useSketch = create<SketchState>(() => ({ isPicking: false, isSnapping: true }));

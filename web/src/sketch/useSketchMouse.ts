@@ -16,8 +16,22 @@ import { snap, targetsOf } from "./snap";
 import { openSketch, useSketch } from "./state";
 import { type DrawingTool, type Spot, toolCalled } from "./tools";
 
+/** A second click this soon, in milliseconds, belongs to the one that started the sketch. */
+const DOUBLE_CLICK = 500;
+
 /** The tool that has the press under way. */
 let holder: DrawingTool | undefined;
+/** Where that press got to. */
+let lastSpot: Spot | undefined;
+
+/** Ends the press. The tool hears of it even if the mouse is outside, unless it was put away. */
+function letGo(spot = lastSpot) {
+  const tool = holder;
+  holder = undefined;
+  lastSpot = undefined;
+  const { open, tool: id } = useSketch.getState();
+  if (tool && spot && open && toolCalled(id) === tool) tool.release?.(spot);
+}
 
 /** Whether the drag under way draws, instead of turning the view. */
 export const isPressTaken = () => holder !== undefined;
@@ -76,7 +90,8 @@ function spotAt(element: HTMLElement, event: Mouse): Spot | undefined {
 function show(element: HTMLElement, spot: Spot | undefined) {
   const { open } = useSketch.getState();
   if (!open || !spot) {
-    useSketch.setState({ mark: undefined });
+    // Saying it again would ask for another look, and so on forever.
+    if (useSketch.getState().mark) useSketch.setState({ mark: undefined });
     return;
   }
   const { at, name } = spot;
@@ -94,6 +109,8 @@ export function useSketchMouse(ref: RefObject<HTMLElement | null>) {
     let pressed: { x: number; y: number } | undefined;
     let wasDragged = false;
     let frame = 0;
+    let startedAt = -Infinity;
+    useSketch.setState({ element });
 
     function look() {
       cancelAnimationFrame(frame);
@@ -112,8 +129,10 @@ export function useSketchMouse(ref: RefObject<HTMLElement | null>) {
         const spot = event && spotAt(element!, event);
         show(element!, spot);
         if (!spot) return;
-        if (holder) holder.drag?.(spot);
-        else if (!pressed) toolCalled(useSketch.getState().tool)?.move?.(spot);
+        if (holder) {
+          lastSpot = spot;
+          holder.drag?.(spot);
+        } else if (!pressed) toolCalled(useSketch.getState().tool)?.move?.(spot);
       });
     }
 
@@ -123,8 +142,9 @@ export function useSketchMouse(ref: RefObject<HTMLElement | null>) {
 
     const onMove = (event: PointerEvent) => {
       if (event.buttons === 0) {
+        // It was let go outside.
         pressed = undefined;
-        holder = undefined;
+        letGo();
       }
       if (pressed && Math.hypot(event.x - pressed.x, event.y - pressed.y) >= SLIP)
         wasDragged = true;
@@ -134,20 +154,20 @@ export function useSketchMouse(ref: RefObject<HTMLElement | null>) {
     const onDown = (event: PointerEvent) => {
       pressed = { x: event.x, y: event.y };
       wasDragged = false;
-      holder = undefined;
+      letGo();
       mouse = event;
-      if (event.button !== 0) return;
+      if (event.button !== 0 || event.timeStamp - startedAt < DOUBLE_CLICK) return;
       const tool = toolCalled(useSketch.getState().tool);
       const spot = current(event);
-      if (tool?.press && spot && tool.press(spot) !== false) holder = tool;
+      if (tool?.press && spot && tool.press(spot) !== false) {
+        holder = tool;
+        lastSpot = spot;
+      }
       look();
     };
     const onUp = (event: PointerEvent) => {
-      const spot = holder && current(event);
-      const tool = holder;
-      holder = undefined;
       pressed = undefined;
-      if (spot) tool?.release?.(spot);
+      letGo(holder && current(event));
       look();
     };
     const onLeave = () => {
@@ -157,10 +177,13 @@ export function useSketchMouse(ref: RefObject<HTMLElement | null>) {
       look();
     };
     const onClick = (event: MouseEvent) => {
-      if (useSketch.getState().isPicking && !wasDragged) choose(element, event);
+      if (!useSketch.getState().isPicking || wasDragged) return;
+      choose(element, event);
+      if (useSketch.getState().open) startedAt = event.timeStamp;
     };
-    const onDoubleClick = () => {
-      if (!wasDragged) toolCalled(useSketch.getState().tool)?.stop?.();
+    const onDoubleClick = (event: MouseEvent) => {
+      if (!wasDragged && event.timeStamp - startedAt >= DOUBLE_CLICK)
+        toolCalled(useSketch.getState().tool)?.stop?.();
     };
     const onMenu = (event: MouseEvent) => {
       const spot = wasDragged ? undefined : current(event);
@@ -194,6 +217,7 @@ export function useSketchMouse(ref: RefObject<HTMLElement | null>) {
     });
     return () => {
       listeners.abort();
+      useSketch.setState({ element: undefined });
       stopView();
       stopSketch();
       cancelAnimationFrame(frame);

@@ -44,10 +44,11 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 **A drawing tool** is a file of its own in `web/src/sketch/tools/` (make the folder if it isn't there), so two people can each build one without touching the same files:
 
 1. Export a list called `tools`, of the type `DrawingTool` in `sketch/tools.ts`. The comments there say what each part of it is for.
-2. Give the tool the id of its command. It is found by itself, and the button, menu line and shortcut start working. Pen, Rectangle, Circle, Arc, Polygon, Slot and Point already have a command. The id `select` is for what the mouse does when no tool is in use.
+2. Give the tool the id of its command. It is found by itself, and the button, menu line and shortcut start working. Pen, Rectangle, Circle, Arc, Polygon, Slot and Point already have a command. The id `select` is for what the mouse does when no tool is in use. There can be only one of each, so agree on who makes `select`.
 3. Use `spot.at` for where a point lands, as it is already snapped. If `spot.id` is there, use that point instead of adding one.
-4. When something is finished, put all of it in the file with one `changeSketch(id, (sketch, file) => ...)`. `newItemId` in `state/edits.ts` makes the ids. Keep what is half drawn to yourself, and draw it in `Preview` with the color `moving`.
-5. Put tests beside it. `sketch/sketch.test.tsx` shows how to press and move the mouse over a sketch.
+4. When something is finished, put all of it in the file with one `changeSketch(id, (sketch, file) => ...)`. `newItemId` in `state/edits.ts` makes the ids, one at a time: put a point in the sketch before asking for the next id. A click of the Pen is something finished, so it is saved and can be undone by itself. Only what still follows the mouse stays with the tool, drawn in `Preview` with the color `moving`.
+5. `remove` gets Delete and Shift+Delete, and `usePixel` says where to put a control that goes beside a point.
+6. Put tests beside it. `sketch/sketch.test.tsx` shows how to press and move the mouse over a sketch.
 
 ## Tool panels
 

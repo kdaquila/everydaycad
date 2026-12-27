@@ -28,7 +28,7 @@ export interface DrawingTool {
   Hint?: ComponentType;
   /** Drawn in the 3D view, in the sketch's x and y. */
   Preview?: ComponentType;
-  /** Ordinary controls over the view, such as a dropdown beside a point. */
+  /** Ordinary controls over the view, such as a dropdown beside a point. `usePixel` says where. */
   Controls?: ComponentType;
   /** Rows in the sketch's panel, such as the number of sides. */
   Options?: ComponentType;
@@ -37,18 +37,20 @@ export interface DrawingTool {
   press?: (spot: Spot) => boolean | void;
   /** The mouse moved while that press is held. */
   drag?: (spot: Spot) => void;
-  /** That press ended. */
+  /** That press ended. If that was outside the view, this gets the last place it was seen. */
   release?: (spot: Spot) => void;
   /** The mouse moved with nothing held. */
   move?: (spot: Spot) => void;
   /** A right click. Dragging with the right button slides the view. */
   menu?: (spot: Spot) => void;
   /**
-   * Enter, Esc or a double click. Stop what is being drawn, keep all of it, and say whether there was
+   * Enter, Esc, a double click, or another tool was picked. Stop what is being drawn, keep all of it, and say whether there was
    * anything to stop.
    */
   stop?: () => boolean;
-  /** Another tool was picked, or the sketch was left. Forget everything. */
+  /** Delete, or Shift+Delete to also close the gap. Without this, those don't do anything. */
+  remove?: (closeGap: boolean) => void;
+  /** Another tool was picked, or the sketch was left. This comes after `stop`. Forget everything. */
   leave?: () => void;
   /** The ids of points and shapes that shouldn't be snapped to, as they move with the mouse. */
   ignored?: () => string[];
@@ -60,10 +62,10 @@ const files = import.meta.glob<{ tools: DrawingTool[] }>(
 );
 
 /** The drawing tools that are built, by id. */
-export const drawingTools = new Map(
-  Object.values(files)
-    .flatMap(({ tools }) => tools)
-    .map((tool) => [tool.id, tool]),
-);
+export const drawingTools = new Map<string, DrawingTool>();
+for (const tool of Object.values(files).flatMap(({ tools }) => tools)) {
+  if (drawingTools.has(tool.id)) throw new Error(`Two drawing tools are called ${tool.id}.`);
+  drawingTools.set(tool.id, tool);
+}
 
 export const toolCalled = (id = "select") => drawingTools.get(id);

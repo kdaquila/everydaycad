@@ -60,10 +60,26 @@ test("on an edge it keeps to the grid, and on a round line to the radius", () =>
   expect(Math.hypot(at[0] - 52, at[1] - 8)).toBeCloseTo(5, 5);
 });
 
+test("when the grid pushes it to the end of a line, it is the point there", () => {
+  const level = {
+    ...sketch,
+    points: [
+      { id: "a", at: [0, 0] as Position },
+      { id: "b", at: [10.4, 0] as Position },
+    ],
+    shapes: sketch.shapes.slice(0, 1),
+  };
+  const on = targetsOf(level, { plane: ORIGIN_PLANES.XY!, outline: [] });
+  expect(land([8.9, 0.1], { on })).toEqual({ at: [10, 0], name: "On line" });
+  const short = level.points.with(1, { id: "b", at: [9.4, 0] });
+  const onShort = targetsOf({ ...level, points: short }, { plane: ORIGIN_PLANES.XY!, outline: [] });
+  expect(land([8, 0.1], { on: onShort })).toEqual({ at: [9.4, 0], name: "Point", id: "b" });
+});
+
 test("elsewhere it lands on half squares, or nearly anywhere without a grid or snapping", () => {
   expect(land([11.2, 13.4])).toEqual({ at: [10, 15] });
-  expect(land([11.2, 13.4], { shows: false })).toEqual({ at: [11, 13.5] });
-  expect(land([20.8, 20.6], { isOn: false })).toEqual({ at: [21, 20.5] });
+  expect(land([11.2, 13.4], { shows: false })).toEqual({ at: [11.2, 13.4] });
+  expect(land([20.8, 20.6], { isOn: false })).toEqual({ at: [20.8, 20.6] });
 });
 
 test("what is being drawn isn't something to land on", () => {

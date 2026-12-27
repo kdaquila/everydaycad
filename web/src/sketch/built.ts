@@ -21,6 +21,10 @@ export const useBuilt = create<Built>(() => ({ file: null, sketches: new Map() }
 function keepUp() {
   const { file, solids, saved, isBuilding } = useServer.getState();
   // Otherwise the solids are of an older version, where the same id can be another sketch.
+  if (!solids && useBuilt.getState().file) {
+    // Another file was opened, where the same id can be another sketch.
+    useBuilt.setState(useBuilt.getInitialState(), true);
+  }
   if (!solids || !saved || isBuilding) return;
   if (file === useBuilt.getState().file && solids === answer) return;
   answer = solids;

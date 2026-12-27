@@ -12,6 +12,13 @@ import { toolCalled } from "./tools";
 
 const row = "grid grid-cols-[78px_minmax(0,1fr)] items-center gap-2";
 
+/** Enter in a field only finishes that field, and gives the keyboard back to the view. */
+function onOk() {
+  const field = document.activeElement;
+  if (field instanceof HTMLInputElement) field.blur();
+  else finishSketch();
+}
+
 const aim = (aimed?: string) => useSketch.setState({ aimed });
 
 /** The planes as buttons, for the keyboard and for when something is in front of them. */
@@ -56,7 +63,7 @@ export function SketchPanel() {
   if (!sketch) return null;
   const { name, on, part = "" } = sketch;
   return (
-    <ToolPanel key={sketch.id} title={name} onOk={finishSketch} onCancel={cancelSketch}>
+    <ToolPanel key={sketch.id} title={name} onOk={onOk} onCancel={cancelSketch} keepsFocus>
       <div className={row}>
         <span className="text-muted">On</span>
         <span className="truncate">

@@ -5,7 +5,8 @@ import { isSame } from "@/isSame";
 import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model/selection";
 import type { Solid } from "@/server/shapes";
 import { useServer } from "@/server/store";
-import type { Position, Sketch } from "@/format";
+import type { Position, Sketch, Variable } from "@/format";
+import { renameInFormulas } from "@/state/edits";
 import * as files from "@/state/file";
 import { say, useWindow } from "@/state/window";
 import { lookFrom, type Pose } from "@/view/orbit";
@@ -207,6 +208,7 @@ export function startTool(id: string) {
     startSketch(id);
     return;
   }
+  stopTool();
   toolCalled(get().tool)?.leave?.();
   set({ tool: id });
 }
@@ -289,8 +291,29 @@ function follow() {
   if (get().open && !openSketch()) leave();
   if (get().isPicking && !files.currentDocument()) stopPicking();
 }
-useServer.subscribe(follow);
 files.useFile.subscribe(follow);
+
+/** What ✗ goes back to has to use the names that the variables have by now. */
+function followNames(was: Variable[], now: Variable[]) {
+  if (was === now || was.length !== now.length) return;
+  const names = new Set(now.map(({ name }) => name));
+  was.forEach(({ name: old }, index) => {
+    const { open } = get();
+    const { name } = now[index]!;
+    if (!open?.before || name === old || old === "pi" || names.has(old)) return;
+    set({ open: { ...open, before: renameInFormulas(open.before, old, name) } });
+  });
+}
+
+useServer.subscribe((now, was) => {
+  // Another file can have a sketch with the same id. Only the name changes when a copy is kept.
+  if (now.name !== was.name && now.file !== was.file) {
+    leave();
+    stopPicking();
+  }
+  followNames(was.file?.variables ?? [], now.file?.variables ?? []);
+  follow();
+});
 
 /** The engine says exactly where the sketch lies, and what its face looks like. */
 useBuilt.subscribe(() => {
