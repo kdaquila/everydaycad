@@ -16,7 +16,7 @@ def test_the_python_api_examples(
 ):
     page = (ROOT / "docs" / "python-api.md").read_text(encoding="utf-8")
     examples = re.findall(r"```python\n(.*?)```", page, re.DOTALL)
-    first, second, areas, holding, checking, planes, markers = examples
+    first, second, areas, holding, sizes, moving, checking, planes, markers = examples
     monkeypatch.chdir(tmp_path)
 
     def run(script: str) -> None:
@@ -39,6 +39,8 @@ def test_the_python_api_examples(
     run(planes)
     run(markers)
     run(holding)
+    run(sizes)
+    run(moving)
 
     file, _ = read("two-plates.ecad.json")
     assert file.variables[0].value == 90

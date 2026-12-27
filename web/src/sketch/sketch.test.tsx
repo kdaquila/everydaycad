@@ -577,7 +577,7 @@ test("✗ goes back to formulas with the new name of a variable", async () => {
     openCube([sized]);
     addVariable({ name: "w", value: 3 });
   });
-  await user.dblClick(screen.getByText("old"));
+  await user.dblClick(screen.getByRole("button", { name: "old" }));
   act(() => changeVariable(openFile()!.variables[0]!, { name: "width" }));
   act(() => changeSketch("old", (now) => ({ ...now, dimensions: [] })));
 

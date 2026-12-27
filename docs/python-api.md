@@ -130,6 +130,11 @@ The same as data: `both.files`, `both.started_from`, `both.ours`, `both.theirs`,
   - `ahead` is the handle of the curve that leaves the point, measured from the point, and `behind` the one of the curve that arrives. With the type `"symmetric"`, which is the default, `ahead` is enough.
   - The other types are `"smooth"` (in line, each with its own length), `"free"`, and `"automatic"`, which works the handles out by itself.
   - The id of a corner that is already there works as a point too, such as `leaf.points[0]`.
+- `trim("l1", at=(38, 0))` deletes the piece of a line, arc, circle or curve that is nearest to `at`, between the places where something crosses or touches it. It's what a second click and Delete do in the app.
+  - Each new end stays on what it was cut against, and nothing else moves. An end that was cut against a curve is left loose, as nothing can be held to a curve yet.
+  - What is left keeps its id, and a circle becomes an arc. A piece out of the middle leaves two, and the second one gets a new id. If solids are only built on that one, it keeps the id instead, unless a plane leans from the line.
+  - It gives back what is left in `shapes`, the new `ends`, the `constraints` that hold them, and `lost`: the constraints and dimensions that aren't true any more, such as the length. A plane that leans from the line counts from its start. If that goes, the plane moves to the new start with all that is on it, and is listed in `moved`. So is anything that goes by the middle of the line, such as a point or a UCS, as the middle is somewhere else now.
+  - Areas that extrudes take are followed. If one grew because its edge is gone, the step is a problem at `areas`, unless all that it is made of was taken before. In the rare case that a bigger area would have the same name, `trim` raises `SketchError` and changes nothing.
 - The first `extrude` makes the part. Later ones add to it, so a pin on a plate is a circle on `plate.top`, extruded. They have to touch the part.
 - `model.add_sketch(name, on="XY")` starts a sketch that isn't in a part yet, for someone to go on with in the app. `on` is "XY", "XZ", "YZ" or a face. To build something from it yourself, use `part.add_sketch` instead.
 - `extrude(sketch, 5, back=5)` goes both ways from the sketch, here 5 mm each way. `cut` takes `back` too.
@@ -229,10 +234,85 @@ sketch.remove_constraint(level)
 - `midpoint(point, line)`, `horizontal(...)` and `vertical(...)` for a line or two points, `tangent(a, b)`, `equal(a, b)`, `parallel(a, b)` and `perpendicular(a, b)`.
 - `symmetric(a, b, about)` mirrors two points, lines, circles or arcs across a line. `regular(lines, center=None)` keeps a closed shape's sides and corners equal, with the lines in order.
 - Edges from earlier steps work too, by their name in quotes: `sketch.coincident("p1", "base/l3 & base/top")`. If a straight edge crosses the sketch instead of lying along it, `coincident` uses the place where it goes through. A round edge has to lie flat in the sketch. Corners don't work yet.
-- Shapes from methods such as `rectangle` come with every size and place set, so take out a dimension first if a constraint should decide instead. A `path` has no dimensions yet.
+- Shapes from methods such as `rectangle` come with every size and place set, so take out a dimension first if a constraint should decide instead. A `path` has no dimensions until you add them.
 - One that would clash is refused, and so is one that says nothing new. The sketch then stays as it was.
 - Things move as little as possible to fit, and what you tie keeps its size if it can.
 - `sketch.constraints` has them all by id. After `remove_constraint(id)`, everything stays where it is.
+
+## Sizes
+
+`rectangle`, `circle` and the like bring their own sizes. For anything else, `dimension` adds one, and works out which kind it should be:
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Wedge")
+model.set_variable("length", 80)
+part = model.add_part("Wedge")
+sketch = part.add_sketch("Outline")
+wedge = sketch.path([(0, 0), (75, 5), (75, 40)], closed=True)
+bottom, right, slope = wedge.shapes
+sketch.coincident(wedge.points[0], "origin")
+sketch.horizontal(bottom)
+sketch.vertical(right)
+
+sketch.dimension(bottom, value="length")
+sketch.dimension(bottom, slope, value=30)  # Two lines that cross: an angle.
+solid = part.extrude(sketch, 10)
+
+hole = part.add_sketch("Hole", on=solid.top)
+pin = hole.circle(6, at=(60, 12))
+for id in list(hole.dimensions):  # Its place, to measure from the edges instead.
+    if id != pin.diameter_id:
+        hole.remove_dimension(id)
+hole.dimension(pin.circle_id, "wedge/l2 & wedge/top", value="length / 5")
+hole.dimension(pin.circle_id, "wedge/l1 & wedge/top", value=10)
+part.cut(hole)
+print(model.rebuild().problems)  # []
+```
+
+- **One thing:** the length of a line, the diameter of a circle, or the radius of an arc. **Two things:** the distance, or the angle between two lines that aren't parallel. Circles and arcs count from their centers, and `"origin"` is a point too.
+- Give a `kind` for another one: `horizontal`, `vertical`, `radius` or `diameter`. A `diameter` from something to a line is twice the distance, for parts that go around that line.
+- Without a `value` it holds the size that it has now.
+- Of the angles between two lines it takes the one inside their corner, or else the smaller one. `beside=True` takes the other.
+- Edges and faces of earlier parts work by their names. A face has to stand straight up from the sketch.
+- One that clashes is refused with a `SketchError`, and so is one that says nothing new. Then nothing changes.
+- `label=(x, y)` says where to draw it, from the middle of what it measures. Without it, the app finds a place.
+
+## Moving, turning and copying
+
+These do what the app does when you drag the middle of a shape, turn its round handle or drag it with Alt:
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Feet")
+sketch = model.add_part("Feet").add_sketch("Outline")
+foot = sketch.path([(0, 0), (40, 0), (40, 20), (0, 20)], closed=True)
+bottom, right, top, left = foot.shapes
+sketch.horizontal(bottom)
+sketch.perpendicular(bottom, right)
+sketch.parallel(bottom, top)
+sketch.perpendicular(bottom, left)
+
+sketch.move(foot, by=(10, 5))
+try:
+    sketch.turn(foot, 30)
+except ecad.SketchError as error:
+    print(error)
+    # This can't turn that far. It is held by c1 (horizontal). Nothing was changed.
+print(sketch.let_turn(foot))  # ['c1']
+sketch.turn(foot, 30)
+other = sketch.copy(foot, by=(60, 0))
+print(other.shapes)  # ['l5', 'l6', 'l7', 'l8']
+print(len(sketch.constraints))  # 6
+```
+
+- They take what a drawing method gave back, an id, or a list of either.
+- `move(things, by=(x, y))` and `turn(things, angle)` do exactly that much, or raise `SketchError` with what holds them, and then nothing has changed. What hangs together with them follows as little as possible. Sizes can be formulas.
+- `turn` goes counter-clockwise, in degrees, about the middle of the things. If they are tied down in one place, it goes about that place. `about=(x, y)` is another one.
+- `let_turn(things)` changes what keeps them from turning. Level and upright lines become parallel or square to one of their own lines, so the shape stays the same. A tie to something else is only taken out if they can't turn with it. It gives back the ids that are gone.
+- `copy(things, by=(x, y))` gives back the same as it was given, with the new ids. Constraints and dimensions inside the things come along, with new ids. Ties to anything else don't, not even to the origin, so the copy is loose. Names of lines stay with the original.
 
 ## What is loose in a sketch
 

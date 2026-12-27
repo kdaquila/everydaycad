@@ -1,0 +1,114 @@
+import type { Sketch } from "@/format";
+import { tryAdding } from "@/sketch/adding";
+import { spanOf } from "@/sketch/dimensions/geometry";
+import { canPickAgain, ruleIn, usePickAgain, withInstead } from "@/sketch/pickRule";
+import { ruleName } from "@/sketch/rules";
+import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
+import type { DrawingTool, Spot } from "@/sketch/tools";
+import { finder } from "@/sketch/where";
+import { useServer } from "@/server/store";
+import { say } from "@/state/window";
+import { currentDocument } from "@/state/file";
+import { workOut } from "@/state/workOut";
+
+import type { Kind } from "./constraints/pairing";
+import { Lit, pickUnder } from "./constraints/picking";
+import { clearEditing, hoverItem, onNewItemIds, selectItems } from "./editing/editing";
+
+/* Picking something else for a constraint or dimension that was tied to an edge or face that is gone. */
+
+const { getState: get, setState: set } = usePickAgain;
+const EVERY: Kind[] = ["point", "line", "round"];
+
+const under = (sketch: Sketch, spot: Spot) => {
+  const hit = pickUnder(sketch, spot, EVERY);
+  const rule = ruleIn(sketch, get().rule);
+  return hit && rule?.items.some((id) => id === hit.id) ? undefined : hit;
+};
+
+function onPress(spot: Spot) {
+  const sketch = openSketch();
+  const { rule: id } = get();
+  const hit = sketch && under(sketch, spot);
+  if (!sketch || !hit || id === undefined) return false;
+  void tieTo(sketch, id, hit.id);
+  return true;
+}
+
+async function tieTo(sketch: Sketch, id: string, name: string) {
+  const { value } = sketch.dimensions.find((each) => each.id === id) ?? {};
+  const size = typeof value === "string" ? await workOut(value) : value;
+  if (get().rule !== id) return;
+  const next = withInstead(sketch, id, name, size);
+  const dimension = next.dimensions.find((each) => each.id === id);
+  if (dimension && !spanOf(dimension, finder(next))) {
+    say("This size can't be measured to that. Pick something else.");
+    return;
+  }
+  const isDone = await tryAdding((now) => withInstead(now, id, name, size));
+  if (!isDone || get().rule !== id) return;
+  leaveTool();
+  selectItems([id]);
+}
+
+/** Goes back to having no tool. */
+function leaveTool() {
+  if (useSketch.getState().tool !== "pickAgain") return;
+  leave();
+  useSketch.setState({ tool: undefined });
+}
+
+function leave() {
+  set({ rule: undefined, hovered: undefined });
+  clearEditing();
+  const { element } = useSketch.getState();
+  if (element) element.style.cursor = "";
+}
+
+onNewItemIds((follow) => {
+  const { rule } = get();
+  if (rule !== undefined) set({ rule: follow(rule) });
+});
+/** Undo and others can take it away, or bring back what was gone. */
+useServer.subscribe((now, before) => {
+  const { rule: id } = get();
+  if (id === undefined || (now.file === before.file && now.solids === before.solids)) return;
+  const sketch = openSketch();
+  const rule = ruleIn(sketch, id);
+  if (!sketch || !rule || !canPickAgain(sketch, rule)) leaveTool();
+});
+
+function Hint() {
+  const sketch = useOpenSketch();
+  const rule = ruleIn(
+    sketch,
+    usePickAgain((state) => state.rule),
+  );
+  if (!sketch || !rule) return null;
+  return `Click what ${ruleName(sketch, rule, currentDocument())} should go to now. Esc stops.`;
+}
+
+function Preview() {
+  const hovered = usePickAgain((state) => state.hovered);
+  return <Lit picks={[]} hovered={hovered} />;
+}
+
+export const tools: DrawingTool[] = [
+  {
+    id: "pickAgain",
+    isPicking: true,
+    Hint,
+    Preview,
+    press: onPress,
+    move(spot) {
+      const sketch = openSketch();
+      const hovered = sketch && under(sketch, spot);
+      if (get().hovered?.id !== hovered?.id) set({ hovered });
+      hoverItem(hovered?.id);
+      const { element } = useSketch.getState();
+      if (element) element.style.cursor = hovered ? "pointer" : "";
+    },
+    doubleClick: () => {},
+    leave,
+  },
+];

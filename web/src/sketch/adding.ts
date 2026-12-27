@@ -1,5 +1,6 @@
 import type { EcadFile, Sketch } from "@/format";
 import { useServer } from "@/server/store";
+import { isSame } from "@/isSame";
 import { changeSketch, openFile } from "@/state/file";
 import { say } from "@/state/window";
 
@@ -9,7 +10,7 @@ import { aboutSketch, useSolving } from "./solving";
 import { openSketch } from "./state";
 import { itemsOf, tiedTo, writeDown } from "./tools/editing/reshape";
 
-/* Adding constraints and dimensions on purpose. The engine tries them first, so nothing breaks. */
+/* Adding and changing constraints and dimensions on purpose. The engine tries them first, so nothing breaks. */
 
 type Edit = (sketch: Sketch, file: EcadFile) => Sketch;
 
@@ -17,55 +18,94 @@ type Edit = (sketch: Sketch, file: EcadFile) => Sketch;
 const TRIES = 3;
 
 let line: Promise<unknown> = Promise.resolve();
+let waiting = 0;
+
+/** Whether something is still being tried, and so isn't in the sketch yet. */
+export const isAdding = () => waiting > 0;
+
+/** Does this once nothing is being tried any more, which is right away if nothing is. */
+export function afterAdding(then: () => void) {
+  if (waiting) void line.then(() => afterAdding(then));
+  else then();
+}
 
 /**
- * Adds constraints or dimensions to the open sketch, as one step to undo. If they clash with others,
- * those light up, and nothing changes. The same goes if they say nothing new, unless `keepRepeats`
- * is on. Gives back whether they were added. One at a time, in the order they were asked for.
+ * Does something that has to ask the engine first, after whatever else is still being tried. Undo
+ * and ✓ wait for it.
  */
-export function tryAdding(edit: Edit, { keepRepeats = false } = {}): Promise<boolean> {
-  const { newIds, name } = useServer.getState();
-  const isStale = () => {
-    const now = useServer.getState();
-    return now.newIds !== newIds || now.name !== name;
-  };
-  const mine = line.then(() => tryNow(edit, keepRepeats, isStale));
-  line = mine.catch(() => {});
+export function inLine<Result>(work: () => Promise<Result>): Promise<Result> {
+  const mine = line.then(work);
+  waiting++;
+  line = mine.catch(() => {}).then(() => waiting--);
   return mine;
 }
 
+/** Undo and ✓ wait for this too, and so does what is asked for next. It doesn't wait itself. */
+export function waitFor(work: Promise<unknown>) {
+  waiting++;
+  line = Promise.allSettled([line, work]).then(() => waiting--);
+}
+
+/** Remembers which ids there are now, to tell later whether they may mean something else by then. */
+export function watchIds() {
+  const { newIds, name } = useServer.getState();
+  return () => {
+    const now = useServer.getState();
+    return now.newIds !== newIds || now.name !== name;
+  };
+}
+
+/** Why it wasn't done, or nothing if it was. Empty if there was nothing to do. */
+type Refusal = string | undefined;
+
+/** Does the same as `tryRules`, and says why not. Gives back whether it was done. */
+export async function tryAdding(edit: Edit, options?: { keepRepeats?: boolean }) {
+  const problem = await tryRules(edit, options);
+  if (problem) say(problem);
+  return problem === undefined;
+}
+
+/**
+ * Adds or changes constraints or dimensions in the open sketch, as one step to undo. If they clash
+ * with others, those light up, and nothing changes. The same goes if new ones say nothing new,
+ * unless `keepRepeats` is on. Gives back why not. One at a time, in the order they were asked for.
+ */
+export function tryRules(edit: Edit, { keepRepeats = false } = {}): Promise<Refusal> {
+  const isStale = watchIds();
+  return inLine(() => tryNow(edit, keepRepeats, isStale));
+}
+
 /** `isStale` says whether ids may mean something else by now than when this was asked for. */
-async function tryNow(edit: Edit, keepRepeats: boolean, isStale: () => boolean): Promise<boolean> {
+async function tryNow(edit: Edit, keepRepeats: boolean, isStale: () => boolean): Promise<Refusal> {
   for (let count = 0; count < TRIES; count++) {
     if (isStale()) break;
     const file = openFile();
     const sketch = openSketch();
-    if (!file || !sketch) return false;
+    if (!file || !sketch) return "";
     const next = edit(sketch, file);
-    const had = new Set(rulesOf(sketch).map(({ id }) => id));
-    const added = rulesOf(next).filter(({ id }) => !had.has(id));
-    if (!added.length) return false;
+    const had = new Map(rulesOf(sketch).map((rule) => [rule.id, rule]));
+    const added = rulesOf(next).filter((rule) => !isSame(rule, had.get(rule.id)));
+    if (!added.length) return "";
+    const isNew = added.some(({ id }) => !had.has(id));
     const ids = added.map(({ id }) => id);
     const looked = await useServer.getState().askSketch("look", { ...aboutSketch(next), new: ids });
-    if (typeof looked === "string") {
-      say(looked);
-      return false;
-    }
+    if (typeof looked === "string") return looked;
     if (isStale()) break;
     const now = openSketch();
-    if (!now || now.id !== sketch.id) return false;
+    if (!now || now.id !== sketch.id) return "";
     if (!isSameSketch(now, sketch)) continue;
+    if (!looked.place && !isNew && useSolving.getState().problem) {
+      // It was wrong already, and can take more than one change to put right.
+      changeSketch(sketch.id, () => next);
+      return undefined;
+    }
     if (!looked.place) {
       const others = looked.clashing.filter((id) => !ids.includes(id));
       useSolving.setState({ holding: others });
       // What it says about the new ones is with ids that nobody has seen.
-      say(whyNot(sketch, others, looked.clashing.length ? "" : looked.problem));
-      return false;
+      return whyNot(sketch, others, looked.clashing.length ? "" : looked.problem);
     }
-    if (looked.adds_nothing && !keepRepeats) {
-      say("The sketch holds that already.");
-      return false;
-    }
+    if (looked.adds_nothing && isNew && !keepRepeats) return "The sketch holds that already.";
     const { points, radii } = looked.place;
     const solved = {
       points: new Map(Object.entries(points)),
@@ -74,16 +114,17 @@ async function tryNow(edit: Edit, keepRepeats: boolean, isStale: () => boolean):
     const items = added.flatMap(itemsOf);
     useSolving.setState({ holding: [] });
     changeSketch(sketch.id, () => writeDown(next, solved, tiedTo(next, items)));
-    return true;
+    return undefined;
   }
-  say("The sketch was changed meanwhile. Try that again.");
-  return false;
+  return "The sketch was changed meanwhile. Try that again.";
 }
 
 function whyNot(sketch: Sketch, others: string[], problem = "") {
   // It was wrong before this already.
   if (useSolving.getState().problem) return "This sketch has a clash already. Fix that first.";
+  // The field it is about is the one that was just typed in.
+  const why = problem.replaceAll(/^dimensions\/[^/]+\/(?:value|items): /gm, "");
   return others.length
     ? `That would clash with ${rulesInWords(sketch, others)}. Nothing was changed.`
-    : `${problem || "These can't be held that way."} Nothing was changed.`;
+    : `${why || "These can't be held that way."} Nothing was changed.`;
 }

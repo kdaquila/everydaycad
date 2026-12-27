@@ -1,21 +1,13 @@
 import { create } from "zustand";
 
-import type { Position, Sketch } from "@/format";
-import { shownParts } from "@/model/open";
+import type { Sketch } from "@/format";
 import { useServer } from "@/server/store";
 import { tryAdding } from "@/sketch/adding";
-import { solvedIn } from "@/sketch/built";
-import { lengthOf, minus } from "@/sketch/handles";
-import { edgeCalled, isOutside, partsToTie } from "@/sketch/outside";
-import { flat } from "@/sketch/Planes";
+import { isOutside } from "@/sketch/outside";
 import { useSolving } from "@/sketch/solving";
-import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
+import { openSketch, useSketch } from "@/sketch/state";
 import type { DrawingTool, Spot } from "@/sketch/tools";
 import { say } from "@/state/window";
-import { lensOf, pixelIn } from "@/view/lens";
-import { Dot } from "@/view/Parts";
-import { pick as pickThing } from "@/view/pick";
-import { WideLine } from "@/view/WideLine";
 
 import {
   outcomeOf,
@@ -26,82 +18,23 @@ import {
   wanted,
   withRules,
 } from "./constraints/pairing";
-import {
-  clearEditing,
-  hoverItem,
-  itemUnder,
-  onNewItemIds,
-  selectItems,
-  useEditing,
-} from "./editing/editing";
+import { Lit, pickUnder } from "./constraints/picking";
+import { clearEditing, hoverItem, onNewItemIds, selectItems, useEditing } from "./editing/editing";
 
 /** What was picked so far, and what a click would pick. Each constraint has its own tool, and they share this. */
 const usePicks = create<{ picks: Pick[]; hovered?: Pick }>(() => ({ picks: [] }));
 const { getState: get, setState: set } = usePicks;
 
-/** The middle of a line counts within this many pixels. */
-const MIDDLE_REACH = 9;
-
 const MIDDLES: ToolId[] = ["coincident"];
 
-function middleOf(sketch: Sketch, id: string): Position | undefined {
-  const line = sketch.shapes.find((shape) => shape.id === id);
-  const { points } = solvedIn(sketch);
-  const ends =
-    line?.kind === "line"
-      ? [points.get(line.start), points.get(line.end)]
-      : isOutside(id)
-        ? edgeCalled(sketch, id)?.points
-        : undefined;
-  const [a, b] = ends ?? [];
-  return a && b && [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-}
-
-/** What the mouse is on, of the kinds that can be picked next. Those of the sketch win over edges of parts. */
+/** What the mouse is on, of the kinds that can be picked next. */
 function under(tool: ToolId, sketch: Sketch, spot: Spot): Pick | undefined {
-  const kinds = wanted(tool, get().picks);
-  const fits = (pick: Pick | undefined) => pick && kinds.includes(pick.kind);
-  const [first] = get().picks;
+  const { picks } = get();
   // Two lines go in line with each other, so then a middle means nothing.
-  const hasMiddles = MIDDLES.includes(tool) && first?.kind !== "line";
-  const withMiddle = (pick: Pick): Pick => {
-    const middle = hasMiddles && pick.kind === "line" && middleOf(sketch, pick.id);
-    return middle && lengthOf(minus(middle, spot.exact)) < MIDDLE_REACH * spot.pixel
-      ? { ...pick, isMiddle: true }
-      : pick;
-  };
-  // At the end of a line, a tool that only takes lines should find the line.
-  const hit = itemUnder(sketch, spot, kinds.includes("point"));
-  const isAtOrigin = lengthOf(spot.exact) < MIDDLE_REACH * spot.pixel;
-  // Points win over the lines they lie on, and the origin is one.
-  if (hit?.kind !== "point" && kinds.includes("point") && isAtOrigin)
-    return { id: "origin", kind: "point" };
-  const inside = hit && pickOf(sketch, hit.id);
-  if (inside && fits(inside)) return withMiddle(inside);
-  const name = edgeUnder(sketch, spot);
-  const outside = name === undefined ? undefined : pickOf(sketch, name);
+  const hasMiddles = MIDDLES.includes(tool) && picks[0]?.kind !== "line";
+  const hit = pickUnder(sketch, spot, wanted(tool, picks), hasMiddles);
   // An edge of a part can't be turned level.
-  if (tool === "level" && outside?.kind === "line") return undefined;
-  return outside && fits(outside) ? withMiddle(outside) : undefined;
-}
-
-/** The parts without edges that the sketch can't be tied to. Worked out again only for new ones. */
-let known: { solids: unknown; sketch: string; parts: ReturnType<typeof partsToTie> } | undefined;
-
-function edgeUnder(sketch: Sketch, { event }: Spot) {
-  const { element } = useSketch.getState();
-  const { solids } = useServer.getState();
-  if (!element || !solids) return undefined;
-  if (known?.solids !== solids || known.sketch !== sketch.id) {
-    const parts = partsToTie(
-      shownParts().map(({ solid }) => solid),
-      sketch,
-    );
-    known = { solids, sketch: sketch.id, parts };
-  }
-  const { x, y } = pixelIn(element, event);
-  const thing = pickThing(known.parts, lensOf(element), x, y, true, false);
-  return thing?.kind === "edge" ? thing.name : undefined;
+  return tool === "level" && hit?.kind === "line" && isOutside(hit.id) ? undefined : hit;
 }
 
 function hover(hovered: Pick | undefined) {
@@ -183,40 +116,9 @@ function hintOf(tool: ToolId, picks: Pick[]) {
   return `Now another ${first.kind === "round" ? "circle or arc" : first.kind}. ${back}`;
 }
 
-/** What is outside the sketch isn't drawn with it, so this lights it up, and middles too. */
 function Preview() {
-  const sketch = useOpenSketch();
-  const { picks, hovered } = usePicks();
-  if (!sketch) return null;
-  const all = [
-    ...picks.map((pick) => ({ pick, color: "selected" })),
-    ...(hovered ? [{ pick: hovered, color: "hovered" }] : []),
-  ];
-  return all.map(({ pick, color }) => {
-    const middle = pick.isMiddle && middleOf(sketch, pick.id);
-    const shape = isOutside(pick.id) ? edgeCalled(sketch, pick.id) : undefined;
-    const [at, end] = shape?.points ?? [];
-    return (
-      <group key={`${pick.id} ${color}`}>
-        {middle && <Dot at={[...middle, 0]} color={color} size={12} />}
-        {pick.id === "origin" && <Dot at={[0, 0, 0]} color={color} size={14} />}
-        {at && end && <WideLine points={flat([at, end])} color={color} width={3} onTop />}
-        {at && !end && shape?.radius === undefined && (
-          <Dot at={[...at, 0]} color={color} size={12} />
-        )}
-        {at && shape?.radius !== undefined && (
-          <WideLine points={flat(circle(at, shape.radius))} color={color} width={3} onTop />
-        )}
-      </group>
-    );
-  });
+  return <Lit {...usePicks()} />;
 }
-
-const circle = ([x, y]: Position, radius: number) =>
-  Array.from({ length: 65 }, (_, index): Position => {
-    const angle = (index / 64) * 2 * Math.PI;
-    return [x + radius * Math.cos(angle), y + radius * Math.sin(angle)];
-  });
 
 function clear() {
   if (!get().picks.length) return false;

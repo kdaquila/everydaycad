@@ -115,7 +115,7 @@ test("a click only selects, and dragging back to the start changes nothing", asy
   await drag([40, 30], [50, 40], [40, 30]);
   expect(canUndo()).toBe(false);
 
-  await click([25, 20]);
+  await click([80, 80]);
   expect(selected()).toEqual([]);
 });
 

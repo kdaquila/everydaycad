@@ -11,6 +11,8 @@ import { NotesPanel } from "@/notes/NotesPanel";
 import { NoteTool } from "@/notes/NoteTool";
 import { PlaneTool } from "@/plane/PlaneTool";
 import { useServer } from "@/server/store";
+import { isAdding } from "@/sketch/adding";
+import { useSizing } from "@/sketch/dimensions/sizing";
 import { SketchOverlay } from "@/sketch/SketchOverlay";
 import { SketchPanel } from "@/sketch/SketchPanel";
 import { hasDraft } from "@/state/window";
@@ -34,7 +36,9 @@ import { ViewBar } from "@/window/ViewBar";
 function askBeforeLeaving(event: BeforeUnloadEvent) {
   finishField();
   const isTyping = hasDraft() || isNoteTyped() || hasUnusableText();
-  if (isTyping || !useServer.getState().saved) event.preventDefault();
+  // A size that was just typed is tried first, and saved after that.
+  const isTrying = isAdding() || useSizing.getState().box !== undefined;
+  if (isTyping || isTrying || !useServer.getState().saved) event.preventDefault();
 }
 
 export function App() {

@@ -15,6 +15,7 @@ import { isIn, type Picked, useSelection } from "@/model/selection";
 import { useTrying } from "@/material/trying";
 import type { Face, Solid } from "@/server/shapes";
 import { useServer } from "@/server/store";
+import { useSketch } from "@/sketch/state";
 
 import { edgePieces } from "./edgePieces";
 import { isDark, type Look, lookOf } from "./looks";
@@ -22,7 +23,7 @@ import { Outline } from "./Outline";
 import { linear, realMaterial } from "./realMaterial";
 import { RealLights } from "./RealLights";
 import { themeColor } from "./themeColor";
-import { useView, type View, zoomToFit } from "./view";
+import { fitted, useView, type View, zoomToFit } from "./view";
 import { WideLine } from "./WideLine";
 
 /** Three.js measures light differently from the mockup's version, by exactly this much. */
@@ -278,7 +279,14 @@ export function Parts() {
   const isOpen = useServer((state) => state.solids !== null);
   const isReal = useView((view) => view.shading === "materials");
   useEffect(() => {
-    if (isOpen) zoomToFit();
+    if (!isOpen) return;
+    // A sketch opened before this keeps its view. What you go back to afterwards shows it all.
+    const { open } = useSketch.getState();
+    if (!open) zoomToFit();
+    else
+      useSketch.setState({
+        open: { ...open, view: { ...open.view, pose: fitted(open.view.pose) } },
+      });
   }, [isOpen]);
 
   return (

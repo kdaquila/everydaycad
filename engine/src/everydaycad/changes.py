@@ -401,6 +401,10 @@ class _Words:
                 return f"{_capital(thing)} is on another spot of {b['on']}."
             now = f"{self._show(field, b)} instead of {self._show(field, a)}"
             return f"{_capital(thing)} is now on {now}."
+        if field == "label":
+            return f"Moved the label of {thing}."
+        if field == "reverse" and path[-2] == "dimensions":
+            return f"{_capital(thing)} now measures the angle beside it."
         if field == "reverse":
             return f"{_capital(thing)} now goes the opposite way."
         if field == "construction":

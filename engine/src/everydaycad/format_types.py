@@ -530,7 +530,7 @@ class PolygonConstraint(BaseModel):
 
 class Dimension(BaseModel):
     """
-    A size given to one thing, or between two. An angle goes counter-clockwise from the first line to the second, each pointing from its start to its end.
+    A size given to one thing, or between two. An angle goes counter-clockwise from the first line to the second, each pointing from its start to its end. A straight edge or flat face outside the sketch points to the right, or straight up. With a diameter between a point and a line, or two lines, the last line is the middle, so it is twice the distance.
     """
 
     model_config = ConfigDict(
@@ -540,6 +540,14 @@ class Dimension(BaseModel):
     kind: Literal["horizontal", "vertical", "distance", "radius", "diameter", "angle"]
     items: Annotated[list[SketchReference], Field(max_length=2, min_length=1)]
     value: Size
+    reverse: bool = False
+    """
+    Only for an angle: true if the second line is taken to point from its end to its start. That is the angle beside it, and together they make 180 degrees.
+    """
+    label: Position | None = None
+    """
+    Where its label was put, from the middle of what it measures: halfway along a distance, the center of a circle, or where the two lines of an angle meet. It only says how to draw it. Left out, the app finds a place.
+    """
     note: str | None = None
 
 

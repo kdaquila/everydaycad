@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from everydaycad.body import Body
 from everydaycad.equations import (
     Layout,
     Numbers,
@@ -108,11 +109,21 @@ def try_new(
     variables: Sequence[Variable],
     outside: Outside | None = None,
 ) -> "Motion":
-    """The same as `look_at`, when these constraints are new. What they are about moves
+    """The same as `look_at`, when these constraints or dimensions are new, or have
+    another size. What they are about moves
     into place, and keeps its size if it can: a circle rolls up to a line instead of
     growing until it touches. Raises `SketchError` if they clash with the others."""
     added = [it for it in sketch.constraints if it.id in new]
     about = {item for it in added for item in it.items}
+    # A size of one thing is there to change that. Between two, each keeps its own.
+    between = [it for it in sketch.dimensions if it.id in new and len(it.items) == 2]
+    about |= {item for it in between for item in it.items}
+    # An arc goes by its center when something is measured to it.
+    about |= {
+        shape.id
+        for shape in sketch.shapes
+        if isinstance(shape, Arc) and shape.center in about
+    }
     places = {point.id: point.at for point in sketch.points}
     sizes: list[Dimension] = []
     for shape in sketch.shapes:
@@ -227,12 +238,12 @@ class Motion:
 
     @one_thread
     def __init__(self, sketch: Sketch, formulas: Formulas) -> None:
-        self._sketch, self._formulas = sketch, formulas
+        self.sketch, self._formulas = sketch, formulas
         self.start = solve(sketch, formulas)
         self._shapes = {shape.id: shape for shape in sketch.shapes}
         self._lines = segments(sketch)
-        self._rules = relations(sketch, formulas, self.start)
-        rules = [rule for _, rule in self._rules]
+        self.rules = relations(sketch, formulas, self.start)
+        rules = [rule for _, rule in self.rules]
         self.layout = layout = Layout(self.start, centers(sketch))
         self.equations, _ = make(rules, layout, self.start)
         self.unknowns = np.zeros(self.equations.count)
@@ -342,7 +353,7 @@ class Motion:
     def held_by(self, handle: Numbers) -> list[str]:
         """The constraints and dimensions that together keep a held place where it is,
         without those that aren't needed for it. Empty if it can move."""
-        rules = [rule for _, rule in self._rules]
+        rules = [rule for _, rule in self.rules]
         plain, source = make(rules, self.layout, self.start, share=False)
         slopes = plain.both(np.zeros(plain.count))[1]
         # What nothing can move needs no reason.
@@ -377,11 +388,11 @@ class Motion:
         parts = np.linalg.lstsq(slopes[chosen].T, wanted)[0]
         needed = np.abs(parts).max(axis=1, initial=0) > 1e-6
         ids = {
-            self._rules[source[row]][0]
+            self.rules[source[row]][0]
             for row, is_needed in zip(chosen, needed.tolist(), strict=True)
             if is_needed
         }
-        every = (*self._sketch.constraints, *self._sketch.dimensions)
+        every = (*self.sketch.constraints, *self.sketch.dimensions)
         return [rule.id for rule in every if rule.id in ids]
 
     # Trying out constraints
@@ -616,11 +627,39 @@ class Motion:
         `others` come along as they are, if they can."""
         if at is not None and not all(map(math.isfinite, at)):
             raise SketchError("That isn't a place in the sketch.")
-        for other in others:
-            if other not in self.items and other not in self._shapes:
-                raise SketchError(f'There is no "{other}" in this sketch.')
+        self._check_there(others)
         others = [other for other in others if other != item]
         return Drag(self, item, self._handle(item, at), others)
+
+    def grab_middle(self, items: Sequence[str]) -> "Drag":
+        """Take hold of these in their middle, to move them as they are if they can."""
+        self._check_there(items)
+        points, _ = self._parts_of(items)
+        if not points:
+            raise SketchError("Nothing is held.")
+        handle = np.zeros((2, self.layout.count))
+        for axis in (0, 1):
+            handle[axis, [first + axis for first in points]] = 1 / len(points)
+        middle = handle @ self.coordinates
+        ids = {at: id for id, at in self.layout.points.items()}
+        spots = self.coordinates[np.array(points)[:, None] + [0, 1]]
+        nearest = ids[points[int(np.hypot(*(spots - middle).T).argmin())]]
+        return Drag(self, nearest, handle, items)
+
+    def body(self, items: Sequence[str], about: Spot | None = None) -> Body:
+        """These as one piece, to move or turn by an exact amount."""
+        if about is not None and not all(map(math.isfinite, about)):
+            raise SketchError("That isn't a place in the sketch.")
+        self._check_there(items)
+        points, radii = self._parts_of(items)
+        if not points:
+            raise SketchError("There is nothing to move.")
+        return Body(self, points, radii, about)
+
+    def _check_there(self, items: Sequence[str]) -> None:
+        for item in items:
+            if is_fixed(item) or (item not in self.items and item not in self._shapes):
+                raise SketchError(f'There is no "{item}" in this sketch.')
 
     def _handle(self, item: str, at: Spot | None) -> Numbers:
         """How the held place depends on the coordinates."""

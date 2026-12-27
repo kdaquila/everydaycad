@@ -12,6 +12,9 @@ import { MenuAction } from "@/pieces/MenuAction";
 import { solvedIn } from "@/sketch/built";
 import { type PointType, typeOf } from "@/sketch/handles";
 import { toPixel } from "@/sketch/plane";
+import { askAgain, resetLabel, switchedIn, switchKind } from "@/sketch/dimensions/sizing";
+import { lostIn } from "@/sketch/lost";
+import { pickRuleAgain } from "@/sketch/pickRule";
 import { KINDS, type Rule, rulesOf } from "@/sketch/rules";
 import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
 import { usePixel } from "@/sketch/usePixel";
@@ -42,7 +45,7 @@ import {
 const count = (many: number, one: string) => `${many} ${one}${many === 1 ? "" : "s"}`;
 
 /** What has to go along with something, in words. `asked` is what was picked to go. */
-function lostWords(before: Sketch, after: Sketch, asked: string[] = []) {
+export function lostWords(before: Sketch, after: Sketch, asked: string[] = []) {
   const lost = rulesLost(before, after);
   const constraints = lost.constraints.filter((id) => !asked.includes(id));
   const dimensions = lost.dimensions.filter((id) => !asked.includes(id));
@@ -55,7 +58,7 @@ function lostWords(before: Sketch, after: Sketch, asked: string[] = []) {
 }
 
 /** Everything that wouldn't be there any more, to light it up. */
-function goingIn(before: Sketch, after: Sketch) {
+export function goingIn(before: Sketch, after: Sketch) {
   const left = new Set([...after.points, ...after.shapes].map(({ id }) => id));
   const things = [...before.points, ...before.shapes].map(({ id }) => id);
   const { constraints, dimensions } = rulesLost(before, after);
@@ -96,7 +99,7 @@ const ruleWords = (rule: Rule) =>
     ? `the dimension ${rule.value}`
     : `the ${KINDS[rule.kind].name.toLowerCase()} constraint`;
 
-const NAMES = { line: "line", curve: "curve", arc: "arc", circle: "circle" };
+export const NAMES = { line: "line", curve: "curve", arc: "arc", circle: "circle" };
 
 /**
  * Deletes points and shapes, and says so. `kept` are points to leave even if nothing uses them, and
@@ -344,16 +347,50 @@ function ShapeMenu({ sketch, menu: { id, along } }: { sketch: Sketch; menu: Menu
 }
 
 function RuleMenu({ sketch, id }: { sketch: Sketch; id: string }) {
+  const rule = rulesOf(sketch).find((each) => each.id === id);
+  const dimension = sketch.dimensions.find((each) => each.id === id);
+  const other = dimension && switchedIn(sketch, dimension);
+  const isLost = rule && lostIn(sketch, rule) !== undefined;
   return (
-    <DeleteAction
-      sketch={sketch}
-      next={remove(sketch, [id])}
-      asked={[id]}
-      name="Delete"
-      shortcut="Del"
-      help="Everything stays where it is, and can move again."
-      onClick={() => deleteItems([id], false)}
-    />
+    <>
+      {isLost && (
+        <MenuAction
+          icon="rename"
+          name="Pick again"
+          help="What this was tied to is gone. Ties it to something else."
+          onClick={() => pickRuleAgain(id)}
+        />
+      )}
+      {dimension && !isLost && (
+        <MenuAction icon="dimension" name="Change the size" onClick={() => askAgain(id)} />
+      )}
+      {other && !isLost && (
+        <MenuAction
+          icon="circle"
+          name="Diameter"
+          isOn={dimension.kind === "diameter"}
+          onClick={() => switchKind(id)}
+        />
+      )}
+      {dimension?.label && (
+        <MenuAction
+          icon="undo"
+          name="Put the label back"
+          help="Lets the app find a place for it."
+          onClick={() => resetLabel(id)}
+        />
+      )}
+      {rule && (isLost || dimension) && <DropdownMenuSeparator />}
+      <DeleteAction
+        sketch={sketch}
+        next={remove(sketch, [id])}
+        asked={[id]}
+        name="Delete"
+        shortcut="Del"
+        help="Everything stays where it is, and can move again."
+        onClick={() => deleteItems([id], false)}
+      />
+    </>
   );
 }
 

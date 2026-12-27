@@ -421,6 +421,32 @@ def uses(step: Step) -> set[str]:
     return {id for _, key, text in texts for id in steps_used(key, text)}
 
 
+def leans_on(step: Step, line: str) -> bool:
+    """Whether this plane leans from this line, and so counts from its start."""
+    if not isinstance(step, PlaneStep) or not isinstance(step.place, LeanPlace):
+        return False
+    return step.place.on == line
+
+
+def goes_by_middle(step: Step, line: str) -> bool:
+    """Whether a plane, axis, point or UCS uses the middle of this line."""
+    if not isinstance(step, MARKERS):
+        return False
+    place = step.place
+    match place:
+        case ThroughPlace() | ThroughAxis():
+            points = place.through
+        case SquarePlace() | SquareAxis():
+            points = [place.through]
+        case UcsPlace():
+            points = [place.at]
+        case PointRef():
+            points = [place]
+        case _:
+            return False
+    return any(it.kind == "middle" and it.on == line for it in points)
+
+
 def goes_outside(rule: Constraint | Dimension) -> set[str]:
     """The names of what a constraint or dimension is tied to outside its sketch."""
     items: set[str] = set(rule.items)
@@ -916,9 +942,12 @@ def new_id(file: EcadFile, kind: Kind, name: str) -> str:
     return next(id for id in names if id not in taken)
 
 
-def new_item_id(file: EcadFile, sketch: Sketch, prefix: str) -> str:
-    """Make an id for something in a sketch, such as p1 for the prefix "p"."""
-    taken: set[str] = set()
+def new_item_id(
+    file: EcadFile, sketch: Sketch, prefix: str, also: Iterable[str] = ()
+) -> str:
+    """Make an id for something in a sketch, such as p1 for the prefix "p". `also` are
+    more ids to stay clear of."""
+    taken = {*also}
     for _, key, text in strings(sketch.model_dump(warnings=False)):
         if key not in {"name", "note"}:
             taken.update(ITEM_IN_NAME.findall(text))

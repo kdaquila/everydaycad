@@ -24,7 +24,9 @@ import { say, useWindow } from "@/state/window";
 import { axes, lookFrom, type Pose, rollTo } from "@/view/orbit";
 import { flyTo, heading, useView } from "@/view/view";
 
+import { afterAdding } from "./adding";
 import { type Place, placeOf, solvedIn, useBuilt } from "./built";
+import { escapeBox, keepBox, useSizing } from "./dimensions/sizing";
 import { linesOf } from "./lines";
 import { ORIGIN_PLANES, type Plane, planeOf, toSketch, toSpace } from "./plane";
 import { isSameSketch } from "./sameSketch";
@@ -244,7 +246,7 @@ export function startTool(id: string) {
 /** Saves what was finished already but still waits for the engine, so that undo takes that back. */
 export const settleTool = () => toolCalled(get().tool)?.settle?.();
 
-const stopTool = () => toolCalled(get().tool)?.stop?.() ?? false;
+export const stopTool = () => toolCalled(get().tool)?.stop?.() ?? false;
 
 // Leaving
 
@@ -258,12 +260,18 @@ function leave() {
   flyTo(open.view.pose, open.view.facing);
 }
 
-/** The check mark. Everything is saved already, so this only closes the sketch. */
+/** The check mark. Everything is saved already, or about to be, so this only closes the sketch. */
 export function finishSketch() {
   stopTool();
-  const sketch = openSketch();
-  leave();
-  if (sketch) select({ kind: "step", part: sketch.part ?? "", name: sketch.id });
+  void keepBox();
+  const { open } = get();
+  afterAdding(() => {
+    const sketch = openSketch();
+    // What was typed can't be used, and the box says why.
+    if (useSizing.getState().box || !open || get().open?.id !== open.id) return;
+    leave();
+    if (sketch) select({ kind: "step", part: sketch.part ?? "", name: sketch.id });
+  });
 }
 
 const stepIn = (file: EcadFile, id: string) =>
@@ -378,6 +386,8 @@ export function onEscape() {
   const { isPicking, open, tool } = get();
   if (isPicking) {
     stopPicking();
+  } else if (open && useSizing.getState().box) {
+    escapeBox();
   } else if (open && !toolCalled(tool)?.escape?.() && !stopTool()) {
     if (tool) {
       toolCalled(tool)?.leave?.();

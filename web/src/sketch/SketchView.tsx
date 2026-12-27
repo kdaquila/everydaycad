@@ -19,6 +19,7 @@ import { useSolving } from "./solving";
 import { useOpenSketch, useSketch } from "./state";
 import { toolCalled } from "./tools";
 import { useEditing } from "./tools/editing/editing";
+import { usePiece } from "./tools/editing/piece";
 
 // The sketches themselves
 
@@ -112,12 +113,17 @@ const withItems = (sketch: Sketch, ids: string[]) =>
 /** The color of each point and shape of the open sketch: what the mouse does with it wins. */
 function useColors(sketch: Sketch) {
   const { selected, hovered, doomed, moves } = useEditing();
+  // Only the piece is selected then, and `PieceLine` draws that.
+  const cut = usePiece(({ piece }) => piece?.cut && piece.id);
   const solved = useSolving((state) => state.sketch);
   const problem = useSolving((state) => state.problem);
   const loose = useSolving((state) => state.loose);
   const swaying = useRattle((state) => state.moves);
   return useMemo(() => {
-    const chosen = withItems(sketch, selected);
+    const chosen = withItems(
+      sketch,
+      selected.filter((id) => id !== cut),
+    );
     const aimed = withItems(sketch, hovered ? [hovered] : []);
     const moving = new Set([...moves, ...swaying]);
     // What was only just drawn isn't held by anything yet, as far as anyone knows.
@@ -129,7 +135,7 @@ function useColors(sketch: Sketch) {
       if (moving.has(id)) return "moving";
       return known.has(id) && !problem && !loose.has(id) ? "held" : "loose";
     };
-  }, [sketch, selected, hovered, doomed, moves, swaying, solved, problem, loose]);
+  }, [sketch, selected, cut, hovered, doomed, moves, swaying, solved, problem, loose]);
 }
 
 /** The open sketch as it is on screen: swaying, being dragged, or just as it is saved. */

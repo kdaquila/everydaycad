@@ -97,6 +97,7 @@ const starts = {
   "a new sketch": run("sketch"),
   "the pen": run("pen"),
   "a rectangle": run("rectangle"),
+  "a dimension": run("dimension"),
   "a plane": run("plane"),
   "an axis": run("axis"),
   "a point": run("placePoint"),
@@ -136,8 +137,8 @@ test.each(Object.entries(open))("nothing takes over from %s", (_, begin) => {
   const before = now();
   expect(isOpen()).toBe(1);
   for (const [name, start] of Object.entries(starts)) {
-    // While sketching, the pen and the rectangle are tools of the sketch.
-    if (before.sketch && ["the pen", "a rectangle"].includes(name)) continue;
+    // While sketching, the pen, the rectangle and the dimension are tools of the sketch.
+    if (before.sketch && ["the pen", "a rectangle", "a dimension"].includes(name)) continue;
     act(start);
     expect({ name, ...now() }).toEqual({ name, ...before });
   }

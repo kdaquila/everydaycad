@@ -135,6 +135,33 @@ def test_ties_to_what_is_outside(tmp_path: Path):
     run(tmp_path, test)
 
 
+def test_takes_out_a_piece(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        ws = await browser.connect()
+        drawing = Drawing()
+        drawing.line(drawing.point(0, 0), drawing.point(60, 0))
+        drawing.line(drawing.point(40, -20), drawing.point(40, 20))
+        ids = {"points": ["p8", "p9"], "shape": "l9", "constraints": ["c8", "c9"]}
+        asked = {**sent(drawing), "kind": "trim", "item": "l1", "new_ids": ids}
+        cut = (await ask(ws, **asked, at=[50, 1]))["cut"]
+        assert cut["piece"] == [[40, 0], [60, 0]]
+        assert cut["not_held"] == 0
+        assert cut["picks"] == {}
+        assert cut["sketch"]["constraints"] == [
+            {"id": "c8", "kind": "coincident", "items": ["p8", "l2"]}
+        ]
+        # Nothing crosses it once the other line is somewhere else.
+        drawing.points["p3"] = (70, -20)
+        drawing.points["p4"] = (70, 20)
+        whole = await ask(ws, **{**asked, **sent(drawing)}, at=[50, 1])
+        assert whole["kind"] == "trimmed"
+        assert "cut" not in whole
+        failed = await ask(ws, **{**asked, "item": "l7"}, at=[50, 1])
+        assert failed["kind"] == "failed"
+
+    run(tmp_path, test)
+
+
 def test_a_drag_belongs_to_one_page(tmp_path: Path):
     async def test(browser: Browser) -> None:
         one, two = await browser.connect(), await browser.connect()

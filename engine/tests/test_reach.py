@@ -1,6 +1,7 @@
 """Extrudes that go up to something. Each volume is worked out by hand."""
 
 from collections.abc import Callable
+from itertools import pairwise
 from math import asin, cos, pi, radians, sqrt
 from typing import Any
 
@@ -589,3 +590,108 @@ def test_from_a_leaning_plane_up_to_a_round_face():
     # on the other.
     under = 8 * 50 - under_arc(10, 4)
     assert size(post) == near(under * 10 / cos(radians(30)))
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        *("offset", "middle", "through", "square", "touching"),
+        *("leaning", "ucs", "leaning ucs"),
+    ],
+)
+def test_the_sketch_tools_on_every_kind_of_plane(kind: str):
+    """Sizing, trimming, moving and turning, with an extrude on one of its areas."""
+    model = ecad.new("Test")
+    model.set_variable("high", 10)
+    model.set_variable("gap", 5)
+    slab = model.add_part("Slab")
+    outline = slab.add_sketch("Outline")
+    outline.rectangle(40, 40, at=(-20, -20))
+    base = slab.extrude(outline, "high", name="Slab")
+    on, _ = flat_places(model, base)[kind]
+    post = model.add_part("Post")
+    sketch = post.add_sketch("Drawn", on=on)
+    box = sketch.path([(0, 0), (30, 0), (30, 10), (0, 10)], closed=True)
+    for one, next_one in pairwise(box.shapes):
+        sketch.perpendicular(one, next_one)
+    # It goes across the box and sticks out on both sides.
+    [divider] = sketch.path([(20, -5), (20, 15)]).shapes
+    sketch.perpendicular(divider, box.shapes[2])
+    sketch.dimension(box.shapes[3], divider, value=20)
+    post.extrude(sketch, 4, areas=[sketch.area_at((5, 5))])
+
+    def check(expected: float) -> None:
+        assert size(post) == near(expected)
+        assert volume(rebuild(model.file).parts["post"].shape) == near(expected)
+
+    check(20 * 10 * 4)
+    across = sketch.dimension(box.shapes[3], value=12)  # The left side.
+    check(20 * 12 * 4)
+    sketch.trim(divider, (20, 14))  # What sticks out changes nothing.
+    check(20 * 12 * 4)
+    sketch.trim(box.shapes[0], (28, 0))  # The box is open on the right now.
+    check(20 * 12 * 4)
+    sketch.set_dimension(across, "gap")
+    check(20 * 5 * 4)
+    everything = [shape.id for shape in sketch.data.shapes]
+    sketch.move(everything, (3, "gap"))
+    sketch.turn(everything, 30)
+    check(20 * 5 * 4)
+    model.set_variable("gap", 8)
+    check(20 * 8 * 4)
+    # Without the line that closed it off, the extrude is flagged and not guessed at.
+    sketch.shape(divider).construction = True
+    [lost] = model.problems
+    assert lost.where.endswith("/steps/post/areas")
+
+
+@pytest.mark.parametrize("turn", [0, 25])
+def test_a_sketch_on_a_ucs_is_tied_to_edges_outside(turn: float):
+    model = ecad.new("Test")
+    model.set_variable("wide", 40)
+    slab = model.add_part("Slab")
+    outline = slab.add_sketch("Outline")
+    outline.rectangle("wide", 40, at=(0, 0))
+    base = slab.extrude(outline, 10, name="Slab")
+    frame = model.add_ucs("Frame", slab.face(base.top), offset=(-8, 0, 0), turn=turn)
+    post = model.add_part("Post")
+    sketch = post.add_sketch("Disc", on=frame)
+    disc = sketch.circle(6)
+    sketch.remove_constraint("c1")  # It was on the origin.
+    right = base.side("l2")
+    sketch.dimension(disc.circle_id, f"{right} & {base.top}", value=5)
+    post.extrude(sketch, 20)
+    for wide in (40, 60, 40):
+        model.set_variable("wide", wide)
+        assert size(post) == near(pi * 9 * 20)
+        # It stays on the same side of the edge, 5 mm from it.
+        now, fresh = model.rebuild(), rebuild(model.file)
+        centers = [built.parts["post"].shape.center().X for built in (now, fresh)]
+        assert centers == [near(wide - 5)] * 2
+
+
+def test_what_goes_by_the_middle_of_a_trimmed_line_moves_along():
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    sketch = part.add_sketch("Lines")
+    sketch.path([(0, 0), (40, 0)])
+    sketch.path([(30, -10), (30, 10)])
+    line = sketch.line("l1")
+    leaning = model.add_plane("Leaning", on=line, toward_x=0)
+    along = model.add_axis("Along", line)
+    middle = model.add_point("Middle", line)
+    frame = model.add_ucs("Frame", line, x=line)
+    square = model.add_plane("Across", square_to=line, through=line)
+    result = sketch.trim("l1", (38, 0))  # The end goes, and the start stays.
+    assert result.moved == [middle.id, frame.id, square.id]
+    assert model.problems == []
+    built = model.rebuild()
+    assert near(15) == built.points[middle.id].X
+    assert near(15) == built.ucs[frame.id].origin.X
+    # The other end goes too, by a line at x = 10.
+    sketch.path([(10, -10), (10, 10)])
+    result = sketch.trim("l1", (2, 0))
+    assert result.moved == [leaning.id, middle.id, frame.id, square.id]
+    assert along.id not in result.moved
+    assert near(20) == model.rebuild().points[middle.id].X
+    assert model.problems == []

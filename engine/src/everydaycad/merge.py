@@ -37,7 +37,7 @@ UNSURE = object()
 # Fields that only mean something together. What one side does to the first can make
 # nonsense of what the other does to the second.
 TOGETHER = {
-    "dimensions": {"items", "value"},
+    "dimensions": {"items", "value", "reverse"},
     "steps": {"sketch", "areas"},
     "shapes": {"start", "end", "center"},
 }

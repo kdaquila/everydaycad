@@ -218,6 +218,31 @@ class SketchAreas:
                 return index
         raise AreaLost(f"{said} isn't inside any area. {self._what_there_is()}")
 
+    def inside(self, index: int) -> Spot | None:
+        """A place in this area, away from every line. None if it is too thin."""
+        outside, *_ = self._loops[index]
+        for half in sorted(outside, key=lambda half: -abs(half.at(1) - half.at(0))):
+            for part in (0.5, 0.3, 0.7):
+                there = half.at(part)
+                way = half.at(part + 0.01) - half.at(part - 0.01)
+                size = max(abs(half.at(1) - half.at(0)), abs(way) * 10)
+                for off in (0.1, 0.01, 0.001):
+                    place = there + way / abs(way) * 1j * size * off
+                    spot = place.real, place.imag
+                    try:
+                        if self.at(spot) == index:
+                            return spot
+                    except AreaLost:
+                        continue
+        return None
+
+    def is_made_of(self, index: int, sizes: Iterable[float]) -> bool:
+        """Whether areas of these sizes, all inside this one, are all there is of it."""
+        # As far off as rounding the places in a file can make it.
+        x0, y0, x1, y1 = _box_of(self._loops[index][0])
+        slack = 1e-5 * (x1 - x0 + y1 - y0)
+        return abs(self.areas[index].size - sum(sizes)) <= slack
+
     def _what_there_is(self) -> str:
         names = [", ".join(area.around) for area in self.areas[:MOST_LISTED]]
         more = len(self.areas) - len(names)

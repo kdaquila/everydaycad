@@ -1,3 +1,4 @@
+import type { Position } from "@/format";
 import { type RefObject, useEffect } from "react";
 
 import { shownParts } from "@/model/open";
@@ -11,6 +12,7 @@ import { castRay, rayAt } from "@/view/pick";
 import { SLIP } from "@/view/useMouse";
 import { useView } from "@/view/view";
 
+import { keepBox, useSizing } from "./dimensions/sizing";
 import { PICK_ONE, sketchOn, startOn, startOnPlane } from "./mode";
 import { squareAt } from "./originPlanes";
 import { meet, toPixel } from "./plane";
@@ -80,12 +82,17 @@ function spotAt(element: HTMLElement, event: Mouse): Spot | undefined {
   const hit = meet(plane, rayAt(lens, x, y));
   if (!hit) return undefined;
   const { pose } = useView.getState();
-  const landed = snap(hit.at, targetsOf(sketch, open.place, toolCalled(tool)?.ignored?.()), {
+  const how = {
     isOn: isSnapping !== event.ctrlKey,
     step: { size: gridStep(pose.distance), shows: useWindow.getState().showGrid },
-    toPixel: (spot) => toPixel(plane, spot, lens),
-  });
-  return { ...landed, exact: hit.at, pixel: (2 * halfHeight(pose)) / lens.height, event };
+    toPixel: (spot: Position) => toPixel(plane, spot, lens),
+  };
+  const grid = snap(hit.at, { points: [], lines: [] }, how);
+  const ignored = toolCalled(tool)?.ignored?.();
+  const landed =
+    ignored === "everything" ? grid : snap(hit.at, targetsOf(sketch, open.place, ignored), how);
+  const pixel = (2 * halfHeight(pose)) / lens.height;
+  return { ...landed, exact: hit.at, grid: grid.at, pixel, event };
 }
 
 /** Shows where the next point would land. */
@@ -164,6 +171,12 @@ export function useSketchMouse(ref: RefObject<HTMLElement | null>) {
       letGo();
       mouse = event;
       if (event.button !== 0 || isStarting(event)) return;
+      if (useSizing.getState().box) {
+        // This only uses what was typed in the box.
+        wasTaken = true;
+        void keepBox();
+        return;
+      }
       const tool = toolCalled(useSketch.getState().tool);
       const spot = current(event);
       if (tool?.press && spot && tool.press(spot) !== false) {

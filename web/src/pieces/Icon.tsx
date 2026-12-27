@@ -43,6 +43,10 @@ const drawings = {
     </>
   ),
   arc: <path d="M4 15a11 11 0 0112-11" />,
+  move: (
+    <path d="M10 2.5v15M2.5 10h15M8 4.5l2-2 2 2M8 15.5l2 2 2-2M4.5 8l-2 2 2 2M15.5 8l2 2-2 2" />
+  ),
+  turn: <path d="M16 10a6 6 0 11-2-4.5M14.5 2v4h-4" />,
   polygon: <path d="M10 3l6.5 3.75v6.5L10 17l-6.5-3.75v-6.5z" />,
   slot: (
     <>

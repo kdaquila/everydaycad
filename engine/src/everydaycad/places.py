@@ -136,7 +136,7 @@ def seen_from(plane: Plane, edge: Edge) -> Fixed | None:
     if edge.geom_type == GeomType.LINE:
         (ax, ay, az), (bx, by, bz) = there(edge @ 0), there(edge @ 1)
         if abs(bz - az) <= LEVEL * edge.length:
-            return Fixed([(_tidy(ax), _tidy(ay)), (_tidy(bx), _tidy(by))])
+            return _pointing((_tidy(ax), _tidy(ay)), (_tidy(bx), _tidy(by)))
         t = az / (az - bz)
         if not -LEVEL <= t <= 1 + LEVEL:
             return None  # It ends before it gets there.
@@ -147,6 +147,42 @@ def seen_from(plane: Plane, edge: Edge) -> Fixed | None:
         if all(abs(end - height) <= LEVEL * edge.radius for end in ends):
             return Fixed([(_tidy(x), _tidy(y))], _tidy(edge.radius))
     return None
+
+
+def seen_as_face(plane: Plane, face: Face) -> Fixed | None:
+    """What a face is to a sketch on this plane, if it stands straight up from it: a
+    line for a flat one, and a circle for a round one. None for anything else."""
+    if axis := cylinder_axis(face):
+        if 1 - abs(axis.direction.dot(plane.z_dir)) > LEVEL**2:
+            return None
+        way = axis.position - plane.origin
+        center = _tidy(way.dot(plane.x_dir)), _tidy(way.dot(plane.y_dir))
+        return Fixed([center], _tidy(face.radius or 0))
+    if face.geom_type != GeomType.PLANE:
+        return None
+    out = face.normal_at()
+    if abs(out.dot(plane.z_dir)) > LEVEL:
+        return None
+    along = plane.z_dir.cross(out)
+    foot = plane.origin + out * (face.center() - plane.origin).dot(out)
+    reach = [
+        (edge @ (part / 8) - foot).dot(along)
+        for edge in face.edges()
+        for part in range(9)
+    ]
+    a, b = (foot + along * far - plane.origin for far in (min(reach), max(reach)))
+    return _pointing(
+        (_tidy(a.dot(plane.x_dir)), _tidy(a.dot(plane.y_dir))),
+        (_tidy(b.dot(plane.x_dir)), _tidy(b.dot(plane.y_dir))),
+    )
+
+
+def _pointing(a: Spot, b: Spot) -> Fixed:
+    """A line that points to the right, or straight up. An angle needs to know which way
+    it goes, and Open CASCADE can turn an edge round when something else changes."""
+    across, up = b[0] - a[0], b[1] - a[1]
+    is_upright = abs(across) <= LEVEL * abs(up)
+    return Fixed([b, a] if (up if is_upright else across) < 0 else [a, b])
 
 
 def _tidy(value: float) -> float:

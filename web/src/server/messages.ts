@@ -24,8 +24,13 @@ export type PageMessage =
   | Look
   | Grab
   | Pull
+  | Shift
+  | HoldTurn
+  | Turn
   | Rattle
-  | Sway;
+  | Sway
+  | WorkOut
+  | Trim;
 /**
  * The name of a file in the server's folder, such as bracket.ecad.json.
  */
@@ -81,8 +86,13 @@ export type ServerMessage =
   | Looked
   | Grabbed
   | Pulled
+  | Shifted
+  | TurnHeld
+  | Turned
   | Rattled
-  | Swayed;
+  | Swayed
+  | WorkedOut
+  | Trimmed;
 export type Problems = Problem[];
 /**
  * Unlike any other of its kind in the part. One that ends like (1 of 2) only counts pieces that nothing tells apart, so it means nothing after the next rebuild.
@@ -270,9 +280,9 @@ export interface Grab {
   variables: Variables;
   outside?: Outside;
   /**
-   * A point, line, circle or arc.
+   * A point, line, circle or arc. Left out, it holds the middle of the others.
    */
-  item: string;
+  item?: string;
   /**
    * Where to hold a line, circle or arc. The nearest place on it is used.
    */
@@ -289,6 +299,58 @@ export interface Pull {
   kind: "pull";
   id: number;
   to: Spot;
+}
+/**
+ * Move some of a sketch by exactly this much, turn it, or both. What it is moved from is the sketch that comes along, so nothing is remembered. The reply is shifted or failed.
+ */
+export interface Shift {
+  kind: "shift";
+  id: number;
+  sketch: SketchContent;
+  variables: Variables;
+  outside?: Outside;
+  /**
+   * The points and shapes that move as one piece.
+   */
+  items: string[];
+  /**
+   * Along x and y. Left out, its middle stays if it can.
+   *
+   * @minItems 2
+   * @maxItems 2
+   *
+   * Items: A number, or a formula.
+   */
+  by?: [number | string, number | string];
+  /**
+   * In degrees, counter-clockwise. A number, or a formula.
+   */
+  turn?: number | string;
+}
+/**
+ * Get ready to turn some of a sketch, and find out whether it can. That takes the place of the last one, and doesn't end a drag. The reply is turn_held or failed.
+ */
+export interface HoldTurn {
+  kind: "hold_turn";
+  id: number;
+  sketch: SketchContent;
+  variables: Variables;
+  outside?: Outside;
+  /**
+   * The points and shapes that move as one piece.
+   */
+  items: string[];
+}
+/**
+ * Turn what is held to this angle. Send the next one after the reply. The reply is turned or failed.
+ */
+export interface Turn {
+  kind: "turn";
+  id: number;
+  /**
+   * In degrees, counter-clockwise from how it was when it was held.
+   */
+  angle: number;
 }
 /**
  * Ask for every freedom that is left in a sketch. The reply is rattled or failed.
@@ -310,6 +372,61 @@ export interface Sway {
    * Its place in the list, starting at 0.
    */
   freedom: number;
+}
+/**
+ * Ask what formulas come to, before anything is saved. The reply is worked_out or failed.
+ */
+export interface WorkOut {
+  kind: "work_out";
+  id: number;
+  variables: Variables;
+  formulas: string[];
+}
+/**
+ * Ask for the piece of a line, arc, circle or curve between the nearest crossings, and what the sketch is without it. Nothing changes until the page saves that. The reply is trimmed or failed.
+ */
+export interface Trim {
+  kind: "trim";
+  id: number;
+  sketch: SketchContent;
+  variables: Variables;
+  outside?: Outside;
+  /**
+   * The line, arc, circle or curve.
+   */
+  item: string;
+  /**
+   * Which piece. The nearest one is used.
+   */
+  at: Spot;
+  new_ids: NewItemIds;
+  picks?: AreaPicks;
+  /**
+   * Whether the part at the start of a line keeps the id if two are left, as a plane is measured from there.
+   */
+  keep_start?: boolean;
+}
+/**
+ * Ids that nothing in the file has or mentions, for what a trim adds. Not all of them are always used.
+ */
+export interface NewItemIds {
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  points: [string, string];
+  shape: string;
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  constraints: [string, string];
+}
+/**
+ * The areas of a sketch that each extrude takes, by the id of that step. An area goes by the shapes around it.
+ */
+export interface AreaPicks {
+  [k: string]: string[][];
 }
 export interface Opened {
   kind: "opened";
@@ -925,6 +1042,91 @@ export interface Pulled {
    */
   place: SketchPlace;
 }
+export interface Shifted {
+  kind: "shifted";
+  reply_to: number;
+  /**
+   * What is somewhere else now. Left out if it can't get there.
+   */
+  place?: SketchPlace;
+  /**
+   * How far it turned, in degrees.
+   */
+  angle?: number;
+  /**
+   * If it can't: the constraints and dimensions that together hold it.
+   */
+  held_by: string[];
+  /**
+   * Why it can't get there, in plain words.
+   */
+  problem?: string;
+}
+export interface TurnHeld {
+  kind: "turn_held";
+  reply_to: number;
+  can_turn: boolean;
+  /**
+   * What it turns about: its middle, unless it is tied down somewhere else.
+   */
+  about: Spot;
+  /**
+   * If it can't: the constraints and dimensions that together hold it.
+   */
+  held_by: string[];
+  fix?: TurnFix;
+}
+/**
+ * What to change so that it can turn, and keeps its shape. Left out if nothing helps.
+ */
+export interface TurnFix {
+  /**
+   * Constraints and dimensions that have to go.
+   */
+  remove: string[];
+  add: NewTie[];
+  /**
+   * Dimensions that stay, but are measured another way.
+   */
+  change: OtherWay[];
+}
+/**
+ * A constraint to add. The page gives it an id.
+ */
+export interface NewTie {
+  kind: "coincident" | "parallel" | "perpendicular";
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  items: [string, string];
+}
+/**
+ * How a dimension is measured from now on.
+ */
+export interface OtherWay {
+  id: string;
+  kind: "distance";
+  /**
+   * What it is measured between.
+   *
+   * @minItems 1
+   * @maxItems 2
+   */
+  items: [string] | [string, string];
+}
+export interface Turned {
+  kind: "turned";
+  reply_to: number;
+  /**
+   * How far it got. That is less if something is in the way.
+   */
+  angle: number;
+  /**
+   * What is somewhere else than when it was held.
+   */
+  place: SketchPlace;
+}
 export interface Rattled {
   kind: "rattled";
   reply_to: number;
@@ -944,4 +1146,59 @@ export interface Swayed {
    * The frame where everything is as it was, starting at 0.
    */
   rest: number;
+}
+export interface WorkedOut {
+  kind: "worked_out";
+  reply_to: number;
+  /**
+   * One for each formula, in the same order.
+   */
+  results: Quantity[];
+}
+/**
+ * What a formula comes to, or why it doesn't.
+ */
+export interface Quantity {
+  /**
+   * In millimeters and degrees.
+   */
+  value?: number;
+  /**
+   * 1 for a length, 2 for an area. With 0 here and for angle, it is a plain number, which can be either.
+   */
+  length?: number;
+  /**
+   * 1 for an angle.
+   */
+  angle?: number;
+  /**
+   * In plain words.
+   */
+  problem?: string;
+}
+export interface Trimmed {
+  kind: "trimmed";
+  reply_to: number;
+  /**
+   * Left out when nothing crosses it, as it is all one piece then.
+   */
+  cut?: TrimCut;
+}
+export interface TrimCut {
+  /**
+   * The piece, as points close together to draw it.
+   */
+  piece: Spot[];
+  /**
+   * The sketch without the piece.
+   */
+  sketch: SketchContent;
+  /**
+   * The extrudes whose areas go by other names then, with all the areas they take.
+   */
+  picks: AreaPicks;
+  /**
+   * How many of the new ends aren't held to what they were cut against, as that is a curve.
+   */
+  not_held: number;
 }

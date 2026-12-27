@@ -9,7 +9,7 @@ time. `tests/test_memory.py` compares this with building from scratch.
 
 from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass, field, replace
-from typing import Literal
+from typing import Any, Literal
 
 from build123d import Axis, Face, GeomType, Plane, Vector
 from pydantic import BaseModel
@@ -101,6 +101,7 @@ from everydaycad.places import (
     place_on,
     plane_through,
     round_axis,
+    seen_as_face,
     seen_from,
     square_plane,
     touching_plane,
@@ -500,7 +501,11 @@ class _Builder:
     def _text(self, step: Step) -> Key:
         """Stands for all that a step says, and what each variable in it comes to."""
         # What people call a step, and their notes about it, change nothing.
-        text = step.model_dump_json(exclude={"name", "note"}, warnings=False).encode()
+        # Where the label of a dimension is doesn't either.
+        left_out: dict[str, Any] = {"name": True, "note": True}
+        if isinstance(step, Sketch):
+            left_out["dimensions"] = {"__all__": {"label", "note"}}
+        text = step.model_dump_json(exclude=left_out, warnings=False).encode()
         names = self._memory.names.get(key_of(text))
         if names is None:
             # Any text can be a formula, so this doesn't need to know which are.
@@ -577,8 +582,12 @@ class _Builder:
         )
 
     def _find_outside(self, plane: Plane, name: str, solids: list[NamedSolid]) -> Fixed:
+        is_face = kind_of(self._document, name) == "face"
         try:
-            edge, _ = find_edge(name, solids)
+            if is_face:
+                fixed = seen_as_face(plane, find_face(name, solids))
+            else:
+                fixed = seen_from(plane, find_edge(name, solids)[0])
         except NameLost as error:
             for step in steps_used("items", name):
                 if self._has_problem(step):
@@ -586,7 +595,11 @@ class _Builder:
                     raise StepError(message) from error
             message = f"What this is tied to can't be found: {error} Remove this, or "
             raise StepError(f"{message}tie it to something else.") from error
-        fixed = seen_from(plane, edge)
+        if fixed is None and is_face:
+            message = (
+                "A sketch can be tied to a flat or round face that stands straight "
+            )
+            raise StepError(f"{message}up from it.")
         if fixed is None:
             message = (
                 "A sketch can be tied to a straight edge that lies along it or goes "

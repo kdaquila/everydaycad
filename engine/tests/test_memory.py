@@ -164,7 +164,7 @@ def some_areas(dice: random.Random, sketch: Data, variables: list[Data]) -> Any:
 
 
 def tie(dice: random.Random, steps: list[Data], sketch: Data, number: int) -> None:
-    """Hold a sketch to an edge of an earlier step, by a constraint or a size."""
+    """Hold a sketch to an edge or side of an earlier step, by a rule or a size."""
     every = [step["id"] for step in steps if step["kind"] == "extrude"]
     lines = [it["id"] for it in sketch["shapes"] if it["kind"] == "line"]
     if not every:
@@ -172,8 +172,15 @@ def tie(dice: random.Random, steps: list[Data], sketch: Data, number: int) -> No
     step = dice.choice(every)
     side = f"{step}/l{dice.randint(1, 4)}"
     edge = f"{side} & {step}/{dice.choice(['top', 'top', 'bottom', 'l1', 'l2'])}"
-    if dice.random() < 0.3:
-        size_of = {"kind": "distance", "items": ["p1", edge], "value": size(dice)}
+    if dice.random() < 0.4:
+        size_of: Data = {"kind": "distance", "items": ["p1", edge], "value": size(dice)}
+        if dice.random() < 0.5:
+            size_of["items"][1] = side
+        if lines and dice.random() < 0.4:
+            sketch["constraints"].clear()
+            size_of["items"][0] = dice.choice(lines)
+            size_of |= {"kind": "angle", "value": dice.choice([30, 60, 90, 120])}
+            size_of["reverse"] = dice.random() < 0.5
         sketch["dimensions"].append({"id": f"d{number}", **size_of})
         return
     kind = dice.choice(["coincident", "coincident", "parallel", "perpendicular"])
@@ -488,7 +495,10 @@ def edit(dice: random.Random, data: Data, number: int) -> None:
         case 2 | 3:
             dimensions = dice.choice(sketches).get("dimensions")
             if dimensions:
-                dice.choice(dimensions)["value"] = size(dice)
+                dimension = dice.choice(dimensions)
+                dimension["value"] = size(dice)
+                if dice.random() < 0.3:
+                    dimension["label"] = [dice.randint(-9, 9), dice.randint(-9, 9)]
         case 4 | 5:
             distance = {"kind": "distance", "distance": size(dice)}
             step = dice.choice(extrudes)

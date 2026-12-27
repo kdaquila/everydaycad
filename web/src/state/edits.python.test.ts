@@ -6,10 +6,11 @@ import path from "node:path";
 
 import { expect, test } from "vite-plus/test";
 
-import type { EcadFile } from "../format";
+import type { EcadFile, Sketch } from "../format";
 import { type Corner, Draft } from "../sketch/tools/shapes/draft";
 import * as shapes from "../sketch/tools/shapes/shapes";
 import { type From, type Landing, place } from "../sketch/tools/editing/penPath";
+import { turnAlong, withCopy, withFix } from "../sketch/moving/pieces";
 import * as edits from "./edits";
 
 const root = path.resolve(import.meta.dirname, "../../..");
@@ -93,6 +94,46 @@ const each = (kind: edits.Marker["kind"], places: edits.Marker["place"][]) =>
       }),
     plates,
   );
+/** Two curves and a line, in a loop, with a tie and a corner that isn't part of it. */
+const withLevelSize = (sketch: Sketch): Sketch => ({
+  ...sketch,
+  dimensions: [
+    ...sketch.dimensions,
+    { id: "d9", kind: "horizontal", items: ["p1", "p3"], value: "length", label: [4, 50] },
+  ],
+});
+
+/** With a formula, a label, and one that is about something else too. */
+const labelled: Sketch["dimensions"] = [
+  { id: "d1", kind: "distance", items: ["l1"], value: "length / 2", label: [3, -8] },
+  { id: "d2", kind: "angle", items: ["l1", "l2"], value: 90, reverse: true, label: [5, 5] },
+  { id: "d3", kind: "horizontal", items: ["p1", "p3"], value: 80, label: [0, 9] },
+  { id: "d4", kind: "distance", items: ["origin", "p1"], value: 50, label: [1, 2] },
+];
+
+const leaf = edits.changeSketch(
+  drawn([
+    { at: [0, 0] },
+    { at: [30, 20], pull: [3, 10] },
+    { at: [0, 40] },
+    { at: [0, 0], id: "p1" },
+  ]),
+  "sketch-1",
+  (sketch) => ({
+    ...sketch,
+    points: [...sketch.points, { id: "p4", at: [50, 20] }],
+    constraints: [
+      { id: "c1", kind: "vertical", items: ["l1"] },
+      { id: "c2", kind: "horizontal", items: ["p2", "p4"] },
+    ],
+  }),
+);
+const leafInPython = `
+from everydaycad import format_types as ft
+model.file, _ = format.parse(${JSON.stringify(JSON.stringify(leaf))})
+sketch = model.sketches["sketch-1"]
+leaf = [shape.id for shape in sketch.data.shapes]`;
+const outline = ["l1", "l2", "l3", "l4"];
 
 /** New ids for a bit of everything, as when someone else had the same ones. */
 const newIds: edits.NewId[] = (
@@ -517,6 +558,87 @@ for old, new in (('"length"', '"long"'), ('"length ', '"long '), ('"name": "long
 model.file = format.parse(text)[0]`,
   ],
   "a copied document that keeps its extras": [edits.duplicateDocument(withExtras(), "two-plates")],
+  "a copy of a shape, without its tie to the origin": [
+    edits.changeSketch(
+      plates,
+      "base-outline",
+      (sketch) => withCopy(plates, sketch, outline, [70.25, -5]).sketch,
+    ),
+    'model.sketches["base-outline"].copy(["l1", "l2", "l3", "l4"], by=(70.25, -5))',
+  ],
+  "a copy of curves": [
+    edits.changeSketch(
+      leaf,
+      "sketch-1",
+      (sketch) =>
+        withCopy(
+          leaf,
+          sketch,
+          sketch.shapes.map(({ id }) => id),
+          [1 / 3, 60],
+        ).sketch,
+    ),
+    `${leafInPython}
+sketch.copy(leaf, by=("1 / 3", 60))`,
+  ],
+  "a shape that is let turn": [
+    edits.changeSketch(plates, "base-outline", (sketch) =>
+      withFix(plates, sketch, {
+        remove: ["c1", "c2", "c3", "c4"],
+        add: [
+          { kind: "perpendicular", items: ["l1", "l2"] },
+          { kind: "parallel", items: ["l1", "l3"] },
+          { kind: "perpendicular", items: ["l1", "l4"] },
+        ],
+        change: [],
+      }),
+    ),
+    'model.sketches["base-outline"].let_turn(["l1", "l2", "l3", "l4"])',
+  ],
+  "a level size of a shape that is let turn": [
+    edits.changeSketch(plates, "base-outline", (sketch) =>
+      withFix(plates, withLevelSize(sketch), {
+        remove: ["c1", "c2", "c3", "c4"],
+        add: [
+          { kind: "perpendicular", items: ["l1", "l2"] },
+          { kind: "parallel", items: ["l1", "l3"] },
+          { kind: "perpendicular", items: ["l1", "l4"] },
+        ],
+        change: [{ id: "d9", kind: "distance", items: ["p1", "l2"] }],
+      }),
+    ),
+    `from everydaycad import format_types as ft
+sketch = model.sketches["base-outline"]
+size = {"id": "d9", "kind": "horizontal", "items": ["p1", "p3"], "value": "length", "label": (4, 50)}
+sketch.data.dimensions.append(ft.Dimension.model_validate(size))
+sketch.let_turn(["l1", "l2", "l3", "l4"])`,
+  ],
+  "handles that turn with their curves": [
+    edits.changeSketch(leaf, "sketch-1", (sketch) => ({
+      ...turnAlong({ ...sketch, constraints: [] }, ["s1", "s2", "l1"], 30),
+    })),
+    `${leafInPython}
+sketch.data.constraints.clear()
+places = [point.at for point in sketch.data.points]
+sketch.turn(leaf, 30)
+# Where the points go is for the engine, also in the app.
+for point, at in zip(sketch.data.points, places): point.at = at`,
+  ],
+  "sizes that turn with their lines, and a copy of them": [
+    edits.changeSketch(plates, "base-outline", (sketch) => {
+      const all = ["l1", "l2", "l3", "l4"];
+      const turned = turnAlong({ ...sketch, constraints: [], dimensions: labelled }, all, 30);
+      return withCopy(plates, turned, all, [100, 0]).sketch;
+    }),
+    `import math
+from everydaycad import format_types as ft
+from everydaycad.copying import add_copy, turn_along
+sketch = model.sketches["base-outline"]
+sketch.data.constraints.clear()
+sketch.data.dimensions[:] = [ft.Dimension.model_validate(it) for it in json.loads(${JSON.stringify(JSON.stringify(labelled))})]
+turn_along(sketch.data, ["l1", "l2", "l3", "l4"], math.radians(30))
+add_copy(sketch.data, ["l1", "l2", "l3", "l4"], (100, 0), sketch._new_id)`,
+  ],
   "a renamed variable": [edits.changeVariable(plates, length, { name: "long" })],
   "a copied document": [
     edits.duplicateDocument(edits.duplicateDocument(plates, "two-plates"), "two-plates"),
@@ -531,7 +653,7 @@ from everydaycad import format
 results = {}
 for name, (page, python) in json.load(sys.stdin).items():
     file, problems = format.parse(json.dumps(page))
-    scope = {"ecad": ecad, "format": format, "model": ecad.open(sys.argv[1])}
+    scope = {"ecad": ecad, "json": json, "format": format, "model": ecad.open(sys.argv[1])}
     if python is not None:
         exec(python, scope)
     results[name] = {

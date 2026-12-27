@@ -13,7 +13,15 @@ from copy import deepcopy
 from dataclasses import dataclass, replace
 from itertools import pairwise
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, TypedDict, Unpack, override
+from typing import (
+    TYPE_CHECKING,
+    Literal,
+    TypedDict,
+    Unpack,
+    cast,
+    overload,
+    override,
+)
 
 from pydantic import BaseModel, ValidationError
 
@@ -42,6 +50,7 @@ if TYPE_CHECKING:
     from everydaycad.picture import View
     from everydaycad.rebuild import Rebuild
     from everydaycad.relations import Place
+    from everydaycad.sizes import Kind
 
 MOST_PULLS = 200  # for one drag, which takes a second or two at worst
 CORNERS = ((0, 0), (1, 0), (1, 1), (0, 1))
@@ -2212,6 +2221,83 @@ class DrawnPath:
     """Its lines and curves, from each point to the next."""
 
 
+@dataclass(frozen=True)
+class Trimmed:
+    """The ids of what a trim left, added and took along."""
+
+    shapes: list[str]
+    """What is left of the shape: one, or two if the piece was in the middle."""
+    ends: list[str]
+    """The new end points."""
+    constraints: list[str]
+    """What holds those ends to what they were cut against. An end that was cut against
+    a curve has none, as nothing can be held to a curve yet."""
+    lost: list[str]
+    """The constraints and dimensions that went too, as they aren't true any more."""
+    moved: list[str]
+    """The planes, axes, points and UCSs that moved along, with all that is on them. A
+    plane that leans from this line counts from its start, so it goes to the new one.
+    What goes by the middle of the line goes to the new middle."""
+
+
+type Drawn = str | Rectangle | Circle | Arc | Polygon | Slot | DrawnPath
+"""What can be moved: an id, or what a method such as `rectangle` gave back."""
+
+
+def _ids_in(drawn: Drawn) -> list[str]:
+    match drawn:
+        case str():
+            return [drawn]
+        case Rectangle():
+            return [
+                drawn.bottom_line,
+                drawn.right_line,
+                drawn.top_line,
+                drawn.left_line,
+            ]
+        case Circle():
+            return [drawn.circle_id]
+        case Arc():
+            return [drawn.arc_id]
+        case Polygon():
+            return [*drawn.lines, drawn.center]
+        case Slot():
+            return [
+                drawn.right_line,
+                drawn.left_line,
+                drawn.start_arc,
+                drawn.end_arc,
+            ]
+        case DrawnPath():
+            return [*drawn.shapes, *drawn.points]
+
+
+def _each(things: Drawn | Iterable[Drawn]) -> tuple[list[Drawn], bool]:
+    """These as a list, and whether it was just one."""
+    match things:
+        case str() | Rectangle() | Circle() | Arc() | Polygon() | Slot() | DrawnPath():
+            return [things], True
+        case _:
+            return list(things), False
+
+
+def _all_ids(things: Drawn | Iterable[Drawn]) -> list[str]:
+    return list(dict.fromkeys(id for it in _each(things)[0] for id in _ids_in(it)))
+
+
+def _with_ids[T: Drawn](drawn: T, ids: Mapping[str, str]) -> T:
+    """The same, about its copy. What wasn't copied is left empty."""
+    if isinstance(drawn, str):
+        return cast("T", ids[drawn])
+    fields = {
+        name: ids.get(value, "")
+        if isinstance(value, str)
+        else [ids.get(id, "") for id in value]
+        for name, value in vars(drawn).items()
+    }
+    return replace(drawn, **fields)
+
+
 class Sketch(Step[ft.Sketch]):
     """One sketch of a model."""
 
@@ -2240,7 +2326,12 @@ class Sketch(Step[ft.Sketch]):
     @property
     def dimensions(self) -> Lookup[Size]:
         values = {dimension.id: dimension.value for dimension in self.data.dimensions}
-        return Lookup("dimension", values, {}, "Use set_dimension to change one.")
+        return Lookup(
+            "dimension",
+            values,
+            {},
+            "Use dimension to add one, and set_dimension to change it.",
+        )
 
     def shape(self, id: str) -> ft.Shape:
         """The line, arc, circle or curve with this id, or the only one of this name."""
@@ -2304,20 +2395,151 @@ class Sketch(Step[ft.Sketch]):
             raise ValueError("The list of areas is empty.")
         return named
 
+    def trim(self, shape: str, at: tuple[Size, Size]) -> Trimmed:
+        """Delete a piece of a line, arc, circle or curve, between the nearest places
+        where something crosses or touches it.
+
+        `at` says which piece: the one nearest to there. The new ends stay on what they
+        were cut against, and nothing else in the sketch moves. Raises `SketchError` if
+        nothing crosses the shape, or if it can't be done without moving the rest or
+        quietly changing what a solid is built on. Then nothing changes.
+        """
+        from everydaycad.relations import SketchError
+        from everydaycad.trim import NewIds, as_areas, trim
+
+        self._check_here()
+        old = self.shape(shape)
+
+        def new_ids(prefix: str) -> tuple[str, str]:
+            first = self._new_id(prefix)
+            file, data = self._model.file, self.data
+            return first, format.new_item_id(file, data, prefix, [first])
+
+        letter = {"line": "l", "arc": "a", "circle": "a", "curve": "s"}[old.kind]
+        ids = NewIds(new_ids("p"), self._new_id(letter), new_ids("c"))
+        steps = {
+            step.id: step
+            for step in self._home.steps
+            if isinstance(step, ft.Extrude) and step.sketch == self.id and step.areas
+        }
+        picks = {
+            id: [area.around for area in step.areas or []] for id, step in steps.items()
+        }
+        line, home = f"{self.id}/{old.id}", self._home.steps
+        leaning = {step.id for step in home if format.leans_on(step, line)}
+        halfway = {step.id for step in home if format.goes_by_middle(step, line)}
+        found = trim(
+            self.data,
+            self._model.file.variables,
+            self._outside(),
+            old.id,
+            self._spot(at),
+            ids,
+            picks,
+            keep_start=bool(leaning),
+        )
+        if not found:
+            message = f"Nothing crosses {old.id}, so it is all one piece."
+            raise SketchError(message)
+        new = found.sketch
+        left = {rule.id for rule in (*new.constraints, *new.dimensions)}
+        rules = (*self.data.constraints, *self.data.dimensions)
+        lost = [rule.id for rule in rules if rule.id not in left]
+        self.data.points = new.points
+        self.data.shapes = new.shapes
+        self.data.constraints = new.constraints
+        self.data.dimensions = new.dimensions
+        for id, names in found.picks.items():
+            steps[id].areas = as_areas(names)
+        left_of_it = self.shape(old.id)
+        has_start = getattr(left_of_it, "start", None) == getattr(old, "start", None)
+        moving = halfway if has_start else halfway | leaning
+        moved = [step.id for step in home if step.id in moving]
+        return Trimmed(found.shapes, [*found.ends], found.constraints, lost, moved)
+
     def set_dimension(self, id: str, value: Size, note: str | None = None) -> None:
         """Change a dimension. Leaving out the note keeps the old one."""
         dimension = self._dimension_called(id)
-        if dimension.kind == "angle":
-            Formulas(self._model.file.variables).angle(value)
-        elif dimension.kind in {"horizontal", "vertical"}:
-            if self._length(value) < 0:
-                raise ValueError(f"{id} can't be less than 0.")
-        else:
-            _above_zero(self._model, id, value)
+        self._check_size(dimension.kind, id, value)
         fields = {**dimension.model_dump(warnings=False), "value": value, "note": note}
         note = _make(ft.Dimension, **fields).note  # refuses anything but text
         dimension.value = value
         dimension.note = note or dimension.note
+
+    def _check_size(self, kind: str, what: str, value: Size) -> None:
+        if kind == "angle":
+            if not 0 < Formulas(self._model.file.variables).angle(value) < 360:
+                raise ValueError(f"{what} has to be between 0 and 360 degrees.")
+        elif kind in {"horizontal", "vertical"}:
+            if self._length(value) < 0:
+                raise ValueError(f"{what} can't be less than 0.")
+        else:
+            _above_zero(self._model, what, value)
+
+    def dimension(
+        self,
+        *items: str,
+        value: Size | None = None,
+        kind: "Kind | None" = None,
+        beside: bool = False,
+        label: tuple[float, float] | None = None,
+        note: str | None = None,
+    ) -> str:
+        """Set the size of a line, circle or arc, or what is between two things: points,
+        lines, circles or arcs by their centers, "origin", and edges and faces of
+        earlier parts by their names. Gives back its id, for `set_dimension`.
+
+        It works out the kind: the length of a line, the diameter of a circle, the
+        radius of an arc, the angle between two lines, or the distance if those are
+        parallel. Give a `kind` for another one. A "diameter" from something to a line
+        is twice the distance. Without a `value`, it holds the size that it is now.
+
+        The angle is the one inside a corner, or else the smaller one. `beside` gives
+        the other. `label` is where to draw it, from the middle of what it measures.
+
+        Like a constraint, it is refused with a SketchError if it clashes with others or
+        says nothing new. Then nothing changes.
+        """
+        from everydaycad.motion import look_at
+        from everydaycad.outside import with_outside
+        from everydaycad.relations import centers
+        from everydaycad.sizes import size_of
+
+        self._check_here()
+        names = [self._outside_by_id(item) for item in items]
+        own = centers(self.data)
+        if len(names) == 2:
+            names = [own.get(name, name) for name in names]
+        # Any kind that fits will do until it is known where things are.
+        first = "diameter" if names[:1] and names[0] in own else "distance"
+        rule = _make(
+            ft.Dimension,
+            id=self._new_id("d"),
+            kind=first,
+            items=names,
+            value=1 if value is None else value,
+            label=label,
+            note=note,
+        )
+
+        def finish(outside: "Outside") -> None:
+            """Once it is known where everything outside is."""
+            others = [it for it in self.data.dimensions if it is not rule]
+            sketch = self.data.model_copy(update={"dimensions": others})
+            place = look_at(sketch, self._model.file.variables, outside).start
+            # The centers of round things outside go by the thing itself.
+            full = with_outside(sketch, outside)
+            rounds = centers(full)
+            to_points = {rounds[name]: name for name in names if name in rounds}
+            asked = [rounds.get(it, it) for it in names] if len(names) == 2 else names
+            size = size_of(full, place, asked, kind, beside)
+            rule.kind = size.kind
+            rule.items = [to_points.get(it, it) for it in size.items]
+            rule.reverse = size.reverse
+            rule.value = _tidy(size.value) if value is None else value
+            self._check_size(rule.kind, "This", rule.value)
+
+        return self._hold(rule, self.data.dimensions, finish)
 
     def remove_dimension(self, id: str) -> None:
         """Take out a dimension. The shape stays the size it is now."""
@@ -2431,20 +2653,31 @@ class Sketch(Step[ft.Sketch]):
         return format.with_ids(self._home, item) if "/" in item else item
 
     def _constrain(self, rule: ft.Constraint) -> str:
+        return self._hold(rule, self.data.constraints)
+
+    def _hold[Rule: (ft.Constraint, ft.Dimension)](
+        self,
+        rule: Rule,
+        rules: list[Rule],
+        finish: "Callable[[Outside], None]" = lambda _: None,
+    ) -> str:
+        """Add a constraint or dimension, unless it is refused."""
         from everydaycad.motion import says_nothing_new, try_new
         from everydaycad.relations import SketchError
 
         self._check_here()
         self._motion()  # If it can't be solved as it is, this says so.
-        self.data.constraints.append(rule)
+        rules.append(rule)
         try:
             outside = self._outside()
             if format.goes_outside(rule) - outside.keys():
-                where = f"steps/{self.id}/constraints/{rule.id}"
+                kind = "dimensions" if rules is self.data.dimensions else "constraints"
+                where = f"steps/{self.id}/{kind}/{rule.id}"
                 found = [p.message for p in self._model.problems if where in p.where]
                 raise SketchError(
                     " ".join(dict.fromkeys(found)) or "That can't be found."
                 )
+            finish(outside)
             try:
                 place = try_new(
                     self.data, [rule.id], self._model.file.variables, outside
@@ -2463,7 +2696,7 @@ class Sketch(Step[ft.Sketch]):
             if says_nothing_new(self.data, [rule.id], variables, outside):
                 raise SketchError("The sketch holds that already. Nothing was changed.")
         except BaseException:
-            self.data.constraints.pop()
+            rules.pop()
             raise
         self._put(place)
         return rule.id
@@ -2511,6 +2744,132 @@ class Sketch(Step[ft.Sketch]):
                 break
         self._put(drag.place)
         return _tidy(drag.at[0]), _tidy(drag.at[1])
+
+    # Moving in one piece. `things` are ids of points and shapes, or what a method such
+    # as `rectangle` gave back, or a list of those. They keep their shape, and what
+    # hangs on them comes along. If something holds them, these raise a SketchError,
+    # which lists it in `clashing`, and change nothing.
+
+    def move(self, things: Drawn | Iterable[Drawn], by: tuple[Size, Size]) -> None:
+        """Move them by exactly this much along x and y."""
+        x, y = self._spot(by)
+        self._go(_all_ids(things), 0, (x, y), None)
+
+    def turn(
+        self,
+        things: Drawn | Iterable[Drawn],
+        angle: Size,
+        about: tuple[Size, Size] | None = None,
+    ) -> None:
+        """Turn them by exactly this many degrees, counter-clockwise.
+
+        That is about their middle, or if they are tied down somewhere, about there.
+        `about` is another place to turn about. Level and upright lines can't turn. See
+        `let_turn`.
+        """
+        degrees = Formulas(self._model.file.variables).angle(angle)
+        center = self._spot(about) if about is not None else None
+        self._go(_all_ids(things), degrees, None, center)
+
+    def let_turn(self, things: Drawn | Iterable[Drawn]) -> list[str]:
+        """Change what keeps them from turning, so that they can, and keep their shape.
+
+        What is level or upright becomes parallel or square to one of their own lines.
+        A tie to something else goes only if they can't turn with it. Gives back the ids
+        of the constraints and dimensions that are gone.
+        """
+        from everydaycad.relations import SketchError
+        from everydaycad.turning import let_turn
+
+        self._check_here()
+        items = _all_ids(things)
+        motion = self._motion()
+        if motion.body(items).can_turn:
+            return []
+        variables = self._model.file.variables
+        fix = let_turn(self.data, variables, self._outside(), items=items)
+        if fix is None:
+            raise SketchError("Nothing that could be changed would let this turn.")
+        self._put(motion.start)
+        rules = [it for it in self.data.constraints if it.id not in fix.remove]
+        # The new ones get their ids while the old ones are still there.
+        for tie in fix.add:
+            rule = ft.PairConstraint(
+                id=self._new_id("c"), kind=tie.kind, items=tie.items
+            )
+            self.data.constraints.append(rule)
+            rules.append(rule)
+        self.data.constraints[:] = rules
+        changed = {it.id: it for it in fix.change}
+        for size in self.data.dimensions:
+            if it := changed.get(size.id):
+                size.kind, size.items = it.kind, it.items
+                if size.label:
+                    x, y = size.label
+                    size.label = round(x + it.label[0], 6), round(y + it.label[1], 6)
+        self.data.dimensions[:] = [
+            it for it in self.data.dimensions if it.id not in fix.remove
+        ]
+        return fix.remove
+
+    @overload
+    def copy[T: Drawn](self, things: T, by: tuple[Size, Size] = (0, 0)) -> T: ...
+    @overload
+    def copy[T: Drawn](
+        self, things: Iterable[T], by: tuple[Size, Size] = (0, 0)
+    ) -> list[T]: ...
+    def copy(
+        self, things: Drawn | Iterable[Drawn], by: tuple[Size, Size] = (0, 0)
+    ) -> Drawn | list[Drawn]:
+        """Add a copy of them, this much further along x and y. Gives back the same as
+        `things`, with the new ids.
+
+        The constraints and dimensions inside them come along. Ties to anything else
+        don't, not even to the origin, so the copy can move.
+        """
+        from everydaycad.copying import add_copy
+
+        self._check_here()
+        x, y = self._spot(by)
+        these, is_one = _each(things)
+        motion = self._motion()
+        items = _all_ids(these)
+        motion.body(items)  # This says so if one of them isn't there.
+        self._put(motion.start)
+        ids = add_copy(self.data, items, (x, y), self._new_id)
+        copies = [_with_ids(thing, ids) for thing in these]
+        return copies[0] if is_one else copies
+
+    def _go(
+        self,
+        items: list[str],
+        degrees: float,
+        by: tuple[float, float] | None,
+        about: tuple[float, float] | None,
+    ) -> None:
+        from everydaycad.copying import turn_along
+        from everydaycad.flat import line_up_handles
+        from everydaycad.relations import SketchError
+
+        self._check_here()
+        angle = math.radians(degrees)
+        body = self._motion().body(items, about)
+        if not body.go(angle, by):
+            held = body.held_by(angle, by)
+            rules = (*self.data.constraints, *self.data.dimensions)
+            names = ", ".join(f"{it.id} ({it.kind})" for it in rules if it.id in held)
+            why = (
+                f"It is held by {names}."
+                if names
+                else "Something it hangs together with is in the way."
+            )
+            what = "move" if by else "turn"
+            message = f"This can't {what} that far. {why} Nothing was changed."
+            raise SketchError(message, held)
+        self._put(body.place)
+        if angle:
+            turn_along(self.data, items, angle)
+        line_up_handles(self.data, body.place)
 
     def _motion(self) -> "Motion":
         from everydaycad.motion import look_at

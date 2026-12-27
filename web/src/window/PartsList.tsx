@@ -1,6 +1,6 @@
 import { areasOf } from "@/area/areas";
 import { editExtrude } from "@/extrude/mode";
-import type { EcadDocument, Step } from "@/format";
+import type { EcadDocument, Sketch, Step } from "@/format";
 import { useProblems } from "@/model/open";
 import { stepsIn } from "@/model/names";
 import { startPickAgain } from "@/model/pickAgain";
@@ -8,9 +8,13 @@ import { isIn, type Picked, select, useSelection } from "@/model/selection";
 import { EmptyState } from "@/pieces/EmptyState";
 import { ListRow } from "@/pieces/ListRow";
 import type { Problem } from "@/server/messages";
-import { editSketch } from "@/sketch/mode";
+import { editSketch, startTool } from "@/sketch/mode";
 import { editPlaced } from "@/plane/mode";
 import { useBuilt } from "@/sketch/built";
+import { lostIn } from "@/sketch/lost";
+import { rulesOf } from "@/sketch/rules";
+import { openSketch } from "@/sketch/state";
+import { pickRuleAgain } from "@/sketch/pickRule";
 import { isMarker } from "@/state/edits";
 import { useCurrentDocument } from "@/state/file";
 
@@ -26,7 +30,7 @@ const isAt = (problem: Problem, where: string) => `${problem.where}/`.startsWith
 const LOST = /\/place\/(?:(?:.+\/)?(?:on|face|item \d+)|through|z|x)$/;
 
 /** That field, if the problem is about this step. */
-function lostIn({ where }: Problem, id: string) {
+function lostField({ where }: Problem, id: string) {
   const [, field] = where.split(`/steps/${id}/place/`);
   return field !== undefined && LOST.test(where) ? [field] : [];
 }
@@ -36,7 +40,16 @@ const canPickAgain = ({ where, choices }: Problem, step: Step) =>
   step.kind === "extrude"
     ? where.endsWith("/extent/face") ||
       (where.endsWith("/areas") && areasOf(step.sketch).length > 0)
-    : Boolean(choices?.length) || (isMarker(step) && LOST.test(where));
+    : Boolean(choices?.length) ||
+      (isMarker(step) && LOST.test(where)) ||
+      (step.kind === "sketch" && lostRule(where, step) !== undefined);
+
+/** The constraint or dimension that a problem is about, if what it was tied to is gone. */
+function lostRule(where: string, sketch: Sketch) {
+  const id = /\/(?:constraints|dimensions)\/([^/]+)/.exec(where)?.[1];
+  const rule = rulesOf(sketch).find((each) => each.id === id);
+  return rule && lostIn(sketch, rule) !== undefined ? rule.id : undefined;
+}
 
 const messagesAt = (problems: Problem[], where: string) => [
   ...new Set(problems.filter((problem) => isAt(problem, where)).map(({ message }) => message)),
@@ -50,13 +63,19 @@ function openerOf(step: Step) {
   return kind === "extrude" ? () => editExtrude(id) : undefined;
 }
 
-/** Planes, axes, points and extrudes ask in their own panel, as there is more to pick from than a list of faces. */
+/** Everything but the face of a sketch is asked for in a panel, as there is more to pick from. */
 function pickAgain(step: Step, problems: Problem[], where: string) {
   const { kind, id } = step;
-  if (isMarker(step))
+  const rule = kind === "sketch" ? lostRule(where, step) : undefined;
+  if (rule !== undefined) {
+    if (openSketch()?.id !== id) editSketch(id);
+    if (openSketch()?.id !== id) return;
+    startTool("pickAgain"); // Puts away what is being drawn.
+    pickRuleAgain(rule);
+  } else if (isMarker(step))
     editPlaced(
       id,
-      problems.flatMap((problem) => lostIn(problem, id)),
+      problems.flatMap((problem) => lostField(problem, id)),
     );
   else if (kind === "extrude") editExtrude(id);
   else startPickAgain(where);

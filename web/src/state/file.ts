@@ -330,6 +330,10 @@ export function takeBackInSketch(
 export const putOn = (sketch: string, on: string) =>
   change((file) => edits.putOn(file, sketch, on));
 
+/** Takes a piece out of a line, as one step to undo. The engine says what is left. */
+export const putTrimmed = (sketch: Sketch, picks: Record<string, string[][]>) =>
+  change((file) => edits.putTrimmed(file, sketch, picks));
+
 export const removeStep = (id: string) => change((file) => edits.removeStep(file, id));
 
 // Extrudes

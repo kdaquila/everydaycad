@@ -581,6 +581,28 @@ export const changeExtrude = (file: EcadFile, id: string, push: Push): EcadFile 
     const { areas: _a, reverse: _r, keep_lines: _k, ...rest } = step;
     return steps.with(index, { ...rest, ...tidyPush(push) });
   });
+/** Lets an extrude take these areas of its sketch, each by the shapes around it. */
+function pickAreas(file: EcadFile, id: string, picks: string[][]): EcadFile {
+  const areas = toAreas(picks);
+  if (!areas) return file;
+  return changeSteps(file, (steps) =>
+    steps.map((step) => (step.kind === "extrude" && step.id === id ? { ...step, areas } : step)),
+  );
+}
+
+/**
+ * Puts in what the engine made of a sketch without a piece of a line. `picks` are the extrudes whose
+ * areas go by other names now, with all the areas they take. `Sketch.trim` in Python does the same.
+ */
+export const putTrimmed = (
+  file: EcadFile,
+  sketch: Sketch,
+  picks: Record<string, string[][]>,
+): EcadFile => {
+  let next = changeSketch(file, sketch.id, () => sketch);
+  for (const [step, areas] of Object.entries(picks)) next = pickAreas(next, step, areas);
+  return next;
+};
 
 export const removeStep = (file: EcadFile, id: string): EcadFile =>
   changeSteps(file, (steps) =>
@@ -594,6 +616,20 @@ export type Marker = PlaneStep | AxisStep | PointStep | UcsStep;
 
 export const isMarker = (step: Step | undefined): step is Marker =>
   step !== undefined && "place" in step;
+
+/** Whether this plane leans from a line of a sketch, and so counts from its start. */
+export const leansOn = (step: Step, line: string) =>
+  step.kind === "plane" && step.place.kind === "lean" && step.place.on === line;
+
+/** Whether a plane, axis, point or UCS uses the middle of this line. */
+export function goesByMiddle(step: Step, line: string) {
+  const isIn = (data: unknown): boolean => {
+    if (typeof data !== "object" || data === null) return false;
+    if ("kind" in data && "on" in data && data.kind === "middle" && data.on === line) return true;
+    return Object.values(data).some(isIn);
+  };
+  return isMarker(step) && isIn(step.place);
+}
 
 /** The file leaves out what is 0, off or not there, like the Python API does. */
 export function tidyPlace<Place extends object>(place: Place): Place {
@@ -812,14 +848,24 @@ export function countMissing(file: EcadFile, name: string) {
   return countUses(file, name);
 }
 
-/** How many sizes in the file use a variable. */
-function countUses(file: EcadFile, name: string) {
+/** How many sizes in the file, or in part of it, use a variable. */
+function countUses(data: unknown, name: string) {
   let count = 0;
-  mapText(file, (text, field) => {
+  mapText(data, (text, field) => {
     if (SIZES.has(field) && [...text.matchAll(FORMULA_PART)].some(([, used]) => used === name)) {
       count++;
     }
     return text;
   });
   return count;
+}
+
+/** What uses a variable, by name: other variables, and the steps and joints of every document. */
+export function usesOf(file: EcadFile, name: string): { name: string; count: number }[] {
+  const { variables, documents } = file;
+  const things = [...variables, ...documents.flatMap(({ steps, joints }) => [...steps, ...joints])];
+  return things.flatMap((thing) => {
+    const count = countUses(thing, name);
+    return count ? [{ name: thing.name, count }] : [];
+  });
 }

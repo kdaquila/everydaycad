@@ -83,8 +83,13 @@ const SKETCH_REPLIES = {
   look: "looked",
   grab: "grabbed",
   pull: "pulled",
+  shift: "shifted",
+  hold_turn: "turn_held",
+  turn: "turned",
   rattle: "rattled",
   sway: "swayed",
+  work_out: "worked_out",
+  trim: "trimmed",
 } as const;
 type SketchReply<Kind extends keyof typeof SKETCH_REPLIES> = Extract<
   Answer,
@@ -164,7 +169,7 @@ export interface ServerState {
    */
   showPreview: (file: EcadFile) => Promise<Solids | string | null>;
   /**
-   * Ask the engine about a sketch, as it is on the page. Nothing about that is saved. If it can't
+   * Ask the engine about a sketch, or about sizes, as they are on the page. Nothing about that is saved. If it can't
    * be answered, this gives the reason in plain words instead.
    */
   askSketch: <Kind extends keyof typeof SKETCH_REPLIES>(

@@ -608,9 +608,9 @@ class Grab(BaseModel):
     sketch: SketchContent
     variables: Variables
     outside: Outside | None = None
-    item: str
+    item: str | None = None
     """
-    A point, line, circle or arc.
+    A point, line, circle or arc. Left out, it holds the middle of the others.
     """
     at: Spot | None = None
     """
@@ -665,6 +665,136 @@ class Pulled(BaseModel):
     place: SketchPlace
     """
     Everything that this drag moves. The rest is where it was.
+    """
+
+
+class Shift(BaseModel):
+    """
+    Move some of a sketch by exactly this much, turn it, or both. What it is moved from is the sketch that comes along, so nothing is remembered. The reply is shifted or failed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["shift"]
+    id: int
+    sketch: SketchContent
+    variables: Variables
+    outside: Outside | None = None
+    items: list[str]
+    """
+    The points and shapes that move as one piece.
+    """
+    by: tuple[float | str, float | str] | None = None
+    """
+    Along x and y. Left out, its middle stays if it can.
+    """
+    turn: float | str | None = None
+    """
+    In degrees, counter-clockwise. A number, or a formula.
+    """
+
+
+class Shifted(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["shifted"]
+    reply_to: int
+    place: SketchPlace | None = None
+    """
+    What is somewhere else now. Left out if it can't get there.
+    """
+    angle: float | None = None
+    """
+    How far it turned, in degrees.
+    """
+    held_by: list[str]
+    """
+    If it can't: the constraints and dimensions that together hold it.
+    """
+    problem: str | None = None
+    """
+    Why it can't get there, in plain words.
+    """
+
+
+class HoldTurn(BaseModel):
+    """
+    Get ready to turn some of a sketch, and find out whether it can. That takes the place of the last one, and doesn't end a drag. The reply is turn_held or failed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["hold_turn"]
+    id: int
+    sketch: SketchContent
+    variables: Variables
+    outside: Outside | None = None
+    items: list[str]
+    """
+    The points and shapes that move as one piece.
+    """
+
+
+class NewTie(BaseModel):
+    """
+    A constraint to add. The page gives it an id.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["coincident", "parallel", "perpendicular"]
+    items: tuple[str, str]
+
+
+class OtherWay(BaseModel):
+    """
+    How a dimension is measured from now on.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: str
+    kind: Literal["distance"]
+    items: Annotated[list[str], Field(max_length=2, min_length=1)]
+    """
+    What it is measured between.
+    """
+
+
+class Turn(BaseModel):
+    """
+    Turn what is held to this angle. Send the next one after the reply. The reply is turned or failed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["turn"]
+    id: int
+    angle: float
+    """
+    In degrees, counter-clockwise from how it was when it was held.
+    """
+
+
+class Turned(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["turned"]
+    reply_to: int
+    angle: float
+    """
+    How far it got. That is less if something is in the way.
+    """
+    place: SketchPlace
+    """
+    What is somewhere else than when it was held.
     """
 
 
@@ -724,6 +854,116 @@ class Swayed(BaseModel):
     rest: int
     """
     The frame where everything is as it was, starting at 0.
+    """
+
+
+class WorkOut(BaseModel):
+    """
+    Ask what formulas come to, before anything is saved. The reply is worked_out or failed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["work_out"]
+    id: int
+    variables: Variables
+    formulas: list[str]
+
+
+class Quantity(BaseModel):
+    """
+    What a formula comes to, or why it doesn't.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    value: float | None = None
+    """
+    In millimeters and degrees.
+    """
+    length: float = 0
+    """
+    1 for a length, 2 for an area. With 0 here and for angle, it is a plain number, which can be either.
+    """
+    angle: float = 0
+    """
+    1 for an angle.
+    """
+    problem: str | None = None
+    """
+    In plain words.
+    """
+
+
+class NewItemIds(BaseModel):
+    """
+    Ids that nothing in the file has or mentions, for what a trim adds. Not all of them are always used.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    points: tuple[str, str]
+    shape: str
+    constraints: tuple[str, str]
+
+
+type AreaPicks = dict[str, list[list[str]]]
+"""
+The areas of a sketch that each extrude takes, by the id of that step. An area goes by the shapes around it.
+"""
+
+
+class Trim(BaseModel):
+    """
+    Ask for the piece of a line, arc, circle or curve between the nearest crossings, and what the sketch is without it. Nothing changes until the page saves that. The reply is trimmed or failed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["trim"]
+    id: int
+    sketch: SketchContent
+    variables: Variables
+    outside: Outside | None = None
+    item: str
+    """
+    The line, arc, circle or curve.
+    """
+    at: Spot
+    """
+    Which piece. The nearest one is used.
+    """
+    new_ids: NewItemIds
+    picks: AreaPicks | None = None
+    keep_start: bool | None = None
+    """
+    Whether the part at the start of a line keeps the id if two are left, as a plane is measured from there.
+    """
+
+
+class TrimCut(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    piece: list[Spot]
+    """
+    The piece, as points close together to draw it.
+    """
+    sketch: SketchContent
+    """
+    The sketch without the piece.
+    """
+    picks: AreaPicks
+    """
+    The extrudes whose areas go by other names then, with all the areas they take.
+    """
+    not_held: int
+    """
+    How many of the new ends aren't held to what they were cut against, as that is a curve.
     """
 
 
@@ -1072,6 +1312,49 @@ class Side(BaseModel):
     problems: Problems
 
 
+class TurnFix(BaseModel):
+    """
+    What to change so that it can turn, and keeps its shape. Left out if nothing helps.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    remove: list[str]
+    """
+    Constraints and dimensions that have to go.
+    """
+    add: list[NewTie]
+    change: list[OtherWay]
+    """
+    Dimensions that stay, but are measured another way.
+    """
+
+
+class WorkedOut(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["worked_out"]
+    reply_to: int
+    results: list[Quantity]
+    """
+    One for each formula, in the same order.
+    """
+
+
+class Trimmed(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["trimmed"]
+    reply_to: int
+    cut: TrimCut | None = None
+    """
+    Left out when nothing crosses it, as it is all one piece then.
+    """
+
+
 type PageMessage = (
     Open
     | Save
@@ -1084,8 +1367,13 @@ type PageMessage = (
     | Look
     | Grab
     | Pull
+    | Shift
+    | HoldTurn
+    | Turn
     | Rattle
     | Sway
+    | WorkOut
+    | Trim
 )
 """
 From the page. Each one gets exactly one reply, which carries its id in reply_to.
@@ -1124,6 +1412,24 @@ class Pictures(BaseModel):
     """
     One side, the other side, and both together.
     """
+
+
+class TurnHeld(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["turn_held"]
+    reply_to: int
+    can_turn: bool
+    about: Spot
+    """
+    What it turns about: its middle, unless it is tied down somewhere else.
+    """
+    held_by: list[str]
+    """
+    If it can't: the constraints and dimensions that together hold it.
+    """
+    fix: TurnFix | None = None
 
 
 class Shapes(BaseModel):
@@ -1193,8 +1499,13 @@ type ServerMessage = (
     | Looked
     | Grabbed
     | Pulled
+    | Shifted
+    | TurnHeld
+    | Turned
     | Rattled
     | Swayed
+    | WorkedOut
+    | Trimmed
 )
 """
 From the server: replies, and news it sends by itself.
