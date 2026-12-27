@@ -275,6 +275,7 @@ def pack(
     problems: Iterable[Problem],
     sketches: Sequence[mt.SketchShape] = (),
     planes: Sequence[mt.PlaneShape] = (),
+    notes: Sequence[mt.NotePlace] = (),
 ) -> bytes:
     """The binary `Shapes` message. The schema says how it is laid out."""
     shapes = Shapes(
@@ -284,6 +285,7 @@ def pack(
         parts=[drawing.part for drawing in drawings],
         sketches=list(sketches),
         planes=list(planes) or None,
+        notes=list(notes) or None,
         problems=to_messages(problems),
     )
     text = shapes.model_dump_json(exclude_none=True).encode()
@@ -351,6 +353,7 @@ class _Desk:
     def _build(self, build: Build) -> Built:
         from everydaycad.drawing import draw, draw_plane, draw_sketch
         from everydaycad.rebuild import Outdated, rebuild
+        from everydaycad.spots import find_notes
 
         def is_outdated() -> bool:
             return self._is_dropped
@@ -358,9 +361,11 @@ class _Desk:
         drawings: dict[str, Drawing] = {}
         sketches: list[mt.SketchShape] = []
         planes: list[mt.PlaneShape] = []
+        notes: list[mt.NotePlace] = []
         problems: list[Problem] = []
         try:
-            built = rebuild(parse(build.data)[0], is_outdated)
+            file = parse(build.data)[0]
+            built = rebuild(file, is_outdated)
             problems += built.problems
             planes += [draw_plane(id, plane) for id, plane in built.planes.items()]
             for id, place in built.places.items():
@@ -376,6 +381,11 @@ class _Desk:
                     log.exception("Something went wrong while drawing a part.")
                     message = f"This part can't be drawn: {error}"
                     problems.append(Problem(f"parts/{id}", message))
+            drawn = {id: drawing.measured for id, drawing in drawings.items()}
+            for document in file.documents:
+                found, lost = find_notes(document, drawn.get, problems)
+                notes += [mt.NotePlace(id=id, at=at) for id, at in found.items()]
+                problems += lost
         except Outdated:
             raise
         except Exception as error:
@@ -384,7 +394,9 @@ class _Desk:
         self._ready[build] = drawings
         if len(self._ready) > KEPT:
             del self._ready[next(iter(self._ready))]
-        message = pack(build, list(drawings.values()), problems, sketches, planes)
+        message = pack(
+            build, list(drawings.values()), problems, sketches, planes, notes
+        )
         return Built(build.name, build.revision, message)
 
     def _measure(self, question: Question) -> Answer:

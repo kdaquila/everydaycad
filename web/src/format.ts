@@ -86,6 +86,10 @@ export interface EcadDocument {
    */
   steps: Step[];
   joints: Revolute[];
+  /**
+   * Remarks pinned to spots on the parts, for people and agents. They build nothing. Left out when there are none.
+   */
+  notes?: Note[];
 }
 /**
  * One solid thing. Steps build it.
@@ -439,4 +443,39 @@ export interface Revolute {
 export interface Limits {
   min: Size;
   max: Size;
+}
+/**
+ * Something to say about one spot, such as "rounder here".
+ */
+export interface Note {
+  id: Id;
+  text: string;
+  spot: NoteSpot;
+  /**
+   * Who wrote it, such as the name of an agent. Left out for the person in the app.
+   */
+  by?: string;
+  /**
+   * It has been dealt with. It is kept until someone deletes it, and nobody minds any more if its spot is gone.
+   */
+  done?: boolean;
+}
+/**
+ * A face, edge or corner of a finished part, and where on it. If its names no longer fit exactly one thing, the note is flagged and has to be pinned again.
+ */
+export interface NoteSpot {
+  part: Id;
+  kind: "face" | "edge" | "corner";
+  on: GeometryName;
+  /**
+   * What was nearest when it was pinned: a corner of the face or edge, or a full circle around the face, which counts from its center. The spot keeps its distance to that when sizes change. Left out together with offset when all of the face or edge is meant, and for a corner.
+   */
+  measured_from?: GeometryName;
+  /**
+   * How far the spot is from measured_from. On a flat face, x and y the way a sketch on that face has them. On a round face, x, y and z in the document. On an edge, one number: how far along it.
+   *
+   * @minItems 1
+   * @maxItems 3
+   */
+  offset?: [number] | [number, number] | [number, number, number];
 }

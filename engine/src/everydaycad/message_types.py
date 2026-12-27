@@ -765,6 +765,14 @@ class Measure(BaseModel):
     items: tuple[Thing, Thing]
 
 
+class NotePlace(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: str
+    at: Place
+
+
 class SketchPlane(BaseModel):
     """
     Where a sketch lies: its 0, 0 and the directions of its x and y, all in the document.
@@ -848,6 +856,10 @@ class EdgeShape(BaseModel):
     """
     length: float
     radius: float | None = None
+    center: Place | None = None
+    """
+    Of a circle, or part of one.
+    """
     closed: bool
     """
     Whether it goes all the way round.
@@ -986,6 +998,10 @@ class Shapes(BaseModel):
     planes: list[PlaneShape] | None = None
     """
     Every plane that a step made. Left out if there are none.
+    """
+    notes: list[NotePlace] | None = None
+    """
+    Where the notes are now. One whose spot is gone isn't here.
     """
     problems: Problems
     """

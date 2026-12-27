@@ -104,6 +104,7 @@ def draw(id: str, solid: NamedSolid) -> Drawing:
                 points=len(line),
                 length=edge.length,
                 radius=edge.radius,
+                center=edge.center,
                 closed=not edge.ends,
                 names=found.points,
                 faces=found.faces,

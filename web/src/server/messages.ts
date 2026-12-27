@@ -487,6 +487,10 @@ export interface Shapes {
    */
   planes?: PlaneShape[];
   /**
+   * Where the notes are now. One whose spot is gone isn't here.
+   */
+  notes?: NotePlace[];
+  /**
    * Everything wrong with the file, steps that couldn't be built included. The parts are built without those steps.
    */
   problems: Problems;
@@ -542,6 +546,10 @@ export interface EdgeShape {
   points: number;
   length: number;
   radius?: number;
+  /**
+   * Of a circle, or part of one.
+   */
+  center?: Place;
   /**
    * Whether it goes all the way round.
    */
@@ -614,6 +622,10 @@ export interface PlaneShape {
    */
   id: string;
   plane: SketchPlane;
+}
+export interface NotePlace {
+  id: string;
+  at: Place;
 }
 /**
  * The file has another name now. Its contents and history are the same.

@@ -454,7 +454,8 @@ class _Merge:
             for name in LISTS.get(kind, []):
                 here = (*path, name)
                 order = self._order(here, inside.get(here, set()), cells)
-                fields[name] = [things[*here, id] for id in order]
+                if order or name != "notes":
+                    fields[name] = [things[*here, id] for id in order]
         return things[()]
 
     def _order(self, path: Key, ids: set[str], cells: dict[Key, Any]) -> list[str]:
@@ -491,7 +492,12 @@ def _loops(file: EcadFile) -> Iterator[format.Problem]:
 
 
 def _mentions(file: Snapshot, cell: Key, value: Any) -> Iterator[Key]:
-    """The things in the same file that a field uses."""
+    """The things in the same file that a field uses.
+
+    A note only loses its place without them, so it never stands in the way.
+    """
+    if cell[2:3] == ("notes",):
+        return
     document = cell[:2]
     for _, key, text in format.strings({cell[-1]: value}):
         found: list[Key] = []

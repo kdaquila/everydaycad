@@ -74,6 +74,27 @@ class Variable(BaseModel):
     note: str | None = None
 
 
+class NoteSpot(BaseModel):
+    """
+    A face, edge or corner of a finished part, and where on it. If its names no longer fit exactly one thing, the note is flagged and has to be pinned again.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    part: Id
+    kind: Literal["face", "edge", "corner"]
+    on: GeometryName
+    measured_from: GeometryName | None = None
+    """
+    What was nearest when it was pinned: a corner of the face or edge, or a full circle around the face, which counts from its center. The spot keeps its distance to that when sizes change. Left out together with offset when all of the face or edge is meant, and for a corner.
+    """
+    offset: Annotated[list[float] | None, Field(max_length=3, min_length=1)] = None
+    """
+    How far the spot is from measured_from. On a flat face, x and y the way a sketch on that face has them. On a round face, x, y and z in the document. On an edge, one number: how far along it.
+    """
+
+
 class Part(BaseModel):
     """
     One solid thing. Steps build it.
@@ -410,6 +431,27 @@ class Limits(BaseModel):
     max: Size
 
 
+class Note(BaseModel):
+    """
+    Something to say about one spot, such as "rounder here".
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Id
+    text: Annotated[str, Field(min_length=1)]
+    spot: NoteSpot
+    by: Annotated[str | None, Field(min_length=1)] = None
+    """
+    Who wrote it, such as the name of an agent. Left out for the person in the app.
+    """
+    done: bool = False
+    """
+    It has been dealt with. It is kept until someone deletes it, and nobody minds any more if its spot is gone.
+    """
+
+
 type PlanePlace = LeanPlace
 
 
@@ -566,6 +608,10 @@ class EcadDocument(BaseModel):
     In the order they are carried out.
     """
     joints: list[Joint]
+    notes: list[Note] | None = None
+    """
+    Remarks pinned to spots on the parts, for people and agents. They build nothing. Left out when there are none.
+    """
 
 
 class EcadFile(BaseModel):
