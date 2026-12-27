@@ -91,6 +91,7 @@ const field = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "No
 const listed = () => within(screen.getByRole("list")).getAllByRole("listitem");
 const pin = (name: RegExp) =>
   within(screen.getByRole("region", { name: "Notes in the view" })).queryByRole("button", { name });
+const lookOf = (name: RegExp) => pin(name)!.parentElement!.className;
 const press = (name: string | RegExp) => user.click(screen.getByRole("button", { name }));
 const pickFrom = async (text: string, action: string) => {
   // Not `user.click`: without a layout, the divider between the panels takes it.
@@ -246,11 +247,10 @@ test("a note that lost its spot says so, has no pin, and can be pinned again", a
 
 test("a pin behind the part is faint once the view is still", async () => {
   open([note("a")]);
-  const look = () => pin(/About a/)!.parentElement!.className;
   await act(() => new Promise((done) => setTimeout(done, 150)));
-  expect(look()).not.toContain("opacity");
-  act(() => build([{ id: "a", at: [5, 5, 0] }]));
-  await vi.waitFor(() => expect(look()).toContain("opacity"));
+  expect(lookOf(/About a/)).not.toContain("opacity");
+  act(() => build([{ id: "a", at: [5, 5, 8] }]));
+  await vi.waitFor(() => expect(lookOf(/About a/)).toContain("opacity"));
 });
 
 test("clicking a pin shows what it says and lights up the face, and Esc lets go", async () => {
