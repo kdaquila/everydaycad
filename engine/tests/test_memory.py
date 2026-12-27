@@ -1,5 +1,6 @@
 """Building only what changed gives exactly what building from scratch does."""
 
+import json
 import random
 import re
 import sys
@@ -12,12 +13,18 @@ import pytest
 from build123d import Vector, export_brep
 
 import everydaycad as ecad
-from everydaycad import format
+from everydaycad import drawing, format
 from everydaycad import format_types as ft
 from everydaycad import rebuild as module
+from everydaycad.areas import find_areas
 from everydaycad.format_types import EcadFile
+from everydaycad.formulas import Formulas
+from everydaycad.measure import Corner, measure
 from everydaycad.memory import Memory, Shelf
+from everydaycad.outside import with_outside
 from everydaycad.rebuild import Outdated, Rebuild, rebuild
+from everydaycad.solver import solve
+from everydaycad.spots import _anywhere, make_spot
 from everydaycad.worker import Build, _Desk
 
 type Data = dict[str, Any]
@@ -102,6 +109,114 @@ def circle(x: float, y: float, radius: float) -> Data:
     }
 
 
+def half_disc(x: float, y: float, radius: float) -> Data:
+    ends = [[x - radius, y], [x + radius, y], [x, y]]
+    return {
+        "points": [{"id": f"p{i}", "at": at} for i, at in enumerate(ends, 1)],
+        "shapes": [
+            {"id": "l1", "kind": "line", "start": "p1", "end": "p2"},
+            {"id": "a1", "kind": "arc", "center": "p3", "start": "p2", "end": "p1"},
+        ],
+        "constraints": [{"id": "c1", "kind": "midpoint", "items": ["p3", "l1"]}],
+        "dimensions": [
+            {"id": "d1", "kind": "distance", "items": ["l1"], "value": 2 * radius}
+        ],
+    }
+
+
+def hill(x: float, y: float, height: float) -> Data:
+    return {
+        "points": [{"id": "p1", "at": [x, y]}, {"id": "p2", "at": [x + 8, y]}],
+        "shapes": [
+            {"id": "l1", "kind": "line", "start": "p1", "end": "p2"},
+            {
+                **{"id": "b1", "kind": "curve", "start": "p2", "end": "p1"},
+                **{"start_handle": [1, height], "end_handle": [-1, height]},
+            },
+        ],
+        "constraints": [],
+        "dimensions": [
+            {"id": "d1", "kind": "distance", "items": ["l1"], "value": "a + 1"}
+        ],
+    }
+
+
+def crossing(x: float, y: float, w: float | str, h: float | str) -> Data:
+    """A rectangle with a circle across one of its corners, so it has areas."""
+    drawn = rectangle(x, y, w, h)
+    drawn["points"].append({"id": "p5", "at": [x + 1, y + 1]})
+    shape = {"id": "o1", "kind": "circle", "center": "p5", "radius": 2.5}
+    drawn["shapes"].append(shape)
+    return drawn
+
+
+def some_areas(dice: random.Random, sketch: Data, variables: list[Data]) -> Any:
+    """Some of the areas of a sketch, by name, or None for all of it."""
+    try:
+        drawn = with_outside(ft.Sketch.model_validate(sketch), {})
+        formulas = Formulas(ft.Variable.model_validate(it) for it in variables)
+        names = [it.around for it in find_areas(drawn, solve(drawn, formulas)).areas]
+    except ValueError:
+        return None
+    if not names or dice.random() < 0.1:
+        return None
+    return [{"around": it} for it in dice.sample(names, dice.randint(1, len(names)))]
+
+
+def tie(dice: random.Random, steps: list[Data], sketch: Data, number: int) -> None:
+    """Hold a sketch to an edge of an earlier step, by a constraint or a size."""
+    every = [step["id"] for step in steps if step["kind"] == "extrude"]
+    lines = [it["id"] for it in sketch["shapes"] if it["kind"] == "line"]
+    if not every:
+        return
+    step = dice.choice(every)
+    side = f"{step}/l{dice.randint(1, 4)}"
+    edge = f"{side} & {step}/{dice.choice(['top', 'top', 'bottom', 'l1', 'l2'])}"
+    if dice.random() < 0.3:
+        size_of = {"kind": "distance", "items": ["p1", edge], "value": size(dice)}
+        sketch["dimensions"].append({"id": f"d{number}", **size_of})
+        return
+    kind = dice.choice(["coincident", "coincident", "parallel", "perpendicular"])
+    item = "p1" if kind == "coincident" or not lines else dice.choice(lines)
+    if kind != "coincident":  # Otherwise it is level already.
+        sketch["constraints"].clear()
+    rule = {"id": f"c{number}", "kind": kind, "items": [item, edge]}
+    sketch["constraints"].append(rule)
+
+
+def pin(dice: random.Random, data: Data, document: Data, number: int) -> None:
+    """Add a note, right where something is now, or change one."""
+    notes: list[Data] = document.get("notes") or []
+    if notes and dice.random() < 0.5:
+        note = dice.choice(notes)
+        match dice.randrange(4):
+            case 0:
+                note["text"] = f"Other words {number}"
+            case 1:
+                note["done"] = not note.get("done", False)
+            case 2:
+                note["spot"] = dice.choice(notes)["spot"]
+            case _:
+                notes.remove(note)
+        document["notes"] = notes or None
+        return
+    parts = rebuild(EcadFile.model_validate(data)).parts
+    here = [part["id"] for part in document["parts"] if part["id"] in parts]
+    if not here:
+        return
+    part = dice.choice(here)
+    measured = measure(parts[part])
+    things = dice.choice([measured.faces, measured.faces, measured.edges])
+    lasting = [it for it in (*things, *measured.corners[:2]) if it.lasting]
+    if not lasting:
+        return
+    thing = dice.choice(lasting)
+    at = thing.at if isinstance(thing, Corner) else _anywhere(thing)
+    spot = make_spot(part, thing, at if dice.random() < 0.8 else None, measured)
+    note = {"id": f"note-{number}", "text": "Look here", "spot": spot.model_dump()}
+    document["notes"] = [*notes, note]
+
+
 def place(dice: random.Random, steps: list[Data], part: str | None = None) -> str:
     """A plane, or a face that may be there, more often than not of this part."""
     every = [step for step in steps if step["kind"] == "extrude"]
@@ -120,7 +235,9 @@ def place(dice: random.Random, steps: list[Data], part: str | None = None) -> st
     return face
 
 
-def new_steps(dice: random.Random, steps: list[Data], part: str, id: str) -> list[Data]:
+def new_steps(
+    dice: random.Random, steps: list[Data], part: str, id: str, variables: list[Data]
+) -> list[Data]:
     if dice.random() < 0.15:
         on = place(dice, steps)
         side = None
@@ -146,13 +263,23 @@ def new_steps(dice: random.Random, steps: list[Data], part: str, id: str) -> lis
         step["kind"] == "extrude" and step["part"] == part for step in steps
     )
     x, y = dice.randint(1, 9), dice.randint(1, 9)
-    drawn = (
-        rectangle(0, 0, dice.randint(12, 20), dice.choice(["a * 2", "b + 6", 15]))
-        if is_first
-        else rectangle(x, y, size(dice, 3), size(dice, 3))
-        if dice.random() < 0.6
-        else circle(x, y, dice.randint(1, 5))
-    )
+    if is_first:
+        wide, high = dice.randint(12, 20), dice.choice(["a * 2", "b + 6", 15])
+        drawn = rectangle(0, 0, wide, high)
+    else:
+        match dice.randrange(10):
+            case 0 | 1:
+                drawn = circle(x, y, dice.randint(1, 5))
+            case 2:
+                drawn = half_disc(x, y, dice.randint(2, 5))
+            case 3:
+                drawn = hill(x, y, dice.randint(3, 9))
+            case 4 | 5:
+                drawn = crossing(x, y, size(dice, 4), size(dice, 4))
+            case _:
+                drawn = rectangle(x, y, size(dice, 3), size(dice, 3))
+        if dice.random() < 0.3:
+            tie(dice, steps, drawn, 20)
     if dice.random() < 0.3:
         drawn["shapes"][0]["name"] = f"edge {id}"
     on = place(dice, steps, None if is_first else part)
@@ -166,15 +293,17 @@ def new_steps(dice: random.Random, steps: list[Data], part: str, id: str) -> lis
         extent["back"] = size(dice)
     if not is_first and dice.random() < 0.2:
         extent = {"kind": "all"}
+    sketch = {
+        "id": f"{id}-s",
+        "name": id,
+        "kind": "sketch",
+        "part": part,
+        "on": on,
+        **drawn,
+    }
+    has_areas = any(shape["id"] == "o1" for shape in drawn["shapes"][1:])
     return [
-        {
-            "id": f"{id}-s",
-            "name": id,
-            "kind": "sketch",
-            "part": part,
-            "on": on,
-            **drawn,
-        },
+        sketch,
         {
             "id": id,
             "name": id,
@@ -182,6 +311,7 @@ def new_steps(dice: random.Random, steps: list[Data], part: str, id: str) -> lis
             "part": part,
             "operation": operation,
             "sketch": f"{id}-s",
+            "areas": some_areas(dice, sketch, variables) if has_areas else None,
             "extent": extent,
             "reverse": into if dice.random() < 0.9 else not into,
             "keep_lines": dice.random() < 0.2,
@@ -190,13 +320,17 @@ def new_steps(dice: random.Random, steps: list[Data], part: str, id: str) -> lis
 
 
 def new_file(dice: random.Random) -> Data:
+    values = {"a": 6, "b": 8, "c": "a + b / 4", "tilt": "a * 2 deg"}
+    if dice.random() < 0.2:
+        values["loop"] = "loop + 1"
+    variables = [{"name": name, "value": it} for name, it in values.items()]
     documents: list[Data] = []
     for name in ("one", "two"):
         steps: list[Data] = []
         parts = [f"{name}-{letter}" for letter in "ab"]
         for number in range(8 if name == "one" else 2):
             part = dice.choice(parts)
-            steps += new_steps(dice, steps, part, f"{name}{number}")
+            steps += new_steps(dice, steps, part, f"{name}{number}", variables)
         documents.append(
             {
                 "id": name,
@@ -206,14 +340,7 @@ def new_file(dice: random.Random) -> Data:
                 "joints": [],
             }
         )
-    values = {"a": 6, "b": 8, "c": "a + b / 4", "tilt": "a * 2 deg"}
-    if dice.random() < 0.2:
-        values["loop"] = "loop + 1"
-    return {
-        "version": 1,
-        "variables": [{"name": name, "value": it} for name, it in values.items()],
-        "documents": documents,
-    }
+    return {"version": 1, "variables": variables, "documents": documents}
 
 
 def edit(dice: random.Random, data: Data, number: int) -> None:
@@ -226,7 +353,8 @@ def edit(dice: random.Random, data: Data, number: int) -> None:
     step = steps[at]
     sketches = [step for step in steps if step["kind"] == "sketch"] or [step]
     extrudes = [step for step in steps if step["kind"] == "extrude"] or [step]
-    match dice.choice([*range(9), *range(15)]):  # what breaks the most, less often
+    # What breaks the most, less often.
+    match dice.choice([*range(9), *range(15), 15, 15, 16, 16, 17, 17, 17]):
         case 0 | 1:
             variable = dice.choice(data["variables"][:3])
             variable["value"] = dice.choice([size(dice), 3, 5, 9])
@@ -255,7 +383,8 @@ def edit(dice: random.Random, data: Data, number: int) -> None:
             steps[at], steps[other] = steps[other], steps[at]
         case 11:
             part = dice.choice(document["parts"])["id"]
-            steps[at:at] = new_steps(dice, steps[:at], part, f"new{number}")
+            before, id = steps[:at], f"new{number}"
+            steps[at:at] = new_steps(dice, before, part, id, data["variables"])
         case 12:  # the name of a step, or of a line, which names its side
             step["name"], step["note"] = f"name {number}", "a"
             for shape in dice.choice(sketches).get("shapes", [])[:1]:
@@ -264,6 +393,22 @@ def edit(dice: random.Random, data: Data, number: int) -> None:
             points = dice.choice(sketches).get("points")
             if points:
                 dice.choice(points)["at"] = [dice.randint(-3, 9), dice.randint(-3, 9)]
+        case 15:
+            some = [step for step in extrudes if step.get("areas")] or extrudes
+            step = dice.choice(some)
+            sketch = next((it for it in sketches if it["id"] == step.get("sketch")), {})
+            step["areas"] = some_areas(dice, sketch, data["variables"])
+        case 16:
+            sketch = dice.choice(sketches)
+            if sketch["kind"] == "sketch":
+                if sketch.get("constraints") and dice.random() < 0.4:
+                    sketch["constraints"].remove(dice.choice(sketch["constraints"]))
+                else:
+                    sketch.setdefault("constraints", [])
+                    sketch.setdefault("dimensions", [])
+                    tie(dice, steps[: steps.index(sketch)], sketch, 30 + number)
+        case 17:
+            pin(dice, data, document, number)
         case _:
             document["parts"].reverse()
             step = dice.choice(extrudes)
@@ -452,6 +597,105 @@ def test_a_step_that_gets_room_again_is_built(counter: Counter):
     pin.reverse = True
     built, done = counter.build(model)
     assert (built.problems, done) == ([], ["pin"])
+
+
+def test_the_picked_areas_count(counter: Counter):
+    model = ecad.new("Test")
+    part = model.add_part("Plate")
+    outline = part.add_sketch("Outline")
+    outline.rectangle(20, 20, at=(10, 10))
+    outline.circle(10, at=(28, 17))
+    left, both, right = outline.areas
+    assert len({left.size, both.size, right.size}) == 3
+    plate = part.extrude(outline, 5, areas=[left])
+    first = counter.build(model)[0].parts["plate"].raw.volume
+    for areas in ([both], [right], [left, both]):
+        plate.pick_areas(areas)
+        built, done = counter.build(model)
+        assert done
+        assert built.parts["plate"].raw.volume != pytest.approx(first)
+    plate.pick_areas([left])
+    built, done = counter.build(model)
+    assert (built.parts["plate"].raw.volume, done) == (first, [])
+
+
+def test_a_lost_area_is_still_a_problem_at_the_areas(counter: Counter):
+    model = two_parts()
+    base = model.parts["base"]
+    spot = base.add_sketch("Cut spot")
+    spot.rectangle(8, 8, at=(2, 2))
+    spot.circle(3, at=(6, 6))
+    hole = base.cut(spot, areas=[["o1"]], name="Hole")
+    assert counter.build(model)[0].problems == []
+    hole.pick_areas([["o1", "l1"]])  # Both are there, but not beside each other.
+    for value in (1, 2, 3):  # The first time it is tried, and then it is remembered.
+        model.set_variable("unused", value)
+        built, _ = counter.build(model)
+        fresh = rebuild(model.file)
+        assert built.problems == fresh.problems
+        [problem] = built.problems
+        assert problem.where.endswith("/steps/hole/areas")
+
+
+def test_a_sketch_follows_the_edge_it_is_tied_to(counter: Counter):
+    model = two_parts()
+    lid = model.parts["lid"]
+    peg = lid.add_sketch("Peg spot")
+    [line] = [peg._line(peg._point(0, 0), peg._point(4, 1))]
+    [start] = [it.start for it in peg.data.shapes if isinstance(it, ft.Line)]
+    peg.coincident(start, "base/l1 & base/l2")
+    peg.parallel(line, "base/l2 & base/top")
+    first, _ = counter.build(model)
+    at = first.sketches["peg-spot"].solved.points[start]
+    model.set_variable("width", 60)
+    second, _ = counter.build(model)
+    assert second.sketches["peg-spot"].solved.points[start] != at
+    model.set_variable("width", 40)
+    third, done = counter.build(model)
+    assert third.sketches["peg-spot"].solved.points[start] == at
+    assert done == []
+
+
+def test_a_note_builds_and_draws_nothing(
+    counter: Counter, monkeypatch: pytest.MonkeyPatch
+):
+    drawn: list[str] = []
+    real = drawing.draw
+
+    def counted(id: str, solid: Any) -> object:
+        drawn.append(id)
+        return real(id, solid)
+
+    monkeypatch.setattr(drawing, "draw", counted)
+    model, desk = two_parts(), _Desk(NoPipe())
+    base = model.parts["base"]
+
+    def send() -> dict[str, Any]:
+        counter._done.clear()
+        drawn.clear()
+        message = sent(desk, format.to_text(model.file).encode())
+        return json.loads(message[4 : 4 + int.from_bytes(message[:4], "little")])
+
+    assert "notes" not in send()
+    assert sorted(drawn) == ["base", "lid"]
+
+    note = base.add_note("Rounder", base.face("post/top"), at=(10, 10, 11))
+    assert send()["notes"] == [{"id": note.id, "at": [10, 10, 11]}]
+    assert (counter._done, drawn) == ([], [])
+    note.text = "Sharper"
+    note.done = True
+    send()
+    assert (counter._done, drawn) == ([], [])
+
+    note.done = False
+    model.set_variable("thick", 8)  # It moves along, with everything on top.
+    assert send()["notes"] == [{"id": note.id, "at": [10, 10, 14]}]
+    model.extrudes["post"].remove()
+    lost = send()
+    assert "notes" not in lost
+    assert [it["where"] for it in lost["problems"]] == [
+        f"documents/test/notes/{note.id}/spot"
+    ]
 
 
 def test_an_error_of_open_cascade_is_not_remembered(
