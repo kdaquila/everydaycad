@@ -597,7 +597,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
           current.addEventListener("message", ({ data }) => {
             // The server and these types come from the same schema.
             if (data instanceof ArrayBuffer) {
-              receiveSolids(readShapes(data));
+              receiveSolids(readShapes(data, get().solids?.parts));
               return;
             }
             const message: ServerMessage = JSON.parse(data);

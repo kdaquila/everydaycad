@@ -436,9 +436,13 @@
     "PartShape": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "volume", "points", "faces", "edges", "corners"],
+      "required": ["id", "key", "volume", "points", "faces", "edges", "corners"],
       "properties": {
         "id": { "type": "string" },
+        "key": {
+          "type": "string",
+          "description": "Stands for everything here and all its numbers. If a part has the same key as before, it is the same in every way, and needn't be drawn again."
+        },
         "volume": { "type": "number", "description": "In cubic mm." },
         "points": { "type": "integer", "description": "How many points its faces have." },
         "faces": { "type": "array", "items": { "$ref": "#/$defs/FaceShape" } },

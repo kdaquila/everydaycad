@@ -942,6 +942,10 @@ class PartShape(BaseModel):
         extra="forbid",
     )
     id: str
+    key: str
+    """
+    Stands for everything here and all its numbers. If a part has the same key as before, it is the same in every way, and needn't be drawn again.
+    """
     volume: float
     """
     In cubic mm.

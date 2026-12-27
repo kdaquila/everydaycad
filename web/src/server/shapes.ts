@@ -11,7 +11,7 @@ export interface Edge extends EdgeShape {
 }
 
 /** A part as it is drawn. The points and normals of its faces have three numbers each. */
-export interface Solid extends Pick<PartShape, "id" | "volume" | "corners"> {
+export interface Solid extends Pick<PartShape, "id" | "key" | "volume" | "corners"> {
   positions: Float32Array;
   normals: Float32Array;
   triangles: Uint32Array;
@@ -24,36 +24,49 @@ export interface Solids extends Omit<Shapes, "kind" | "parts"> {
   parts: Solid[];
 }
 
-/** Reads the binary message. The schema says how it is laid out, under `Shapes`. */
-export function readShapes(data: ArrayBuffer): Solids {
+/**
+ * Reads the binary message. The schema says how it is laid out, under `Shapes`. A part that is the
+ * same in every way as one of `before` is that same object, so nothing about it is worked out again.
+ */
+export function readShapes(data: ArrayBuffer, before: Solid[] = []): Solids {
   const length = new DataView(data).getUint32(0, true);
   const {
     parts,
     kind: _kind,
     ...rest
   }: Shapes = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, length)));
-  let at = 4 + length;
-  // These look straight into the message, so nothing is copied.
-  const take = <Numbers>(
-    kind: new (buffer: ArrayBuffer, offset: number, count: number) => Numbers,
-    rows: number,
-  ) => {
-    const start = at;
-    at += rows * 12;
-    return new kind(data, start, rows * 3);
-  };
+  let next = 4 + length;
+  const known = new Map(before.map((solid) => [solid.key, solid]));
 
   return {
     ...rest,
-    parts: parts.map(({ id, volume, points, corners, faces, edges }) => {
+    parts: parts.map(({ id, key, volume, points, corners, faces, edges }) => {
       let count = 0;
       const placed = faces.map((face) => {
         const start = count;
         count += face.triangles;
         return { ...face, start };
       });
+      const along = edges.reduce((sum, edge) => sum + edge.points, 0);
+      const start = next;
+      next += (2 * points + count + along) * 12;
+      const same = known.get(key);
+      if (same) return same;
+
+      // Its own copy, as a part that stays would otherwise hold on to this whole message.
+      const numbers = data.slice(start, next);
+      let at = 0;
+      const take = <Numbers>(
+        kind: new (buffer: ArrayBuffer, offset: number, count: number) => Numbers,
+        rows: number,
+      ) => {
+        const from = at;
+        at += rows * 12;
+        return new kind(numbers, from, rows * 3);
+      };
       return {
         id,
+        key,
         volume,
         corners,
         faces: placed,

@@ -23,3 +23,18 @@ test("the planes that steps made come along", () => {
   const read = readShapes(messageForTest(solidForTest(), [], [{ id: "tilt", plane }]));
   expect(read.planes).toEqual([{ id: "tilt", plane }]);
 });
+
+test("a part with the same key stays the same object, and another one is new", () => {
+  const solid = solidForTest();
+  const { parts: first } = readShapes(messageForTest(solid));
+  expect(readShapes(messageForTest(solid), first).parts[0]).toBe(first[0]);
+
+  const positions = solid.positions.map((value) => value * 2);
+  const changed = { ...solid, key: "plate 2", positions };
+  const { parts: second } = readShapes(messageForTest(changed), first);
+  expect(second).toEqual([changed]);
+  // It has its own numbers, and doesn't hold on to the message.
+  expect(second[0]?.positions.buffer.byteLength).toBeLessThan(
+    messageForTest(changed).byteLength / 2,
+  );
+});

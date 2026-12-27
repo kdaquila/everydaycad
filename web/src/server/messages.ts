@@ -494,6 +494,10 @@ export interface Shapes {
 export interface PartShape {
   id: string;
   /**
+   * Stands for everything here and all its numbers. If a part has the same key as before, it is the same in every way, and needn't be drawn again.
+   */
+  key: string;
+  /**
    * In cubic mm.
    */
   volume: number;

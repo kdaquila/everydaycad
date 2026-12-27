@@ -1,5 +1,5 @@
 import { useThree } from "@react-three/fiber";
-import { useEffect, useLayoutEffect, useMemo } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo } from "react";
 import {
   BufferAttribute,
   BufferGeometry,
@@ -102,7 +102,8 @@ function makeFaces({ positions, normals, triangles }: Solid) {
     .setIndex(new BufferAttribute(triangles, 1));
 }
 
-function Part({ solid, index }: ShownPart) {
+/** In a big file most parts stay the same after a change, and those are left alone. */
+const Part = memo(function Part({ solid, index }: ShownPart) {
   const shading = useView((view) => view.shading);
   const isXray = useView((view) => view.xray);
   const selected = useSelection((state) => state.selected);
@@ -140,7 +141,7 @@ function Part({ solid, index }: ShownPart) {
       )}
     </>
   );
-}
+});
 
 let dot: CanvasTexture | undefined;
 

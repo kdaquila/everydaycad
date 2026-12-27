@@ -4,12 +4,14 @@ How they are laid out is under `Shapes` in `schema/messages.schema.json`.
 """
 
 from dataclasses import dataclass
+from hashlib import sha256
 
 import numpy as np
 from build123d import Compound, Face, Plane, Solid
 from nanocct.BRep import BRep_Tool
 from nanocct.BRepLib import BRepLib_ToolTriangulatedShape
 from nanocct.BRepMesh import BRepMesh_IncrementalMesh
+from nanocct.BRepTools import BRepTools
 from nanocct.TopAbs import TopAbs_Orientation
 from nanocct.TopLoc import TopLoc_Location
 from numpy.typing import NDArray
@@ -84,6 +86,7 @@ def draw(id: str, solid: NamedSolid) -> Drawing:
     ]
     part = mt.PartShape(
         id=id,
+        key="",
         volume=volume(solid.shape),
         points=int(before[-1]),
         faces=[
@@ -126,6 +129,9 @@ def draw(id: str, solid: NamedSolid) -> Drawing:
     normals = [normals for _, normals, _ in meshes.values()]
     numbers = [*points, *normals, *triangles, *along_edges]
     data = b"".join(array.tobytes() for array in numbers)
+    part.key = sha256(part.model_dump_json().encode() + data).hexdigest()
+    # Whoever uses this solid next, such as for a picture, makes a mesh that suits it.
+    BRepTools.Clean_s(solid.shape.wrapped)
     return Drawing(part, data, solid.shape, measured, solid)
 
 

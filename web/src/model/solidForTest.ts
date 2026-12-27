@@ -45,6 +45,7 @@ export function solidForTest(id = "plate"): Solid {
   });
   return {
     id,
+    key: `${id} 1`,
     volume: 1000,
     positions: new Float32Array([...square(10), ...square(0)].flat()),
     normals: new Float32Array(24),
@@ -66,7 +67,7 @@ export function messageForTest(
   problems: Problem[] = [],
   planes?: PlaneShape[],
 ): ArrayBuffer {
-  const { id, volume, positions, normals, triangles, faces, edges, corners } = solid;
+  const { id, key, volume, positions, normals, triangles, faces, edges, corners } = solid;
   const shapes: Shapes = {
     kind: "shapes",
     name: "a.ecad.json",
@@ -77,6 +78,7 @@ export function messageForTest(
     parts: [
       {
         id,
+        key,
         volume,
         points: positions.length / 3,
         corners,
