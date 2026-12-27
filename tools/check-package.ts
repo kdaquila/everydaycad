@@ -134,6 +134,13 @@ function isRunning(pid: number): boolean {
   }
 }
 
+/** Waits for it to stop by itself, and gives its exit code. */
+async function ended(run: Run): Promise<number | null> {
+  const { process: child } = run;
+  await until("it to stop", () => child.exitCode !== null || child.signalCode !== null);
+  return run.exited;
+}
+
 const allGone = (pids: number[]) => until("every process to stop", () => !pids.some(isRunning), 15);
 const finished = () => readdirSync(installs).filter((id) => hasNote(id));
 const hasNote = (id: string) => existsSync(path.join(installs, id, "finished"));
@@ -171,7 +178,7 @@ async function check() {
   without.PATH = isWindows ? `${process.env.SystemRoot}\\System32` : "/usr/bin:/bin";
   without.PATH = `${path.dirname(process.execPath)}${path.delimiter}${without.PATH}`;
   const noUv = start(...npx, without);
-  assert.equal(await noUv.exited, 1, noUv.output());
+  assert.equal(await ended(noUv), 1, noUv.output());
   assert.match(noUv.output(), /needs uv/);
   assert.match(noUv.output(), /docs\.astral\.sh\/uv/);
   assert.deepEqual(readdirSync(installs), ["my-project"]);
@@ -199,7 +206,7 @@ async function check() {
   const uv = family(cutOff.process.pid);
   assert(uv.length, "uv was done already");
   for (const pid of [cutOff.process.pid, ...uv]) if (isRunning(pid)) process.kill(pid, "SIGKILL");
-  await cutOff.exited;
+  await ended(cutOff);
   await allGone(uv);
   const pieces = readdirSync(partOf(half)).length;
   assert(!hasNote(half));
@@ -257,7 +264,7 @@ async function check() {
   // this kills them instead.
   for (const pid of [first.process.pid, third.process.pid])
     process.kill(isWindows ? pid : -pid, "SIGINT");
-  await Promise.all([first.exited, third.exited]);
+  await Promise.all([ended(first), ended(third)]);
   if (isWindows) for (const pid of all) if (isRunning(pid)) process.kill(pid);
   await allGone(all);
   if (!isWindows)
