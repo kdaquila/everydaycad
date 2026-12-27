@@ -34,6 +34,8 @@ from everydaycad.format_types import (
     Joint,
     LevelConstraint,
     Line,
+    Note,
+    NoteSpot,
     PairConstraint,
     Part,
     PlaneStep,
@@ -44,7 +46,7 @@ from everydaycad.format_types import (
 )
 
 type Json = dict[str, Any]
-type Kind = Literal["document", "part", "step", "joint"]
+type Kind = Literal["document", "part", "step", "joint", "note"]
 
 # The first entry turns version 1 into version 2, and so on.
 UPGRADES: list[Callable[[Json], Json]] = []
@@ -289,7 +291,7 @@ def _plain(detail: ErrorDetails) -> str:
 
 LEANS = {"toward_x", "toward_y"}
 SIZES = {"value", "distance", "back", "radius", "min", "max", "at", *LEANS}
-GEOMETRY = {"on", "face", "edges", "items", "about"}
+GEOMETRY = {"on", "face", "edges", "items", "about", "measured_from"}
 
 UNITS = {"mm", "cm", "m", "in", "deg"}
 FUNCTIONS = {"sqrt", "abs", "round", "floor", "ceil", "min", "max", "sin", "cos", "tan"}
@@ -332,7 +334,7 @@ def check(file: EcadFile) -> list[Problem]:
     variables = [variable.name for variable in file.variables]
     problems = [
         Problem(id, f"More than one {kind} has this id. Give each its own.")
-        for kind in ("document", "part", "step", "joint")
+        for kind in ("document", "part", "step", "joint", "note")
         for id in _repeated(thing.id for thing in _things(file, kind))
     ]
     problems += [
@@ -356,7 +358,9 @@ def check(file: EcadFile) -> list[Problem]:
     return problems
 
 
-def _things(file: EcadFile, kind: Kind) -> Iterator[EcadDocument | Part | Step | Joint]:
+def _things(
+    file: EcadFile, kind: Kind
+) -> Iterator[EcadDocument | Part | Step | Joint | Note]:
     for document in file.documents:
         match kind:
             case "document":
@@ -367,6 +371,8 @@ def _things(file: EcadFile, kind: Kind) -> Iterator[EcadDocument | Part | Step |
                 yield from document.steps
             case "joint":
                 yield from document.joints
+            case "note":
+                yield from document.notes or []
 
 
 def steps_used(key: str, text: str) -> list[str]:
@@ -465,14 +471,7 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
         here = f"{path}/steps/{step.id}"
         for where, key, text in strings(step.model_dump(warnings=False), here):
             if key in GEOMETRY:
-                try:
-                    by_id = with_ids(document, text)
-                except ValueError as error:
-                    yield Problem(where, str(error))
-                else:
-                    if by_id != text:
-                        message = f'write "{by_id}" instead of "{text}".'
-                        yield Problem(where, f"Names can change, so {message}")
+                yield from _check_name(document, text, where)
             for id in steps_used(key, text):
                 if id not in steps:
                     yield Problem(where, f'There is no step "{id}". Pick another.')
@@ -523,6 +522,9 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
                     group.distance, f"{here}/groups/item {number}/distance"
                 )
 
+    for note in document.notes or []:
+        yield from _check_note(document, note, path)
+
     for joint in document.joints:
         here = f"{path}/joints/{joint.id}"
         for part in joint.parts:
@@ -538,6 +540,50 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
             low, high = joint.limits.min, joint.limits.max
             if not isinstance(low, str) and not isinstance(high, str) and low > high:
                 yield Problem(f"{here}/limits", "min is more than max. Swap them.")
+
+
+def wrong_spot(spot: NoteSpot) -> str | None:
+    """What is wrong with how a spot is written down, if anything."""
+    given = [
+        name
+        for name in ("measured_from", "offset", "facing")
+        if getattr(spot, name) is not None
+    ]
+    if not given:
+        return None  # All of it is meant.
+    if spot.kind == "corner":
+        return f"A corner is a spot by itself. Leave out {', '.join(given)}."
+    needed = ["measured_from", "offset"] + ["facing"] * (spot.kind == "face")
+    if given != needed:
+        return f"On {spot.kind}s, {', '.join(needed)} only work together."
+    count = 3 if spot.kind == "face" else 1
+    if len(spot.offset or []) != count:
+        return f"On {spot.kind}s, offset takes {count} number{'s' * (count > 1)}."
+    return None
+
+
+def _check_note(document: EcadDocument, note: Note, path: str) -> Iterator[Problem]:
+    """Not whether its spot is still there. That only makes it a note without a place,
+    and never something that two sides have to choose about."""
+    here = f"{path}/notes/{note.id}/spot"
+    spot = note.spot
+    for where, key, text in strings(spot.model_dump(warnings=False), here):
+        if key in GEOMETRY:
+            yield from _check_name(document, text, where)
+    if message := wrong_spot(spot):
+        yield Problem(here, message)
+
+
+def _check_name(document: EcadDocument, text: str, where: str) -> Iterator[Problem]:
+    """The file only refers to lines by their ids."""
+    try:
+        by_id = with_ids(document, text)
+    except ValueError as error:
+        yield Problem(where, str(error))
+    else:
+        if by_id != text:
+            message = f'write "{by_id}" instead of "{text}".'
+            yield Problem(where, f"Names can change, so {message}")
 
 
 def shape_name_problem(name: str) -> str | None:
@@ -661,13 +707,15 @@ def _fits(found: Sequence[str], option: str) -> bool:
 
 
 def new_id(file: EcadFile, kind: Kind, name: str) -> str:
-    """Make a permanent id from a name, for a new document, part, step or joint."""
+    """Make a permanent id from a name, for a new document, part, step or joint, or from
+    the first words of a note."""
     plain = (
         unicodedata.normalize("NFKD", name.casefold())
         .encode("ascii", "ignore")
         .decode()
     )
-    slug = "-".join(re.findall("[a-z0-9]+", plain)) or "item"
+    words = re.findall("[a-z0-9]+", plain)
+    slug = "-".join(words[:4] if kind == "note" else words) or "item"
     taken = {thing.id for thing in _things(file, kind)}
     for _, key, text in strings(file.model_dump(warnings=False)):
         if kind == "part" and key in {"part", "parts"}:
@@ -684,14 +732,14 @@ def new_item_id(file: EcadFile, sketch: Sketch, prefix: str) -> str:
     for _, key, text in strings(sketch.model_dump(warnings=False)):
         if key not in {"name", "note"}:
             taken.update(ITEM_IN_NAME.findall(text))
-    # Areas and face names elsewhere can still mention a line that was deleted.
+    # Areas, notes and face names elsewhere can still mention a line that was deleted.
     for document in file.documents:
-        for step in document.steps:
-            for _, key, text in strings(step.model_dump(warnings=False)):
+        for item in (*document.steps, *(document.notes or [])):
+            for _, key, text in strings(item.model_dump(warnings=False)):
                 if (key in GEOMETRY and "/" in text) or (
                     key == "around"
-                    and isinstance(step, Extrude)
-                    and step.sketch == sketch.id
+                    and isinstance(item, Extrude)
+                    and item.sketch == sketch.id
                 ):
                     taken.update(ITEM_IN_NAME.findall(text))
     return next(id for n in count(1) if (id := f"{prefix}{n}") not in taken)

@@ -427,10 +427,24 @@
           "items": { "$ref": "#/$defs/PlaneShape" },
           "description": "Every plane that a step made. Left out if there are none."
         },
+        "notes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/NotePlace" },
+          "description": "Where the notes are now. One whose spot is gone isn't here."
+        },
         "problems": {
           "$ref": "#/$defs/Problems",
           "description": "Everything wrong with the file, steps that couldn't be built included. The parts are built without those steps."
         }
+      }
+    },
+    "NotePlace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "at"],
+      "properties": {
+        "id": { "type": "string" },
+        "at": { "$ref": "#/$defs/Place" }
       }
     },
     "PartShape": {
@@ -574,6 +588,10 @@
           "$ref": "#/$defs/SketchPlane",
           "description": "Where a sketch on it would lie. Only a flat face has one."
         },
+        "axis": {
+          "$ref": "#/$defs/Place",
+          "description": "The direction of its axis. Only a cylinder has one."
+        },
         "beside": { "$ref": "#/$defs/FacePlaces", "description": "The faces next to it." }
       }
     },
@@ -586,6 +604,7 @@
         "points": { "type": "integer", "description": "How many points it is drawn with." },
         "length": { "type": "number" },
         "radius": { "type": "number" },
+        "center": { "$ref": "#/$defs/Place", "description": "Of a circle, or part of one." },
         "closed": { "type": "boolean", "description": "Whether it goes all the way round." },
         "names": {
           "type": "array",

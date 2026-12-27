@@ -5,6 +5,7 @@ import { shownParts } from "@/model/open";
 import { isSame } from "@/isSame";
 import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model/selection";
 import { madePlanes } from "@/plane/bases";
+import { isNoting } from "@/notes/state";
 import { isPlacing } from "@/plane/state";
 import type { Solid } from "@/server/shapes";
 import { type OpenClash, type ServerState, useServer } from "@/server/store";
@@ -79,6 +80,7 @@ export const whyNotStart = () =>
   files.whyNoDocument() ??
   (get().open ? "Finish the sketch first." : undefined) ??
   (isPlacing() ? "Finish the plane first." : undefined) ??
+  (isNoting() ? "Finish the note first." : undefined) ??
   whyNotBesideAreas();
 
 /** Starts on the plane or face that is selected, or else asks for one. */

@@ -8,7 +8,7 @@ import { useServer } from "@/server/store";
 import { toSize, valueProblem } from "./edits";
 import { addVariable, deleteDocument, deleteVariable, nameProblem, openFile } from "./file";
 
-export type PanelName = "tools" | "model" | "history" | "variables";
+export type PanelName = "tools" | "model" | "notes" | "history" | "variables";
 
 /** What has been typed into the New variable panel so far. */
 export interface VariableDraft {
@@ -36,7 +36,7 @@ interface WindowState {
 }
 
 const start: WindowState = {
-  open: { tools: true, model: true, history: false, variables: false },
+  open: { tools: true, model: true, notes: false, history: false, variables: false },
   searching: false,
   choosingDocument: false,
   fileDialog: undefined,
@@ -74,6 +74,9 @@ export const resetPanels = () => set({ open: startingWindow(window.innerWidth).o
 
 /** It is under the model, in the same column. */
 export const showHistory = () => set({ open: { ...get().open, model: true, history: true } });
+
+/** In the same column as well. */
+export const showNotes = () => set({ open: { ...get().open, model: true, notes: true } });
 
 export const isHistoryShown = () => get().open.model && get().open.history;
 

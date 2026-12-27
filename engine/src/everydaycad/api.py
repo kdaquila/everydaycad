@@ -206,6 +206,14 @@ class Model:
                     names[step.id] = step.name
         return Lookup(what, found, names)
 
+    @property
+    def notes(self) -> Lookup["Note"]:
+        """The notes that people and agents pinned to the parts, by id."""
+        found = {
+            n.id: Note(self, n, d) for d in self.file.documents for n in d.notes or []
+        }
+        return Lookup("note", found, {}, "Use part.add_note to add one.")
+
     # Changing it
 
     def set_variable(self, name: str, value: Size, note: str | None = None) -> None:
@@ -359,6 +367,8 @@ class Model:
 
         try:
             text = format.to_text(self.file)
+            if self.notes:  # They build nothing, so what is built can stay.
+                text = format.to_text(_without_notes(self.file))
         except FormatError as error:
             return Rebuild(problems=list(error.problems))
         if self._built is None or self._built[0] != text:
@@ -380,8 +390,31 @@ class Model:
 
     @property
     def problems(self) -> list[Problem]:
-        """What is wrong with the model, if anything."""
-        return self.rebuild().problems
+        """What is wrong with the model, if anything. A note that has lost its spot, and
+        isn't done yet, is a problem too."""
+        problems = self.rebuild().problems
+        if not any(document.notes for document in self.file.documents):
+            return problems
+        builds = format.check(_without_notes(self.file))
+        written = [it for it in format.check(self.file) if it not in builds]
+        from everydaycad.spots import find_notes
+
+        lost = [
+            problem
+            for document in self.file.documents
+            for problem in find_notes(document, self._measure, problems)[1]
+        ]
+        lost = [it for it in lost if it.where not in {each.where for each in written}]
+        return [*problems, *written, *lost]
+
+    def _measure(self, part: str) -> "Measured | None":
+        """A part as far as it could be built, or None if there is nothing."""
+        from everydaycad.measure import measure
+
+        parts = self.rebuild().parts
+        if part in parts and part not in self._measured:
+            self._measured[part] = measure(parts[part])
+        return self._measured.get(part) if part in parts else None
 
     def picture(
         self,
@@ -397,9 +430,9 @@ class Model:
         """Save a PNG of every part, replacing any older picture of that name.
 
         `view` is a side to look from, or the direction from the model to the viewer.
-        `close_up` puts a part, face, edge, corner or point in the middle, and `across`
-        is how many mm the picture shows from left to right. `cut={"y": 20}` takes away
-        what is in front of y = 20. `parts` draws only those.
+        `close_up` puts a part, face, edge, corner, note or point in the middle, and
+        `across` is how many mm the picture shows from left to right. `cut={"y": 20}`
+        takes away what is in front of y = 20. `parts` draws only those.
         """
         from everydaycad.picture import draw
 
@@ -928,16 +961,198 @@ class Part:
         return self._measured().corner(name)
 
     def _measured(self) -> "Measured":
-        from everydaycad.measure import measure
-
         _ = self.solid  # raises if it can't be built
-        known = self._model._measured
-        if self.id not in known:
-            known[self.id] = measure(self._model.rebuild().parts[self.id])
-        return known[self.id]
+        measured = self._model._measure(self.id)
+        assert measured
+        return measured
+
+    # Notes on it
+
+    @property
+    def notes(self) -> list["Note"]:
+        """The notes that are pinned to this part."""
+        return [n for n in self._model.notes.values() if n.data.spot.part == self.id]
+
+    def add_note(
+        self,
+        text: str,
+        on: "Face | Edge | Corner | str",
+        at: tuple[Size, Size, Size] | None = None,
+        *,
+        by: str | None = None,
+    ) -> "Note":
+        """Pin a note to a face, edge or corner of this part, for whoever works on it.
+
+        `at` is the exact spot, which has to be on it. Without it, all of the face or
+        edge is meant. `by` is your name.
+        """
+        self._check_here()
+        model, home = self._model, self._home
+        note = _make(
+            ft.Note,
+            id=format.new_id(model.file, "note", text),
+            text=_note_text(text),
+            spot=self._spot(on, at),
+            by=by,
+        )
+        home.notes = [*(home.notes or []), note]
+        return Note(model, note, home)
+
+    def _spot(
+        self, on: "Face | Edge | Corner | str", at: tuple[Size, Size, Size] | None
+    ) -> ft.NoteSpot:
+        from everydaycad.measure import Corner, Edge, Face
+        from everydaycad.spots import make_spot
+
+        match on:
+            case str():
+                thing = self._called(on)
+            case Face():  # As it is now, and in this part.
+                thing = self.face(on.name)
+            case Edge():
+                thing = self.edge(on.name)
+            case Corner():
+                thing = self.corner(on.name)
+            case _:
+                raise TypeError("Pass a face, edge or corner of the part, or its name.")
+        length = Formulas(self._model.file.variables).length
+        point = None if at is None else (length(at[0]), length(at[1]), length(at[2]))
+        return make_spot(self.id, thing, point, self._measured())
+
+    def _called(self, name: str) -> "Face | Edge | Corner":
+        """The one face, edge or corner with this name."""
+        found: list[Face | Edge | Corner] = []
+        errors: list[ValueError] = []
+        for find in (self.face, self.edge, self.corner):
+            try:
+                found.append(find(name))
+            except ValueError as error:
+                errors.append(error)
+        if len(found) == 1:
+            return found[0]
+        if found:
+            message = f'"{name}" can be more than one thing. Pass the thing itself'
+            raise ValueError(f'{message}, such as part.edge("{name}").')
+        raise errors[min(name.count(" & "), 2)]
 
 
-type Measurable = "Part | Face | Edge | Corner"
+class Note:
+    """Something that a person or an agent said about one spot on a part."""
+
+    def __init__(self, model: Model, data: ft.Note, home: ft.EcadDocument) -> None:
+        self._model = model
+        self._home = home
+        self.data = data
+        """The note as it is in the file."""
+
+    @property
+    def id(self) -> str:
+        return self.data.id
+
+    @property
+    def text(self) -> str:
+        return self.data.text
+
+    @text.setter
+    def text(self, text: str) -> None:
+        self.data.text = _note_text(text)
+
+    @property
+    def by(self) -> str | None:
+        """Who wrote it. None is the person in the app."""
+        return self.data.by
+
+    @property
+    def done(self) -> bool:
+        """Whether it has been dealt with. Set it to True once you have."""
+        return self.data.done
+
+    @done.setter
+    def done(self, done: bool) -> None:
+        self.data.done = done
+
+    @property
+    def part(self) -> Part:
+        """The part it is pinned to."""
+        return self._model.parts[self.data.spot.part]
+
+    @property
+    def problem(self) -> str | None:
+        """Why its spot can't be found any more, or None if it can."""
+        try:
+            self._find()
+        except (ValueError, NotFound) as error:
+            return str(error)
+        return None
+
+    @property
+    def on(self) -> "Face | Edge | Corner":
+        """The face, edge or corner it is pinned to, as it is now."""
+        return self._find()[0]
+
+    @property
+    def at(self) -> "Point":
+        """Where it is now. Raises ValueError if its spot is gone."""
+        return self._find()[1]
+
+    @property
+    def view(self) -> "Point":
+        """The direction to look from to see its spot, for `picture`."""
+        from everydaycad.spots import open_view
+
+        thing, place = self._find()
+        solids = [part.shape for part in self._model.rebuild().parts.values()]
+        return open_view(place, thing, self.part._measured(), solids)
+
+    def _find(self) -> "tuple[Face | Edge | Corner, Point]":
+        from everydaycad.spots import find_spot
+
+        self._check_here()
+        return find_spot(self.data.spot, self.part._measured())
+
+    def pin(
+        self,
+        on: "Face | Edge | Corner | str",
+        at: tuple[Size, Size, Size] | None = None,
+        *,
+        part: Part | None = None,
+    ) -> None:
+        """Pin it to another spot, on the same part or another one. See `add_note`."""
+        self._check_here()
+        home = part or self.part
+        if home._model is not self._model or home._home is not self._home:
+            raise ValueError(f'Part "{home.id}" isn\'t in the same document.')
+        self.data.spot = home._spot(on, at)
+
+    def remove(self) -> None:
+        self._check_here()
+        notes = [note for note in self._home.notes or [] if note is not self.data]
+        self._home.notes = notes or None
+
+    def _check_here(self) -> None:
+        here = self._home in self._model.file.documents
+        if not here or not any(note is self.data for note in self._home.notes or []):
+            raise ValueError(f'Note "{self.id}" isn\'t in this model any more.')
+
+    @override
+    def __repr__(self) -> str:
+        spot = self.data.spot
+        state = ", done" if self.done else ""
+        return f'Note("{self.text}" on {spot.on} of part {spot.part}{state})'
+
+
+def _without_notes(file: ft.EcadFile) -> ft.EcadFile:
+    documents = [it.model_copy(update={"notes": None}) for it in file.documents]
+    return file.model_copy(update={"documents": documents})
+
+
+def _note_text(text: str) -> str:
+    if not text.strip():
+        raise ValueError("A note has to say something.")
+    return text.strip()
+
+
+type Measurable = "Part | Face | Edge | Corner | Note"
 type Point = tuple[float, float, float]
 
 
@@ -988,10 +1203,14 @@ def _exact(
             return thing.solid
         case Face() | Edge() | Corner():
             return thing.exact
+        case Note():
+            return thing.at
         case (x, y, z):
             return length(x), length(y), length(z)
         case _:  # a script may pass a name
-            message = "Pass a part, face, edge or corner itself, or a point (x, y, z)"
+            message = (
+                "Pass a part, face, edge, corner or note itself, or a point (x, y, z)"
+            )
             example = 'model.parts["arm"].face("arm/top")'
             raise TypeError(f"{message}. For a name, use {example}.")
 
@@ -1006,7 +1225,7 @@ def _blocks(problem: Problem, document: str, steps: set[str]) -> bool:
     match problem.where.split("/"):
         case ["documents", id, "steps", step, *_]:
             return id == document and step in steps
-        case ["documents", _, "joints", *_] | ["variables", *_]:
+        case ["documents", _, "joints" | "notes", *_] | ["variables", *_]:
             return False  # a step that uses a bad variable has a problem of its own
         case _:
             return True

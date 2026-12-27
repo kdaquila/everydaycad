@@ -68,7 +68,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - It is a third as long as the distance to the curve's other end.
   - Between two curves, the one towards the next point goes along the direction to that point minus the direction to the previous one, each with length 1. The other one goes the opposite way. Beside a straight line or an arc, it carries on in line with that.
   - If the point isn't shared by exactly two lines, it has no length. Construction lines and other lines don't count for each other.
-- **Notes** can go on variables, parts, dimensions, steps and joints, in `note`.
+- **A `note`** can go on variables, parts, dimensions, steps and joints.
 - **An extrude can go both ways** from its sketch. `distance` is how far it goes forward, and `back` how far the other way: `{ "kind": "distance", "distance": 5, "back": 5 }`.
 - **Shapes never join because they touch or line up**, only when a step adds one to a part. Flush faces then become one. With `"keep_lines": true` on that step, they stay apart, with a line where the new shape meets the part. Where the two overlap, the face counts as the part's. A line lasts while it keeps two faces apart: a later step without `keep_lines` that lies flush with both sides, past the line's end, makes them one.
 - **Dimensions** are never negative. A horizontal or vertical one keeps its two points on the sides where they are drawn.
@@ -87,6 +87,13 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - Without `areas`, an extrude takes the whole sketch, and an outline inside another is a hole. That only works when nothing crosses, touches or has a loose end. A line that is drawn across it later makes it a problem too.
   - Lines on top of each other count as one. In `around` only the first one in the sketch is named, and the side has the names of all of them.
   - An area with a loose line floating inside can't be used, as that may be a hole that was meant to be closed. Loose ends that stick out of an outline are ignored.
+- **Notes pinned to a spot** are in a document's `notes`, which is left out when there are none. They build nothing.
+  - `{ "id": "rounder-here", "text": "Rounder here", "by": "Claude", "spot": { ... } }`. Without `by`, the person in the app wrote it. `"done": true` means it has been dealt with. It stays until someone deletes it.
+  - `spot` says which `part`, which `kind` (`face`, `edge` or `corner`), and what it is `on`, by its name: `{ "part": "base", "kind": "face", "on": "base/top", "measured_from": "base/top & base-hole/o1", "offset": [-4, 0, 0], "facing": [0, 0, 1] }`.
+  - `offset` is how far the exact spot is from `measured_from`: the corner, or the center of the full circle, that was nearest when it was pinned. So a note beside a hole stays beside that hole when the part gets longer. On a face it is x, y and z in the document, and on an edge how far along. Without it, the note is about all of the face or edge.
+  - `facing` is which way the face was facing then, or for a round face, which way its axis pointed. If the face leans over or turns, `offset` turns along with it. If it could have turned in more than one way, the note has lost its spot.
+  - If one of its names no longer fits exactly one thing, or the face doesn't reach that far any more, the note has lost its spot. That is a problem until it is pinned again or done. It is never moved to a guess.
+  - A version from before notes can't open a file that has one. Files without any stay as they were.
 - **A copy can say what it came from**, in `based_on`: the name of the other file and the SHA-256 of its bytes. `based_on(path)` in `everydaycad.format` makes the entry. Older versions are never in the file itself. They are in [its history](shared-file.md).
 - **Two files can be compared and combined** without the app or the CAD libraries: `compare` in `everydaycad.changes`, and `merge` in `everydaycad.merge`.
 

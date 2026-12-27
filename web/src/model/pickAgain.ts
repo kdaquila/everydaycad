@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { isPickingAreas, whyNotBesideAreas } from "@/area/state";
 import type { Thing } from "@/server/messages";
 import { useServer } from "@/server/store";
+import { isNoting, useNotes } from "@/notes/state";
 import { isPlacing, usePlane } from "@/plane/state";
 import { stopPicking } from "@/sketch/mode";
 import { isSketching, useSketch } from "@/sketch/state";
@@ -60,6 +61,10 @@ export function startPickAgain(where: string) {
   }
   if (isPickingAreas()) {
     say(whyNotBesideAreas() ?? "");
+    return;
+  }
+  if (isNoting()) {
+    say("Finish the note first.");
     return;
   }
   if (hasDraft()) {
@@ -152,4 +157,7 @@ useSketch.subscribe(() => {
 });
 usePlane.subscribe(() => {
   if (isPlacing()) cancelPickAgain();
+});
+useNotes.subscribe(() => {
+  if (isNoting()) cancelPickAgain();
 });

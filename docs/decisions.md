@@ -32,6 +32,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - A version number, with older files upgraded automatically.
 - Sizes are a number in millimeters or a formula in text. Every step can carry a note.
 - Faces and edges have readable names, such as `plate/top`. When a face is split, each piece is named by what it touches.
+- Notes can be pinned to a spot on a face, edge or corner, by people and agents. They go by the same names, and one that lost its spot is flagged.
 - If a name no longer fits exactly one face or edge, the step that uses it is flagged and you pick again. The app never guesses.
 - People and agents work on the same file. Every version is kept in a hidden `.everydaycad` folder beside it, with who made it and what it changed. [How saving works](shared-file.md).
 - The history stays on your computer. It follows a file that is renamed, and moves along with its folder. A file that is moved alone, copied or sent to someone starts a new one.

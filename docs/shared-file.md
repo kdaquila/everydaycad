@@ -72,6 +72,8 @@ A note that is still marked as under way says that a save was cut off. The next 
 
 **The same goes for what is drawn in a sketch.** A script that runs for a few seconds while you use the pen picks the same ids as the pen, such as `p3` and `l2`. Both drawings stay, and the pen goes on from your own point. That includes points in the very same place, such as the centers of two shapes, so that either drawing can be taken back without the other. Only what both sides drew exactly alike is kept once. Two sizes for one line are a choice, as it can only have one.
 
+**Notes that are pinned to a spot** rarely stand in the way. Deleting the thing that a note is on is no clash: the note stays, and says that its spot is gone. Two new notes with the same id both stay. It is only a choice when both sides changed the text, the spot or the mark of the same note, or when one side changed a note that the other deleted, alone or with its whole document.
+
 One case isn't noticed: a script measures a line, and while it runs you undo that line and draw another, which gets the same id. Then the size lands on the new line. The script's warning says that the line changed.
 
 Changes can also be fine alone and wrong together. So every combined version remembers both sides, and can be shown as three pictures: yours, theirs, and both together.

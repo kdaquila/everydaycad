@@ -1,6 +1,7 @@
 import { isSame } from "@/isSame";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { hover, select } from "@/model/selection";
+import { isNoting } from "@/notes/state";
 import { isPlacing, usePlane } from "@/plane/state";
 import type { AreaShape } from "@/server/messages";
 import { useServer } from "@/server/store";
@@ -116,6 +117,7 @@ export function whyNotEditAreas(id: string | undefined) {
   if (files.whyNoDocument()) return files.whyNoDocument();
   if (useSketch.getState().open) return "Finish the sketch first.";
   if (isPlacing()) return "Finish the plane first.";
+  if (isNoting()) return "Finish the note first.";
   if (hasDraft()) return "Finish the new variable first.";
   if (isPickingAreas()) return whyNotBesideAreas();
   const step = extrudeAt(id);

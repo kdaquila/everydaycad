@@ -3,6 +3,8 @@ import type {
   EcadDocument,
   EcadFile,
   LeanPlace,
+  Note,
+  NoteSpot,
   PlaneStep,
   Size,
   Sketch,
@@ -35,7 +37,7 @@ export const SIZES = new Set([
 export const PARTS = new Set(["part", "parts"]);
 export const STEPS = new Set(["sketch"]);
 /** Fields that can name a face or edge. */
-export const GEOMETRY = new Set(["on", "face", "edges", "items", "about"]);
+export const GEOMETRY = new Set(["on", "face", "edges", "items", "about", "measured_from"]);
 
 export const UNITS = ["mm", "cm", "m", "in", "deg"];
 export const FUNCTIONS = [
@@ -91,14 +93,14 @@ function mapText<Data>(
 
 // Ids
 
-type Kind = "document" | "part" | "step" | "joint";
+type Kind = "document" | "part" | "step" | "joint" | "note";
 
 /** Every id of this kind that is in use, or is still mentioned after its owner was deleted. */
 function takenIds(file: EcadFile, kind: Kind) {
   const things =
     kind === "document"
       ? file.documents
-      : file.documents.flatMap((document): { id: string }[] => document[`${kind}s`]);
+      : file.documents.flatMap((document): { id: string }[] => document[`${kind}s`] ?? []);
   const taken = new Set(things.map((thing) => thing.id));
   mapText(file, (text, field) => {
     if (kind === "part" && PARTS.has(field)) taken.add(text);
@@ -112,20 +114,24 @@ function takenIds(file: EcadFile, kind: Kind) {
 }
 
 /** Makes a permanent id from a name. The steps are in the same order as in `format.new_id`. */
-function pickId(taken: Set<string>, name: string) {
+function pickId(taken: Set<string>, name: string, mostWords = Infinity) {
   const plain = name.toLowerCase().replaceAll("ß", "ss").normalize("NFKD");
   const slug =
     plain
       .replace(/\P{ASCII}/gu, "")
       .match(/[a-z0-9]+/g)
-      ?.join("-") ?? "item";
+      ?.slice(0, mostWords)
+      .join("-") ?? "item";
   let id = slug;
   for (let number = 2; taken.has(id); number++) id = `${slug}-${number}`;
   return id;
 }
 
+/** Notes have no name, so they go by the start of their text. */
+const WORDS: Partial<Record<Kind, number>> = { note: 4 };
+
 export const newId = (file: EcadFile, kind: Kind, name: string) =>
-  pickId(takenIds(file, kind), name);
+  pickId(takenIds(file, kind), name, WORDS[kind]);
 
 /** Text such as p1, wherever it stands in something longer. */
 const ITEM_IN_NAME = /(?<![a-z0-9])[a-z]+[0-9]+(?![a-z0-9])/g;
@@ -145,9 +151,9 @@ function takenItemIds(file: EcadFile, sketch: Sketch) {
   };
   mapText(sketch, (text, field) => (field === "name" || field === "note" ? text : take(text)));
   // Areas and face names elsewhere can still mention a line that was deleted.
-  for (const step of file.documents.flatMap((document) => document.steps)) {
-    const isOnIt = step.kind === "extrude" && step.sketch === sketch.id;
-    mapText(step, (text, field) =>
+  for (const thing of file.documents.flatMap(({ steps, notes = [] }) => [...steps, ...notes])) {
+    const isOnIt = "sketch" in thing && thing.sketch === sketch.id;
+    mapText(thing, (text, field) =>
       (GEOMETRY.has(field) && text.includes("/")) || (field === "around" && isOnIt)
         ? take(text)
         : text,
@@ -219,7 +225,7 @@ export function duplicateDocument(file: EcadFile, id: string): EcadFile {
     const taken = takenIds(file, kind);
     const ids = new Map<string, string>();
     for (const thing of things) {
-      const made = pickId(taken, thing.name);
+      const made = pickId(taken, thing.name, WORDS[kind]);
       taken.add(made);
       ids.set(thing.id, made);
     }
@@ -228,6 +234,8 @@ export function duplicateDocument(file: EcadFile, id: string): EcadFile {
   const part = newIds("part", original.parts);
   const step = newIds("step", original.steps);
   const joint = newIds("joint", original.joints);
+  const { notes } = original;
+  const note = newIds("note", notes?.map(({ id: old, text }) => ({ id: old, name: text })) ?? []);
 
   const follow = <Data>(data: Data) =>
     mapText(data, (text, field) => {
@@ -242,6 +250,7 @@ export function duplicateDocument(file: EcadFile, id: string): EcadFile {
     parts: original.parts.map((each) => ({ ...each, id: part(each.id) })),
     steps: original.steps.map((each) => ({ ...follow(each), id: step(each.id) })),
     joints: original.joints.map((each) => ({ ...follow(each), id: joint(each.id) })),
+    ...(notes && { notes: notes.map((each) => ({ ...follow(each), id: note(each.id) })) }),
   };
   return { ...file, documents: file.documents.toSpliced(index + 1, 0, copy) };
 }
@@ -329,7 +338,7 @@ export const newIdOf = (ids: NewId[], ...where: string[]) =>
 export function makeRoom(file: EcadFile, ids: NewId[]): NewId[] {
   const things = ids.filter(({ where }) => where.length < 6);
   const wanted = new Set(things.map(({ id }) => id));
-  const kinds = ["document", "part", "step", "joint"] as const;
+  const kinds = ["document", "part", "step", "joint", "note"] as const;
   const taken = new Set([...wanted, ...kinds.flatMap((kind) => [...takenIds(file, kind)])]);
   const room: NewId[] = [];
   const move = (...where: string[]) => {
@@ -339,9 +348,9 @@ export function makeRoom(file: EcadFile, ids: NewId[]): NewId[] {
     taken.add(id);
     room.push({ where, id });
   };
-  for (const { id, parts, steps, joints } of file.documents) {
+  for (const { id, parts, steps, joints, notes = [] } of file.documents) {
     move("documents", id);
-    for (const [kind, items] of Object.entries({ parts, steps, joints }))
+    for (const [kind, items] of Object.entries({ parts, steps, joints, notes }))
       for (const item of items) move("documents", id, kind, item.id);
     for (const step of steps) if (step.kind === "sketch") room.push(...roomIn(file, id, step, ids));
   }
@@ -384,9 +393,12 @@ function putIds(file: EcadFile, ids: NewId[]): EcadFile {
     file.documents.some((document) => {
       if (where.length === 2) return document.id === id;
       if (where.length === 4)
-        return [...document.parts, ...document.steps, ...document.joints].some(
-          (it) => it.id === id,
-        );
+        return [
+          ...document.parts,
+          ...document.steps,
+          ...document.joints,
+          ...(document.notes ?? []),
+        ].some((it) => it.id === id);
       return document.steps.some(
         (step) =>
           document.id === where[1] &&
@@ -420,6 +432,7 @@ function putIds(file: EcadFile, ids: NewId[]): EcadFile {
       parts: follow("parts", document.parts),
       steps: follow("steps", steps),
       joints: follow("joints", document.joints),
+      ...(document.notes && { notes: follow("notes", document.notes) }),
     };
   });
   const isChanged = documents.some((document, index) => document !== file.documents[index]);
@@ -539,6 +552,51 @@ export const changePlane = (file: EcadFile, id: string, place: LeanPlace): EcadF
       ? steps.with(index, { ...plane, place: tidyPlace(place) })
       : steps;
   });
+
+// Notes
+
+/** Changes the notes of a document. The file leaves out an empty list, like the Python API does. */
+const changeNotes = (
+  file: EcadFile,
+  documentId: string,
+  change: (notes: Note[]) => Note[],
+): EcadFile => ({
+  ...file,
+  documents: file.documents.map((document) => {
+    if (document.id !== documentId) return document;
+    const { notes: before = [], ...rest } = document;
+    const notes = change(before);
+    if (notes === before) return document;
+    return notes.length ? { ...rest, notes } : rest;
+  }),
+});
+
+export function addNote(
+  file: EcadFile,
+  documentId: string,
+  { text, spot }: { text: string; spot: NoteSpot },
+): EcadFile {
+  const added: Note = { id: newId(file, "note", text), text, spot };
+  return changeNotes(file, documentId, (notes) => [...notes, added]);
+}
+
+export const changeNote = (
+  file: EcadFile,
+  documentId: string,
+  id: string,
+  next: Partial<Pick<Note, "text" | "spot" | "done">>,
+): EcadFile =>
+  changeNotes(file, documentId, (notes) => {
+    const index = notes.findIndex((note) => note.id === id);
+    if (index < 0) return notes;
+    const { done, ...note } = { ...notes[index]!, ...next };
+    return notes.with(index, done ? { ...note, done } : note);
+  });
+
+export const removeNote = (file: EcadFile, documentId: string, id: string): EcadFile =>
+  changeNotes(file, documentId, (notes) =>
+    notes.some((note) => note.id === id) ? notes.filter((note) => note.id !== id) : notes,
+  );
 
 // Variables
 

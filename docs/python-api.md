@@ -341,6 +341,17 @@ print(block.face("bridge-pin/top").center)  # (75.061296, 32.451967, 43.905795)
 - `plane.lean(toward_y=3)` changes a lean and keeps the other, and `plane.put_on(slab.top)` measures it from something else. `plane.origin` and `plane.facing` say where it ended up, and `model.planes` finds one again.
 - The plane follows what it is measured from. If that is gone, it is a problem in `model.problems`, with `choices` if it was a face or an edge.
 
+## Notes on a spot
+
+The person can pin a note to a spot in the app, such as "rounder here". `model.notes` has them all, and `part.notes` those on one part. Read them before you start, and pin your own when you have a question about a spot.
+
+- `note.text` is what it says, and `note.by` who wrote it: None for the person. `note.on` is the face, edge or corner, and `note.at` the exact place.
+- **Look at it:** `model.picture("spot.png", note.view, close_up=note, across=20)`. `note.view` is a direction with nothing in front of the spot, if there is one.
+- `part.add_note("Is this side glued?", "base/l4", (0, 12, 2), by="Claude")` pins one. Without a place it is about all of the face or edge. A place that isn't on it is refused, and the error says which one is nearest.
+- When you have done what it asks, set `note.done = True`. The app then shows it at the end of the list, crossed out. `note.remove()` deletes it.
+- A note keeps its distance to the corner or hole it was nearest to, so it stays in place when sizes change. If that or its face is gone, `note.problem` says so, it is in `model.problems` too, and `note.at` raises an error. Don't guess where it belongs: ask, and then `note.pin("base/top", (46, 20, 4))`.
+- Notes build nothing. A part can be measured, drawn and exported when one of them has lost its spot.
+
 ## When something is wrong
 
 Measuring a part raises `BuildError`, which says what to fix, if a step that part depends on has a problem. Problems elsewhere don't stop it. Drawing needs every part to be right. `model.problems` lists everything without raising, and `model.rebuild()` gives whatever could still be built.
