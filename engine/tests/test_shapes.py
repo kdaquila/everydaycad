@@ -236,9 +236,11 @@ def test_names_in_random_models(seed: int):
         if chance.random() < 0.5:
             made = part.cut(sketch, chance.choice([None, 3]), name=f"Cut {step}")
         else:
-            made = part.extrude(sketch, chance.choice([8, 12]), name=f"Add {step}")
+            distance, keep = chance.choice([8, 12]), chance.random() < 0.5
+            made = part.extrude(sketch, distance, name=f"Add {step}", keep_lines=keep)
         try:
             assert part.volume
+            assert part.solid.is_valid
         except ecad.BuildError:  # It missed the part.
             made.remove()
             sketch.remove()
@@ -282,3 +284,137 @@ def test_curved_edges_and_faces_are_measured_exactly():
     both *= pi / slices
     expected = before - pi * radius**2 * 40 + both
     assert block.volume == pytest.approx(expected, abs=1e-4)
+
+
+def test_a_side_has_the_name_of_its_line_too():
+    model, part = plate()
+    outline = model.sketches["outline"]
+    outline.name_shape("l1", "felt seat")
+    seat = part.face("plate/felt seat")
+    assert seat.names == ["plate/l1", "plate/felt seat"]
+    assert seat.name == "plate/l1"  # the id goes first, so old references still fit
+    assert part.face("plate/l1") == seat
+    assert part.edge("plate/felt seat & plate/top").length == 60
+    assert model.extrudes["plate"].side("felt seat") == "plate/l1"
+
+    # A sketch can be put there by name, and the file has the id.
+    peg = part.add_sketch("Peg outline", on="plate/felt seat")
+    assert peg.on == "plate/l1"
+    peg.circle(4, at=(10, 4))
+    part.extrude(peg, 5, name="Peg")
+    outline.name_shape("felt seat", "front")
+    assert model.problems == []
+    assert part.face("plate/front").names == ["plate/l1", "plate/front"]
+    with pytest.raises(NameLost, match="There is no face"):
+        part.face("plate/felt seat")
+
+    groove(part)
+    assert part.face("plate/l3[near plate/l4]") == part.face("plate/l3")
+    outline.name_shape("l4", "left end")
+    assert part.face("plate/top[near plate/left end]").center == (12.5, 20, 8)
+
+
+def test_a_name_that_two_lines_share_is_never_a_guess():
+    model, part = plate()
+    outline = model.sketches["outline"]
+    for line in ("l1", "l3"):
+        outline.name_shape(line, "rail")
+    with pytest.raises(NameLost, match="is now 2 faces: plate/l1, plate/l3"):
+        part.face("plate/rail")
+    with pytest.raises(ValueError, match="Use an id: l1, l3"):
+        model.extrudes["plate"].side("rail")
+    # Even if only one still has a side, as renaming that one would lose the sketch.
+    wall = part.add_sketch("Wall outline", on="plate/l3")
+    wall.rectangle(60, 8, at=(-60, 0))
+    part.extrude(wall, 5, name="Wall")
+    assert part.face("plate/rail") == part.face("plate/l1")
+    with pytest.raises(ValueError, match="Use an id: l1, l3"):
+        part.add_sketch("Lost", on="plate/rail")
+    part.add_sketch("Lost", on="plate/l1").data.on = "plate/rail"
+    assert "Use an id: l1, l3" in str(model.problems[0])
+
+
+def tab(part: Part, start: float = 60, *, keep_lines: bool = True) -> None:
+    """Flush with the plate, and 20 longer."""
+    sketch = part.add_sketch("Tab outline")
+    sketch.rectangle(80 - start, 40, at=(start, 0))
+    part.extrude(sketch, 8, name="Tab", keep_lines=keep_lines)
+
+
+@pytest.mark.parametrize("start", [60, 40])
+def test_the_line_where_an_add_meets_the_part_can_stay(start: float):
+    model, part = plate()
+    tab(part, start)
+    # Where they overlap, it was the plate's already, so the line is at its end.
+    assert part.face("plate/top").area == pytest.approx(60 * 40)
+    assert part.face("tab/top").area == pytest.approx(20 * 40)
+    line = part.edge("plate/top & tab/top")
+    assert sorted(line.ends) == [(60, 0, 8), (60, 40, 8)]
+    assert (len(part.faces), len(part.edges)) == (10, 20)
+    assert part.volume == pytest.approx(80 * 40 * 8)
+    assert looked_up(part) == 10 + 20 + len(part.corners)
+
+    tab_step = model.extrudes["tab"].data
+    tab_step.keep_lines = False
+    assert (len(part.faces), len(part.edges)) == (6, 12)
+    assert part.face("plate/top") == part.face("tab/top")
+
+
+def test_a_kept_line_lasts_through_later_steps():
+    _, part = plate()
+    tab(part)
+    slot = part.add_sketch("Slot outline", on="plate/top")
+    slot.rectangle(40, 10, at=(40, 15))
+    part.cut(slot, 3, name="Slot")
+    assert part.edge("plate/top & tab/top[near plate/l1, tab/l1]").length == 15
+    assert part.face("slot/bottom").area == pytest.approx(400)
+    # The next add doesn't ask for it, so only the older line stays.
+    more = part.add_sketch("More outline")
+    more.rectangle(20, 40, at=(80, 0))
+    part.extrude(more, 8, name="More")
+    assert part.face("more/top") == part.face("tab/top")
+    assert part.face("plate/top") != part.face("tab/top")
+
+
+def test_a_round_line_can_stay_and_nothing_is_lost_inside():
+    part = ecad.new("Test").add_part("Pin")
+    for on, name in (("XY", None), ("pin/top", "Tip")):
+        sketch = part.add_sketch("Circle", on=on)
+        sketch.circle(6)
+        part.extrude(sketch, 10, name=name, keep_lines=on != "XY")
+    assert part.edge("pin/o1 & tip/o1").center == (0, 0, 10)
+    # This one adds only below the plate, and its top lies in the plate's.
+    _, part = plate()
+    post = part.add_sketch("Post outline")
+    post.rectangle(10, 10, at=(20, 20))
+    part.extrude(post, 8, back=5, name="Post", keep_lines=True)
+    assert part.face("post/top") == part.face("plate/top")
+    assert part.face("post/bottom").center == (25, 25, -5)
+
+
+def boxes(*places: tuple[float, float, float, float, float, bool]) -> Part:
+    """Boxes called a, b and c, by x, y, width, depth and height. Flag: keep lines."""
+    part = ecad.new("Test").add_part("Part")
+    for name, (x, y, width, depth, height, keep) in zip("abc", places, strict=True):
+        sketch = part.add_sketch(f"{name} outline")
+        sketch.rectangle(width, depth, at=(x, y))
+        part.extrude(sketch, height, name=name, keep_lines=keep)
+    return part
+
+
+def test_a_line_goes_when_a_later_add_joins_both_sides_round_its_end():
+    first, corner = (0, 0, 20, 20, 8, False), (20, 10, 10, 10, 8)
+    part = boxes(first, (20, 0, 10, 10, 8, True), (*corner, False))
+    assert part.face("a/top").names == ["a/top", "b/top", "c/top"]
+    assert (len(part.faces), len(part.edges)) == (7, 15)  # a and b's fronts stay apart
+    assert part.edge("a/l1 & b/l1").length == 8
+    assert part.solid.is_valid
+
+    part = boxes(first, (20, 0, 10, 10, 8, True), (*corner, True))
+    assert part.edge("a/top & b/top").length == 10
+
+    # This one used to give a solid with a face that touches itself.
+    part = boxes(first, (5, 10, 15, 20, 4, True), (20, 10, 10, 20, 8, False))
+    assert part.solid.is_valid
+    assert part.face("a/bottom").names == ["a/bottom", "b/bottom", "c/bottom"]
+    assert looked_up(part) > 20

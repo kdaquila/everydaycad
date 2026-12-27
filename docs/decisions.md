@@ -103,6 +103,8 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - Sweep can follow a helix.
 - Box, Cylinder, Sphere, Pipe and Coil are shortcuts that leave ordinary sketches and steps.
 - Hole does everything inside a hole, threads included. Thread does the outside of rods. Threads can be marked or really modeled.
+- Shapes never join because they touch or line up. They only join when someone chooses to, with Add or Combine.
+- Faces that end up flush after an Add become one, unless you choose to keep the line where the shapes meet.
 - Fillet, Chamfer, Shell, Combine and Move/Copy.
 - One Pattern tool for rows, circles and paths. Mirror is separate.
 - Plane, Axis and Point work from what you click.
