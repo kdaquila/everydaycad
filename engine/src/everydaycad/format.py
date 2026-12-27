@@ -386,9 +386,15 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
     for step in document.steps:
         here = f"{path}/steps/{step.id}"
         for where, key, text in strings(step.model_dump(warnings=False), here):
-            if key in GEOMETRY and (by_id := with_ids(document, text)) != text:
-                message = f'Names can change, so write "{by_id}" instead of "{text}".'
-                yield Problem(where, message)
+            if key in GEOMETRY:
+                try:
+                    by_id = with_ids(document, text)
+                except ValueError as error:
+                    yield Problem(where, str(error))
+                else:
+                    if by_id != text:
+                        message = f'write "{by_id}" instead of "{text}".'
+                        yield Problem(where, f"Names can change, so {message}")
             for id in steps_used(key, text):
                 if id not in steps:
                     yield Problem(where, f'There is no step "{id}". Pick another.')
@@ -470,7 +476,7 @@ def shape_name_problem(name: str) -> str | None:
 
 def with_ids(document: EcadDocument, text: str) -> str:
     """A face or edge name with ids in place of the names of lines, as the file has it:
-    `plate/felt seat` becomes `plate/l1`. A name that several share is left as it is."""
+    `plate/felt seat` becomes `plate/l1`. A name that several share is refused."""
     steps = {step.id: step for step in document.steps}
 
     def swap(part: re.Match[str]) -> str:
@@ -479,7 +485,10 @@ def with_ids(document: EcadDocument, text: str) -> str:
         if not isinstance(sketch, Sketch) or shape_name_problem(part[2]):
             return part[0]
         ids = [shape.id for shape in sketch.shapes if shape.name == part[2]]
-        return f"{part[1]}/{ids[0]}" if len(ids) == 1 else part[0]
+        if len(ids) > 1:
+            message = f'Sketch "{sketch.id}" has more than one "{part[2]}". '
+            raise ValueError(f"{message}Use an id: {', '.join(ids)}.")
+        return f"{part[1]}/{ids[0]}" if ids else part[0]
 
     return NAME_PART.sub(swap, text)
 

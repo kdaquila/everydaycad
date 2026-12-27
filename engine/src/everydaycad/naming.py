@@ -20,6 +20,7 @@ from build123d import Compound, Edge, Face, Solid, Vector, Vertex
 from nanocct import TopoDS
 from nanocct.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from nanocct.BRepPrimAPI import BRepPrimAPI_MakePrism
+from nanocct.BRepTools import BRepTools_History
 from nanocct.gp import gp_Vec
 from nanocct.NCollection import NCollection_List
 from nanocct.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
@@ -42,16 +43,16 @@ class NamedSolid:
     """The edges between two sides of an extrude, named after the sketch point that made
     them, such as plate/p2."""
     kept: tuple[Edge, ...] = ()
-    """The lines to keep in `shape`, even between faces that lie flush."""
+    """The lines to keep in `shape` between faces that lie flush, as long as they still
+    keep two faces apart."""
 
     @cached_property
     def _merged(
         self,
     ) -> tuple[Solid | Compound, dict[Face, list[str]], dict[Edge, list[str]]]:
-        work = ShapeUpgrade_UnifySameDomain(self.raw.wrapped)
-        for edge in self.kept:
-            work.KeepShape(edge.wrapped)
-        work.Build()
+        work = _unify(self.raw)
+        if self.kept and (kept := self._separating(work.History())):
+            work = _unify(self.raw, kept)
         shape = work.Shape()
         merged = (
             Solid(TopoDS.Solid(shape))
@@ -64,6 +65,47 @@ class NamedSolid:
         for one in (*names.values(), *edges.values()):
             one.sort(key=self.age)
         return merged, names, edges
+
+    def _separating(self, history: BRepTools_History) -> list[Edge]:
+        """The kept lines that have another face on each side, once all else is merged.
+
+        A later step can join the two sides round the end of a line. It would then stop
+        in the middle of a face, which Open CASCADE makes a broken solid of. `history`
+        is that of merging without any lines, and tells which faces lie flush.
+        """
+
+        def whole(face: Face) -> Face:
+            pieces = [Face(TopoDS.Face(it)) for it in history.Modified(face.wrapped)]
+            return pieces[0] if pieces else face
+
+        flush = {face: whole(face) for face in self.raw_names}
+        beside: dict[Edge, list[Face]] = {}
+        for face in flush:
+            for edge in face.edges():
+                beside.setdefault(edge, []).append(face)
+        kept = set(self.kept)
+        joined: dict[Face, list[Face]] = {face: [] for face in flush}
+        for edge, faces in beside.items():
+            if (
+                edge not in kept
+                and len(faces) == 2
+                and flush[faces[0]] == flush[faces[1]]
+            ):
+                joined[faces[0]].append(faces[1])
+                joined[faces[1]].append(faces[0])
+        group: dict[Face, int] = {}
+        for number, start in enumerate(flush):
+            waiting = [start]
+            while waiting:
+                face = waiting.pop()
+                if face not in group:
+                    group[face] = number
+                    waiting += joined[face]
+        return [
+            edge
+            for edge in self.kept
+            if len({group[face] for face in beside.get(edge, [])}) > 1
+        ]
 
     def age(self, name: str) -> tuple[int, bool, str]:
         """Sorts names by the step that made them, and those with an id before those
@@ -175,6 +217,17 @@ def combine(
         {edge: names for edge, names in edge_names.items() if names},
         tuple(edge for edge in kept if edge in lines),
     )
+
+
+def _unify(
+    shape: Solid | Compound, kept: Iterable[Edge] = ()
+) -> ShapeUpgrade_UnifySameDomain:
+    """Make faces that lie flush into one, except across the lines to keep."""
+    work = ShapeUpgrade_UnifySameDomain(shape.wrapped)
+    for edge in kept:
+        work.KeepShape(edge.wrapped)
+    work.Build()
+    return work
 
 
 def _edges(faces: Iterable[Face]) -> set[Edge]:

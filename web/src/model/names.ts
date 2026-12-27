@@ -12,7 +12,7 @@ export function describe({ kind, part, name }: Picked, document: EcadDocument | 
   if (kind === "part") return partName;
   if (kind === "edge") return `Edge of ${partName}`;
   if (kind === "corner") return `Corner of ${partName}`;
-  const [stepId, side] = name.replace(/\[.*/, "").split("/");
+  const [stepId, side] = name.replace(/\[.*| \(\d+ of \d+\)$/, "").split("/");
   const step = document?.steps.find(({ id }) => id === stepId);
   if (kind === "step") return step?.name ?? name;
   const isCut = step?.kind === "extrude" && step.operation === "cut";

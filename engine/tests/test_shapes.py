@@ -240,6 +240,7 @@ def test_names_in_random_models(seed: int):
             made = part.extrude(sketch, distance, name=f"Add {step}", keep_lines=keep)
         try:
             assert part.volume
+            assert part.solid.is_valid
         except ecad.BuildError:  # It missed the part.
             made.remove()
             sketch.remove()
@@ -322,8 +323,15 @@ def test_a_name_that_two_lines_share_is_never_a_guess():
         part.face("plate/rail")
     with pytest.raises(ValueError, match="Use an id: l1, l3"):
         model.extrudes["plate"].side("rail")
-    part.add_sketch("Lost", on="plate/rail")
-    assert "is now 2 faces" in str(model.problems[0])
+    # Even if only one still has a side, as renaming that one would lose the sketch.
+    wall = part.add_sketch("Wall outline", on="plate/l3")
+    wall.rectangle(60, 8, at=(-60, 0))
+    part.extrude(wall, 5, name="Wall")
+    assert part.face("plate/rail") == part.face("plate/l1")
+    with pytest.raises(ValueError, match="Use an id: l1, l3"):
+        part.add_sketch("Lost", on="plate/rail")
+    part.add_sketch("Lost", on="plate/l1").data.on = "plate/rail"
+    assert "Use an id: l1, l3" in str(model.problems[0])
 
 
 def tab(part: Part, start: float = 60, *, keep_lines: bool = True) -> None:
@@ -382,3 +390,31 @@ def test_a_round_line_can_stay_and_nothing_is_lost_inside():
     part.extrude(post, 8, back=5, name="Post", keep_lines=True)
     assert part.face("post/top") == part.face("plate/top")
     assert part.face("post/bottom").center == (25, 25, -5)
+
+
+def boxes(*places: tuple[float, float, float, float, float, bool]) -> Part:
+    """Boxes called a, b and c, by x, y, width, depth and height. Flag: keep lines."""
+    part = ecad.new("Test").add_part("Part")
+    for name, (x, y, width, depth, height, keep) in zip("abc", places, strict=True):
+        sketch = part.add_sketch(f"{name} outline")
+        sketch.rectangle(width, depth, at=(x, y))
+        part.extrude(sketch, height, name=name, keep_lines=keep)
+    return part
+
+
+def test_a_line_goes_when_a_later_add_joins_both_sides_round_its_end():
+    first, corner = (0, 0, 20, 20, 8, False), (20, 10, 10, 10, 8)
+    part = boxes(first, (20, 0, 10, 10, 8, True), (*corner, False))
+    assert part.face("a/top").names == ["a/top", "b/top", "c/top"]
+    assert (len(part.faces), len(part.edges)) == (7, 15)  # a and b's fronts stay apart
+    assert part.edge("a/l1 & b/l1").length == 8
+    assert part.solid.is_valid
+
+    part = boxes(first, (20, 0, 10, 10, 8, True), (*corner, True))
+    assert part.edge("a/top & b/top").length == 10
+
+    # This one used to give a solid with a face that touches itself.
+    part = boxes(first, (5, 10, 15, 20, 4, True), (20, 10, 10, 20, 8, False))
+    assert part.solid.is_valid
+    assert part.face("a/bottom").names == ["a/bottom", "b/bottom", "c/bottom"]
+    assert looked_up(part) > 20

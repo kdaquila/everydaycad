@@ -82,6 +82,7 @@ test("names are put in plain words", () => {
   expect(words({ ...face, name: "plate/top[near plate/l4]" })).toBe("Top of Slab");
   expect(words({ ...face, name: "hole/c1" })).toBe("Wall of Hole");
   expect(words({ ...face, name: "plate/l1[near hole/c1]" })).toBe("felt seat of Slab");
+  expect(words({ ...face, name: "plate/l1 (1 of 2)" })).toBe("felt seat of Slab");
   expect(words(edge)).toBe("Edge of Base plate");
   expect(stepsIn("hole/c1 & plate/top[near plate/l4]")).toEqual(["hole", "plate", "plate"]);
 });
