@@ -269,19 +269,52 @@ def handle_of(sketch: Sketch, places: Mapping[str, complex], end: _End) -> compl
     here = _point(end)
     if not any(p.id == here and p.type == "automatic" for p in sketch.points):
         return 0
-    partners = [
+    partner = _partner(sketch, end)
+    if not partner:
+        return 0
+    back = _way_out(places, partner)
+    is_curve = isinstance(partner[0], Curve)
+    way = _way_out(places, end) - back if is_curve else -back
+    return _unit(way) * abs(places[curve.end] - places[curve.start]) * REACH
+
+
+def _partner(sketch: Sketch, end: _End) -> _End | None:
+    """What goes on from this end, if that is exactly one thing."""
+    curve, side = end
+    others: list[_End] = [
         (shape, other)
         for shape in sketch.shapes
         if not isinstance(shape, Circle) and shape.construction == curve.construction
         for other in _SIDES
-        if _point((shape, other)) == here and (shape.id, other) != (curve.id, side)
+        if _point((shape, other)) == _point(end)
+        and (shape.id, other) != (curve.id, side)
     ]
-    if len(partners) != 1:
-        return 0
-    back = _way_out(places, partners[0])
-    is_curve = isinstance(partners[0][0], Curve)
-    way = _way_out(places, end) - back if is_curve else -back
-    return _unit(way) * abs(places[curve.end] - places[curve.start]) * REACH
+    return others[0] if len(others) == 1 else None
+
+
+def line_up_handles(sketch: Sketch, solved: Place) -> None:
+    """Turn handles back in line with the straight line or arc that they go on from,
+    after that moved, at points that say so. The page's `settle` does the same."""
+    places = {id: complex(*at) for id, at in solved.points.items()}
+    kept = {p.id for p in sketch.points if p.type in {"symmetric", "smooth"}}
+    for curve in sketch.shapes:
+        if not isinstance(curve, Curve):
+            continue
+        for side in _SIDES:
+            own = curve.start_handle if side == "start" else curve.end_handle
+            partner = _partner(sketch, (curve, side))
+            if own is None or partner is None or isinstance(partner[0], Curve):
+                continue
+            handle = complex(*own)
+            turned = -_way_out(places, partner) * abs(handle)
+            if _point((curve, side)) not in kept or abs(turned) < 1e-6:
+                continue
+            if abs(turned - handle) > 1e-5:
+                now = round(turned.real, 6) + 0.0, round(turned.imag, 6) + 0.0
+                if side == "start":
+                    curve.start_handle = now
+                else:
+                    curve.end_handle = now
 
 
 def _point(end: _End) -> str:

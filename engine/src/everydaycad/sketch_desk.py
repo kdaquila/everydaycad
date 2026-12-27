@@ -18,13 +18,28 @@ from everydaycad.outside import Fixed, Outside
 from everydaycad.relations import Place, SketchError, inside
 
 if TYPE_CHECKING:
+    from everydaycad.body import Body
     from everydaycad.motion import Drag, Motion
 
-type Question = mt.Look | mt.Grab | mt.Pull | mt.Rattle | mt.Sway | mt.WorkOut | mt.Trim
+type Question = (
+    mt.Look
+    | mt.Grab
+    | mt.Pull
+    | mt.Shift
+    | mt.HoldTurn
+    | mt.Turn
+    | mt.Rattle
+    | mt.Sway
+    | mt.WorkOut
+    | mt.Trim
+)
 type Reply = (
     mt.Looked
     | mt.Grabbed
     | mt.Pulled
+    | mt.Shifted
+    | mt.TurnHeld
+    | mt.Turned
     | mt.Rattled
     | mt.Swayed
     | mt.WorkedOut
@@ -33,10 +48,12 @@ type Reply = (
 
 
 class SketchDesk:
-    """For one page. It remembers the drag under way, and what Rattle is playing."""
+    """For one page. It remembers the drag under way, what is held to turn, and what
+    Rattle is playing."""
 
     def __init__(self) -> None:
         self._drag: Drag | None = None
+        self._turning: Body | None = None
         self._playing: Motion | None = None
 
     def answer(self, message: Question) -> Reply:
@@ -49,6 +66,12 @@ class SketchDesk:
                     return self._grab(message)
                 case mt.Pull():
                     return self._pull(message)
+                case mt.Shift():
+                    return _shift(message)
+                case mt.HoldTurn():
+                    return self._hold_turn(message)
+                case mt.Turn():
+                    return self._turn(message)
                 case mt.Rattle():
                     return self._rattle(message)
                 case mt.Sway():
@@ -63,7 +86,12 @@ class SketchDesk:
     def _grab(self, message: mt.Grab) -> mt.Grabbed:
         self._drag = None  # If this one fails, the last one mustn't go on.
         motion = _motion(message)
-        self._drag = drag = motion.grab(message.item, message.at, message.others or [])
+        others = message.others or []
+        self._drag = drag = (
+            motion.grab_middle(others)
+            if message.item is None
+            else motion.grab(message.item, message.at, others)
+        )
         return mt.Grabbed(
             kind="grabbed",
             reply_to=message.id,
@@ -79,6 +107,29 @@ class SketchDesk:
         return mt.Pulled(
             kind="pulled", reply_to=message.id, at=self._drag.at, place=_plain(place)
         )
+
+    def _hold_turn(self, message: mt.HoldTurn) -> mt.TurnHeld:
+        self._turning = None
+        self._turning = body = _motion(message).body(message.items)
+        held = mt.TurnHeld(
+            kind="turn_held",
+            reply_to=message.id,
+            can_turn=body.can_turn,
+            about=body.pivot,
+            held_by=body.held_by(),
+        )
+        if not held.can_turn:
+            held.fix = _fix(message)
+        return held
+
+    def _turn(self, message: mt.Turn) -> mt.Turned:
+        if self._turning is None:
+            raise SketchError("Nothing is held. Hold something first.")
+        if not math.isfinite(message.angle):
+            raise SketchError("That isn't an angle.")
+        angle = math.degrees(self._turning.turn(math.radians(message.angle)))
+        place = _plain(self._turning.changed)
+        return mt.Turned(kind="turned", reply_to=message.id, angle=angle, place=place)
 
     def _rattle(self, message: mt.Rattle) -> mt.Rattled:
         self._playing = None
@@ -169,7 +220,45 @@ def _trim(message: mt.Trim) -> mt.Trimmed:
     return mt.Trimmed(kind="trimmed", reply_to=message.id, cut=cut)
 
 
-def _motion(message: mt.Grab | mt.Rattle) -> "Motion":
+def _shift(message: mt.Shift) -> mt.Shifted:
+    motion = _motion(message)
+    formulas = Formulas(_variables(message.variables))
+    try:
+        x, y = (formulas.length(size) for size in message.by or (0, 0))
+        degrees = formulas.angle(message.turn or 0)
+    except FormulaError as error:
+        raise SketchError(str(error)) from error
+    body = motion.body(message.items)
+    # Not moving it is no reason to hold its middle in place while it turns.
+    by = (x, y) if message.by and (x or y or not degrees) else None
+    angle = math.radians(degrees)
+    shifted = mt.Shifted(kind="shifted", reply_to=message.id, held_by=[])
+    if body.go(angle, by):
+        shifted.place, shifted.angle = _plain(body.changed), degrees
+    else:
+        shifted.held_by = body.held_by(angle, by)
+        if not shifted.held_by:
+            shifted.problem = "Something it hangs together with is in the way."
+    return shifted
+
+
+def _fix(message: mt.HoldTurn) -> mt.TurnFix | None:
+    from everydaycad.turning import let_turn
+
+    fix = let_turn(*_read(message), items=message.items)
+    if fix is None:
+        return None
+    return mt.TurnFix(
+        remove=fix.remove,
+        add=[mt.NewTie(kind=tie.kind, items=tie.items) for tie in fix.add],
+        change=[
+            mt.OtherWay(id=size.id, kind=size.kind, items=size.items)
+            for size in fix.change
+        ],
+    )
+
+
+def _motion(message: mt.Grab | mt.Shift | mt.HoldTurn | mt.Rattle) -> "Motion":
     from everydaycad.motion import look_at
 
     sketch, variables, outside = _read(message)
@@ -177,7 +266,7 @@ def _motion(message: mt.Grab | mt.Rattle) -> "Motion":
 
 
 def _read(
-    message: mt.Look | mt.Grab | mt.Rattle | mt.Trim,
+    message: mt.Look | mt.Grab | mt.Shift | mt.HoldTurn | mt.Rattle | mt.Trim,
 ) -> tuple[ft.Sketch, list[ft.Variable], Outside]:
     try:
         sketch = ft.Sketch.model_validate(message.sketch)

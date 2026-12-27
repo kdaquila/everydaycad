@@ -34,6 +34,7 @@ from everydaycad.message_types import (
     Files,
     GetVersion,
     Grab,
+    HoldTurn,
     ListVersions,
     Look,
     Measure,
@@ -46,9 +47,11 @@ from everydaycad.message_types import (
     Renamed,
     Save,
     ServerMessage,
+    Shift,
     ShowVersion,
     Sway,
     Trim,
+    Turn,
     WorkOut,
 )
 from everydaycad.sketch_desk import SketchDesk
@@ -289,7 +292,18 @@ class Server:
                     return without_pictures(page.pictures)
                 self._worker.give(page.pictures)
                 return None
-            case Look() | Grab() | Pull() | Rattle() | Sway() | WorkOut() | Trim():
+            case (
+                Look()
+                | Grab()
+                | Pull()
+                | Shift()
+                | HoldTurn()
+                | Turn()
+                | Rattle()
+                | Sway()
+                | WorkOut()
+                | Trim()
+            ):
                 # Not in the worker, where a drag would wait for the solids.
                 return await asyncio.to_thread(page.sketching.answer, message)
 

@@ -71,6 +71,15 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 - `penPath.ts` is what one click of the pen adds. `Sketch.path` in Python makes the same lines and curves, and `edits.python.test.ts` checks that they agree. It can only go on from corners that are there already, and Python has no functions yet to move, split or delete whole lines: that takes `sketch.data`.
 - `piece.ts` is the second click: a piece of a line between the nearest crossings. It only counts on a line that is already the one thing selected. The engine (`trim.py`) finds the piece and sends the sketch without it, so the page works nothing out. Delete saves that. If the file changes meanwhile, the page asks again, and Delete waits for the answer. Until then nobody knows what the piece is, and it must never take the whole line instead. So if a piece can't be found any more, nothing stays selected. `PieceView.tsx` draws the piece, and has the hint.
 
+**Moving, turning and copying** are in `sketch/moving/`. There is no tool for it, so `tools/select.tsx` calls it:
+
+- `closed.ts` finds the closed shapes and their middles. Where lines branch it goes by the engine's areas, and then everything that hangs together moves. A hole is a shape of its own, so dragging the shape around it leaves it behind, unless a constraint ties them.
+- Lines, points and icons always win over a middle. A tool that needs presses inside a shape gets them, as middles only work while no tool is in use.
+- `MoveControls.tsx` is the box to type in and the round handle, beside whatever is selected. `state.ts` asks the engine and saves.
+- Exact amounts are `shift` and turning is `hold_turn` and `turn` in `messages.schema.json`. Both keep the selection rigid (`body.py`), unlike a drag, which follows one freedom.
+- `hold_turn` also says what would let something turn that can't (`turning.py`). `withFix` in `pieces.ts` makes that change.
+- `withCopy`, `withFix` and `turnHandles` do the same as Python, and `edits.python.test.ts` checks it. **A new kind of constraint, dimension or shape has to be handled in both.**
+
 **Constraints and what is loose:**
 
 - `solving.ts` asks the engine about the open sketch after every change: what is loose, what clashes and what holds a thing. Nothing in it is saved.

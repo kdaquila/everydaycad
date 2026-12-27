@@ -10,6 +10,7 @@ import type { EcadFile } from "../format";
 import { type Corner, Draft } from "../sketch/tools/shapes/draft";
 import * as shapes from "../sketch/tools/shapes/shapes";
 import { type From, type Landing, place } from "../sketch/tools/editing/penPath";
+import { turnHandles, withCopy, withFix } from "../sketch/moving/pieces";
 import * as edits from "./edits";
 
 const root = path.resolve(import.meta.dirname, "../../..");
@@ -79,6 +80,31 @@ function drawn(clicks: Landing[]): EcadFile {
     file,
   );
 }
+
+/** Two curves and a line, in a loop, with a tie and a corner that isn't part of it. */
+const leaf = edits.changeSketch(
+  drawn([
+    { at: [0, 0] },
+    { at: [30, 20], pull: [3, 10] },
+    { at: [0, 40] },
+    { at: [0, 0], id: "p1" },
+  ]),
+  "sketch-1",
+  (sketch) => ({
+    ...sketch,
+    points: [...sketch.points, { id: "p4", at: [50, 20] }],
+    constraints: [
+      { id: "c1", kind: "vertical", items: ["l1"] },
+      { id: "c2", kind: "horizontal", items: ["p2", "p4"] },
+    ],
+  }),
+);
+const leafInPython = `
+from everydaycad import format_types as ft
+model.file, _ = format.parse(${JSON.stringify(JSON.stringify(leaf))})
+sketch = model.sketches["sketch-1"]
+leaf = [shape.id for shape in sketch.data.shapes]`;
+const outline = ["l1", "l2", "l3", "l4"];
 
 /** New ids for a bit of everything, as when someone else had the same ones. */
 const newIds: edits.NewId[] = (
@@ -361,6 +387,54 @@ for old, new in (('"length"', '"long"'), ('"length ', '"long '), ('"name": "long
 model.file = format.parse(text)[0]`,
   ],
   "a copied document that keeps its extras": [edits.duplicateDocument(withExtras(), "two-plates")],
+  "a copy of a shape, without its tie to the origin": [
+    edits.changeSketch(
+      plates,
+      "base-outline",
+      (sketch) => withCopy(plates, sketch, outline, [70.25, -5]).sketch,
+    ),
+    'model.sketches["base-outline"].copy(["l1", "l2", "l3", "l4"], by=(70.25, -5))',
+  ],
+  "a copy of curves": [
+    edits.changeSketch(
+      leaf,
+      "sketch-1",
+      (sketch) =>
+        withCopy(
+          leaf,
+          sketch,
+          sketch.shapes.map(({ id }) => id),
+          [1 / 3, 60],
+        ).sketch,
+    ),
+    `${leafInPython}
+sketch.copy(leaf, by=("1 / 3", 60))`,
+  ],
+  "a shape that is let turn": [
+    edits.changeSketch(plates, "base-outline", (sketch) =>
+      withFix(plates, sketch, {
+        remove: ["c1", "c2", "c3", "c4"],
+        add: [
+          { kind: "perpendicular", items: ["l1", "l2"] },
+          { kind: "parallel", items: ["l1", "l3"] },
+          { kind: "perpendicular", items: ["l1", "l4"] },
+        ],
+        change: [],
+      }),
+    ),
+    'model.sketches["base-outline"].let_turn(["l1", "l2", "l3", "l4"])',
+  ],
+  "handles that turn with their curves": [
+    edits.changeSketch(leaf, "sketch-1", (sketch) => ({
+      ...turnHandles({ ...sketch, constraints: [] }, ["s1", "s2", "l1"], 30),
+    })),
+    `${leafInPython}
+sketch.data.constraints.clear()
+places = [point.at for point in sketch.data.points]
+sketch.turn(leaf, 30)
+# Where the points go is for the engine, also in the app.
+for point, at in zip(sketch.data.points, places): point.at = at`,
+  ],
   "a renamed variable": [edits.changeVariable(plates, length, { name: "long" })],
   "a copied document": [
     edits.duplicateDocument(edits.duplicateDocument(plates, "two-plates"), "two-plates"),

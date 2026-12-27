@@ -28,5 +28,5 @@ export function usePieceHint() {
     return `Delete takes out this piece, and moves ${moves}, which is measured from the start of the line. Esc goes back to the whole line.`;
   return isPiece
     ? "Delete takes out this piece. Esc goes back to the whole line."
-    : "Click it again for just the piece between crossings. Delete takes out all of it.";
+    : "Drag it to move it, or Alt-drag to copy it. Click it again for just the piece between crossings.";
 }

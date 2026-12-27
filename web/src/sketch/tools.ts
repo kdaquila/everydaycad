@@ -8,6 +8,8 @@ import type { Snapped } from "./snap";
 export interface Spot extends Snapped {
   /** Exactly under the mouse, for finding what is there. `at` is where a point would land. */
   exact: Position;
+  /** Where it would land if there were only the grid. */
+  grid: Position;
   /** How long one pixel is in the sketch, in millimeters. */
   pixel: number;
   event: PointerEvent | MouseEvent;
@@ -62,8 +64,11 @@ export interface DrawingTool {
   settle?: () => void;
   /** Another tool was picked, or the sketch was left. This comes after `stop`. Forget everything. */
   leave?: () => void;
-  /** The ids of points and shapes that shouldn't be snapped to, as they move with the mouse. */
-  ignored?: () => string[];
+  /**
+   * The ids of points and shapes that shouldn't be snapped to, as they move with the mouse. With
+   * "everything", only the grid counts.
+   */
+  ignored?: () => string[] | "everything";
 }
 
 const files = import.meta.glob<{ tools: DrawingTool[] }>(
