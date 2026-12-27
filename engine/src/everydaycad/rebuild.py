@@ -1,4 +1,11 @@
-"""Turns a file's steps into solids. Data in, solids with named faces out."""
+"""Turns a file's steps into solids. Data in, solids with named faces out.
+
+With `Memory`, it only does what changed since an earlier build. The order of the
+steps, every check and every message are still gone through each time. Only slow work is
+looked up, and only where everything it depends on is in its key. So anything new that a
+step reads has to go into its key as well. When in doubt, put in more: that only costs
+time. `tests/test_memory.py` compares this with building from scratch.
+"""
 
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
@@ -13,6 +20,7 @@ from everydaycad.format import (
     is_plane,
     lean_problem,
     steps_used,
+    strings,
 )
 from everydaycad.format_types import (
     DistanceExtent,
@@ -27,7 +35,16 @@ from everydaycad.format_types import (
     Sketch,
     Step,
 )
-from everydaycad.formulas import FormulaError, Formulas
+from everydaycad.formulas import TOKEN, FormulaError, Formulas
+from everydaycad.memory import (
+    Candidates,
+    Key,
+    Memory,
+    Refused,
+    Shelf,
+    key_of,
+    plane_key,
+)
 from everydaycad.naming import (
     NamedSolid,
     combine,
@@ -70,6 +87,10 @@ class PickAgain(StepError):
         """The name that can't be used."""
 
 
+class _Astray(Exception):
+    """Something that was built before can't be built again. This shouldn't happen."""
+
+
 @dataclass(frozen=True)
 class SketchResult:
     plane: Plane
@@ -91,12 +112,34 @@ class Rebuild:
     left out, and the rest is built without it."""
 
 
-def rebuild(file: EcadFile, is_outdated: Callable[[], bool] = lambda: False) -> Rebuild:
-    """Build everything in a file from scratch.
+def rebuild(
+    file: EcadFile,
+    is_outdated: Callable[[], bool] = lambda: False,
+    memory: Memory | None = None,
+    found: Iterable[Problem] | None = None,
+) -> Rebuild:
+    """Build everything in a file.
 
     `is_outdated` is asked before each step. If it says yes, this raises `Outdated`.
+    `memory` is what earlier builds made. Without it, everything is built from scratch,
+    and the result is the same. `found` is what `check` said, if it was asked already.
     """
-    result = Rebuild(problems=check(file))
+    problems = check(file) if found is None else list(found)
+    memory = Memory() if memory is None else memory
+    try:
+        return _rebuild(file, is_outdated, memory, problems)
+    except _Astray:
+        memory.forget()
+        return _rebuild(file, is_outdated, memory, problems)
+
+
+def _rebuild(
+    file: EcadFile,
+    is_outdated: Callable[[], bool],
+    memory: Memory,
+    found: list[Problem],
+) -> Rebuild:
+    result = Rebuild(problems=list(found))
     formulas = Formulas(file.variables)
     for variable in file.variables:
         try:
@@ -104,12 +147,18 @@ def rebuild(file: EcadFile, is_outdated: Callable[[], bool] = lambda: False) -> 
         except FormulaError as error:
             problem = Problem(f"variables/{variable.name}", str(error))
             result.problems.append(problem)
+    bench = _Bench(memory)
     for document in file.documents:
-        _Builder(document, formulas, result).build(is_outdated)
+        _Builder(document, formulas, result, bench).build(is_outdated)
         for joint in document.joints:
             here = f"documents/{document.id}/joints/{joint.id}"
             problems = _check_joint(joint, formulas, here)
             result.problems.extend(p for p in problems if p not in result.problems)
+    for id, made in bench.parts.items():
+        if is_outdated():
+            raise Outdated
+        result.parts[id] = bench.solid(made)
+    memory.last = {made.key: result.parts[id] for id, made in bench.parts.items()}
     return result
 
 
@@ -132,15 +181,75 @@ def _check_joint(joint: Joint, formulas: Formulas, here: str) -> Iterator[Proble
         yield Problem(f"{here}/limits", "min is more than max. Swap them.")
 
 
+@dataclass(frozen=True)
+class _Made:
+    """A part after one of its steps. Its solid is only fetched, or built again, when
+    something needs it."""
+
+    key: Key
+    """Made from all that shapes it, so two with the same key are the same solid."""
+    before: "_Made | None"
+    steps: frozenset[str]
+    """Those that made it. Every name on it starts with one of these."""
+    build: Callable[[NamedSolid | None], NamedSolid]
+    """Carries out the last step, given the solid before it."""
+
+
+class _Bench:
+    """The parts as they are at this point in a build, for all documents."""
+
+    def __init__(self, memory: Memory) -> None:
+        self.memory = memory
+        self.parts: dict[str, _Made] = {}
+        self.sketch_keys: dict[str, Key] = {}
+        self._held: dict[Key, NamedSolid] = {}
+
+    def put(self, part: str, made: _Made, solid: NamedSolid | None) -> None:
+        if part in self.parts:
+            self._held.pop(self.parts[part].key, None)
+        self.parts[part] = made
+        if solid:  # So that it stays for the next step, however little room there is.
+            self._held[made.key] = solid
+            self.memory.solids.put(made.key, solid)
+
+    def solid(self, made: _Made) -> NamedSolid:
+        waiting: list[_Made] = []
+        solid = self._find(made)
+        at = made
+        while solid is None:
+            waiting.append(at)
+            if at.before is None:
+                break
+            at = at.before
+            solid = self._find(at)
+        for each in reversed(waiting):
+            try:
+                solid = each.build(solid)
+            except (RuntimeError, ValueError) as error:
+                raise _Astray from error
+            self.memory.solids.put(each.key, solid)
+        assert solid
+        return solid
+
+    def _find(self, made: _Made) -> NamedSolid | None:
+        return self._held.get(made.key) or self.memory.solid(made.key)
+
+
 class _Builder:
     """Carries out one document's steps, in order."""
 
     def __init__(
-        self, document: EcadDocument, formulas: Formulas, result: Rebuild
+        self,
+        document: EcadDocument,
+        formulas: Formulas,
+        result: Rebuild,
+        bench: _Bench,
     ) -> None:
         self._document = document
         self._formulas = formulas
         self._result = result
+        self._bench = bench
+        self._memory = bench.memory
         self._steps = {step.id: step for step in document.steps}
         self._parts = [part.id for part in document.parts]
 
@@ -196,27 +305,48 @@ class _Builder:
         otherwise a flat face."""
         if place.face is None:
             return self._flat_faces(place.on)
-        solids = self._result.parts
         return tuple(
-            Choice("edge", part, edge.name)
-            for part in self._parts
-            if part in solids
-            for edge in find_shapes(solids[part]).edges
-            if edge.lasting and edge.shape.geom_type == GeomType.LINE
+            Choice("edge", part, name)
+            for part, candidates in self._candidates()
+            for name in candidates.edges
         )
+
+    def _candidates(self) -> Iterator[tuple[str, Candidates]]:
+        """What there is to pick from on each part, as things are at this step."""
+        for part, made in self._made():
+            candidates = self._memory.candidates.get(made.key)
+            if candidates is None:
+                solid = self._bench.solid(made)
+                shapes = find_shapes(solid)
+                candidates = Candidates(
+                    [
+                        (face.name, solid.names[face.shape])
+                        for face in shapes.faces
+                        if face.lasting and face.shape.geom_type == GeomType.PLANE
+                    ],
+                    [
+                        edge.name
+                        for edge in shapes.edges
+                        if edge.lasting and edge.shape.geom_type == GeomType.LINE
+                    ],
+                )
+                self._memory.candidates.put(made.key, candidates)
+            yield part, candidates
+
+    def _made(self) -> list[tuple[str, _Made]]:
+        """This document's parts, as things are at this step."""
+        parts = self._bench.parts
+        return [(id, parts[id]) for id in self._parts if id in parts]
 
     def _flat_faces(self, on: str) -> tuple[Choice, ...]:
         """What a sketch can go on, as things are at this step. What is most like the
         face it was on comes first: pieces of that, then others of the same step."""
         lost = on.partition("[")[0]
         step = lost.partition("/")[0] + "/"
-        solids = self._result.parts
         found = [
-            (Choice("face", part, face.name), solids[part].names[face.shape])
-            for part in self._parts
-            if part in solids
-            for face in find_shapes(solids[part]).faces
-            if face.lasting and face.shape.geom_type == GeomType.PLANE
+            (Choice("face", part, name), names)
+            for part, candidates in self._candidates()
+            for name, names in candidates.faces
         ]
         found.sort(
             key=lambda it: (
@@ -231,14 +361,66 @@ class _Builder:
             case Sketch():
                 place = self._place(step.on)
                 self._result.places[step.id] = place
-                solved = solve(step, self._formulas)
+                text = self._text(step)
+                solved = self._solve(step, text)
                 self._result.sketches[step.id] = SketchResult(place.plane, solved)
+                key = key_of(text, plane_key(place.plane))
+                self._bench.sketch_keys[step.id] = key
             case PlaneStep():
                 self._result.planes[step.id] = self._plane(step)
             case Extrude():
-                self._result.parts[step.part] = self._extrude(step)
+                self._extrude(step)
             case _:
                 raise StepError(f"A {step.kind} can't be built yet.")
+
+    def _text(self, step: Step) -> Key:
+        """Stands for all that a step says, and what each variable in it comes to."""
+        # What people call a step, and their notes about it, change nothing.
+        text = step.model_dump_json(exclude={"name", "note"}, warnings=False).encode()
+        names = self._memory.names.get(key_of(text))
+        if names is None:
+            # Any text can be a formula, so this doesn't need to know which are.
+            texts = [it for _, _, it in strings(step.model_dump(warnings=False))]
+            tokens = (token["name"] for it in texts for token in TOKEN.finditer(it))
+            names = tuple(sorted({name for name in tokens if name}))
+            self._memory.names.put(key_of(text), names)
+        return key_of(text, self._formulas.values(names))
+
+    def _solve(self, sketch: Sketch, text: Key) -> SolvedSketch:
+        solved = self._memory.solved.get(text)
+        if solved is None:
+            try:
+                solved = solve(sketch, self._formulas)
+            except (SketchError, FormulaError) as error:
+                solved = Refused(str(error))
+            self._memory.solved.put(text, solved)
+        if isinstance(solved, Refused):
+            raise StepError(solved.why)
+        return solved
+
+    def _look_up[T](
+        self,
+        shelf: Shelf[T],
+        on: str,
+        side: str | None,
+        find: Callable[[list[NamedSolid]], T],
+    ) -> T:
+        """Find something by the name of a face or edge, on any part.
+
+        Every name says which step made the thing, so only parts with that step can have
+        it. If it isn't there, all of them are searched, to say what there is instead.
+        """
+        steps = set(steps_used("on", on))
+        near = [made for _, made in self._made() if steps & made.steps]
+        key = key_of(on, side, tuple(made.key for made in near))
+        found = shelf.get(key)
+        if found is None:
+            try:
+                found = find([self._bench.solid(made) for made in near])
+            except StepError:
+                return find([self._bench.solid(made) for _, made in self._made()])
+            shelf.put(key, found)
+        return found
 
     def _place(self, on: str) -> SketchPlace:
         if on in PLANES:
@@ -248,17 +430,19 @@ class _Builder:
             if id not in self._result.planes:
                 raise StepError(f'Plane "{id}" has a problem. Fix that first.')
             return SketchPlace(self._result.planes[id])
-        face = self._face(on, "on")
-        place = place_on(face)
-        if place is None:
-            message = f"\"{on}\" isn't flat, so it can't hold a sketch."
-            raise PickAgain("on", on, message)
-        return place
 
-    def _face(self, on: str, field: str) -> Face:
-        solids = self._result.parts
+        def find(solids: list[NamedSolid]) -> SketchPlace:
+            place = place_on(self._face(on, "on", solids))
+            if place is None:
+                message = f"\"{on}\" isn't flat, so it can't hold a sketch."
+                raise PickAgain("on", on, message)
+            return place
+
+        return self._look_up(self._memory.places, on, None, find)
+
+    def _face(self, on: str, field: str, solids: list[NamedSolid]) -> Face:
         try:
-            return find_face(on, (solids[id] for id in self._parts if id in solids))
+            return find_face(on, solids)
         except NameLost as error:
             raise self._lost(on, field, error) from error
 
@@ -281,7 +465,6 @@ class _Builder:
 
     def _base(self, on: str, side: str | None) -> Plane:
         """What a plane is measured from, and which way its x and y go."""
-        field = "place/on"
         id, _, item = on.partition("/")
         source = self._steps.get(id)
         if is_plane(on):
@@ -297,15 +480,24 @@ class _Builder:
             if plane is None:
                 raise StepError(f'"{on}" has no length, so it points nowhere.')
             return plane
+        return self._look_up(
+            self._memory.bases,
+            on,
+            side,
+            lambda solids: self._leaned_on(on, side, solids),
+        )
+
+    def _leaned_on(self, on: str, side: str | None, solids: list[NamedSolid]) -> Plane:
+        """The same, on a flat face, or on an edge with a face beside it."""
+        field = "place/on"
         if side is None:
-            plane = face_plane(self._face(on, field))
+            plane = face_plane(self._face(on, field, solids))
             if plane is None:
                 message = f'"{on}" isn\'t flat, so no plane can lean from it.'
                 raise PickAgain(field, on, message)
             return plane
-        solids = self._result.parts
         try:
-            edge, faces = find_edge(on, (solids[i] for i in self._parts if i in solids))
+            edge, faces = find_edge(on, solids)
         except NameLost as error:
             raise self._lost(on, field, error) from error
         try:
@@ -321,17 +513,54 @@ class _Builder:
             raise PickAgain(field, on, message)
         return plane
 
-    def _extrude(self, step: Extrude) -> NamedSolid:
+    def _extrude(self, step: Extrude) -> None:
         sketch = self._steps[step.sketch]
         result = self._result.sketches.get(step.sketch)
         if not isinstance(sketch, Sketch) or result is None:
             raise StepError(f'Sketch "{step.sketch}" has a problem. Fix that first.')
-        part = self._result.parts.get(step.part)
-        if part is None and step.operation != "new":
+        before = self._bench.parts.get(step.part)
+        if before is None and step.operation != "new":
             message = f'Part "{step.part}" wasn\'t made. Fix the step that makes it.'
             raise StepError(message)
 
-        areas, way = self._push(step, sketch, result, part)
+        extruding = _Extruding(step, sketch, result, self._formulas)
+        key = key_of(
+            self._text(step),
+            self._text(sketch),
+            self._bench.sketch_keys[step.sketch],
+            before.key if before else None,
+        )
+        steps = (before.steps if before else frozenset()) | {step.id}
+        made = _Made(key, before, steps, extruding.build)
+        solid = None
+        if key in self._memory.made:
+            refused = self._memory.made.get(key)
+        else:
+            solid_before = self._bench.solid(before) if before else None
+            try:
+                solid = extruding.build(solid_before)
+                refused = None
+            except (StepError, SketchError, FormulaError) as error:
+                refused = Refused(str(error))
+            # Any other error is Open CASCADE's. Those are tried again every time.
+            self._memory.made.put(key, refused)
+        if refused:
+            raise StepError(refused.why)
+        self._bench.put(step.part, made, solid)
+
+
+@dataclass(frozen=True)
+class _Extruding:
+    """One extrude or cut. It can only get at what is in its key: see `_extrude`."""
+
+    step: Extrude
+    sketch: Sketch
+    result: SketchResult
+    formulas: Formulas
+
+    def build(self, part: NamedSolid | None) -> NamedSolid:
+        step, sketch = self.step, self.sketch
+        areas, way = self._push(part)
         called = {shape.id: shape.name for shape in sketch.shapes if shape.name}
         pieces = [
             extrude(
@@ -364,7 +593,7 @@ class _Builder:
         if step.operation == "add" and has_loose_piece(changed, part):
             message = "Some of this doesn't touch the part. Move it, or make it a part."
             raise StepError(message)
-        if _about_same(changed.shape.volume, part.shape.volume) and not does_something(
+        if _about_same(changed.raw.volume, part.raw.volume) and not does_something(
             step.operation, part, pieces
         ):
             if step.operation == "add":
@@ -373,23 +602,18 @@ class _Builder:
             raise StepError(message + 'way the cut goes ("reverse" turns it round).')
         return changed
 
-    def _push(
-        self,
-        step: Extrude,
-        sketch: Sketch,
-        result: SketchResult,
-        part: NamedSolid | None,
-    ) -> tuple[list[SketchArea], Vector]:
+    def _push(self, part: NamedSolid | None) -> tuple[list[SketchArea], Vector]:
         """The areas to push, and how far and which way."""
+        step, sketch, result = self.step, self.sketch, self.result
         plane = result.plane
         way = plane.z_dir * (-1 if step.reverse else 1)
         match step.extent:
             case DistanceExtent():
-                distance = self._formulas.length(step.extent.distance)
+                distance = self.formulas.length(step.extent.distance)
                 if distance <= 0:
                     raise StepError("The distance has to be more than 0.")
                 if step.extent.back is not None:
-                    back = self._formulas.length(step.extent.back)
+                    back = self.formulas.length(step.extent.back)
                     if back <= 0:
                         message = "The distance the other way has to be more than 0. "
                         raise StepError(message + "Leave it out to go one way.")
@@ -397,7 +621,7 @@ class _Builder:
                     distance += back
             case OpenExtent(kind="all") if step.operation == "cut" and part:
                 # Just past the far side of a ball around the part.
-                box = part.shape.bounding_box()
+                box = part.raw.bounding_box()
                 size = (box.max - box.min).length
                 offset = (box.center() - plane.origin).dot(way)
                 distance = max(offset + size / 2, 0) + 1

@@ -28,6 +28,9 @@ from everydaycad.message_types import Measure, Measured, Pictures, Shapes
 
 if TYPE_CHECKING:
     from everydaycad.drawing import Drawing
+    from everydaycad.memory import Memory
+    from everydaycad.naming import NamedSolid
+    from everydaycad.rebuild import Rebuild
 
 KEPT = 4  # builds whose solids stay ready for measuring
 PICTURE_SIZE = (640, 480)
@@ -317,6 +320,7 @@ class _Desk:
         self._jobs = Queue[Job]()
         self._is_dropped = False
         self._ready: dict[Build, dict[str, Drawing]] = {}
+        self._memory: Memory | None = None  # made once the CAD libraries are there
 
     def work(self) -> None:
         # Another thread, so that `Drop` is seen while a job is under way.
@@ -348,19 +352,31 @@ class _Desk:
         # The server is gone, however it ended. A build may never notice by itself.
         os._exit(0)
 
+    def _rebuild(self, data: bytes) -> "Rebuild":
+        from everydaycad.memory import Memory
+        from everydaycad.rebuild import rebuild
+
+        self._memory = self._memory or Memory()
+        file, found = parse(data)
+        return rebuild(file, lambda: self._is_dropped, self._memory, found)
+
+    def _drawn(self, id: str, solid: "NamedSolid") -> "Drawing | None":
+        """The drawing that was made of this very solid, if it is still there."""
+        for drawings in self._ready.values():
+            if id in drawings and drawings[id].source is solid:
+                return drawings[id]
+        return None
+
     def _build(self, build: Build) -> Built:
         from everydaycad.drawing import draw, draw_plane, draw_sketch
-        from everydaycad.rebuild import Outdated, rebuild
-
-        def is_outdated() -> bool:
-            return self._is_dropped
+        from everydaycad.rebuild import Outdated
 
         drawings: dict[str, Drawing] = {}
         sketches: list[mt.SketchShape] = []
         planes: list[mt.PlaneShape] = []
         problems: list[Problem] = []
         try:
-            built = rebuild(parse(build.data)[0], is_outdated)
+            built = self._rebuild(build.data)
             problems += built.problems
             planes += [draw_plane(id, plane) for id, plane in built.planes.items()]
             for id, place in built.places.items():
@@ -368,10 +384,10 @@ class _Desk:
                 solved = result.solved if result else None
                 sketches.append(draw_sketch(id, place, solved))
             for id, solid in built.parts.items():
-                if is_outdated():
+                if self._is_dropped:
                     raise Outdated
                 try:
-                    drawings[id] = draw(id, solid)
+                    drawings[id] = self._drawn(id, solid) or draw(id, solid)
                 except Exception as error:  # The other parts can still be shown.
                     log.exception("Something went wrong while drawing a part.")
                     message = f"This part can't be drawn: {error}"
@@ -402,12 +418,12 @@ class _Desk:
 
     def _draw(self, job: Draw) -> Answer:
         from everydaycad.picture import draw
-        from everydaycad.rebuild import Outdated, rebuild
+        from everydaycad.rebuild import Outdated
 
         reply = without_pictures(job)
         for look, side in zip(job.looks, reply.sides, strict=True):
             try:
-                built = rebuild(parse(look.data)[0], lambda: self._is_dropped)
+                built = self._rebuild(look.data)
                 side.problems = [
                     mt.Problem(where=p.where, message=p.message) for p in built.problems
                 ]

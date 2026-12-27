@@ -36,6 +36,8 @@ class Drawing:
     numbers: bytes
     solid: Solid | Compound
     measured: Measured
+    source: NamedSolid
+    """What it was drawn from."""
 
     def find(self, thing: mt.Thing) -> Exact:
         """What the page means by a name that it was sent."""
@@ -124,7 +126,7 @@ def draw(id: str, solid: NamedSolid) -> Drawing:
     normals = [normals for _, normals, _ in meshes.values()]
     numbers = [*points, *normals, *triangles, *along_edges]
     data = b"".join(array.tobytes() for array in numbers)
-    return Drawing(part, data, solid.shape, measured)
+    return Drawing(part, data, solid.shape, measured, solid)
 
 
 def draw_sketch(

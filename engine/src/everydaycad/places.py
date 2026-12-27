@@ -98,12 +98,20 @@ def _seen_in(plane: Plane, edge: Edge) -> OutlineEdge:
         there = point - plane.origin
         return _tidy(there.dot(plane.x_dir)), _tidy(there.dot(plane.y_dir))
 
+    if edge.geom_type == GeomType.CIRCLE:
+        # The same as below, but much quicker, and a part can have many holes.
+        curve = BRepAdaptor_Curve(edge.wrapped)
+        ends = curve.FirstParameter(), curve.LastParameter()
+        if edge.wrapped.Orientation() == TopAbs_Orientation.TopAbs_REVERSED:
+            ends = ends[1], ends[0]
+        step = (ends[1] - ends[0]) / PIECES
+        points = [
+            spot(Vector(curve.Value(ends[0] + piece * step)))
+            for piece in range(PIECES + 1)
+        ]
+        return OutlineEdge(points, spot(edge.arc_center))
     pieces = 1 if edge.geom_type == GeomType.LINE else PIECES
-    round = edge.geom_type == GeomType.CIRCLE
-    return OutlineEdge(
-        [spot(edge @ (piece / pieces)) for piece in range(pieces + 1)],
-        spot(edge.arc_center) if round else None,
-    )
+    return OutlineEdge([spot(edge @ (it / pieces)) for it in range(pieces + 1)], None)
 
 
 def _tidy(value: float) -> float:

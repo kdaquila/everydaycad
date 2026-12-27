@@ -559,6 +559,8 @@ def with_ids(document: EcadDocument, text: str) -> str:
     """A face or edge name with ids in place of the names of lines, as the file has it:
     `plate/felt seat` becomes `plate/l1`. A line of a sketch itself can go by its name
     too. A name that several share is refused."""
+    if all(shape_name_problem(part[2]) for part in NAME_PART.finditer(text)):
+        return text  # as in nearly every file, and a big one has many of these
     steps = {step.id: step for step in document.steps}
 
     def swap(part: re.Match[str]) -> str:
@@ -697,9 +699,26 @@ def new_item_id(file: EcadFile, sketch: Sketch, prefix: str) -> str:
 
 def strings(value: object, path: str = "") -> Iterator[tuple[str, str, str]]:
     """Every text in the data, with its path and the name of the field it is in."""
-    for where, key, inner in _values(value, path):
-        if isinstance(inner, str):
-            yield where, key, inner
+    found: list[tuple[str, str, str]] = []
+    _gather(value, path, "", found)
+    return iter(found)
+
+
+def _gather(
+    value: object, path: str, key: str, found: list[tuple[str, str, str]]
+) -> None:
+    # Big files go through this a few times per rebuild, so it skips all that can't
+    # hold any text, and doesn't use `_values`.
+    if isinstance(value, str):
+        found.append((path, key, value))
+    elif isinstance(value, dict):
+        for name, inner in value.items():
+            if isinstance(inner, (str, dict, list, tuple)):
+                _gather(inner, f"{path}/{name}".lstrip("/"), name, found)
+    elif isinstance(value, (list, tuple)):
+        for index, inner in enumerate(value):
+            if isinstance(inner, (str, dict, list, tuple)):
+                _gather(inner, f"{path}/{_label(inner, index)}", key, found)
 
 
 def _values(

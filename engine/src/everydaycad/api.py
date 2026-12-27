@@ -9,7 +9,7 @@ import math
 import re
 import warnings
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, override
@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from everydaycad.cutaway import Axis
     from everydaycad.measure import Corner, Edge, Exact, Face, Measured
     from everydaycad.measure import Place as Spot
+    from everydaycad.memory import Memory
     from everydaycad.motion import Motion, Sway
     from everydaycad.overlaps import Overlap
     from everydaycad.picture import View
@@ -143,6 +144,7 @@ class Model:
         if seen:
             self._remember(seen)
         self._built: tuple[str, Rebuild] | None = None
+        self._memory: Memory | None = None
         self._measured: dict[str, Measured] = {}
 
     # What is in it. Each of these finds things by id, or by name.
@@ -350,6 +352,7 @@ class Model:
 
     def rebuild(self) -> "Rebuild":
         """Every solid and every problem. Unlike measuring, this never raises."""
+        from everydaycad.memory import Memory
         from everydaycad.rebuild import Rebuild, rebuild
 
         try:
@@ -357,7 +360,13 @@ class Model:
         except FormatError as error:
             return Rebuild(problems=list(error.problems))
         if self._built is None or self._built[0] != text:
-            self._built = (text, rebuild(format.parse(text)[0]))
+            self._memory = self._memory or Memory()
+            file, found = format.parse(text)
+            built = rebuild(file, memory=self._memory, found=found)
+            # Scripts get the build123d solids, and can change those. A copy of each
+            # part joins its faces in shapes of its own, so what is kept stays as it is.
+            parts = {id: replace(solid) for id, solid in built.parts.items()}
+            self._built = (text, replace(built, parts=parts))
             self._measured = {}
         return self._built[1]
 

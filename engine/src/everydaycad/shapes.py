@@ -75,11 +75,11 @@ def find_shapes(solid: NamedSolid) -> Shapes:
 
     next_to: dict[Face, set[Face]] = {face: set() for face in names}
     around: dict[Vertex, set[Face]] = {}
-    ends: dict[Edge, set[Vertex]] = {}
+    ends: dict[Edge, list[Vertex]] = {}
     for edge, (a, b) in edges.items():
         next_to[a].add(b)
         next_to[b].add(a)
-        ends[edge] = set(edge.vertices())
+        ends[edge] = list(dict.fromkeys(edge.vertices()))
         if len(ends[edge]) == 2:
             for vertex in ends[edge]:
                 around.setdefault(vertex, set()).update((a, b))
@@ -93,12 +93,15 @@ def find_shapes(solid: NamedSolid) -> Shapes:
     def named[T: (Face, Edge, Vertex)](
         shape: T, faces: Iterable[Face], beside: Set[Face], points: list[str]
     ) -> _Unnamed[T]:
-        ordered = sorted(faces, key=lambda face: [*map(solid.age, names[face])])
+        ordered = sorted(
+            faces, key=lambda face: ([*map(solid.age, names[face])], places[face])
+        )
         return _Unnamed(shape, ordered, beside - set(ordered), points)
 
     def at_ends(edge: Edge) -> set[Face]:
         return {face for vertex in ends[edge] for face in around.get(vertex, ())}
 
+    places = {face: place for place, face in enumerate(names)}
     namer = _Namer(solid, names)
     points = solid.edge_names
     return Shapes(

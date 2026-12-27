@@ -1,0 +1,132 @@
+"""Remembers what steps made, so that a rebuild only does what changed.
+
+Nothing here is ever marked as out of date. Each result is stored under a key made from
+everything it was worked out from: the step as it is in the file, what its variables
+come to, where its sketch lies, and the key of the part before it. A change to any of
+those gives another key, which isn't here yet. So a result can be missing, but never
+old.
+"""
+
+from collections import OrderedDict
+from collections.abc import Callable
+from dataclasses import dataclass, field, fields
+from hashlib import sha256
+
+from build123d import Plane
+
+from everydaycad.naming import NamedSolid
+from everydaycad.places import SketchPlace
+from everydaycad.solver import SolvedSketch
+
+FACES = 60_000
+"""How many faces all the solids can have together, counting those of each step."""
+
+type Key = bytes
+type Plain = str | bytes | int | float | tuple[Plain, ...] | None
+
+
+def key_of(*things: Plain) -> Key:
+    # `repr` tells 0.0 from -0.0, 1 from 1.0, and every two numbers apart.
+    return sha256(repr(things).encode()).digest()
+
+
+def plane_key(plane: Plane) -> Plain:
+    ways = (plane.origin, plane.x_dir, plane.y_dir, plane.z_dir)
+    return tuple((way.X, way.Y, way.Z) for way in ways)
+
+
+class Shelf[T]:
+    """Holds results up to a limit. What wasn't used for the longest goes first."""
+
+    def __init__(self, limit: int, size: Callable[[T], int] = lambda _: 1) -> None:
+        self._limit = limit
+        self._size = size
+        self._things = OrderedDict[Key, tuple[T, int]]()
+        self.used = 0
+
+    def get(self, key: Key) -> T | None:
+        if key not in self._things:
+            return None
+        self._things.move_to_end(key)
+        return self._things[key][0]
+
+    def put(self, key: Key, thing: T) -> None:
+        self.used -= self._things.pop(key, (thing, 0))[1]
+        size = self._size(thing)
+        self._things[key] = thing, size
+        self.used += size
+        while self.used > self._limit and len(self._things) > 1:
+            _, (_, less) = self._things.popitem(last=False)
+            self.used -= less
+
+    def __contains__(self, key: Key) -> bool:
+        return key in self._things
+
+    def __len__(self) -> int:
+        return len(self._things)
+
+
+@dataclass(frozen=True)
+class Refused:
+    """A step or sketch that can't be built, with the reason in plain words."""
+
+    why: str
+
+
+@dataclass(frozen=True)
+class Candidates:
+    """What there is on a part to pick from, when a name is lost."""
+
+    faces: list[tuple[str, list[str]]]
+    """The flat ones: the name of each, and all the names it has."""
+    edges: list[str]
+    """The straight ones."""
+
+
+def _count(place: SketchPlace) -> int:
+    return 1 + sum(len(edge.points) for edge in place.outline)
+
+
+def _count_solved(solved: SolvedSketch | Refused) -> int:
+    if isinstance(solved, Refused):
+        return 1
+    return 1 + len(solved.points) + len(solved.radii)
+
+
+@dataclass
+class Memory:
+    """What one process remembers. Each limit is far above what a big file needs."""
+
+    solids: Shelf[NamedSolid] = field(
+        default_factory=lambda: Shelf(FACES, lambda solid: len(solid.raw_names))
+    )
+    """Every part as it was after each step."""
+    made: Shelf[Refused | None] = field(default_factory=lambda: Shelf(200_000))
+    """Whether each of those steps could be built. This is small, so it stays when the
+    solid has to go, and the steps after it still don't have to be redone."""
+    solved: Shelf[SolvedSketch | Refused] = field(
+        default_factory=lambda: Shelf(300_000, _count_solved)
+    )
+    places: Shelf[SketchPlace] = field(default_factory=lambda: Shelf(500_000, _count))
+    """Where sketches on faces lie."""
+    bases: Shelf[Plane] = field(default_factory=lambda: Shelf(100_000))
+    """What planes on faces and edges are measured from."""
+    candidates: Shelf[Candidates] = field(
+        default_factory=lambda: Shelf(
+            200_000, lambda it: 1 + len(it.faces) + len(it.edges)
+        )
+    )
+    names: Shelf[tuple[str, ...]] = field(default_factory=lambda: Shelf(200_000))
+    """Every name in the texts of a step, which can be a variable."""
+    last: dict[Key, NamedSolid] = field(default_factory=dict)
+    """The finished parts of the last build. Those are in use anyway, so they stay,
+    however big they are."""
+
+    def forget(self) -> None:
+        """Start again with nothing."""
+        fresh = Memory()
+        for each in fields(self):
+            setattr(self, each.name, getattr(fresh, each.name))
+
+    def solid(self, key: Key) -> NamedSolid | None:
+        return self.last.get(key) or self.solids.get(key)

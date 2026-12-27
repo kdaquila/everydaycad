@@ -821,7 +821,9 @@ def strange_engine() -> None:
 
     real = module.rebuild
 
-    def strange(file: EcadFile, is_outdated: Callable[[], bool]) -> Rebuild:
+    def strange(
+        file: EcadFile, is_outdated: Callable[[], bool], *others: Any
+    ) -> Rebuild:
         width = file.variables[0].value
         if width in (CRASHES, CRASHES + 1):
             time.sleep(1)
@@ -834,7 +836,7 @@ def strange_engine() -> None:
             if is_outdated():
                 raise module.Outdated
             sum(range(100_000))  # busy, as Open CASCADE would be
-        return real(file, is_outdated)
+        return real(file, is_outdated, *others)
 
     module.rebuild = strange  # pyrefly: ignore[bad-assignment]
 

@@ -19,6 +19,7 @@ from typing import Literal
 from build123d import Compound, Edge, Face, Solid, Vector, Vertex
 from nanocct import TopoDS
 from nanocct.BRepAlgoAPI import (
+    BRepAlgoAPI_BooleanOperation,
     BRepAlgoAPI_Common,
     BRepAlgoAPI_Cut,
     BRepAlgoAPI_Fuse,
@@ -218,10 +219,7 @@ def combine(
     `keep_lines` keeps the lines where the others meet the first, between flush faces.
     """
     work = BRepAlgoAPI_Fuse() if operation == "add" else BRepAlgoAPI_Cut()
-    work.SetArguments(_shapes([first]))
-    work.SetTools(_shapes(others))
-    work.Build()
-    if not work.IsDone() or work.HasErrors():
+    if not _carry_out(work, _shapes([first]), _shapes(others)):
         raise RuntimeError("the solids can't be combined")
 
     result = Compound(TopoDS.Compound(work.Shape()))
@@ -271,10 +269,7 @@ def does_something(
         work, one, other = BRepAlgoAPI_Cut(), others, [first]
     else:
         work, one, other = BRepAlgoAPI_Common(), [first], others
-    work.SetArguments(_shapes(one))
-    work.SetTools(_shapes(other))
-    work.Build()
-    if not work.IsDone() or work.HasErrors():
+    if not _carry_out(work, _shapes(one), _shapes(other)):
         raise RuntimeError("the solids can't be compared")
     pieces = Compound(TopoDS.Compound(work.Shape())).solids()
     # Twice the volume for its surface is about how thick a thin piece is.
@@ -292,8 +287,8 @@ def has_loose_piece(changed: NamedSolid, before: NamedSolid) -> bool:
         return any(name.partition("/")[0] in before.steps for name in names)
 
     def share_space(piece: Solid, old: Solid) -> bool:
-        work = BRepAlgoAPI_Common(piece.wrapped, old.wrapped)
-        if not work.IsDone() or work.HasErrors():
+        work = BRepAlgoAPI_Common()
+        if not _carry_out(work, _list([piece]), _list([old])):
             raise RuntimeError("the solids can't be compared")
         return Compound(TopoDS.Compound(work.Shape())).volume > 0
 
@@ -346,10 +341,29 @@ def _pass_on[T: (Face, Edge)](
     return result
 
 
+def _carry_out(
+    work: BRepAlgoAPI_BooleanOperation,
+    first: NCollection_List[TopoDS.TopoDS_Shape],
+    others: NCollection_List[TopoDS.TopoDS_Shape],
+) -> bool:
+    """Whether Open CASCADE could do it."""
+    # Otherwise it may change the solids it is given, and later steps, or a later
+    # rebuild, use those again.
+    work.SetNonDestructive(True)
+    work.SetArguments(first)
+    work.SetTools(others)
+    work.Build()
+    return work.IsDone() and not work.HasErrors()
+
+
 def _shapes(solids: Iterable[NamedSolid]) -> NCollection_List[TopoDS.TopoDS_Shape]:
+    return _list(solid.raw for solid in solids)
+
+
+def _list(solids: Iterable[Solid | Compound]) -> NCollection_List[TopoDS.TopoDS_Shape]:
     shapes = NCollection_List[TopoDS.TopoDS_Shape]()
     for solid in solids:
-        shapes.Append(solid.raw.wrapped)
+        shapes.Append(solid.wrapped)
     return shapes
 
 

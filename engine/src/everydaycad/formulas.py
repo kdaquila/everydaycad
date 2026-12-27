@@ -100,6 +100,17 @@ class Formulas:
             raise FormulaError("That doesn't work out to a number.")
         return result
 
+    def values(self, names: Iterable[str]) -> tuple[tuple[str, str], ...]:
+        """What each of these that is a variable comes to, or why it doesn't."""
+
+        def value(name: str) -> str:
+            try:
+                return repr(self._variable(name))
+            except FormulaError as error:
+                return str(error)
+
+        return tuple((it, value(it)) for it in names if it in self._variables)
+
     def _variable(self, name: str) -> Quantity:
         """Works out what a variable needs before the variable itself.
 
