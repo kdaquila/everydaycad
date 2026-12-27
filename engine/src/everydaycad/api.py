@@ -26,9 +26,11 @@ from everydaycad.merge import Side, shared_parts
 
 if TYPE_CHECKING:
     from build123d import Compound, Solid
+    from build123d import Plane as ExactPlane
 
     from everydaycad.cutaway import Axis
     from everydaycad.measure import Corner, Edge, Exact, Face, Measured
+    from everydaycad.measure import Place as Spot
     from everydaycad.motion import Motion, Sway
     from everydaycad.overlaps import Overlap
     from everydaycad.picture import View
@@ -169,6 +171,16 @@ class Model:
         )
 
     @property
+    def planes(self) -> Lookup["Plane"]:
+        """Every plane that was added. XY, XZ and YZ are always there."""
+        return self._find(
+            "plane",
+            lambda step, home: (
+                Plane(self, step, home) if isinstance(step, ft.PlaneStep) else None
+            ),
+        )
+
+    @property
     def extrudes(self) -> Lookup["Extrude"]:
         """Everything extruded or cut."""
         return self._find(
@@ -219,7 +231,7 @@ class Model:
     def add_sketch(
         self,
         name: str,
-        on: str = "XY",
+        on: "str | Plane" = "XY",
         *,
         note: str | None = None,
         document: str | None = None,
@@ -230,7 +242,7 @@ class Model:
     def _add_sketch(
         self,
         name: str,
-        on: str,
+        on: "str | Plane",
         note: str | None,
         part: str | None,
         home: ft.EcadDocument,
@@ -242,7 +254,7 @@ class Model:
             kind="sketch",
             note=note,
             part=part,
-            on=format.with_ids(home, on),
+            on=format.with_ids(home, _plane_name(on)),
             points=[],
             shapes=[],
             constraints=[],
@@ -250,6 +262,43 @@ class Model:
         )
         home.steps.append(step)
         return Sketch(self, step, home)
+
+    def add_plane(
+        self,
+        name: str,
+        on: "str | Plane" = "XY",
+        *,
+        toward_x: Size = 0,
+        toward_y: Size = 0,
+        at: tuple[Size, Size] = (0, 0),
+        face: str | None = None,
+        note: str | None = None,
+        document: str | None = None,
+    ) -> "Plane":
+        """Add a plane that isn't in a part. See `Part.add_plane`."""
+        home = self._document(document)
+        place = _lean(self, home, on, face, at, toward_x, toward_y)
+        return self._add_plane(name, place, note, None, home)
+
+    def _add_plane(
+        self,
+        name: str,
+        place: ft.LeanPlace,
+        note: str | None,
+        part: str | None,
+        home: ft.EcadDocument,
+    ) -> "Plane":
+        step = _make(
+            ft.PlaneStep,
+            id=format.new_id(self.file, "step", name),
+            name=name,
+            kind="plane",
+            note=note,
+            part=part,
+            place=place,
+        )
+        home.steps.append(step)
+        return Plane(self, step, home)
 
     def add_revolute(
         self,
@@ -631,12 +680,37 @@ class Part:
     # Building it
 
     def add_sketch(
-        self, name: str, on: str = "XY", *, note: str | None = None
+        self, name: str, on: "str | Plane" = "XY", *, note: str | None = None
     ) -> "Sketch":
-        """Start a sketch on "XY", "XZ" or "YZ", or on a face, such as `plate.top` for
-        the `plate` that `extrude` gave back."""
+        """Start a sketch on "XY", "XZ" or "YZ", on a plane from `add_plane`, or on a
+        face, such as `plate.top` for the `plate` that `extrude` gave back."""
         self._check_here()
         return self._model._add_sketch(name, on, note, self.id, self._home)
+
+    def add_plane(
+        self,
+        name: str,
+        on: "str | Plane" = "XY",
+        *,
+        toward_x: Size = 0,
+        toward_y: Size = 0,
+        at: tuple[Size, Size] = (0, 0),
+        face: str | None = None,
+        note: str | None = None,
+    ) -> "Plane":
+        """Add a plane that leans, to sketch on.
+
+        `on` is what it is measured from: "XY", "XZ", "YZ", another plane, a flat face,
+        a line of a sketch, such as `sketch.line("l1")`, or a straight edge. An edge
+        also needs one of its two faces, in `face`.
+
+        `toward_x` and `toward_y` are how many degrees it leans each way, as seen from
+        the side. `at` is the point it leans about, which becomes its own 0, 0. All of
+        these go by the x and y of what it is measured from.
+        """
+        self._check_here()
+        place = _lean(self._model, self._home, on, face, at, toward_x, toward_y)
+        return self._model._add_plane(name, place, note, self.id, self._home)
 
     def extrude(
         self,
@@ -713,7 +787,7 @@ class Part:
         if not self._is_here():
             raise ValueError(f'Part "{self.id}" isn\'t in this model.')
         if reverse is None:  # a cut from a face goes into the solid
-            reverse = "/" in sketch.on
+            reverse = not format.is_plane(sketch.on)
         step = _make(
             ft.Extrude,
             id=format.new_id(self._model.file, "step", name),
@@ -760,18 +834,26 @@ class Part:
 
     def _depends_on(self) -> set[str]:
         """The steps that shape this part, or a face that one of those is drawn on."""
-        by_id = {step.id: step for step in self._home.steps}
-        parts = {self.id}
-        found: set[str] = set()
-        for step in reversed(self._home.steps):  # a step only uses earlier ones
-            solid = not isinstance(step, ft.Sketch)
+        return self._steps_behind(self._home, set(), {self.id})
+
+    @staticmethod
+    def _steps_behind(
+        home: ft.EcadDocument, steps: set[str], parts: Iterable[str] = ()
+    ) -> set[str]:
+        """These steps and those that shape these parts, with all that they need."""
+        by_id = {step.id: step for step in home.steps}
+        parts = set(parts)
+        found = set(steps)
+        for step in reversed(home.steps):  # a step only uses earlier ones
+            solid = not isinstance(step, ft.Sketch | ft.PlaneStep)
             if step.id in found or (solid and step.part in parts):
                 used = format.uses(step)
                 found |= {step.id, *used}
                 parts |= {
                     by_id[id].part or ""
                     for id in used
-                    if id in by_id and not isinstance(by_id[id], ft.Sketch)
+                    if id in by_id
+                    and not isinstance(by_id[id], ft.Sketch | ft.PlaneStep)
                 }
         return found
 
@@ -950,7 +1032,7 @@ class Step[T: ft.Step]:
                 or (
                     first
                     and other.part == step.part
-                    and not isinstance(other, ft.Sketch)
+                    and not isinstance(other, ft.Sketch | ft.PlaneStep)
                 )
             )
         ]
@@ -965,6 +1047,110 @@ class Step[T: ft.Step]:
     def _check_here(self) -> None:
         if not self._is_here():
             raise ValueError(f'Step "{self.id}" isn\'t in this model any more.')
+
+
+def _plane_name(on: "str | Plane") -> str:
+    return on.plane if isinstance(on, Plane) else on
+
+
+def _lean(
+    model: Model,
+    home: ft.EcadDocument,
+    on: "str | Plane",
+    face: str | None,
+    at: tuple[Size, Size],
+    toward_x: Size,
+    toward_y: Size,
+) -> ft.LeanPlace:
+    """Where a plane lies, once everything about it that can be checked was."""
+    on = format.with_ids(home, _plane_name(on))
+    if format.kind_of(home, on) == "edge" and face is None:
+        raise ValueError(f'"{on}" is an edge. Say which of its two faces, in face.')
+    formulas = Formulas(model.file.variables)
+    across, up = (formulas.length(size) for size in at)
+    if wrong := format.lean_problem(formulas.angle(toward_x), formulas.angle(toward_y)):
+        raise ValueError(wrong)
+    is_moved = across or up or any(isinstance(size, str) for size in at)
+    return _make(
+        ft.LeanPlace,
+        kind="lean",
+        on=on,
+        face=format.with_ids(home, face) if face else None,
+        at=at if is_moved else None,
+        toward_x=toward_x,
+        toward_y=toward_y,
+    )
+
+
+class Plane(Step[ft.PlaneStep]):
+    """A plane to sketch on, that leans away from something flat."""
+
+    @property
+    def plane(self) -> str:
+        """Its name in the file, such as `pin-plane/plane`."""
+        return f"{self.id}/plane"
+
+    @property
+    def origin(self) -> "Spot":
+        """Where its 0, 0 is."""
+        from everydaycad.measure import triple
+
+        return triple(self.exact.origin)
+
+    @property
+    def facing(self) -> "Spot":
+        """The way it faces, and so the way a pin that stands on it points."""
+        from everydaycad.measure import triple
+
+        return triple(self.exact.z_dir)
+
+    @property
+    def exact(self) -> "ExactPlane":
+        """The build123d plane, for anything this API doesn't cover. Like measuring, it
+        raises BuildError if something the plane needs has a problem."""
+        built = self._model.rebuild()
+        if self.id not in built.planes:
+            needed = Part._steps_behind(self._home, {self.id})
+            raise BuildError(
+                [p for p in built.problems if _blocks(p, self._home.id, needed)]
+            )
+        return built.planes[self.id]
+
+    def lean(self, toward_x: Size | None = None, toward_y: Size | None = None) -> None:
+        """Change how far it leans. What is left out stays the same."""
+        place = self.data.place
+        self._put(
+            place.on,
+            place.face,
+            place.at or (0, 0),
+            place.toward_x if toward_x is None else toward_x,
+            place.toward_y if toward_y is None else toward_y,
+        )
+
+    def put_on(
+        self,
+        on: "str | Plane",
+        *,
+        face: str | None = None,
+        at: tuple[Size, Size] | None = None,
+    ) -> None:
+        """Measure it from something else, keeping its leans. `at` stays the same if it
+        is left out."""
+        place = self.data.place
+        at = place.at or (0, 0) if at is None else at
+        self._put(on, face, at, place.toward_x, place.toward_y)
+
+    def _put(
+        self,
+        on: "str | Plane",
+        face: str | None,
+        at: tuple[Size, Size],
+        toward_x: Size,
+        toward_y: Size,
+    ) -> None:
+        self.data.place = _lean(
+            self._model, self._home, on, face, at, toward_x, toward_y
+        )
 
 
 class Extrude(Step[ft.Extrude]):
@@ -1106,10 +1292,14 @@ class Sketch(Step[ft.Sketch]):
     def on(self) -> str:
         return self.data.on
 
-    def put_on(self, on: str) -> None:
+    def line(self, shape: str) -> str:
+        """The name of one of its lines, by its id or name, to lean a plane from."""
+        return f"{self.id}/{self.shape(shape).id}"
+
+    def put_on(self, on: "str | Plane") -> None:
         """Move the sketch to another plane or face, such as `plate.top`. If its face is
         lost, the problem's `choices` are the names there are to pick from."""
-        on = format.with_ids(self._home, on)
+        on = format.with_ids(self._home, _plane_name(on))
         self.data.on = _make(ft.Sketch, **{**self.data.model_dump(), "on": on}).on
 
     @property

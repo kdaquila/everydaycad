@@ -11,6 +11,7 @@ import {
   lookFrom,
   opposite,
   pan,
+  rollTo,
   turn,
   zoom,
 } from "./orbit";
@@ -105,4 +106,32 @@ test.each([0.5, 2])("zoom to fit shows the whole box when the view's shape is %s
 
 test("grid squares are powers of ten that grow with the distance", () => {
   expect([20, 270, 3000].map(gridStep)).toEqual([1, 10, 100]);
+});
+
+test("a rolled view has a direction to the right, and turning levels it again", () => {
+  const way = new Vector3(Math.cos(0.1), 0, -Math.sin(0.1));
+  const facing = lookFrom(HOME, Math.sin(0.1), 0, Math.cos(0.1));
+  const rolled = rollTo(facing, way);
+
+  expect(axes(rolled).right.distanceTo(way)).toBeCloseTo(0);
+  expect(axes(rolled).back.distanceTo(axes(facing).back)).toBeCloseTo(0);
+  expect(isSquare(rolled)).toBe(false);
+  // Already level, so there is nothing to roll.
+  expect(rollTo(HOME, axes(HOME).right).roll).toBeUndefined();
+
+  const turned = turn(rolled, 0, 0);
+  expect(turned.roll).toBeUndefined();
+  // It stays about where it was, instead of spinning a quarter turn.
+  expect(axes(turned).right.dot(way)).toBeGreaterThan(0.99);
+  expect(axes(turned).back.dot(axes(facing).back)).toBeGreaterThan(0.99);
+  expect(axes(between(HOME, rolled, 1)).right.distanceTo(way)).toBeCloseTo(0);
+});
+
+test.each([
+  ["a front seen upside down", [0, -1, 0], [-1, 0, 0]],
+  ["a slope seen upside down", [0, -Math.sin(1), Math.cos(1)], [-1, 0, 0]],
+  ["a front on its side", [0, -1, 0], [0, 0, 1]],
+] as const)("leveling %s still faces it", (_, [a, b, c], x) => {
+  const rolled = rollTo(lookFrom(HOME, a, b, c), new Vector3(...x));
+  expect(axes(turn(rolled, 0, 0)).back.dot(new Vector3(a, b, c))).toBeCloseTo(1);
 });

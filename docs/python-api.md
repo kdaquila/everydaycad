@@ -139,7 +139,7 @@ The same as data: `both.files`, `both.started_from`, `both.ours`, `both.theirs`,
 
 ## Finding and changing things
 
-- `model.parts`, `model.steps`, `model.sketches` and `model.extrudes` find things by id, or by name if only one has it: `model.sketches["Base outline"]`. If nothing fits, the error lists the ids there are. `model.variables` works by name. A loop over any of them gives ids or names, so use `.values()` for the things themselves.
+- `model.parts`, `model.steps`, `model.sketches`, `model.planes` and `model.extrudes` find things by id, or by name if only one has it: `model.sketches["Base outline"]`. If nothing fits, the error lists the ids there are. `model.variables` works by name. A loop over any of them gives ids or names, so use `.values()` for the things themselves.
 - `model.set_variable("length", 80)` and `sketch.set_dimension(id, 80)` change a size. Both refuse a formula that doesn't work out, and leave the model as it was.
 - `sketch.rectangle(...)` gives back `width_id` and `height_id`, and `sketch.circle(...)` gives back `diameter_id`, for `set_dimension`. `sketch.dimensions` lists them all.
 - `sketch.arc(...)` gives back `arc_id`, `start`, `end`, `center` and `radius_id`. `sketch.polygon(...)` gives back `lines`, `center` and `size_id`, and `sketch.slot(...)` gives back `right_line`, `left_line`, `start_arc`, `end_arc` and `width_id`.
@@ -248,8 +248,56 @@ A sketch on a plane measures from the document's origin. A sketch on a face meas
 `extrude` goes the way the sketch faces, and `reverse=True` turns it round. For `cut`:
 
 - From a face, it goes into the solid. `reverse=True` turns it round.
-- From a plane, with a distance, it goes the way the plane faces. `reverse=True` turns it round.
+- From a plane, with a distance, it goes the way the plane faces. `reverse=True` turns it round. That goes for a plane that leans too.
 - From a plane, all the way through means both ways, so `reverse` makes no difference.
+
+## Planes that lean
+
+A plane leans in one direction or two. A sketch on it leans along, and so does what you extrude from that. This stands a tuning pin and a bridge pin on a block:
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Pins")
+model.set_variable("tilt", 5, note="Lean of the tuning pins, in degrees")
+
+block = model.add_part("Block")
+outline = block.add_sketch("Block outline")
+outline.rectangle(120, 40)
+slab = block.extrude(outline, 30, name="Slab")
+
+# One lean: from the top of the block, 5 degrees toward x.
+tuning = block.add_plane("Tuning plane", on=slab.top, toward_x="tilt", at=(40, 20))
+round = block.add_sketch("Tuning pin outline", on=tuning)
+round.circle(7)
+block.extrude(round, 60, name="Tuning pin")
+print(block.face("tuning-pin/top").center)  # (45.229345, 20.0, 89.771682)
+
+# Two leans: 20 degrees toward x and 10 toward y, from a line that marks a row of pins.
+row = block.add_sketch("Row", on=slab.top)
+marks = row.path([(70, 30), (110, 30)], construction=True)
+bridge = block.add_plane("Bridge plane", on=row.line(marks.shapes[0]), toward_x=20, toward_y=10)
+round = block.add_sketch("Bridge pin outline", on=bridge)
+round.circle(3)
+block.extrude(round, 15, name="Bridge pin")
+print(bridge.facing)  # (0.33742, 0.163464, 0.927053)
+print(block.face("bridge-pin/top").center)  # (75.061296, 32.451967, 43.905795)
+```
+
+- **Each lean is the angle you see from the side**, in degrees: `toward_x` when you look along y, and `toward_y` when you look along x. So the order of the two makes no difference. If you know both from a drawing with a front and a side view, those are the numbers. Together, the pin leans a little more than either: here 22 degrees.
+- `at` is the point it leans about, which is also the 0, 0 of a sketch on it. x, y and the leans all go by the x and y of what it is measured from:
+
+| Measured from, in `on` | Its 0, 0 | x goes | y goes |
+| --- | --- | --- | --- |
+| "XY", "XZ", "YZ", or a flat face | as for a sketch on it | as for a sketch | as for a sketch |
+| another plane, from `add_plane` | that plane's `at` | as for a sketch on it | as for a sketch |
+| a straight line, `sketch.line(id)` | the line's start | along the line | to its left, in its sketch |
+| a straight edge, with `face=` one of its two faces | where the edge starts | along the edge, with that face on the left | into that face |
+
+- Leans and `at` can be formulas. One lean can be anything from -180 to 180. If it leans both ways, each has to be between -90 and 90.
+- A sketch on it has its x along the plane's x, tipped down by `toward_x`. Its y completes that, at a right angle.
+- `plane.lean(toward_y=3)` changes a lean and keeps the other, and `plane.put_on(slab.top)` measures it from something else. `plane.origin` and `plane.facing` say where it ended up, and `model.planes` finds one again.
+- The plane follows what it is measured from. If that is gone, it is a problem in `model.problems`, with `choices` if it was a face or an edge.
 
 ## When something is wrong
 

@@ -13,7 +13,7 @@ export type Size = number | string;
  * A permanent id, made from the name when the thing is created. Renaming never changes it. No two documents, parts, steps or joints in the file share one, but a part and a step can.
  */
 export type Id = string;
-export type Step = Sketch | Extrude | Fillet | Chamfer;
+export type Step = Sketch | PlaneStep | Extrude | Fillet | Chamfer;
 /**
  * A face or edge: the id of the step that made it, a slash, then the step's own name for it, such as plate/top or plate/top[near plate/left]. A slash only ever follows a step id.
  */
@@ -105,7 +105,7 @@ export interface Sketch {
   note?: string;
   part?: Id;
   /**
-   * The plane the sketch lies in. XY faces +Z, with x along +X and y along +Y. XZ faces -Y, with x along +X and y along +Z. YZ faces +X, with x along +Y and y along +Z. Their 0, 0 is the document's origin. On a flat face, the sketch faces out of the solid. Its x direction is world Z crossed with the facing direction, or +X when the face points straight up or down. Its y direction is the facing direction crossed with x. Its 0, 0 is the document's origin moved straight onto the plane of the face.
+   * The plane the sketch lies in. XY faces +Z, with x along +X and y along +Y. XZ faces -Y, with x along +X and y along +Z. YZ faces +X, with x along +Y and y along +Z. Their 0, 0 is the document's origin. On a flat face, the sketch faces out of the solid. Its x direction is world Z crossed with the facing direction, or +X when the face points straight up or down. Its y direction is the facing direction crossed with x. Its 0, 0 is the document's origin moved straight onto the plane of the face. A plane that a step made is that step's id and /plane, such as pin-plane/plane. LeanPlace says which way that one faces.
    */
   on: "XY" | "XZ" | "YZ" | GeometryName;
   points: Point[];
@@ -252,6 +252,46 @@ export interface Dimension {
   note?: string;
 }
 /**
+ * A plane to sketch on, or to measure other planes from. Its name is its id and /plane, such as pin-plane/plane.
+ */
+export interface PlaneStep {
+  id: Id;
+  name: string;
+  kind: "plane";
+  note?: string;
+  part?: Id;
+  place: LeanPlace;
+}
+/**
+ * Leans away from something flat, in one direction or two. Each lean is the angle you see from the side: toward_x when looking along the y direction of what it is measured from, and toward_y when looking along x. So the order of the two makes no difference: the plane faces along (tan toward_x, tan toward_y, 1), in the x, y and facing direction of what it is measured from. Its own x direction is that x, tipped down by toward_x, and its y direction is the facing direction crossed with x.
+ */
+export interface LeanPlace {
+  kind: "lean";
+  /**
+   * What it is measured from. XY, XZ, YZ, a flat face or another plane have the 0, 0 and directions that a sketch on them has. A straight line in a sketch, such as row/l1, has its 0, 0 at the start of the line, x along it, and y to its left in the sketch. A straight edge goes with one of its two faces, in face. Its x goes along the edge with that face on the left, its 0, 0 is where the edge starts that way, and y goes into the face.
+   */
+  on: "XY" | "XZ" | "YZ" | GeometryName;
+  /**
+   * For an edge, and only then: which of its two faces the leans are measured from.
+   */
+  face?: GeometryName;
+  /**
+   * Where the plane's own 0, 0 is, in the x and y of what it is measured from. It leans about this point. Left out, it is 0, 0.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  at?: [Size, Size];
+  /**
+   * How far the way it faces leans toward x, in degrees. From -180 to 180, or between -90 and 90 if it leans both ways.
+   */
+  toward_x?: Size;
+  /**
+   * The same toward y.
+   */
+  toward_y?: Size;
+}
+/**
  * Pushes areas of a sketch into a solid, along the way the sketch faces.
  */
 export interface Extrude {
@@ -311,7 +351,7 @@ export interface FaceExtent {
   face: GeometryName;
 }
 /**
- * Up to the next face, or through everything (all). From the XY, XZ or YZ plane, all goes both ways, and reverse makes no difference. From a face it goes one way, so a cut into the solid needs reverse.
+ * Up to the next face, or through everything (all). From a plane, all goes both ways, and reverse makes no difference. From a face it goes one way, so a cut into the solid needs reverse.
  */
 export interface OpenExtent {
   kind: "next" | "all";

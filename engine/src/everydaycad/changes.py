@@ -26,7 +26,7 @@ LISTS = {
 }
 
 # Fields whose own name doesn't read well in a sentence.
-CALLED = {"at": "position", "on": "plane", "about": "mirror line"}
+CALLED = {"at": "position", "on": "plane", "about": "mirror line", "place": "lean"}
 
 
 @dataclass(frozen=True)
@@ -81,8 +81,11 @@ class Snapshot:
                 order.append(id)
                 for group in item.get("groups", []):
                     group["edges"] = Unordered(group["edges"])
-                if extent := item.get("extent"):  # what is left out stays out
-                    item["extent"] = {k: v for k, v in extent.items() if v is not None}
+                for field in ("extent", "place"):  # what is left out stays out
+                    if value := item.get(field):
+                        item[field] = {k: v for k, v in value.items() if v is not None}
+                if (place := item.get("place")) and place.get("at") == [0, 0]:
+                    del place["at"]  # the same as leaving it out
                 self.things[here] = {}
                 self._add(item, here, name)
         if path:
@@ -224,6 +227,8 @@ class _Words:
                 return "up to the next face"
             case "extent", _:
                 return "all the way through"
+            case "place", _:
+                return f"{self._lean(value)} from {self._measured_from(value)}"
             case "groups", _:
                 return " and ".join(
                     self._show("radius", g.get("radius", g.get("distance")), " mm")
@@ -243,6 +248,21 @@ class _Words:
             case _:
                 return str(value)
 
+    def _lean(self, place: Fields) -> str:
+        leans = [
+            f"{self._show('toward_x', place[lean], ' degrees')} toward {axis}"
+            for lean, axis in (("toward_x", "x"), ("toward_y", "y"))
+            if place[lean]
+        ]
+        return " and ".join(leans) or "0 degrees"
+
+    def _measured_from(self, place: Fields) -> str:
+        text = place["on"]
+        if face := place.get("face"):
+            text += f" on {face}"
+        at = place.get("at")
+        return f"{text} at {self._show('at', at, ' mm')}" if at else text
+
     def _details(self, path: Key, fields: Fields) -> str:
         """What to say about something that was added or removed."""
         match path[-2]:
@@ -253,6 +273,8 @@ class _Words:
                 return f" between {' and '.join(fields['parts'])}"
             case "steps" if fields["kind"] == "sketch":
                 return f" on {fields['on']}"
+            case "steps" if fields["kind"] == "plane":
+                return f", leaning {self._show('place', fields['place'])}"
             case "steps" if fields["kind"] == "extrude":
                 how = {"new": "makes", "add": "adds to", "cut": "cuts"}
                 extent = self._show("extent", fields["extent"])
@@ -319,6 +341,26 @@ class _Words:
         by_distance = field == "extent" and a["kind"] == b["kind"] == "distance"
         if by_distance and a.get("back") == b.get("back"):
             field, a, b, unit = "distance", a["distance"], b["distance"], " mm"
+        if field == "place" and a and b:
+            (lean, base), (new_lean, new_base) = (
+                (self._lean(place), self._measured_from(place)) for place in (a, b)
+            )
+            if lean == new_lean:
+                now = f"is now measured from {new_base} instead of {base}"
+                return f"{_capital(thing)} {now}."
+            if base == new_base:
+                other = [
+                    axis for axis in "xy" if a[f"toward_{axis}"] != b[f"toward_{axis}"]
+                ]
+                if len(other) == 1 and lean != "0 degrees" != new_lean:
+                    [axis] = other
+                    was, now = (
+                        self._show("toward_x", place[f"toward_{axis}"], " degrees")
+                        for place in (a, b)
+                    )
+                    said = f"Lean of {thing} toward {axis} changed"
+                    return f"{said} from {was} to {now}."
+                return f"Lean of {thing} changed from {lean} to {new_lean}."
         what = CALLED.get(field, field.replace("_", " "))
         if field == "radius" and path[-2] == "shapes":
             what = "drawn radius"  # a dimension may say otherwise
@@ -453,6 +495,8 @@ def _variable_units(file: Snapshot) -> dict[str, str]:
                     else:
                         inner = field not in {"limits", "value"}
                         unit = " mm" if inner else _unit(path, field, fields)
+                        if key in format.LEANS:
+                            unit = " degrees"
                         found.setdefault(name, set()).add(unit)
     for _ in pairs:
         for a, b in pairs:

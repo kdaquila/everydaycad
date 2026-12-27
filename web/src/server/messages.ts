@@ -483,6 +483,10 @@ export interface Shapes {
    */
   sketches: SketchShape[];
   /**
+   * Every plane that a step made. Left out if there are none.
+   */
+  planes?: PlaneShape[];
+  /**
    * Everything wrong with the file, steps that couldn't be built included. The parts are built without those steps.
    */
   problems: Problems;
@@ -603,6 +607,13 @@ export interface OutlineEdge {
    * Of a circle, or part of one.
    */
   center?: Spot;
+}
+export interface PlaneShape {
+  /**
+   * The step's id.
+   */
+  id: string;
+  plane: SketchPlane;
 }
 /**
  * The file has another name now. Its contents and history are the same.

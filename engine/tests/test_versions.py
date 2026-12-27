@@ -1364,6 +1364,29 @@ def test_a_part_that_both_started_shows_both_starts():
     assert file == edited(lid, start("rib"), variable("pin", 9))
 
 
+def lean(id: str, on: str, x: float, part: str = "arm") -> Json:
+    place = {"kind": "lean", "on": on, "toward_x": x}
+    return {"id": id, "name": id, "kind": "plane", "part": part, "place": place}
+
+
+def test_a_plane_from_each_side_with_the_same_id_is_kept():
+    ours = [add_step(lean("tilt", "arm/top", 5)), add_step(sketch("s", "tilt/plane"))]
+    file, conflicts = merged(ours, [add_step(lean("tilt", "arm/top", 20))])
+    assert file and conflicts == []
+    steps = {each.id: each.model_dump() for each in file.documents[0].steps}
+    assert steps["tilt"]["place"]["toward_x"] == 20
+    assert steps["tilt-2"]["place"]["toward_x"] == 5
+    assert steps["s"]["on"] == "tilt-2/plane"
+
+
+def test_a_plane_follows_its_line_to_a_new_id():
+    ours = [draw((1, 1)), add_step(lean("tilt", "arm-outline/l5", 5))]
+    file, conflicts = merged(ours, [draw((8, 8))])
+    assert file and conflicts == []
+    steps = {each.id: each.model_dump() for each in file.documents[0].steps}
+    assert steps["tilt"]["place"]["on"] == "arm-outline/l6"
+
+
 def polygon(x: float, items: list[str] | None = None) -> Edit:
     """A new triangle with its center, as the page or Python draws it."""
 

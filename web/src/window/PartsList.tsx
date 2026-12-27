@@ -7,6 +7,7 @@ import { EmptyState } from "@/pieces/EmptyState";
 import { ListRow } from "@/pieces/ListRow";
 import type { Problem } from "@/server/messages";
 import { editSketch } from "@/sketch/mode";
+import { editPlane } from "@/plane/mode";
 import { useCurrentDocument } from "@/state/file";
 
 /** Steps that a selected face, edge or corner is named after. */
@@ -17,9 +18,23 @@ const madeBy = (selected: Picked[]) =>
 
 const isAt = (problem: Problem, where: string) => `${problem.where}/`.startsWith(`${where}/`);
 
+/** Whether something else has to be picked. A plane can also be on a line, which has no choices. */
+const canPickAgain = ({ where, choices }: Problem) =>
+  Boolean(choices?.length) || /\/place\/(?:on|face)$/.test(where);
+
 const messagesAt = (problems: Problem[], where: string) => [
   ...new Set(problems.filter((problem) => isAt(problem, where)).map(({ message }) => message)),
 ];
+
+/** Opens a step to change it, if it has a panel for that. */
+function openerOf({ kind, id }: Step) {
+  if (kind === "sketch") return () => editSketch(id);
+  return kind === "plane" ? () => editPlane(id) : undefined;
+}
+
+/** A plane can be measured from more than a face, so it asks in its own panel. */
+const pickAgain = ({ kind, id }: Step, where: string) =>
+  kind === "plane" ? editPlane(id, true) : startPickAgain(where);
 
 function Rows({ document, problems }: { document: EcadDocument; problems: Problem[] }) {
   const selected = useSelection((state) => state.selected);
@@ -27,7 +42,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
   const row = (step: Step) => {
     const thing: Picked = { kind: "step", part: step.part ?? "", name: step.id };
     const where = `documents/${document.id}/steps/${step.id}`;
-    const lost = problems.find((problem) => problem.choices?.length && isAt(problem, where));
+    const lost = problems.find((problem) => canPickAgain(problem) && isAt(problem, where));
     return (
       <ListRow
         key={step.id}
@@ -37,9 +52,9 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
         isSelected={isIn(selected, thing)}
         isRelated={makers.has(step.id)}
         problems={messagesAt(problems, where)}
-        fix={lost && { name: "Pick again", run: () => startPickAgain(lost.where) }}
+        fix={lost && { name: "Pick again", run: () => pickAgain(step, lost.where) }}
         onClick={(event) => select(thing, event.shiftKey)}
-        onDoubleClick={step.kind === "sketch" ? () => editSketch(step.id) : undefined}
+        onDoubleClick={openerOf(step)}
       />
     );
   };

@@ -3,6 +3,8 @@ import { type RefObject, useEffect } from "react";
 import { shownParts } from "@/model/open";
 import { chooseShown, isPickingAgain } from "@/model/pickAgain";
 import { hover, select } from "@/model/selection";
+import { aimBase, clickBase } from "@/plane/pickBase";
+import { isPlacing, usePlane } from "@/plane/state";
 import { useServer } from "@/server/store";
 import { isSketching, useSketch } from "@/sketch/state";
 
@@ -38,7 +40,10 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     const look = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        if (!pressed && !isSketching()) hover(mouse ? pickAt(element, mouse) : null);
+        if (pressed || isSketching()) return;
+        if (!isPlacing()) hover(mouse ? pickAt(element, mouse) : null);
+        // Without a mouse here, the keyboard may be on a button in the panel.
+        else if (mouse) aimBase(element, mouse);
       });
     };
     const onMove = ({ clientX: x, clientY: y, buttons, pointerType }: PointerEvent) => {
@@ -57,17 +62,22 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     };
     const onLeave = () => {
       mouse = undefined;
+      if (isPlacing()) aimBase(element, undefined);
       look();
     };
     const onClick = (event: MouseEvent) => {
       // The second click of a double click is for the whole part.
       if (wasDragged || event.detail > 1 || isSketching()) return;
+      if (isPlacing()) {
+        clickBase(element, event);
+        return;
+      }
       const thing = pickAt(element, event);
       if (isPickingAgain()) chooseShown(thing);
       else select(thing, event.shiftKey);
     };
     const onDoubleClick = (event: MouseEvent) => {
-      const isTaken = wasDragged || isSketching() || isPickingAgain();
+      const isTaken = wasDragged || isSketching() || isPickingAgain() || isPlacing();
       const thing = isTaken ? null : pickAt(element, event);
       if (thing) select({ kind: "part", part: thing.part, name: "" });
     };
@@ -89,8 +99,12 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     const stopSolids = useServer.subscribe((now, before) => {
       if (now.solids !== before.solids) look();
     });
+    const stopPlane = usePlane.subscribe((now, before) => {
+      if (now.draft !== before.draft) look();
+    });
     return () => {
       listeners.abort();
+      stopPlane();
       stopView();
       stopSketch();
       stopSolids();

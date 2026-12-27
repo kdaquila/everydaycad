@@ -36,6 +36,7 @@ from everydaycad.format_types import (
     Line,
     PairConstraint,
     Part,
+    PlaneStep,
     PolygonConstraint,
     Sketch,
     Step,
@@ -286,7 +287,8 @@ def _plain(detail: ErrorDetails) -> str:
 # Checking the meaning, and making ids. Both go by field name, so a new kind of step
 # that uses the same names is covered.
 
-SIZES = {"value", "distance", "back", "radius", "min", "max", "at"}
+LEANS = {"toward_x", "toward_y"}
+SIZES = {"value", "distance", "back", "radius", "min", "max", "at", *LEANS}
 GEOMETRY = {"on", "face", "edges", "items", "about"}
 
 UNITS = {"mm", "cm", "m", "in", "deg"}
@@ -380,6 +382,78 @@ def uses(step: Step) -> set[str]:
     return {id for _, key, text in texts for id in steps_used(key, text)}
 
 
+ORIGIN_PLANES = {"XY", "XZ", "YZ"}
+
+
+def is_plane(on: str) -> bool:
+    """Whether a sketch on this is on a plane, and not on a face."""
+    return on in ORIGIN_PLANES or on.endswith("/plane")
+
+
+def kind_of(document: EcadDocument, name: str) -> Literal["face", "edge"] | None:
+    """Whether this names a face or an edge, or None if what it is named after is gone.
+
+    An edge is named by its two faces, or by a point of a sketch.
+    """
+    base = name.partition("[")[0]
+    id, _, item = base.partition("/")
+    if " & " in base:
+        return "edge"
+    steps = {step.id: step for step in document.steps}
+    made = steps.get(id)
+    sketch = steps.get(made.sketch) if isinstance(made, Extrude) else None
+    if not isinstance(sketch, Sketch):
+        return None
+    if any(point.id == item for point in sketch.points):
+        return "edge"
+    ends = {"top", "bottom"}
+    return "face" if item in ends | {shape.id for shape in sketch.shapes} else None
+
+
+def lean_problem(toward_x: float, toward_y: float) -> str | None:
+    """Why a plane can't lean this far, if it can't."""
+    furthest = max(abs(toward_x), abs(toward_y))
+    if toward_x and toward_y and furthest >= 90:
+        return "To lean both ways, each angle has to be between -90 and 90 degrees."
+    return "This has to be from -180 to 180 degrees." if furthest > 180 else None
+
+
+def _check_on(document: EcadDocument, on: str, where: str) -> Iterator[Problem]:
+    """Planes are the steps that hold sketches, and only those have a /plane."""
+    id, _, item = on.partition("/")
+    step = next((step for step in document.steps if step.id == id), None)
+    if isinstance(step, PlaneStep) and item != "plane":
+        yield Problem(where, f'"{id}" is a plane, so write "{id}/plane".')
+    elif step and item == "plane" and not isinstance(step, PlaneStep):
+        yield Problem(where, f'"{id}" isn\'t a plane. Pick another.')
+
+
+def _check_plane(
+    document: EcadDocument, step: PlaneStep, path: str
+) -> Iterator[Problem]:
+    here = f"{path}/place"
+    place = step.place
+    yield from _check_on(document, place.on, f"{here}/on")
+    id, _, item = place.on.partition("/")
+    source = next((step for step in document.steps if step.id == id), None)
+    if isinstance(source, Sketch):
+        lines = [shape.id for shape in source.shapes if isinstance(shape, Line)]
+        if item not in lines:
+            message = f'Sketch "{id}" has no straight line "{item}". There is: '
+            yield Problem(f"{here}/on", f"{message}{', '.join(lines) or 'none'}.")
+    kind = "face" if is_plane(place.on) or isinstance(source, Sketch) else None
+    kind = kind or kind_of(document, place.on)
+    if kind == "edge" and place.face is None:
+        message = "An edge lies between two faces. Say which one to measure from."
+        yield Problem(f"{here}/face", message)
+    elif kind == "face" and place.face is not None:
+        yield Problem(f"{here}/face", "Only an edge needs this. Leave it out.")
+    # What a formula gives is only known later.
+    x, y = (0 if isinstance(it, str) else it for it in (place.toward_x, place.toward_y))
+    if wrong := lean_problem(x, y):
+        yield Problem(here, wrong)
+
+
 def _check_document(document: EcadDocument) -> Iterator[Problem]:
     path = f"documents/{document.id}"
     parts = {part.id for part in document.parts}
@@ -415,12 +489,15 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
                 message = f'Part "{step.part}" is already made. Use "add" instead.'
                 yield Problem(f"{here}/operation", message)
             made.add(step.part)
-        elif not isinstance(step, Sketch) and step.part not in made:
+        elif not isinstance(step, Sketch | PlaneStep) and step.part not in made:
             message = f'No earlier step makes part "{step.part}".'
             yield Problem(f"{here}/part", message)
 
         if isinstance(step, Sketch):
+            yield from _check_on(document, step.on, f"{here}/on")
             yield from _check_sketch(step, here)
+        elif isinstance(step, PlaneStep):
+            yield from _check_plane(document, step, here)
         elif isinstance(step, Extrude):
             sketch = steps.get(step.sketch)
             if isinstance(sketch, Sketch):
@@ -480,12 +557,13 @@ def shape_name_problem(name: str) -> str | None:
 
 def with_ids(document: EcadDocument, text: str) -> str:
     """A face or edge name with ids in place of the names of lines, as the file has it:
-    `plate/felt seat` becomes `plate/l1`. A name that several share is refused."""
+    `plate/felt seat` becomes `plate/l1`. A line of a sketch itself can go by its name
+    too. A name that several share is refused."""
     steps = {step.id: step for step in document.steps}
 
     def swap(part: re.Match[str]) -> str:
         step = steps.get(part[1])
-        sketch = steps.get(step.sketch) if isinstance(step, Extrude) else None
+        sketch = steps.get(step.sketch) if isinstance(step, Extrude) else step
         if not isinstance(sketch, Sketch) or shape_name_problem(part[2]):
             return part[0]
         ids = [shape.id for shape in sketch.shapes if shape.name == part[2]]
