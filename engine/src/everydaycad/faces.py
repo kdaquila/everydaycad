@@ -5,6 +5,7 @@ smooth face, and the sides that two steps make from one line are in the same pla
 """
 
 from dataclasses import dataclass
+from typing import Protocol
 
 from build123d import Edge, Face, Plane, Vector, Vertex
 from nanocct import TopoDS
@@ -20,7 +21,7 @@ from nanocct.NCollection import NCollection_Array1
 from nanocct.TopAbs import TopAbs_Orientation
 
 from everydaycad.areas import AreaLost, Outline, Region, Run, SketchAreas
-from everydaycad.flat import Bent, Round, Straight
+from everydaycad.flat import Bent, Flat, Round, Straight
 
 EXACT = 1e-7  # mm, what Open CASCADE takes to be the same place
 
@@ -35,12 +36,38 @@ class FlatFace:
     """The sketch points where two sides meet. Of several at one place, the first."""
 
 
-def make_face(areas: SketchAreas, region: Region, plane: Plane) -> FlatFace:
-    return _Maker(areas, plane).make(region)
+class Border(Protocol):
+    """Points in a file are rounded, so an outline that is meant to end at a border can
+    end a tiny bit off it, or past it."""
+
+    def settle(self, place: complex) -> complex:
+        """Where a corner is, or the place on the border if it is all but there."""
+        ...
+
+    def fit(self, shape: Flat, t0: float, t1: float) -> tuple[Flat, float, float]:
+        """A stretch of a shape, with its ends on the border if they are all but
+        there."""
+        ...
+
+
+def make_face(
+    areas: SketchAreas,
+    region: Region,
+    plane: Plane,
+    border: Border | None = None,
+) -> FlatFace:
+    """`border` is something that the outline may touch, and can't go past."""
+    return _Maker(areas, plane, border).make(region)
 
 
 class _Maker:
-    def __init__(self, areas: SketchAreas, plane: Plane) -> None:
+    def __init__(
+        self,
+        areas: SketchAreas,
+        plane: Plane,
+        border: Border | None,
+    ) -> None:
+        self._border = border
         self._areas = areas
         self._plane = plane
         self._builder = BRep_Builder()
@@ -83,10 +110,12 @@ class _Maker:
         return wire
 
     def _edge(self, run: Run) -> TopoDS.TopoDS_Edge:
-        shape, plane = run.shape, self._plane
+        shape, plane, t0, t1 = run.shape, self._plane, run.t0, run.t1
+        if self._border:
+            shape, t0, t1 = self._border.fit(shape, t0, t1)
         first, last = (run.end, run.start) if run.is_backward else (run.start, run.end)
-        start = self._corner(first, shape.at(run.t0))
-        end = self._corner(last, shape.at(run.t1))
+        start = self._corner(first, shape.at(t0))
+        end = self._corner(last, shape.at(t1))
         match shape:
             case Straight():
                 way = plane.x_dir * (shape.end - shape.start).real
@@ -94,7 +123,7 @@ class _Maker:
                 line = gp_Lin(_point(self._place(shape.start)), gp_Dir(*way))
                 size = way.length
                 made = BRepBuilderAPI_MakeEdge(
-                    Geom_Line(line), start, end, run.t0 * size, run.t1 * size
+                    Geom_Line(line), start, end, t0 * size, t1 * size
                 )
             case Round():
                 axes = gp_Ax2(
@@ -106,11 +135,11 @@ class _Maker:
                     Geom_Circle(gp_Circ(axes, shape.radius)),
                     start,
                     end,
-                    shape.angle + shape.turn * run.t0,
-                    shape.angle + shape.turn * run.t1,
+                    shape.angle + shape.turn * t0,
+                    shape.angle + shape.turn * t1,
                 )
             case Bent():
-                poles, t0, t1 = shape.poles, run.t0, run.t1
+                poles = shape.poles
                 if first == last:
                     # As a part of a longer curve, Open CASCADE can lose a loop when it
                     # cuts with it, and says nothing. So it gets a curve of its own.
@@ -128,6 +157,8 @@ class _Maker:
     def _corner(self, corner: int, end: complex) -> TopoDS.TopoDS_Vertex:
         """The vertex of a corner, wide enough to reach where a shape ends there."""
         place = self._areas.corners[corner]
+        if self._border:
+            place = self._border.settle(place)
         if corner not in self._corners:
             made = BRepBuilderAPI_MakeVertex(_point(self._place(place)))
             self._corners[corner] = made.Vertex()

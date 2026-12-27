@@ -383,7 +383,7 @@ x and y in the sketch.
 
 type ShapeName = Annotated[str, Field(min_length=1)]
 """
-What people call a line, arc, circle or curve, such as felt seat. The side it makes has this name too. The file always refers to it by id, as names can change and two shapes can share one. It can't be top or bottom, look like an id, or have / & , [ or ] in it.
+What people call a line, arc, circle or curve, such as felt seat. The side it makes has this name too. The file always refers to it by id, as names can change and two shapes can share one. It can't be top, bottom, start or end, look like an id, or have / & , [ or ] in it.
 """
 
 
@@ -549,6 +549,36 @@ class Dimension(BaseModel):
     Where its label was put, from the middle of what it measures: halfway along a distance, the center of a circle, or where the two lines of an angle meet. It only says how to draw it. Left out, the app finds a place.
     """
     note: str | None = None
+
+
+class FullExtent(BaseModel):
+    """
+    All the way round. There is no start and no end then.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["full"]
+
+
+class AngleExtent(BaseModel):
+    """
+    By an angle, by the right-hand rule: with the thumb along the axis, the fingers point the way it turns.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["angle"]
+    angle: Size
+    """
+    More than 0, and at most 360 degrees.
+    """
+    both_ways: bool = False
+    """
+    True to go half of the angle each way from the sketch.
+    """
 
 
 type AroundItem = Annotated[str, Field(pattern="^-?[a-z]+[0-9]+$")]
@@ -780,6 +810,12 @@ type Constraint = Annotated[
 ]
 
 
+type RevolveExtent = Annotated[FullExtent | AngleExtent, Field(discriminator="kind")]
+"""
+How far a revolve turns.
+"""
+
+
 type Extent = Annotated[
     DistanceExtent | FaceExtent | OpenExtent, Field(discriminator="kind")
 ]
@@ -916,11 +952,56 @@ class Extrude(BaseModel):
     """
 
 
+class Revolve(BaseModel):
+    """
+    Turns areas of a sketch around an axis that lies in the plane of the sketch. An area can touch the axis, but not cross it.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Id
+    name: Annotated[str, Field(min_length=1)]
+    kind: Literal["revolve"]
+    note: str | None = None
+    part: Id
+    operation: Literal["add", "cut", "new"]
+    """
+    "new" makes the part. "add" and "cut" change it.
+    """
+    sketch: Id
+    areas: Annotated[list[Area] | None, Field(min_length=1)] = None
+    """
+    As in an extrude. Left out, it takes the whole sketch.
+    """
+    axis: StraightName
+    """
+    What it turns around. This has to lie in the plane of the sketch.
+    """
+    extent: RevolveExtent
+    reverse: bool = False
+    """
+    True to turn the opposite way. It makes no difference to a full turn, or to one that goes both ways.
+    """
+    keep_lines: bool = False
+    """
+    As in an extrude: true to keep the lines where an add meets the part.
+    """
+
+
 type Joint = Revolute
 
 
 type Step = Annotated[
-    Sketch | PlaneStep | AxisStep | PointStep | UcsStep | Extrude | Fillet | Chamfer,
+    Sketch
+    | PlaneStep
+    | AxisStep
+    | PointStep
+    | UcsStep
+    | Extrude
+    | Revolve
+    | Fillet
+    | Chamfer,
     Field(discriminator="kind"),
 ]
 

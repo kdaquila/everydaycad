@@ -52,6 +52,7 @@ from everydaycad.format_types import (
     PointRef,
     PointStep,
     PolygonConstraint,
+    Revolve,
     Sketch,
     SquareAxis,
     SquarePlace,
@@ -322,6 +323,7 @@ GEOMETRY = {
     "measured_from",
     "between",
     "through",
+    "axis",
     "x",
     "z",
 }
@@ -475,6 +477,16 @@ MARKERS = (PlaneStep, AxisStep, PointStep, UcsStep)
 named after its kind, such as `pin-plane/plane` and `hinge/axis`."""
 
 
+type FromSketch = Extrude | Revolve
+FROM_SKETCH = (Extrude, Revolve)
+"""Steps that make something solid out of the areas of a sketch. The sides they make are
+named after its lines, and the edges between those after its points."""
+
+ENDS = {"extrude": {"top", "bottom"}, "revolve": {"start", "end"}}
+"""What each of those calls the faces that no line made. Nothing in a sketch can have
+one of these names."""
+
+
 def is_plane(on: str) -> bool:
     """Whether a sketch on this is on a plane, and not on a face."""
     return on in ORIGIN_PLANES or on.endswith(("/plane", "/ucs"))
@@ -496,13 +508,13 @@ def kind_of(document: EcadDocument, name: str) -> Literal["face", "edge"] | None
         return "edge"
     steps = {step.id: step for step in document.steps}
     made = steps.get(id)
-    sketch = steps.get(made.sketch) if isinstance(made, Extrude) else None
-    if not isinstance(sketch, Sketch):
+    sketch = steps.get(made.sketch) if isinstance(made, FROM_SKETCH) else None
+    if not isinstance(made, FROM_SKETCH) or not isinstance(sketch, Sketch):
         return None
     if any(point.id == item for point in sketch.points):
         return "edge"
-    ends = {"top", "bottom"}
-    return "face" if item in ends | {shape.id for shape in sketch.shapes} else None
+    faces = ENDS[made.kind] | {shape.id for shape in sketch.shapes}
+    return "face" if item in faces else None
 
 
 def lean_problem(toward_x: float, toward_y: float) -> str | None:
@@ -571,7 +583,7 @@ class _Checker:
                 if item not in points:
                     message = f'Sketch "{step.id}" has no point "{item}". There is: '
                     yield Problem(where, f"{message}{', '.join(points) or 'none'}.")
-            elif isinstance(step, Extrude):
+            elif isinstance(step, FROM_SKETCH):
                 message = "To use something on a part, say which kind it is: corner, "
                 yield Problem(where, message + "middle or center.")
             return
@@ -699,7 +711,7 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
         if step.part is not None and step.part not in parts:
             message = f'There is no part "{step.part}". Add it, or pick another.'
             yield Problem(f"{here}/part", message)
-        elif isinstance(step, Extrude) and step.operation == "new":
+        elif isinstance(step, FROM_SKETCH) and step.operation == "new":
             if step.part in made:
                 message = f'Part "{step.part}" is already made. Use "add" instead.'
                 yield Problem(f"{here}/operation", message)
@@ -713,7 +725,9 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
             yield from _check_sketch(step, here)
         elif isinstance(step, MARKERS):
             yield from checker.marker(step, here)
-        elif isinstance(step, Extrude):
+        elif isinstance(step, FROM_SKETCH):
+            if isinstance(step, Revolve):
+                yield from checker.straight(step.axis, f"{here}/axis")
             sketch = steps.get(step.sketch)
             if isinstance(sketch, Sketch):
                 shapes = {shape.id for shape in sketch.shapes}
@@ -810,8 +824,10 @@ def shape_name_problem(name: str) -> str | None:
         return (
             f'"{name}" can\'t be a name, because / & , [ and ] mean something in one.'
         )
-    if name.casefold() in {"top", "bottom"}:
-        return f'"{name}" is what the ends of an extrude are called. Pick another.'
+    for kind, ends in ENDS.items():
+        if name.casefold() in ends:
+            message = f'"{name}" is what the ends of {_a(kind)} are called.'
+            return f"{message} Pick another."
     if re.fullmatch("[a-z]+[0-9]+", name):
         return f'"{name}" looks like an id. Put a space in it, or pick another.'
     return None
@@ -827,7 +843,7 @@ def with_ids(document: EcadDocument, text: str) -> str:
 
     def swap(part: re.Match[str]) -> str:
         step = steps.get(part[1])
-        sketch = steps.get(step.sketch) if isinstance(step, Extrude) else step
+        sketch = steps.get(step.sketch) if isinstance(step, FROM_SKETCH) else step
         if not isinstance(sketch, Sketch) or shape_name_problem(part[2]):
             return part[0]
         ids = [shape.id for shape in sketch.shapes if shape.name == part[2]]
@@ -957,7 +973,7 @@ def new_item_id(
             for _, key, text in strings(item.model_dump(warnings=False)):
                 if (key in GEOMETRY and "/" in text) or (
                     key == "around"
-                    and isinstance(item, Extrude)
+                    and isinstance(item, FROM_SKETCH)
                     and item.sketch == sketch.id
                 ):
                     taken.update(ITEM_IN_NAME.findall(text))

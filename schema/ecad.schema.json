@@ -255,6 +255,9 @@
           "$ref": "#/$defs/Extrude"
         },
         {
+          "$ref": "#/$defs/Revolve"
+        },
+        {
           "$ref": "#/$defs/Fillet"
         },
         {
@@ -923,7 +926,7 @@
     "ShapeName": {
       "type": "string",
       "minLength": 1,
-      "description": "What people call a line, arc, circle or curve, such as felt seat. The side it makes has this name too. The file always refers to it by id, as names can change and two shapes can share one. It can't be top or bottom, look like an id, or have / & , [ or ] in it."
+      "description": "What people call a line, arc, circle or curve, such as felt seat. The side it makes has this name too. The file always refers to it by id, as names can change and two shapes can share one. It can't be top, bottom, start or end, look like an id, or have / & , [ or ] in it."
     },
     "Line": {
       "type": "object",
@@ -1257,6 +1260,111 @@
           "type": "boolean",
           "default": false,
           "description": "True to keep the lines where an add meets the part, so that flush faces stay apart. Left out, they become one face. It makes no difference to a new part or a cut."
+        }
+      }
+    },
+    "Revolve": {
+      "type": "object",
+      "description": "Turns areas of a sketch around an axis that lies in the plane of the sketch. An area can touch the axis, but not cross it.",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "part", "operation", "sketch", "axis", "extent"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "revolve"
+        },
+        "note": {
+          "type": "string"
+        },
+        "part": {
+          "$ref": "#/$defs/Id"
+        },
+        "operation": {
+          "type": "string",
+          "enum": ["add", "cut", "new"],
+          "description": "\"new\" makes the part. \"add\" and \"cut\" change it."
+        },
+        "sketch": {
+          "$ref": "#/$defs/Id"
+        },
+        "areas": {
+          "type": "array",
+          "description": "As in an extrude. Left out, it takes the whole sketch.",
+          "items": {
+            "$ref": "#/$defs/Area"
+          },
+          "minItems": 1
+        },
+        "axis": {
+          "$ref": "#/$defs/StraightName",
+          "description": "What it turns around. This has to lie in the plane of the sketch."
+        },
+        "extent": {
+          "$ref": "#/$defs/RevolveExtent"
+        },
+        "reverse": {
+          "type": "boolean",
+          "default": false,
+          "description": "True to turn the opposite way. It makes no difference to a full turn, or to one that goes both ways."
+        },
+        "keep_lines": {
+          "type": "boolean",
+          "default": false,
+          "description": "As in an extrude: true to keep the lines where an add meets the part."
+        }
+      }
+    },
+    "RevolveExtent": {
+      "description": "How far a revolve turns.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/FullExtent"
+        },
+        {
+          "$ref": "#/$defs/AngleExtent"
+        }
+      ],
+      "discriminator": {
+        "propertyName": "kind"
+      }
+    },
+    "FullExtent": {
+      "type": "object",
+      "description": "All the way round. There is no start and no end then.",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "full"
+        }
+      }
+    },
+    "AngleExtent": {
+      "type": "object",
+      "description": "By an angle, by the right-hand rule: with the thumb along the axis, the fingers point the way it turns.",
+      "additionalProperties": false,
+      "required": ["kind", "angle"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "angle"
+        },
+        "angle": {
+          "$ref": "#/$defs/Size",
+          "description": "More than 0, and at most 360 degrees."
+        },
+        "both_ways": {
+          "type": "boolean",
+          "default": false,
+          "description": "True to go half of the angle each way from the sketch."
         }
       }
     },
