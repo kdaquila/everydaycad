@@ -26,6 +26,14 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - Sketch lines are `held`, `loose` or `moving`. Things you picked are `selected`. A constraint's icon is on `rule`, `rule-hovered`, `rule-selected` or `rule-wrong`.
 - Controls from shadcn/ui are in `components/ui/`. After adding one, swap its colors and sizes for ours and drop the parts you don't use.
 
+## Panels and layouts
+
+- A panel at the edge of the window is a `SidePanel` in a `PanelGroup` (both in `window/`). To add one, put its name and sizes in `state/window.ts`. Layouts then hold it too. In a layout that was saved before it existed, it is the way it is in Model.
+- `useWindow` has which panels someone wants `open`, and the `sizes` that they dragged them to, in pixels. `PanelGroup` arranges the panels by that, again whenever the window changes size. If there isn't enough room, `fitPanels.ts` makes them smaller, and then folds some. That never changes `open` or `sizes`, so they come back when there is room.
+- `state/layouts.ts` saves, picks and changes layouts. "Model" isn't saved anywhere, so it can't change. The menu is `LayoutMenu.tsx`.
+- The browser keeps the layouts, and how the panels were left, in `localStorage`. Nothing of it goes in a file or to the server. Whatever is kept there may be damaged or from another version, so only what makes sense is used.
+- Panels can't be moved to another side yet, and the panel of a tool always opens in the same place.
+
 ## Parts and picking
 
 - `model/open.ts` says what is shown: the open document, its solids and its problems. Read them from there, so nothing else depends on where they come from.
