@@ -13,6 +13,7 @@ export function ListRow({
   isRelated,
   problems = [],
   onClick,
+  onDoubleClick,
   actions,
 }: {
   icon: IconName;
@@ -27,6 +28,7 @@ export function ListRow({
   /** What is wrong with it. */
   problems?: string[];
   onClick: MouseEventHandler;
+  onDoubleClick?: MouseEventHandler;
   actions?: ReactNode;
 }) {
   return (
@@ -46,6 +48,7 @@ export function ListRow({
           isHeading && "font-semibold",
         )}
         onClick={onClick}
+        onDoubleClick={onDoubleClick}
       >
         <span className="flex h-control items-center gap-2.5">
           <Icon name={icon} />

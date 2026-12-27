@@ -52,13 +52,17 @@ export function onDrag(
   return () => listeners.abort();
 }
 
-/** Drag to turn, right-drag or Shift-drag to slide, and scroll to zoom towards the pointer. */
-export function useMouse(ref: RefObject<HTMLElement | null>) {
+/**
+ * Drag to turn, right-drag or Shift-drag to slide, and scroll to zoom towards the pointer. A drag
+ * that `isTaken` is for something else.
+ */
+export function useMouse(ref: RefObject<HTMLElement | null>, isTaken: () => boolean) {
   useEffect(() => {
     const element = ref.current;
     if (!element) return undefined;
 
     const stopDragging = onDrag(element, (dx, dy, event) => {
+      if (isTaken()) return undefined;
       const isRight = (event.buttons & 2) !== 0;
       if (!isRight && !event.shiftKey) return orbitBy(dx, dy);
       const half = element.clientHeight / 2;
@@ -91,5 +95,5 @@ export function useMouse(ref: RefObject<HTMLElement | null>) {
       element.removeEventListener("mousedown", stopScrolling);
       element.removeEventListener("contextmenu", stopMenu);
     };
-  }, [ref]);
+  }, [ref, isTaken]);
 }

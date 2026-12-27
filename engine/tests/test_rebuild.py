@@ -2,7 +2,7 @@
 
 import time
 from collections.abc import Callable
-from math import pi
+from math import hypot, pi
 from pathlib import Path
 
 import pytest
@@ -457,3 +457,42 @@ def test_parts_in_two_documents():
     with pytest.raises(ValueError, match="Say which document: test, other"):
         model.add_part("Third")
     assert model.add_part("Third", document="other").id == "third"
+
+
+def test_a_sketch_on_a_face_comes_with_its_outline():
+    model, part = plate()
+    hole = part.add_sketch("Hole outline", on="plate/top")
+    hole.circle(6, at=(30, 20))
+    part.cut(hole, name="Hole")
+    part.add_sketch("On top", on="plate/top")
+    part.add_sketch("Behind", on="plate/l3")
+    part.add_sketch("In the hole", on="hole/o1")
+    places = model.rebuild().places
+
+    def ends(id: str) -> set[tuple[float, float]]:
+        edges = places[id].outline
+        return {spot for edge in edges if not edge.center for spot in edge.points}
+
+    top = places["on-top"]
+    assert tuple(top.plane.origin) == pytest.approx((0, 0, 8))
+    assert ends("on-top") == {(0, 0), (60, 0), (60, 40), (0, 40)}
+    [ring] = [edge for edge in top.outline if edge.center]
+    assert ring.center == (30, 20)
+    assert all(hypot(x - 30, y - 20) == pytest.approx(3) for x, y in ring.points)
+    # From when its turn came, so without the hole that it makes.
+    assert len(places["hole-outline"].outline) == 4
+    # Seen from behind, x goes the other way.
+    assert ends("behind") == {(0, 0), (-60, 0), (-60, 8), (0, 8)}
+    assert places["outline"].outline == []
+    assert "in-the-hole" not in places
+    assert problems(model) == [
+        'documents/test/steps/in-the-hole: "hole/o1" isn\'t flat, '
+        "so it can't hold a sketch."
+    ]
+
+
+def test_a_sketch_that_cannot_be_solved_still_has_a_place():
+    file, _ = read(EXAMPLES / "swing-arm.ecad.json")
+    built = rebuild(file)
+    assert "arm-outline" not in built.sketches
+    assert built.places["arm-outline"].plane is not None
