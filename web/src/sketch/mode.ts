@@ -237,6 +237,9 @@ export function startTool(id: string) {
   set({ tool: id });
 }
 
+/** Saves what was finished already but still waits for the engine, so that undo takes that back. */
+export const settleTool = () => toolCalled(get().tool)?.settle?.();
+
 const stopTool = () => toolCalled(get().tool)?.stop?.() ?? false;
 
 // Leaving
@@ -264,6 +267,7 @@ export function finishSketch() {
  * else changed in it meanwhile stays.
  */
 export function cancelSketch() {
+  settleTool();
   const { open } = get();
   const sketch = openSketch();
   leave();

@@ -63,6 +63,7 @@ export function stepRattle(by: 1 | -1) {
 async function play(sketch: Sketch, at: number) {
   const mine = ++turn;
   const freedoms = get().freedoms ?? [];
+  set({ at }); // Right away, so that a second step goes on from here.
   const swayed = await useServer.getState().askSketch("sway", { freedom: at });
   if (turn !== mine) return;
   if (typeof swayed === "string") {
@@ -70,7 +71,7 @@ async function play(sketch: Sketch, at: number) {
     say(swayed);
     return;
   }
-  set({ at, moves: touching(sketch, new Set(freedoms[at])), shown: sketch });
+  set({ moves: touching(sketch, new Set(freedoms[at])), shown: sketch });
   const started = performance.now();
   const next = () => {
     if (turn !== mine) return;

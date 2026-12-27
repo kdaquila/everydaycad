@@ -11,6 +11,7 @@ import {
   whyNotBack,
   whyNotOpen,
   whyNotStart,
+  settleTool,
 } from "@/sketch/mode";
 import { startRattle, stopRattle, useRattle } from "@/sketch/rattle";
 import { useSketch } from "@/sketch/state";
@@ -122,7 +123,11 @@ const deleting = <const Id extends string>(
   return {
     ...command,
     menu: "Edit",
-    whyNot: () => (remover() ? undefined : "Delete isn't built yet."),
+    whyNot: () => {
+      if (remover()) return undefined;
+      const isBusy = useSketch.getState().tool !== undefined;
+      return isBusy ? "Put the tool away with Esc first." : "Delete isn't built yet.";
+    },
     run: () => remover()?.(closeGap),
   };
 };
@@ -209,7 +214,10 @@ const list = [
     icon: "undo",
     keys: ["Ctrl+Z"],
     whyNot: () => (canUndo() ? undefined : "There's nothing to undo."),
-    run: () => say(undo()),
+    run: () => {
+      settleTool();
+      say(undo());
+    },
   },
   {
     id: "redo",

@@ -3,7 +3,7 @@ import type { SketchPlace } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { solvedIn } from "@/sketch/built";
 import { lengthOf, minus, plus, type Side } from "@/sketch/handles";
-import { aboutSketch, notePull } from "@/sketch/solving";
+import { aboutSketch, notePull, useSolving } from "@/sketch/solving";
 
 import { setHandle, settle, tiedTo, writeDown } from "./reshape";
 
@@ -84,6 +84,7 @@ export function startDrag(
     };
 
   const { askSketch } = useServer.getState();
+  useSolving.setState({ pulls: [] });
   const grab = () =>
     askSketch("grab", { ...aboutSketch(sketch), item: hold.id, at: from, others: hold.others });
   let grabbed = grab();

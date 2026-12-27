@@ -58,6 +58,8 @@ export interface DrawingTool {
   escape?: () => boolean;
   /** Delete, or Shift+Delete to also close the gap. Without this, those don't do anything. */
   remove?: (closeGap: boolean) => void;
+  /** Undo comes next, or something like it. Save what was finished but still waits for the engine. */
+  settle?: () => void;
   /** Another tool was picked, or the sketch was left. This comes after `stop`. Forget everything. */
   leave?: () => void;
   /** The ids of points and shapes that shouldn't be snapped to, as they move with the mouse. */

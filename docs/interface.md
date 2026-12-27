@@ -73,9 +73,9 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 - `adding.ts` is the only way to add a constraint. `tryAdding(edit)` lets the engine try it first. If it clashes, what it clashes with lights up and nothing changes. **Dimensions go in the same way** ([issue 18](https://github.com/kdaquila/everydaycad/issues/18)), with `keepRepeats` if a size that says nothing new is fine.
 - `tools/constraints.tsx` has the tools. Pick things first and then the tool, or the tool first. `tools/constraints/pairing.ts` decides what the picks mean, such as midpoint or concentric for Coincident.
 - `rules.ts` has the name and icon of every constraint, and how messages put them in words.
-- `ConstraintIcons.tsx` draws the icons, and `iconPlaces.ts` finds a free place for each. Where there is none it becomes a small dot, which grows when you hover over it or what it is about. Labels of dimensions can be handed to `placeIcons` as things to stay clear of.
+- `ConstraintIcons.tsx` draws the icons, and `iconPlaces.ts` finds a free place for each. Where there is none it becomes a small dot, which grows when you hover over it or select it. Labels of dimensions can be handed to `placeIcons` as things to stay clear of.
 - `rattle.ts` plays the freedoms. It only changes what is shown, so stopping has nothing to put back in the file.
-- `SolvingRows.tsx` is the part of the sketch's panel with the ways to move, Rattle and the solver indicator. The indicator only shows during a drag or when solving is slow.
+- `SolvingRows.tsx` is the part of the sketch's panel with the ways to move, Rattle and the solver indicator. The indicator is a gray dot, and turns orange with a time beside it when solving is slow.
 - `outside.ts` finds the edges of earlier steps that a constraint can use.
 - Tests that need the solver use `engineForTest.ts`, which runs the real one. Their names end in `.python.test.ts`.
 

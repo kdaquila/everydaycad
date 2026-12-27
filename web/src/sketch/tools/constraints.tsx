@@ -61,20 +61,27 @@ function middleOf(sketch: Sketch, id: string): Position | undefined {
 function under(tool: ToolId, sketch: Sketch, spot: Spot): Pick | undefined {
   const kinds = wanted(tool, get().picks);
   const fits = (pick: Pick | undefined) => pick && kinds.includes(pick.kind);
+  const [first] = get().picks;
+  // Two lines go in line with each other, so then a middle means nothing.
+  const hasMiddles = MIDDLES.includes(tool) && first?.kind !== "line";
   const withMiddle = (pick: Pick): Pick => {
-    const middle = MIDDLES.includes(tool) && pick.kind === "line" && middleOf(sketch, pick.id);
+    const middle = hasMiddles && pick.kind === "line" && middleOf(sketch, pick.id);
     return middle && lengthOf(minus(middle, spot.exact)) < MIDDLE_REACH * spot.pixel
       ? { ...pick, isMiddle: true }
       : pick;
   };
   // At the end of a line, a tool that only takes lines should find the line.
   const hit = itemUnder(sketch, spot, kinds.includes("point"));
+  const isAtOrigin = lengthOf(spot.exact) < MIDDLE_REACH * spot.pixel;
+  // Points win over the lines they lie on, and the origin is one.
+  if (hit?.kind !== "point" && kinds.includes("point") && isAtOrigin)
+    return { id: "origin", kind: "point" };
   const inside = hit && pickOf(sketch, hit.id);
   if (inside && fits(inside)) return withMiddle(inside);
-  if (kinds.includes("point") && lengthOf(spot.exact) < MIDDLE_REACH * spot.pixel)
-    return { id: "origin", kind: "point" };
   const name = edgeUnder(sketch, spot);
   const outside = name === undefined ? undefined : pickOf(sketch, name);
+  // An edge of a part can't be turned level.
+  if (tool === "level" && outside?.kind === "line") return undefined;
   return outside && fits(outside) ? withMiddle(outside) : undefined;
 }
 

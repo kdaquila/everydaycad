@@ -6,12 +6,12 @@ import { lengthOf, minus } from "@/sketch/handles";
 import { stopRattle } from "@/sketch/rattle";
 import { rulesInWords, rulesOf } from "@/sketch/rules";
 import { isSameSketch } from "@/sketch/sameSketch";
-import { useSolving } from "@/sketch/solving";
+import { dim, useSolving } from "@/sketch/solving";
 import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
 import type { DrawingTool, Spot } from "@/sketch/tools";
 import { changeSketch, isMadeHere } from "@/state/file";
 import { capital, whoMade } from "@/state/who";
-import { say } from "@/state/window";
+import { say, useWindow } from "@/state/window";
 
 import {
   clearEditing,
@@ -74,7 +74,7 @@ function holdOn(sketch: Sketch, id: string, selected: string[]): Hold {
 function onPress(spot: Spot) {
   stopRattle();
   land();
-  if (useSolving.getState().holding.length) useSolving.setState({ holding: [] });
+  dim();
   const sketch = openSketch();
   if (!sketch) return false;
   const { selected } = useEditing.getState();
@@ -111,7 +111,11 @@ function start(now: Press, hold: Hold, from: Position): Press {
     from,
     (moving, moved) => {
       if (press !== now && landing !== now) return;
-      now.refused = undefined;
+      if (now.refused) {
+        dim();
+        if (useWindow.getState().notice === now.refused) say("");
+        now.refused = undefined;
+      }
       const moves = touching(sketch, new Set(moved));
       now.along = [...new Set([...now.along, ...moves])];
       useEditing.setState({ moving, moves });
@@ -194,20 +198,27 @@ function onRelease(spot?: Spot) {
 /** Someone else can change the sketch in the middle of a drag. What they did stays, and the drag is over. */
 useServer.subscribe((now, before) => {
   const held = press ?? landing;
-  if (!held || now.file === before.file) return;
+  if (!held) return;
+  if (now.connection !== before.connection) {
+    letGo();
+    if (held.isDragging) say("The connection was lost, so what you dragged went back.");
+    return;
+  }
+  if (now.file === before.file) return;
   const sketch = openSketch();
   const isSameSize = isSame(now.file?.variables, before.file?.variables);
   if (sketch && isSameSize && isSameSketch(sketch, held.sketch)) return;
   const wasDragged = held.isDragging && !isMadeHere();
+  const what = isSameSize ? "this sketch" : "a variable";
   letGo();
   if (!wasDragged) return;
   // Who it was can come right after the change itself.
   queueMicrotask(() => {
     const { notice } = useServer.getState();
-    const by = notice?.kind === "news" ? notice.by : [];
+    const by = notice?.kind === "news" && notice !== before.notice ? notice.by : [];
     const isYou = by.length > 0 && by.every(({ kind }) => kind === "you");
     const who = isYou ? "Another window" : capital(whoMade(by));
-    say(`${who} changed this sketch during your drag, so what you dragged went back.`);
+    say(`${who} changed ${what} during your drag, so what you dragged went back.`);
   });
 });
 
@@ -276,6 +287,7 @@ export const tools: DrawingTool[] = [
       if (selected.length) deleteItems(selected, closeGap);
       else say("Click what to delete first.");
     },
+    settle: land,
     leave() {
       stopRattle();
       land();

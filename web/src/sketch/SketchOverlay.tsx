@@ -66,7 +66,7 @@ export function SketchOverlay() {
   const Controls = toolCalled(useSketch((state) => state.tool))?.Controls;
   if (!isOpen) return null;
   return (
-    <div className="pointer-events-none absolute inset-0 @container">
+    <div className="pointer-events-none absolute inset-0 isolate @container">
       <BackButton />
       <ConstraintIcons />
       <MarkDot />

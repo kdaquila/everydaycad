@@ -5,6 +5,7 @@ import type { Sketch } from "@/format";
 import { runCommand, commands } from "@/commands/commands";
 import { settled, stopEngine, useEngine } from "@/sketch/engineForTest";
 import { startRattle, stepRattle, useRattle } from "@/sketch/rattle";
+import { useServer } from "@/server/store";
 import { useSolving } from "@/sketch/solving";
 import { useSketch } from "@/sketch/state";
 import { canUndo, undo } from "@/state/file";
@@ -245,4 +246,61 @@ test("says how much is loose, and Rattle shows it without saving anything", asyn
   expect(sketchNow()).toEqual(level);
   expect(canUndo()).toBe(false);
   await rightClick([20, 0]);
+});
+
+test("the origin wins over a line that runs across it", async () => {
+  await openInPage(
+    sketchForTest({ p1: [-30, 0], p2: [10, 0], p3: [-20, 25] }, [line("l1", "p1", "p2")]),
+  );
+  await start("coincident");
+  await click([-20, 25]);
+  await click([0, 0]);
+  expect(rules()).toEqual([{ kind: "coincident", items: ["p3", "origin"] }]);
+});
+
+test("what a constraint clashed with goes dark with the next thing you do", async () => {
+  await openInPage(
+    sketchForTest(
+      { p1: [-30, 0], p2: [10, 0], p3: [20, 5], p4: [20, 25] },
+      [line("l1", "p1", "p2"), line("l2", "p3", "p4")],
+      {
+        constraints: [
+          { id: "c1", kind: "horizontal", items: ["l1"] },
+          { id: "c2", kind: "vertical", items: ["l2"] },
+        ],
+      },
+    ),
+  );
+  await start("parallel");
+  await click([-10, 0]);
+  await click([20, 15]);
+  expect(useSolving.getState().holding.toSorted()).toEqual(["c1", "c2"]);
+  await user.keyboard("{Escape}");
+  expect(useSolving.getState().holding).toEqual([]);
+});
+
+test("one that can't be is refused without ids that nobody has seen", async () => {
+  await openInPage(loose);
+  await start("coincident");
+  await click([-40, 5]);
+  await click([-10, 8]);
+  expect(rules()).toEqual([]);
+  expect(message()).toBe("These can't be held that way. Nothing was changed.");
+});
+
+test("a constraint isn't added when ids changed while it was tried", async () => {
+  await openInPage(loose);
+  await start("equal");
+  const { askSketch } = useServer.getState();
+  const spy: typeof askSketch = async (...args) => {
+    const reply = await askSketch(...args);
+    if (args[0] === "look") useServer.setState({ newIds: [] });
+    return reply;
+  };
+  useServer.setState({ askSketch: spy });
+  await click([-25, 6.5]);
+  await click([22.5, 17.5]);
+  expect(rules()).toEqual([]);
+  expect(message()).toBe("The sketch was changed meanwhile. Try that again.");
+  useServer.setState({ askSketch });
 });

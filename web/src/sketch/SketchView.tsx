@@ -112,24 +112,24 @@ const withItems = (sketch: Sketch, ids: string[]) =>
 /** The color of each point and shape of the open sketch: what the mouse does with it wins. */
 function useColors(sketch: Sketch) {
   const { selected, hovered, doomed, moves } = useEditing();
-  const solving = useSolving();
+  const solved = useSolving((state) => state.sketch);
+  const problem = useSolving((state) => state.problem);
+  const loose = useSolving((state) => state.loose);
   const swaying = useRattle((state) => state.moves);
   return useMemo(() => {
     const chosen = withItems(sketch, selected);
     const aimed = withItems(sketch, hovered ? [hovered] : []);
     const moving = new Set([...moves, ...swaying]);
     // What was only just drawn isn't held by anything yet, as far as anyone knows.
-    const known = new Set(
-      solving.sketch && [...solving.sketch.points, ...solving.sketch.shapes].map(({ id }) => id),
-    );
+    const known = new Set(solved && [...solved.points, ...solved.shapes].map(({ id }) => id));
     return (id: string) => {
       if (doomed.includes(id)) return "error";
       if (chosen.has(id)) return "selected";
       if (aimed.has(id)) return "hovered";
       if (moving.has(id)) return "moving";
-      return known.has(id) && !solving.problem && !solving.loose.has(id) ? "held" : "loose";
+      return known.has(id) && !problem && !loose.has(id) ? "held" : "loose";
     };
-  }, [sketch, selected, hovered, doomed, moves, swaying, solving]);
+  }, [sketch, selected, hovered, doomed, moves, swaying, solved, problem, loose]);
 }
 
 /** The open sketch as it is on screen: swaying, being dragged, or just as it is saved. */

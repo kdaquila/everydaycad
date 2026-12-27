@@ -4,6 +4,7 @@ import { Icon, type IconName } from "@/pieces/Icon";
 import { Tip } from "@/pieces/Tip";
 
 import { startRattle, stepRattle, stopRattle, useRattle } from "./rattle";
+import { rulesInWords } from "./rules";
 import { useSolving } from "./solving";
 
 /* What is still loose in the open sketch, in its panel, and how quickly that is worked out. */
@@ -18,7 +19,8 @@ const inWords = (time: number) => (time < 10 ? time.toFixed(1) : time.toFixed(0)
 
 /** A quiet dot, unless solving is slow enough to notice. */
 function Speed() {
-  const { pulls, look } = useSolving();
+  const pulls = useSolving((state) => state.pulls);
+  const look = useSolving((state) => state.look);
   const pull = typical(pulls);
   if (look === undefined && pull === undefined) return null;
   const isLookSlow = look !== undefined && look > SLOW_LOOK;
@@ -80,7 +82,11 @@ function RattleButton({
 
 /** How much can still move, and Rattle, which shows it. */
 export function SolvingRows() {
-  const { freedoms, problem, sketch } = useSolving();
+  const freedoms = useSolving((state) => state.freedoms);
+  const problem = useSolving((state) => state.problem);
+  const clashing = useSolving((state) => state.clashing);
+  const sketch = useSolving((state) => state.sketch);
+  const isEmpty = sketch && !sketch.shapes.length && !sketch.points.length;
   const { freedoms: playing, at } = useRattle();
   const count = freedoms ?? 0;
   const state = problem
@@ -89,9 +95,11 @@ export function SolvingRows() {
       ? `Way ${at + 1} of ${playing.length}`
       : !sketch
         ? "Checking…"
-        : count
-          ? `${count} ${count === 1 ? "way" : "ways"} to move`
-          : "Fully held";
+        : isEmpty
+          ? "Nothing drawn yet"
+          : count
+            ? `${count} ${count === 1 ? "way" : "ways"} to move`
+            : "Fully held";
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-0.5">
@@ -111,9 +119,11 @@ export function SolvingRows() {
           whyNot={
             problem
               ? "Remove what clashes first."
-              : sketch && !count
-                ? "Nothing can move. Everything is held."
-                : undefined
+              : isEmpty
+                ? "Draw something first."
+                : sketch && !count
+                  ? "Nothing can move. Everything is held."
+                  : undefined
           }
           onClick={() => {
             if (!stopRattle()) void startRattle();
@@ -121,7 +131,13 @@ export function SolvingRows() {
         />
         {playing && <RattleButton name="Next" icon="next" onClick={() => stepRattle(1)} />}
       </div>
-      {problem && <p className="text-small text-error-text">{problem}</p>}
+      {problem && (
+        <p className="text-small text-error-text">
+          {sketch && clashing.length
+            ? `These can't all be true: ${rulesInWords(sketch, clashing)}. Remove one of them.`
+            : problem}
+        </p>
+      )}
     </div>
   );
 }

@@ -24,13 +24,20 @@ let line: Promise<unknown> = Promise.resolve();
  * is on. Gives back whether they were added. One at a time, in the order they were asked for.
  */
 export function tryAdding(edit: Edit, { keepRepeats = false } = {}): Promise<boolean> {
-  const mine = line.then(() => tryNow(edit, keepRepeats));
-  line = mine;
+  const { newIds, name } = useServer.getState();
+  const isStale = () => {
+    const now = useServer.getState();
+    return now.newIds !== newIds || now.name !== name;
+  };
+  const mine = line.then(() => tryNow(edit, keepRepeats, isStale));
+  line = mine.catch(() => {});
   return mine;
 }
 
-async function tryNow(edit: Edit, keepRepeats: boolean): Promise<boolean> {
+/** `isStale` says whether ids may mean something else by now than when this was asked for. */
+async function tryNow(edit: Edit, keepRepeats: boolean, isStale: () => boolean): Promise<boolean> {
   for (let count = 0; count < TRIES; count++) {
+    if (isStale()) break;
     const file = openFile();
     const sketch = openSketch();
     if (!file || !sketch) return false;
@@ -44,13 +51,15 @@ async function tryNow(edit: Edit, keepRepeats: boolean): Promise<boolean> {
       say(looked);
       return false;
     }
+    if (isStale()) break;
     const now = openSketch();
     if (!now || now.id !== sketch.id) return false;
     if (!isSameSketch(now, sketch)) continue;
     if (!looked.place) {
       const others = looked.clashing.filter((id) => !ids.includes(id));
       useSolving.setState({ holding: others });
-      say(whyNot(sketch, others, looked.problem));
+      // What it says about the new ones is with ids that nobody has seen.
+      say(whyNot(sketch, others, looked.clashing.length ? "" : looked.problem));
       return false;
     }
     if (looked.adds_nothing && !keepRepeats) {
@@ -67,7 +76,7 @@ async function tryNow(edit: Edit, keepRepeats: boolean): Promise<boolean> {
     changeSketch(sketch.id, () => writeDown(next, solved, tiedTo(next, items)));
     return true;
   }
-  say("The sketch keeps changing. Try that again.");
+  say("The sketch was changed meanwhile. Try that again.");
   return false;
 }
 
@@ -76,5 +85,5 @@ function whyNot(sketch: Sketch, others: string[], problem = "") {
   if (useSolving.getState().problem) return "This sketch has a clash already. Fix that first.";
   return others.length
     ? `That would clash with ${rulesInWords(sketch, others)}. Nothing was changed.`
-    : `That doesn't work here. ${problem} Nothing was changed.`;
+    : `${problem || "These can't be held that way."} Nothing was changed.`;
 }

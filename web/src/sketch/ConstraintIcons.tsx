@@ -147,7 +147,8 @@ function Icons({ saved }: { saved: Sketch }) {
   const isDrawing = useSketch((state) => state.tool !== undefined);
   const isSwaying = useRattle((state) => state.freedoms !== undefined);
   const { selected, hovered, moving } = useEditing();
-  const { holding, clashing } = useSolving();
+  const holding = useSolving((state) => state.holding);
+  const clashing = useSolving((state) => state.clashing);
   const lost = useLost(saved);
   const [sides] = useState(() => new Map<string, number>());
   if (!place || !element || !sketch.constraints.length) return null;
@@ -180,7 +181,7 @@ function Icons({ saved }: { saved: Sketch }) {
   const lit = new Set([...selected, ...holding, ...(hovered ? [hovered] : [])]);
 
   return (
-    <fieldset aria-label="Constraints" className="contents">
+    <fieldset ref={passWheel} aria-label="Constraints" className="contents">
       <svg className="absolute size-full overflow-visible" aria-hidden="true">
         {sketch.constraints.map((rule) => {
           if (!lit.has(rule.id) || rule.kind === "polygon") return null;
@@ -226,6 +227,17 @@ function Icons({ saved }: { saved: Sketch }) {
   );
 }
 
+function onWheel(event: WheelEvent) {
+  event.preventDefault();
+  useSketch.getState().element?.dispatchEvent(new WheelEvent(event.type, event));
+}
+
+/** The wheel zooms the view over an icon too. Without its own listener, Ctrl would zoom the page. */
+function passWheel(icons: HTMLElement | null) {
+  icons?.addEventListener("wheel", onWheel, { passive: false });
+  return () => icons?.removeEventListener("wheel", onWheel);
+}
+
 const CLASHES = "This clashes with others. Remove one of them.";
 
 function onClick(id: string, isAdded: boolean) {
@@ -263,6 +275,7 @@ const RuleIcon = memo(function RuleIcon(props: {
         type="button"
         aria-label={name}
         aria-pressed={isSelected}
+        tabIndex={isInert ? -1 : undefined}
         className={cn(
           "absolute flex -translate-1/2 items-center justify-center border text-text [&_svg]:size-4",
           isInert ? "pointer-events-none" : "pointer-events-auto",
@@ -282,9 +295,6 @@ const RuleIcon = memo(function RuleIcon(props: {
         onPointerLeave={() => hoverItem(undefined)}
         onFocus={() => hoverItem(id)}
         onBlur={() => hoverItem(undefined)}
-        onWheel={({ nativeEvent }) =>
-          useSketch.getState().element?.dispatchEvent(new WheelEvent(nativeEvent.type, nativeEvent))
-        }
       >
         <Icon name={props.icon} />
       </button>

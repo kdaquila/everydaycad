@@ -7,6 +7,7 @@ import { useServer } from "@/server/store";
 import { useBuilt } from "./built";
 import { isOutside, outsideOf } from "./outside";
 import { openSketch, useSketch } from "./state";
+import { useEditing } from "./tools/editing/editing";
 
 /*
  * What the engine says about the open sketch: what can still move, what clashes, and how long that
@@ -41,6 +42,11 @@ const { getState: get, setState: set } = useSolving;
 /** How many pulls to judge by. */
 const RECENT = 60;
 export const notePull = (time: number) => set({ pulls: [...get().pulls, time].slice(-RECENT) });
+
+/** Lights up nothing any more. */
+export function dim() {
+  if (get().holding.length) set({ holding: [] });
+}
 
 /** The part of a question that says which sketch it is about. */
 export const aboutSketch = (sketch: Sketch) => ({
@@ -80,10 +86,15 @@ useServer.subscribe((now, before) => {
   if (now.file !== before.file || (now.connection !== before.connection && !isAsking)) void look();
 });
 useSketch.subscribe((now, before) => {
+  if (now.tool !== before.tool) dim();
   if (now.open?.id === before.open?.id) return;
   useBuilt.setState({ looked: undefined });
   set(useSolving.getInitialState(), true);
   void look();
+});
+/** What was lit up is old news once something is selected, or nothing is. */
+useEditing.subscribe((now, before) => {
+  if (now.selected !== before.selected) dim();
 });
 useBuilt.subscribe((now, before) => {
   // An edge that it is tied to can be somewhere else now.

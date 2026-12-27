@@ -69,7 +69,11 @@ function coincident(sketch: Sketch, picks: Pick[]): Outcome {
       return { rules: [pair("midpoint", point.id, other.id)] };
     return { rules: [pair("coincident", point.id, other.id)] };
   }
-  if (a.kind === "line" && b.kind === "line") return { rules: [pair("coincident", a.id, b.id)] };
+  if (a.kind === "line" && b.kind === "line") {
+    if (a.isMiddle)
+      return { problem: "The middle of a line goes with a point. Press Esc to start over." };
+    return { rules: [pair("coincident", a.id, b.id)] };
+  }
   if (a.kind === "round" && b.kind === "round") {
     const centers = [centerOf(sketch, a.id), centerOf(sketch, b.id)];
     if (!centers[0] || !centers[1])
@@ -90,11 +94,12 @@ function isLevel(a: Position, b: Position) {
   return Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]);
 }
 
+const kindAt = (a: Position, b: Position) =>
+  isLevel(a, b) ? ("horizontal" as const) : ("vertical" as const);
+
 function level(sketch: Sketch, picks: Pick[]): Outcome {
   const { points } = solvedIn(sketch);
   const at = (id: string): Position => points.get(id) ?? [0, 0];
-  const kindAt = (a: Position, b: Position) =>
-    isLevel(a, b) ? ("horizontal" as const) : ("vertical" as const);
   const lines = picks.filter(({ kind }) => kind === "line");
   if (lines.length) {
     return {
