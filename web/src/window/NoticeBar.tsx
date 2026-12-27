@@ -20,7 +20,12 @@ function textOfNews({ by, note, changes, earlier, warning }: OutsideNews) {
     earlier === 0
       ? ""
       : `${earlier === 1 ? "The change" : `The ${earlier} changes`} before that ${earlier === 1 ? "is" : "are"} in the history.`;
-  return [`${who}${note ? `: “${note}”` : "."}`, sumUp(changes), warning, before]
+  return [
+    `${who}${note ? `: “${note.replace(/\.$/, "")}”.` : "."}`,
+    sumUp(changes),
+    warning,
+    before,
+  ]
     .filter(Boolean)
     .join(" ");
 }

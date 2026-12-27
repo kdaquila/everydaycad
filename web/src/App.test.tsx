@@ -291,7 +291,7 @@ test("typing is kept when another program changes the file, and undo brings back
   const before = openFile()!;
   const file = { ...before, variables: [{ name: "wall", value: 4 }] };
   act(() => useServer.setState({ file, notice: newsOf(before, file) }));
-  expect(news()).toContain("Claude changed this file: “Thicker.” Wall is 4 now.");
+  expect(news()).toContain("Claude changed this file: “Thicker”. Wall is 4 now.");
   expect(value).toHaveProperty("value", "5");
   await user.keyboard("{Enter}");
   expect(variables()).toEqual(["wall = 5"]);

@@ -50,6 +50,8 @@ class Author(BaseModel, frozen=True):
     @override
     def __str__(self) -> str:
         words = {"you": "you", "script": "a script", "other": "another program"}
+        if self.kind == "script" and self.name.lower() in words.values():
+            return f'a script called "{self.name}"'
         return self.name or words[self.kind]
 
 

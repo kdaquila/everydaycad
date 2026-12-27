@@ -48,6 +48,7 @@ beforeEach(() => {
   store = createServerStore("ws://test");
   disconnect = store.getState().connect();
   socket().dispatchEvent(new Event("open"));
+  socket().hear({ kind: "files", folder: "home", names: [] });
   openFile("a.ecad.json");
 });
 afterEach(() => {

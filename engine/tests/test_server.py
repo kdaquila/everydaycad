@@ -416,9 +416,33 @@ def test_combines_with_what_an_agent_changed(tmp_path: Path):
         clash = clashed["clash"]
         assert clash["mine"] == ["Variable width changed from 99 to 80 mm."]
         assert clash["theirs"] == ["Variable width changed from 99 to 70 mm."]
-        file, base = clash["file"], clashed.get("file")
-        await ask(ws, kind="save", name=NAME, file=file, base=base)
-        assert width(browser.path) == 80
+        assert clash["by"] == [{"kind": "script", "name": "Claude"}]
+        # Meanwhile more changes, and "Use mine" only settles the clash.
+        as_agent(browser.path, "extra", 6)
+        save = {"kind": "save", "name": NAME, "file": clash["file"]}
+        save |= {"base": clashed["file"], "seen": clashed["revision"]}
+        settled = await ask(ws, **save, aside=True)
+        assert values(settled) == {**values(opened), "width": 80, "extra": 6}
+        assert settled["news"]["changes"] == ["Variable extra changed from 5 to 6."]
+
+    run(tmp_path, test)
+
+
+def test_takes_back_an_older_change_of_an_agent(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        await asyncio.to_thread(as_agent, browser.path, "extra", 5)
+        theirs = await news(ws)
+        file = with_width(theirs["file"], 99)
+        mine = await ask(ws, kind="save", name=NAME, file=file, base=theirs["file"])
+
+        # What the agent did, the other way round. The width stays.
+        undo = {"base": theirs["file"], "file": opened["file"], "note": "Undid it."}
+        save = {"kind": "save", "name": NAME, "aside": True, **undo}
+        undone = await ask(ws, **save, seen=mine["revision"])
+        assert values(undone) == {**values(opened), "width": 99}
+        assert "news" not in undone
+        assert "clash" not in undone
 
     run(tmp_path, test)
 

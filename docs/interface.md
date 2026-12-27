@@ -44,7 +44,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - Plain and short. Sentence case. Name what you see, not how it works.
 - Buttons and menu lines start with a verb or are the tool's name. End one with "…" if it asks for a file.
 - Reasons and problems are full sentences that say what to do: "Draw a sketch first."
-- News about the open file, such as another program changing it, goes in the bar under the menus (`NoticeBar`) and stays until it is closed.
+- News about the open file, such as an agent changing it, goes in the bar under the menus (`NoticeBar`) and stays until it is closed. Say who did it and what changed, with an Undo. `whoMade` in `state/who.ts` has the words for who.
 - After deleting, say how to get it back: "Deleted wall. Ctrl+Z brings it back."
 - Write shortcuts as Ctrl+Z.
 
