@@ -18,7 +18,7 @@ import { usePlane } from "@/plane/state";
 import { startPlacing } from "@/plane/mode";
 import { isPickingAgain, startPickAgain } from "@/model/pickAgain";
 import { changeNote as edited } from "@/state/edits";
-import { startingWindow, startVariable, useWindow } from "@/state/window";
+import { isShown, showPanel, startingWindow, startVariable, useWindow } from "@/state/window";
 import { lensOf } from "@/view/lens";
 import { axes, HOME, turn } from "@/view/orbit";
 import { useView } from "@/view/view";
@@ -129,8 +129,7 @@ function clickOn(element: HTMLElement) {
 const inView = () => within(screen.getByRole("region", { name: "Notes in the view" }));
 const card = () => inView().queryByRole("group", { name: /^Note/ });
 const onCard = (name: string) => within(card()!).getByRole("button", { name });
-const showList = () =>
-  act(() => useWindow.setState(({ open: panels }) => ({ open: { ...panels, notes: true } })));
+const showList = () => act(() => showPanel("notes"));
 
 beforeEach(() => {
   Element.prototype.scrollIntoView = () => {};
@@ -168,7 +167,7 @@ test("T puts a note right where a face was clicked, and Enter keeps it", async (
   expect(pin(/^Note 1: rounder here/)).not.toBeNull();
   act(() => build());
   expect(pin(/^Note 1/)).toBeNull();
-  expect(useWindow.getState().open.notes).toBe(true);
+  expect(isShown("notes")).toBe(true);
   expect(listed()).toHaveLength(1);
   act(() => void undo());
   expect(notesNow()).toBeUndefined();
@@ -233,7 +232,7 @@ test("a face that nothing tells apart from another is refused", async () => {
 
 test("the list says who wrote a note and what it is on, and what is done goes last", async () => {
   open([note("a"), note("b", { by: "Claude" })]);
-  act(() => useWindow.setState(({ open: panels }) => ({ open: { ...panels, notes: true } })));
+  act(() => showPanel("notes"));
   expect(listed()[1]?.textContent).toContain("Top of Plate, from Claude");
   await press("Done: About a");
   expect(notesNow()?.[0]).toEqual(note("a", { done: true }));
@@ -245,7 +244,7 @@ test("the list says who wrote a note and what it is on, and what is done goes la
 
 test("changing the words leaves the rest of the note alone", async () => {
   open([note("a", { by: "Claude" })]);
-  act(() => useWindow.setState(({ open: panels }) => ({ open: { ...panels, notes: true } })));
+  act(() => showPanel("notes"));
   fireEvent.doubleClick(pin(/About a/)!);
   // Not `user.type`, as that clicks behind the words first.
   await user.keyboard(" again{Enter}");
@@ -254,7 +253,7 @@ test("changing the words leaves the rest of the note alone", async () => {
 
 test("a deleted note can be brought back", async () => {
   open([note("a")]);
-  act(() => useWindow.setState(({ open: panels }) => ({ open: { ...panels, notes: true } })));
+  act(() => showPanel("notes"));
   fireEvent.click(screen.getByRole("button", { name: "Delete: About a" }));
   expect(notesNow()).toBeUndefined();
   expect(said()).toBe("Deleted the note. Ctrl+Z brings it back.");
@@ -264,8 +263,8 @@ test("a deleted note can be brought back", async () => {
 
 test("a note that lost its spot says so, has no pin, and can be pinned again", async () => {
   open([note("a"), note("b")], ["b"]);
-  act(() => useWindow.setState(({ open: panels }) => ({ open: { ...panels, notes: true } })));
-  expect(screen.getByRole("button", { name: "Notes (2, 1 lost)" })).toBeDefined();
+  act(() => showPanel("notes"));
+  expect(screen.getByRole("tab", { name: "Notes (2, 1 lost)" })).toBeDefined();
   expect(screen.getAllByText(/The face it was on is gone/)).toHaveLength(1);
   expect(pin(/About b/)).toBeNull();
   await press("Pin again: About b");
@@ -751,4 +750,19 @@ test("Esc after Move goes back to the open note, also with the mouse on the part
   await user.keyboard("{Escape}");
   expect(card()).not.toBeNull();
   expect(useSelection.getState().selected).toEqual([]);
+});
+
+test("a click on a pin leaves the panels alone, as the note opens right there", () => {
+  open([note("a")]);
+  act(() => showPanel("history"));
+  clickOn(pin(/About a/)!);
+  expect(card()).not.toBeNull();
+  expect(isShown("history")).toBe(true);
+  act(() => showPanel("notes"));
+  expect(listed()[0]?.querySelector("[aria-current=true]")).not.toBeNull();
+});
+
+test("the tab says that a note is lost, also while another one is in front", () => {
+  open([note("a"), note("b")], ["b"]);
+  expect(screen.getByRole("tab", { name: "Notes (2, 1 lost)" }).ariaSelected).toBe("false");
 });

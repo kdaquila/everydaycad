@@ -8,7 +8,7 @@ import type { Problem } from "@/server/messages";
 import { type Notice, type OpenClash, type OutsideNews, useServer } from "@/server/store";
 import { shortName, takeMine } from "@/state/file";
 import { capital, sumUp, whoMade } from "@/state/who";
-import { showHistory, useWindow } from "@/state/window";
+import { showPanel, useWindow } from "@/state/window";
 
 const list = (problems: Problem[]) =>
   problems.map(({ where, message }) => (where ? `${where}: ${message}` : message)).join(" ");
@@ -69,7 +69,7 @@ function actionsOf(notice: Notice): Action[] {
       return [
         { name: "Undo", run: () => takeBackNews(notice) },
         ...seeBoth(notice.combined),
-        { name: "History", run: showHistory },
+        { name: "History", run: () => showPanel("history") },
       ];
     case "kept-copy": {
       const { original } = notice;

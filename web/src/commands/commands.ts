@@ -65,12 +65,10 @@ import {
 import { afterAdding, isAdding } from "@/sketch/adding";
 import { startDimension } from "@/sketch/dimensions/start";
 import {
-  isHistoryShown,
-  isMaterialShown,
+  hidePanel,
+  isShown,
   say,
-  setPanel,
-  showHistory,
-  showMaterial,
+  showPanel,
   startRename,
   startVariable,
   useWindow,
@@ -588,8 +586,8 @@ const list = [
     icon: "materials",
     help: "Says what a part is made of, and gives it a color.",
     startsGroup: true,
-    isOn: isMaterialShown,
-    run: () => (isMaterialShown() ? setPanel("material", false) : showMaterial()),
+    isOn: () => isShown("material"),
+    run: () => (isShown("material") ? hidePanel("material") : showPanel("material")),
   },
   {
     id: "newVariable",
@@ -858,8 +856,8 @@ const list = [
     icon: "history",
     help: "Lists every version of the file, who made it and what changed. You can go back to any of them.",
     startsGroup: true,
-    isOn: isHistoryShown,
-    run: () => (isHistoryShown() ? setPanel("history", false) : showHistory()),
+    isOn: () => isShown("history"),
+    run: () => (isShown("history") ? hidePanel("history") : showPanel("history")),
   },
   {
     id: "modelLayout",

@@ -6,18 +6,18 @@ import { keepDragged, useLayouts } from "@/state/layouts";
 import {
   type Arrangement,
   noteSqueezed,
-  PANEL_SIZES,
-  PANELS,
-  type PanelName,
+  type Place,
+  PLACE_SIZES,
+  PLACES,
   useWindow,
 } from "@/state/window";
 
 import { fitPanels, FOLDED } from "./fitPanels";
 
-/** The least that is left for the view, or for the list of parts. */
+/** The least that is left for the view, or for the panel at the top of the column. */
 export const VIEW_WIDTH = 200;
 export const LEAST_HEIGHT = 120;
-export const idOf = (name: PanelName) => `${name}-panel`;
+export const idOf = (place: Place) => `${place}-panel`;
 
 /**
  * Panels next to each other or on top of each other, with one panel among them that takes the room
@@ -47,13 +47,13 @@ export function PanelGroup({ orientation = "horizontal", ...props }: GroupProps)
   const reason = useCallback(() => {
     const { ids } = measure();
     const { open: isOpen, opened } = useWindow.getState();
-    const mine = PANELS.filter((name) => ids.includes(idOf(name)));
+    const mine = PLACES.filter((place) => ids.includes(idOf(place)));
     const box = element.current?.getBoundingClientRect();
     return [
       useLayouts.getState().timesPicked,
       orientation === "horizontal" ? box?.width : box?.height,
-      ...mine.map((name) => isOpen[name]),
-      mine.find((name) => name === opened),
+      ...mine.map((place) => isOpen[place]),
+      mine.find((place) => place === opened),
     ].join();
   }, [measure, orientation]);
 
@@ -69,22 +69,22 @@ export function PanelGroup({ orientation = "horizontal", ...props }: GroupProps)
     arrangedFor.current = why;
 
     const { open: isOpen, sizes, opened } = useWindow.getState();
-    const mine = PANELS.filter((name) => ids.includes(idOf(name)));
+    const mine = PLACES.filter((place) => ids.includes(idOf(place)));
     const fitted = fitPanels(
-      mine.map((name) => ({
-        isOpen: isOpen[name],
-        size: sizes[name] ?? PANEL_SIZES[name].usual,
-        least: PANEL_SIZES[name].least,
-        isFavorite: name === opened,
+      mine.map((place) => ({
+        isOpen: isOpen[place],
+        size: sizes[place] ?? PLACE_SIZES[place].usual,
+        least: PLACE_SIZES[place].least,
+        isFavorite: place === opened,
       })),
       room,
       orientation === "horizontal"
         ? { least: VIEW_WIDTH, comfortable: 360 }
         : { least: LEAST_HEIGHT, comfortable: 180 },
     );
-    mine.forEach((name, index) => noteSqueezed(name, isOpen[name] && fitted[index]! <= FOLDED));
+    mine.forEach((place, index) => noteSqueezed(place, isOpen[place] && fitted[index]! <= FOLDED));
     const layout = Object.fromEntries(
-      mine.map((name, index) => [idOf(name), (fitted[index]! / room) * 100]),
+      mine.map((place, index) => [idOf(place), (fitted[index]! / room) * 100]),
     );
     const used = Object.values(layout).reduce((sum, share) => sum + share, 0);
     const other = ids.find((id) => !(id in layout))!;
@@ -114,15 +114,15 @@ export function PanelGroup({ orientation = "horizontal", ...props }: GroupProps)
         const sizes: Arrangement["sizes"] = {};
         // The panels themselves can still have the sizes from before the last key press.
         const { room } = measure();
-        for (const name of PANELS) {
-          const share = layout[idOf(name)];
-          const before = shares.current[idOf(name)];
+        for (const place of PLACES) {
+          const share = layout[idOf(place)];
+          const before = shares.current[idOf(place)];
           // One that didn't move may be smaller than it was asked to be, for lack of room.
           if (share === undefined || (before && Math.abs(share - before) < 0.01)) continue;
           const size = Math.round((share / 100) * room);
-          nowOpen[name] = size > FOLDED + 1; // It is rounded, so a folded panel can be one off.
-          if (nowOpen[name]) sizes[name] = size;
-          noteSqueezed(name, false);
+          nowOpen[place] = size > FOLDED + 1; // It is rounded, so a folded panel can be one off.
+          if (nowOpen[place]) sizes[place] = size;
+          noteSqueezed(place, false);
         }
         shares.current = layout;
         keepDragged({ open: nowOpen, sizes });

@@ -28,11 +28,15 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 
 ## Panels and layouts
 
-- A panel at the edge of the window is a `SidePanel` in a `PanelGroup` (both in `window/`). To add one, put its name and sizes in `state/window.ts`. Layouts then hold it too. In a layout that was saved before it existed, it is the way it is in Model.
-- `useWindow` has which panels someone wants `open`, and the `sizes` that they dragged them to, in pixels. `PanelGroup` arranges the panels by that, again whenever the window changes size. If there isn't enough room, `fitPanels.ts` makes them smaller, and then folds some. That never changes `open` or `sizes`, so they come back when there is room.
+- The window has four places for panels: `left`, `right`, `under` (below `right`, in the same column) and `bottom`. A side is a `SidePanel` with one panel, and its name is the menu for another one. The bottom is `BottomPanel`, with a tab for each of its panels. All of them go in a `PanelGroup`.
+- `useWindow` says which panel is where: `shows` for the sides, `tabs` for the bottom, and `front` for the tab in front. Every panel is in exactly one place, and `choosePanel` swaps two of them. Sizes and folding belong to the place, not to the panel.
+- To show a panel, call `showPanel(name)`. It finds the panel, unfolds its place and brings its tab to the front. `isShown(name)` says whether it can be seen. Never count on a panel being in a certain place.
+- To add a panel, put its name in `PANELS` and in `tabs` in `state/window.ts`, and its title, icon and content in `window/panels.tsx`. In a layout that was saved before it existed, it is the last tab.
+- What is in a panel is drawn once, in an element that moves along with it, so half-typed text survives a swap. That element is a container: use `@md:` and `@max-lg:` for how wide the panel is. Every panel has to be usable from 150 px wide to the full width of the window.
+- `useWindow` also has which places someone wants `open`, and the `sizes` that they dragged them to, in pixels. `PanelGroup` arranges the panels by that, again whenever the window changes size. If there isn't enough room, `fitPanels.ts` makes them smaller, and then folds some. That never changes `open` or `sizes`, so they come back when there is room.
 - `state/layouts.ts` saves, picks and changes layouts. "Model" isn't saved anywhere, so it can't change. The menu is `LayoutMenu.tsx`.
-- The browser keeps the layouts, and how the panels were left, in `localStorage`. Nothing of it goes in a file or to the server. Whatever is kept there may be damaged or from another version, so only what makes sense is used.
-- Panels can't be moved to another side yet, and the panel of a tool always opens in the same place.
+- The browser keeps the layouts, and how the panels were left, in `localStorage`. Nothing of it goes in a file or to the server. Whatever is kept there may be damaged or from another version, so only what makes sense is used. What was kept before panels could change places is carried over by `fromBefore`.
+- The panel of a tool always opens in the same place.
 
 ## Parts and picking
 
@@ -149,7 +153,7 @@ Notes that are pinned to a spot are in `web/src/notes/`. `mode.ts` writes, moves
 - T pins to the thing that is selected, right where it was clicked. After a rebuild that place may be somewhere else, so then it asks for a click.
 - A pin stands a little beside its spot, with a thin line to a dot on it (`standAside.ts`). The line and the dot never take the mouse, so what is under the spot can be hovered and clicked like anywhere else. It goes away from the part, stays in the view, and stays clear of other pins. If another side becomes the better one while the view turns, it glides there. Pins of notes on the same spot stand around it.
 - What a note is on isn't selected with the note, and selecting anything on a part closes the open note. Only the panel, where another spot can be picked, lights it up.
-- A click on a pin, or on its row in the list, opens the note beside the pin (`NoteCard.tsx`), with buttons to change, move, finish or delete it. If the spot is outside the view, only the row lights up. A click elsewhere or Esc closes it. Turning and zooming the view doesn't.
+- A click on a pin, or on its row in the list, opens the note beside the pin (`NoteCard.tsx`), with buttons to change, move, finish or delete it. If the spot is outside the view, only the row lights up. The panels stay as they are, as all of the note is there. A click elsewhere or Esc closes it. Turning and zooming the view doesn't.
 - The words are typed right there (`isAtPin` in the draft), after a click on them, the change button or a double-click on the pin. Enter, Esc or going on with something else keeps them, and ✗ doesn't. Ctrl+S saves them and leaves the field open. Without any words it stays open, and also if something else changed them meanwhile, until someone chooses with ✓, Enter, Esc or ✗. If the pin goes away while typing, the panel goes on with what was typed.
 - One panel does everything else: a new note, another spot, or both the words and the spot. "Move" and the list open it. The words can also be changed there when the spot is gone. If something else changes the note meanwhile, the panel takes that over. If both changed the words, it shows the other ones too.
 - Nothing is in the file until OK or going on with something else. That is one step to undo, and only what is different is changed.

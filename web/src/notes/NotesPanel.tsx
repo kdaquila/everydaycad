@@ -9,7 +9,7 @@ import { EmptyState } from "@/pieces/EmptyState";
 import { Icon, type IconName } from "@/pieces/Icon";
 import { Tip } from "@/pieces/Tip";
 import { changeNote, useCurrentDocument } from "@/state/file";
-import { SidePanel } from "@/window/SidePanel";
+import { isShown, useWindow } from "@/state/window";
 
 import { editNote, removeNote, selectNote } from "./mode";
 import { type Numbered, useNumbered } from "./open";
@@ -42,9 +42,10 @@ function Row({ note, number, problem }: Numbered & { problem?: string }) {
   const isSelected = useNotes((state) => state.selected === note.id);
   const { id, text, done, by, spot } = note;
   const row = useRef<HTMLLIElement>(null);
+  const isSeen = useWindow((state) => isShown("notes", state));
   useEffect(() => {
-    if (isSelected) row.current?.scrollIntoView({ block: "nearest" });
-  }, [isSelected]);
+    if (isSelected && isSeen) row.current?.scrollIntoView({ block: "nearest" });
+  }, [isSelected, isSeen]);
   const where = describe({ kind: spot.kind, part: spot.part, name: spot.on }, document);
   return (
     <li
@@ -102,31 +103,29 @@ function Row({ note, number, problem }: Numbered & { problem?: string }) {
   );
 }
 
-/** Such as "Notes (3, 1 lost)", to see from the folded panel that there is something to do. */
-function titleOf(open: number, lost: number) {
+/** Such as "Notes (3, 1 lost)", to see without opening it that there is something to do. */
+export function useNotesTitle() {
+  const open = useNumbered().filter(({ number }) => number).length;
+  const lost = useLost(useCurrentDocument()).size;
   if (!open) return "Notes";
   return `Notes (${open}${lost ? `, ${lost} lost` : ""})`;
 }
 
 /** Every note in the open document, with the ones that are done at the end. */
 export function NotesPanel() {
-  const document = useCurrentDocument();
   const notes = useNumbered();
-  const lost = useLost(document);
-  const open = notes.filter(({ number }) => number).length;
+  const lost = useLost(useCurrentDocument());
+  if (!notes.length)
+    return (
+      <EmptyState title="No notes yet">
+        Click a spot on a part and press T to say something about it.
+      </EmptyState>
+    );
   return (
-    <SidePanel name="notes" title={titleOf(open, lost.size)}>
-      {notes.length ? (
-        <ul className="px-1.5 pb-3">
-          {notes.map(({ note, number }) => (
-            <Row key={note.id} note={note} number={number} problem={lost.get(note.id)} />
-          ))}
-        </ul>
-      ) : (
-        <EmptyState title="No notes yet">
-          Click a spot on a part and press T to say something about it.
-        </EmptyState>
-      )}
-    </SidePanel>
+    <ul className="px-1.5 pb-3">
+      {notes.map(({ note, number }) => (
+        <Row key={note.id} note={note} number={number} problem={lost.get(note.id)} />
+      ))}
+    </ul>
   );
 }

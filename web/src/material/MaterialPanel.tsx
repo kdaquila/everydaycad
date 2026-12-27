@@ -9,11 +9,10 @@ import { EmptyState } from "@/pieces/EmptyState";
 import { LabelledRow } from "@/pieces/fields";
 import { Icon } from "@/pieces/Icon";
 import { setColor, setMaterial, useCurrentDocument } from "@/state/file";
-import { useWindow } from "@/state/window";
+import { isShown, useWindow } from "@/state/window";
 import { lookOf, MATERIALS } from "@/view/looks";
 import { ballsOf } from "@/view/swatches";
 import { useView } from "@/view/view";
-import { SidePanel } from "@/window/SidePanel";
 
 import { stopTrying, tryColor, useTrying } from "./trying";
 
@@ -41,7 +40,10 @@ function Swatches({ parts, place }: { parts: Part[]; place: number }) {
   );
   const balls = useMemo(() => ballsOf(looks), [looks]);
   return (
-    <fieldset aria-label="Materials" className="grid grid-cols-3 gap-1">
+    <fieldset
+      aria-label="Materials"
+      className="grid grid-cols-3 gap-1 @md:grid-cols-[repeat(auto-fill,minmax(5rem,1fr))]"
+    >
       {choices.map((material, index) => {
         const ball = balls[index];
         return (
@@ -130,7 +132,7 @@ function ColorField({ parts, place }: { parts: Part[]; place: number }) {
 }
 
 function Choices({ parts, document }: { parts: Part[]; document: EcadDocument }) {
-  const isShown = useView((view) => view.shading === "materials");
+  const isPreview = useView((view) => view.shading === "materials");
   const place = document.parts.findIndex(({ id }) => id === parts[0]?.id);
   const preview = commandOf("materials");
   return (
@@ -142,7 +144,7 @@ function Choices({ parts, document }: { parts: Part[]; document: EcadDocument })
       <ColorField parts={parts} place={place} />
       <Button
         variant="link"
-        className={cn("justify-start px-0", isShown && "hidden")}
+        className={cn("justify-start px-0", isPreview && "hidden")}
         onClick={() => runCommand(preview)}
       >
         <Icon name={preview.icon} />
@@ -156,18 +158,13 @@ function Choices({ parts, document }: { parts: Part[]; document: EcadDocument })
 export function MaterialPanel() {
   const document = useCurrentDocument();
   const selected = useSelection((state) => state.selected);
-  const isOpen = useWindow(({ open }) => open.model && open.material);
+  const isSeen = useWindow((state) => isShown("material", state));
   const parts = chosenParts(document, selected);
+  // The swatches take a moment to draw, so only when someone looks.
+  if (isSeen && document && parts.length) return <Choices parts={parts} document={document} />;
   return (
-    <SidePanel name="material" title="Material">
-      {/* The swatches take a moment to draw, so only when someone looks. */}
-      {isOpen && document && parts.length > 0 ? (
-        <Choices parts={parts} document={document} />
-      ) : (
-        <EmptyState title="No part selected">
-          Click a part to say what it is made of. Hold Shift to pick more than one.
-        </EmptyState>
-      )}
-    </SidePanel>
+    <EmptyState title="No part selected">
+      Click a part to say what it is made of. Hold Shift to pick more than one.
+    </EmptyState>
   );
 }
