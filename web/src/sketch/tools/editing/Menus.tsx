@@ -1,0 +1,289 @@
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import type { Sketch } from "@/format";
+import { Icon } from "@/pieces/Icon";
+import { MenuAction } from "@/pieces/MenuAction";
+import { solvedIn } from "@/sketch/built";
+import { type PointType, typeOf } from "@/sketch/handles";
+import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
+import { usePixel } from "@/sketch/usePixel";
+import { changeSketch } from "@/state/file";
+import { say } from "@/state/window";
+
+import { closeMenu, type MenuAt, selectItems, useEditing } from "./editing";
+import { forget, startFrom } from "./penPath";
+import {
+  bendOrStraighten,
+  dissolve,
+  hasType,
+  remove,
+  rulesLost,
+  setType,
+  split,
+  switchConstruction,
+  TYPES,
+  whyNotBend,
+  whyNotSplit,
+  whyNotType,
+} from "./reshape";
+
+/** The menus of points and lines, and the small list of point types. */
+
+const count = (many: number, one: string) => `${many} ${one}${many === 1 ? "" : "s"}`;
+
+/** What has to go along with something, in words. */
+function lostWords(before: Sketch, after: Sketch) {
+  const { constraints, dimensions } = rulesLost(before, after);
+  return [
+    dimensions.length && count(dimensions.length, "dimension"),
+    constraints.length && count(constraints.length, "constraint"),
+  ]
+    .filter(Boolean)
+    .join(" and ");
+}
+
+/** Everything that wouldn't be there any more, to light it up. */
+function goingIn(before: Sketch, after: Sketch) {
+  const left = new Set([...after.points, ...after.shapes].map(({ id }) => id));
+  const things = [...before.points, ...before.shapes].map(({ id }) => id);
+  const { constraints, dimensions } = rulesLost(before, after);
+  return [...things.filter((id) => !left.has(id)), ...constraints, ...dimensions];
+}
+
+function apply(next: Sketch | string, before: Sketch, what: string) {
+  if (typeof next === "string") {
+    say(next);
+    return;
+  }
+  const lost = lostWords(before, next);
+  changeSketch(before.id, () => next);
+  say(`Deleted ${what}${lost ? `, with ${lost}` : ""}. Ctrl+Z brings it back.`);
+}
+
+const NAMES = { line: "line", curve: "curve", arc: "arc", circle: "circle" };
+
+/** Deletes points and shapes, and says so. `kept` are points to leave even if nothing uses them. */
+export function deleteItems(ids: string[], closeGap: boolean, kept: string[] = []) {
+  const sketch = openSketch();
+  if (!sketch || !ids.length) return;
+  const isPoint = sketch.points.some(({ id }) => id === ids[0]);
+  const kind = sketch.shapes.find(({ id }) => id === ids[0])?.kind;
+  const what =
+    ids.length > 1 ? `${ids.length} things` : isPoint || !kind ? "the point" : `the ${NAMES[kind]}`;
+  const next =
+    closeGap && isPoint && ids.length === 1
+      ? dissolve(sketch, solvedIn(sketch).points, ids[0]!)
+      : remove(sketch, ids, kept);
+  apply(next, sketch, what);
+}
+
+export function changeType(id: string, type: PointType) {
+  const sketch = openSketch();
+  if (sketch) changeSketch(sketch.id, (now) => setType(now, solvedIn(now).points, id, type));
+}
+
+function TypeActions({ sketch, id }: { sketch: Sketch; id: string }) {
+  const now = typeOf(sketch, id);
+  return TYPES.map(({ type, name, help }) => (
+    <MenuAction
+      key={type}
+      icon={type}
+      name={name}
+      help={help}
+      isOn={type === now}
+      whyNot={whyNotType(sketch, id, type)}
+      onClick={() => changeType(id, type)}
+    />
+  ));
+}
+
+/** The type of the one point that is selected, beside it. */
+export function TypeList({ sketch, id }: { sketch: Sketch; id: string }) {
+  const at = solvedIn(sketch).points.get(id);
+  const pixel = usePixel(at ?? [0, 0]);
+  if (!at || !pixel || !hasType(sketch, id)) return null;
+  const type = typeOf(sketch, id);
+  return (
+    <div className="absolute" style={{ left: pixel.x + 16, top: pixel.y + 16 }}>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger
+          aria-label="Point type"
+          className="flex h-control items-center gap-1.5 rounded-control bg-float pr-1.5 pl-2 whitespace-nowrap shadow-float hover:bg-raised aria-expanded:bg-raised"
+        >
+          <Icon name={type} />
+          {TYPES.find((each) => each.type === type)?.name}
+          <Icon name="down" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <TypeActions sketch={sketch} id={id} />
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}
+
+/** Starts the pen at a point that is already there. */
+function drawFrom(id: string) {
+  forget();
+  selectItems([]);
+  useSketch.setState({ tool: "pen" });
+  startFrom(id);
+}
+
+const hide = () => useEditing.setState({ doomed: [] });
+
+/** A line in the menu that deletes. What would go lights up while the mouse is on it. */
+function DeleteAction({
+  sketch,
+  next,
+  name,
+  shortcut,
+  help,
+  onClick,
+}: {
+  sketch: Sketch;
+  next: Sketch | string;
+  name: string;
+  shortcut: string;
+  help: string;
+  onClick: () => void;
+}) {
+  const isPossible = typeof next !== "string";
+  const lost = isPossible ? lostWords(sketch, next) : "";
+  const show = () => useEditing.setState({ doomed: isPossible ? goingIn(sketch, next) : [] });
+  return (
+    <div
+      role="presentation"
+      onPointerEnter={show}
+      onPointerLeave={hide}
+      onFocus={show}
+      onBlur={hide}
+    >
+      <MenuAction
+        icon="delete"
+        name={name}
+        shortcut={shortcut}
+        help={lost ? `${help} Takes ${lost} with it.` : help}
+        whyNot={isPossible ? undefined : next}
+        onClick={onClick}
+      />
+    </div>
+  );
+}
+
+function PointMenu({ sketch, id }: { sketch: Sketch; id: string }) {
+  const places = solvedIn(sketch).points;
+  return (
+    <>
+      <MenuAction icon="rename" name="Draw from here" onClick={() => drawFrom(id)} />
+      <DropdownMenuSeparator />
+      <DeleteAction
+        sketch={sketch}
+        next={remove(sketch, [id])}
+        name="Delete, leave a gap"
+        shortcut="Del"
+        help="Takes the lines at this point with it."
+        onClick={() => deleteItems([id], false)}
+      />
+      <DeleteAction
+        sketch={sketch}
+        next={dissolve(sketch, places, id)}
+        name="Delete, close the gap"
+        shortcut="Shift+Del"
+        help="Joins the lines on both sides into one."
+        onClick={() => deleteItems([id], true)}
+      />
+      {hasType(sketch, id) && (
+        <>
+          <DropdownMenuSeparator />
+          <TypeActions sketch={sketch} id={id} />
+        </>
+      )}
+    </>
+  );
+}
+
+function ShapeMenu({ sketch, menu: { id, along } }: { sketch: Sketch; menu: MenuAt }) {
+  const shape = sketch.shapes.find((each) => each.id === id);
+  if (!shape) return null;
+  const change = (edit: (now: Sketch) => Sketch) => () => changeSketch(sketch.id, edit);
+  function addPoint() {
+    let added: string | undefined;
+    changeSketch(sketch.id, (now, file) => {
+      const halves = split(file, now, solvedIn(now).points, id, along);
+      added = halves?.point;
+      return halves?.sketch ?? now;
+    });
+    if (added) selectItems([added]);
+  }
+  return (
+    <>
+      {shape.kind !== "circle" && (
+        <MenuAction
+          icon="point"
+          name="Add a point"
+          whyNot={whyNotSplit(sketch, id)}
+          onClick={addPoint}
+        />
+      )}
+      {(shape.kind === "line" || shape.kind === "curve") && (
+        <MenuAction
+          icon={shape.kind === "line" ? "smooth" : "line"}
+          name={shape.kind === "line" ? "Make it a curve" : "Make it straight"}
+          whyNot={whyNotBend(sketch, id)}
+          onClick={() => {
+            change((now) => bendOrStraighten(now, solvedIn(now).points, id))();
+            selectItems([id]);
+          }}
+        />
+      )}
+      <MenuAction
+        icon="construction"
+        name="Construction line"
+        help="Only guides other shapes. It never becomes part of a solid."
+        isOn={shape.construction === true}
+        onClick={change((now) => switchConstruction(now, [id]))}
+      />
+      <DropdownMenuSeparator />
+      <DeleteAction
+        sketch={sketch}
+        next={remove(sketch, [id])}
+        name="Delete"
+        shortcut="Del"
+        help={`Takes out the ${NAMES[shape.kind]}.`}
+        onClick={() => deleteItems([id], false)}
+      />
+    </>
+  );
+}
+
+/** The menu of the point or line that was right-clicked, at the mouse. */
+export function ItemMenu() {
+  const menu = useEditing((state) => state.menu);
+  const sketch = useOpenSketch();
+  if (!menu || !sketch) return null;
+  const { x, y, id } = menu;
+  const anchor = { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) };
+  const isPoint = sketch.points.some((point) => point.id === id);
+  return (
+    <DropdownMenu
+      key={`${id} ${x} ${y}`}
+      defaultOpen
+      onOpenChange={(isOpen) => {
+        if (!isOpen) closeMenu();
+      }}
+    >
+      <DropdownMenuContent anchor={anchor}>
+        {isPoint ? (
+          <PointMenu sketch={sketch} id={id} />
+        ) : (
+          <ShapeMenu sketch={sketch} menu={menu} />
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

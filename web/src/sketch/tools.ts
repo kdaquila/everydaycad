@@ -41,6 +41,10 @@ export interface DrawingTool {
   release?: (spot: Spot) => void;
   /** The mouse moved with nothing held. */
   move?: (spot: Spot) => void;
+  /** A click that `press` left to the view, without turning it. */
+  click?: (spot: Spot) => void;
+  /** A double click, for a tool where that doesn't mean `stop`. */
+  doubleClick?: (spot: Spot) => void;
   /** A right click. Dragging with the right button slides the view. */
   menu?: (spot: Spot) => void;
   /**
@@ -48,6 +52,8 @@ export interface DrawingTool {
    * anything to stop.
    */
   stop?: () => boolean;
+  /** Esc, with nothing left to stop. Say whether that did something, or else it goes one step back. */
+  escape?: () => boolean;
   /** Delete, or Shift+Delete to also close the gap. Without this, those don't do anything. */
   remove?: (closeGap: boolean) => void;
   /** Another tool was picked, or the sketch was left. This comes after `stop`. Forget everything. */

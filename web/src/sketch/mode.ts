@@ -271,7 +271,7 @@ export function onEscape() {
   const { isPicking, open, tool } = get();
   if (isPicking) {
     stopPicking();
-  } else if (open && !stopTool()) {
+  } else if (open && !stopTool() && !toolCalled(tool)?.escape?.()) {
     if (tool) {
       toolCalled(tool)?.leave?.();
       set({ tool: undefined });
