@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
+from everydaycad.body import Body
 from everydaycad.format_types import (
     Constraint,
     Dimension,
@@ -19,6 +20,8 @@ from everydaycad.motion import look_at
 from everydaycad.outside import Outside
 from everydaycad.relations import Place, Segment, SketchError
 
+LEVEL = {"horizontal", "vertical"}
+TRIALS = 12  # how many ties to try one by one
 ALIGNED = 1e-6  # mm, how far off level the ends of a dimension may be
 
 
@@ -88,20 +91,48 @@ def let_turn(
         return None
     mine = _Mine(sketch, items, motion.start)
     fix = mine.untie_level()
-    for _ in range(len(sketch.constraints) + len(sketch.dimensions)):
+
+    def look(gone: Sequence[str]) -> Body | None:
+        """The piece with this changed, and without these too."""
+        trial = Fix([*fix.remove, *gone], fix.add, fix.change)
         try:
-            body = look_at(fix.on(sketch), variables, outside).body(items)
+            return look_at(trial.on(sketch), variables, outside).body(items)
         except SketchError:
             return None
+
+    gone: list[str] = []
+    for _ in range(len(sketch.constraints) + len(sketch.dimensions)):
+        body = look(gone)
+        if body is None:
+            return None
         if body.can_turn:
-            return fix
+            break
         held = set(body.held_by())
-        rules = (*sketch.constraints, *sketch.dimensions)
+        # What is level goes first, then ties, then sizes. What only holds something
+        # else, such as a guide line that this is tied to, stays if it can.
+        rules = sorted(
+            (*sketch.constraints, *sketch.dimensions),
+            key=lambda it: (
+                not mine.has_any(it),
+                it.kind not in LEVEL,
+                isinstance(it, Dimension),
+            ),
+        )
         across = [it.id for it in rules if it.id in held and not mine.has_all(it)]
         if not across:
             return None
-        fix.remove.append(across[-1])
-    return None
+        # One that does it by itself is better than several.
+        trials = ((id, look([*gone, id])) for id in across[:TRIALS])
+        gone.append(next((id for id, it in trials if it and it.can_turn), across[0]))
+    else:
+        return None
+    # An earlier one may not have been in the way after all.
+    for id in gone[:-1]:
+        fewer = [it for it in gone if it != id]
+        if (body := look(fewer)) and body.can_turn:
+            gone = fewer
+    fix.remove += gone
+    return fix
 
 
 class _Mine:
@@ -130,6 +161,9 @@ class _Mine:
     def has_all(self, rule: Constraint | Dimension) -> bool:
         about = [rule.about] if isinstance(rule, SymmetryConstraint) else []
         return self._all.issuperset([*rule.items, *about])
+
+    def has_any(self, rule: Constraint | Dimension) -> bool:
+        return not self._all.isdisjoint(rule.items)
 
     def _line_of(self, items: Sequence[str]) -> str | None:
         """The line that these are, or are the ends of."""
@@ -172,7 +206,7 @@ class _Mine:
             if found := self._beside(rule.items, level, rule.kind):
                 add("coincident", *found)
         for size in self._sketch.dimensions:
-            if size.kind in {"horizontal", "vertical"} and self.has_all(size):
+            if size.kind in LEVEL and self.has_all(size):
                 self._turn_along(size, level, fix)
         return fix
 

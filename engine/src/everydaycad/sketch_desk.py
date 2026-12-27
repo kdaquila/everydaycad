@@ -22,14 +22,7 @@ if TYPE_CHECKING:
     from everydaycad.motion import Drag, Motion
 
 type Question = (
-    mt.Look
-    | mt.Grab
-    | mt.Pull
-    | mt.Shift
-    | mt.HoldTurn
-    | mt.Turn
-    | mt.Rattle
-    | mt.Sway
+    mt.Look | mt.Grab | mt.Pull | mt.Shift | mt.HoldTurn | mt.Turn | mt.Rattle | mt.Sway
 )
 type Reply = (
     mt.Looked
@@ -171,7 +164,8 @@ def _shift(message: mt.Shift) -> mt.Shifted:
     except FormulaError as error:
         raise SketchError(str(error)) from error
     body = motion.body(message.items)
-    by = (x, y) if message.by else None
+    # Not moving it is no reason to hold its middle in place while it turns.
+    by = (x, y) if message.by and (x or y or not degrees) else None
     angle = math.radians(degrees)
     shifted = mt.Shifted(kind="shifted", reply_to=message.id, held_by=[])
     if body.go(angle, by):

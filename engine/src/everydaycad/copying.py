@@ -49,9 +49,7 @@ def add_copy(
         copy = point.model_copy(update={"id": follow(point.id), "at": at})
         sketch.points.append(copy)
     for shape in shapes:
-        ends = {
-            end: ids[getattr(shape, end)] for end in ENDS if hasattr(shape, end)
-        }
+        ends = {end: ids[getattr(shape, end)] for end in ENDS if hasattr(shape, end)}
         update = {"id": follow(shape.id), "name": None, **ends}
         sketch.shapes.append(shape.model_copy(update=update))
     for rule in list(sketch.constraints):

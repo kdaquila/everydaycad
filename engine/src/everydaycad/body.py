@@ -14,7 +14,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from everydaycad.equations import Numbers, Places, make, one_thread
-from everydaycad.paths import TINY, spot
+from everydaycad.paths import JUMP, LEAP, TINY, spot
 from everydaycad.relations import Place, Spot, is_fixed
 from everydaycad.solver import MET
 
@@ -24,6 +24,10 @@ if TYPE_CHECKING:
 STEP = math.radians(10)  # how far it turns before everything else follows
 SMALLEST_STEP = 1 / 64  # of a step, before it counts as stuck
 HOLDS = 1e-5  # how much of a hold is a constraint's, next to the strongest one
+TRIAL = math.radians(1)  # how far it has to turn to count as something that can
+# How weak a way to move may be, next to the strongest. Rules that partly repeat each
+# other leave ways that hardly change anything, and those would lead far away.
+WEAKEST = (1e-3, 1e-9)
 SPARE = 1e-7  # how far off a first small movement may be, next to its size
 
 
@@ -69,7 +73,6 @@ class Body:
         mine = np.zeros(count, dtype=np.bool_)
         mine[self._xs] = mine[self._xs + 1] = mine[list(radii)] = True
         self._can = self._equations.unknown < self._equations.count
-        self._others = np.flatnonzero(self._can & ~mine)
         start = motion.coordinates
         self._from = np.stack([start[self._xs], start[self._xs + 1]])
         self.is_round = len(self._xs) == 1
@@ -79,6 +82,7 @@ class Body:
         """What it turns about, if nothing is in the way of that."""
         self._trail = [_Pose(0, (0, 0), start)]
         self._first_slopes = self._both(start)[1]
+        self._mine = mine
         self._rings = self._find_rings(mine)
 
     def _middle(self, radii: Sequence[int]) -> Spot:
@@ -169,8 +173,19 @@ class Body:
     @property
     @one_thread
     def can_turn(self) -> bool:
-        change = self._start_of(1, (0, 0))
-        return any(self._fits(change, way) for way in self._ways(is_pinned=False))
+        """Whether it can turn a little, at least one way round."""
+        # A first small movement isn't enough to tell. A level dimension of something
+        # level doesn't change with that, and still stops it.
+        before = self._trail
+        try:
+            for angle in (TRIAL, -TRIAL):
+                self._trail = before[:1]
+                self._go(angle, None)
+                if self._trail[-1].angle == angle:
+                    return True
+        finally:
+            self._trail = before
+        return False
 
     @property
     @one_thread
@@ -198,7 +213,13 @@ class Body:
         size = max(float(np.abs(change).max(initial=0)), TINY)
         most = float(np.abs(off).max(initial=0))
         if most < SPARE * size:
-            return []
+            # It could begin to move, so look at what is in the way further on.
+            at = self._put_at(angle, shift or (0, 0))
+            at, _ = self._settle(at, way, WEAKEST[0])
+            off = self._both(at)[0]
+            most = float(np.abs(off).max(initial=0))
+            if most < MET:
+                return []
         rules = self._motion.rules
         pulling = np.flatnonzero(np.abs(off) > HOLDS * most).tolist()
         ids = {rules[self._source[row]][0] for row in pulling}
@@ -287,33 +308,48 @@ class Body:
             if step < SMALLEST_STEP / pieces:
                 return
 
-    def _reach(
-        self, now: _Pose, way: _Way, angle: float, shift: Spot
-    ) -> _Pose | None:
+    def _reach(self, now: _Pose, way: _Way, angle: float, shift: Spot) -> _Pose | None:
         """One step on, with every rule met. None if that can't be done."""
+        for weakest in WEAKEST:
+            start = self._put_at(angle, shift, now.at)
+            at, slid = self._settle(start, way, weakest)
+            if np.abs(self._both(at)[0]).max(initial=0) > MET:
+                continue
+            if not self._motion.spans.are_fine(at, self._motion.coordinates, now.at):
+                continue
+            went = np.abs(at - now.at)
+            jump = max(LEAP * went[self._mine].max(), JUMP * self._motion.size)
+            if went.max() <= jump:
+                return _Pose(angle, (shift[0] + slid[0], shift[1] + slid[1]), at)
+        return None
+
+    def _put_at(
+        self, angle: float, shift: Spot, others: Numbers | None = None
+    ) -> Numbers:
+        """Every coordinate with only the piece moved."""
         cos, sin = math.cos(angle), math.sin(angle)
         x, y = self._from - np.array(self.center)[:, None]
-        at = now.at.copy()
+        at = (self._motion.coordinates if others is None else others).copy()
         at[self._xs] = self.center[0] + shift[0] + cos * x - sin * y
         at[self._xs + 1] = self.center[1] + shift[1] + sin * x + cos * y
-        slid = np.array(shift)
+        return at
+
+    def _settle(self, at: Numbers, way: _Way, weakest: float) -> tuple[Numbers, Spot]:
+        """Let everything else follow as well as it can. Also says how far the piece
+        had to slide for that."""
+        at, slid = at.copy(), np.zeros(2)
         for _ in range(12):
             errors, slopes = self._both(at)
             if np.abs(errors).max(initial=0) < MET / 10:
                 break
             columns = self._columns(slopes, way)
             if not columns.shape[1]:
-                return None
-            fix = np.linalg.lstsq(columns, -errors, rcond=1e-9)[0]
+                break
+            fix = np.linalg.lstsq(columns, -errors, rcond=weakest)[0]
             if not way.is_pinned:
                 for axis in (0, 1):
                     at[self._xs + axis] += fix[axis]
                     slid[axis] += fix[axis]
                 fix = fix[2:]
             at[way.others] += fix
-        if np.abs(self._both(at)[0]).max(initial=0) > MET:
-            return None
-        if not self._motion.spans.are_fine(at, self._motion.coordinates, now.at):
-            return None
-        return _Pose(angle, spot(slid), at)
-
+        return at, spot(slid)

@@ -44,6 +44,7 @@ export async function askToTurn(sketch: Sketch, items: string[]) {
 
 export function forgetTurn() {
   asked++;
+  landTurn();
   stopTurning();
   stopOffering();
   if (get().held) set({ held: undefined });
@@ -147,10 +148,21 @@ export function turnTo(angle: number) {
   });
 }
 
+/** What was let go of, while the last answer about it is on its way. */
+let landing: Held | undefined;
+
 /** Saves it as it is turned now, once the engine has caught up. */
 export async function letGoOfTurn() {
   const held = get().turning?.held;
+  landing = held;
   await work;
+  if (landing === held) landTurn();
+}
+
+/** Saves what was let go of right away, as it is shown. */
+export function landTurn() {
+  const held = landing;
+  landing = undefined;
   if (!held || get().turning?.held !== held) return;
   const { moving, moves } = useEditing.getState();
   stopTurning();
@@ -162,6 +174,7 @@ export async function letGoOfTurn() {
 export function stopTurning() {
   if (!get().turning) return false;
   wanted = undefined;
+  landing = undefined;
   set({ turning: undefined });
   useEditing.setState({ moving: undefined, moves: [] });
   return true;
@@ -199,12 +212,25 @@ export function stopOffering() {
 }
 
 /** Why it can't turn, what helps, and what that costs. */
-export function offerWords({ sketch, answer: { held_by: by, fix } }: Held) {
+export function offerWords({ sketch, items, answer: { held_by: by, fix } }: Held) {
   const why = heldWords(sketch, by);
   if (!fix) return { why, help: "" };
-  const level = new Set(["horizontal", "vertical"]);
+  const mine = withPoints(sketch, items);
+  const isLine = (ends: string[]) =>
+    ends.length === 1 ||
+    sketch.shapes.some(
+      (shape) => shape.kind === "line" && ends.includes(shape.start) && ends.includes(shape.end),
+    );
+  /** Whether its own lines say the same afterwards. */
+  const isSwapped = (rule: Sketch["constraints"][number]) =>
+    (rule.kind === "horizontal" || rule.kind === "vertical") &&
+    rule.items.every((id) => mine.has(id)) &&
+    (isLine(rule.items) ||
+      fix.add.some(
+        (tie) => tie.kind === "coincident" && tie.items.some((id) => rule.items.includes(id)),
+      ));
   const lost = rulesOf(sketch).filter(
-    (rule) => fix.remove.includes(rule.id) && ("value" in rule || !level.has(rule.kind)),
+    (rule) => fix.remove.includes(rule.id) && ("value" in rule || !isSwapped(rule)),
   );
   const loses = lost.length
     ? `This takes away ${rulesInWords(

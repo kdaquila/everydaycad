@@ -9,7 +9,9 @@ import { Tip } from "@/pieces/Tip";
 import { solvedIn, useBuilt } from "@/sketch/built";
 import { linesOf } from "@/sketch/lines";
 import { meet, toPixel } from "@/sketch/plane";
+import { outsideOf } from "@/sketch/outside";
 import { useRattle } from "@/sketch/rattle";
+import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
 import { useEditing } from "@/sketch/tools/editing/editing";
 import { type Lens, rayAt } from "@/view/pick";
@@ -87,7 +89,32 @@ function boxPlace({ left, right, top, bottom }: Bounds, { width, height }: Lens)
   return { x, y: height - HEIGHT - EDGE };
 }
 
-export function MoveControls({ sketch, items }: { sketch: Sketch; items: string[] }) {
+/** Asks the engine about turning these. A drag ends with a new sketch, and then it asks again. */
+function Asking({ sketch, items }: { sketch: Sketch; items: string }) {
+  useEffect(() => {
+    if (canShowTurn(sketch, items.split(","))) void askToTurn(sketch, items.split(","));
+    return forgetTurn;
+  }, [sketch, items]);
+  return null;
+}
+
+export function MoveControls(props: { sketch: Sketch; items: string[] }) {
+  useBuilt();
+  // The engine works with these as well. After a new connection it has forgotten everything.
+  const variables = useServer((state) => state.file?.variables);
+  const connection = useServer((state) => state.connection);
+  const basis = JSON.stringify([connection, variables, outsideOf(props.sketch)]);
+  return (
+    <>
+      {connection === "connected" && (
+        <Asking key={basis} sketch={props.sketch} items={props.items.join()} />
+      )}
+      <Beside {...props} />
+    </>
+  );
+}
+
+function Beside({ sketch, items }: { sketch: Sketch; items: string[] }) {
   // The view moving is what moves these.
   useView();
   useBuilt();
@@ -100,12 +127,6 @@ export function MoveControls({ sketch, items }: { sketch: Sketch; items: string[
   const isSwaying = useRattle((state) => state.freedoms !== undefined);
   const hasTurn = canShowTurn(sketch, items);
   const key = items.join();
-
-  // A drag ends with a new sketch, and then this asks again.
-  useEffect(() => {
-    if (canShowTurn(sketch, key.split(","))) void askToTurn(sketch, key.split(","));
-    return forgetTurn;
-  }, [sketch, key]);
 
   if (!place || !element || isSwaying) return null;
   const lens = lensOf(element);
@@ -162,6 +183,7 @@ function MoveBox(props: {
       placeholder="0"
       inputMode="text"
       className="h-7 w-15 px-1.5"
+      data-turn={name === "turn" || undefined}
       value={shown[name]}
       readOnly={now !== undefined}
       onChange={({ target }) => setTyped({ ...typed, [name]: target.value })}
@@ -205,7 +227,9 @@ function TurnHandle({
   const isOffering = useMoving((state) => state.isOffering);
   const plane = useSketch((state) => state.open?.place.plane);
   /** Where the mouse was last, as an angle around the middle, and how far it has gone in all. */
-  const grip = useRef<{ last: number; turned: number; x: number; y: number }>(undefined);
+  const grip = useRef<{ last: number; turned: number; x: number; y: number; isTurning?: boolean }>(
+    undefined,
+  );
 
   useEffect(() => {
     if (!turning) return undefined;
@@ -257,6 +281,9 @@ function TurnHandle({
     if (!current) return;
     if (!turning) {
       if (Math.hypot(event.clientX - current.x, event.clientY - current.y) < 3) return;
+      // Esc or a change by someone else ended it. Only a new press starts another one.
+      if (current.isTurning) return;
+      current.isTurning = true;
       startTurning(held);
     }
     const angle = angleAt(pixelIn(element, event.nativeEvent));
@@ -313,7 +340,10 @@ function TurnHandle({
             grip.current = undefined;
             stopTurning();
           }}
-          onClick={() => {
+          onClick={({ detail, currentTarget }) => {
+            // With the keyboard, there is a field to type an angle in.
+            if (canTurn && !detail)
+              currentTarget.parentElement?.querySelector<HTMLElement>("[data-turn]")?.focus();
             if (canTurn) return;
             if (isOffering) stopOffering();
             else offer();

@@ -335,3 +335,95 @@ def test_a_middle_that_is_held_says_by_what(sketch: Sketch):
     drag = look_at(sketch.data, []).grab_middle(items)
     assert not drag.can_move
     assert {"d3", "d4"} <= set(drag.held_by)
+
+
+def untied(sketch: Sketch) -> None:
+    """Without its ties to the origin."""
+    for rule in [*sketch.constraints.values()]:
+        if "origin" in rule.items:
+            sketch.remove_constraint(rule.id)
+    for size in [*sketch.data.dimensions]:
+        if "origin" in size.items:
+            sketch.remove_dimension(size.id)
+
+
+def furthest(sketch: Sketch) -> float:
+    return max(math.dist((0, 0), at) for at in places(sketch).values())
+
+
+@pytest.mark.parametrize("angle", [30, 180, 360, -400])
+def test_turning_one_end_of_a_slot_throws_nothing_far_away(
+    sketch: Sketch, angle: float
+):
+    slot = sketch.slot((0, 0), (30, 10), 12)
+    untied(sketch)
+    # Its rules partly repeat each other, so there are ways to go that hardly matter.
+    sketch.turn(slot.start_arc, angle)
+    assert furthest(sketch) < 100
+
+
+def test_moving_one_end_of_a_slot_throws_nothing_far_away(sketch: Sketch):
+    slot = sketch.slot((0, 0), (30, 10), 12)
+    untied(sketch)
+    arc = next(it for it in sketch.data.shapes if it.id == slot.end_arc)
+    assert isinstance(arc, ft.Arc)
+    sketch.move([arc.start, arc.end], (3, 5))
+    assert furthest(sketch) < 100
+
+
+def test_a_level_slot_that_is_let_turn_really_can(sketch: Sketch):
+    slot = sketch.slot((0, 0), (30, 0), 12)
+    # Its level dimension to the origin resists only after the first bit. Taking out the
+    # tie at one end is enough, and then it turns about the other.
+    assert len(sketch.let_turn(slot)) == 1
+    sketch.turn(slot, 25)
+    assert not sketch.let_turn(slot)
+
+
+def test_a_level_dimension_to_the_origin_is_named(sketch: Sketch):
+    path = sketch.path([(0, 0), (40, 0), (40, 20), (0, 20)], closed=True)
+    bottom, right, top, left = path.shapes
+    sketch.coincident("p1", "origin")
+    for other in (right, left):
+        sketch.perpendicular(bottom, other)
+    sketch.parallel(bottom, top)
+    sketch.data.dimensions += [
+        ft.Dimension(id="d1", kind="horizontal", items=["origin", "p2"], value=40),
+        ft.Dimension(id="d2", kind="distance", items=[bottom], value=40),
+    ]
+    with pytest.raises(SketchError, match="d1"):
+        sketch.turn(path, 10)
+    assert sketch.let_turn(path) == ["d1"]
+    sketch.turn(path, 10)
+
+
+def test_no_more_goes_than_has_to(sketch: Sketch):
+    shape = sketch.polygon(6, across=20)
+    side = shape.lines[2]
+    gone = sketch.let_turn(side)
+    assert len(gone) == 1
+    assert shape.size_id not in gone
+    sketch.turn(side, 30)
+
+
+def test_a_handle_stays_in_line_with_what_moved_beside_it(sketch: Sketch):
+    bend = ecad.PathPoint(20, 0, type="free", ahead=(8, 0))
+    sketch.path([(0, 0), bend, (40, 20)])
+    sketch.data.points[1].type = "smooth"
+    sketch.move("p1", (0, -20))
+    curve = next(it for it in sketch.data.shapes if isinstance(it, ft.Curve))
+    assert curve.start_handle
+    x, y = curve.start_handle
+    assert math.isclose(x, y, abs_tol=1e-5)
+    assert math.isclose(math.hypot(x, y), 8, abs_tol=1e-5)
+
+
+def test_typing_a_0_beside_a_turn_holds_nothing_in_place(sketch: Sketch):
+    shape = loose_rectangle(sketch, at=(0, 0))
+    sketch.let_turn(shape)
+    sketch.coincident("p1", "origin")
+    items = [shape.bottom_line, shape.right_line, shape.top_line, shape.left_line]
+    message = asked(sketch, kind="shift", items=items, by=["0", 0], turn="20")
+    shifted = SketchDesk().answer(mt.Shift.model_validate(message))
+    assert isinstance(shifted, mt.Shifted)
+    assert shifted.place

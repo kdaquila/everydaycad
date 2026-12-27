@@ -2012,6 +2012,7 @@ class Sketch(Step[ft.Sketch]):
         about: tuple[float, float] | None,
     ) -> None:
         from everydaycad.copying import turn_handles
+        from everydaycad.flat import line_up_handles
         from everydaycad.relations import SketchError
 
         self._check_here()
@@ -2032,6 +2033,7 @@ class Sketch(Step[ft.Sketch]):
         self._put(body.place)
         if angle:
             turn_handles(self.data, items, angle)
+        line_up_handles(self.data, body.place)
 
     def _motion(self) -> "Motion":
         from everydaycad.motion import look_at

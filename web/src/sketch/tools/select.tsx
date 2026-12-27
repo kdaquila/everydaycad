@@ -7,7 +7,7 @@ import { middleAt } from "@/sketch/moving/closed";
 import { Middles } from "@/sketch/moving/Middles";
 import { MoveControls } from "@/sketch/moving/MoveControls";
 import { copyable, movable } from "@/sketch/moving/pieces";
-import { aimAtMiddle } from "@/sketch/moving/state";
+import { aimAtMiddle, landTurn } from "@/sketch/moving/state";
 import { stopRattle } from "@/sketch/rattle";
 import { rulesInWords, rulesOf } from "@/sketch/rules";
 import { isSameSketch } from "@/sketch/sameSketch";
@@ -349,10 +349,14 @@ export const tools: DrawingTool[] = [
       if (selected.length) deleteItems(selected, closeGap);
       else say("Click what to delete first.");
     },
-    settle: land,
+    settle() {
+      land();
+      landTurn();
+    },
     leave() {
       stopRattle();
       land();
+      landTurn();
       letGo();
       aimAtMiddle(undefined);
       clearEditing();

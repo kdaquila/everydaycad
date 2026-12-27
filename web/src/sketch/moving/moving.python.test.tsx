@@ -5,6 +5,7 @@ import type { Position, Sketch } from "@/format";
 import { useServer } from "@/server/store";
 import { settled, stopEngine, useEngine } from "@/sketch/engineForTest";
 import { ORIGIN_PLANES, toPixel } from "@/sketch/plane";
+import { finishSketch } from "@/sketch/mode";
 import { useSolving } from "@/sketch/solving";
 import { useEditing } from "@/sketch/tools/editing/editing";
 import {
@@ -21,7 +22,7 @@ import { canUndo, redo, undo } from "@/state/file";
 import { useWindow } from "@/state/window";
 import { lensOf } from "@/view/lens";
 
-import { useMoving } from "./state";
+import { letGoOfTurn, turnTo, useMoving } from "./state";
 
 beforeAll(useEngine);
 afterAll(stopEngine);
@@ -173,7 +174,7 @@ test("typing moves it by exactly that much", async () => {
   expect(box(/Move along X/)).toHaveProperty("value", "");
   await user.keyboard("{Control>}z{/Control}");
   expect(placesNow()).toEqual(shifted([0, 0]));
-  act(() =>  redo());
+  act(() => redo());
   await typeIn(box(/Move along X/), "nonsense{Enter}");
   await act(settled);
   expect(notice()).toMatch(/nonsense/);
@@ -218,6 +219,67 @@ test("Esc puts back what is being turned", async () => {
   expect(selected()).toHaveLength(4);
   expect(offFrom(0)).toBeLessThan(1e-4);
   expect(canUndo()).toBe(false);
+});
+
+test("after Esc, only a new press turns it again", async () => {
+  await openInPage(free);
+  await click(CENTER);
+  await turnBy(60, "none");
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  const handle = screen.getByRole("button", { name: "Turn" });
+  fireEvent.pointerMove(handle, { clientX: 500, clientY: 400, pointerId: 1 });
+  await act(settled);
+  fireEvent.pointerUp(handle, { clientX: 500, clientY: 400, button: 0, pointerId: 1 });
+  await act(settled);
+  expect(offFrom(0)).toBe(0);
+  expect(canUndo()).toBe(false);
+  await turnBy(60);
+  expect(offFrom(60)).toBeLessThan(1e-4);
+});
+
+test("a turn is kept when the sketch is finished right after letting go", async () => {
+  await openInPage(free);
+  await click(CENTER);
+  await turnBy(60, "none");
+  act(() => {
+    // The last answer isn't there yet.
+    turnTo(61);
+    void letGoOfTurn();
+    finishSketch();
+  });
+  await act(settled);
+  expect(offFrom(60)).toBeLessThan(1e-4);
+  act(() => void undo());
+  expect(canUndo()).toBe(false);
+});
+
+/** Changes the variable that a width goes by, as from somewhere else in the app. */
+async function setWide(value: number) {
+  const file = useServer.getState().file!;
+  act(() => useServer.setState({ file: { ...file, variables: [{ name: "wide", value }] } }));
+  await act(settled);
+}
+
+test("the handle goes by a variable that was changed after the shape was selected", async () => {
+  const sized: Sketch = {
+    ...free,
+    constraints: [
+      { id: "c1", kind: "perpendicular", items: ["l1", "l2"] },
+      { id: "c2", kind: "parallel", items: ["l1", "l3"] },
+      { id: "c3", kind: "parallel", items: ["l2", "l4"] },
+    ],
+    dimensions: [{ id: "d1", kind: "distance", items: ["l1"], value: "wide" }],
+  };
+  await openInPage(sized);
+  await setWide(30);
+  await click(CENTER);
+  await setWide(50);
+  const shown = useMoving.getState().held!.answer;
+  expect(shown.can_turn).toBe(true);
+  await turnBy(30, "none");
+  const { points } = useEditing.getState().moving!;
+  const [a, b] = [points[0]!.at, points[1]!.at];
+  expect(Math.hypot(a[0] - b[0], a[1] - b[1])).toBeCloseTo(50, 4);
 });
 
 test("a change by someone else ends the turn", async () => {
@@ -302,3 +364,14 @@ async function dragWith(keys: { altKey: boolean }, from: Position, to: Position)
   fireEvent.pointerUp(view, { ...over(to), button: 0 });
   await act(settled);
 }
+
+test("the handle works again after the connection was lost", async () => {
+  await openInPage(free);
+  await click(CENTER);
+  const before = useMoving.getState().held;
+  act(() => useServer.setState({ connection: "lost" }));
+  expect(useMoving.getState().held).toBeUndefined();
+  act(() => useServer.setState({ connection: "connected" }));
+  await act(settled);
+  expect(useMoving.getState().held).toEqual(before);
+});
