@@ -321,7 +321,7 @@ test("the list stays where it is when a face is picked or nothing is", () => {
 /** Someone else has used the id of Slab meanwhile, so this one gets another. */
 const takeSlab = () => {
   const [home] = openFile()!.documents;
-  const steps = home!.steps.flatMap((step) =>
+  const withTheirs = home!.steps.flatMap((step) =>
     step.id === "slab"
       ? [
           { ...step, name: "Theirs" },
@@ -331,7 +331,7 @@ const takeSlab = () => {
   );
   act(() =>
     useServer.setState({
-      file: { ...openFile()!, documents: [{ ...home!, steps }] },
+      file: { ...openFile()!, documents: [{ ...home!, steps: withTheirs }] },
       newIds: [{ where: ["documents", "d", "steps", "slab"], id: "slab-2" }],
     }),
   );
