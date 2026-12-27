@@ -234,6 +234,11 @@
       "description": "What a part is made of. It says how the part looks, and other programs can read it. It changes no shape.",
       "enum": ["steel", "cast iron", "brass", "aluminum", "wood", "felt", "plastic", "acrylic"]
     },
+    "StepGroup": {
+      "type": "string",
+      "minLength": 1,
+      "description": "What the list of steps shows this one under, with the others of its part that have the same text here. It only keeps the list tidy, and changes no shape. The steps still run in the order they are in."
+    },
     "Step": {
       "oneOf": [
         {
@@ -287,6 +292,9 @@
         },
         "part": {
           "$ref": "#/$defs/Id"
+        },
+        "group": {
+          "$ref": "#/$defs/StepGroup"
         },
         "on": {
           "description": "The plane the sketch lies in. XY faces +Z, with x along +X and y along +Y. XZ faces -Y, with x along +X and y along +Z. YZ faces +X, with x along +Y and y along +Z. Their 0, 0 is the document's origin. On a flat face, the sketch faces out of the solid. Its x direction is world Z crossed with the facing direction, or +X when the face points straight up or down. Its y direction is the facing direction crossed with x. Its 0, 0 is the document's origin moved straight onto the plane of the face. A plane that a step made is that step's id and /plane, such as pin-plane/plane. PlanePlace says which way that one faces. A coordinate system is its id and /ucs, such as mount/ucs. A sketch on that has its 0, 0, x and y.",
@@ -349,6 +357,9 @@
         "part": {
           "$ref": "#/$defs/Id"
         },
+        "group": {
+          "$ref": "#/$defs/StepGroup"
+        },
         "place": {
           "$ref": "#/$defs/PlanePlace"
         }
@@ -376,6 +387,9 @@
         },
         "part": {
           "$ref": "#/$defs/Id"
+        },
+        "group": {
+          "$ref": "#/$defs/StepGroup"
         },
         "place": {
           "$ref": "#/$defs/AxisPlace"
@@ -405,6 +419,9 @@
         "part": {
           "$ref": "#/$defs/Id"
         },
+        "group": {
+          "$ref": "#/$defs/StepGroup"
+        },
         "place": {
           "$ref": "#/$defs/PointPlace"
         }
@@ -432,6 +449,9 @@
         },
         "part": {
           "$ref": "#/$defs/Id"
+        },
+        "group": {
+          "$ref": "#/$defs/StepGroup"
         },
         "place": {
           "$ref": "#/$defs/UcsPlace"
@@ -1229,6 +1249,9 @@
         "part": {
           "$ref": "#/$defs/Id"
         },
+        "group": {
+          "$ref": "#/$defs/StepGroup"
+        },
         "operation": {
           "type": "string",
           "enum": ["add", "cut", "new"],
@@ -1381,6 +1404,9 @@
         "part": {
           "$ref": "#/$defs/Id"
         },
+        "group": {
+          "$ref": "#/$defs/StepGroup"
+        },
         "groups": {
           "type": "array",
           "items": {
@@ -1430,6 +1456,9 @@
         },
         "part": {
           "$ref": "#/$defs/Id"
+        },
+        "group": {
+          "$ref": "#/$defs/StepGroup"
         },
         "groups": {
           "type": "array",

@@ -391,6 +391,11 @@ class _Words:
                 return f"{_capital(thing)} is no longer made of {a}."
             instead = f" instead of {a}" if a else ""
             return f"{_capital(thing)} is now made of {b}{instead}."
+        if field == "group":
+            if b is None:
+                return f'{_capital(thing)} is no longer in group "{a}".'
+            instead = f' instead of "{a}"' if a else ""
+            return f'{_capital(thing)} is now in group "{b}"{instead}.'
         if field == "text":
             was = self.thing(path, self.old.things[path])
             return f"{_capital(was)} now says {self._show('note', b)}."

@@ -764,6 +764,8 @@ def test_only_what_changed_is_built_again(counter: Counter):
     model.set_variable("unused", 1)
     model.steps["base"].rename("Another name")
     model.steps["base"].data.note = "width"
+    model.steps["outline"].group = model.steps["base"].group = "Bottom"
+    model.sketches["post-spot"].data.part = None
     assert counter.build(model)[1] == []
 
 
