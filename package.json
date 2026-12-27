@@ -1,15 +1,35 @@
 {
-  "name": "everydaycad-workspace",
+  "name": "everydaycad",
+  "version": "0.0.0",
   "private": true,
+  "description": "A free, lightweight CAD app for hobbyists, with a Python API",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kdaquila/everydaycad.git"
+  },
+  "bin": {
+    "everydaycad": "dist/everydaycad.mjs"
+  },
   "workspaces": [
     "web"
+  ],
+  "files": [
+    "dist",
+    "web/dist",
+    "engine/pyproject.toml",
+    "engine/uv.lock",
+    "engine/.python-version",
+    "engine/src",
+    "!**/__pycache__"
   ],
   "type": "module",
   "scripts": {
     "start": "node web/start.ts",
     "dev": "vp -C web dev",
     "check": "vp run --log grouped check:all",
+    "check:package": "node tools/check-package.ts",
+    "prepack": "vp -C web build && vp pack",
     "generate": "json2ts schema/ecad.schema.json web/src/format.ts && json2ts schema/messages.schema.json web/src/server/messages.ts && uv run --directory engine datamodel-codegen && uv run --directory engine datamodel-codegen --profile messages",
     "fix": "vp check --fix && uv run --directory engine ruff check --fix . ../tools && uv run --directory engine ruff format . ../tools"
   },

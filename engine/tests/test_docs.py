@@ -15,13 +15,15 @@ def test_the_python_api_examples(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):
     page = (ROOT / "docs" / "python-api.md").read_text(encoding="utf-8")
-    first, second = re.findall(r"```python\n(.*?)```", page, re.DOTALL)
+    first, second, checking = re.findall(r"```python\n(.*?)```", page, re.DOTALL)
     monkeypatch.chdir(tmp_path)
 
     def run(script: str) -> None:
         exec(compile(script, "python-api.md", "exec"), {})
-        said = re.findall(r"print\(.*\)  # (.*)", script)
-        assert capsys.readouterr().out.splitlines() == said
+        # What it says is beside the print, or on the lines after it.
+        said = re.findall(r"print\(.*\)(?:  |\n)((?:# .*\n)+)", script)
+        lines = [line.removeprefix("# ") for one in said for line in one.splitlines()]
+        assert capsys.readouterr().out.splitlines() == lines
 
     run(first)
     assert sorted(path.name for path in tmp_path.iterdir()) == [
@@ -31,6 +33,8 @@ def test_the_python_api_examples(
         "two-plates.png",
     ]
     assert (tmp_path / "two-plates.ecad.json").read_bytes() == EXAMPLE.read_bytes()
+    run(checking)
+    assert (tmp_path / "pin.png").exists()
 
     file, _ = read("two-plates.ecad.json")
     file.variables[1].value = 8

@@ -5,10 +5,11 @@ something asks for them, so they always match it. Loading this module doesn't lo
 CAD libraries, which take seconds. The first measurement does.
 """
 
+import math
 import re
 import time
 import warnings
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
@@ -27,7 +28,9 @@ if TYPE_CHECKING:
     from build123d import Compound, Solid
     from build123d import Plane as ExactPlane
 
+    from everydaycad.cutaway import Axis
     from everydaycad.measure import Corner, Edge, Exact, Face, Measured, Place
+    from everydaycad.overlaps import Overlap
     from everydaycad.picture import View
     from everydaycad.rebuild import Rebuild
 
@@ -356,20 +359,75 @@ class Model:
     def picture(
         self,
         path: str | Path,
-        view: "View" = "corner",
+        view: "View | tuple[float, float, float]" = "corner",
         size: tuple[int, int] = (1200, 900),
+        *,
+        close_up: "Measurable | tuple[Size, Size, Size] | None" = None,
+        across: Size | None = None,
+        cut: "Mapping[Axis, Size] | None" = None,
+        parts: Iterable["Part"] | None = None,
     ) -> Path:
-        """Save a PNG of every part, replacing any older picture of that name."""
+        """Save a PNG of every part, replacing any older picture of that name.
+
+        `view` is a side to look from, or the direction from the model to the viewer.
+        `close_up` puts a part, face, edge, corner or point in the middle, and `across`
+        is how many mm the picture shows from left to right. `cut={"y": 20}` takes away
+        what is in front of y = 20. `parts` draws only those.
+        """
         from everydaycad.picture import draw
 
         path = Path(path)
         if path.suffix.lower() != ".png":
             raise ValueError("A picture's name has to end in .png.")
-        solids = [part.solid for part in self.parts.values() if part._has_steps()]
-        if not solids:
+        if cut is not None and not isinstance(cut, Mapping):
+            raise TypeError('A cut says which way and where: cut={"y": 20}.')
+        if isinstance(close_up, Part):
+            self._these([close_up])  # refuses one from another model
+        shown = self._these(parts)
+        if not shown:
             raise ValueError("There is nothing to draw yet.")
-        path.write_bytes(draw(solids, view, size))
+        length = Formulas(self.file.variables).length
+        order = [id for id, part in self.parts.items() if part._has_steps()]
+        picture = draw(
+            [part.solid for part in shown],
+            view,
+            size,
+            close_up=None if close_up is None else _exact(close_up, length),
+            across=None if across is None else length(across),
+            cut={axis: length(at) for axis, at in cut.items()} if cut else None,
+            colors=[order.index(part.id) for part in shown],
+        )
+        path.write_bytes(picture)
         return path
+
+    def overlaps(self, parts: Iterable["Part"] | None = None) -> list["Overlap"]:
+        """Every place where two parts take up the same space, biggest first.
+
+        Parts that only touch don't overlap. This can take a while with many parts, so
+        it is only worked out when you ask. `parts` compares only those.
+        """
+        from everydaycad.overlaps import find_overlaps
+
+        solids: dict[str, dict[str, Solid | Compound]] = {}
+        for part in self._these(parts):
+            solids.setdefault(part._home.id, {})[part.id] = part.solid
+        return [each for one in solids.values() for each in find_overlaps(one)]
+
+    def _these(self, parts: Iterable["Part"] | None) -> list["Part"]:
+        """The parts asked for, or every part that has something in it."""
+        if parts is None:
+            return [part for part in self.parts.values() if part._has_steps()]
+        if isinstance(parts, Part | str):
+            raise TypeError("Give a list of parts, even for one: parts=[arm].")
+        asked = list(parts)
+        for part in asked:
+            if not isinstance(part, Part):  # a script may pass an id
+                raise TypeError('Pass the parts themselves, as in model.parts["arm"].')
+            if part._model is not self or not part._is_here():
+                raise ValueError(f'Part "{part.id}" isn\'t in this model.')
+        if not asked:
+            raise ValueError("The list of parts is empty.")
+        return list({part.id: part for part in asked}.values())
 
     def export(self, path: str | Path) -> Path:
         """Save every part and joint as a `.glb` for Blender and Godot, replacing any
@@ -754,13 +812,22 @@ class Part:
 
 
 type Measurable = "Part | Face | Edge | Corner"
+type Point = tuple[float, float, float]
 
 
-def distance(a: Measurable, b: Measurable) -> float:
-    """The shortest way between two parts, faces, edges or corners. 0 if they touch."""
+def distance(a: Measurable | Point, b: Measurable | Point) -> float:
+    """The shortest way between two parts, faces, edges, corners or points, in mm. 0 if
+    they touch or overlap."""
     from everydaycad import measure
 
-    return measure.distance(_exact(a), _exact(b))
+    return measure.distance(_shape(a), _shape(b))
+
+
+def closest_points(a: Measurable | Point, b: Measurable | Point) -> tuple[Point, Point]:
+    """Where that shortest way starts and ends. If several are as short, one of them."""
+    from everydaycad import measure
+
+    return measure.closest_points(_shape(a), _shape(b))
 
 
 def angle(a: Measurable, b: Measurable) -> float | None:
@@ -768,11 +835,39 @@ def angle(a: Measurable, b: Measurable) -> float | None:
     anything else."""
     from everydaycad import measure
 
-    return measure.angle(_exact(a), _exact(b))
+    return measure.angle(_shape(a), _shape(b))
 
 
-def _exact(thing: Measurable) -> "Exact":
-    return thing.solid if isinstance(thing, Part) else thing.exact
+def _shape(thing: Measurable | Point) -> "Exact":
+    from build123d import Vertex
+
+    exact = _exact(thing, _number)
+    return Vertex(*exact) if isinstance(exact, tuple) else exact
+
+
+def _number(value: Size) -> float:
+    if isinstance(value, str) or not math.isfinite(value):
+        raise ValueError(f'A point is three numbers here, in mm, not "{value}".')
+    return float(value)
+
+
+def _exact(
+    thing: "Measurable | tuple[Size, Size, Size]", length: Callable[[Size], float]
+) -> "Exact | Point":
+    """The exact shape of something, or the point. `length` reads each of its sizes."""
+    from everydaycad.measure import Corner, Edge, Face
+
+    match thing:
+        case Part():
+            return thing.solid
+        case Face() | Edge() | Corner():
+            return thing.exact
+        case (x, y, z):
+            return length(x), length(y), length(z)
+        case _:  # a script may pass a name
+            message = "Pass a part, face, edge or corner itself, or a point (x, y, z)"
+            example = 'model.parts["arm"].face("arm/top")'
+            raise TypeError(f"{message}. For a name, use {example}.")
 
 
 def _tidy(value: float) -> float:
@@ -992,6 +1087,65 @@ class Circle:
     diameter_id: str
 
 
+type Way = tuple[float, float]
+type PointType = Literal["corner", "automatic", "symmetric", "smooth", "free"]
+
+
+@dataclass(frozen=True)
+class PathPoint:
+    """A point of a path that curves go through. A plain corner is just (x, y).
+
+    A handle is how far the curve reaches out from the point: `ahead` is the one towards
+    the next point, and `behind` the one towards the point before. The types are those
+    in the app:
+
+    - "automatic" works out both by itself, so it takes neither.
+    - "symmetric" has them in line and equally long, so it only takes `ahead`.
+    - "smooth" has them in line, each with its own length.
+    - "free" lets each go its own way. Leave one out for none.
+    """
+
+    x: float
+    y: float
+    type: PointType = "symmetric"
+    ahead: Way | None = None
+    behind: Way | None = None
+
+    def handles(self) -> tuple[Way | None, Way | None]:
+        """The one behind and the one ahead, once they fit the type."""
+        where = f"The {self.type} point at ({self.x:g}, {self.y:g})"
+        ahead, behind = self.ahead, self.behind
+        match self.type:
+            case "corner" | "automatic":
+                if ahead or behind:
+                    raise ValueError(f"{where} can't have handles.")
+            case "symmetric":
+                if ahead is None or behind is not None:
+                    message = f"{where} needs a handle ahead, and none behind."
+                    raise ValueError(f"{message} That one follows.")
+                behind = (-ahead[0], -ahead[1])
+            case "smooth":
+                if ahead is None or behind is None:
+                    raise ValueError(f"{where} needs a handle ahead and one behind.")
+                turn = ahead[0] * behind[1] - ahead[1] * behind[0]
+                along = ahead[0] * behind[0] + ahead[1] * behind[1]
+                if along >= 0 or abs(turn) > 1e-6 * -along:
+                    message = f"The handles of {where[0].lower()}{where[1:]}"
+                    raise ValueError(f"{message} have to point opposite ways.")
+            case "free":
+                pass
+        return behind, ahead
+
+
+@dataclass(frozen=True)
+class DrawnPath:
+    """The ids of what a path added, or went through, in order."""
+
+    points: list[str]
+    shapes: list[str]
+    """Its lines and curves, from each point to the next."""
+
+
 class Sketch(Step[ft.Sketch]):
     """One sketch of a model."""
 
@@ -1098,6 +1252,101 @@ class Sketch(Step[ft.Sketch]):
         diameter_id = self._dimension("diameter", [id], diameter)
         self._place(center, at)
         return Circle(id, diameter_id)
+
+    def path(
+        self,
+        points: Sequence[tuple[float, float] | PathPoint | str],
+        *,
+        closed: bool = False,
+        construction: bool = False,
+    ) -> DrawnPath:
+        """Add lines and curves from point to point, like the pen in the app.
+
+        Each point is (x, y) for a corner, a `PathPoint` for a curve through it, or the
+        id of a corner that is already in the sketch. Between two points it is a line,
+        unless one of them bends it. `closed` goes on to the first point again.
+        """
+        if len(points) < 2:
+            raise ValueError("A path needs more points than that.")
+        there = {point.id: point for point in self.data.points}
+        given: list[PathPoint | str] = []
+        for point in points:
+            if isinstance(point, str):
+                if point not in there:
+                    raise ValueError(f'Sketch "{self.id}" has no point "{point}".')
+                if there[point].type != "corner":
+                    raise ValueError(f"{point} is {there[point].type}, not a corner.")
+                given.append(point)
+            elif isinstance(point, PathPoint):
+                given.append(point)
+            else:
+                given.append(PathPoint(*point, type="corner"))
+        nothing = (None, None)
+        handles = [nothing if isinstance(p, str) else p.handles() for p in given]
+        bends = [isinstance(p, PathPoint) and p.type == "automatic" for p in given]
+        if (
+            closed
+            and len(points) == 2
+            and not any(bends)
+            and not any(map(any, handles))
+        ):
+            raise ValueError("Two corners have nothing to close. Add another point.")
+        after = [*given[1:], given[0]] if closed else given[1:]
+        for one, other in zip(given, after, strict=False):
+            if isinstance(one, str) and one == other:
+                hint = (
+                    " closed=True goes back to the first point itself."
+                    if closed
+                    else ""
+                )
+                raise ValueError(f"The path goes from {one} to itself.{hint}")
+        # Refuse bad numbers before anything is added.
+        places = [
+            None
+            if isinstance(p, str)
+            else _make(ft.Point, id="p1", at=(p.x, p.y), type=p.type)
+            for p in given
+        ]
+        for pair in handles:
+            for handle in pair:
+                if handle is not None:
+                    _make(ft.Point, id="p1", at=handle)
+
+        ids: list[str] = []
+        shapes: list[str] = []
+
+        def join(a: int, b: int) -> None:
+            start, end = handles[a][1], handles[b][0]
+            ends = {"start": ids[a], "end": ids[b], "construction": construction}
+            if start or end or bends[a] or bends[b]:
+                found = {"start_handle": start, "end_handle": end}
+                curve = _make(
+                    ft.Curve,
+                    id=self._new_id("s"),
+                    kind="curve",
+                    **ends,
+                    **{key: value for key, value in found.items() if value},
+                )
+                self.data.shapes.append(curve)
+                shapes.append(curve.id)
+            else:
+                line = _make(ft.Line, id=self._new_id("l"), kind="line", **ends)
+                self.data.shapes.append(line)
+                shapes.append(line.id)
+
+        for index, (point, place) in enumerate(zip(given, places, strict=True)):
+            if place is None:
+                assert isinstance(point, str)
+                ids.append(point)
+            else:
+                place.id = self._new_id("p")
+                self.data.points.append(place)
+                ids.append(place.id)
+            if index:
+                join(index - 1, index)
+        if closed:
+            join(len(ids) - 1, 0)
+        return DrawnPath(ids, shapes)
 
     # The pieces those are made of
 

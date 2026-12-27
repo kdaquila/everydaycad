@@ -1,6 +1,7 @@
 import type { Position, Sketch } from "@/format";
 
 import { solvedIn } from "./built";
+import { handleAt } from "./handles";
 
 const PIECES = 64; // in a whole circle, or a curve
 
@@ -23,8 +24,8 @@ function around([x, y]: Position, radius: number, from: number, to: number): Pos
   });
 }
 
-/** A cubic curve. A handle that the file leaves out counts as none. */
-function bend(from: Position, to: Position, out: Position = [0, 0], back: Position = [0, 0]) {
+/** A cubic curve, with its handles measured from their own points. */
+function bend(from: Position, to: Position, out: Position, back: Position) {
   const held = [
     from,
     [from[0] + out[0], from[1] + out[1]],
@@ -57,7 +58,10 @@ export function linesOf(sketch: Sketch, solved = solvedIn(sketch)): DrawnLine[] 
     if (!start || !end) return [];
     if (shape.kind === "line") return [{ ...line, points: [start, end] }];
     if (shape.kind === "curve") {
-      return [{ ...line, points: bend(start, end, shape.start_handle, shape.end_handle) }];
+      const [out, back] = (["start", "end"] as const).map((side) =>
+        handleAt(sketch, points, { shape, side }),
+      );
+      return [{ ...line, points: bend(start, end, out!, back!) }];
     }
     const center = points.get(shape.center);
     if (!center) return [];

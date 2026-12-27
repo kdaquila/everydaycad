@@ -17,5 +17,5 @@
     "noEmit": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["src", "vite.config.ts", "dev-server.ts"]
+  "include": ["src", "vite.config.ts", "dev-server.ts", "launcher"]
 }
