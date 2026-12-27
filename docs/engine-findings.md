@@ -9,7 +9,7 @@ Results of [issue 7, "Prove the engine"](https://github.com/kdaquila/everydaycad
 | build123d for solids | **Confirmed**, with direct Open CASCADE calls (`nanocct`) for the steps that change a shape |
 | Lasting names from the kernel's history | **Confirmed** for extrude, cut, join and fillet. Other steps not tested |
 | planegcs for constraints | **Confirmed for checking a sketch, not for dragging**: too slow on big slanted sketches |
-| Our own small solver for dragging | **Confirmed as a prototype**, on the constraint types in the test sketches |
+| Our own small solver for dragging | **Built**, for every constraint between points, lines, arcs and circles |
 | Dragging one freedom at a time, plus Rattle | **Confirmed by hand**: the user tried the test page and loved both |
 | Local server while dragging | **Confirmed by measurement**, about 1 ms of overhead, and by hand: the lag on the 212-constraint sketch was gone once it was simplified first |
 | One npm command to start | **Confirmed on Windows**, if uv is already installed |
@@ -108,9 +108,36 @@ Still rough:
 
 **Not tested:** a steady 60 frames per second, touch, other browsers, and shapes that start in an awkward position, such as perfectly lined-up links.
 
-### For the constraint solver issue
+### The solver that was built
 
-The first four notes apply if planegcs is ever used for dragging.
+[Issue 14](https://github.com/kdaquila/everydaycad/issues/14) built the solver for real, in `relations.py`, `equations.py`, `motion.py` and `paths.py`. planegcs still solves after an edit, counts what is loose and names what clashes. Milliseconds per pull, measured on 2026-12-26 on the same PC, while other work kept its processor about 75% busy:
+
+| Sketch | Typical | Slowest 1% | Through the server, typical | Through the server, slowest 1% |
+|---|---|---|---|---|
+| Straight, 210 constraints | 0.4 | 2.0 | 1.8 | 5.2 |
+| Slanted, 206 constraints | 1.3 | 4.2 | 3.1 | 6.8 |
+| Mixed, 200 constraints | 1.8 | 7.5 | 3.8 | 24.9 |
+
+- **The target is met:** 16 ms typical, 33 ms for the slowest 1%. "Through the server" is the message, the solver and the reply, with a Python program in place of the browser.
+- **These leave out the start of a drag.** Taking hold took 8 to 36 ms, and the first pull, which chooses the freedom, 3 to 70 ms. Each happens once per drag.
+- Every constraint held to 1e-9 mm or better, checked with separate formulas, and nothing flipped. The number of freedoms matched planegcs on all test sketches.
+- **One thread is far quicker.** The matrices are small, and on a busy PC the maths library's threads wait for each other. One step went from 400 ms to 0.7 ms with a single thread. So `threadpoolctl` keeps the solver to one.
+- That made a plain solver without scipy fast enough. Only what a drag moves goes into the equations.
+- Listing every freedom took 0.2 to 0.6 s, and one sway up to 0.4 s when it moves 180 things. Most move 2 to 6.
+- After typing another size, solving takes up to 0.25 s on the slanted sketch. That is planegcs. A sketch that is already solved skips it.
+
+What it does in the awkward cases:
+
+- An arm that was pulled straight bends back the same way, because a drag retraces its steps.
+- A line can't be made shorter than 0.01 mm by dragging, so nothing is pulled through itself.
+- Nothing jumps far in one pull. Near a dead point the drag lags behind the mouse instead.
+- **Perfectly lined-up links** start off sideways. A straight arm pulled exactly along itself doesn't move, although it could fold.
+
+`engine/tests/solver_speed.py` repeats the measurement. **Not tested:** a real browser, slower PCs, curves, and how it feels by hand.
+
+### If planegcs is ever used for dragging
+
+The first four notes are for that. The others still hold.
 
 - Pull the dragged point with constraints added as `driving=False`. planegcs then treats them as a wish, and the real constraints win.
 - Accept only `Success`. `Converged` can leave constraints unmet.

@@ -6,17 +6,22 @@ It pulls many points of each sketch along winding paths, some too fast or out of
 and rechecks every constraint after every pull.
 """
 
+import asyncio
 import math
 import random
 import time
 from collections.abc import Callable, Iterator
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
+from aiohttp import ClientSession, web
 from sketches import Drawing, flips, mixed, slanted, straight, worst
 
 from everydaycad.formulas import Formulas
 from everydaycad.motion import Drag, Motion
 from everydaycad.relations import Place, Spot
-from everydaycad.solver import check
+from everydaycad.server import make_app
+from everydaycad.solver import check, solve
 
 DRAGS = 32
 PULLS = 25
@@ -44,6 +49,36 @@ def pulls(drag: Drag, path: list[Spot]) -> Iterator[tuple[Place, float]]:
     for to in path:
         _, ms = timed(lambda to=to: drag.pull(to))
         yield drag.place, ms
+
+
+async def through_the_server(drawing: Drawing) -> list[float]:
+    """The whole way: the page's message, the server, the solver, and the reply."""
+    random_, took = random.Random(4), list[float]()
+    sketch = drawing.sketch().model_dump(mode="json", exclude_defaults=True)
+    with TemporaryDirectory() as folder:
+        runner = web.AppRunner(make_app(Path(folder), Path(folder) / "page", None))
+        await runner.setup()
+        await web.TCPSite(runner, "127.0.0.1", 0).start()
+        address = f"http://127.0.0.1:{runner.addresses[0][1]}"
+        async with (
+            ClientSession() as session,
+            session.ws_connect(f"{address}/ws", headers={"Origin": address}) as ws,
+        ):
+            await ws.receive_json()
+            await ws.receive_json()
+            for _ in range(DRAGS):
+                item = random_.choice(list(drawing.points))
+                grab = {"kind": "grab", "id": 1, "item": item, "variables": list[str]()}
+                await ws.send_json({**grab, "sketch": sketch})
+                held = await ws.receive_json()
+                for number, to in enumerate(winding(held["at"], 1.5, random_)):
+                    start = time.perf_counter()
+                    await ws.send_json({"kind": "pull", "id": 2, "to": to})
+                    assert (await ws.receive_json())["kind"] == "pulled"
+                    if number:
+                        took.append((time.perf_counter() - start) * 1000)
+        await runner.cleanup()
+    return sorted(took)
 
 
 def main() -> None:
@@ -93,6 +128,15 @@ def measure(name: str, drawing: Drawing) -> None:
         f"{every[len(every) // 2]:.1f} {every[int(len(every) * 0.99)]:.1f} "
         f"{every[-1]:.1f} ms"
     )
+    trips = asyncio.run(through_the_server(drawing))
+    print(
+        f"{'':16} through the server, however busy the computer: "
+        f"{trips[len(trips) // 2]:.1f} {trips[int(len(trips) * 0.99)]:.1f} "
+        f"{trips[-1]:.1f} ms"
+    )
+    drawing.dimensions[-1]["value"] = float(str(drawing.dimensions[-1]["value"])) + 1
+    _, ms = timed(lambda: solve(drawing.sketch(), formulas))
+    print(f"{'':16} solving after typing another size: {ms:.0f} ms")
     listed, ms = timed(motion.list_freedoms)
     print(f"{'':16} listing {len(listed)} freedoms: {ms:.0f} ms, ", end="")
     sways = [timed(lambda n=n: motion.sway(n)) for n in range(len(listed))]

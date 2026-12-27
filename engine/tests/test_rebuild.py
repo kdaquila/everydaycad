@@ -61,8 +61,7 @@ def test_the_swing_arm_example_says_what_is_missing():
     steps = "documents/swing-arm/steps"
     assert [str(problem) for problem in built.problems] == [
         f"{steps}/base-corner: A chamfer can't be built yet.",
-        f'{steps}/arm-outline: "a1" can\'t be built yet: arc.',
-        f'{steps}/arm: Sketch "arm-outline" has a problem. Fix that first.',
+        f"{steps}/arm: a1 can't be built yet: arc.",
     ]
     assert list(built.parts) == ["base"]
 

@@ -129,6 +129,20 @@ The folder holds full old versions, including anything you have since taken out.
 
 In a formula, a length is always worked out in mm, so `round(2.5 in)` is 64 mm (63.5 rounded), not 3 inches.
 
+## What is loose in a sketch
+
+A sketch with nothing loose keeps its shape when a size changes. These say what is left, and move it:
+
+- `sketch.loose` lists the points and shapes that can still move or change size.
+- `sketch.freedoms` lists each way that is left to move, as the points and circles that move together: `[['p3', 'p4']]` for a rectangle without a height. It is empty when everything is fixed.
+- `sketch.drag("p3", (60, 55))` pulls a point, line, circle or arc as near to a place as it can go, and gives back where that is. It follows the one freedom that best fits the pull, moves as little as possible, and stays there. So a rectangle's corner changes the width or the height, not both. Every constraint holds, and no line turns round.
+- `at=(x, y)` in `drag` says where to take hold of a line, circle or arc. A circle pulled by its edge changes size, or moves if its size is fixed.
+- `sketch.sway(0)` plays the first of `freedoms` as a list of `frames`, and changes nothing.
+
+If constraints or dimensions can't all be true at once, these raise `SketchError`. Its message names them, and its `clashing` has the ids.
+
+Everything between points, lines, arcs and circles can be solved. A distance between two lines also makes them parallel. Constraints on curves, or on faces and edges outside the sketch, can't be solved yet.
+
 ## Faces
 
 `extrude` and `cut` give back the step they made, which names its faces for you:
