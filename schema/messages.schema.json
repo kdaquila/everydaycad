@@ -102,7 +102,7 @@
       "type": "object",
       "description": "Both sides changed the same things. The file has what was there, and the page's own version is in the history.",
       "additionalProperties": false,
-      "required": ["mine", "theirs", "file"],
+      "required": ["mine", "theirs", "file", "by"],
       "properties": {
         "mine": {
           "type": "array",
@@ -117,6 +117,11 @@
         "file": {
           "$ref": "#/$defs/Content",
           "description": "What was saved, but with the page's side of every clash."
+        },
+        "by": {
+          "type": "array",
+          "description": "Who is on the other side.",
+          "items": { "$ref": "#/$defs/Author" }
         }
       }
     },
@@ -164,6 +169,10 @@
         "make": {
           "type": "boolean",
           "description": "Make the file again if it was deleted. Otherwise the reply is failed, with missing."
+        },
+        "aside": {
+          "type": "boolean",
+          "description": "This isn't what the page shows, but an older version to go back to, or the page's side of a clash. So the news in the reply is about what changed since seen."
         }
       }
     },

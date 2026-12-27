@@ -13,9 +13,12 @@ import {
   whyNotDeleteDocument,
 } from "@/state/file";
 import {
+  isHistoryShown,
   removeDocument,
   resetPanels,
   say,
+  setPanel,
+  showHistory,
   startRename,
   startVariable,
   useWindow,
@@ -143,7 +146,7 @@ const list = [
     icon: "undo",
     keys: ["Ctrl+Z"],
     whyNot: () => (canUndo() ? undefined : "There's nothing to undo."),
-    run: undo,
+    run: () => say(undo()),
   },
   {
     id: "redo",
@@ -451,12 +454,21 @@ const list = [
   },
   later({ id: "materials", name: "Material preview", menu: "View", icon: "materials" }),
   {
+    id: "history",
+    name: "History",
+    menu: "View",
+    icon: "history",
+    help: "Lists every version of the file, who made it and what changed. You can go back to any of them.",
+    startsGroup: true,
+    isOn: isHistoryShown,
+    run: () => (isHistoryShown() ? setPanel("history", false) : showHistory()),
+  },
+  {
     id: "modelLayout",
     name: "Model layout",
     menu: "View",
     icon: "part",
     help: "Opens and folds the panels the way they were at the start.",
-    startsGroup: true,
     run: resetPanels,
   },
   later({

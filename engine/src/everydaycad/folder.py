@@ -137,7 +137,9 @@ class Folder:
                         name, data = found.name, disk.read(found)
         elif data != self._held.get(name):
             # Not at the first look, unless there is a history to go on with.
-            with self._history(name, make=name in self._held):
+            # Trouble with the history is no reason not to show the file.
+            make = name in self._held
+            with suppress(OSError), self._history(name, make=make):
                 pass
         if data is None:
             self._held.pop(name, None)
@@ -212,8 +214,13 @@ class Folder:
         )
         if to_text(file).encode() != saved.data:
             reply.file = _content(saved.file)
-        if saved.came_in:
-            reply.news = _said(saved.by, saved.note, saved.came_in)
+        came_in = saved.came_in
+        if message.aside:
+            shown = self._home.contents(message.seen or "")
+            theirs = saved.theirs and to_text(saved.theirs).encode()
+            came_in = saving.sentences(shown, theirs) if shown and theirs else []
+        if came_in:
+            reply.news = _said(saved.by, saved.note, came_in)
         if saved.clashes and saved.mine:
             reply.clash = mt.Clash(
                 mine=_all(change for clash in saved.clashes for change in clash.ours),
@@ -221,6 +228,7 @@ class Folder:
                     change for clash in saved.clashes for change in clash.theirs
                 ),
                 file=_content(saved.mine),
+                by=_authors(saved.by),
             )
         if saved.combined:
             reply.combined = saved.combined

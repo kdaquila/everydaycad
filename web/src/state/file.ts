@@ -2,9 +2,10 @@ import { create } from "zustand";
 
 import type { EcadFile, Variable } from "@/format";
 import { isSame } from "@/isSame";
-import { useServer } from "@/server/store";
+import { type OpenClash, type OutsideNews, useServer } from "@/server/store";
 
 import * as edits from "./edits";
+import { whoMade } from "./who";
 
 /*
  * The open file, and everything that can be done to it. The file itself is in `useServer`,
@@ -16,6 +17,8 @@ interface Step {
   file: EcadFile;
   from: string;
   to: string;
+  /** Who made it, if that was someone else. */
+  by?: string;
 }
 
 interface FileState {
@@ -68,42 +71,45 @@ useServer.subscribe((now, before) => {
     file = step.file;
   }
   if (future.length) steps.push({ ...here, file });
-  set({ past: trim([...past, ...steps, { ...here, file: before.file }]), future: [] });
+  const news = now.notice?.kind === "news" && now.notice !== before.notice ? now.notice : null;
+  const by = news && { by: whoMade(news.by) };
+  set({ past: trim([...past, ...steps, { ...here, file: before.file, ...by }]), future: [] });
 });
 
-/** Show a version, and save it. */
-function show(file: EcadFile, state: FileState) {
-  const { change: save, dismissNotice } = useServer.getState();
+/** Show a version, and save it. The note is for the history. */
+function show(file: EcadFile, state: FileState, note?: string) {
   isOurs = true;
-  save(file);
+  useServer.getState().change(file, note);
   isOurs = false;
   set(state);
-  // By now it is old news that another program's version is showing.
-  if (useServer.getState().notice?.kind === "replaced") dismissNotice();
 }
 
 /** Every change made here goes through this, so every change is saved and can be undone. */
-function change(edit: (file: EcadFile) => EcadFile, currentId = get().currentId) {
+function change(edit: (file: EcadFile) => EcadFile, currentId = get().currentId, note?: string) {
   const file = openFile();
   const next = file && edit(file);
   if (!next || isSame(next, file)) return;
   const { past, currentId: from } = get();
-  show(next, { currentId, past: [...past, { file, from, to: currentId }], future: [] });
+  show(next, { currentId, past: [...past, { file, from, to: currentId }], future: [] }, note);
 }
 
 export const canUndo = () => get().past.length > 0;
 export const canRedo = () => get().future.length > 0;
 
-export function undo() {
+/** Gives back what to say about it, which is only something if it was someone else's change. */
+export function undo(): string {
   const file = openFile();
   const { past, future } = get();
   const step = past.at(-1);
-  if (!file || !step) return;
+  if (!file || !step) return "";
+  const { notice, dismissNotice } = useServer.getState();
+  if (notice?.kind === "news" && notice.after === file) dismissNotice();
   show(step.file, {
     currentId: step.from,
     past: past.slice(0, -1),
     future: [{ ...step, file }, ...future],
   });
+  return step.by ? `Undid what ${step.by} changed. Ctrl+Y brings it back.` : "";
 }
 
 export function redo() {
@@ -112,6 +118,30 @@ export function redo() {
   const [step, ...rest] = future;
   if (!file || !step) return;
   show(step.file, { currentId: step.to, past: [...past, { ...step, file }], future: rest });
+}
+
+/** Takes back what someone else changed, and only that, whatever has been done since. */
+export function undoNews(news: OutsideNews): string {
+  const { apply, dismissNotice } = useServer.getState();
+  if (news.after === openFile() && canUndo()) return undo();
+  const who = whoMade(news.by);
+  apply({ before: news.after, after: news.before, note: `Undid what ${who} changed.` });
+  dismissNotice();
+  return `Undid what ${who} changed, and kept what came after it.`;
+}
+
+/** Settles a clash with your side of it. */
+export function takeMine(clash: OpenClash) {
+  const { apply, dismissClash } = useServer.getState();
+  apply({ before: clash.base, after: clash.file, note: "" });
+  dismissClash(clash);
+}
+
+/** Goes back to an old version, as one more change. Gives back whether it was any different. */
+export function goBackTo(file: EcadFile, note: string) {
+  const before = openFile();
+  change(() => file, undefined, note);
+  return openFile() !== before;
 }
 
 // Files

@@ -107,6 +107,10 @@ class Clash(BaseModel):
     """
     What was saved, but with the page's side of every clash.
     """
+    by: list[Author]
+    """
+    Who is on the other side.
+    """
 
 
 class Open(BaseModel):
@@ -157,6 +161,10 @@ class Save(BaseModel):
     make: bool | None = None
     """
     Make the file again if it was deleted. Otherwise the reply is failed, with missing.
+    """
+    aside: bool | None = None
+    """
+    This isn't what the page shows, but an older version to go back to, or the page's side of a clash. So the news in the reply is about what changed since seen.
     """
 
 

@@ -99,6 +99,10 @@ export interface Save {
    * Make the file again if it was deleted. Otherwise the reply is failed, with missing.
    */
   make?: boolean;
+  /**
+   * This isn't what the page shows, but an older version to go back to, or the page's side of a clash. So the news in the reply is about what changed since seen.
+   */
+  aside?: boolean;
 }
 /**
  * Measure between two things that the page was sent. The reply is measured or failed, and may come after replies to later messages.
@@ -266,6 +270,10 @@ export interface Clash {
    * What was saved, but with the page's side of every clash.
    */
   file: Content;
+  /**
+   * Who is on the other side.
+   */
+  by: Author[];
 }
 /**
  * The page's version was saved beside the file, which was left alone. That happens when a new file's name is taken, when the file can't be read any more, or when both sides changed the same thing and there is no history to keep one of them in.

@@ -459,9 +459,11 @@ class _Attempt:
         came_in: list[str] = []
         by: tuple[Author, ...] = ()
         note = ""
-        if data != self.data:
+        if mine:  # What clashed is told apart from the rest.
+            came_in = what_changed(self.ours, mine)
+        elif data != self.data:
             came_in = sentences(self.data, data)
-        if came_in:
+        if came_in or clashes:
             by, note = who_since(
                 self.versions, self.request.seen or _hash(self.request.base)
             )
