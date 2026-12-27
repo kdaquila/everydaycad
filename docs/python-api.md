@@ -227,7 +227,7 @@ An `extrude` that adds nothing or doesn't touch the part, and a `cut` that misse
 | | |
 | --- | --- |
 | `view="front"` | From the "corner" (the default), "front", "back", "left", "right", "top" or "bottom". |
-| `view=(-1, -2, 0.8)` | From any direction. It points from the model to you, so this is from the left, the front and a little above. For straight at a flat face, use its `normal`. Up in the picture is always +Z, or +Y when you look straight up or down. So the picture can turn when you tilt a view from the top a little. |
+| `view=(-1, -2, 0.8)` | From any direction. It points from the model to you, so this is from the left, the front and a little above. For straight at a flat face, use its `normal`. Up in the picture is always +Z. From the very top it is +Y, and from the very bottom -Y. So the picture can turn when you tilt a view from the top a little. |
 | `close_up=arm.face("arm-hole/o1")` | Puts a part, face, edge, corner or point in the middle, up close. It never shows less than 1/8 of the model, so for a small hole, give `across` too. |
 | `across=20` | How many mm the picture shows from left to right. |
 | `cut={"y": 20}` | Cuts everything open at y = 20, and takes away the side you look from. |
