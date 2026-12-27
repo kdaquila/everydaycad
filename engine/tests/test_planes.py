@@ -67,7 +67,8 @@ def test_a_bridge_pin_that_leans_two_ways():
     bridge.cut(hole, 5, reverse=True, name="Hole")
 
     # tan 20 = 0.363970 and tan 10 = 0.176327, so it faces along
-    # (0.363970, 0.176327, 1), which is 1.078686 long. 15 mm of that is (5.061296, 2.451966, 13.905795).
+    # (0.363970, 0.176327, 1), which is 1.078686 long.
+    # 15 mm of that is (5.061296, 2.451966, 13.905795).
     assert plane.facing == near(0.337420, 0.163464, 0.927053)
     top = pin.face("bridge-pin/top").center
     assert top == near(75.061296, 32.451967, 43.905795)
