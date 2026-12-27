@@ -34,7 +34,7 @@ export type SketchContent = import("../format").Sketch;
  */
 export type Variables = import("../format").Variable[];
 /**
- * x and y in the sketch.
+ * x and y in a sketch.
  *
  * @minItems 2
  * @maxItems 2
@@ -74,13 +74,6 @@ export type Place = [number, number, number];
  * Places in the part's list of faces, starting at 0.
  */
 export type FacePlaces = number[];
-/**
- * x and y in a sketch.
- *
- * @minItems 2
- * @maxItems 2
- */
-export type Spot = [number, number];
 
 /**
  * Open a file. The reply is opened or failed. News about the file follows from then on.
@@ -303,7 +296,7 @@ export interface Looked {
   /**
    * Where everything is once solved. Left out when it can't be solved.
    */
-  place?: Place;
+  place?: SketchPlace;
   /**
    * In how many ways it can still move. Left out when it can't be solved.
    */
@@ -324,7 +317,7 @@ export interface Looked {
 /**
  * Where things in a sketch are, by id.
  */
-export interface Place {
+export interface SketchPlace {
   points: {
     [k: string]: Spot;
   };
@@ -354,7 +347,7 @@ export interface Pulled {
   /**
    * Everything that this drag moves. The rest is where it was.
    */
-  place: Place;
+  place: SketchPlace;
 }
 export interface Rattled {
   kind: "rattled";
@@ -370,7 +363,7 @@ export interface Swayed {
   /**
    * From one end of the sway to the other. Each has just what moves.
    */
-  frames: Place[];
+  frames: SketchPlace[];
   /**
    * The frame where everything is as it was, starting at 0.
    */

@@ -284,13 +284,7 @@ The file's variables, for sizes that use them.
 """
 
 
-type Spot = tuple[float, float]
-"""
-x and y in the sketch.
-"""
-
-
-class Place(BaseModel):
+class SketchPlace(BaseModel):
     """
     Where things in a sketch are, by id.
     """
@@ -325,7 +319,7 @@ class Looked(BaseModel):
     )
     kind: Literal["looked"]
     reply_to: int
-    place: Place | None = None
+    place: SketchPlace | None = None
     """
     Where everything is once solved. Left out when it can't be solved.
     """
@@ -405,7 +399,7 @@ class Pulled(BaseModel):
     """
     Where the held place is now.
     """
-    place: Place
+    place: SketchPlace
     """
     Everything that this drag moves. The rest is where it was.
     """
@@ -459,7 +453,7 @@ class Swayed(BaseModel):
     )
     kind: Literal["swayed"]
     reply_to: int
-    frames: list[Place]
+    frames: list[SketchPlace]
     """
     From one end of the sway to the other. Each has just what moves.
     """

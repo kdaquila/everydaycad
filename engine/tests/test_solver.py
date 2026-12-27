@@ -381,3 +381,26 @@ def test_the_maths_library_gets_its_threads_back():
         second.set()
         other.result()
     assert threads() == before
+
+
+def test_a_triangle_that_would_fold_up_is_answered_quickly():
+    drawing = Drawing()
+    a, b = drawing.point(-20.9, -12.1), drawing.point(5.6, -1.4)
+    c = drawing.point(-5.9, -29.9)
+    one, two = drawing.line(a, b), drawing.line(c, a)
+    drawing.rule("coincident", a, drawing.line(b, c))
+    drawing.rule("perpendicular", two, one)
+    with pytest.raises(SketchError, match="no way to meet all of these: c1, c2"):
+        solve(drawing.sketch(), Formulas())
+
+
+def test_a_rough_line_may_turn_past_a_point_beside_it():
+    drawing = Drawing()
+    point, end = drawing.point(7.8, -22.2), drawing.point(2.9, 2.5)
+    line = drawing.line(drawing.point(-14.9, 4.6), end)
+    drawing.rule("vertical", line)
+    drawing.size("distance", 18.6, point, line)
+    sketch = drawing.sketch()
+    solved = solve(sketch, Formulas())
+    assert worst(sketch, solved) < 1e-6
+    assert not flips(sketch, drawn(sketch), solved)

@@ -438,16 +438,7 @@
       },
       "tsType": "import(\"../format\").Variable[]"
     },
-    "Spot": {
-      "type": "array",
-      "description": "x and y in the sketch.",
-      "items": {
-        "type": "number"
-      },
-      "minItems": 2,
-      "maxItems": 2
-    },
-    "Place": {
+    "SketchPlace": {
       "type": "object",
       "description": "Where things in a sketch are, by id.",
       "additionalProperties": false,
@@ -500,7 +491,7 @@
           "type": "integer"
         },
         "place": {
-          "$ref": "#/$defs/Place",
+          "$ref": "#/$defs/SketchPlace",
           "description": "Where everything is once solved. Left out when it can't be solved."
         },
         "freedoms": {
@@ -608,7 +599,7 @@
           "description": "Where the held place is now."
         },
         "place": {
-          "$ref": "#/$defs/Place",
+          "$ref": "#/$defs/SketchPlace",
           "description": "Everything that this drag moves. The rest is where it was."
         }
       }
@@ -689,7 +680,7 @@
           "type": "array",
           "description": "From one end of the sway to the other. Each has just what moves.",
           "items": {
-            "$ref": "#/$defs/Place"
+            "$ref": "#/$defs/SketchPlace"
           }
         },
         "rest": {

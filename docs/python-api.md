@@ -140,7 +140,7 @@ A sketch with nothing loose keeps its shape when a size changes. These say what 
 
 - `sketch.loose` lists the points and shapes that can still move or change size.
 - `sketch.freedoms` lists each way that is left to move, as the points and circles that move together: `[['p3', 'p4']]` for a rectangle without a height. It is empty when everything is fixed.
-- `sketch.drag("p3", (60, 55))` pulls a point, line, circle or arc as near to a place as it can go, and gives back where that is. It follows the one freedom that best fits the pull, moves as little as possible, and stays there. So a rectangle's corner changes the width or the height, not both. Every constraint holds, and no line turns round.
+- `sketch.drag("p3", (60, 55))` pulls a point, line, circle or arc as near to a place as it can go, and gives back where that is. It follows the one freedom that best fits the pull, moves as little as possible, and stays there. A pull of many times the size of the sketch may stop part of the way. So a rectangle's corner changes the width or the height, not both. Every constraint holds, and no line turns round.
 - `at=(x, y)` in `drag` says where to take hold of a line, circle or arc. A circle pulled by its edge changes size, or moves if its size is fixed.
 - `sketch.sway(0)` plays the first of `freedoms` as a list of `frames`, and changes nothing.
 

@@ -60,6 +60,7 @@ MET = 1e-9  # mm, how well our own solving meets every equation
 SHORT = 1e-3  # mm, what counts as nothing for a line, unless it was drawn that short
 BARELY = 0.01  # mm, how far things may shift when a sketch is all but solved
 
+type Rules = list[tuple[str, Relation]]
 type SolvedSketch = Place
 """Where each point ended up, and how big each circle and arc is."""
 
@@ -84,22 +85,33 @@ def solve(sketch: Sketch, formulas: Formulas) -> SolvedSketch:
     rules = relations(sketch, formulas, start)
     if solved := _touch_up(sketch, rules, start):
         return solved
-    wrong: SketchError | None = None
+    flipped: SketchError | None = None
     if found := _Checker(sketch, rules, start).solve():
         # planegcs stops a little early. This makes it exact, and checks it.
+        shrunk = _find_shrunk(sketch, start, found)
+        flipped = None if shrunk else _find_flips(sketch, start, found)
         solved = _touch_up(sketch, rules, found)
-        wrong = _find_flips(sketch, rules, start, solved or found)
-        if solved and not wrong:
+        if solved and not shrunk and not flipped:
             return solved
     # planegcs doesn't look at which side things are on. Going down from where they are
     # drawn often finds the right one.
     try:
-        found = _closest(sketch, rules, start)
+        nearest = _closest(sketch, rules, start)
+        wrong = _find_flips(sketch, start, nearest)
+        if not wrong:
+            return _touch_up(sketch, rules, nearest) or nearest
     except SketchError as error:
-        raise (wrong or error) from None
-    if wrong := _find_flips(sketch, rules, start, found):
-        raise wrong
-    return _touch_up(sketch, rules, found) or found
+        wrong = error
+    # In a rough drawing, a line may turn so far that another side is the only one left.
+    if found and not flipped and not _find_shrunk(sketch, start, found):
+        sides = relations(sketch, formulas, found)
+        sided = [
+            new if isinstance(old[1], Beside | LineTouches) else old
+            for old, new in zip(rules, sides, strict=True)
+        ]
+        if solved := _touch_up(sketch, sided, found):
+            return solved
+    raise flipped or wrong
 
 
 def check(sketch: Sketch, formulas: Formulas) -> SketchCheck:
@@ -109,9 +121,7 @@ def check(sketch: Sketch, formulas: Formulas) -> SketchCheck:
     return _Checker(sketch, rules, solved).check()
 
 
-def _touch_up(
-    sketch: Sketch, rules: list[tuple[str, Relation]], start: Place
-) -> Place | None:
+def _touch_up(sketch: Sketch, rules: Rules, start: Place) -> Place | None:
     """Solve a sketch that is all but solved already, as most are. Else None."""
     layout = Layout(start, centers(sketch))
     equations, _ = make([rule for _, rule in rules], layout, start)
@@ -142,31 +152,24 @@ def _unknowns_at(plain: Equations, coordinates: Numbers) -> Numbers:
     return unknowns[:-1]
 
 
-def _find_flips(
-    sketch: Sketch, rules: list[tuple[str, Relation]], start: Place, solved: Place
-) -> SketchError | None:
+def _find_shrunk(sketch: Sketch, start: Place, solved: Place) -> list[Segment]:
+    """Lines that have no length left. That meets nearly any constraint."""
+    return [
+        (a, b)
+        for a, b in segments(sketch).values()
+        if math.dist(*_ends(solved, a, b))
+        < min(SHORT, math.dist(*_ends(start, a, b)) / 1000)
+    ]
+
+
+def _find_flips(sketch: Sketch, start: Place, solved: Place) -> SketchError | None:
     """What is wrong with an answer, even if it meets every constraint."""
     nearer = "Change the `at` of its points in the file to nearer where they should be."
-    shrunk: list[Segment] = []
     for id, (a, b) in segments(sketch).items():
-        (ax, ay), (bx, by) = start.points[a], start.points[b]
-        (cx, cy), (dx, dy) = solved.points[a], solved.points[b]
-        was, now = math.hypot(bx - ax, by - ay), math.hypot(dx - cx, dy - cy)
-        if now < min(SHORT, was / 1000):
-            shrunk.append((a, b))
-        elif (bx - ax) * (dx - cx) + (by - ay) * (dy - cy) < 0:
+        (ax, ay), (bx, by) = _ends(start, a, b)
+        (cx, cy), (dx, dy) = _ends(solved, a, b)
+        if (bx - ax) * (dx - cx) + (by - ay) * (dy - cy) < 0:
             return SketchError(f"Line {id} would turn right round to fit. {nearer}")
-    if shrunk:
-        # Asking for the lines to stay shows what doesn't let them.
-        stay = [Apart(a, b, math.dist(*_ends(start, a, b))) for a, b in shrunk]
-        try:
-            longer = _closest(sketch, rules, start, stay)
-        except SketchError as error:
-            return error
-        all_stay = all(math.dist(*_ends(longer, a, b)) > SHORT for a, b in shrunk)
-        if all_stay and (wrong := _find_flips(sketch, rules, start, longer)):
-            return wrong
-        return SketchError(f"A line would shrink to nothing to fit. {nearer}")
     for id, radius in solved.radii.items():
         if radius < min(SHORT, start.radii[id] / 1000):
             return SketchError(f"{id} would shrink to nothing.")
@@ -192,9 +195,7 @@ def _sweep(arc: Arc, place: Place) -> float:
 class _Checker:
     """One sketch in planegcs."""
 
-    def __init__(
-        self, sketch: Sketch, rules: list[tuple[str, Relation]], start: Place
-    ) -> None:
+    def __init__(self, sketch: Sketch, rules: Rules, start: Place) -> None:
         self._gcs = gcs = planegcs.Sketch()
         self._points = {
             id: gcs.add_fixed_point(*at) if id == ORIGIN else gcs.add_point(*at)
@@ -288,20 +289,41 @@ class _Checker:
                 return [gcs.tangent_circle_circle(circles[a], circles[b])]
 
 
-def _closest(
-    sketch: Sketch,
-    rules: list[tuple[str, Relation]],
-    start: Place,
-    stay: Sequence[Relation] = (),
-) -> Place:
-    """Get as near as possible to meeting everything, when planegcs can't.
+def _closest(sketch: Sketch, rules: Rules, start: Place) -> Place:
+    """Solve it going down from `start`, without lines that shrink to nothing.
 
-    What is still off then is what clashes, such as three lengths that can't make a
-    triangle. planegcs doesn't name those. `stay` is what has to be true as well, but
-    isn't worth naming.
+    If that isn't possible, what is still off is what clashes, such as three lengths
+    that can't make a triangle. planegcs doesn't name those.
     """
+    found, off = _descend(sketch, rules, start)
+    stay: list[Segment] = []
+    while max(off.values(), default=0) < CLOSE_ENOUGH:
+        shrunk = _find_shrunk(sketch, start, found)
+        if not shrunk:
+            return found
+        new = [line for line in shrunk if line not in stay]
+        if not new:
+            # They only fit without any length. So what is off when the lines are
+            # asked to stay is what clashes.
+            _, off = _descend(sketch, rules, start, stay)
+            break
+        stay += new
+        longer, _ = _descend(sketch, rules, start, stay)
+        found, off = _descend(sketch, rules, longer)
+    most = max(off.values(), default=0)
+    ids = [id for id, much in off.items() if much > most / 100]
+    message = f"There seems to be no way to meet all of these: {', '.join(ids)}."
+    raise SketchError(message, ids)
+
+
+def _descend(
+    sketch: Sketch, rules: Rules, start: Place, stay: Sequence[Segment] = ()
+) -> tuple[Place, dict[str, float]]:
+    """Get as near as possible to meeting everything, and to the length that the lines
+    in `stay` have. Gives how far off each constraint and dimension still is, in mm."""
     layout = Layout(start, centers(sketch))
-    every = [rule for _, rule in rules] + list(stay)
+    every = [rule for _, rule in rules]
+    every += [Apart(a, b, math.dist(*_ends(start, a, b))) for a, b in stay]
     equations, source = make(every, layout, start, share=False)
     radii = list(layout.radii.values())
     unknowns = np.zeros(equations.count)
@@ -321,11 +343,9 @@ def _closest(
             caution = max(caution / 5, 1e-12)
         else:
             caution *= 4
-    off = np.abs(errors)
-    if off.max(initial=0) < CLOSE_ENOUGH:
-        return layout.place(equations.coordinates(unknowns))
-    off = off[: sum(number < len(rules) for number in source)]
-    ids = [rules[source[n]][0] for n in np.flatnonzero(off > off.max(initial=0) / 100)]
-    ids = list(dict.fromkeys(ids))
-    message = f"There seems to be no way to meet all of these: {', '.join(ids)}."
-    raise SketchError(message, ids)
+    off: dict[str, float] = {}
+    for number, error in zip(source, np.abs(errors).tolist(), strict=True):
+        if number < len(rules):
+            id = rules[number][0]
+            off[id] = max(off.get(id, 0), error)
+    return layout.place(equations.coordinates(unknowns)), off

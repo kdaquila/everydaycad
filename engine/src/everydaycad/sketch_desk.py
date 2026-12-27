@@ -109,6 +109,6 @@ def _read(
     return sketch, variables
 
 
-def _plain(place: Place) -> mt.Place:
+def _plain(place: Place) -> mt.SketchPlace:
     points = {id: at for id, at in place.points.items() if id != ORIGIN}
-    return mt.Place(points=points, radii=place.radii)
+    return mt.SketchPlace(points=points, radii=place.radii)
