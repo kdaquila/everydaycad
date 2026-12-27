@@ -253,7 +253,7 @@ class Model:
             kind="sketch",
             note=note,
             part=part,
-            on=format.with_ids(home, _name_of(on)),
+            on=format.with_ids(home, _plane_name(on)),
             points=[],
             shapes=[],
             constraints=[],
@@ -1048,7 +1048,7 @@ class Step[T: ft.Step]:
             raise ValueError(f'Step "{self.id}" isn\'t in this model any more.')
 
 
-def _name_of(on: "str | Plane") -> str:
+def _plane_name(on: "str | Plane") -> str:
     return on.plane if isinstance(on, Plane) else on
 
 
@@ -1062,7 +1062,7 @@ def _lean(
     toward_y: Size,
 ) -> ft.LeanPlace:
     """Where a plane lies, once everything about it that can be checked was."""
-    on = format.with_ids(home, _name_of(on))
+    on = format.with_ids(home, _plane_name(on))
     if format.kind_of(home, on) == "edge" and face is None:
         raise ValueError(f'"{on}" is an edge. Say which of its two faces, in face.')
     formulas = Formulas(model.file.variables)
@@ -1264,7 +1264,7 @@ class Sketch(Step[ft.Sketch]):
     def put_on(self, on: "str | Plane") -> None:
         """Move the sketch to another plane or face, such as `plate.top`. If its face is
         lost, the problem's `choices` are the names there are to pick from."""
-        on = format.with_ids(self._home, _name_of(on))
+        on = format.with_ids(self._home, _plane_name(on))
         self.data.on = _make(ft.Sketch, **{**self.data.model_dump(), "on": on}).on
 
     @property

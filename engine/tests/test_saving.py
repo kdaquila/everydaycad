@@ -1079,3 +1079,25 @@ def test_drawing_in_one_sketch_at_the_same_time_keeps_both(path: Path):
     assert {(100, 100), (110, 100), (200, 200), (220, 200)} <= {*places}
     ids = [each.id for each in (*now.points, *now.shapes)]
     assert len(ids) == len({*ids})
+
+
+def test_a_plane_still_works_after_a_save_that_combined(tmp_path: Path):
+    path = tmp_path / "pins.ecad.json"
+    model = ecad.new("Pins")
+    model.add_plane("First", toward_x=5)
+    tilt = model.add_plane("Tilt", toward_x=5)
+    model.save(path)
+
+    other = ecad.open(path)
+    other.planes["first"].remove()
+    other.planes["tilt"].rename("Lean")
+    other.save()
+
+    model.set_variable("gap", 2)
+    with pytest.warns(UserWarning, match="changed by a script"):
+        model.save()
+    assert tilt.name == "Lean"
+    tilt.lean(toward_y=7)
+    model.save()
+    place = ecad.open(path).planes["tilt"].data.place
+    assert (place.toward_x, place.toward_y) == (5, 7)
