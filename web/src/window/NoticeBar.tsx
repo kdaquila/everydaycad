@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { type MouseEvent, type ReactNode, useState } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/pieces/Icon";
@@ -155,15 +155,19 @@ function useItems(): Item[] {
       isProblem: true,
     });
   items.push(...clashes.map(clashItem));
-  if (notice)
-    items.push({
+  if (notice) {
+    const item: Item = {
       key: "notice",
       text: textOf(notice),
       actions: actionsOf(notice),
       isProblem: notice.kind !== "news",
       isQuick: notice.kind === "news",
       close: () => useServer.getState().dismissNotice(),
-    });
+    };
+    // A clash can wait, but not being able to save can't.
+    if (["broken", "removed", "failed", "elsewhere"].includes(notice.kind)) items.unshift(item);
+    else items.push(item);
+  }
   return items;
 }
 
@@ -177,6 +181,17 @@ const CloseButton = ({ onClick }: { onClick: () => void }) => (
 function News({ items }: { items: [Item, ...Item[]] }) {
   const [isOpen, setIsOpen] = useState(false);
   const [{ text, actions, isProblem, isQuick, close }] = items;
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    // Before the sketch gets it, as Esc goes back one thing at a time.
+    const fold = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      setIsOpen(false);
+    };
+    window.addEventListener("keydown", fold, { capture: true });
+    return () => window.removeEventListener("keydown", fold, { capture: true });
+  }, [isOpen]);
   return (
     <>
       <div
@@ -225,12 +240,12 @@ function News({ items }: { items: [Item, ...Item[]] }) {
 export function NoticeBar() {
   const [first, ...others] = useItems();
   return (
-    // Always here, because screen readers only notice changes to something that already was.
-    <section
-      aria-label="News"
-      aria-live="polite"
-      className={cn("relative", first && "min-w-40 flex-[6]")}
-    >
+    <section aria-label="News" className={cn("relative", first && "min-w-40 flex-[6]")}>
+      {/* All of it, for screen readers, also what isn't unfolded. Always here, because they only
+          notice changes to something that already was. */}
+      <div aria-live="polite" className="sr-only">
+        {[first, ...others].map((item) => item && <p key={item.key}>{item.text}</p>)}
+      </div>
       {/* Folded again for whatever comes after it is closed. */}
       {first && <News items={[first, ...others]} />}
     </section>

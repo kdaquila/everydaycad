@@ -6,7 +6,7 @@ import { endsAt, farSide, lengthOf, minus, plus, times } from "@/sketch/handles"
 import { linesOf } from "@/sketch/lines";
 import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
 import type { DrawingTool, Spot } from "@/sketch/tools";
-import { openFile } from "@/state/file";
+import { changeSketch, openFile } from "@/state/file";
 import { say } from "@/state/window";
 import { WideLine } from "@/view/WideLine";
 
@@ -24,6 +24,7 @@ import {
   isDrawing,
   type Landing,
   place,
+  putBack,
   usePen,
 } from "./editing/penPath";
 import { isUsed } from "./editing/reshape";
@@ -87,9 +88,13 @@ function removeLast() {
   );
   goBack(sketch);
   const kept = clicks.slice(0, isNew ? -1 : undefined).map((click) => click.id);
-  if (line && isThere) deleteItems([line], false, kept);
-  else if (isNew && !isUsed(sketch, id)) deleteItems([id], false);
-  else say("Went back one point. What was there already stays.");
+  const back = (now: Sketch) => putBack(now, last);
+  if (line && isThere) deleteItems([line], false, kept, back);
+  else if (isNew && !isUsed(sketch, id)) deleteItems([id], false, [], back);
+  else {
+    changeSketch(sketch.id, back);
+    say("Went back one point. What was there already stays.");
+  }
 }
 
 function Hint() {

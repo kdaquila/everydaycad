@@ -55,9 +55,9 @@ export function TopBar() {
   return (
     <header className="flex h-tool shrink-0 items-center gap-3 bg-bar px-2">
       <Menus />
-      <p className="min-w-0 flex-1 truncate text-center font-medium max-sm:invisible">
-        {name ? shortName(name) : "No file open"}
-        {isStuck && <span className="font-normal text-muted"> (not saved)</span>}
+      <p className="flex flex-1 justify-center gap-1 whitespace-nowrap font-medium max-sm:invisible">
+        <span className="min-w-0 truncate">{name ? shortName(name) : "No file open"}</span>
+        {isStuck && <span className="shrink-0 font-normal text-muted">(not saved)</span>}
       </p>
       <NoticeBar />
       <div className="flex items-center">

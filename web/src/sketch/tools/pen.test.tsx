@@ -6,7 +6,7 @@ import { useServer } from "@/server/store";
 import { linesOf } from "@/sketch/lines";
 import { useSketch } from "@/sketch/state";
 import { changeIds } from "@/state/edits";
-import { canUndo, currentDocument } from "@/state/file";
+import { canUndo, changeSketch, currentDocument } from "@/state/file";
 
 type Step = EcadDocument["steps"][number];
 
@@ -380,4 +380,90 @@ test("Delete takes back the pen's own line after it got a new id", async () => {
     [10, 10],
     [90, 90],
   ]);
+});
+
+/** A curve to a point in the middle, and with `isJoined` another one on from there. */
+const curvesAt = (type: "automatic" | "symmetric" | "smooth", isJoined: boolean) => {
+  const drawing = sketchForTest({ a: [-40, 0], m: [0, 0], b: [0, 40] }, [
+    { id: "x", kind: "curve", start: "a", end: "m", end_handle: [-10, 0] },
+    ...(isJoined ? [{ id: "y", kind: "curve", start: "m", end: "b" } as const] : []),
+  ]);
+  const points = drawing.points.map((point) => (point.id === "m" ? { ...point, type } : point));
+  return { ...drawing, points };
+};
+
+test.each([
+  ["automatic", true, false],
+  ["automatic", false, true],
+  ["symmetric", false, true],
+  ["smooth", false, true],
+] as const)(
+  "Delete puts back what the pen reshaped at a point that was %s",
+  async (type, isJoined, isPulled) => {
+    cleanup();
+    await openInPage(curvesAt(type, isJoined));
+    const before = sketchNow();
+    await user.keyboard("p");
+    await click([60, -30]);
+    const between = sketchNow();
+    if (isPulled) await drag([0, 0], [0, 20], [0, 25]);
+    else await click([0, 0]);
+    // It did reshape something, or this would test nothing.
+    expect([
+      sketchNow().points.slice(0, 3),
+      sketchNow().shapes.slice(0, before.shapes.length),
+    ]).not.toEqual([before.points, before.shapes]);
+
+    await user.keyboard("{Delete}");
+    expect(sketchNow()).toEqual(between);
+    await user.keyboard("{Delete}");
+    expect(sketchNow()).toEqual(before);
+  },
+);
+
+test("Delete also puts back a point that the pen started from and dragged", async () => {
+  cleanup();
+  await openInPage(curvesAt("automatic", true));
+  const before = sketchNow();
+  await user.keyboard("p");
+  await click([0, 0]);
+  await drag([0, 0], [0, 20], [0, 25]);
+  expect(sketchNow()).not.toEqual(before);
+  await user.keyboard("{Delete}");
+  expect(sketchNow()).toEqual(before);
+});
+
+test("what Delete puts back can be undone in one step", async () => {
+  cleanup();
+  await openInPage(curvesAt("symmetric", false));
+  await user.keyboard("p");
+  await click([60, -30]);
+  await drag([0, 0], [0, 20], [0, 25]);
+  const drawnTo = sketchNow();
+  await user.keyboard("{Delete}");
+  await undoOnce();
+  expect(sketchNow()).toEqual(drawnTo);
+});
+
+test("Delete leaves a curve that was changed again after the pen", async () => {
+  cleanup();
+  await openInPage(curvesAt("symmetric", false));
+  await user.keyboard("p");
+  await click([60, -30]);
+  await drag([0, 0], [0, 20], [0, 25]);
+  const theirs = {
+    id: "x",
+    kind: "curve",
+    start: "a",
+    end: "m",
+    end_handle: [-3, -4] satisfies Position,
+  } as const;
+  act(() =>
+    changeSketch(sketchNow().id, (now) => ({
+      ...now,
+      shapes: now.shapes.map((each) => (each.id === "x" ? theirs : each)),
+    })),
+  );
+  await user.keyboard("{Delete}");
+  expect(shapes()).toEqual([theirs]);
 });

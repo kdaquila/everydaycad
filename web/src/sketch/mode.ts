@@ -6,7 +6,7 @@ import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model
 import { madePlanes } from "@/plane/bases";
 import { isPlacing } from "@/plane/state";
 import type { Solid } from "@/server/shapes";
-import { type ServerState, useServer } from "@/server/store";
+import { type OpenClash, type ServerState, useServer } from "@/server/store";
 import type { EcadFile, Position, Sketch, Variable } from "@/format";
 import {
   changeIds,
@@ -258,7 +258,12 @@ export function finishSketch() {
   if (sketch) select({ kind: "step", part: sketch.part ?? "", name: sketch.id });
 }
 
+const stepIn = (file: EcadFile, id: string) =>
+  file.documents.flatMap(({ steps }) => steps).find((step) => step.id === id);
+
 interface Outcome {
+  /** The sketch it is about. Something else can clash in the same save. */
+  sketch: string;
   /** What to say until it is known how it went. */
   meanwhile: string;
   /** What to say when all of it worked, or some of it clashed with what they did. */
@@ -269,9 +274,13 @@ interface Outcome {
 }
 
 /** Says how it went once the server has answered, unless there is something newer to read by then. */
-function sayWhenSaved({ meanwhile, done, clashed, failed }: Outcome) {
+function sayWhenSaved({ sketch, meanwhile, done, clashed, failed }: Outcome) {
   const { clashes: known, notice: old } = useServer.getState();
   let said = meanwhile;
+  const isAbout = ({ file, base }: OpenClash) => {
+    const [mine, theirs] = [file, base].map((each) => stepIn(each, sketch));
+    return !isSame(mine, theirs);
+  };
   const change = (text: string) => {
     said = text;
     say(text);
@@ -284,14 +293,13 @@ function sayWhenSaved({ meanwhile, done, clashed, failed }: Outcome) {
       if (isOther && said === meanwhile && failed) say("");
       return;
     }
-    const hasFailed = now.notice?.kind === "failed" && now.notice !== old;
-    if (hasFailed && failed) change(failed);
-    if (!now.saved) return; // It may be tried again.
+    const problem = now.notice?.kind === "failed" && now.notice !== old ? now.notice : undefined;
+    if (problem && failed) change(failed);
+    if (problem && !problem.isRetried) stop();
+    if (problem || !now.saved) return;
     stop();
-    if (hasFailed) return;
-    const by = now.clashes.filter((clash) => !known.includes(clash)).flatMap((clash) => clash.by);
-    const isClash = now.clashes.some((clash) => !known.includes(clash));
-    change(isClash ? clashed(whoMade(by)) : done());
+    const clashes = now.clashes.filter((clash) => !known.includes(clash) && isAbout(clash));
+    change(clashes.length ? clashed(whoMade(clashes.flatMap((clash) => clash.by))) : done());
   });
 }
 
@@ -325,6 +333,7 @@ export function cancelSketch() {
       failed: `Couldn't undo all of your changes to ${sketch.name}.`,
     };
     sayWhenSaved({
+      sketch: sketch.id,
       meanwhile: withPlanes(undid),
       done: () => withPlanes(undid),
       clashed: (them) =>
@@ -339,8 +348,10 @@ export function cancelSketch() {
     say(`Kept ${sketch.name}, because another step uses it.`);
   } else {
     files.removeStep(sketch.id);
-    const deleted = isEmpty(sketch) ? "" : `Deleted ${sketch.name}. Ctrl+Z brings it back.`;
+    if (isEmpty(sketch)) return;
+    const deleted = `Deleted ${sketch.name}. Ctrl+Z brings it back.`;
     sayWhenSaved({
+      sketch: sketch.id,
       meanwhile: deleted,
       done: () => deleted,
       clashed: (them) =>
@@ -441,10 +452,8 @@ function followOthers(was: ServerState, now: ServerState) {
     set({ open: { ...open, id, ...changeAll(open) } });
     return;
   }
-  const find = (file: EcadFile) =>
-    file.documents.flatMap(({ steps }) => steps).find((step) => step.id === open.id);
-  const mine = find(was.file);
-  const both = find(now.file);
+  const mine = stepIn(was.file, open.id);
+  const both = stepIn(now.file, open.id);
   if (mine?.kind !== "sketch" || both?.kind !== "sketch" || isSameSketch(mine, both)) return;
   const by = now.notice?.kind === "news" && now.notice !== was.notice ? someone(now.notice.by) : [];
   const clashes = now.clashes.filter((clash) => !was.clashes.includes(clash));

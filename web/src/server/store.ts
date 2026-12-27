@@ -41,7 +41,14 @@ export type Notice =
   /** The file is saved, but something about that needs attention. */
   | { kind: "warning"; text: string }
   /** Opening, saving or creating the file with this name didn't work. */
-  | { kind: "failed"; doing: "open" | "save" | "create"; name: string; problems: Problem[] };
+  | {
+      kind: "failed";
+      doing: "open" | "save" | "create";
+      name: string;
+      problems: Problem[];
+      /** Whether the page keeps trying by itself. */
+      isRetried?: true;
+    };
 
 /** Someone else changed the open file, and the page shows that now. */
 export interface OutsideNews {
@@ -497,7 +504,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
       const more = { ...(combined && { combined }), ...(warning && { warning }) };
       const { clashes: known } = get();
       const isUndoable = !request.aside || (reply.before !== undefined && !reply.shown);
-      const by = clash?.by.length ? clash.by : (othersOf.get(request.file) ?? []);
+      const by = [...(clash?.by ?? []), ...(othersOf.get(request.file) ?? [])];
       const found = clash && { ...clash, by, base: now, isUndoable, ...(combined && { combined }) };
       const clashes = found ? [...known, found] : known;
       if (unsent) {
@@ -561,7 +568,8 @@ function serverState(url: () => string): StateCreator<ServerState> {
           unsent = true;
         }
         const isSaved = !unsent && !asides.length && get().file === base;
-        set({ saved: isSaved, stuck: !isSaved, notice: failed("save") });
+        const retried = reason === "disk" && ({ isRetried: true } as const);
+        set({ saved: isSaved, stuck: !isSaved, notice: { ...failed("save"), ...retried } });
         if (reason === "disk") {
           clearTimeout(saveAgain);
           saveAgain = setTimeout(next, SAVE_AGAIN_AFTER);

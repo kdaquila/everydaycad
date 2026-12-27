@@ -290,11 +290,12 @@ async function cancelAfterAgent() {
   expect(footer("Undoing your changes to old…")).not.toBeNull();
 }
 
-const clashWith = (by: OpenClash["by"]): OpenClash => ({
+/** Their version of this sketch is another one than yours. */
+const clashWith = (by: OpenClash["by"], id = "old"): OpenClash => ({
   mine: [],
   theirs: [],
   file: openFile()!,
-  base: openFile()!,
+  base: withSketch(openFile()!, id, (now) => ({ ...now, note: "Theirs" })),
   by,
   isUndoable: false,
 });
@@ -314,6 +315,43 @@ test("✗ says so when some of it clashed", async () => {
       "Undid your changes to old, except where Claude changed the same thing. Choose above which to keep.",
     ),
   ).not.toBeNull();
+});
+
+test("✗ doesn't count a clash about something else", async () => {
+  await cancelAfterAgent();
+  const clash = { ...clashWith([{ kind: "script", name: "Claude" }]), base: openFile()! };
+  act(() => useServer.setState({ clashes: [clash], saved: true }));
+  expect(footer("Undid your changes to old, and nothing that Claude did.")).not.toBeNull();
+});
+
+test("✗ still says how it went when saving works after a while", async () => {
+  await cancelAfterAgent();
+  const failed: Notice = { kind: "failed", doing: "save", name: "test", problems: [] };
+  act(() => useServer.setState({ notice: { ...failed, isRetried: true } }));
+  expect(footer("Couldn't undo all of your changes to old.")).not.toBeNull();
+  act(() => useServer.setState({ notice: null }));
+  act(() => useServer.setState({ saved: true }));
+  expect(footer("Undid your changes to old, and nothing that Claude did.")).not.toBeNull();
+});
+
+test("✗ doesn't say that it worked after it was refused for good", async () => {
+  await cancelAfterAgent();
+  const failed: Notice = { kind: "failed", doing: "save", name: "test", problems: [] };
+  act(() => useServer.setState({ notice: failed }));
+  act(() => useServer.setState({ notice: null }));
+  act(() => useServer.setState({ saved: true }));
+  expect(footer("Couldn't undo all of your changes to old.")).not.toBeNull();
+});
+
+test("✗ in a new sketch with nothing in it has nothing to say later", async () => {
+  vi.spyOn(useServer.getState(), "apply").mockImplementation(() => {});
+  act(() => useServer.setState({ saved: false }));
+  await user.keyboard("s{Enter}");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(sketch()).toBeUndefined();
+  act(() => say("Something else."));
+  act(() => useServer.setState({ clashes: [clashWith([])], saved: true }));
+  expect(footer("Something else.")).not.toBeNull();
 });
 
 test("✗ says so when it couldn't be saved, and doesn't talk over what came later", async () => {

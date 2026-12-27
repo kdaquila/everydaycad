@@ -1,10 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test } from "vite-plus/test";
+import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import type { EcadFile, Variable } from "@/format";
 import type { Author, PastVersion } from "@/server/messages";
-import { type OutsideNews, useServer } from "@/server/store";
+import { type Notice, type OutsideNews, useServer } from "@/server/store";
 import { newFile } from "@/state/edits";
 import {
   canUndo,
@@ -321,6 +321,33 @@ test("news is a line in the top bar, and only unfolds when asked", async () => {
   act(() => useServer.setState({ notice: newsOf(file, file) }));
   expect(within(bar).queryByText("History")).toBeNull();
   expect(within(bar).getByText("Undo")).toBeDefined();
+});
+
+const firstNews = () => screen.getByText("All 2").previousElementSibling?.textContent;
+
+test("not being able to save comes before a clash", () => {
+  const file = openFile()!;
+  const clash = { mine: [], theirs: [], base: file, file, by: [claude], isUndoable: true };
+  const failed: Notice = { kind: "failed", doing: "save", name: "plate.ecad.json", problems: [] };
+  act(() => useServer.setState({ clashes: [clash], notice: failed }));
+  expect(firstNews()).toContain("Couldn't save plate.");
+  act(() => useServer.setState({ notice: newsOf(file, file) }));
+  expect(firstNews()).toContain("You and Claude changed the same thing");
+});
+
+test("Esc folds the news first, and leaves everything else as it is", async () => {
+  const file = openFile()!;
+  act(() => useServer.setState({ notice: newsOf(file, file) }));
+  const onKey = vi.fn<() => void>();
+  document.addEventListener("keydown", onKey);
+  await user.click(screen.getByText("More"));
+  await user.keyboard("{Escape}");
+  expect(screen.queryByText("Less")).toBeNull();
+  expect(onKey).not.toHaveBeenCalled();
+  expect(news()).toContain("Claude changed this file");
+  await user.keyboard("{Escape}");
+  expect(onKey).toHaveBeenCalled();
+  document.removeEventListener("keydown", onKey);
 });
 
 test("every kind of news is shown, and can be closed", async () => {
