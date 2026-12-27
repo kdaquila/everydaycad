@@ -58,7 +58,7 @@ test("no two commands share an id or a shortcut", () => {
 });
 
 test("search puts the closest names first, and also finds words in the menu's name", () => {
-  expect(found("re").slice(0, 2)).toEqual(["Rename document", "Redo"].toSorted().toReversed());
+  expect(found("re").slice(0, 2)).toEqual(["Rename document", "Rename file…"]);
   expect(found("VIEW top")).toEqual(["Top"]);
   expect(found("nonsense")).toEqual([]);
   expect(found("")).toHaveLength(commands.length);

@@ -16,7 +16,7 @@ export const MenubarContent = DropdownMenuContent;
 export function MenubarTrigger(props: React.ComponentProps<typeof DropdownMenuTrigger>) {
   return (
     <DropdownMenuTrigger
-      className="h-tool rounded-control px-2.5 hover:bg-raised aria-expanded:bg-raised"
+      className="h-bar-line rounded-control px-2.5 hover:bg-raised aria-expanded:bg-raised"
       {...props}
     />
   );

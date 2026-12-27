@@ -217,6 +217,39 @@ test("follows the file when it gets another name", async () => {
   expect(await files()).toEqual(["b.ecad.json"]);
 });
 
+test("renames the open file, in every window that has it open", async () => {
+  const other = createServerStore(`ws://127.0.0.1:${port}/ws`);
+  const hangUp = other.getState().connect();
+  other.getState().open("a.ecad.json");
+  await until(() => expect(other.getState().name).toBe("a.ecad.json"));
+
+  // Also with changes that are still on their way.
+  for (let i = 2; i <= 9; i++) state().change(wide(i));
+  const renamed = state().rename("b.ecad.json");
+  for (let i = 10; i <= 20; i++) state().change(wide(i));
+  expect(await renamed).toBeUndefined();
+  await isSaved();
+
+  expect(state()).toMatchObject({ name: "b.ecad.json", notice: null });
+  expect(await files()).toEqual(["b.ecad.json"]);
+  expect(await onDisk("b.ecad.json")).toBe(20);
+  await until(() => expect(width(other.getState().file)).toBe(20));
+  expect(other.getState().name).toBe("b.ecad.json");
+  expect((await state().listVersions(50))?.versions.at(-1)?.by).toEqual([]);
+  hangUp();
+});
+
+test("says why the open file can't have a name, and changes nothing", async () => {
+  await write(wide(5), "b.ecad.json");
+
+  expect(await state().rename("b.ecad.json")).toBe("There's already a file with this name.");
+  expect(await state().rename("CON.ecad.json")).toMatch(/can't be used/);
+
+  expect(state()).toMatchObject({ name: "a.ecad.json", notice: null, saved: true });
+  expect(await onDisk("b.ecad.json")).toBe(5);
+  expect(await onDisk()).toBe(1);
+});
+
 test("never saves into another folder that the server was started for", async () => {
   const other = await mkdtemp(path.join(tmpdir(), "ecad-other-"));
   const first = folder;

@@ -199,7 +199,7 @@ function News({ items }: { items: [Item, ...Item[]] }) {
     <>
       <div
         className={cn(
-          "flex h-control items-center rounded-control border-l-4 bg-raised pl-2.5",
+          "flex h-control items-center rounded-control border-l-4 bg-raised pl-2.5 max-lg:h-bar-line",
           isProblem ? "border-warning" : "border-accent",
         )}
       >
@@ -243,7 +243,16 @@ function News({ items }: { items: [Item, ...Item[]] }) {
 export function NoticeBar() {
   const [first, ...others] = useItems();
   return (
-    <section aria-label="News" className={cn("relative", first && "min-w-40 flex-[6]")}>
+    <section
+      aria-label="News"
+      data-news={first && true}
+      // In a small window, the only room is beside the name of the file, which gets shorter.
+      className={cn(
+        "relative",
+        first &&
+          "min-w-40 flex-3 self-center contain-inline-size max-lg:absolute max-lg:top-0 max-lg:right-0 max-lg:left-38",
+      )}
+    >
       {/* All of it, for screen readers, also what isn't unfolded. Always here, because they only
           notice changes to something that already was. */}
       <div aria-live="polite" className="sr-only">

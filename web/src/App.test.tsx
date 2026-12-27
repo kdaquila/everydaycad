@@ -312,7 +312,7 @@ test("typing is kept when another program changes the file, and undo brings back
 test("news is a line in the top bar, and only unfolds when asked", async () => {
   const bar = screen.getByRole("region", { name: "News" });
   // The top bar always has the same height, so the view below it stays where it is.
-  expect(bar.closest("header")?.className).toContain("h-tool");
+  expect(bar.closest("header")?.className).toContain("h-bar");
   const file = openFile()!;
   act(() => useServer.setState({ notice: newsOf(file, file) }));
   expect(within(bar).queryByText("History")).toBeNull();
@@ -660,7 +660,7 @@ test("it still says that the file isn't saved after the news is closed", async (
   act(() => useServer.setState({ saved: false, stuck: true, notice: { kind: "removed" } }));
   await user.click(screen.getByRole("button", { name: "Close this message" }));
 
-  expect(screen.getByText("(not saved)")).toBeDefined();
+  expect(screen.getByText("Not saved")).toBeDefined();
 });
 
 test("says when another file has to wait", () => {

@@ -48,6 +48,7 @@ from everydaycad.message_types import (
     Pull,
     Rattle,
     Renamed,
+    RenameFile,
     Save,
     ServerMessage,
     Shift,
@@ -284,6 +285,8 @@ class Server:
                 return await self._open(page, message)
             case Save():
                 return await self._save(page, message)
+            case RenameFile():
+                return await self._rename(message)
             case Measure():
                 now = page.showing
                 asked = (message.name, message.revision)
@@ -349,6 +352,22 @@ class Server:
                 self._follow(page, message.name, name)
             page.known[name] = reply.revision
             self._show_next(page, name, reply.revision, data)
+            return reply
+
+    async def _rename(self, message: RenameFile) -> ServerMessage:
+        async with self._lock:
+            reply = await asyncio.to_thread(self.folder.rename, message)
+            name, to = message.name, message.to
+            for page in self.pages:
+                if name == to or name not in page.known:
+                    continue
+                # If it hasn't heard of the newest contents yet, `_watch` tells it.
+                known, now = page.known[name], page.showing
+                self._follow(page, name, to)
+                page.known[to] = known
+                if now and now.name == name:
+                    page.preview = None
+                    self._show(page, to, now.revision, now.data)
             return reply
 
     def _follow(self, page: Page, name: str, now: str) -> None:

@@ -109,6 +109,8 @@ class Version(Source, frozen=True):
     """What the disk calls the file. It stays when the file gets a new name."""
     was_called: str = ""
     """The name the file had before it got a new one."""
+    earlier_names: tuple[str, ...] = ()
+    """Every name it had before, for whoever still has it open by one of those."""
 
     @property
     def author(self) -> Author | None:
@@ -252,7 +254,8 @@ class History:
         found = [
             version
             for version in self._versions.values()
-            if self._homes[version.id] == path.parent and _same(version.file, path.name)
+            if self._homes[version.id] == path.parent
+            and same_name(version.file, path.name)
         ]
         return sorted(found, key=lambda version: version.place)
 
@@ -311,7 +314,7 @@ class History:
             return None
         same = [v for v in self._versions.values() if v.sha256 == source.sha256]
         if same:
-            return max(same, key=lambda v: (_same(v.file, source.file), v.time))
+            return max(same, key=lambda v: (same_name(v.file, source.file), v.time))
         for folder in self._folders:
             if _holds(folder / source.file, source.sha256):
                 version = Version(
@@ -349,7 +352,7 @@ def _notes(home: Path, name: str = "") -> list[Version]:
         for entry in os.scandir(home):
             if not entry.name.endswith(NOTE):
                 continue
-            if name and not _same(entry.name[: -len(NOTE) - 17], _stem(name)):
+            if name and not same_name(entry.name[: -len(NOTE) - 17], _stem(name)):
                 continue
             with suppress(FileNotFoundError):  # just deleted
                 stat = entry.stat()
@@ -382,7 +385,8 @@ def under_way(home: Path) -> Iterator[Version]:
             yield Version.model_validate_json(disk.patiently(path.read_bytes))
 
 
-def _same(a: str, b: str) -> bool:
+def same_name(a: str, b: str) -> bool:
+    """Whether two names are the same file. On Windows, capitals make no difference."""
     return os.path.normcase(a) == os.path.normcase(b)
 
 

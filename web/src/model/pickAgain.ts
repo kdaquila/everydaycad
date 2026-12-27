@@ -140,7 +140,7 @@ export function escapePickAgain() {
 /** After a rebuild there may be other choices, or nothing to pick any more. */
 useServer.subscribe((now, before) => {
   if (!isPickingAgain()) return;
-  if (now.name !== before.name) {
+  if (now.name !== before.name && now.file !== before.file) {
     cancelPickAgain();
     return;
   }

@@ -6,6 +6,7 @@ being saved. Otherwise those changes look undone.
 """
 
 import errno
+import os
 import time
 from collections.abc import Iterable, Mapping
 from contextlib import nullcontext, suppress
@@ -35,6 +36,7 @@ from everydaycad.kept import (
     Version,
     authors,
     new_id,
+    same_name,
     sha256,
     under_way,
 )
@@ -57,6 +59,10 @@ class Gone(FileNotFoundError):
 
 class Unreadable(FormatError):
     """What the file holds now can't be read, so nothing can be combined with it."""
+
+
+class HasHistory(FileExistsError):
+    """There is no file with this name, but there was, and its history is kept."""
 
 
 class CannotKeep(OSError):
@@ -716,10 +722,72 @@ def follow(home: Home, path: Path, data: bytes) -> str:
     for version in home.versions(fits[0]):
         old_note = home.note(version)
         home.write(
-            version.model_copy(update={"file": path.name, "was_called": fits[0]})
+            version.model_copy(
+                update={
+                    "file": path.name,
+                    "was_called": fits[0],
+                    "earlier_names": tuple(
+                        dict.fromkeys((*version.earlier_names, fits[0]))
+                    ),
+                }
+            )
         )
         old_note.unlink()
     return fits[0]
+
+
+def rename(path: Path, target: Path, patience: float = disk.LOCK_PATIENCE) -> bytes:
+    """Give a file another name in its folder, and take its history along. Returns what
+    it holds.
+
+    Raises `Taken` if there is a file with that name, `HasHistory` if there was one,
+    and `Gone` if there is nothing to rename. Whoever still has it open by the old name
+    finds it with `find_renamed`.
+    """
+    home = Home(path.parent)
+    if not home.make():
+        raise CannotKeep(errno.EIO, "There is no history folder", str(path))
+    with home.locked(patience):
+        recover(home)
+        data = read_if_there(path)
+        if data is None:
+            raise Gone(errno.ENOENT, "It was deleted or moved", str(path))
+        # Only capitals are different, and to this disk that is the same name.
+        is_same = same_name(path.name, target.name)
+        if not is_same:
+            if os.path.lexists(target):
+                raise Taken(errno.EEXIST, "There is a file with this name", str(target))
+            if home.versions(target.name):
+                raise HasHistory(errno.EEXIST, "There was a file", str(target))
+        version = note_outside(home, path, data)
+        _know_file(home, version, path)
+        if not is_same:
+            # Names in the history are longer, so find out now whether they fit.
+            probe = home.note(version.model_copy(update={"file": target.name}))
+            probe.touch()
+            probe.unlink()
+        try:
+            disk.patiently(lambda: disk.move_to_free_name(path, target))
+        except FileExistsError as error:
+            raise Taken(*error.args) from error
+        # From here on it has the new name. If the rest is cut off, `follow` does it the
+        # next time that anyone looks.
+        with suppress(OSError):
+            data = disk.read(target)
+            # Another program may have written to it until just now.
+            _know_file(home, note_outside(home, path, data), target)
+            if is_same:
+                for version in home.versions(path.name):
+                    home.write(version.model_copy(update={"file": target.name}))
+            else:
+                follow(home, target, data)
+    return data
+
+
+def _know_file(home: Home, version: Version, path: Path) -> None:
+    """`follow` goes by this, and another program may have put a new file there."""
+    if version.file_id != (file_id := _file_id(path)):
+        home.write(version.model_copy(update={"file_id": file_id}))
 
 
 def find_renamed(home: Home, name: str, known: set[str]) -> Path | None:
@@ -731,7 +799,12 @@ def find_renamed(home: Home, name: str, known: set[str]) -> Path | None:
             return path
     if home.versions(name):
         return None  # Another file had the name since.
-    names = {v.file for v in home.of("") if v.was_called == name and v.sha256 in known}
+    names = {
+        version.file
+        for version in home.of("")
+        if name in {version.was_called, *version.earlier_names}
+        and version.sha256 in known
+    }
     there = [home.folder / name for name in names if (home.folder / name).exists()]
     return there[0] if len(there) == 1 else None
 

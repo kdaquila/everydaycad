@@ -274,6 +274,33 @@ class Folder:
             reply.warning = " ".join(warnings)
         return reply, saved.data
 
+    def rename(self, message: mt.RenameFile) -> mt.FileRenamed:
+        """Give a file another name. If it can't have that one, nothing changes."""
+        name, to = message.name, message.to
+        _check(name)
+        if not is_allowed(to):
+            raise _refusal("This name can't be used for a file. Try another one.")
+        if not _is_plain(self.path / name):
+            raise NoSuchFile(name)
+        try:
+            self._keep_held(name)
+            data = saving.rename(self.path / name, self.path / to, PATIENCE)
+        except saving.Gone:
+            raise NoSuchFile(name) from None
+        except saving.Taken:
+            raise _refusal("There's already a file with this name.") from None
+        except saving.HasHistory:
+            problem = "A file that is gone had this name, and its history is still"
+            raise _refusal(f"{problem} kept. Use another name.") from None
+        except saving.CannotKeep:
+            problem = (
+                "The history of this folder can't be written, so it can't go along."
+            )
+            raise _refusal(problem) from None
+        self._held.pop(name, None)
+        self._held[to] = data
+        return mt.FileRenamed(kind="file_renamed", reply_to=message.id, name=to)
+
     def _keep_held(self, name: str) -> None:
         """If another program has just changed a file without a history, start that with
         what the file held before, so that it shows who changed it."""
@@ -383,6 +410,10 @@ def is_allowed(name: str) -> bool:
         and ntpath.basename(name) == name
         and not ntpath.isreserved(name)
     )
+
+
+def _refusal(problem: str) -> FormatError:
+    return FormatError(format.Problem("", problem))
 
 
 def _check(name: str) -> None:

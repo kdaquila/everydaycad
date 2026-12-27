@@ -35,7 +35,7 @@ export function LayoutMenu() {
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={`Layout: ${name}${hasChanged ? " (changed)" : ""}`}
-        className="flex h-tool max-w-60 items-center gap-1.5 rounded-control bg-raised pr-1.5 pl-2.5 max-sm:px-2"
+        className="flex h-tool min-w-0 max-w-60 items-center gap-1.5 rounded-control bg-raised pr-1.5 pl-2.5 max-sm:px-2"
       >
         <span className="contents sm:hidden">
           <Icon name="layout" />

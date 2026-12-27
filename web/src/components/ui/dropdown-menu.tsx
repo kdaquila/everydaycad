@@ -1,6 +1,6 @@
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { cn } from "cn";
-import { useRef } from "react";
+import { type ReactNode, useRef } from "react";
 
 export const DropdownMenu = MenuPrimitive.Root;
 export const DropdownMenuTrigger = MenuPrimitive.Trigger;
@@ -23,7 +23,7 @@ export function DropdownMenuContent({
           ref={popup}
           // What was chosen may want the focus. The menu's button only gets it back after Esc.
           finalFocus={(closedBy) => closedBy === "keyboard" && !popup.current?.dataset.chosen}
-          className="max-h-(--available-height) min-w-50 overflow-y-auto rounded-float bg-float p-1.5 shadow-float outline-none"
+          className="max-h-(--available-height) max-w-[min(30rem,var(--available-width))] min-w-50 overflow-y-auto rounded-float bg-float p-1.5 shadow-float outline-none"
           {...props}
         />
       </MenuPrimitive.Positioner>
@@ -51,6 +51,18 @@ export function DropdownMenuItem({
       }}
       {...props}
     />
+  );
+}
+
+/** Lines that belong together, under a heading. */
+export function DropdownMenuGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <MenuPrimitive.Group>
+      <MenuPrimitive.GroupLabel className="px-2 py-1 text-small text-muted">
+        {label}
+      </MenuPrimitive.GroupLabel>
+      {children}
+    </MenuPrimitive.Group>
   );
 }
 

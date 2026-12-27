@@ -45,6 +45,7 @@ import {
   whyNoDocument,
   whyNoFile,
   whyNotDeleteDocument,
+  whyNotRenameFile,
 } from "@/state/file";
 import { afterAdding, isAdding } from "@/sketch/adding";
 import { startDimension } from "@/sketch/dimensions/start";
@@ -224,6 +225,14 @@ const list = [
     menu: "File",
     icon: "file",
     run: () => useWindow.setState({ fileDialog: "open" }),
+  },
+  {
+    id: "renameFile",
+    name: "Rename file…",
+    menu: "File",
+    icon: "rename",
+    whyNot: whyNotRenameFile,
+    run: () => useWindow.setState({ fileDialog: "rename" }),
   },
   {
     id: "save",

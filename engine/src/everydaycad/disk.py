@@ -147,7 +147,7 @@ def swap(
         raise
     if expected is None:
         try:
-            patiently(lambda: _move_to_free_name(slot, target))
+            patiently(lambda: move_to_free_name(slot, target))
         except FileExistsError as error:
             slot.unlink()
             raise SomethingElse from error
@@ -223,21 +223,21 @@ if sys.platform == "win32":
         `ReplaceFileW` would be one call, but overwrites what comes in halfway.
         """
         beside = old(slot)
-        patiently(lambda: _move_to_free_name(target, beside))
+        patiently(lambda: move_to_free_name(target, beside))
         try:
-            patiently(lambda: _move_to_free_name(slot, target))
+            patiently(lambda: move_to_free_name(slot, target))
         except FileExistsError:
             patiently(slot.unlink)
-            patiently(lambda: _move_to_free_name(beside, slot))
+            patiently(lambda: move_to_free_name(beside, slot))
             return False
         except BaseException:
             with suppress(FileExistsError):
-                patiently(lambda: _move_to_free_name(beside, target))
+                patiently(lambda: move_to_free_name(beside, target))
             raise
-        patiently(lambda: _move_to_free_name(beside, slot))
+        patiently(lambda: move_to_free_name(beside, slot))
         return True
 
-    def _move_to_free_name(file: Path, free: Path) -> None:
+    def move_to_free_name(file: Path, free: Path) -> None:
         os.rename(file, free)  # On Windows, this never replaces anything.
 
 else:
@@ -261,7 +261,7 @@ else:
         os.replace(copy, slot)
         return True
 
-    def _move_to_free_name(file: Path, free: Path) -> None:
+    def move_to_free_name(file: Path, free: Path) -> None:
         try:
             os.link(file, free)
         except OSError as error:

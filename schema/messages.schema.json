@@ -9,6 +9,7 @@
       "oneOf": [
         { "$ref": "#/$defs/Open" },
         { "$ref": "#/$defs/Save" },
+        { "$ref": "#/$defs/RenameFile" },
         { "$ref": "#/$defs/Measure" },
         { "$ref": "#/$defs/Preview" },
         { "$ref": "#/$defs/ListVersions" },
@@ -43,6 +44,7 @@
         { "$ref": "#/$defs/Shapes" },
         { "$ref": "#/$defs/Previewed" },
         { "$ref": "#/$defs/Renamed" },
+        { "$ref": "#/$defs/FileRenamed" },
         { "$ref": "#/$defs/Versions" },
         { "$ref": "#/$defs/VersionContents" },
         { "$ref": "#/$defs/VersionNamed" },
@@ -737,6 +739,28 @@
         "kind": { "const": "renamed" },
         "name": { "$ref": "#/$defs/FileName" },
         "to": { "$ref": "#/$defs/FileName" }
+      }
+    },
+    "RenameFile": {
+      "type": "object",
+      "description": "Give a file another name in its folder. Its history goes along, and it never takes the place of another file. The reply is file_renamed or failed. Every page that knows the file hears renamed first.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "name", "to"],
+      "properties": {
+        "kind": { "const": "rename_file" },
+        "id": { "type": "integer" },
+        "name": { "$ref": "#/$defs/FileName" },
+        "to": { "$ref": "#/$defs/FileName" }
+      }
+    },
+    "FileRenamed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to", "name"],
+      "properties": {
+        "kind": { "const": "file_renamed" },
+        "reply_to": { "type": "integer" },
+        "name": { "$ref": "#/$defs/FileName", "description": "What it is called now." }
       }
     },
     "ListVersions": {

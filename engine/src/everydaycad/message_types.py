@@ -377,6 +377,32 @@ class Renamed(BaseModel):
     to: FileName
 
 
+class RenameFile(BaseModel):
+    """
+    Give a file another name in its folder. Its history goes along, and it never takes the place of another file. The reply is file_renamed or failed. Every page that knows the file hears renamed first.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["rename_file"]
+    id: int
+    name: FileName
+    to: FileName
+
+
+class FileRenamed(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["file_renamed"]
+    reply_to: int
+    name: FileName
+    """
+    What it is called now.
+    """
+
+
 class ListVersions(BaseModel):
     """
     Ask for a file's history. The reply is versions or failed.
@@ -1358,6 +1384,7 @@ class Trimmed(BaseModel):
 type PageMessage = (
     Open
     | Save
+    | RenameFile
     | Measure
     | Preview
     | ListVersions
@@ -1492,6 +1519,7 @@ type ServerMessage = (
     | Shapes
     | Previewed
     | Renamed
+    | FileRenamed
     | Versions
     | VersionContents
     | VersionNamed

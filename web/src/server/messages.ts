@@ -15,6 +15,7 @@ export type Message = PageMessage | ServerMessage;
 export type PageMessage =
   | Open
   | Save
+  | RenameFile
   | Measure
   | Preview
   | ListVersions
@@ -79,6 +80,7 @@ export type ServerMessage =
   | Shapes
   | Previewed
   | Renamed
+  | FileRenamed
   | Versions
   | VersionContents
   | VersionNamed
@@ -152,6 +154,15 @@ export interface Save {
    * This isn't what the page shows, but an older version to go back to, or the page's side of a clash. So the news in the reply is about what changed since seen.
    */
   aside?: boolean;
+}
+/**
+ * Give a file another name in its folder. Its history goes along, and it never takes the place of another file. The reply is file_renamed or failed. Every page that knows the file hears renamed first.
+ */
+export interface RenameFile {
+  kind: "rename_file";
+  id: number;
+  name: FileName;
+  to: FileName;
 }
 /**
  * Measure between two things that the page was sent. The reply is measured or failed, and may come after replies to later messages.
@@ -894,6 +905,14 @@ export interface Renamed {
   kind: "renamed";
   name: FileName;
   to: FileName;
+}
+export interface FileRenamed {
+  kind: "file_renamed";
+  reply_to: number;
+  /**
+   * What it is called now.
+   */
+  name: FileName;
 }
 export interface Versions {
   kind: "versions";

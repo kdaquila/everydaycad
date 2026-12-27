@@ -568,6 +568,66 @@ def test_follows_a_new_name(tmp_path: Path):
     run(tmp_path, test)
 
 
+def test_renames_a_file_for_everyone(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        other, _ = await browser.open()
+        file = with_width(opened["file"], 99)
+        await ask(ws, kind="save", name=NAME, file=file, base=opened["file"])
+        assert (await news(other))["kind"] == "changed"
+
+        lid = "lid.ecad.json"
+        await ws.send_json({"kind": "rename_file", "id": 1, "name": NAME, "to": lid})
+        assert await news(ws) == {"kind": "renamed", "name": NAME, "to": lid}
+        assert await news(ws) == {"kind": "file_renamed", "reply_to": 1, "name": lid}
+        assert await news(other) == {"kind": "renamed", "name": NAME, "to": lid}
+        for page in (ws, other):
+            assert (await hear(page))["kind"] == "files"
+            await hear_nothing(page)  # The same contents aren't news.
+
+        listed = await ask(ws, kind="list_versions", name=lid, count=9)
+        assert len(listed["versions"]) == 2
+        new = with_width(file, 98)
+        saved = await ask(other, kind="save", name=lid, file=new, base=file)
+        assert (saved["kind"], saved["name"]) == ("saved", lid)
+        assert (await news(ws))["kind"] == "changed"
+        assert not browser.path.exists()
+
+    run(tmp_path, test)
+
+
+@pytest.mark.parametrize(
+    ("to", "why"),
+    [
+        ("taken.ecad.json", "already a file"),
+        ("../lid.ecad.json", "can't be used"),
+        ("lid.json", "can't be used"),
+        (".lid.ecad.json", "can't be used"),
+        ("a:b.ecad.json", "can't be used"),
+        ("CON.ecad.json", "can't be used"),
+        ("gone.ecad.json", "Use another name"),
+    ],
+)
+def test_says_why_a_file_can_not_have_a_name(tmp_path: Path, to: str, why: str):
+    async def test(browser: Browser) -> None:
+        (browser.folder / "taken.ecad.json").write_text("mine")
+        ws, opened = await browser.open()
+        file = opened["file"]
+        gone = "gone.ecad.json"
+        await ask(ws, kind="save", name=gone, file=file)
+        (browser.folder / gone).unlink()
+        reply = await ask(ws, kind="rename_file", name=NAME, to=to)
+        assert reply["kind"] == "failed"
+        assert why in reply["problems"][0]["message"]
+        assert browser.path.exists()
+        assert (browser.folder / "taken.ecad.json").read_text() == "mine"
+
+        missing = await ask(ws, kind="rename_file", name="no.ecad.json", to="x")
+        assert missing["reason"] in {"missing", "invalid"}
+
+    run(tmp_path, test)
+
+
 def test_only_makes_a_deleted_file_again_when_asked(tmp_path: Path):
     async def test(browser: Browser) -> None:
         ws, opened = await browser.open()

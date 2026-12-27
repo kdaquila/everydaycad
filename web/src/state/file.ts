@@ -47,6 +47,8 @@ const { getState: get, setState: set } = useFile;
 export const openFile = () => useServer.getState().file;
 
 const ENDING = ".ecad.json";
+/** The names in the history are longer, and they have to fit on the disk too. */
+const LONGEST_NAME = 150;
 /** A file's name the way people see it. */
 export const shortName = (name: string) => name.replace(/\.ecad\.json$/, "");
 
@@ -196,15 +198,18 @@ export function goBackTo(file: EcadFile, note: string) {
 
 // Files
 
-/** What is wrong with a name for a new file, or nothing. */
-export function fileNameProblem(typed: string) {
+/** What is wrong with a name for a new file, or for the one that is called `old` now, or nothing. */
+export function fileNameProblem(typed: string, old?: string) {
   const name = typed.trim();
   if (!name) return "Type a name.";
   if (/[<>:"/\\|?*]/.test(name)) return 'Leave out < > : " / \\ | ? and *.';
   if (name.startsWith(".")) return "Don't start with a dot.";
+  if (name.length > LONGEST_NAME) return `Use a shorter name, of ${LONGEST_NAME} letters at most.`;
   // The open file may have been deleted, but it still has its name.
   const { files, name: open } = useServer.getState();
-  const taken = [...(files ?? []), open ?? ""].map((file) => file.toLowerCase());
+  const taken = [...(files ?? []), open ?? ""]
+    .filter((file) => file !== old)
+    .map((file) => file.toLowerCase());
   if (taken.includes(`${shortName(name)}${ENDING}`.toLowerCase()))
     return "There's already a file with this name.";
   return undefined;
@@ -226,6 +231,22 @@ export function createFile(typed: string) {
   const name = shortName(typed.trim());
   keepUnsaved();
   useServer.getState().create(`${name}${ENDING}`, edits.newFile(name));
+}
+
+/** Why the open file can't have another name right now. */
+export function whyNotRenameFile() {
+  const { file, saved, stuck, connection } = useServer.getState();
+  if (!file) return "Open a file first.";
+  if (connection !== "connected") return "There's no connection to EverydayCAD right now.";
+  if (stuck && !saved) return "This file has to be saved first, and something is in the way.";
+  return undefined;
+}
+
+/** Gives back why it didn't work, if it didn't. */
+export async function renameFile(typed: string) {
+  const { name, rename } = useServer.getState();
+  const to = `${shortName(typed.trim())}${ENDING}`;
+  return whyNotRenameFile() ?? (to === name ? undefined : rename(to));
 }
 
 // Documents
