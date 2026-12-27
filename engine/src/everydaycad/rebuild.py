@@ -1,6 +1,6 @@
 """Turns a file's steps into solids. Data in, solids with named faces out."""
 
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 
 from build123d import Face, GeomType, Plane, Vector
@@ -10,8 +10,10 @@ from everydaycad.format import (
     Choice,
     Problem,
     check,
+    goes_outside,
     is_plane,
     lean_problem,
+    outside_fields,
     steps_used,
 )
 from everydaycad.format_types import (
@@ -29,6 +31,7 @@ from everydaycad.format_types import (
 )
 from everydaycad.formulas import FormulaError, Formulas
 from everydaycad.naming import NamedSolid, combine, extrude, has_loose_piece
+from everydaycad.outside import Fixed, with_outside
 from everydaycad.places import (
     PLANES,
     SketchPlace,
@@ -37,7 +40,9 @@ from everydaycad.places import (
     leaning,
     line_plane,
     place_on,
+    seen_from,
 )
+from everydaycad.relations import inside
 from everydaycad.shapes import NameLost, find, find_edge, find_face, find_shapes
 from everydaycad.solver import SketchError, SolvedSketch, solve
 
@@ -145,7 +150,8 @@ class _Builder:
             here = f"documents/{self._document.id}/steps/{step.id}"
             # A step that `check` found fault with is already listed. Skipping it means
             # the code below never meets a missing point or sketch.
-            if self._has_problem(step.id):
+            fine = outside_fields(step, here) if isinstance(step, Sketch) else set()
+            if self._has_problem(step.id, fine):
                 if isinstance(step, Sketch):
                     choices = self._flat_faces(step.on)
                     self._add_choices(choices, f"{here}/on")
@@ -174,9 +180,13 @@ class _Builder:
                 message = f"Open CASCADE couldn't build this: {error}."
                 self._result.problems.append(Problem(here, message))
 
-    def _has_problem(self, step: str) -> bool:
+    def _has_problem(self, step: str, fine: Collection[str] = ()) -> bool:
+        """Apart from those in the fields in `fine`."""
         here = f"documents/{self._document.id}/steps/{step}/"
-        return any(f"{p.where}/".startswith(here) for p in self._result.problems)
+        return any(
+            f"{p.where}/".startswith(here) and p.where not in fine
+            for p in self._result.problems
+        )
 
     def _add_choices(self, choices: tuple[Choice, ...], where: str) -> None:
         """For what is on a face or edge of a step that is gone, or that comes later."""
@@ -225,7 +235,10 @@ class _Builder:
             case Sketch():
                 place = self._place(step.on)
                 self._result.places[step.id] = place
-                solved = solve(step, self._formulas)
+                place = replace(place, outside=self._outside(step, place.plane))
+                self._result.places[step.id] = place
+                sketch = with_outside(step, place.outside)
+                solved = inside(solve(sketch, self._formulas))
                 self._result.sketches[step.id] = SketchResult(place.plane, solved)
             case PlaneStep():
                 self._result.planes[step.id] = self._plane(step)
@@ -233,6 +246,43 @@ class _Builder:
                 self._result.parts[step.part] = self._extrude(step)
             case _:
                 raise StepError(f"A {step.kind} can't be built yet.")
+
+    def _outside(self, sketch: Sketch, plane: Plane) -> dict[str, Fixed]:
+        """What the sketch is tied to outside it. A constraint or dimension on something
+        that is gone is a problem, but the sketch is still built without it."""
+        found: dict[str, Fixed] = {}
+        here = f"documents/{self._document.id}/steps/{sketch.id}"
+        rules = [("constraints", rule) for rule in sketch.constraints]
+        rules += [("dimensions", rule) for rule in sketch.dimensions]
+        for kind, rule in rules:
+            where = f"{here}/{kind}/{rule.id}"
+            for name in sorted(goes_outside(rule)):
+                # `check` already said so if the step that makes it isn't there.
+                if any(p.where.startswith(f"{where}/") for p in self._result.problems):
+                    continue
+                try:
+                    found[name] = self._seen_from(plane, name)
+                except StepError as error:
+                    self._result.problems.append(Problem(where, str(error)))
+        return found
+
+    def _seen_from(self, plane: Plane, name: str) -> Fixed:
+        solids = self._result.parts
+        among = (solids[id] for id in self._parts if id in solids)
+        try:
+            edge, _ = find_edge(name, among)
+        except NameLost as error:
+            for step in steps_used("items", name):
+                if self._has_problem(step):
+                    message = f'Step "{step}" has a problem. Fix that first.'
+                    raise StepError(message) from error
+            message = f"What this is tied to can't be found: {error} Remove this, or "
+            raise StepError(f"{message}tie it to something else.") from error
+        fixed = seen_from(plane, edge)
+        if fixed is None:
+            message = "A sketch can be tied to a straight edge, or to a round one that "
+            raise StepError(f"{message}lies flat in it. This is neither.")
+        return fixed
 
     def _place(self, on: str) -> SketchPlace:
         if on in PLANES:

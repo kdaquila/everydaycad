@@ -30,6 +30,11 @@ type Segment = tuple[str, str]
 ORIGIN = "origin"
 
 
+def is_fixed(id: str) -> bool:
+    """Whether nothing can move this: the origin, and whatever is outside the sketch."""
+    return id == ORIGIN or "/" in id
+
+
 class SketchError(ValueError):
     """A sketch that can't be solved, with the reason in plain words."""
 
@@ -151,6 +156,14 @@ class Place:
 
     points: dict[str, Spot]
     radii: dict[str, float]
+
+
+def inside(place: Place) -> Place:
+    """Only what belongs to the sketch itself."""
+    return Place(
+        {id: at for id, at in place.points.items() if not is_fixed(id)},
+        {id: radius for id, radius in place.radii.items() if not is_fixed(id)},
+    )
 
 
 def drawn(sketch: Sketch) -> Place:

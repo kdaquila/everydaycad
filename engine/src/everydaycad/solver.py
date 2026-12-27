@@ -22,7 +22,6 @@ from everydaycad.equations import (
 from everydaycad.format_types import Arc, Sketch
 from everydaycad.formulas import Formulas
 from everydaycad.relations import (
-    ORIGIN,
     Apart,
     Beside,
     CirclesTouch,
@@ -42,6 +41,7 @@ from everydaycad.relations import (
     Turned,
     centers,
     drawn,
+    is_fixed,
     relations,
     segments,
 )
@@ -231,12 +231,17 @@ class _Checker:
     def __init__(self, sketch: Sketch, rules: Rules, start: Place) -> None:
         self._gcs = gcs = planegcs.Sketch()
         self._points = {
-            id: gcs.add_fixed_point(*at) if id == ORIGIN else gcs.add_point(*at)
+            id: gcs.add_fixed_point(*at) if is_fixed(id) else gcs.add_point(*at)
             for id, at in start.points.items()
         }
         # An arc is a circle here too. Its ends are held to it by relations.
         self._circles = {
-            id: gcs.add_circle(self._points[center], gcs.add_param(start.radii[id]))
+            id: gcs.add_circle(
+                self._points[center],
+                gcs.add_fixed_param(start.radii[id])
+                if is_fixed(id)
+                else gcs.add_param(start.radii[id]),
+            )
             for id, center in centers(sketch).items()
         }
         self._lines: dict[Segment, LineId] = {}
@@ -379,8 +384,9 @@ def _descend(
     every = [rule for _, rule in rules]
     every += [Apart(a, b, math.dist(*_ends(start, a, b))) for a, b in stay]
     equations, source = make(every, layout, start, share=False)
-    # Without sharing, each radius has an unknown of its own.
-    radii = np.array(list(layout.radii.values()), dtype=np.intp)
+    # Without sharing, each radius that can change has an unknown of its own.
+    loose = [at for id, at in layout.radii.items() if not is_fixed(id)]
+    radii = np.array(loose, dtype=np.intp)
     radius = equations.unknown[radii]
     unknowns = np.zeros(equations.count)
     errors, slopes = equations.both(unknowns)

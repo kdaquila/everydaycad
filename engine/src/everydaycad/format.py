@@ -26,6 +26,7 @@ from everydaycad.disk import patiently
 from everydaycad.format_types import (
     BasedOn,
     Chamfer,
+    Constraint,
     Dimension,
     EcadDocument,
     EcadFile,
@@ -380,6 +381,23 @@ def uses(step: Step) -> set[str]:
     """The ids of the steps that this one mentions: its sketch, and those in names."""
     texts = strings(step.model_dump(warnings=False))
     return {id for _, key, text in texts for id in steps_used(key, text)}
+
+
+def goes_outside(rule: Constraint | Dimension) -> set[str]:
+    """The names of what a constraint or dimension is tied to outside its sketch."""
+    items: set[str] = set(rule.items)
+    if isinstance(rule, SymmetryConstraint):
+        items.add(rule.about)
+    return {item for item in items if "/" in item}
+
+
+def outside_fields(sketch: Sketch, path: str) -> set[str]:
+    """Where a sketch at this path names something outside it, as `check` says it. The
+    sketch can still be built if that is gone."""
+    texts = strings(sketch.model_dump(warnings=False), path)
+    return {
+        where for where, key, text in texts if key in {"items", "about"} and "/" in text
+    }
 
 
 ORIGIN_PLANES = {"XY", "XZ", "YZ"}

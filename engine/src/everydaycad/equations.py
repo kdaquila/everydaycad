@@ -18,7 +18,6 @@ from numpy.typing import NDArray
 from threadpoolctl import ThreadpoolController
 
 from everydaycad.relations import (
-    ORIGIN,
     Apart,
     Beside,
     CirclesTouch,
@@ -35,6 +34,7 @@ from everydaycad.relations import (
     Segment,
     Spot,
     Turned,
+    is_fixed,
 )
 
 type Numbers = NDArray[np.float64]
@@ -320,9 +320,10 @@ class _Maker:
         """How much more each coordinate is than its parent."""
         self._found: dict[Kind, list[tuple[int, list[int], float, Spot]]] = {}
         self._from: list[int] = []
-        origin = layout.points[ORIGIN]
-        for axis in (0, 1):
-            self._tie(layout.zero, origin + axis, 0)
+        for id, coordinates in layout.items.items():
+            if is_fixed(id):
+                for at in coordinates:
+                    self._tie(layout.zero, at, float(start[at]))
 
     def add(self, number: int, relation: Relation, share: bool) -> None:
         zero, radii = self._layout.zero, self._layout.radii

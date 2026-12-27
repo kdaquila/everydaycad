@@ -8,8 +8,11 @@ from build123d import Edge, Face, GeomType, Plane, Vector
 from nanocct.BRepAdaptor import BRepAdaptor_Curve
 from nanocct.TopAbs import TopAbs_Orientation
 
+from everydaycad.outside import Fixed
+
 PLANES = {"XY": Plane.XY, "XZ": Plane.XZ, "YZ": Plane.YZ}
 
+LEVEL = 1e-6  # how much an edge may rise, for its size, and still lie flat
 PIECES = 64  # in a round edge of an outline
 
 type Spot = tuple[float, float]
@@ -29,6 +32,8 @@ class SketchPlace:
     plane: Plane
     outline: list[OutlineEdge] = field(default_factory=list)
     """Around the face, and around the holes in it. Empty on a plane."""
+    outside: dict[str, Fixed] = field(default_factory=dict)
+    """The edges elsewhere that the sketch is tied to, by name, as seen in it."""
 
 
 def face_plane(face: Face) -> Plane | None:
@@ -104,6 +109,29 @@ def _seen_in(plane: Plane, edge: Edge) -> OutlineEdge:
         [spot(edge @ (piece / pieces)) for piece in range(pieces + 1)],
         spot(edge.arc_center) if round else None,
     )
+
+
+def seen_from(plane: Plane, edge: Edge) -> Fixed | None:
+    """What an edge is to a sketch on this plane. A straight one is a line if it runs
+    along the plane, and otherwise the point where it goes through it. A circle, or part
+    of one, is a circle if it lies flat. None for anything else."""
+
+    def there(point: Vector) -> tuple[float, float, float]:
+        way = point - plane.origin
+        return way.dot(plane.x_dir), way.dot(plane.y_dir), way.dot(plane.z_dir)
+
+    if edge.geom_type == GeomType.LINE:
+        (ax, ay, az), (bx, by, bz) = there(edge @ 0), there(edge @ 1)
+        if abs(bz - az) <= LEVEL * edge.length:
+            return Fixed([(_tidy(ax), _tidy(ay)), (_tidy(bx), _tidy(by))])
+        t = az / (az - bz)
+        return Fixed([(_tidy(ax + t * (bx - ax)), _tidy(ay + t * (by - ay)))])
+    if edge.geom_type == GeomType.CIRCLE:
+        x, y, height = there(edge.arc_center)
+        ends = [there(edge @ at)[2] for at in (0, 0.3, 0.7)]
+        if all(abs(end - height) <= LEVEL * edge.radius for end in ends):
+            return Fixed([(_tidy(x), _tidy(y))], _tidy(edge.radius))
+    return None
 
 
 def _tidy(value: float) -> float:

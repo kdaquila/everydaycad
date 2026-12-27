@@ -17,7 +17,7 @@ from everydaycad.equations import (
     make,
     one_thread,
 )
-from everydaycad.format import check
+from everydaycad.format import check, outside_fields
 from everydaycad.format_types import (
     Arc,
     Circle,
@@ -28,17 +28,18 @@ from everydaycad.format_types import (
     Variable,
 )
 from everydaycad.formulas import Formulas
+from everydaycad.outside import Outside, with_outside
 from everydaycad.paths import REACH, STILL, THERE, TINY, Path, Spans, null, spot
 from everydaycad.relations import (
-    ORIGIN,
     Place,
     SketchError,
     Spot,
     centers,
+    is_fixed,
     relations,
     segments,
 )
-from everydaycad.solver import solve
+from everydaycad.solver import CLOSE_ENOUGH, solve
 
 FITS = math.cos(math.radians(45)) - 1e-6  # how well a freedom has to follow a pull
 
@@ -68,8 +69,14 @@ class _Island:
     """Every way they can move. Each column is one, as a change of coordinates."""
 
 
-def look_at(sketch: Sketch, variables: Sequence[Variable]) -> "Motion":
-    """What can move in a sketch that may have mistakes in it. Raises `SketchError`."""
+def look_at(
+    sketch: Sketch, variables: Sequence[Variable], outside: Outside | None = None
+) -> "Motion":
+    """What can move in a sketch that may have mistakes in it. Raises `SketchError`.
+
+    `outside` is what its constraints are tied to outside the sketch. One that is tied
+    to anything else out there is left out.
+    """
     numbers = [n for point in sketch.points for n in point.at]
     numbers += [shape.radius for shape in sketch.shapes if isinstance(shape, Circle)]
     if not all(map(math.isfinite, numbers)):
@@ -78,11 +85,35 @@ def look_at(sketch: Sketch, variables: Sequence[Variable]) -> "Motion":
     alone = sketch.model_copy(update={"on": "XY", "part": None})
     home = EcadDocument(id="home", name="Home", parts=[], steps=[alone], joints=[])
     file = EcadFile(version=1, variables=list(variables), documents=[home])
-    wrong = [str(p) for p in check(file) if p.where.startswith("documents/")]
+    here = f"documents/home/steps/{sketch.id}"
+    # The steps that make what is outside aren't here either.
+    fine = outside_fields(alone, here)
+    wrong = [
+        str(problem).replace(f"{here}/", "")
+        for problem in check(file)
+        if problem.where.startswith("documents/") and problem.where not in fine
+    ]
     if wrong:
-        where = f"documents/home/steps/{sketch.id}/"
-        raise SketchError("\n".join(wrong).replace(where, ""))
-    return Motion(sketch, Formulas(variables))
+        raise SketchError("\n".join(wrong))
+    return Motion(with_outside(sketch, outside or {}), Formulas(variables))
+
+
+def says_nothing_new(
+    sketch: Sketch,
+    new: Sequence[str],
+    variables: Sequence[Variable],
+    outside: Outside | None = None,
+) -> bool:
+    """Whether a sketch that can be solved would be just as held without these
+    constraints and dimensions of it."""
+    others = sketch.model_copy(
+        update={
+            "constraints": [it for it in sketch.constraints if it.id not in new],
+            "dimensions": [it for it in sketch.dimensions if it.id not in new],
+        }
+    )
+    before = look_at(others, variables, outside)
+    return before.says_already(with_outside(sketch, outside or {}), new)
 
 
 class Motion:
@@ -90,15 +121,17 @@ class Motion:
 
     @one_thread
     def __init__(self, sketch: Sketch, formulas: Formulas) -> None:
+        self._sketch, self._formulas = sketch, formulas
         self.start = solve(sketch, formulas)
         self._shapes = {shape.id: shape for shape in sketch.shapes}
         self._lines = segments(sketch)
-        rules = [rule for _, rule in relations(sketch, formulas, self.start)]
+        self._rules = relations(sketch, formulas, self.start)
+        rules = [rule for _, rule in self._rules]
         self.layout = layout = Layout(self.start, centers(sketch))
         self.equations, _ = make(rules, layout, self.start)
         self.unknowns = np.zeros(self.equations.count)
         self.coordinates = self.equations.coordinates(self.unknowns)
-        self.items = {id: at for id, at in layout.items.items() if id != ORIGIN}
+        self.items = {id: at for id, at in layout.items.items() if not is_fixed(id)}
         """The coordinates of every point, circle and arc."""
         self._firsts = [at[0] for at in layout.items.values()]
         # Where each coordinate is: at its point, or at the center of its circle.
@@ -172,7 +205,7 @@ class Motion:
     @property
     def loose(self) -> list[str]:
         """The points and shapes that can still move or change."""
-        moving = {ORIGIN: False} | dict.fromkeys(self.items, False)
+        moving = dict.fromkeys(self.layout.items, False)
         for island in self.islands:
             for id in self.moved(island.ways):
                 moving[id] = True
@@ -187,7 +220,7 @@ class Motion:
         size = np.abs(ways).max(axis=1, initial=0)
         most = np.maximum.reduceat(size[: self.layout.zero], self._firsts)
         moving = zip(self.layout.items, most > STILL, strict=True)
-        return [id for id, moves in moving if moves and id != ORIGIN]
+        return [id for id, moves in moving if moves and not is_fixed(id)]
 
     def members(self, islands: Sequence[_Island]) -> list[str]:
         """Everything in some islands, even what doesn't seem to move yet."""
@@ -198,6 +231,86 @@ class Motion:
             for id, at in self.items.items()
             if any(unknown[n] in unknowns for n in at)
         ]
+
+    @one_thread
+    def held_by(self, handle: Numbers) -> list[str]:
+        """The constraints and dimensions that together keep a held place where it is,
+        without those that aren't needed for it. Empty if it can move."""
+        rules = [rule for _, rule in self._rules]
+        plain, source = make(rules, self.layout, self.start, share=False)
+        slopes = plain.both(np.zeros(plain.count))[1]
+        # What nothing can move needs no reason.
+        wanted = np.zeros((plain.count + 1, 2))
+        np.add.at(wanted, plain.unknown, handle.T)
+        wanted = wanted[:-1]
+        uses = np.abs(slopes) > TINY
+
+        # The nearest rules first, then what those hang on, and so on. A rule that says
+        # nothing new is skipped, so there is only one way to put it together.
+        reached = np.abs(wanted).max(axis=1) > 0
+        left = np.ones(len(slopes), dtype=np.bool_)
+        chosen: list[int] = []
+        basis = np.zeros((plain.count, 0))
+        while True:
+            rest = wanted - basis @ (basis.T @ wanted)
+            if np.abs(rest).max(initial=0) < STILL:
+                break
+            next = np.flatnonzero(left & uses[:, reached].any(axis=1))
+            if not len(next):
+                return []
+            left[next] = False
+            for row in next.tolist():
+                new = slopes[row]
+                for _ in range(2):  # Once more, for what rounding left.
+                    new = new - basis @ (basis.T @ new)
+                size = float(np.linalg.norm(new))
+                if size > 1e-6 * float(np.linalg.norm(slopes[row])):
+                    basis = np.column_stack([basis, new / size])
+                    chosen.append(row)
+            reached |= uses[next].any(axis=0)
+        parts = np.linalg.lstsq(slopes[chosen].T, wanted)[0]
+        needed = np.abs(parts).max(axis=1, initial=0) > 1e-6
+        ids = {
+            self._rules[source[row]][0]
+            for row, is_needed in zip(chosen, needed.tolist(), strict=True)
+            if is_needed
+        }
+        every = (*self._sketch.constraints, *self._sketch.dimensions)
+        return [rule.id for rule in every if rule.id in ids]
+
+    # Trying out constraints
+
+    @one_thread
+    def says_already(self, sketch: Sketch, new: Sequence[str]) -> bool:
+        """Whether these constraints of a sketch, which has all of the others that this
+        one has too, change nothing. They are true now, and stay true however it moves.
+        """
+        rules = relations(sketch, self._formulas, self.start)
+        more = [rule for id, rule in rules if id in new]
+        plain, _ = make(more, self.layout, self.start, share=False)
+
+        def are_met(coordinates: Numbers) -> bool:
+            unknowns = np.zeros(plain.count + 1)
+            unknowns[plain.unknown] = coordinates - plain.base
+            errors = plain.errors(unknowns[:-1])
+            return bool(np.abs(errors).max(initial=0) < CLOSE_ENOUGH)
+
+        if not are_met(self.coordinates):
+            return False
+        if not self.islands:
+            return True
+        # Slopes alone could be wrong about this, where something is just at a turning
+        # point. So it moves a little in a few ways that mix everything that can.
+        ways = np.concatenate([island.ways for island in self.islands], axis=1)
+        dice = np.random.default_rng(1)
+        moved = False
+        for _ in range(4):
+            way = ways @ dice.normal(size=ways.shape[1])
+            for frame in Path(self, self.moved(way[:, None])).follow(way)[1::4]:
+                moved = True
+                if not are_met(frame):
+                    return False
+        return moved
 
     # Rattle
 
@@ -295,17 +408,20 @@ class Motion:
         ]
 
     def choose(
-        self, handle: Numbers, item: str, pull: Numbers
+        self, handle: Numbers, item: str, pull: Numbers, others: Sequence[str] = ()
     ) -> tuple[Numbers, list[tuple[int, int]], bool]:
         """The freedom that best fits a pull, the coordinates it keeps as far apart as
         they are, and whether it simply slides everything along."""
-        touched = self.touching(handle)
+        touched = self.touching(self._all_of(handle, others))
         near = self._lines[item][0] if item in self._lines else item
         whole = hold = _Hold(self, touched, handle, near, pull)
         # A line moves as a whole if it can. A circle or arc changes size, unless it is
         # pulled along its edge.
         kept: list[tuple[int, int]] = []
-        if item in self._lines:
+        if others:
+            kept = self._as_one([item, *others])
+            hold = whole.but(kept)
+        elif item in self._lines:
             a, b = (self.layout.points[point] for point in self._lines[item])
             kept = [(a, b), (a + 1, b + 1)]
             hold = whole.but(kept)
@@ -340,6 +456,34 @@ class Motion:
             return slide, [], True
         return best, kept, False
 
+    def _parts_of(self, items: Sequence[str]) -> tuple[list[int], list[int]]:
+        """Where the points of these are among the coordinates, by their x, and where
+        their radii are."""
+        points: dict[int, None] = {}
+        for item in items:
+            shape = self._shapes.get(item)
+            points |= dict.fromkeys(
+                self.layout.points[id] for id in (_points(shape) if shape else [item])
+            )
+        radii = self.layout.radii
+        return list(points), [radii[item] for item in items if item in radii]
+
+    def _all_of(self, handle: Numbers, others: Sequence[str]) -> Numbers:
+        """How the held place and every place of these depend on the coordinates."""
+        points, radii = self._parts_of(others)
+        at = [first + axis for first in points for axis in (0, 1)] + radii
+        rows = np.zeros((len(at), self.layout.count))
+        rows[range(len(at)), at] = 1
+        return np.concatenate([handle, rows])
+
+    def _as_one(self, items: Sequence[str]) -> list[tuple[int, int]]:
+        """The coordinates that have to stay as far apart as they are, for all of these
+        to move without turning or changing size."""
+        (first, *rest), radii = self._parts_of(items)
+        return [(first + axis, at + axis) for at in rest for axis in (0, 1)] + [
+            (self.layout.zero, at) for at in radii
+        ]
+
     def _slide(self, islands: Sequence[_Island]) -> Numbers:
         """Moving everything that hangs together along x, along y, or both."""
         ways = np.concatenate([island.ways for island in islands], axis=1)
@@ -355,12 +499,20 @@ class Motion:
 
     # Dragging
 
-    def grab(self, item: str, at: Spot | None = None) -> "Drag":
+    def grab(
+        self, item: str, at: Spot | None = None, others: Sequence[str] = ()
+    ) -> "Drag":
         """Take hold of a point, line, circle or arc, at the place on it nearest to
-        `at`. A line without a place is held in its middle."""
+        `at`. A line without a place is held in its middle.
+
+        `others` come along as they are, if they can."""
         if at is not None and not all(map(math.isfinite, at)):
             raise SketchError("That isn't a place in the sketch.")
-        return Drag(self, item, self._handle(item, at))
+        for other in others:
+            if other not in self.items and other not in self._shapes:
+                raise SketchError(f'There is no "{other}" in this sketch.')
+        others = [other for other in others if other != item]
+        return Drag(self, item, self._handle(item, at), others)
 
     def _handle(self, item: str, at: Spot | None) -> Numbers:
         """How the held place depends on the coordinates."""
@@ -451,9 +603,12 @@ class _Hold:
 class Drag:
     """One drag, from taking hold of something until letting go."""
 
-    def __init__(self, motion: Motion, item: str, handle: Numbers) -> None:
+    def __init__(
+        self, motion: Motion, item: str, handle: Numbers, others: Sequence[str]
+    ) -> None:
         self._motion = motion
         self._item = item
+        self._others = others
         self._handle = handle
         self._path: Path | None = None
         self.at = spot(handle @ motion.coordinates)
@@ -465,6 +620,11 @@ class Drag:
     def can_move(self) -> bool:
         islands = self._motion.islands
         return any(fit(self._handle @ island.ways, None) > 0 for island in islands)
+
+    @property
+    def held_by(self) -> list[str]:
+        """The constraints and dimensions that keep it from moving at all, if so."""
+        return [] if self.can_move else self._motion.held_by(self._handle)
 
     @one_thread
     def pull(self, to: Spot) -> Place:
@@ -486,7 +646,7 @@ class Drag:
 
     def _choose(self, pull: Numbers, target: Numbers) -> "Path":
         motion = self._motion
-        ways, kept, slides = motion.choose(self._handle, self._item, pull)
+        ways, kept, slides = motion.choose(self._handle, self._item, pull, self._others)
         if slides:
             return Path(motion, motion.moved(ways), self._handle, slide=ways)
         path = Path(motion, motion.moved(ways), self._handle, kept)
