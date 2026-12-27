@@ -15,7 +15,7 @@ test("a tuning pin that leans 5 degrees has its tip where the engine puts it", (
 
   // 60 mm along it is 60 sin 5 = 5.229344 to the side, and 60 cos 5 = 59.771682 up.
   expect(round(plane.at.clone().addScaledVector(plane.out, 60))).toEqual([45.22934, 20, 59.77168]);
-  expect(round(plane.x)).toEqual([0.9962, 0, -0.08716]);
+  expect(round(plane.x)).toEqual([0.99619, 0, -0.08716]);
   expect(round(plane.y)).toEqual([0, 1, 0]);
 });
 

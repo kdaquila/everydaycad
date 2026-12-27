@@ -8,7 +8,7 @@ import { isShown } from "@/sketch/shown";
 import { currentDocument } from "@/state/file";
 import { useWindow } from "@/state/window";
 import { lensOf, pixelIn } from "@/view/lens";
-import { EDGE_REACH, type Lens, pick, rayAt } from "@/view/pick";
+import { EDGE_REACH, type Lens, pick, pickFace, rayAt } from "@/view/pick";
 import { useView } from "@/view/view";
 
 import { baseOf, madePlanes, nameOf } from "./bases";
@@ -74,5 +74,15 @@ export function aimBase(element: HTMLElement, mouse: { x: number; y: number } | 
 
 export function clickBase(element: HTMLElement, mouse: { x: number; y: number }) {
   const found = under(element, mouse);
-  if (found) chooseBase("kind" in found ? baseOf(found) : found);
+  if (!found) return;
+  const base = "kind" in found ? baseOf(found) : found;
+  if (typeof base === "string" || !base.faces) {
+    chooseBase(base);
+    return;
+  }
+  // An edge has two sides, and the one the mouse is on is the likely one.
+  const { x, y } = pixelIn(element, mouse);
+  const solids = shownParts().map(({ solid }) => solid);
+  const side = pickFace(solids, lensOf(element), x, y)?.name;
+  chooseBase(side && base.faces.includes(side) ? { ...base, face: side } : base);
 }

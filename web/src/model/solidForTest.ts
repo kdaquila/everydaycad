@@ -1,4 +1,4 @@
-import type { Problem, Shapes } from "@/server/messages";
+import type { PlaneShape, Problem, Shapes } from "@/server/messages";
 import type { Solid } from "@/server/shapes";
 
 type Place = [number, number, number];
@@ -61,7 +61,11 @@ export function solidForTest(id = "plate"): Solid {
 }
 
 /** The message the server sends for it. */
-export function messageForTest(solid: Solid, problems: Problem[] = []): ArrayBuffer {
+export function messageForTest(
+  solid: Solid,
+  problems: Problem[] = [],
+  planes?: PlaneShape[],
+): ArrayBuffer {
   const { id, volume, positions, normals, triangles, faces, edges, corners } = solid;
   const shapes: Shapes = {
     kind: "shapes",
@@ -69,6 +73,7 @@ export function messageForTest(solid: Solid, problems: Problem[] = []): ArrayBuf
     revision: "r1",
     problems,
     sketches: [],
+    ...(planes && { planes }),
     parts: [
       {
         id,
