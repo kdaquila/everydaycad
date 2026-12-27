@@ -43,7 +43,12 @@ function MoreMenu({ label, ids }: { label: string; ids: CommandId[] }) {
 
 export function ViewBar() {
   return (
-    <div role="toolbar" aria-label="View" className="flex flex-wrap justify-end gap-2">
+    // In a narrow view it wraps. What is beside a short row can still be clicked.
+    <div
+      role="toolbar"
+      aria-label="View"
+      className="pointer-events-none! flex flex-wrap justify-end gap-2 *:pointer-events-auto"
+    >
       {groups.map((ids) => (
         <ToolGroup key={ids[0]}>
           {ids.map((id) => (
