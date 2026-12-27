@@ -33,7 +33,8 @@ function drawBalls(looks: Look[]) {
   const ball = new SphereGeometry(1, 48, 32);
   scene.add(lamp);
   for (const look of looks) {
-    const material = realMaterial(look);
+    // As clear as acrylic really is, there would be almost nothing to see on its own.
+    const material = realMaterial({ ...look, opacity: Math.max(look.opacity, 0.65) });
     const mesh = new Mesh(ball, material);
     scene.add(mesh);
     renderer.render(scene, camera);
