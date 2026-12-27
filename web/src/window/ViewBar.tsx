@@ -4,6 +4,7 @@ import { ToolGroup } from "@/pieces/ToolButton";
 import { CommandButton } from "./CommandButton";
 
 const groups: CommandId[][] = [
+  ["snapping"],
   ["showGrid", "showOrigin", "xray"],
   ["orthographic", "zoomToFit"],
   ["wireframe", "shaded", "edges", "materials"],

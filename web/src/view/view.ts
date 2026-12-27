@@ -45,7 +45,7 @@ function stop() {
 }
 
 /** Where the view is heading, so that quick key presses add up. */
-const heading = () => flight ?? get();
+export const heading = () => flight ?? get();
 const isTurned = (from: Pose, to: Pose) => from.yaw !== to.yaw || from.pitch !== to.pitch;
 
 /** Moves with the mouse, at once. */
@@ -55,10 +55,11 @@ export function moveTo(pose: Pose) {
   set(turned ? { pose, facing: false } : { pose });
 }
 
-export function flyTo(pose: Pose) {
+/** `isFlat` says that it faces something squarely, which it otherwise only knows of the six sides. */
+export function flyTo(pose: Pose, isFlat?: boolean) {
   const from = get().pose;
   // Only turning decides this, so zooming keeps the perspective that was chosen.
-  const facing = isTurned(heading().pose, pose) ? isSquare(pose) : heading().facing;
+  const facing = isFlat ?? (isTurned(heading().pose, pose) ? isSquare(pose) : heading().facing);
   stop();
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     set({ pose, facing });

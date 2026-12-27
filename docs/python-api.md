@@ -115,6 +115,7 @@ The folder holds full old versions, including anything you have since taken out.
 
 - `rectangle(width, height, at=...)` starts at its lower left corner. `circle(diameter, at=...)` is placed by its center.
 - The first `extrude` makes the part. Later ones add to it, so a pin on a plate is a circle on `plate.top`, extruded. They have to touch the part.
+- `model.add_sketch(name, on="XY")` starts a sketch that isn't in a part yet, for someone to go on with in the app. `on` is "XY", "XZ", "YZ" or a face. To build something from it yourself, use `part.add_sketch` instead.
 - Every distance can be a formula, such as `"thickness + 0.4"`. `extrude` and `cut` take a `name` for the step.
 - A hinge's `limits` are in degrees, counted from where the part is built. `direction` is the way its axis points, and positive angles turn by the right-hand rule.
 

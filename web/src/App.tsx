@@ -4,6 +4,8 @@ import { finishField, hasUnusableText, onAction, onClick, onKeyDown } from "@/co
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useServer } from "@/server/store";
+import { SketchOverlay } from "@/sketch/SketchOverlay";
+import { SketchPanel } from "@/sketch/SketchPanel";
 import { hasDraft } from "@/state/window";
 import { ViewCube } from "@/view/ViewCube";
 import { Viewport } from "@/view/Viewport";
@@ -53,6 +55,7 @@ export function App() {
               <ResizablePanel minSize={120}>
                 <main className="relative h-full overflow-hidden">
                   <Viewport />
+                  <SketchOverlay />
                   <div className="pointer-events-none absolute top-2 right-2 flex flex-col items-end gap-2 pl-2 *:pointer-events-auto">
                     <ViewBar />
                     <ViewCube />
@@ -72,6 +75,7 @@ export function App() {
           </SidePanel>
         </ResizablePanelGroup>
       </div>
+      <SketchPanel />
       <VariableTool />
       <CommandSearch />
       <FileDialog />

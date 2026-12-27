@@ -8,7 +8,7 @@ import type { Picked } from "./selection";
 import { solidForTest } from "./solidForTest";
 
 const solid = solidForTest();
-const solids = { name: "a.ecad.json", revision: "r1", problems: [], parts: [solid] };
+const solids = { name: "a.ecad.json", revision: "r1", sketches: [], problems: [], parts: [solid] };
 const face: Picked = { kind: "face", part: "plate", name: "plate/top" };
 const bottom: Picked = { ...face, name: "plate/bottom" };
 const edge: Picked = { kind: "edge", part: "plate", name: "plate/l1 & plate/top" };

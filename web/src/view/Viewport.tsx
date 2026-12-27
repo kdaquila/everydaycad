@@ -3,6 +3,9 @@ import { cn } from "cn";
 import { useRef, useState } from "react";
 
 import { useSelection } from "@/model/selection";
+import { SketchView } from "@/sketch/SketchView";
+import { useSketch } from "@/sketch/state";
+import { isPressTaken, useSketchMouse } from "@/sketch/useSketchMouse";
 import { useWindow } from "@/state/window";
 
 import { Camera } from "./Camera";
@@ -20,15 +23,22 @@ export function Viewport() {
   const showGrid = useWindow((state) => state.showGrid);
   const showOrigin = useWindow((state) => state.showOrigin);
   const [canDraw] = useState(hasWebGL);
-  useMouse(ref);
+  useSketchMouse(ref);
+  useMouse(ref, isPressTaken);
   usePicking(ref);
   const isOverPart = useSelection((state) => state.hovered !== null);
+  const isOverPlane = useSketch((state) => state.aimed !== undefined);
+  const isDrawing = useSketch((state) => state.tool !== undefined);
 
   return (
     <section
       ref={ref}
       aria-label="3D view"
-      className={cn("absolute inset-0 touch-none bg-view", isOverPart && "cursor-pointer")}
+      className={cn(
+        "absolute inset-0 touch-none bg-view",
+        (isOverPart || isOverPlane) && "cursor-pointer",
+        isDrawing && "cursor-crosshair",
+      )}
     >
       {canDraw ? (
         // Colors are mixed the way the mockup did, not the way light really adds up.
@@ -37,6 +47,7 @@ export function Viewport() {
           {showGrid && <Grid />}
           {showOrigin && <Origin />}
           <Parts />
+          <SketchView />
         </Canvas>
       ) : (
         <p className="flex h-full items-center justify-center p-8 text-center text-muted">

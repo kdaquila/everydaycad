@@ -405,3 +405,18 @@ def test_a_change_right_before_replacing_is_noticed(
     with pytest.raises(ValueError, match="changed by something else"):
         model.save(path, overwrite=True)
     assert path.read_text() == "someone else's work"
+
+
+def test_a_sketch_can_start_without_a_part():
+    model = plate()
+    loose = model.add_sketch("Pin outline", on=model.extrudes["plate"].top)
+    loose.circle(5, at=(10, 10))
+    assert loose.data.part is None
+    assert model.problems == []
+
+    pin = model.add_part("Pin")
+    pin.extrude(loose, 20)
+    assert pin.size == (5, 5, 20)
+    assert pin.face("pin/bottom").center == (10, 10, 8)
+    with pytest.raises(ValueError, match="on should be"):
+        model.add_sketch("Nowhere", on="top")

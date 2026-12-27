@@ -1,0 +1,202 @@
+import { type RefObject, useEffect } from "react";
+
+import { shownParts } from "@/model/open";
+import { hover } from "@/model/selection";
+import { say, useWindow } from "@/state/window";
+import { lensOf, pixelIn } from "@/view/lens";
+import { gridStep, halfHeight } from "@/view/orbit";
+import { castRay, rayAt } from "@/view/pick";
+import { SLIP } from "@/view/useMouse";
+import { useView } from "@/view/view";
+
+import { PICK_ONE, sketchOn, startOn, startOnPlane } from "./mode";
+import { squareAt } from "./originPlanes";
+import { meet, toPixel } from "./plane";
+import { snap, targetsOf } from "./snap";
+import { openSketch, useSketch } from "./state";
+import { type DrawingTool, type Spot, toolCalled } from "./tools";
+
+/** The tool that has the press under way. */
+let holder: DrawingTool | undefined;
+
+/** Whether the drag under way draws, instead of turning the view. */
+export const isPressTaken = () => holder !== undefined;
+
+type Mouse = PointerEvent | MouseEvent;
+
+/** The plane or face under the mouse, for starting a sketch. Planes are drawn over the parts. */
+function aimAt(element: HTMLElement, event: Mouse) {
+  const { x, y } = pixelIn(element, event);
+  const ray = rayAt(lensOf(element), x, y);
+  const on = squareAt(useView.getState().pose, ray);
+  const face = on
+    ? null
+    : castRay(
+        shownParts().map(({ solid }) => solid),
+        ray,
+      );
+  return { on, face: face?.thing ?? null };
+}
+
+function aim(element: HTMLElement, event: Mouse | undefined) {
+  const { on, face } = event ? aimAt(element, event) : { on: undefined, face: null };
+  if (useSketch.getState().aimed !== on) useSketch.setState({ aimed: on });
+  useWindow.setState({ hovered: on ? `${on} plane` : "" });
+  hover(face && typeof startOn(face) === "object" ? face : null);
+}
+
+function choose(element: HTMLElement, event: Mouse) {
+  const { on, face } = aimAt(element, event);
+  const start = face ? startOn(face) : PICK_ONE;
+  if (on) startOnPlane(on);
+  else if (typeof start === "string") say(start);
+  else sketchOn(start);
+}
+
+/** Where the mouse is in the open sketch, and where a point would land. */
+function spotAt(element: HTMLElement, event: Mouse): Spot | undefined {
+  const { open, tool, isSnapping } = useSketch.getState();
+  const sketch = openSketch();
+  if (!open || !sketch) return undefined;
+  const { plane } = open.place;
+  const lens = lensOf(element);
+  const { x, y } = pixelIn(element, event);
+  const hit = meet(plane, rayAt(lens, x, y));
+  if (!hit) return undefined;
+  const { pose } = useView.getState();
+  const landed = snap(hit.at, targetsOf(sketch, open.place, toolCalled(tool)?.ignored?.()), {
+    isOn: isSnapping !== event.ctrlKey,
+    step: { size: gridStep(pose.distance), shows: useWindow.getState().showGrid },
+    toPixel: (spot) => toPixel(plane, spot, lens),
+  });
+  return { ...landed, exact: hit.at, pixel: (2 * halfHeight(pose)) / lens.height, event };
+}
+
+/** Shows where the next point would land. */
+function show(element: HTMLElement, spot: Spot | undefined) {
+  const { open } = useSketch.getState();
+  if (!open || !spot) {
+    useSketch.setState({ mark: undefined });
+    return;
+  }
+  const { at, name } = spot;
+  const pixel = toPixel(open.place.plane, at, lensOf(element));
+  useSketch.setState({ mark: { at, name, pixel } });
+}
+
+/** The mouse while a sketch is open, or while picking what to start one on. */
+export function useSketchMouse(ref: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return undefined;
+    /** The last thing the mouse did over the view, until it leaves. */
+    let mouse: Mouse | undefined;
+    let pressed: { x: number; y: number } | undefined;
+    let wasDragged = false;
+    let frame = 0;
+
+    function look() {
+      cancelAnimationFrame(frame);
+      const { isPicking, open } = useSketch.getState();
+      if (!isPicking && !open) return;
+      // Once per picture is enough, however many times the mouse moves.
+      frame = requestAnimationFrame(() => {
+        // The view turns with the mouse, so nothing is pointed at.
+        const isTurning = pressed && wasDragged && !holder;
+        const event = isTurning ? undefined : mouse;
+        if (useSketch.getState().isPicking) {
+          // Without a mouse here, the keyboard may be on the button of a plane.
+          if (mouse) aim(element!, event);
+          return;
+        }
+        const spot = event && spotAt(element!, event);
+        show(element!, spot);
+        if (!spot) return;
+        if (holder) holder.drag?.(spot);
+        else if (!pressed) toolCalled(useSketch.getState().tool)?.move?.(spot);
+      });
+    }
+
+    /** What the last look would have done, right now. */
+    const current = (event: Mouse) =>
+      useSketch.getState().open ? spotAt(element, event) : undefined;
+
+    const onMove = (event: PointerEvent) => {
+      if (event.buttons === 0) {
+        pressed = undefined;
+        holder = undefined;
+      }
+      if (pressed && Math.hypot(event.x - pressed.x, event.y - pressed.y) >= SLIP)
+        wasDragged = true;
+      mouse = event;
+      look();
+    };
+    const onDown = (event: PointerEvent) => {
+      pressed = { x: event.x, y: event.y };
+      wasDragged = false;
+      holder = undefined;
+      mouse = event;
+      if (event.button !== 0) return;
+      const tool = toolCalled(useSketch.getState().tool);
+      const spot = current(event);
+      if (tool?.press && spot && tool.press(spot) !== false) holder = tool;
+      look();
+    };
+    const onUp = (event: PointerEvent) => {
+      const spot = holder && current(event);
+      const tool = holder;
+      holder = undefined;
+      pressed = undefined;
+      if (spot) tool?.release?.(spot);
+      look();
+    };
+    const onLeave = () => {
+      if (pressed) return;
+      mouse = undefined;
+      if (useSketch.getState().isPicking) aim(element, undefined);
+      look();
+    };
+    const onClick = (event: MouseEvent) => {
+      if (useSketch.getState().isPicking && !wasDragged) choose(element, event);
+    };
+    const onDoubleClick = () => {
+      if (!wasDragged) toolCalled(useSketch.getState().tool)?.stop?.();
+    };
+    const onMenu = (event: MouseEvent) => {
+      const spot = wasDragged ? undefined : current(event);
+      if (spot) toolCalled(useSketch.getState().tool)?.menu?.(spot);
+    };
+    /** Ctrl flips snapping, even while the mouse stays still. */
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Control" || !mouse) return;
+      const { clientX, clientY, shiftKey, altKey } = mouse;
+      const { ctrlKey } = event;
+      mouse = new MouseEvent(mouse.type, { clientX, clientY, shiftKey, altKey, ctrlKey });
+      look();
+    };
+
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    element.addEventListener("pointermove", onMove, { signal });
+    element.addEventListener("pointerdown", onDown, { signal });
+    element.addEventListener("pointerup", onUp, { signal });
+    element.addEventListener("pointercancel", onUp, { signal });
+    element.addEventListener("pointerleave", onLeave, { signal });
+    element.addEventListener("click", onClick, { signal });
+    element.addEventListener("dblclick", onDoubleClick, { signal });
+    element.addEventListener("contextmenu", onMenu, { signal });
+    window.addEventListener("keydown", onKey, { signal });
+    window.addEventListener("keyup", onKey, { signal });
+    // Things also move under a mouse that stays still.
+    const stopView = useView.subscribe(look);
+    const stopSketch = useSketch.subscribe((now, before) => {
+      if (now.mark === before.mark && now.aimed === before.aimed) look();
+    });
+    return () => {
+      listeners.abort();
+      stopView();
+      stopSketch();
+      cancelAnimationFrame(frame);
+    };
+  }, [ref]);
+}

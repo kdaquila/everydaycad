@@ -1,0 +1,69 @@
+import type { ComponentType } from "react";
+
+import type { Position } from "@/format";
+
+import type { Snapped } from "./snap";
+
+/** Where the mouse is in the sketch. */
+export interface Spot extends Snapped {
+  /** Exactly under the mouse, for finding what is there. `at` is where a point would land. */
+  exact: Position;
+  /** How long one pixel is in the sketch, in millimeters. */
+  pixel: number;
+  event: PointerEvent | MouseEvent;
+}
+
+/**
+ * A tool that draws in the open sketch. Put it in a file of its own in `tools/`, and export a list
+ * called `tools`. It is found by itself, and the command with the same id starts it.
+ *
+ * What is half drawn is the tool's own business. When something is finished, put it in the file with
+ * `changeSketch`, in one call, so that it is saved once and is one step to undo. Undo can change the
+ * sketch at any time, also while drawing.
+ */
+export interface DrawingTool {
+  /** The id of its command, or "select" for what the mouse does when no tool is in use. */
+  id: string;
+  /** What to do next, for the bottom left. Just text. */
+  Hint?: ComponentType;
+  /** Drawn in the 3D view, in the sketch's x and y. */
+  Preview?: ComponentType;
+  /** Ordinary controls over the view, such as a dropdown beside a point. */
+  Controls?: ComponentType;
+  /** Rows in the sketch's panel, such as the number of sides. */
+  Options?: ComponentType;
+
+  /** The left button went down. Give back false to leave the press to the view, which turns. */
+  press?: (spot: Spot) => boolean | void;
+  /** The mouse moved while that press is held. */
+  drag?: (spot: Spot) => void;
+  /** That press ended. */
+  release?: (spot: Spot) => void;
+  /** The mouse moved with nothing held. */
+  move?: (spot: Spot) => void;
+  /** A right click. Dragging with the right button slides the view. */
+  menu?: (spot: Spot) => void;
+  /**
+   * Enter, Esc or a double click. Stop what is being drawn, keep all of it, and say whether there was
+   * anything to stop.
+   */
+  stop?: () => boolean;
+  /** Another tool was picked, or the sketch was left. Forget everything. */
+  leave?: () => void;
+  /** The ids of points and shapes that shouldn't be snapped to, as they move with the mouse. */
+  ignored?: () => string[];
+}
+
+const files = import.meta.glob<{ tools: DrawingTool[] }>(
+  ["./tools/*.{ts,tsx}", "!./tools/*.test.{ts,tsx}"],
+  { eager: true },
+);
+
+/** The drawing tools that are built, by id. */
+export const drawingTools = new Map(
+  Object.values(files)
+    .flatMap(({ tools }) => tools)
+    .map((tool) => [tool.id, tool]),
+);
+
+export const toolCalled = (id = "select") => drawingTools.get(id);

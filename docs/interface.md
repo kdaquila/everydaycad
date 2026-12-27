@@ -32,6 +32,23 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - `view/pick.ts` finds what is at a pixel. Corners win over edges, and edges over faces.
 - Every measurement comes from the engine. Never measure the triangles, as those are only close.
 
+## Sketch mode
+
+Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves a sketch, and `state.ts` holds what is open.
+
+- A new sketch is saved as soon as you pick its plane or face. So leaving never has to save, and Undo can take it away at any time, also while drawing.
+- Esc goes back one thing at a time: what is being drawn, then the tool, then the sketch if it is new and still empty. It never leaves a sketch with something in it. Enter and ✓ do. ✗ puts the sketch back the way it was when you opened it, and Undo brings the changes back.
+- Points and lines are drawn where the engine solved them (`built.ts`), except the ones that were added or moved since.
+- Your own lines are never in the colors of the origin (`origin`) or the outline of the face (`reference`).
+
+**A drawing tool** is a file of its own in `web/src/sketch/tools/` (make the folder if it isn't there), so two people can each build one without touching the same files:
+
+1. Export a list called `tools`, of the type `DrawingTool` in `sketch/tools.ts`. The comments there say what each part of it is for.
+2. Give the tool the id of its command. It is found by itself, and the button, menu line and shortcut start working. Pen, Rectangle, Circle, Arc, Polygon, Slot and Point already have a command. The id `select` is for what the mouse does when no tool is in use.
+3. Use `spot.at` for where a point lands, as it is already snapped. If `spot.id` is there, use that point instead of adding one.
+4. When something is finished, put all of it in the file with one `changeSketch(id, (sketch, file) => ...)`. `newItemId` in `state/edits.ts` makes the ids. Keep what is half drawn to yourself, and draw it in `Preview` with the color `moving`.
+5. Put tests beside it. `sketch/sketch.test.tsx` shows how to press and move the mouse over a sketch.
+
 ## Tool panels
 
 1. First what the tool works on, then the main choice, then sizes, then anything optional. The rest goes under More.
@@ -52,7 +69,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 
 - Nothing uses `disabled`. Things that can't be used go grey but can still be focused, and say why.
 - A tool panel puts the cursor in its first field. Enter is OK.
-- Esc never discards work. It keeps what is typed, and closes only what is finished or empty. Cancel is the only way to throw a tool away.
+- Esc never discards work. In a tool panel it keeps what is typed, and closes only what is finished or empty. Cancel is the only way to throw a tool away.
 - Fields in a list keep their text when you leave them. Text that can't be used stays there, with the problem under it.
 - After a mouse click on any button, the view gets the keyboard back. One handler in `commands/shortcuts.ts` does this.
 - What a menu line starts keeps the focus. The menu's own button only gets it back after Esc.

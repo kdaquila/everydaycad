@@ -52,6 +52,12 @@
   --color-loose: #5cb0ff;
   --color-moving: #58d68d;
 
+  /* What a sketch is drawn against: the origin, the outline of its face, and where a point lands. */
+  --color-origin: #ffd866;
+  --color-reference: #c792ea;
+  --color-snapped: #58d68d;
+  --color-snapped-tag: #24583a;
+
   /* Parts, their edges, and what lights them. A part takes the next color in the list. */
   --color-part-1: #a9bccd;
   --color-part-2: #d3b184;
