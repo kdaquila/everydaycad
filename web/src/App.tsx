@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { finishField, hasUnusableText, onAction, onClick, onKeyDown } from "@/commands/shortcuts";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { PlaneTool } from "@/plane/PlaneTool";
 import { useServer } from "@/server/store";
 import { SketchOverlay } from "@/sketch/SketchOverlay";
 import { SketchPanel } from "@/sketch/SketchPanel";
@@ -77,6 +78,7 @@ export function App() {
         </ResizablePanelGroup>
       </div>
       <SketchPanel />
+      <PlaneTool />
       <VariableTool />
       <PickAgainTool />
       <CommandSearch />

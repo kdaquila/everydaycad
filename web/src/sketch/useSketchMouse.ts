@@ -2,6 +2,8 @@ import { type RefObject, useEffect } from "react";
 
 import { shownParts } from "@/model/open";
 import { hover } from "@/model/selection";
+import { madePlanes, nameOf } from "@/plane/bases";
+import { currentDocument } from "@/state/file";
 import { say, useWindow } from "@/state/window";
 import { lensOf, pixelIn } from "@/view/lens";
 import { gridStep, halfHeight } from "@/view/orbit";
@@ -42,7 +44,7 @@ type Mouse = PointerEvent | MouseEvent;
 function aimAt(element: HTMLElement, event: Mouse) {
   const { x, y } = pixelIn(element, event);
   const ray = rayAt(lensOf(element), x, y);
-  const on = squareAt(useView.getState().pose, ray);
+  const on = squareAt(useView.getState().pose, ray, madePlanes());
   const face = on
     ? null
     : castRay(
@@ -55,7 +57,7 @@ function aimAt(element: HTMLElement, event: Mouse) {
 function aim(element: HTMLElement, event: Mouse | undefined) {
   const { on, face } = event ? aimAt(element, event) : { on: undefined, face: null };
   if (useSketch.getState().aimed !== on) useSketch.setState({ aimed: on });
-  useWindow.setState({ hovered: on ? `${on} plane` : "" });
+  useWindow.setState({ hovered: on ? nameOf({ on }, currentDocument()) : "" });
   hover(face && typeof startOn(face) === "object" ? face : null);
 }
 

@@ -1,0 +1,269 @@
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
+
+import { App } from "@/App";
+import { commandOf, runCommand } from "@/commands/commands";
+import type { EcadFile, PlaneStep, Sketch, Step } from "@/format";
+import { select, useSelection } from "@/model/selection";
+import { solidForTest } from "@/model/solidForTest";
+import type { PlaneShape, Problem } from "@/server/messages";
+import { useServer } from "@/server/store";
+import { finishSketch } from "@/sketch/mode";
+import { ORIGIN_PLANES, toPixel } from "@/sketch/plane";
+import { useSketch } from "@/sketch/state";
+import { newFile } from "@/state/edits";
+import { currentDocument, openFile, undo, useFile } from "@/state/file";
+import { openForTest } from "@/state/openForTest";
+import { startingWindow, startVariable, useWindow } from "@/state/window";
+import { lensOf } from "@/view/lens";
+import { axes, HOME } from "@/view/orbit";
+import { heading, useView } from "@/view/view";
+
+import { usePlane } from "./state";
+
+const user = userEvent.setup();
+const [WIDTH, HEIGHT] = [800, 600];
+
+const row: Sketch = {
+  id: "row",
+  name: "Row",
+  kind: "sketch",
+  part: "plate",
+  on: "XY",
+  points: [
+    { id: "p1", at: [0, -30] },
+    { id: "p2", at: [40, -30] },
+  ],
+  shapes: [{ id: "l1", kind: "line", start: "p1", end: "p2" }],
+  constraints: [],
+  dimensions: [],
+};
+const pinPlane: PlaneStep = {
+  id: "pin-plane",
+  name: "Pin plane",
+  kind: "plane",
+  part: "plate",
+  place: { kind: "lean", on: "XY", toward_x: 5 },
+};
+const [c, s] = [Math.cos(Math.PI / 36), Math.sin(Math.PI / 36)];
+const built: PlaneShape = {
+  id: "pin-plane",
+  plane: { at: [0, 0, 0], x: [c, 0, -s], y: [0, 1, 0] },
+};
+
+/** A cube with a flat top, in a file with these steps, as the engine built them. */
+function open(steps: Step[] = [], planes: PlaneShape[] = [], problems: Problem[] = []) {
+  const { documents, ...rest } = newFile("Document 1");
+  const file: EcadFile = {
+    ...rest,
+    documents: [{ ...documents[0]!, parts: [{ id: "plate", name: "Plate" }], steps }],
+  };
+  const solid = solidForTest();
+  solid.faces[0]!.plane = { at: [0, 0, 10], x: [1, 0, 0], y: [0, 1, 0] };
+  act(() => {
+    openForTest(file);
+    useServer.setState({
+      solids: {
+        name: "test.ecad.json",
+        revision: "",
+        parts: [solid],
+        sketches: [],
+        planes,
+        problems,
+      },
+    });
+  });
+}
+
+beforeEach(() => {
+  Element.prototype.setPointerCapture = () => {};
+  useSketch.setState(useSketch.getInitialState(), true);
+  usePlane.setState(usePlane.getInitialState(), true);
+  useSelection.setState({ selected: [], hovered: null });
+  useWindow.setState(startingWindow(1366));
+  useView.setState({ pose: HOME, orthographic: false, facing: false, aspect: WIDTH / HEIGHT });
+  open();
+  render(<App />);
+  vi.spyOn(view(), "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, WIDTH, HEIGHT));
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const view = () => screen.getByRole("region", { name: "3D view" });
+const steps = () => currentDocument()?.steps ?? [];
+const plane = () => steps().find((step): step is PlaneStep => step.kind === "plane");
+const start = () => act(() => runCommand(commandOf("plane")));
+const press = (key: string) => act(() => void fireEvent.keyDown(document.body, { key }));
+const said = () => useWindow.getState().notice;
+const field = (name: string) => screen.getByRole("textbox", { name: new RegExp(`^${name}`) });
+async function type(name: string, text: string) {
+  await user.clear(field(name));
+  await user.type(field(name), text);
+}
+
+/** Clicks on a place in space, given on the ground, some way above it. */
+function click(x: number, y: number, z = 0) {
+  const ground = ORIGIN_PLANES.XY!;
+  const at = { ...ground, at: ground.at.clone().setZ(z) };
+  const pixel = toPixel(at, [x, y], lensOf(view()));
+  const mouse = { clientX: pixel.x, clientY: pixel.y, button: 0 };
+  fireEvent.pointerDown(view(), { ...mouse, buttons: 1 });
+  fireEvent.pointerUp(view(), mouse);
+  fireEvent.click(view(), mouse);
+}
+
+test("a plane that leans two ways is saved once, and can be undone", async () => {
+  start();
+  await user.click(screen.getByRole("button", { name: "XY plane" }));
+  await type("Lean to x", "20");
+  await type("Lean to y", "tilt / 2");
+  await type("At x", "70");
+  expect(useFile.getState().past).toHaveLength(0);
+  await user.keyboard("{Enter}");
+
+  expect(plane()).toEqual({
+    id: "plane-1",
+    name: "Plane 1",
+    kind: "plane",
+    place: { kind: "lean", on: "XY", at: [70, 0], toward_x: 20, toward_y: "tilt / 2" },
+  });
+  expect(useFile.getState().past).toHaveLength(1);
+  expect(useSelection.getState().selected).toEqual([{ kind: "step", part: "", name: "plane-1" }]);
+  expect(usePlane.getState().draft).toBeUndefined();
+
+  act(undo);
+  expect(steps()).toEqual([]);
+});
+
+test("a click in the view measures from a face, an edge or a line", async () => {
+  open([row]);
+  start();
+
+  click(3, 0, 10);
+  expect(usePlane.getState().draft?.base).toMatchObject({
+    on: "plate/l1 & plate/top",
+    face: "plate/top",
+  });
+
+  // The planes of the origin are only in front of the faces until something is picked.
+  click(5, 5, 10);
+  expect(usePlane.getState().draft?.base).toEqual({ on: "plate/top", part: "plate" });
+
+  click(20, -30);
+  expect(usePlane.getState().draft?.base).toEqual({ on: "row/l1", part: "plate" });
+  expect(screen.getByText("Line of Row")).toBeTruthy();
+  await type("Lean to x", "5");
+  await user.click(screen.getByRole("button", { name: "OK" }));
+
+  expect(plane()).toMatchObject({ part: "plate", place: { on: "row/l1", toward_x: 5 } });
+});
+
+test("what is selected is where it starts from", () => {
+  act(() => select({ kind: "face", part: "plate", name: "plate/top" }));
+  start();
+  expect(usePlane.getState().draft?.base?.on).toBe("plate/top");
+});
+
+test("a problem is shown under its field, and nothing is saved with it", async () => {
+  start();
+  press("Enter");
+  expect(said()).toMatch(/^Pick what to measure from/);
+  await user.click(screen.getByRole("button", { name: "XZ plane" }));
+  await type("Lean to x", "90");
+  await type("Lean to y", "10");
+  expect(screen.getByText(/To lean both ways/, { selector: "p" })).toBeTruthy();
+  await user.keyboard("{Enter}");
+  expect(steps()).toEqual([]);
+  await type("Lean to y", "0");
+  expect(screen.queryByText(/To lean both ways/, { selector: "p" })).toBeNull();
+});
+
+test("Esc closes an empty plane and keeps one that was started", async () => {
+  start();
+  press("Escape");
+  expect([usePlane.getState().draft, steps()]).toEqual([undefined, []]);
+
+  start();
+  await user.click(screen.getByRole("button", { name: "YZ plane" }));
+  press("Escape");
+  expect(plane()?.place.on).toBe("YZ");
+});
+
+test("a double click opens a plane, and cancel leaves it alone", async () => {
+  open([pinPlane], [built]);
+  const before = openFile();
+  await user.dblClick(screen.getByRole("button", { name: /^Pin plane/ }));
+  expect(screen.getByRole("form", { name: "Pin plane" })).toBeTruthy();
+  await type("Lean to x", "7");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(openFile()).toBe(before);
+
+  await user.dblClick(screen.getByRole("button", { name: /^Pin plane/ }));
+  await type("Lean to x", "7");
+  await user.keyboard("{Enter}");
+  expect(plane()).toEqual({ ...pinPlane, place: { ...pinPlane.place, toward_x: 7 } });
+});
+
+test("a plane can't be measured from what comes after it", () => {
+  open([pinPlane, { ...row, on: "pin-plane/plane" }], [built]);
+  act(() => select({ kind: "step", part: "plate", name: "pin-plane" }));
+  act(() => runCommand(commandOf("editPlane")));
+  act(() => usePlane.setState({ aimed: undefined }));
+  click(20, -30);
+  expect(usePlane.getState().draft?.base?.on).toBe("XY");
+});
+
+test("a lost line can be picked again", async () => {
+  const lost: PlaneStep = { ...pinPlane, place: { ...pinPlane.place, on: "row/l9" } };
+  const where = "documents/document-1/steps/pin-plane/place/on";
+  open([row, lost], [], [{ where, message: "There is no line l9 in Row." }]);
+
+  await user.click(screen.getByRole("button", { name: /^Pick again/ }));
+  expect(usePlane.getState().draft?.base).toBeUndefined();
+  click(20, -30);
+  press("Enter");
+  expect(plane()?.place).toEqual({ kind: "lean", on: "row/l1", toward_x: 5 });
+});
+
+test("a sketch starts on a plane that leans, with its x to the right", async () => {
+  open([pinPlane], [built]);
+  act(() => runCommand(commandOf("sketch")));
+  const panel = within(screen.getByRole("form", { name: "New sketch" }));
+  await user.click(panel.getByRole("button", { name: "Pin plane" }));
+
+  const sketch = steps().at(-1);
+  expect(sketch).toMatchObject({ kind: "sketch", on: "pin-plane/plane", part: "plate" });
+  expect(axes(heading().pose).right.x).toBeCloseTo(c);
+  expect(axes(heading().pose).right.y).toBeCloseTo(0);
+  expect(axes(heading().pose).back.z).toBeCloseTo(c);
+  expect(screen.getAllByText("Pin plane").length).toBeGreaterThan(1);
+
+  act(finishSketch);
+  expect(heading().pose.roll).toBeUndefined();
+});
+
+test("only one tool at a time asks for the mouse", () => {
+  start();
+  act(() => runCommand(commandOf("sketch")));
+  expect(said()).toBe("Finish the plane first.");
+  press("Escape");
+
+  act(() => runCommand(commandOf("sketch")));
+  start();
+  expect(useSketch.getState().isPicking).toBe(false);
+  press("Escape");
+
+  act(startVariable);
+  act(() => useWindow.setState({ draft: { name: "a", value: "", note: "" } }));
+  start();
+  expect(said()).toBe("Finish the new variable first.");
+});
+
+test("another file closes the panel", () => {
+  start();
+  act(() => useServer.setState({ name: "other.ecad.json", file: newFile("Other") }));
+  expect(usePlane.getState().draft).toBeUndefined();
+});

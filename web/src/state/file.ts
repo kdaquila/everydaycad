@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-import type { EcadDocument, EcadFile, Sketch, Variable } from "@/format";
+import type { EcadDocument, EcadFile, LeanPlace, PlaneStep, Sketch, Variable } from "@/format";
 import { isSame } from "@/isSame";
 import { useServer } from "@/server/store";
 
@@ -209,14 +209,20 @@ export function deleteDocument(id: string) {
 export const sketchIn = (document: EcadDocument | undefined, id: string | undefined) =>
   document?.steps.find((step): step is Sketch => step.kind === "sketch" && step.id === id);
 
+/** The first of "Sketch 1", "Sketch 2" and so on that no step has yet. */
+function nextName(document: EcadDocument, kind: string) {
+  const taken = new Set(document.steps.map((step) => step.name));
+  let number = 1;
+  while (taken.has(`${kind} ${number}`)) number++;
+  return `${kind} ${number}`;
+}
+
 /** Adds a sketch to the document that is shown, and gives back its id. */
 export function addSketch(on: string, part?: string) {
   const document = currentDocument();
   if (!document) return undefined;
-  const taken = new Set(document.steps.map((step) => step.name));
-  let number = 1;
-  while (taken.has(`Sketch ${number}`)) number++;
-  change((file) => edits.addSketch(file, document.id, { name: `Sketch ${number}`, on, part }));
+  const name = nextName(document, "Sketch");
+  change((file) => edits.addSketch(file, document.id, { name, on, part }));
   return currentDocument()?.steps.at(-1)?.id;
 }
 
@@ -228,6 +234,23 @@ export const putOn = (sketch: string, on: string) =>
   change((file) => edits.putOn(file, sketch, on));
 
 export const removeStep = (id: string) => change((file) => edits.removeStep(file, id));
+
+// Planes
+
+export const planeIn = (document: EcadDocument | undefined, id: string | undefined) =>
+  document?.steps.find((step): step is PlaneStep => step.kind === "plane" && step.id === id);
+
+/** Adds a plane to the document that is shown, and gives back its id. */
+export function addPlane(place: LeanPlace, part?: string) {
+  const document = currentDocument();
+  if (!document) return undefined;
+  const name = nextName(document, "Plane");
+  change((file) => edits.addPlane(file, document.id, { name, part, place }));
+  return currentDocument()?.steps.at(-1)?.id;
+}
+
+export const changePlane = (id: string, place: LeanPlace) =>
+  change((file) => edits.changePlane(file, id, place));
 
 // Variables
 

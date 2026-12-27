@@ -3,6 +3,7 @@ import { DoubleSide } from "three";
 
 import { useShownParts } from "@/model/open";
 import { useSelection } from "@/model/selection";
+import { usePlane } from "@/plane/state";
 import { useSketch } from "@/sketch/state";
 import { useWindow } from "@/state/window";
 
@@ -71,10 +72,11 @@ export function Origin() {
   const isEmpty = useShownParts().length === 0;
   // Then these are drawn in a way that suits it.
   const isSketching = useSketch((state) => state.isPicking || state.open !== undefined);
-  if (isSketching) return null;
+  const draft = usePlane((state) => state.draft);
+  if (isSketching || (draft && !draft.base)) return null;
   return (
     <>
-      {isEmpty && PLANES.map((plane) => <Plane key={plane.name} {...plane} />)}
+      {isEmpty && !draft && PLANES.map((plane) => <Plane key={plane.name} {...plane} />)}
       {AXES.map((axis) => (
         <WideLine key={axis.color} width={3} {...axis} />
       ))}

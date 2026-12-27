@@ -46,7 +46,8 @@ function stop() {
 
 /** Where the view is heading, so that quick key presses add up. */
 export const heading = () => flight ?? get();
-const isTurned = (from: Pose, to: Pose) => from.yaw !== to.yaw || from.pitch !== to.pitch;
+const isTurned = (from: Pose, to: Pose) =>
+  from.yaw !== to.yaw || from.pitch !== to.pitch || from.roll !== to.roll;
 
 /** Moves with the mouse, at once. */
 export function moveTo(pose: Pose) {

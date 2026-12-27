@@ -8,6 +8,8 @@ export interface Pose {
   /** Above the ground. A quarter turn looks straight down. */
   pitch: number;
   distance: number;
+  /** Turned around the way it looks, counter-clockwise. Only to face a plane that leans. */
+  roll?: number;
 }
 
 export const FIELD_OF_VIEW = MathUtils.degToRad(32);
@@ -24,13 +26,30 @@ const clampDistance = (distance: number) => MathUtils.clamp(distance, NEAREST, F
 export const halfHeight = (pose: Pose) => pose.distance * Math.tan(FIELD_OF_VIEW / 2);
 
 /** The camera's own directions: right, up, and back towards the viewer. */
-export function axes({ yaw, pitch }: Pose) {
+export function axes({ yaw, pitch, roll }: Pose) {
   const [cy, sy, cp, sp] = [Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch)];
-  return {
-    right: new Vector3(-sy, cy, 0),
-    up: new Vector3(-sp * cy, -sp * sy, cp),
-    back: new Vector3(cp * cy, cp * sy, sp),
-  };
+  const [right, up] = [new Vector3(-sy, cy, 0), new Vector3(-sp * cy, -sp * sy, cp)];
+  const back = new Vector3(cp * cy, cp * sy, sp);
+  if (roll) [right, up].forEach((each) => each.applyAxisAngle(back, roll));
+  return { right, up, back };
+}
+
+/** Rolls the view so that a direction in the picture points to the right. */
+export function rollTo(pose: Pose, way: Vector3): Pose {
+  const { right, up } = axes({ ...pose, roll: undefined });
+  const roll = Math.atan2(way.dot(up), way.dot(right));
+  return { ...pose, roll: Math.abs(roll) < 1e-6 ? undefined : roll };
+}
+
+/** The closest view that isn't rolled, as turning goes around an upright axis. */
+function level(pose: Pose): Pose {
+  if (!pose.roll) return pose;
+  const { right, back } = axes(pose);
+  // On its side, there is nothing to keep level.
+  if (Math.hypot(right.x, right.y) < 0.5) return lookFrom(pose, back.x, back.y, back.z);
+  const yaw = Math.atan2(-right.x, right.y);
+  const pitch = Math.atan2(back.z, back.x * Math.cos(yaw) + back.y * Math.sin(yaw));
+  return { ...pose, yaw, pitch: clampPitch(pitch), roll: undefined };
 }
 
 export function turnTo(pose: Pose, quaternion: Quaternion) {
@@ -38,11 +57,10 @@ export function turnTo(pose: Pose, quaternion: Quaternion) {
   return quaternion.setFromRotationMatrix(new Matrix4().makeBasis(right, up, back));
 }
 
-export const turn = (pose: Pose, yaw: number, pitch: number): Pose => ({
-  ...pose,
-  yaw: pose.yaw + yaw,
-  pitch: clampPitch(pose.pitch + pitch),
-});
+export function turn(before: Pose, yaw: number, pitch: number): Pose {
+  const pose = level(before);
+  return { ...pose, yaw: pose.yaw + yaw, pitch: clampPitch(pose.pitch + pitch) };
+}
 
 /** Slides the view. `right` and `up` are parts of half the view's height. */
 export function pan(pose: Pose, right: number, up: number): Pose {
@@ -67,9 +85,11 @@ export const lookFrom = (pose: Pose, x: number, y: number, z: number): Pose => (
   ...pose,
   yaw: x || y ? Math.atan2(y, x) : -QUARTER,
   pitch: Math.atan2(z, Math.hypot(x, y)),
+  roll: undefined,
 });
 
-export function opposite(pose: Pose): Pose {
+export function opposite(before: Pose): Pose {
+  const pose = level(before);
   const vertical = Math.abs(pose.pitch) > QUARTER - 0.01;
   return { ...pose, yaw: vertical ? pose.yaw : pose.yaw + Math.PI, pitch: -pose.pitch };
 }
@@ -77,7 +97,8 @@ export function opposite(pose: Pose): Pose {
 const isZero = (value: number) => Math.abs(value) < 0.001;
 
 /** Whether the view faces a side squarely, so that perspective would only get in the way. */
-export function isSquare({ yaw, pitch }: Pose) {
+export function isSquare({ yaw, pitch, roll }: Pose) {
+  if (roll) return false;
   return isZero(Math.abs(pitch) - QUARTER) || (isZero(pitch) && isZero(Math.sin(2 * yaw)));
 }
 
@@ -87,14 +108,20 @@ export function fit(pose: Pose, box: Box3, aspect: number): Pose {
   return { ...pose, target: center, distance: clampDistance((radius * 1.1) / Math.sin(across)) };
 }
 
+/** The same turn, the short way around. */
+const shortest = (angle: number) =>
+  MathUtils.euclideanModulo(angle + Math.PI, 2 * Math.PI) - Math.PI;
+
 /** A pose part of the way between two others, turning the short way around. */
 export function between(from: Pose, to: Pose, part: number): Pose {
-  const spin = MathUtils.euclideanModulo(to.yaw - from.yaw + Math.PI, 2 * Math.PI) - Math.PI;
+  const spin = shortest(to.yaw - from.yaw);
+  const roll = (from.roll ?? 0) + shortest((to.roll ?? 0) - (from.roll ?? 0)) * part;
   return {
     target: from.target.clone().lerp(to.target, part),
     yaw: from.yaw + spin * part,
     pitch: MathUtils.lerp(from.pitch, to.pitch, part),
     distance: MathUtils.lerp(from.distance, to.distance, part),
+    ...(roll && { roll }),
   };
 }
 

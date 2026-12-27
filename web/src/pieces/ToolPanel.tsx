@@ -31,7 +31,12 @@ export function ToolPanel(props: Props) {
   const grip = useRef({ x: 0, y: 0 });
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => {
-    if (!keepsFocus) form.current?.querySelector("input")?.focus();
+    if (keepsFocus) return;
+    const inputs = [...(form.current?.querySelectorAll("input") ?? [])];
+    // Something to type in comes first, as choices already have one that is picked.
+    const first = inputs.find(({ type }) => type !== "radio") ?? inputs[0];
+    first?.focus();
+    first?.select();
   }, [keepsFocus]);
 
   function grab(event: PointerEvent<HTMLElement>) {

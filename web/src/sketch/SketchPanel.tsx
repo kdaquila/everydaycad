@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-import { describe } from "@/model/names";
+import { nameOf, useMadePlanes } from "@/plane/bases";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import { useCurrentDocument } from "@/state/file";
@@ -24,6 +24,7 @@ const aim = (aimed?: string) => useSketch.setState({ aimed });
 /** The planes as buttons, for the keyboard and for when something is in front of them. */
 function StartPanel() {
   const first = useRef<HTMLButtonElement>(null);
+  const made = useMadePlanes();
   useEffect(() => first.current?.focus(), []);
   return (
     <ToolPanel title="New sketch" whyNotOk={PICK_ONE} onOk={() => {}} onCancel={stopPicking}>
@@ -48,6 +49,24 @@ function StartPanel() {
           ))}
         </ToolGroup>
       </div>
+      {made.length > 0 && (
+        <div className="max-h-40 overflow-y-auto">
+          {made.map(({ on, name }) => (
+            <button
+              key={on}
+              type="button"
+              className="block w-full truncate rounded-control px-1.5 py-1 text-left hover:bg-raised"
+              onClick={() => startOnPlane(on)}
+              onFocus={() => aim(on)}
+              onBlur={() => aim()}
+              onPointerEnter={() => aim(on)}
+              onPointerLeave={() => aim()}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
       <p className="text-small text-muted">Or click a plane or a flat face in the view.</p>
     </ToolPanel>
   );
@@ -66,9 +85,7 @@ export function SketchPanel() {
     <ToolPanel key={sketch.id} title={name} onOk={onOk} onCancel={cancelSketch} keepsFocus>
       <div className={row}>
         <span className="text-muted">On</span>
-        <span className="truncate">
-          {ORIGIN_PLANES[on] ? `${on} plane` : describe({ kind: "face", part, name: on }, document)}
-        </span>
+        <span className="truncate">{nameOf({ on, part }, document)}</span>
       </div>
       {Options && <Options />}
     </ToolPanel>

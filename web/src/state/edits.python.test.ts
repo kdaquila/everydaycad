@@ -100,6 +100,62 @@ const changes: Record<string, [EcadFile, python?: string]> = {
     edits.addSketch(plates, "two-plates", { name: "Arm", on: "arm/top", part: "arm" }),
     'model.parts["arm"].add_sketch("Arm", on=model.extrudes["arm"].top)',
   ],
+  "a plane that leans one way": [
+    edits.addPlane(plates, "two-plates", {
+      name: "Tilt",
+      place: { kind: "lean", on: "XY", at: [0, 0], toward_x: 5, toward_y: 0 },
+    }),
+    'model.add_plane("Tilt", toward_x=5)',
+  ],
+  "a plane that leans both ways from an edge": [
+    edits.addPlane(plates, "two-plates", {
+      name: "Tilt",
+      part: "base",
+      place: {
+        kind: "lean",
+        on: "base/l1 & base/top",
+        face: "base/top",
+        at: ["length / 2", 0],
+        toward_x: 20,
+        toward_y: "pin",
+      },
+    }),
+    `model.parts["base"].add_plane(
+    "Tilt", "base/l1 & base/top", face="base/top", at=("length / 2", 0), toward_x=20, toward_y="pin"
+)`,
+  ],
+  "a plane that was moved, with a sketch on it": [
+    edits.changePlane(
+      edits.addSketch(
+        edits.addPlane(plates, "two-plates", {
+          name: "Tilt",
+          place: { kind: "lean", on: "XY", toward_x: 5 },
+        }),
+        "two-plates",
+        { name: "Pin", on: "tilt/plane" },
+      ),
+      "tilt",
+      { kind: "lean", on: "base/top", toward_x: -5, toward_y: 0 },
+    ),
+    `
+tilt = model.add_plane("Tilt", toward_x=5)
+model.add_sketch("Pin", on=tilt)
+tilt.put_on("base/top")
+tilt.lean(-5)`,
+  ],
+  "a copied document with a plane": [
+    edits.duplicateDocument(
+      edits.addSketch(
+        edits.addPlane(plates, "two-plates", {
+          name: "Tilt",
+          place: { kind: "lean", on: "base/top", toward_x: "length / 12" },
+        }),
+        "two-plates",
+        { name: "Pin", on: "tilt/plane" },
+      ),
+      "two-plates",
+    ),
+  ],
   "a new point in a sketch": [
     edits.changeSketch(plates, "base-outline", (sketch) => ({
       ...sketch,

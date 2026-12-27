@@ -11,6 +11,12 @@ const drawings = {
       <path {...f} d="M9 11l5-5 2 2-5 5H9z" />
     </>
   ),
+  plane: (
+    <>
+      <path d="M2 16h16" />
+      <path {...f} d="M3 13L8 4l9-1.5-5 9z" />
+    </>
+  ),
   rectangle: (
     <>
       <path d="M4 5h12v10H4z" />

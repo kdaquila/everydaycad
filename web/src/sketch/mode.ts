@@ -3,18 +3,21 @@ import { Box2, MathUtils, Vector2, Vector3 } from "three";
 import { shownParts } from "@/model/open";
 import { isSame } from "@/isSame";
 import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model/selection";
+import { madePlanes } from "@/plane/bases";
+import { isPlacing } from "@/plane/state";
 import type { Solid } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import type { Position, Sketch, Variable } from "@/format";
 import { renameInFormulas } from "@/state/edits";
 import * as files from "@/state/file";
 import { say, useWindow } from "@/state/window";
-import { lookFrom, type Pose } from "@/view/orbit";
+import { axes, lookFrom, type Pose, rollTo } from "@/view/orbit";
 import { flyTo, heading, useView } from "@/view/view";
 
 import { type Place, placeOf, solvedIn, useBuilt } from "./built";
 import { linesOf } from "./lines";
 import { ORIGIN_PLANES, type Plane, planeOf, toSketch, toSpace } from "./plane";
+import { isUsed } from "./shown";
 import { openSketch, type Start, useSketch } from "./state";
 import { toolCalled } from "./tools";
 
@@ -64,12 +67,19 @@ export function startOn(thing: Picked): Start | string {
 }
 
 export const whyNotStart = () =>
-  files.whyNoDocument() ?? (get().open ? "Finish the sketch first." : undefined);
+  files.whyNoDocument() ??
+  (get().open ? "Finish the sketch first." : undefined) ??
+  (isPlacing() ? "Finish the plane first." : undefined);
 
-/** Starts on the face that is selected, or else asks for a plane or a face. */
+/** Starts on the plane or face that is selected, or else asks for one. */
 export function startSketch(tool?: string) {
   toolAfterwards = tool;
   const { selected } = useSelection.getState();
+  const made = madePlanes().find(({ id }) => id === selectedStep());
+  if (made) {
+    startOnPlane(made.on);
+    return;
+  }
   const start = selected.length === 1 && selected[0] ? startOn(selected[0]) : undefined;
   if (typeof start === "object") {
     sketchOn(start);
@@ -86,9 +96,11 @@ export function stopPicking() {
   useWindow.setState({ hovered: "" });
 }
 
+/** Starts on a plane of the origin, or one that a step made. */
 export const startOnPlane = (on: string) => {
-  const plane = ORIGIN_PLANES[on];
-  if (plane) sketchOn({ on, place: { plane, outline: [] } });
+  const made = madePlanes().find((each) => each.on === on);
+  const plane = ORIGIN_PLANES[on] ?? made?.plane;
+  if (plane) sketchOn({ on, part: made?.part, place: { plane, outline: [] } });
 };
 
 export function sketchOn({ on, part, place }: Start) {
@@ -106,7 +118,7 @@ export function whyNotOpen(id: string | undefined) {
   if (problem) return problem;
   const sketch = files.sketchIn(files.currentDocument(), id);
   if (!sketch) return "Select a sketch in the list first.";
-  return placeOf(sketch) ? undefined : "The face this sketch is on can't be found.";
+  return placeOf(sketch) ? undefined : "What this sketch is on can't be found.";
 }
 
 export function editSketch(id: string | undefined) {
@@ -121,8 +133,8 @@ export function editSketch(id: string | undefined) {
   enter({ id: before.id, place, before });
 }
 
-/** The sketch that is selected in the list. */
-export function selectedSketch() {
+/** The step that is selected in the list. */
+export function selectedStep() {
   const { selected } = useSelection.getState();
   const [only] = selected;
   return selected.length === 1 && only?.kind === "step" ? only.name : undefined;
@@ -163,11 +175,12 @@ function boxOf(place: Place) {
   return box;
 }
 
-/** This view, turned to look straight at a plane. */
-function straightAt({ out }: Plane, pose: Pose): Pose {
+/** This view, turned to look straight at a plane, with the plane's x to the right. */
+function straightAt({ x, out }: Plane, pose: Pose): Pose {
   // A face that points straight up can be off by a rounding error, which would spin the view.
   const isLevel = Math.hypot(out.x, out.y) < 1e-6;
-  return isLevel ? lookFrom(pose, 0, 0, out.z) : lookFrom(pose, out.x, out.y, out.z);
+  const facing = isLevel ? lookFrom(pose, 0, 0, out.z) : lookFrom(pose, out.x, out.y, out.z);
+  return rollTo(facing, x);
 }
 
 /** Looks straight at the sketch, with everything in it in view. */
@@ -196,8 +209,8 @@ export function hasTurnedAway() {
   const { open } = get();
   if (!open) return false;
   const { pose } = heading();
-  const straight = straightAt(open.place.plane, pose);
-  return Math.abs(pose.pitch - straight.pitch) > 0.01 || Math.cos(pose.yaw - straight.yaw) < 0.9999;
+  const [now, straight] = [axes(pose), axes(straightAt(open.place.plane, pose))];
+  return now.back.dot(straight.back) < 0.9999 || now.right.dot(straight.right) < 0.9999;
 }
 
 // Drawing
@@ -235,10 +248,6 @@ export function finishSketch() {
   if (sketch) select({ kind: "step", part: sketch.part ?? "", name: sketch.id });
 }
 
-/** Whether another step was built on the sketch in the meantime. */
-const isUsed = (id: string) =>
-  files.currentDocument()?.steps.some((step) => step.kind === "extrude" && step.sketch === id);
-
 /** Puts everything back to how it was before the sketch was opened. Undo brings it back. */
 export function cancelSketch() {
   const { open } = get();
@@ -250,7 +259,7 @@ export function cancelSketch() {
     if (isSame(sketch, before)) return;
     files.changeSketch(sketch.id, () => before);
     say(`Undid the changes to ${sketch.name}. Ctrl+Z brings them back.`);
-  } else if (isUsed(sketch.id)) {
+  } else if (isUsed(sketch.id, files.currentDocument())) {
     say(`Kept ${sketch.name}, because another step uses it.`);
   } else {
     files.removeStep(sketch.id);

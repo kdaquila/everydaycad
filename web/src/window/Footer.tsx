@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { useSelection } from "@/model/selection";
+import { usePlane } from "@/plane/state";
 import { useServer } from "@/server/store";
 import { SketchHint } from "@/sketch/SketchHint";
 import { useSketch } from "@/sketch/state";
@@ -32,10 +33,12 @@ function Message() {
   const isFirst = useServer(({ file, solids }) => Boolean(file && !solids));
   const isSlow = useIsLong(useServer((state) => state.isBuilding));
   const engine = useServer((state) => state.engine);
+  const isPicking = usePlane(({ draft }) => draft !== undefined && !draft.base);
   const isSketching = useSketch((state) => state.isPicking || state.open !== undefined);
 
   if (hovered) return <ThingName thing={hovered} />;
   if (said) return <span>{said}</span>;
+  if (isPicking) return "Click what the plane is measured from. Esc cancels.";
   if (isSketching) return <SketchHint />;
   if (engine === "failed") return "The CAD engine didn't start, so parts can't be shown.";
   if (isFirst) return engine === "loading" ? "Starting the CAD engine…" : "Building the parts…";

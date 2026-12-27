@@ -1,4 +1,13 @@
-import type { EcadDocument, EcadFile, Size, Sketch, Variable } from "@/format";
+import type {
+  EcadDocument,
+  EcadFile,
+  LeanPlace,
+  PlaneStep,
+  Size,
+  Sketch,
+  Step,
+  Variable,
+} from "@/format";
 
 /*
  * Every change the page makes to a file, as a function from one file to the next. Whatever
@@ -10,7 +19,17 @@ import type { EcadDocument, EcadFile, Size, Sketch, Variable } from "@/format";
 
 // Field names and formulas. A test compares these with the schema and `format.py`.
 
-export const SIZES = new Set(["value", "distance", "back", "radius", "min", "max", "at"]);
+export const SIZES = new Set([
+  "value",
+  "distance",
+  "back",
+  "radius",
+  "min",
+  "max",
+  "at",
+  "toward_x",
+  "toward_y",
+]);
 export const PARTS = new Set(["part", "parts"]);
 export const STEPS = new Set(["sketch"]);
 /** Fields that can name a face or edge. */
@@ -217,6 +236,13 @@ const changeSteps = (
   }),
 });
 
+const addStep = (file: EcadFile, documentId: string, step: Step): EcadFile => ({
+  ...file,
+  documents: file.documents.map((document) =>
+    document.id === documentId ? { ...document, steps: [...document.steps, step] } : document,
+  ),
+});
+
 /** Adds an empty sketch at the end of a document's steps. */
 export function addSketch(
   file: EcadFile,
@@ -234,12 +260,7 @@ export function addSketch(
     constraints: [],
     dimensions: [],
   };
-  return {
-    ...file,
-    documents: file.documents.map((document) =>
-      document.id === documentId ? { ...document, steps: [...document.steps, added] } : document,
-    ),
-  };
+  return addStep(file, documentId, added);
 }
 
 export const changeSketch = (
@@ -261,6 +282,47 @@ export const removeStep = (file: EcadFile, id: string): EcadFile =>
   changeSteps(file, (steps) =>
     steps.some((step) => step.id === id) ? steps.filter((step) => step.id !== id) : steps,
   );
+
+// Planes
+
+/** The file leaves out what is 0, like the Python API does. */
+function tidyPlace({ kind, on, face, at, toward_x, toward_y }: LeanPlace): LeanPlace {
+  return {
+    kind,
+    on,
+    ...(face && { face }),
+    ...(at?.some((size) => size !== 0) && { at }),
+    ...(toward_x && { toward_x }),
+    ...(toward_y && { toward_y }),
+  };
+}
+
+/** Adds a plane that leans at the end of a document's steps. */
+export function addPlane(
+  file: EcadFile,
+  documentId: string,
+  { name, part, place }: Pick<PlaneStep, "name" | "part" | "place">,
+): EcadFile {
+  const id = newId(file, "step", name);
+  const step: PlaneStep = {
+    id,
+    name,
+    kind: "plane",
+    ...(part && { part }),
+    place: tidyPlace(place),
+  };
+  return addStep(file, documentId, step);
+}
+
+/** Leans a plane another way, or measures it from something else. */
+export const changePlane = (file: EcadFile, id: string, place: LeanPlace): EcadFile =>
+  changeSteps(file, (steps) => {
+    const index = steps.findIndex((step) => step.id === id);
+    const plane = steps[index];
+    return plane?.kind === "plane"
+      ? steps.with(index, { ...plane, place: tidyPlace(place) })
+      : steps;
+  });
 
 // Variables
 

@@ -1,9 +1,11 @@
 import type { IconName } from "@/pieces/Icon";
+import { isPlacing } from "@/plane/state";
+import { editPlane, startPlane, whyNotEditPlane, whyNotPlane } from "@/plane/mode";
 import { useServer } from "@/server/store";
 import {
   backToSketch,
   editSketch,
-  selectedSketch,
+  selectedStep,
   startSketch,
   startTool,
   whyNotBack,
@@ -229,8 +231,27 @@ const list = [
     menu: "Create",
     icon: "sketch",
     help: "Opens the sketch that is selected in the list. Double-clicking it does the same.",
-    whyNot: () => whyNotOpen(selectedSketch()),
-    run: () => editSketch(selectedSketch()),
+    whyNot: () => whyNotOpen(selectedStep()),
+    run: () => editSketch(selectedStep()),
+  },
+  {
+    id: "plane",
+    name: "Plane",
+    menu: "Create",
+    icon: "plane",
+    help: "Makes a plane that leans, to sketch on. It can lean in one direction or two.",
+    isOn: isPlacing,
+    whyNot: whyNotPlane,
+    run: startPlane,
+  },
+  {
+    id: "editPlane",
+    name: "Edit plane",
+    menu: "Create",
+    icon: "plane",
+    help: "Opens the plane that is selected in the list. Double-clicking it does the same.",
+    whyNot: () => whyNotEditPlane(selectedStep()),
+    run: () => editPlane(selectedStep()),
   },
   drawing({
     id: "pen",
