@@ -138,7 +138,7 @@ def test_a_name_that_no_longer_fits_one_face_is_refused():
         "plate/top[near plate/l2], plate/top[near plate/l4]. Pick one.",
         'documents/test/steps/typo/on: There is no face "plate/topp" at this point. '
         "There is plate/bottom, plate/l1, plate/l2, plate/l3, plate/l4, plate/top.",
-        'documents/test/steps/sketch: There is no face "outline/top" at this point. '
+        'documents/test/steps/sketch/on: There is no face "outline/top" at this point. '
         "There is groove/bottom, groove/l2, groove/l4, plate/bottom, plate/l1, "
         "plate/l2, plate/l3, plate/l4, plate/top.",
     ]
@@ -214,7 +214,7 @@ def test_a_round_face_can_be_swapped_for_a_flat_one():
     sketch.circle(40)
     part.extrude(sketch, 8)
     part.add_sketch("Label", on="disc/o1")
-    assert choices(model) == {"label/on": ["disc/top", "disc/bottom"]}
+    assert choices(model) == {"label/on": ["disc/bottom", "disc/top"]}
 
 
 def test_a_face_that_waits_for_another_step_is_not_picked_again():
