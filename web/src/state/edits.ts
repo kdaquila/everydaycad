@@ -575,14 +575,28 @@ export const renameInFormulas = <Data>(data: Data, old: string, name: string) =>
       : text,
   );
 
-/** The old and new name of the variable that was renamed between two lists, if one was. */
-export function renamedVariable(was: Variable[], now: Variable[]): [string, string] | undefined {
-  if (was === now || was.length !== now.length) return undefined;
-  const names = new Set(now.map(({ name }) => name));
-  const index = was.findIndex(
-    ({ name }, at) => name !== now[at]!.name && name !== "pi" && !names.has(name),
-  );
-  return index < 0 ? undefined : [was[index]!.name, now[index]!.name];
+/**
+ * The old and new names of the variables that were renamed between two versions. A change made here
+ * only has another name in the same place. Something else can have removed one and added another, so
+ * then the formulas have to show it: all that used the old name use the new one now.
+ */
+export function renamedVariables(
+  was: EcadFile,
+  now: EcadFile,
+  isMadeHere: boolean,
+): [string, string][] {
+  const [before, after] = [was.variables, now.variables];
+  if (before === after || before.length !== after.length) return [];
+  const [old, names] = [before, after].map((list) => new Set(list.map(({ name }) => name)));
+  return before.flatMap((variable, index): [string, string][] => {
+    const next = after[index]!;
+    if (variable.name === "pi" || names!.has(variable.name) || old!.has(next.name)) return [];
+    const uses = countUses(was, variable.name);
+    const isRenamed =
+      (isMadeHere && isSame({ ...variable, name: next.name }, next)) ||
+      (uses > 0 && !countUses(now, variable.name) && countUses(now, next.name) === uses);
+    return isRenamed ? [[variable.name, next.name]] : [];
+  });
 }
 
 /** Changes one variable of this file. Formulas anywhere in the file follow a new name. */
@@ -613,6 +627,11 @@ export function removeVariable(file: EcadFile, variable: Variable): EcadFile {
 /** How many sizes in the file need a variable that isn't there any more. */
 export function countMissing(file: EcadFile, name: string) {
   if (name === "pi" || file.variables.some((variable) => variable.name === name)) return 0;
+  return countUses(file, name);
+}
+
+/** How many sizes in the file use a variable. */
+function countUses(file: EcadFile, name: string) {
   let count = 0;
   mapText(file, (text, field) => {
     if (SIZES.has(field) && [...text.matchAll(FORMULA_PART)].some(([, used]) => used === name)) {

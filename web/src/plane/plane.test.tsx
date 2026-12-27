@@ -380,3 +380,78 @@ test("cancelling a sketch on a plane only takes back what was drawn", () => {
   expect(currentDocument()!.steps[1]).toEqual(drawing);
   expect(plane()?.place).toMatchObject({ toward_x: 5, toward_y: 12 });
 });
+
+/** Another program saves the whole file like this. */
+const outsideFile = (file: EcadFile) => act(() => useServer.setState({ file }));
+
+test("a formula only follows variables that were really renamed", async () => {
+  const typed = async (variables: EcadFile["variables"], formula: string, x: string | number) => {
+    cleanup();
+    render(<App />);
+    open([{ ...pinPlane, place: { ...pinPlane.place, toward_x: x } }], [built]);
+    outsideFile({ ...openFile()!, variables });
+    await edit();
+    await type("Lean to y", formula);
+  };
+  await typed([{ name: "gap", value: 2 }], "gap / 2", 5);
+  outsideFile({ ...openFile()!, variables: [{ name: "bolt", value: 99 }] });
+  expect(usePlane.getState().draft?.towardY).toBe("gap / 2");
+
+  const names = [
+    { name: "a", value: 2 },
+    { name: "b", value: 3 },
+  ];
+  await typed(names, "b - a", "a + b");
+  const file = openFile()!;
+  const renamed: EcadFile = JSON.parse(
+    JSON.stringify(file)
+      .replace('"a + b"', '"tilt + turn"')
+      .replace('"name":"a"', '"name":"tilt"')
+      .replace('"name":"b"', '"name":"turn"'),
+  );
+  outsideFile(renamed);
+  press("Escape");
+  expect(plane()?.place).toMatchObject({ toward_x: "tilt + turn", toward_y: "turn - tilt" });
+});
+
+test("a base that comes back is taken up again, with what was typed", async () => {
+  open([row, { ...pinPlane, place: { ...pinPlane.place, on: "row/l1" } }]);
+  await edit();
+  await type("Lean to x", "30");
+  const before = openFile()!;
+  act(() => changeSketch("row", (sketch) => ({ ...sketch, shapes: [] })));
+  press("Escape");
+  expect(usePlane.getState().draft).toMatchObject({ base: undefined, towardX: "30" });
+  expect(said()).toMatch(/^Pick what to measure from/);
+
+  outsideFile(before);
+  press("Escape");
+  expect(plane()?.place).toMatchObject({ on: "row/l1", toward_x: 30 });
+});
+
+test("while picking again, what something else picked is taken over", () => {
+  open([row, { ...pinPlane, place: { ...pinPlane.place, on: "row/l9" } }]);
+  act(() => editPlane("pin-plane", true));
+  outside({ ...pinPlane, place: { ...pinPlane.place, on: "row/l1" } });
+  expect(usePlane.getState().draft?.base?.on).toBe("row/l1");
+});
+
+test("Esc changes nothing if nothing was changed", async () => {
+  const place = { ...pinPlane.place, at: [0, 0] as [number, number], toward_x: " 5 + 1 " };
+  open([{ ...pinPlane, place }], [built]);
+  await edit();
+  press("Escape");
+  expect(usePlane.getState().draft).toBeUndefined();
+  expect(plane()?.place).toEqual(place);
+  expect(useFile.getState().past).toHaveLength(0);
+});
+
+test("cancelling a sketch says which plane it took the line from", () => {
+  open([row]);
+  act(() => editSketch("row"));
+  const extra = { id: "l2", kind: "line", start: "p2", end: "p1" } as const;
+  act(() => changeSketch("row", (it) => ({ ...it, shapes: [...it.shapes, extra] })));
+  act(() => void addPlane({ kind: "lean", on: "row/l2" }));
+  act(cancelSketch);
+  expect(said()).toMatch(/Plane 1 needs another line to lean from now\.$/);
+});

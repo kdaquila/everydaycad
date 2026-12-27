@@ -25,7 +25,7 @@ import { flyTo, heading, useView } from "@/view/view";
 import { type Place, placeOf, solvedIn, useBuilt } from "./built";
 import { linesOf } from "./lines";
 import { ORIGIN_PLANES, type Plane, planeOf, toSketch, toSpace } from "./plane";
-import { holdsPlane, isUsed } from "./shown";
+import { holdsPlane, isUsed, planesWithoutLine } from "./shown";
 import { type Open, openSketch, type Start, useSketch } from "./state";
 import { toolCalled } from "./tools";
 
@@ -273,11 +273,13 @@ export function cancelSketch() {
     if (isSame(sketch, before) && !earlier.length) return;
     files.changeSketch(sketch.id, () => before);
     files.takeBackInSketch(sketch.id, earlier);
-    say(
-      others.length
-        ? `Undid your changes to ${sketch.name}, and nothing that ${who} did.`
-        : `Undid the changes to ${sketch.name}. Ctrl+Z brings them back.`,
-    );
+    const undid = others.length
+      ? `Undid your changes to ${sketch.name}, and nothing that ${who} did.`
+      : `Undid the changes to ${sketch.name}. Ctrl+Z brings them back.`;
+    const lost = planesWithoutLine(sketch, files.currentDocument());
+    const names = lost.map(({ name }) => name).join(" and ");
+    const need = lost.length > 1 ? "need" : "needs";
+    say(lost.length ? `${undid} ${names} ${need} another line to lean from now.` : undid);
   } else if (others.length) {
     say(`Kept ${sketch.name}, because ${who} changed it too.`);
   } else if ([isUsed, holdsPlane].some((check) => check(sketch.id, files.currentDocument()))) {

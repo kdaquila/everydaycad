@@ -1,5 +1,5 @@
 import { isSame } from "@/isSame";
-import type { EcadFile, LeanPlace, PlaneStep, Position, Size, Variable } from "@/format";
+import type { EcadFile, LeanPlace, PlaneStep, Position, Size } from "@/format";
 import { hover, select, useSelection } from "@/model/selection";
 import { useServer } from "@/server/store";
 import type { Plane } from "@/sketch/plane";
@@ -7,7 +7,7 @@ import { useSketch } from "@/sketch/state";
 import {
   type NewId,
   newIdOf,
-  renamedVariable,
+  renamedVariables,
   renameInFormulas,
   toSize,
   valueProblem,
@@ -24,6 +24,8 @@ import { type Base, type Draft, isPlacing, type Typed, usePlane } from "./state"
 
 const { getState: get, setState: set } = usePlane;
 const EMPTY: Typed = { towardX: "0", towardY: "0", x: "0", y: "0" };
+
+const FIELDS = ["towardX", "towardY", "x", "y"] as const;
 
 export function whyNotPlane() {
   if (files.whyNoDocument()) return files.whyNoDocument();
@@ -102,7 +104,7 @@ export function chooseBase(base: Base | string) {
   if (typeof base === "string") say(base);
   else if (isAfter(base, draft.id))
     say("That was made after this plane. Pick something from before.");
-  else type({ base });
+  else type({ base, lost: undefined });
 }
 
 // What was typed
@@ -141,6 +143,15 @@ export function previewOf(draft: Draft): { base: Plane; plane?: Plane } | undefi
   return { base, plane: leaning(base, at, Number(draft.towardX), Number(draft.towardY)) };
 }
 
+/** Whether anything in the panel is different from the file, or was filled in for a new plane. */
+export function isChanged(draft: Draft) {
+  const { base, lost, before } = draft;
+  const from = base ?? lost;
+  const typed = before ? typedIn(before) : EMPTY;
+  const isOther = before ? from && (from.on !== before.on || from.face !== before.face) : base;
+  return Boolean(isOther) || FIELDS.some((name) => draft[name].trim() !== typed[name].trim());
+}
+
 // Leaving
 
 export function cancelPlane() {
@@ -158,6 +169,10 @@ export function finishPlane() {
     say(problem ?? PICK_BASE);
     return;
   }
+  if (draft.id && !isChanged(draft)) {
+    leaveOn(draft.id);
+    return;
+  }
   const { on, face, part } = draft.base;
   const place: LeanPlace = {
     kind: "lean",
@@ -167,22 +182,27 @@ export function finishPlane() {
     toward_x: toSize(draft.towardX),
     toward_y: toSize(draft.towardY),
   };
-  cancelPlane();
+  cancelPlane(); // First, or it would follow its own change.
   if (draft.id) files.changePlane(draft.id, place);
-  const id = draft.id ?? files.addPlane(place, part);
+  leaveOn(draft.id ?? files.addPlane(place, part));
+}
+
+/** Leaves the panel, with the plane selected. */
+function leaveOn(id: string | undefined) {
+  cancelPlane();
   const step = files.planeIn(files.currentDocument(), id);
   if (step) select({ kind: "step", part: step.part ?? "", name: step.id });
 }
 
 /**
- * Esc keeps what was done, like in every other tool. Without anything to measure from there is no
- * plane yet, so then it only closes. Gives back whether it was for this.
+ * Esc keeps what was done, like in every other tool. While there is nothing to measure from, it only
+ * closes what has nothing typed in it. Gives back whether it was for this.
  */
 export function escapePlane() {
   const { draft } = get();
   if (!draft) return false;
   say("");
-  if (!draft.base) cancelPlane();
+  if (!draft.base && !isChanged(draft)) cancelPlane();
   else finishPlane();
   return true;
 }
@@ -202,20 +222,25 @@ function follow() {
     return;
   }
   let next = step && !isSame(step.place, draft.before) ? takeOver(draft, step) : draft;
-  if (next.base && !isInFile(next.base)) next = { ...next, base: undefined };
+  if (next.base && !isInFile(next.base)) next = { ...next, base: undefined, lost: next.base };
+  else if (next.lost && isInFile(next.lost)) next = { ...next, base: next.lost, lost: undefined };
   if (next !== draft) set({ draft: next });
 }
 
 /** Takes over what something else changed, except for what was changed here as well. */
 function takeOver(draft: Draft, step: PlaneStep): Draft {
-  const { before = step.place, base } = draft;
+  const { before = step.place, base, lost } = draft;
   const [was, now] = [typedIn(before), typedIn(step.place)];
   const pick = (name: keyof Typed) => (draft[name] === was[name] ? now[name] : draft[name]);
-  const isUnchanged = base?.on === before.on && base.face === before.face;
+  const isAsBefore = (from: { on: string; face?: string }) =>
+    from.on === before.on && from.face === before.face;
+  // Without any, it was to be picked again. Something else may have done that.
+  const mine = base ?? lost;
+  const isTaken = mine ? isAsBefore(mine) : !isAsBefore(step.place);
   return {
     ...draft,
     before: step.place,
-    base: isUnchanged ? baseIn(step) : base,
+    ...(isTaken && { base: baseIn(step), lost: undefined }),
     towardX: pick("towardX"),
     towardY: pick("towardY"),
     x: pick("x"),
@@ -229,32 +254,39 @@ function followIds(was: EcadFile | null, ids: NewId[]) {
   const home = was?.documents.find(({ id }) => id === draft?.documentId);
   if (!draft || !home) return;
   const change = <Data>(data: Data) => withNewIds(data, home, ids);
-  const { id, before, base } = draft;
+  // Each of its sides is the name of a face, like `face`.
+  const changeBase = (base: Base | undefined) =>
+    base && { ...change(base), faces: base.faces?.map((face) => change({ face }).face) };
+  const { id, before, base, lost } = draft;
   set({
     draft: {
       ...draft,
       id: id && newIdOf(ids, "documents", home.id, "steps", id),
       before: change(before),
       documentId: newIdOf(ids, "documents", home.id),
-      // Each of its sides is the name of a face, like `face`.
-      base: base && { ...change(base), faces: base.faces?.map((face) => change({ face }).face) },
+      base: changeBase(base),
+      lost: changeBase(lost),
     },
   });
 }
 
 /** What was typed has to use the name that a variable has by now. */
-function followNames(was: Variable[], now: Variable[]) {
+function followNames(was: EcadFile | null, now: EcadFile | null) {
+  if (!was || !now || !isPlacing()) return;
+  for (const names of renamedVariables(was, now, files.isMadeHere())) followName(...names);
+}
+
+function followName(old: string, name: string) {
   const { draft } = get();
-  const renamed = renamedVariable(was, now);
-  if (!draft || !renamed) return;
+  if (!draft) return;
   // As they are called in the file, as those are the fields that can hold a formula.
   const { towardX, towardY, x, y } = draft;
   const sizes = { toward_x: towardX, toward_y: towardY, at: [x, y] as const };
-  const next = renameInFormulas(sizes, ...renamed);
+  const next = renameInFormulas(sizes, old, name);
   set({
     draft: {
       ...draft,
-      before: draft.before && renameInFormulas(draft.before, ...renamed),
+      before: draft.before && renameInFormulas(draft.before, old, name),
       towardX: next.toward_x,
       towardY: next.toward_y,
       x: next.at[0],
@@ -269,7 +301,7 @@ useServer.subscribe((now, before) => {
   else {
     if (now.newIds && now.newIds !== before.newIds) followIds(before.file, now.newIds);
     followed = now.newIds;
-    followNames(before.file?.variables ?? [], now.file?.variables ?? []);
+    followNames(before.file, now.file);
     follow();
   }
 });

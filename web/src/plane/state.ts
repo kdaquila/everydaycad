@@ -31,6 +31,8 @@ export interface Draft extends Typed {
   /** The document it goes in. */
   documentId: string;
   base?: Base;
+  /** What it was measured from until that went away. It comes back if that does. */
+  lost?: Base;
 }
 
 interface PlaneState {

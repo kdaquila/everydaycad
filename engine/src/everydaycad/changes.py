@@ -84,6 +84,8 @@ class Snapshot:
                 for field in ("extent", "place"):  # what is left out stays out
                     if value := item.get(field):
                         item[field] = {k: v for k, v in value.items() if v is not None}
+                if (place := item.get("place")) and place.get("at") == [0, 0]:
+                    del place["at"]  # the same as leaving it out
                 self.things[here] = {}
                 self._add(item, here, name)
         if path:
@@ -347,6 +349,17 @@ class _Words:
                 now = f"is now measured from {new_base} instead of {base}"
                 return f"{_capital(thing)} {now}."
             if base == new_base:
+                other = [
+                    axis for axis in "xy" if a[f"toward_{axis}"] != b[f"toward_{axis}"]
+                ]
+                if len(other) == 1 and lean != "0 degrees" != new_lean:
+                    [axis] = other
+                    was, now = (
+                        self._show("toward_x", place[f"toward_{axis}"], " degrees")
+                        for place in (a, b)
+                    )
+                    said = f"Lean of {thing} toward {axis} changed"
+                    return f"{said} from {was} to {now}."
                 return f"Lean of {thing} changed from {lean} to {new_lean}."
         what = CALLED.get(field, field.replace("_", " "))
         if field == "radius" and path[-2] == "shapes":
