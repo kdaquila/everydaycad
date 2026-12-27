@@ -258,6 +258,7 @@ const drawings = {
       <path d="M13 13l4 4" />
     </>
   ),
+  layout: <path d="M3 4h14v12H3zM7.5 4v12M7.5 12H17" />,
   check: <path d="M4 10.5l4 4 8-9" />,
   close: <path d="M5 5l10 10M15 5L5 15" />,
   plus: <path d="M10 4v12M4 10h12" />,

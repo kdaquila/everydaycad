@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 
 import { finishField, hasUnusableText, onAction, onClick, onKeyDown } from "@/commands/shortcuts";
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import { ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { DeleteTool } from "@/deleting/DeleteTool";
 import { ExtrudeTool } from "@/extrude/ExtrudeTool";
@@ -23,7 +23,9 @@ import { CommandSearch } from "@/window/CommandSearch";
 import { FileDialog } from "@/window/FileDialog";
 import { Footer } from "@/window/Footer";
 import { HistoryPanel } from "@/window/HistoryPanel";
+import { LayoutDialog } from "@/window/LayoutDialog";
 import { ModelPanel } from "@/window/ModelPanel";
+import { LEAST_HEIGHT, PanelGroup, VIEW_WIDTH } from "@/window/PanelGroup";
 import { PickAgainTool } from "@/window/PickAgainTool";
 import { SidePanel } from "@/window/SidePanel";
 import { SidesDialog } from "@/window/SidesDialog";
@@ -59,14 +61,14 @@ export function App() {
     <TooltipProvider delay={500}>
       <div className="flex h-full flex-col">
         <TopBar />
-        <ResizablePanelGroup className="min-h-0 flex-1">
-          <SidePanel name="tools" title="Tools" size={176} minSize={150}>
+        <PanelGroup className="min-h-0 flex-1">
+          <SidePanel name="tools" title="Tools">
             <ToolsPanel />
           </SidePanel>
           <ResizableHandle />
-          <ResizablePanel minSize={200}>
-            <ResizablePanelGroup orientation="vertical">
-              <ResizablePanel minSize={120}>
+          <ResizablePanel minSize={VIEW_WIDTH}>
+            <PanelGroup orientation="vertical">
+              <ResizablePanel minSize={LEAST_HEIGHT}>
                 <main className="relative h-full overflow-hidden">
                   <Viewport />
                   <NotePins />
@@ -79,15 +81,15 @@ export function App() {
                 </main>
               </ResizablePanel>
               <ResizableHandle />
-              <SidePanel name="variables" title="Variables" size={230} minSize={120}>
+              <SidePanel name="variables" title="Variables">
                 <VariablesPanel />
               </SidePanel>
-            </ResizablePanelGroup>
+            </PanelGroup>
           </ResizablePanel>
           <ResizableHandle />
-          <SidePanel name="model" title="Model" size={250} minSize={180}>
-            <ResizablePanelGroup orientation="vertical">
-              <ResizablePanel minSize={120}>
+          <SidePanel name="model" title="Model">
+            <PanelGroup orientation="vertical">
+              <ResizablePanel minSize={LEAST_HEIGHT}>
                 <div className="h-full overflow-auto">
                   <ModelPanel />
                 </div>
@@ -97,12 +99,12 @@ export function App() {
               <ResizableHandle />
               <NotesPanel />
               <ResizableHandle />
-              <SidePanel name="history" title="History" size={300} minSize={120}>
+              <SidePanel name="history" title="History">
                 <HistoryPanel />
               </SidePanel>
-            </ResizablePanelGroup>
+            </PanelGroup>
           </SidePanel>
-        </ResizablePanelGroup>
+        </PanelGroup>
       </div>
       <SketchPanel />
       <PlaneTool />
@@ -114,6 +116,7 @@ export function App() {
       <CommandSearch />
       <FileDialog />
       <SidesDialog />
+      <LayoutDialog />
     </TooltipProvider>
   );
 }

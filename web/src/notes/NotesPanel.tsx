@@ -117,7 +117,7 @@ export function NotesPanel() {
   const lost = useLost(document);
   const open = notes.filter(({ number }) => number).length;
   return (
-    <SidePanel name="notes" title={titleOf(open, lost.size)} size={220} minSize={100}>
+    <SidePanel name="notes" title={titleOf(open, lost.size)}>
       {notes.length ? (
         <ul className="px-1.5 pb-3">
           {notes.map(({ note, number }) => (
