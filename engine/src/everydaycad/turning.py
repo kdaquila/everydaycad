@@ -18,7 +18,7 @@ from everydaycad.format_types import (
 )
 from everydaycad.motion import look_at
 from everydaycad.outside import Outside
-from everydaycad.relations import Place, Segment, SketchError
+from everydaycad.relations import AXES, Place, Segment, SketchError
 
 LEVEL = {"horizontal", "vertical"}
 TRIALS = 12  # how many ties to try one by one
@@ -174,13 +174,28 @@ class _Mine:
         ends = set(items)
         return next((id for id, pair in self._lines.items() if set(pair) == ends), None)
 
+    def _level_of(self, rule: Constraint) -> LevelConstraint | None:
+        """What a constraint says about level and upright in this piece. One line and an
+        axis say it too."""
+        if isinstance(rule, LevelConstraint):
+            return rule if self.has_all(rule) else None
+        ways = {"parallel": 0, "coincident": 0, "perpendicular": 1}
+        lines = [id for id in rule.items if id in self._lines]
+        axes = [id for id in rule.items if id in AXES]
+        if rule.kind not in ways or len(lines) != 1 or len(axes) != 1:
+            return None
+        upright = (axes[0] == "y-axis") != (ways[rule.kind] == 1)
+        kind = "vertical" if upright else "horizontal"
+        return LevelConstraint(id=rule.id, kind=kind, items=lines)
+
     def untie_level(self) -> Fix:
         """Say the same without up and across, as far as that goes."""
         fix = Fix()
         level: dict[str, str] = {}
         pairs: list[LevelConstraint] = []
-        for rule in self._sketch.constraints:
-            if not isinstance(rule, LevelConstraint) or not self.has_all(rule):
+        for it in self._sketch.constraints:
+            rule = self._level_of(it)
+            if rule is None:
                 continue
             fix.remove.append(rule.id)
             if line := self._line_of(rule.items):

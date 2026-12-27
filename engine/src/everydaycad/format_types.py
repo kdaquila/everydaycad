@@ -24,10 +24,11 @@ A face or edge: the id of the step that made it, a slash, then the step's own na
 
 
 type SketchReference = Annotated[
-    str, Field(pattern="^([a-z]+[0-9]+|origin|[a-z0-9]+(-[a-z0-9]+)*/.+)$")
+    str,
+    Field(pattern="^([a-z]+[0-9]+|origin|x-axis|y-axis|[a-z0-9]+(-[a-z0-9]+)*/.+)$"),
 ]
 """
-What a constraint or dimension is tied to: an item in the same sketch, the document's origin, or a face or edge outside the sketch.
+What a constraint or dimension is tied to: an item in the same sketch, the document's origin, one of the sketch's own axes, or a face or edge outside the sketch.
 """
 
 
@@ -536,7 +537,7 @@ class PolygonConstraint(BaseModel):
 
 class Dimension(BaseModel):
     """
-    A size given to one thing, or between two. An angle goes counter-clockwise from the first line to the second, each pointing from its start to its end. A straight edge or flat face outside the sketch points to the right, or straight up. With a diameter between a point and a line, or two lines, the last line is the middle, so it is twice the distance.
+    A size given to one thing, or between two. An angle goes counter-clockwise from the first line to the second, each pointing from its start to its end. A straight edge or flat face outside the sketch points to the right, or straight up, and so do x-axis and y-axis. With a diameter between a point and a line, or two lines, the last line is the middle, so it is twice the distance.
     """
 
     model_config = ConfigDict(

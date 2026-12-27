@@ -20,6 +20,7 @@ from everydaycad.flat import (
     meet,
     read_shapes,
 )
+from everydaycad.format import SKETCH_AXES
 from everydaycad.format_types import (
     Arc,
     Area,
@@ -506,7 +507,9 @@ class _Trimmer:
         old = self.shape
         if not (rule.label and isinstance(old, Line) and isinstance(mine, Line)):
             return rule
-        if rule.items[0] != old.id or rule.items[-1] not in self.lines:
+        # An axis has no middle, so there it is always that of the line.
+        first, *others = sorted(rule.items, key=lambda id: id in SKETCH_AXES)
+        if first != old.id or not {*others} <= self.lines | SKETCH_AXES:
             return rule
         cuts = [cut for cut in (self.before, self.after) if cut]
         ends = dict(zip(self.new_ids.points, cuts, strict=False))

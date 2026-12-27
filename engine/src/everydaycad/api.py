@@ -2719,8 +2719,9 @@ class Sketch(Step[ft.Sketch]):
         note: str | None = None,
     ) -> str:
         """Set the size of a line, circle or arc, or what is between two things: points,
-        lines, circles or arcs by their centers, "origin", and edges and faces of
-        earlier parts by their names. Gives back its id, for `set_dimension`.
+        lines, circles or arcs by their centers, "origin", "x-axis", "y-axis", and
+        edges and faces of earlier parts by their names. Gives back its id, for
+        `set_dimension`.
 
         It works out the kind: the length of a line, the diameter of a circle, the
         radius of an arc, the angle between two lines, or the distance if those are
@@ -2785,6 +2786,8 @@ class Sketch(Step[ft.Sketch]):
     # which `clashing` lists, or if they hold that already. Then nothing changes.
     # Otherwise the sketch is solved with it, and this gives back its id. Things go by
     # id, and "origin" is a point too. An edge of an earlier part goes by its name.
+    # "x-axis" and "y-axis" are lines through the origin that have no ends. They can be
+    # used for coincident, tangent, parallel and perpendicular, and to mirror across.
 
     @property
     def constraints(self) -> Lookup[ft.Constraint]:
@@ -2831,7 +2834,7 @@ class Sketch(Step[ft.Sketch]):
         return self._tie_on_purpose("perpendicular", a, b)
 
     def symmetric(self, a: str, b: str, about: str) -> str:
-        """Mirror two points, lines, circles or arcs across a line."""
+        """Mirror two points, lines, circles or arcs across a line, or an axis."""
         items = self._outside_by_id(a), self._outside_by_id(b)
         about = self._outside_by_id(about)
         id = self._new_id("c")

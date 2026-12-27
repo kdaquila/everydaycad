@@ -35,6 +35,7 @@ from everydaycad.formulas import Formulas
 from everydaycad.outside import Outside, with_outside
 from everydaycad.paths import REACH, STILL, THERE, TINY, Path, Spans, null, spot
 from everydaycad.relations import (
+    AXIS_ENDS,
     Place,
     SketchError,
     Spot,
@@ -264,7 +265,9 @@ class Motion:
     @property
     def size(self) -> float:
         """How big the sketch is, from corner to corner."""
-        points = np.array(list(self.start.points.values()))
+        points = np.array(
+            [at for id, at in self.start.points.items() if id not in AXIS_ENDS]
+        )
         across = float(np.hypot(*(points.max(axis=0) - points.min(axis=0))))
         return max(across, *self.start.radii.values(), 1)
 
