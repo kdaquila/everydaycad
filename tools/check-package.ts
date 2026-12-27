@@ -110,17 +110,19 @@ async function ask(at: string, message: { kind: string } & Record<string, unknow
   return found;
 }
 
-const name = "two-plates.ecad.json";
+const example = "two-plates.ecad.json";
 /** The history of the file, as text. */
 const history = async (at: string) =>
-  JSON.stringify(await ask(at, { kind: "list_versions", name, count: 10 }));
+  JSON.stringify(await ask(at, { kind: "list_versions", name: example, count: 10 }));
 
 /** Opens a file as the page does, and waits for its solids. */
 async function solidsArrive(at: string) {
   const socket = connect(at);
   socket.binaryType = "arraybuffer";
   let solids = 0;
-  socket.addEventListener("open", () => socket.send(JSON.stringify({ kind: "open", id: 1, name })));
+  socket.addEventListener("open", () =>
+    socket.send(JSON.stringify({ kind: "open", id: 1, name: example })),
+  );
   socket.addEventListener("message", ({ data }) => {
     if (data instanceof ArrayBuffer) solids = data.byteLength;
   });
@@ -264,10 +266,10 @@ async function check() {
   done("started a second one on another port, and both built the solids of a file");
 
   // A save keeps the version before it in the same folder, as `npm start` does.
-  const base = readFileSync(path.join(files, name), "utf8");
+  const base = readFileSync(path.join(files, example), "utf8");
   const saved = await ask(at, {
     kind: "save",
-    name,
+    name: example,
     file: JSON.parse(base.replace(/("name": "length", "value": )60/, "$175")),
     base: JSON.parse(base),
     note: "Saved from the package",
