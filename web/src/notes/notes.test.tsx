@@ -224,8 +224,9 @@ test("the list says who wrote a note and what it is on, and what is done goes la
 test("changing the words leaves the rest of the note alone", async () => {
   open([note("a", { by: "Claude" })]);
   act(() => useWindow.setState(({ open: panels }) => ({ open: { ...panels, notes: true } })));
-  await pickFrom("About a", "Change or move");
-  await user.type(field(), " again{Enter}");
+  fireEvent.doubleClick(pin(/About a/)!);
+  // Not `user.type`, as that clicks behind the words first.
+  await user.keyboard(" again{Enter}");
   expect(notesNow()).toEqual([note("a", { by: "Claude", text: "About a again" })]);
 });
 

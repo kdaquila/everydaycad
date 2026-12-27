@@ -32,11 +32,7 @@ export function ToolPanel(props: Props) {
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => {
     if (keepsFocus) return;
-    const inputs = [
-      ...(form.current?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
-        "input, textarea",
-      ) ?? []),
-    ];
+    const inputs = [...(form.current?.querySelectorAll("input") ?? [])];
     // Something to type in comes first, as choices already have one that is picked.
     const first = inputs.find(({ type }) => type !== "radio") ?? inputs[0];
     first?.focus();
