@@ -85,6 +85,10 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - An angle is more than 0 and less than 360 degrees. It goes counter-clockwise from the first line to the second. `"reverse": true` takes the second line the other way round, which gives the angle beside it.
   - A `diameter` between something and a line is twice the distance, as if it went all the way around that line. The line comes last.
 - **A constraint or dimension can go outside its sketch**, to an edge that an earlier step made, or a face that stands straight up from the sketch: `{ "id": "c5", "kind": "tangent", "items": ["o1", "plate/l4 & plate/top"] }`. It is seen straight onto the sketch, and it never moves. If it can't be found, that is a problem, and the shapes stay where they are.
+- **It can also use the sketch's axes**, called `x-axis` and `y-axis`: `{ "id": "d4", "kind": "angle", "items": ["x-axis", "l1"], "value": 15 }`. They are lines through 0, 0 along the sketch's x and y. They never move, and point the way that x and y grow, which matters for angles.
+  - They have no ends. So nothing can be as long as one, and there is no middle to put a point on. Two things that can't move, such as both axes or an axis and `origin`, can't be tied to each other.
+  - `symmetric` takes one as the line to mirror across (`about`), and a `diameter` as the line it goes around.
+  - A version from before this can't open a file that uses one. Files without them stay as they were.
 - **Steps run in order**, and can only use what comes before them.
 - **Steps can be in a group**, with `"group": "Bolts"` on each of them. Steps of one part with the same group are shown together in the list, where the first of them is. It changes no shape and not the order they run in, and a group is gone once nothing is in it.
   - A version from before groups can't open a file that has one. Files without them stay as they were.

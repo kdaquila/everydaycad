@@ -103,7 +103,7 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 
 - If something else changes the plane while its panel is open, the panel takes that over, except in the fields that were changed there too. It also follows new ids, like an open sketch does. If what the plane is measured from goes away and comes back, the panel goes on with it.
 - `maths.ts` and `lean.ts` work out where one would lie for the preview, by the same rules as `places.py`. Once it is saved, the engine's answer is what counts. Formulas have no preview, as only the engine works those out.
-- Sketch lines and edges win over the squares of the planes, and those win over faces. The squares of XY, XZ and YZ are only there until something is picked.
+- Sketch lines and edges win over the squares of the planes, and those win over faces. The squares of XY, XZ and YZ are only there while one can be picked, for a sketch or something new to place. Otherwise the view only has the axes (`view/Origin.tsx`).
 - A sketch on such a plane rolls the view (`roll` in `view/orbit.ts`), so that its x points right. The first turn levels it again.
 
 **A drawing tool** is a file of its own in `web/src/sketch/tools/`, so two people can each build one without touching the same files:
@@ -144,12 +144,15 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 - `rattle.ts` plays the freedoms. It only changes what is shown, so stopping has nothing to put back in the file.
 - `SolvingRows.tsx` is the part of the sketch's panel with the ways to move, Rattle and the solver indicator. The indicator is a gray dot, and turns orange with a time beside it when solving is slow.
 - `outside.ts` finds the edges and faces of earlier steps that a constraint or dimension can use. It works out how the sketch sees them by the same rules as `places.py`, and `outside.python.test.ts` checks that the two agree.
+- `axes.ts` has the sketch's two axes, which are lines without ends. The same rules for what can't go with one are in `format.py`. `pickUnder` in `tools/constraints/picking.tsx` says what wins under the mouse: points of the sketch, the origin, its lines, edges of parts, the axes, and then faces.
 - `lost.ts` says which constraints and dimensions lost what they were tied to. `pickRule.ts` and `tools/pickAgain.tsx` tie one to something else.
 - Tests that need the solver use `engineForTest.ts`, which runs the real one. Their names end in `.python.test.ts`.
 
 **Dimensions** are in `web/src/sketch/dimensions/`, and the tool is `tools/dimension.tsx`:
 
 - `geometry.ts` has no state. `draftAt` says which dimension fits what was picked and where the label is, `spanOf` what it measures, and `drawingOf` how to draw it. Labels are kept in millimeters from the middle of what they measure, so they go along when it moves.
+- Before the label is placed, the hint of the tool says which dimension it would be, from the same draft as the preview. It also says so when two lines look parallel but aren't quite, as they get an angle.
+- An axis that a click could take gives way to the label when it runs square through the line that is picked, or when there is nothing to measure to it. In a drawing centered on the origin, the axes are right where labels go.
 - `sizing.ts` holds what is being measured, the size box and a label that is being dragged. Only `keepBox` puts a size in the file, after the engine tried it. If it is refused, the box stays open and says why.
 - `DimensionLabels.tsx` draws them all, and `SizeBox.tsx` is the field. Esc keeps what was typed, like in every field, and puts the box away if it can't be used.
 - `state/workOut.ts` asks the engine what formulas come to, for the size box and the variables grid. The page never works one out itself.

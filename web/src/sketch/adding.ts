@@ -14,6 +14,12 @@ import { itemsOf, tiedTo, writeDown } from "./tools/editing/reshape";
 
 type Edit = (sketch: Sketch, file: EcadFile) => Sketch;
 
+interface Options {
+  keepRepeats?: boolean;
+  /** A last touch once it is solved, that moves nothing, such as where a label goes. */
+  finish?: (solved: Sketch, before: Sketch) => Sketch;
+}
+
 /** How often to try again when someone else changes the sketch in the meantime. */
 const TRIES = 3;
 
@@ -59,7 +65,7 @@ export function watchIds() {
 type Refusal = string | undefined;
 
 /** Does the same as `tryRules`, and says why not. Gives back whether it was done. */
-export async function tryAdding(edit: Edit, options?: { keepRepeats?: boolean }) {
+export async function tryAdding(edit: Edit, options?: Options) {
   const problem = await tryRules(edit, options);
   if (problem) say(problem);
   return problem === undefined;
@@ -70,13 +76,17 @@ export async function tryAdding(edit: Edit, options?: { keepRepeats?: boolean })
  * with others, those light up, and nothing changes. The same goes if new ones say nothing new,
  * unless `keepRepeats` is on. Gives back why not. One at a time, in the order they were asked for.
  */
-export function tryRules(edit: Edit, { keepRepeats = false } = {}): Promise<Refusal> {
+export function tryRules(edit: Edit, options: Options = {}): Promise<Refusal> {
   const isStale = watchIds();
-  return inLine(() => tryNow(edit, keepRepeats, isStale));
+  return inLine(() => tryNow(edit, options, isStale));
 }
 
 /** `isStale` says whether ids may mean something else by now than when this was asked for. */
-async function tryNow(edit: Edit, keepRepeats: boolean, isStale: () => boolean): Promise<Refusal> {
+async function tryNow(
+  edit: Edit,
+  { keepRepeats = false, finish = (solved) => solved }: Options,
+  isStale: () => boolean,
+): Promise<Refusal> {
   for (let count = 0; count < TRIES; count++) {
     if (isStale()) break;
     const file = openFile();
@@ -113,7 +123,7 @@ async function tryNow(edit: Edit, keepRepeats: boolean, isStale: () => boolean):
     };
     const items = added.flatMap(itemsOf);
     useSolving.setState({ holding: [] });
-    changeSketch(sketch.id, () => writeDown(next, solved, tiedTo(next, items)));
+    changeSketch(sketch.id, () => finish(writeDown(next, solved, tiedTo(next, items)), sketch));
     return undefined;
   }
   return "The sketch was changed meanwhile. Try that again.";

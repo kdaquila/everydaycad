@@ -509,3 +509,60 @@ test("a lost dimension can go to a circle, and an angle with a formula to any li
   await click([-25, at("p3")[1]]);
   expect(sizes()[1]?.items.toSorted()).toEqual(["l1", "l2"]);
 });
+
+/** What the hint says with these picked and the mouse here. */
+async function says(picks: Position[], mouse: Position, words: string) {
+  await measure(...picks);
+  await move(mouse);
+  expect(screen.getByText(new RegExp(`^${words}\\. Click where the label`))).toBeTruthy();
+  await user.keyboard("{Escape}");
+}
+
+test("the hint says which dimension it will be, and follows the mouse", async () => {
+  await openInPage({
+    ...drawing,
+    points: [...drawing.points, { id: "p11", at: [-40, -30] }, { id: "p12", at: [-10, -29.9] }],
+    shapes: [...drawing.shapes, line("l4", "p11", "p12")],
+  });
+  await start();
+  const slanted: Position = [-25, 10];
+  await says([slanted], [-25, 32], "Horizontal distance");
+  await says([slanted], [-50, 10], "Vertical distance");
+  await says([slanted], [-55, 35], "Length");
+  await says([[15, 23]], [-5, 35], "Diameter");
+  await says([[25.66, -14.34]], [36, -8], "Radius");
+  await says([slanted, [-25, -20]], [-20, -8], "Angle");
+  await says([slanted, [48, 0]], [-15, 5], "Angle");
+  await says(
+    [
+      [15, 15],
+      [48, 0],
+    ],
+    [30, 8],
+    "Distance",
+  );
+  await says(
+    [
+      [-25, -20],
+      [48, 0],
+    ],
+    [-45, -10],
+    "Distance",
+  );
+  // These two look parallel.
+  await says(
+    [
+      [-25, -20],
+      [-25, -29.95],
+    ],
+    [-5, -25],
+    "Angle, as these aren't quite parallel",
+  );
+  expect(sizes()).toEqual([]);
+
+  await click(slanted);
+  await move([48, 0]);
+  expect(screen.getByText(/^Click to measure the angle to this/)).toBeTruthy();
+  await move([15, 23]);
+  expect(screen.getByText(/^Click to measure the distance to this/)).toBeTruthy();
+});

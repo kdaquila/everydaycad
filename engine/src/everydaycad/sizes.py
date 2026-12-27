@@ -5,7 +5,15 @@ from dataclasses import dataclass
 from typing import Literal
 
 from everydaycad.format_types import Arc, Sketch
-from everydaycad.relations import Place, Segment, SketchError, centers, segments
+from everydaycad.relations import (
+    AXES,
+    Place,
+    Segment,
+    SketchError,
+    centers,
+    is_fixed,
+    segments,
+)
 
 type Kind = Literal["horizontal", "vertical", "distance", "radius", "diameter", "angle"]
 
@@ -43,14 +51,22 @@ def size_of(
             kind = kind or ("radius" if arc else "diameter")
             radius = place.radii[item]
             return Size(kind, items, radius * 2 if kind == "diameter" else radius)
+        if item in AXES:
+            raise SketchError("An axis has no size. Give a second thing to measure to.")
         if item not in lines:
             raise SketchError("A point has no size. Give a second thing to measure to.")
         return _between(kind, items, place, lines[item])
     if len(items) != 2:
         raise SketchError("A dimension is about one thing, or two.")
+    if AXES.keys() & {*items} and all(map(is_fixed, items)):
+        raise SketchError(
+            "Nothing can move either of these. One has to be something in the sketch."
+        )
     points = [id for id in items if id in at]
     if len(points) == 2:
         return _between(kind, items, place, (points[0], points[1]))
+    if items[0] in AXES and kind != "angle":
+        items = items[::-1]  # It is what the other one is measured from.
     ends = [lines[id] for id in items if id in lines]
     if points and ends:
         far = _off(place, points[0], ends[0])
@@ -93,6 +109,8 @@ def _angle(place: Place, items: list[str], ends: list[Segment], beside: bool) ->
         for i, one in enumerate(a)
         for j, other in enumerate(b)
         if math.dist(place.points[one], place.points[other]) < TOGETHER
+        # An axis goes on past the origin, so it makes no corner there.
+        and AXES.keys().isdisjoint(items)
     ]
     small = min(turn, math.tau - turn)
     if joined:

@@ -143,7 +143,7 @@ export function handlesShown(sketch: Sketch, selected: string[]): Handle[] {
 /** How near the mouse has to be, in pixels. */
 const POINT_REACH = 10;
 const HANDLE_REACH = 9;
-const LINE_REACH = 7;
+export const LINE_REACH = 7;
 
 export interface Hit {
   id: string;

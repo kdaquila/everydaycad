@@ -46,8 +46,11 @@ function touch(round: Where, other: Where): Position {
 function spotOf(rule: Constraint, find: Find, sketch: Sketch): Where | undefined {
   const items = rule.items.map(find);
   const there = items.filter((where) => where !== undefined);
-  const [first, second] = there;
-  const last = there.at(-1);
+  // An axis goes on forever, so there is no place on it that the icon belongs to.
+  const [first, second] = there.toSorted(
+    (a, b) => Number(a.isEndless ?? false) - Number(b.isEndless ?? false),
+  );
+  const last = there.findLast(({ isEndless }) => !isEndless) ?? first;
   // One end can be lost. Its icon is then what there is to remove.
   if (!first || !last) return undefined;
   switch (rule.kind) {
@@ -138,10 +141,9 @@ function Icons({ saved }: { saved: Sketch }) {
       <svg className="absolute size-full overflow-visible" aria-hidden="true">
         {sketch.constraints.map((rule) => {
           if (!lit.has(rule.id) || rule.kind === "polygon") return null;
-          const ends = rule.items.flatMap((id) => {
-            const where = find(id);
-            return where ? [where.at] : [];
-          });
+          const held = rule.items.flatMap((id) => find(id) ?? []);
+          const own = held.find(({ isEndless }) => !isEndless);
+          const ends = held.map((where) => (where.isEndless && own ? touch(own, where) : where.at));
           return (
             <polyline
               key={rule.id}

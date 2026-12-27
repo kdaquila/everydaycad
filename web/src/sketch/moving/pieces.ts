@@ -136,8 +136,12 @@ export function withFix(file: EcadFile, sketch: Sketch, fix: TurnFix): Sketch {
   const newId = itemIds(file, sketch);
   const find = finder(sketch);
   /** Its label stays where it is, though that counts from another middle. */
-  const remeasured = (size: Dimension, now: Pick<Dimension, "kind" | "items">): Dimension => {
-    const next = { ...size, ...now };
+  const remeasured = (
+    size: Dimension,
+    { kind, items, reverse }: Pick<Dimension, "kind" | "items" | "reverse">,
+  ): Dimension => {
+    const { reverse: _, ...rest } = size;
+    const next = { ...rest, kind, items, ...(reverse && { reverse }) };
     const [was, is] = [spanOf(size, find), spanOf(next, find)];
     if (!size.label || !was || !is) return next;
     return { ...next, label: tidySpot(plus(size.label, minus(was.middle, is.middle))) };
@@ -157,7 +161,7 @@ export function withFix(file: EcadFile, sketch: Sketch, fix: TurnFix): Sketch {
         .filter(({ id }) => !gone.has(id))
         .map((size) => {
           const now = changed.get(size.id);
-          return now ? remeasured(size, { kind: now.kind, items: now.items }) : size;
+          return now ? remeasured(size, now) : size;
         }),
     },
     solvedIn(sketch),

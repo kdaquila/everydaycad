@@ -7,8 +7,10 @@ import { useSelection } from "@/model/selection";
 import { useMadePlanes } from "@/plane/bases";
 import { useCurrentDocument } from "@/state/file";
 import { Dot } from "@/view/Parts";
+import { useView } from "@/view/view";
 import { WideLine } from "@/view/WideLine";
 
+import { AXES, type AxisId } from "./axes";
 import { type Built, type Place, placeOf, solvedIn, useBuilt, useShownBuilt } from "./built";
 import { linesOf } from "./lines";
 import type { Plane } from "./plane";
@@ -65,10 +67,34 @@ function axisColor(direction: Plane["x"]) {
   return AXIS_COLORS[parts.indexOf(Math.max(...parts))]!;
 }
 
-const AXIS_LENGTH = 1000;
+/** How far the axes go each way: well out of the view. It only changes when that doubles. */
+const useAxisLength = ({ at }: Plane) =>
+  useView(({ pose: { target, distance } }) => {
+    const reach = target.distanceTo(at) + distance * 10;
+    return 1000 * 2 ** Math.max(0, Math.ceil(Math.log2(reach / 1000)));
+  });
 
-/** The origin and the outline of the face, in colors that your own lines never have. */
-function References({ place: { plane, outline } }: { place: Place }) {
+function Axis({ id, plane, look }: { id: AxisId; plane: Plane; look: string }) {
+  const length = useAxisLength(plane);
+  const [x, y] = AXES[id].way;
+  const points = useMemo(
+    () => [-x * length, -y * length, 0, x * length, y * length, 0],
+    [x, y, length],
+  );
+  // Nothing can loosen or hold it, so it has its own color for that.
+  const isLit = look === "selected" || look === "hovered";
+  const color = isLit ? look : axisColor(x ? plane.x : plane.y);
+  return <WideLine points={points} color={color} width={isLit ? 3 : 1.25} onTop />;
+}
+
+/** The origin, the axes and the outline of the face, in colors that your own lines never have. */
+function References({
+  place: { plane, outline },
+  colorOf,
+}: {
+  place: Place;
+  colorOf: (id: string) => string;
+}) {
   const edges = useMemo(() => outline.map(({ points }) => flat(points)), [outline]);
   // Neighboring edges share a corner, and can run in either direction.
   const corners = new Map<string, [number, number, number]>(
@@ -78,18 +104,8 @@ function References({ place: { plane, outline } }: { place: Place }) {
   );
   return (
     <>
-      <WideLine
-        points={[-AXIS_LENGTH, 0, 0, AXIS_LENGTH, 0, 0]}
-        color={axisColor(plane.x)}
-        width={1.25}
-        onTop
-      />
-      <WideLine
-        points={[0, -AXIS_LENGTH, 0, 0, AXIS_LENGTH, 0]}
-        color={axisColor(plane.y)}
-        width={1.25}
-        onTop
-      />
+      <Axis id="x-axis" plane={plane} look={colorOf("x-axis")} />
+      <Axis id="y-axis" plane={plane} look={colorOf("y-axis")} />
       {edges.map((points) => (
         <WideLine
           key={points.join()}
@@ -154,7 +170,7 @@ function OpenSketch({ sketch: saved, place }: { sketch: Sketch; place: Place }) 
   const { points } = useMemo(() => solvedIn(sketch, built), [sketch, built]);
   return (
     <OnPlane plane={place.plane}>
-      <References place={place} />
+      <References place={place} colorOf={colorOf} />
       <Lines sketch={sketch} built={built} colorOf={colorOf} width={3} />
       {[...points].map(([id, [x, y]]) => (
         <PointDot key={id} at={[x, y, 0]} color={colorOf(id)} size={12} />

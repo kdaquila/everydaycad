@@ -465,6 +465,9 @@ def outside_fields(sketch: Sketch, path: str) -> set[str]:
 
 
 ORIGIN_PLANES = {"XY", "XZ", "YZ"}
+SKETCH_AXES = {"x-axis", "y-axis"}
+"""The lines through a sketch's 0, 0 along its x and y. They have no ends, and nothing
+can move them. An id ends in a number, so none can be the same."""
 
 
 AXES = {"X", "Y", "Z"}
@@ -845,7 +848,8 @@ def _above_zero(size: float | str, where: str) -> Iterator[Problem]:
 
 
 def _check_sketch(sketch: Sketch, path: str) -> Iterator[Problem]:
-    kinds = {"origin": "p"} | {point.id: "p" for point in sketch.points}
+    kinds = {"origin": "p"} | dict.fromkeys(SKETCH_AXES, "l")
+    kinds |= {point.id: "p" for point in sketch.points}
     kinds |= {shape.id: LETTERS[shape.kind] for shape in sketch.shapes}
     points = {point.id for point in sketch.points}
     items = [*sketch.points, *sketch.shapes, *sketch.constraints, *sketch.dimensions]
@@ -914,6 +918,31 @@ def _check_items(
         yield Problem(f"{here}/items", f'"{rule.kind}" needs {wanted}.')
     if isinstance(rule, SymmetryConstraint) and kinds.get(rule.about, "l") != "l":
         yield Problem(f"{here}/about", "This has to be a line.")
+    if message := _wrong_axis(rule):
+        yield Problem(f"{here}/items", message)
+
+
+def _wrong_axis(
+    rule: LevelConstraint | PairConstraint | SymmetryConstraint | Dimension,
+) -> str | None:
+    """Why this can't be about an axis of the sketch, if it is and can't. An axis fits
+    wherever a line does, but it has no ends and never moves."""
+    about = {rule.about} if isinstance(rule, SymmetryConstraint) else set[str]()
+    if not SKETCH_AXES & {*rule.items, *about}:
+        return None
+    if all(it in {"origin", *SKETCH_AXES} or "/" in it for it in rule.items):
+        return "Nothing can move any of these. One has to be something in the sketch."
+    if SKETCH_AXES.isdisjoint(rule.items):
+        return None
+    match rule.kind:
+        case "equal":
+            return "An axis goes on forever, so nothing can be as long."
+        case "midpoint":
+            return "An axis goes on forever, so it has no middle."
+        case "symmetric":
+            return "An axis can only be the line to mirror across."
+        case _:
+            return None
 
 
 def _fits(found: Sequence[str], option: str) -> bool:
