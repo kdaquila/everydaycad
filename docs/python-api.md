@@ -115,6 +115,8 @@ The folder holds full old versions, including anything you have since taken out.
 
 - `rectangle(width, height, at=...)` starts at its lower left corner. `circle(diameter, at=...)` is placed by its center.
 - The first `extrude` makes the part. Later ones add to it, so a pin on a plate is a circle on `plate.top`, extruded. They have to touch the part.
+- `extrude(sketch, 5, back=5)` goes both ways from the sketch, here 5 mm each way. `cut` takes `back` too.
+- Shapes never join because they touch or line up, only when you extrude into the same part. Flush faces then become one. `extrude(sketch, 8, keep_lines=True)` keeps the line where the new shape meets the part, and so a face on each side of it. A later add that is flush with both sides, past the end of the line, joins them, unless it has `keep_lines` too.
 - Every distance can be a formula, such as `"thickness + 0.4"`. `extrude` and `cut` take a `name` for the step.
 - A hinge's `limits` are in degrees, counted from where the part is built. `direction` is the way its axis points, and positive angles turn by the right-hand rule.
 
@@ -123,6 +125,8 @@ The folder holds full old versions, including anything you have since taken out.
 - `model.parts`, `model.steps`, `model.sketches` and `model.extrudes` find things by id, or by name if only one has it: `model.sketches["Base outline"]`. If nothing fits, the error lists the ids there are. `model.variables` works by name. A loop over any of them gives ids or names, so use `.values()` for the things themselves.
 - `model.set_variable("length", 80)` and `sketch.set_dimension(id, 80)` change a size. Both refuse a formula that doesn't work out, and leave the model as it was.
 - `sketch.rectangle(...)` gives back `width_id` and `height_id`, and `sketch.circle(...)` gives back `diameter_id`, for `set_dimension`. `sketch.dimensions` lists them all.
+- `set_variable` and `set_dimension` take a `note`, and so do `add_part`, `add_sketch`, `add_revolute`, `extrude` and `cut`. `part.note` reads or changes the one on a part.
+- `sketch.name_shape(id, "felt seat")` names a line or circle, and `None` takes the name away. `sketch.shape("felt seat")` finds it again, by name or id.
 - `sketch.remove_dimension(id)` takes a size out. The shape stays as big as it is now.
 - Steps and parts have `rename(name)` and `remove()`. Renaming keeps the id. Removing something that is still used is refused, and says what uses it.
 - For anything else, `step.data` is the step as it is in the file, and changing a field changes the model: `model.extrudes["base"].data.reverse = True`. The [schema](../schema/ecad.schema.json) lists the fields. `model.file` is the whole file, as a Pydantic model.
@@ -135,8 +139,9 @@ In a formula, a length is always worked out in mm, so `round(2.5 in)` is 64 mm (
 
 - `plate.top` is the end on the side its sketch faces, and `plate.bottom` is the other end. For a pocket cut into a face, `bottom` is its floor.
 - `plate.side(shape.right_line)` is the side that one line or circle made. `rectangle` gives back `bottom_line`, `right_line`, `top_line` and `left_line`, and `circle` gives back `circle_id`.
+- A side also has the name of its line. After `outline.name_shape(shape.right_line, "felt seat")`, `part.face("plate/felt seat")` finds the same face as `plate/l2`, and `add_sketch` takes that name too. The id is still what the file keeps and what lists show, so renaming breaks nothing. If two lines share a name, `add_sketch` and `side` raise an error with their ids. `part.face` does too, as long as both still have a side.
 
-In a file you opened, `model.extrudes["base"].top` does the same. Faces that end up flush are joined, and the joined face has all their names. Any of them works.
+In a file you opened, `model.extrudes["base"].top` does the same. Faces that end up flush are joined, unless you keep the line between them, and the joined face has all their names. Any of them works.
 
 ## Finding and measuring faces, edges and corners
 

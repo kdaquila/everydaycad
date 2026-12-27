@@ -219,6 +219,12 @@ def test_refuses_to_save_what_it_could_not_open(tmp_path: Path):
         ),
         ('"diameter"', '"angle"', "d3/items", '"angle" needs a line and a line.'),
         ('"name": "hole"', '"name": "width"', "variables/width", "Two variables"),
+        (
+            '"l1", "kind"',
+            '"l1", "name": "top", "kind"',
+            "shapes/l1/name",
+            "ends of an extrude",
+        ),
     ],
 )
 def test_reports_what_does_not_make_sense(old: str, new: str, where: str, message: str):
@@ -257,6 +263,30 @@ def test_reports_a_joint_or_symmetry_that_cannot_work(old: str, new: str, proble
     assert [str(p).rsplit("/", 1)[1] for p in parse(text.replace(old, new))[1]] == [
         problem
     ]
+
+
+def test_a_file_refers_to_lines_by_id():
+    named = changed('"l1", "kind"', '"l1", "name": "felt seat", "kind"')
+    file, problems = parse(named)
+    assert problems == []
+    assert to_text(file) == named
+    by_name = named.replace("plate/top", "plate/felt seat")
+    assert [str(problem) for problem in parse(by_name)[1]] == [
+        "documents/bracket/steps/hole-outline/on: Names can change, so write "
+        '"plate/l1" instead of "plate/felt seat".'
+    ]
+    document = file.documents[0]
+    for text, by_id in (
+        ("plate/felt seat & plate/top", "plate/l1 & plate/top"),
+        (
+            "plate/top[near plate/l4, plate/felt seat]",
+            "plate/top[near plate/l4, plate/l1]",
+        ),
+        ("hole/felt seat", "hole/felt seat"),  # another sketch
+        ("plate/felt", "plate/felt"),
+        ("XY", "XY"),
+    ):
+        assert format.with_ids(document, text) == by_id
 
 
 def test_outside_edges_and_either_order_fit_a_constraint():
