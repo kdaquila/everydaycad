@@ -41,14 +41,21 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 - Points and lines are drawn where the engine solved them (`built.ts`), except the ones that were added or moved since.
 - Your own lines are never in the colors of the origin (`origin`) or the outline of the face (`reference`).
 
-**A drawing tool** is a file of its own in `web/src/sketch/tools/` (make the folder if it isn't there), so two people can each build one without touching the same files:
+**A drawing tool** is a file of its own in `web/src/sketch/tools/`, so two people can each build one without touching the same files:
 
 1. Export a list called `tools`, of the type `DrawingTool` in `sketch/tools.ts`. The comments there say what each part of it is for.
-2. Give the tool the id of its command. It is found by itself, and the button, menu line and shortcut start working. Pen, Rectangle, Circle, Arc, Polygon, Slot and Point already have a command. The id `select` is for what the mouse does when no tool is in use. There can be only one of each, so agree on who makes `select`.
-3. Use `spot.at` for where a point lands, as it is already snapped. If `spot.id` is there, use that point instead of adding one.
+2. Give the tool the id of its command. It is found by itself, and the button, menu line and shortcut start working. Pen, Rectangle, Circle, Arc, Polygon, Slot and Point already have a command. The id `select` is for what the mouse does when no tool is in use. There can be only one of each.
+3. Use `spot.at` for where a point lands, as it is already snapped. If `spot.id` is there, use that point instead of adding one. The grid can also lead to a place where a point is already, and then `spot.id` isn't there, so look for it (`landingAt` in `pen.tsx`).
 4. When something is finished, put all of it in the file with one `changeSketch(id, (sketch, file) => ...)`. `newItemId` in `state/edits.ts` makes the ids, one at a time: put a point in the sketch before asking for the next id. A click of the Pen is something finished, so it is saved and can be undone by itself. Only what still follows the mouse stays with the tool, drawn in `Preview` with the color `moving`.
 5. `remove` gets Delete and Shift+Delete, and `usePixel` says where to put a control that goes beside a point.
-6. Put tests beside it. `sketch/sketch.test.tsx` shows how to press and move the mouse over a sketch.
+6. Put tests beside it. `tools/editing/mouseForTest.tsx` opens a sketch in the whole page, and presses and moves the mouse over it.
+
+**Selecting, dragging and deleting** are done for every kind of shape by `tools/select.tsx`, so a tool that draws needs none of it. What it is made of is in `tools/editing/`, for other tools to use as well:
+
+- `editing.ts` holds what is selected in the open sketch, what is being dragged, and what a delete choice would take with it (`doomed`). Dimensions and constraints that go too are in there by id, so whatever draws them can light them up. It is a store of its own, because a change in `state.ts` makes the page look at the mouse again.
+- `move.ts` works out where things go in a drag. **`startDrag` is the place for the solver.** Until it is there, a drag that would break a constraint or dimension doesn't move, or slides along the one direction left open. It also refuses some moves that the solver would find a way for.
+- `reshape.ts` changes a sketch without the mouse: point types, handles, adding a point, deleting, and closing the gap. Lines that a constraint or dimension holds stay straight.
+- `penPath.ts` is what one click of the pen adds. `Sketch.path` in Python does the same, and `edits.python.test.ts` checks that they agree.
 
 ## Tool panels
 

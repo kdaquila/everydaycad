@@ -1,3 +1,5 @@
+import { cn } from "cn";
+
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -9,12 +11,14 @@ import { Icon } from "@/pieces/Icon";
 import { MenuAction } from "@/pieces/MenuAction";
 import { solvedIn } from "@/sketch/built";
 import { type PointType, typeOf } from "@/sketch/handles";
+import { toPixel } from "@/sketch/plane";
 import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
 import { usePixel } from "@/sketch/usePixel";
 import { changeSketch } from "@/state/file";
 import { say } from "@/state/window";
+import { lensOf } from "@/view/lens";
 
-import { closeMenu, type MenuAt, selectItems, useEditing } from "./editing";
+import { closeMenu, handlesShown, type MenuAt, selectItems, useEditing } from "./editing";
 import { forget, startFrom } from "./penPath";
 import {
   bendOrStraighten,
@@ -101,14 +105,40 @@ function TypeActions({ sketch, id }: { sketch: Sketch; id: string }) {
   ));
 }
 
-/** The type of the one point that is selected, beside it. */
+const ASIDE = 16; // pixels from the point
+/** About as big as the list gets, with room for the mouse around a handle. */
+const [WIDTH, HEIGHT] = [150, 44];
+const AROUND = [
+  { right: true, below: true },
+  { right: true, below: false },
+  { right: false, below: true },
+  { right: false, below: false },
+];
+
+/** The type of the one point that is selected, beside it, and not on its handles. */
 export function TypeList({ sketch, id }: { sketch: Sketch; id: string }) {
   const at = solvedIn(sketch).points.get(id);
   const pixel = usePixel(at ?? [0, 0]);
-  if (!at || !pixel || !hasType(sketch, id)) return null;
+  const open = useSketch((state) => state.open);
+  const element = useSketch((state) => state.element);
+  if (!at || !pixel || !open || !element || !hasType(sketch, id)) return null;
   const type = typeOf(sketch, id);
+  const lens = lensOf(element);
+  const tips = handlesShown(sketch, [id]).map(({ to }) => toPixel(open.place.plane, to, lens));
+  const isFree = ({ right, below }: (typeof AROUND)[number]) =>
+    !tips.some(({ x, y }) => {
+      const [across, down] = [(x - pixel.x) * (right ? 1 : -1), (y - pixel.y) * (below ? 1 : -1)];
+      return across > 6 && across < ASIDE + WIDTH && down > 6 && down < ASIDE + HEIGHT;
+    });
+  const { right, below } = AROUND.find(isFree) ?? AROUND[0]!;
   return (
-    <div className="absolute" style={{ left: pixel.x + 16, top: pixel.y + 16 }}>
+    <div
+      className={cn("absolute", !right && "-translate-x-full", !below && "-translate-y-full")}
+      style={{
+        left: pixel.x + (right ? ASIDE : -ASIDE),
+        top: pixel.y + (below ? ASIDE : -ASIDE),
+      }}
+    >
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger
           aria-label="Point type"

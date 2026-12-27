@@ -42,6 +42,10 @@ export function startDrag(
         return;
       }
       const [x, y] = minus(at, from);
+      if (lengthOf([x, y]) === 0) {
+        show(sketch);
+        return;
+      }
       const ways: Position[] =
         Math.abs(x) >= Math.abs(y)
           ? [
@@ -53,6 +57,8 @@ export function startDrag(
               [x, 0],
             ];
       for (const way of [[x, y] satisfies Position, ...ways]) {
+        // Not going anywhere isn't sliding.
+        if (lengthOf(way) === 0) continue;
         const moved = moveBy(sketch, hold.ids, way);
         if (moved && keepsRules(sketch, moved)) {
           show(moved);

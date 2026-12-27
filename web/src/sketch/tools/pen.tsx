@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 
-import type { Position } from "@/format";
+import type { Position, Sketch } from "@/format";
 import { solvedIn } from "@/sketch/built";
 import { endsAt, lengthOf, minus, plus, times } from "@/sketch/handles";
 import { linesOf } from "@/sketch/lines";
@@ -34,13 +34,18 @@ let pressedAt: Position | undefined;
 /** A click this near to the last point is on it, also without snapping. Double clicks need that. */
 const SAME_PLACE = 4;
 
+const pointAt = (sketch: Sketch, at: Position) =>
+  [...solvedIn(sketch).points].find(([, there]) => lengthOf(minus(there, at)) < 1e-4)?.[0];
+
 function landingAt({ at, id, exact, pixel }: Spot): Landing {
   const sketch = openSketch();
   const last = sketch && clickedIn(sketch, usePen.getState()).at(-1);
   const lastAt = last && solvedIn(sketch).points.get(last);
   if (id === undefined && lastAt && lengthOf(minus(lastAt, exact)) < SAME_PLACE * pixel)
     return { at: lastAt, id: last };
-  return { at, ...(id !== undefined && { id }) };
+  // The grid can lead to a point too. A second one on top would only look joined.
+  const there = id ?? (sketch && pointAt(sketch, at));
+  return { at, ...(there !== undefined && { id: there }) };
 }
 
 /** What the button was pressed on, with how far the mouse was dragged since. */

@@ -7,6 +7,7 @@ import path from "node:path";
 import { expect, test } from "vite-plus/test";
 
 import type { EcadFile } from "../format";
+import { type From, type Landing, place } from "../sketch/tools/editing/penPath";
 import * as edits from "./edits";
 
 const root = path.resolve(import.meta.dirname, "../../..");
@@ -45,6 +46,22 @@ model = ecad.new(${JSON.stringify(name)})
 id = format.new_id(model.file, "document", ${JSON.stringify(name)})
 document = model.file.documents[0].model_copy(update={"id": id})
 model.file.documents.append(document)`;
+
+/** What the pen draws in a new sketch with these clicks, each going on from the one before. */
+function drawn(clicks: Landing[]): EcadFile {
+  const file = edits.addSketch(edits.newFile("Pen"), "pen", { name: "Sketch 1", on: "XY" });
+  let from: From | undefined;
+  return clicks.reduce(
+    (now, landing) =>
+      edits.changeSketch(now, "sketch-1", (sketch) => {
+        const places = new Map(sketch.points.map(({ id, at }) => [id, at]));
+        const placed = place(now, sketch, places, from, landing);
+        from = { id: placed.id, out: landing.pull };
+        return placed.sketch;
+      }),
+    file,
+  );
+}
 
 /** Each change made here, and in Python. Without Python, the result only has to make sense. */
 const changes: Record<string, [EcadFile, python?: string]> = {
@@ -85,6 +102,28 @@ const changes: Record<string, [EcadFile, python?: string]> = {
       points: [...sketch.points, { id: edits.newItemId(plates, sketch, "p"), at: [1, 2] }],
     })),
     'model.sketches["base-outline"]._point(1, 2)',
+  ],
+  "lines and curves from the pen": [
+    drawn([
+      { at: [0, 0] },
+      { at: [40, 0] },
+      { at: [60, 20], pull: [0, 10.5] },
+      { at: [30, 50], pull: [-12, 0] },
+      { at: [0, 40] },
+      { at: [0, 0], id: "p1" },
+    ]),
+    `
+model = ecad.new("Pen")
+model.add_sketch("Sketch 1").path(
+    [
+        (0, 0),
+        (40, 0),
+        ecad.PathPoint(60, 20, ahead=(0, 10.5)),
+        ecad.PathPoint(30, 50, ahead=(-12, 0)),
+        (0, 40),
+    ],
+    closed=True,
+)`,
   ],
   "a change beside what the page has no controls for": [
     edits.changeVariable(withExtras(), pin, { value: 7 }),

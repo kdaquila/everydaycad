@@ -12,7 +12,7 @@ import everydaycad as ecad
 from everydaycad import format
 from everydaycad.api import Sketch
 from everydaycad.format import FormatError, to_text
-from everydaycad.format_types import Revolute
+from everydaycad.format_types import Curve, Revolute
 
 
 def plate(length: float = 60) -> ecad.Model:
@@ -478,3 +478,48 @@ def test_a_sketch_can_start_without_a_part():
     assert pin.face("pin/bottom").center == (10, 10, 8)
     with pytest.raises(ValueError, match="on should be"):
         model.add_sketch("Nowhere", on="top")
+
+
+def test_a_path_has_lines_and_curves():
+    model = ecad.new("Test")
+    sketch = model.add_sketch("Outline")
+    path = sketch.path(
+        [
+            (0, 0),
+            (40, 0),
+            ecad.PathPoint(60, 20, ahead=(0, 10)),
+            ecad.PathPoint(30, 50, "automatic"),
+            ecad.PathPoint(0, 40, "free", behind=(5, 5)),
+        ],
+        closed=True,
+    )
+    assert path.points == ["p1", "p2", "p3", "p4", "p5"]
+    assert path.shapes == ["l1", "s1", "s2", "s3", "l2"]
+    curve = sketch.data.shapes[1]
+    assert isinstance(curve, Curve)
+    assert (curve.start_handle, curve.end_handle) == (None, (0, -10))
+    assert [point.type for point in sketch.data.points[1:4]] == [
+        "corner",
+        "symmetric",
+        "automatic",
+    ]
+    assert format.parse(to_text(model.file))[1] == []
+
+    more = sketch.path(["p1", (0, -20)], construction=True)
+    assert more.points == ["p1", "p6"]
+    assert sketch.data.shapes[-1].construction
+
+
+def test_a_path_that_makes_no_sense_adds_nothing():
+    sketch = ecad.new("Test").add_sketch("Outline")
+    smooth = ecad.PathPoint(10, 0, "smooth", ahead=(5, 0), behind=(-5, 1))
+    for points, why in (
+        ([(0, 0)], "more points"),
+        ([(0, 0), "p7"], 'no point "p7"'),
+        ([(0, 0), smooth], "opposite ways"),
+        ([(0, 0), ecad.PathPoint(1, 1)], "needs a handle ahead"),
+        ([(0, 0), ecad.PathPoint(1, 1, "automatic", ahead=(1, 0))], "can't have"),
+    ):
+        with pytest.raises(ValueError, match=why):
+            sketch.path(points)
+    assert sketch.data.points == []

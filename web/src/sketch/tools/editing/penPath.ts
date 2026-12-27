@@ -136,7 +136,9 @@ export const isDrawing = () => {
 /** Whether a click on this point closes the shape. */
 export function closes(sketch: Sketch, pen: Pen, id: string | undefined) {
   const clicked = clickedIn(sketch, pen);
-  return id !== undefined && clicked.length > 1 && clicked[0] === id && clicked.at(-1) !== id;
+  if (id === undefined || clicked[0] !== id || clicked.at(-1) === id) return false;
+  // Two points with only a straight line between them have nothing to close yet.
+  return clicked.length > 2 || endsAt(sketch, id).some(({ shape }) => shape.kind === "curve");
 }
 
 export const forget = () => set({ clicked: [], pressed: undefined, aim: undefined });

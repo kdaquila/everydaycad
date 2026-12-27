@@ -115,7 +115,7 @@ function onRelease(spot?: Spot) {
   const { sketch, drag, onClick } = press;
   const { moving } = useEditing.getState();
   letGo();
-  if (moving && openSketch() === sketch) changeSketch(sketch.id, () => moving);
+  if (moving && moving !== sketch && openSketch() === sketch) changeSketch(sketch.id, () => moving);
   if (!drag && onClick) selectItems(onClick);
   return drag !== undefined;
 }
