@@ -19,6 +19,9 @@ import path from "node:path";
 
 const isWindows = process.platform === "win32";
 
+/** Anything else in there isn't ours, so it is left alone. */
+const OUR_NAME = /^[0-9a-f]{12}-[0-9a-f]{8}$/;
+
 const UV_IS_MISSING = `EverydayCAD needs uv, a free tool that fetches Python and the CAD libraries.
 ${
   isWindows
@@ -66,7 +69,7 @@ export async function installPython(
     removeOthers: () => removeOthers(installs, inUse, id),
   });
 
-  const all = readdirSync(installs);
+  const all = readdirSync(installs).filter((name) => OUR_NAME.test(name));
   for (const id of all.filter((name) => name.startsWith(`${version}-`))) {
     // Claimed before looking, so that another start doesn't remove it in between.
     writeFileSync(claim(id), "");
@@ -77,6 +80,8 @@ export async function installPython(
   const id = `${version}-${randomBytes(4).toString("hex")}`;
   writeFileSync(claim(id), "");
   try {
+    // Now, so that trying again and again doesn't fill the disk.
+    await removeOthers(installs, inUse, id, true);
     console.log(
       all.length
         ? "Setting up Python again, for this version or because the last time was cut off."
@@ -85,6 +90,7 @@ export async function installPython(
     await runUv(engine, path.join(installs, id, "env"), signal);
     writeFileSync(path.join(installs, id, "finished"), "");
   } catch (error) {
+    await rm(path.join(installs, id), { recursive: true, force: true }).catch(() => {});
     rmSync(claim(id), { force: true });
     throw error;
   }
@@ -122,7 +128,8 @@ function isReady(install: string): boolean {
 }
 
 async function runUv(engine: string, env: string, signal: AbortSignal): Promise<void> {
-  const args = ["sync", "--locked", "--no-dev", "--no-editable"];
+  // Not --locked, which refuses when someone has uv settings of their own, such as an index.
+  const args = ["sync", "--frozen", "--no-dev", "--no-editable"];
   // uv would reuse an older build of the engine when its version number is the same.
   args.push("--reinstall-package", "everydaycad");
   const code = await new Promise<number | null>((resolve, reject) => {
@@ -140,11 +147,18 @@ async function runUv(engine: string, env: string, signal: AbortSignal): Promise<
   if (code !== 0) throw new Error("uv couldn't set up Python. The reason is above.");
 }
 
-async function removeOthers(installs: string, inUse: string, mine: string): Promise<void> {
+async function removeOthers(
+  installs: string,
+  inUse: string,
+  mine: string,
+  onlyUnfinished = false,
+): Promise<void> {
   for (const id of readdirSync(installs)) {
-    if (id === mine || isUsed(inUse, id)) continue;
+    if (id === mine || !OUR_NAME.test(id)) continue;
     const install = path.join(installs, id);
+    if (onlyUnfinished && existsSync(path.join(install, "finished"))) continue;
     try {
+      if (isUsed(inUse, id)) continue;
       // First, because removing the rest takes a while and may be cut off too.
       rmSync(path.join(install, "finished"), { force: true });
       if (isUsed(inUse, id)) continue;
@@ -155,14 +169,12 @@ async function removeOthers(installs: string, inUse: string, mine: string): Prom
   }
 }
 
+/** The number may belong to another program by now. Then the install only stays longer. */
 function isUsed(inUse: string, id: string): boolean {
-  return readdirSync(inUse)
-    .filter((name) => name.startsWith(`${id}.`))
-    .some((name) => {
-      if (isRunning(Number(name.slice(id.length + 1)))) return true;
-      rmSync(path.join(inUse, name), { force: true });
-      return false;
-    });
+  const claims = readdirSync(inUse).filter((name) => name.startsWith(`${id}.`));
+  const old = claims.filter((name) => !isRunning(Number(name.slice(id.length + 1))));
+  for (const name of old) rmSync(path.join(inUse, name), { force: true });
+  return old.length < claims.length;
 }
 
 function isRunning(pid: number): boolean {

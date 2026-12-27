@@ -130,4 +130,4 @@ The first four notes apply if planegcs is ever used for dragging.
 - **The Python environment is in a per-user folder**, not inside `node_modules` or the npx cache. It is replaced whenever anything in the engine changes.
 - **Platforms:** planegcs has ready-made builds for Windows and Linux on x86-64. Mac support is not planned.
 
-**Not tested:** slow or offline networks, and closing the terminal window.
+**Not tested:** slow or offline networks, and closing the terminal window. Ctrl+C was simulated, not pressed by hand.

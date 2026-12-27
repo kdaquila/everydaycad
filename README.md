@@ -35,7 +35,7 @@ npx --package .\everydaycad-0.0.0.tgz everydaycad C:\my\folder
 ```
 
 - It needs [Node](https://nodejs.org) 26 and [uv](https://docs.astral.sh/uv/), and says how to get uv if it's missing.
-- The first start sets up Python and the CAD libraries, about 240 MB to download and 570 MB on disk. They go in `%LOCALAPPDATA%\EverydayCAD` on Windows and `~/.local/share/everydaycad` on Linux. Set `EVERYDAYCAD_HOME` to use another folder. To uninstall, delete that folder.
+- The first start sets up Python and the CAD libraries, about 240 MB to download and 570 MB on disk. They go in `%LOCALAPPDATA%\EverydayCAD` on Windows and `~/.local/share/everydaycad` on Linux. Set `EVERYDAYCAD_HOME` to use another folder, best an empty one. To uninstall, delete that folder. uv keeps its own copies of the downloads, and Python itself, which other projects may use too. `uv cache clean` removes the downloads.
 - An install that was cut off is noticed and done again. A new version sets up its own Python, then removes the old one unless it is still running.
 - It uses port 4870, or another one if that is taken. Set `BROWSER` to `none` to only print the address.
 

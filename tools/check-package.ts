@@ -6,7 +6,15 @@
 
 import assert from "node:assert/strict";
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync } from "node:fs";
+import {
+  appendFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  writeFileSync,
+} from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -31,7 +39,12 @@ interface Run {
 const runs: Run[] = [];
 
 function start(command: string, args: string[], env: NodeJS.ProcessEnv = environment): Run {
-  const child = spawn(command, args, { cwd: files, env, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(command, args, {
+    cwd: files,
+    env,
+    stdio: ["ignore", "pipe", "pipe"],
+    detached: !isWindows, // In a group of its own, as in a terminal.
+  });
   let output = "";
   for (const stream of [child.stdout, child.stderr])
     stream.on("data", (data: Buffer) => {
@@ -137,6 +150,11 @@ async function check() {
     path.join(files, "two-plates.ecad.json"),
   );
 
+  // Someone else's, in the same place. It has to stay.
+  const theirs = path.join(installs, "my-project", "notes.txt");
+  mkdirSync(path.dirname(theirs), { recursive: true });
+  writeFileSync(theirs, "Keep me");
+
   const [command, args] = npm("npm", ["pack", "--json", "--pack-destination", temporary]);
   execFileSync(command, args, { cwd: repo, stdio: ["ignore", "ignore", "inherit"] });
   const packed = readdirSync(temporary).find((name) => name.endsWith(".tgz"));
@@ -156,7 +174,7 @@ async function check() {
   assert.equal(await noUv.exited, 1, noUv.output());
   assert.match(noUv.output(), /needs uv/);
   assert.match(noUv.output(), /docs\.astral\.sh\/uv/);
-  assert.deepEqual(finished(), []);
+  assert.deepEqual(readdirSync(installs), ["my-project"]);
   done("said that uv is missing");
 
   const inNpx = path.join(npmCache, "_npx");
@@ -234,18 +252,24 @@ async function check() {
   done("updated Python for a changed version, beside the one still running");
 
   const all = [first, third].flatMap((run) => (run.process.pid ? family(run.process.pid) : []));
-  // Node can't press Ctrl+C on Windows, so there this kills them instead.
-  for (const run of [first, third]) run.process.kill("SIGINT");
+  assert(third.process.pid);
+  // Ctrl+C reaches everything in the terminal. Node can't press it on Windows, so there
+  // this kills them instead.
+  for (const pid of [first.process.pid, third.process.pid])
+    process.kill(isWindows ? pid : -pid, "SIGINT");
   await Promise.all([first.exited, third.exited]);
   if (isWindows) for (const pid of all) if (isRunning(pid)) process.kill(pid);
   await allGone(all);
-  if (!isWindows) assert.deepEqual(readdirSync(path.join(home, "in-use")), []);
+  if (!isWindows)
+    for (const claim of readdirSync(path.join(home, "in-use")))
+      assert(![...all, third.process.pid].includes(Number(claim.split(".")[1])), claim);
   done("stopped them, and nothing is left running");
 
   const last = start(process.execPath, [launcher, files]);
   await address(last);
   assert.doesNotMatch(last.output(), /Setting up/);
-  await until("the old version to be removed", () => readdirSync(installs).length === 1);
+  await until("the old version to be removed", () => readdirSync(installs).length === 2);
+  assert(existsSync(theirs));
   done("started again without installing, and removed the old version");
 }
 

@@ -24,10 +24,16 @@ if (!statSync(folder, { throwIfNoEntry: false })?.isDirectory())
   stop(`There is no folder ${folder}. Make it first, or check its name.`);
 
 const stopping = new AbortController();
+let askedAt = 0;
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
   process.on(signal, () => {
-    // The second time, it doesn't wait for anything.
-    if (stopping.signal.aborted) process.exit(1);
+    // The second time, it doesn't wait for anything. But one Ctrl+C can arrive twice,
+    // from the terminal and from npx.
+    if (stopping.signal.aborted) {
+      if (Date.now() - askedAt > 1000) process.exit(1);
+      return;
+    }
+    askedAt = Date.now();
     stopping.abort();
   });
 
@@ -65,7 +71,7 @@ async function run() {
       console.log(`  It opens and saves files in ${folder}`);
       console.log("  Press Ctrl+C to stop.");
       openBrowser(server.address);
-      void python.removeOthers();
+      python.removeOthers().catch(() => {}); // The next start tries again.
     }
     await server.gaveUp;
   } catch (error) {
