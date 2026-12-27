@@ -132,7 +132,7 @@ function ColorField({ parts, place }: { parts: Part[]; place: number }) {
 }
 
 function Choices({ parts, document }: { parts: Part[]; document: EcadDocument }) {
-  const isShown = useView((view) => view.shading === "materials");
+  const isPreview = useView((view) => view.shading === "materials");
   const place = document.parts.findIndex(({ id }) => id === parts[0]?.id);
   const preview = commandOf("materials");
   return (
@@ -144,7 +144,7 @@ function Choices({ parts, document }: { parts: Part[]; document: EcadDocument })
       <ColorField parts={parts} place={place} />
       <Button
         variant="link"
-        className={cn("justify-start px-0", isShown && "hidden")}
+        className={cn("justify-start px-0", isPreview && "hidden")}
         onClick={() => runCommand(preview)}
       >
         <Icon name={preview.icon} />
@@ -158,7 +158,7 @@ function Choices({ parts, document }: { parts: Part[]; document: EcadDocument })
 export function MaterialPanel() {
   const document = useCurrentDocument();
   const selected = useSelection((state) => state.selected);
-  const isSeen = useWindow((state) => isShown("material", state));
+  const isSeen = useWindow((state) => isPreview("material", state));
   const parts = chosenParts(document, selected);
   // The swatches take a moment to draw, so only when someone looks.
   if (isSeen && document && parts.length) return <Choices parts={parts} document={document} />;
