@@ -30,7 +30,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - `model/open.ts` says what is shown: the open document, its solids and its problems. Read them from there, so nothing else depends on where they come from.
 - `model/selection.ts` holds what is selected and what the mouse is over, by the engine's names. Call `select` and `hover`; never keep a face's number, as the next rebuild changes it. The selection stays through a rebuild while its name is still true, by the rule in `model/fits.ts`, which is the same as in `shapes.py`.
 - `model/pickAgain.ts` asks for another face when a step's own is lost. The engine's problem lists the `choices`, as the faces at that step can differ from those in the view. A click only counts if it can be just one of them. For now only sketches use it. When fillets and chamfers are built, they can too. It can't start while a sketch is open, and starting or opening a sketch ends it, as both need the mouse.
-- Planes and extrudes have "Pick again" too, but it opens their own panel, as there is more to pick from than faces.
+- Planes, axes, points, coordinate systems and extrudes have "Pick again" too, but it opens their own panel, as those can also go by an edge, a line, an area or each other.
 - **Areas of a sketch** are picked with what is in `web/src/area/`. The engine finds them and sends them with each sketch, so the page never works any out. A panel that needs some calls `showAreas(sketch, chosen)`, puts `<AreaList />` in, and reads `chosenIn(picking)` when it is done. Then `hideAreas()`. The view does the rest: areas light up under the mouse, and a click picks one or leaves it out. Without `chosen`, it starts with what an extrude takes that names no areas, which is nothing if lines cross.
 - **The Extrude panel** is in `web/src/extrude/`. It makes extrudes and cuts, and changes them. What is in it is a `Draft` (`state.ts`), and nothing is in the file until OK. OK waits until the saved file is built, and other tools wait for the panel, as they need the mouse too.
   - `choices.ts` turns the draft into the file that it would be. `look.ts` sends that to the engine as a `preview`, and `model/preview.ts` shows what comes back in place of the saved parts. A preview is never saved, and never holds up what is. After OK it stays in the view until the saved version is built.
@@ -51,10 +51,14 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 - Points and lines are drawn where the engine solved them (`built.ts`), except the ones that were added or moved since.
 - Your own lines are never in the colors of the origin (`origin`) or the outline of the face (`reference`).
 
-**Planes that lean** are in `web/src/plane/`. `mode.ts` makes and changes one, `bases.ts` says what it can be measured from and where that is, and `pickBase.ts` is the mouse. Nothing is in the file until OK, which is one step to undo.
+**Planes, axes, points and coordinate systems** are in `web/src/plane/`. `mode.ts` makes and changes one, `bases.ts` says what it can go by and where that is, and `pickBase.ts` is the mouse. Nothing is in the file until OK, which is one step to undo.
+
+- You never choose a way to place one. `reading.ts` reads it from what is picked: a round face and nothing else is a plane that touches it, two flat faces a plane halfway. A new way is a line in its `WAYS`, and a sentence in `PlaneTool.tsx`.
+- A pick that doesn't go with the others takes the place of the last one. In a coordinate system, each pick fills a slot: where it is, then z, then x. Only the first is needed.
+- While making a coordinate system, the ready-made one of what is under the mouse shows before you click. Joints can use the same.
 
 - If something else changes the plane while its panel is open, the panel takes that over, except in the fields that were changed there too. It also follows new ids, like an open sketch does. If what the plane is measured from goes away and comes back, the panel goes on with it.
-- `lean.ts` works out where a plane would lie for the preview, by the same rules as `places.py`. Once it is saved, the engine's answer is what counts. Formulas have no preview, as only the engine works those out.
+- `maths.ts` and `lean.ts` work out where one would lie for the preview, by the same rules as `places.py`. Once it is saved, the engine's answer is what counts. Formulas have no preview, as only the engine works those out.
 - Sketch lines and edges win over the squares of the planes, and those win over faces. The squares of XY, XZ and YZ are only there until something is picked.
 - A sketch on such a plane rolls the view (`roll` in `view/orbit.ts`), so that its x points right. The first turn levels it again.
 

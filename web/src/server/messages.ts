@@ -544,6 +544,18 @@ export interface Shapes {
    */
   planes?: PlaneShape[];
   /**
+   * The same for axes.
+   */
+  axes?: AxisShape[];
+  /**
+   * The same for points.
+   */
+  points?: PointShape[];
+  /**
+   * The same for coordinate systems. Each is where a sketch on it lies.
+   */
+  ucs?: PlaneShape[];
+  /**
    * Where the notes are now. One whose spot is gone isn't here.
    */
   notes?: NotePlace[];
@@ -590,6 +602,10 @@ export interface FaceShape {
    * The direction of its axis. Only a cylinder has one.
    */
   axis?: Place;
+  /**
+   * The middle of a flat face. For a cylinder, halfway along its axis.
+   */
+  center?: Place;
   /**
    * The faces next to it.
    */
@@ -717,6 +733,27 @@ export interface PlaneShape {
    */
   id: string;
   plane: SketchPlane;
+}
+export interface AxisShape {
+  /**
+   * The step's id.
+   */
+  id: string;
+  /**
+   * A place on it, near what it goes by.
+   */
+  at: Place;
+  /**
+   * Its direction, with length 1.
+   */
+  way: Place;
+}
+export interface PointShape {
+  /**
+   * The step's id.
+   */
+  id: string;
+  at: Place;
 }
 export interface NotePlace {
   id: string;

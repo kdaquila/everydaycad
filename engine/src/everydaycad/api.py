@@ -13,7 +13,7 @@ from copy import deepcopy
 from dataclasses import dataclass, replace
 from itertools import pairwise
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, override
+from typing import TYPE_CHECKING, Literal, TypedDict, Unpack, override
 
 from pydantic import BaseModel, ValidationError
 
@@ -26,11 +26,12 @@ from everydaycad.kept import SUFFIX, Author, Seen, Source, look, sha256
 from everydaycad.merge import Side, shared_parts
 
 if TYPE_CHECKING:
-    from build123d import Compound, Solid
+    from build123d import Axis as ExactAxis
+    from build123d import Compound, Solid, Vector
     from build123d import Plane as ExactPlane
 
     from everydaycad.areas import SketchAreas
-    from everydaycad.cutaway import Axis
+    from everydaycad.cutaway import Axis as CutAxis
     from everydaycad.measure import Corner, Edge, Exact, Face, Measured
     from everydaycad.measure import Place as Spot
     from everydaycad.memory import Memory
@@ -130,6 +131,57 @@ def _source(seen: Seen) -> ft.BasedOn:
     return ft.BasedOn(file=seen.path.name, sha256=sha256(seen.data))
 
 
+type Flat = "str | Plane | Ucs | Face"
+"""Something flat: "XY", "XZ", "YZ", a face, a plane or a UCS."""
+type Straight = "str | Axis | Ucs | Edge | Face"
+"""Something straight: "X", "Y", "Z", an edge, a round face, a line of a sketch, an
+axis, or a UCS, which goes by its z."""
+type Spotted = "str | Point | Plane | Ucs | Corner | Edge | Face"
+"""Something with one point that is meant, as in `Part.add_point`."""
+
+
+class PlaneWords(TypedDict, total=False):
+    """The ways to place a plane. `Part.add_plane` says what they mean."""
+
+    toward_x: Size
+    toward_y: Size
+    at: tuple[Size, Size]
+    offset: Size
+    face: "str | Face"
+    between: tuple[Flat, Flat]
+    through: "Spotted | tuple[Spotted, Spotted, Spotted]"
+    square_to: Straight
+    touching: "str | Face"
+    angle: Size
+
+
+class AxisWords(TypedDict, total=False):
+    """The ways to place an axis. `Part.add_axis` says what they mean."""
+
+    through: "Spotted | tuple[Spotted, Spotted]"
+    square_to: Flat
+    where: tuple[Flat, Flat]
+    reverse: bool
+
+
+class PointWords(TypedDict, total=False):
+    """The ways to place a point. `Part.add_point` says what they mean."""
+
+    on: Flat
+    offset: Size
+    where: "tuple[Straight, Flat | Straight]"
+
+
+class UcsWords(TypedDict, total=False):
+    """How a UCS lies. `Part.add_ucs` says what they mean."""
+
+    z: "Flat | Straight"
+    x: "Flat | Straight"
+    reverse: bool
+    turn: Size
+    offset: tuple[Size, Size, Size]
+
+
 class Model:
     """A file's data. `file` holds all of it, and can be edited directly too."""
 
@@ -182,6 +234,36 @@ class Model:
             "plane",
             lambda step, home: (
                 Plane(self, step, home) if isinstance(step, ft.PlaneStep) else None
+            ),
+        )
+
+    @property
+    def axes(self) -> Lookup["Axis"]:
+        """Every axis that was added. X, Y and Z are always there."""
+        return self._find(
+            "axis",
+            lambda step, home: (
+                Axis(self, step, home) if isinstance(step, ft.AxisStep) else None
+            ),
+        )
+
+    @property
+    def points(self) -> Lookup["Point"]:
+        """Every point that was added. Those of a sketch are in the sketch."""
+        return self._find(
+            "point",
+            lambda step, home: (
+                Point(self, step, home) if isinstance(step, ft.PointStep) else None
+            ),
+        )
+
+    @property
+    def ucs(self) -> Lookup["Ucs"]:
+        """Every coordinate system that was added."""
+        return self._find(
+            "UCS",
+            lambda step, home: (
+                Ucs(self, step, home) if isinstance(step, ft.UcsStep) else None
             ),
         )
 
@@ -244,7 +326,7 @@ class Model:
     def add_sketch(
         self,
         name: str,
-        on: "str | Plane" = "XY",
+        on: Flat = "XY",
         *,
         note: str | None = None,
         document: str | None = None,
@@ -255,7 +337,7 @@ class Model:
     def _add_sketch(
         self,
         name: str,
-        on: "str | Plane",
+        on: Flat,
         note: str | None,
         part: str | None,
         home: ft.EcadDocument,
@@ -267,7 +349,7 @@ class Model:
             kind="sketch",
             note=note,
             part=part,
-            on=format.with_ids(home, _plane_name(on)),
+            on=_name(home, on),
             points=[],
             shapes=[],
             constraints=[],
@@ -279,39 +361,119 @@ class Model:
     def add_plane(
         self,
         name: str,
-        on: "str | Plane" = "XY",
+        on: "Flat | Straight | None" = None,
         *,
-        toward_x: Size = 0,
-        toward_y: Size = 0,
-        at: tuple[Size, Size] = (0, 0),
-        face: str | None = None,
         note: str | None = None,
         document: str | None = None,
+        **place: "Unpack[PlaneWords]",
     ) -> "Plane":
         """Add a plane that isn't in a part. See `Part.add_plane`."""
         home = self._document(document)
-        place = _lean(self, home, on, face, at, toward_x, toward_y)
-        return self._add_plane(name, place, note, None, home)
+        return self._add_plane(name, _plane(self, home, on, place), note, None, home)
+
+    def add_axis(
+        self,
+        name: str,
+        along: "Straight | None" = None,
+        *,
+        note: str | None = None,
+        document: str | None = None,
+        **place: "Unpack[AxisWords]",
+    ) -> "Axis":
+        """Add an axis that isn't in a part. See `Part.add_axis`."""
+        home = self._document(document)
+        return self._add_axis(name, _axis(home, along, place), note, None, home)
+
+    def add_point(
+        self,
+        name: str,
+        at: "Spotted | tuple[Size, Size] | tuple[Size, Size, Size] | None" = None,
+        *,
+        note: str | None = None,
+        document: str | None = None,
+        **place: "Unpack[PointWords]",
+    ) -> "Point":
+        """Add a point that isn't in a part. See `Part.add_point`."""
+        home = self._document(document)
+        return self._add_point(name, _point(self, home, at, place), note, None, home)
+
+    def add_ucs(
+        self,
+        name: str,
+        at: "Spotted" = "origin",
+        *,
+        note: str | None = None,
+        document: str | None = None,
+        **place: "Unpack[UcsWords]",
+    ) -> "Ucs":
+        """Add a coordinate system that isn't in a part. See `Part.add_ucs`."""
+        home = self._document(document)
+        return self._add_ucs(name, _ucs(self, home, at, place), note, None, home)
 
     def _add_plane(
         self,
         name: str,
-        place: ft.LeanPlace,
+        place: ft.PlanePlace,
         note: str | None,
         part: str | None,
         home: ft.EcadDocument,
     ) -> "Plane":
+        step = self._make_step(ft.PlaneStep, name, place, note, part, home)
+        return Plane(self, step, home)
+
+    def _add_axis(
+        self,
+        name: str,
+        place: ft.AxisPlace,
+        note: str | None,
+        part: str | None,
+        home: ft.EcadDocument,
+    ) -> "Axis":
+        step = self._make_step(ft.AxisStep, name, place, note, part, home)
+        return Axis(self, step, home)
+
+    def _add_point(
+        self,
+        name: str,
+        place: ft.PointPlace,
+        note: str | None,
+        part: str | None,
+        home: ft.EcadDocument,
+    ) -> "Point":
+        step = self._make_step(ft.PointStep, name, place, note, part, home)
+        return Point(self, step, home)
+
+    def _add_ucs(
+        self,
+        name: str,
+        place: ft.UcsPlace,
+        note: str | None,
+        part: str | None,
+        home: ft.EcadDocument,
+    ) -> "Ucs":
+        step = self._make_step(ft.UcsStep, name, place, note, part, home)
+        return Ucs(self, step, home)
+
+    def _make_step[T: format.Marker](
+        self,
+        model: type[T],
+        name: str,
+        place: BaseModel,
+        note: str | None,
+        part: str | None,
+        home: ft.EcadDocument,
+    ) -> T:
         step = _make(
-            ft.PlaneStep,
+            model,
             id=format.new_id(self.file, "step", name),
             name=name,
-            kind="plane",
+            kind=KINDS[model],
             note=note,
             part=part,
             place=place,
         )
         home.steps.append(step)
-        return Plane(self, step, home)
+        return step
 
     def add_revolute(
         self,
@@ -384,6 +546,9 @@ class Model:
                 sketches=deepcopy(built.sketches),
                 places=deepcopy(built.places),
                 planes=deepcopy(built.planes),
+                axes=deepcopy(built.axes),
+                points=deepcopy(built.points),
+                ucs=deepcopy(built.ucs),
             )
             self._built = (text, copies)
             self._measured = {}
@@ -425,7 +590,7 @@ class Model:
         *,
         close_up: "Measurable | tuple[Size, Size, Size] | None" = None,
         across: Size | None = None,
-        cut: "Mapping[Axis, Size] | None" = None,
+        cut: "Mapping[CutAxis, Size] | None" = None,
         parts: Iterable["Part"] | None = None,
     ) -> Path:
         """Save a PNG of every part, replacing any older picture of that name.
@@ -731,37 +896,99 @@ class Part:
     # Building it
 
     def add_sketch(
-        self, name: str, on: "str | Plane" = "XY", *, note: str | None = None
+        self, name: str, on: Flat = "XY", *, note: str | None = None
     ) -> "Sketch":
-        """Start a sketch on "XY", "XZ" or "YZ", on a plane from `add_plane`, or on a
-        face, such as `plate.top` for the `plate` that `extrude` gave back."""
+        """Start a sketch on "XY", "XZ" or "YZ", on a plane or UCS, or on a face, such
+        as `plate.top` for the `plate` that `extrude` gave back."""
         self._check_here()
         return self._model._add_sketch(name, on, note, self.id, self._home)
 
     def add_plane(
         self,
         name: str,
-        on: "str | Plane" = "XY",
+        on: "Flat | Straight | None" = None,
         *,
-        toward_x: Size = 0,
-        toward_y: Size = 0,
-        at: tuple[Size, Size] = (0, 0),
-        face: str | None = None,
         note: str | None = None,
+        **place: "Unpack[PlaneWords]",
     ) -> "Plane":
-        """Add a plane that leans, to sketch on.
+        """Add a plane to sketch on. There are five ways to say where it is.
 
-        `on` is what it is measured from: "XY", "XZ", "YZ", another plane, a flat face,
-        a line of a sketch, such as `sketch.line("l1")`, or a straight edge. An edge
-        also needs one of its two faces, in `face`.
-
-        `toward_x` and `toward_y` are how many degrees it leans each way, as seen from
-        the side. `at` is the point it leans about, which becomes its own 0, 0. All of
-        these go by the x and y of what it is measured from.
+        - `on`, with `offset`, `toward_x`, `toward_y`, `at` and `face`: that far from
+          something, and leaning that many degrees each way about the point `at`. `on`
+          is "XY", "XZ", "YZ", another plane, a UCS, a flat face, a line of a sketch,
+          such as `sketch.line("l1")`, or a straight edge with one of its two faces in
+          `face`. All of these go by the x and y of what it is measured from.
+        - `between=(a, b)`: halfway between two flat things.
+        - `through=(p, q, r)`: through three points. The first is its 0, 0, and x goes
+          toward the second.
+        - `square_to=line, through=p`: square to something straight, at a point.
+        - `touching=face, angle=30`: against a round face, that far around it.
         """
         self._check_here()
-        place = _lean(self._model, self._home, on, face, at, toward_x, toward_y)
-        return self._model._add_plane(name, place, note, self.id, self._home)
+        spot = _plane(self._model, self._home, on, place)
+        return self._model._add_plane(name, spot, note, self.id, self._home)
+
+    def add_axis(
+        self,
+        name: str,
+        along: "Straight | None" = None,
+        *,
+        note: str | None = None,
+        **place: "Unpack[AxisWords]",
+    ) -> "Axis":
+        """Add an axis: a line that goes on forever, and points one way.
+
+        - `along`: a straight edge, a line of a sketch, or the center line of a round
+          edge, a round face, or a circle or arc of a sketch.
+        - `through=(p, q)`: through two points, from the first to the second.
+        - `square_to=face, through=p`: straight out of something flat, at a point.
+        - `where=(a, b)`: where two flat things meet.
+
+        `reverse=True` makes it point the other way.
+        """
+        self._check_here()
+        spot = _axis(self._home, along, place)
+        return self._model._add_axis(name, spot, note, self.id, self._home)
+
+    def add_point(
+        self,
+        name: str,
+        at: "Spotted | tuple[Size, Size] | tuple[Size, Size, Size] | None" = None,
+        *,
+        note: str | None = None,
+        **place: "Unpack[PointWords]",
+    ) -> "Point":
+        """Add a point.
+
+        - `at`: a corner, the middle of a straight edge, or the center of a round edge
+          or a face, such as `part.edge("slab/l1 & slab/top")`. Or the "origin", a point
+          of a sketch, such as `sketch.point_name("p1")`, or three sizes: x, y and z.
+        - `on=face, at=(x, y), offset=3`: that far along a flat thing, and out of it.
+        - `where=(a, b)`: where something straight goes through something else.
+        """
+        self._check_here()
+        spot = _point(self._model, self._home, at, place)
+        return self._model._add_point(name, spot, note, self.id, self._home)
+
+    def add_ucs(
+        self,
+        name: str,
+        at: "Spotted" = "origin",
+        *,
+        note: str | None = None,
+        **place: "Unpack[UcsWords]",
+    ) -> "Ucs":
+        """Add a coordinate system: a point with its own x, y and z.
+
+        `at` is a point that is there already, as in `add_point`. `z` and `x` are what
+        those two go by: anything straight, or anything flat, which counts as the way it
+        faces. Without them, z is the document's Z, and x is as in a sketch on what z
+        goes by. `reverse=True` turns it over, `turn` is in degrees around z, and
+        `offset` moves it along its own x, y and z. Those happen in that order.
+        """
+        self._check_here()
+        spot = _ucs(self._model, self._home, at, place)
+        return self._model._add_ucs(name, spot, note, self.id, self._home)
 
     def extrude(
         self,
@@ -908,15 +1135,13 @@ class Part:
         parts = set(parts)
         found = set(steps)
         for step in reversed(home.steps):  # a step only uses earlier ones
-            solid = not isinstance(step, ft.Sketch | ft.PlaneStep)
-            if step.id in found or (solid and step.part in parts):
+            if step.id in found or (format.builds(step) and step.part in parts):
                 used = format.uses(step)
                 found |= {step.id, *used}
                 parts |= {
                     by_id[id].part or ""
                     for id in used
-                    if id in by_id
-                    and not isinstance(by_id[id], ft.Sketch | ft.PlaneStep)
+                    if id in by_id and format.builds(by_id[id])
                 }
         return found
 
@@ -1092,12 +1317,12 @@ class Note:
         return self._find()[0]
 
     @property
-    def at(self) -> "Point":
+    def at(self) -> "Place3":
         """Where it is now. Raises ValueError if its spot is gone."""
         return self._find()[1]
 
     @property
-    def view(self) -> "Point":
+    def view(self) -> "Place3":
         """The direction to look from to see its spot, for `picture`."""
         from everydaycad.spots import open_view
 
@@ -1105,7 +1330,7 @@ class Note:
         solids = [part.shape for part in self._model.rebuild().parts.values()]
         return open_view(place, thing, self.part._measured(), solids)
 
-    def _find(self) -> "tuple[Face | Edge | Corner, Point]":
+    def _find(self) -> "tuple[Face | Edge | Corner, Place3]":
         from everydaycad.spots import find_spot
 
         self._check_here()
@@ -1153,11 +1378,11 @@ def _note_text(text: str) -> str:
     return text.strip()
 
 
-type Measurable = "Part | Face | Edge | Corner | Note"
-type Point = tuple[float, float, float]
+type Measurable = "Part | Face | Edge | Corner | Note | Point"
+type Place3 = tuple[float, float, float]
 
 
-def distance(a: Measurable | Point, b: Measurable | Point) -> float:
+def distance(a: Measurable | Place3, b: Measurable | Place3) -> float:
     """The shortest way between two parts, faces, edges, corners or points, in mm. 0 if
     they touch or overlap."""
     from everydaycad import measure
@@ -1165,7 +1390,9 @@ def distance(a: Measurable | Point, b: Measurable | Point) -> float:
     return measure.distance(_shape(a), _shape(b))
 
 
-def closest_points(a: Measurable | Point, b: Measurable | Point) -> tuple[Point, Point]:
+def closest_points(
+    a: Measurable | Place3, b: Measurable | Place3
+) -> tuple[Place3, Place3]:
     """Where that shortest way starts and ends. If several are as short, one of them."""
     from everydaycad import measure
 
@@ -1180,7 +1407,7 @@ def angle(a: Measurable, b: Measurable) -> float | None:
     return measure.angle(_shape(a), _shape(b))
 
 
-def _shape(thing: Measurable | Point) -> "Exact":
+def _shape(thing: Measurable | Place3) -> "Exact":
     from build123d import Vertex
 
     exact = _exact(thing, _number)
@@ -1195,7 +1422,7 @@ def _number(value: Size) -> float:
 
 def _exact(
     thing: "Measurable | tuple[Size, Size, Size]", length: Callable[[Size], float]
-) -> "Exact | Point":
+) -> "Exact | Place3":
     """The exact shape of something, or the point. `length` reads each of its sizes."""
     from everydaycad.measure import Corner, Edge, Face
 
@@ -1204,7 +1431,7 @@ def _exact(
             return thing.solid
         case Face() | Edge() | Corner():
             return thing.exact
-        case Note():
+        case Note() | Point():
             return thing.at
         case (x, y, z):
             return length(x), length(y), length(z)
@@ -1278,11 +1505,7 @@ class Step[T: ft.Step]:
             if other is not step
             and (
                 self.id in format.uses(other)
-                or (
-                    first
-                    and other.part == step.part
-                    and not isinstance(other, ft.Sketch | ft.PlaneStep)
-                )
+                or (first and other.part == step.part and format.builds(other))
             )
         ]
         _refuse_if_used(f'Step "{self.id}"', users)
@@ -1298,41 +1521,269 @@ class Step[T: ft.Step]:
             raise ValueError(f'Step "{self.id}" isn\'t in this model any more.')
 
 
-def _plane_name(on: "str | Plane") -> str:
-    return on.plane if isinstance(on, Plane) else on
+KINDS: dict[type[format.Marker], str] = {
+    ft.PlaneStep: "plane",
+    ft.AxisStep: "axis",
+    ft.PointStep: "point",
+    ft.UcsStep: "ucs",
+}
 
 
-def _lean(
+def _name(home: ft.EcadDocument, thing: "Flat | Straight | Spotted") -> str:
+    """What the file calls something that a step can measure from."""
+    match thing:
+        case Plane():
+            return thing.plane
+        case Axis():
+            return thing.axis
+        case Point():
+            return thing.point
+        case Ucs():
+            return thing.ucs
+        case str():
+            return format.with_ids(home, thing)
+        case _:
+            pass
+    from everydaycad.measure import Corner, Edge, Face
+
+    if not isinstance(thing, Corner | Edge | Face):  # a script can pass anything
+        message = "Pass a name, or a plane, axis, point, UCS, face, edge or corner"
+        raise TypeError(f"{message}, not {type(thing).__name__}.")
+    if not thing.lasting:
+        message = f'Nothing tells "{thing.name}" apart from the others like it'
+        raise ValueError(f"{message}, so it can't be used.")
+    return thing.name
+
+
+def _ref(home: ft.EcadDocument, thing: "Spotted | tuple[object, ...]") -> ft.PointRef:
+    """The one point of something that is meant."""
+    if isinstance(thing, tuple):
+        message = f"This takes one point that is there already, not {thing}. For sizes,"
+        raise ValueError(f"{message} add a point with add_point first, and pass that.")
+    on = _name(home, thing)
+    kind = "point"
+    if isinstance(thing, str):
+        id, _, item = on.partition("/")
+        source = next((step for step in home.steps if step.id == id), None)
+        base = on.partition("[")[0]
+        if isinstance(source, ft.Sketch):
+            shape = next((it for it in source.shapes if it.id == item), None)
+            if shape is not None:
+                kind = "middle" if isinstance(shape, ft.Line) else "center"
+        elif base.count(" & ") > 1:
+            kind = "corner"
+        elif format.kind_of(home, on) == "edge":
+            message = f'"{on}" is an edge. Pass the edge itself, as in part.edge("…"), '
+            raise ValueError(
+                f"{message}to use its middle, or its center if it's round."
+            )
+        elif format.kind_of(home, on) == "face":
+            kind = "center"
+    elif not isinstance(thing, Plane | Point | Ucs):
+        from everydaycad.measure import Corner, Edge
+
+        kind = "center"
+        if isinstance(thing, Corner):
+            kind = "corner"
+        elif isinstance(thing, Edge) and thing.kind != "circle":
+            kind = "middle"
+    return _make(ft.PointRef, kind=kind, on=on)
+
+
+def _one_way(
+    given: Mapping[str, object], ways: Mapping[str, tuple[str, ...]], also: str = ""
+) -> str:
+    """Which of these ways to place something was used. Mixing two is refused. The first
+    that is there counts, with the words that go with it, and `also` goes with all."""
+    known = {word for way, more in ways.items() for word in (way, *more)}
+    if unknown := given.keys() - known - {also}:
+        raise TypeError(f"There is no {min(unknown)} here.")
+    named = [word for word, value in given.items() if value is not None]
+    way = next((way for way in ways if way in named), None)
+    if way is None:
+        raise ValueError(f"Say where it goes, with one of these: {', '.join(ways)}.")
+    if extra := [word for word in named if word not in (way, also, *ways[way])]:
+        raise ValueError(f"{extra[0]} doesn't go together with {way}.")
+    return way
+
+
+def _refs(home: ft.EcadDocument, things: object, count: int) -> list[ft.PointRef]:
+    if not isinstance(things, (tuple, list)) or len(things) != count:
+        raise ValueError(f"through takes {count} points here.")
+    return [_ref(home, it) for it in things]
+
+
+def _one(
+    home: ft.EcadDocument, thing: "Spotted | tuple[Spotted, ...] | None"
+) -> ft.PointRef:
+    if thing is None:
+        raise ValueError("square_to also needs one point, in through.")
+    return _ref(home, thing)
+
+
+def _pair(
+    home: ft.EcadDocument, word: str, things: "tuple[Flat | Straight, ...]"
+) -> list[str]:
+    if not isinstance(things, (tuple, list)) or len(things) != 2:
+        raise ValueError(f"{word} takes two things.")
+    return [_name(home, it) for it in things]
+
+
+def _spot(model: Model, at: tuple[Size, ...]) -> tuple[Size, ...] | None:
+    """Checked, and left out if it is where things are anyway."""
+    formulas = Formulas(model.file.variables)
+    sizes = [formulas.length(size) for size in at]
+    is_moved = any(sizes) or any(isinstance(size, str) for size in at)
+    return tuple(at) if is_moved else None
+
+
+def _plane(
     model: Model,
     home: ft.EcadDocument,
-    on: "str | Plane",
-    face: str | None,
-    at: tuple[Size, Size],
-    toward_x: Size,
-    toward_y: Size,
-) -> ft.LeanPlace:
+    on: "Flat | Straight | None",
+    words: PlaneWords,
+) -> ft.PlanePlace:
     """Where a plane lies, once everything about it that can be checked was."""
-    on = format.with_ids(home, _plane_name(on))
+    lean = ("toward_x", "toward_y", "at", "offset", "face")
+    if on is None and not {"square_to", "touching", "between", "through"} & set(words):
+        on = "XY"
+    way = _one_way(
+        {"on": on, **words},
+        {
+            "square_to": ("through",),
+            "touching": ("angle",),
+            "between": (),
+            "through": (),
+            "on": lean,
+        },
+    )
+    formulas = Formulas(model.file.variables)
+    match way, words:
+        case "square_to", {"square_to": line}:
+            on, point = _name(home, line), _one(home, words.get("through"))
+            return _make(ft.SquarePlace, kind="square", on=on, through=point)
+        case "touching", {"touching": round_face}:
+            on, angle = _name(home, round_face), words.get("angle", 0)
+            formulas.angle(angle)
+            return _make(ft.TouchingPlace, kind="touching", on=on, angle=angle)
+        case "between", {"between": two}:
+            names = _pair(home, way, two)
+            return _make(ft.MiddlePlace, kind="middle", between=names)
+        case "through", {"through": three}:
+            points = _refs(home, three, 3)
+            return _make(ft.ThroughPlace, kind="through", through=points)
+        case _:
+            pass
+    assert on is not None
+    on, face = _name(home, on), words.get("face")
     if format.kind_of(home, on) == "edge" and face is None:
         raise ValueError(f'"{on}" is an edge. Say which of its two faces, in face.')
-    formulas = Formulas(model.file.variables)
-    across, up = (formulas.length(size) for size in at)
+    toward_x, toward_y = words.get("toward_x", 0), words.get("toward_y", 0)
     if wrong := format.lean_problem(formulas.angle(toward_x), formulas.angle(toward_y)):
         raise ValueError(wrong)
-    is_moved = across or up or any(isinstance(size, str) for size in at)
+    offset = words.get("offset", 0)
+    formulas.length(offset)
     return _make(
         ft.LeanPlace,
         kind="lean",
         on=on,
-        face=format.with_ids(home, face) if face else None,
-        at=at if is_moved else None,
+        face=None if face is None else _name(home, face),
+        at=_spot(model, words.get("at", (0, 0))),
+        offset=offset,
         toward_x=toward_x,
         toward_y=toward_y,
     )
 
 
-class Plane(Step[ft.PlaneStep]):
-    """A plane to sketch on, that leans away from something flat."""
+def _axis(
+    home: ft.EcadDocument, along: "Straight | None", words: AxisWords
+) -> ft.AxisPlace:
+    ways = {"square_to": ("through",), "through": (), "where": (), "along": ()}
+    way = _one_way({"along": along, **words}, ways, also="reverse")
+    reverse = words.get("reverse", False)
+    match way, words:
+        case "square_to", {"square_to": flat}:
+            on, point = _name(home, flat), _one(home, words.get("through"))
+            return _make(
+                ft.SquareAxis, kind="square", on=on, through=point, reverse=reverse
+            )
+        case "through", {"through": two}:
+            points = _refs(home, two, 2)
+            return _make(
+                ft.ThroughAxis, kind="through", through=points, reverse=reverse
+            )
+        case "where", {"where": two}:
+            names = _pair(home, way, two)
+            return _make(ft.MeetingAxis, kind="meeting", between=names, reverse=reverse)
+        case _:
+            assert along is not None
+            on = _name(home, along)
+            return _make(ft.AlongAxis, kind="along", on=on, reverse=reverse)
+
+
+def _point(
+    model: Model,
+    home: ft.EcadDocument,
+    at: "Spotted | tuple[Size, Size] | tuple[Size, Size, Size] | None",
+    words: PointWords,
+) -> ft.PointPlace:
+    ways = {"on": ("at", "offset"), "where": (), "at": ()}
+    offset = words.get("offset", 0)
+    if isinstance(at, tuple) and len(at) == 3 and not words:
+        on, at, offset = "XY", (at[0], at[1]), at[2]
+    else:
+        way = _one_way({"at": at, **words}, ways)
+        if way == "where" and (two := words.get("where")):
+            on, through = _pair(home, way, two)
+            return _make(ft.MeetingPoint, kind="meeting", on=on, through=through)
+        on = words.get("on")
+    if on is None:
+        if at is None or isinstance(at, tuple):
+            message = "Say what x and y are measured on, in on, or give x, y and z."
+            raise ValueError(message)
+        return _ref(home, at)
+    if at is not None and not (isinstance(at, tuple) and len(at) == 2):
+        raise ValueError("With on, at is how far along its x and y: at=(10, 5).")
+    Formulas(model.file.variables).length(offset)
+    spot = _spot(model, at or (0, 0))
+    on = _name(home, on)
+    return _make(ft.MeasuredPoint, kind="measured", on=on, at=spot, offset=offset)
+
+
+def _ucs(
+    model: Model, home: ft.EcadDocument, at: Spotted, words: UcsWords
+) -> ft.UcsPlace:
+    if unknown := words.keys() - {"z", "x", "reverse", "turn", "offset"}:
+        raise TypeError(f"There is no {min(unknown)} here.")
+    turn, z, x = words.get("turn", 0), words.get("z"), words.get("x")
+    Formulas(model.file.variables).angle(turn)
+    return _make(
+        ft.UcsPlace,
+        at=_ref(home, at),
+        z=None if z is None else _name(home, z),
+        x=None if x is None else _name(home, x),
+        reverse=words.get("reverse", False),
+        turn=turn,
+        offset=_spot(model, words.get("offset", (0, 0, 0))),
+    )
+
+
+class _Marker[T: format.Marker](Step[T]):
+    """What planes, axes, points and coordinate systems share."""
+
+    def _found[R](self, there: Callable[["Rebuild"], dict[str, R]]) -> R:
+        built = self._model.rebuild()
+        made = there(built)
+        if self.id not in made:
+            needed = Part._steps_behind(self._home, {self.id})
+            raise BuildError(
+                [p for p in built.problems if _blocks(p, self._home.id, needed)]
+            )
+        return made[self.id]
+
+
+class Plane(_Marker[ft.PlaneStep]):
+    """A plane to sketch on, or to measure from."""
 
     @property
     def plane(self) -> str:
@@ -1342,64 +1793,170 @@ class Plane(Step[ft.PlaneStep]):
     @property
     def origin(self) -> "Spot":
         """Where its 0, 0 is."""
-        from everydaycad.measure import triple
-
-        return triple(self.exact.origin)
+        return _triple(self.exact.origin)
 
     @property
     def facing(self) -> "Spot":
         """The way it faces, and so the way a pin that stands on it points."""
-        from everydaycad.measure import triple
-
-        return triple(self.exact.z_dir)
+        return _triple(self.exact.z_dir)
 
     @property
     def exact(self) -> "ExactPlane":
         """The build123d plane, for anything this API doesn't cover. Like measuring, it
         raises BuildError if something the plane needs has a problem."""
-        built = self._model.rebuild()
-        if self.id not in built.planes:
-            needed = Part._steps_behind(self._home, {self.id})
-            raise BuildError(
-                [p for p in built.problems if _blocks(p, self._home.id, needed)]
-            )
-        return built.planes[self.id]
+        return self._found(lambda built: built.planes)
+
+    def move(
+        self, on: "Flat | Straight | None" = None, **place: Unpack[PlaneWords]
+    ) -> None:
+        """Place it afresh, in any of the ways of `Part.add_plane`. Nothing stays of how
+        it was placed before."""
+        self._check_here()
+        self.data.place = _plane(self._model, self._home, on, place)
 
     def lean(self, toward_x: Size | None = None, toward_y: Size | None = None) -> None:
         """Change how far it leans. What is left out stays the same."""
-        place = self.data.place
-        self._put(
-            place.on,
-            place.face,
-            place.at or (0, 0),
-            place.toward_x if toward_x is None else toward_x,
-            place.toward_y if toward_y is None else toward_y,
-        )
+        self._put(toward_x=toward_x, toward_y=toward_y)
 
     def put_on(
         self,
-        on: "str | Plane",
+        on: "Flat | Straight",
         *,
-        face: str | None = None,
+        face: "str | Face | None" = None,
         at: tuple[Size, Size] | None = None,
     ) -> None:
-        """Measure it from something else, keeping its leans. `at` stays the same if it
-        is left out."""
-        place = self.data.place
-        at = place.at or (0, 0) if at is None else at
-        self._put(on, face, at, place.toward_x, place.toward_y)
+        """Measure it from something else, keeping its leans and `offset`. `at` stays
+        the same if it is left out."""
+        self._put(on, face, at)
 
     def _put(
         self,
-        on: "str | Plane",
-        face: str | None,
-        at: tuple[Size, Size],
-        toward_x: Size,
-        toward_y: Size,
+        on: "Flat | Straight | None" = None,
+        face: "str | Face | None" = None,
+        at: tuple[Size, Size] | None = None,
+        toward_x: Size | None = None,
+        toward_y: Size | None = None,
     ) -> None:
-        self.data.place = _lean(
-            self._model, self._home, on, face, at, toward_x, toward_y
-        )
+        place = self.data.place
+        if not isinstance(place, ft.LeanPlace):
+            message = f'Plane "{self.id}" isn\'t measured from one flat thing, so it'
+            raise ValueError(f"{message} can't lean. Use move to place it afresh.")
+        self._check_here()
+        words: PlaneWords = {
+            "offset": place.offset,
+            "toward_x": place.toward_x if toward_x is None else toward_x,
+            "toward_y": place.toward_y if toward_y is None else toward_y,
+        }
+        if face := place.face if on is None else face:
+            words["face"] = face
+        if at := place.at if at is None else at:
+            words["at"] = at
+        on = place.on if on is None else on
+        self.data.place = _plane(self._model, self._home, on, words)
+
+
+class Axis(_Marker[ft.AxisStep]):
+    """A line that goes on forever and points one way."""
+
+    @property
+    def axis(self) -> str:
+        """Its name in the file, such as `hinge/axis`."""
+        return f"{self.id}/axis"
+
+    @property
+    def at(self) -> "Spot":
+        """One place on it, near what it goes by."""
+        return _triple(self.exact.position)
+
+    @property
+    def direction(self) -> "Spot":
+        """The way it points, 1 long."""
+        return _triple(self.exact.direction)
+
+    @property
+    def exact(self) -> "ExactAxis":
+        """The build123d axis. Raises BuildError if something it needs has a problem."""
+        return self._found(lambda built: built.axes)
+
+    def move(self, along: Straight | None = None, **place: Unpack[AxisWords]) -> None:
+        """Place it afresh, in any of the ways of `Part.add_axis`."""
+        self._check_here()
+        self.data.place = _axis(self._home, along, place)
+
+
+class Point(_Marker[ft.PointStep]):
+    """A point in space. Points inside a sketch are only ids there."""
+
+    @property
+    def point(self) -> str:
+        """Its name in the file, such as `tip/point`."""
+        return f"{self.id}/point"
+
+    @property
+    def at(self) -> "Spot":
+        """Where it is."""
+        return _triple(self.exact)
+
+    @property
+    def exact(self) -> "Vector":
+        """The same, for build123d. Raises BuildError if something it needs has a
+        problem."""
+        return self._found(lambda built: built.points)
+
+    def move(
+        self,
+        at: "Spotted | tuple[Size, Size] | tuple[Size, Size, Size] | None" = None,
+        **place: Unpack[PointWords],
+    ) -> None:
+        """Place it afresh, in any of the ways of `Part.add_point`."""
+        self._check_here()
+        self.data.place = _point(self._model, self._home, at, place)
+
+
+class Ucs(_Marker[ft.UcsStep]):
+    """A coordinate system: a point with its own x, y and z. A sketch on it goes by its
+    x and y, and faces along its z."""
+
+    @property
+    def ucs(self) -> str:
+        """Its name in the file, such as `wrist/ucs`."""
+        return f"{self.id}/ucs"
+
+    @property
+    def origin(self) -> "Spot":
+        """Where its 0, 0, 0 is."""
+        return _triple(self.exact.origin)
+
+    @property
+    def x(self) -> "Spot":
+        """The way its x goes, 1 long."""
+        return _triple(self.exact.x_dir)
+
+    @property
+    def y(self) -> "Spot":
+        return _triple(self.exact.y_dir)
+
+    @property
+    def z(self) -> "Spot":
+        return _triple(self.exact.z_dir)
+
+    @property
+    def exact(self) -> "ExactPlane":
+        """The build123d plane of its x and y. Raises BuildError if something it needs
+        has a problem."""
+        return self._found(lambda built: built.ucs)
+
+    def move(self, at: Spotted = "origin", **place: Unpack[UcsWords]) -> None:
+        """Place it afresh, as in `Part.add_ucs`. What is left out goes back to how a
+        new one has it."""
+        self._check_here()
+        self.data.place = _ucs(self._model, self._home, at, place)
+
+
+def _triple(vector: "Vector") -> "Spot":
+    from everydaycad.measure import triple
+
+    return triple(vector)
 
 
 def _extent(
@@ -1612,13 +2169,21 @@ class Sketch(Step[ft.Sketch]):
         return self.data.on
 
     def line(self, shape: str) -> str:
-        """The name of one of its lines, by its id or name, to lean a plane from."""
+        """The name of one of its lines, arcs or circles, by its id or name, to build a
+        plane, axis, point or UCS on."""
         return f"{self.id}/{self.shape(shape).id}"
 
-    def put_on(self, on: "str | Plane") -> None:
+    def point_name(self, point: str) -> str:
+        """The name of one of its points, by its id, to build a plane, axis, point or
+        UCS on."""
+        if point not in [each.id for each in self.data.points]:
+            raise NotFound(f'Sketch "{self.id}" has no point "{point}".')
+        return f"{self.id}/{point}"
+
+    def put_on(self, on: Flat) -> None:
         """Move the sketch to another plane or face, such as `plate.top`. If its face is
         lost, the problem's `choices` are the names there are to pick from."""
-        on = format.with_ids(self._home, _plane_name(on))
+        on = _name(self._home, on)
         self.data.on = _make(ft.Sketch, **{**self.data.model_dump(), "on": on}).on
 
     @property

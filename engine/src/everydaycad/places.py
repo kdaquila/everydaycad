@@ -1,16 +1,17 @@
 """Where sketches and planes lie. The rules are in the file's schema: under `on` for
-sketches, and under `LeanPlace` for planes."""
+sketches, and under `PlanePlace`, `AxisPlace`, `PointPlace` and `UcsPlace`."""
 
 from dataclasses import dataclass, field
 from math import cos, radians, sin, tan
 
 from build123d import Axis, Edge, Face, GeomType, Plane, Vector
-from nanocct.BRepAdaptor import BRepAdaptor_Curve
+from nanocct.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from nanocct.TopAbs import TopAbs_Orientation
 
 from everydaycad.outside import Fixed
 
 PLANES = {"XY": Plane.XY, "XZ": Plane.XZ, "YZ": Plane.YZ}
+AXES = {"X": Axis.X, "Y": Axis.Y, "Z": Axis.Z}
 
 LEVEL = 1e-6  # how much an edge may rise, for its size, and still lie flat
 PIECES = 64  # in a round edge of an outline
@@ -41,10 +42,7 @@ def face_plane(face: Face) -> Plane | None:
     if face.geom_type != GeomType.PLANE:
         return None
     out = face.normal_at()
-    across = Vector(0, 0, 1).cross(out)
-    if across.length < 1e-9:
-        across = Vector(1, 0, 0)
-    return Plane(out * face.center().dot(out), across, out)
+    return Plane(out * face.center().dot(out), across(out), out)
 
 
 def cylinder_axis(face: Face) -> Axis | None:
@@ -81,19 +79,21 @@ def edge_plane(edge: Edge, face: Face) -> Plane | None:
     return Plane(ends[0], ends[1] - ends[0], face.normal_at())
 
 
-def leaning(base: Plane, at: Spot, toward_x: float, toward_y: float) -> Plane:
+def leaning(
+    base: Plane, at: Spot, toward_x: float, toward_y: float, offset: float = 0
+) -> Plane:
     """A plane that leans away from another one by these angles, about this point."""
     a, b = radians(toward_x), radians(toward_y)
     if toward_x and toward_y:
         out = Vector(tan(a), tan(b), 1)
     else:  # one of these is 0, and the other can be a right angle or more
         out = Vector(sin(a), sin(b), cos(a) * cos(b))
-    across = Vector(cos(a), 0, -sin(a))
+    along = Vector(cos(a), 0, -sin(a))
 
     def turned(way: Vector) -> Vector:
         return base.x_dir * way.X + base.y_dir * way.Y + base.z_dir * way.Z
 
-    return Plane(_spot_in(base, at), turned(across), turned(out))
+    return Plane(lifted(base, at, offset), turned(along), turned(out))
 
 
 def place_on(face: Face) -> SketchPlace | None:
@@ -152,3 +152,180 @@ def seen_from(plane: Plane, edge: Edge) -> Fixed | None:
 def _tidy(value: float) -> float:
     """Without rounding error, as new points snap to these."""
     return round(value, 6) + 0.0
+
+
+# What steps make to build on: planes, axes and points. The schema says the rules in
+# words, and the page follows the same ones in `web/src/plane/maths.ts` for its preview.
+
+PARALLEL = 1e-6  # how far apart two directions may be, in radians, and count as one
+
+
+class NoPlace(ValueError):
+    """Things that don't give a plane, axis or point, with the reason in plain words."""
+
+
+def across(out: Vector) -> Vector:
+    """The x of something flat that faces this way, unless it says otherwise."""
+    along = Vector(0, 0, 1).cross(out)
+    return Vector(1, 0, 0) if along.length < 1e-9 else along.normalized()
+
+
+def _upward(way: Vector) -> Vector:
+    """Of the two ways a line can point, the one for a line without a start."""
+    way = way.normalized()
+    for size in (way.Z, way.X, way.Y):
+        if abs(size) > PARALLEL:
+            return way if size > 0 else way * -1
+    return way
+
+
+def edge_axis(edge: Edge) -> Axis | None:
+    """Along a straight edge, or through the center of a round one. None for others."""
+    if edge.geom_type == GeomType.LINE:
+        return Axis(edge @ 0.5, _upward((edge @ 1) - (edge @ 0)))
+    if edge.geom_type == GeomType.CIRCLE:
+        return Axis(edge.arc_center, _upward(edge.normal()))
+    return None
+
+
+def round_axis(face: Face) -> Axis | None:
+    """The axis of part of a cylinder, from halfway along the face."""
+    if face.geom_type != GeomType.CYLINDER:
+        return None
+    surface = BRepAdaptor_Surface(face.wrapped)
+    along = surface.Cylinder().Axis()
+    way = Vector(along.Direction())
+    middle = (surface.FirstVParameter() + surface.LastVParameter()) / 2
+    return Axis(Vector(along.Location()) + way * middle, _upward(way))
+
+
+def face_center(face: Face) -> Vector | None:
+    """The middle of a flat face, or of the axis of a round one."""
+    if face.geom_type == GeomType.PLANE:
+        return face.center()
+    axis = round_axis(face)
+    return axis.position if axis else None
+
+
+def edge_center(edge: Edge) -> Vector | None:
+    return edge.arc_center if edge.geom_type == GeomType.CIRCLE else None
+
+
+def edge_middle(edge: Edge) -> Vector | None:
+    return edge @ 0.5 if edge.geom_type == GeomType.LINE else None
+
+
+def _onto(plane: Plane, point: Vector) -> Vector:
+    return point - plane.z_dir * (point - plane.origin).dot(plane.z_dir)
+
+
+def _laid(way: Vector, out: Vector) -> Vector | None:
+    """A direction, made square to another. None if they are the same."""
+    laid = way - out * way.dot(out)
+    return laid.normalized() if laid.length > PARALLEL else None
+
+
+def meeting(a: Plane, b: Plane) -> Axis:
+    """Where two planes meet."""
+    way = a.z_dir.cross(b.z_dir)
+    if way.length < PARALLEL:
+        raise NoPlace("These two are parallel, so they never meet.")
+    # From the 0, 0 of the first, straight towards the line within that plane.
+    toward = way.normalized().cross(a.z_dir)
+    gap = (b.origin - a.origin).dot(b.z_dir) / toward.dot(b.z_dir)
+    return Axis(a.origin + toward * gap, way)
+
+
+def middle_plane(a: Plane, b: Plane) -> Plane:
+    """Halfway between two planes, or halfway in the smaller angle between them."""
+    if a.z_dir.cross(b.z_dir).length < PARALLEL:
+        gap = (b.origin - a.origin).dot(a.z_dir)
+        return Plane(a.origin + a.z_dir * (gap / 2), a.x_dir, a.z_dir)
+    # At a right angle, both ways to halve it are as good. This one goes through the
+    # solid between two faces.
+    is_same_way = a.z_dir.dot(b.z_dir) > PARALLEL
+    out = (a.z_dir + b.z_dir * (1 if is_same_way else -1)).normalized()
+    flat = Plane(meeting(a, b).position, across(out), out)
+    along = _laid(a.x_dir, out) or across(out)
+    return Plane(_onto(flat, a.origin), along, out)
+
+
+def plane_through(a: Vector, b: Vector, c: Vector) -> Plane:
+    out = (b - a).cross(c - a)
+    longest = max((b - a).length, (c - a).length, (c - b).length)
+    if longest < 1e-6 or out.length <= PARALLEL * longest**2:
+        raise NoPlace("These three points are in one line, so any plane would do.")
+    return Plane(a, b - a, out)
+
+
+def square_plane(axis: Axis, at: Vector) -> Plane:
+    return Plane(at, across(axis.direction), axis.direction)
+
+
+def touching_plane(axis: Axis, radius: float, angle: float) -> Plane:
+    """Touches a cylinder this many degrees around its axis."""
+    along, start = axis.direction, across(axis.direction)
+    turned = radians(angle)
+    out = start * cos(turned) + along.cross(start) * sin(turned)
+    return Plane(axis.position + out * radius, along.cross(out), out)
+
+
+def axis_through(a: Vector, b: Vector) -> Axis:
+    if (b - a).length < 1e-6:
+        raise NoPlace("These two points are in the same place, so they give no line.")
+    return Axis(a, b - a)
+
+
+def lifted(plane: Plane, at: Spot, offset: float) -> Vector:
+    return _spot_in(plane, at) + plane.z_dir * offset
+
+
+def crossing(axis: Axis, other: Plane | Axis) -> Vector:
+    """Where a line goes through a plane, or another line."""
+    way, start = axis.direction, axis.position
+    if isinstance(other, Plane):
+        slope = way.dot(other.z_dir)
+        if abs(slope) < PARALLEL:
+            raise NoPlace("This runs along it, so it never goes through.")
+        return start + way * ((other.origin - start).dot(other.z_dir) / slope)
+    square = way.cross(other.direction)
+    if square.length < PARALLEL:
+        raise NoPlace("These two are parallel, so they never meet.")
+    gap = other.position - start
+    size = square.dot(square)
+    here = start + way * (gap.cross(other.direction).dot(square) / size)
+    there = other.position + other.direction * (gap.cross(way).dot(square) / size)
+    apart = (there - here).length
+    if apart > 1e-5:
+        raise NoPlace(f"These two pass {apart:.4g} mm apart, so they never meet.")
+    return (here + there) * 0.5
+
+
+def coordinate_system(
+    at: Vector,
+    z: Plane | Axis | None,
+    x: Plane | Axis | None,
+    reverse: bool,
+    turn: float,
+    offset: tuple[float, float, float],
+) -> Plane:
+    """A point with its own directions, as the plane of its x and y."""
+    out = _way(z) if z else Vector(0, 0, 1)
+    along = z.x_dir if isinstance(z, Plane) else across(out)
+    if x:
+        laid = _laid(_way(x), out)
+        if laid is None:
+            raise NoPlace("x goes the same way as z here. Pick something else for one.")
+        along = laid
+    if reverse:
+        out = out * -1
+    turned = radians(turn)
+    along = along * cos(turned) + out.cross(along) * sin(turned)
+    side = out.cross(along)
+    return Plane(
+        at + along * offset[0] + side * offset[1] + out * offset[2], along, out
+    )
+
+
+def _way(thing: Plane | Axis) -> Vector:
+    return thing.z_dir if isinstance(thing, Plane) else thing.direction

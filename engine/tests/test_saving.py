@@ -31,7 +31,7 @@ from test_versions import (
 import everydaycad as ecad
 from everydaycad import disk, format, kept, saving
 from everydaycad.api import Extrude
-from everydaycad.format_types import EcadFile, Sketch
+from everydaycad.format_types import EcadFile, LeanPlace, Sketch
 from everydaycad.kept import DAY, Author, Home, Version
 from everydaycad.saving import Request, Saved
 
@@ -1100,4 +1100,5 @@ def test_a_plane_still_works_after_a_save_that_combined(tmp_path: Path):
     tilt.lean(toward_y=7)
     model.save()
     place = ecad.open(path).planes["tilt"].data.place
+    assert isinstance(place, LeanPlace)
     assert (place.toward_x, place.toward_y) == (5, 7)

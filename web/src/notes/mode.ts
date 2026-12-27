@@ -5,7 +5,7 @@ import { shownParts } from "@/model/open";
 import { hover, isSame, select, useSelection } from "@/model/selection";
 import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
-import { isPlacing } from "@/plane/state";
+import { isPlacing, whyNotBesidePlacing } from "@/plane/state";
 import { newIdOf, oldDocumentId, withNewIds } from "@/state/edits";
 import * as files from "@/state/file";
 import { hasDraft, say, showNotes, useWindow } from "@/state/window";
@@ -21,7 +21,7 @@ const { getState: get, setState: set } = useNotes;
 export function whyNotNote() {
   if (files.whyNoDocument()) return files.whyNoDocument();
   if (isNoting()) return "Finish the note first.";
-  if (isPlacing()) return "Finish the plane first.";
+  if (isPlacing()) return whyNotBesidePlacing();
   if (isExtruding()) return whyNotBesideExtrude();
   if (hasDraft()) return "Finish the new variable first.";
   if (useSketch.getState().open) return "Finish the sketch first.";

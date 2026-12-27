@@ -1,14 +1,16 @@
 import type { EcadDocument, Sketch, Step } from "@/format";
 import type { Picked } from "@/model/selection";
+import { isMarker, namesIn } from "@/state/edits";
 
 /** Whether another step was made from a sketch. */
 export const isUsed = (id: string, document: EcadDocument | undefined) =>
   document?.steps.some((step) => step.kind === "extrude" && step.sketch === id) ?? false;
 
-/** Whether a plane is measured from one of its lines. */
-export const holdsPlane = (id: string, document: EcadDocument | undefined) =>
-  document?.steps.some((step) => step.kind === "plane" && step.place.on.startsWith(`${id}/`)) ??
-  false;
+/** Whether a plane, axis, point or UCS is measured from one of its lines or points. */
+export const holdsOthers = (id: string, document: EcadDocument | undefined) =>
+  document?.steps.some(
+    (step) => isMarker(step) && namesIn(step.place).some((name) => name.startsWith(`${id}/`)),
+  ) ?? false;
 
 const listed = (steps: Step[]) => steps.map(({ name }) => name).join(" and ");
 const need = (steps: Step[]) => (steps.length > 1 ? "need" : "needs");
@@ -43,10 +45,10 @@ export function sayWhatLost(was: Sketch, document: EcadDocument | undefined): st
       if (step.areas?.some((area) => area.around.some((id) => around.has(id)))) return true;
     return names.test(JSON.stringify({ ...step, name: "", note: "" }));
   });
-  const planes = users.filter(({ kind }) => kind === "plane");
-  const others = users.filter(({ kind }) => kind !== "plane");
+  const placed = users.filter((step) => isMarker(step));
+  const others = users.filter((step) => !isMarker(step));
   return [
-    planes.length && `${listed(planes)} ${need(planes)} another line to lean from now.`,
+    placed.length && `${listed(placed)} ${need(placed)} something else to be measured from now.`,
     emptied.length &&
       `${listed(emptied)} ${emptied.length > 1 ? "have" : "has"} nothing left to push in ${was.name}.`,
     others.length &&

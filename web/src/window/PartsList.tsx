@@ -9,8 +9,9 @@ import { EmptyState } from "@/pieces/EmptyState";
 import { ListRow } from "@/pieces/ListRow";
 import type { Problem } from "@/server/messages";
 import { editSketch } from "@/sketch/mode";
-import { editPlane } from "@/plane/mode";
+import { editPlaced } from "@/plane/mode";
 import { useBuilt } from "@/sketch/built";
+import { isMarker } from "@/state/edits";
 import { useCurrentDocument } from "@/state/file";
 
 /** Steps that a selected face, edge or corner is named after. */
@@ -21,27 +22,42 @@ const madeBy = (selected: Picked[]) =>
 
 const isAt = (problem: Problem, where: string) => `${problem.where}/`.startsWith(`${where}/`);
 
-/** Whether something else has to be picked. A plane can also be on a line, which has no choices. */
+/** A field that names what a plane, axis, point or UCS is measured from. */
+const LOST = /\/place\/(?:(?:.+\/)?(?:on|face|item \d+)|through|z|x)$/;
+
+/** That field, if the problem is about this step. */
+function lostIn({ where }: Problem, id: string) {
+  const [, field] = where.split(`/steps/${id}/place/`);
+  return field !== undefined && LOST.test(where) ? [field] : [];
+}
+
+/** Whether something else has to be picked. Planes, axes and points can lose more than a face. */
 const canPickAgain = ({ where, choices }: Problem, step: Step) =>
   step.kind === "extrude"
     ? where.endsWith("/extent/face") ||
       (where.endsWith("/areas") && areasOf(step.sketch).length > 0)
-    : Boolean(choices?.length) || /\/place\/(?:on|face)$/.test(where);
+    : Boolean(choices?.length) || (isMarker(step) && LOST.test(where));
 
 const messagesAt = (problems: Problem[], where: string) => [
   ...new Set(problems.filter((problem) => isAt(problem, where)).map(({ message }) => message)),
 ];
 
 /** Opens a step to change it, if it has a panel for that. */
-function openerOf({ kind, id }: Step) {
+function openerOf(step: Step) {
+  const { kind, id } = step;
   if (kind === "sketch") return () => editSketch(id);
-  if (kind === "plane") return () => editPlane(id);
+  if (isMarker(step)) return () => editPlaced(id);
   return kind === "extrude" ? () => editExtrude(id) : undefined;
 }
 
-/** Planes and extrudes ask in their own panel, as there is more to pick from than a list of faces. */
-function pickAgain({ kind, id }: Step, where: string) {
-  if (kind === "plane") editPlane(id, true);
+/** Planes, axes, points and extrudes ask in their own panel, as there is more to pick from than a list of faces. */
+function pickAgain(step: Step, problems: Problem[], where: string) {
+  const { kind, id } = step;
+  if (isMarker(step))
+    editPlaced(
+      id,
+      problems.flatMap((problem) => lostIn(problem, id)),
+    );
   else if (kind === "extrude") editExtrude(id);
   else startPickAgain(where);
 }
@@ -63,7 +79,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
         isSelected={isIn(selected, thing)}
         isRelated={makers.has(step.id)}
         problems={messagesAt(problems, where)}
-        fix={lost && { name: "Pick again", run: () => pickAgain(step, lost.where) }}
+        fix={lost && { name: "Pick again", run: () => pickAgain(step, problems, lost.where) }}
         onClick={(event) => select(thing, event.shiftKey)}
         onDoubleClick={openerOf(step)}
       />

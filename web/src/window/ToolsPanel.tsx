@@ -4,7 +4,8 @@ import { ToolGroup } from "@/pieces/ToolButton";
 import { CommandButton } from "./CommandButton";
 
 const groups: { title: string; tools: CommandId[] }[] = [
-  { title: "Sketch", tools: ["sketch", "plane", "pen", "rectangle", "circle", "dimension"] },
+  { title: "Sketch", tools: ["sketch", "pen", "rectangle", "circle", "dimension"] },
+  { title: "To build on", tools: ["plane", "axis", "placePoint", "ucs"] },
   {
     title: "Constraints",
     tools: [

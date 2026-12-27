@@ -1,112 +1,288 @@
+import { useMemo } from "react";
+import { DoubleSide, Quaternion, Vector3 } from "three";
+
 import type { EcadDocument, Position } from "@/format";
 import { useSelection } from "@/model/selection";
 import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
 import { squareOf } from "@/sketch/originPlanes";
 import { type Plane, toSpace } from "@/sketch/plane";
-import { Planes, Square } from "@/sketch/Planes";
+import { linesOf } from "@/sketch/lines";
+import { AXIS_COLORS, Planes, Square } from "@/sketch/Planes";
 import { useSketch } from "@/sketch/state";
+import { namesIn } from "@/state/edits";
 import { useCurrentDocument } from "@/state/file";
 import { Dot } from "@/view/Parts";
+import { themeColor } from "@/view/themeColor";
 import { useView } from "@/view/view";
 import { WideLine } from "@/view/WideLine";
 
-import { lineAt, type MadePlane, useMadePlanes } from "./bases";
+import {
+  itemIn,
+  lineAt,
+  madeAxes,
+  madePoints,
+  ORIGIN_AXES,
+  outlineOf,
+  spotOf,
+  useMadePlanes,
+} from "./bases";
+import { ends } from "./looks";
+import type { Line } from "./maths";
 import { previewOf } from "./mode";
-import { type Draft, usePlane } from "./state";
+import { directionOf, pickNext, spotIn } from "./reading";
+import { type Draft, type Taken, usePlane } from "./state";
+import { placeOf } from "@/sketch/built";
 
 /** How long the lines of a preview are, as a part of the distance from the camera. */
 const REACH = 0.13;
+/** The same for the three directions of a UCS that is there already. */
+const SMALL = 0.07;
 
-const line = (plane: Plane, ...ends: Position[]) =>
-  ends.flatMap((end) => toSpace(plane, end).toArray());
+const line = (plane: Plane, ...at: Position[]) =>
+  at.flatMap((end) => toSpace(plane, end).toArray());
 
-/** The directions the leans go by, the plane as it would be, and the way it faces. */
+/** Looks for what another step made. */
+const COLORS = {
+  plain: "plane-edge",
+  aimed: "hovered",
+  faint: "plane-edge",
+  selected: "selected",
+} as const;
+type Look = keyof typeof COLORS;
+
+/** A line with a point at its end, for something that has a direction. */
+function Arrow({
+  from,
+  to,
+  color,
+  width,
+}: {
+  from: Vector3;
+  to: Vector3;
+  color: string;
+  width: number;
+}) {
+  const distance = useView((view) => view.pose.distance);
+  const size = distance * 0.012;
+  const way = to.clone().sub(from).normalize();
+  const turn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), way);
+  return (
+    <>
+      <WideLine points={[...from.toArray(), ...to.toArray()]} color={color} width={width} onTop />
+      <mesh position={to} quaternion={turn} renderOrder={2}>
+        <coneGeometry args={[size / 2, size * 1.6, 12]} />
+        <meshBasicMaterial
+          color={themeColor(color)}
+          depthTest={false}
+          transparent
+          side={DoubleSide}
+        />
+      </mesh>
+    </>
+  );
+}
+
+function AxisLine({ axis, look }: { axis: Line; look: Look }) {
+  const distance = useView((view) => view.pose.distance);
+  const [from, to] = ends(axis, distance);
+  const isStrong = look === "aimed" || look === "selected";
+  return <Arrow from={from!} to={to!} color={COLORS[look]} width={isStrong ? 4 : 2} />;
+}
+
+/** The three directions of a UCS, in the colors that x, y and z have everywhere. */
+function Directions({ plane, reach }: { plane: Plane; reach: number }) {
+  const distance = useView((view) => view.pose.distance);
+  return (
+    <>
+      {[plane.x, plane.y, plane.out].map((way, index) => (
+        <Arrow
+          key={AXIS_COLORS[index]}
+          from={plane.at}
+          to={plane.at.clone().addScaledVector(way, reach * distance)}
+          color={AXIS_COLORS[index]!}
+          width={3}
+        />
+      ))}
+      <Dot at={plane.at.toArray()} color="light" size={10} />
+    </>
+  );
+}
+
+/** What it is measured from, and the plane, axis, point or UCS as it would be. */
 function Preview({ draft }: { draft: Draft }) {
   const distance = useView((view) => view.pose.distance);
   useServer((state) => state.solids);
   useBuilt();
   const preview = previewOf(draft);
   if (!preview) return null;
-  const { base, plane } = preview;
+  const { base, plane, line: axis, spot } = preview;
+  if (draft.kind === "ucs") return plane && <Directions plane={plane} reach={REACH} />;
   const far = REACH * distance;
-  const at: Position = plane ? [Number(draft.x), Number(draft.y)] : [0, 0];
-  const middle = toSpace(base, at);
+  const at: Position = plane || spot ? [Number(draft.x), Number(draft.y)] : [0, 0];
+  const foot = base && toSpace(base, at);
+  const middle = plane?.at ?? foot;
   return (
     <>
       {plane && <Square square={squareOf({ on: "", plane }, distance)} look="aimed" />}
-      <WideLine points={line(base, at, [at[0] + far, at[1]])} color="axis-x" width={3} onTop />
-      <WideLine points={line(base, at, [at[0], at[1] + far])} color="axis-y" width={3} onTop />
-      {plane && (
+      {base && (
+        <>
+          <WideLine points={line(base, at, [at[0] + far, at[1]])} color="axis-x" width={3} onTop />
+          <WideLine points={line(base, at, [at[0], at[1] + far])} color="axis-y" width={3} onTop />
+        </>
+      )}
+      {foot && (plane || spot) && (
         <WideLine
-          points={[
-            ...middle.toArray(),
-            ...middle.clone().addScaledVector(plane.out, far).toArray(),
-          ]}
+          points={[...foot.toArray(), ...(plane?.at ?? spot!).toArray()]}
           color="light"
-          width={2}
+          width={1.5}
           onTop
         />
       )}
-      <Dot at={middle.toArray()} color="light" size={10} />
+      {plane && (
+        <Arrow
+          from={plane.at}
+          to={plane.at.clone().addScaledVector(plane.out, far)}
+          color="light"
+          width={2}
+        />
+      )}
+      {axis && <AxisLine axis={axis} look="selected" />}
+      {spot && <Dot at={spot.toArray()} color="selected" />}
+      {middle && !spot && <Dot at={middle.toArray()} color="light" size={10} />}
     </>
   );
 }
 
-/** The sketch line that the mouse is over, or that was picked. */
-function Line({ on, color }: { on: string; color: string }) {
+/** What was picked, or what the mouse is over. Faces and edges are lit up by `hover` for that. */
+function Mark({ pick, isPicked = false }: { pick: Taken; isPicked?: boolean }) {
+  const color = isPicked ? "selected" : "hovered";
   useBuilt();
+  useServer((state) => state.solids);
   useCurrentDocument();
-  const found = lineAt(on);
-  if (!found) return null;
+  const distance = useView((view) => view.pose.distance);
+  const { on } = pick;
+  const axis = ORIGIN_AXES[on] ?? madeAxes().find((each) => each.on === on)?.line;
+  const { sketch, shape } = itemIn(on) ?? {};
+  const place = sketch && placeOf(sketch);
+  const drawn = shape && place && linesOf(sketch).find(({ id }) => id === shape.id);
+  const spot = spotIn(pick);
+  // Corners of parts are lit up along with edges and faces, while the mouse is on them.
+  const isDot = pick.as === "spot" || (shape && shape.kind !== "line" && spot);
+  const dot = isDot && spot ? spotOf(spot) : undefined;
+  const straight = lineAt(on);
   return (
-    <WideLine points={line(found.plane, found.start, found.end)} color={color} width={5} onTop />
+    <>
+      {axis && (
+        <WideLine
+          points={ends(axis, distance).flatMap((end) => end.toArray())}
+          color={color}
+          width={4}
+          onTop
+        />
+      )}
+      {straight ? (
+        <WideLine
+          points={line(straight.plane, straight.start, straight.end)}
+          color={color}
+          width={5}
+          onTop
+        />
+      ) : (
+        drawn && (
+          <WideLine points={line(place.plane, ...drawn.points)} color={color} width={5} onTop />
+        )
+      )}
+      {isPicked &&
+        outlineOf(on).map((points) => (
+          <WideLine key={points.slice(0, 6).join()} points={points} color={color} width={3} onTop />
+        ))}
+      {dot && <Dot at={dot.toArray()} color={color} />}
+    </>
   );
 }
 
-/** Whether a sketch or another plane is on it already. */
-const isUsed = ({ on }: MadePlane, document: EcadDocument | undefined) =>
-  document?.steps.some(
-    (step) =>
-      (step.kind === "sketch" && step.on === on) || (step.kind === "plane" && step.place.on === on),
-  );
+/** Whether another step is on it, or measured from it, already. */
+const isUsed = (id: string, on: string, document: EcadDocument | undefined) =>
+  document?.steps.some((step) => step.id !== id && namesIn(step).includes(on));
 
-/** Planes that nothing is on yet, and those that are selected. */
+/** Planes, axes, points and coordinate systems that nothing uses yet, and those that are selected. */
 function Made() {
   const document = useCurrentDocument();
-  const made = useMadePlanes();
+  const solids = useServer((state) => state.solids);
+  const planes = useMadePlanes();
+  const [axes, points] = useMemo(
+    () => [madeAxes(document, solids), madePoints(document, solids)],
+    [document, solids],
+  );
   const draft = usePlane((state) => state.draft);
   const aimed = usePlane((state) => state.aimed);
   const isSketching = useSketch((state) => state.isPicking || state.open !== undefined);
   const selected = useSelection((state) => state.selected);
   const distance = useView((view) => view.pose.distance);
   if (isSketching) return null;
-  return made.map((plane) => {
-    const isSelected = selected.some(({ kind, name }) => kind === "step" && name === plane.id);
-    if (plane.id === draft?.id) return null;
-    if (!draft && !isSelected && isUsed(plane, document)) return null;
-    const look = draft
-      ? aimed === plane.on
-        ? "aimed"
-        : "plain"
-      : isSelected
-        ? "selected"
-        : "faint";
-    return <Square key={plane.id} square={squareOf(plane, distance)} look={look} />;
-  });
+  /** How it is drawn, or nothing if it isn't. */
+  const lookOf = ({ id, on }: { id: string; on: string }): Look | undefined => {
+    if (id === draft?.id) return undefined;
+    if (draft) return aimed?.on === on ? "aimed" : "plain";
+    if (selected.some(({ kind, name }) => kind === "step" && name === id)) return "selected";
+    return isUsed(id, on, document) ? undefined : "faint";
+  };
+  return (
+    <>
+      {planes.map((plane) => {
+        const look = lookOf(plane);
+        if (!look) return null;
+        return (
+          <group key={plane.id}>
+            <Square square={squareOf(plane, distance)} look={look} />
+            {plane.on.endsWith("/ucs") && <Directions plane={plane.plane} reach={SMALL} />}
+          </group>
+        );
+      })}
+      {axes.map((axis) => {
+        const look = lookOf(axis);
+        return look && <AxisLine key={axis.id} axis={axis.line} look={look} />;
+      })}
+      {points.map((point) => {
+        const look = lookOf(point);
+        return look && <Dot key={point.id} at={point.at.toArray()} color={COLORS[look]} />;
+      })}
+    </>
+  );
 }
 
-/** Everything about planes in the 3D view. */
+/** While a UCS has no place yet, the ready-made one of whatever the mouse is over. */
+function ReadyMade({ draft, aimed }: { draft: Draft; aimed: Taken }) {
+  const { picks } = pickNext(draft, aimed, () => false);
+  const plane = previewOf({ ...draft, picks })?.plane;
+  return plane && <Directions plane={plane} reach={SMALL} />;
+}
+
+/** Everything about planes, axes, points and coordinate systems in the 3D view. */
 export function PlaneView() {
   const draft = usePlane((state) => state.draft);
   const aimed = usePlane((state) => state.aimed);
+  const isEmpty = !draft?.picks.some(Boolean);
   return (
     <>
       <Made />
-      {draft && !draft.base && <Planes aimed={aimed} made={[]} />}
-      {draft && aimed && <Line on={aimed} color="hovered" />}
-      {draft?.base && <Line on={draft.base.on} color="selected" />}
-      {draft?.base && <Preview draft={draft} />}
+      {draft && isEmpty && <Planes aimed={aimed?.on} made={[]} />}
+      {draft && aimed && <Mark pick={aimed} />}
+      {draft?.picks.map(
+        (pick, index) =>
+          pick && (
+            <Mark
+              key={`${index} ${pick.on} ${pick.at}`}
+              pick={{ ...pick, ...(draft.kind === "ucs" && index > 0 && directionOf(pick)) }}
+              isPicked
+            />
+          ),
+      )}
+      {draft && !isEmpty && <Preview draft={draft} />}
+      {draft?.kind === "ucs" && draft.slot === 0 && aimed && (
+        <ReadyMade draft={draft} aimed={aimed} />
+      )}
     </>
   );
 }

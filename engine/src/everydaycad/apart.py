@@ -325,7 +325,7 @@ def _different(
             is_same = mine[path] == others[path] and _steps(ours, id) == _steps(
                 theirs, id
             )
-        elif isinstance(mine[path], ft.Sketch | ft.PlaneStep | ft.Note):
+        elif isinstance(mine[path], (ft.Sketch, *format.MARKERS, ft.Note)):
             is_same = mine[path] == others[path]
         else:
             is_same = _job(mine[path]) == _job(others[path])

@@ -231,6 +231,15 @@
           "$ref": "#/$defs/PlaneStep"
         },
         {
+          "$ref": "#/$defs/AxisStep"
+        },
+        {
+          "$ref": "#/$defs/PointStep"
+        },
+        {
+          "$ref": "#/$defs/UcsStep"
+        },
+        {
           "$ref": "#/$defs/Extrude"
         },
         {
@@ -268,7 +277,7 @@
           "$ref": "#/$defs/Id"
         },
         "on": {
-          "description": "The plane the sketch lies in. XY faces +Z, with x along +X and y along +Y. XZ faces -Y, with x along +X and y along +Z. YZ faces +X, with x along +Y and y along +Z. Their 0, 0 is the document's origin. On a flat face, the sketch faces out of the solid. Its x direction is world Z crossed with the facing direction, or +X when the face points straight up or down. Its y direction is the facing direction crossed with x. Its 0, 0 is the document's origin moved straight onto the plane of the face. A plane that a step made is that step's id and /plane, such as pin-plane/plane. LeanPlace says which way that one faces.",
+          "description": "The plane the sketch lies in. XY faces +Z, with x along +X and y along +Y. XZ faces -Y, with x along +X and y along +Z. YZ faces +X, with x along +Y and y along +Z. Their 0, 0 is the document's origin. On a flat face, the sketch faces out of the solid. Its x direction is world Z crossed with the facing direction, or +X when the face points straight up or down. Its y direction is the facing direction crossed with x. Its 0, 0 is the document's origin moved straight onto the plane of the face. A plane that a step made is that step's id and /plane, such as pin-plane/plane. PlanePlace says which way that one faces. A coordinate system is its id and /ucs, such as mount/ucs. A sketch on that has its 0, 0, x and y.",
           "anyOf": [
             {
               "type": "string",
@@ -333,8 +342,471 @@
         }
       }
     },
+    "AxisStep": {
+      "type": "object",
+      "description": "A straight line with a direction, to turn, repeat or measure around. Its name is its id and /axis, such as hinge/axis.",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "place"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "axis"
+        },
+        "note": {
+          "type": "string"
+        },
+        "part": {
+          "$ref": "#/$defs/Id"
+        },
+        "place": {
+          "$ref": "#/$defs/AxisPlace"
+        }
+      }
+    },
+    "PointStep": {
+      "type": "object",
+      "description": "A point in space. Its name is its id and /point, such as tip/point.",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "place"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "point"
+        },
+        "note": {
+          "type": "string"
+        },
+        "part": {
+          "$ref": "#/$defs/Id"
+        },
+        "place": {
+          "$ref": "#/$defs/PointPlace"
+        }
+      }
+    },
+    "UcsStep": {
+      "type": "object",
+      "description": "A coordinate system of your own (a UCS): a point with its own x, y and z. Its name is its id and /ucs, such as mount/ucs. Sketches can go on it, and everything that takes a plane, a point or a straight line takes it too, as its x and y, its 0, 0 or its z.",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "place"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "ucs"
+        },
+        "note": {
+          "type": "string"
+        },
+        "part": {
+          "$ref": "#/$defs/Id"
+        },
+        "place": {
+          "$ref": "#/$defs/UcsPlace"
+        }
+      }
+    },
     "PlanePlace": {
-      "$ref": "#/$defs/LeanPlace"
+      "description": "Where a plane lies.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/LeanPlace"
+        },
+        {
+          "$ref": "#/$defs/MiddlePlace"
+        },
+        {
+          "$ref": "#/$defs/ThroughPlace"
+        },
+        {
+          "$ref": "#/$defs/SquarePlace"
+        },
+        {
+          "$ref": "#/$defs/TouchingPlace"
+        }
+      ],
+      "discriminator": {
+        "propertyName": "kind"
+      }
+    },
+    "AxisPlace": {
+      "description": "Where an axis is.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/AlongAxis"
+        },
+        {
+          "$ref": "#/$defs/ThroughAxis"
+        },
+        {
+          "$ref": "#/$defs/SquareAxis"
+        },
+        {
+          "$ref": "#/$defs/MeetingAxis"
+        }
+      ],
+      "discriminator": {
+        "propertyName": "kind"
+      }
+    },
+    "PointPlace": {
+      "description": "Where a point is.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/PointRef"
+        },
+        {
+          "$ref": "#/$defs/MeasuredPoint"
+        },
+        {
+          "$ref": "#/$defs/MeetingPoint"
+        }
+      ],
+      "discriminator": {
+        "propertyName": "kind"
+      }
+    },
+    "FlatName": {
+      "description": "XY, XZ, YZ, a flat face, a plane or a coordinate system. Each has the 0, 0, x and y that a sketch on it has, and faces the same way.",
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": ["XY", "XZ", "YZ"]
+        },
+        {
+          "$ref": "#/$defs/GeometryName"
+        }
+      ]
+    },
+    "StraightName": {
+      "description": "Something with a direction. X, Y and Z are the document's own axes. A line of a sketch, such as row/l1, points from its start to its end. A circle or arc of a sketch stands for the line through its center, the way its sketch faces. An axis has its own direction, and a coordinate system goes by its z. An edge or a round face has no start, so it points up, or if it is level toward +X, or else toward +Y. If either is round, it stands for the line through its center.",
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": ["X", "Y", "Z"]
+        },
+        {
+          "$ref": "#/$defs/GeometryName"
+        }
+      ]
+    },
+    "DirectionName": {
+      "description": "Anything flat, which stands for the way it faces, or anything straight.",
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": ["XY", "XZ", "YZ", "X", "Y", "Z"]
+        },
+        {
+          "$ref": "#/$defs/GeometryName"
+        }
+      ]
+    },
+    "PointRef": {
+      "type": "object",
+      "description": "A point that is there already.",
+      "additionalProperties": false,
+      "required": ["kind", "on"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["point", "corner", "middle", "center"],
+          "description": "point is the document's origin, a point of a sketch such as row/p1, a point that a step made such as tip/point, or the 0, 0 of a plane or coordinate system. corner is a corner of a part, named by the faces that meet there. middle is halfway along a straight edge or a line of a sketch. center is that of a round edge, a circle or arc of a sketch, or a flat face, and for a round face it is halfway along its axis."
+        },
+        "on": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "origin"
+            },
+            {
+              "$ref": "#/$defs/GeometryName"
+            }
+          ]
+        }
+      }
+    },
+    "MiddlePlace": {
+      "type": "object",
+      "description": "Halfway between two flat things. It faces the way the first one does. If they aren't parallel, it goes through the line where they meet, halfway in the smaller angle between them. At a right angle, that is through the solid corner between two faces. Its 0, 0 is that of the first one, moved straight onto it, and its x is the first one's x, laid onto it.",
+      "additionalProperties": false,
+      "required": ["kind", "between"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "middle"
+        },
+        "between": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FlatName"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "The two."
+        }
+      }
+    },
+    "ThroughPlace": {
+      "type": "object",
+      "description": "Through three points. Its 0, 0 is the first, its x points to the second, and it faces you when the three go round counter-clockwise.",
+      "additionalProperties": false,
+      "required": ["kind", "through"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "through"
+        },
+        "through": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PointRef"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "The three."
+        }
+      }
+    },
+    "SquarePlace": {
+      "type": "object",
+      "description": "Square to something straight, at a point. It faces the way that points. Its 0, 0 is the point, and its x and y go as on a flat face that faces the same way.",
+      "additionalProperties": false,
+      "required": ["kind", "on", "through"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "square"
+        },
+        "on": {
+          "$ref": "#/$defs/StraightName"
+        },
+        "through": {
+          "$ref": "#/$defs/PointRef"
+        }
+      }
+    },
+    "TouchingPlace": {
+      "type": "object",
+      "description": "Touches a round face along a line, and faces away from its axis. Its 0, 0 is on that line, halfway along the face. Its y goes along the axis, the way StraightName says.",
+      "additionalProperties": false,
+      "required": ["kind", "on"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "touching"
+        },
+        "on": {
+          "$ref": "#/$defs/GeometryName",
+          "description": "The round face. It has to be part of a cylinder."
+        },
+        "angle": {
+          "$ref": "#/$defs/Size",
+          "default": 0.0,
+          "description": "Where around the axis it touches, in degrees, by the right-hand rule. 0 is the side toward world Z crossed with the axis, or toward +X when the axis points straight up."
+        }
+      }
+    },
+    "AlongAxis": {
+      "type": "object",
+      "description": "Along something straight, or through the middle of something round.",
+      "additionalProperties": false,
+      "required": ["kind", "on"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "along"
+        },
+        "on": {
+          "$ref": "#/$defs/StraightName"
+        },
+        "reverse": {
+          "type": "boolean",
+          "default": false,
+          "description": "True to point the opposite way."
+        }
+      }
+    },
+    "ThroughAxis": {
+      "type": "object",
+      "description": "From one point to another.",
+      "additionalProperties": false,
+      "required": ["kind", "through"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "through"
+        },
+        "through": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PointRef"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "It points from the first to the second."
+        },
+        "reverse": {
+          "type": "boolean",
+          "default": false,
+          "description": "True to point the opposite way."
+        }
+      }
+    },
+    "SquareAxis": {
+      "type": "object",
+      "description": "Straight out of something flat, at a point.",
+      "additionalProperties": false,
+      "required": ["kind", "on", "through"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "square"
+        },
+        "on": {
+          "$ref": "#/$defs/FlatName"
+        },
+        "through": {
+          "$ref": "#/$defs/PointRef"
+        },
+        "reverse": {
+          "type": "boolean",
+          "default": false,
+          "description": "True to point the opposite way."
+        }
+      }
+    },
+    "MeetingAxis": {
+      "type": "object",
+      "description": "Where two flat things meet. It points along the way the first faces crossed with the way the second does.",
+      "additionalProperties": false,
+      "required": ["kind", "between"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "meeting"
+        },
+        "between": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FlatName"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "The two."
+        },
+        "reverse": {
+          "type": "boolean",
+          "default": false,
+          "description": "True to point the opposite way."
+        }
+      }
+    },
+    "MeasuredPoint": {
+      "type": "object",
+      "description": "At a distance from the 0, 0 of something flat.",
+      "additionalProperties": false,
+      "required": ["kind", "on"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "measured"
+        },
+        "on": {
+          "$ref": "#/$defs/FlatName"
+        },
+        "at": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Size"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "How far along its x and y. Left out, it is 0, 0."
+        },
+        "offset": {
+          "$ref": "#/$defs/Size",
+          "default": 0.0,
+          "description": "How far out, the way it faces."
+        }
+      }
+    },
+    "MeetingPoint": {
+      "type": "object",
+      "description": "Where something straight goes through something else.",
+      "additionalProperties": false,
+      "required": ["kind", "on", "through"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "meeting"
+        },
+        "on": {
+          "$ref": "#/$defs/StraightName"
+        },
+        "through": {
+          "$ref": "#/$defs/DirectionName",
+          "description": "Something flat, or something else that is straight. Two straight things have to really meet. Both go on past their ends."
+        }
+      }
+    },
+    "UcsPlace": {
+      "type": "object",
+      "description": "A point, and which way x, y and z go from there. y follows from the other two. First z and x are found, then reverse, turn and offset change them, in that order.",
+      "additionalProperties": false,
+      "required": ["at"],
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/PointRef"
+        },
+        "z": {
+          "$ref": "#/$defs/DirectionName",
+          "description": "What z goes by. Left out, it is the document's Z."
+        },
+        "x": {
+          "$ref": "#/$defs/DirectionName",
+          "description": "What x goes by, laid square to z. Left out, it is the x that a sketch has on what z goes by. If that is straight, x goes as on a flat face that faces the same way."
+        },
+        "reverse": {
+          "type": "boolean",
+          "default": false,
+          "description": "True to turn it over: x stays, and y and z point the opposite way."
+        },
+        "turn": {
+          "$ref": "#/$defs/Size",
+          "default": 0.0,
+          "description": "How far x and y are turned around z, in degrees, by the right-hand rule."
+        },
+        "offset": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Size"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "How far it is moved from the point, along its own x, y and z. Left out, it stays there."
+        }
+      }
     },
     "LeanPlace": {
       "type": "object",
@@ -347,7 +819,7 @@
           "const": "lean"
         },
         "on": {
-          "description": "What it is measured from. XY, XZ, YZ, a flat face or another plane have the 0, 0 and directions that a sketch on them has. A straight line in a sketch, such as row/l1, has its 0, 0 at the start of the line, x along it, and y to its left in the sketch. A straight edge goes with one of its two faces, in face. Its x goes along the edge with that face on the left, its 0, 0 is where the edge starts that way, and y goes into the face.",
+          "description": "What it is measured from. XY, XZ, YZ, a flat face, another plane or a coordinate system have the 0, 0 and directions that a sketch on them has. A straight line in a sketch, such as row/l1, has its 0, 0 at the start of the line, x along it, and y to its left in the sketch. A straight edge goes with one of its two faces, in face. Its x goes along the edge with that face on the left, its 0, 0 is where the edge starts that way, and y goes into the face.",
           "anyOf": [
             {
               "type": "string",
@@ -370,6 +842,11 @@
           "minItems": 2,
           "maxItems": 2,
           "description": "Where the plane's own 0, 0 is, in the x and y of what it is measured from. It leans about this point. Left out, it is 0, 0."
+        },
+        "offset": {
+          "$ref": "#/$defs/Size",
+          "default": 0.0,
+          "description": "How far out that point is, the way it faces that this is measured from. Negative goes the other way."
         },
         "toward_x": {
           "$ref": "#/$defs/Size",

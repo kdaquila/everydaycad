@@ -6,7 +6,7 @@ import { isSame } from "@/isSame";
 import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model/selection";
 import { madePlanes } from "@/plane/bases";
 import { isNoting } from "@/notes/state";
-import { isPlacing } from "@/plane/state";
+import { whyNotBesidePlacing } from "@/plane/state";
 import type { Solid } from "@/server/shapes";
 import { type OpenClash, type ServerState, useServer } from "@/server/store";
 import type { EcadFile, Position, Sketch, Variable } from "@/format";
@@ -28,7 +28,7 @@ import { type Place, placeOf, solvedIn, useBuilt } from "./built";
 import { linesOf } from "./lines";
 import { ORIGIN_PLANES, type Plane, planeOf, toSketch, toSpace } from "./plane";
 import { isSameSketch } from "./sameSketch";
-import { holdsPlane, isUsed, sayWhatLost } from "./shown";
+import { holdsOthers, isUsed, sayWhatLost } from "./shown";
 import { type Open, openSketch, type Start, useSketch } from "./state";
 import { toolCalled } from "./tools";
 
@@ -80,7 +80,7 @@ export function startOn(thing: Picked): Start | string {
 export const whyNotStart = () =>
   files.whyNoDocument() ??
   (get().open ? "Finish the sketch first." : undefined) ??
-  (isPlacing() ? "Finish the plane first." : undefined) ??
+  whyNotBesidePlacing() ??
   (isNoting() ? "Finish the note first." : undefined) ??
   whyNotBesideExtrude();
 
@@ -349,7 +349,7 @@ export function cancelSketch() {
     });
   } else if (others.length) {
     say(`Kept ${sketch.name}, because ${who} changed it too.`);
-  } else if ([isUsed, holdsPlane].some((check) => check(sketch.id, files.currentDocument()))) {
+  } else if ([isUsed, holdsOthers].some((check) => check(sketch.id, files.currentDocument()))) {
     say(`Kept ${sketch.name}, because another step uses it.`);
   } else {
     files.removeStep(sketch.id);

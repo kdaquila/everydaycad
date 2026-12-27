@@ -75,7 +75,7 @@ export function Origin() {
   const isSketching = useSketch((state) => state.isPicking || state.open !== undefined);
   const draft = usePlane((state) => state.draft);
   const isExtruding = useExtrude((state) => state.draft !== undefined);
-  if (isSketching || (draft && !draft.base)) return null;
+  if (isSketching || (draft && !draft.picks.some(Boolean))) return null;
   return (
     <>
       {isEmpty &&

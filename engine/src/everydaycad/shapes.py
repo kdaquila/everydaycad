@@ -274,6 +274,18 @@ def find_edge(
     return every[index].shape, faces[index]
 
 
+def find_corner(name: str, solids: Iterable[NamedSolid]) -> Vertex:
+    """The one corner with this name in any of these parts. Never a guess."""
+    meeting = _split(name)[0].split(AND)
+    every: list[Found[Vertex]] = []
+    for solid in solids:
+        if {each for names in solid.names.values() for each in names}.issuperset(
+            meeting
+        ):
+            every += find_shapes(solid).corners
+    return every[find("corner", name, every)].shape
+
+
 def _names(solids: Iterable[NamedSolid]) -> Iterator[str]:
     for solid in solids:
         for names in solid.names.values():

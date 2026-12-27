@@ -24,8 +24,12 @@ from pydantic_core import ErrorDetails
 
 from everydaycad.disk import patiently
 from everydaycad.format_types import (
+    AlongAxis,
+    Arc,
+    AxisStep,
     BasedOn,
     Chamfer,
+    Circle,
     Constraint,
     Dimension,
     EcadDocument,
@@ -33,17 +37,31 @@ from everydaycad.format_types import (
     Extrude,
     Fillet,
     Joint,
+    LeanPlace,
     LevelConstraint,
     Line,
+    MeasuredPoint,
+    MeetingAxis,
+    MeetingPoint,
+    MiddlePlace,
     Note,
     NoteSpot,
     PairConstraint,
     Part,
     PlaneStep,
+    PointRef,
+    PointStep,
     PolygonConstraint,
     Sketch,
+    SquareAxis,
+    SquarePlace,
     Step,
     SymmetryConstraint,
+    ThroughAxis,
+    ThroughPlace,
+    TouchingPlace,
+    UcsPlace,
+    UcsStep,
 )
 
 type Json = dict[str, Any]
@@ -55,9 +73,9 @@ UPGRADES: list[Callable[[Json], Json]] = []
 
 @dataclass(frozen=True)
 class Choice:
-    """A face or edge that a step can use."""
+    """A face, edge or corner that a step can use."""
 
-    kind: Literal["face", "edge"]
+    kind: Literal["face", "edge", "corner"]
     part: str
     name: str
 
@@ -69,8 +87,8 @@ class Problem:
     where: str
     message: str
     choices: tuple[Choice, ...] = ()
-    """When the name of a face or edge is lost, what there is to pick from at that step.
-    `where` is then the field to put the new name in."""
+    """When the name of a face, edge or corner is lost, what there is to pick from at
+    that step. `where` is then the field to put the new name in."""
 
     def __str__(self) -> str:
         return f"{self.where}: {self.message}" if self.where else self.message
@@ -291,8 +309,20 @@ def _plain(detail: ErrorDetails) -> str:
 # that uses the same names is covered.
 
 LEANS = {"toward_x", "toward_y"}
-SIZES = {"value", "distance", "back", "radius", "min", "max", "at", *LEANS}
-GEOMETRY = {"on", "face", "edges", "items", "about", "measured_from"}
+ANGLES = {*LEANS, "angle", "turn"}
+SIZES = {"value", "distance", "back", "radius", "min", "max", "at", "offset", *ANGLES}
+GEOMETRY = {
+    "on",
+    "face",
+    "edges",
+    "items",
+    "about",
+    "measured_from",
+    "between",
+    "through",
+    "x",
+    "z",
+}
 
 UNITS = {"mm", "cm", "m", "in", "deg"}
 FUNCTIONS = {"sqrt", "abs", "round", "floor", "ceil", "min", "max", "sin", "cos", "tan"}
@@ -409,9 +439,22 @@ def outside_fields(sketch: Sketch, path: str) -> set[str]:
 ORIGIN_PLANES = {"XY", "XZ", "YZ"}
 
 
+AXES = {"X", "Y", "Z"}
+
+type Marker = PlaneStep | AxisStep | PointStep | UcsStep
+MARKERS = (PlaneStep, AxisStep, PointStep, UcsStep)
+"""Steps that make something to build on or measure from, and nothing solid. Each is
+named after its kind, such as `pin-plane/plane` and `hinge/axis`."""
+
+
 def is_plane(on: str) -> bool:
     """Whether a sketch on this is on a plane, and not on a face."""
-    return on in ORIGIN_PLANES or on.endswith("/plane")
+    return on in ORIGIN_PLANES or on.endswith(("/plane", "/ucs"))
+
+
+def builds(step: Step) -> bool:
+    """Whether a step changes a solid."""
+    return not isinstance(step, (Sketch, *MARKERS))
 
 
 def kind_of(document: EcadDocument, name: str) -> Literal["face", "edge"] | None:
@@ -442,46 +485,173 @@ def lean_problem(toward_x: float, toward_y: float) -> str | None:
     return "This has to be from -180 to 180 degrees." if furthest > 180 else None
 
 
-def _check_on(document: EcadDocument, on: str, where: str) -> Iterator[Problem]:
-    """Planes are the steps that hold sketches, and only those have a /plane."""
-    id, _, item = on.partition("/")
-    step = next((step for step in document.steps if step.id == id), None)
-    if isinstance(step, PlaneStep) and item != "plane":
-        yield Problem(where, f'"{id}" is a plane, so write "{id}/plane".')
-    elif step and item == "plane" and not isinstance(step, PlaneStep):
-        yield Problem(where, f'"{id}" isn\'t a plane. Pick another.')
+CALLED = {"plane": "plane", "axis": "axis", "point": "point", "ucs": "UCS"}
 
 
-def _check_plane(
-    document: EcadDocument, step: PlaneStep, path: str
-) -> Iterator[Problem]:
-    here = f"{path}/place"
-    place = step.place
-    yield from _check_on(document, place.on, f"{here}/on")
-    id, _, item = place.on.partition("/")
-    source = next((step for step in document.steps if step.id == id), None)
-    if isinstance(source, Sketch):
-        lines = [shape.id for shape in source.shapes if isinstance(shape, Line)]
-        if item not in lines:
-            message = f'Sketch "{id}" has no straight line "{item}". There is: '
-            yield Problem(f"{here}/on", f"{message}{', '.join(lines) or 'none'}.")
-    kind = "face" if is_plane(place.on) or isinstance(source, Sketch) else None
-    kind = kind or kind_of(document, place.on)
-    if kind == "edge" and place.face is None:
-        message = "An edge lies between two faces. Say which one to measure from."
-        yield Problem(f"{here}/face", message)
-    elif kind == "face" and place.face is not None:
-        yield Problem(f"{here}/face", "Only an edge needs this. Leave it out.")
-    # What a formula gives is only known later.
-    x, y = (0 if isinstance(it, str) else it for it in (place.toward_x, place.toward_y))
-    if wrong := lean_problem(x, y):
-        yield Problem(here, wrong)
+class _Checker:
+    """Checks the names that say where a sketch, plane, axis, point or UCS is."""
+
+    def __init__(self, document: EcadDocument) -> None:
+        self._document = document
+        self._steps = {step.id: step for step in document.steps}
+
+    def _maker(self, on: str) -> tuple[Step | None, str]:
+        id, _, item = on.partition("/")
+        return self._steps.get(id), item
+
+    def _wrong_kind(self, on: str, where: str, *fine: str) -> Iterator[Problem]:
+        """Only a plane has a /plane, and so on. `fine` is what would do here."""
+        step, item = self._maker(on)
+        if isinstance(step, MARKERS) and item != step.kind:
+            message = f"is {_a(CALLED[step.kind])}, so write"
+            yield Problem(where, f'"{step.id}" {message} "{step.id}/{step.kind}".')
+        elif isinstance(step, MARKERS) and step.kind not in fine:
+            message = f"{_a(CALLED[step.kind]).capitalize()} doesn't fit here."
+            yield Problem(where, f"{message} Pick another.")
+        elif item in CALLED and step and not isinstance(step, MARKERS):
+            yield Problem(
+                where, f'"{step.id}" isn\'t {_a(CALLED[item])}. Pick another.'
+            )
+
+    def sketch_on(self, on: str, where: str) -> Iterator[Problem]:
+        yield from self._wrong_kind(on, where, "plane", "ucs")
+
+    def flat(self, on: str, where: str) -> Iterator[Problem]:
+        yield from self._wrong_kind(on, where, "plane", "ucs")
+        if isinstance(self._maker(on)[0], Sketch) or self._is_edge(on):
+            yield Problem(where, f'"{on}" isn\'t flat. Pick a plane or a flat face.')
+
+    def straight(self, on: str, where: str) -> Iterator[Problem]:
+        yield from self._wrong_kind(on, where, "axis", "ucs")
+        yield from self._drawn(on, where, Line, Arc, Circle)
+
+    def direction(self, on: str, where: str) -> Iterator[Problem]:
+        yield from self._wrong_kind(on, where, "plane", "axis", "ucs")
+        yield from self._drawn(on, where, Line, Arc, Circle)
+
+    def point(self, ref: PointRef, where: str) -> Iterator[Problem]:
+        on, where = ref.on, f"{where}/on"
+        step, item = self._maker(on)
+        if on == "origin":
+            if ref.kind != "point":
+                yield Problem(where, "The origin is a point, so its kind is point.")
+            return
+        if ref.kind == "point":
+            yield from self._wrong_kind(on, where, "plane", "point", "ucs")
+            if isinstance(step, Sketch):
+                points = [point.id for point in step.points]
+                if item not in points:
+                    message = f'Sketch "{step.id}" has no point "{item}". There is: '
+                    yield Problem(where, f"{message}{', '.join(points) or 'none'}.")
+            elif isinstance(step, Extrude):
+                message = "To use something on a part, say which kind it is: corner, "
+                yield Problem(where, message + "middle or center.")
+            return
+        if isinstance(step, MARKERS):
+            message = "Only something on a part or in a sketch has a"
+            yield Problem(where, f'{message} {ref.kind}. For "{on}", use point.')
+        elif isinstance(step, Sketch):
+            if ref.kind == "corner":
+                message = "Only parts have corners. In a sketch, use a point."
+                yield Problem(where, message)
+            fine = {"middle": (Line,), "center": (Arc, Circle)}.get(ref.kind, ())
+            if fine:
+                yield from self._drawn(on, where, *fine)
+        elif step and ref.kind == "corner" and " & " not in on:
+            message = "A corner is named by all the faces that meet there."
+            yield Problem(where, message)
+        elif step and ref.kind == "middle" and not self._is_edge(on, missing=True):
+            yield Problem(where, "Only a straight edge or line has a middle here.")
+
+    def _is_edge(self, on: str, missing: bool = False) -> bool:
+        kind = kind_of(self._document, on)
+        return kind == "edge" or (missing and kind is None)
+
+    def _drawn(
+        self, on: str, where: str, *fine: type[Line | Arc | Circle]
+    ) -> Iterator[Problem]:
+        """Whether a name of something in a sketch is there, and of the right kind."""
+        step, item = self._maker(on)
+        if not isinstance(step, Sketch):
+            return
+        there = [shape.id for shape in step.shapes if isinstance(shape, fine)]
+        if item not in there:
+            names = {Line: "straight line", Arc: "arc", Circle: "circle"}
+            what = " or ".join(names[kind] for kind in fine)
+            message = f'Sketch "{step.id}" has no {what} "{item}". There is: '
+            yield Problem(where, f"{message}{', '.join(there) or 'none'}.")
+
+    def marker(self, step: Marker, path: str) -> Iterator[Problem]:
+        here = f"{path}/place"
+        place = step.place
+        if isinstance(place, LeanPlace):
+            yield from self._lean(place, here)
+            return
+        if isinstance(place, PointRef):
+            yield from self.point(place, here)
+            return
+        if isinstance(place, UcsPlace):
+            yield from self.point(place.at, f"{here}/at")
+            for name, on in (("z", place.z), ("x", place.x)):
+                if on is not None:
+                    yield from self.direction(on, f"{here}/{name}")
+            return
+        match place:
+            case MiddlePlace() | MeetingAxis():
+                for index, on in enumerate(place.between, 1):
+                    yield from self.flat(on, f"{here}/between/item {index}")
+                if place.between[0] == place.between[1]:
+                    yield Problem(f"{here}/between", "This needs two different ones.")
+            case ThroughPlace() | ThroughAxis():
+                for index, ref in enumerate(place.through, 1):
+                    yield from self.point(ref, f"{here}/through/item {index}")
+            case SquarePlace():
+                yield from self.straight(place.on, f"{here}/on")
+                yield from self.point(place.through, f"{here}/through")
+            case SquareAxis():
+                yield from self.flat(place.on, f"{here}/on")
+                yield from self.point(place.through, f"{here}/through")
+            case AlongAxis():
+                yield from self.straight(place.on, f"{here}/on")
+            case MeasuredPoint():
+                yield from self.flat(place.on, f"{here}/on")
+            case MeetingPoint():
+                yield from self.straight(place.on, f"{here}/on")
+                yield from self.direction(place.through, f"{here}/through")
+            case TouchingPlace():
+                source, _ = self._maker(place.on)
+                if isinstance(source, (Sketch, *MARKERS)) or self._is_edge(place.on):
+                    message = f'"{place.on}" isn\'t a round face. Pick another.'
+                    yield Problem(f"{here}/on", message)
+
+    def _lean(self, place: LeanPlace, here: str) -> Iterator[Problem]:
+        yield from self._wrong_kind(place.on, f"{here}/on", "plane", "ucs")
+        yield from self._drawn(place.on, f"{here}/on", Line)
+        source, _ = self._maker(place.on)
+        kind = "face" if is_plane(place.on) or isinstance(source, Sketch) else None
+        kind = kind or kind_of(self._document, place.on)
+        if kind == "edge" and place.face is None:
+            message = "An edge lies between two faces. Say which one to measure from."
+            yield Problem(f"{here}/face", message)
+        elif kind == "face" and place.face is not None:
+            yield Problem(f"{here}/face", "Only an edge needs this. Leave it out.")
+        # What a formula gives is only known later.
+        x, y = (
+            0 if isinstance(it, str) else it for it in (place.toward_x, place.toward_y)
+        )
+        if wrong := lean_problem(x, y):
+            yield Problem(here, wrong)
+
+
+def _a(name: str) -> str:
+    return f"{'an' if name[0] in 'aeio' else 'a'} {name}"
 
 
 def _check_document(document: EcadDocument) -> Iterator[Problem]:
     path = f"documents/{document.id}"
     parts = {part.id for part in document.parts}
     steps = {step.id: step for step in document.steps}
+    checker = _Checker(document)
     earlier: set[str] = set()
     made: set[str] = set()
 
@@ -506,15 +676,15 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
                 message = f'Part "{step.part}" is already made. Use "add" instead.'
                 yield Problem(f"{here}/operation", message)
             made.add(step.part)
-        elif not isinstance(step, Sketch | PlaneStep) and step.part not in made:
+        elif builds(step) and step.part not in made:
             message = f'No earlier step makes part "{step.part}".'
             yield Problem(f"{here}/part", message)
 
         if isinstance(step, Sketch):
-            yield from _check_on(document, step.on, f"{here}/on")
+            yield from checker.sketch_on(step.on, f"{here}/on")
             yield from _check_sketch(step, here)
-        elif isinstance(step, PlaneStep):
-            yield from _check_plane(document, step, here)
+        elif isinstance(step, MARKERS):
+            yield from checker.marker(step, here)
         elif isinstance(step, Extrude):
             sketch = steps.get(step.sketch)
             if isinstance(sketch, Sketch):

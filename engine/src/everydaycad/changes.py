@@ -26,7 +26,7 @@ LISTS = {
 }
 
 # Fields whose own name doesn't read well in a sentence.
-CALLED = {"at": "position", "on": "plane", "about": "mirror line", "place": "lean"}
+CALLED = {"at": "position", "on": "plane", "about": "mirror line"}
 
 
 @dataclass(frozen=True)
@@ -84,8 +84,10 @@ class Snapshot:
                 for field in ("extent", "place", "spot"):  # what is left out stays out
                     if value := item.get(field):
                         item[field] = {k: v for k, v in value.items() if v is not None}
-                if (place := item.get("place")) and place.get("at") == [0, 0]:
-                    del place["at"]  # the same as leaving it out
+                place = item.get("place") or {}
+                for field in ("at", "offset"):
+                    if place.get(field) in ([0, 0], [0, 0, 0]):
+                        del place[field]  # the same as leaving it out
                 self.things[here] = {}
                 self._add(item, here, name)
         if path:
@@ -198,7 +200,9 @@ class _Words:
             case "notes":
                 return f"note {self._show('note', fields['text'])}"
             case _:
-                what = kind if list_name == "steps" else list_name.removesuffix("s")
+                what = list_name.removesuffix("s")
+                if list_name == "steps":
+                    what = format.CALLED.get(kind, kind)
                 name = f'{what} "{fields["name"]}"'
                 if self._names[path[:-1], fields["name"]] > 1:
                     name += f" ({id})"
@@ -230,7 +234,7 @@ class _Words:
             case "extent", _:
                 return "all the way through"
             case "place", _:
-                return f"{self._lean(value)} from {self._measured_from(value)}"
+                return self._place(value)
             case "spot", _:
                 return f"{value['on']} of part {value['part']}"
             case "groups", _:
@@ -252,6 +256,51 @@ class _Words:
             case _:
                 return str(value)
 
+    def _place(self, place: Fields) -> str:
+        """Where a plane, axis, point or UCS is."""
+
+        def degrees(field: str) -> str:
+            return self._show(field, place[field], " degrees")
+
+        match place.get("kind"):
+            case "lean":
+                lean, base = self._lean(place), self._measured_from(place)
+                return f"leaning {lean} from {base}"
+            case "middle" if "between" in place:
+                return f"halfway between {_and(place['between'])}"
+            case "touching":
+                return f"touching {place['on']} at {degrees('angle')}"
+            case "measured":
+                at = self._show("at", place.get("at", [0, 0]), " mm")
+                return f"at {at} on {place['on']}{self._out(place)}"
+            case "meeting" if "on" in place:
+                return f"where {place['on']} meets {place['through']}"
+            case "point" | "corner" | "middle" | "center":
+                return f"at {_point(place)}"
+            case "meeting":
+                words = f"where {_and(place['between'])} meet"
+            case "through":
+                words = f"through {_and([_point(it) for it in place['through']])}"
+            case "square":
+                through = _point(place["through"])
+                words = f"square to {place['on']} through {through}"
+            case "along":
+                words = f"along {place['on']}"
+            case _:  # a UCS
+                words = f"at {_point(place['at'])}"
+                for axis in "zx":
+                    if axis in place:
+                        words += f", {axis} along {place[axis]}"
+                if place["turn"]:
+                    words += f", turned {degrees('turn')}"
+                if "offset" in place:
+                    words += f", moved {self._show('offset', place['offset'], ' mm')}"
+        return f"{words}, turned round" if place.get("reverse") else words
+
+    def _out(self, place: Fields) -> str:
+        out = place["offset"]
+        return f", {self._show('offset', out, ' mm')} out" if out else ""
+
     def _lean(self, place: Fields) -> str:
         leans = [
             f"{self._show('toward_x', place[lean], ' degrees')} toward {axis}"
@@ -265,7 +314,8 @@ class _Words:
         if face := place.get("face"):
             text += f" on {face}"
         at = place.get("at")
-        return f"{text} at {self._show('at', at, ' mm')}" if at else text
+        text += f" at {self._show('at', at, ' mm')}" if at else ""
+        return text + self._out(place)
 
     def _details(self, path: Key, fields: Fields) -> str:
         """What to say about something that was added or removed."""
@@ -279,8 +329,8 @@ class _Words:
                 return f" on {self._show('spot', fields['spot'])}"
             case "steps" if fields["kind"] == "sketch":
                 return f" on {fields['on']}"
-            case "steps" if fields["kind"] == "plane":
-                return f", leaning {self._show('place', fields['place'])}"
+            case "steps" if "place" in fields:
+                return f", {self._show('place', fields['place'])}"
             case "steps" if fields["kind"] == "extrude":
                 how = {"new": "makes", "add": "adds to", "cut": "cuts"}
                 extent = self._show("extent", fields["extent"])
@@ -357,7 +407,7 @@ class _Words:
         by_distance = field == "extent" and a["kind"] == b["kind"] == "distance"
         if by_distance and a.get("back") == b.get("back"):
             field, a, b, unit = "distance", a["distance"], b["distance"], " mm"
-        if field == "place" and a and b:
+        if field == "place" and a and b and a.get("kind") == b.get("kind") == "lean":
             (lean, base), (new_lean, new_base) = (
                 (self._lean(place), self._measured_from(place)) for place in (a, b)
             )
@@ -470,6 +520,11 @@ def _count(paths: Iterable[Key], things: dict[Key, Fields]) -> str:
     return _and([f"{n} {kind}{'s' if n > 1 else ''}" for kind, n in kinds.items()])
 
 
+def _point(ref: Fields) -> str:
+    of = "" if ref["kind"] == "point" else f"the {ref['kind']} of "
+    return of + ("the origin" if ref["on"] == "origin" else ref["on"])
+
+
 def _and(words: list[str]) -> str:
     return " and ".join([", ".join(words[:-1]), words[-1]] if words[1:] else words)
 
@@ -511,7 +566,7 @@ def _variable_units(file: Snapshot) -> dict[str, str]:
                     else:
                         inner = field not in {"limits", "value"}
                         unit = " mm" if inner else _unit(path, field, fields)
-                        if key in format.LEANS:
+                        if key in format.ANGLES:
                             unit = " degrees"
                         found.setdefault(name, set()).add(unit)
     for _ in pairs:

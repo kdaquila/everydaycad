@@ -93,7 +93,7 @@ def shared_parts(
             (document.id, part.id): [
                 step.id
                 for step in document.steps
-                if step.part == part.id and step.kind not in {"sketch", "plane"}
+                if step.part == part.id and format.builds(step)
             ]
             for document in file.documents
             for part in document.parts

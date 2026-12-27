@@ -17,6 +17,18 @@ const drawings = {
       <path {...f} d="M3 13L8 4l9-1.5-5 9z" />
     </>
   ),
+  axis: (
+    <>
+      <path d="M3.5 16.5L16 4" strokeDasharray="4 2 1 2" />
+      <path {...f} d="M17.5 2.5l-1.2 4.4-3.2-3.2z" />
+    </>
+  ),
+  ucs: (
+    <>
+      <path d="M8 12V3M8 12h9M8 12l-5 5M6 5l2-2 2 2M15 10l2 2-2 2M3 14.2V17h2.8" />
+      <circle {...f} cx="8" cy="12" r="2" />
+    </>
+  ),
   rectangle: (
     <>
       <path d="M4 5h12v10H4z" />

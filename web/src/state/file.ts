@@ -1,16 +1,6 @@
 import { create } from "zustand";
 
-import type {
-  EcadDocument,
-  EcadFile,
-  Extrude,
-  LeanPlace,
-  Note,
-  NoteSpot,
-  PlaneStep,
-  Sketch,
-  Variable,
-} from "@/format";
+import type { EcadDocument, EcadFile, Extrude, Note, NoteSpot, Sketch, Variable } from "@/format";
 import { isSame } from "@/isSame";
 import type { Author } from "@/server/messages";
 import { type OpenClash, type OutsideNews, useServer } from "@/server/store";
@@ -341,22 +331,22 @@ export const extrudeIn = (document: EcadDocument | undefined, id: string | undef
 /** Saves an extrude that was worked out, and shown, before. */
 export const saveExtrude = (edit: (file: EcadFile) => EcadFile) => change(edit);
 
-// Planes
+// Planes, axes, points and coordinate systems
 
-export const planeIn = (document: EcadDocument | undefined, id: string | undefined) =>
-  document?.steps.find((step): step is PlaneStep => step.kind === "plane" && step.id === id);
+export const markerIn = (document: EcadDocument | undefined, id: string | undefined) =>
+  document?.steps.find((step): step is edits.Marker => edits.isMarker(step) && step.id === id);
 
-/** Adds a plane to the document that is shown, and gives back its id. */
-export function addPlane(place: LeanPlace, part?: string) {
+/** Adds one to the document that is shown, and gives back its id. `kind` is the start of its name. */
+export function addMarker(placing: edits.Placing, kind: string, part?: string) {
   const document = currentDocument();
   if (!document) return undefined;
-  const name = nextName(document, "Plane");
-  change((file) => edits.addPlane(file, document.id, { name, part, place }));
+  const name = nextName(document, kind);
+  change((file) => edits.addMarker(file, document.id, { ...placing, name, part }));
   return currentDocument()?.steps.at(-1)?.id;
 }
 
-export const changePlane = (id: string, place: LeanPlace) =>
-  change((file) => edits.changePlane(file, id, place));
+export const changeMarker = (id: string, place: edits.Marker["place"]) =>
+  change((file) => edits.changeMarker(file, id, place));
 
 // Notes
 

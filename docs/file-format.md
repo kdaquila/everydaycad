@@ -79,10 +79,24 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
 - **A constraint can go outside its sketch**, to an edge that an earlier step made: `{ "id": "c5", "kind": "tangent", "items": ["o1", "plate/l4 & plate/top"] }`. It is seen straight onto the sketch, and it never moves. If it can't be found, that is a problem, and the shapes stay where they are.
 - **Steps run in order**, and can only use what comes before them.
 - **A plane is a step** too, with the kind `plane`. A sketch goes on it by its name, such as `"on": "pin-plane/plane"`.
-  - `place` says where it is: `{ "kind": "lean", "on": "slab/top", "at": [40, 20], "toward_x": 5, "toward_y": 0 }`. For now `lean` is the only kind. What is 0 is left out.
-  - It is measured from `on`: XY, XZ, YZ, a flat face, another plane, a straight line of a sketch (`row/l1`), or a straight edge. An edge also needs `face`, which says which of its two faces the leans are measured from.
-  - Each lean is the angle seen from the side, so the plane faces along (tan `toward_x`, tan `toward_y`, 1) in the x, y and facing direction of what it is measured from. The rest is under `LeanPlace` in the schema.
+  - `place` says where it is: `{ "kind": "lean", "on": "slab/top", "at": [40, 20], "toward_x": 5, "toward_y": 0 }`. What is 0 is left out. The other kinds are below.
+  - It is measured from `on`: XY, XZ, YZ, a flat face, another plane, a coordinate system, a straight line of a sketch (`row/l1`), or a straight edge. An edge also needs `face`, which says which of its two faces the leans are measured from.
+  - Each lean is the angle seen from the side, so the plane faces along (tan `toward_x`, tan `toward_y`, 1) in the x, y and facing direction of what it is measured from. The rest is under `LeanPlace` in the schema. `offset` is how far out from there the plane is.
   - Files without planes stay as they were. A version from before planes can't open a file that has one.
+- **Axes, points and coordinate systems are steps** as well, with the kinds `axis`, `point` and `ucs`. Their names are `hinge/axis`, `tip/point` and `wrist/ucs`. Each has a `place`, and so has a plane:
+
+  | Step | `kind` of its `place` |
+  | --- | --- |
+  | `plane` | `lean`, `middle` (between two flat things), `through` (three points), `square` (to something straight, at a point), `touching` (a round face, at an `angle`) |
+  | `axis` | `along` (something straight or round), `through` (two points), `square` (to something flat, at a point), `meeting` (where two flat things meet). `"reverse": true` turns any of them round |
+  | `point` | `point`, `corner`, `middle` or `center` (a point that is there already), `measured` (`at` and `offset` from something flat), `meeting` (where something straight goes through something else) |
+  | `ucs` | No kind: `{ "at": { "kind": "corner", "on": "..." }, "z": "slab/top", "x": "slab/l1 & slab/top", "turn": 30 }`. Only `at` is needed |
+
+  - A point inside a place is always `{ "kind": ..., "on": ... }`, as an edge alone could mean its middle or its center.
+  - A coordinate system can be used wherever a plane, a point or something straight can: as its x and y, its 0, 0 or its z. Something flat, where a direction is asked for, is the way it faces.
+  - Which way each one points, and where its 0, 0 is, is under the places in the schema, and under `StraightName`.
+  - If a name in a place no longer fits exactly one thing, the step is a problem at that field, and isn't built. The same goes for places that can't be worked out, such as three points in a line.
+  - A version from before these can't open a file that has one, or a plane of the new kinds. Other files stay as they were.
 - **Areas** are what the lines of a sketch close off, cut up wherever they cross. An extrude takes the ones in `areas`, each by the shapes around it: `"areas": [{ "around": ["l1", "l6", "-o1"] }]`.
   - The shapes are in order, walking round the outside with the area on the left. A minus sign means that the area is on the right of a line, going from its start to its end, or outside a circle. Which one comes first doesn't matter, but the order does: a band across a ring leaves two pieces with the same shapes around them, in another order.
   - Only the outside counts. So a hole can be added, moved or taken out, and the name stays. What is inside the hole is an area of its own.

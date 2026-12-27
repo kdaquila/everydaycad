@@ -112,6 +112,239 @@ class Part(BaseModel):
     note: str | None = None
 
 
+type FlatName = Literal["XY", "XZ", "YZ"] | GeometryName
+"""
+XY, XZ, YZ, a flat face, a plane or a coordinate system. Each has the 0, 0, x and y that a sketch on it has, and faces the same way.
+"""
+
+
+type StraightName = Literal["X", "Y", "Z"] | GeometryName
+"""
+Something with a direction. X, Y and Z are the document's own axes. A line of a sketch, such as row/l1, points from its start to its end. A circle or arc of a sketch stands for the line through its center, the way its sketch faces. An axis has its own direction, and a coordinate system goes by its z. An edge or a round face has no start, so it points up, or if it is level toward +X, or else toward +Y. If either is round, it stands for the line through its center.
+"""
+
+
+type DirectionName = Literal["XY", "XZ", "YZ", "X", "Y", "Z"] | GeometryName
+"""
+Anything flat, which stands for the way it faces, or anything straight.
+"""
+
+
+class PointRef(BaseModel):
+    """
+    A point that is there already.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["point", "corner", "middle", "center"]
+    """
+    point is the document's origin, a point of a sketch such as row/p1, a point that a step made such as tip/point, or the 0, 0 of a plane or coordinate system. corner is a corner of a part, named by the faces that meet there. middle is halfway along a straight edge or a line of a sketch. center is that of a round edge, a circle or arc of a sketch, or a flat face, and for a round face it is halfway along its axis.
+    """
+    on: Literal["origin"] | GeometryName
+
+
+class MiddlePlace(BaseModel):
+    """
+    Halfway between two flat things. It faces the way the first one does. If they aren't parallel, it goes through the line where they meet, halfway in the smaller angle between them. At a right angle, that is through the solid corner between two faces. Its 0, 0 is that of the first one, moved straight onto it, and its x is the first one's x, laid onto it.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["middle"]
+    between: tuple[FlatName, FlatName]
+    """
+    The two.
+    """
+
+
+class ThroughPlace(BaseModel):
+    """
+    Through three points. Its 0, 0 is the first, its x points to the second, and it faces you when the three go round counter-clockwise.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["through"]
+    through: tuple[PointRef, PointRef, PointRef]
+    """
+    The three.
+    """
+
+
+class SquarePlace(BaseModel):
+    """
+    Square to something straight, at a point. It faces the way that points. Its 0, 0 is the point, and its x and y go as on a flat face that faces the same way.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["square"]
+    on: StraightName
+    through: PointRef
+
+
+class TouchingPlace(BaseModel):
+    """
+    Touches a round face along a line, and faces away from its axis. Its 0, 0 is on that line, halfway along the face. Its y goes along the axis, the way StraightName says.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["touching"]
+    on: GeometryName
+    """
+    The round face. It has to be part of a cylinder.
+    """
+    angle: Size = 0.0
+    """
+    Where around the axis it touches, in degrees, by the right-hand rule. 0 is the side toward world Z crossed with the axis, or toward +X when the axis points straight up.
+    """
+
+
+class AlongAxis(BaseModel):
+    """
+    Along something straight, or through the middle of something round.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["along"]
+    on: StraightName
+    reverse: bool = False
+    """
+    True to point the opposite way.
+    """
+
+
+class ThroughAxis(BaseModel):
+    """
+    From one point to another.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["through"]
+    through: tuple[PointRef, PointRef]
+    """
+    It points from the first to the second.
+    """
+    reverse: bool = False
+    """
+    True to point the opposite way.
+    """
+
+
+class SquareAxis(BaseModel):
+    """
+    Straight out of something flat, at a point.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["square"]
+    on: FlatName
+    through: PointRef
+    reverse: bool = False
+    """
+    True to point the opposite way.
+    """
+
+
+class MeetingAxis(BaseModel):
+    """
+    Where two flat things meet. It points along the way the first faces crossed with the way the second does.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["meeting"]
+    between: tuple[FlatName, FlatName]
+    """
+    The two.
+    """
+    reverse: bool = False
+    """
+    True to point the opposite way.
+    """
+
+
+class MeasuredPoint(BaseModel):
+    """
+    At a distance from the 0, 0 of something flat.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["measured"]
+    on: FlatName
+    at: tuple[Size, Size] | None = None
+    """
+    How far along its x and y. Left out, it is 0, 0.
+    """
+    offset: Size = 0.0
+    """
+    How far out, the way it faces.
+    """
+
+
+class MeetingPoint(BaseModel):
+    """
+    Where something straight goes through something else.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["meeting"]
+    on: StraightName
+    through: DirectionName
+    """
+    Something flat, or something else that is straight. Two straight things have to really meet. Both go on past their ends.
+    """
+
+
+class UcsPlace(BaseModel):
+    """
+    A point, and which way x, y and z go from there. y follows from the other two. First z and x are found, then reverse, turn and offset change them, in that order.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    at: PointRef
+    z: DirectionName | None = None
+    """
+    What z goes by. Left out, it is the document's Z.
+    """
+    x: DirectionName | None = None
+    """
+    What x goes by, laid square to z. Left out, it is the x that a sketch has on what z goes by. If that is straight, x goes as on a flat face that faces the same way.
+    """
+    reverse: bool = False
+    """
+    True to turn it over: x stays, and y and z point the opposite way.
+    """
+    turn: Size = 0.0
+    """
+    How far x and y are turned around z, in degrees, by the right-hand rule.
+    """
+    offset: tuple[Size, Size, Size] | None = None
+    """
+    How far it is moved from the point, along its own x, y and z. Left out, it stays there.
+    """
+
+
 class LeanPlace(BaseModel):
     """
     Leans away from something flat, in one direction or two. Each lean is the angle you see from the side: toward_x when looking along the y direction of what it is measured from, and toward_y when looking along x. So the order of the two makes no difference: the plane faces along (tan toward_x, tan toward_y, 1), in the x, y and facing direction of what it is measured from. Its own x direction is that x, tipped down by toward_x, and its y direction is the facing direction crossed with x.
@@ -123,7 +356,7 @@ class LeanPlace(BaseModel):
     kind: Literal["lean"]
     on: Literal["XY", "XZ", "YZ"] | GeometryName
     """
-    What it is measured from. XY, XZ, YZ, a flat face or another plane have the 0, 0 and directions that a sketch on them has. A straight line in a sketch, such as row/l1, has its 0, 0 at the start of the line, x along it, and y to its left in the sketch. A straight edge goes with one of its two faces, in face. Its x goes along the edge with that face on the left, its 0, 0 is where the edge starts that way, and y goes into the face.
+    What it is measured from. XY, XZ, YZ, a flat face, another plane or a coordinate system have the 0, 0 and directions that a sketch on them has. A straight line in a sketch, such as row/l1, has its 0, 0 at the start of the line, x along it, and y to its left in the sketch. A straight edge goes with one of its two faces, in face. Its x goes along the edge with that face on the left, its 0, 0 is where the edge starts that way, and y goes into the face.
     """
     face: GeometryName | None = None
     """
@@ -132,6 +365,10 @@ class LeanPlace(BaseModel):
     at: tuple[Size, Size] | None = None
     """
     Where the plane's own 0, 0 is, in the x and y of what it is measured from. It leans about this point. Left out, it is 0, 0.
+    """
+    offset: Size = 0.0
+    """
+    How far out that point is, the way it faces that this is measured from. Negative goes the other way.
     """
     toward_x: Size = 0.0
     """
@@ -456,7 +693,45 @@ class Note(BaseModel):
     """
 
 
-type PlanePlace = LeanPlace
+class UcsStep(BaseModel):
+    """
+    A coordinate system of your own (a UCS): a point with its own x, y and z. Its name is its id and /ucs, such as mount/ucs. Sketches can go on it, and everything that takes a plane, a point or a straight line takes it too, as its x and y, its 0, 0 or its z.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Id
+    name: Annotated[str, Field(min_length=1)]
+    kind: Literal["ucs"]
+    note: str | None = None
+    part: Id | None = None
+    place: UcsPlace
+
+
+type PlanePlace = Annotated[
+    LeanPlace | MiddlePlace | ThroughPlace | SquarePlace | TouchingPlace,
+    Field(discriminator="kind"),
+]
+"""
+Where a plane lies.
+"""
+
+
+type AxisPlace = Annotated[
+    AlongAxis | ThroughAxis | SquareAxis | MeetingAxis, Field(discriminator="kind")
+]
+"""
+Where an axis is.
+"""
+
+
+type PointPlace = Annotated[
+    PointRef | MeasuredPoint | MeetingPoint, Field(discriminator="kind")
+]
+"""
+Where a point is.
+"""
 
 
 class Point(BaseModel):
@@ -531,7 +806,7 @@ class Sketch(BaseModel):
     part: Id | None = None
     on: Literal["XY", "XZ", "YZ"] | GeometryName
     """
-    The plane the sketch lies in. XY faces +Z, with x along +X and y along +Y. XZ faces -Y, with x along +X and y along +Z. YZ faces +X, with x along +Y and y along +Z. Their 0, 0 is the document's origin. On a flat face, the sketch faces out of the solid. Its x direction is world Z crossed with the facing direction, or +X when the face points straight up or down. Its y direction is the facing direction crossed with x. Its 0, 0 is the document's origin moved straight onto the plane of the face. A plane that a step made is that step's id and /plane, such as pin-plane/plane. LeanPlace says which way that one faces.
+    The plane the sketch lies in. XY faces +Z, with x along +X and y along +Y. XZ faces -Y, with x along +X and y along +Z. YZ faces +X, with x along +Y and y along +Z. Their 0, 0 is the document's origin. On a flat face, the sketch faces out of the solid. Its x direction is world Z crossed with the facing direction, or +X when the face points straight up or down. Its y direction is the facing direction crossed with x. Its 0, 0 is the document's origin moved straight onto the plane of the face. A plane that a step made is that step's id and /plane, such as pin-plane/plane. PlanePlace says which way that one faces. A coordinate system is its id and /ucs, such as mount/ucs. A sketch on that has its 0, 0, x and y.
     """
     points: list[Point]
     shapes: list[Shape]
@@ -553,6 +828,38 @@ class PlaneStep(BaseModel):
     note: str | None = None
     part: Id | None = None
     place: PlanePlace
+
+
+class AxisStep(BaseModel):
+    """
+    A straight line with a direction, to turn, repeat or measure around. Its name is its id and /axis, such as hinge/axis.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Id
+    name: Annotated[str, Field(min_length=1)]
+    kind: Literal["axis"]
+    note: str | None = None
+    part: Id | None = None
+    place: AxisPlace
+
+
+class PointStep(BaseModel):
+    """
+    A point in space. Its name is its id and /point, such as tip/point.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Id
+    name: Annotated[str, Field(min_length=1)]
+    kind: Literal["point"]
+    note: str | None = None
+    part: Id | None = None
+    place: PointPlace
 
 
 class Extrude(BaseModel):
@@ -592,7 +899,8 @@ type Joint = Revolute
 
 
 type Step = Annotated[
-    Sketch | PlaneStep | Extrude | Fillet | Chamfer, Field(discriminator="kind")
+    Sketch | PlaneStep | AxisStep | PointStep | UcsStep | Extrude | Fillet | Chamfer,
+    Field(discriminator="kind"),
 ]
 
 

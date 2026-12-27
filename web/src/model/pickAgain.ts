@@ -4,7 +4,7 @@ import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { Thing } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { isNoting, useNotes } from "@/notes/state";
-import { isPlacing, usePlane } from "@/plane/state";
+import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
 import { stopPicking } from "@/sketch/mode";
 import { isSketching, useSketch } from "@/sketch/state";
 import { currentDocument, putOn, useFile } from "@/state/file";
@@ -56,7 +56,7 @@ export function startPickAgain(where: string) {
     return;
   }
   if (isPlacing()) {
-    say("Finish the plane first.");
+    say(whyNotBesidePlacing() ?? "");
     return;
   }
   if (isExtruding()) {
