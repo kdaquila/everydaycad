@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import type { MouseEvent, ReactNode } from "react";
+import { type MouseEvent, type ReactNode, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/pieces/Icon";
@@ -86,60 +86,51 @@ function actionsOf(notice: Notice): Action[] {
   }
 }
 
-const card =
-  "pointer-events-auto shrink-0 rounded-float border-l-4 border-accent bg-float py-1.5 pr-1.5 pl-3 shadow-float";
-
 /**
  * Leaving a field keeps what is typed there, and that change could take this bar away before
  * the click lands. So clicking here leaves the field alone.
  */
 const stay = (event: MouseEvent) => event.preventDefault();
 
-function Row({
-  actions,
-  end,
-  children,
-}: {
+const Actions = ({ actions, className }: { actions: Action[]; className?: string }) =>
+  actions.map(({ name, run }) => (
+    <Button key={name} variant="link" className={className} onMouseDown={stay} onClick={run}>
+      {name}
+    </Button>
+  ));
+
+interface Item {
+  key: string;
+  text: ReactNode;
   actions: Action[];
-  end?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <div className={cn(card, "flex flex-wrap items-center justify-end")}>
-      <p className="max-h-24 min-w-0 flex-1 basis-80 overflow-y-auto pr-2 wrap-anywhere">
-        {children}
-      </p>
-      {actions.map(({ name, run }) => (
-        <Button key={name} variant="link" onMouseDown={stay} onClick={run}>
-          {name}
-        </Button>
-      ))}
-      {end}
-    </div>
-  );
+  /** Something to settle or to know about, rather than just news. */
+  isProblem: boolean;
+  /** Whether the first action can be used without reading all of it. */
+  isQuick?: boolean;
+  close?: () => void;
 }
 
-function ClashRow({ clash }: { clash: OpenClash }) {
-  const who = whoMade(clash.by);
-  const actions = [
-    { name: "Use mine", run: () => takeMine(clash) },
-    { name: "Keep theirs", run: () => useServer.getState().dismissClash(clash) },
-    ...seeBoth(clash.combined),
-  ];
-  return (
-    <Row actions={actions}>
-      You and {who} changed the same thing, and the file has their version for now.{" "}
-      <b className="font-semibold">Yours:</b> {sumUp(clash.mine)}{" "}
-      <b className="font-semibold">Theirs:</b> {sumUp(clash.theirs)}
-    </Row>
-  );
+function clashItem(clash: OpenClash, index: number): Item {
+  return {
+    key: `clash ${index}`,
+    isProblem: true,
+    text: (
+      <>
+        You and {whoMade(clash.by)} changed the same thing, and the file has their version for now.{" "}
+        <b className="font-semibold">Yours:</b> {sumUp(clash.mine)}{" "}
+        <b className="font-semibold">Theirs:</b> {sumUp(clash.theirs)}
+      </>
+    ),
+    actions: [
+      { name: "Use mine", run: () => takeMine(clash) },
+      { name: "Keep theirs", run: () => useServer.getState().dismissClash(clash) },
+      ...seeBoth(clash.combined),
+    ],
+  };
 }
 
-/**
- * News about the open file. Unlike the message in the footer, it stays until you close it. It lies
- * over the bottom of the view, so that nothing moves under the mouse when it comes or goes.
- */
-export function NoticeBar() {
+/** All there is to tell, the most pressing first. */
+function useItems(): Item[] {
   const notice = useServer((server) => server.notice);
   const clashes = useServer((server) => server.clashes);
   const isLost = useServer((server) => server.connection === "lost");
@@ -148,44 +139,100 @@ export function NoticeBar() {
     opening !== name && (stuck || connection !== "connected") ? opening : null,
   );
   const isSaved = useServer((server) => server.saved);
+  const items: Item[] = [];
+  if (isLost)
+    items.push({
+      key: "lost",
+      text: "The connection to EverydayCAD on this computer is lost. Trying again. Your changes stay here, and are saved once it is back.",
+      actions: [],
+      isProblem: true,
+    });
+  if (next)
+    items.push({
+      key: "next",
+      text: `${shortName(next)} opens once ${isSaved ? "the connection is back" : "this file is saved"}.`,
+      actions: [],
+      isProblem: true,
+    });
+  items.push(...clashes.map(clashItem));
+  if (notice)
+    items.push({
+      key: "notice",
+      text: textOf(notice),
+      actions: actionsOf(notice),
+      isProblem: notice.kind !== "news",
+      isQuick: notice.kind === "news",
+      close: () => useServer.getState().dismissNotice(),
+    });
+  return items;
+}
+
+const CloseButton = ({ onClick }: { onClick: () => void }) => (
+  <Button size="icon" aria-label="Close this message" onMouseDown={stay} onClick={onClick}>
+    <Icon name="close" />
+  </Button>
+);
+
+/** One line, which unfolds. It only ever covers the view when someone asks for that. */
+function News({ items }: { items: [Item, ...Item[]] }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [{ text, actions, isProblem, isQuick, close }] = items;
+  return (
+    <>
+      <div
+        className={cn(
+          "flex h-control items-center rounded-control border-l-4 bg-raised pl-2.5",
+          isProblem ? "border-warning" : "border-accent",
+        )}
+      >
+        <p className="min-w-0 flex-1 truncate">{text}</p>
+        {!isOpen && isQuick && <Actions actions={actions.slice(0, 1)} className="max-lg:hidden" />}
+        <Button
+          variant="link"
+          aria-expanded={isOpen}
+          onMouseDown={stay}
+          onClick={() => setIsOpen(!isOpen)}
+        >
+          {isOpen ? "Less" : items.length > 1 ? `All ${items.length}` : "More"}
+        </Button>
+        {!isOpen && close && <CloseButton onClick={close} />}
+      </div>
+      {isOpen && (
+        <ul className="absolute top-full right-0 z-30 mt-1 max-h-[60vh] w-full min-w-80 divide-y divide-border overflow-y-auto rounded-float bg-float px-3 py-1 shadow-float">
+          {items.map((item) => (
+            <li key={item.key} className="py-1.5">
+              <p className="wrap-anywhere">{item.text}</p>
+              <div className="-mx-2.5 flex flex-wrap items-center">
+                <Actions actions={item.actions} />
+                {item.close && (
+                  <span className="ml-auto">
+                    <CloseButton onClick={item.close} />
+                  </span>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+/**
+ * News about the open file. Unlike the message in the footer, it stays until you close it. It is in
+ * the top bar, where it doesn't move the view or cover any of it while you draw.
+ */
+export function NoticeBar() {
+  const [first, ...others] = useItems();
   return (
     // Always here, because screen readers only notice changes to something that already was.
     <section
       aria-label="News"
       aria-live="polite"
-      className="flex max-h-[40vh] w-full max-w-3xl flex-col gap-2 overflow-y-auto"
+      className={cn("relative", first && "min-w-40 flex-[6]")}
     >
-      {isLost && (
-        <p className={card}>
-          The connection to EverydayCAD on this computer is lost. Trying again. Your changes stay
-          here, and are saved once it is back.
-        </p>
-      )}
-      {next && (
-        <p className={card}>
-          {shortName(next)} opens once {isSaved ? "the connection is back" : "this file is saved"}.
-        </p>
-      )}
-      {clashes.map((clash, index) => (
-        <ClashRow key={index} clash={clash} />
-      ))}
-      {notice && (
-        <Row
-          actions={actionsOf(notice)}
-          end={
-            <Button
-              size="icon"
-              aria-label="Close this message"
-              onMouseDown={stay}
-              onClick={() => useServer.getState().dismissNotice()}
-            >
-              <Icon name="close" />
-            </Button>
-          }
-        >
-          {textOf(notice)}
-        </Row>
-      )}
+      {/* Folded again for whatever comes after it is closed. */}
+      {first && <News items={[first, ...others]} />}
     </section>
   );
 }

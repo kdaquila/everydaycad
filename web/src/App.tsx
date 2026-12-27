@@ -15,7 +15,6 @@ import { FileDialog } from "@/window/FileDialog";
 import { Footer } from "@/window/Footer";
 import { HistoryPanel } from "@/window/HistoryPanel";
 import { ModelPanel } from "@/window/ModelPanel";
-import { NoticeBar } from "@/window/NoticeBar";
 import { PickAgainTool } from "@/window/PickAgainTool";
 import { SidePanel } from "@/window/SidePanel";
 import { SidesDialog } from "@/window/SidesDialog";
@@ -63,10 +62,7 @@ export function App() {
                     <ViewBar />
                     <ViewCube />
                   </div>
-                  <div className="pointer-events-none absolute inset-x-2.5 bottom-2.5 flex flex-col gap-2">
-                    <NoticeBar />
-                    <Footer />
-                  </div>
+                  <Footer />
                 </main>
               </ResizablePanel>
               <ResizableHandle />
