@@ -136,6 +136,14 @@ export function Gallery() {
             problems={["Draw a closed outline first."]}
             onClick={nothing}
           />
+          <ListRow
+            isInside
+            icon="sketch"
+            name="Sketch 2"
+            problems={["Its face is gone."]}
+            fix={{ name: "Pick again", run: nothing }}
+            onClick={nothing}
+          />
         </State>
       </Piece>
       <Piece name="Button">

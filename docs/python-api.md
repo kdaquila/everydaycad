@@ -129,6 +129,7 @@ The folder holds full old versions, including anything you have since taken out.
 - `set_variable` and `set_dimension` take a `note`, and so do `add_part`, `add_sketch`, `add_revolute`, `extrude` and `cut`. `part.note` reads or changes the one on a part.
 - `sketch.name_shape(id, "felt seat")` names a line or circle, and `None` takes the name away. `sketch.shape("felt seat")` finds it again, by name or id.
 - `sketch.remove_dimension(id)` takes a size out. The shape stays as big as it is now.
+- `sketch.put_on(plate.top)` moves a sketch to another face or plane.
 - Steps and parts have `rename(name)` and `remove()`. Renaming keeps the id. Removing something that is still used is refused, and says what uses it.
 - For anything else, `step.data` is the step as it is in the file, and changing a field changes the model: `model.extrudes["base"].data.reverse = True`. The [schema](../schema/ecad.schema.json) lists the fields. `model.file` is the whole file, as a Pydantic model.
 
@@ -158,6 +159,7 @@ In a file you opened, `model.extrudes["base"].top` does the same. Faces that end
 - Names stay the same when sizes change. When a face is cut in two, each piece is named by what it touches, such as `plate/top[near plate/l4]`.
 - A name holds as long as what it says is true for exactly one thing, even if that goes by another name now. So after a big change, `plate/top[near groove/l4]` is whichever piece touches that side.
 - A name that no longer fits exactly one thing raises an error that lists what there is instead. It never picks one for you.
+- A sketch on a face that is lost is a problem in `model.problems`, and its `choices` are the faces it can go on at that step, with the likeliest first. Look at what was meant, then move it: `sketch.put_on("plate/top[near plate/l4]")`. The app asks the person the same thing.
 - If nothing tells two pieces apart, they are only counted, such as `(1 of 2)`. These have `lasting=False` and can't be looked up.
 - `ecad.angle(a, b)` is between straight edges or flat faces, from 0 to 90 degrees, and None for anything else.
 - For anything else, use build123d. `exact` on a face, edge or corner is its build123d shape, and `solid` on a part is the whole part.

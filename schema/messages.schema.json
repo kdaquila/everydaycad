@@ -52,7 +52,12 @@
           "type": "string",
           "description": "A path of ids and field names in the file, or empty."
         },
-        "message": { "type": "string" }
+        "message": { "type": "string" },
+        "choices": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Thing" },
+          "description": "When the name of a face or edge is lost, what there is to pick from at that step. A name goes in the field that where leads to."
+        }
       }
     },
     "Problems": {

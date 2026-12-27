@@ -253,6 +253,10 @@ export const changeSketch = (
     return sketch?.kind === "sketch" ? steps.with(index, change(sketch)) : steps;
   });
 
+/** Moves a sketch to another plane or face. */
+export const putOn = (file: EcadFile, sketch: string, on: string): EcadFile =>
+  changeSketch(file, sketch, (before) => ({ ...before, on }));
+
 export const removeStep = (file: EcadFile, id: string): EcadFile =>
   changeSteps(file, (steps) =>
     steps.some((step) => step.id === id) ? steps.filter((step) => step.id !== id) : steps,

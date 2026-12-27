@@ -23,24 +23,6 @@ A whole EverydayCAD file. Python checks it with everydaycad.format.
 """
 
 
-class Problem(BaseModel):
-    """
-    Something to fix, in plain words.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    where: str
-    """
-    A path of ids and field names in the file, or empty.
-    """
-    message: str
-
-
-type Problems = list[Problem]
-
-
 class Open(BaseModel):
     """
     Open a file. The reply is opened or failed. News about the file follows from then on.
@@ -72,68 +54,6 @@ class Save(BaseModel):
     """
 
 
-class Opened(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    kind: Literal["opened"]
-    reply_to: int
-    name: FileName
-    revision: Revision
-    file: Content
-    problems: Problems
-
-
-class Saved(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    kind: Literal["saved"]
-    reply_to: int
-    name: FileName
-    revision: Revision
-    problems: Problems
-
-
-class Conflict(BaseModel):
-    """
-    Something else had changed the file, so it was left alone and the page's version was saved beside it.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    kind: Literal["conflict"]
-    reply_to: int
-    name: FileName
-    kept_as: FileName
-    revision: Revision
-    """
-    The contents of the file named in kept_as.
-    """
-    problems: Problems
-
-
-class Failed(BaseModel):
-    """
-    A message from the page couldn't be carried out. Nothing was changed.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    kind: Literal["failed"]
-    reason: Literal["missing", "invalid", "disk", "unknown"]
-    """
-    missing: there is no such file. invalid: the file or message can't be used as it is. disk: reading or writing failed, and may work later.
-    """
-    reply_to: int | None = None
-    """
-    Left out when the message couldn't be read at all. It is then the open or save under way.
-    """
-    problems: Problems
-
-
 class Files(BaseModel):
     """
     The files in the folder. Sent on connecting, and whenever the list changes.
@@ -160,34 +80,6 @@ class Engine(BaseModel):
     """
     What went wrong, if it failed.
     """
-
-
-class Changed(BaseModel):
-    """
-    Something else changed the file on disk. This is what it holds now.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    kind: Literal["changed"]
-    name: FileName
-    revision: Revision
-    file: Content
-    problems: Problems
-
-
-class Broken(BaseModel):
-    """
-    Something else changed the file on disk, and it can't be opened any more.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    kind: Literal["broken"]
-    name: FileName
-    problems: Problems
 
 
 class Removed(BaseModel):
@@ -270,6 +162,118 @@ type FacePlaces = list[int]
 """
 Places in the part's list of faces, starting at 0.
 """
+
+
+class Problem(BaseModel):
+    """
+    Something to fix, in plain words.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    where: str
+    """
+    A path of ids and field names in the file, or empty.
+    """
+    message: str
+    choices: list[Thing] | None = None
+    """
+    When the name of a face or edge is lost, what there is to pick from at that step. A name goes in the field that where leads to.
+    """
+
+
+type Problems = list[Problem]
+
+
+class Opened(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["opened"]
+    reply_to: int
+    name: FileName
+    revision: Revision
+    file: Content
+    problems: Problems
+
+
+class Saved(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["saved"]
+    reply_to: int
+    name: FileName
+    revision: Revision
+    problems: Problems
+
+
+class Conflict(BaseModel):
+    """
+    Something else had changed the file, so it was left alone and the page's version was saved beside it.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["conflict"]
+    reply_to: int
+    name: FileName
+    kept_as: FileName
+    revision: Revision
+    """
+    The contents of the file named in kept_as.
+    """
+    problems: Problems
+
+
+class Failed(BaseModel):
+    """
+    A message from the page couldn't be carried out. Nothing was changed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["failed"]
+    reason: Literal["missing", "invalid", "disk", "unknown"]
+    """
+    missing: there is no such file. invalid: the file or message can't be used as it is. disk: reading or writing failed, and may work later.
+    """
+    reply_to: int | None = None
+    """
+    Left out when the message couldn't be read at all. It is then the open or save under way.
+    """
+    problems: Problems
+
+
+class Changed(BaseModel):
+    """
+    Something else changed the file on disk. This is what it holds now.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["changed"]
+    name: FileName
+    revision: Revision
+    file: Content
+    problems: Problems
+
+
+class Broken(BaseModel):
+    """
+    Something else changed the file on disk, and it can't be opened any more.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["broken"]
+    name: FileName
+    problems: Problems
 
 
 class Measure(BaseModel):
