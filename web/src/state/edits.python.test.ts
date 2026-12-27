@@ -11,6 +11,7 @@ import { type Corner, Draft } from "../sketch/tools/shapes/draft";
 import * as shapes from "../sketch/tools/shapes/shapes";
 import { type From, type Landing, place } from "../sketch/tools/editing/penPath";
 import { turnAlong, withCopy, withFix } from "../sketch/moving/pieces";
+import { aroundSplit } from "../sketch/tools/editing/aroundSplit";
 import * as reshape from "../sketch/tools/editing/reshape";
 import * as edits from "./edits";
 import { carryOut, planRemoval } from "./removing";
@@ -722,7 +723,7 @@ model.steps["base-hole"].group = model.steps["base-hole-outline"].group = "Pin h
   "a point on a line, beside an area that is picked": [
     reshaped(
       (sketch, places) => reshape.split(picked, sketch, places, "l2", 0.25)?.sketch ?? "No.",
-      () => (around) => reshape.aroundSplit(around, "l2", "l5"),
+      () => aroundSplit("l2", "l5", 0.25, [], []),
     ),
     `${pickedInPython}model.sketches["base-outline"].add_point("l2", (60, 10))`,
   ],

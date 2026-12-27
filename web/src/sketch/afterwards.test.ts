@@ -48,8 +48,8 @@ const built = (now: Solids) =>
   useServer.setState({ file: openFile(), solids: now, saved: true, isBuilding: false });
 const notice = () => useWindow.getState().notice;
 /** Changes the sketch, which the engine starts to build. */
-function edit(x: number) {
-  watchOthers("sketch-1");
+function edit(x: number, told: string[] = []) {
+  watchOthers({ sketch: "sketch-1", told });
   useServer.setState({ isBuilding: true });
   changeSketch("sketch-1", (now) => ({
     ...now,
@@ -67,7 +67,7 @@ test("a plane that moved along is named once the engine has built it", () => {
   edit(1);
   expect(notice()).toBe("Deleted a point.");
   built(solids(5));
-  expect(notice()).toBe("Deleted a point. Tilt moved, as it is measured from Sketch 1.");
+  expect(notice()).toBe("Deleted a point. Tilt moved.");
 });
 
 test("nothing is said if nothing moved, or about a later change", () => {
@@ -95,4 +95,37 @@ test("what can't be built any more is named", () => {
     }),
   );
   expect(notice()).toBe("Deleted a point. Tilt needs a look.");
+});
+
+test("a change on top of one that isn't built yet counts too", () => {
+  changeSketch("sketch-1", (now) => ({ ...now, name: "Dragged" }));
+  edit(1);
+  built(solids(5));
+  expect(notice()).toMatch(/Tilt moved/);
+});
+
+test("what was named already isn't named again, and a name inside another one doesn't count", () => {
+  say("Tilt 10 needs something else.");
+  edit(1);
+  built(solids(5));
+  expect(notice()).toBe("Tilt 10 needs something else. Tilt moved.");
+  say("");
+  edit(2, ["tilt"]);
+  built(solids(9));
+  expect(notice()).toBe("");
+});
+
+test("a note that lost its spot is told", () => {
+  edit(1);
+  const where = "documents/document-1/notes/n1/spot";
+  built(solids(0, { revision: "b", problems: [{ where, message: "Gone." }] }));
+  expect(notice()).toBe("Deleted a point. A note lost its spot.");
+});
+
+test("a sketch that is tied to something that moved counts as moved", () => {
+  const other = (x: number): SketchShape => ({ ...shape, id: "tilt", points: { p1: [x, 0] } });
+  built(solids(0, { planes: [], sketches: [shape, other(0)] }));
+  edit(1);
+  built(solids(1, { planes: [], sketches: [shape, other(3)] }));
+  expect(notice()).toMatch(/Tilt moved/);
 });

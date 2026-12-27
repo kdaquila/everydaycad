@@ -110,8 +110,10 @@ export function onKeyDown(event: KeyboardEvent) {
     else if (!onEnter() && editSelected()) event.preventDefault();
   }
   const isInView = !target || target === document.body;
-  const canMoveInList = !isBusy && (isOnRow || isInView) && !useSketch.getState().open;
-  if (canMoveInList && !isDeleting() && onListKey(key, isOnRow)) {
+  const isBesideTool =
+    isDeleting() || isExtruding() || isPlacing() || isNoting() || isPickingAgain();
+  const canMoveInList = isOnRow ? !isDeleting() : isInView && !isBesideTool;
+  if (canMoveInList && !isBusy && !useSketch.getState().open && onListKey(key, isOnRow)) {
     event.preventDefault();
     return;
   }

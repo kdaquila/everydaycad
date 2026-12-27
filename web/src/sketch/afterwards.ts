@@ -1,4 +1,4 @@
-import type { EcadDocument, EcadFile } from "@/format";
+import type { EcadDocument } from "@/format";
 import { listed, namesOf } from "@/deleting/words";
 import { compareBuilds, stepOf } from "@/model/effects";
 import type { Solids } from "@/server/shapes";
@@ -11,51 +11,84 @@ import { useBuilt } from "./built";
 
 /*
  * Taking a line out of a sketch, or making two of one, can move what is measured from it, and only the
- * engine knows what. So once it has built the change, this says what else is different.
+ * engine knows what. So once it has built the change, this says what else is different. Deleting a step
+ * uses it as well, for someone who doesn't wait for the engine.
  */
 
+interface Watched {
+  /** The sketch whose lines change. */
+  sketch?: string;
+  /** Steps that go. */
+  steps?: string[];
+  /** Parts that change shape because of that, on purpose. */
+  parts?: string[];
+  /** The ids of what the message about the change itself has named already. */
+  told?: string[];
+}
+
 interface Waiting {
-  sketch: string;
+  document: string;
   /** How everything was before the first change that hasn't been built yet. */
   before: Solids;
-  file: EcadFile;
-  document: string;
+  /** Whether that was how the file was then. If not, an older change can be in here too. */
+  isExact: boolean;
+  sketches: Set<string>;
+  parts: Set<string>;
+  told: Set<string>;
+  /** All that needs what changes, straight away or by way of another. */
+  near: Set<string>;
 }
 
 let waiting: Waiting | undefined;
 
-/** Call it right before changing the lines of a sketch. */
-export function watchOthers(sketch: string) {
+/** Call it right before the change. */
+export function watchOthers({ sketch, steps = [], parts = [], told = [] }: Watched) {
   const file = openFile();
   const document = currentDocument();
   const { solids } = useServer.getState();
-  if (!file || !document || !solids || waiting?.sketch === sketch) return;
-  // Without this, what an older change did would be taken for this one's.
-  if (useBuilt.getState().file !== file) return;
-  if (needing(document, [sketch]).size < 2) return;
-  waiting = { sketch, before: solids, file, document: document.id };
+  if (!file || !document || !solids) return;
+  const about = sketch === undefined ? steps : [sketch];
+  const near = needing(document, about);
+  // Nothing can be different if nothing is made from a sketch.
+  if (sketch !== undefined && near.size < 2) return;
+  const was = waiting?.document === document.id ? waiting : undefined;
+  waiting = {
+    document: document.id,
+    before: was?.before ?? solids,
+    isExact: was?.isExact ?? useBuilt.getState().file === file,
+    sketches: new Set([...(was?.sketches ?? []), ...(sketch === undefined ? [] : [sketch])]),
+    parts: new Set([
+      ...(was?.parts ?? []),
+      ...parts,
+      ...document.steps.flatMap((step) =>
+        step.kind === "extrude" && step.sketch === sketch ? [step.part] : [],
+      ),
+    ]),
+    told: new Set([...(was?.told ?? []), ...told]),
+    near: new Set([...(was?.near ?? []), ...near]),
+  };
   queueMicrotask(() => {
-    if (openFile() === file) waiting = undefined; // It changed nothing.
+    if (openFile() === file) waiting = was; // It changed nothing.
   });
 }
 
-/** What to say, without what `said` has in it already. */
-function inWords({ sketch, before }: Waiting, after: Solids, document: EcadDocument, said: string) {
-  const parts = new Set(
-    document.steps.flatMap((step) =>
-      step.kind === "extrude" && step.sketch === sketch ? [step.part] : [],
-    ),
-  );
+function inWords(
+  { before, isExact, sketches, parts, told, near }: Waiting,
+  after: Solids,
+  document: EcadDocument,
+) {
   const { moved, reshaped, broken } = compareBuilds(before, after, document, parts);
-  const names = (ids: string[]) =>
-    namesOf(ids, [...document.parts, ...document.steps]).filter((name) => !said.includes(name));
-  const lost = names([...new Set(broken.flatMap((problem) => stepOf(problem) ?? []))]);
-  const [away, other] = [names(moved.filter((id) => id !== sketch)), names(reshaped)];
+  const isNews = (id: string) => !told.has(id) && (isExact || near.has(id));
+  const names = (ids: string[]) => namesOf(ids, [...document.parts, ...document.steps]);
+  const lost = names([...new Set(broken.flatMap((it) => stepOf(it) ?? []))].filter(isNews));
+  const away = names(moved.filter((id) => !sketches.has(id) && isNews(id)));
+  const other = names(reshaped);
+  const notes = broken.filter(({ where }) => where.includes("/notes/")).length;
   return [
-    away.length &&
-      `${listed(away)} moved, as ${away.length === 1 ? "it is" : "they are"} measured from ${namesOf([sketch], document.steps)[0]}.`,
+    away.length && `${listed(away)} moved.`,
     other.length && `${listed(other)} changed shape.`,
     lost.length && `${listed(lost)} ${lost.length === 1 ? "needs" : "need"} a look.`,
+    notes && (notes === 1 ? "A note lost its spot." : `${notes} notes lost their spot.`),
   ]
     .filter(Boolean)
     .join(" ");
@@ -74,9 +107,7 @@ useBuilt.subscribe(({ file }) => {
   const done = waiting;
   waiting = undefined;
   const document = file.documents.find(({ id }) => id === home);
-  if (!document) return;
-  const { notice } = useWindow.getState();
-  const news = inWords(done, solids, document, notice);
+  const news = document && inWords(done, solids, document);
   // The message about the change itself may be gone by now. This still has to be told.
-  if (news) say([notice, news].filter(Boolean).join(" "));
+  if (news) say([useWindow.getState().notice, news].filter(Boolean).join(" "));
 });

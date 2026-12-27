@@ -20,6 +20,7 @@ export function ListRow({
   isRelated,
   isDoomed,
   isCurrent,
+  isAt,
   problems = [],
   flags = 0,
   fix,
@@ -48,6 +49,8 @@ export function ListRow({
    * Tab goes to. Leave it out if every row can be reached with Tab.
    */
   isCurrent?: boolean;
+  /** Whether the keyboard is there, or it was just picked. Then the list scrolls to it. */
+  isAt?: boolean;
   /** What is wrong with it. */
   problems?: string[];
   /** How many things are wrong in the rows that are folded away. */
@@ -61,11 +64,11 @@ export function ListRow({
 }) {
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (!isCurrent || !button.current) return;
+    if (!isAt || !button.current) return;
     button.current.scrollIntoView({ block: "nearest" });
     // The keyboard goes along, but only if it was in the list.
     if (document.activeElement?.closest("[data-row]")) button.current.focus();
-  }, [isCurrent]);
+  }, [isAt]);
   const isFlagged = problems.length > 0;
   return (
     <div

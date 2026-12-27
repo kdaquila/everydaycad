@@ -167,6 +167,7 @@ interface RowState {
   isRelated: boolean;
   isDoomed: boolean;
   isCurrent: boolean;
+  isAt: boolean;
   isRenaming: boolean;
 }
 
@@ -335,9 +336,15 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
     // Where a sketch or plane is used, wherever that is.
     ...[...chosen].flatMap((id) => users.get(id)?.map((step) => step.id) ?? []),
   ]);
-  const current = cursorIn(rows, selected, cursor)?.key ?? rows[0]?.key;
+  const at = cursorIn(rows, selected, cursor)?.key;
+  // Without one, Tab goes back to where you were.
+  const current = at ?? (rows.find(({ key }) => key === cursor) ?? rows[0])?.key;
 
-  const stateOf = (key: string) => ({ isCurrent: key === current, isRenaming: key === renaming });
+  const stateOf = (key: string) => ({
+    isCurrent: key === current,
+    isAt: key === at,
+    isRenaming: key === renaming,
+  });
   const flagsIn = (steps: Step[]) => steps.filter(({ id }) => wrong.has(stepKey(id))).length;
   const stepRow = (step: Step, depth: 0 | 1 | 2) => {
     const homes = alsoUsedBy(step, users.get(step.id), parts);

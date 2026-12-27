@@ -276,3 +276,44 @@ test("the menu of a row works on that row", () => {
   fireEvent.click(screen.getByRole("menuitem", { name: /^Rename/ }));
   expect(screen.getByRole("textbox", { name: "New name for Slab" })).toBeTruthy();
 });
+
+const lid = (x: number): Solids["planes"] => [
+  { id: "lid", plane: { at: [x, 0, 0], x: [1, 0, 0], y: [0, 1, 0] } },
+];
+
+test("someone who doesn't wait for the engine still hears what moved", async () => {
+  act(() => useServer.setState({ solids: { ...none, planes: lid(0) } }));
+  showPreview.mockReturnValue(new Promise(() => {}));
+  fireEvent.click(row("Spare"));
+  press("Delete");
+  press("Enter");
+  expect(steps()).not.toContain("spare");
+  act(() =>
+    useServer.setState({
+      solids: { ...none, revision: "2", planes: lid(4) },
+      saved: true,
+      isBuilding: false,
+    }),
+  );
+  expect(useWindow.getState().notice).toBe("Deleted Spare. Ctrl+Z brings it back. Lid moved.");
+  await settle();
+});
+
+test("another file ends it, also if that has the same ids", async () => {
+  fireEvent.click(row("Lid"));
+  press("Delete");
+  await settle();
+  act(() => useServer.setState({ name: "copy.ecad.json", file: structuredClone(file) }));
+  expect(useDeleting.getState().deletion).toBeUndefined();
+});
+
+test("the list stays where it is when a face is picked or nothing is", () => {
+  const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+  fireEvent.click(row("Doodle"));
+  scroll.mockClear();
+  act(() => select({ kind: "face", part: "base", name: "slab/top" }));
+  act(() => select(null));
+  expect(scroll).not.toHaveBeenCalled();
+  expect(row("Doodle").tabIndex).toBe(0); // Tab still goes back to it.
+  scroll.mockRestore();
+});

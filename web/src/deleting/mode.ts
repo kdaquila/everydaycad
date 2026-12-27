@@ -1,11 +1,12 @@
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
-import type { EcadFile } from "@/format";
+import type { EcadDocument, EcadFile } from "@/format";
 import { compareBuilds, stepOf } from "@/model/effects";
 import { cancelPickAgain } from "@/model/pickAgain";
 import { hover, type Picked, select, useSelection } from "@/model/selection";
 import { isNoting } from "@/notes/state";
 import { isPlacing, whyNotBesidePlacing } from "@/plane/state";
 import { useServer } from "@/server/store";
+import { watchOthers } from "@/sketch/afterwards";
 import { useBuilt } from "@/sketch/built";
 import { useSketch } from "@/sketch/state";
 import * as files from "@/state/file";
@@ -110,13 +111,16 @@ async function tryOut() {
   }
   const document = after.documents.find(({ id }) => id === deletion.documentId);
   if (!document) return;
-  const { steps, dependents } = deletion.removal;
-  const gone = new Set([...steps, ...(withDependents ? dependents : [])]);
   const home = file.documents.find(({ id }) => id === deletion.documentId);
-  const changed = new Set(
-    home?.steps.flatMap(({ id, part }) => (part !== undefined && gone.has(id) ? [part] : [])),
-  );
+  const changed = new Set(home && whatChanges(home, deletion).parts);
   learn({ effects: compareBuilds(solids, answer, document, changed) });
+}
+
+/** The steps that go, and the parts that have another shape because of that. */
+function whatChanges({ steps }: EcadDocument, { removal, withDependents }: Deletion) {
+  const gone = new Set([...removal.steps, ...(withDependents ? removal.dependents : [])]);
+  const parts = steps.flatMap(({ id, part }) => (part !== undefined && gone.has(id) ? [part] : []));
+  return { steps: [...gone], parts };
 }
 
 /** Without anything to tell, it is deleted right away. */
@@ -153,6 +157,9 @@ export function finishDeleting() {
   const document = files.currentDocument();
   cancelDeleting();
   if (!deletion || document?.id !== deletion.documentId) return;
+  // Nobody has to wait for the engine. What it finds is told once it has built this.
+  if (!deletion.effects)
+    watchOthers({ ...whatChanges(document, deletion), told: deletion.removal.dependents });
   files.carryOut(deletion.removal, deletion.withDependents);
   select(null);
   say(inWords(deletion, document));
@@ -182,7 +189,14 @@ function keepUp() {
   void tryOut();
 }
 useServer.subscribe((now, was) => {
-  if (now.file !== was.file) keepUp();
+  // The ids can be the same in another file, such as a copy.
+  if (now.name !== was.name) cancelDeleting();
+  else if (now.file !== was.file) keepUp();
+  else if (now.connection !== was.connection || now.engine !== was.engine) {
+    const { deletion } = get();
+    if (deletion?.unknown) set({ deletion: { ...deletion, unknown: undefined } });
+    void tryOut();
+  }
 });
 files.useFile.subscribe((now, was) => {
   if (now.currentId !== was.currentId) keepUp();

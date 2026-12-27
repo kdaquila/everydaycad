@@ -5,7 +5,10 @@ checks. Curves can be deleted, but only the app can split or join them.
 """
 
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextlib import suppress
+from itertools import product
+from typing import TYPE_CHECKING
 
 from everydaycad.format_types import (
     Arc,
@@ -21,6 +24,9 @@ from everydaycad.format_types import (
     SymmetryConstraint,
 )
 from everydaycad.relations import SketchError, Spot
+
+if TYPE_CHECKING:
+    from everydaycad.areas import SketchAreas
 
 type Places = Mapping[str, Spot]
 
@@ -216,10 +222,48 @@ def close_gap(sketch: Sketch, id: str) -> tuple[Sketch, str, str]:
 # The names of areas, by the shapes around them
 
 
-def around_split(around: Sequence[str], id: str, second: str) -> list[str]:
-    """The same area, once a line is two."""
-    swaps = {id: [id, second], f"-{id}": [f"-{second}", f"-{id}"]}
-    return [name for each in around for name in swaps.get(each, [each])]
+def around_split(
+    around: Sequence[str],
+    id: str,
+    second: str,
+    areas: "tuple[SketchAreas, SketchAreas] | None",
+) -> list[str]:
+    """The same area, once a line is two. Where lines cross, an area can lie along only
+    a part of a line, and so have only one of the halves around it. `areas` are all
+    there were before and all there are now, or None if a problem keeps them from being
+    found."""
+    from everydaycad.areas import AreaLost
+
+    def swapped(ways: Iterable[tuple[str, ...]]) -> list[str]:
+        left = iter(ways)
+        return [
+            new
+            for name in around
+            for new in (next(left) if name.removeprefix("-") == id else (name,))
+        ]
+
+    def ways(name: str) -> list[tuple[str, ...]]:
+        both = (id, second) if name == id else (f"-{second}", f"-{id}")
+        return [both, both[:1], both[1:]]
+
+    there = [ways(name) for name in around if name.removeprefix("-") == id]
+    whole = swapped(each[0] for each in there)
+    if areas is None:
+        return whole
+    before, after = areas
+    try:
+        spot = before.inside(before.find(around))
+        if spot is None or len(there) > 4:
+            return whole
+        area = after.at(spot)
+    except AreaLost:
+        return whole
+    for choice in product(*there):
+        name = swapped(choice)
+        with suppress(AreaLost):
+            if after.find(name) == area:
+                return name
+    return whole
 
 
 def around_joined(

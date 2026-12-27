@@ -147,6 +147,7 @@ export function renameGroup(part: string, name: string, steps: Step[], typed: st
   const next = typed.trim();
   if (!next) return;
   const [old, key] = [groupKey(part, name), groupKey(part, next)];
+  const isThere = next !== name && rowsNow().some((row) => row.key === key);
   files.groupSteps(
     steps.map(({ id }) => id),
     next,
@@ -155,6 +156,7 @@ export function renameGroup(part: string, name: string, steps: Step[], typed: st
   if (folded.has(old)) setFolded([key], true);
   setFolded([old], false);
   if (cursor === old) set({ cursor: key });
+  if (isThere) say(`There was a group ${next} already, so these are in it now.`);
 }
 
 // Groups

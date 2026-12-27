@@ -205,7 +205,7 @@ print(bracket.volume)  # 6400.0
 - `sketch.put_on(plate.top)` moves a sketch to another face, plane or UCS.
 - Steps and parts have `rename(name)`, which keeps the id. `step.group = "Bolts"` puts a step in a group in the list of the app, and `None` takes it out. Neither builds any shape again.
 - `step.dependents` lists the steps that can't be there without this one, straight away or by way of another. `part.dependents` lists those in other parts.
-- `remove()` takes out a step or part. If anything else would break it is refused, and says what. To go on anyway:
+- `remove()` takes out a step or part. If another step would break it is refused, and says what. A note that loses its spot doesn't stop it, but is in `broken`. To go on anyway:
   - `remove(dependents="remove")` takes out all that needs it too. That is what the app picks first.
   - `remove(dependents="keep")` leaves those steps, with a problem each, for you to point at something else.
   - A part goes with its steps and joints, and the notes on it. Its sketches, planes and so on that other parts use stay, in no part, and are listed in `freed`.

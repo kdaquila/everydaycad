@@ -1,5 +1,8 @@
 import { cn } from "cn";
 
+import { areasOf } from "@/area/areas";
+import { linesOf } from "@/sketch/lines";
+
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -19,16 +22,16 @@ import { pickRuleAgain } from "@/sketch/pickRule";
 import { KINDS, type Rule, rulesOf } from "@/sketch/rules";
 import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
 import { usePixel } from "@/sketch/usePixel";
-import { sayWhatLost, whatLostBy } from "@/sketch/shown";
+import { sayWhatLost, whatIf, whatLostBy, whoLost } from "@/sketch/shown";
 import { changeLines, currentDocument, useCurrentDocument } from "@/state/file";
 import { say } from "@/state/window";
 import { lensOf } from "@/view/lens";
 
+import { aroundSplit } from "./aroundSplit";
 import { closeMenu, handlesShown, type MenuAt, selectItems, useEditing } from "./editing";
 import { forget, startFrom } from "./penPath";
 import {
   aroundJoined,
-  aroundSplit,
   bendOrStraighten,
   dissolve,
   hasType,
@@ -94,7 +97,8 @@ function apply(
     return;
   }
   const lost = lostWords(before, next, asked);
-  watchOthers(before.id);
+  const document = currentDocument();
+  watchOthers({ sketch: before.id, told: whoLost(before, whatIf(next, document)) });
   changeLines(
     before.id,
     () =>
@@ -149,7 +153,7 @@ export function deleteItems(
 function change(edit: Parameters<typeof changeLines>[1], follow: Follow = asIs) {
   const before = openSketch();
   if (!before) return;
-  watchOthers(before.id);
+  watchOthers({ sketch: before.id });
   changeLines(before.id, (sketch, file) => keepingPlaces(sketch, (now) => edit(now, file)), follow);
   const after = openSketch();
   const lost = after && lostWords(before, after);
@@ -315,13 +319,14 @@ function ShapeMenu({ sketch, menu: { id, along } }: { sketch: Sketch; menu: Menu
   const shape = sketch.shapes.find((each) => each.id === id);
   if (!shape) return null;
   function addPoint() {
+    const [areas, lines] = [areasOf(sketch.id), linesOf(sketch)];
     let halves: ReturnType<typeof split>;
     change(
       (now, file) => {
         halves = split(file, now, solvedIn(now).points, id, along);
         return halves?.sketch ?? now;
       },
-      (around) => (halves ? aroundSplit(around, id, halves.second) : around),
+      (around) => (halves ? aroundSplit(id, halves.second, along, areas, lines)(around) : around),
     );
     if (halves) selectItems([halves.point]);
   }

@@ -608,11 +608,15 @@ class Model:
         return replace(self.rebuild(), problems=self.problems)
 
     def _effects(
-        self, before: "Rebuild", home: ft.EcadDocument, parts: Set[str]
+        self,
+        before: "Rebuild",
+        home: ft.EcadDocument,
+        parts: Set[str],
+        sketch: str | None = None,
     ) -> "Effects":
         from everydaycad.effects import compare_builds
 
-        return compare_builds(before, self._with_notes(), home, parts)
+        return compare_builds(before, self._with_notes(), home, parts, sketch)
 
     def _remove(
         self,
@@ -645,10 +649,12 @@ class Model:
         gone = {*removal.steps, *(removal.dependents if is_all else ())}
         changed = {part for id, part in in_parts.items() if id in gone and part}
         effects = self._effects(before, home, changed)
-        if dependents == "refuse" and effects.broken:
+        # A note that loses its spot is told about, but is no reason to stop.
+        steps_broken = [it for it in effects.broken if "/steps/" in it.where]
+        if dependents == "refuse" and steps_broken:
             home.parts[:], home.steps[:] = old.parts, old.steps
             home.joints[:], home.notes = old.joints, old.notes
-            said = "\n".join(map(str, effects.broken))
+            said = "\n".join(map(str, steps_broken))
             raise ValueError(
                 f"{what} can't go without breaking something else.\n{said}"
             )
@@ -2351,8 +2357,8 @@ class Removed:
     moved: list[str]
     """Sketches, planes, axes, points and UCSs that are somewhere else now."""
     reshaped: list[str]
-    """Other parts that have another shape now, as an extrude in them goes up to
-    whatever comes next."""
+    """Other parts that have another shape now, such as one with an extrude that goes
+    up to a face that moved."""
     broken: list[Problem]
     """What is wrong now and wasn't before. It is in `model.problems` too."""
 
@@ -2371,8 +2377,8 @@ class Edited:
     """Sketches, planes, axes, points and UCSs that are somewhere else now, such as a
     plane at the middle of a line that is shorter now."""
     reshaped: list[str]
-    """Other parts that have another shape now, as an extrude in them goes up to
-    whatever comes next."""
+    """Other parts that have another shape now, such as one with an extrude that goes
+    up to a face that moved."""
     broken: list[Problem]
     """What is wrong now and wasn't before, such as a plane on a line that is gone. It
     is in `model.problems` too."""
@@ -2605,12 +2611,23 @@ class Sketch(Step[ft.Sketch]):
         new, point, second = reshape.split(
             self.data, place.points, id, spot, self._new_id_in
         )
+        from everydaycad.areas import find_areas
+        from everydaycad.relations import Place, SketchError
+
+        now = Place(
+            {**place.points, point: new.points[-1].at},
+            {**place.radii, second: place.radii.get(id, 0)},
+        )
+        try:
+            areas = find_areas(self.data, place), find_areas(new, now)
+        except SketchError:
+            areas = None  # The build says what is wrong.
         return self._edit(
             new,
             place,
             [id, second],
             point,
-            lambda around: reshape.around_split(around, id, second),
+            lambda around: reshape.around_split(around, id, second, areas),
         )
 
     def close_gap(self, point: str) -> Edited:
@@ -2668,7 +2685,7 @@ class Sketch(Step[ft.Sketch]):
                 made.add(step.part)
                 for area in step.areas or []:
                     area.around = follow(area.around)
-        effects = self._model._effects(before, self._home, made)
+        effects = self._model._effects(before, self._home, made, self.id)
         return Edited(
             shapes, point, lost, effects.moved, effects.reshaped, effects.broken
         )

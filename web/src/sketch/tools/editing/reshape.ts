@@ -656,15 +656,10 @@ export function split(
   return { sketch: evenOut(kept, places, [shape.start, shape.end]), point, second: second.id };
 }
 
-// The names of areas, by the shapes around them. `reshape.py` has these too.
-
-/** The same area, once a line is two. */
-export const aroundSplit = (around: string[], id: string, second: string) =>
-  around.flatMap((name) =>
-    name === id ? [id, second] : name === `-${id}` ? [`-${second}`, name] : [name],
-  );
-
-/** The same area, once the two lines at a point are one. It has the id of the first of them. */
+/**
+ * What an area is called once the two lines at a point are one, which has the id of the first of them.
+ * `aroundSplit.ts` is for the other way round, and `reshape.py` does both.
+ */
 export function aroundJoined(sketch: Sketch, point: string) {
   const [a, b] = endsAt(sketch, point);
   return (around: string[]) => {

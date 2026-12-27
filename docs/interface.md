@@ -59,7 +59,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 
 - `startDeleting` also lets the engine try it, because some things only show then, such as an extrude that goes up to whatever comes next. If nothing else is affected, it is deleted right away. If something is, or the engine can't say, `DeleteTool` names it first.
 - What is in `doomed` lights up in the list and in the view. Anything new that a step can draw in the view should look at that too.
-- `model/effects.ts` compares two builds: what moved, what changed shape and what is broken. `sketch/afterwards.ts` uses it to say what a change to the lines of a sketch moved. Call `watchOthers(id)` right before a change that can do that.
+- `model/effects.ts` compares two builds: what moved, what changed shape and what is broken. `sketch/afterwards.ts` uses it once a change is built, to say what else it moved. Call `watchOthers` right before a change that can do that, to the lines of a sketch for example. Deleting does it when someone doesn't wait for the engine.
 
 ## Sketch mode
 

@@ -276,3 +276,67 @@ def test_an_arc_becomes_two():
     assert len(edited.shapes) == 2
     new = next(point for point in sketch.data.points if point.id == edited.point)
     assert new.at == pytest.approx((50**0.5, 50**0.5), abs=1e-5)
+
+
+def test_a_part_that_goes_up_to_a_face_that_changed_is_named():
+    model = ecad.new("Reaching")
+    body = model.add_part("Body")
+    outline = body.add_sketch("Body outline")
+    outline.rectangle(40, 20)
+    body.extrude(outline, 30, name="Body")
+    rod = model.add_part("Rod")
+    end = rod.add_sketch("Rod end", on="YZ")
+    end.rectangle(4, 4, at=(8, 10))
+    rod.extrude(end, up_to="body/l2")
+    assert not model.problems
+    size = rod.volume
+    done = outline.close_gap("p3")
+    assert rod.volume != pytest.approx(size)
+    assert done.reshaped == ["rod"]
+    assert done.moved == []
+
+
+def test_a_sketch_that_is_tied_to_an_edge_that_moved_has_moved():
+    model = ecad.new("Tied")
+    body = model.add_part("Body")
+    outline = body.add_sketch("Body outline")
+    outline.rectangle(40, 20)
+    body.extrude(outline, 5, name="Body")
+    pin = model.add_part("Pin")
+    end = pin.add_sketch("Pin end")
+    circle = end.circle(4, at=(52, 10))
+    for dimension in list(end.data.dimensions):
+        if dimension.id != circle.diameter_id:
+            end.remove_dimension(dimension.id)
+    end.dimension(circle.circle_id, "body/l2 & body/bottom", value=12)
+    pin.extrude(end, 5)
+    assert not model.problems
+    done = outline.close_gap("p3")
+    assert done.moved == ["pin-end"]
+    assert done.reshaped == []  # It only went along.
+
+
+@pytest.mark.parametrize(
+    ("x", "name"),
+    [
+        (50, ["l1", "l3", "-l4", "-l2"]),
+        (-20, ["l5", "l3", "-l4", "-l2"]),
+        (10, ["l1", "l5", "l3", "-l4", "-l2"]),
+    ],
+)
+def test_an_area_beside_a_part_of_a_line_is_followed(x: float, name: list[str]):
+    model = ecad.new("Crossing")
+    part = model.add_part("Part")
+    sketch = part.add_sketch("Lines")
+    sketch.path([(-30, 0), (60, 0)])
+    sketch.path([(0, -10), (0, 30)])
+    sketch.path([(20, -10), (20, 30)])
+    sketch.path([(-30, 20), (60, 20)])
+    step = part.extrude(sketch, 5, areas=[sketch.area_at((10, 10))])
+    size = part.volume
+    done = sketch.add_point("l1", at=(x, 0))
+    assert not done.broken
+    assert not model.problems
+    assert part.volume == pytest.approx(size)
+    assert step.data.areas is not None
+    assert step.data.areas[0].around == name
