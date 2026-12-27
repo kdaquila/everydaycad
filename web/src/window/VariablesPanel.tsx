@@ -6,10 +6,12 @@ import { commandOf, runCommand } from "@/commands/commands";
 import type { Variable } from "@/format";
 import { EmptyState } from "@/pieces/EmptyState";
 import { Icon } from "@/pieces/Icon";
+import type { Quantity } from "@/server/messages";
 import { useServer } from "@/server/store";
-import { toSize, valueProblem } from "@/state/edits";
+import { toSize, usesOf, valueProblem } from "@/state/edits";
 import { changeVariable, nameProblem, rowKey, useVariables } from "@/state/file";
 import { removeVariable } from "@/state/window";
+import { inWords, useWorkedOut } from "@/state/workOut";
 
 /** Keeps what is typed when you leave it. If that can't be used, it stays there and says why. */
 function Cell({
@@ -77,9 +79,12 @@ function Cell({
   );
 }
 
-function VariableRow({ variable }: { variable: Variable }) {
+const usedIn = (uses: ReturnType<typeof usesOf>) =>
+  uses.map(({ name, count }) => (count > 1 ? `${name} (${count})` : name)).join(", ");
+
+function VariableRow({ variable, result }: { variable: Variable; result?: Quantity }) {
   const { name, value, note } = variable;
-  const isNumber = typeof value === "number";
+  const uses = useServer(({ file }) => (file ? usedIn(usesOf(file, name)) : ""));
   return (
     <tr>
       <Cell
@@ -94,8 +99,16 @@ function VariableRow({ variable }: { variable: Variable }) {
         check={valueProblem}
         onKeep={(typed) => changeVariable(variable, { value: toSize(typed) })}
       />
-      <td className={cn("border-t border-raised px-2", !isNumber && "text-muted")}>
-        {isNumber ? `${value} mm` : "Formulas aren't worked out yet"}
+      <td
+        className={cn(
+          "border-t border-raised px-2 wrap-anywhere",
+          result?.problem && "text-small text-error-text",
+        )}
+      >
+        {result && (result.problem ?? inWords(result))}
+      </td>
+      <td className={cn("truncate border-t border-raised px-2", !uses && "text-muted")}>
+        {uses || "Not used"}
       </td>
       <Cell
         label={`Note for ${name}`}
@@ -116,6 +129,7 @@ function VariableRow({ variable }: { variable: Variable }) {
 export function VariablesPanel() {
   const variables = useVariables();
   const isOpen = useServer(({ file }) => file !== null);
+  const results = useWorkedOut(variables.map(({ name }) => name));
   if (!isOpen) return <EmptyState title="No file open">Open one to see its variables.</EmptyState>;
   return (
     <div className="px-2.5 pb-3">
@@ -123,7 +137,7 @@ export function VariablesPanel() {
         <table className="w-full min-w-160 table-fixed border-collapse text-left">
           <thead className="sticky top-0 bg-surface text-small text-muted">
             <tr>
-              {["Name", "Value", "Result", "Note"].map((heading) => (
+              {["Name", "Value", "Result", "Used in", "Note"].map((heading) => (
                 <th key={heading} className="px-2 py-1.5 font-medium">
                   {heading}
                 </th>
@@ -132,8 +146,8 @@ export function VariablesPanel() {
             </tr>
           </thead>
           <tbody>
-            {variables.map((variable) => (
-              <VariableRow key={rowKey(variable)} variable={variable} />
+            {variables.map((variable, index) => (
+              <VariableRow key={rowKey(variable)} variable={variable} result={results[index]} />
             ))}
           </tbody>
         </table>

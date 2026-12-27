@@ -1,9 +1,11 @@
 import type { Sketch } from "@/format";
-import { askNew, newDraft, useSizing } from "@/sketch/dimensions/sizing";
-import { isFixed, pick, whyNotMeasure } from "@/sketch/dimensions/start";
+import type { Draft } from "@/sketch/dimensions/geometry";
+import { askAgain, askNew, newDraft, useSizing } from "@/sketch/dimensions/sizing";
+import { isFixed, pick, whyNotMeasure } from "@/sketch/dimensions/picks";
 import { dim } from "@/sketch/solving";
 import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
 import type { DrawingTool, Spot } from "@/sketch/tools";
+import { isSame } from "@/isSame";
 import { say } from "@/state/window";
 
 import { type Kind, pickOf } from "./constraints/pairing";
@@ -48,10 +50,33 @@ function onPress(spot: Spot) {
   const draft = newDraft(sketch, { picks, mouse: spot.exact });
   // A point has no size, and nothing in this sketch can change one that is outside.
   if (!draft || (picks.length === 1 && first !== undefined && isFixed(first))) return false;
+  placed = draft;
+  return true;
+}
+
+/** Where the label was put, while the button is still down. */
+let placed: Draft | undefined;
+
+/** The box only opens now, as the button going down takes the keyboard away from any field. */
+function onRelease() {
+  const sketch = openSketch();
+  const draft = placed;
+  placed = undefined;
+  if (!draft || !sketch) return;
   hoverItem(undefined);
   selectItems([]);
-  askNew(sketch, draft);
-  return true;
+  // It has this size already, so that is the one to change.
+  const same = sketch.dimensions.find(
+    ({ kind, items, reverse = false }) =>
+      kind === draft.kind &&
+      reverse === (draft.reverse ?? false) &&
+      (isSame(items, draft.items) || (kind !== "angle" && isSame(items, draft.items.toReversed()))),
+  );
+  if (!same) askNew(sketch, draft);
+  else {
+    set({ picks: [], mouse: undefined });
+    askAgain(same.id);
+  }
 }
 
 function Hint() {
@@ -98,6 +123,7 @@ export const tools: DrawingTool[] = [
     Preview,
     Controls: ItemMenu, // Of the labels.
     press: onPress,
+    release: onRelease,
     move(spot) {
       const sketch = openSketch();
       if (!sketch || get().box) return;
@@ -109,7 +135,9 @@ export const tools: DrawingTool[] = [
     // The two clicks have done all there is to do.
     doubleClick: () => {},
     escape: clear,
+    stop: clear, // Enter only starts over, or it would leave the sketch halfway.
     leave() {
+      placed = undefined;
       set({ picks: [], mouse: undefined });
       clearEditing();
       cursor("");

@@ -702,14 +702,24 @@ export function countMissing(file: EcadFile, name: string) {
   return countUses(file, name);
 }
 
-/** How many sizes in the file use a variable. */
-function countUses(file: EcadFile, name: string) {
+/** How many sizes in the file, or in part of it, use a variable. */
+function countUses(data: unknown, name: string) {
   let count = 0;
-  mapText(file, (text, field) => {
+  mapText(data, (text, field) => {
     if (SIZES.has(field) && [...text.matchAll(FORMULA_PART)].some(([, used]) => used === name)) {
       count++;
     }
     return text;
   });
   return count;
+}
+
+/** What uses a variable, by name: other variables, and the steps and joints of every document. */
+export function usesOf(file: EcadFile, name: string): { name: string; count: number }[] {
+  const { variables, documents } = file;
+  const things = [...variables, ...documents.flatMap(({ steps, joints }) => [...steps, ...joints])];
+  return things.flatMap((thing) => {
+    const count = countUses(thing, name);
+    return count ? [{ name: thing.name, count }] : [];
+  });
 }

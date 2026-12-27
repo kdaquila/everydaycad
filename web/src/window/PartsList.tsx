@@ -13,6 +13,7 @@ import { editPlane } from "@/plane/mode";
 import { useBuilt } from "@/sketch/built";
 import { lostIn } from "@/sketch/lost";
 import { rulesOf } from "@/sketch/rules";
+import { openSketch } from "@/sketch/state";
 import { pickRuleAgain } from "@/sketch/pickRule";
 import { useCurrentDocument } from "@/state/file";
 
@@ -53,8 +54,10 @@ function openerOf({ kind, id }: Step) {
 function pickAgain(step: Step, where: string) {
   const { kind, id } = step;
   const rule = step.kind === "sketch" ? lostRule(where, step) : undefined;
-  if (rule !== undefined) pickRuleAgain(id, rule);
-  else if (kind === "plane") editPlane(id, true);
+  if (rule !== undefined) {
+    if (openSketch()?.id !== id) editSketch(id);
+    if (openSketch()?.id === id) pickRuleAgain(rule);
+  } else if (kind === "plane") editPlane(id, true);
   else if (kind === "extrude") editAreas(id);
   else startPickAgain(where);
 }

@@ -1,7 +1,6 @@
 import type { Sketch } from "@/format";
 import { tryAdding } from "@/sketch/adding";
 import { spanOf } from "@/sketch/dimensions/geometry";
-import { stopTool } from "@/sketch/mode";
 import { canPickAgain, ruleIn, usePickAgain, withInstead } from "@/sketch/pickRule";
 import { ruleName } from "@/sketch/rules";
 import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
@@ -48,7 +47,6 @@ function onPress(spot: Spot) {
 /** Goes back to having no tool. */
 function leaveTool() {
   if (useSketch.getState().tool !== "pickAgain") return;
-  stopTool();
   leave();
   useSketch.setState({ tool: undefined });
 }

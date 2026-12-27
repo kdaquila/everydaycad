@@ -3,10 +3,10 @@ import { create } from "zustand";
 import type { Sketch } from "@/format";
 
 import { type Dimension, spanOf } from "./dimensions/geometry";
+import { useSizing } from "./dimensions/sizing";
 import { lostIn } from "./lost";
-import { editSketch, startTool } from "./mode";
 import { type Rule, rulesOf } from "./rules";
-import { openSketch } from "./state";
+import { openSketch, useSketch } from "./state";
 import type { Pick } from "./tools/constraints/pairing";
 import { selectItems } from "./tools/editing/editing";
 import { type Find, finder } from "./where";
@@ -21,13 +21,11 @@ export const ruleIn = (sketch: Sketch | undefined, id: string | undefined) =>
 /** Whether something else can be picked for this one. */
 export const canPickAgain = (sketch: Sketch, rule: Rule) => lostIn(sketch, rule) !== undefined;
 
-/** Asks what a constraint or dimension should be tied to instead. Opens the sketch if it isn't. */
-export function pickRuleAgain(sketchId: string, id: string) {
-  if (openSketch()?.id !== sketchId) editSketch(sketchId);
-  const sketch = openSketch();
-  const rule = ruleIn(sketch, id);
-  if (!sketch || sketch.id !== sketchId || !rule) return;
-  startTool("pickAgain");
+/** Asks what a constraint or dimension of the open sketch should be tied to instead. */
+export function pickRuleAgain(id: string) {
+  if (!ruleIn(openSketch(), id)) return;
+  useSizing.setState({ picks: [], mouse: undefined });
+  useSketch.setState({ tool: "pickAgain" });
   usePickAgain.setState({ rule: id });
   selectItems([id]);
 }

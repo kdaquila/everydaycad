@@ -358,7 +358,7 @@ function RuleMenu({ sketch, id }: { sketch: Sketch; id: string }) {
           icon="rename"
           name="Pick again"
           help="What this was tied to is gone. Ties it to something else."
-          onClick={() => pickRuleAgain(sketch.id, id)}
+          onClick={() => pickRuleAgain(id)}
         />
       )}
       {dimension && !isLost && (
