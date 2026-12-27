@@ -2165,12 +2165,14 @@ type Edged = Edge | str
 def _edges(home: ft.EcadDocument, edges: "Edged | Iterable[Edged]") -> list[str]:
     from everydaycad.measure import Edge
 
-    several = [edges] if isinstance(edges, str | Edge) else list(edges)
+    # A script can pass anything.
+    is_one = isinstance(edges, str | Edge) or not isinstance(edges, Iterable)
+    several = [edges] if is_one else list(edges)
     if not several:
         raise ValueError("Pass at least one edge.")
     names: list[str] = []
     for each in several:
-        if not isinstance(each, str | Edge):  # a script can pass anything
+        if not isinstance(each, str | Edge):
             message = f"Pass edges, or their names, not {type(each).__name__}"
             raise TypeError(f'{message}. They are in part.edges and part.edge("…").')
         name = _name(home, each)
@@ -2180,6 +2182,13 @@ def _edges(home: ft.EcadDocument, edges: "Edged | Iterable[Edged]") -> list[str]
         if name not in names:
             names.append(name)
     return names
+
+
+def _one_edge(home: ft.EcadDocument, edge: "Edged") -> str:
+    names = _edges(home, edge)
+    if len(names) > 1:
+        raise ValueError("Pass one edge, not several.")
+    return names[0]
 
 
 def _fillet_group(
@@ -2199,6 +2208,27 @@ def _chamfer_group(
     return _make(ft.ChamferGroup, edges=_edges(home, edges), distance=distance)
 
 
+def _point_between(home: ft.EcadDocument, sides: Sequence[str]) -> str | None:
+    """The name of the edge between two sides of one extrude, by the sketch point that
+    their lines share, such as `plate/p2`."""
+    parts = [side.partition("/") for side in sides]
+    if len(parts) != 2 or parts[0][0] != parts[1][0]:
+        return None
+    step = next((it for it in home.steps if it.id == parts[0][0]), None)
+    if not isinstance(step, ft.Extrude):
+        return None
+    for sketch in home.steps:
+        if isinstance(sketch, ft.Sketch) and sketch.id == step.sketch:
+            ends = [
+                {getattr(shape, "start", None), getattr(shape, "end", None)} - {None}
+                for shape in sketch.shapes
+                if shape.id in (parts[0][2], parts[1][2])
+            ]
+            shared = ends[0] & ends[1] if len(ends) == 2 else set()
+            return f"{step.id}/{shared.pop()}" if len(shared) == 1 else None
+    return None
+
+
 class _Blend[T: ft.Fillet | ft.Chamfer](Step[T]):
     """What a fillet and a chamfer have in common."""
 
@@ -2210,9 +2240,11 @@ class _Blend[T: ft.Fillet | ft.Chamfer](Step[T]):
 
     def side(self, edge: "Edged") -> str:
         """The name of the new face where this edge was."""
-        [name] = _edges(self._home, edge)
+        name = _one_edge(self._home, edge)
         steps = [step.id for step in self._home.steps]
         meeting = name.partition("[")[0].split(" & ")
+        if point := _point_between(self._home, meeting):
+            meeting = [point]
         meeting.sort(key=lambda each: format.age(each, steps))
         return f"{self.id}/side({'+'.join(meeting)})"
 
@@ -2242,7 +2274,7 @@ class _Blend[T: ft.Fillet | ft.Chamfer](Step[T]):
         self._check_here()
         if edge is None:
             return None
-        [name] = _edges(self._home, edge)
+        name = _one_edge(self._home, edge)
         for place, group in enumerate(self.data.groups):
             if name in group.edges:
                 return place
@@ -2271,7 +2303,9 @@ class Fillet(_Blend[ft.Fillet]):
         _above_zero(self._model, "The radius", radius)
         for at, group in enumerate(self.data.groups):
             if place in (None, at):
-                group.radius = radius
+                self.data.groups[at] = _make(
+                    ft.FilletGroup, edges=group.edges, radius=radius
+                )
 
 
 class Chamfer(_Blend[ft.Chamfer]):
@@ -2295,7 +2329,9 @@ class Chamfer(_Blend[ft.Chamfer]):
         _above_zero(self._model, "The distance", distance)
         for at, group in enumerate(self.data.groups):
             if place in (None, at):
-                group.distance = distance
+                self.data.groups[at] = _make(
+                    ft.ChamferGroup, edges=group.edges, distance=distance
+                )
 
 
 @dataclass(frozen=True)

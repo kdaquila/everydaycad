@@ -14,14 +14,15 @@ the joined shape, and the lines are put back afterwards.
 
 import atexit
 import json
+import os
 import subprocess
 import sys
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
-from threading import Lock
+from threading import Lock, Timer
 from time import monotonic
 from typing import IO, Any, Literal
 
@@ -45,16 +46,19 @@ type Kind = Literal["fillet", "chamfer"]
 type Why = Literal[
     "smooth",  # nothing to round, as the faces already run on into each other
     "clash",  # it runs on into an edge with another size
+    "twice",  # it has another size already, maybe by another name
     "touching",  # it ends where two walls only just touch
     "failed",
     "broken",  # Open CASCADE made something, but it isn't a sound solid
     "open",
     "loose",
+    "crosses",  # a new face runs into another one, such as the inside of a box
+    "swallows",  # something that isn't at the edge would be gone, such as a boss
     "unsaved",
     "crashed",
     "slow",
 ]
-CERTAIN = {"smooth", "clash", "touching"}
+CERTAIN = {"smooth", "clash", "twice", "touching"}
 """Those are about one edge, whatever else is in the step."""
 
 SAME = 1e-5  # mm
@@ -62,6 +66,7 @@ BUDGET = 4  # seconds to find out which edge it is
 PATIENCE = 3
 """Seconds that one may take, and a bit more for a large part. Nearly all take a few
 hundredths of a second."""
+STARTING = 60  # seconds that the other process may take to start
 
 
 @dataclass(frozen=True)
@@ -86,18 +91,31 @@ class NotBlended(ValueError):
         """Whether it would work without the edges before it."""
         self.is_unsure = False
         """Whether it can also be one of the edges before it."""
+        self.ran_out_of_time = False
+        """Whether it may go better when the computer is less busy."""
 
 
 def blend(
-    step: str, kind: Kind, solid: NamedSolid, groups: Sequence[Group]
+    step: str,
+    kind: Kind,
+    solid: NamedSolid,
+    groups: Sequence[Group],
+    keep_going: Callable[[], None] = lambda: None,
 ) -> NamedSolid:
     """Round or bevel these edges, each with those that it runs on into smoothly.
 
-    Raises `NotBlended` if the result wouldn't be a sound solid.
+    Raises `NotBlended` if the result wouldn't be a sound solid. Finding out why can
+    take seconds, so `keep_going` is called along the way, and can raise to stop it.
     """
-    work = _Blend(step, kind, solid)
+    work = _Blend(step, kind, solid, keep_going)
     done = work.attempt(groups)
-    return done if isinstance(done, NamedSolid) else work.blame(groups, done)
+    if isinstance(done, NamedSolid):
+        return done
+    try:
+        return work.blame(groups, done)
+    except NotBlended as error:
+        error.ran_out_of_time = error.is_unsure or work.was_slow
+        raise
 
 
 @dataclass(frozen=True)
@@ -119,7 +137,16 @@ class _Yes:
 
 
 class _Blend:
-    def __init__(self, step: str, kind: Kind, solid: NamedSolid) -> None:
+    def __init__(
+        self,
+        step: str,
+        kind: Kind,
+        solid: NamedSolid,
+        keep_going: Callable[[], None],
+    ) -> None:
+        self._keep_going = keep_going
+        self.was_slow = False
+        """Whether anything was stopped for taking too long."""
         self._step = step
         self._kind: Kind = kind
         self._solid = solid
@@ -138,7 +165,7 @@ class _Blend:
             Group(it.size, [raw for edge in it.edges for raw in under[edge]])
             for it in groups
         ]
-        found = _ask(self._kind, solid.raw, raw_groups)
+        found = self._ask(solid.raw, raw_groups)
         if isinstance(found, _Yes):
             return self._named(found)
         if found.edge:
@@ -147,10 +174,16 @@ class _Blend:
         has_seams = len(solid.raw_names) > len(solid.names)
         if found.why in CERTAIN or found.why == "slow" or not has_seams:
             return found
-        joined = _ask(self._kind, solid.shape, groups)
+        joined = self._ask(solid.shape, groups)
         if isinstance(joined, _No):
             return found
         return _Seams(self, solid, joined).put_back() or found
+
+    def _ask(self, shape: Solid | Compound, groups: Sequence[Group]) -> _Yes | _No:
+        self._keep_going()
+        found = _ask(self._kind, shape, groups)
+        self.was_slow |= isinstance(found, _No) and found.why == "slow"
+        return found
 
     def blame(self, groups: Sequence[Group], no: _No) -> NamedSolid:
         """Raises `NotBlended` about the edge that can't be done."""
@@ -403,6 +436,8 @@ class _Helper:
     def ask(self, job: dict[str, Any], data: bytes) -> tuple[dict[str, Any], bytes]:
         """Raises `EOFError` if it crashed or took too long."""
         with self._lock:
+            if self._process and self._process.poll() is not None:
+                self.stop()  # It died while there was nothing to do.
             process = self._wait_for_start()
             try:
                 assert process.stdin and process.stdout
@@ -418,8 +453,11 @@ class _Helper:
 
     def _start(self) -> subprocess.Popen[bytes]:
         self._is_ready = False
+        # With -P, the files beside it can't be taken for libraries of the same name.
+        # In a session of its own, Ctrl+C in the terminal doesn't reach it.
         return subprocess.Popen(
-            [sys.executable, "-I", str(Path(__file__).with_name("blending.py"))],
+            [sys.executable, "-P", str(Path(__file__).with_name("blending.py"))],
+            start_new_session=True,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -431,12 +469,16 @@ class _Helper:
         if self._is_ready:
             return process
         assert process.stdout
+        limit = Timer(STARTING, process.kill)
+        limit.start()
         try:
             _receive(process.stdout)
         except EOFError as error:
             self.stop()
             message = "the part of EverydayCAD that rounds edges doesn't start"
             raise RuntimeError(message) from error
+        finally:
+            limit.cancel()
         self._is_ready = True
         return process
 
@@ -449,6 +491,11 @@ class _Helper:
                     if stream:
                         stream.close()
             process.wait()
+
+    def forget(self) -> None:
+        """In a copy of this process, which can't share the other one."""
+        self._process = None
+        self._lock = Lock()
 
 
 def _receive(stream: IO[bytes]) -> tuple[dict[str, Any], bytes]:
@@ -465,6 +512,8 @@ def _receive(stream: IO[bytes]) -> tuple[dict[str, Any], bytes]:
 _helper = _Helper()
 atexit.register(_helper.stop)
 prepare = _helper.prepare
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_helper.forget)
 
 
 def _ask(kind: Kind, shape: Solid | Compound, groups: Iterable[Group]) -> _Yes | _No:

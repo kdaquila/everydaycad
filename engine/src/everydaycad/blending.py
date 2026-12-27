@@ -19,13 +19,16 @@ from typing import Any, BinaryIO
 
 from nanocct import TopoDS
 from nanocct.BinTools import BinTools
+from nanocct.Bnd import Bnd_Box
 from nanocct.BRep import BRep_Builder, BRep_Tool
 from nanocct.BRepAdaptor import (
     BRepAdaptor_Curve,
     BRepAdaptor_Curve2d,
     BRepAdaptor_Surface,
 )
+from nanocct.BRepBndLib import BRepBndLib
 from nanocct.BRepCheck import BRepCheck_Analyzer
+from nanocct.BRepExtrema import BRepExtrema_DistShapeShape
 from nanocct.BRepFilletAPI import BRepFilletAPI_MakeChamfer, BRepFilletAPI_MakeFillet
 from nanocct.BRepGProp import BRepGProp
 from nanocct.gp import gp_Pnt, gp_Vec
@@ -84,9 +87,12 @@ def carry_out(job: dict[str, Any], solid: TopoDS_Shape) -> tuple[Reply, TopoDS_S
     make = BRepFilletAPI_MakeFillet if is_fillet else BRepFilletAPI_MakeChamfer
     work = make(solid)
     owner: dict[int, int] = {}  # which group each contour is of
+    owner_before: dict[int, int] = {}  # and each edge that was picked
     for place, group in enumerate(job["groups"]):
         for index in group["edges"]:
             edge = TopoDS.Edge(edges.FindKey(index + 1))
+            if owner_before.setdefault(index, place) != place:
+                raise Failed("twice", index)
             if contour := work.Contour(edge):  # It goes on from one before it.
                 if owner[contour] != place:
                     raise Failed("clash", index)
@@ -111,9 +117,13 @@ def carry_out(job: dict[str, Any], solid: TopoDS_Shape) -> tuple[Reply, TopoDS_S
         "by_edge": _made(work, edges, news),
         "by_corner": _made(work, number(solid, VERTEX), news),
     }
+    if _swallows(work, faces, reply["faces"]):
+        raise Failed("swallows")
     kept = {news.FindIndex(face) for face in each(faces)}
     touched = [face for at, face in enumerate(each(news), 1) if at not in kept]
-    _check(result, touched)
+    old = {at for became in reply["faces"] for at in became}
+    made = [face for at, face in enumerate(each(news)) if at not in old]
+    _check(result, touched, made)
     return reply, result
 
 
@@ -130,6 +140,25 @@ def _made(work: Any, olds: Numbered, news: Numbered) -> list[tuple[int, list[int
         if made:
             found.append((place, sorted(made)))
     return found
+
+
+def _swallows(work: Any, faces: Numbered, became: list[list[int]]) -> bool:
+    """Whether a face is gone that isn't at any of the edges.
+
+    A large blend can run over a whole boss. Open CASCADE then leaves the boss out, as
+    if it had never been there.
+    """
+    if all(became):
+        return False
+    beside = Numbered()
+    for contour in range(1, work.NbContours() + 1):
+        for place in range(1, work.NbEdges(contour) + 1):
+            TopExp.MapShapes_s(work.Edge(contour, place), VERTEX, beside)
+    return any(
+        not pieces
+        and not any(beside.Contains(corner) for corner in each(number(face, VERTEX)))
+        for face, pieces in zip(each(faces), became, strict=True)
+    )
 
 
 def _cusp(solid: TopoDS_Shape, edges: Numbered, picked: set[int]) -> int | None:
@@ -172,15 +201,42 @@ def _way(edge: TopoDS_Edge, sign: int) -> gp_Vec:
 # says about itself, and that can be millimetres.
 
 
-def _check(result: TopoDS_Shape, touched: list[TopoDS_Shape]) -> None:
+def _check(
+    result: TopoDS_Shape, touched: list[TopoDS_Shape], made: list[TopoDS_Shape]
+) -> None:
     if not BRepCheck_Analyzer(result).IsValid():
         raise Failed("broken")
     if _is_open(result):
         raise Failed("open")
     if _widest_gap(touched) > LOOSE:
         raise Failed("loose")
+    if _crosses(result, made):
+        raise Failed("crosses")
     if not _survives_saving(touched):
         raise Failed("unsaved")
+
+
+def _crosses(result: TopoDS_Shape, made: list[TopoDS_Shape]) -> bool:
+    """Whether a new face runs into one that it doesn't share a corner with, such as the
+    inside of a hollow box. Open CASCADE doesn't cut the two, and calls that valid."""
+    boxes = [(face, _box(face)) for face in each(number(result, FACE))]
+    for face in made:
+        box, corners = _box(face), number(face, VERTEX)
+        for other, around in boxes:
+            if box.IsOut(around) or face.IsSame(other):
+                continue
+            if any(corners.Contains(it) for it in each(number(other, VERTEX))):
+                continue
+            apart = BRepExtrema_DistShapeShape(face, other)
+            if not apart.IsDone() or apart.Value() < LOOSE:
+                return True
+    return False
+
+
+def _box(face: TopoDS_Shape) -> Bnd_Box:
+    box = Bnd_Box()
+    BRepBndLib.Add_s(face, box, useTriangulation=False)
+    return box
 
 
 def _is_open(result: TopoDS_Shape) -> bool:

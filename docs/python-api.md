@@ -420,7 +420,7 @@ corners.resize(30, "slab/p1")
 print(model.problems[0].message)
 # "slab/p2" can't be rounded by 30 mm together with the edges before it in this step, though it works alone. Try another size, or a step of its own.
 corners.resize(5, "slab/p1")
-print(corners.sizes)  # [(5, ['slab/p1', 'slab/p2']), ('soft', ['slab/l3 & slab/top'])]
+print(corners.sizes)  # [(5.0, ['slab/p1', 'slab/p2']), ('soft', ['slab/l3 & slab/top'])]
 ```
 
 - Pass one edge or a list, as names or as what `part.edge` and `part.edges` give. Sizes can be formulas.

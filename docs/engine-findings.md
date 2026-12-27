@@ -82,10 +82,12 @@ Built for [issue 27](https://github.com/kdaquila/everydaycad/issues/27), in [ble
 - **It can crash.** A 60 x 40 x 15 mm plate with a boss of radius 3 on its edge took the whole process down when the edge beside the boss was rounded by 3 mm.
 - **It can go on for ever**, where two walls only just touch, such as a rod that touches a wall. We refuse those before asking.
 - **It can say "valid" about a solid with gaps.** Out of the random ones, 98.6% had gaps below 0.0001 mm, and the rest up to 0.42 mm. Those gaps are still there after saving and opening it.
+- **It can let a new face run through another one**, and call that valid. A 5 mm bevel on a box with 2 mm walls came out inside the box, with the wrong volume, and saving and opening kept it so.
+- **It can leave out what is in the way.** A 14 mm fillet beside a small boss took away the whole boss.
 - **It says that faces it never touched were deleted**, or not, so that answer isn't used for names.
 - **It fails about 2 to 3% more often on `raw`**, where flush faces are apart. Then we try the joined shape, and put the lines between flush faces back afterwards. If that doesn't work out either, the step is refused.
 
-So it runs in a process of its own, which is started again after a crash, and is stopped after 3 seconds, or a bit more for many edges. If that happens, the step is a problem, and everything else goes on.
+So it runs in a process of its own, which is started again after a crash, and is stopped after 3 seconds, or a bit more for many edges. If that happens, the step is a problem, and everything else goes on. It needs a normal Python to start, so fillets don't work in a program with Python built in, such as Blender.
 
 ### What is checked, and what it costs
 
@@ -95,9 +97,12 @@ Each result has to pass all of these, or the step is refused:
 |---|---|---|
 | Open CASCADE's own check | about 4 ms | not timed alone |
 | No gap wider than 0.001 mm at any edge or corner | 2–9 ms | 29 ms |
+| No new face touches one that it has no corner in common with | about 0.2 ms, once 60 ms | not timed alone |
+| Everything that is gone was at a rounded edge | nothing to speak of | the same |
 | The faces that changed are saved as STEP, opened again, and have the same size | 24–29 ms | 344 ms if it were the whole part, so it isn't |
 
 - Saving and opening the whole part instead gave the same verdict on all 342 random ones that were compared.
+- The check for faces that touch was compared with another way of telling: along a straight line through a sound solid, going in and out takes turns. Out of about 1,100 random blends, 600 of them on hollow parts, that found no broken solid that the check had let through, and it agreed on 32 that were broken. The check also refused 19 that the lines didn't object to. In 18 of those, the new face just touched the inside, which leaves no thickness there. The other one wasn't settled.
 - A fillet on a small part takes about 55 ms in all, and 60–95 ms if it needs the joined shape. The very first one waits about half a second for the other process, which the app starts ahead of time.
 - When something is refused, finding the edge and a size that works takes 0.4 to 2 seconds, and at most about 4 more than one try.
 - **After a change to a part with four rounded corners**, the page waits about 70 ms longer (one of 88 parts with 24 steps). For a part of 162 steps with 44 rounded edges at the end, a change near the end takes 1.9 s instead of 0.9 s. Undo takes 0.2 s, as rounded parts are remembered like any other step. `rebuild_speed.py` measures both.
@@ -110,7 +115,7 @@ Random parts of boxes and rods were filleted and chamfered, changed, and blended
 - **An old face can grow a little** when a corner standing on it is rounded, as that uncovers some of it. It keeps its name.
 - **A new face that nothing can name** didn't come up. If two would share a name, they say what they touch, or are counted, like any other.
 
-**Not tested:** real parts with hundreds of rounded edges, fillets that swallow a whole face on purpose, and curves drawn with handles beyond a few shapes.
+**Not tested:** real parts with hundreds of rounded edges, and curves drawn with handles beyond a few shapes.
 
 ## Areas and curved outlines
 

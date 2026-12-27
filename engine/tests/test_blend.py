@@ -1,5 +1,6 @@
 """Fillets and chamfers: sizes, messages, and never a broken solid."""
 
+import re
 from math import pi, sqrt
 
 import pytest
@@ -9,11 +10,11 @@ from test_naming_trials import box
 
 import everydaycad as ecad
 from everydaycad.api import Extrude, Part
-from everydaycad.blend import Group, NotBlended, blend
+from everydaycad.blend import Group, NotBlended, _helper, blend
 from everydaycad.format import parse, to_text
 from everydaycad.measure import volume
 from everydaycad.naming import combine
-from everydaycad.rebuild import rebuild
+from everydaycad.rebuild import Outdated, rebuild
 from everydaycad.shapes import find, find_shapes
 
 WIDE, DEEP, HIGH = 60, 40, 8
@@ -269,6 +270,96 @@ def test_finding_the_edge_takes_no_longer_than_it_may(monkeypatch: pytest.Monkey
     for size in (24, 25):
         corners.resize(size)
         assert f"can't be rounded by {size} mm" in problem(model)[1]
+
+
+def hollow(wall: float) -> tuple[ecad.Model, Part]:
+    model = ecad.new("Box")
+    part = model.add_part("Box")
+    outline = part.add_sketch("Outline")
+    outline.rectangle(60, 40)
+    part.extrude(outline, 20, name="Box")
+    inside = part.add_sketch("Inside")
+    inside.rectangle(60 - 2 * wall, 40 - 2 * wall, at=(wall, wall))
+    part.cut(inside, 20 - wall, name="Hollow")
+    return model, part
+
+
+@pytest.mark.parametrize(
+    ("kind", "fine", "too_big", "limit"),
+    # A bevel reaches the inside corner at twice the wall, a round one at 6.83 mm.
+    [("chamfer", 3, 5, 4), ("fillet", 6, 9, 2 / (1 - 2**-0.5))],
+)
+def test_it_never_runs_into_the_inside(
+    kind: str, fine: float, too_big: float, limit: float
+):
+    model, part = hollow(2)
+    before = part.solid.volume
+    step = getattr(part, kind)("box/l1 & box/top", fine, name="Soft")
+    share = 1 / 2 if kind == "chamfer" else 1 - pi / 4
+    assert part.solid.volume == pytest.approx(before - 60 * share * fine**2)
+    step.resize(too_big)
+    where, message = problem(model)
+    assert where.startswith("soft/groups/item 1/")
+    found = re.search(r"up to about ([\d.]+) mm", message)
+    assert found and limit * 0.9 < float(found[1]) < limit
+
+
+def test_it_never_runs_over_something_else():
+    model, part, slab = plate(20)
+    outline = part.add_sketch("Boss outline", on=slab.top)
+    outline.rectangle(6, 6, at=(6, 17))
+    part.extrude(outline, 5, name="Boss")
+    soft = part.fillet("plate/l4 & plate/top", 3, name="Soft")
+    assert model.problems == []
+    soft.resize(14)
+    assert "can't be rounded by 14 mm" in problem(model)[1]
+
+
+def test_a_helper_that_died_is_no_fault_of_the_edge():
+    model, part, _ = plate()
+    soft = part.fillet("plate/p1", 2, name="Soft")
+    assert model.problems == []
+    process = _helper._process
+    assert process
+    process.kill()
+    process.wait()
+    soft.resize(3)
+    assert model.problems == []
+
+
+def test_finding_out_why_stops_when_nobody_wants_to_know():
+    part = box("plate", 20, 20, 8)
+    edges = [found.shape for found in find_shapes(part).edges]
+    asked = 0
+
+    def keep_going() -> None:
+        nonlocal asked
+        asked += 1
+        if asked == 3:
+            raise Outdated
+
+    with pytest.raises(Outdated):
+        blend("soft", "fillet", part, [Group(15, edges)], keep_going)
+
+
+def test_one_edge_by_two_names():
+    model, part, _ = plate()
+    soft = part.fillet("plate/l1 & plate/l2", 3, name="Soft")
+    side = part.face(soft.side("plate/l1 & plate/l2"))
+    assert (side.name, side.radius) == ("soft/side(plate/p2)", 3)
+    soft.add("plate/p2", 2)
+    assert "has another size in this step already" in problem(model)[1]
+
+
+def test_a_script_can_pass_anything():
+    model, part, _ = plate()
+    with pytest.raises(TypeError, match="not int"):
+        part.fillet(5, 1)  # pyrefly: ignore[bad-argument-type]
+    soft = part.fillet(["plate/p1", "plate/p2"], 1)
+    before = model.file.model_copy(deep=True)
+    with pytest.raises(ValueError, match="one edge"):
+        soft.resize(2, ["plate/p1", "plate/p2"])  # pyrefly: ignore[bad-argument-type]
+    assert model.file == before
 
 
 def test_an_edge_where_two_walls_only_just_touch():

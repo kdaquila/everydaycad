@@ -216,7 +216,8 @@ def rebuild(
 ) -> Rebuild:
     """Build everything in a file.
 
-    `is_outdated` is asked before each step. If it says yes, this raises `Outdated`.
+    `is_outdated` is asked before each step, and while one takes long.
+    If it says yes, this raises `Outdated`.
     `memory` is what earlier builds made. Without it, everything is built from scratch,
     and the result is the same. `found` is what `check` said, if it was asked already.
     """
@@ -245,7 +246,7 @@ def _rebuild(
             result.problems.append(problem)
     bench = _Bench(memory)
     for document in file.documents:
-        _Builder(document, formulas, result, bench).build(is_outdated)
+        _Builder(document, formulas, result, bench, is_outdated).build()
         for joint in document.joints:
             here = f"documents/{document.id}/joints/{joint.id}"
             problems = _check_joint(joint, formulas, here)
@@ -345,7 +346,9 @@ class _Builder:
         formulas: Formulas,
         result: Rebuild,
         bench: _Bench,
+        is_outdated: Callable[[], bool],
     ) -> None:
+        self._is_outdated = is_outdated
         self._document = document
         self._formulas = formulas
         self._result = result
@@ -354,10 +357,13 @@ class _Builder:
         self._steps = {step.id: step for step in document.steps}
         self._parts = [part.id for part in document.parts]
 
-    def build(self, is_outdated: Callable[[], bool]) -> None:
+    def _keep_going(self) -> None:
+        if self._is_outdated():
+            raise Outdated
+
+    def build(self) -> None:
         for step in self._document.steps:
-            if is_outdated():
-                raise Outdated
+            self._keep_going()
             here = f"documents/{self._document.id}/steps/{step.id}"
             # A step that `check` found fault with is already listed. Skipping it means
             # the code below never meets a missing point or sketch.
@@ -963,7 +969,7 @@ class _Builder:
             message = f'Part "{step.part}" wasn\'t made. Fix the step that makes it.'
             raise StepError(message)
         key = key_of(self._text(step), before.key)
-        blending = _Blending(step, self._formulas)
+        blending = _Blending(step, self._formulas, self._keep_going)
         refused = self._make(step, key, before, blending.build)
         if refused:
             raise WrongFields(refused.wrong)
@@ -1139,6 +1145,7 @@ class _Blending:
 
     step: Fillet | Chamfer
     formulas: Formulas
+    keep_going: Callable[[], None]
 
     def build(self, part: NamedSolid | None) -> NamedSolid:
         assert part
@@ -1167,10 +1174,10 @@ class _Blending:
         if wrong:
             raise WrongFields(wrong)
         try:
-            return blend(self.step.id, self.step.kind, part, groups)
+            return blend(self.step.id, self.step.kind, part, groups, self.keep_going)
         except NotBlended as error:
             refusal = WrongFields([self._explain(error, groups[error.group].size)])
-            refusal.ran_out_of_time = error.why == "slow" or error.is_unsure
+            refusal.ran_out_of_time = error.ran_out_of_time
             raise refusal from error
 
     def _groups(self) -> Iterator[tuple[str, float | str, list[str]]]:
@@ -1190,6 +1197,8 @@ class _Blending:
             f"there is nothing to be {done}. Take it out.",
             "clash": f'"{name}" runs on smoothly into an edge with another size. Give '
             "both the same size, or take one out.",
+            "twice": f'"{name}" is an edge that has another size in this step already, '
+            "maybe by another name. Take one of them out.",
             "touching": f'"{name}" ends where two walls only just touch, so it can\'t '
             f"be {done}. Move or resize one of them a little.",
         }
