@@ -10,7 +10,7 @@ import math
 import struct
 import zlib
 from collections import Counter
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence, Set
 from itertools import pairwise
 from typing import Literal
 
@@ -20,7 +20,7 @@ from nanocct.BRepAlgoAPI import BRepAlgoAPI_Common
 from nanocct.BRepMesh import BRepMesh_IncrementalMesh
 from numpy.typing import NDArray
 
-from everydaycad.cutaway import Cut, cut_away, find_clashes
+from everydaycad.cutaway import Cut, Opened, cut_away, find_clashes
 from everydaycad.measure import Exact, Place
 from everydaycad.overlaps import run
 
@@ -53,7 +53,7 @@ SMALLEST = 1 / 8  # of the whole model, which a close-up shows unless told other
 STRIPE = 14  # pixels from one stripe on a cut face to the next
 CLASH = "#e0463a"  # where a cut goes through two parts that overlap
 FINEST = 1e-5  # mm that a flat piece may be off. Open CASCADE refuses much less.
-LARGEST = 10_000  # pixels wide or high
+SMALLEST_SIZE, LARGEST_SIZE = 10, 10_000  # pixels wide or high
 
 
 def draw(
@@ -83,7 +83,7 @@ def draw(
 
     low, high = _box(parts)
     whole = float(np.linalg.norm(high - low))
-    shown = [(part, set[Face]()) for part in parts]
+    shown = [Opened(part) for part in parts]
     if cut:
         shown = cut_away(parts, cut, tuple(toward))
     width, height = size[0] * FINER, size[1] * FINER
@@ -91,7 +91,7 @@ def draw(
     meshes: list[tuple[Array, Array, NDArray[np.bool_]]] = []
     if close_up is None and across is None:
         # Fit everything in.
-        meshes = [_mesh(part, made, detail) for part, made in shown]
+        meshes = [_mesh(part.shape, part.made, detail) for part in shown]
         seen = np.concatenate([corners for corners, _, _ in meshes]) @ camera.T
         start, end = seen.min(axis=0), seen.max(axis=0)
         room = (1 - 2 * MARGIN) * np.array((width, height))
@@ -104,6 +104,7 @@ def draw(
             across = max(float(wide), float(tall) * width / height)
         scale = width / across
     middle = (start + end) / 2
+    middle[2] = ((low + high) / 2 @ camera.T)[2]  # how deep doesn't show
 
     def to_pixels(points: Array) -> Array:
         moved = (points @ camera.T - middle) * scale
@@ -114,6 +115,7 @@ def draw(
         box = to_pixels(_subject(thing, low, high))[:, :2]
         return bool((box.max(axis=0) > -1).all() and (box.min(axis=0) < edge).all())
 
+    trim = _all_of
     edge = np.array((width, height)) + 1
     if not meshes:
         detail = max(min(detail, 0.7 / scale), FINEST)
@@ -124,7 +126,7 @@ def draw(
         place = Plane(tuple(corner), tuple(camera[0]), tuple(toward))
         room = Solid.make_box(wide, tall, deep, place)
 
-        def trim(face: Face) -> list[Face]:
+        def in_picture(face: Face) -> list[Face]:
             """What is in the picture. The rest would only take time."""
             if not is_near(face):
                 return []
@@ -134,7 +136,8 @@ def draw(
             piece = run(BRepAlgoAPI_Common(), face, room)
             return [face] if piece is None else list(piece.faces())
 
-        meshes = [_mesh(part, made, detail, trim) for part, made in shown]
+        trim = in_picture
+        meshes = [_mesh(part.shape, part.made, detail, trim) for part in shown]
     image = np.full((height, width, 3), _color(BACKGROUND))
     depth = np.full((height, width), -np.inf)
     for index, (corners, normals, striped) in enumerate(meshes):
@@ -156,8 +159,8 @@ def draw(
             _fill(image, depth, triangle, shade, leaning if stripes else 0)
     if len(shown) > 1:
         # Just in front of both parts, which are equally far away there.
-        for clash in find_clashes(made for _, made in shown):
-            corners, _, _ = _mesh(Compound([clash]), set(), detail)
+        for clash in find_clashes(shown):
+            corners, _, _ = _mesh(Compound([clash]), frozenset(), detail, trim)
             red = np.tile(_color(CLASH), (3, 1))
             triangles = to_pixels(corners).reshape(-1, 3, 3)
             triangles[:, :, 2] += 0.25
@@ -167,9 +170,9 @@ def draw(
         message = "There is nothing to see there. Look at another place"
         raise ValueError(f"{message}, or change how many mm go across.")
     behind = _farthest_near(depth)
-    for part, _ in shown:
-        for line in _edge_lines(part, scale, is_near):
-            _stroke(image, behind, to_pixels(line))
+    for part in shown:
+        for line in _edge_lines(part, to_pixels, width, height):
+            _stroke(image, behind, line)
 
     small = image.reshape(size[1], FINER, size[0], FINER, 3).mean(axis=(1, 3))
     return _png((small * 255).round().astype(np.uint8))
@@ -177,11 +180,13 @@ def draw(
 
 def _check_size(size: tuple[int, int]) -> None:
     match size:
-        case (int(), int()) if min(size) >= 1 and max(size) <= LARGEST:
+        case (int(), int()) if min(size) >= SMALLEST_SIZE and max(size) <= LARGEST_SIZE:
             return
         case _:
             message = "A picture's size is its width and height in whole pixels"
-            raise ValueError(f"{message}, up to {LARGEST}, such as (1200, 900).")
+            raise ValueError(
+                f"{message}, {SMALLEST_SIZE} to {LARGEST_SIZE} each, as in (1200, 900)."
+            )
 
 
 def _toward(view: View | Place) -> Array:
@@ -226,11 +231,15 @@ def _color(text: str) -> Array:
     return np.array([int(text[i : i + 2], 16) / 255 for i in (1, 3, 5)])
 
 
+def _all_of(face: Face) -> list[Face]:
+    return [face]
+
+
 def _mesh(
     part: Solid | Compound,
-    made: set[Face],
+    made: Set[Face],
     detail: float,
-    trim: Callable[[Face], list[Face]] = lambda face: [face],
+    trim: Callable[[Face], list[Face]] = _all_of,
 ) -> tuple[Array, Array, NDArray[np.bool_]]:
     """The corners of every triangle, which way the surface faces at each, and whether
     the triangle is on a face that a cut made. `trim` says how much of a face to do."""
@@ -261,18 +270,39 @@ def _mesh(
 
 
 def _edge_lines(
-    part: Solid | Compound, scale: float, is_near: Callable[[Edge], bool]
+    part: Opened, to_pixels: Callable[[Array], Array], width: int, height: int
 ) -> Iterable[Array]:
-    """Each edge as a row of points, without the seam where a round face closes."""
-    beside = Counter(edge for face in part.faces() for edge in set(face.edges()))
-    for edge in part.edges():
-        # A seam only has the round face itself beside it.
-        if beside[edge] > 1 and is_near(edge):
-            # Enough that a circle is never more than about half a pixel off.
-            fine = min(2 * math.sqrt(edge.length * scale), 2000)
-            steps = 1 if edge.geom_type == GeomType.LINE else max(64, round(fine))
-            points = [edge.position_at(i / steps) for i in range(steps + 1)]
-            yield np.array([tuple(point) for point in points])
+    """Each edge that can be in the picture, as a row of points in pixels."""
+    beside = Counter(edge for face in part.shape.faces() for edge in set(face.edges()))
+    for edge in part.shape.edges():
+        # A seam, where a round face closes, only has that face itself beside it.
+        if beside[edge] < 2 or edge in part.split:
+            continue
+
+        def places(along: Array, edge: Edge = edge) -> Array:
+            points = [tuple(edge.position_at(float(at))) for at in along]
+            return to_pixels(np.array(points).reshape(-1, 3))
+
+        straight = edge.geom_type == GeomType.LINE
+        along = np.linspace(0, 1, 2 if straight else 65)
+        line = places(along)
+        # Halve each piece that is in the picture until it is close to the real curve.
+        for _ in range(0 if straight else 40):
+            low, high = np.minimum(line[:-1], line[1:]), np.maximum(line[:-1], line[1:])
+            # How far a curve can be from a piece of it is less than the piece is long.
+            wide = np.linalg.norm(line[1:] - line[:-1], axis=1)
+            near = (high[:, :2] > -wide[:, None]).all(axis=1)
+            near &= (low[:, :2] < (width, height) + wide[:, None]).all(axis=1)
+            [pieces] = np.nonzero(near & (wide > 1))
+            halfway = (along[pieces] + along[pieces + 1]) / 2
+            middles = places(halfway)
+            flat = (line[pieces] + line[pieces + 1]) / 2
+            off = np.linalg.norm(middles - flat, axis=1) > 0.25
+            if not off.any():
+                break
+            line = np.insert(line, pieces[off] + 1, middles[off], axis=0)
+            along = np.insert(along, pieces[off] + 1, halfway[off])
+        yield line
 
 
 def _light(normals: Array) -> Array:

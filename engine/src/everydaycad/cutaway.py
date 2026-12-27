@@ -1,14 +1,13 @@
 """Cuts parts open for a picture. The model itself isn't changed."""
 
-from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from itertools import combinations
 from typing import Literal
 
-from build123d import Compound, Edge, Face, Plane, Solid
+from build123d import Compound, Edge, Face, GeomType, Plane, Solid
 from nanocct import TopoDS
 from nanocct.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut
-from nanocct.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 
 from everydaycad.overlaps import TOO_SMALL, meet, run
 
@@ -18,10 +17,24 @@ type Cut = Mapping[Axis, float]
 AXES: tuple[Axis, ...] = ("x", "y", "z")
 
 
+@dataclass(frozen=True)
+class Opened:
+    """What a picture shows of a part."""
+
+    shape: Solid | Compound
+    made: frozenset[Face] = frozenset()
+    """The faces that the cut made."""
+    level: frozenset[Face] = frozenset()
+    """Those, and any that were there already and lie along the cut the same way. The
+    part is solid right behind each."""
+    split: frozenset[Edge] = frozenset()
+    """Edges that only run between two pieces of one face, so they aren't real."""
+
+
 def cut_away(
     parts: Sequence[Solid | Compound], cut: Cut, toward: Sequence[float]
-) -> list[tuple[Solid | Compound, set[Face]]]:
-    """What is left of each part, and which of its faces the cut made.
+) -> list[Opened]:
+    """What is left of each part.
 
     A cut across x at 10 takes away what is on the viewer's side of x = 10, so that you
     look straight into the part. `toward` points to the viewer. With more than one cut,
@@ -52,56 +65,57 @@ def cut_away(
     length, width, height = (end - start for start, end in zip(low, high, strict=True))
     corner = Plane((low[0], low[1], low[2]))
     space = Solid.make_box(length, width, height, corner)
-    return [_cut(part, space) for part in parts]
+    return [_cut(part, space, cut, toward) for part in parts]
 
 
-def _cut(part: Solid | Compound, space: Solid) -> tuple[Solid | Compound, set[Face]]:
+def _cut(
+    part: Solid | Compound, space: Solid, cut: Cut, toward: Sequence[float]
+) -> Opened:
     work = BRepAlgoAPI_Cut()
     left = run(work, part, space)
     if left is None:
         raise RuntimeError("Open CASCADE couldn't cut the parts open there.")
 
-    def pieces(solid: Solid | Compound) -> set[Face]:
-        return {
-            Face(TopoDS.Face(piece))
-            for face in solid.faces()
-            for piece in (*work.Modified(face.wrapped), face.wrapped)
-        }
-
+    came_from = {
+        Face(TopoDS.Face(piece)): face
+        for face in part.faces()
+        for piece in (*work.Modified(face.wrapped), face.wrapped)
+    }
+    faces = left.faces()
     # Where the cut runs along a face that was there already, it made nothing.
-    made = (pieces(space) - pieces(part)) & set(left.faces())
-    # The cut splits a round face at its seam, where it closes on itself. This joins it
-    # again there, and keeps every other line, such as one between two level faces.
-    beside = Counter(edge for face in part.faces() for edge in set(face.edges()))
-    seams = {
-        Edge(TopoDS.Edge(piece))
-        for edge, faces in beside.items()
-        if faces == 1
-        for piece in (*work.Modified(edge.wrapped), edge.wrapped)
-    }
-    join = ShapeUpgrade_UnifySameDomain(left.wrapped)
-    for edge in set(left.edges()) - seams:
-        join.KeepShape(edge.wrapped)
-    join.Build()
-    history = join.History()
-    whole = Compound(TopoDS.Compound(join.Shape()))
-    joined = {
-        Face(TopoDS.Face(piece))
-        for face in made
-        for piece in (*history.Modified(face.wrapped), face.wrapped)
-    }
-    return whole, joined & set(whole.faces())
+    made = frozenset(face for face in faces if face not in came_from)
+    level = {face for face in faces if _is_level(face, cut, toward)}
+    beside: dict[Edge, list[Face]] = {}
+    for face in faces:
+        for edge in set(face.edges()):
+            beside.setdefault(edge, []).append(came_from.get(face, face))
+    split = (e for e, around in beside.items() if len(around) > len(set(around)))
+    return Opened(left, made, made | level, frozenset(split))
 
 
-def find_clashes(cut: Iterable[set[Face]]) -> list[Face]:
-    """Where the faces that a cut made in one part lie over those in another."""
-    boxes = [[(face, face.bounding_box()) for face in made] for made in cut]
-    return [
-        face
-        for one, other in combinations(boxes, 2)
-        for a, box in one
-        for b, beside in other
-        if meet(box, beside)
-        for face in (run(BRepAlgoAPI_Common(), a, b) or Compound()).faces()
-        if face.area > TOO_SMALL
-    ]
+def _is_level(face: Face, cut: Cut, toward: Sequence[float]) -> bool:
+    if face.geom_type != GeomType.PLANE:
+        return False
+    center, out = tuple(face.center()), tuple(face.normal_at())
+    return any(
+        abs(center[i] - at) < 1e-6 and out[i] * toward[i] > 0 and abs(out[i]) > 1 - 1e-9
+        for i, at in ((AXES.index(axis), at) for axis, at in cut.items())
+    )
+
+
+def find_clashes(parts: Sequence[Opened]) -> list[Face]:
+    """Where a face that the cut made in one part lies over another part's."""
+    boxes = [[(face, face.bounding_box()) for face in part.level] for part in parts]
+    found: list[Face] = []
+    for (one, faces), (other, others) in combinations(
+        zip(parts, boxes, strict=True), 2
+    ):
+        for a, box in faces:
+            for b, near in others:
+                if (a in one.made or b in other.made) and meet(box, near):
+                    shared = run(BRepAlgoAPI_Common(), a, b)
+                    if shared is None:
+                        message = "Open CASCADE couldn't tell what overlaps in the cut."
+                        raise RuntimeError(message)
+                    found += [f for f in shared.faces() if f.area > TOO_SMALL]
+    return found

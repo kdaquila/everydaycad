@@ -383,13 +383,73 @@ def test_a_cut_keeps_the_lines_that_the_part_has(keep_lines: bool):
         assert len(darkness(image[31, 72:88])) == (1 if keep_lines else 0)
 
 
+def test_a_cut_where_a_part_ends_inside_another(tmp_path: Path):
+    model = ecad.new("Test")
+    path = tmp_path / "end.png"
+    for name, size, height in (("Block", 30, 20), ("Pin", 10, 10)):
+        part = model.add_part(name)
+        outline = part.add_sketch(f"{name} outline")
+        at = (30 - size) / 2
+        outline.rectangle(size, size, at=(at, at))
+        part.extrude(outline, height)
+    # The pin's own end is on the cut, and 10 x 10 mm of it is in the block.
+    image = pixels(model.picture(path, "top", SIZE, cut={"z": 10}).read_bytes())
+    across = 120 * 0.84 / 3
+    assert is_red(image).sum() == pytest.approx(across**2, rel=0.15)
+
+
+def test_a_part_that_ends_at_the_cut_and_only_touches_has_no_red():
+    below = Solid.make_box(30, 30, 10)
+    above = Solid.make_box(10, 10, 10, Plane((10, 10, 10)))
+    beside = Solid.make_box(10, 30, 20, Plane((30, 0, 0)))
+    image = pixels(draw([below, above, beside], "top", SIZE, cut={"z": 10}))
+    assert not is_red(image).any()
+
+
+def test_how_deep_a_close_up_is_does_not_show():
+    parts = [Solid.make_box(100, 40, 4), Solid.make_box(6, 6, 3, Plane((47, 17, 4)))]
+    level = draw(parts, "top", SIZE, close_up=(50, 20, 4), across=20)
+    for z in (-3000, 1000):
+        assert draw(parts, "top", SIZE, close_up=(50, 20, z), across=20) == level
+
+
+def test_a_cut_that_touches_a_round_side_adds_no_line():
+    block = Solid.make_box(10, 30, 20)
+    rod = Solid.make_cylinder(10, 20, Plane((30, 15, 0)))
+    image = pixels(draw([block, rod], "front", SIZE, across=80, cut={"y": 5}))
+    # The rod is at x = 20 to 40, and the middle of the picture at 20.
+    assert is_shown(image)[60, 85:115].all()
+    assert len(darkness(image[60, 85:115])) == 0
+
+
+def test_the_line_round_a_big_curve_is_on_its_edge():
+    slant = 2 * math.pi * 200.5 / 2000
+    rim = (2500 * math.cos(slant), 2500 * math.sin(slant), 50)
+    disc = Solid.make_cylinder(2500, 50)
+    image = pixels(draw([disc], "top", (600, 450), close_up=rim, across=0.5))
+    dark = image.sum(axis=2) < sum(rgb(EDGE)) + 60
+    # Straight from the inside out: the part, the line, and then nothing.
+    for row in (150, 225, 300):
+        [line] = darkness(image[row])
+        after = image[row, line + 4 :]
+        assert (after == rgb(BACKGROUND)).all()
+        assert is_shown(image)[row, :line].all() and dark[row, line]
+
+
+def test_a_ball_can_be_cut():
+    ball = Solid.make_sphere(30)
+    for x in (-20, 1, 20.910723087304895):
+        image = pixels(draw([ball], (1, -0.3, 0.2), SIZE, cut={"x": x}))
+        assert is_blue(image[60, 80])
+
+
 def test_nearly_straight_down_is_straight_down():
     box = [Solid.make_box(40, 20, 10)]
     down = (math.cos(math.pi / 2), 0, math.sin(math.pi / 2))
     assert draw(box, down, SIZE) == draw(box, "top", SIZE)
 
 
-@pytest.mark.parametrize("size", [1200, (1200,), (12.5, 9), (0, 9), (10**5, 9)])
+@pytest.mark.parametrize("size", [1200, (1200,), (12.5, 9), (0, 9), (10**5, 90)])
 def test_a_size_that_makes_no_sense(size: object):
     with pytest.raises(ValueError, match="width and height in whole pixels"):
         draw([Solid.make_box(1, 1, 1)], size=cast(tuple[int, int], size))
