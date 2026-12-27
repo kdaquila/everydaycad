@@ -35,6 +35,8 @@ from everydaycad.formulas import Formulas
 from everydaycad.outside import Outside, with_outside
 from everydaycad.paths import REACH, STILL, THERE, TINY, Path, Spans, null, spot
 from everydaycad.relations import (
+    AXES,
+    AXIS_ENDS,
     Place,
     SketchError,
     Spot,
@@ -264,7 +266,9 @@ class Motion:
     @property
     def size(self) -> float:
         """How big the sketch is, from corner to corner."""
-        points = np.array(list(self.start.points.values()))
+        points = np.array(
+            [at for id, at in self.start.points.items() if id not in AXIS_ENDS]
+        )
         across = float(np.hypot(*(points.max(axis=0) - points.min(axis=0))))
         return max(across, *self.start.radii.values(), 1)
 
@@ -663,6 +667,8 @@ class Motion:
 
     def _handle(self, item: str, at: Spot | None) -> Numbers:
         """How the held place depends on the coordinates."""
+        if item in AXES:
+            raise SketchError("An axis can't be dragged. Nothing can move it.")
         handle = np.zeros((2, self.layout.count))
         if item in self.layout.points:
             first = self.layout.points[item]

@@ -16,6 +16,7 @@ import {
   pickOf,
   type ToolId,
   wanted,
+  whyNotPick,
   withRules,
 } from "./constraints/pairing";
 import { Lit, pickUnder } from "./constraints/picking";
@@ -59,6 +60,11 @@ function take(tool: ToolId, spot: Spot) {
   const { picks } = get();
   if (picks.some(({ id }) => id === hit.id)) {
     keep(picks.filter(({ id }) => id !== hit.id)); // Once more takes it back.
+    return true;
+  }
+  const problem = whyNotPick(tool, picks, hit);
+  if (problem) {
+    say(problem);
     return true;
   }
   const next = [...picks, hit];
@@ -152,7 +158,8 @@ const toolFor = (id: ToolId): DrawingTool => ({
   press: (spot) => take(id, spot),
   move(spot) {
     const sketch = openSketch();
-    const hit = sketch && under(id, sketch, spot);
+    const found = sketch && under(id, sketch, spot);
+    const hit = found && !whyNotPick(id, get().picks, found) ? found : undefined;
     hover(hit);
     const { element } = useSketch.getState();
     if (element) element.style.cursor = hit ? "pointer" : "";

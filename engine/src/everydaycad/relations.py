@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 from typing import Literal
 
+from everydaycad.format import SKETCH_AXES
 from everydaycad.format_types import (
     Arc,
     Circle,
@@ -29,10 +30,23 @@ type Segment = tuple[str, str]
 
 ORIGIN = "origin"
 
+FAR = 1000.0
+"""How far along an axis its second point is, in mm. That is longer than most lines, so
+an angle to it counts for as much as the line is long."""
+AXIS_ENDS: dict[str, Spot] = {"x-axis|end": (FAR, 0.0), "y-axis|end": (0.0, FAR)}
+"""An axis goes from the origin through one of these. No id in a file has a |."""
+AXES: dict[str, Segment] = {
+    axis: (ORIGIN, f"{axis}|end") for axis in sorted(SKETCH_AXES)
+}
+"""The sketch's own axes, as lines."""
+ACROSS: dict[Segment, Literal[0, 1]] = {AXES["x-axis"]: 1, AXES["y-axis"]: 0}
+"""Which coordinate says how far something is from an axis: y for the x axis."""
+
 
 def is_fixed(id: str) -> bool:
-    """Whether nothing can move this: the origin, and whatever is outside the sketch."""
-    return id == ORIGIN or "/" in id
+    """Whether nothing can move this: the origin and the axes, and whatever is outside
+    the sketch."""
+    return id == ORIGIN or id in AXES or id in AXIS_ENDS or "/" in id
 
 
 class SketchError(ValueError):
@@ -168,7 +182,8 @@ def inside(place: Place) -> Place:
 
 def drawn(sketch: Sketch) -> Place:
     """The places written in the file, which is where solving starts from."""
-    points = {ORIGIN: (0.0, 0.0)} | {point.id: point.at for point in sketch.points}
+    points = {ORIGIN: (0.0, 0.0)} | AXIS_ENDS
+    points |= {point.id: point.at for point in sketch.points}
     radii: dict[str, float] = {}
     for shape in sketch.shapes:
         if isinstance(shape, Circle):
@@ -187,8 +202,9 @@ def centers(sketch: Sketch) -> dict[str, str]:
 
 
 def segments(sketch: Sketch) -> dict[str, Segment]:
+    """The two points of each line, and of the axes."""
     lines = (shape for shape in sketch.shapes if isinstance(shape, Line))
-    return {line.id: (line.start, line.end) for line in lines}
+    return AXES | {line.id: (line.start, line.end) for line in lines}
 
 
 def relations(
@@ -228,6 +244,8 @@ class _Reader:
         def add(shape: str, point: str) -> None:
             on.setdefault(shape, {})[self._first(point)] = point
 
+        for axis in AXES:
+            add(axis, ORIGIN)
         for shape in self._sketch.shapes:
             if isinstance(shape, Line | Arc):
                 add(shape.id, shape.start)
@@ -295,13 +313,14 @@ class _Reader:
             case "coincident", [a, b], [], []:
                 yield from _together(a, b)
             case "coincident", [a], [line], []:
-                yield Beside(a, line, 0)
+                yield _beside(a, line, 0)
             case "coincident", [a], [], [circle]:
                 yield OnCircle(a, circle)
             case "coincident", [], [], [a, b]:
                 yield from _together(self._centers[a], self._centers[b])
             case "coincident", [], [a, b], []:
-                yield from (Beside(point, a, 0) for point in b)
+                a, b = _axis_first(a, b)
+                yield from (_beside(point, a, 0) for point in b)
             case "midpoint", [a], [line], []:
                 yield Middle(a, line)
             case "equal", [], [a, b], []:
@@ -309,15 +328,30 @@ class _Reader:
             case "equal", [], [], [a, b]:
                 yield SameRadius(a, b)
             case "parallel", [], [a, b], []:
-                yield Turned(a, b, 0, either_way=True)
+                yield self._parallel(a, b)
             case "perpendicular", [], [a, b], []:
-                yield Turned(a, b, math.pi / 2, either_way=True)
+                a, b = _axis_first(a, b)
+                if a in ACROSS:
+                    yield self._keep_level(1 if ACROSS[a] == 0 else 0, b)
+                else:
+                    yield Turned(a, b, math.pi / 2, either_way=True)
             case "tangent", [], [line], [circle]:
                 yield self._line_touches(lines[0], line, circle)
             case "tangent", [], [], [a, b]:
                 yield self._circles_touch(a, b)
             case _:
                 raise _not_yet(rule)
+
+    def _parallel(self, a: Segment, b: Segment) -> Relation:
+        a, b = _axis_first(a, b)
+        if a in ACROSS:
+            return self._keep_level(ACROSS[a], b)
+        return Turned(a, b, 0, either_way=True)
+
+    def _keep_level(self, axis: Literal[0, 1], line: Segment) -> Gap:
+        """Both ends as far along x (0) or y (1)."""
+        self._level[frozenset(line)] = 1 if axis == 0 else 0
+        return Gap(axis, *line, 0)
 
     def _regular(self, rule: PolygonConstraint) -> Iterator[Relation]:
         """Each side is as long as the one before, and turned from it by the same angle.
@@ -367,7 +401,7 @@ class _Reader:
         if first != self._first(b):
             yield Mirrored(a, b, line)
         elif first not in map(self._first, line):
-            yield Beside(a, line, 0)  # It is its own mirror image.
+            yield _beside(a, line, 0)  # It is its own mirror image.
 
     def _is_crossed(self, a: Segment, b: Segment, line: Segment) -> bool:
         """Whether the start of one line belongs to the end of the other."""
@@ -472,11 +506,12 @@ class _Reader:
         if kind in {"distance", "diameter"} and ends:
             # A diameter given to a line is twice the way there.
             size = self._above_zero(dimension) / (1 if kind == "distance" else 2)
-            line = ends[-1]
-            if len(ends) == 2:  # The distance between lines needs them to be parallel.
-                yield Turned(ends[0], line, 0, either_way=True)
-            point = points[0] if points else ends[0][0]
-            yield Beside(point, line, size * self._side(point, line))
+            # To an axis it is the same either way, so that can always be the line.
+            line, *others = _axis_first(*reversed(ends))
+            if others:  # The distance between lines needs them to be parallel.
+                yield self._parallel(others[0], line)
+            point = points[0] if points else others[0][0]
+            yield _beside(point, line, size * self._side(point, line))
             return
         raise _not_yet(dimension)
 
@@ -498,6 +533,21 @@ class _Reader:
         if size <= 0:
             raise SketchError(f"{dimension.id} has to be more than 0.")
         return size
+
+
+def _axis_first(*lines: Segment) -> list[Segment]:
+    """The same lines, but an axis goes before any other."""
+    return sorted(lines, key=lambda line: line not in ACROSS)
+
+
+def _beside(point: str, line: Segment, size: float) -> Relation:
+    """To an axis, that is how far along x or y it is. Nothing is simpler to solve."""
+    if line not in ACROSS:
+        return Beside(point, line, size)
+    axis = ACROSS[line]
+    if axis == 0:  # On the left of the y axis, x is less than 0.
+        size = -size
+    return Gap(axis, ORIGIN, point, size)
 
 
 def _together(a: str, b: str) -> Iterator[Gap]:

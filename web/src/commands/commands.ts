@@ -793,7 +793,7 @@ const list = [
     name: "Origin",
     menu: "View",
     icon: "origin",
-    help: "Shows the axes, and the XY, XZ and YZ planes while there are no parts.",
+    help: "Shows the X, Y and Z axes.",
     isOn: () => useWindow.getState().showOrigin,
     run: () => useWindow.setState(({ showOrigin }) => ({ showOrigin: !showOrigin })),
   },

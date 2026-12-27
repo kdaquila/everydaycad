@@ -2,6 +2,7 @@ import type { EcadDocument, Sketch } from "@/format";
 import { stepsIn } from "@/model/names";
 import type { IconName } from "@/pieces/Icon";
 
+import { AXES, isAxis } from "./axes";
 import { isOutside } from "./outside";
 import { itemsOf } from "./tools/editing/reshape";
 
@@ -34,6 +35,7 @@ const isDimension = (rule: Rule): rule is Sketch["dimensions"][number] => "value
 /** What something in a sketch is called: its own name, or else what it is. */
 export function itemName(sketch: Sketch, id: string, document?: EcadDocument) {
   if (id === "origin") return "origin";
+  if (isAxis(id)) return AXES[id].name;
   if (isOutside(id)) {
     const step = document?.steps.find((each) => each.id === stepsIn(id)[0]);
     return step ? `edge of ${step.name}` : "outside edge";

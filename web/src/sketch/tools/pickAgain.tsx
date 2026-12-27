@@ -1,5 +1,6 @@
 import type { Sketch } from "@/format";
 import { tryAdding } from "@/sketch/adding";
+import { BOTH_FIXED, isFixed, whyNotAxis } from "@/sketch/axes";
 import { spanOf } from "@/sketch/dimensions/geometry";
 import { canPickAgain, ruleIn, usePickAgain, withInstead } from "@/sketch/pickRule";
 import { ruleName } from "@/sketch/rules";
@@ -43,6 +44,14 @@ async function tieTo(sketch: Sketch, id: string, name: string) {
   const dimension = next.dimensions.find((each) => each.id === id);
   if (dimension && !spanOf(dimension, finder(next))) {
     say("This size can't be measured to that. Pick something else.");
+    return;
+  }
+  const constraint = next.constraints.find((each) => each.id === id);
+  const problem = constraint
+    ? whyNotAxis(constraint)
+    : dimension?.items.every(isFixed) && BOTH_FIXED;
+  if (problem) {
+    say(problem);
     return;
   }
   const isDone = await tryAdding((now) => withInstead(now, id, name, size));

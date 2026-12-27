@@ -22,6 +22,8 @@ from everydaycad.equations import (
 from everydaycad.format_types import Arc, Sketch
 from everydaycad.formulas import Formulas
 from everydaycad.relations import (
+    ACROSS,
+    ORIGIN,
     Apart,
     Beside,
     CirclesTouch,
@@ -105,7 +107,11 @@ def _find_chain(rules: Rules, clashing: Sequence[str]) -> list[str]:
     """What settles the way that a line points, if one of these wants another way: such
     as a level line, an upright one, and a constraint that they are parallel."""
     level = frozenset[str]()  # stands for the sketch's own directions
-    links: list[tuple[str, frozenset[str], frozenset[str], float]] = []
+    # The axes are those directions. That needs no reason, so it has no id.
+    links: list[tuple[str, frozenset[str], frozenset[str], float]] = [
+        ("", level, frozenset(line), math.pi / 2 if across == 0 else 0)
+        for line, across in ACROSS.items()
+    ]
     # Points held together are level and upright at once, and point nowhere.
     gaps = [
         (id, rule.axis, rule.a, rule.b)
@@ -132,7 +138,7 @@ def _find_chain(rules: Rules, clashing: Sequence[str]) -> list[str]:
         # It grows on the way, so this finds the shortest chain.
         for line, turned, chain in queue:
             if line == last and not _is_same_way(turned, angle):
-                return sorted(set(chain), key=lambda id: (len(id), id))
+                return sorted({*chain} - {""}, key=lambda id: (len(id), id))
             for id, a, b, more in links:
                 if id == wrong or line not in (a, b):
                     continue
@@ -335,14 +341,16 @@ class _Checker:
             for id, at in start.points.items()
         }
         # An arc is a circle here too. Its ends are held to it by relations.
+        self._centers = centers(sketch)
+        self._radii = {
+            id: gcs.add_fixed_param(start.radii[id])
+            if is_fixed(id)
+            else gcs.add_param(start.radii[id])
+            for id in self._centers
+        }
         self._circles = {
-            id: gcs.add_circle(
-                self._points[center],
-                gcs.add_fixed_param(start.radii[id])
-                if is_fixed(id)
-                else gcs.add_param(start.radii[id]),
-            )
-            for id, center in centers(sketch).items()
+            id: gcs.add_circle(self._points[center], self._radii[id])
+            for id, center in self._centers.items()
         }
         self._lines: dict[Segment, LineId] = {}
         self._tags: dict[ConstraintTag, str] = {}
@@ -425,6 +433,17 @@ class _Checker:
                 return [gcs.set_circle_radius(circles[circle], size)]
             case SameRadius(a, b):
                 return [gcs.equal_radius_cc(circles[a], circles[b])]
+            case LineTouches(circle, line, side) if line in ACROSS:
+                # The center is as far along x or y as the radius. Asking planegcs for
+                # the distance to a line can push the circle along the axis as well.
+                axis = ACROSS[line]
+                low, high = (
+                    gcs.get_point_param_ids(points[id])[axis]
+                    for id in (ORIGIN, self._centers[circle])
+                )
+                if (side > 0) == (axis == 0):  # The left of the y axis is below 0.
+                    low, high = high, low
+                return [gcs.difference(low, high, self._radii[circle])]
             case LineTouches(circle, line, _):
                 return [gcs.tangent_line_circle(self._line(line), circles[circle])]
             case CirclesTouch(a, b, _):

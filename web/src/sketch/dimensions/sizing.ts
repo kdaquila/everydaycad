@@ -2,6 +2,7 @@ import { create } from "zustand";
 
 import type { EcadFile, Position, Sketch } from "@/format";
 import { tryRules } from "@/sketch/adding";
+import { isAxis } from "@/sketch/axes";
 import { minus, plus } from "@/sketch/handles";
 import { lostIn } from "@/sketch/lost";
 import { useSolving } from "@/sketch/solving";
@@ -57,10 +58,11 @@ export function newDraft(sketch: Sketch, { picks, mouse, box }: Sizing): Draft |
 
 /**
  * This as a diameter, or not any more, with its label where it was. Two things only have a diameter
- * if one of them is a construction line, which it goes around.
+ * if one of them is a construction line or an axis, which it goes around.
  */
 export function switchedIn(sketch: Sketch, draft: Draft): Draft | undefined {
   const isGuide = (id: string) =>
+    isAxis(id) ||
     sketch.shapes.some((each) => each.id === id && each.kind === "line" && each.construction);
   const next = switched(draft, isGuide);
   if (!next?.label) return next;
@@ -156,6 +158,22 @@ export function withSize(
   };
 }
 
+/**
+ * An angle counts its label from where its lines cross. That can be far away, and then it moves a
+ * lot with a new size. So the label stays where it was instead.
+ */
+function withLabelKept(solved: Sketch, before: Sketch, { id, draft }: Pick<Box, "id" | "draft">) {
+  const now = id ? dimensionIn(solved, id) : solved.dimensions.at(-1);
+  if (now?.kind !== "angle" || !now.label) return solved;
+  const [was, is] = [spanOf({ ...draft, ...now }, finder(before)), spanOf(now, finder(solved))];
+  if (!was || !is) return solved;
+  const label = tidy(plus(now.label, minus(was.middle, is.middle)));
+  return {
+    ...solved,
+    dimensions: solved.dimensions.map((each) => (each === now ? { ...each, label } : each)),
+  };
+}
+
 const refused = (box: Box, problem: string): Box => ({
   ...box,
   problem,
@@ -179,7 +197,9 @@ export async function keepBox() {
     return;
   }
   set({ box: { ...box, isBusy: true, problem: undefined } });
-  const problem = await tryRules((sketch, file) => withSize(sketch, file, box, toSize(typed)));
+  const problem = await tryRules((sketch, file) => withSize(sketch, file, box, toSize(typed)), {
+    finish: (solved, was) => withLabelKept(solved, was, box),
+  });
   const now = get().box;
   if (!now?.isBusy) {
     // It was put away meanwhile.
