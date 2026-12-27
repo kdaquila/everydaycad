@@ -1,12 +1,15 @@
 """Cuts parts open for a picture. The model itself isn't changed."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from itertools import combinations
 from typing import Literal
 
 from build123d import Compound, Face, Plane, Solid
 from nanocct import TopoDS
-from nanocct.BRepAlgoAPI import BRepAlgoAPI_Cut
-from nanocct.NCollection import NCollection_List
+from nanocct.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut
+from nanocct.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
+
+from everydaycad.overlaps import TOO_SMALL, meet, run
 
 type Axis = Literal["x", "y", "z"]
 type Cut = Mapping[Axis, float]
@@ -53,17 +56,44 @@ def cut_away(
 
 def _cut(part: Solid | Compound, space: Solid) -> tuple[Solid | Compound, set[Face]]:
     work = BRepAlgoAPI_Cut()
-    for give, shape in ((work.SetArguments, part), (work.SetTools, space)):
-        shapes = NCollection_List[TopoDS.TopoDS_Shape]()
-        shapes.Append(shape.wrapped)
-        give(shapes)
-    work.Build()
-    if not work.IsDone() or work.HasErrors():
+    left = run(work, part, space)
+    if left is None:
         raise RuntimeError("Open CASCADE couldn't cut the parts open there.")
-    left = Compound(TopoDS.Compound(work.Shape()))
-    made = {
+
+    def pieces(solid: Solid | Compound) -> set[Face]:
+        return {
+            Face(TopoDS.Face(piece))
+            for face in solid.faces()
+            for piece in (*work.Modified(face.wrapped), face.wrapped)
+        }
+
+    # Where the cut runs along a face that was there already, it made nothing.
+    made = (pieces(space) - pieces(part)) & set(left.faces())
+    # The cut splits a round face where it closes on itself. This joins it again, but
+    # not what the cut made with a face that was already level with it.
+    join = ShapeUpgrade_UnifySameDomain(left.wrapped)
+    for edge in {edge for face in made for edge in face.edges()}:
+        join.KeepShape(edge.wrapped)
+    join.Build()
+    history = join.History()
+    whole = Compound(TopoDS.Compound(join.Shape()))
+    joined = {
         Face(TopoDS.Face(piece))
-        for face in space.faces()
-        for piece in (*work.Modified(face.wrapped), face.wrapped)
+        for face in made
+        for piece in (*history.Modified(face.wrapped), face.wrapped)
     }
-    return left, made & set(left.faces())
+    return whole, joined & set(whole.faces())
+
+
+def find_clashes(cut: Iterable[set[Face]]) -> list[Face]:
+    """Where the faces that a cut made in one part lie over those in another."""
+    boxes = [[(face, face.bounding_box()) for face in made] for made in cut]
+    return [
+        face
+        for one, other in combinations(boxes, 2)
+        for a, box in one
+        for b, beside in other
+        if meet(box, beside)
+        for face in (run(BRepAlgoAPI_Common(), a, b) or Compound()).faces()
+        if face.area > TOO_SMALL
+    ]

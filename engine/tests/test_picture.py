@@ -1,5 +1,6 @@
 """Pictures show the right parts, from the right side, in the right colors."""
 
+import math
 import struct
 import zlib
 from pathlib import Path
@@ -12,7 +13,7 @@ from test_pipeline import build
 
 import everydaycad as ecad
 from everydaycad.cutaway import Axis
-from everydaycad.picture import BACKGROUND, EDGE, PART_COLORS, View, draw
+from everydaycad.picture import BACKGROUND, CLASH, EDGE, PART_COLORS, View, draw
 
 SIZE = (160, 120)
 
@@ -302,3 +303,89 @@ def test_a_picture_of_some_parts_keeps_their_colors(tmp_path: Path):
     with pytest.raises(ValueError, match="no variable"):
         model.picture(path, cut={"y": "depth"})
     assert not path.exists()
+
+
+def is_red(image: np.ndarray) -> np.ndarray:
+    return (np.abs(image - rgb(CLASH)) < 12).all(axis=2)
+
+
+def test_a_cut_shows_an_overlap_in_red():
+    a = Solid.make_box(20, 20, 20)
+    b = Solid.make_box(20, 20, 30, Plane((10, 5, 0)))
+    # 40 mm across 160 pixels is 4 for each mm. They share 10 x 20 mm.
+    for parts in ([a, b], [b, a]):
+        image = pixels(draw(parts, "front", SIZE, across=40, cut={"y": 10}))
+        red = is_red(image)
+        assert red.sum() == pytest.approx(40 * 80, rel=0.08)
+        rows, columns = np.nonzero(red)
+        assert np.ptp(columns) < 40 and np.ptp(rows) < 80
+    assert not is_red(pixels(draw([a, b], "front", SIZE))).any()
+
+
+def test_parts_that_only_touch_have_no_red():
+    pin = Solid.make_cylinder(10, 20)
+    block = Solid.make_box(40, 40, 20, Plane((-20, -20, 0))).cut(pin)
+    assert isinstance(block, Solid)
+    cuts: list[dict[Axis, float]] = [{"z": 10}, {"y": 3, "z": 5}]
+    for cut in cuts:
+        assert not is_red(pixels(draw([pin, block], (0, -0.01, 1), cut=cut))).any()
+
+
+def test_a_gap_beside_a_big_curve_is_the_right_width():
+    # A 100 mm shaft in a 100.2 mm hole. 1 mm across 600 pixels makes the gap 60.
+    shaft = Solid.make_cylinder(50, 10)
+    ring = Solid.make_cylinder(60, 10).cut(Solid.make_cylinder(50.1, 10))
+    assert isinstance(ring, Solid)
+    slant = math.sqrt(0.5)
+    middle = (50.05 * slant, 50.05 * slant, 10)
+    png = draw([shaft, ring], "top", (600, 450), close_up=middle, across=1)
+    image = pixels(png)
+    # Along the slanted line through the middle, one step is 1.414 pixels.
+    along = np.array([image[225 - i, 300 + i] for i in range(-60, 60)])
+    gap = (along == rgb(BACKGROUND)).all(axis=1).sum() * math.sqrt(2)
+    assert gap == pytest.approx(60, abs=5)  # the lines take up some of it
+
+
+def test_a_cut_adds_no_line_to_a_round_side():
+    # The round face closes on itself at +X, which is at pixel 98 from here.
+    pin = Solid.make_cylinder(10, 20)
+    image = pixels(draw([pin], (1, -0.5, 0), SIZE, across=40, cut={"y": -4}))
+    assert is_shown(image)[60, 85:110].all()
+    assert len(darkness(image[60, 85:110])) == 0
+
+
+def test_a_cut_along_a_face_does_not_stripe_it(tmp_path: Path):
+    build(tmp_path / "hinge.ecad.json")
+    model = ecad.open(tmp_path / "hinge.ecad.json")
+    path = tmp_path / "level.png"
+    # At z = 4, the plate's own top is plain, and only the pin is really cut. The plate
+    # is 134 pixels wide for 60 mm, so the pin is around x = 125.
+    image = pixels(model.picture(path, "top", SIZE, cut={"z": 4}).read_bytes())
+    plate, pin = image[30:90, 20:105], image[56:64, 120:130]
+    assert (plate == plate[0, 0]).all()
+    assert not (pin == plate[0, 0]).all()
+
+
+def test_nearly_straight_down_is_straight_down():
+    box = [Solid.make_box(40, 20, 10)]
+    down = (math.cos(math.pi / 2), 0, math.sin(math.pi / 2))
+    assert draw(box, down, SIZE) == draw(box, "top", SIZE)
+
+
+@pytest.mark.parametrize("size", [1200, (1200,), (12.5, 9), (0, 9), (10**5, 9)])
+def test_a_size_that_makes_no_sense(size: object):
+    with pytest.raises(ValueError, match="width and height in whole pixels"):
+        draw([Solid.make_box(1, 1, 1)], size=cast(tuple[int, int], size))
+
+
+def test_a_cut_that_says_too_little(tmp_path: Path):
+    build(tmp_path / "hinge.ecad.json")
+    model = ecad.open(tmp_path / "hinge.ecad.json")
+    path = tmp_path / "cut.png"
+    with pytest.raises(TypeError, match=r'cut=\{"y": 20\}'):
+        model.picture(path, cut=cast(dict[Axis, float], "y"))
+    other = ecad.new("Other").add_part("Base")
+    with pytest.raises(ValueError, match="isn't in this model"):
+        model.picture(path, close_up=other)
+    # Very close still works.
+    model.picture(path, "top", SIZE, close_up=(53, 20, 10), across=0.0001)

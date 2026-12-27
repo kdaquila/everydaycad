@@ -10,16 +10,19 @@ import math
 import struct
 import zlib
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from itertools import pairwise
 from typing import Literal
 
 import numpy as np
-from build123d import Compound, Face, GeomType, Solid
+from build123d import Compound, Edge, Face, GeomType, Plane, Solid
+from nanocct.BRepAlgoAPI import BRepAlgoAPI_Common
+from nanocct.BRepMesh import BRepMesh_IncrementalMesh
 from numpy.typing import NDArray
 
-from everydaycad.cutaway import Cut, cut_away
+from everydaycad.cutaway import Cut, cut_away, find_clashes
 from everydaycad.measure import Exact, Place
+from everydaycad.overlaps import run
 
 type Array = NDArray[np.float64]
 type View = Literal["corner", "front", "back", "left", "right", "top", "bottom"]
@@ -48,6 +51,9 @@ SMOOTH = 0.2  # radians of a curve that one flat piece may cover
 AROUND = 2.0  # a close-up shows this many times the size of its subject
 SMALLEST = 1 / 8  # of the whole model, which a close-up shows unless told otherwise
 STRIPE = 14  # pixels from one stripe on a cut face to the next
+CLASH = "#e0463a"  # where a cut goes through two parts that overlap
+FINEST = 1e-5  # mm that a flat piece may be off. Open CASCADE refuses much less.
+LARGEST = 10_000  # pixels wide or high
 
 
 def draw(
@@ -68,8 +74,7 @@ def draw(
     part has, instead of taking them in order.
     """
     toward = _toward(view)
-    if min(size) < 1:
-        raise ValueError("A picture has to be at least 1 pixel wide and high.")
+    _check_size(size)
     if across is not None and not across > 0:
         raise ValueError("across has to be more than 0.")
     right = np.cross((0, 0, 1), toward)
@@ -83,6 +88,7 @@ def draw(
         shown = cut_away(parts, cut, tuple(toward))
     width, height = size[0] * FINER, size[1] * FINER
     detail = whole / 2000
+    meshes: list[tuple[Array, Array, NDArray[np.bool_]]] = []
     if close_up is None and across is None:
         # Fit everything in.
         meshes = [_mesh(part, made, detail) for part, made in shown]
@@ -97,14 +103,38 @@ def draw(
             wide, tall = np.maximum((end - start)[:2] * AROUND, whole * SMALLEST)
             across = max(float(wide), float(tall) * width / height)
         scale = width / across
-        detail = min(detail, 0.7 / scale)
-        meshes = [_mesh(part, made, detail) for part, made in shown]
     middle = (start + end) / 2
 
     def to_pixels(points: Array) -> Array:
         moved = (points @ camera.T - middle) * scale
         return moved * (1, -1, 1) + (width / 2, height / 2, 0)
 
+    def is_near(thing: Face | Edge) -> bool:
+        """Whether any of it can be in the picture."""
+        box = to_pixels(_subject(thing, low, high))[:, :2]
+        return bool((box.max(axis=0) > -1).all() and (box.min(axis=0) < edge).all())
+
+    edge = np.array((width, height)) + 1
+    if not meshes:
+        detail = max(min(detail, 0.7 / scale), FINEST)
+        # A little more than the picture shows, and as deep as everything.
+        wide, tall = (max(pixels / scale * 1.1, 0.1) for pixels in (width, height))
+        deep = whole * 4
+        corner = (middle - (wide / 2, tall / 2, deep / 2)) @ camera
+        place = Plane(tuple(corner), tuple(camera[0]), tuple(toward))
+        room = Solid.make_box(wide, tall, deep, place)
+
+        def trim(face: Face) -> list[Face]:
+            """What is in the picture. The rest would only take time."""
+            if not is_near(face):
+                return []
+            box = to_pixels(_subject(face, low, high))[:, :2]
+            if (box.min(axis=0) >= 0).all() and (box.max(axis=0) <= edge).all():
+                return [face]
+            piece = run(BRepAlgoAPI_Common(), face, room)
+            return [face] if piece is None else list(piece.faces())
+
+        meshes = [_mesh(part, made, detail, trim) for part, made in shown]
     image = np.full((height, width, 3), _color(BACKGROUND))
     depth = np.full((height, width), -np.inf)
     for index, (corners, normals, striped) in enumerate(meshes):
@@ -118,21 +148,40 @@ def draw(
         facing = ab[:, 0] * ac[:, 1] - ab[:, 1] * ac[:, 0] < -1e-9
         facing &= (triangles.max(axis=1)[:, :2] > 0).all(axis=1)
         facing &= (triangles.min(axis=1)[:, :2] < (width, height)).all(axis=1)
-        # Parts side by side have stripes that lean opposite ways.
+        # So that two parts beside each other can be told apart.
         leaning = 1 if index % 2 else -1
         for triangle, shade, stripes in zip(
             triangles[facing], shades[facing], striped[facing], strict=True
         ):
             _fill(image, depth, triangle, shade, leaning if stripes else 0)
+    if len(shown) > 1:
+        # Just in front of both parts, which are equally far away there.
+        for clash in find_clashes(made for _, made in shown):
+            corners, _, _ = _mesh(Compound([clash]), set(), detail)
+            red = np.tile(_color(CLASH), (3, 1))
+            triangles = to_pixels(corners).reshape(-1, 3, 3)
+            triangles[:, :, 2] += 0.25
+            for triangle in triangles:
+                _fill(image, depth, triangle, red, 0)
     if np.isneginf(depth).all():
-        raise ValueError("There is nothing to see there. Look at another place.")
+        message = "There is nothing to see there. Look at another place"
+        raise ValueError(f"{message}, or change how many mm go across.")
     behind = _farthest_near(depth)
     for part, _ in shown:
-        for line in _edge_lines(part, scale):
+        for line in _edge_lines(part, scale, is_near):
             _stroke(image, behind, to_pixels(line))
 
     small = image.reshape(size[1], FINER, size[0], FINER, 3).mean(axis=(1, 3))
     return _png((small * 255).round().astype(np.uint8))
+
+
+def _check_size(size: tuple[int, int]) -> None:
+    match size:
+        case (int(), int()) if min(size) >= 1 and max(size) <= LARGEST:
+            return
+        case _:
+            message = "A picture's size is its width and height in whole pixels"
+            raise ValueError(f"{message}, up to {LARGEST}, such as (1200, 900).")
 
 
 def _toward(view: View | Place) -> Array:
@@ -141,11 +190,15 @@ def _toward(view: View | Place) -> Array:
             message = f'There is no view "{view}". Pick one of {", ".join(VIEWS)}'
             raise ValueError(f"{message}, or give a direction, such as (1, -2, 0.5).")
         view = VIEWS[view]
-    toward = np.array(view, dtype=float)
+    try:
+        toward = np.array(view, dtype=float)
+    except (TypeError, ValueError):
+        toward = np.zeros(3)
     if toward.shape != (3,) or not np.isfinite(toward).all() or not toward.any():
         message = "A view's direction is x, y and z, from the model to the viewer"
         raise ValueError(f"{message}, such as (1, -2, 0.5).")
-    return _unit(toward)
+    # Rounding must not turn a view that is straight up or down.
+    return _unit(np.where(abs(_unit(toward)) < 1e-9, 0, toward))
 
 
 def _box(parts: Iterable[Exact]) -> tuple[Array, Array]:
@@ -174,39 +227,47 @@ def _color(text: str) -> Array:
 
 
 def _mesh(
-    part: Solid | Compound, made: set[Face], detail: float
+    part: Solid | Compound,
+    made: set[Face],
+    detail: float,
+    trim: Callable[[Face], list[Face]] = lambda face: [face],
 ) -> tuple[Array, Array, NDArray[np.bool_]]:
     """The corners of every triangle, which way the surface faces at each, and whether
-    the triangle is on a face that a cut made."""
-    if not part.faces():  # a cut took all of it
+    the triangle is on a face that a cut made. `trim` says how much of a face to do."""
+    faces = [(piece, face in made) for face in part.faces() for piece in trim(face)]
+    if not faces:
         return np.zeros((0, 3)), np.zeros((0, 3)), np.zeros(0, bool)
     corners: list[Array] = []
     normals: list[Array] = []
     striped: list[NDArray[np.bool_]] = []
-    part.mesh(detail, SMOOTH)
-    for face in part.faces():
-        points, triangles = face.tessellate(detail, SMOOTH)
+    # build123d's own way takes `detail` as a share of each edge, not as mm.
+    every = Compound([face for face, _ in faces]).wrapped
+    BRepMesh_IncrementalMesh(every, detail, False, SMOOTH, True)
+    for face, is_made in faces:
+        points, triangles = face.tessellate(math.inf, SMOOTH)  # reads what is there
         places = np.array([tuple(point) for point in points])
         order = np.array(triangles)
         a, b, c = (places[order[:, i]] for i in range(3))
-        facing = np.cross(
-            b - a, c - a
-        )  # longer for a bigger triangle, so it counts more
+        # Longer for a bigger triangle, so that it counts more.
+        facing = np.cross(b - a, c - a)
         smooth = np.zeros_like(places)
         for i in range(3):
             np.add.at(smooth, order[:, i], facing)
         lengths = np.linalg.norm(smooth, axis=1, keepdims=True)
         corners.append(places[order].reshape(-1, 3))
         normals.append((smooth / np.maximum(lengths, 1e-30))[order].reshape(-1, 3))
-        striped.append(np.full(len(order), face in made))
+        striped.append(np.full(len(order), is_made))
     return np.concatenate(corners), np.concatenate(normals), np.concatenate(striped)
 
 
-def _edge_lines(part: Solid | Compound, scale: float) -> Iterable[Array]:
+def _edge_lines(
+    part: Solid | Compound, scale: float, is_near: Callable[[Edge], bool]
+) -> Iterable[Array]:
     """Each edge as a row of points, without the seam where a round face closes."""
     beside = Counter(edge for face in part.faces() for edge in set(face.edges()))
     for edge in part.edges():
-        if beside[edge] > 1:  # a seam only has the round face itself
+        # A seam only has the round face itself beside it.
+        if beside[edge] > 1 and is_near(edge):
             # Enough that a circle is never more than about half a pixel off.
             fine = min(2 * math.sqrt(edge.length * scale), 2000)
             steps = 1 if edge.geom_type == GeomType.LINE else max(64, round(fine))

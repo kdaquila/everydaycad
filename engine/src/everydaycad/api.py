@@ -5,6 +5,7 @@ something asks for them, so they always match it. Loading this module doesn't lo
 CAD libraries, which take seconds. The first measurement does.
 """
 
+import math
 import re
 import time
 import warnings
@@ -292,6 +293,10 @@ class Model:
         path = Path(path)
         if path.suffix.lower() != ".png":
             raise ValueError("A picture's name has to end in .png.")
+        if cut is not None and not isinstance(cut, Mapping):
+            raise TypeError('A cut says which way and where: cut={"y": 20}.')
+        if isinstance(close_up, Part):
+            self._these([close_up])  # refuses one from another model
         shown = self._these(parts)
         if not shown:
             raise ValueError("There is nothing to draw yet.")
@@ -707,8 +712,14 @@ def angle(a: Measurable, b: Measurable) -> float | None:
 def _shape(thing: Measurable | Point) -> "Exact":
     from build123d import Vertex
 
-    exact = _exact(thing, float)
+    exact = _exact(thing, _number)
     return Vertex(*exact) if isinstance(exact, tuple) else exact
+
+
+def _number(value: Size) -> float:
+    if isinstance(value, str) or not math.isfinite(value):
+        raise ValueError(f'A point is three numbers here, in mm, not "{value}".')
+    return float(value)
 
 
 def _exact(

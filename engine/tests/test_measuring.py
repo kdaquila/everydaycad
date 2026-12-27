@@ -90,6 +90,10 @@ def test_a_point_or_a_part_inside_another_is_no_distance_away():
 def test_measuring_a_name_says_what_to_pass(hinge: Model):
     with pytest.raises(TypeError, match=r'use model\.parts\["arm"\]\.face\("arm/top'):
         ecad.distance(cast(Part, "arm/top"), hinge.parts["base"])
+    with pytest.raises(ValueError, match="three numbers"):
+        ecad.distance((math.nan, 0, 0), hinge.parts["base"])
+    with pytest.raises(ValueError, match='not "pin"'):
+        ecad.distance(cast(Part, ("pin", 0, 0)), hinge.parts["base"])
     with pytest.raises(ValueError, match=r'no face "arm/up" at this point\. There is'):
         hinge.parts["arm"].face("arm/up")
 

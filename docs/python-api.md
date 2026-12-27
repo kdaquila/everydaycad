@@ -158,7 +158,7 @@ In a file you opened, `model.extrudes["base"].top` does the same. Faces that end
 
 ## Checking distances and overlaps
 
-This checks the plates from the first example, before anything was changed:
+Compare a gap or a volume with the size you meant it to have. This checks the plates from the first example, before anything was changed:
 
 ```python
 import everydaycad as ecad
@@ -181,17 +181,17 @@ for overlap in model.overlaps():
 # base and pin overlap by 40.8407 cubic mm, 7 x 7 x 4 mm, around (50, 20, 2).
 # arm and pin overlap by 40.8407 cubic mm, 7 x 7 x 4 mm, around (50, 20, 6).
 
-# Look at it from the front, cut open through the middle of the pin.
+# Look at it from the front, cut open through the middle. The overlap is red.
 model.picture("pin.png", "front", cut={"y": 20}, close_up=overlap.center, across=20)
 ```
 
-- `ecad.distance(a, b)` is the shortest way between two parts, faces, edges, corners or points, in mm. Pass the thing itself, as in `model.parts["arm"].face("arm/top")`, not only its name. A point is `(x, y, z)`, so for two holes, `ecad.distance(rim.center, other_rim.center)` is from middle to middle, where each rim is an edge.
+- `ecad.distance(a, b)` is the shortest way between two parts, faces, edges, corners or points, in mm. Pass the thing itself, as in `model.parts["arm"].face("arm/top")`, not only its name. A point is `(x, y, z)`, in numbers, so for two holes, `ecad.distance(rim.center, other_rim.center)` is from middle to middle, where each rim is an edge.
 - It is 0 when they touch, and also when one is in the other. To tell those apart, use `overlaps`.
 - `ecad.closest_points(a, b)` gives the two points where that shortest way starts and ends. If several ways are as short, as all round a pin, you get one of them.
 - `model.overlaps()` lists every place where two parts take up the same space, biggest first. Each has `parts` (their ids), `volume` in cubic mm, `center` and `size` of its box, and `exact`, a build123d solid. Parts that only touch don't overlap.
 - With many parts, `overlaps` can take a while, so it only runs when you call it. `model.overlaps(parts=[base, arm])` only compares those. Parts in different documents are never compared.
 - Everything is measured where the parts are built. Hinges don't turn yet, so an overlap that only happens partway round isn't found.
-- A face, edge or corner is a measurement of the model at that moment. After a change, ask the part for it again.
+- A face, edge or corner is a measurement of the model at that moment. After a change, ask the part for it again, or you get the old answer.
 
 ## Which way a sketch points
 
@@ -222,13 +222,13 @@ An `extrude` that adds nothing or doesn't touch the part, and a `cut` that misse
 
 ## Pictures
 
-`model.picture("plates.png")` saves a PNG and returns its path. It needs no window or graphics card. These all go together, and every size can be a formula:
+`model.picture("plates.png")` saves a PNG and returns its path. It needs no window or graphics card. These all go together. `close_up` points, `across` and `cut` can also be formulas, such as `cut={"x": "length - 10"}`:
 
 | | |
 | --- | --- |
 | `view="front"` | From the "corner" (the default), "front", "back", "left", "right", "top" or "bottom". |
-| `view=(-1, -2, 0.8)` | From any direction. It points from the model to you, so this is from the left, the front and a little above. For straight at a flat face, use its `normal`. |
-| `close_up=arm.face("arm-hole/o1")` | Puts a part, face, edge, corner or point in the middle, up close. |
+| `view=(-1, -2, 0.8)` | From any direction. It points from the model to you, so this is from the left, the front and a little above. For straight at a flat face, use its `normal`. Up in the picture is always +Z, or +Y when you look straight up or down. So the picture can turn when you tilt a view from the top a little. |
+| `close_up=arm.face("arm-hole/o1")` | Puts a part, face, edge, corner or point in the middle, up close. It never shows less than 1/8 of the model, so for a small hole, give `across` too. |
 | `across=20` | How many mm the picture shows from left to right. |
 | `cut={"y": 20}` | Cuts everything open at y = 20, and takes away the side you look from. |
 | `parts=[arm]` | Draws only these. Each keeps its color. |
@@ -236,7 +236,8 @@ An `extrude` that adds nothing or doesn't touch the part, and a `cut` that misse
 
 - The colors go by the order of the parts: blue, tan, green, purple, olive, and then blue again.
 - Faces that a cut made have stripes, and everything else is plain. `cut={"x": 50, "y": 20}` takes out only the corner between the two.
-- A cut goes across the way you look. From the front that is y, from the left x, and from the top z. From a corner it can be any of them.
+- Where two parts overlap, a cut through both is solid red there.
+- From the front or back, cut in y. From the left or right, x. From the top or bottom, z. From a corner, any of them.
 - A close-up doesn't move other things out of the way. If something is in front, pick another view, cut it away, or leave it out with `parts`.
 - There is no perspective, so with `across` you can measure in the picture: at 1200 pixels wide, `across=20` is 60 pixels for each mm. That only holds for what you look at straight on.
 

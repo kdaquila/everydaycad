@@ -3,11 +3,11 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from itertools import combinations
-from typing import override
+from typing import Any, override
 
-from build123d import BoundBox, Compound, Solid
+from build123d import BoundBox, Compound, Shape, Solid
 from nanocct import TopoDS
-from nanocct.BRepAlgoAPI import BRepAlgoAPI_Common
+from nanocct.BRepAlgoAPI import BRepAlgoAPI_BooleanOperation, BRepAlgoAPI_Common
 from nanocct.NCollection import NCollection_List
 
 from everydaycad.measure import Place, tidy, triple, volume
@@ -45,14 +45,14 @@ def find_overlaps(parts: Mapping[str, Solid | Compound]) -> list[Overlap]:
     found = [
         _overlap((a, b), solid)
         for a, b in combinations(parts, 2)
-        if _meet(boxes[a], boxes[b])
+        if meet(boxes[a], boxes[b])
         for solid in _shared(a, parts[a], b, parts[b])
     ]
     found = [each for each in found if each.volume > TOO_SMALL]
     return sorted(found, key=lambda each: -each.volume)
 
 
-def _meet(a: BoundBox, b: BoundBox) -> bool:
+def meet(a: BoundBox, b: BoundBox) -> bool:
     """Whether two boxes touch. If not, there is no need for the slow way."""
     near = 1e-6
     return all(
@@ -67,15 +67,24 @@ def _meet(a: BoundBox, b: BoundBox) -> bool:
 def _shared(
     a: str, first: Solid | Compound, b: str, second: Solid | Compound
 ) -> list[Solid]:
-    work = BRepAlgoAPI_Common()
+    result = run(BRepAlgoAPI_Common(), first, second)
+    if result is None:
+        raise RuntimeError(f'Open CASCADE couldn\'t compare "{a}" with "{b}".')
+    return list(result.solids())
+
+
+def run(
+    work: BRepAlgoAPI_BooleanOperation, first: Shape[Any], second: Shape[Any]
+) -> Compound | None:
+    """Carry out a step on two shapes. None if Open CASCADE can't."""
     for give, shape in ((work.SetArguments, first), (work.SetTools, second)):
         shapes = NCollection_List[TopoDS.TopoDS_Shape]()
         shapes.Append(shape.wrapped)
         give(shapes)
     work.Build()
     if not work.IsDone() or work.HasErrors():
-        raise RuntimeError(f'Open CASCADE couldn\'t compare "{a}" with "{b}".')
-    return list(Compound(TopoDS.Compound(work.Shape())).solids())
+        return None
+    return Compound(TopoDS.Compound(work.Shape()))
 
 
 def _overlap(parts: tuple[str, str], solid: Solid) -> Overlap:
