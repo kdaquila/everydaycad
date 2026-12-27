@@ -115,6 +115,7 @@ The folder holds full old versions, including anything you have since taken out.
 
 - `rectangle(width, height, at=...)` starts at its lower left corner. `circle(diameter, at=...)` is placed by its center.
 - The first `extrude` makes the part. Later ones add to it, so a pin on a plate is a circle on `plate.top`, extruded. They have to touch the part.
+- `model.add_sketch(name, on="XY")` starts a sketch that isn't in a part yet, for someone to go on with in the app. `on` is "XY", "XZ", "YZ" or a face. To build something from it yourself, use `part.add_sketch` instead.
 - `extrude(sketch, 5, back=5)` goes both ways from the sketch, here 5 mm each way. `cut` takes `back` too.
 - Shapes never join because they touch or line up, only when you extrude into the same part. Flush faces then become one. `extrude(sketch, 8, keep_lines=True)` keeps the line where the new shape meets the part, and so a face on each side of it. A later add that is flush with both sides, past the end of the line, joins them, unless it has `keep_lines` too.
 - Every distance can be a formula, such as `"thickness + 0.4"`. `extrude` and `cut` take a `name` for the step.

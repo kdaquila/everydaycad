@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-import type { EcadFile, Variable } from "@/format";
+import type { EcadDocument, EcadFile, Sketch, Variable } from "@/format";
 import { isSame } from "@/isSame";
 import { useServer } from "@/server/store";
 
@@ -203,6 +203,28 @@ export function deleteDocument(id: string) {
   const isShown = currentDocument()?.id === id;
   change((file) => edits.removeDocument(file, id), isShown ? neighbour?.id : undefined);
 }
+
+// Sketches
+
+export const sketchIn = (document: EcadDocument | undefined, id: string | undefined) =>
+  document?.steps.find((step): step is Sketch => step.kind === "sketch" && step.id === id);
+
+/** Adds a sketch to the document that is shown, and gives back its id. */
+export function addSketch(on: string, part?: string) {
+  const document = currentDocument();
+  if (!document) return undefined;
+  const taken = new Set(document.steps.map((step) => step.name));
+  let number = 1;
+  while (taken.has(`Sketch ${number}`)) number++;
+  change((file) => edits.addSketch(file, document.id, { name: `Sketch ${number}`, on, part }));
+  return currentDocument()?.steps.at(-1)?.id;
+}
+
+/** Changes a sketch. Call it once for each finished action, as each call is one step to undo. */
+export const changeSketch = (id: string, edit: (sketch: Sketch, file: EcadFile) => Sketch) =>
+  change((file) => edits.changeSketch(file, id, (sketch) => edit(sketch, file)));
+
+export const removeStep = (id: string) => change((file) => edits.removeStep(file, id));
 
 // Variables
 

@@ -6,7 +6,7 @@ How they are laid out is under `Shapes` in `schema/messages.schema.json`.
 from dataclasses import dataclass
 
 import numpy as np
-from build123d import Compound, Face, Solid
+from build123d import Compound, Face, Plane, Solid
 from nanocct.BRep import BRep_Tool
 from nanocct.BRepLib import BRepLib_ToolTriangulatedShape
 from nanocct.BRepMesh import BRepMesh_IncrementalMesh
@@ -17,7 +17,9 @@ from numpy.typing import NDArray
 from everydaycad import message_types as mt
 from everydaycad.measure import Exact, Measured, measure, volume
 from everydaycad.naming import NamedSolid
+from everydaycad.places import SketchPlace, face_plane
 from everydaycad.shapes import NameLost
+from everydaycad.solver import SolvedSketch
 
 type Floats = NDArray[np.float32]
 type Mesh = tuple[Floats, Floats, NDArray[np.uint32]]
@@ -89,6 +91,7 @@ def draw(id: str, solid: NamedSolid) -> Drawing:
                 triangles=len(mesh[2]),
                 area=face.area,
                 radius=face.radius,
+                plane=_plane(plane) if (plane := face_plane(face.exact)) else None,
                 beside=found.beside,
             )
             for face, mesh, found in zip(
@@ -122,6 +125,26 @@ def draw(id: str, solid: NamedSolid) -> Drawing:
     numbers = [*points, *normals, *triangles, *along_edges]
     data = b"".join(array.tobytes() for array in numbers)
     return Drawing(part, data, solid.shape, measured)
+
+
+def draw_sketch(
+    id: str, place: SketchPlace, solved: SolvedSketch | None
+) -> mt.SketchShape:
+    return mt.SketchShape(
+        id=id,
+        plane=_plane(place.plane),
+        outline=[
+            mt.OutlineEdge(points=edge.points, center=edge.center)
+            for edge in place.outline
+        ],
+        points=solved.points if solved else {},
+        radii=solved.radii if solved else {},
+    )
+
+
+def _plane(plane: Plane) -> mt.SketchPlane:
+    at, x, y = plane.origin, plane.x_dir, plane.y_dir
+    return mt.SketchPlane(at=(*at,), x=(*x,), y=(*y,))
 
 
 def _mesh(face: Face) -> Mesh:

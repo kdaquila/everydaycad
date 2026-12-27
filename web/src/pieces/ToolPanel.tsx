@@ -11,18 +11,28 @@ interface Props {
   whyNotOk?: string;
   onOk: () => void;
   onCancel: () => void;
+  /** Leaves the keyboard with the view, instead of going to the first field. */
+  keepsFocus?: boolean;
+  /** Starts lower, clear of a panel that is already there. */
+  isSecond?: boolean;
   children: ReactNode;
 }
 
 const WIDTH = 252;
-const startingPlace = () => ({ x: window.innerWidth - 640, y: 188 });
+const startingPlace = (isSecond?: boolean) => ({
+  x: window.innerWidth - 640,
+  y: isSecond ? 388 : 188,
+});
 
 /** The floating panel for the current tool. Drag it by its title bar, or double-click that to put it back. */
-export function ToolPanel({ title, whyNotOk, onOk, onCancel, children }: Props) {
-  const [place, setPlace] = useState(startingPlace);
+export function ToolPanel(props: Props) {
+  const { title, whyNotOk, onOk, onCancel, keepsFocus, isSecond, children } = props;
+  const [place, setPlace] = useState(() => startingPlace(isSecond));
   const grip = useRef({ x: 0, y: 0 });
   const form = useRef<HTMLFormElement>(null);
-  useEffect(() => form.current?.querySelector("input")?.focus(), []);
+  useEffect(() => {
+    if (!keepsFocus) form.current?.querySelector("input")?.focus();
+  }, [keepsFocus]);
 
   function grab(event: PointerEvent<HTMLElement>) {
     if (event.button !== 0 || event.target !== event.currentTarget) return;
@@ -60,7 +70,7 @@ export function ToolPanel({ title, whyNotOk, onOk, onCancel, children }: Props) 
         className="flex h-tool cursor-grab touch-none items-center overflow-hidden rounded-t-float bg-input pl-3 font-semibold active:cursor-grabbing"
         onPointerDown={grab}
         onPointerMove={drag}
-        onDoubleClick={() => setPlace(startingPlace)}
+        onDoubleClick={() => setPlace(startingPlace(isSecond))}
       >
         {title}
         <Tip name="OK" shortcut="Enter" whyNot={whyNotOk}>

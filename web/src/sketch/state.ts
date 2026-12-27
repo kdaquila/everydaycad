@@ -1,0 +1,63 @@
+import { create } from "zustand";
+
+import type { Position, Sketch } from "@/format";
+import { useCurrentDocument, currentDocument, sketchIn } from "@/state/file";
+import type { Pose } from "@/view/orbit";
+
+import type { Place } from "./built";
+
+/** What a new sketch can start on: XY, XZ or YZ, or a flat face of a part. */
+export interface Start {
+  on: string;
+  part?: string;
+  place: Place;
+}
+
+/** Where the next point would land, and where that is in the view. */
+export interface Mark {
+  at: Position;
+  /** What it landed on, such as "Corner". */
+  name?: string;
+  pixel: { x: number; y: number };
+}
+
+/** The sketch that is open for drawing. */
+export interface Open {
+  id: string;
+  /** The last place it is known to have been, so losing its face doesn't take the view away. */
+  place: Place;
+  /** What it was when it was opened, or nothing if it was new then. */
+  before?: Sketch;
+  /** Where the view was, to go back to. */
+  view: { pose: Pose; facing: boolean };
+}
+
+interface SketchState {
+  /** Waiting for a plane or a face, to start a sketch on. */
+  isPicking: boolean;
+  /** The plane under the mouse or the keyboard, while picking. */
+  aimed?: string;
+  open?: Open;
+  /** The drawing tool that is in use. */
+  tool?: string;
+  isSnapping: boolean;
+  mark?: Mark;
+  /** The 3D view on the page. */
+  element?: HTMLElement;
+}
+
+export const useSketch = create<SketchState>(() => ({ isPicking: false, isSnapping: true }));
+
+/** The sketch that is open, as it is in the file now. */
+export const openSketch = () => sketchIn(currentDocument(), useSketch.getState().open?.id);
+
+export function useOpenSketch() {
+  const id = useSketch((state) => state.open?.id);
+  return sketchIn(useCurrentDocument(), id);
+}
+
+/** Whether the mouse is needed for sketching, so that it doesn't select parts. */
+export const isSketching = () => {
+  const { isPicking, open } = useSketch.getState();
+  return isPicking || Boolean(open);
+};
