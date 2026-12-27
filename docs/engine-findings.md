@@ -209,7 +209,11 @@ How it works, in [memory.py](../engine/src/everydaycad/memory.py):
 - **It is all in the CAD worker.** If that crashes or is stopped, the next one starts with nothing and builds everything.
 - **A new kind of step** has to put everything it depends on in its key. The random edits in [test_memory.py](../engine/tests/test_memory.py) compare each rebuild with one from scratch, so add the new step there.
 
-It was compared with building from scratch after about 3,000 random edits, including undo, renaming, moving steps and broken files. Solids, names, problems and everything sent to the page were the same. Making keys leave something out on purpose showed that these tests notice it.
+It was compared with building from scratch after about 4,000 random edits, including undo, renaming, moving steps and broken files. Solids, names, problems and everything sent to the page were the same. Making keys leave something out on purpose showed that these tests notice it.
+
+Another agent then tried to get an old shape out of it, with about 2,900 more comparisons: random changes to the files, hardly any memory, builds stopped halfway, errors in the middle, and the worker killed. It found none in the app. **From a Python script it did:** changing the result of `model.rebuild()` also changed what was remembered. Scripts now get copies.
+
+One mistake is left, and it isn't about reuse: an add that changes nothing is accepted on a rod 0.01 mm thick, 1,000 km from the origin. At 300 km it is refused.
 
 **Not tested:** files with hundreds of steps in each of many parts, slower PCs, and working on one file for hours.
 
