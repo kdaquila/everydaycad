@@ -18,7 +18,8 @@
         { "$ref": "#/$defs/Grab" },
         { "$ref": "#/$defs/Pull" },
         { "$ref": "#/$defs/Rattle" },
-        { "$ref": "#/$defs/Sway" }
+        { "$ref": "#/$defs/Sway" },
+        { "$ref": "#/$defs/WorkOut" }
       ]
     },
     "ServerMessage": {
@@ -44,7 +45,8 @@
         { "$ref": "#/$defs/Grabbed" },
         { "$ref": "#/$defs/Pulled" },
         { "$ref": "#/$defs/Rattled" },
-        { "$ref": "#/$defs/Swayed" }
+        { "$ref": "#/$defs/Swayed" },
+        { "$ref": "#/$defs/WorkedOut" }
       ]
     },
     "FileName": {
@@ -1130,6 +1132,74 @@
         "rest": {
           "type": "integer",
           "description": "The frame where everything is as it was, starting at 0."
+        }
+      }
+    },
+    "WorkOut": {
+      "type": "object",
+      "description": "Ask what formulas come to, before anything is saved. The reply is worked_out or failed.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "variables", "formulas"],
+      "properties": {
+        "kind": {
+          "const": "work_out"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "variables": {
+          "$ref": "#/$defs/Variables"
+        },
+        "formulas": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "WorkedOut": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to", "results"],
+      "properties": {
+        "kind": {
+          "const": "worked_out"
+        },
+        "reply_to": {
+          "type": "integer"
+        },
+        "results": {
+          "type": "array",
+          "description": "One for each formula, in the same order.",
+          "items": {
+            "$ref": "#/$defs/Quantity"
+          }
+        }
+      }
+    },
+    "Quantity": {
+      "type": "object",
+      "description": "What a formula comes to, or why it doesn't.",
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "number",
+          "description": "In millimeters and degrees."
+        },
+        "length": {
+          "type": "number",
+          "default": 0,
+          "description": "1 for a length, 2 for an area. With 0 here and for angle, it is a plain number, which can be either."
+        },
+        "angle": {
+          "type": "number",
+          "default": 0,
+          "description": "1 for an angle."
+        },
+        "problem": {
+          "type": "string",
+          "description": "In plain words."
         }
       }
     }

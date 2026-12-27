@@ -108,11 +108,15 @@ def try_new(
     variables: Sequence[Variable],
     outside: Outside | None = None,
 ) -> "Motion":
-    """The same as `look_at`, when these constraints are new. What they are about moves
+    """The same as `look_at`, when these constraints or dimensions are new, or have
+    another size. What they are about moves
     into place, and keeps its size if it can: a circle rolls up to a line instead of
     growing until it touches. Raises `SketchError` if they clash with the others."""
     added = [it for it in sketch.constraints if it.id in new]
     about = {item for it in added for item in it.items}
+    # A size of one thing is there to change that. Between two, each keeps its own.
+    between = [it for it in sketch.dimensions if it.id in new and len(it.items) == 2]
+    about |= {item for it in between for item in it.items}
     places = {point.id: point.at for point in sketch.points}
     sizes: list[Dimension] = []
     for shape in sketch.shapes:

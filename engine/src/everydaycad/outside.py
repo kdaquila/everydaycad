@@ -1,4 +1,4 @@
-"""What a sketch is tied to outside itself: edges of parts that earlier steps made.
+"""What a sketch is tied to outside itself: edges and faces that earlier steps made.
 
 A rebuild works out where each of them is in the sketch. For solving they then join the
 sketch as ordinary points, lines and circles, except that nothing can move them.

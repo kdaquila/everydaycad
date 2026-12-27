@@ -13,7 +13,19 @@ export type Message = PageMessage | ServerMessage;
  * From the page. Each one gets exactly one reply, which carries its id in reply_to.
  */
 export type PageMessage =
-  Open | Save | Measure | ListVersions | GetVersion | NameVersion | ShowVersion | Look | Grab | Pull | Rattle | Sway;
+  | Open
+  | Save
+  | Measure
+  | ListVersions
+  | GetVersion
+  | NameVersion
+  | ShowVersion
+  | Look
+  | Grab
+  | Pull
+  | Rattle
+  | Sway
+  | WorkOut;
 /**
  * The name of a file in the server's folder, such as bracket.ecad.json.
  */
@@ -69,7 +81,8 @@ export type ServerMessage =
   | Grabbed
   | Pulled
   | Rattled
-  | Swayed;
+  | Swayed
+  | WorkedOut;
 export type Problems = Problem[];
 /**
  * Unlike any other of its kind in the part. One that ends like (1 of 2) only counts pieces that nothing tells apart, so it means nothing after the next rebuild.
@@ -288,6 +301,15 @@ export interface Sway {
    * Its place in the list, starting at 0.
    */
   freedom: number;
+}
+/**
+ * Ask what formulas come to, before anything is saved. The reply is worked_out or failed.
+ */
+export interface WorkOut {
+  kind: "work_out";
+  id: number;
+  variables: Variables;
+  formulas: string[];
 }
 export interface Opened {
   kind: "opened";
@@ -870,4 +892,33 @@ export interface Swayed {
    * The frame where everything is as it was, starting at 0.
    */
   rest: number;
+}
+export interface WorkedOut {
+  kind: "worked_out";
+  reply_to: number;
+  /**
+   * One for each formula, in the same order.
+   */
+  results: Quantity[];
+}
+/**
+ * What a formula comes to, or why it doesn't.
+ */
+export interface Quantity {
+  /**
+   * In millimeters and degrees.
+   */
+  value?: number;
+  /**
+   * 1 for a length, 2 for an area. With 0 here and for angle, it is a plain number, which can be either.
+   */
+  length?: number;
+  /**
+   * 1 for an angle.
+   */
+  angle?: number;
+  /**
+   * In plain words.
+   */
+  problem?: string;
 }

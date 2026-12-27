@@ -432,6 +432,11 @@ class _Reader:
 
     def _dimension(self, dimension: Dimension) -> Iterator[Relation]:
         kind, items = dimension.kind, dimension.items
+        if len(items) == 2:  # What is round outside has no point to name its center by.
+            items = [
+                self._centers[id] if is_fixed(id) and id in self._centers else id
+                for id in items
+            ]
         pair = self._pair(items)
         points, _, ends, rounds = self._sorted(items)
         if len(points) + len(ends) + len(rounds) < len(items):
@@ -448,7 +453,9 @@ class _Reader:
             return
         if kind == "angle" and len(ends) == 2:
             angle = self._formulas.angle(dimension.value)
-            yield Turned(ends[0], ends[1], math.radians(angle))
+            a, (start, end) = ends
+            b = (end, start) if dimension.reverse else (start, end)
+            yield Turned(a, b, math.radians(angle))
             return
         if kind == "distance" and pair:
             size = self._above_zero(dimension)
@@ -465,10 +472,10 @@ class _Reader:
         if kind in {"distance", "diameter"} and ends:
             # A diameter given to a line is twice the way there.
             size = self._above_zero(dimension) / (1 if kind == "distance" else 2)
-            line = ends[0]
+            line = ends[-1]
             if len(ends) == 2:  # The distance between lines needs them to be parallel.
-                yield Turned(line, ends[1], 0, either_way=True)
-            point = points[0] if points else ends[1][0]
+                yield Turned(ends[0], line, 0, either_way=True)
+            point = points[0] if points else ends[0][0]
             yield Beside(point, line, size * self._side(point, line))
             return
         raise _not_yet(dimension)

@@ -239,7 +239,7 @@ def test_lookups_cannot_be_written_to():
     model = plate()
     with pytest.raises(TypeError, match="Use set_variable"):
         model.variables["length"] = 9
-    with pytest.raises(TypeError, match="Use set_dimension"):
+    with pytest.raises(TypeError, match="set_dimension to change it"):
         model.sketches["outline"].dimensions["d1"] = 9
 
 

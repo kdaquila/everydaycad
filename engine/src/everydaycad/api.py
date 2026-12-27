@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from everydaycad.picture import View
     from everydaycad.rebuild import Rebuild
     from everydaycad.relations import Place
+    from everydaycad.sizes import Kind
 
 MOST_PULLS = 200  # for one drag, which takes a second or two at worst
 CORNERS = ((0, 0), (1, 0), (1, 1), (0, 1))
@@ -1582,7 +1583,12 @@ class Sketch(Step[ft.Sketch]):
     @property
     def dimensions(self) -> Lookup[Size]:
         values = {dimension.id: dimension.value for dimension in self.data.dimensions}
-        return Lookup("dimension", values, {}, "Use set_dimension to change one.")
+        return Lookup(
+            "dimension",
+            values,
+            {},
+            "Use dimension to add one, and set_dimension to change it.",
+        )
 
     def shape(self, id: str) -> ft.Shape:
         """The line, arc, circle or curve with this id, or the only one of this name."""
@@ -1649,17 +1655,85 @@ class Sketch(Step[ft.Sketch]):
     def set_dimension(self, id: str, value: Size, note: str | None = None) -> None:
         """Change a dimension. Leaving out the note keeps the old one."""
         dimension = self._dimension_called(id)
-        if dimension.kind == "angle":
-            Formulas(self._model.file.variables).angle(value)
-        elif dimension.kind in {"horizontal", "vertical"}:
-            if self._length(value) < 0:
-                raise ValueError(f"{id} can't be less than 0.")
-        else:
-            _above_zero(self._model, id, value)
+        self._check_size(dimension.kind, id, value)
         fields = {**dimension.model_dump(warnings=False), "value": value, "note": note}
         note = _make(ft.Dimension, **fields).note  # refuses anything but text
         dimension.value = value
         dimension.note = note or dimension.note
+
+    def _check_size(self, kind: str, what: str, value: Size) -> None:
+        if kind == "angle":
+            Formulas(self._model.file.variables).angle(value)
+        elif kind in {"horizontal", "vertical"}:
+            if self._length(value) < 0:
+                raise ValueError(f"{what} can't be less than 0.")
+        else:
+            _above_zero(self._model, what, value)
+
+    def dimension(
+        self,
+        *items: str,
+        value: Size | None = None,
+        kind: "Kind | None" = None,
+        beside: bool = False,
+        label: tuple[float, float] | None = None,
+        note: str | None = None,
+    ) -> str:
+        """Set the size of a line, circle or arc, or what is between two things: points,
+        lines, circles or arcs by their centers, "origin", and edges and faces of
+        earlier parts by their names. Gives back its id, for `set_dimension`.
+
+        It works out the kind: the length of a line, the diameter of a circle, the
+        radius of an arc, the angle between two lines, or the distance if those are
+        parallel. Give a `kind` for another one. A "diameter" from something to a line
+        is twice the distance. Without a `value`, it holds the size that it is now.
+
+        The angle is the one inside a corner, or else the smaller one. `beside` gives
+        the other. `label` is where to draw it, from the middle of what it measures.
+
+        Like a constraint, it is refused with a SketchError if it clashes with others or
+        says nothing new. Then nothing changes.
+        """
+        from everydaycad.motion import look_at
+        from everydaycad.outside import with_outside
+        from everydaycad.relations import centers
+        from everydaycad.sizes import size_of
+
+        self._check_here()
+        names = [self._outside_by_id(item) for item in items]
+        own = centers(self.data)
+        if len(names) == 2:
+            names = [own.get(name, name) for name in names]
+        # Any kind that fits will do until it is known where things are.
+        first = "diameter" if names[:1] and names[0] in own else "distance"
+        rule = _make(
+            ft.Dimension,
+            id=self._new_id("d"),
+            kind=first,
+            items=names,
+            value=1 if value is None else value,
+            label=label,
+            note=note,
+        )
+
+        def finish(outside: "Outside") -> None:
+            """Once it is known where everything outside is."""
+            others = [it for it in self.data.dimensions if it is not rule]
+            sketch = self.data.model_copy(update={"dimensions": others})
+            place = look_at(sketch, self._model.file.variables, outside).start
+            # The centers of round things outside go by the thing itself.
+            full = with_outside(sketch, outside)
+            rounds = centers(full)
+            to_points = {rounds[name]: name for name in names if name in rounds}
+            asked = [rounds.get(it, it) for it in names] if len(names) == 2 else names
+            size = size_of(full, place, asked, kind, beside)
+            rule.kind = size.kind
+            rule.items = [to_points.get(it, it) for it in size.items]
+            rule.reverse = size.reverse
+            rule.value = _tidy(size.value) if value is None else value
+            self._check_size(rule.kind, "This", rule.value)
+
+        return self._hold(rule, self.data.dimensions, finish)
 
     def remove_dimension(self, id: str) -> None:
         """Take out a dimension. The shape stays the size it is now."""
@@ -1773,20 +1847,31 @@ class Sketch(Step[ft.Sketch]):
         return format.with_ids(self._home, item) if "/" in item else item
 
     def _constrain(self, rule: ft.Constraint) -> str:
+        return self._hold(rule, self.data.constraints)
+
+    def _hold[Rule: (ft.Constraint, ft.Dimension)](
+        self,
+        rule: Rule,
+        rules: list[Rule],
+        finish: "Callable[[Outside], None]" = lambda _: None,
+    ) -> str:
+        """Add a constraint or dimension, unless it is refused."""
         from everydaycad.motion import says_nothing_new, try_new
         from everydaycad.relations import SketchError
 
         self._check_here()
         self._motion()  # If it can't be solved as it is, this says so.
-        self.data.constraints.append(rule)
+        rules.append(rule)
         try:
             outside = self._outside()
             if format.goes_outside(rule) - outside.keys():
-                where = f"steps/{self.id}/constraints/{rule.id}"
+                kind = "dimensions" if rules is self.data.dimensions else "constraints"
+                where = f"steps/{self.id}/{kind}/{rule.id}"
                 found = [p.message for p in self._model.problems if where in p.where]
                 raise SketchError(
                     " ".join(dict.fromkeys(found)) or "That can't be found."
                 )
+            finish(outside)
             try:
                 place = try_new(
                     self.data, [rule.id], self._model.file.variables, outside
@@ -1805,7 +1890,7 @@ class Sketch(Step[ft.Sketch]):
             if says_nothing_new(self.data, [rule.id], variables, outside):
                 raise SketchError("The sketch holds that already. Nothing was changed.")
         except BaseException:
-            self.data.constraints.pop()
+            rules.pop()
             raise
         self._put(place)
         return rule.id

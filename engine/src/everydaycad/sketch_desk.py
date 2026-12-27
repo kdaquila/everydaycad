@@ -13,14 +13,15 @@ from everydaycad import format
 from everydaycad import format_types as ft
 from everydaycad import message_types as mt
 from everydaycad.format import FormatError, Problem
+from everydaycad.formulas import FormulaError, Formulas
 from everydaycad.outside import Fixed, Outside
 from everydaycad.relations import Place, SketchError, inside
 
 if TYPE_CHECKING:
     from everydaycad.motion import Drag, Motion
 
-type Question = mt.Look | mt.Grab | mt.Pull | mt.Rattle | mt.Sway
-type Reply = mt.Looked | mt.Grabbed | mt.Pulled | mt.Rattled | mt.Swayed
+type Question = mt.Look | mt.Grab | mt.Pull | mt.Rattle | mt.Sway | mt.WorkOut
+type Reply = mt.Looked | mt.Grabbed | mt.Pulled | mt.Rattled | mt.Swayed | mt.WorkedOut
 
 
 class SketchDesk:
@@ -44,6 +45,8 @@ class SketchDesk:
                     return self._rattle(message)
                 case mt.Sway():
                     return self._sway(message)
+                case mt.WorkOut():
+                    return _work_out(message)
         except SketchError as error:
             raise FormatError(Problem("", str(error))) from error
 
@@ -106,6 +109,27 @@ def _look(message: mt.Look) -> mt.Looked:
     return looked
 
 
+def _work_out(message: mt.WorkOut) -> mt.WorkedOut:
+    formulas = Formulas(_variables(message.variables))
+
+    def result(formula: str) -> mt.Quantity:
+        try:
+            found = formulas.quantity(formula)
+        except FormulaError as error:
+            return mt.Quantity(problem=str(error))
+        return mt.Quantity(value=found.value, length=found.length, angle=found.angle)
+
+    results = [result(formula) for formula in message.formulas]
+    return mt.WorkedOut(kind="worked_out", reply_to=message.id, results=results)
+
+
+def _variables(variables: mt.Variables) -> list[ft.Variable]:
+    try:
+        return [ft.Variable.model_validate(it) for it in variables]
+    except ValidationError as error:
+        raise SketchError(format.explain(error)) from error
+
+
 def _motion(message: mt.Grab | mt.Rattle) -> "Motion":
     from everydaycad.motion import look_at
 
@@ -118,9 +142,9 @@ def _read(
 ) -> tuple[ft.Sketch, list[ft.Variable], Outside]:
     try:
         sketch = ft.Sketch.model_validate(message.sketch)
-        variables = [ft.Variable.model_validate(it) for it in message.variables]
     except ValidationError as error:
         raise SketchError(format.explain(error)) from error
+    variables = _variables(message.variables)
     for name, shape in (message.outside or {}).items():
         numbers = [shape.radius or 0, *(n for at in shape.points for n in at)]
         count = {1, 2} if shape.radius is None else {1}

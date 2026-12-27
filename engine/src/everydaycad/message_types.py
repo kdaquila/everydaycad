@@ -668,6 +668,46 @@ class Swayed(BaseModel):
     """
 
 
+class WorkOut(BaseModel):
+    """
+    Ask what formulas come to, before anything is saved. The reply is worked_out or failed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["work_out"]
+    id: int
+    variables: Variables
+    formulas: list[str]
+
+
+class Quantity(BaseModel):
+    """
+    What a formula comes to, or why it doesn't.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    value: float | None = None
+    """
+    In millimeters and degrees.
+    """
+    length: float = 0
+    """
+    1 for a length, 2 for an area. With 0 here and for angle, it is a plain number, which can be either.
+    """
+    angle: float = 0
+    """
+    1 for an angle.
+    """
+    problem: str | None = None
+    """
+    In plain words.
+    """
+
+
 class Problem(BaseModel):
     """
     Something to fix, in plain words.
@@ -1009,6 +1049,18 @@ class Side(BaseModel):
     problems: Problems
 
 
+class WorkedOut(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["worked_out"]
+    reply_to: int
+    results: list[Quantity]
+    """
+    One for each formula, in the same order.
+    """
+
+
 type PageMessage = (
     Open
     | Save
@@ -1022,6 +1074,7 @@ type PageMessage = (
     | Pull
     | Rattle
     | Sway
+    | WorkOut
 )
 """
 From the page. Each one gets exactly one reply, which carries its id in reply_to.
@@ -1114,6 +1167,7 @@ type ServerMessage = (
     | Pulled
     | Rattled
     | Swayed
+    | WorkedOut
 )
 """
 From the server: replies, and news it sends by itself.
