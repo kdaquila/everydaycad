@@ -89,12 +89,12 @@ async function tryOut() {
   const file = files.openFile();
   const { solids, connection, engine, showPreview } = useServer.getState();
   if (!deletion || !file || deletion.effects || deletion.unknown) return;
-  if (connection !== "connected" || engine === "failed" || !solids) {
-    learn({ unknown: "The engine isn't ready, so it can't say what else this changes." });
+  if (connection !== "connected" || engine === "failed") {
+    learn({ unknown: "The engine isn't running, so it can't say what else this changes." });
     return;
   }
   // Asked again when that is done.
-  if (useBuilt.getState().file !== file) return;
+  if (!solids || useBuilt.getState().file !== file) return;
   const { withDependents } = deletion;
   if (asking?.file === file && asking.withDependents === withDependents) return;
   const mine = { file, withDependents };

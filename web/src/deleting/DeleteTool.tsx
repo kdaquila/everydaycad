@@ -47,7 +47,7 @@ function Choice({
   onPick: () => void;
 }) {
   return (
-    <label className="block rounded-control px-2 py-1 hover:bg-raised has-checked:bg-selected-row has-focus-visible:outline-2 has-focus-visible:outline-focus">
+    <label className="block rounded-control px-2 py-1 hover:bg-raised has-checked:bg-selected-row has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-focus">
       <input type="radio" name="dependents" className="sr-only" checked={isOn} onChange={onPick} />
       {name}
       <span className="block text-small text-muted">{help}</span>
@@ -81,7 +81,7 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
     <div
       ref={body}
       tabIndex={-1}
-      className="-mx-1 flex max-h-[60vh] flex-col gap-2.5 overflow-y-auto px-1 outline-none"
+      className="-mx-2 flex max-h-[60vh] flex-col gap-2.5 overflow-y-auto px-2 outline-none"
     >
       {isChoice && (
         <>

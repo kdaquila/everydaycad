@@ -207,13 +207,14 @@ function reshaped(
   edit: (sketch: Sketch, places: Map<string, [number, number]>) => Sketch | string,
   follow: (sketch: Sketch) => (around: string[]) => string[],
 ) {
-  let around: (names: string[]) => string[] = () => [];
+  let around: ReturnType<typeof follow> | undefined;
   const next = edits.changeSketch(picked, "base-outline", (sketch) => {
     around = follow(sketch);
     const after = edit(sketch, new Map(sketch.points.map(({ id, at }) => [id, [at[0], at[1]]])));
     if (typeof after === "string") throw new Error(after);
     return after;
   });
+  if (!around) throw new Error("The example has changed.");
   return edits.followAreas(next, "base-outline", around);
 }
 

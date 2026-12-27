@@ -4,7 +4,7 @@ import { areasOf } from "@/area/areas";
 import { Button } from "@/components/ui/button";
 import { useDeleting } from "@/deleting/state";
 import { editExtrude } from "@/extrude/mode";
-import type { EcadDocument, Sketch, Step } from "@/format";
+import type { EcadDocument, Part, Sketch, Step } from "@/format";
 import {
   cursorIn,
   flaggedRows,
@@ -240,39 +240,40 @@ function FlaggedRow({
   );
 }
 
-/** A part, or a group of steps in it. */
+/** A part, or a group of steps in it. As with the steps, it only gets things that stay the same. */
 const HeadingRow = memo(function HeadingRow({
-  rowKey: key,
-  icon,
-  name,
-  things,
+  of,
   depth,
-  problems,
+  problems = NONE,
   flags,
   isFolded,
   isRenaming,
-  onRename,
   ...state
 }: RowState & {
-  rowKey: string;
-  icon: "part" | "group";
-  name: string;
-  things: Picked[];
+  of: Part | Group;
   depth: 0 | 1;
-  problems: Problem[];
+  problems?: Problem[];
   /** How many steps in it have a problem. */
   flags: number;
   /** Nothing if it has nothing in it. */
   isFolded?: boolean;
-  onRename: (typed: string) => void;
 }) {
-  if (isRenaming) return <RenameField name={name} onKeep={onRename} onClose={stopRename} />;
+  const { name } = of;
+  const group = "steps" in of ? of : undefined;
+  const [key, things] = group
+    ? [group.key, group.steps.map(stepThing)]
+    : [partKey("id" in of ? of.id : ""), "id" in of ? [partThing(of.id)] : []];
+  const rename = (typed: string) => {
+    if (group) renameGroup(group.part, name, group.steps, typed);
+    else if ("id" in of) renamePart(of.id, typed);
+  };
+  if (isRenaming) return <RenameField name={name} onKeep={rename} onClose={stopRename} />;
   return (
     <ListRow
       {...state}
-      icon={icon}
+      icon={group ? "group" : "part"}
       name={name}
-      isHeading={icon === "part"}
+      isHeading={!group}
       depth={depth}
       problems={messagesOf(problems)}
       flags={isFolded ? flags : 0}
@@ -287,13 +288,16 @@ const HeadingRow = memo(function HeadingRow({
   );
 });
 
-/** Goes from one step with a problem to the next, as they can be anywhere in a long list. */
+/**
+ * Goes from one step with a problem to the next, as they can be anywhere in a long list. It stays in
+ * sight at the bottom, where it doesn't push the rows away when it comes and goes.
+ */
 function Flagged({ count }: { count: number }) {
   if (!count) return null;
   return (
     <Button
       variant="link"
-      className="mb-1 flex h-auto min-h-control w-full justify-start gap-2.5 px-2 text-left"
+      className="sticky -bottom-2 z-10 flex h-auto min-h-tool w-full rounded-none bg-surface justify-start gap-2.5 px-2 text-left"
       onClick={nextProblem}
     >
       <span
@@ -358,21 +362,17 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
     // What stands out inside it can't be seen then.
     isRelated: isFolded && steps.some(({ id }) => related.has(id) || chosen.has(id)),
   });
-  const groupRows = ({ key, name, part, steps }: Group, depth: 0 | 1) => {
+  const groupRows = (group: Group, depth: 0 | 1) => {
+    const { key, name, steps } = group;
     const isFolded = folded.has(key);
     return (
       <fieldset key={key} aria-label={name} className="min-w-0">
         <HeadingRow
-          rowKey={key}
-          icon="group"
-          name={name}
-          things={steps.map(stepThing)}
+          of={group}
           depth={depth}
-          problems={NONE}
           isFolded={isFolded}
           isSelected={steps.every(({ id }) => chosen.has(id))}
           isDoomed={steps.every(({ id }) => doomed.has(id))}
-          onRename={(typed) => renameGroup(part, name, steps, typed)}
           {...heading(steps, isFolded)}
           {...stateOf(key)}
         />
@@ -383,7 +383,6 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
 
   return (
     <>
-      <Flagged count={flaggedRows(rows, problems).length} />
       {sections.map(({ part, items }) => {
         const content = (depth: 0 | 1) =>
           items.map((item) =>
@@ -407,16 +406,12 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
             className="mb-2 [contain-intrinsic-height:auto_100px] [content-visibility:auto]"
           >
             <HeadingRow
-              rowKey={key}
-              icon="part"
-              name={part.name}
-              things={[partThing(part.id)]}
+              of={part}
               depth={0}
               problems={wrong.get(key) ?? NONE}
               isFolded={items.length ? isFolded : undefined}
               isSelected={chosenParts.has(part.id)}
               isDoomed={doomedParts?.includes(part.id) ?? false}
-              onRename={(typed) => renamePart(part.id, typed)}
               {...heading(steps, isFolded)}
               {...stateOf(key)}
             />
@@ -425,6 +420,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
           </section>
         );
       })}
+      <Flagged count={flaggedRows(rows, problems).length} />
       <RowMenu />
     </>
   );
