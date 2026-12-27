@@ -40,7 +40,6 @@ import {
   isHistoryShown,
   isMaterialShown,
   removeDocument,
-  resetPanels,
   say,
   setPanel,
   showHistory,
@@ -49,6 +48,7 @@ import {
   startVariable,
   useWindow,
 } from "@/state/window";
+import { MODEL, startNaming, showLayout } from "@/state/layouts";
 import type { Light } from "@/view/looks";
 import {
   face,
@@ -762,16 +762,17 @@ const list = [
     name: "Model layout",
     menu: "View",
     icon: "part",
-    help: "Opens and folds the panels the way they were at the start.",
-    run: resetPanels,
+    help: "Puts all panels back the way they were at the start.",
+    run: () => showLayout(MODEL),
   },
-  later({
+  {
     id: "saveLayout",
     name: "Save layout",
     menu: "View",
     icon: "plus",
     help: "Keeps this arrangement of panels as a layout of your own.",
-  }),
+    run: () => startNaming("save"),
+  },
 ] as const satisfies Command[];
 
 export type CommandId = (typeof list)[number]["id"];

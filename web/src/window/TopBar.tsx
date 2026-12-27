@@ -2,12 +2,13 @@ import { Fragment } from "react";
 
 import { DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { Menubar, MenubarContent, MenubarMenu, MenubarTrigger } from "@/components/ui/menubar";
-import { commands, MENUS, commandOf, runCommand } from "@/commands/commands";
+import { commands, MENUS } from "@/commands/commands";
 import { useServer } from "@/server/store";
 import { shortName } from "@/state/file";
 
 import { CommandButton } from "./CommandButton";
 import { CommandMenuItem } from "./CommandMenuItem";
+import { LayoutMenu } from "./LayoutMenu";
 import { NoticeBar } from "./NoticeBar";
 
 function Menus() {
@@ -51,17 +52,11 @@ export function TopBar() {
         <CommandButton id="redo" compact />
         <CommandButton id="search" compact />
       </div>
-      <div className="flex items-center max-sm:hidden">
-        {/* The only layout, until you can save your own. */}
-        <button
-          type="button"
-          aria-pressed
-          className="h-tool rounded-control bg-raised px-2.5"
-          onClick={() => runCommand(commandOf("modelLayout"))}
-        >
-          Model
-        </button>
-        <CommandButton id="saveLayout" compact />
+      <div className="flex items-center">
+        <LayoutMenu />
+        <span className="contents max-sm:hidden">
+          <CommandButton id="saveLayout" compact />
+        </span>
       </div>
     </header>
   );

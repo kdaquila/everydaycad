@@ -1,12 +1,14 @@
 import { cn } from "cn";
-import { type ReactNode, useEffect, useRef } from "react";
+import type { ReactNode } from "react";
 import { usePanelRef } from "react-resizable-panels";
 
-import { type PanelProps, ResizablePanel } from "@/components/ui/resizable";
+import { ResizablePanel } from "@/components/ui/resizable";
 import { Icon, type IconName } from "@/pieces/Icon";
-import { type PanelName, setPanel, useWindow } from "@/state/window";
+import { followPanel } from "@/state/layouts";
+import { PANEL_SIZES, type PanelName, setPanel, useWindow } from "@/state/window";
 
-const FOLDED = 36;
+import { FOLDED, idOf } from "./PanelGroup";
+
 const arrows: Record<PanelName, [open: IconName, folded: IconName]> = {
   tools: ["left", "right"],
   model: ["right", "left"],
@@ -16,44 +18,35 @@ const arrows: Record<PanelName, [open: IconName, folded: IconName]> = {
   variables: ["down", "up"],
 };
 
-/** A panel at the edge of the window, which can be resized and folded down to its title. */
+/** A panel at the edge of the window, which can be resized and folded down to its title. It goes in a `PanelGroup`. */
 export function SidePanel({
   name,
   title,
-  size,
-  minSize,
   children,
-}: Pick<PanelProps, "minSize"> & {
+}: {
   name: PanelName;
   title: string;
-  size: number;
   children: ReactNode;
 }) {
   const isOpen = useWindow((state) => state.open[name]);
   const panel = usePanelRef();
-  const lastSize = useRef(size);
   const isSideways = !isOpen && (name === "tools" || name === "model");
-
-  useEffect(() => {
-    if (isOpen === !panel.current?.isCollapsed()) return;
-    if (isOpen) panel.current?.resize(lastSize.current);
-    else panel.current?.collapse();
-  }, [isOpen, panel]);
 
   const [whenOpen, whenFolded] = arrows[name];
   return (
     <ResizablePanel
+      id={idOf(name)}
       panelRef={panel}
       collapsible
       collapsedSize={FOLDED}
-      defaultSize={isOpen ? size : FOLDED}
-      minSize={minSize}
+      defaultSize={isOpen ? PANEL_SIZES[name].usual : FOLDED}
+      minSize={PANEL_SIZES[name].least}
       groupResizeBehavior="preserve-pixel-size"
       className="flex flex-col bg-surface"
-      onResize={() => {
+      onResize={({ inPixels }) => {
+        if (!inPixels) return; // The column that it is in was folded. That says nothing about this one.
         const nowOpen = !panel.current?.isCollapsed();
-        if (nowOpen) lastSize.current = panel.current?.getSize().inPixels ?? size;
-        if (nowOpen !== useWindow.getState().open[name]) setPanel(name, nowOpen);
+        if (nowOpen !== useWindow.getState().open[name]) followPanel(name, nowOpen);
       }}
     >
       <h2 className="shrink-0 bg-tabs">

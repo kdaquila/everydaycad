@@ -159,7 +159,7 @@ export function MaterialPanel() {
   const isOpen = useWindow(({ open }) => open.model && open.material);
   const parts = chosenParts(document, selected);
   return (
-    <SidePanel name="material" title="Material" size={410} minSize={120}>
+    <SidePanel name="material" title="Material">
       {/* The swatches take a moment to draw, so only when someone looks. */}
       {isOpen && document && parts.length > 0 ? (
         <Choices parts={parts} document={document} />

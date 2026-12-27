@@ -8,7 +8,8 @@ import { useServer } from "@/server/store";
 import { toSize, valueProblem } from "./edits";
 import { addVariable, deleteDocument, deleteVariable, nameProblem, openFile } from "./file";
 
-export type PanelName = "tools" | "model" | "material" | "notes" | "history" | "variables";
+export const PANELS = ["tools", "model", "material", "notes", "history", "variables"] as const;
+export type PanelName = (typeof PANELS)[number];
 
 /** What has been typed into the New variable panel so far. */
 export interface VariableDraft {
@@ -17,8 +18,23 @@ export interface VariableDraft {
   note: string;
 }
 
-interface WindowState {
+/** In pixels: how large each panel is when it opens for the first time, and at least. */
+export const PANEL_SIZES: Record<PanelName, { usual: number; least: number }> = {
+  tools: { usual: 176, least: 150 },
+  model: { usual: 250, least: 180 },
+  material: { usual: 410, least: 120 },
+  notes: { usual: 220, least: 100 },
+  history: { usual: 300, least: 120 },
+  variables: { usual: 230, least: 120 },
+};
+
+/** What a layout is made of. Only panels that someone resized have a size. */
+export interface Arrangement {
   open: Record<PanelName, boolean>;
+  sizes: Partial<Record<PanelName, number>>;
+}
+
+interface WindowState extends Arrangement {
   searching: boolean;
   choosingDocument: boolean;
   /** Which of the windows about files is showing. */
@@ -44,6 +60,7 @@ const start: WindowState = {
     history: false,
     variables: false,
   },
+  sizes: {},
   searching: false,
   choosingDocument: false,
   fileDialog: undefined,
@@ -76,8 +93,6 @@ export const say = (notice: string) => set({ notice });
 
 export const setPanel = (name: PanelName, open: boolean) =>
   set({ open: { ...get().open, [name]: open } });
-
-export const resetPanels = () => set({ open: startingWindow(window.innerWidth).open });
 
 /** They are under the model, in the same column. */
 export const showMaterial = () => set({ open: { ...get().open, model: true, material: true } });
