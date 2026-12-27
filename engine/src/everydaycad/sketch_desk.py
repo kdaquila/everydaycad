@@ -12,7 +12,6 @@ from everydaycad import format
 from everydaycad import format_types as ft
 from everydaycad import message_types as mt
 from everydaycad.format import FormatError, Problem
-from everydaycad.formulas import Formulas
 from everydaycad.relations import ORIGIN, Place, SketchError
 
 if TYPE_CHECKING:
@@ -80,17 +79,14 @@ class SketchDesk:
 
 
 def _look(message: mt.Look) -> mt.Looked:
-    from everydaycad.solver import check
-
-    sketch, variables = _read(message)
     looked = mt.Looked(kind="looked", reply_to=message.id, loose=[], clashing=[])
     try:
         motion = _motion(message)
-        looked.freedoms = check(sketch, Formulas(variables)).freedoms
     except SketchError as error:
         looked.problem = str(error)
         looked.clashing = error.clashing
     else:
+        looked.freedoms = motion.freedoms
         looked.loose = motion.loose
         looked.place = _plain(motion.start)
     return looked

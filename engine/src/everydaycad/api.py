@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from everydaycad.rebuild import Rebuild
     from everydaycad.relations import Place
 
+MOST_PULLS = 200  # for one drag, which takes a second or two at worst
 CORNERS = ((0, 0), (1, 0), (1, 1), (0, 1))
 
 
@@ -878,10 +879,11 @@ class Sketch(Step[ft.Sketch]):
         ended up.
         """
         drag = self._motion().grab(item, at)
-        before = None
-        while before is None or math.dist(before, drag.at) > 1e-4:
+        for _ in range(MOST_PULLS):
             before = drag.at
             drag.pull(to)
+            if math.dist(before, drag.at) < 1e-4:
+                break
         self._put(drag.place)
         return _tidy(drag.at[0]), _tidy(drag.at[1])
 

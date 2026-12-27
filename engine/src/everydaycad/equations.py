@@ -7,7 +7,9 @@ worked out as how far off it is, in mm.
 """
 
 import math
+import threading
 from collections.abc import Callable, Sequence
+from contextlib import ContextDecorator
 from dataclasses import dataclass
 from typing import Literal
 
@@ -38,18 +40,51 @@ from everydaycad.relations import (
 type Numbers = NDArray[np.float64]
 type Places = NDArray[np.intp]
 
-type Kind = Literal["gap", "apart", "beside", "turned", "same", "middle", "mirrored"]
+type Kind = Literal[
+    "gap", "apart", "beside", "aimed", "turned", "same", "middle", "mirrored"
+]
 
 TINY = 1e-12  # mm, to never divide by zero
 
+
 # These matrices are small. Splitting one over threads gains nothing, and on a busy
 # computer the threads wait for each other: 400 ms instead of 1 ms.
-_MATHS = ThreadpoolController()
+class _OneThread(ContextDecorator):
+    """The setting is for the whole program. So the first one in changes it, and the
+    last one out puts it back."""
+
+    def __init__(self) -> None:
+        self._maths = ThreadpoolController()
+        self._lock = threading.Lock()
+        self._inside = 0
+
+    def __enter__(self) -> None:
+        with self._lock:
+            if not self._inside:
+                self._limit = self._maths.limit(limits=1, user_api="blas")
+            self._inside += 1
+
+    def __exit__(self, *_: object) -> None:
+        with self._lock:
+            self._inside -= 1
+            if not self._inside:
+                self._limit.restore_original_limits()
+
+
+_ONE_THREAD = _OneThread()
 
 
 def one_thread[**P, T](work: Callable[P, T]) -> Callable[P, T]:
     """Keeps the maths inside a function on one thread."""
-    return _MATHS.wrap(limits=1, user_api="blas")(work)
+    return _ONE_THREAD(work)
+
+
+def solve_square(square: Numbers, right: Numbers) -> Numbers:
+    """Solve it, or come as near as possible if rounding left no exact answer."""
+    try:
+        return np.linalg.solve(square, right)
+    except np.linalg.LinAlgError:
+        return np.linalg.lstsq(square, right)[0]
 
 
 @dataclass(frozen=True)
@@ -216,15 +251,18 @@ def _work_out(rows: Rows, coordinates: Numbers) -> tuple[Numbers, Numbers]:
             t = (ex * wx + ey * wy) / length
             slopes = [-ey, ex, (1 - t) * ey, (t - 1) * ex, t * ey, -t * ex, -more[:, 0]]
             return error, np.stack(slopes, axis=1)
-        case "turned":  # two lines, with how far to turn, and a size to make it mm
+        case "aimed" | "turned":  # two lines, how far to turn, and a size to make it mm
             la, ax, ay = _direction(q[2] - q[0], q[3] - q[1])
             lb, bx, by = _direction(q[6] - q[4], q[7] - q[5])
             across, along = ax * by - ay * bx, ax * bx + ay * by
             weight, cos, sin = more[:, 0], np.cos(size), np.sin(size)
-            slope = weight * (along * cos + across * sin)
+            ahead, aside = along * cos + across * sin, across * cos - along * sin
+            if rows.kind == "aimed":  # The angle itself, as only that tells them apart.
+                slope, error = weight, weight * np.arctan2(aside, ahead)
+            else:
+                slope, error = weight * ahead, weight * aside
             a, b = slope / la, slope / lb
             slopes = [-a * ay, a * ax, a * ay, -a * ax, b * by, -b * bx, -b * by]
-            error = weight * (across * cos - along * sin)
             return error, np.stack([*slopes, b * bx], axis=1)
         case "same":  # two lines
             la, ax, ay = _direction(q[2] - q[0], q[3] - q[1])
@@ -324,9 +362,14 @@ class _Maker:
             case LineTouches(circle, line, side):
                 at = [*self._center(circle), *self._xy(*line), radii[circle]]
                 note("beside", at, 0, (side, 0))
-            case Turned(a, b, angle):
+            case Turned(a, b, angle, either_way):
                 weight = max(min(self._length(a), self._length(b)), 1e-3)
-                note("turned", self._xy(*a, *b), angle, (weight, 0))
+                note(
+                    "turned" if either_way else "aimed",
+                    self._xy(*a, *b),
+                    angle,
+                    (weight, 0),
+                )
             case SameLength(a, b):
                 note("same", self._xy(*a, *b))
             case Middle(point, line):

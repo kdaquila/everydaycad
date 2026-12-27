@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from numpy.typing import NDArray
 
-from everydaycad.equations import Numbers, Places
+from everydaycad.equations import Numbers, Places, solve_square
 from everydaycad.relations import Place, Spot
 from everydaycad.solver import MET
 
@@ -145,7 +145,7 @@ class Path:
             after = self._all.coordinates(next)
             came = math.dist(self._at(next), first_at)
             leaps = np.abs(after - first).max() > max(LEAP * came, jump)
-            if leaps or not self._spans.are_fine(after, self.start):
+            if leaps or not self._spans.are_fine(after, self.start, before):
                 found = None
             else:
                 found = self._look(next, target)
@@ -195,14 +195,15 @@ class Path:
         if not len(errors):
             return np.zeros(slopes.shape[1]), along
         square = slopes @ slopes.T
-        square.flat[:: len(square) + 1] += 1e-13
+        square.flat[:: len(square) + 1] += 1e-13 * max(1, square.max())
         right = np.column_stack([errors, slopes @ along.T])
-        found = slopes.T @ np.linalg.solve(square, right)
+        found = slopes.T @ solve_square(square, right)
         return -found[:, 0], along - found[:, 1:].T
 
     def _settle(self, unknowns: Numbers) -> Numbers | None:
         """Meet every equation exactly, or None if that isn't possible nearby."""
         nothing = np.zeros((0, len(unknowns)))
+        before = self._all.coordinates(unknowns)
         for _ in range(8):
             errors, slopes = self._few.both(unknowns)
             if np.abs(errors).max(initial=0) < MET / 10:
@@ -210,10 +211,9 @@ class Path:
             fix, _ = self._solve(errors, slopes * self._scale, nothing)
             unknowns = unknowns + fix * self._scale
         fine = np.abs(self._all.errors(unknowns)).max(initial=0) < MET
-        coordinates = self._all.coordinates(unknowns)
-        return (
-            unknowns if fine and self._spans.are_fine(coordinates, self.start) else None
-        )
+        after = self._all.coordinates(unknowns)
+        fine = fine and self._spans.are_fine(after, self.start, before)
+        return unknowns if fine else None
 
     # Swaying
 
@@ -274,9 +274,16 @@ class Spans:
         real = lengths > SMALLEST / 10
         return float((changes[real] / lengths[real]).max(initial=0))
 
-    def are_fine(self, coordinates: Numbers, start: Numbers) -> bool:
+    def are_fine(self, coordinates: Numbers, start: Numbers, before: Numbers) -> bool:
+        """Whether nothing got too short since the start, or turned over since `before`,
+        which is one small step ago."""
         least = np.minimum(self._lengths(start) * 0.999, SMALLEST)
-        return bool((self._lengths(coordinates) >= least).all())
+        if not (self._lengths(coordinates) >= least).all():
+            return False
+        now = coordinates[self._b] - coordinates[self._a]
+        then = before[self._b] - before[self._a]
+        real = np.hypot(*then.T) > SMALLEST / 10
+        return bool(((now * then).sum(axis=1)[real] > 0).all())
 
 
 def null(matrix: Numbers) -> Numbers:

@@ -70,6 +70,10 @@ class _Island:
 
 def look_at(sketch: Sketch, variables: Sequence[Variable]) -> "Motion":
     """What can move in a sketch that may have mistakes in it. Raises `SketchError`."""
+    numbers = [n for point in sketch.points for n in point.at]
+    numbers += [shape.radius for shape in sketch.shapes if isinstance(shape, Circle)]
+    if not all(map(math.isfinite, numbers)):
+        raise SketchError("Every place and radius has to be an ordinary number.")
     # Where the sketch lies makes no difference here.
     alone = sketch.model_copy(update={"on": "XY", "part": None})
     home = EcadDocument(id="home", name="Home", parts=[], steps=[alone], joints=[])

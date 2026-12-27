@@ -2,12 +2,17 @@
 
 import math
 import random
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from typing import Any
 
 import pytest
 import sketches
 from pydantic import TypeAdapter
+from sketches import Drawing, every_kind, flips, worst
+from threadpoolctl import threadpool_info
 
+from everydaycad.equations import one_thread
 from everydaycad.format_types import Constraint, Dimension, Shape, Sketch
 from everydaycad.formulas import Formulas
 from everydaycad.relations import drawn
@@ -251,3 +256,128 @@ def test_refuses_what_it_cannot_solve_yet(kind: str, items: str):
     drawing.rule(kind, *items.split())
     with pytest.raises(SketchError, match=f"c1 can't be solved yet: {kind} on"):
         solved(drawing.sketch())
+
+
+# What the first review found
+
+
+@pytest.mark.parametrize("drawn_at", range(-165, 180, 40))
+@pytest.mark.parametrize("angle", [0, 30, 90, 180])
+def test_an_angle_is_never_taken_the_wrong_way_round(drawn_at: int, angle: int):
+    drawing = Drawing()
+    corner = drawing.point(0, 0)
+    base = drawing.line(corner, drawing.point(20, 0))
+    way = math.radians(drawn_at)
+    end = drawing.point(20 * math.cos(way), 20 * math.sin(way))
+    arm = drawing.line(corner, end)
+    drawing.rule("horizontal", base)
+    drawing.size("angle", angle, base, arm)
+    sketch = drawing.sketch()
+    if abs(math.remainder(drawn_at - angle, 360)) > 90:
+        with pytest.raises(SketchError, match="would turn right round"):
+            solve(sketch, Formulas())
+    else:
+        assert worst(sketch, solve(sketch, Formulas())) < 1e-6
+
+
+def rounded_corner(width: float) -> Drawing:
+    drawing = Drawing()
+    at = [(0, 0), (20, 0), (25, 5), (25, 20), (20, 5)]
+    start, a, b, end, center = (drawing.point(*spot) for spot in at)
+    floor, wall = drawing.line(start, a), drawing.line(b, end)
+    arc = drawing.arc(center, a, b)
+    drawing.rule("coincident", start, "origin")
+    drawing.rule("horizontal", floor)
+    drawing.rule("vertical", wall)
+    drawing.rule("tangent", floor, arc)
+    drawing.rule("tangent", wall, arc)
+    drawing.size("radius", 5, arc)
+    drawing.size("horizontal", width, start, end)
+    drawing.size("vertical", 20, start, end)
+    return drawing
+
+
+def test_a_rounded_corner_stays_on_its_side():
+    solved = solve(rounded_corner(6).sketch(), Formulas())
+    assert solved.points["p2"] == pytest.approx((1, 0))
+    assert solved.points["p5"] == pytest.approx((1, 5))
+    with pytest.raises(SketchError):  # No room for it.
+        solve(rounded_corner(3).sketch(), Formulas())
+
+
+def test_names_what_leaves_a_line_no_length():
+    drawing = Drawing()
+    corners = drawing.rectangle(0, 0, 60, 40)
+    drawing.rule("vertical", corners[4])
+    with pytest.raises(SketchError) as caught:
+        solve(drawing.sketch(), Formulas())
+    assert drawing.constraints[-1]["id"] in caught.value.clashing
+
+
+def test_touching_circles_stay_beside_each_other():
+    for first in (0.5, 3, 7, 11):
+        drawing = Drawing()
+        one = drawing.circle(drawing.point(10, 17), 1.26)
+        other = drawing.circle(drawing.point(-1, 17), 6.84)
+        drawing.rule("tangent", one, other)
+        drawing.size("radius", first, one)
+        sketch = drawing.sketch()
+        solved = solve(sketch, Formulas())
+        assert worst(sketch, solved) < 1e-6
+        apart = math.dist(solved.points["p1"], solved.points["p2"])
+        assert apart == pytest.approx(sum(solved.radii.values()))
+
+
+def test_a_contradiction_that_leaves_nothing_to_divide_by():
+    drawing = Drawing()
+    a, b = drawing.point(-22.6, -18.6), drawing.point(29.1, -21)
+    line = drawing.line(a, b)
+    circle = drawing.circle(b, 4.24)
+    drawing.rule("tangent", line, circle)
+    drawing.rule("symmetric", a, b, about=line)
+    drawing.rule("midpoint", a, line)
+    drawing.rule("coincident", "origin", line)
+    with pytest.raises(SketchError):
+        solve(drawing.sketch(), Formulas())
+
+
+@pytest.mark.parametrize("number", range(len(every_kind())))
+def test_another_size_is_right_or_refused(number: int):
+    chance = random.Random(number)
+    for _ in range(25):
+        drawing = every_kind()[number]
+        if not drawing.dimensions:
+            return
+        size = chance.choice(drawing.dimensions)
+        if size["kind"] == "angle":
+            size["value"] = chance.uniform(-180, 360)
+        else:
+            size["value"] = float(str(size["value"])) * chance.uniform(0.2, 4)
+        sketch = drawing.sketch()
+        try:
+            solved = solve(sketch, Formulas())
+        except SketchError:
+            continue
+        assert worst(sketch, solved) < 1e-6
+        assert not flips(sketch, drawn(sketch), solved)
+
+
+def test_the_maths_library_gets_its_threads_back():
+    def threads() -> list[int]:
+        return [it["num_threads"] for it in threadpool_info()]
+
+    before = threads()
+    first, second = Event(), Event()
+
+    @one_thread
+    def wait(mine: Event) -> None:
+        mine.wait(10)
+
+    with ThreadPoolExecutor() as pool:
+        one = pool.submit(wait, first)
+        other = pool.submit(wait, second)
+        first.set()
+        one.result()
+        second.set()
+        other.result()
+    assert threads() == before

@@ -8,7 +8,7 @@ import pytest
 from sketches import Drawing, every_kind, flips, mixed, slanted, straight, worst
 
 from everydaycad.formulas import Formulas
-from everydaycad.motion import Drag, Motion
+from everydaycad.motion import Drag, Motion, look_at
 from everydaycad.relations import Place, SketchError
 from everydaycad.solver import check
 
@@ -336,3 +336,39 @@ def test_big_sketches(make: Callable[[], Drawing]):
     assert len(listed) == it.freedoms
     points = it.start.points.keys()
     assert {i for moves in listed for i in moves} & points == set(it.loose) & points
+
+
+# What the first review found
+
+
+def test_a_line_that_got_very_short_does_not_come_out_reversed():
+    sketch = every_kind()[3].sketch()
+    drag = Motion(sketch, Formulas()).grab("p2")
+    for to in [(41.22163786508354, 5.8078382606773), (68.20117343030472, -28.99513325)]:
+        drag.pull(to)
+        assert worst(sketch, drag.place) < 1e-6
+
+
+@pytest.mark.parametrize("number", range(len(every_kind())))
+def test_long_pulls_hold_everything(number: int):
+    sketch = every_kind()[number].sketch()
+    motion = Motion(sketch, Formulas())
+    chance = random.Random(number)
+    for _ in range(40):
+        item = chance.choice(motion.loose)
+        try:
+            drag = motion.grab(item)
+        except SketchError:  # A curve.
+            continue
+        for _ in range(3):
+            x, y = drag.at
+            far = motion.size * chance.choice([0.1, 1, 5])
+            drag.pull((chance.gauss(x, far), chance.gauss(y, far)))
+            assert worst(sketch, drag.place) < 1e-6
+
+
+def test_every_place_has_to_be_a_number():
+    drawing = Drawing()
+    drawing.point(math.nan, 0)
+    with pytest.raises(SketchError, match="ordinary number"):
+        look_at(drawing.sketch(), [])

@@ -88,6 +88,8 @@ class Turned:
     a: Segment
     b: Segment
     angle: float
+    either_way: bool = False
+    """Whether the second line may just as well point the other way."""
 
 
 @dataclass(frozen=True)
@@ -287,9 +289,9 @@ class _Reader:
             case "equal", [], [], [a, b]:
                 yield SameRadius(a, b)
             case "parallel", [], [a, b], []:
-                yield Turned(a, b, 0)
+                yield Turned(a, b, 0, either_way=True)
             case "perpendicular", [], [a, b], []:
-                yield Turned(a, b, math.pi / 2)
+                yield Turned(a, b, math.pi / 2, either_way=True)
             case "tangent", [], [line], [circle]:
                 yield self._line_touches(lines[0], line, circle)
             case "tangent", [], [], [a, b]:
@@ -337,7 +339,9 @@ class _Reader:
         if point := self._meeting(id, circle):
             # Where they meet, the line is square to the radius. Asking for the right
             # distance instead says nothing about small moves, so solving gets stuck.
-            return Turned((center, point), line, math.pi / 2)
+            radius = center, point
+            across, _ = self._cross_and_dot(radius, line)
+            return Turned(radius, line, math.pi / 2 if across >= 0 else -math.pi / 2)
         (cx, cy), (ax, ay), (bx, by) = (
             self._place.points[id] for id in (center, line[0], line[1])
         )
@@ -347,12 +351,22 @@ class _Reader:
     def _circles_touch(self, a: str, b: str) -> Relation:
         ca, cb = self._centers[a], self._centers[b]
         if point := self._meeting(a, b):
-            return Turned((ca, point), (cb, point), 0)
+            _, along = self._cross_and_dot((ca, point), (cb, point))
+            return Turned((ca, point), (cb, point), 0 if along >= 0 else math.pi)
         ra, rb = self._place.radii[a], self._place.radii[b]
         apart = math.dist(self._place.points[ca], self._place.points[cb])
         if abs(apart - (ra + rb)) <= abs(apart - abs(ra - rb)):
             return CirclesTouch(a, b, (1, 1))
         return CirclesTouch(a, b, (1, -1) if ra >= rb else (-1, 1))
+
+    def _cross_and_dot(self, a: Segment, b: Segment) -> Spot:
+        """Which way b points, next to a: to its left if the first is more than 0, and
+        forward if the second is."""
+        (ax, ay), (bx, by), (cx, cy), (dx, dy) = (
+            self._place.points[id] for id in (*a, *b)
+        )
+        ux, uy, vx, vy = bx - ax, by - ay, dx - cx, dy - cy
+        return ux * vy - uy * vx, ux * vx + uy * vy
 
     # Dimensions
 
@@ -393,7 +407,7 @@ class _Reader:
             size = self._above_zero(dimension) / (1 if kind == "distance" else 2)
             line = ends[0]
             if len(ends) == 2:  # The distance between lines needs them to be parallel.
-                yield Turned(line, ends[1], 0)
+                yield Turned(line, ends[1], 0, either_way=True)
             point = points[0] if points else ends[1][0]
             yield Beside(point, line, size * self._side(point, line))
             return
