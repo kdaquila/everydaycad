@@ -18,7 +18,7 @@ from everydaycad.format_types import (
 )
 from everydaycad.motion import look_at
 from everydaycad.outside import Outside
-from everydaycad.relations import AXES, Place, Segment, SketchError
+from everydaycad.relations import AXES, Place, Segment, SketchError, Spot
 
 LEVEL = {"horizontal", "vertical"}
 TRIALS = 12  # how many ties to try one by one
@@ -39,7 +39,8 @@ class Resized:
 
     id: str
     items: list[str]
-    kind: Literal["distance"] = "distance"
+    kind: Literal["distance", "angle"] = "distance"
+    reverse: bool = False
     label: tuple[float, float] = (0, 0)
     """What to add to where its label is, as that counts from another middle now."""
 
@@ -63,7 +64,11 @@ class Fix:
         kept = [it for it in sketch.constraints if it.id not in self.remove]
         dimensions = [
             it.model_copy(
-                update={"kind": changed[it.id].kind, "items": changed[it.id].items}
+                update={
+                    "kind": changed[it.id].kind,
+                    "items": changed[it.id].items,
+                    "reverse": changed[it.id].reverse,
+                }
             )
             if it.id in changed
             else it
@@ -85,8 +90,9 @@ def let_turn(
     """The least to change so that these can turn as one piece. None if they can
     already, or if nothing would help. Raises `SketchError` if it can't be solved.
 
-    What is level by itself becomes parallel or square to one of its own lines, so the
-    piece keeps its shape. Ties to other things only go if they still hold it then.
+    What is level by itself becomes parallel or square to one of its own lines, and an
+    angle to an axis goes to one along that axis, so the piece keeps its shape. Ties to
+    other things only go if they still hold it then.
     """
     motion = look_at(sketch, variables, outside)
     if motion.body(items).can_turn:
@@ -225,7 +231,44 @@ class _Mine:
         for size in self._sketch.dimensions:
             if size.kind in LEVEL and self.has_all(size):
                 self._turn_along(size, level, fix)
+            elif size.kind == "angle":
+                self._aim_along(size, level, fix)
         return fix
+
+    def _aim_along(self, size: Dimension, level: dict[str, str], fix: Fix) -> None:
+        """Measure an angle to an axis from one of its own lines along that axis. The
+        size stays the same, also if it is a formula. Without such a line it can't."""
+        axis = next((id for id in size.items if id in AXES), None)
+        mine = next((id for id in size.items if id in self._lines), None)
+        if axis is None or mine is None:
+            return
+        kind = "horizontal" if axis == "x-axis" else "vertical"
+        line = next(
+            (id for id, way in level.items() if way == kind and id != mine), None
+        )
+        if line is None:
+            return
+        places = self._place.points
+        along = 0 if axis == "x-axis" else 1
+        start, end = self._lines[line]
+        is_opposite = places[end][along] < places[start][along]
+        was = self._crossing(mine, ((0, 0), (1 - along, along)))
+        now = self._crossing(mine, (places[start], places[end]))
+        items = [line if id == axis else id for id in size.items]
+        shift = (was[0] - now[0], was[1] - now[1])
+        reverse = size.reverse != is_opposite
+        fix.change.append(Resized(size.id, items, "angle", reverse, shift))
+
+    def _crossing(self, line: str, other: tuple[Spot, Spot]) -> Spot:
+        """Where a line would cross another one, if both went on forever."""
+        (ax, ay), (bx, by) = (self._place.points[id] for id in self._lines[line])
+        (cx, cy), (dx, dy) = other
+        ux, uy, vx, vy = bx - ax, by - ay, dx - cx, dy - cy
+        lean = ux * vy - uy * vx
+        if not lean:
+            return ax, ay
+        far = ((cx - ax) * vy - (cy - ay) * vx) / lean
+        return ax + far * ux, ay + far * uy
 
     def _beside(
         self, items: Sequence[str], level: dict[str, str], kind: str

@@ -1248,13 +1248,18 @@
       "required": ["id", "kind", "items"],
       "properties": {
         "id": { "type": "string" },
-        "kind": { "const": "distance" },
+        "kind": { "enum": ["distance", "angle"] },
         "items": {
           "type": "array",
           "items": { "type": "string" },
           "minItems": 1,
           "maxItems": 2,
           "description": "What it is measured between."
+        },
+        "reverse": {
+          "type": "boolean",
+          "default": false,
+          "description": "For an angle: whether it takes the second line the other way round."
         }
       }
     },

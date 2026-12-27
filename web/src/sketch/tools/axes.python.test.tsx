@@ -3,9 +3,11 @@ import { afterAll, afterEach, beforeAll, expect, test, vi } from "vite-plus/test
 
 import { commands, runCommand } from "@/commands/commands";
 import type { Position, Sketch } from "@/format";
+import { spanOf } from "@/sketch/dimensions/geometry";
 import { settled, stopEngine, useEngine } from "@/sketch/engineForTest";
 import { pickRuleAgain } from "@/sketch/pickRule";
 import { useSketch } from "@/sketch/state";
+import { finder } from "@/sketch/where";
 import { canUndo, undo } from "@/state/file";
 import { useWindow } from "@/state/window";
 import { ToolsPanel } from "@/window/ToolsPanel";
@@ -211,4 +213,54 @@ test("Dimension is the first of the constraints in the tools", () => {
   const first = names.findIndex((name) => name?.includes("Dimension"));
   expect(names[first + 1]).toMatch(/Coincident/);
   expect(names.filter((name) => name?.includes("Dimension"))).toHaveLength(1);
+});
+
+test("a label can go where an axis runs, if the axis can't be what it is for", async () => {
+  await openInPage(
+    sketchForTest({ p1: [-30, -20], p2: [30, -20], p3: [0, 0], p4: [10, 10], p5: [40, 30] }, [
+      line("l1", "p1", "p2"),
+      { id: "o1", kind: "circle", center: "p3", radius: 12 },
+      line("l2", "p4", "p5"),
+    ]),
+  );
+  await start("dimension");
+  // Straight below the middle of a line, and straight above a circle.
+  await click([14, -20]);
+  await click([0, -35]);
+  await user.keyboard("{Enter}");
+  await act(settled);
+  await click([8.5, 8.5]);
+  await click([0, 32]);
+  await user.keyboard("{Enter}");
+  await act(settled);
+  // A slanted line still goes with the axis.
+  await click([25, 20]);
+  await click([0, 32]);
+  await click([8, 25]);
+  await user.keyboard("{Enter}");
+  await act(settled);
+  expect(sizes().map(({ kind, items }) => [kind, new Set(items)])).toEqual([
+    ["distance", new Set(["l1"])],
+    ["diameter", new Set(["o1"])],
+    ["angle", new Set(["l2", "y-axis"])],
+  ]);
+});
+
+/** Where the label of the first dimension is. */
+function labelAt() {
+  const sketch = sketchNow();
+  const [size] = sketch.dimensions;
+  const { middle } = spanOf(size!, finder(sketch))!;
+  return [middle[0] + size!.label![0], middle[1] + size!.label![1]];
+}
+
+test("the label of an angle stays beside its line, however far the lines cross", async () => {
+  await openInPage(sketchForTest({ p1: [10, 20], p2: [40, 21] }, [line("l1", "p1", "p2")]));
+  await start("dimension");
+  await click([22, 20.4]);
+  await click(ON_X);
+  await click([50, 10]);
+  await type("30");
+  expect(labelAt()[0]).toBeCloseTo(50, 1);
+  expect(labelAt()[1]).toBeCloseTo(10, 1);
 });

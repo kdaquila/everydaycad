@@ -7,7 +7,7 @@ import { settled, stopEngine, useEngine } from "@/sketch/engineForTest";
 import { ORIGIN_PLANES, toPixel } from "@/sketch/plane";
 import { finishSketch } from "@/sketch/mode";
 import { useSolving } from "@/sketch/solving";
-import { useEditing } from "@/sketch/tools/editing/editing";
+import { selectItems, useEditing } from "@/sketch/tools/editing/editing";
 import {
   click,
   drag,
@@ -374,4 +374,38 @@ test("the handle works again after the connection was lost", async () => {
   act(() => useServer.setState({ connection: "connected" }));
   await act(settled);
   expect(useMoving.getState().held).toEqual(before);
+});
+
+test("a shape at an angle to an axis keeps its corners when it is let turn", async () => {
+  await openInPage({
+    ...sketchForTest({ p1: [5, 5], p2: [45, 5], p3: [55, 30], p4: [15, 30] }, [
+      line("l1", "p2", "p1"),
+      line("l2", "p2", "p3"),
+      line("l3", "p3", "p4"),
+      line("l4", "p4", "p1"),
+    ]),
+    constraints: [
+      { id: "c1", kind: "parallel", items: ["l1", "x-axis"] },
+      { id: "c2", kind: "parallel", items: ["l1", "l3"] },
+      { id: "c3", kind: "parallel", items: ["l2", "l4"] },
+    ],
+    dimensions: [
+      { id: "d1", kind: "angle", items: ["x-axis", "l2"], value: 68.199, label: [12, 6] },
+    ],
+  });
+  await act(async () => {
+    selectItems(["l1", "l2", "l3", "l4"]);
+    await settled();
+  });
+  await user.click(screen.getByRole("button", { name: "Turn" }));
+  // The parallel to the axis isn't lost: the shape's own lines say it now.
+  expect(screen.queryByText(/takes away/)).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Let it turn" }));
+  await act(settled);
+  const { constraints, dimensions } = sketchNow();
+  expect(constraints.map(({ id }) => id)).toEqual(["c2", "c3"]);
+  expect(dimensions).toMatchObject([
+    { id: "d1", kind: "angle", items: ["l1", "l2"], value: 68.199, reverse: true },
+  ]);
+  expect(useSolving.getState().problem).toBeFalsy();
 });

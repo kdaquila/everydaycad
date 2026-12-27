@@ -514,3 +514,39 @@ def test_ties_that_two_people_add_are_combined(sketch: Sketch):
         ("p1", "x-axis"),
         ("p2", "y-axis"),
     }
+
+
+@pytest.mark.parametrize("axis", ["x-axis", "y-axis"])
+@pytest.mark.parametrize("is_backwards", [False, True])
+def test_a_shape_that_is_let_turn_keeps_its_angle_to_an_axis(
+    sketch: Sketch, axis: str, is_backwards: bool
+):
+    corners = [(10, 5), (60, 5), (75, 35), (25, 35)]
+    if is_backwards:
+        corners.reverse()
+    if axis == "y-axis":
+        corners = [(y, x) for x, y in corners]
+    shape = sketch.path(corners, closed=True)
+    base, slanted, top, other = shape.shapes
+    sketch.parallel(base, axis)
+    sketch.parallel(top, base)
+    sketch.parallel(slanted, other)
+    sketch.dimension(base)
+    sketch.dimension(slanted)
+    size = sketch.dimension(slanted, axis, label=(9, 4))
+    before = lean(sketch, slanted) - lean(sketch, base)
+    assert size not in sketch.let_turn(shape)
+    held = next(it for it in sketch.data.dimensions if it.id == size)
+    assert set(held.items) == {base, slanted}
+    # It only goes along x and y, and turns.
+    assert len(sketch.freedoms) == 3
+    sketch.turn(shape, 20)
+    assert math.sin(math.radians(lean(sketch, slanted) - lean(sketch, base))) == near(
+        math.sin(math.radians(before))
+    )
+
+
+def test_an_axis_cant_be_dragged(sketch: Sketch):
+    line(sketch, (10, 10), (40, 35))
+    with pytest.raises(SketchError, match="can't be dragged"):
+        sketch.drag("x-axis", (0, 10))

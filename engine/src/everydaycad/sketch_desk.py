@@ -252,7 +252,9 @@ def _fix(message: mt.HoldTurn) -> mt.TurnFix | None:
         remove=fix.remove,
         add=[mt.NewTie(kind=tie.kind, items=tie.items) for tie in fix.add],
         change=[
-            mt.OtherWay(id=size.id, kind=size.kind, items=size.items)
+            mt.OtherWay(
+                id=size.id, kind=size.kind, items=size.items, reverse=size.reverse
+            )
             for size in fix.change
         ],
     )

@@ -3040,6 +3040,7 @@ class Sketch(Step[ft.Sketch]):
         for size in self.data.dimensions:
             if it := changed.get(size.id):
                 size.kind, size.items = it.kind, it.items
+                size.reverse = it.reverse
                 if size.label:
                     x, y = size.label
                     size.label = round(x + it.label[0], 6), round(y + it.label[1], 6)

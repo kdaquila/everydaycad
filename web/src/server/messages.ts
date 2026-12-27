@@ -1106,7 +1106,7 @@ export interface NewTie {
  */
 export interface OtherWay {
   id: string;
-  kind: "distance";
+  kind: "distance" | "angle";
   /**
    * What it is measured between.
    *
@@ -1114,6 +1114,10 @@ export interface OtherWay {
    * @maxItems 2
    */
   items: [string] | [string, string];
+  /**
+   * For an angle: whether it takes the second line the other way round.
+   */
+  reverse?: boolean;
 }
 export interface Turned {
   kind: "turned";

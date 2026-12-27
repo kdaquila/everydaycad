@@ -759,10 +759,14 @@ class OtherWay(BaseModel):
         extra="forbid",
     )
     id: str
-    kind: Literal["distance"]
+    kind: Literal["distance", "angle"]
     items: Annotated[list[str], Field(max_length=2, min_length=1)]
     """
     What it is measured between.
+    """
+    reverse: bool = False
+    """
+    For an angle: whether it takes the second line the other way round.
     """
 
 

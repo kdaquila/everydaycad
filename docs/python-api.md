@@ -321,7 +321,7 @@ print(len(sketch.constraints))  # 6
 - They take what a drawing method gave back, an id, or a list of either.
 - `move(things, by=(x, y))` and `turn(things, angle)` do exactly that much, or raise `SketchError` with what holds them, and then nothing has changed. What hangs together with them follows as little as possible. Sizes can be formulas.
 - `turn` goes counter-clockwise, in degrees, about the middle of the things. If they are tied down in one place, it goes about that place. `about=(x, y)` is another one.
-- `let_turn(things)` changes what keeps them from turning. Level and upright lines become parallel or square to one of their own lines, so the shape stays the same. A tie to something else is only taken out if they can't turn with it. It gives back the ids that are gone.
+- `let_turn(things)` changes what keeps them from turning. Level and upright lines become parallel or square to one of their own lines, so the shape stays the same. An angle to an axis is measured from one of its own lines along that axis, if there is one. A tie to something else is only taken out if they can't turn with it. It gives back the ids that are gone.
 - `copy(things, by=(x, y))` gives back the same as it was given, with the new ids. Constraints and dimensions inside the things come along, with new ids. Ties to anything else don't, not even to the origin or the axes, so the copy is loose. Names of lines stay with the original.
 
 ## What is loose in a sketch

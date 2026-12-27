@@ -1,7 +1,7 @@
 import type { Sketch } from "@/format";
 import { type Draft, spanOf } from "@/sketch/dimensions/geometry";
 import { askAgain, askNew, newDraft, useSizing } from "@/sketch/dimensions/sizing";
-import { isFixed } from "@/sketch/axes";
+import { AXES, isAxis, isFixed } from "@/sketch/axes";
 import { pick, whyNotMeasure } from "@/sketch/dimensions/picks";
 import { dim } from "@/sketch/solving";
 import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
@@ -25,11 +25,28 @@ const EVERY: Kind[] = ["point", "line", "round"];
 
 const isPoint = (sketch: Sketch, id: string) => pickOf(sketch, id)?.kind === "point";
 
+/**
+ * Whether a click on this axis is for the label of what is picked already. In a drawing that is
+ * centered on the origin, the axes run right through where labels go. So one gives way if there is
+ * nothing to measure to it, or if it runs square across the line. Pick the axis first for that angle.
+ */
+function isLabelSpot(sketch: Sketch, first: string, axis: keyof typeof AXES) {
+  if (isPoint(sketch, first) || isFixed(first)) return false;
+  if (whyNotMeasure(sketch, [first, axis])) return true;
+  const [a, b] = finder(sketch)(first)?.ends ?? [];
+  if (!a || !b) return false;
+  const [along, across] = AXES[axis].way[0] ? ([0, 1] as const) : ([1, 0] as const);
+  return Math.abs(a[along] - b[along]) < 1e-4 && a[across] * b[across] < 0;
+}
+
 /** What a click takes next. While only a label is left to place, it takes nothing. */
 function under(sketch: Sketch, spot: Spot) {
   const { picks } = get();
   if (picks.length > 1) return undefined;
   const hit = pickUnder(sketch, spot, EVERY);
+  const [first] = picks;
+  if (hit && isAxis(hit.id) && first !== undefined && isLabelSpot(sketch, first, hit.id))
+    return undefined;
   return hit && !picks.includes(hit.id) ? hit : undefined;
 }
 

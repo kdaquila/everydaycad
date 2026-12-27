@@ -1,5 +1,6 @@
 import type { Position, Sketch } from "@/format";
 import { useServer } from "@/server/store";
+import { isAxis } from "@/sketch/axes";
 import { solvedIn } from "@/sketch/built";
 import { inLine, waitFor, watchIds } from "@/sketch/adding";
 import { stopRattle } from "@/sketch/rattle";
@@ -255,12 +256,15 @@ export function offerWords({ sketch, items, answer: { held_by: by, fix } }: Held
     );
   /** Whether its own lines say the same afterwards. */
   const isSwapped = (rule: Sketch["constraints"][number]) =>
-    (rule.kind === "horizontal" || rule.kind === "vertical") &&
-    rule.items.every((id) => mine.has(id)) &&
-    (isLine(rule.items) ||
-      fix.add.some(
-        (tie) => tie.kind === "coincident" && tie.items.some((id) => rule.items.includes(id)),
-      ));
+    ((rule.kind === "parallel" || rule.kind === "perpendicular") &&
+      rule.items.some(isAxis) &&
+      rule.items.some((id) => mine.has(id))) ||
+    ((rule.kind === "horizontal" || rule.kind === "vertical") &&
+      rule.items.every((id) => mine.has(id)) &&
+      (isLine(rule.items) ||
+        fix.add.some(
+          (tie) => tie.kind === "coincident" && tie.items.some((id) => rule.items.includes(id)),
+        )));
   const lost = rulesOf(sketch).filter(
     (rule) => fix.remove.includes(rule.id) && ("value" in rule || !isSwapped(rule)),
   );

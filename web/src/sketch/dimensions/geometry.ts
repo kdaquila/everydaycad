@@ -275,7 +275,11 @@ export function placeLabel(
     start += span.isDiameter ? span.size / 2 : span.size;
   } else {
     way = toward(span.from + span.sweep / 2);
-    start += 10 * pixel;
+    // Lines that hardly lean cross far away. It goes beside them, not there.
+    const reached = span.lines.map((line) =>
+      line ? lengthOf(minus(nearestOn(line, span.middle), span.middle)) : 0,
+    );
+    start = Math.max(start + 10 * pixel, ...reached);
   }
   for (let count = 0; count < TRIES; count++) {
     const offset = times(way, start + count * STEP * pixel);

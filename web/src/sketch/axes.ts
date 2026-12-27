@@ -34,7 +34,8 @@ export function whyNotAxis({ kind, items }: Rule) {
   if (!items.some(isAxis)) return undefined;
   if (kind === "equal") return "An axis goes on forever, so nothing can be as long.";
   if (kind === "midpoint") return "An axis goes on forever, so it has no middle.";
-  if (kind === "horizontal" || kind === "vertical") return "An axis can't turn. Pick a line.";
+  if (kind === "horizontal" || kind === "vertical")
+    return `An axis can't turn. Pick a ${items.length > 1 ? "point" : "line"}.`;
   if (kind === "symmetric")
     return "An axis can only be the line to mirror across. Pick the two things first.";
   if (kind === "polygon") return "An axis can't be the side of a shape.";
