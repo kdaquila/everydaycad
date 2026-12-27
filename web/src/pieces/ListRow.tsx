@@ -73,7 +73,7 @@ export function ListRow({
   return (
     <div
       className={cn(
-        "group/row flex rounded-control hover:bg-raised",
+        "group/row relative flex rounded-control hover:bg-raised",
         INDENT[depth],
         isRelated && "bg-raised",
         isSelected && "bg-selected-row hover:bg-selected-row",
@@ -107,7 +107,12 @@ export function ListRow({
           onClick={onClick}
           onDoubleClick={onDoubleClick}
         >
-          <span className="flex h-control items-center gap-2.5">
+          <span
+            className={cn(
+              "flex h-control items-center gap-2.5",
+              isFlagged && Boolean(actions) && "group-hover/row:pr-16",
+            )}
+          >
             <Icon name={icon} />
             <span className="truncate">{name}</span>
             {(isFlagged || flags > 0) && (
@@ -141,7 +146,8 @@ export function ListRow({
           </Button>
         )}
       </div>
-      {actions}
+      {/* Beside a message it would wrap in another way, and move the button that you go to click. */}
+      {isFlagged ? <div className="absolute top-0 right-0">{actions}</div> : actions}
     </div>
   );
 }
