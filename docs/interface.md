@@ -70,6 +70,15 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 - `reshape.ts` changes a sketch without the mouse: point types, handles, adding a point, deleting, and closing the gap. Lines that a constraint or dimension holds stay straight. Polygon is the exception: splitting, bending or deleting a side takes the constraint away, because what is left isn't a polygon. Deleting its center only drops the center.
 - `penPath.ts` is what one click of the pen adds. `Sketch.path` in Python makes the same lines and curves, and `edits.python.test.ts` checks that they agree. It can only go on from corners that are there already, and Python has no functions yet to move, split or delete what is drawn: that takes `sketch.data`.
 
+**Moving, turning and copying** are in `sketch/moving/`. There is no tool for it, so `tools/select.tsx` calls it:
+
+- `closed.ts` finds the closed shapes and their middles. Where lines branch it goes by the engine's areas, and then everything that hangs together moves. A hole is a shape of its own, so dragging the shape around it leaves it behind, unless a constraint ties them.
+- Lines, points and icons always win over a middle. A tool that needs presses inside a shape gets them, as middles only work while no tool is in use.
+- `MoveControls.tsx` is the box to type in and the round handle, beside whatever is selected. `state.ts` asks the engine and saves.
+- Exact amounts are `shift` and turning is `hold_turn` and `turn` in `messages.schema.json`. Both keep the selection rigid (`body.py`), unlike a drag, which follows one freedom.
+- `hold_turn` also says what would let something turn that can't (`turning.py`). `withFix` in `pieces.ts` makes that change.
+- `withCopy`, `withFix` and `turnHandles` do the same as Python, and `edits.python.test.ts` checks it. **A new kind of constraint, dimension or shape has to be handled in both.**
+
 **Constraints and what is loose:**
 
 - `solving.ts` asks the engine about the open sketch after every change: what is loose, what clashes and what holds a thing. Nothing in it is saved.

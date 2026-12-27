@@ -3,6 +3,7 @@ import type { SketchPlace } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { solvedIn } from "@/sketch/built";
 import { lengthOf, minus, plus, type Side } from "@/sketch/handles";
+import { startCopy } from "@/sketch/moving/copyDrag";
 import { aboutSketch, notePull, useSolving } from "@/sketch/solving";
 
 import { setHandle, settle, tiedTo, writeDown } from "./reshape";
@@ -14,7 +15,11 @@ export type Hold =
   /** A curve's handle, which no constraint can hold. So that never leaves the page. */
   | { kind: "handle"; curve: string; side: Side }
   /** A point or shape, and what is selected with it. A circle or arc by itself changes size. */
-  | { kind: "item"; id: string; others: string[] };
+  | { kind: "item"; id: string; others: string[] }
+  /** Shapes, by the filled middle of one of them. */
+  | { kind: "middle"; items: string[] }
+  /** A copy of these, which isn't there yet. */
+  | { kind: "copy"; items: string[] };
 
 /** Where to bring what is held. */
 export interface Target {
@@ -83,10 +88,15 @@ export function startDrag(
       stop: () => {},
     };
 
+  if (hold.kind === "copy") return startCopy(sketch, hold.items, from, show);
+
   const { askSketch } = useServer.getState();
   useSolving.setState({ pulls: [] });
-  const grab = () =>
-    askSketch("grab", { ...aboutSketch(sketch), item: hold.id, at: from, others: hold.others });
+  const held =
+    hold.kind === "middle"
+      ? { others: hold.items }
+      : { item: hold.id, at: from, others: hold.others };
+  const grab = () => askSketch("grab", { ...aboutSketch(sketch), ...held });
   let grabbed = grab();
   const moves = new Set<string>();
   /** The newest place to go to. Those in between are skipped, so the engine never falls behind. */
@@ -99,19 +109,19 @@ export function startDrag(
     while (wanted && !state.isOver) {
       const target = wanted;
       wanted = undefined;
-      const held = await grabbed;
+      const taken = await grabbed;
       if (state.isOver) return;
-      if (typeof held === "string") {
-        refuse({ kind: "failed", reason: held });
+      if (typeof taken === "string") {
+        refuse({ kind: "failed", reason: taken });
         return;
       }
-      if (!held.can_move) {
-        refuse({ kind: "held", by: held.held_by });
+      if (!taken.can_move) {
+        refuse({ kind: "held", by: taken.held_by });
         return;
       }
       // Sliding along a slant from one grid place to the next would go in jumps.
       const aim = isExact && !target.name ? target.exact : target.at;
-      const to = plus(held.at, minus(aim, from));
+      const to = plus(taken.at, minus(aim, from));
       const started = performance.now();
       const pulled = await askSketch("pull", { to });
       notePull(performance.now() - started);
@@ -126,7 +136,7 @@ export function startDrag(
         wanted ??= target;
         if (!target.name) continue;
       }
-      const isStuck = lengthOf(minus(pulled.at, held.at)) < HARDLY * lengthOf(minus(to, held.at));
+      const isStuck = lengthOf(minus(pulled.at, taken.at)) < HARDLY * lengthOf(minus(to, taken.at));
       if (!moves.size && isStuck) {
         // The first pull decides which way it goes. Holding it anew lets the next one decide.
         refuse({ kind: "aside" });

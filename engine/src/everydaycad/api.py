@@ -13,7 +13,7 @@ from copy import deepcopy
 from dataclasses import dataclass, replace
 from itertools import pairwise
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, override
+from typing import TYPE_CHECKING, Literal, cast, overload, override
 
 from pydantic import BaseModel, ValidationError
 
@@ -1562,6 +1562,64 @@ class DrawnPath:
     """Its lines and curves, from each point to the next."""
 
 
+type Drawn = str | Rectangle | Circle | Arc | Polygon | Slot | DrawnPath
+"""What can be moved: an id, or what a method such as `rectangle` gave back."""
+
+
+def _ids_in(drawn: Drawn) -> list[str]:
+    match drawn:
+        case str():
+            return [drawn]
+        case Rectangle():
+            return [
+                drawn.bottom_line,
+                drawn.right_line,
+                drawn.top_line,
+                drawn.left_line,
+            ]
+        case Circle():
+            return [drawn.circle_id]
+        case Arc():
+            return [drawn.arc_id]
+        case Polygon():
+            return [*drawn.lines, drawn.center]
+        case Slot():
+            return [
+                drawn.right_line,
+                drawn.left_line,
+                drawn.start_arc,
+                drawn.end_arc,
+            ]
+        case DrawnPath():
+            return [*drawn.shapes, *drawn.points]
+
+
+def _each(things: Drawn | Iterable[Drawn]) -> tuple[list[Drawn], bool]:
+    """These as a list, and whether it was just one."""
+    match things:
+        case str() | Rectangle() | Circle() | Arc() | Polygon() | Slot() | DrawnPath():
+            return [things], True
+        case _:
+            return list(things), False
+
+
+def _all_ids(things: Drawn | Iterable[Drawn]) -> list[str]:
+    return list(dict.fromkeys(id for it in _each(things)[0] for id in _ids_in(it)))
+
+
+def _with_ids[T: Drawn](drawn: T, ids: Mapping[str, str]) -> T:
+    """The same, about its copy. What wasn't copied is left empty."""
+    if isinstance(drawn, str):
+        return cast("T", ids[drawn])
+    fields = {
+        name: ids.get(value, "")
+        if isinstance(value, str)
+        else [ids.get(id, "") for id in value]
+        for name, value in vars(drawn).items()
+    }
+    return replace(drawn, **fields)
+
+
 class Sketch(Step[ft.Sketch]):
     """One sketch of a model."""
 
@@ -1853,6 +1911,127 @@ class Sketch(Step[ft.Sketch]):
                 break
         self._put(drag.place)
         return _tidy(drag.at[0]), _tidy(drag.at[1])
+
+    # Moving in one piece. `things` are ids of points and shapes, or what a method such
+    # as `rectangle` gave back, or a list of those. They keep their shape, and what
+    # hangs on them comes along. If something holds them, these raise a SketchError,
+    # which lists it in `clashing`, and change nothing.
+
+    def move(self, things: Drawn | Iterable[Drawn], by: tuple[Size, Size]) -> None:
+        """Move them by exactly this much along x and y."""
+        x, y = self._spot(by)
+        self._go(_all_ids(things), 0, (x, y), None)
+
+    def turn(
+        self,
+        things: Drawn | Iterable[Drawn],
+        angle: Size,
+        about: tuple[Size, Size] | None = None,
+    ) -> None:
+        """Turn them by exactly this many degrees, counter-clockwise.
+
+        That is about their middle, or if they are tied down somewhere, about there.
+        `about` is another place to turn about. Level and upright lines can't turn. See
+        `let_turn`.
+        """
+        degrees = Formulas(self._model.file.variables).angle(angle)
+        center = self._spot(about) if about is not None else None
+        self._go(_all_ids(things), degrees, None, center)
+
+    def let_turn(self, things: Drawn | Iterable[Drawn]) -> list[str]:
+        """Change what keeps them from turning, so that they can, and keep their shape.
+
+        What is level or upright becomes parallel or square to one of their own lines.
+        A tie to something else goes only if they can't turn with it. Gives back the ids
+        of the constraints and dimensions that are gone.
+        """
+        from everydaycad.relations import SketchError
+        from everydaycad.turning import let_turn
+
+        self._check_here()
+        items = _all_ids(things)
+        motion = self._motion()
+        if motion.body(items).can_turn:
+            return []
+        variables = self._model.file.variables
+        fix = let_turn(self.data, variables, self._outside(), items=items)
+        if fix is None:
+            raise SketchError("Nothing that could be changed would let this turn.")
+        self._put(motion.start)
+        rules = [it for it in self.data.constraints if it.id not in fix.remove]
+        # The new ones get their ids while the old ones are still there.
+        for tie in fix.add:
+            rule = ft.PairConstraint(
+                id=self._new_id("c"), kind=tie.kind, items=tie.items
+            )
+            self.data.constraints.append(rule)
+            rules.append(rule)
+        self.data.constraints[:] = rules
+        changed = {it.id: it for it in fix.change}
+        for size in self.data.dimensions:
+            if it := changed.get(size.id):
+                size.kind, size.items = it.kind, it.items
+        self.data.dimensions[:] = [
+            it for it in self.data.dimensions if it.id not in fix.remove
+        ]
+        return fix.remove
+
+    @overload
+    def copy[T: Drawn](self, things: T, by: tuple[Size, Size] = (0, 0)) -> T: ...
+    @overload
+    def copy[T: Drawn](
+        self, things: Iterable[T], by: tuple[Size, Size] = (0, 0)
+    ) -> list[T]: ...
+    def copy(
+        self, things: Drawn | Iterable[Drawn], by: tuple[Size, Size] = (0, 0)
+    ) -> Drawn | list[Drawn]:
+        """Add a copy of them, this much further along x and y. Gives back the same as
+        `things`, with the new ids.
+
+        The constraints and dimensions inside them come along. Ties to anything else
+        don't, not even to the origin, so the copy can move.
+        """
+        from everydaycad.copying import add_copy
+
+        self._check_here()
+        x, y = self._spot(by)
+        these, is_one = _each(things)
+        motion = self._motion()
+        items = _all_ids(these)
+        motion.body(items)  # This says so if one of them isn't there.
+        self._put(motion.start)
+        ids = add_copy(self.data, items, (x, y), self._new_id)
+        copies = [_with_ids(thing, ids) for thing in these]
+        return copies[0] if is_one else copies
+
+    def _go(
+        self,
+        items: list[str],
+        degrees: float,
+        by: tuple[float, float] | None,
+        about: tuple[float, float] | None,
+    ) -> None:
+        from everydaycad.copying import turn_handles
+        from everydaycad.relations import SketchError
+
+        self._check_here()
+        angle = math.radians(degrees)
+        body = self._motion().body(items, about)
+        if not body.go(angle, by):
+            held = body.held_by(angle, by)
+            rules = (*self.data.constraints, *self.data.dimensions)
+            names = ", ".join(f"{it.id} ({it.kind})" for it in rules if it.id in held)
+            why = (
+                f"It is held by {names}."
+                if names
+                else "Something it hangs together with is in the way."
+            )
+            what = "move" if by else "turn"
+            message = f"This can't {what} that far. {why} Nothing was changed."
+            raise SketchError(message, held)
+        self._put(body.place)
+        if angle:
+            turn_handles(self.data, items, angle)
 
     def _motion(self) -> "Motion":
         from everydaycad.motion import look_at

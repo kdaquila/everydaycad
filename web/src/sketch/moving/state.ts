@@ -1,0 +1,265 @@
+import { create } from "zustand";
+
+import type { Position, Sketch } from "@/format";
+import type { TurnHeld } from "@/server/messages";
+import { useServer } from "@/server/store";
+import { solvedIn } from "@/sketch/built";
+import { stopRattle } from "@/sketch/rattle";
+import { isSameSketch } from "@/sketch/sameSketch";
+import { aboutSketch, dim, useSolving } from "@/sketch/solving";
+import { openSketch } from "@/sketch/state";
+import { useEditing } from "@/sketch/tools/editing/editing";
+import { withAllPlaces, withPlaces } from "@/sketch/tools/editing/move";
+import { rulesInWords, rulesOf } from "@/sketch/rules";
+import { changeSketch } from "@/state/file";
+import { say } from "@/state/window";
+
+import { turnHandles, withFix, withPoints } from "./pieces";
+
+/* Moving and turning what is selected by an exact amount, and turning it with the round handle. */
+
+/** What is selected, and what the engine says about turning it. */
+export interface Held {
+  sketch: Sketch;
+  items: string[];
+  answer: TurnHeld;
+}
+
+interface Turning {
+  held: Held;
+  /** How far it is turned now, in degrees. */
+  angle: number;
+}
+
+interface Moving {
+  /** The middle that the mouse is on, by the lines around it. */
+  aimed?: string[];
+  held?: Held;
+  turning?: Turning;
+  /** Whether it shows what can be done about something that can't turn. */
+  isOffering: boolean;
+}
+
+export const useMoving = create<Moving>(() => ({ isOffering: false }));
+const { getState: get, setState: set } = useMoving;
+
+export function aimAtMiddle(aimed: string[] | undefined) {
+  if (get().aimed?.join() !== aimed?.join()) set({ aimed });
+}
+
+/** Whether turning these makes a difference. A circle by itself looks the same. */
+export const canShowTurn = (sketch: Sketch, items: string[]) => {
+  const points = new Set(sketch.points.map(({ id }) => id));
+  return [...withPoints(sketch, items)].filter((id) => points.has(id)).length > 1;
+};
+
+let asked = 0;
+
+/** Asks the engine whether these can turn, and gets it ready for that. */
+export async function askToTurn(sketch: Sketch, items: string[]) {
+  const mine = ++asked;
+  set({ held: undefined });
+  const answer = await useServer
+    .getState()
+    .askSketch("hold_turn", { ...aboutSketch(sketch), items });
+  if (mine === asked && typeof answer !== "string") set({ held: { sketch, items, answer } });
+}
+
+export function forgetTurn() {
+  asked++;
+  stopTurning();
+  stopOffering();
+  if (get().held) set({ held: undefined });
+}
+
+const isStill = (sketch: Sketch) => {
+  const now = openSketch();
+  return now !== undefined && isSameSketch(now, sketch);
+};
+
+const heldWords = (sketch: Sketch, by: string[]) =>
+  by.length
+    ? `It is held by ${rulesInWords(sketch, by)}.`
+    : "Something it hangs together with is in the way.";
+
+// By an exact amount
+
+/** What was typed. Empty is nothing. */
+export interface Typed {
+  x: string;
+  y: string;
+  turn: string;
+}
+
+/** Moves and turns these by what was typed, as one step to undo. Says whether it did. */
+export async function shiftBy(sketch: Sketch, items: string[], { x, y, turn }: Typed) {
+  stopRattle();
+  const isMoved = Boolean(x || y);
+  const shifted = await useServer.getState().askSketch("shift", {
+    ...aboutSketch(sketch),
+    items,
+    ...(isMoved && { by: [x || 0, y || 0] as [string | number, string | number] }),
+    ...(turn && { turn }),
+  });
+  if (typeof shifted === "string") {
+    say(shifted);
+    return false;
+  }
+  if (!isStill(sketch)) {
+    say("The sketch was changed meanwhile. Try that again.");
+    return false;
+  }
+  if (!shifted.place) {
+    useSolving.setState({ holding: shifted.held_by });
+    const { held } = get();
+    // Only the turn can be helped.
+    if (!isMoved && held?.answer.fix && isSameSketch(held.sketch, sketch)) offer();
+    say(`This can't ${isMoved ? "move" : "turn"} that far. ${heldWords(sketch, shifted.held_by)}`);
+    return false;
+  }
+  dim();
+  const { points, radii } = shifted.place;
+  const next = withPlaces(turnHandles(sketch, items, shifted.angle ?? 0), shifted.place);
+  const moves = [...Object.keys(points), ...Object.keys(radii)];
+  if (moves.length) changeSketch(sketch.id, () => withAllPlaces(next, moves));
+  return true;
+}
+
+// With the round handle
+
+let wanted: number | undefined;
+let work: Promise<void> = Promise.resolve();
+let isWorking = false;
+
+async function follow(held: Held) {
+  while (wanted !== undefined && get().turning?.held === held) {
+    const angle = wanted;
+    wanted = undefined;
+    const turned = await useServer.getState().askSketch("turn", { angle });
+    if (get().turning?.held !== held) return;
+    if (typeof turned === "string") {
+      stopTurning();
+      say(turned);
+      return;
+    }
+    const { sketch, items } = held;
+    const { points, radii } = turned.place;
+    const moves = [...Object.keys(points), ...Object.keys(radii)];
+    const moving = withPlaces(turnHandles(sketch, items, turned.angle), turned.place);
+    useEditing.setState({ moving, moves });
+    set({ turning: { held, angle: turned.angle } });
+  }
+}
+
+/** Takes hold of the round handle. Nothing is saved until `letGoOfTurn`. */
+export function startTurning(held: Held) {
+  stopRattle();
+  dim();
+  set({ turning: { held, angle: 0 } });
+}
+
+/** Turns it to this angle, in degrees from where it started. */
+export function turnTo(angle: number) {
+  const held = get().turning?.held;
+  if (!held) return;
+  wanted = angle;
+  if (isWorking) return;
+  isWorking = true;
+  work = follow(held).finally(() => {
+    isWorking = false;
+  });
+}
+
+/** Saves it as it is turned now, once the engine has caught up. */
+export async function letGoOfTurn() {
+  const held = get().turning?.held;
+  await work;
+  if (!held || get().turning?.held !== held) return;
+  const { moving, moves } = useEditing.getState();
+  stopTurning();
+  if (moving && moves.length && isStill(held.sketch))
+    changeSketch(held.sketch.id, () => withAllPlaces(moving, moves));
+}
+
+/** Puts back what was being turned. Says whether there was anything. */
+export function stopTurning() {
+  if (!get().turning) return false;
+  wanted = undefined;
+  set({ turning: undefined });
+  useEditing.setState({ moving: undefined, moves: [] });
+  return true;
+}
+
+/** If someone else changes the sketch meanwhile, theirs stays, and this goes back. */
+useServer.subscribe((now, before) => {
+  const held = get().turning?.held;
+  if (!held || (now.file === before.file && now.connection === before.connection)) return;
+  const isLost = now.connection !== before.connection;
+  const isSameSize = now.file?.variables === before.file?.variables;
+  if (!isLost && isSameSize && isStill(held.sketch)) return;
+  stopTurning();
+  say(
+    isLost
+      ? "The connection was lost, so what you turned went back."
+      : "The sketch was changed meanwhile, so what you turned went back.",
+  );
+});
+
+// When it can't turn
+
+/** Lights up what holds it, and offers to change that. */
+export function offer() {
+  const { held } = get();
+  if (!held) return;
+  set({ isOffering: true });
+  useSolving.setState({ holding: held.answer.held_by });
+}
+
+export function stopOffering() {
+  if (!get().isOffering) return;
+  set({ isOffering: false });
+  dim();
+}
+
+/** Why it can't turn, what helps, and what that costs. */
+export function offerWords({ sketch, answer: { held_by: by, fix } }: Held) {
+  const why = heldWords(sketch, by);
+  if (!fix) return { why, help: "" };
+  const level = new Set(["horizontal", "vertical"]);
+  const lost = rulesOf(sketch).filter(
+    (rule) => fix.remove.includes(rule.id) && ("value" in rule || !level.has(rule.kind)),
+  );
+  const loses = lost.length
+    ? `This takes away ${rulesInWords(
+        sketch,
+        lost.map(({ id }) => id),
+      )}.`
+    : "";
+  const keeps = fix.add.length ? "Its lines stay parallel and square to each other." : "";
+  return { why, help: [keeps, loses].filter(Boolean).join(" ") };
+}
+
+/** Takes the offer, as one step to undo. */
+export function letItTurn() {
+  const { held } = get();
+  const fix = held?.answer.fix;
+  if (!held || !fix) return;
+  stopOffering();
+  if (!isStill(held.sketch)) return;
+  changeSketch(held.sketch.id, (sketch, file) => withFix(file, sketch, fix));
+  say("It can turn now. Ctrl+Z takes that back.");
+}
+
+/** How far what is being dragged has moved, if all of it moved by the same. */
+export function movedBy(sketch: Sketch, moving: Sketch, items: string[]): Position | undefined {
+  const [before, after] = [solvedIn(sketch).points, solvedIn(moving).points];
+  let by: Position | undefined;
+  for (const id of withPoints(sketch, items)) {
+    const [from, to] = [before.get(id), after.get(id)];
+    if (!from || !to) continue;
+    const off: Position = [to[0] - from[0], to[1] - from[1]];
+    if (by && Math.hypot(off[0] - by[0], off[1] - by[1]) > 1e-4) return undefined;
+    by ??= off;
+  }
+  return by;
+}

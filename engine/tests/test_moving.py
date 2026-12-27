@@ -1,0 +1,337 @@
+"""Moving, turning and copying some of a sketch in one piece."""
+
+import math
+
+import pytest
+
+import everydaycad as ecad
+from everydaycad import format_types as ft
+from everydaycad import message_types as mt
+from everydaycad.api import Sketch
+from everydaycad.format import FormatError, check
+from everydaycad.motion import look_at
+from everydaycad.relations import SketchError
+from everydaycad.sketch_desk import SketchDesk
+
+
+@pytest.fixture
+def sketch() -> Sketch:
+    return ecad.new("Moving").add_sketch("Outline")
+
+
+def places(sketch: Sketch) -> dict[str, tuple[float, float]]:
+    return {point.id: point.at for point in sketch.data.points}
+
+
+def near(a: tuple[float, float], b: tuple[float, float]) -> bool:
+    return math.dist(a, b) < 1e-5
+
+
+def loose_rectangle(sketch: Sketch, at: tuple[float, float] = (10, 5)):
+    """One that is only tied to itself."""
+    shape = sketch.rectangle(60, 30, at=at)
+    for rule in [*sketch.constraints.values()]:
+        if "origin" in rule.items:
+            sketch.remove_constraint(rule.id)
+    for size in [*sketch.data.dimensions]:
+        if "origin" in size.items:
+            sketch.remove_dimension(size.id)
+    return shape
+
+
+# Moving
+
+
+def test_moves_by_exactly_this_much(sketch: Sketch):
+    shape = loose_rectangle(sketch)
+    before = places(sketch)
+    sketch.move(shape, (12.5, -3))
+    for id, (x, y) in places(sketch).items():
+        assert near((x, y), (before[id][0] + 12.5, before[id][1] - 3))
+
+
+def test_a_formula_can_say_how_far(sketch: Sketch):
+    shape = loose_rectangle(sketch, (10, 5))
+    sketch._model.set_variable("gap", 4)
+    sketch.move(shape, ("gap * 2", "-gap"))
+    assert near(places(sketch)["p1"], (18, 1))
+
+
+def test_what_holds_it_is_named_and_nothing_changes(sketch: Sketch):
+    shape = sketch.rectangle(60, 30, at=(10, 5))
+    before = places(sketch)
+    with pytest.raises(SketchError, match=r"held by d3 \(horizontal\)\.") as caught:
+        sketch.move(shape, (5, 0))
+    assert caught.value.clashing == ["d3"]
+    assert places(sketch) == before
+
+
+def test_what_hangs_on_it_comes_along(sketch: Sketch):
+    shape = loose_rectangle(sketch)
+    hole = sketch.circle(8, at=(100, 100))
+    for size in [*sketch.data.dimensions]:
+        if "origin" in size.items:
+            sketch.remove_dimension(size.id)
+    beside = sketch.circle(4, at=(-50, 0))
+    line = sketch.shape(shape.bottom_line)
+    assert isinstance(line, ft.Line)
+    circle = sketch.shape(hole.circle_id)
+    assert isinstance(circle, ft.Circle)
+    sketch.coincident(circle.center, line.end)
+    was = places(sketch)[circle.center]
+    others = places(sketch)[f"p{int(circle.center[1:]) + 1}"]
+    sketch.move(shape, (7, 9))
+    assert near(places(sketch)[circle.center], (was[0] + 7, was[1] + 9))
+    assert places(sketch)[f"p{int(circle.center[1:]) + 1}"] == others
+    assert beside.circle_id in {shape.id for shape in sketch.data.shapes}
+
+
+def test_a_line_stretches_what_it_is_joined_to(sketch: Sketch):
+    path = sketch.path([(0, 10), (20, 10), (20, 40), (0, 40)])
+    for rule in [*sketch.constraints]:
+        sketch.remove_constraint(rule)
+    for size in [*sketch.dimensions]:
+        sketch.remove_dimension(size)
+    sketch.move(path.shapes[1], (5, 0))
+    now = places(sketch)
+    assert [now[id] for id in path.points] == [(0, 10), (25, 10), (25, 40), (0, 40)]
+
+
+# Turning
+
+
+def turned(at: tuple[float, float], about: tuple[float, float], degrees: float):
+    angle = math.radians(degrees)
+    x, y = at[0] - about[0], at[1] - about[1]
+    return (
+        about[0] + math.cos(angle) * x - math.sin(angle) * y,
+        about[1] + math.sin(angle) * x + math.cos(angle) * y,
+    )
+
+
+def test_level_lines_hold_it_and_can_let_it_turn(sketch: Sketch):
+    shape = loose_rectangle(sketch)
+    with pytest.raises(SketchError, match="held by") as caught:
+        sketch.turn(shape, 30)
+    level = [r.id for r in sketch.constraints.values() if r.kind in LEVEL]
+    assert caught.value.clashing == level
+    assert sketch.let_turn(shape) == level
+    before = places(sketch)
+    sketch.turn(shape, 30)
+    for id, at in places(sketch).items():
+        assert near(at, turned(before[id], (40, 20), 30))
+    # It is still a rectangle of the same size, that can move and turn.
+    assert len(sketch.freedoms) == 3
+    sketch.set_dimension(shape.width_id, 80)
+    assert not sketch._model.problems
+
+
+LEVEL = {"horizontal", "vertical"}
+
+
+@pytest.mark.parametrize("degrees", [90, 180, -270, 720.5])
+def test_turns_as_far_as_asked(sketch: Sketch, degrees: float):
+    shape = loose_rectangle(sketch)
+    sketch.let_turn(shape)
+    before = places(sketch)
+    sketch.turn(shape, degrees)
+    for id, at in places(sketch).items():
+        assert near(at, turned(before[id], (40, 20), degrees))
+
+
+def test_turns_about_what_is_tied_down(sketch: Sketch):
+    shape = sketch.rectangle(60, 30, at=(10, 5))
+    gone = sketch.let_turn(shape)
+    assert all(rule.startswith("c") for rule in gone)
+    before = places(sketch)
+    sketch.turn(shape, 45)
+    for id, at in places(sketch).items():
+        assert near(at, turned(before[id], (10, 5), 45))
+
+
+def test_turns_about_a_place(sketch: Sketch):
+    shape = loose_rectangle(sketch)
+    sketch.let_turn(shape)
+    before = places(sketch)
+    sketch.turn(shape, -20, about=(0, 0))
+    for id, at in places(sketch).items():
+        assert near(at, turned(before[id], (0, 0), -20))
+
+
+def test_a_tie_to_something_else_goes_only_if_it_has_to(sketch: Sketch):
+    shape = loose_rectangle(sketch)
+    guide = sketch.path([(-20, 0), (-20, 50)]).shapes[0]
+    for rule in [*sketch.constraints.values()]:
+        if shape.left_line in rule.items:
+            sketch.remove_constraint(rule.id)
+    sketch.perpendicular(shape.bottom_line, shape.left_line)
+    for rule in [*sketch.constraints.values()]:
+        if guide not in rule.items and rule.kind in LEVEL:
+            sketch.remove_constraint(rule.id)
+    if not sketch.held_by(guide):
+        sketch.vertical(guide)
+    tie = sketch.parallel(guide, shape.left_line)
+    assert sketch.let_turn(shape) == [tie]
+    sketch.turn(shape, 10)
+
+
+def test_a_slanted_dimension_stays_a_size(sketch: Sketch):
+    """One that is measured across, from corner to corner."""
+    shape = loose_rectangle(sketch)
+    sketch.remove_dimension(shape.width_id)
+    corners = [sketch.data.points[0].id, sketch.data.points[2].id]
+    size = ft.Dimension(id="d9", kind="horizontal", items=corners, value=60)
+    sketch.data.dimensions.append(size)
+    assert "d9" not in sketch.let_turn(shape)
+    assert sketch.data.dimensions[-1].kind == "distance"
+    sketch.turn(shape, 30)
+    sketch.set_dimension("d9", 90)
+    assert not sketch._model.problems
+    sketch._put(sketch._motion().start)
+    bottom = [*places(sketch).values()][:2]
+    assert math.isclose(math.dist(*bottom), 90, abs_tol=1e-5)
+
+
+def test_curves_turn_with_their_handles(sketch: Sketch):
+    leaf = sketch.path(
+        [(0, 10), ecad.PathPoint(30, 20, ahead=(0, 10)), (0, 40)], closed=True
+    )
+    for rule in [*sketch.constraints]:
+        sketch.remove_constraint(rule)
+    for size in [*sketch.dimensions]:
+        sketch.remove_dimension(size)
+    sketch.turn(leaf, 90)
+    curve = sketch.shape(leaf.shapes[1])
+    assert isinstance(curve, ft.Curve)
+    assert curve.start_handle
+    assert near(curve.start_handle, (-10, 0))
+
+
+# Copying
+
+
+def test_a_copy_keeps_its_shape_and_no_ties(sketch: Sketch):
+    shape = sketch.rectangle(60, 30, at=(10, 5))
+    sketch.name_shape(shape.top_line, "rim")
+    other = sketch.copy(shape, by=(100, 0))
+    assert not {other.bottom_line, other.width_id} & {shape.bottom_line, shape.width_id}
+    assert sketch.dimensions[other.width_id] == 60
+    assert sketch.shape(other.top_line).name is None
+    assert not any(
+        "origin" in rule.items
+        for rule in [*sketch.data.constraints[-4:], *sketch.data.dimensions[-2:]]
+    )
+    sketch.move(other, (3, 4))
+    now = places(sketch)
+    assert near(now["p5"], (now["p1"][0] + 103, now["p1"][1] + 4))
+    sketch.set_dimension(other.width_id, 20)
+    assert sketch.dimensions[shape.width_id] == 60
+    assert not check(sketch._model.file)
+
+
+def test_a_copied_polygon_keeps_its_middle(sketch: Sketch):
+    nut = sketch.polygon(6, across=10)
+    other = sketch.copy(nut, by=(30, 0))
+    rules = sketch.data.constraints
+    centers = [it.center for it in rules if isinstance(it, ft.PolygonConstraint)]
+    assert centers == [nut.center, other.center]
+    assert nut.center != other.center
+    assert len(set(other.lines) | set(nut.lines)) == 12
+
+
+def test_a_list_gives_a_list_back(sketch: Sketch):
+    a, b = sketch.circle(5), sketch.circle(9, at=(20, 0))
+    copies = sketch.copy([a.circle_id, b.circle_id], by=(0, 30))
+    assert len(set(copies) | {a.circle_id, b.circle_id}) == 4
+
+
+def test_something_that_is_not_there(sketch: Sketch):
+    for change in (
+        lambda: sketch.move("l9", (1, 1)),
+        lambda: sketch.turn("l9", 5),
+        lambda: sketch.copy("l9"),
+        lambda: sketch.copy("origin"),
+        lambda: sketch.move([], (1, 1)),
+    ):
+        with pytest.raises(SketchError):
+            change()
+
+
+# For the page
+
+
+def asked(sketch: Sketch, **more: object) -> dict[str, object]:
+    data = sketch.data.model_dump(exclude_none=True)
+    return {"id": 1, "sketch": data, "variables": [], **more}
+
+
+def test_the_page_turns_by_the_handle(sketch: Sketch):
+    shape = loose_rectangle(sketch)
+    items = [shape.bottom_line, shape.right_line, shape.top_line, shape.left_line]
+    desk = SketchDesk()
+
+    def hold() -> mt.TurnHeld:
+        message = asked(sketch, kind="hold_turn", items=items)
+        held = desk.answer(mt.HoldTurn.model_validate(message))
+        assert isinstance(held, mt.TurnHeld)
+        return held
+
+    held = hold()
+    assert not held.can_turn
+    assert len(held.held_by) == 4
+    assert held.fix
+    assert len(held.fix.add) == 3
+    sketch.let_turn(shape)
+    held = hold()
+    assert held.can_turn
+    assert near(held.about, (40, 20))
+    for angle in (10, 95, -40, 0):
+        turn = desk.answer(mt.Turn(kind="turn", id=2, angle=angle))
+        assert isinstance(turn, mt.Turned)
+        assert math.isclose(turn.angle, angle, abs_tol=1e-9)
+        for id, at in turn.place.points.items():
+            assert near(at, turned(places(sketch)[id], (40, 20), angle))
+    # Back where it was, nothing is anywhere else.
+    assert not turn.place.points
+
+
+def test_the_page_shifts_by_what_was_typed(sketch: Sketch):
+    shape = sketch.rectangle(60, 30, at=(10, 5))
+    items = [shape.bottom_line, shape.right_line, shape.top_line, shape.left_line]
+    desk = SketchDesk()
+
+    def shift(**more: object) -> mt.Shifted:
+        message = asked(sketch, kind="shift", items=items, **more)
+        shifted = desk.answer(mt.Shift.model_validate(message))
+        assert isinstance(shifted, mt.Shifted)
+        return shifted
+
+    held = shift(by=["2 * 3", 0])
+    assert held.place is None
+    assert held.held_by == ["d3"]
+    sketch.remove_dimension("d3")
+    moved = shift(by=["2 * 3", 0])
+    assert moved.place
+    assert near(moved.place.points["p1"], (16, 5))
+    with pytest.raises(FormatError, match="length"):
+        shift(by=["30 deg", 0])
+
+
+def test_the_middle_moves_as_a_whole(sketch: Sketch):
+    shape = loose_rectangle(sketch)
+    items = [shape.bottom_line, shape.right_line, shape.top_line, shape.left_line]
+    drag = look_at(sketch.data, []).grab_middle(items)
+    assert drag.can_move
+    x, y = drag.at
+    moved = drag.pull((x + 8, y + 3))
+    before = places(sketch)
+    for id, at in moved.points.items():
+        assert near(at, (before[id][0] + 8, before[id][1] + 3))
+
+
+def test_a_middle_that_is_held_says_by_what(sketch: Sketch):
+    shape = sketch.rectangle(60, 30, at=(10, 5))
+    items = [shape.bottom_line, shape.right_line, shape.top_line, shape.left_line]
+    drag = look_at(sketch.data, []).grab_middle(items)
+    assert not drag.can_move
+    assert {"d3", "d4"} <= set(drag.held_by)

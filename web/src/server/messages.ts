@@ -13,7 +13,21 @@ export type Message = PageMessage | ServerMessage;
  * From the page. Each one gets exactly one reply, which carries its id in reply_to.
  */
 export type PageMessage =
-  Open | Save | Measure | ListVersions | GetVersion | NameVersion | ShowVersion | Look | Grab | Pull | Rattle | Sway;
+  | Open
+  | Save
+  | Measure
+  | ListVersions
+  | GetVersion
+  | NameVersion
+  | ShowVersion
+  | Look
+  | Grab
+  | Pull
+  | Shift
+  | HoldTurn
+  | Turn
+  | Rattle
+  | Sway;
 /**
  * The name of a file in the server's folder, such as bracket.ecad.json.
  */
@@ -68,6 +82,9 @@ export type ServerMessage =
   | Looked
   | Grabbed
   | Pulled
+  | Shifted
+  | TurnHeld
+  | Turned
   | Rattled
   | Swayed;
 export type Problems = Problem[];
@@ -248,9 +265,9 @@ export interface Grab {
   variables: Variables;
   outside?: Outside;
   /**
-   * A point, line, circle or arc.
+   * A point, line, circle or arc. Left out, it holds the middle of the others.
    */
-  item: string;
+  item?: string;
   /**
    * Where to hold a line, circle or arc. The nearest place on it is used.
    */
@@ -267,6 +284,58 @@ export interface Pull {
   kind: "pull";
   id: number;
   to: Spot;
+}
+/**
+ * Move some of a sketch by exactly this much, turn it, or both. What it is moved from is the sketch that comes along, so nothing is remembered. The reply is shifted or failed.
+ */
+export interface Shift {
+  kind: "shift";
+  id: number;
+  sketch: SketchContent;
+  variables: Variables;
+  outside?: Outside;
+  /**
+   * The points and shapes that move as one piece.
+   */
+  items: string[];
+  /**
+   * Along x and y. Left out, its middle stays if it can.
+   *
+   * @minItems 2
+   * @maxItems 2
+   *
+   * Items: A number, or a formula.
+   */
+  by?: [number | string, number | string];
+  /**
+   * In degrees, counter-clockwise. A number, or a formula.
+   */
+  turn?: number | string;
+}
+/**
+ * Get ready to turn some of a sketch, and find out whether it can. That takes the place of the last one, and doesn't end a drag. The reply is turn_held or failed.
+ */
+export interface HoldTurn {
+  kind: "hold_turn";
+  id: number;
+  sketch: SketchContent;
+  variables: Variables;
+  outside?: Outside;
+  /**
+   * The points and shapes that move as one piece.
+   */
+  items: string[];
+}
+/**
+ * Turn what is held to this angle. Send the next one after the reply. The reply is turned or failed.
+ */
+export interface Turn {
+  kind: "turn";
+  id: number;
+  /**
+   * In degrees, counter-clockwise from how it was when it was held.
+   */
+  angle: number;
 }
 /**
  * Ask for every freedom that is left in a sketch. The reply is rattled or failed.
@@ -848,6 +917,91 @@ export interface Pulled {
   at: Spot;
   /**
    * Everything that this drag moves. The rest is where it was.
+   */
+  place: SketchPlace;
+}
+export interface Shifted {
+  kind: "shifted";
+  reply_to: number;
+  /**
+   * What is somewhere else now. Left out if it can't get there.
+   */
+  place?: SketchPlace;
+  /**
+   * How far it turned, in degrees.
+   */
+  angle?: number;
+  /**
+   * If it can't: the constraints and dimensions that together hold it.
+   */
+  held_by: string[];
+  /**
+   * Why it can't get there, in plain words.
+   */
+  problem?: string;
+}
+export interface TurnHeld {
+  kind: "turn_held";
+  reply_to: number;
+  can_turn: boolean;
+  /**
+   * What it turns about: its middle, unless it is tied down somewhere else.
+   */
+  about: Spot;
+  /**
+   * If it can't: the constraints and dimensions that together hold it.
+   */
+  held_by: string[];
+  fix?: TurnFix;
+}
+/**
+ * What to change so that it can turn, and keeps its shape. Left out if nothing helps.
+ */
+export interface TurnFix {
+  /**
+   * Constraints and dimensions that have to go.
+   */
+  remove: string[];
+  add: NewTie[];
+  /**
+   * Dimensions that stay, but are measured another way.
+   */
+  change: OtherWay[];
+}
+/**
+ * A constraint to add. The page gives it an id.
+ */
+export interface NewTie {
+  kind: "coincident" | "parallel" | "perpendicular";
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  items: [string, string];
+}
+/**
+ * How a dimension is measured from now on.
+ */
+export interface OtherWay {
+  id: string;
+  kind: "distance";
+  /**
+   * What it is measured between.
+   *
+   * @minItems 1
+   * @maxItems 2
+   */
+  items: [string] | [string, string];
+}
+export interface Turned {
+  kind: "turned";
+  reply_to: number;
+  /**
+   * How far it got. That is less if something is in the way.
+   */
+  angle: number;
+  /**
+   * What is somewhere else than when it was held.
    */
   place: SketchPlace;
 }

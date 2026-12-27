@@ -3,6 +3,11 @@ import { isSame } from "@/isSame";
 import { useServer } from "@/server/store";
 import { solvedIn } from "@/sketch/built";
 import { lengthOf, minus } from "@/sketch/handles";
+import { middleAt } from "@/sketch/moving/closed";
+import { Middles } from "@/sketch/moving/Middles";
+import { MoveControls } from "@/sketch/moving/MoveControls";
+import { copyable, movable } from "@/sketch/moving/pieces";
+import { aimAtMiddle } from "@/sketch/moving/state";
 import { stopRattle } from "@/sketch/rattle";
 import { rulesInWords, rulesOf } from "@/sketch/rules";
 import { isSameSketch } from "@/sketch/sameSketch";
@@ -28,7 +33,7 @@ import {
 import { HandleLines } from "./editing/HandleLines";
 import { deleteItems, ItemMenu, TypeList } from "./editing/Menus";
 import { type Drag, type Hold, type Refusal, startDrag, withAllPlaces } from "./editing/move";
-import { pointsOf } from "./editing/reshape";
+import { hasType, pointsOf } from "./editing/reshape";
 
 /** Moving less than this while the button is down, in pixels, is still a click. */
 const SLIP = 4;
@@ -44,6 +49,8 @@ interface Press {
   along: string[];
   /** What to select if this turns out to be a click. */
   onClick?: string[];
+  /** Whether a copy goes along, and what is there stays. */
+  isCopy?: boolean;
   /** What was said about why it doesn't move, to say it only once. */
   refused?: string;
 }
@@ -86,7 +93,7 @@ function onPress(spot: Spot) {
     return true;
   }
   const hit = itemUnder(sketch, spot);
-  if (!hit) return false;
+  if (!hit) return pressMiddle(sketch, spot, selected);
   const { id } = hit;
   const isSelected = selected.includes(id);
   if (spot.event.shiftKey) {
@@ -97,8 +104,45 @@ function onPress(spot: Spot) {
   const now = isSelected ? selected : [id];
   if (!isSelected) selectItems(now);
   const from = solvedIn(sketch).points.get(id) ?? spot.at;
+  if (spot.event.altKey) return pressCopy(sketch, { exact, onClick: [id] }, now, from);
   const along = touching(sketch, new Set(now.flatMap((each) => allOf(sketch, each))));
   press = start({ sketch, exact, along, onClick: [id] }, holdOn(sketch, id, now), from);
+  return true;
+}
+
+/** The filled middle of a shape is all of it. What else is selected with it comes along. */
+function pressMiddle(sketch: Sketch, { exact, at, event }: Spot, selected: string[]) {
+  const items = middleAt(sketch, exact);
+  if (!items) return false;
+  const isSelected = items.every((id) => selected.includes(id));
+  if (event.shiftKey) {
+    const others = selected.filter((id) => !items.includes(id));
+    selectItems(isSelected ? others : [...others, ...items]);
+    press = { sketch, exact, along: [] };
+    return true;
+  }
+  const now = isSelected ? movable(sketch, selected) : items;
+  if (!isSelected) selectItems(items);
+  if (event.altKey) return pressCopy(sketch, { exact, onClick: items }, now, at);
+  const along = touching(sketch, new Set(now.flatMap((each) => allOf(sketch, each))));
+  press = start({ sketch, exact, along, onClick: items }, { kind: "middle", items: now }, at);
+  return true;
+}
+
+/** With Alt, a copy is dragged away. */
+function pressCopy(
+  sketch: Sketch,
+  now: Pick<Press, "exact" | "onClick">,
+  selected: string[],
+  from: Position,
+) {
+  const items = copyable(sketch, selected);
+  if (items.length)
+    press = start({ ...now, sketch, along: [], isCopy: true }, { kind: "copy", items }, from);
+  else {
+    say("Only whole lines and shapes can be copied. Alt-drag one of those.");
+    press = { ...now, sketch, along: [] };
+  }
   return true;
 }
 
@@ -165,12 +209,14 @@ function letGo() {
 /** Saves what was let go of as it is shown now, as one step to undo. */
 function land() {
   if (!landing) return;
-  const { sketch } = landing;
+  const { sketch, isCopy } = landing;
   const { moving, moves } = useEditing.getState();
   letGo();
   const now = openSketch();
   if (moving && moving !== sketch && now && isSameSketch(now, sketch))
     changeSketch(sketch.id, () => withAllPlaces(moving, moves));
+  // The copy is what someone goes on with.
+  if (isCopy && moving) selectItems(copyable(moving, moves));
 }
 
 function onRelease(spot?: Spot) {
@@ -227,7 +273,14 @@ function Preview() {
   const moving = useEditing((state) => state.moving);
   const selected = useEditing((state) => state.selected);
   const sketch = moving ?? saved;
-  return sketch && <HandleLines handles={handlesShown(sketch, selected)} />;
+  return (
+    sketch && (
+      <>
+        <Middles sketch={sketch} isMoving={moving !== undefined} />
+        <HandleLines handles={handlesShown(sketch, selected)} />
+      </>
+    )
+  );
 }
 
 function Controls() {
@@ -235,9 +288,13 @@ function Controls() {
   const { selected, moving, menu } = useEditing();
   const [only] = selected;
   const isPoint = selected.length === 1 && sketch?.points.some(({ id }) => id === only);
+  const items = sketch && !(isPoint && only && hasType(sketch, only)) && movable(sketch, selected);
   return (
     <>
       {sketch && only && isPoint && !moving && !menu && <TypeList sketch={sketch} id={only} />}
+      {sketch && items && items.length > 0 && !menu && (
+        <MoveControls sketch={sketch} items={items} />
+      )}
       <ItemMenu />
     </>
   );
@@ -259,7 +316,9 @@ export const tools: DrawingTool[] = [
       const handle = handleUnder(sketch, useEditing.getState().selected, spot);
       const hit = handle ? undefined : itemUnder(sketch, spot);
       hoverItem(hit?.id);
-      cursor(handle || hit ? "grab" : "");
+      const middle = handle || hit ? undefined : middleAt(sketch, spot.exact);
+      aimAtMiddle(middle);
+      cursor(handle || hit || middle ? "grab" : "");
     },
     click: () => selectItems([]),
     doubleClick(spot) {
@@ -292,6 +351,7 @@ export const tools: DrawingTool[] = [
       stopRattle();
       land();
       letGo();
+      aimAtMiddle(undefined);
       clearEditing();
     },
     ignored: () => (press?.isDragging ? press.along : []),

@@ -228,6 +228,41 @@ sketch.remove_constraint(level)
 - Things move as little as possible to fit, and what you tie keeps its size if it can.
 - `sketch.constraints` has them all by id. After `remove_constraint(id)`, everything stays where it is.
 
+## Moving, turning and copying
+
+These do what the app does when you drag the middle of a shape, turn its round handle or drag it with Alt:
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Feet")
+sketch = model.add_part("Feet").add_sketch("Outline")
+foot = sketch.path([(0, 0), (40, 0), (40, 20), (0, 20)], closed=True)
+bottom, right, top, left = foot.shapes
+sketch.horizontal(bottom)
+sketch.perpendicular(bottom, right)
+sketch.parallel(bottom, top)
+sketch.perpendicular(bottom, left)
+
+sketch.move(foot, by=(10, 5))
+try:
+    sketch.turn(foot, 30)
+except ecad.SketchError as error:
+    print(error)
+    # This can't turn that far. It is held by c1 (horizontal). Nothing was changed.
+print(sketch.let_turn(foot))  # ['c1']
+sketch.turn(foot, 30)
+other = sketch.copy(foot, by=(60, 0))
+print(other.shapes)  # ['l5', 'l6', 'l7', 'l8']
+print(len(sketch.constraints))  # 6
+```
+
+- They take what a drawing method gave back, an id, or a list of either.
+- `move(things, by=(x, y))` and `turn(things, angle)` do exactly that much, or raise `SketchError` with what holds them, and then nothing has changed. What hangs together with them follows as little as possible. Sizes can be formulas.
+- `turn` goes counter-clockwise, in degrees, about the middle of the things. If they are tied down in one place, it goes about that place. `about=(x, y)` is another one.
+- `let_turn(things)` changes what keeps them from turning. Level and upright lines become parallel or square to one of their own lines, so the shape stays the same. A tie to something else is only taken out if they can't turn with it. It gives back the ids that are gone.
+- `copy(things, by=(x, y))` gives back the same as it was given, with the new ids. Constraints and dimensions inside the things come along, with new ids. Ties to anything else don't, not even to the origin, so the copy is loose. Names of lines stay with the original.
+
 ## What is loose in a sketch
 
 A sketch with nothing loose keeps its shape when a size changes. These say what is left, and move it:

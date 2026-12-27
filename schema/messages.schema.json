@@ -17,6 +17,9 @@
         { "$ref": "#/$defs/Look" },
         { "$ref": "#/$defs/Grab" },
         { "$ref": "#/$defs/Pull" },
+        { "$ref": "#/$defs/Shift" },
+        { "$ref": "#/$defs/HoldTurn" },
+        { "$ref": "#/$defs/Turn" },
         { "$ref": "#/$defs/Rattle" },
         { "$ref": "#/$defs/Sway" }
       ]
@@ -43,6 +46,9 @@
         { "$ref": "#/$defs/Looked" },
         { "$ref": "#/$defs/Grabbed" },
         { "$ref": "#/$defs/Pulled" },
+        { "$ref": "#/$defs/Shifted" },
+        { "$ref": "#/$defs/TurnHeld" },
+        { "$ref": "#/$defs/Turned" },
         { "$ref": "#/$defs/Rattled" },
         { "$ref": "#/$defs/Swayed" }
       ]
@@ -946,7 +952,7 @@
       "type": "object",
       "description": "Take hold of something in a sketch, to drag it. The page's last drag ends. The reply is grabbed or failed.",
       "additionalProperties": false,
-      "required": ["kind", "id", "sketch", "variables", "item"],
+      "required": ["kind", "id", "sketch", "variables"],
       "properties": {
         "kind": {
           "const": "grab"
@@ -965,7 +971,7 @@
         },
         "item": {
           "type": "string",
-          "description": "A point, line, circle or arc."
+          "description": "A point, line, circle or arc. Left out, it holds the middle of the others."
         },
         "at": {
           "$ref": "#/$defs/Spot",
@@ -1042,6 +1048,170 @@
         "place": {
           "$ref": "#/$defs/SketchPlace",
           "description": "Everything that this drag moves. The rest is where it was."
+        }
+      }
+    },
+    "Shift": {
+      "type": "object",
+      "description": "Move some of a sketch by exactly this much, turn it, or both. What it is moved from is the sketch that comes along, so nothing is remembered. The reply is shifted or failed.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "sketch", "variables", "items"],
+      "properties": {
+        "kind": { "const": "shift" },
+        "id": { "type": "integer" },
+        "sketch": { "$ref": "#/$defs/SketchContent" },
+        "variables": { "$ref": "#/$defs/Variables" },
+        "outside": { "$ref": "#/$defs/Outside" },
+        "items": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "The points and shapes that move as one piece."
+        },
+        "by": {
+          "type": "array",
+          "items": { "type": ["number", "string"], "description": "A number, or a formula." },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Along x and y. Left out, its middle stays if it can."
+        },
+        "turn": {
+          "type": ["number", "string"],
+          "description": "In degrees, counter-clockwise. A number, or a formula."
+        }
+      }
+    },
+    "Shifted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to", "held_by"],
+      "properties": {
+        "kind": { "const": "shifted" },
+        "reply_to": { "type": "integer" },
+        "place": {
+          "$ref": "#/$defs/SketchPlace",
+          "description": "What is somewhere else now. Left out if it can't get there."
+        },
+        "angle": { "type": "number", "description": "How far it turned, in degrees." },
+        "held_by": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "If it can't: the constraints and dimensions that together hold it."
+        },
+        "problem": { "type": "string", "description": "Why it can't get there, in plain words." }
+      }
+    },
+    "HoldTurn": {
+      "type": "object",
+      "description": "Get ready to turn some of a sketch, and find out whether it can. That takes the place of the last one, and doesn't end a drag. The reply is turn_held or failed.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "sketch", "variables", "items"],
+      "properties": {
+        "kind": { "const": "hold_turn" },
+        "id": { "type": "integer" },
+        "sketch": { "$ref": "#/$defs/SketchContent" },
+        "variables": { "$ref": "#/$defs/Variables" },
+        "outside": { "$ref": "#/$defs/Outside" },
+        "items": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "The points and shapes that move as one piece."
+        }
+      }
+    },
+    "TurnHeld": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to", "can_turn", "about", "held_by"],
+      "properties": {
+        "kind": { "const": "turn_held" },
+        "reply_to": { "type": "integer" },
+        "can_turn": { "type": "boolean" },
+        "about": {
+          "$ref": "#/$defs/Spot",
+          "description": "What it turns about: its middle, unless it is tied down somewhere else."
+        },
+        "held_by": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "If it can't: the constraints and dimensions that together hold it."
+        },
+        "fix": { "$ref": "#/$defs/TurnFix" }
+      }
+    },
+    "TurnFix": {
+      "type": "object",
+      "description": "What to change so that it can turn, and keeps its shape. Left out if nothing helps.",
+      "additionalProperties": false,
+      "required": ["remove", "add", "change"],
+      "properties": {
+        "remove": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Constraints and dimensions that have to go."
+        },
+        "add": { "type": "array", "items": { "$ref": "#/$defs/NewTie" } },
+        "change": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/OtherWay" },
+          "description": "Dimensions that stay, but are measured another way."
+        }
+      }
+    },
+    "NewTie": {
+      "type": "object",
+      "description": "A constraint to add. The page gives it an id.",
+      "additionalProperties": false,
+      "required": ["kind", "items"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["coincident", "parallel", "perpendicular"] },
+        "items": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 }
+      }
+    },
+    "OtherWay": {
+      "type": "object",
+      "description": "How a dimension is measured from now on.",
+      "additionalProperties": false,
+      "required": ["id", "kind", "items"],
+      "properties": {
+        "id": { "type": "string" },
+        "kind": { "const": "distance" },
+        "items": {
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1,
+          "maxItems": 2,
+          "description": "What it is measured between."
+        }
+      }
+    },
+    "Turn": {
+      "type": "object",
+      "description": "Turn what is held to this angle. Send the next one after the reply. The reply is turned or failed.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "angle"],
+      "properties": {
+        "kind": { "const": "turn" },
+        "id": { "type": "integer" },
+        "angle": {
+          "type": "number",
+          "description": "In degrees, counter-clockwise from how it was when it was held."
+        }
+      }
+    },
+    "Turned": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to", "angle", "place"],
+      "properties": {
+        "kind": { "const": "turned" },
+        "reply_to": { "type": "integer" },
+        "angle": {
+          "type": "number",
+          "description": "How far it got. That is less if something is in the way."
+        },
+        "place": {
+          "$ref": "#/$defs/SketchPlace",
+          "description": "What is somewhere else than when it was held."
         }
       }
     },
