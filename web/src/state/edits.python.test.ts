@@ -71,6 +71,10 @@ const changes: Record<string, [EcadFile, python?: string]> = {
       [twice(name), twiceInPython(name)],
     ]),
   ),
+  "a sketch on another face": [
+    edits.putOn(plates, "arm-outline", "base/bottom"),
+    'model.sketches["arm-outline"].put_on("base/bottom")',
+  ],
   "a sketch on a plane": [
     edits.addSketch(plates, "two-plates", { name: "Sketch 1", on: "XZ" }),
     'model.add_sketch("Sketch 1", on="XZ")',

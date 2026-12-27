@@ -134,14 +134,153 @@ def test_a_name_that_no_longer_fits_one_face_is_refused():
     part.add_sketch("Typo", on="plate/topp")
     part.add_sketch("Sketch", on="outline/top")
     assert problems(model) == [
-        'documents/test/steps/lost: "plate/top" is now 2 faces: '
+        'documents/test/steps/lost/on: "plate/top" is now 2 faces: '
         "plate/top[near plate/l2], plate/top[near plate/l4]. Pick one.",
-        'documents/test/steps/typo: There is no face "plate/topp" at this point. '
+        'documents/test/steps/typo/on: There is no face "plate/topp" at this point. '
         "There is plate/bottom, plate/l1, plate/l2, plate/l3, plate/l4, plate/top.",
-        'documents/test/steps/sketch: There is no face "outline/top" at this point. '
+        'documents/test/steps/sketch/on: There is no face "outline/top" at this point. '
         "There is groove/bottom, groove/l2, groove/l4, plate/bottom, plate/l1, "
         "plate/l2, plate/l3, plate/l4, plate/top.",
     ]
+
+
+def choices(model: ecad.Model) -> dict[str, list[str]]:
+    """What there is to pick from, for each name that is lost."""
+    return {
+        p.where.removeprefix("documents/test/steps/"): [it.name for it in p.choices]
+        for p in model.problems
+    }
+
+
+def test_a_lost_face_comes_with_what_there_is_to_pick_from():
+    model, part = plate()
+    peg = part.add_sketch("Peg outline", on="plate/top")
+    peg.circle(4, at=(5, 5))
+    part.extrude(peg, 5, name="Peg")
+    groove = part.add_sketch("Groove outline", on="plate/top")
+    groove.rectangle(10, 40, at=(25, 0))
+    part.cut(groove, 3, name="Groove")
+    lost = part.add_sketch("Lost", on="plate/top")
+    lost.circle(4, at=(50, 5))
+    part.extrude(lost, 5, name="Post")
+    [found, follows] = model.problems
+    assert found.where == "documents/test/steps/lost/on"
+    assert follows.message == 'Sketch "lost" has a problem. Fix that first.'
+    names = [choice.name for choice in found.choices]
+    # The pieces of the face it was on come first.
+    assert set(names[:2]) == {"plate/top[near plate/l2]", "plate/top[near plate/l4]"}
+    assert "groove/bottom" in names
+    assert "peg/o1" not in names  # It is round, so it can't hold a sketch.
+    assert {(choice.kind, choice.part) for choice in found.choices} == {
+        ("face", "plate")
+    }
+    for name in names:  # Each of them does what it says.
+        lost.put_on(name)
+        assert not any(p.where.endswith("/lost/on") for p in model.problems)
+    lost.put_on("plate/top[near plate/l2]")
+    assert model.problems == []
+    with pytest.raises(ValueError):
+        lost.put_on("nowhere")
+    assert lost.on == "plate/top[near plate/l2]"
+
+
+def disc(diameter: float, height: float, at: tuple[float, float]) -> Part:
+    part = ecad.new("Test").add_part("Disc")
+    sketch = part.add_sketch("Outline")
+    sketch.circle(diameter, at=at)
+    part.extrude(sketch, height)
+    return part
+
+
+def test_pieces_that_nothing_tells_apart_are_not_offered():
+    part = disc(40, 8, (0, 0))
+    groove = part.add_sketch("Groove outline", on="XZ")
+    groove.circle(6, at=(0, 8))
+    part.cut(groove, name="Groove")
+    part.add_sketch("Lost", on="disc/top")
+    [problem] = part._model.problems
+    assert problem.message == (
+        '"disc/top" is now 2 faces, and nothing tells them apart. Use another face.'
+    )
+    assert [choice.name for choice in problem.choices] == ["disc/bottom"]
+
+
+def test_joining_flush_faces_never_breaks_a_solid():
+    # The hole touches the plane of the disc's seam, and the volume came out negative.
+    part = disc(12, 5, (0, 0))
+    slot = part.add_sketch("Slot outline", on="YZ")
+    slot.circle(4, at=(2, 4.5))
+    part.cut(slot, name="Slot")
+    assert part.volume == pytest.approx(473.83, abs=0.01)
+    assert part.solid.is_valid
+    assert part.face("disc/bottom").area == pytest.approx(36 * pi)
+
+
+def test_a_solid_that_open_cascade_breaks_is_a_problem():
+    # This lost the volume of the rod instead of adding it, with no error.
+    part = disc(8, 4, (6, 5))
+    rod = part.add_sketch("Rod outline", on="YZ")
+    rod.circle(3, at=(5, 5.5))
+    part.extrude(rod, 8, name="Rod")
+    assert "makes a broken solid here" in problems(part._model)[0]
+
+
+def test_a_named_side_is_picked_by_its_id():
+    model, part = plate()
+    model.sketches["outline"].data.shapes[0].name = "felt seat"
+    lost = part.add_sketch("Lost", on="plate/gone")
+    assert "plate/l1" in choices(model)["lost/on"]
+    lost.put_on("plate/felt seat")
+    assert lost.on == "plate/l1"
+    assert model.problems == []
+
+
+def test_only_faces_from_before_the_step_can_be_picked():
+    model, part = plate()
+    part.add_sketch("Lost", on="plate/round")
+    more = part.add_sketch("More outline", on="plate/l2")
+    more.rectangle(10, 5)
+    part.extrude(more, 5, name="More")
+    [names] = choices(model).values()
+    assert len(names) == 6
+    assert all(name.startswith("plate/") for name in names)
+
+
+def test_a_face_of_a_step_that_is_gone_or_comes_later_can_be_picked_again():
+    model, part = plate()
+    part.add_sketch("Gone", on="wing/top")
+    part.add_sketch("Early", on="late/top")
+    late = part.add_sketch("Late outline", on="plate/top")
+    late.circle(5, at=(9, 9))
+    part.extrude(late, 5, name="Late")
+    found = choices(model)
+    assert set(found) == {"gone/on", "early/on"}
+    assert all(len(names) == 6 for names in found.values())
+
+
+def test_a_round_face_can_be_swapped_for_a_flat_one():
+    model = ecad.new("Test")
+    part = model.add_part("Disc")
+    sketch = part.add_sketch("Outline")
+    sketch.circle(40)
+    part.extrude(sketch, 8)
+    part.add_sketch("Label", on="disc/o1")
+    assert choices(model) == {"label/on": ["disc/bottom", "disc/top"]}
+
+
+def test_a_face_that_waits_for_another_step_is_not_picked_again():
+    model, part = plate()
+    boss = part.add_sketch("Boss outline", on="plate/top")
+    boss.circle(20, at=(30, 20))
+    push = part.extrude(boss, 5, name="Boss")
+    hole = part.add_sketch("Hole outline", on=push.top)
+    hole.circle(5, at=(30, 20))
+    push.data.extent = OpenExtent(kind="next")
+    assert problems(model) == [
+        'documents/test/steps/boss: Going to "next" can\'t be built yet.',
+        'documents/test/steps/hole-outline: Step "boss" has a problem. Fix that first.',
+    ]
+    assert choices(model)["hole-outline"] == []
 
 
 def test_an_outline_inside_another_is_a_hole_and_inside_that_solid_again():
@@ -486,7 +625,7 @@ def test_a_sketch_on_a_face_comes_with_its_outline():
     assert places["outline"].outline == []
     assert "in-the-hole" not in places
     assert problems(model) == [
-        'documents/test/steps/in-the-hole: "hole/o1" isn\'t flat, '
+        'documents/test/steps/in-the-hole/on: "hole/o1" isn\'t flat, '
         "so it can't hold a sketch."
     ]
 

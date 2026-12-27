@@ -1,12 +1,13 @@
 import { type RefObject, useEffect } from "react";
 
 import { shownParts } from "@/model/open";
+import { chooseShown, isPickingAgain } from "@/model/pickAgain";
 import { hover, select } from "@/model/selection";
 import { useServer } from "@/server/store";
 import { isSketching, useSketch } from "@/sketch/state";
 
 import { lensOf, pixelIn } from "./lens";
-import { pick } from "./pick";
+import { pick, pickFace } from "./pick";
 import { SLIP } from "./useMouse";
 import { useView } from "./view";
 
@@ -15,6 +16,7 @@ function pickAt(element: HTMLElement, mouse: { x: number; y: number }) {
   const view = useView.getState();
   const { x, y } = pixelIn(element, mouse);
   const solids = shownParts().map(({ solid }) => solid);
+  if (isPickingAgain()) return pickFace(solids, lensOf(element), x, y);
   const seeThrough = view.xray || view.shading === "wireframe";
   return pick(solids, lensOf(element), x, y, seeThrough);
 }
@@ -60,10 +62,13 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     const onClick = (event: MouseEvent) => {
       // The second click of a double click is for the whole part.
       if (wasDragged || event.detail > 1 || isSketching()) return;
-      select(pickAt(element, event), event.shiftKey);
+      const thing = pickAt(element, event);
+      if (isPickingAgain()) chooseShown(thing);
+      else select(thing, event.shiftKey);
     };
     const onDoubleClick = (event: MouseEvent) => {
-      const thing = wasDragged || isSketching() ? null : pickAt(element, event);
+      const isTaken = wasDragged || isSketching() || isPickingAgain();
+      const thing = isTaken ? null : pickAt(element, event);
       if (thing) select({ kind: "part", part: thing.part, name: "" });
     };
 

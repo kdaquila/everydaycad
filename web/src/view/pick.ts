@@ -217,5 +217,9 @@ export function pick(solids: Solid[], lens: Lens, x: number, y: number, seeThrou
     const front = same.toSorted((a, b) => a.place.dot(way) - b.place.dot(way)).find(isVisible);
     return (front ?? closest).thing;
   }
-  return castRay(solids, rayAt(lens, x, y))?.thing ?? null;
+  return pickFace(solids, lens, x, y);
 }
+
+/** The face at a pixel, however close its edges are. */
+export const pickFace = (solids: Solid[], lens: Lens, x: number, y: number) =>
+  castRay(solids, rayAt(lens, x, y))?.thing ?? null;
