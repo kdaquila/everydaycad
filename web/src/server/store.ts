@@ -10,6 +10,8 @@ import type {
   Clash,
   Conflict,
   Engine,
+  Export,
+  Exported,
   Failed,
   Measured,
   NewId,
@@ -26,7 +28,7 @@ import type {
   Thing,
   Versions,
 } from "./messages";
-import { readShapes, type Solids } from "./shapes";
+import { readHead, readShapes, type Solids } from "./shapes";
 
 /** Something the user should hear about. */
 export type Notice =
@@ -168,6 +170,8 @@ export interface ServerState {
    * plain words. Null if a newer one took over, or if there is no connection. Ask again for those.
    */
   showPreview: (file: EcadFile) => Promise<Solids | string | null>;
+  /** Make a file for other programs from the open one, as the page has it. */
+  exportParts: (what: Omit<Export, "id" | "kind" | "file">) => Promise<ExportedFile | Refusal>;
   /**
    * Ask the engine about a sketch, or about sizes, as they are on the page. Nothing about that is saved. If it can't
    * be answered, this gives the reason in plain words instead.
@@ -178,12 +182,31 @@ export interface ServerState {
   ) => Promise<SketchReply<Kind> | string>;
 }
 
+/** A file for other programs. */
+export interface ExportedFile {
+  data: Uint8Array<ArrayBuffer>;
+  /** How many there are, for STL. */
+  triangles?: number;
+}
+/** Why there is no such file. */
+export interface Refusal {
+  about: string;
+  problems: Problem[];
+}
+
 /** The reply to a preview, with its solids if there are any. */
 type Drawn = Previewed & { solids?: Solids };
-type Answer = Exclude<Extract<ServerMessage, { reply_to: number }>, Previewed> | Drawn;
+/** The reply to an export, with the file itself. */
+type Made = Exported & { data: ExportedFile["data"] };
+type Answer =
+  | Exclude<Extract<ServerMessage, { reply_to: number }>, Previewed | Exported>
+  | Drawn
+  | Made;
 type Question = Exclude<PageMessage, Open | Save>;
 /** Without the id, for each kind by itself. */
 type WithoutId<Message> = Message extends unknown ? Omit<Message, "id"> : never;
+
+const refuse = (about: string, problems: Problem[] = []): Refusal => ({ about, problems });
 
 const RECONNECT_AFTER = 1000; // milliseconds
 const SAVE_AGAIN_AFTER = 3000;
@@ -274,6 +297,17 @@ function serverState(url: () => string): StateCreator<ServerState> {
       if (solids.name !== name) return;
       if (isNews) set({ solids });
       set({ isBuilding: solids.revision !== revision });
+    }
+
+    function receiveBinary(data: ArrayBuffer) {
+      const top = readHead(data);
+      const { head } = top;
+      if (head.kind === "exported") {
+        answer(head.reply_to, { ...head, data: new Uint8Array(data, top.next) });
+        return;
+      }
+      const known = [...(previewed?.parts ?? []), ...(get().solids?.parts ?? [])];
+      receiveSolids(readShapes(data, known, top));
     }
 
     /** Whether the open file is being saved right now, rather than a new one. */
@@ -486,7 +520,8 @@ function serverState(url: () => string): StateCreator<ServerState> {
             receiveSaved(message, waiting);
           }
           return;
-        case "shapes": // Only ever sent as a binary message.
+        case "shapes": // These two are only ever sent as a binary message.
+        case "exported":
           return;
         default:
           answer(message.reply_to, message);
@@ -663,8 +698,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
           current.addEventListener("message", ({ data }) => {
             // The server and these types come from the same schema.
             if (data instanceof ArrayBuffer) {
-              const known = [...(previewed?.parts ?? []), ...(get().solids?.parts ?? [])];
-              receiveSolids(readShapes(data, known));
+              receiveBinary(data);
               return;
             }
             const message: ServerMessage = JSON.parse(data);
@@ -766,6 +800,16 @@ function serverState(url: () => string): StateCreator<ServerState> {
         if (reply?.kind === "failed") return reply.problems.map((it) => it.message).join(" ");
         if (reply?.kind !== "previewed") return null;
         return reply.solids ?? reply.problem ?? null;
+      },
+
+      async exportParts(what) {
+        const { file } = get();
+        if (!file) return refuse("Open a file first.");
+        const reply = await askAnything({ ...what, kind: "export", file });
+        if (reply?.kind === "exported") return reply;
+        if (reply?.kind === "not_exported") return reply;
+        if (reply?.kind === "failed") return refuse("Nothing was exported.", reply.problems);
+        return refuse("Nothing was exported, because there's no connection to the engine.");
       },
 
       async askSketch<Kind extends keyof typeof SKETCH_REPLIES>(

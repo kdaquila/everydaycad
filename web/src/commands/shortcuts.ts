@@ -1,5 +1,7 @@
 import { flushSync } from "react-dom";
 
+import { cancelExport, finishExport } from "@/export/mode";
+import { isExporting } from "@/export/state";
 import { escapeExtrude, finishExtrude } from "@/extrude/mode";
 import { isExtruding } from "@/extrude/state";
 import { escapePickAgain, finishPickAgain, isPickingAgain } from "@/model/pickAgain";
@@ -78,6 +80,8 @@ export function onKeyDown(event: KeyboardEvent) {
     // One thing at a time: a tool panel first, then the selection.
     if (isPickingAgain()) {
       escapePickAgain();
+    } else if (isExporting()) {
+      cancelExport();
     } else if (
       useWindow.getState().draft ||
       !(escapeExtrude() || escapeNote() || escapePlacing() || onEscape())
@@ -92,6 +96,7 @@ export function onKeyDown(event: KeyboardEvent) {
   // Inside a tool panel, Enter reaches its OK button by itself.
   if (key === "Enter" && !isBusy && !isOnButton) {
     if (isPickingAgain()) finishPickAgain();
+    else if (isExporting()) void finishExport();
     else if (useWindow.getState().draft) finishTool();
     else if (isExtruding()) finishExtrude();
     else if (isNoting()) finishNote();

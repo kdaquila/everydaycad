@@ -1,4 +1,6 @@
 import type { IconName } from "@/pieces/Icon";
+import { startExport, whyNotExport } from "@/export/mode";
+import { isExporting } from "@/export/state";
 import { editExtrude, startExtrude, whyNotEditExtrude, whyNotExtrude } from "@/extrude/mode";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import { isNoting } from "@/notes/state";
@@ -241,7 +243,16 @@ const list = [
     },
   },
   later({ id: "import", name: "Import…", menu: "File", icon: "part", startsGroup: true }),
-  later({ id: "export", name: "Export…", menu: "File", icon: "file" }),
+  {
+    id: "export",
+    name: "Export…",
+    menu: "File",
+    icon: "file",
+    help: "Makes a STEP, STL or glTF file of the parts, for other programs.",
+    isOn: isExporting,
+    whyNot: whyNotExport,
+    run: startExport,
+  },
 
   {
     id: "undo",

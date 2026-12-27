@@ -23,7 +23,7 @@ from threading import Thread
 from typing import TYPE_CHECKING, Any, Protocol
 
 from everydaycad import message_types as mt
-from everydaycad.format import Problem, parse
+from everydaycad.format import FormatError, Problem, parse
 from everydaycad.message_types import Measure, Measured, Pictures, Previewed, Shapes
 
 if TYPE_CHECKING:
@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 KEPT = 4  # builds whose solids stay ready for measuring
 PICTURE_SIZE = (640, 480)
 PATIENCE = 5  # seconds that other work waits for a job that doesn't end
+EXPORT_PATIENCE = 60  # the same for an export, as a person asked for that and waits
 
 log = logging.getLogger(__name__)
 
@@ -72,6 +73,15 @@ class Preview:
 
 
 @dataclass(frozen=True)
+class Export:
+    """A file for other programs."""
+
+    asker: int
+    ask: mt.Export
+    data: bytes
+
+
+@dataclass(frozen=True)
 class Look:
     """What to draw of one version."""
 
@@ -102,7 +112,7 @@ class Dropped:
 @dataclass(frozen=True)
 class Answer:
     asker: int
-    reply: Measured | Pictures | Previewed | bytes
+    reply: Measured | Pictures | Previewed | mt.NotExported | bytes
 
 
 @dataclass(frozen=True)
@@ -112,11 +122,11 @@ class Loaded:
     error: str | None = None
 
 
-type Job = Build | Question | Preview | Draw
+type Job = Build | Question | Preview | Export | Draw
 type News = Built | Answer | Loaded
 type Reply = Built | Answer | Dropped
 
-ORDER = (Question, Build, Preview, Draw)
+ORDER = (Question, Build, Export, Preview, Draw)
 
 
 class Pipe(Protocol):
@@ -212,7 +222,8 @@ class Worker:
             left = None  # A long job is left alone while nothing else waits.
             if others or (self._waiting and isinstance(job, Preview)):
                 first = min(given for given, _ in others or self._waiting)
-                left = max(first, started) + PATIENCE - time.monotonic()
+                patience = EXPORT_PATIENCE if isinstance(job, Export) else PATIENCE
+                left = max(first, started) + patience - time.monotonic()
                 if left <= 0:
                     self._give_up(job)
                     return False
@@ -225,8 +236,9 @@ class Worker:
         reply: Reply | None = receiving.result()
         if isinstance(reply, Built | Answer):
             self._hear(reply)
-        elif isinstance(job, Preview) and reply is None:
-            self._hear(_no_answer(job, "Building this crashes the CAD engine."))
+        elif isinstance(job, Preview | Export) and reply is None:
+            what = "Building" if isinstance(job, Preview) else "Exporting"
+            self._hear(_no_answer(job, f"{what} this crashes the CAD engine."))
         elif isinstance(job, Preview) and self._is_wanted(job):
             self._waiting.append((time.monotonic(), job))  # It stepped aside.
         elif not isinstance(job, Build):
@@ -238,7 +250,8 @@ class Worker:
     def _give_up(self, job: Job) -> None:
         log.error("The CAD engine takes too long, and other work waits.")
         if not isinstance(job, Build):
-            self._hear(_no_answer(job, "Building this takes too long."))
+            what = "Exporting" if isinstance(job, Export) else "Building"
+            self._hear(_no_answer(job, f"{what} this takes too long."))
         elif job == self._stopped:
             self._hear(_failed(job, "took too long. Undo the last change."))
         elif self._is_wanted(job):  # It gets one more try, after the others.
@@ -255,7 +268,11 @@ class Worker:
         return None
 
 
-def _no_answer(job: Question | Preview | Draw, problem: str | None = None) -> Answer:
+def _no_answer(
+    job: Question | Preview | Export | Draw, problem: str | None = None
+) -> Answer:
+    if isinstance(job, Export):
+        return Answer(job.asker, not_exported(job.ask.id, problem or ""))
     if isinstance(job, Draw):
         return Answer(job.asker, without_pictures(job))
     if isinstance(job, Preview):
@@ -270,6 +287,17 @@ def without_pictures(job: Draw) -> Pictures:
         for look in job.looks
     ]
     return Pictures(kind="pictures", reply_to=job.id, sides=sides)
+
+
+def not_exported(
+    reply_to: int, about: str, problems: Iterable[Problem] = ()
+) -> mt.NotExported:
+    return mt.NotExported(
+        kind="not_exported",
+        reply_to=reply_to,
+        about=about,
+        problems=to_messages(problems),
+    )
 
 
 def _failed(build: Build, what: str) -> Built:
@@ -319,10 +347,13 @@ def pack(
         notes=list(notes) or None,
         problems=to_messages(problems),
     )
-    text = shapes.model_dump_json(exclude_none=True).encode()
+    return _binary(shapes, *(drawing.numbers for drawing in drawings))
+
+
+def _binary(message: Shapes | mt.Exported, *data: bytes) -> bytes:
+    text = message.model_dump_json(exclude_none=True).encode()
     text += b" " * (-len(text) % 4)
-    numbers = (drawing.numbers for drawing in drawings)
-    return b"".join([len(text).to_bytes(4, "little"), text, *numbers])
+    return b"".join([len(text).to_bytes(4, "little"), text, *data])
 
 
 # In the other process
@@ -369,6 +400,8 @@ class _Desk:
             if isinstance(job, Preview):
                 built = self._build(job.build, job.id)
                 return Answer(job.asker, built.message)
+            if isinstance(job, Export):
+                return self._export(job)
             if job.build not in self._ready:
                 self._build(job.build)
             return self._measure(job)
@@ -479,6 +512,31 @@ class _Desk:
         except Exception:
             log.exception("Something went wrong while measuring.")
         return Answer(question.asker, measured)
+
+    def _export(self, job: Export) -> Answer:
+        from everydaycad.api import BuildError, Model
+        from everydaycad.exporting import export
+        from everydaycad.memory import Memory
+
+        ask = job.ask
+        self._memory = self._memory or Memory()
+        try:
+            model = Model(parse(job.data)[0], memory=self._memory)
+            known = model.parts
+            parts = [known[id] for id in ask.parts]
+            made = export(model, ask.format, parts, fineness=ask.fineness)
+        except BuildError as error:
+            about = error.about or "Nothing was exported."
+            return Answer(job.asker, not_exported(ask.id, about, error.problems))
+        except FormatError as error:
+            about = "Nothing was exported, because something in the file isn't right."
+            return Answer(job.asker, not_exported(ask.id, about, error.problems))
+        except Exception as error:
+            log.exception("Something went wrong while exporting.")
+            about = f"Nothing was exported, because something went wrong: {error}"
+            return Answer(job.asker, not_exported(ask.id, about))
+        reply = mt.Exported(kind="exported", reply_to=ask.id, triangles=made.triangles)
+        return Answer(job.asker, _binary(reply, made.data))
 
     def _draw(self, job: Draw) -> Answer:
         from everydaycad.looks import look_of

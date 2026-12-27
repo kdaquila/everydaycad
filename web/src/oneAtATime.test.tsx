@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 import { App } from "@/App";
 import { useAreas } from "@/area/state";
 import { commandOf, runCommand } from "@/commands/commands";
+import { useExport } from "@/export/state";
 import { editExtrude } from "@/extrude/mode";
 import { useExtrude } from "@/extrude/state";
 import type { EcadFile, Note, Sketch } from "@/format";
@@ -105,6 +106,7 @@ const starts = {
   "an extrude": run("extrude"),
   "a note": run("note"),
   "a variable": run("newVariable"),
+  "an export": run("export"),
   "changing a sketch": () => editSketch("drawn"),
   "changing an extrude": () => editExtrude("plate"),
   "changing a plane": () => editPlaced("far"),
@@ -126,6 +128,7 @@ const open = {
 const now = () => ({
   plane: usePlane.getState().draft,
   extrude: useExtrude.getState().draft,
+  export: useExport.getState().draft,
   areas: useAreas.getState().picking,
   note: useNotes.getState().draft,
   sketch: useSketch.getState().open?.id,

@@ -131,6 +131,8 @@ Notes that are pinned to a spot are in `web/src/notes/`. `mode.ts` writes, moves
 3. A problem is shown under its own field, once something has been typed there. Until the panel is complete, OK is grey, and hovering over it or pressing Enter says what is missing.
 4. The title is the name of the tool or step.
 
+**The Export panel** is in `web/src/export/`. It makes the same files as `model.export` in Python, by sending the open file to the engine, which answers with the new file or with everything that is in the way. Nothing goes in the user's folder: the browser keeps it with its downloads, under a new name if there is one like it already. It only has what is in the open file, so it waits until other tools are done. Nothing is lost when it closes, so any other tool can take over. The next export starts with the same format. To add a format, put it in `KINDS` in `exporting.py`, in the schema, and in `FORMATS` in `ExportTool.tsx`.
+
 ## Words
 
 - Plain and short. Sentence case. Name what you see, not how it works.

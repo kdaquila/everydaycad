@@ -1,5 +1,6 @@
 import { useAreas } from "@/area/state";
 import type { Command } from "@/commands/commands";
+import { useExport } from "@/export/state";
 import { useExtrude } from "@/extrude/state";
 import { useSelection } from "@/model/selection";
 import { useNotes } from "@/notes/state";
@@ -25,6 +26,7 @@ function useAnswer<Answer>(ask?: () => Answer) {
   usePlane(answer);
   useAreas(answer);
   useExtrude(answer);
+  useExport(answer);
   useNotes(answer);
   return useView(answer);
 }

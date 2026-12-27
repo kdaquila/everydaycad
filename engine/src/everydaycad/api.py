@@ -51,6 +51,7 @@ if TYPE_CHECKING:
     from everydaycad.rebuild import Rebuild
     from everydaycad.relations import Place
     from everydaycad.sizes import Kind
+    from everydaycad.stl import Fineness
 
 MOST_PULLS = 200  # for one drag, which takes a second or two at worst
 CORNERS = ((0, 0), (1, 0), (1, 1), (0, 1))
@@ -59,8 +60,9 @@ CORNERS = ((0, 0), (1, 0), (1, 1), (0, 1))
 class BuildError(ValueError):
     """The model can't be built as it stands. `problems` says what to fix, and where."""
 
-    def __init__(self, problems: list[Problem]) -> None:
-        super().__init__("\n".join(map(str, problems)))
+    def __init__(self, problems: list[Problem], about: str = "") -> None:
+        super().__init__("\n".join([*filter(None, [about]), *map(str, problems)]))
+        self.about = about
         self.problems = problems
 
 
@@ -195,7 +197,12 @@ class UcsWords(TypedDict, total=False):
 class Model:
     """A file's data. `file` holds all of it, and can be edited directly too."""
 
-    def __init__(self, file: ft.EcadFile, seen: Seen | None = None) -> None:
+    def __init__(
+        self,
+        file: ft.EcadFile,
+        seen: Seen | None = None,
+        memory: "Memory | None" = None,
+    ) -> None:
         self.file = file
         self.path = seen.path if seen else None
         """The file this was opened from, or last saved as."""
@@ -209,7 +216,7 @@ class Model:
         if seen:
             self._remember(seen)
         self._built: tuple[str, Rebuild] | None = None
-        self._memory: Memory | None = None
+        self._memory = memory
         self._measured: dict[str, Measured] = {}
 
     # What is in it. Each of these finds things by id, or by name.
@@ -680,22 +687,38 @@ class Model:
             raise ValueError("The list of parts is empty.")
         return list({part.id: part for part in asked}.values())
 
-    def export(self, path: str | Path) -> Path:
-        """Save every part and joint as a `.glb` for Blender and Godot, replacing any
-        older one of that name. See `docs/blender-and-godot.md`."""
-        from everydaycad.gltf import to_glb
+    def export(
+        self,
+        path: str | Path,
+        parts: Iterable["Part"] | None = None,
+        *,
+        fineness: "Fineness | float | None" = None,
+    ) -> Path:
+        """Save every part for other programs, replacing any older file of that name.
+
+        How the name ends says what it is. `.step` has exact solids, with names, colors
+        and materials. `.stl` has only triangles, in mm. `.glb` is for Blender and Godot
+        and has the joints too: see `docs/blender-and-godot.md`.
+
+        `parts` exports only those. `fineness` is for STL: "coarse", "normal", "fine",
+        or how many mm the triangles may stray. If a part has a problem, this raises
+        `BuildError` and writes nothing.
+        """
+        from everydaycad.exporting import KINDS, export
 
         path = Path(path)
-        if path.suffix.lower() != ".glb":
-            raise ValueError("The name of an export has to end in .glb.")
-        made = [part.solid for part in self.parts.values() if part._has_steps()]
-        if not made:
-            raise ValueError("There is nothing to export yet.")
-        built = self.rebuild()
-        joints = [p for p in built.problems if "/joints/" in p.where]
-        if joints:
-            raise BuildError(joints)
-        format.write_bytes(to_glb(self.file, built.parts), path)
+        kind = KINDS.get(path.suffix.lower())
+        if kind is None:
+            raise ValueError("The name of an export has to end in .step, .stl or .glb.")
+        exported = export(
+            self,
+            kind,
+            self._these(parts),
+            fineness=fineness,
+            name=path.stem,
+            is_all=parts is None,
+        )
+        format.write_bytes(exported.data, path)
         return path
 
     # Saving it

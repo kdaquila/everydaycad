@@ -1,0 +1,168 @@
+"""Turns parts of a model into a file for other programs: STEP, STL or glTF.
+
+Nothing is left out quietly. If any of the parts has a problem, there is no file, and
+the error names every one of them.
+"""
+
+import math
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Literal
+
+from everydaycad.api import BuildError, Model, Part
+from everydaycad.format import Problem
+from everydaycad.format_types import EcadFile
+from everydaycad.looks import look_of
+
+if TYPE_CHECKING:
+    from everydaycad.stl import Fineness
+
+type Kind = Literal["step", "stl", "glb"]
+KINDS: Mapping[str, Kind] = {
+    ".step": "step",
+    ".stp": "step",
+    ".stl": "stl",
+    ".glb": "glb",
+}
+
+
+@dataclass(frozen=True)
+class Exported:
+    data: bytes
+    parts: int
+    triangles: int | None = None
+    """Only for STL."""
+
+
+def export(
+    model: Model,
+    kind: Kind,
+    parts: Sequence[Part],
+    *,
+    fineness: "Fineness | float | None" = None,
+    name: str = "Parts",
+    is_all: bool = False,
+) -> Exported:
+    """`name` is what to call the parts together, if they are from several documents.
+    With `is_all`, joints with a problem are in the way of a glTF file too."""
+    fineness = _checked(fineness, kind)
+    if not parts:
+        raise ValueError("There is nothing to export yet.")
+    _check_parts(parts)
+    if kind == "stl":
+        return _stl(parts, fineness)
+    if kind == "glb":
+        return _glb(model, parts, is_all=is_all)
+    return _step(parts, name)
+
+
+def _checked(fineness: "Fineness | float | None", kind: Kind) -> "Fineness | float":
+    from everydaycad.stl import FINENESS
+
+    if fineness is None:
+        return "normal"
+    if kind != "stl":
+        what = "keeps exact curves" if kind == "step" else "is always fine"
+        raise ValueError(f"Only STL has a fineness. This {what}.")
+    if fineness in FINENESS:
+        return fineness
+    is_number = isinstance(fineness, int | float) and not isinstance(fineness, bool)
+    if is_number and math.isfinite(fineness) and fineness > 0:
+        return fineness
+    names = ", ".join(f'"{name}"' for name in FINENESS)
+    raise ValueError(f"The fineness is {names}, or a number of mm above 0.")
+
+
+def _check_parts(parts: Sequence[Part]) -> None:
+    found: dict[str, list[Problem]] = {}
+    for part in parts:
+        try:
+            if not part.solid.is_valid:
+                message = "Its solid is broken. Change one of its last steps a little."
+                raise BuildError([Problem(f"parts/{part.id}", message)])
+        except BuildError as error:
+            found[part.name] = error.problems
+    if found:
+        raise _refusal(found)
+
+
+def _refusal(found: Mapping[str, Sequence[Problem]]) -> BuildError:
+    """Several parts can have the same problem, such as a step they both need."""
+    problems = {str(it): it for problems in found.values() for it in problems}
+    names = [f'"{name}"' for name in found]
+    listed = f"{', '.join(names[:-1])} and {names[-1]}" if names[1:] else names[0]
+    has = "have" if names[1:] else "has"
+    about = f"Nothing was exported, because {listed} {has} a problem."
+    return BuildError(list(problems.values()), about)
+
+
+def _step(parts: Sequence[Part], name: str) -> Exported:
+    from everydaycad.step import StepPart, to_step
+
+    homes = {part._home.id: part._home for part in parts}
+    if len(homes) == 1:
+        [home] = homes.values()
+        name = home.name
+    data = to_step(
+        name,
+        [
+            StepPart(
+                id=part.id,
+                name=part.name,
+                material=part.material,
+                look=look_of(part._part, part._home.parts.index(part._part)),
+                shape=part.solid,
+            )
+            for part in parts
+        ],
+    )
+    return Exported(data, len(parts))
+
+
+def _stl(parts: Sequence[Part], fineness: "Fineness | float") -> Exported:
+    from everydaycad.stl import NotClosed, Triangles, to_stl, to_triangles
+
+    meshes: list[Triangles] = []
+    open_ones: dict[str, list[Problem]] = {}
+    for part in parts:
+        try:
+            meshes.append(to_triangles(part.solid, fineness))
+        except NotClosed:
+            message = "Its triangles leave a gap. Try another fineness, or use STEP."
+            open_ones[part.name] = [Problem(f"parts/{part.id}", message)]
+    if open_ones:
+        raise _refusal(open_ones)
+    return Exported(to_stl(meshes), len(parts), sum(map(len, meshes)))
+
+
+def _glb(model: Model, parts: Sequence[Part], *, is_all: bool) -> Exported:
+    from everydaycad.gltf import to_glb
+
+    ids = {part.id for part in parts}
+    file = model.file if is_all else _with_joints_between(ids, model.file)
+    kept = {
+        f"documents/{home.id}/joints/{joint.id}"
+        for home in file.documents
+        for joint in home.joints
+    }
+    built = model.rebuild()
+    problems = [
+        problem
+        for problem in built.problems
+        if "/".join(problem.where.split("/")[:4]) in kept
+    ]
+    if problems:
+        raise BuildError(problems)
+    solids = {id: solid for id, solid in built.parts.items() if id in ids}
+    return Exported(to_glb(file, solids), len(parts))
+
+
+def _with_joints_between(parts: set[str], file: EcadFile) -> EcadFile:
+    """A part that turns on one that isn't there stands by itself."""
+    documents = [
+        home.model_copy(
+            update={"joints": [j for j in home.joints if parts.issuperset(j.parts)]}
+        )
+        for home in file.documents
+    ]
+    return file.model_copy(update={"documents": documents})
