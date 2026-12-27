@@ -573,7 +573,7 @@ def test_a_page_and_an_agent_working_at_the_same_moment(tmp_path: Path):
                 await ws.send_json({**save, "file": file, "base": base})
                 while (reply := await hear(ws, 30)).get("reply_to") != last:
                     pass  # The reply has everything that this news is about.
-                # A virus scanner can hold a file for a while. Then the page tries again.
+                # A virus scanner can hold a file a while. Then the page tries again.
                 if reply.get("reason") != "disk":
                     break
             assert reply["kind"] == "saved", reply
