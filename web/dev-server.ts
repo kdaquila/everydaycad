@@ -14,6 +14,21 @@ export interface Python {
   stop: () => Promise<unknown>;
 }
 
+/** How to run Python: what to start, and what to say if that isn't there. */
+export interface PythonProgram {
+  command: string;
+  args: string[];
+  cwd: string;
+  whenMissing: string;
+}
+
+const throughUv: PythonProgram = {
+  command: "uv",
+  args: ["run", "--locked", "python"],
+  cwd: path.join(root, "engine"),
+  whenMissing: "uv didn't start. Install it from https://docs.astral.sh/uv/.",
+};
+
 /** Runs the Python server beside `npm run dev`, and passes the page's connection to it. */
 export function pythonServer(): Plugin {
   let python: Awaited<ReturnType<typeof keepPythonRunning>> | undefined;
@@ -31,7 +46,9 @@ export function pythonServer(): Plugin {
       const mine = python;
       // Also runs when Vite restarts itself, which starts a new Python server first.
       server.httpServer?.on("close", () => void mine?.stop());
-      mine?.gaveUp.catch((error: Error) => server.config.logger.error(error.message));
+      mine?.gaveUp.catch((error: Error) => {
+        server.config.logger.error(`${error.message} Press Ctrl+C, then start it again.`);
+      });
     },
   };
 }
@@ -40,8 +57,13 @@ export function pythonServer(): Plugin {
  * Start a Python server, and start it again on the same port if it dies, so that the page
  * can save what it has. Gives up if it dies soon after starting.
  */
-export async function keepPythonRunning(args: string[], soon = 10_000) {
-  let python = await startPython([...args, "--port", "0"]);
+export async function keepPythonRunning(
+  args: string[],
+  soon = 10_000,
+  port = 0,
+  program = throughUv,
+) {
+  let python = await startPython([...args, "--port", `${port}`], program);
   const { address } = python;
   let stopping = false;
 
@@ -53,14 +75,13 @@ export async function keepPythonRunning(args: string[], soon = 10_000) {
       if (Date.now() - started < soon) break;
       console.log("The Python server stopped. Starting it again.");
       await python.stop();
-      python = await startPython([...args, "--port", new URL(address).port]);
+      python = await startPython([...args, "--port", new URL(address).port], program);
       if (stopping || python.address !== address) {
         await python.stop();
         break;
       }
     }
-    if (!stopping)
-      throw new Error("The Python server keeps stopping. Press Ctrl+C, then start it again.");
+    if (!stopping) throw new Error("The Python server keeps stopping.");
   }
 
   return {
@@ -79,21 +100,21 @@ export async function keepPythonRunning(args: string[], soon = 10_000) {
  * It holds a connection to this process, and stops when that closes. The operating
  * system closes it when this process ends, however it ends, so nothing is left running.
  */
-export async function startPython(args: string[]): Promise<Python> {
+export async function startPython(args: string[], program = throughUv): Promise<Python> {
   const lifeline = createServer().listen(0, "127.0.0.1").unref();
   const connected = once(lifeline, "connection");
   await once(lifeline, "listening");
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- It listens on a port.
   const { port } = lifeline.address() as AddressInfo;
 
-  const python = spawn("uv", ["run", "--locked", "python", ...args, "--stop-with", `${port}`], {
-    cwd: path.join(root, "engine"),
+  const python = spawn(program.command, [...program.args, ...args, "--stop-with", `${port}`], {
+    cwd: program.cwd,
     stdio: ["ignore", "pipe", "inherit"],
   });
   const exited = new Promise<number | null>((resolve) => {
     python.on("exit", resolve);
   });
-  const address = await readAddress(python);
+  const address = await readAddress(python, program.whenMissing);
   const [connection] = await connected;
   connection.on("error", () => {}); // It may be cut off, which is fine.
 
@@ -108,10 +129,10 @@ export async function startPython(args: string[]): Promise<Python> {
   };
 }
 
-function readAddress(python: ChildProcess): Promise<string> {
+function readAddress(python: ChildProcess, whenMissing: string): Promise<string> {
   return new Promise((resolve, reject) => {
     python.on("error", () => {
-      reject(new Error("uv didn't start. Install it from https://docs.astral.sh/uv/."));
+      reject(new Error(whenMissing));
     });
     python.on("exit", () => {
       reject(new Error("The Python server didn't start. The reason is above."));

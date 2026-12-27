@@ -7,6 +7,7 @@ import { useView } from "@/view/view";
 import { backToSketch, hasTurnedAway } from "./mode";
 import { useSketch } from "./state";
 import { toolCalled } from "./tools";
+import { isPressTaken } from "./useSketchMouse";
 
 function BackButton() {
   // It asks again with every change of the view, and of the sketch.
@@ -36,7 +37,9 @@ function BackButton() {
 /** Where the next point would land, and what on. */
 function MarkDot() {
   const mark = useSketch((state) => state.mark);
-  if (!mark) return null;
+  // Without a tool, nothing lands anywhere until something is dragged.
+  const isDrawing = useSketch((state) => state.tool !== undefined);
+  if (!mark || !(isDrawing || isPressTaken())) return null;
   const { name, pixel } = mark;
   return (
     <div className="absolute" style={{ left: pixel.x, top: pixel.y }} aria-hidden="true">

@@ -64,6 +64,10 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - So `plate/l1` stays right when the name changes, and `"on": "plate/felt seat"` is a problem that says to write `plate/l1`.
   - Two lines can share a name. Using that name to put a sketch on a side, or in the file, is refused, and the error says which ids have it.
   - A name can't be `top` or `bottom`, look like an id (`seat2`; use `seat 2`), or have `/`, `&`, `,`, `[` or `]` in it.
+- **A curve's handles** are measured from their own points: `start_handle` from `start`, and `end_handle` from `end`. One that is left out has no length, unless its point is `automatic`. Then it is worked out, and follows when things move:
+  - It is a third as long as the distance to the curve's other end.
+  - Between two curves, the one towards the next point goes along the direction to that point minus the direction to the previous one, each with length 1. The other one goes the opposite way. Beside a straight line or an arc, it carries on in line with that.
+  - If the point isn't shared by exactly two lines, it has no length. Construction lines and other lines don't count for each other.
 - **Notes** can go on variables, parts, dimensions, steps and joints, in `note`.
 - **An extrude can go both ways** from its sketch. `distance` is how far it goes forward, and `back` how far the other way: `{ "kind": "distance", "distance": 5, "back": 5 }`.
 - **Shapes never join because they touch or line up**, only when a step adds one to a part. Flush faces then become one. With `"keep_lines": true` on that step, they stay apart, with a line where the new shape meets the part. Where the two overlap, the face counts as the part's. A line lasts while it keeps two faces apart: a later step without `keep_lines` that lies flush with both sides, past the line's end, makes them one.

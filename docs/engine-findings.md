@@ -185,11 +185,11 @@ The first four notes are for that. The others still hold.
 
 ## Starting with npm
 
-`npm start` works, and so does running a locally packed copy from another folder. Nothing was published. Stopping or killing the launcher left no Python processes behind, and a taken port is handled.
+`npx everydaycad <folder>` is built, and works from a locally packed copy. Nothing was published. [The README](../README.md#as-it-will-be-installed) says how to try it, and `npm run check:package` tests it on Windows and Linux.
 
-- **uv must already be installed.** There is no official uv package on npm. Start with a clear message. Later, offer to download a pinned uv release and check it against a known checksum.
-- **An interrupted install stays broken**, because uv reports it as fine. The launcher should note when an install finishes, and rebuild if that note is missing.
-- **Keep the Python environment in a per-user folder**, not inside `node_modules` or the npx cache.
+- **uv must already be installed.** There is no official uv package on npm. The launcher starts with a clear message. Later, it could offer to download a pinned uv release and check it against a known checksum.
+- **An interrupted install stays broken**, because uv reports it as fine. The launcher writes a note when an install finishes, and installs again in a new folder if that note is missing.
+- **The Python environment is in a per-user folder**, not inside `node_modules` or the npx cache. It is replaced whenever anything in the engine changes.
 - **Platforms:** planegcs has ready-made builds for Windows and Linux on x86-64. Mac support is not planned.
 
-**Not tested:** Linux, slow or offline networks, closing the terminal window. Ctrl+C was simulated, not pressed by hand.
+**Not tested:** slow or offline networks, and closing the terminal window. Ctrl+C was simulated, not pressed by hand.
