@@ -6,15 +6,16 @@ import { useExtrude } from "@/extrude/state";
 import { isSame } from "@/isSame";
 import { shownParts } from "@/model/open";
 import { hover, type Picked } from "@/model/selection";
-import { isAfter, nameOf, ORIGIN_AXES, pickOf, pickOrigin, straightAt } from "@/plane/bases";
+import { isAfter, nameOf, ORIGIN_AXES, pickOf, pickOrigin } from "@/plane/bases";
 import { closest, lineUnder, offLine, pixelOf } from "@/plane/pickBase";
 import type { Taken } from "@/plane/state";
-import { placeOf } from "@/sketch/built";
 import { currentDocument, sketchIn } from "@/state/file";
 import { say, useWindow } from "@/state/window";
 import { lensOf, pixelIn } from "@/view/lens";
 import { EDGE_REACH, type Lens, pick } from "@/view/pick";
 import { AXIS_SIZE, useView } from "@/view/view";
+
+import { liesIn } from "./plane";
 
 /* Picking what a revolve turns around, in the 3D view. */
 
@@ -30,18 +31,9 @@ useExtrude.subscribe(({ draft }) => {
   if (draft?.kind !== "revolve") aimAt(undefined);
 });
 
-/** What the engine takes to be in a plane is closer. This only has to be good enough to look. */
-const CLOSE = 1e-3;
-
 /** Whether something straight lies in the plane of the sketch, as far as the view knows. */
-export function isInPlane(on: string) {
-  const sketch = sketchIn(currentDocument(), useExtrude.getState().draft?.sketch);
-  const plane = sketch && placeOf(sketch)?.plane;
-  const line = straightAt(on);
-  if (!plane || !line) return true;
-  const off = line.at.clone().sub(plane.at).dot(plane.out);
-  return Math.abs(line.way.dot(plane.out)) < CLOSE && Math.abs(off) < CLOSE;
-}
+export const isInPlane = (on: string) =>
+  liesIn(sketchIn(currentDocument(), useExtrude.getState().draft?.sketch), on);
 
 /** The axes of the origin are in the view even when nothing else is. */
 function originUnder(lens: Lens, x: number, y: number) {

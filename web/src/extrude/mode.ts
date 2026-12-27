@@ -14,6 +14,7 @@ import { isAfter, isInFile, straightAt } from "@/plane/bases";
 import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
 import type { AreaShape } from "@/server/messages";
 import { useServer } from "@/server/store";
+import { liesIn } from "@/revolve/plane";
 import { placeOf } from "@/sketch/built";
 import { selectedStep } from "@/sketch/mode";
 import { planeOf, toSpace } from "@/sketch/plane";
@@ -180,8 +181,9 @@ export function choose(chosen: Partial<Draft>) {
 }
 
 /** What a revolve turns around for a start: the center line of its sketch, if it has only one. */
-function axisFor({ target, sketch: before }: Draft, { id, shapes }: Sketch) {
-  if (target && !target.startsWith(`${before}/`)) return target;
+function axisFor({ target, sketch: before }: Draft, sketch: Sketch) {
+  const { id, shapes } = sketch;
+  if (target && !target.startsWith(`${before}/`) && liesIn(sketch, target)) return target;
   const [line, ...others] = shapes.filter(
     ({ kind, construction }) => kind === "line" && construction,
   );

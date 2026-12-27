@@ -57,6 +57,10 @@ Tested later, for [issue 22](https://github.com/kdaquila/everydaycad/issues/22).
 | Fillet, chamfer | The face each edge or corner makes | `soft/side[near plate/l1, plate/top]`, `soft/corner` |
 | Pattern, mirror | Every face of a copy | `row/3(peg/top)`, `flip/copy(plate/l2)` |
 
+- **Revolve is built since.** It uses `BRepSweep_Revol` and not `BRepPrimAPI_MakeRevol`, which refuses curves that end on the axis without a handle, and circles past it by even 0.000001 mm. It also says which line made each flat face after a full turn. Three things still have to be done around it, in [revolve.py](../engine/src/everydaycad/revolve.py):
+  - Corners a hair off the axis are put on it.
+  - Lines in a row along the axis are made one, as it can't turn a corner between two of them.
+  - After a full turn, a hollow that is closed off by the axis gets a shell of its own. Without that the solid is broken, and nothing says so.
 - **The names in the table are a suggestion.** They fit the file format and the way names are looked up. Each tool settles its own when it is built.
 - **Fillet, chamfer and shell have to work on `raw`,** where flush faces are still apart, like every other step. On the joined shape, a name would spread over the whole face and stay there after its own piece is cut away.
 - **Sweeping round a sharp turn** needs the "right corner" or "round corner" setting. The kernel's default made a broken solid.

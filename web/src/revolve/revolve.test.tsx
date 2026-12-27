@@ -15,7 +15,7 @@ import { pixelOf } from "@/plane/pickBase";
 import type { AreaShape, Problem } from "@/server/messages";
 import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
-import { sayWhatLost } from "@/sketch/shown";
+import { holdsOthers, sayWhatLost } from "@/sketch/shown";
 import { useSketch } from "@/sketch/state";
 import { changeIds, changeVariable } from "@/state/edits";
 import { openFile, undo } from "@/state/file";
@@ -321,6 +321,27 @@ test("another sketch brings its own center line, but keeps an axis of elsewhere"
   fireEvent.click(button("Z axis"));
   pick("Sketch", "lined");
   expect(draft()).toMatchObject({ target: "Z", isPickingTarget: false });
+});
+
+test("an axis that isn't in the plane of another sketch gives way to its center line", () => {
+  open(withSteps({ ...square("flat", "Flat", true), on: "XY" }));
+  const solids = solidsWith();
+  const flat: Solids["sketches"][number] = {
+    ...solids.sketches[0]!,
+    id: "flat",
+    plane: { at: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0] },
+  };
+  act(() => useServer.setState({ solids: { ...solids, sketches: [...solids.sketches, flat] } }));
+  start("bare");
+  fireEvent.click(button("Z axis"));
+  pick("Sketch", "flat");
+  expect(draft()).toMatchObject({ target: "flat/l5", isPickingTarget: false });
+});
+
+test("a sketch is needed if a revolve elsewhere turns around one of its lines", () => {
+  const document = withSteps({ ...groove, axis: "lined/l5" }).documents[0];
+  expect(holdsOthers("lined", document)).toBe(true);
+  expect(holdsOthers("outline", document)).toBe(false);
 });
 
 test("a lost axis can be picked again, from the list as well", async () => {

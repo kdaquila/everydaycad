@@ -12,7 +12,7 @@ import re
 import sys
 import unicodedata
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from itertools import count, pairwise
 from pathlib import Path
@@ -485,6 +485,9 @@ named after its lines, and the edges between those after its points."""
 ENDS = {"extrude": {"top", "bottom"}, "revolve": {"start", "end"}}
 """What each of those calls the faces that no line made. Nothing in a sketch can have
 one of these names."""
+ALWAYS = {"extrude"}
+"""Files could have lines called `start` or `end` before there were revolves. They stay
+as they are, as long as no revolve uses them."""
 
 
 def is_plane(on: str) -> bool:
@@ -722,7 +725,8 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
 
         if isinstance(step, Sketch):
             yield from checker.sketch_on(step.on, f"{here}/on")
-            yield from _check_sketch(step, here)
+            used_by = {it.kind for it in document.steps if _is_from(it, step.id)}
+            yield from _check_sketch(step, here, used_by | ALWAYS)
         elif isinstance(step, MARKERS):
             yield from checker.marker(step, here)
         elif isinstance(step, FROM_SKETCH):
@@ -816,8 +820,9 @@ def _check_name(document: EcadDocument, text: str, where: str) -> Iterator[Probl
             yield Problem(where, f"Names can change, so {message}")
 
 
-def shape_name_problem(name: str) -> str | None:
-    """Why a line, arc, circle or curve can't have this name, if it can't."""
+def shape_name_problem(name: str, kinds: Collection[str] = tuple(ENDS)) -> str | None:
+    """Why a line, arc, circle or curve can't have this name, if it can't. `kinds` are
+    the steps that can name a side after it. A new name has to do for all of them."""
     if not name or name != " ".join(name.split()):
         return "A name needs some text, with single spaces and only between words."
     if re.search(r"[/&,\[\]]", name):
@@ -825,7 +830,7 @@ def shape_name_problem(name: str) -> str | None:
             f'"{name}" can\'t be a name, because / & , [ and ] mean something in one.'
         )
     for kind, ends in ENDS.items():
-        if name.casefold() in ends:
+        if kind in kinds and name.casefold() in ends:
             message = f'"{name}" is what the ends of {_a(kind)} are called.'
             return f"{message} Pick another."
     if re.fullmatch("[a-z]+[0-9]+", name):
@@ -837,14 +842,15 @@ def with_ids(document: EcadDocument, text: str) -> str:
     """A face or edge name with ids in place of the names of lines, as the file has it:
     `plate/felt seat` becomes `plate/l1`. A line of a sketch itself can go by its name
     too. A name that several share is refused."""
-    if all(shape_name_problem(part[2]) for part in NAME_PART.finditer(text)):
+    if all(shape_name_problem(part[2], ALWAYS) for part in NAME_PART.finditer(text)):
         return text  # as in nearly every file, and a big one has many of these
     steps = {step.id: step for step in document.steps}
 
     def swap(part: re.Match[str]) -> str:
         step = steps.get(part[1])
         sketch = steps.get(step.sketch) if isinstance(step, FROM_SKETCH) else step
-        if not isinstance(sketch, Sketch) or shape_name_problem(part[2]):
+        kinds = {*ALWAYS, step.kind} if step else ALWAYS
+        if not isinstance(sketch, Sketch) or shape_name_problem(part[2], kinds):
             return part[0]
         ids = [shape.id for shape in sketch.shapes if shape.name == part[2]]
         if len(ids) > 1:
@@ -860,7 +866,13 @@ def _above_zero(size: float | str, where: str) -> Iterator[Problem]:
         yield Problem(where, "This has to be more than 0.")
 
 
-def _check_sketch(sketch: Sketch, path: str) -> Iterator[Problem]:
+def _is_from(step: Step, sketch: str) -> bool:
+    return isinstance(step, FROM_SKETCH) and step.sketch == sketch
+
+
+def _check_sketch(
+    sketch: Sketch, path: str, used_by: Collection[str]
+) -> Iterator[Problem]:
     kinds = {"origin": "p"} | {point.id: "p" for point in sketch.points}
     kinds |= {shape.id: LETTERS[shape.kind] for shape in sketch.shapes}
     points = {point.id for point in sketch.points}
@@ -876,7 +888,9 @@ def _check_sketch(sketch: Sketch, path: str) -> Iterator[Problem]:
 
     for shape in sketch.shapes:
         here = f"{path}/shapes/{shape.id}"
-        if shape.name is not None and (wrong := shape_name_problem(shape.name)):
+        if shape.name is not None and (
+            wrong := shape_name_problem(shape.name, used_by)
+        ):
             yield Problem(f"{here}/name", wrong)
         if isinstance(shape, Line) and shape.start == shape.end:
             yield Problem(here, "This line starts and ends at the same point.")

@@ -502,7 +502,10 @@ def test_a_lost_area():
     assert size(part) == near(RING)
 
 
-@pytest.mark.parametrize(("angle", "message"), [(0, "more than 0"), (361, "at most")])
+@pytest.mark.parametrize(
+    ("angle", "message"),
+    [(0, "more than 0"), (0.0005, "at least 0.001"), (361, "at most")],
+)
 def test_an_angle_that_cannot_be(angle: float, message: str):
     model, part, _, step = ring()
     model.set_variable("turn", 90)
@@ -510,8 +513,9 @@ def test_an_angle_that_cannot_be(angle: float, message: str):
     assert size(part) == near(RING / 4)
     model.set_variable("turn", angle)
     assert message in problem(model).message
-    with pytest.raises(ValueError, match="more than 0, and at most 360"):
-        step.turn(angle)
+    if angle != 0.0005:
+        with pytest.raises(ValueError, match="more than 0, and at most 360"):
+            step.turn(angle)
     with pytest.raises(ValueError, match="Give the angle"):
         step.turn(both_ways=True)
 
@@ -618,3 +622,88 @@ def test_trimming_follows_the_areas_and_the_axis():
     side.trim(axis.removeprefix("side/"), at=(0, 8.5))
     assert step.axis == axis
     assert size(part) == near(inside)
+
+
+@pytest.mark.parametrize(
+    "corners",
+    [
+        [(0, -5), (8, 0), (0, 5), (2, 0)],
+        [(0, -9), (8, -5), (8, 0), (8, 5), (0, 9), (2, 0)],
+        [(0, 0), (4, 5), (0, 10), (9, 9), (9, 1)],
+    ],
+)
+def test_a_hollow_inside(corners: list[Flat]):
+    _, part, _, step = turned(*corners)
+    whole = size(part)
+    names = {name for face in part.faces for name in face.names}
+    assert names == {f"vase/l{n}" for n in range(1, len(corners) + 1)}
+    step.turn(90)
+    assert whole == near(4 * size(part))
+
+
+def test_flush_sides_around_a_hollow_are_one():
+    _, part, _, _ = turned((0, -9), (8, -5), (8, 0), (8, 5), (0, 9), (2, 0))
+    assert part.face("vase/l2") == part.face("vase/l3")
+
+
+@pytest.mark.parametrize("angle", [None, 90])
+def test_a_curve_that_ends_on_the_axis_without_a_handle(angle: float | None):
+    model = ecad.new("Test")
+    knob = model.add_part("Knob")
+    side = knob.add_sketch("Knob side", on="XZ")
+    side.path([(0, 0), PathPoint(9, 0, "free", ahead=(-6, 0)), (0, 20)], closed=True)
+    step = knob.revolve(side, "Z", angle)
+    assert not model.problems
+    assert knob.volume == pytest.approx(727.054 * (angle or 360) / 360, rel=1e-5)
+    assert len(knob.faces) == (2 if angle is None else 4)
+    assert knob.face(step.side("s1"))
+
+
+@pytest.mark.parametrize("angle", [None, 90])
+@pytest.mark.parametrize("off", [-4.9e-6, -1e-6, -1e-7, 1e-7, 1e-6, 4.9e-6])
+def test_what_touches_the_axis_in_one_place_may_be_a_bit_off(
+    off: float, angle: float | None
+):
+    _, part, _, _ = turned((off, 0), (8, 3), (8, -3), angle=angle)
+    part_of = (angle or 360) / 360
+    assert size(part) == pytest.approx(256 * pi * part_of, rel=1e-5)
+    model = part._model
+    ring = model.add_part("Ring")
+    side = ring.add_sketch("Ring side", on="XZ")
+    side.circle(10, at=(5 + off, 0))
+    ring.revolve(side, "Z", angle)
+    assert size(ring) == pytest.approx(250 * pi**2 * part_of, rel=1e-5)
+
+
+def test_an_old_name_that_a_revolve_would_need():
+    model = ecad.new("Test")
+    part = model.add_part("Plate")
+    side = part.add_sketch("Side", on="XZ")
+    lines = side.rectangle(10, 5, at=(5, 0))
+    with pytest.raises(ValueError, match="ends of a revolve"):
+        side.name_shape(lines.right_line, "start")
+    side.shape(lines.right_line).name = "start"
+    part.extrude(side, 5)
+    assert not model.problems
+    part.revolve(side, "Z", 90)
+    assert any("ends of a revolve" in str(one) for one in model.problems)
+
+
+@pytest.mark.parametrize("angle", [None, 90, 180])
+def test_points_along_the_axis(angle: float | None):
+    """Where lines in a row lie on it."""
+    part_of = (angle or 360) / 360
+    _, part, _, _ = turned(
+        (0, 0), (5, 0), (5, 10), (0, 10), (0, 7), (0, 4), angle=angle
+    )
+    assert size(part) == near(250 * pi * part_of)
+    ends = {"vase/start", "vase/end"} if angle else set()
+    names = {name for face in part.faces for name in face.names}
+    assert names == {"vase/l1", "vase/l2", "vase/l3"} | ends
+
+    side = ecad.new("Test").add_part("Vase").add_sketch("Side", on="XZ")
+    part = side._model.parts["vase"]
+    bend = PathPoint(0, 4, "free", ahead=(0, -1))
+    side.path([(0, 0), (5, 0), (5, 10), (0, 10), bend], closed=True)
+    part.revolve(side, "Z", angle)
+    assert size(part) == near(250 * pi * part_of)

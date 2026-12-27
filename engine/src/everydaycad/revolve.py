@@ -13,17 +13,17 @@ from dataclasses import dataclass
 import numpy as np
 from build123d import Axis, Edge, Face, Plane, Solid, Vector
 from nanocct import TopoDS
-from nanocct.BRep import BRep_Tool
-from nanocct.BRepPrimAPI import BRepPrimAPI_MakeRevol
+from nanocct.BRep import BRep_Builder
+from nanocct.BRepSweep import BRepSweep_Revol
 from nanocct.gp import gp_Ax1, gp_Dir, gp_Pnt
-from nanocct.TopAbs import TopAbs_ShapeEnum
 
-from everydaycad.areas import Region
+from everydaycad.areas import Outline, Region, Run
 from everydaycad.faces import FlatFace
 from everydaycad.flat import TOUCH, Bent, Flat, Round, Straight
 from everydaycad.naming import NamedSolid, as_face
 
 FULL = 360
+LEAST = 0.001  # degrees. With less, edges get too short to work with.
 ALMOST = 1e-6  # degrees. With less than this missing, a turn is a full one.
 LEVEL = 1e-6  # how much an axis may rise from the sketch, for its length, and lie in it
 
@@ -46,19 +46,18 @@ class FlatAxis:
         """How far to the left of the axis something is."""
         return ((place - self.at) * self.way.conjugate()).imag
 
-    # Open CASCADE refuses an outline that goes past the axis by even 0.000001 mm. So
-    # this is a `Border` for it.
+    # An outline that ends a hair off the axis would leave a tiny hole along it, or run
+    # into itself. So this is a `Border` for it.
 
     def settle(self, place: complex) -> complex:
         off = self.off(place)
         return place - self.way * 1j * off if abs(off) <= TOUCH else place
 
     def fit(self, shape: Flat, t0: float, t1: float) -> tuple[Flat, float, float]:
-        ends = shape.at(t0), shape.at(t1)
-        if isinstance(shape, Straight) and all(
-            abs(self.off(end)) <= TOUCH for end in ends
-        ):  # It lies along the axis.
-            return Straight(self.settle(ends[0]), self.settle(ends[1])), 0.0, 1.0
+        if isinstance(shape, Straight):
+            ends = shape.at(t0), shape.at(t1)
+            if any(abs(self.off(end)) <= TOUCH for end in ends):
+                return Straight(self.settle(ends[0]), self.settle(ends[1])), 0.0, 1.0
         return shape, self._until(shape, t0), self._until(shape, t1)
 
     def _until(self, shape: Flat, t: float) -> float:
@@ -99,6 +98,33 @@ def crosses(region: Region, axis: FlatAxis) -> bool:
         for off in _offs(run.shape, min(run.t0, run.t1), max(run.t0, run.t1), axis)
     ]
     return min(offs) < -TOUCH and max(offs) > TOUCH
+
+
+def join_along(region: Region, axis: FlatAxis) -> Region:
+    """An area whose stretches in a row on the axis are one. Those make no sides, and
+    Open CASCADE can't turn a corner between two of them."""
+
+    def is_on(run: Run) -> bool:
+        offs = _offs(run.shape, min(run.t0, run.t1), max(run.t0, run.t1), axis)
+        return all(abs(off) <= TOUCH for off in offs)
+
+    outside = region.outside
+    first = next((at for at, run in enumerate(outside) if not is_on(run)), 0)
+    joined: Outline = []
+    for run in outside[first:] + outside[:first]:
+        if joined and is_on(run) and is_on(joined[-1]):
+            before = joined.pop()
+            line = Straight(_ends(before)[0], _ends(run)[1])
+            ids = before.ids + run.ids
+            run = Run(ids, line, 0, 1, False, before.start, run.end)
+        joined.append(run)
+    return Region(joined, region.holes)
+
+
+def _ends(run: Run) -> tuple[complex, complex]:
+    """Where the outline comes in and goes out."""
+    ends = run.shape.at(run.t0), run.shape.at(run.t1)
+    return ends[::-1] if run.is_backward else ends
 
 
 def _offs(shape: Flat, t0: float, t1: float, axis: FlatAxis) -> Iterator[float]:
@@ -165,69 +191,66 @@ def revolve(
     `called` has the names that people gave to lines, by id."""
     way = axis.direction * (-1 if turn.reverse and not turn.both_ways else 1)
     around = gp_Ax1(gp_Pnt(*axis.position), gp_Dir(*way))
+    # Not `BRepPrimAPI_MakeRevol`. That refuses curves that end on the axis without a
+    # handle, and circles that go past it by even 0.000001 mm. This makes them right.
     if turn.is_full:
-        work = BRepPrimAPI_MakeRevol(flat.face.wrapped, around, False)
+        work = BRepSweep_Revol(flat.face.wrapped, around, False)
     else:
         angle = math.radians(turn.angle)
-        work = BRepPrimAPI_MakeRevol(flat.face.wrapped, around, angle, False)
-    if not work.IsDone():
-        raise RuntimeError("this can't be turned around that axis")
+        work = BRepSweep_Revol(flat.face.wrapped, around, angle, False)
     solid = Solid(TopoDS.Solid(work.Shape()))
+    if turn.is_full:
+        solid = _with_hollows(solid)
     names: dict[Face, list[str]] = {face: [] for face in solid.faces()}
     if not turn.is_full:
         names[as_face(work.FirstShape())].append(f"{step}/start")
         names[as_face(work.LastShape())].append(f"{step}/end")
-
-    def circles(edge: Edge) -> set[Edge]:
-        """What the ends of a line made. An end on the axis makes nothing."""
-        return {made for end in edge.vertices() for made in _edges(work, end.wrapped)}
-
-    missing: list[tuple[str, Edge]] = []
     for id, edge in flat.edges:
-        sides = [
-            as_face(side)
-            for side in work.Generated(edge.wrapped)
-            if side.ShapeType() == TopAbs_ShapeEnum.TopAbs_FACE
-        ]
-        if not sides and circles(edge):
-            missing.append((id, edge))
-        for side in sides:
-            names[side] += _both(step, id, called)
-    # After a full turn, Open CASCADE doesn't say which line made a flat face. But that
-    # has the circles that the ends of its line made, and no others.
-    unnamed = {
-        frozenset(it for it in face.edges() if not _is_point(it.wrapped)): face
-        for face, own in names.items()
-        if not own
-    }
-    for id, edge in missing:
-        face = unnamed.get(frozenset(circles(edge)))
-        if face is None:
-            raise RuntimeError(f"{id} makes no side")
-        names[face] += _both(step, id, called)
+        side = work.Shape(edge.wrapped)
+        # What lies on the axis makes nothing, or something that isn't in the solid.
+        if side and not side.IsNull() and (face := as_face(side)) in names:
+            names[face] += _both(step, id, called)
+    if not all(names.values()):
+        raise RuntimeError("a side goes with no line")
 
-    round = {
-        edge: [f"{step}/{id}"]
-        for id, point in flat.points.items()
-        for edge in _edges(work, point.wrapped)
-    }
+    edges = set(solid.edges())
+    round: dict[Edge, list[str]] = {}
+    for id, point in flat.points.items():
+        made = work.Shape(point.wrapped)
+        if made and not made.IsNull() and (edge := Edge(TopoDS.Edge(made))) in edges:
+            round[edge] = [f"{step}/{id}"]
     return NamedSolid(solid, names, (step,), round)
+
+
+def _with_hollows(solid: Solid) -> Solid:
+    """After a full turn, an area that touches the axis in two places can close off a
+    hollow. Open CASCADE puts that in one shell with the outside, which makes a broken
+    solid. Each needs a shell of its own."""
+    groups: list[tuple[list[Face], set[Edge]]] = []
+    for face in solid.faces():
+        faces, edges = [face], set(face.edges())
+        apart: list[tuple[list[Face], set[Edge]]] = []
+        for group in groups:
+            if group[1] & edges:
+                faces, edges = group[0] + faces, group[1] | edges
+            else:
+                apart.append(group)
+        groups = [*apart, (faces, edges)]
+    if len(groups) == len(solid.shells()):
+        return solid
+    builder, whole = BRep_Builder(), TopoDS.TopoDS_Solid()
+    builder.MakeSolid(whole)
+    for faces, _ in groups:
+        shell = TopoDS.TopoDS_Shell()
+        builder.MakeShell(shell)
+        for face in faces:
+            builder.Add(shell, face.wrapped)
+        shell.Closed(True)
+        builder.Add(whole, shell)
+    return Solid(whole)
 
 
 def _both(step: str, id: str, called: Mapping[str, str] | None) -> list[str]:
     return [f"{step}/{id}"] + (
         [f"{step}/{called[id]}"] if called and id in called else []
     )
-
-
-def _edges(work: BRepPrimAPI_MakeRevol, point: TopoDS.TopoDS_Shape) -> list[Edge]:
-    return [
-        Edge(TopoDS.Edge(edge))
-        for edge in work.Generated(point)
-        if edge.ShapeType() == TopAbs_ShapeEnum.TopAbs_EDGE and not _is_point(edge)
-    ]
-
-
-def _is_point(edge: TopoDS.TopoDS_Shape) -> bool:
-    """Whether this is an edge without any length, where a face comes to a point."""
-    return BRep_Tool.Degenerated_s(TopoDS.Edge(edge))

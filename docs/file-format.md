@@ -64,7 +64,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
 - **A line, arc, circle or curve can have a name** too, such as `"name": "felt seat"`, and the side it makes shares it. Going by names is only for looking things up: the file itself always uses the id.
   - So `plate/l1` stays right when the name changes, and `"on": "plate/felt seat"` is a problem that says to write `plate/l1`.
   - Two lines can share a name. Using that name to put a sketch on a side, or in the file, is refused, and the error says which ids have it.
-  - A name can't be `top`, `bottom`, `start` or `end`, look like an id (`seat2`; use `seat 2`), or have `/`, `&`, `,`, `[` or `]` in it.
+  - A name can't be `top`, `bottom`, `start` or `end`. The last two are fine in a file that has them already, as long as no revolve uses that sketch. It can't look like an id (`seat2`; use `seat 2`) either, or have `/`, `&`, `,`, `[` or `]` in it.
 - **A curve's handles** are measured from their own points: `start_handle` from `start`, and `end_handle` from `end`. One that is left out has no length, unless its point is `automatic`. Then it is worked out, and follows when things move:
   - It is a third as long as the distance to the curve's other end.
   - Between two curves, the one towards the next point goes along the direction to that point minus the direction to the previous one, each with length 1. The other one goes the opposite way. Beside a straight line or an arc, it carries on in line with that.
@@ -82,7 +82,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - Its end is still its `top`, or its `bottom` when it goes the opposite way, whatever shape stopped it. If the face is lost, the step is a problem at `extent/face`, and isn't built.
 - **A revolve turns areas of a sketch around an axis**, and adds, cuts or makes a part, as an extrude does: `"kind": "revolve"` with `"axis": "pulley-side/l9"`.
   - `axis` is anything straight or round that a step can go by: a line of a sketch, an edge, an axis step (`hinge/axis`), or `X`, `Y` or `Z`. All of them are under `StraightName` in the schema. It has to lie in the plane of the sketch. The areas can touch it, but not cross it.
-  - `extent` is `{ "kind": "full" }`, or `{ "kind": "angle", "angle": 90 }` with more than 0 and less than 360 degrees. With `"both_ways": true`, half of that goes each way.
+  - `extent` is `{ "kind": "full" }`, or `{ "kind": "angle", "angle": 90 }` with at least 0.001 and less than 360 degrees. With `"both_ways": true`, half of that goes each way.
   - It turns by the right-hand rule around the way the axis points, and `"reverse": true` turns it the opposite way.
   - If the axis is lost, isn't in the plane or is crossed, the step is a problem at `axis`. If an area is lost, it is one at `areas`. Then it isn't built.
   - At exactly 180 degrees, areas that touch the axis leave `start` and `end` in one flat face, which has both names.

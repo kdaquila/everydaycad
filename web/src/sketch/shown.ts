@@ -6,10 +6,12 @@ import { isFromSketch, isMarker, namesIn } from "@/state/edits";
 export const isUsed = (id: string, document: EcadDocument | undefined) =>
   document?.steps.some((step) => isFromSketch(step) && step.sketch === id) ?? false;
 
-/** Whether a plane, axis, point or UCS is measured from one of its lines or points. */
+/** Whether a plane, axis, point or UCS is measured from its lines, or a revolve turns around one. */
 export const holdsOthers = (id: string, document: EcadDocument | undefined) =>
   document?.steps.some(
-    (step) => isMarker(step) && namesIn(step.place).some((name) => name.startsWith(`${id}/`)),
+    (step) =>
+      (isMarker(step) && namesIn(step.place).some((name) => name.startsWith(`${id}/`))) ||
+      (step.kind === "revolve" && step.axis.startsWith(`${id}/`)),
   ) ?? false;
 
 const listed = (steps: Step[]) => steps.map(({ name }) => name).join(" and ");

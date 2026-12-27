@@ -121,7 +121,17 @@ from everydaycad.reach import (
     push_to_next,
 )
 from everydaycad.relations import inside
-from everydaycad.revolve import ALMOST, FULL, Turn, behind, crosses, lay_flat, revolve
+from everydaycad.revolve import (
+    ALMOST,
+    FULL,
+    LEAST,
+    Turn,
+    behind,
+    crosses,
+    join_along,
+    lay_flat,
+    revolve,
+)
 from everydaycad.shapes import (
     NameLost,
     find,
@@ -1126,13 +1136,20 @@ class _Revolving(_Making[Revolve, Axis]):
             message = "This crosses its axis, so it would run into itself. Keep all of "
             message += "each area on one side, or pick only the areas on one side."
             raise StepError(message)
+        regions = [join_along(region, flat) for region in regions]
         axis = flat.in_space(plane)
         start, called = behind(plane, axis, turn), self._called
-        return [
-            revolve(step.id, face, axis, turn, called)
+        pieces = [
+            revolve(step.id, make_face(areas, region, start, flat), axis, turn, called)
             for region in regions
-            for face in [make_face(areas, region, start, flat)]
         ]
+        if not all(piece.raw.is_valid for piece in pieces):
+            message = (
+                "Open CASCADE makes a broken solid here. Shapes in the sketch may "
+            )
+            message += "almost touch the axis. Move or resize something a little."
+            raise StepError(message)
+        return pieces
 
     def _turn(self) -> Turn:
         extent = self.step.extent
@@ -1142,6 +1159,8 @@ class _Revolving(_Making[Revolve, Axis]):
         if angle <= 0:
             message = "The angle has to be more than 0. To turn the opposite way, set "
             raise StepError(message + '"reverse".')
+        if angle < LEAST:
+            raise StepError(f"The angle has to be at least {LEAST} degrees.")
         if angle > FULL + ALMOST:
             raise StepError("The angle can be 360 degrees at most.")
         return Turn(angle, extent.both_ways, self.step.reverse)
