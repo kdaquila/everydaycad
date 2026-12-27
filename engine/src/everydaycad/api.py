@@ -325,6 +325,16 @@ class Model:
             ),
         )
 
+    @property
+    def revolves(self) -> Lookup["Revolve"]:
+        """Everything revolved, cuts included."""
+        return self._find(
+            "revolve",
+            lambda step, home: (
+                Revolve(self, step, home) if isinstance(step, ft.Revolve) else None
+            ),
+        )
+
     def _find[T](
         self, what: str, wrap: Callable[[ft.Step, ft.EcadDocument], T | None]
     ) -> Lookup[T]:
@@ -1318,6 +1328,69 @@ class Part:
         name = f"{self.name} cut" if name is None else name
         return self._extrude(sketch, extent, name, "cut", reverse, note, areas)
 
+    def revolve(
+        self,
+        sketch: "Sketch",
+        around: "Straight",
+        angle: Size | None = None,
+        *,
+        cut: bool = False,
+        both_ways: bool = False,
+        name: str | None = None,
+        reverse: bool = False,
+        keep_lines: bool = False,
+        note: str | None = None,
+        areas: "Iterable[AreaName] | None" = None,
+    ) -> "Revolve":
+        """Turn a sketch around an axis, all the way round unless given an angle.
+
+        `around` is anything straight that lies in the plane of the sketch: a line of
+        the sketch, such as `sketch.line("l1")`, an edge, an axis, or "X", "Y" or "Z".
+        The sketch can touch it, but not cross it.
+
+        The first step of a part makes it, and later ones add to it, or cut it with
+        `cut=True`. It turns by the right-hand rule around the axis. `reverse` turns it
+        the opposite way, and `both_ways` half of the angle each way. `keep_lines` and
+        `areas` are as in `extrude`.
+        """
+        first = not self._has_steps()
+        if first and cut:
+            raise ValueError("There is nothing to cut yet.")
+        if keep_lines and (first or cut):
+            raise ValueError("Only an add has lines to keep.")
+        extent = _revolve_extent(self._model, angle, both_ways)
+        self._check_sketch(sketch)
+        if name is None:
+            name = self.name if first else f"{self.name} {'cut' if cut else 'add'}"
+        step = _make(
+            ft.Revolve,
+            id=format.new_id(self._model.file, "step", name),
+            name=name,
+            kind="revolve",
+            note=note,
+            part=self.id,
+            operation="new" if first else "cut" if cut else "add",
+            sketch=sketch.id,
+            areas=None if areas is None else sketch._name_areas(areas),
+            axis=_name(self._home, around),
+            extent=extent,
+            reverse=reverse,
+            keep_lines=keep_lines,
+        )
+        self._home.steps.append(step)
+        return Revolve(self._model, step, self._home)
+
+    def _check_sketch(self, sketch: "Sketch") -> None:
+        if not isinstance(sketch, Sketch):  # a script may pass an id
+            message = "Pass the sketch itself, as add_sketch gave it back"
+            raise TypeError(f'{message}, or model.sketches["its id"].')
+        if sketch._model is not self._model or not sketch._is_here():
+            raise ValueError(f'Sketch "{sketch.id}" isn\'t in this model.')
+        if sketch._home is not self._home:
+            raise ValueError(f'Sketch "{sketch.id}" is in another document.')
+        if not self._is_here():
+            raise ValueError(f'Part "{self.id}" isn\'t in this model.')
+
     def _extrude(
         self,
         sketch: "Sketch",
@@ -1330,15 +1403,7 @@ class Part:
         *,
         keep_lines: bool = False,
     ) -> "Extrude":
-        if not isinstance(sketch, Sketch):  # a script may pass an id
-            message = "Pass the sketch itself, as add_sketch gave it back"
-            raise TypeError(f'{message}, or model.sketches["its id"].')
-        if sketch._model is not self._model or not sketch._is_here():
-            raise ValueError(f'Sketch "{sketch.id}" isn\'t in this model.')
-        if sketch._home is not self._home:
-            raise ValueError(f'Sketch "{sketch.id}" is in another document.')
-        if not self._is_here():
-            raise ValueError(f'Part "{self.id}" isn\'t in this model.')
+        self._check_sketch(sketch)
         if reverse is None:  # a cut from a face goes into the solid
             reverse = not format.is_plane(sketch.on)
         step = _make(
@@ -1409,7 +1474,7 @@ class Part:
 
     def _has_steps(self) -> bool:
         return any(
-            isinstance(step, ft.Extrude) and step.part == self.id
+            isinstance(step, format.FROM_SKETCH) and step.part == self.id
             for step in self._home.steps
         )
 
@@ -1875,6 +1940,8 @@ def _name(home: ft.EcadDocument, thing: "Flat | Straight | Spotted") -> str:
         case Ucs():
             return thing.ucs
         case str():
+            if thing.rpartition("/")[2] in format.SKETCH_AXES:
+                raise ValueError(format.not_an_axis(thing.rpartition("/")[2]))
             return format.with_ids(home, thing)
         case _:
             pass
@@ -2320,7 +2387,40 @@ def _extent(
     return _make(ft.DistanceExtent, kind="distance", distance=distance, back=back)
 
 
-class Extrude(Step[ft.Extrude]):
+def _revolve_extent(
+    model: Model, angle: Size | None, both_ways: bool
+) -> ft.RevolveExtent:
+    if angle is None:
+        if both_ways:
+            raise ValueError("Give the angle, to turn half of it each way.")
+        return ft.FullExtent(kind="full")
+    if not 0 < Formulas(model.file.variables).angle(angle) <= 360:
+        raise ValueError("The angle has to be more than 0, and at most 360 degrees.")
+    return _make(ft.AngleExtent, kind="angle", angle=angle, both_ways=both_ways)
+
+
+class _FromSketch[T: format.FromSketch](Step[T]):
+    """Something solid made from a sketch."""
+
+    def side(self, shape: str) -> str:
+        """The side that a line, arc, circle or curve of its sketch made, by the id or
+        name of that."""
+        return f"{self.id}/{self._model.sketches[self.data.sketch].shape(shape).id}"
+
+    @property
+    def areas(self) -> list[list[str]] | None:
+        """The areas of its sketch that it takes, or None for the whole sketch."""
+        chosen = self.data.areas
+        return None if chosen is None else [[*area.around] for area in chosen]
+
+    def pick_areas(self, areas: "Iterable[AreaName] | None") -> None:
+        """Take other areas of its sketch, as in `Part.extrude`. None takes it whole."""
+        self._check_here()
+        sketch = self._model.sketches[self.data.sketch]
+        self.data.areas = None if areas is None else sketch._name_areas(areas)
+
+
+class Extrude(_FromSketch[ft.Extrude]):
     """Something extruded or cut, and the names of the faces it made."""
 
     @property
@@ -2332,11 +2432,6 @@ class Extrude(Step[ft.Extrude]):
     def bottom(self) -> str:
         """The other end. For a pocket cut into a face, its floor."""
         return f"{self.id}/bottom"
-
-    def side(self, shape: str) -> str:
-        """The side that a line, arc, circle or curve of its sketch made, by the id or
-        name of that."""
-        return f"{self.id}/{self._model.sketches[self.data.sketch].shape(shape).id}"
 
     def go(
         self,
@@ -2353,17 +2448,36 @@ class Extrude(Step[ft.Extrude]):
             raise ValueError("Give a distance, or what it goes up to, in up_to.")
         self.data.extent = extent or ft.OpenExtent(kind="all")
 
-    @property
-    def areas(self) -> list[list[str]] | None:
-        """The areas of its sketch that it takes, or None for the whole sketch."""
-        chosen = self.data.areas
-        return None if chosen is None else [[*area.around] for area in chosen]
 
-    def pick_areas(self, areas: "Iterable[AreaName] | None") -> None:
-        """Take other areas of its sketch, as in `Part.extrude`. None takes it whole."""
+class Revolve(_FromSketch[ft.Revolve]):
+    """Something turned around an axis, and the names of the faces it made."""
+
+    @property
+    def start(self) -> str:
+        """The end where its sketch is, or the one behind it if it turns both ways.
+        After a full turn there is none."""
+        return f"{self.id}/start"
+
+    @property
+    def end(self) -> str:
+        """The other end."""
+        return f"{self.id}/end"
+
+    @property
+    def axis(self) -> str:
+        """What it turns around, by its name in the file."""
+        return self.data.axis
+
+    def turn(self, angle: Size | None = None, *, both_ways: bool = False) -> None:
+        """Change how far it turns, as in `Part.revolve`. Without an angle it goes all
+        the way round."""
         self._check_here()
-        sketch = self._model.sketches[self.data.sketch]
-        self.data.areas = None if areas is None else sketch._name_areas(areas)
+        self.data.extent = _revolve_extent(self._model, angle, both_ways)
+
+    def turn_around(self, around: Straight) -> None:
+        """Turn it around something else, as in `Part.revolve`."""
+        self._check_here()
+        self.data.axis = _name(self._home, around)
 
 
 type Edged = Edge | str
@@ -2416,13 +2530,13 @@ def _chamfer_group(
 
 
 def _point_between(home: ft.EcadDocument, sides: Sequence[str]) -> str | None:
-    """The name of the edge between two sides of one extrude, by the sketch point that
-    their lines share, such as `plate/p2`."""
+    """The name of the edge between two sides of one extrude or revolve, by the
+    sketch point that their lines share, such as `plate/p2`."""
     parts = [side.partition("/") for side in sides]
     if len(parts) != 2 or parts[0][0] != parts[1][0]:
         return None
     step = next((it for it in home.steps if it.id == parts[0][0]), None)
-    if not isinstance(step, ft.Extrude):
+    if not isinstance(step, format.FROM_SKETCH):
         return None
     for sketch in home.steps:
         if isinstance(sketch, ft.Sketch) and sketch.id == step.sketch:
@@ -2911,7 +3025,9 @@ class Sketch(Step[ft.Sketch]):
         steps = {
             step.id: step
             for step in self._home.steps
-            if isinstance(step, ft.Extrude) and step.sketch == self.id and step.areas
+            if isinstance(step, format.FROM_SKETCH)
+            and step.sketch == self.id
+            and step.areas
         }
         picks = {
             id: [area.around for area in step.areas or []] for id, step in steps.items()
@@ -3028,7 +3144,7 @@ class Sketch(Step[ft.Sketch]):
             self._put(place)
         made: set[str] = set()
         for step in self._home.steps:
-            if isinstance(step, ft.Extrude) and step.sketch == self.id:
+            if isinstance(step, format.FROM_SKETCH) and step.sketch == self.id:
                 made.add(step.part)
                 for area in step.areas or []:
                     area.around = follow(area.around)

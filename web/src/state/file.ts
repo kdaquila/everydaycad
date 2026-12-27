@@ -4,7 +4,6 @@ import type {
   Chamfer,
   EcadDocument,
   EcadFile,
-  Extrude,
   Fillet,
   Material,
   Note,
@@ -373,10 +372,13 @@ export const carryOut = (removal: Removal, withDependents: boolean) =>
 
 export const removeStep = (id: string) => change((file) => edits.removeStep(file, id));
 
-// Extrudes
+// Extrudes and revolves
 
+/** The extrude, revolve or cut with this id. */
 export const extrudeIn = (document: EcadDocument | undefined, id: string | undefined) =>
-  document?.steps.find((step): step is Extrude => step.kind === "extrude" && step.id === id);
+  document?.steps.find(
+    (step): step is edits.FromSketch => edits.isFromSketch(step) && step.id === id,
+  );
 
 export const roundsIn = (document: EcadDocument | undefined, id: string | undefined) =>
   document?.steps.find(
@@ -384,7 +386,7 @@ export const roundsIn = (document: EcadDocument | undefined, id: string | undefi
       (step.kind === "fillet" || step.kind === "chamfer") && step.id === id,
   );
 
-/** Saves an extrude, fillet or chamfer that was worked out, and shown, before. */
+/** Saves an extrude, revolve, fillet or chamfer that was worked out, and shown, before. */
 export const saveExtrude = (edit: (file: EcadFile) => EcadFile) => change(edit);
 
 // Planes, axes, points and coordinate systems

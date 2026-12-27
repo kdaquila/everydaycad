@@ -12,20 +12,20 @@ import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
 import { currentDocument, openFile, useFile } from "@/state/file";
 
-import { fileWith } from "./choices";
+import { fileWith, targetField } from "./choices";
 import { useExtrude } from "./state";
 
 /*
  * Lets the engine build what is in the panel, so that the view shows it before it is saved. It says
- * what is wrong as well, with the extrude itself and with the steps after it.
+ * what is wrong as well, with the extrude or revolve itself and with the steps after it.
  */
 
 interface Look {
   /** What it is about. By now something else may have been typed. */
   file: EcadFile;
-  /** What is wrong with the extrude. */
+  /** What is wrong with the extrude or revolve. */
   problem?: string;
-  /** The faces to pick from instead, when it can't go up to the one that was picked. */
+  /** What to pick from instead, when it can't go up to or turn around what was picked. */
   choices: Thing[];
   /** Other steps that would no longer work, each with its name and why. */
   breaks: { name: string; message: string }[];
@@ -54,7 +54,7 @@ function want(): LookState["wanted"] {
   const { draft } = useExtrude.getState();
   const [file, document] = [openFile(), currentDocument()];
   if (!draft || !file || !document || document.id !== draft.documentId) return undefined;
-  if (draft.isPickingFace)
+  if (draft.isPickingTarget)
     return draft.id ? { file: before(file, document.id, draft.id) } : undefined;
   return fileWith(draft, file, document);
 }
@@ -77,12 +77,13 @@ export function judge(file: EcadFile, problems: Problem[], step: string): Look {
   const home = file.documents.find(({ id }) => id === currentDocument()?.id);
   const at = `documents/${home?.id}/steps/`;
   const isAt = ({ where }: Problem, id: string) => `${where}/`.startsWith(`${at}${id}/`);
+  const field = targetField(useExtrude.getState().draft?.kind ?? "extrude");
   const own = problems.filter((problem) => isAt(problem, step));
   const known = new Set(useServer.getState().solids?.problems.map(({ where }) => where));
   return {
     file,
     problem: own[0]?.message,
-    choices: own.find(({ where }) => where.endsWith("/extent/face"))?.choices ?? [],
+    choices: own.find(({ where }) => where.endsWith(`/${field}`))?.choices ?? [],
     breaks: othersIn(home, step).flatMap(({ id, name }) => {
       const found = problems.find((problem) => isAt(problem, id) && !known.has(problem.where));
       return found ? [{ name, message: found.message }] : [];

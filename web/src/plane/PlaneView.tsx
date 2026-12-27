@@ -51,6 +51,8 @@ const COLORS = {
   faint: "plane-edge",
   selected: "selected",
   doomed: "error",
+  /** To stand out from what is selected. */
+  light: "light",
 } as const;
 type Look = keyof typeof COLORS;
 
@@ -86,10 +88,10 @@ function Arrow({
   );
 }
 
-function AxisLine({ axis, look }: { axis: Line; look: Look }) {
+export function AxisLine({ axis, look }: { axis: Line; look: Look }) {
   const distance = useView((view) => view.pose.distance);
   const [from, to] = ends(axis, distance);
-  const isStrong = look === "aimed" || look === "selected" || look === "doomed";
+  const isStrong = look !== "plain" && look !== "faint";
   return <Arrow from={from!} to={to!} color={COLORS[look]} width={isStrong ? 4 : 2} />;
 }
 
@@ -158,7 +160,7 @@ function Preview({ draft }: { draft: Draft }) {
 }
 
 /** What was picked, or what the mouse is over. Faces and edges are lit up by `hover` for that. */
-function Mark({ pick, isPicked = false }: { pick: Taken; isPicked?: boolean }) {
+export function Mark({ pick, isPicked = false }: { pick: Taken; isPicked?: boolean }) {
   const color = isPicked ? "selected" : "hovered";
   useBuilt();
   useServer((state) => state.solids);
@@ -227,7 +229,7 @@ function Made() {
   const distance = useView((view) => view.pose.distance);
   if (isSketching) return null;
   /** How it is drawn, or nothing if it isn't. */
-  const lookOf = ({ id, on }: { id: string; on: string }): Look | undefined => {
+  const lookOf = ({ id, on }: { id: string; on: string }) => {
     if (id === draft?.id) return undefined;
     if (doomed.has(id)) return "doomed";
     if (draft) return aimed?.on === on ? "aimed" : "plain";

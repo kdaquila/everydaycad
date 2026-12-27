@@ -245,7 +245,9 @@ def _rename_drawn(document: ft.EcadDocument, renames: Mapping[Path, str]) -> Non
         return f"{found[1]}/{there.get(found[2], found[2])}"
 
     for _, thing in _items(document):
-        sketch = made_from.get(thing.id, "") if isinstance(thing, ft.Extrude) else ""
+        sketch = (
+            made_from.get(thing.id, "") if isinstance(thing, format.FROM_SKETCH) else ""
+        )
         around = ids.get(sketch, {})
 
         def other_name(key: str, text: str, around: Mapping[str, str] = around) -> str:
@@ -267,11 +269,12 @@ def _rename_drawn(document: ft.EcadDocument, renames: Mapping[Path, str]) -> Non
 
 
 def _made_from(document: ft.EcadDocument) -> dict[str, str]:
-    """The sketch of each extrude. A sketch is there too, as row/l1 is its own line."""
+    """The sketch of each extrude and revolve. A sketch is there too, as row/l1 is its
+    own line."""
     return {
-        step.id: step.sketch if isinstance(step, ft.Extrude) else step.id
+        step.id: step.sketch if isinstance(step, format.FROM_SKETCH) else step.id
         for step in document.steps
-        if isinstance(step, ft.Extrude | ft.Sketch)
+        if isinstance(step, (*format.FROM_SKETCH, ft.Sketch))
     }
 
 
@@ -363,7 +366,7 @@ def _uses(item: Item) -> Iterator[Path]:
 def _drawn_used(item: Item, made_from: Mapping[str, str]) -> Iterator[tuple[str, str]]:
     """The points and lines that a step uses, with their sketches."""
     for _, key, text in format.strings(item.model_dump(mode="json")):
-        if key == "around" and isinstance(item, ft.Extrude):
+        if key == "around" and isinstance(item, format.FROM_SKETCH):
             yield item.sketch, text.lstrip("-")
         elif key in format.GEOMETRY:
             for step, name in ITEM_NAME.findall(text):

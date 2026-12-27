@@ -248,13 +248,14 @@ def test_open_cascade_crashing_is_only_a_problem_of_that_edge():
 
 def test_taking_forever_ends(monkeypatch: pytest.MonkeyPatch):
     part = box("plate", 20, 20, 8)
-    edge = find_shapes(part).edges[0].shape
+    # All of them, as Windows can take 16 ms to notice that the time is up.
+    edges = [edge.shape for edge in find_shapes(part).edges]
     monkeypatch.setattr("everydaycad.blend.PATIENCE", 0.001 - 12 / 50)
     with pytest.raises(NotBlended) as caught:
-        blend("soft", "fillet", part, [Group(1, [edge])])
+        blend("soft", "fillet", part, [Group(1, edges)])
     assert caught.value.why == "slow"
     monkeypatch.undo()
-    assert blend("soft", "fillet", part, [Group(1, [edge])]).shape.is_valid
+    assert blend("soft", "fillet", part, [Group(1, edges)]).shape.is_valid
 
 
 def test_finding_the_edge_takes_no_longer_than_it_may(monkeypatch: pytest.MonkeyPatch):

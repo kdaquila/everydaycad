@@ -253,7 +253,7 @@ test("up to a face that is clicked, which has to be there before the step", () =
   press("Enter");
   expect(notice()).toBe("Pick the face that it goes up to.");
   face("plate/bottom");
-  expect(draft()).toMatchObject({ face: "plate/bottom", isPickingFace: false });
+  expect(draft()).toMatchObject({ target: "plate/bottom", isPickingTarget: false });
   press("Enter");
   expect(last()).toMatchObject({ extent: { kind: "face", face: "plate/bottom" } });
 
@@ -262,14 +262,14 @@ test("up to a face that is clicked, which has to be there before the step", () =
   pick("Goes", "face");
   face("extrude-1/top");
   expect(notice()).toContain("made by this step or a later one");
-  expect(draft().face).toBeUndefined();
+  expect(draft().target).toBeUndefined();
 });
 
 test("a face that can't be told from another isn't taken", () => {
   start();
   pick("Goes", "face");
   face("plate/o1 (1 of 2)");
-  expect(draft().face).toBeUndefined();
+  expect(draft().target).toBeUndefined();
   expect(notice()).toContain("looks just like this");
 });
 
@@ -278,7 +278,7 @@ test("a lost face can be picked again, from the list as well", async () => {
   const choices = [{ kind: "face", part: "plate", name: "plate/top" }] as const;
   open(withStep(cut), [{ where, message: "There's no plate/bottom.", choices: [...choices] }]);
   fireEvent.click(button(/^Pick again/));
-  expect(draft()).toMatchObject({ id: "cut", lost: "plate/bottom", isPickingFace: true });
+  expect(draft()).toMatchObject({ id: "cut", lost: "plate/bottom", isPickingTarget: true });
   expect(screen.getByText(/It went up to plate\/bottom, which isn't there any more/)).toBeTruthy();
   await settle();
   // To pick from, the view shows the parts as they were before the step.
@@ -420,7 +420,7 @@ test("it goes on under new ids", () => {
     { where: ["documents", "d", "steps", "plate"], id: "plate-2" },
   ];
   act(() => useServer.setState({ file: changeIds(openFile()!, ids), newIds: ids }));
-  expect(draft()).toMatchObject({ id: "cut-2", face: "plate-2/bottom" });
+  expect(draft()).toMatchObject({ id: "cut-2", target: "plate-2/bottom" });
 });
 
 test("the arrow is at the end of the solid, and only for a plain distance", () => {
@@ -609,16 +609,20 @@ test("a face that is there but can't be reached stays picked", () => {
   const choices = [{ kind: "face", part: "plate", name: "plate/bottom" }] as const;
   open(withStep(cut), [{ where, message: "This never gets to that face.", choices: [...choices] }]);
   fireEvent.click(button(/^Pick again/));
-  expect(draft()).toMatchObject({ face: "plate/bottom", isPickingFace: false });
+  expect(draft()).toMatchObject({ target: "plate/bottom", isPickingTarget: false });
 });
 
 test("a lost face that comes back is used again", () => {
   const where = "documents/d/steps/cut/extent/face";
   open(withStep(cut), [{ where, message: "There's no plate/bottom." }]);
   fireEvent.click(button(/^Pick again/));
-  expect(draft().face).toBeUndefined();
+  expect(draft().target).toBeUndefined();
   act(() => useServer.setState({ solids: solidsWith() }));
-  expect(draft()).toMatchObject({ face: "plate/bottom", lost: undefined, isPickingFace: false });
+  expect(draft()).toMatchObject({
+    target: "plate/bottom",
+    lost: undefined,
+    isPickingTarget: false,
+  });
 });
 
 test("a clicked area is the only one taken, unless there is only one", () => {
@@ -690,7 +694,7 @@ test("a material picked while a preview is shown is there at once", async () => 
   open(withStep(cut));
   pickStep("cut");
   run("editExtrude");
-  act(() => useExtrude.setState({ draft: { ...draft(), isPickingFace: true } }));
+  act(() => useExtrude.setState({ draft: { ...draft(), isPickingTarget: true } }));
   await settle();
   expect(usePreview.getState().preview).toBeDefined();
   answer = null; // The next one isn't there yet.

@@ -4,6 +4,7 @@ import { areasOf } from "@/area/areas";
 import { editBlend } from "@/blend/mode";
 import { Button } from "@/components/ui/button";
 import { useDeleting } from "@/deleting/state";
+import { targetField } from "@/extrude/choices";
 import { editExtrude } from "@/extrude/mode";
 import type { EcadDocument, Part, Sketch, Step } from "@/format";
 import {
@@ -49,7 +50,7 @@ import { editSketch, startTool } from "@/sketch/mode";
 import { pickRuleAgain } from "@/sketch/pickRule";
 import { rulesOf } from "@/sketch/rules";
 import { openSketch } from "@/sketch/state";
-import { isMarker } from "@/state/edits";
+import { isFromSketch, isMarker } from "@/state/edits";
 import { renamePart, renameStep, useCurrentDocument } from "@/state/file";
 import { isShown, useWindow } from "@/state/window";
 
@@ -68,8 +69,8 @@ function lostField({ where }: Problem, id: string) {
 
 /** Whether something else has to be picked. Planes, axes and points can lose more than a face. */
 const canPickAgain = ({ where, choices }: Problem, step: Step) =>
-  step.kind === "extrude"
-    ? where.endsWith("/extent/face") ||
+  isFromSketch(step)
+    ? where.endsWith(`/${targetField(step.kind)}`) ||
       (where.endsWith("/areas") && areasOf(step.sketch).length > 0)
     : Boolean(choices?.length) ||
       (isMarker(step) && LOST.test(where)) ||
@@ -98,7 +99,7 @@ function pickAgain(step: Step, problems: Problem[], where: string) {
       id,
       problems.flatMap((problem) => lostField(problem, id)),
     );
-  else if (kind === "extrude") editExtrude(id);
+  else if (isFromSketch(step)) editExtrude(id);
   else if (isRounds(step)) editBlend(id);
   else startPickAgain(where);
 }

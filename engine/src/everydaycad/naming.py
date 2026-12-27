@@ -50,8 +50,8 @@ class NamedSolid:
     steps: tuple[str, ...]
     """The steps that made it, in order."""
     raw_edges: dict[Edge, list[str]]
-    """The edges between two sides of an extrude, named after the sketch point that made
-    them, such as plate/p2."""
+    """The edges between two sides of an extrude or a revolve, named after the sketch
+    point that made them, such as plate/p2."""
     kept: tuple[Edge, ...] = ()
     """The lines to keep in `shape` between faces that lie flush, as long as they still
     keep two faces apart."""

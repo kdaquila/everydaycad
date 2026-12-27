@@ -1,7 +1,7 @@
 import { chosenIn, whyNotAreas } from "@/area/mode";
 import { areasOf, isUpToDate, keyOf } from "@/area/areas";
 import { type Picking, useAreas } from "@/area/state";
-import type { EcadDocument, EcadFile, Extrude, Size, Sketch } from "@/format";
+import type { EcadDocument, EcadFile, Extrude, Revolve, Size, Sketch } from "@/format";
 import { isSame } from "@/isSame";
 import { useBuilt } from "@/sketch/built";
 import { ORIGIN_PLANES } from "@/sketch/plane";
@@ -9,6 +9,8 @@ import {
   addExtrude,
   changeExtrude,
   extrudePart,
+  type FromSketch,
+  isFromSketch,
   toAreas,
   toSize,
   valueProblem,
@@ -21,6 +23,21 @@ import type { Draft, Typed } from "./state";
 
 export const PICK_SKETCH = "Pick a sketch.";
 export const PICK_FACE = "Pick the face that it goes up to.";
+export const PICK_AXIS = "Pick a line, an edge or an axis to turn around.";
+
+/** What a step goes up to or turns around. */
+export function targetIn(step: FromSketch) {
+  if (step.kind === "revolve") return step.axis;
+  return step.extent.kind === "face" ? step.extent.face : undefined;
+}
+
+/** The field that has it. */
+export const targetField = (kind: FromSketch["kind"]) =>
+  kind === "revolve" ? "axis" : "extent/face";
+
+/** Whether there has to be one. */
+export const hasTarget = ({ kind, goes }: Pick<Draft, "kind" | "goes">) =>
+  kind === "revolve" || goes === "face";
 
 /** The parts that something can be added to, or cut out of, at a step or at the end. */
 export function madeBefore(document: EcadDocument | undefined, id?: string) {
@@ -28,7 +45,7 @@ export function madeBefore(document: EcadDocument | undefined, id?: string) {
   const end = steps.findIndex((step) => step.id === id);
   const made = new Set(
     (end < 0 ? steps : steps.slice(0, end)).flatMap((step) =>
-      step.kind === "extrude" && step.operation === "new" ? [step.part] : [],
+      isFromSketch(step) && step.operation === "new" ? [step.part] : [],
     ),
   );
   return parts.filter((part) => made.has(part.id));
@@ -37,7 +54,7 @@ export function madeBefore(document: EcadDocument | undefined, id?: string) {
 /** Why it can't add, cut or make a new part, or nothing when it can. */
 export function whyNotOperation(
   operation: Extrude["operation"],
-  { before, id }: Draft,
+  { before, id, kind }: Draft,
   document: EcadDocument | undefined,
 ) {
   if (operation === before?.operation) return undefined;
@@ -45,7 +62,7 @@ export function whyNotOperation(
   if (before?.operation === "new")
     return `This is what makes ${name}, so it has to stay a new part.`;
   if (before && operation === "new")
-    return `This is a step of ${name}. Start another extrude to make a new part.`;
+    return `This is a step of ${name}. Start another ${kind} to make a new part.`;
   if (operation === "new" || madeBefore(document, id).length) return undefined;
   return operation === "cut" ? "There's no part yet to cut." : "There's no part yet to add to.";
 }
@@ -53,20 +70,30 @@ export function whyNotOperation(
 const isOnPlane = ({ on }: Sketch) => on in ORIGIN_PLANES || /\/(?:plane|ucs)$/.test(on);
 
 /** Whether it usually goes against the way the sketch faces: a cut goes into the face it is on. */
-export const usualReverse = (operation: Extrude["operation"], sketch: Sketch | undefined) =>
-  operation === "cut" && sketch !== undefined && !isOnPlane(sketch);
+export const usualReverse = (
+  { kind, operation }: Pick<Draft, "kind" | "operation">,
+  sketch: Sketch | undefined,
+) => kind === "extrude" && operation === "cut" && sketch !== undefined && !isOnPlane(sketch);
 
-/** Everything both ways from a plane is the same either way round. */
-export const canTurnRound = ({ goes }: Draft, sketch: Sketch | undefined) =>
-  goes !== "all" || (sketch !== undefined && !isOnPlane(sketch));
+/** Everything both ways from a plane, or around an axis, is the same either way round. */
+export const canTurnRound = ({ kind, goes, turns }: Draft, sketch: Sketch | undefined) =>
+  kind === "revolve"
+    ? turns === "angle"
+    : goes !== "all" || (sketch !== undefined && !isOnPlane(sketch));
 
 const lengthProblem = (typed: string) => {
   const size: Size = toSize(typed);
   return typeof size === "number" && size <= 0 ? "It has to be more than 0." : undefined;
 };
 
+const angleProblem = (typed: string) =>
+  lengthProblem(typed) ?? (Number(typed) > 360 ? "It can be 360 at most." : undefined);
+
 /** What is wrong with each field, or nothing. Formulas are for the engine to check. */
-export function problemsIn({ goes, distance, back }: Draft): Partial<Record<keyof Typed, string>> {
+export function problemsIn(draft: Draft): Partial<Record<keyof Typed, string>> {
+  const { kind, goes, turns, distance, back, angle } = draft;
+  if (kind === "revolve")
+    return turns === "full" ? {} : { angle: valueProblem(angle) ?? angleProblem(angle) };
   if (goes !== "distance") return {};
   return {
     distance: valueProblem(distance) ?? lengthProblem(distance),
@@ -97,16 +124,24 @@ export function whyNotReady(
   return (
     whyNotSketch(sketch) ??
     whyNotAreas(picking, areasOf(picking.sketch)) ??
-    (draft.goes === "face" && !draft.face ? PICK_FACE : undefined) ??
+    (hasTarget(draft) && !draft.target
+      ? draft.kind === "revolve"
+        ? PICK_AXIS
+        : PICK_FACE
+      : undefined) ??
     problems.distance ??
-    problems.back
+    problems.back ??
+    problems.angle
   );
 }
+
+/** What the panel is called, and what a new step is named after. */
+export const NAMES = { extrude: "Extrude", revolve: "Revolve" };
 
 const names = (areas: string[][]) => [...new Set(areas.map(keyOf))].toSorted();
 
 /** The areas for the file. Left out, that is the whole sketch. */
-function areasFor(picking: Picking, before: Extrude | undefined): string[][] | undefined {
+function areasFor(picking: Picking, before: FromSketch | undefined): string[][] | undefined {
   const was = before?.areas?.map(({ around }) => around);
   // What is lost stays in the file until something else is picked.
   if (!picking.isChanged) return before ? was : picking.chosen;
@@ -115,8 +150,8 @@ function areasFor(picking: Picking, before: Extrude | undefined): string[][] | u
   return isSame(names(from), names(now)) ? was : now;
 }
 
-function extentFor({ goes, distance, back, face = "" }: Draft): Extrude["extent"] {
-  if (goes === "face") return { kind: "face", face };
+function extentFor({ goes, distance, back, target = "" }: Draft): Extrude["extent"] {
+  if (goes === "face") return { kind: "face", face: target };
   if (goes !== "distance") return { kind: goes };
   return {
     kind: "distance",
@@ -124,6 +159,11 @@ function extentFor({ goes, distance, back, face = "" }: Draft): Extrude["extent"
     ...(back.trim() && { back: toSize(back) }),
   };
 }
+
+const turnFor = ({ turns, angle }: Draft): Revolve["extent"] =>
+  turns === "full"
+    ? { kind: "full" }
+    : { kind: "angle", angle: toSize(angle), ...(turns === "both" && { both_ways: true }) };
 
 /** What the file would be with this, and which step it is there. Nothing while it isn't ready. */
 export function fileWith(draft: Draft, file: EcadFile, document: EcadDocument) {
@@ -133,7 +173,9 @@ export function fileWith(draft: Draft, file: EcadFile, document: EcadDocument) {
   const { before, operation } = draft;
   const areas = areasFor(picking, before);
   const push = {
-    extent: extentFor(draft),
+    ...(draft.kind === "revolve"
+      ? { axis: draft.target ?? "", extent: turnFor(draft) }
+      : { extent: extentFor(draft) }),
     reverse: canTurnRound(draft, sketch) ? draft.reverse : (before?.reverse ?? false),
     keep_lines: draft.keepsLines,
     areas: areas && toAreas(areas),
@@ -143,7 +185,7 @@ export function fileWith(draft: Draft, file: EcadFile, document: EcadDocument) {
     return { file: changeExtrude(file, draft.id, { ...push, part, operation }), step: draft.id };
   }
   const made = new Set(madeBefore(document).map(({ id }) => id));
-  const name = nextName(document, operation === "cut" ? "Cut" : "Extrude");
+  const name = nextName(document, operation === "cut" ? "Cut" : NAMES[draft.kind]);
   const isEmpty = (id: string) => document.parts.some((part) => part.id === id) && !made.has(id);
   const part =
     operation !== "new" ? draft.part : sketch.part && isEmpty(sketch.part) ? sketch.part : "";

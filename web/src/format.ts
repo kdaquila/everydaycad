@@ -17,7 +17,7 @@ export type Id = string;
  * What a part is made of. It says how the part looks, and other programs can read it. It changes no shape.
  */
 export type Material = "steel" | "cast iron" | "brass" | "aluminum" | "wood" | "felt" | "plastic" | "acrylic";
-export type Step = Sketch | PlaneStep | AxisStep | PointStep | UcsStep | Extrude | Fillet | Chamfer;
+export type Step = Sketch | PlaneStep | AxisStep | PointStep | UcsStep | Extrude | Revolve | Fillet | Chamfer;
 /**
  * What the list of steps shows this one under, with the others of its part that have the same text here. It only keeps the list tidy, and changes no shape. The steps still run in the order they are in.
  */
@@ -39,7 +39,7 @@ export type ItemId = string;
 export type Position = [number, number];
 export type Shape = Line | Arc | Circle | Curve;
 /**
- * What people call a line, arc, circle or curve, such as felt seat. The side it makes has this name too. The file always refers to it by id, as names can change and two shapes can share one. It can't be top or bottom, look like an id, or have / & , [ or ] in it.
+ * What people call a line, arc, circle or curve, such as felt seat. The side it makes has this name too. The file always refers to it by id, as names can change and two shapes can share one. It can't be top, bottom, start or end, look like an id, or have / & , [ or ] in it.
  */
 export type ShapeName = string;
 export type Constraint = LevelConstraint | PairConstraint | SymmetryConstraint | PolygonConstraint;
@@ -75,6 +75,10 @@ export type DirectionName = "XY" | "XZ" | "YZ" | "X" | "Y" | "Z" | GeometryName;
  * How far an extrude goes.
  */
 export type Extent = DistanceExtent | FaceExtent | OpenExtent;
+/**
+ * How far a revolve turns.
+ */
+export type RevolveExtent = FullExtent | AngleExtent;
 
 /**
  * An EverydayCAD file (.ecad.json). Lengths are in millimetres and angles in degrees.
@@ -620,6 +624,61 @@ export interface FaceExtent {
  */
 export interface OpenExtent {
   kind: "next" | "all";
+}
+/**
+ * Turns areas of a sketch around an axis that lies in the plane of the sketch. An area can touch the axis, but not cross it.
+ */
+export interface Revolve {
+  id: Id;
+  name: string;
+  kind: "revolve";
+  note?: string;
+  part: Id;
+  group?: StepGroup;
+  /**
+   * "new" makes the part. "add" and "cut" change it.
+   */
+  operation: "add" | "cut" | "new";
+  sketch: Id;
+  /**
+   * As in an extrude. Left out, it takes the whole sketch.
+   *
+   * @minItems 1
+   */
+  areas?: [Area, ...Area[]];
+  /**
+   * What it turns around. This has to lie in the plane of the sketch.
+   */
+  axis: StraightName;
+  extent: RevolveExtent;
+  /**
+   * True to turn the opposite way. It makes no difference to a full turn, or to one that goes both ways.
+   */
+  reverse?: boolean;
+  /**
+   * As in an extrude: true to keep the lines where an add meets the part.
+   */
+  keep_lines?: boolean;
+}
+/**
+ * All the way round. There is no start and no end then.
+ */
+export interface FullExtent {
+  kind: "full";
+}
+/**
+ * By an angle, by the right-hand rule: with the thumb along the axis, the fingers point the way it turns.
+ */
+export interface AngleExtent {
+  kind: "angle";
+  /**
+   * More than 0, and at most 360 degrees.
+   */
+  angle: Size;
+  /**
+   * True to go half of the angle each way from the sketch.
+   */
+  both_ways?: boolean;
 }
 /**
  * Rounds edges.

@@ -231,6 +231,11 @@ class _Words:
                 return f"up to {value['face']}"
             case "extent", {"kind": "next"}:
                 return "up to the next face"
+            case "extent", {"kind": "full"}:
+                return "all the way round"
+            case "extent", {"kind": "angle"}:
+                angle = self._show("angle", value["angle"], " degrees")
+                return angle + (", half each way" if value["both_ways"] else "")
             case "extent", _:
                 return "all the way through"
             case "place", _:
@@ -331,9 +336,11 @@ class _Words:
                 return f" on {fields['on']}"
             case "steps" if "place" in fields:
                 return f", {self._show('place', fields['place'])}"
-            case "steps" if fields["kind"] == "extrude":
+            case "steps" if "extent" in fields:
                 how = {"new": "makes", "add": "adds to", "cut": "cuts"}
                 extent = self._show("extent", fields["extent"])
+                if "axis" in fields:
+                    extent += f" around {fields['axis']}"
                 verb = how[fields["operation"]]
                 return f", which {verb} part {fields['part']}, {extent}"
             case "steps":

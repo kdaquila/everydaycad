@@ -8,7 +8,7 @@ from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 
 from everydaycad import format
-from everydaycad.format_types import EcadDocument, Extrude, Sketch
+from everydaycad.format_types import EcadDocument, Sketch
 
 
 @dataclass(frozen=True)
@@ -36,7 +36,7 @@ def needing(document: EcadDocument, gone: Iterable[str]) -> set[str]:
     makes = {
         step.part: step.id
         for step in reversed(document.steps)
-        if isinstance(step, Extrude) and step.operation == "new"
+        if isinstance(step, format.FROM_SKETCH) and step.operation == "new"
     }
     uses = {step.id: format.uses(step) for step in document.steps}
     before = -1

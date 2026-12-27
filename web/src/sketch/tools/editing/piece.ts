@@ -9,7 +9,7 @@ import { isOutside, outsideOf } from "@/sketch/outside";
 import { whatLostBy } from "@/sketch/shown";
 import { aboutSketch } from "@/sketch/solving";
 import { openSketch, useSketch } from "@/sketch/state";
-import { goesByMiddle, itemIds, leansOn } from "@/state/edits";
+import { goesByMiddle, isFromSketch, itemIds, leansOn } from "@/state/edits";
 import { currentDocument, openFile, putTrimmed } from "@/state/file";
 import { say } from "@/state/window";
 
@@ -67,11 +67,11 @@ export function pickPiece(id: string, at: Position) {
 
 const shapeIn = (sketch: Sketch, id: string) => sketch.shapes.find((shape) => shape.id === id);
 
-/** The areas that extrudes take of a sketch, as those can go by other names without the piece. */
+/** The areas that other steps take of a sketch, as those can go by other names without the piece. */
 const picksOf = (sketch: Sketch): AreaPicks =>
   Object.fromEntries(
     currentDocument()?.steps.flatMap((step) =>
-      step.kind === "extrude" && step.sketch === sketch.id && step.areas
+      isFromSketch(step) && step.sketch === sketch.id && step.areas
         ? [[step.id, step.areas.map(({ around }) => around)]]
         : [],
     ) ?? [],

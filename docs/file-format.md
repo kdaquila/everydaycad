@@ -57,14 +57,15 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
 - **Ids never change**, even when the name does. No two parts in the file share an id, and the same goes for documents, steps and joints. A part and the step that makes it can. Ids inside a sketch are unique in that sketch.
 - **Faces and edges** are named after the step that made them, such as `disc/top`.
   - An extrude's `top` is the end on the side its sketch faces, even when it goes the opposite way. The other end is `bottom`, and each side is named after the line, arc, circle or curve that made it, such as `plate/l1`. If that made several sides, each says what it touches, like a piece of a face that was split.
+  - A revolve's `start` is the end where its sketch is, and `end` the other one. If it turns both ways, `start` is the one behind the sketch. After a full turn there is neither. Its sides are named as in an extrude. A line that lies on the axis makes no side.
   - A piece of a face that was split says what it touches, such as `plate/top[near plate/l4]`.
-  - An edge is named after the two faces that meet there, such as `plate/l1 & plate/top`. An edge between two sides of the same extrude is named after the sketch point it starts from, such as `plate/p2`, and keeps that name when other steps change the faces beside it. Where two lines cross without a point, it goes by the two sides: `plate/l1 & plate/o1`.
+  - An edge is named after the two faces that meet there, such as `plate/l1 & plate/top`. An edge between two sides of the same extrude or revolve is named after the sketch point it starts from, such as `plate/p2`, and keeps that name when other steps change the faces beside it. Where two lines cross without a point, it goes by the two sides: `plate/l1 & plate/o1`.
   - If an edge is cut in two, each piece says what it touches: `plate/l1 & plate/top[near plate/l2]`. What a name says can come to fit another piece of the same line, if the first one is cut away.
   - A step whose name no longer fits exactly one face is a problem to fix, and isn't built. It never moves to another face by itself.
 - **A line, arc, circle or curve can have a name** too, such as `"name": "felt seat"`, and the side it makes shares it. Going by names is only for looking things up: the file itself always uses the id.
   - So `plate/l1` stays right when the name changes, and `"on": "plate/felt seat"` is a problem that says to write `plate/l1`.
   - Two lines can share a name. Using that name to put a sketch on a side, or in the file, is refused, and the error says which ids have it.
-  - A name can't be `top` or `bottom`, look like an id (`seat2`; use `seat 2`), or have `/`, `&`, `,`, `[` or `]` in it.
+  - A name can't be `top`, `bottom`, `start` or `end`. The last two are fine in a file that has them already, as long as no revolve uses that sketch. It can't look like an id (`seat2`; use `seat 2`) either, or have `/`, `&`, `,`, `[` or `]` in it.
 - **A curve's handles** are measured from their own points: `start_handle` from `start`, and `end_handle` from `end`. One that is left out has no length, unless its point is `automatic`. Then it is worked out, and follows when things move:
   - It is a third as long as the distance to the curve's other end.
   - Between two curves, the one towards the next point goes along the direction to that point minus the direction to the previous one, each with length 1. The other one goes the opposite way. Beside a straight line or an arc, it carries on in line with that.
@@ -85,6 +86,13 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - The new faces are named after what was there: `soft/side(plate/p1)`, `soft/side(plate/l1+plate/top)` for an edge between two faces, with the older face first, and `soft/corner(plate/l1+plate/l2+plate/top)` where rounded edges meet in a corner. Inside the brackets, only ids work, not the names you gave to lines.
   - The faces beside them keep their names, and so do the edges that are left. The edge that was rounded is gone, and a step that uses it later is a problem.
   - If an edge can't be done, the whole step is a problem at that edge or its size, and isn't built. The part stays as it was before the step.
+- **A revolve turns areas of a sketch around an axis**, and adds, cuts or makes a part, as an extrude does: `"kind": "revolve"` with `"axis": "pulley-side/l9"`.
+  - `axis` is anything straight or round that a step can go by: a line of a sketch, an edge, an axis step (`hinge/axis`), or `X`, `Y` or `Z`. All of them are under `StraightName` in the schema. It has to lie in the plane of the sketch. The areas can touch it, but not cross it.
+  - `extent` is `{ "kind": "full" }`, or `{ "kind": "angle", "angle": 90 }` with at least 0.001 and less than 360 degrees. With `"both_ways": true`, half of that goes each way.
+  - It turns by the right-hand rule around the way the axis points, and `"reverse": true` turns it the opposite way.
+  - If the axis is lost, isn't in the plane or is crossed, the step is a problem at `axis`. If an area is lost, it is one at `areas`. Then it isn't built.
+  - At exactly 180 degrees, areas that touch the axis leave `start` and `end` in one flat face, which has both names.
+  - A version from before revolves can't open a file that has one. Other files stay as they were.
 - **Shapes never join because they touch or line up**, only when a step adds one to a part. Flush faces then become one. With `"keep_lines": true` on that step, they stay apart, with a line where the new shape meets the part. Where the two overlap, the face counts as the part's. A line lasts while it keeps two faces apart: a later step without `keep_lines` that lies flush with both sides, past the line's end, makes them one.
 - **Dimensions** are never negative. A horizontal or vertical one keeps its two points on the sides where they are drawn.
   - `label` is where the label was put, from the middle of what it measures. It only says how to draw it, so moving one never rebuilds anything.
@@ -117,13 +125,13 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - Which way each one points, and where its 0, 0 is, is under the places in the schema, and under `StraightName`.
   - If a name in a place no longer fits exactly one thing, the step is a problem at that field, and isn't built. The same goes for places that can't be worked out, such as three points in a line.
   - A version from before these can't open a file that has one, or a plane of the new kinds. Other files stay as they were.
-- **Areas** are what the lines of a sketch close off, cut up wherever they cross. An extrude takes the ones in `areas`, each by the shapes around it: `"areas": [{ "around": ["l1", "l6", "-o1"] }]`.
+- **Areas** are what the lines of a sketch close off, cut up wherever they cross. An extrude or a revolve takes the ones in `areas`, each by the shapes around it: `"areas": [{ "around": ["l1", "l6", "-o1"] }]`.
   - The shapes are in order, walking round the outside with the area on the left. A minus sign means that the area is on the right of a line, going from its start to its end, or outside a circle. Which one comes first doesn't matter, but the order does: a band across a ring leaves two pieces with the same shapes around them, in another order.
   - Only the outside counts. So a hole can be added, moved or taken out, and the name stays. What is inside the hole is an area of its own.
   - So a picked area survives new sizes, and lines elsewhere. When a line cuts it in two, or a shape beside it goes away, no area may have that name any more. Then the step is a problem at `areas`, and isn't built. It never takes the closest one.
   - Two areas can have the same name, if a curve crosses something several times. Neither can be used, until a point on the curve gives them different ones. **This is the one way a name can move:** if a single change takes away the picked one of the two and makes the other, its name fits just that one, and nothing can tell. Moving a circle from one side of a U-shaped curve to the other does it.
   - Areas side by side become one, without a line between them. Areas that only meet in one point can't be used together, as the solid would have no thickness there.
-  - Without `areas`, an extrude takes the whole sketch, and an outline inside another is a hole. That only works when nothing crosses, touches or has a loose end. A line that is drawn across it later makes it a problem too.
+  - Without `areas`, it takes the whole sketch, and an outline inside another is a hole. That only works when nothing crosses, touches or has a loose end. A line that is drawn across it later makes it a problem too.
   - Lines on top of each other count as one. In `around` only the first one in the sketch is named, and the side has the names of all of them.
   - An area with a loose line floating inside can't be used, as that may be a hole that was meant to be closed. Loose ends that stick out of an outline are ignored.
 - **Notes pinned to a spot** are in a document's `notes`, which is left out when there are none. They build nothing.

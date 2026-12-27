@@ -49,8 +49,13 @@ function Message() {
   if (hovered) return <ThingName thing={hovered} />;
   if (said) return <span>{said}</span>;
   if (picking) return `${askFor(picking)} ${isChanged(picking) ? "✗" : "Esc"} cancels.`;
-  if (extruding?.isPickingFace) return "Click the face that it goes up to.";
-  if (extruding && !extruding.sketch) return "Click an area of the sketch to push.";
+  const isTurned = extruding?.kind === "revolve";
+  if (extruding?.isPickingTarget)
+    return isTurned
+      ? "Click a line, an edge or an axis to turn around."
+      : "Click the face that it goes up to.";
+  if (extruding && !extruding.sketch)
+    return `Click an area of the sketch to ${isTurned ? "turn" : "push"}.`;
   if (blending) return PICK_EDGES[blending.kind];
   if (isPickingAreas) return "Click an area to take it, or to leave it out again.";
   if (isSectioning) return "Click a plane or a flat face to cut along.";

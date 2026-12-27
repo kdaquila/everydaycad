@@ -16,7 +16,7 @@ def test_the_python_api_examples(
 ):
     page = (ROOT / "docs" / "python-api.md").read_text(encoding="utf-8")
     examples = re.findall(r"```python\n(.*?)```", page, re.DOTALL)
-    first, second, areas, holding, sizes, moving, checking, *others = examples
+    first, second, areas, turned, holding, sizes, moving, checking, *others = examples
     rounding, planes, markers, exporting = others
     monkeypatch.chdir(tmp_path)
 
@@ -38,6 +38,7 @@ def test_the_python_api_examples(
 
     run(rounding)
     run(areas)
+    run(turned)
     run(planes)
     run(markers)
     run(holding)

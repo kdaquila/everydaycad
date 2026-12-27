@@ -1,23 +1,30 @@
 import { create } from "zustand";
 
 import type { Extrude } from "@/format";
+import type { FromSketch } from "@/state/edits";
 
 /** How far an extrude goes, as the panel asks it. */
 export type Goes = "distance" | "face" | "next" | "all";
 
-/** What has been typed. Both can be a formula. */
+/** How far a revolve turns. "both" is half of the angle each way. */
+export type Turns = "full" | "angle" | "both";
+
+/** What has been typed. Each can be a formula. */
 export interface Typed {
   distance: string;
   /** How far it goes the other way too. Empty when it doesn't. */
   back: string;
+  /** How far it turns, in degrees. */
+  angle: string;
 }
 
-/** The extrude or cut that is being made or changed. The areas it takes are in `useAreas`. */
+/** The extrude, revolve or cut that is being made or changed. The areas it takes are in `useAreas`. */
 export interface Draft extends Typed {
+  kind: FromSketch["kind"];
   /** The step, if it is there already. */
   id?: string;
   /** What that step was the last time this looked, to notice when something else changes it. */
-  before?: Extrude;
+  before?: FromSketch;
   /** The document it goes in. */
   documentId: string;
   /** Nothing until one is picked. */
@@ -26,15 +33,16 @@ export interface Draft extends Typed {
   /** What it adds to or cuts. A new part gets one of its own, unless its sketch is in an empty one. */
   part?: string;
   goes: Goes;
-  /** The face it goes up to. */
-  face?: string;
+  turns: Turns;
+  /** The face that an extrude goes up to, or what a revolve turns around. */
+  target?: string;
   /** What that was, until it went away. */
   lost?: string;
   /** As in the file. The panel shows whether it is the other way than usual. */
   reverse: boolean;
   keepsLines: boolean;
-  /** Whether a click in the view picks the face, instead of areas. */
-  isPickingFace: boolean;
+  /** Whether a click in the view picks the target, instead of areas. */
+  isPickingTarget: boolean;
   /** Whether anything was chosen or typed here. */
   isTouched: boolean;
 }
@@ -47,5 +55,15 @@ export const useExtrude = create<ExtrudeState>(() => ({}));
 
 export const isExtruding = () => useExtrude.getState().draft !== undefined;
 
+/** Whether one of this kind is open. */
+export const isMaking = (kind: Draft["kind"]) => useExtrude.getState().draft?.kind === kind;
+
 /** Why another tool can't start, as that would throw away what was chosen. */
-export const whyNotBesideExtrude = () => (isExtruding() ? "Finish the extrude first." : undefined);
+export function whyNotBesideExtrude() {
+  const { draft } = useExtrude.getState();
+  return draft && `Finish the ${draft.kind} first.`;
+}
+
+/** The sketch that is being turned. Its lines stay in the view, as one of them can be the axis. */
+export const turnedSketch = ({ draft }: ExtrudeState) =>
+  draft?.kind === "revolve" ? draft.sketch : undefined;

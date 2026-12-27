@@ -36,6 +36,10 @@ def plane_key(plane: Plane) -> Plain:
     return tuple((way.X, way.Y, way.Z) for way in ways)
 
 
+def axis_key(axis: Axis) -> Plain:
+    return tuple((it.X, it.Y, it.Z) for it in (axis.position, axis.direction))
+
+
 class Shelf[T]:
     """Holds results up to a limit. What wasn't used for the longest goes first."""
 

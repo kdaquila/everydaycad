@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { Quaternion, Vector3 } from "three";
 
+import { AxisView } from "@/revolve/AxisView";
 import { Area } from "@/area/AreaView";
 import { useAreas } from "@/area/state";
 import { useBuilt } from "@/sketch/built";
@@ -53,11 +54,12 @@ export function DragArrow({ arrow }: { arrow: Arrow }) {
   );
 }
 
-/** What an extrude adds to the 3D view. The areas it takes are in `AreaView`. */
+/** What an extrude or a revolve adds to the 3D view. The areas it takes are in `AreaView`. */
 export function ExtrudeView() {
   const isPicking = useExtrude(({ draft }) => draft && !draft.sketch);
+  const isTurned = useExtrude(({ draft }) => draft?.kind === "revolve");
   const aimed = useAimed((state) => state.aimed);
-  if (!isPicking) return <DistanceArrow />;
+  if (!isPicking) return isTurned ? <AxisView /> : <DistanceArrow />;
   if (!aimed) return null;
   return (
     <OnPlane plane={planeOf(aimed.plane)}>

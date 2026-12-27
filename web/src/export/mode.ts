@@ -10,6 +10,7 @@ import { isSectioning, useSection, whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
 import { stopPicking } from "@/sketch/mode";
 import { isSketching, useSketch } from "@/sketch/state";
+import { isFromSketch } from "@/state/edits";
 import { currentDocument, useFile, whyNoDocument } from "@/state/file";
 import { hasDraft, say, useWindow } from "@/state/window";
 
@@ -21,7 +22,7 @@ const { getState: get, setState: set } = useExport;
 
 /** Whether anything makes this part yet. */
 const isMade = ({ steps }: EcadDocument, part: Part) =>
-  steps.some((step) => step.kind === "extrude" && step.part === part.id);
+  steps.some((step) => isFromSketch(step) && step.part === part.id);
 
 /** The parts of the document to export, and those it can't as there is nothing of them yet. */
 export function partsFor(

@@ -687,7 +687,7 @@
         "around": {
           "type": "array",
           "items": { "type": "string" },
-          "description": "Its name, ready to go in the areas of an extrude."
+          "description": "Its name, ready to go in the areas of an extrude or a revolve."
         },
         "size": { "type": "number", "description": "In square mm, without its holes." },
         "outlines": {
@@ -697,7 +697,7 @@
         },
         "is_in_whole": {
           "type": "boolean",
-          "description": "Whether an extrude that names no areas takes it. None are where lines cross, as it can't do without names there."
+          "description": "Whether an extrude or a revolve that names no areas takes it. None are where lines cross, as it can't do without names there."
         },
         "problem": {
           "type": "string",
@@ -1537,7 +1537,7 @@
     },
     "AreaPicks": {
       "type": "object",
-      "description": "The areas of a sketch that each extrude takes, by the id of that step. An area goes by the shapes around it.",
+      "description": "The areas of a sketch that each extrude or revolve takes, by the id of that step. An area goes by the shapes around it.",
       "additionalProperties": {
         "type": "array",
         "items": {
@@ -1620,7 +1620,7 @@
         },
         "picks": {
           "$ref": "#/$defs/AreaPicks",
-          "description": "The extrudes whose areas go by other names then, with all the areas they take."
+          "description": "The extrudes and revolves whose areas go by other names then, with all the areas they take."
         },
         "not_held": {
           "type": "integer",

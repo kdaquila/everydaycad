@@ -8,7 +8,7 @@ import { editPlaced } from "@/plane/mode";
 import type { Problem } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { editSketch } from "@/sketch/mode";
-import { isMarker } from "@/state/edits";
+import { isFromSketch, isMarker } from "@/state/edits";
 import * as files from "@/state/file";
 import { say, showPanel } from "@/state/window";
 
@@ -103,7 +103,7 @@ export function openerOf(step: Step) {
   if (kind === "sketch") return () => editSketch(id);
   if (isMarker(step)) return () => editPlaced(id);
   if (isRounds(step)) return () => editBlend(id);
-  return kind === "extrude" ? () => editExtrude(id) : undefined;
+  return isFromSketch(step) ? () => editExtrude(id) : undefined;
 }
 
 /** The one step that is selected. */

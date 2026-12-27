@@ -47,6 +47,11 @@ export function cutNow() {
 
 /** What is left to see and to click. Whatever is measured or looked up needs `shownParts` instead. */
 export const visibleParts = () => visible(shownParts(), cutNow());
+/** The same, of solids that aren't in the view, such as those from before a step. */
+export function openedUp(solids: Solid[]) {
+  const cut = cutNow();
+  return cut ? solids.flatMap((solid) => open(solid, cut)?.solid ?? []) : solids;
+}
 export const visibleSolids = () => visibleParts().map(({ solid }) => solid);
 
 export function useVisibleParts() {

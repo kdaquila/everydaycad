@@ -5,7 +5,7 @@ import { isPickingAreas, useAreas } from "@/area/state";
 import { aimEdge, clickEdge } from "@/blend/pickEdge";
 import { isBlending, useBlend } from "@/blend/state";
 import { useArrow } from "@/extrude/arrow";
-import { chooseShown as chooseTarget } from "@/extrude/mode";
+import { chooseShown as chooseFace } from "@/extrude/mode";
 import { aimSketch, clickSketch } from "@/extrude/pickSketch";
 import { useExtrude } from "@/extrude/state";
 import { chooseShown, isPickingAgain } from "@/model/pickAgain";
@@ -17,6 +17,7 @@ import { isPlacing, usePlane } from "@/plane/state";
 import { aimSection, clickSection } from "@/section/pickBase";
 import { visibleSolids } from "@/section/shown";
 import { isSectioning, useSection } from "@/section/state";
+import { aimAxis, clickAxis } from "@/revolve/pickAxis";
 import { useServer } from "@/server/store";
 import { isSketching, useSketch } from "@/sketch/state";
 
@@ -47,7 +48,7 @@ function faceAt(element: HTMLElement, mouse: { x: number; y: number }) {
 const aimTarget = (element: HTMLElement, mouse: { x: number; y: number } | undefined) =>
   hover(mouse ? faceAt(element, mouse) : null);
 const clickTarget = (element: HTMLElement, mouse: { x: number; y: number }) =>
-  chooseTarget(faceAt(element, mouse));
+  chooseFace(faceAt(element, mouse));
 
 /** What has the mouse instead of the selection, for tools that pick more than parts. */
 function takerOf() {
@@ -55,7 +56,10 @@ function takerOf() {
   // The arrow is in front of everything.
   if (useArrow.getState().isAimed) return { aim: () => {}, click: () => {} };
   if (isSectioning()) return { aim: aimSection, click: clickSection };
-  if (draft?.isPickingFace) return { aim: aimTarget, click: clickTarget };
+  if (draft?.isPickingTarget)
+    return draft.kind === "revolve"
+      ? { aim: aimAxis, click: clickAxis }
+      : { aim: aimTarget, click: clickTarget };
   if (draft && !draft.sketch) return { aim: aimSketch, click: clickSketch };
   if (isBlending()) return { aim: aimEdge, click: clickEdge };
   if (isPickingAreas()) return { aim: aimArea, click: clickArea };
@@ -157,7 +161,7 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
       if (now.picking !== before.picking) look();
     });
     const stopExtrude = useExtrude.subscribe((now, before) => {
-      if (now.draft?.isPickingFace !== before.draft?.isPickingFace) look();
+      if (now.draft?.isPickingTarget !== before.draft?.isPickingTarget) look();
     });
     const stopBlend = useBlend.subscribe((now, before) => {
       if (!now.draft !== !before.draft) look();

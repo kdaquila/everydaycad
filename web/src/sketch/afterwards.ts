@@ -3,6 +3,7 @@ import { listed, namesOf } from "@/deleting/words";
 import { compareBuilds, stepOf } from "@/model/effects";
 import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
+import { isFromSketch } from "@/state/edits";
 import { currentDocument, openFile } from "@/state/file";
 import { needing } from "@/state/removing";
 import { say, useWindow } from "@/state/window";
@@ -61,7 +62,7 @@ export function watchOthers({ sketch, steps = [], parts = [], told = [] }: Watch
       ...(was?.parts ?? []),
       ...parts,
       ...document.steps.flatMap((step) =>
-        step.kind === "extrude" && step.sketch === sketch ? [step.part] : [],
+        isFromSketch(step) && step.sketch === sketch ? [step.part] : [],
       ),
     ]),
     told: new Set([...(was?.told ?? []), ...told]),

@@ -5,28 +5,45 @@ import { hideAreas, isChosen, showAreas } from "@/area/mode";
 import { areasOf } from "@/area/areas";
 import { useAreas } from "@/area/state";
 import { isBlending, whyNotBesideBlend } from "@/blend/state";
-import type { EcadFile, Extrude } from "@/format";
+import type { EcadFile, Extrude, Sketch } from "@/format";
 import { isSame } from "@/isSame";
 import { fits } from "@/model/fits";
 import { shownParts } from "@/model/open";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { hover, isOnlyCounted, type Picked, select } from "@/model/selection";
 import { isNoting, useNotes } from "@/notes/state";
-import { isAfter, isInFile } from "@/plane/bases";
+import { isAfter, isInFile, straightAt } from "@/plane/bases";
 import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
 import { whyNotBesideSection } from "@/section/state";
 import type { AreaShape } from "@/server/messages";
 import { useServer } from "@/server/store";
+import { liesIn } from "@/revolve/plane";
 import { placeOf } from "@/sketch/built";
 import { selectedStep } from "@/sketch/mode";
 import { planeOf, toSpace } from "@/sketch/plane";
 import { isUsed } from "@/sketch/shown";
 import { isSketching, useSketch } from "@/sketch/state";
-import { type NewId, newIdOf, renamedVariables, renameInFormulas, withNewIds } from "@/state/edits";
+import {
+  type FromSketch,
+  type NewId,
+  newIdOf,
+  renamedVariables,
+  renameInFormulas,
+  withNewIds,
+} from "@/state/edits";
 import * as files from "@/state/file";
 import { hasDraft, say, useWindow } from "@/state/window";
 
-import { fileWith, madeBefore, usualReverse, whyNotOperation, whyNotReady } from "./choices";
+import {
+  fileWith,
+  hasTarget,
+  madeBefore,
+  targetField,
+  targetIn,
+  usualReverse,
+  whyNotOperation,
+  whyNotReady,
+} from "./choices";
 import { holdPreview, problemNow } from "./look";
 import {
   type Draft,
@@ -37,11 +54,12 @@ import {
   whyNotBesideExtrude,
 } from "./state";
 
-/* Making an extrude or a cut, and changing one. Nothing is in the file until OK. */
+/* Making an extrude, a revolve or a cut, and changing one. Nothing is in the file until OK. */
 
 const { getState: get, setState: set } = useExtrude;
 
 const DISTANCE = "10";
+const ANGLE = "90";
 
 // Starting
 
@@ -62,24 +80,29 @@ export const whyNotExtrude = () =>
   whyNotNow() ?? (sketches().length ? undefined : "Draw a closed shape in a sketch first.");
 
 /** Starts with the sketch that is selected, or else with the only one that nothing uses yet. */
-export function startExtrude() {
+const start = (kind: Draft["kind"]) => () => {
   const document = files.currentDocument();
   const selected = files.sketchIn(document, selectedStep());
   const [unused, ...others] = sketches().filter(({ id }) => !isUsed(id, document));
   begin({
+    kind,
     documentId: document?.id ?? "",
     operation: "new",
     goes: "distance",
     distance: DISTANCE,
     back: "",
+    turns: "full",
+    angle: ANGLE,
     reverse: false,
     keepsLines: false,
-    isPickingFace: false,
+    isPickingTarget: false,
     isTouched: false,
   });
   const sketch = selected ?? (others.length ? undefined : unused);
   if (sketch) chooseSketch(sketch.id);
-}
+};
+export const startExtrude = start("extrude");
+export const startRevolve = start("revolve");
 
 function begin(draft: Draft) {
   // Only one thing at a time can be picked for.
@@ -91,13 +114,15 @@ function begin(draft: Draft) {
   set({ draft });
 }
 
-export const whyNotEditExtrude = (id: string | undefined) =>
-  whyNotNow() ??
-  (files.extrudeIn(files.currentDocument(), id)
-    ? undefined
-    : "Select an extrude or a cut in the list first.");
+/** Without a kind, either will do. */
+export function whyNotEditExtrude(id: string | undefined, kind?: Draft["kind"]) {
+  const step = files.extrudeIn(files.currentDocument(), id);
+  const isRight = step && (!kind || step.kind === kind);
+  const what = kind === "revolve" ? "a revolve" : "an extrude or a cut";
+  return whyNotNow() ?? (isRight ? undefined : `Select ${what} in the list first.`);
+}
 
-/** Opens an extrude or a cut. If the face it went up to is lost, it asks for another one. */
+/** Opens an extrude, a revolve or a cut. If its face or axis is lost, it asks for another one. */
 export function editExtrude(id: string | undefined) {
   const problem = whyNotEditExtrude(id);
   const document = files.currentDocument();
@@ -106,39 +131,47 @@ export function editExtrude(id: string | undefined) {
     say(problem ?? "");
     return;
   }
-  const where = `documents/${document.id}/steps/${step.id}/extent/face`;
+  const where = `documents/${document.id}/steps/${step.id}/${targetField(step.kind)}`;
   const trouble = useServer.getState().solids?.problems.find((each) => each.where === where);
-  const face = step.extent.kind === "face" ? step.extent.face : "";
+  const target = targetIn(step) ?? "";
   // It can also be there and not work, like when it is behind the sketch.
   const isThere =
-    trouble?.choices?.some(({ name }) => name === face) ||
-    shownParts().some(({ solid }) => solid.faces.some((each) => fits(face, each, solid.faces)));
+    trouble?.choices?.some(({ name }) => name === target) ||
+    (step.kind === "revolve"
+      ? straightAt(target) !== undefined
+      : shownParts().some(({ solid }) =>
+          solid.faces.some((each) => fits(target, each, solid.faces)),
+        ));
   const isLost = trouble && !isThere;
   const draft = draftOf(step, document.id);
-  begin(isLost ? { ...draft, face: undefined, lost: draft.face, isPickingFace: true } : draft);
+  begin(isLost ? { ...draft, target: undefined, lost: target, isPickingTarget: true } : draft);
   showAreas(step.sketch, listed(step));
 }
 
-const listed = ({ areas }: Extrude) => areas?.map(({ around }) => around);
+const listed = ({ areas }: FromSketch) => areas?.map(({ around }) => around);
 
 /** What the panel shows for a step that is in the file. */
-function draftOf(step: Extrude, documentId: string): Draft {
-  const { extent } = step;
-  const isDistance = extent.kind === "distance";
+function draftOf(step: FromSketch, documentId: string): Draft {
+  const push = step.kind === "extrude" ? step.extent : undefined;
+  const turn = step.kind === "revolve" ? step.extent : undefined;
+  const isDistance = push?.kind === "distance";
   return {
+    kind: step.kind,
     id: step.id,
     before: step,
     documentId,
     sketch: step.sketch,
     operation: step.operation,
     part: step.part,
-    goes: extent.kind,
-    face: extent.kind === "face" ? extent.face : undefined,
-    distance: isDistance ? String(extent.distance) : DISTANCE,
-    back: isDistance ? String(extent.back ?? "") : "",
+    goes: push?.kind ?? "distance",
+    turns: turn?.kind !== "angle" ? "full" : turn.both_ways ? "both" : "angle",
+    target: targetIn(step),
+    distance: isDistance ? String(push.distance) : DISTANCE,
+    back: isDistance ? String(push.back ?? "") : "",
+    angle: turn?.kind === "angle" ? String(turn.angle) : ANGLE,
     reverse: step.reverse ?? false,
     keepsLines: step.keep_lines ?? false,
-    isPickingFace: false,
+    isPickingTarget: false,
     isTouched: false,
   };
 }
@@ -151,6 +184,16 @@ export function choose(chosen: Partial<Draft>) {
   if (draft) set({ draft: { ...draft, isTouched: true, ...chosen } });
 }
 
+/** What a revolve turns around for a start: the center line of its sketch, if it has only one. */
+function axisFor({ target, sketch: before }: Draft, sketch: Sketch) {
+  const { id, shapes } = sketch;
+  if (target && !target.startsWith(`${before}/`) && liesIn(sketch, target)) return target;
+  const [line, ...others] = shapes.filter(
+    ({ kind, construction }) => kind === "line" && construction,
+  );
+  return line && !others.length ? `${id}/${line.id}` : undefined;
+}
+
 /** Takes another sketch, whole or only one area of it. */
 export function chooseSketch(id: string, area?: AreaShape, isTouched = area !== undefined) {
   const { draft } = get();
@@ -161,6 +204,7 @@ export function chooseSketch(id: string, area?: AreaShape, isTouched = area !== 
   const own = made.find((part) => part.id === sketch.part);
   // A sketch that isn't on a part is most likely for the next one.
   const operation = own ? "add" : "new";
+  const axis = draft.kind === "revolve" ? axisFor(draft, sketch) : undefined;
   const next = {
     ...draft,
     isTouched: draft.isTouched || isTouched,
@@ -169,6 +213,7 @@ export function chooseSketch(id: string, area?: AreaShape, isTouched = area !== 
     part: (own ?? made.at(-1))?.id,
     reverse: false,
     goes: draft.goes === "all" ? "distance" : draft.goes,
+    ...(draft.kind === "revolve" && { target: axis, lost: undefined, isPickingTarget: !axis }),
   } as const;
   // The only one there is stays the whole sketch, whatever is drawn in it later.
   const isAll = area?.is_in_whole && areasOf(id).filter((each) => each.is_in_whole).length === 1;
@@ -188,10 +233,10 @@ export function chooseOperation(operation: Extrude["operation"]) {
   }
   const sketch = files.sketchIn(document, draft.sketch);
   // Whoever turned it round meant that.
-  const isUsual = draft.reverse === usualReverse(draft.operation, sketch);
+  const isUsual = draft.reverse === usualReverse(draft, sketch);
   choose({
     operation,
-    ...(isUsual && { reverse: usualReverse(operation, sketch) }),
+    ...(isUsual && { reverse: usualReverse({ ...draft, operation }, sketch) }),
     ...(draft.goes === "all" && operation !== "cut" && { goes: "distance" }),
   });
   turnToFace();
@@ -199,14 +244,14 @@ export function chooseOperation(operation: Extrude["operation"]) {
 
 export function chooseGoes(goes: Goes) {
   const { draft } = get();
-  if (draft) choose({ goes, isPickingFace: goes === "face" && !draft.face });
+  if (draft) choose({ goes, isPickingTarget: goes === "face" && !draft.target });
   turnToFace();
 }
 
 /** A face is on one side only, so that says which way to go. */
 function turnToFace() {
   const { draft } = get();
-  const side = draft?.goes === "face" && draft.face ? sideOf(draft.face) : 0;
+  const side = draft?.goes === "face" && draft.target ? sideOf(draft.target) : 0;
   if (draft && side !== 0) set({ draft: { ...draft, reverse: side < 0 } });
 }
 
@@ -250,15 +295,15 @@ function sideOf(name: string) {
 /** Rounding errors are on neither side. */
 const tidy = (distance: number) => (Math.abs(distance) < 1e-6 ? 0 : distance);
 
-/** Goes up to this face, whichever side it is on. */
-export function chooseFace(name: string) {
+/** Goes up to this face, whichever side it is on, or turns around this. */
+export function chooseTarget(name: string) {
   const { draft } = get();
   if (!draft) return;
-  const side = sideOf(name);
+  const side = draft.kind === "extrude" ? sideOf(name) : 0;
   choose({
-    face: name,
+    target: name,
     lost: undefined,
-    isPickingFace: false,
+    isPickingTarget: false,
     ...(side !== 0 && { reverse: side < 0 }),
   });
   hover(null);
@@ -267,14 +312,15 @@ export function chooseFace(name: string) {
 const TWINS =
   "Something else looks just like this, so an extrude couldn't tell them apart. Pick another.";
 
+export const TOO_LATE = "That was made by this step or a later one. Pick something from before.";
+
 /** The face that was clicked in the view, or why it can't be that one. */
 export function chooseShown(thing: Picked | null) {
   const { draft } = get();
   if (!thing || !draft) return;
   if (isOnlyCounted(thing.name)) say(TWINS);
-  else if (isAfter({ on: thing.name }, draft.id))
-    say("That was made by this step or a later one. Pick something from before.");
-  else chooseFace(thing.name);
+  else if (isAfter({ on: thing.name }, draft.id)) say(TOO_LATE);
+  else chooseTarget(thing.name);
 }
 
 // Leaving
@@ -340,11 +386,11 @@ function follow() {
   if (draft.sketch && files.sketchIn(document, draft.sketch) && !useAreas.getState().picking)
     showAreas(draft.sketch, step && listed(step)); // It went away for a while.
   let next = step && !isSame(step, draft.before) ? takeOver(draft, step) : draft;
-  const { face, lost, part } = next;
-  if (face && !isInFile({ on: face }))
-    next = { ...next, face: undefined, lost: face, isPickingFace: next.goes === "face" };
-  else if (lost && !face && isInFile({ on: lost }) && !step)
-    next = { ...next, face: lost, lost: undefined, isPickingFace: false };
+  const { target, lost, part } = next;
+  if (target && !isInFile({ on: target }))
+    next = { ...next, target: undefined, lost: target, isPickingTarget: hasTarget(next) };
+  else if (lost && !target && isInFile({ on: lost }) && !step)
+    next = { ...next, target: lost, lost: undefined, isPickingTarget: false };
   const made = madeBefore(document, draft.id);
   if (!step && !made.some(({ id }) => id === part)) {
     const other = made.at(-1)?.id;
@@ -356,20 +402,20 @@ function follow() {
   if (next !== draft) set({ draft: next });
 }
 
-/** What the engine built can have the lost face again. */
+/** What the engine built can have the lost face or axis again. */
 function findAgain() {
   const { draft } = get();
   const { solids, isBuilding } = useServer.getState();
   const step = files.extrudeIn(files.currentDocument(), draft?.id);
-  if (!draft?.lost || draft.face || !solids || isBuilding || step?.extent.kind !== "face") return;
+  if (!draft?.lost || draft.target || !solids || isBuilding || !step) return;
   const at = `documents/${draft.documentId}/steps/${step.id}`;
   const isWrong = solids.problems.some(({ where }) => `${where}/`.startsWith(`${at}/`));
-  if (step.extent.face === draft.lost && !isWrong)
-    set({ draft: { ...draft, face: draft.lost, lost: undefined, isPickingFace: false } });
+  if (targetIn(step) === draft.lost && !isWrong)
+    set({ draft: { ...draft, target: draft.lost, lost: undefined, isPickingTarget: false } });
 }
 
 /** Takes over what something else changed, except for what was changed here as well. */
-function takeOver(draft: Draft, step: Extrude): Draft {
+function takeOver(draft: Draft, step: FromSketch): Draft {
   const was = draftOf(draft.before ?? step, draft.documentId);
   const now = draftOf(step, draft.documentId);
   const { picking } = useAreas.getState();
@@ -378,7 +424,7 @@ function takeOver(draft: Draft, step: Extrude): Draft {
     showAreas(step.sketch, listed(step));
   const pick = <Name extends keyof Draft>(name: Name) =>
     isSame(draft[name], was[name]) ? now[name] : draft[name];
-  const isFaceKept = isSame(draft.face, was.face) || draft.lost === was.face;
+  const isTargetKept = isSame(draft.target, was.target) || draft.lost === was.target;
   return {
     ...draft,
     before: step,
@@ -388,10 +434,12 @@ function takeOver(draft: Draft, step: Extrude): Draft {
     goes: pick("goes"),
     distance: pick("distance"),
     back: pick("back"),
+    turns: pick("turns"),
+    angle: pick("angle"),
     reverse: pick("reverse"),
     keepsLines: pick("keepsLines"),
-    ...(isFaceKept &&
-      now.face !== was.face && { face: now.face, lost: undefined, isPickingFace: false }),
+    ...(isTargetKept &&
+      now.target !== was.target && { target: now.target, lost: undefined, isPickingTarget: false }),
   };
 }
 
@@ -400,7 +448,7 @@ function followIds(was: EcadFile | null, ids: NewId[]) {
   const { draft } = get();
   const home = was?.documents.find(({ id }) => id === draft?.documentId);
   if (!draft || !home) return;
-  const { id, sketch, part, face, lost, before } = draft;
+  const { id, sketch, part, target, lost, before } = draft;
   const stepId = (old: string | undefined) =>
     old && newIdOf(ids, "documents", home.id, "steps", old);
   const nameOf = (name: string | undefined) =>
@@ -415,7 +463,7 @@ function followIds(was: EcadFile | null, ids: NewId[]) {
       id: stepId(id),
       sketch: stepId(sketch),
       part: part && newIdOf(ids, "documents", home.id, "parts", part),
-      face: nameOf(face),
+      target: nameOf(target),
       lost: nameOf(lost),
       // Only ids are different.
       before: before && (files.extrudeIn(now, stepId(id)) ?? before),
@@ -429,7 +477,7 @@ function followNames(was: EcadFile | null, now: EcadFile | null) {
   for (const [old, name] of renamedVariables(was, now, files.isMadeHere())) {
     const { draft } = get();
     if (!draft) return;
-    const typed: Typed = { distance: draft.distance, back: draft.back };
+    const typed: Typed = { distance: draft.distance, back: draft.back, angle: draft.angle };
     const before = draft.before && renameInFormulas(draft.before, old, name);
     set({ draft: { ...draft, before, ...renameInFormulas(typed, old, name) } });
   }

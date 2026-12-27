@@ -20,7 +20,7 @@ const groups: { title: string; tools: CommandId[] }[] = [
       "regular",
     ],
   },
-  { title: "Solid", tools: ["extrude", "fillet", "hole"] },
+  { title: "Solid", tools: ["extrude", "revolve", "fillet", "hole"] },
   { title: "Notes", tools: ["note"] },
 ];
 

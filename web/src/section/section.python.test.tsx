@@ -391,7 +391,7 @@ test("a sketch can't be tied to an edge that is cut away", () => {
   const under = () => {
     const at = pixelOf(new Vector3(10, 0, 24));
     const event = new MouseEvent("pointermove", at);
-    const place: [number, number] = [10, 0];
+    const place: [number, number] = [10, 5];
     const spot = { at: place, exact: place, grid: place, pixel: 0.01, event };
     return pickUnder(sketch, spot, ["line"]);
   };

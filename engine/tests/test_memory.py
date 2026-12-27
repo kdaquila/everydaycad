@@ -29,6 +29,8 @@ from everydaycad.worker import Build, _Desk
 
 type Data = dict[str, Any]
 
+SOLID = {"extrude", "revolve"}  # the steps that make something solid
+
 
 class NoPipe:
     def send(self, obj: object, /) -> None: ...
@@ -165,7 +167,7 @@ def some_areas(dice: random.Random, sketch: Data, variables: list[Data]) -> Any:
 
 def tie(dice: random.Random, steps: list[Data], sketch: Data, number: int) -> None:
     """Hold a sketch to an edge or side of an earlier step, by a rule or a size."""
-    every = [step["id"] for step in steps if step["kind"] == "extrude"]
+    every = [step["id"] for step in steps if step["kind"] in SOLID]
     lines = [it["id"] for it in sketch["shapes"] if it["kind"] == "line"]
     if not every:
         return
@@ -226,7 +228,7 @@ def pin(dice: random.Random, data: Data, document: Data, number: int) -> None:
 
 def place(dice: random.Random, steps: list[Data], part: str | None = None) -> str:
     """A plane, or a face that may be there, more often than not of this part."""
-    every = [step for step in steps if step["kind"] == "extrude"]
+    every = [step for step in steps if step["kind"] in SOLID]
     own = [step for step in every if part in (None, step["part"])]
     extrudes = [step["id"] for step in (own if dice.random() < 0.8 else every)]
     planes = [step for step in steps if step["kind"] in {"plane", "ucs"}]
@@ -251,7 +253,7 @@ def until(dice: random.Random, steps: list[Data], on: str = "") -> Data:
     faces = [
         f"{step['id']}/{side}"
         for step in steps
-        if step["kind"] == "extrude"
+        if step["kind"] in SOLID
         for side in ("top", "top", "bottom", "l1", "l3", "o1")
     ]
     if faces and dice.random() < 0.6:
@@ -267,7 +269,7 @@ def marker(dice: random.Random, steps: list[Data], part: str, id: str) -> Data:
     sides = {
         it["id"]: shapes[it["sketch"]]
         for it in steps
-        if it["kind"] == "extrude" and it["sketch"] in shapes
+        if it["kind"] in SOLID and it["sketch"] in shapes
     } or {"none": ["l1"]}
 
     def extrude(*having: str) -> str:
@@ -395,6 +397,42 @@ def blended(
     }
 
 
+def turned(dice: random.Random) -> Data:
+    """How far a revolve turns."""
+    if dice.random() < 0.3:
+        return {"kind": "full"}
+    angle = dice.choice([30, 90, 180, 200, 270, 360, "tilt * 5", "a * 10"])
+    if dice.random() < 0.05:
+        angle = dice.choice([0, -20, 400, "gone"])
+    return {"kind": "angle", "angle": angle, "both_ways": dice.random() < 0.3}
+
+
+def around(dice: random.Random, steps: list[Data], sketch: Data) -> str:
+    """What a revolve turns around: mostly a line of its own sketch, and otherwise
+    anything straight, which often doesn't lie in the plane of the sketch."""
+    lines = [it["id"] for it in sketch.get("shapes", []) if it["kind"] == "line"]
+    if lines and dice.random() < 0.7:
+        return f"{sketch['id']}/{dice.choice(lines)}"
+    if dice.random() < 0.5:
+        return dice.choice(["X", "Y", "Z"])
+    fresh: Data = {}
+    while fresh.get("place", {}).get("kind") != "along":
+        fresh = marker(dice, steps, "", "x")
+    return fresh["place"]["on"]
+
+
+def with_ends(document: Data) -> None:
+    """The ends of a revolve have other names than those of an extrude."""
+    revolves = {step["id"] for step in document["steps"] if step["kind"] == "revolve"}
+    other = {"top": "end", "bottom": "start"}
+
+    def swap(name: re.Match[str]) -> str:
+        return f"{name[1]}/{other[name[2]]}" if name[1] in revolves else name[0]
+
+    text = re.sub(r"([\w-]+)/(top|bottom)\b", swap, json.dumps(document["steps"]))
+    document["steps"][:] = json.loads(text)
+
+
 def new_steps(
     dice: random.Random, steps: list[Data], part: str, id: str, variables: list[Data]
 ) -> list[Data]:
@@ -403,7 +441,7 @@ def new_steps(
     if dice.random() < 0.15:
         on = place(dice, steps)
         side = None
-        if dice.random() < 0.4 and (s := [s for s in steps if s["kind"] == "extrude"]):
+        if dice.random() < 0.4 and (s := [s for s in steps if s["kind"] in SOLID]):
             step = dice.choice(s)["id"]
             on, side = f"{step}/l1 & {step}/top", f"{step}/{dice.choice(['l1', 'top'])}"
         return [
@@ -421,12 +459,10 @@ def new_steps(
                 },
             }
         ]
-    here = [s for s in steps if s["kind"] == "extrude" and s["part"] == part]
+    here = [s for s in steps if s["kind"] in SOLID and s["part"] == part]
     if here and dice.random() < 0.25:
         return [blended(dice, here, part, id)]
-    is_first = not any(
-        step["kind"] == "extrude" and step["part"] == part for step in steps
-    )
+    is_first = not here
     x, y = dice.randint(1, 9), dice.randint(1, 9)
     if is_first:
         wide, high = dice.randint(12, 20), dice.choice(["a * 2", "b + 6", 15])
@@ -468,6 +504,23 @@ def new_steps(
         **drawn,
     }
     has_areas = any(shape["id"] == "o1" for shape in drawn["shapes"][1:])
+    if dice.random() < 0.25:
+        return [
+            sketch,
+            {
+                "id": id,
+                "name": id,
+                "kind": "revolve",
+                "part": part,
+                "operation": operation,
+                "sketch": f"{id}-s",
+                "areas": some_areas(dice, sketch, variables) if has_areas else None,
+                "axis": around(dice, steps, sketch),
+                "extent": turned(dice),
+                "reverse": dice.random() < 0.5,
+                "keep_lines": dice.random() < 0.2,
+            },
+        ]
     return [
         sketch,
         {
@@ -497,15 +550,15 @@ def new_file(dice: random.Random) -> Data:
         for number in range(8 if name == "one" else 2):
             part = dice.choice(parts)
             steps += new_steps(dice, steps, part, f"{name}{number}", variables)
-        documents.append(
-            {
-                "id": name,
-                "name": name,
-                "parts": [{"id": part, "name": part} for part in parts],
-                "steps": steps,
-                "joints": [],
-            }
-        )
+        document: Data = {
+            "id": name,
+            "name": name,
+            "parts": [{"id": part, "name": part} for part in parts],
+            "steps": steps,
+            "joints": [],
+        }
+        with_ends(document)
+        documents.append(document)
     return {"version": 1, "variables": variables, "documents": documents}
 
 
@@ -518,7 +571,7 @@ def edit(dice: random.Random, data: Data, number: int) -> None:
     at = dice.randrange(len(steps))
     step = steps[at]
     sketches = [step for step in steps if step["kind"] == "sketch"] or [step]
-    extrudes = [step for step in steps if step["kind"] == "extrude"] or [step]
+    extrudes = [step for step in steps if step["kind"] in SOLID] or [step]
     # What breaks the most, less often.
     match dice.choice(
         [*range(9), *range(15), 15, 15, 16, 16, 17, 17, 17, 18, 18, 19, 20, 20]
@@ -537,8 +590,14 @@ def edit(dice: random.Random, data: Data, number: int) -> None:
             distance = {"kind": "distance", "distance": size(dice)}
             step = dice.choice(extrudes)
             drawn = next((it for it in steps if it["id"] == step.get("sketch")), {})
-            other = until(dice, steps, drawn.get("on", ""))
-            step["extent"] = distance if dice.random() < 0.6 else other
+            if step["kind"] == "revolve":
+                if dice.random() < 0.6:
+                    step["extent"] = turned(dice)
+                else:
+                    step["axis"] = around(dice, steps[: steps.index(step)], drawn)
+            else:
+                other = until(dice, steps, drawn.get("on", ""))
+                step["extent"] = distance if dice.random() < 0.6 else other
         case 6:
             step = dice.choice(extrudes)
             step["reverse"] = not step.get("reverse", False)
@@ -608,6 +667,7 @@ def edit(dice: random.Random, data: Data, number: int) -> None:
             document["parts"].reverse()
             step = dice.choice(extrudes)
             step["part"] = dice.choice(document["parts"])["id"]
+    with_ends(document)
 
 
 def write(data: Data) -> bytes | None:
@@ -735,20 +795,15 @@ class Counter:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.memory = Memory()
         self._done: list[str] = []
-        real = reach.extrude
+        for where, name in ((reach, "extrude"), (module, "revolve")):
+            monkeypatch.setattr(where, name, self._counted(getattr(where, name)))
 
+    def _counted(self, real: Callable[..., object]) -> Callable[..., object]:
         def counted(step: str, *args: Any, **kwargs: Any) -> object:
             self._done.append(step)
             return real(step, *args, **kwargs)
 
-        monkeypatch.setattr(reach, "extrude", counted)
-        real_blend = module.blend
-
-        def counted_blend(step: str, *args: Any) -> object:
-            self._done.append(step)
-            return real_blend(step, *args)
-
-        monkeypatch.setattr(module, "blend", counted_blend)
+        return counted
 
     def build(self, model: ecad.Model) -> tuple[Rebuild, list[str]]:
         self._done.clear()
@@ -893,6 +948,37 @@ def test_what_it_goes_up_to_counts(counter: Counter):
     assert done == ["slab", "lid"]
     assert built.parts["lid"].shape.volume == pytest.approx(8 * 30 * 40)
     counter.build(model)
+    assert counter.build(model)[1] == []
+
+
+def test_what_it_turns_around_counts(counter: Counter):
+    model = ecad.new("Test")
+    model.set_variable("off", 0)
+    block = model.add_part("Block")
+    base = block.add_sketch("Base")
+    base.rectangle(20, 20)
+    slab = block.extrude(base, 5)
+    corner = model.add_point("Corner", on="XZ", at=("off", 0))
+    axis = model.add_axis("Up", square_to="XY", through=corner)
+    vase = model.add_part("Vase")
+    side = vase.add_sketch("Side", on="XZ")
+    side.rectangle(5, 5, at=(10, 0))
+    step = vase.revolve(side, axis, 90)
+    assert counter.build(model)[1] == ["block", "vase"]
+    model.set_variable("off", -2)
+    built, done = counter.build(model)
+    assert done == ["vase"]
+    assert built.problems == []
+    model.set_variable("off", 2)
+    assert counter.build(model)[1] == ["vase"]
+    slab.data.name = "Other"  # another step
+    assert "vase" not in counter.build(model)[1]
+    step.turn(100)
+    assert counter.build(model)[1] == ["vase"]
+    step.turn_around(side.line("l4"))
+    assert counter.build(model)[1] == ["vase"]
+    # The same axis by another name is remembered too, but its step says other words.
+    model.set_variable("off", 0)
     assert counter.build(model)[1] == []
 
 

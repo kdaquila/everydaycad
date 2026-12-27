@@ -13,6 +13,7 @@ import { PlaneView } from "@/plane/PlaneView";
 import { usePlane } from "@/plane/state";
 import { SectionView } from "@/section/SectionView";
 import { useSection } from "@/section/state";
+import { useAimedAxis } from "@/revolve/pickAxis";
 import { SketchView } from "@/sketch/SketchView";
 import { useSketch } from "@/sketch/state";
 import { isPressTaken, useSketchMouse } from "@/sketch/useSketchMouse";
@@ -46,6 +47,7 @@ export function Viewport() {
   const isOverPlane = useSection((state) => state.aimed !== undefined);
   const isOverArea = useAreas((state) => state.aimed !== undefined);
   const isOverSketch = useAimed((state) => state.aimed !== undefined);
+  const isOverAxis = useAimedAxis((state) => state.aimed !== undefined);
   const isOverArrow = useArrow((state) => state.isAimed || state.isHeld);
   const isDrawing = useSketch((state) => state.tool !== undefined);
 
@@ -55,7 +57,13 @@ export function Viewport() {
       aria-label="3D view"
       className={cn(
         "absolute inset-0 touch-none bg-view",
-        (isOverPart || isOverStart || isOverBase || isOverPlane || isOverArea || isOverSketch) &&
+        (isOverPart ||
+          isOverStart ||
+          isOverBase ||
+          isOverPlane ||
+          isOverArea ||
+          isOverSketch ||
+          isOverAxis) &&
           "cursor-pointer",
         isDrawing && "cursor-crosshair",
         isOverArrow && "cursor-grab",

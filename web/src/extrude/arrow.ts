@@ -62,7 +62,8 @@ export function arrowOf(draft: Draft | undefined, far: number): Arrow | undefine
   const { picking } = useAreas.getState();
   const shape = useBuilt.getState().sketches.get(draft?.sketch ?? "");
   const size = draft && toSize(draft.distance);
-  if (!draft || !picking || !shape || draft.goes !== "distance") return undefined;
+  if (!draft || !picking || !shape) return undefined;
+  if (draft.kind !== "extrude" || draft.goes !== "distance") return undefined;
   if (typeof size !== "number" || size <= 0) return undefined;
   const areas = areasOf(picking.sketch).filter((area) => isChosen(area, picking));
   if (!areas.length) return undefined;

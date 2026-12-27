@@ -11,6 +11,7 @@ import type {
   Part,
   PlaneStep,
   PointStep,
+  Revolve,
   Size,
   Sketch,
   Step,
@@ -55,6 +56,7 @@ export const GEOMETRY = new Set([
   "measured_from",
   "between",
   "through",
+  "axis",
   "x",
   "z",
 ]);
@@ -330,7 +332,7 @@ export function withNewIds<Data>(data: Data, document: EcadDocument, ids: NewId[
   const step = find("steps");
   const sketches = new Map(
     document.steps.flatMap((each) => {
-      if (each.kind === "extrude") return [[each.id, each.sketch]];
+      if (isFromSketch(each)) return [[each.id, each.sketch]];
       return each.kind === "sketch" ? [[each.id, each.id]] : []; // As in row/l1.
     }),
   );
@@ -438,7 +440,7 @@ function putIds(file: EcadFile, ids: NewId[]): EcadFile {
       });
     const steps = document.steps.map((step) => {
       if (step.kind === "sketch") return withNewItems(step, document.id, free);
-      if (step.kind !== "extrude") return step;
+      if (!isFromSketch(step)) return step;
       return mapText(step, (text, field) => {
         if (field !== "around") return text;
         const item = text.replace(/^-/, "");
@@ -522,42 +524,55 @@ export function toAreas(areas: string[][]): Extrude["areas"] {
   return first && [first, ...others];
 }
 
-// Extrudes and cuts
+// Extrudes, revolves and cuts
 
-/** What there is to choose about one. Without areas it takes the whole sketch. */
-export type Push = Pick<
-  Extrude,
-  "part" | "operation" | "areas" | "extent" | "reverse" | "keep_lines"
->;
+/** A step that makes something solid out of the areas of a sketch. */
+export type FromSketch = Extrude | Revolve;
+
+export const isFromSketch = (step: Step | undefined): step is FromSketch =>
+  step?.kind === "extrude" || step?.kind === "revolve";
+
+/** What there is to choose about both. Without areas it takes the whole sketch. */
+type Chosen = Pick<Extrude, "part" | "operation" | "areas" | "reverse" | "keep_lines">;
+/** With an axis it is a revolve, and otherwise an extrude. */
+export type Push = Chosen & (Pick<Extrude, "extent"> | Pick<Revolve, "axis" | "extent">);
 
 /** The file leaves out what makes no difference, like the Python API does. */
-const tidyPush = ({ part, operation, areas, extent, reverse, keep_lines }: Push): Push => ({
-  part,
-  operation,
-  ...(areas && { areas }),
-  extent,
-  ...(reverse && { reverse }),
-  ...(keep_lines && operation === "add" && { keep_lines }),
-});
+function solidFrom(
+  step: Pick<Extrude, "id" | "name" | "note" | "sketch">,
+  { areas, reverse, keep_lines, ...push }: Push,
+): FromSketch {
+  const more = {
+    ...(areas && { areas }),
+    ...(reverse && { reverse }),
+    ...(keep_lines && push.operation === "add" && { keep_lines }),
+  };
+  return "axis" in push
+    ? { ...step, kind: "revolve", ...push, ...more }
+    : { ...step, kind: "extrude", ...push, ...more };
+}
 
-/** Adds an extrude or a cut at the end of a document's steps. */
+/** Adds an extrude, a revolve or a cut at the end of a document's steps. */
 export function addExtrude(
   file: EcadFile,
   documentId: string,
   { name, sketch, ...push }: Pick<Extrude, "name" | "sketch"> & Push,
 ): EcadFile {
   const id = newId(file, "step", name);
-  return addStep(file, documentId, { id, name, kind: "extrude", sketch, ...tidyPush(push) });
+  return addStep(file, documentId, solidFrom({ id, name, sketch }, push));
 }
 
-/** Adds a part with an extrude that makes it. A sketch that isn't in a part yet goes along. */
+/** `Omit` for each kind on its own. */
+type Without<Each, Name extends string> = Each extends unknown ? Omit<Each, Name> : never;
+
+/** Adds a part with the step that makes it. A sketch that isn't in a part yet goes along. */
 export function extrudePart(
   file: EcadFile,
   documentId: string,
   {
     partName,
     ...push
-  }: Pick<Extrude, "name" | "sketch"> & Omit<Push, "part" | "operation"> & { partName: string },
+  }: Pick<Extrude, "name" | "sketch"> & Without<Push, "part" | "operation"> & { partName: string },
 ): EcadFile {
   const part = newId(file, "part", partName);
   const added: EcadFile = {
@@ -574,14 +589,14 @@ export function extrudePart(
   return addExtrude(joined, documentId, { ...push, part, operation: "new" });
 }
 
-/** Changes everything that was chosen about an extrude or a cut. */
+/** Changes everything that was chosen about an extrude, a revolve or a cut. */
 export const changeExtrude = (file: EcadFile, id: string, push: Push): EcadFile =>
   changeSteps(file, (steps) => {
     const index = steps.findIndex((step) => step.id === id);
     const step = steps[index];
-    if (step?.kind !== "extrude") return steps;
+    if (step?.kind !== ("axis" in push ? "revolve" : "extrude")) return steps;
     const { areas: _a, reverse: _r, keep_lines: _k, ...rest } = step;
-    return steps.with(index, { ...rest, ...tidyPush(push) });
+    return steps.with(index, solidFrom(rest, push));
   });
 
 // Fillets and chamfers
@@ -610,17 +625,17 @@ export const changeRounds = (file: EcadFile, id: string, rounds: Rounds): EcadFi
     }),
   );
 
-/** Lets an extrude take these areas of its sketch, each by the shapes around it. */
+/** Lets an extrude or a revolve take these areas of its sketch, each by the shapes around it. */
 function pickAreas(file: EcadFile, id: string, picks: string[][]): EcadFile {
   const areas = toAreas(picks);
   if (!areas) return file;
   return changeSteps(file, (steps) =>
-    steps.map((step) => (step.kind === "extrude" && step.id === id ? { ...step, areas } : step)),
+    steps.map((step) => (isFromSketch(step) && step.id === id ? { ...step, areas } : step)),
   );
 }
 
 /**
- * Puts in what the engine made of a sketch without a piece of a line. `picks` are the extrudes whose
+ * Puts in what the engine made of a sketch without a piece of a line. `picks` are the steps whose
  * areas go by other names now, with all the areas they take. `Sketch.trim` in Python does the same.
  */
 export const putTrimmed = (
@@ -633,16 +648,16 @@ export const putTrimmed = (
   return next;
 };
 
-/** Changes the names of the areas that extrudes take of a sketch, after its lines were changed. */
+/** Changes the names of the areas that extrudes and revolves take of a sketch, after its lines were changed. */
 export const followAreas = (
   file: EcadFile,
   sketch: string,
   follow: (around: string[]) => string[],
 ): EcadFile =>
   changeSteps(file, (steps) =>
-    steps.some((step) => step.kind === "extrude" && step.sketch === sketch && step.areas)
+    steps.some((step) => isFromSketch(step) && step.sketch === sketch && step.areas)
       ? steps.map((step) => {
-          if (step.kind !== "extrude" || step.sketch !== sketch || !step.areas) return step;
+          if (!isFromSketch(step) || step.sketch !== sketch || !step.areas) return step;
           const areas = toAreas(step.areas.map(({ around }) => follow(around)));
           return areas ? { ...step, areas } : step;
         })

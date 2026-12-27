@@ -100,6 +100,46 @@ def test_what_only_goes_along_is_not_left_behind():
     assert not model.steps
 
 
+def test_rounded_edges_and_revolves_are_named_too():
+    """Also when a name is inside the name of a rounded side."""
+    model = ecad.new("Rounded")
+    part = model.add_part("Slab")
+    outline = part.add_sketch("Outline")
+    outline.rectangle(40, 30)
+    part.extrude(outline, 10, name="Slab")
+    profile = part.add_sketch("Profile", on="XZ")
+    profile.rectangle(4, 20, at=(10, 0))
+    around = part.add_sketch("Around", on="XZ")
+    [axis] = around.path([(10, 0), (10, 30)], construction=True).shapes
+    part.revolve(profile, around.line(axis), name="Post")
+    corners = part.fillet("slab/p1", 5, name="Corners")
+    part.chamfer(f"slab/bottom & {corners.side('slab/p1')}", 1, name="Foot")
+    part.fillet("slab/p3", 2, name="Alone")
+    part.fillet("post/p3", 1, name="Rim")
+    assert not model.problems
+    assert model.steps["corners"].dependents == ["foot"]
+    assert model.steps["around"].dependents == ["post", "rim"]
+    assert model.steps["post"].dependents == ["rim"]
+    everything = ["post", "corners", "foot", "alone", "rim"]
+    assert model.steps["slab"].dependents == everything
+    with pytest.raises(ValueError, match='step "foot"'):
+        corners.remove()
+    gone = corners.remove(dependents="keep")
+    assert ["/foot/" in problem.where for problem in gone.broken] == [True]
+
+
+def test_a_revolve_that_makes_the_part_is_needed_by_what_changes_it():
+    model = ecad.new("Turned")
+    part = model.add_part("Knob")
+    profile = part.add_sketch("Profile")
+    profile.rectangle(8, 12)
+    part.revolve(profile, "Y", name="Knob")
+    part.fillet("knob/p3", 2, name="Rim")
+    assert model.steps["knob"].dependents == ["rim"]
+    model.steps["knob"].group = "Turning"
+    assert model.steps["knob"].group == "Turning"
+
+
 def test_joints_and_notes_go_with_a_part():
     model = two_parts()
     base, arm = model.parts["base"], model.parts["arm"]
