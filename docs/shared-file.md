@@ -33,6 +33,7 @@ Without a history folder (a read-only one, say) saving still works, with a warni
 
 A note that is still marked as under way says that a save was cut off. The next look at the file, by anyone, sorts it out under the lock:
 
+- The new file is first written under another name (`.partial`), so half of one is never taken for the whole.
 - The file holds the new version: the save worked. Mark the note as done.
 - The file holds anything else: it didn't. Keep the version as unused, so nothing is lost.
 - There is no file, which can only be on Windows between the two renames: put back what was swapped out.
@@ -56,9 +57,15 @@ A note that is still marked as under way says that a save was cut off. The next 
 
 **Undo** stays a line of whole versions. An agent's change is one more step on it, so Ctrl+Z after it takes back the agent's change, and says so. The Undo button in the message takes back only that change, even if you have gone on since: it combines the version before it with what is there now. Undoing is a save like any other, so the agent sees it, and combining doesn't bring it back.
 
+**One change, sent aside:** that button, and settling a clash, send only a difference (`aside`), which can be based on an old version. It can never take the place of a whole file. If the file is gone or can't be read, the server refuses, and the page saves all it has first.
+
+**New ids:** when something of yours gets a new id, the reply says so. The page then uses it everywhere: in what its edits are built on, in the versions to undo, in what is selected, and in the open sketch. Otherwise your next edit would land on the other side's thing.
+
+**An open sketch** stays open when an agent changes it. ✗ takes back only what you drew since you opened it. Each time an agent changes the sketch, the page starts a new stretch of your work, and ✗ takes back every stretch by itself. If that clashes with what the agent did, you are asked. A new sketch that an agent has changed too is kept.
+
 ## Clashes
 
-- **In the app:** the file keeps what the agent saved. The message has both values, and a button to use yours. Everything of yours that doesn't clash goes in at once. Your whole version is in the history as unused.
+- **In the app:** the file keeps what the agent saved. The message has both values, and a button to use yours. Everything of yours that doesn't clash goes in at once. Your whole version is in the history as unused. Ctrl+Z right after also settles it, with your side, and Ctrl+Y asks again.
 - **In Python:** `save()` raises `ConflictError` with both values, and writes nothing. The agent asks, then calls `save(choose=...)`. If the other side changes that value again in the meantime, it asks again. A choice only counts for the values that were shown. The agent's version is in the history as unused until it saves.
 
 **New things with the same id** don't clash, such as a hole from each side. Both stay. The one that is saved second gets a new id, and what uses it follows (`apart.py`). The other one keeps its id, as others may know it by that. If both act on the same thing, such as two fillets of the same edge, it is still a choice. So are new points and lines with the same id in one sketch.
@@ -74,13 +81,13 @@ Going back to an old version is a change like any other. It goes on top, so it c
 Once a day, after a save, under the lock:
 
 - Everything from the last 3 days stays. Of older days, the last version of each stays.
-- Always kept: versions with a name, unused ones, the newest 50, and any that another file in the folder was made from.
+- Always kept: versions with a name, unused ones, the newest 50, the last one that each script saved (`changes_in` needs it), and any that another file in the folder was made from.
 - What is left points past what was deleted, and says all that changed since the version before it, and who did it.
 - Notes are deleted before contents, so if this is cut off, only some unused contents are left for the next time.
 
 ## Renaming, moving, sharing, copying
 
-- **Renamed** in its folder: the history follows, if the new file is the same one on the disk, holds the newest version, and the old name is gone. The open page follows too. If it was also changed before anyone looked, it starts a new history, and the old one stays under the old name.
+- **Renamed** in its folder: the history follows, if the new file is the same one on the disk, holds the newest version, and the old name is gone. The open page follows too. A save to the old name finds it, if it was made from a version that this file held, and no other file has had the old name since. If it was also changed before anyone looked, it starts a new history, and the old one stays under the old name.
 - **Moved with its folder:** the history comes along.
 - **Moved alone, or sent to someone:** it starts a new history there. The file itself never holds old versions. The old history stays where it was, and goes on if the file comes back.
 - **Copied:** the copy starts its own history, and knows which version it came from.
