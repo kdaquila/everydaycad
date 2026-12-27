@@ -134,6 +134,8 @@ export function snap(
   // Half squares, or fine enough to look free.
   const unit = step.size / (isOn && step.shows ? 2 : 100);
   const round = (value: number) => Math.round(value / unit) * unit;
+  /** The grid can move it onto a point, such as the end of a line. */
+  const pointAt = (spot: Position) => targets.points.find((each) => isAt(each.at, spot));
   if (isOn) {
     const mouse = toPixel(at);
     const offBy = (spot: Position) => {
@@ -158,10 +160,9 @@ export function snap(
     }
     if (nearest) {
       const { at: spot, name } = nearest;
-      // The grid can move it along the line onto a point, such as its end.
-      const point = targets.points.find((each) => isAt(each.at, spot));
-      return { name, ...point, at: tidySpot(spot) };
+      return { name, ...pointAt(spot), at: tidySpot(spot) };
     }
   }
-  return { at: tidySpot([round(at[0]), round(at[1])]) };
+  const spot: Position = [round(at[0]), round(at[1])];
+  return { ...(isOn && pointAt(spot)), at: tidySpot(spot) };
 }
