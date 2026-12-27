@@ -62,7 +62,9 @@ function goingIn(before: Sketch, after: Sketch) {
 /** Makes a change. If a constraint or dimension can't stay, the rest stays where it is shown. */
 function keepingPlaces(now: Sketch, edit: (now: Sketch) => Sketch) {
   const next = edit(now);
-  return lostWords(now, next) ? edit(whereShown(now, solvedIn(now))) : next;
+  const { constraints, dimensions } = rulesLost(now, next);
+  const lost = [...constraints, ...dimensions];
+  return lost.length ? edit(whereShown(now, solvedIn(now), lost)) : next;
 }
 
 function apply(edit: (now: Sketch) => Sketch | string, before: Sketch, what: string) {

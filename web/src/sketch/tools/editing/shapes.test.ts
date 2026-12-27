@@ -13,6 +13,7 @@ import {
   rulesLost,
   setType,
   split,
+  whereShown,
   whyNotBend,
   whyNotSplit,
   whyNotType,
@@ -147,6 +148,16 @@ test("a constraint with no lines left doesn't stand in the way of anything", () 
     [10, 7],
     [5, 5],
   ]);
+});
+
+test("only what a lost constraint held in place is written down where it is shown", () => {
+  const draft = new Draft(hexagon, itemIds(fileWith(hexagon), hexagon));
+  addPolygon(draft, [{ at: [90, 50] }, { at: [99, 50] }], 3);
+  const both = draft.sketch;
+  const points = new Map(both.points.map(({ id, at: [x, y] }) => [id, [x, y + 1] as Position]));
+  const next = whereShown(both, { points, radii: new Map() }, ["c1"]);
+  const moved = next.points.filter((point, index) => point !== both.points[index]);
+  expect(moved.map(({ id }) => id)).toEqual(hexagon.points.map(({ id }) => id));
 });
 
 test("deleting a piece of a slot takes along what tied it to the rest", () => {

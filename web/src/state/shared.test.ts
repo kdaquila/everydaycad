@@ -344,11 +344,11 @@ test("taking back changes to a sketch keeps what someone else drew in it", async
   expect((await disk()).documents[0]?.steps).toEqual([{ ...before, points: [point("p2", 2)] }]);
 });
 
-/** A triangle around this place, with its center, as the Polygon tool draws it. */
-function withPolygon(from: EcadFile, x: number) {
+/** A polygon around this place, with its center, as the Polygon tool draws it. */
+function withPolygon(from: EcadFile, x: number, sides = 3) {
   const on = outline(from);
   const draft = new Draft(on, edits.itemIds(from, on));
-  addPolygon(draft, [{ at: [x, 0] }, { at: [x + 5, 0] }], 3);
+  addPolygon(draft, [{ at: [x, 0] }, { at: [x + 5, 0] }], sides);
   return edits.changeSketch(from, "s", () => draft.sketch);
 }
 
@@ -366,18 +366,21 @@ function polygons(from: EcadFile) {
       const sum = [...corners].reduce((all, id) => all + (x(id) ?? NaN), 0);
       return { center: x(center), corners: corners.size, middle: Math.round(sum / corners.size) };
     })
-    .toSorted((a, b) => a.middle - b.middle);
+    .toSorted((a, b) => a.middle - b.middle || a.corners - b.corners);
 }
 
-test("a polygon from each side keeps its own sides, and ✗ takes back only yours", async () => {
+test.each([
+  ["somewhere else", 90],
+  ["in the same place", 10],
+])("a polygon from each side stays whole, and ✗ takes back yours: %s", async (_, there) => {
   const empty = make({ x: 1, y: 1, z: 1 }, [doc("d", "D", [sketch("s")])]);
   await open(empty);
   const before = outline(file());
   const mine = withPolygon(file(), 10);
   const was = state().newIds;
-  await meanwhile(() => page.changeSketch("s", () => outline(mine)), withPolygon(empty, 90));
+  await meanwhile(() => page.changeSketch("s", () => outline(mine)), withPolygon(empty, there, 4));
 
-  const both = [10, 90].map((x) => ({ center: x, corners: 3, middle: x }));
+  const both = [10, there].map((x, index) => ({ center: x, corners: 3 + index, middle: x }));
   expect(polygons(file())).toEqual(both);
   expect(polygons(await disk())).toEqual(both);
   expect(state().newIds).not.toBe(was);
@@ -386,6 +389,6 @@ test("a polygon from each side keeps its own sides, and ✗ takes back only your
   const after = edits.withNewItems(outline(mine), "d", state().newIds ?? []);
   page.takeBackInSketch("s", [{ before, after }]);
   await settled();
-  expect(outline(await disk())).toEqual(outline(withPolygon(empty, 90)));
+  expect(outline(await disk())).toEqual(outline(withPolygon(empty, there, 4)));
   expect(state().clashes).toEqual([]);
 });

@@ -70,7 +70,7 @@ A note that is still marked as under way says that a save was cut off. The next 
 
 **New things with the same id** don't clash, such as a hole from each side. Both stay. The one that is saved second gets a new id, and what uses it follows (`apart.py`). The other one keeps its id, as others may know it by that. If both act on the same thing, such as two fillets of the same edge, it is still a choice.
 
-**The same goes for what is drawn in a sketch.** A script that runs for a few seconds while you use the pen picks the same ids as the pen, such as `p3` and `l2`. Both drawings stay, and the pen goes on from your own point. Two sizes for one line are a choice, as it can only have one.
+**The same goes for what is drawn in a sketch.** A script that runs for a few seconds while you use the pen picks the same ids as the pen, such as `p3` and `l2`. Both drawings stay, and the pen goes on from your own point. That includes points in the very same place, such as the centers of two shapes, so that either drawing can be taken back without the other. Only what both sides drew exactly alike is kept once. Two sizes for one line are a choice, as it can only have one.
 
 One case isn't noticed: a script measures a line, and while it runs you undo that line and draw another, which gets the same id. Then the size lands on the new line. The script's warning says that the line changed.
 

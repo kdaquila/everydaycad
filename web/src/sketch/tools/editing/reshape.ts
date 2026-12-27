@@ -77,22 +77,46 @@ export const itemsOf = (rule: Rule): string[] => [
 ];
 const refersTo = (rule: Rule, ids: Set<string>) => itemsOf(rule).some((item) => ids.has(item));
 
+/** All that hangs together with these through shapes, constraints and dimensions. */
+function tiedTo(sketch: Sketch, ids: string[]) {
+  const there = new Set([...sketch.points, ...sketch.shapes].map(({ id }) => id));
+  const groups = [
+    ...sketch.shapes.map((shape) => [shape.id, ...pointsOf(shape)]),
+    ...[...sketch.constraints, ...sketch.dimensions].map(itemsOf),
+  ].map((group) => group.filter((id) => there.has(id)));
+  const tied = new Set(ids.filter((id) => there.has(id)));
+  for (let before = -1; before !== tied.size;) {
+    before = tied.size;
+    for (const group of groups)
+      if (group.some((id) => tied.has(id))) for (const id of group) tied.add(id);
+  }
+  return tied;
+}
+
 /**
- * The sketch with everything written down where it is shown. Without this, what a constraint held
- * in place jumps back to where it was drawn once the constraint is gone.
+ * The sketch with all that these constraints and dimensions held in place written down where it is
+ * shown. Without this, it jumps back to where it was drawn once they are gone. Nothing else is
+ * touched, as someone else could be changing that.
  */
 export function whereShown(
   sketch: Sketch,
   { points, radii }: { points: Places; radii: ReadonlyMap<string, number> },
+  lost: string[],
 ): Sketch {
+  const rules = [...sketch.constraints, ...sketch.dimensions];
+  const tied = tiedTo(
+    sketch,
+    rules.flatMap((rule) => (lost.includes(rule.id) ? itemsOf(rule) : [])),
+  );
   return {
     ...sketch,
     points: sketch.points.map((point) => {
+      if (!tied.has(point.id)) return point;
       const at = tidySpot(points.get(point.id) ?? point.at);
       return lengthOf(minus(at, point.at)) > 1e-5 ? { ...point, at } : point;
     }),
     shapes: sketch.shapes.map((shape) => {
-      if (shape.kind !== "circle") return shape;
+      if (shape.kind !== "circle" || !tied.has(shape.id)) return shape;
       const radius = tidy(radii.get(shape.id) ?? shape.radius);
       return Math.abs(radius - shape.radius) > 1e-5 ? { ...shape, radius } : shape;
     }),

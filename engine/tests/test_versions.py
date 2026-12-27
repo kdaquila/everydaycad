@@ -16,6 +16,7 @@ import pytest
 
 import everydaycad as ecad
 from everydaycad import format, kept
+from everydaycad.apart import set_apart
 from everydaycad.changes import Change, compare
 from everydaycad.folder import Folder
 from everydaycad.format_types import EcadFile, Line, Sketch
@@ -1401,3 +1402,25 @@ def test_a_polygon_never_ends_up_on_an_open_shape():
         step(raw, "arm-outline")["shapes"][1]["end"] = "p1"
 
     both_ways([keep_regular], [open_it])
+
+
+def test_two_shapes_from_one_place_are_not_tied_together():
+    def round_it(raw: Json) -> None:
+        outline = step(raw, "arm-outline")
+        outline["points"].append({"id": "p5", "at": [100, 0]})
+        circle = {"id": "o9", "kind": "circle", "center": "p5", "radius": 3}
+        outline["shapes"].append(circle)
+
+    for ours, theirs in ((polygon(100), round_it), (round_it, polygon(100))):
+        file, conflicts = merged([ours], [theirs])
+        assert file and conflicts == []
+        # Taking ours back again leaves all of theirs.
+        apart, _ = set_apart([edited()], edited(ours), edited(theirs))
+        left, conflicts = merge(apart, edited(), file)
+        assert left and conflicts == []
+        assert compare(edited(theirs), left) == []
+
+    # The same drawing from both sides is still one, also when one side went on.
+    file, conflicts = merged([polygon(100)], [polygon(100), variable("length", 80)])
+    assert file and conflicts == []
+    assert compare(edited(polygon(100), variable("length", 80)), file) == []
