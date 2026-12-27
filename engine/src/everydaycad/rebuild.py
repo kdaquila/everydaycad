@@ -243,14 +243,14 @@ class _Builder:
         if not changed.raw.is_valid:
             message = "Open CASCADE makes a broken solid here. Move or resize this a "
             raise StepError(f"{message}little, so that round faces don't just touch.")
+        if step.operation == "add" and has_loose_piece(changed, part):
+            message = "Some of this doesn't touch the part. Move it, or make it a part."
+            raise StepError(message)
         if _same(changed.shape.volume, part.shape.volume):
             if step.operation == "add":
                 raise StepError("This adds nothing. It is all inside the part.")
             message = "This cut misses the part. Check where the sketch is, and which "
             raise StepError(message + 'way the cut goes ("reverse" turns it round).')
-        if step.operation == "add" and has_loose_piece(changed, part):
-            message = "Some of this doesn't touch the part. Move it, or make it a part."
-            raise StepError(message)
         return changed
 
     def _push(

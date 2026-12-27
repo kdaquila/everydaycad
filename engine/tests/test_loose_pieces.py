@@ -56,7 +56,7 @@ def messages(model: ecad.Model) -> list[str]:
     "loose",
     [
         [(10, 10, 100, 0)],
-        [(10, 10, 100, 0), (10, 10, 120, 0)],
+        [(10, 10, 100, 0), (10, 10, 120, 0)],  # so there are more pieces than before
         [(10, 10, 60, 10)],  # along an edge
         [(10, 10, 100, 0), (5, 5, 0, 10)],  # one of the two touches
     ],
@@ -109,6 +109,14 @@ def test_a_tiny_piece_in_a_huge_block():
     part.extrude(sketch, 0.2)
     add(part, [(2000, 2000, 0, 0)], distance=1000, back=1)
     assert messages(model) == []
+
+
+def test_a_tiny_loose_block_beside_a_huge_part():
+    model = ecad.new("Test")
+    part = model.add_part("Bar")
+    add(part, [(1000, 1000, 0, 0)], distance=1000)
+    add(part, [(1, 1, 2000, 0)], distance=0.5)
+    assert messages(model) == [LOOSE]
 
 
 def test_a_first_extrude_can_make_several_pieces():
@@ -190,9 +198,9 @@ def has_loose(old: set[Cube], new: set[Cube]) -> bool:
     return bool(left)
 
 
-def trial(seed: int) -> tuple[str, list[str]]:
-    """What should be said about a random add, and what is."""
-    dice = random.Random(seed)
+def trial(dice: random.Random) -> tuple[str, list[str]] | None:
+    """What should be said about a random add, and what is. None if there is no part to
+    add to, or the cut before it does nothing."""
     part = (model := ecad.new("Test")).add_part("Bar")
 
     def push(cut: bool, count: int) -> set[Cube]:
@@ -218,16 +226,20 @@ def trial(seed: int) -> tuple[str, list[str]]:
     if dice.random() < 0.7:
         cut = push(True, dice.randint(1, 2))
         if not cut & old or not old - cut:
-            return "", []
+            return None
         old -= cut
     if messages(model):  # Open CASCADE broke the part that the add would go on.
-        return "", []
+        return None
     new = push(False, dice.randint(1, 4))
     expected = NOTHING if new <= old else LOOSE if has_loose(old, new) else ""
     return expected, messages(model)
 
 
-@pytest.mark.parametrize("seed", range(40))
-def test_random_blocks(seed: int):
-    expected, said = trial(seed)
+@pytest.mark.parametrize("loose", [False, True])
+@pytest.mark.parametrize("seed", range(20))
+def test_random_blocks(seed: int, loose: bool):
+    dice = random.Random(seed)
+    while (found := trial(dice)) is None or (found[0] == LOOSE) != loose:
+        pass
+    expected, said = found
     assert said == ([expected] if expected else [])

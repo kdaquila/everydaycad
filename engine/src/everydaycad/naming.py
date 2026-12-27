@@ -267,18 +267,25 @@ def has_loose_piece(changed: NamedSolid, before: NamedSolid) -> bool:
         names = changed.raw_names[face]
         return any(name.partition("/")[0] in before.steps for name in names)
 
-    def swallowed_some(piece: Solid) -> bool:
-        work = BRepAlgoAPI_Common(piece.wrapped, before.raw.wrapped)
+    def share_space(piece: Solid, old: Solid) -> bool:
+        work = BRepAlgoAPI_Common(piece.wrapped, old.wrapped)
         if not work.IsDone() or work.HasErrors():
             raise RuntimeError("the solids can't be compared")
         return Compound(TopoDS.Compound(work.Shape())).volume > 0
 
     # An old piece that is all inside the new shape has none of its faces left. Looking
-    # for that is slow, so it's only done for a piece without any old face.
-    return any(
-        not any(map(is_old, piece.faces())) and not swallowed_some(piece)
-        for piece in changed.raw.solids()
-    )
+    # for that is slow, so it's only done for pieces without any old face, and only
+    # with the old ones that are near.
+    new = [it for it in changed.raw.solids() if not any(map(is_old, it.faces()))]
+    olds = [(it, it.bounding_box()) for it in before.raw.solids()] if new else []
+
+    def swallowed_some(piece: Solid) -> bool:
+        box = piece.bounding_box()
+        return any(
+            box.intersects(old_box) and share_space(piece, old) for old, old_box in olds
+        )
+
+    return not all(map(swallowed_some, new))
 
 
 def _unify(
