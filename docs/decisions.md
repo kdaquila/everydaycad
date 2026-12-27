@@ -33,7 +33,10 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - Sizes are a number in millimeters or a formula in text. Every step can carry a note.
 - Faces and edges have readable names, such as `plate/top`. When a face is split, each piece is named by what it touches.
 - If a name no longer fits exactly one face or edge, the step that uses it is flagged and you pick again. The app never guesses.
-- A copy says which version it came from. Saving from Python keeps that version in a hidden folder beside its file, because the app saves over the file it has open. The folder also notes every version a combined file came from.
+- People and agents work on the same file. Every version is kept in a hidden `.everydaycad` folder beside it, with who made it and what it changed. [How saving works](shared-file.md).
+- The history stays on your computer. It follows a file that is renamed, and moves along with its folder. A file that is moved alone, copied or sent to someone starts a new one.
+- Clean-up: every version of the last 3 days stays, and of older days the last one. The newest 50, the ones with a name, and the ones that weren't used always stay.
+- A second file is only made on purpose. It says which version it came from.
 
 ## Documents
 
@@ -41,7 +44,9 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - Documents in a file can use each other's parts. Importing another file copies it in as a new document.
 - Documents are listed in a searchable dropdown, with rename, duplicate and delete.
 - The app saves by itself after each change. Undo is the safety net.
-- When another program changes the open file, the app shows that version, and undo brings back the one before. If both change it at the same time, both versions are kept, in two files. Only a change in the very instant of saving can still be missed.
+- When an agent or another program changes the open file, the app shows it, says in plain words what changed and who did it, and has an Undo that only takes back that change. Changes made at the same time are combined.
+- If both changed the same thing, nobody guesses. The file keeps what was saved first, and the one who saves second sees both values and picks. The app then has both versions, and pictures of them.
+- A History panel under the model lists every version. Going back to one is a change like any other, so it can be undone.
 
 ## Window
 

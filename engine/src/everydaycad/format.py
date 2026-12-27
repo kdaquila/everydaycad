@@ -10,7 +10,6 @@ import json
 import os
 import re
 import sys
-import time
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -23,6 +22,7 @@ from uuid import uuid4
 from pydantic import ValidationError
 from pydantic_core import ErrorDetails
 
+from everydaycad.disk import patiently
 from everydaycad.format_types import (
     BasedOn,
     Chamfer,
@@ -141,16 +141,6 @@ def write_bytes(
         patiently(replace)
     finally:
         partial.unlink(missing_ok=True)
-
-
-def patiently[T](action: Callable[[], T]) -> T:
-    """Windows can refuse for a moment while another program has the file open."""
-    for wait in (0.02, 0.05, 0.1, 0.2, 0.5):
-        try:
-            return action()
-        except PermissionError:
-            time.sleep(wait)
-    return action()
 
 
 def based_on(path: str | Path) -> BasedOn:

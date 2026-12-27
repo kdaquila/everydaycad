@@ -13,6 +13,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   writeFileSync,
 } from "node:fs";
 import { rm } from "node:fs/promises";
@@ -88,15 +89,39 @@ function address(run: Run, seconds = 60): Promise<string> {
   );
 }
 
-/** Opens a file as the page does, and waits for its solids. */
-async function solidsArrive(at: string) {
+function connect(at: string) {
   const options = { headers: { Origin: at } };
   // @ts-expect-error Node takes options here, but the browser's types don't know that.
-  const socket = new WebSocket(`${at.replace("http", "ws")}/ws`, options);
+  return new WebSocket(`${at.replace("http", "ws")}/ws`, options);
+}
+
+/** Sends the server one message as the page does, and gives its reply. */
+async function ask(at: string, message: { kind: string } & Record<string, unknown>) {
+  const socket = connect(at);
+  let reply: Record<string, unknown> | undefined;
+  socket.addEventListener("open", () => socket.send(JSON.stringify({ id: 1, ...message })));
+  socket.addEventListener("message", ({ data }) => {
+    if (typeof data !== "string") return;
+    const said: Record<string, unknown> = JSON.parse(data);
+    if (said.reply_to === 1) reply = said;
+  });
+  const found = await until(`the reply to ${message.kind}`, () => reply);
+  socket.close();
+  return found;
+}
+
+const example = "two-plates.ecad.json";
+/** The history of the file, as text. */
+const history = async (at: string) =>
+  JSON.stringify(await ask(at, { kind: "list_versions", name: example, count: 10 }));
+
+/** Opens a file as the page does, and waits for its solids. */
+async function solidsArrive(at: string) {
+  const socket = connect(at);
   socket.binaryType = "arraybuffer";
   let solids = 0;
   socket.addEventListener("open", () =>
-    socket.send(JSON.stringify({ kind: "open", id: 1, name: "two-plates.ecad.json" })),
+    socket.send(JSON.stringify({ kind: "open", id: 1, name: example })),
   );
   socket.addEventListener("message", ({ data }) => {
     if (data instanceof ArrayBuffer) solids = data.byteLength;
@@ -240,6 +265,20 @@ async function check() {
   await Promise.all([firstSolids, solidsArrive(otherAddress)]);
   done("started a second one on another port, and both built the solids of a file");
 
+  // A save keeps the version before it in the same folder, as `npm start` does.
+  const base = readFileSync(path.join(files, example), "utf8");
+  const saved = await ask(at, {
+    kind: "save",
+    name: example,
+    file: JSON.parse(base.replace(/("name": "length", "value": )60/, "$175")),
+    base: JSON.parse(base),
+    note: "Saved from the package",
+  });
+  assert.equal(saved.kind, "saved", JSON.stringify(saved));
+  assert(existsSync(path.join(files, ".everydaycad")));
+  assert.match(await history(at), /Saved from the package/);
+  done("saved a file, and its history has it");
+
   // Kill only the launcher, so that Python has to notice by itself.
   assert(second.process.pid && first.process.pid);
   const seconds = family(second.process.pid);
@@ -273,11 +312,12 @@ async function check() {
   done("stopped them, and nothing is left running");
 
   const last = start(process.execPath, [launcher, files]);
-  await address(last);
+  const again = await address(last);
   assert.doesNotMatch(last.output(), /Setting up/);
+  assert.match(await history(again), /Saved from the package/);
   await until("the old version to be removed", () => readdirSync(installs).length === 2);
   assert(existsSync(theirs));
-  done("started again without installing, and removed the old version");
+  done("started again without installing, with the history still there, and removed the old one");
 }
 
 try {

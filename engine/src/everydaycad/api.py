@@ -7,22 +7,21 @@ CAD libraries, which take seconds. The first measurement does.
 
 import math
 import re
-import time
 import warnings
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from itertools import count
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, override
 
 from pydantic import BaseModel, ValidationError
 
-from everydaycad import format
+from everydaycad import apart, format, saving
 from everydaycad import format_types as ft
 from everydaycad.format import FormatError, Problem
 from everydaycad.format_types import Size
 from everydaycad.formulas import Formulas
-from everydaycad.kept import SUFFIX, Seen, Source, keep, look, sha256
+from everydaycad.kept import SUFFIX, Author, Seen, Source, look, sha256
+from everydaycad.merge import Side, shared_parts
 
 if TYPE_CHECKING:
     from build123d import Compound, Solid
@@ -115,7 +114,7 @@ def new(name: str) -> "Model":
 
 
 def open(path: str | Path) -> "Model":
-    """Open a file. Saving makes a new one beside it, and leaves this one alone."""
+    """Open a file, to look at it or change it. `save` puts the changes back in it."""
     seen = look(Path(path))
     model = Model(format.parse(seen.data)[0], seen)
     model.path = Path(path)
@@ -133,9 +132,15 @@ class Model:
         self.file = file
         self.path = seen.path if seen else None
         """The file this was opened from, or last saved as."""
-        self._source = _source(seen) if seen else None
-        self._seen = [seen] if seen else []
-        """The versions this was made from, which the next save keeps."""
+        self._source: ft.BasedOn | None = None
+        self._seen: list[Seen] = []
+        """The versions this was made from. The first is of its own file."""
+        self._base: ft.EcadFile | None = None
+        """Its own file, when this model had everything that was in it."""
+        self._asked: dict[str, str] = {}
+        self._is_gone = False
+        if seen:
+            self._remember(seen)
         self._built: tuple[str, Rebuild] | None = None
         self._measured: dict[str, Measured] = {}
 
@@ -453,98 +458,175 @@ class Model:
 
     # Saving it
 
-    def save(self, path: str | Path | None = None, *, overwrite: bool = False) -> Path:
-        """Save as a new file, and return its path.
+    def save(
+        self,
+        path: str | Path | None = None,
+        *,
+        overwrite: bool = False,
+        by: str = "",
+        note: str = "",
+        choose: Mapping[str, Side] | None = None,
+    ) -> Path:
+        """Save the file you opened, and return its path.
 
-        Without a path, `hammer.ecad.json` becomes `hammer-2.ecad.json` beside it, or
-        the next free number. An existing file is only replaced when you give its path
-        and `overwrite=True`. This also keeps the versions that `changes_in` and
-        `combine` need, and warns if it can't.
+        What others changed in it meanwhile stays, and is in this model too afterwards.
+        A warning says what that was. If both changed the same thing, this raises
+        `ConflictError` with both values and saves nothing. Ask which one it should be,
+        then use `choose`, such as `{"variables/length/value": "theirs"}`.
+
+        `by` is your name, and `note` says in a few words what you did, for the app.
+
+        Another path makes a second file, for trying something else. One that is there
+        already is only replaced with `overwrite=True`.
         """
-        if path is None and overwrite:
-            raise ValueError("Give the path of the file to overwrite.")
         if path is None and self.path is None:
             raise ValueError("This model is new, so say where to save it.")
+        if path is None and overwrite:
+            raise ValueError("Give the path of the file to overwrite.")
         if path is not None and not str(path).endswith(SUFFIX):
             raise ValueError(f"The file's name has to end in {SUFFIX}.")
-
+        target = Path(path if path is not None else self.path or "")
+        in_place = self.path is not None and (
+            path is None or target.resolve() == self.path.resolve()
+        )
         file = self.file.model_copy()
-        in_place = _same_file(path, self.path)
         if self._source and not in_place:
             file.based_on = self._source
-        text = format.to_text(file)  # refuses bad data before any writing
-        opened = self._source if in_place else None
-
-        if path is None:
-            target = next(p for p in self._numbered() if _claim(p))
-            claimed = True
-        else:
-            target = Path(path)
-            claimed = _claim(target)
-            if not claimed and not overwrite:
-                message = f"{target} already exists. Pass overwrite=True to replace it."
-                raise FileExistsError(message)
-
-        def unchanged() -> None:
-            if opened and format.based_on(target).sha256 != opened.sha256:
-                message = f"{target} was changed by something else. Open it again."
-                raise ValueError(message)
-
-        moment = time.time_ns()
+        format.to_text(file)  # refuses bad data before any writing
+        others = self._seen[1:] if in_place else self._seen
+        request = saving.Request(
+            path=target.resolve(),
+            file=file,
+            by=Author(kind="script", name=by.strip()),
+            base=self._base if in_place else None,
+            note=note.strip(),
+            seen=self._source.sha256 if in_place and self._source else "",
+            choose=choose or {},
+            asked=self._asked,
+            replace=overwrite,
+            make=path is not None and self._is_gone,
+            made_from=tuple(filter(None, map(_kept, others))),
+        )
         try:
-            format.write_text(text, target, unchanged)
-        except BaseException:
-            if claimed:
-                target.unlink()
-            raise
-        self.file.based_on = file.based_on
+            saved = saving.save(request)
+        except saving.Clash as clash:
+            from everydaycad.versions import ConflictError
+
+            self._asked = clash.asked
+            raise ConflictError(clash.conflicts) from None
+        except saving.Taken:
+            message = f"{target} already exists. Pass overwrite=True to replace it."
+            raise FileExistsError(message) from None
+        except saving.Gone:
+            self._is_gone = True  # After this, giving the path is on purpose.
+            raise FileNotFoundError(
+                f"{target} was deleted or moved, so nothing was saved. Say where to "
+                "save it: save(path)."
+            ) from None
+        except saving.Unreadable as error:
+            raise ValueError(
+                f"{target} was changed by something else and can't be combined with "
+                f"this, so nothing was saved. {error}"
+            ) from None
+        ours, base = saved.ours or self.file.model_copy(deep=True), self._base
+        apart.rename(self.file, saved.renamed)
+        _take_over(self.file, saved.file)
+        if saved.path != target.resolve():
+            target = saved.path
         self.path = target
-        written = Seen(target.absolute(), text.encode(), moment)
-        self._source = _source(written)
-        self._keep(written)
-        self._seen = [written]
+        seen = Seen(target.absolute(), saved.data, saved.time)
+        self._remember(seen)
+        self._warn(saved, ours, base)
         return target
 
-    def _keep(self, written: Seen) -> None:
+    def _remember(self, seen: Seen) -> None:
+        """What the file held when this model had everything that is in it."""
+        self._source = _source(seen)
+        self._seen = [seen]
+        self._base = format.parse(seen.data)[0]
+        self._asked: dict[str, str] = {}
+        self._is_gone = False
+
+    def _warn(
+        self, saved: saving.Saved, ours: ft.EcadFile, base: ft.EcadFile | None
+    ) -> None:
         """The file is saved by now, so trouble here is only a warning."""
-        made_from: list[Source] = []
-        try:
-            for seen in self._seen:
-                made_from.append(keep(seen))
-            keep(written, made_from)
-        except OSError as error:
-            warnings.warn(
-                f"{written.path.name} is saved, but its history couldn't be kept: "
-                f"{error}. For this file, changes_in() won't work, and combine() may "
-                "need the version both started from as base.",
-                stacklevel=3,
+        name = saved.path.name
+        said: list[str] = []
+        names = [
+            "the person in the app" if author.kind == "you" else str(author)
+            for author in saved.by
+        ]
+        who = saving.and_list(names) or "someone else"
+        if saved.came_in:
+            said.append(
+                f"{name} was changed by {who} while you worked. That is in it too now, "
+                "and in this model:" + "".join(f"\n  {it}" for it in saved.came_in)
             )
+        said += apart.in_words(saved.renamed)
+        if saved.theirs and base:
+            said += shared_parts(base, ours, saved.theirs, saved.file)
+            if problems := self.problems:
+                sides = (Model(ours), Model(saved.theirs))
+                known = [problem for side in sides for problem in side.problems]
+                said += [
+                    f"Can't be built together. {problem}"
+                    for problem in problems
+                    if problem not in known
+                ]
+        if saved.replaced:
+            said.append(
+                f"{name} had changes that aren't in it any more. The version before is "
+                "in its history:" + "".join(f"\n  {it}" for it in saved.replaced)
+            )
+        if not saved.is_kept:
+            said.append(
+                f"{name} is saved, but its history couldn't be kept. There is no going "
+                "back to this version later."
+            )
+        for text in said:
+            warnings.warn(text, stacklevel=3)
 
-    def _numbered(self) -> Iterator[Path]:
-        """hammer-2, or one more than the highest number that is in the folder."""
-        assert self.path
-        name = self.path.name.removesuffix(SUFFIX).removesuffix(".json")
-        stem = re.sub("-[0-9]+$", "", name) or name
-        pattern = re.compile(rf"{re.escape(stem)}-([0-9]+){re.escape(SUFFIX)}")
-        names = [self.path.name, *(path.name for path in self.path.parent.iterdir())]
-        found = [int(match[1]) for name in names if (match := pattern.fullmatch(name))]
-        for n in count(max(found, default=1) + 1):
-            yield self.path.with_name(f"{stem}-{n}{SUFFIX}")
+
+def _kept(seen: Seen) -> Source | None:
+    version = saving.keep(seen)
+    return saving.source(version) if version else None
 
 
-def _same_file(a: str | Path | None, b: Path | None) -> bool:
-    if a is None or b is None or not Path(a).exists() or not b.exists():
-        return False
-    return Path(a).samefile(b)
+def _take_over(old: BaseModel, new: BaseModel) -> None:
+    """Make one the same as the other, keeping the objects that are in both.
+
+    A script may still hold those, and what it changes in them has to count.
+    """
+    for name in type(new).model_fields:
+        before, after = getattr(old, name), getattr(new, name)
+        if isinstance(before, list) and isinstance(after, list):
+            left = list(before)
+            before[:] = [_newer(_take(left, item), item) for item in after]
+        else:
+            setattr(old, name, _newer(before, after))
 
 
-def _claim(path: Path) -> bool:
-    """Take a file name, unless it is in use, even if two agents save at once."""
-    try:
-        path.touch(exist_ok=False)
-    except FileExistsError:
-        return False
-    return True
+def _take(left: list[object], item: object) -> object:
+    """Take out what this item was before. Without an id or a name, such as a group of
+    edges, that is only something that hasn't changed."""
+    name = _name_of(item)
+    for index, old in enumerate(left):
+        if old == item if name is None else _name_of(old) == name:
+            return left.pop(index)
+    return None
+
+
+def _newer(before: object, after: object) -> object:
+    if type(before) is type(after) and isinstance(before, BaseModel):
+        assert isinstance(after, BaseModel)
+        _take_over(before, after)
+        return before
+    return after
+
+
+def _name_of(item: object) -> object:
+    return getattr(item, "id", None) or getattr(item, "name", None)
 
 
 class Part:
@@ -565,6 +647,7 @@ class Part:
 
     def rename(self, name: str) -> None:
         """Change the name. The id stays, so nothing else changes."""
+        self._check_here()
         _make(ft.Part, id=self.id, name=name)
         self._part.name = name
 
@@ -578,13 +661,20 @@ class Part:
 
     def remove(self) -> None:
         """Take out a part that no step or joint uses."""
+        self._check_here()
         users = [f'step "{s.id}"' for s in self._home.steps if s.part == self.id]
         users += [f'joint "{j.id}"' for j in self._home.joints if self.id in j.parts]
         _refuse_if_used(f'Part "{self.id}"', users)
         self._home.parts[:] = [p for p in self._home.parts if p is not self._part]
 
     def _is_here(self) -> bool:
-        return any(part is self._part for part in self._home.parts)
+        return self._home in self._model.file.documents and any(
+            part is self._part for part in self._home.parts
+        )
+
+    def _check_here(self) -> None:
+        if not self._is_here():
+            raise ValueError(f'Part "{self.id}" isn\'t in this model any more.')
 
     # Building it
 
@@ -593,6 +683,7 @@ class Part:
     ) -> "Sketch":
         """Start a sketch on "XY", "XZ" or "YZ", on a plane from `add_plane`, or on a
         face, such as `plate.top` for the `plate` that `extrude` gave back."""
+        self._check_here()
         return self._model._add_sketch(name, on, note, self.id, self._home)
 
     def add_plane(
@@ -616,6 +707,7 @@ class Part:
         the side. `at` is the point it leans about, which becomes its own 0, 0. All of
         these go by the x and y of what it is measured from.
         """
+        self._check_here()
         place = _lean(self._model, self._home, on, face, at, toward_x, toward_y)
         return self._model._add_plane(name, place, note, self.id, self._home)
 
@@ -921,11 +1013,13 @@ class Step[T: ft.Step]:
 
     def rename(self, name: str) -> None:
         """Change the name. The id stays, so nothing else changes."""
+        self._check_here()
         _make(ft.Part, id=self.id, name=name)
         self.data.name = name
 
     def remove(self) -> None:
         """Take out a step that no other step needs."""
+        self._check_here()
         step = self.data
         first = isinstance(step, ft.Extrude) and step.operation == "new"
         users = [
@@ -945,7 +1039,13 @@ class Step[T: ft.Step]:
         self._home.steps[:] = [s for s in self._home.steps if s is not step]
 
     def _is_here(self) -> bool:
-        return any(step is self.data for step in self._home.steps)
+        return self._home in self._model.file.documents and any(
+            step is self.data for step in self._home.steps
+        )
+
+    def _check_here(self) -> None:
+        if not self._is_here():
+            raise ValueError(f'Step "{self.id}" isn\'t in this model any more.')
 
 
 def _name_of(on: "str | Plane") -> str:
@@ -1274,6 +1374,7 @@ class Sketch(Step[ft.Sketch]):
                     shape.radius = _tidy(radius)
 
     def _dimension_called(self, id: str) -> ft.Dimension:
+        self._check_here()
         _ = self.dimensions[id]  # says what there is, if this isn't
         return next(d for d in self.data.dimensions if d.id == id)
 
@@ -1284,6 +1385,7 @@ class Sketch(Step[ft.Sketch]):
 
         On a face, 0, 0 is the document's origin moved straight onto that face.
         """
+        self._check_here()
         x, y = (self._length(value) for value in at)
         w = _above_zero(self._model, "The width", width)
         h = _above_zero(self._model, "The height", height)
@@ -1298,6 +1400,7 @@ class Sketch(Step[ft.Sketch]):
 
     def circle(self, diameter: Size, at: tuple[Size, Size] = (0, 0)) -> Circle:
         """Add a circle, with its center at `at`. See `rectangle` for where 0, 0 is."""
+        self._check_here()
         x, y = (self._length(value) for value in at)
         radius = _above_zero(self._model, "The diameter", diameter) / 2
         center = self._point(x, y)

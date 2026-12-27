@@ -14,9 +14,11 @@ from everydaycad.relations import SketchError
 from everydaycad.versions import (
     ConflictError,
     MissingVersion,
+    PastVersion,
     changes_in,
     combine,
     compare,
+    history,
 )
 
 __all__ = [
@@ -24,6 +26,7 @@ __all__ = [
     "ConflictError",
     "MissingVersion",
     "Model",
+    "PastVersion",
     "PathPoint",
     "SketchError",
     "angle",
@@ -32,6 +35,7 @@ __all__ = [
     "combine",
     "compare",
     "distance",
+    "history",
     "new",
     "open",
 ]

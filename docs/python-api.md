@@ -49,67 +49,74 @@ model = ecad.open("two-plates.ecad.json")
 model.set_variable("length", 90)
 print(model.parts["base"].size)  # (90.0, 40.0, 4.0)
 model.picture("two-plates.png")
-print(model.save())  # two-plates-2.ecad.json
+print(model.save(by="Claude", note="Longer base"))  # two-plates.ecad.json
 ```
 
-The first file it saves is [two-plates.ecad.json](../examples/two-plates.ecad.json).
+Before the change, the file it saves is [two-plates.ecad.json](../examples/two-plates.ecad.json).
 
-## Saving never replaces your file
+## One file for everyone
 
-`save()` writes a new file beside the one you opened, with the next free number, and `based_on` says where it came from. Ids stay the same, so the two can be compared. To replace a file, name it: `model.save("two-plates.ecad.json", overwrite=True)`.
+You and the person in the app work on the same file. `save()` changes the file you opened, and every version of it is kept in its history. So don't save numbered copies.
 
-## Working with someone else
+- Say who you are and what you did: `model.save(by="Claude", note="Longer base")`. The app shows that, with an Undo button. Always use the same name. Scripts that don't give one all count as the same.
+- **What others changed since you opened the file stays.** It is in the file and in your model afterwards, and a warning says what it was. Read it: two changes can each be fine and still not go together, and the warning also says when something can't be built any more, or when both changed the steps of one part.
+- **If you both changed the same thing, `save()` raises `ConflictError` and saves nothing.** It shows both values:
 
-You made `two-plates-2.ecad.json` from `two-plates.ecad.json`. Meanwhile someone opened the first one in the app and changed the pin. This reads what they changed, and carries on in a new copy that has both:
+  ```
+  variables/length/value
+    ours: Variable length changed from 60 to 90 mm.
+    theirs: Variable length changed from 60 to 80 mm.
+  ```
+
+  Ask which one it should be, unless you were told. Then save the same model again with a side for each, by its first line: `model.save(by="Claude", choose={"variables/length/value": "theirs"})`. If your script has ended, run it again with `choose` added. Only what you were shown can be chosen: if they change it again, you are asked again.
+- Things that only clash together are one choice, such as a sketch that one side removed and the other built on.
+- If you both added something with the same id, such as a step `hole`, both stay. Yours gets a new id, such as `hole-2`, and a warning says so. The same goes for points and lines in one sketch. So look up ids again after `save()` when there was such a warning.
+
+This reads what someone changed in the app since you saved, and looks at the history:
 
 ```python
 import everydaycad as ecad
 
-for change in ecad.changes_in("two-plates.ecad.json"):
+for change in ecad.changes_in("two-plates.ecad.json", by="Claude"):
     print(change)  # Variable pin changed from 6 to 8 mm.
 
-both = ecad.combine("two-plates-2.ecad.json")
-print(both.model.variables)  # {'length': 90.0, 'pin': 8.0}
-print(both.model.save())  # two-plates-3.ecad.json
+newest, before, *older = ecad.history("two-plates.ecad.json")
+print(before.by, before.note)  # ['Claude'] Longer base
+print(before.open().variables)  # {'length': 90.0, 'pin': 6.0}
 ```
 
-- `changes_in(path)` lists what changed in a file since Python last saved it, or saved a copy of it. So read the changes first, and save after. If they changed your copy instead, use it on that one, then `open` it and carry on. A change to a variable is one sentence, and everything whose formula uses it follows.
-- `compare(before, after)` does the same for any two files or models. To find out what someone else did, use `changes_in`: comparing with an older file also lists your own changes. Each change is a sentence, with `kind`, `where`, `before` and `after` as data. Things are matched by id, so a new name is a rename. The order of steps counts, and any other order doesn't. Variables have no id: a new name reads as a rename if a formula uses the variable, and otherwise as one removed and one added.
-- `combine(ours, theirs)` takes a copy and another file, and finds the newest version both came from. Without `theirs`, it takes the file that was last combined into the copy, or else the one it was copied from. Neither file is changed.
+- `changes_in(path)` lists what changed since a script last saved the file. So read the changes first, and save after. With `by`, it counts from the last save under that name. A change to a variable is one sentence, and everything whose formula uses it follows.
+- `history(path)` has every version that is kept, the newest first. Each has `time`, `by` ("you" is the person in the app), `note`, `name` and `changes`.
+  - `open()` gives an old version as a model. Saving that goes back to it, as one more change, so nothing after it is lost.
+  - `rename("Fits the bolt")` gives a version a name, and then it is always kept. Of the others, all of the last 3 days and the newest 50 stay, and before that the last of each day.
+  - `sides()` gives the two models that a combined version was made from, so you can take pictures of both and of the result: `version.is_combined` says whether there are any.
+- `compare(before, after)` lists the differences between any two files or models. Each change is a sentence, with `kind`, `where`, `before` and `after` as data. Things are matched by id, so a new name is a rename. The order of steps counts, and any other order doesn't. Variables have no id: a new name reads as a rename if a formula uses the variable, and otherwise as one removed and one added.
 
-You can keep going like this, round after round. Combine your newest copy, and only what they changed since the last time comes in, including what they undid.
+**Where the history is:** in a hidden folder called `.everydaycad` beside the file. It holds full old versions, including anything you have since taken out. **Leave it out when you share a folder.** If it can't be written, `save()` still saves, and warns.
 
-`print(both)` shows everything, starting with which files and which starting version it used:
+### A second file
+
+Make one only to try something else beside the first one. Give it a path: `model.save("two-plates-wide.ecad.json")`. A file that is there already is only replaced with `overwrite=True`, and the version it held stays in its history. The new file says in `based_on` where it came from, and ids stay the same.
+
+`combine(ours, theirs)` later brings what changed in one of them into the other:
+
+```
+both = ecad.combine("two-plates-wide.ecad.json", "two-plates.ecad.json")
+print(both)
+both.model.save(by="Claude")
+```
+
+It finds the newest version both came from, and changes only `ours`, once you save. `print(both)` shows which files and which starting version it used, and what each side changed:
 
 ```
 Both started from two-plates.ecad.json (version 42ce81a5).
-ours: two-plates-2.ecad.json
+ours: two-plates-wide.ecad.json
   Variable length changed from 60 to 90 mm.
 theirs: two-plates.ecad.json
   Variable pin changed from 6 to 8 mm.
 ```
 
-The same as data: `both.files`, `both.started_from`, `both.ours` and `both.theirs` (the changes on each side), `both.conflicts` and `both.warnings`.
-
-If both changed the same thing, `both.conflicts` lists it, and `both.model` raises `ConflictError` until you choose. Print a conflict to see both sides:
-
-```
-variables/length/value
-  ours: Variable length changed from 60 to 90 mm.
-  theirs: Variable length changed from 60 to 80 mm.
-```
-
-Then choose a side for each, by its first line: `ecad.combine(path, choose={"variables/length/value": "theirs"})`. Things that only clash together are one choice, such as a sketch that one side removed and the other built on. Two new steps with the same id are one choice too, so one of them is left out. Add it again under another name if you want both.
-
-Look at `both.warnings` before you rely on the result. It says when:
-
-- both sides added or moved steps of the same part, because their order can change the shape
-- something can't be built any more, such as a sketch with a size from one side and a constraint from the other that don't agree
-- another file that your copy came from has changed too, and wasn't combined
-
-**Where the old versions are:** the app saves over the file it has open, so `save()` keeps the version it started from, and the one it wrote, in a hidden folder called `.everydaycad`. Each version stays beside the file it belongs to, even if you save the copy somewhere else.
-
-The folder holds full old versions, including anything you have since taken out. **Leave it out when you share a folder.** You can also delete it, but `changes_in` and `combine` then raise `MissingVersion` for the files that are there now. `combine` still works if you pass the old version as `base`. If the folder can't be written, `save()` still saves, and warns.
+The same as data: `both.files`, `both.started_from`, `both.ours`, `both.theirs`, `both.conflicts` and `both.warnings`. With conflicts, `both.model` raises `ConflictError` until you pass `choose` to `combine`. Look at `both.warnings` before you rely on the result. If the history is gone, `combine` raises `MissingVersion`, and still works if you pass the version both started from as `base`.
 
 ## Building parts
 
@@ -204,8 +211,8 @@ outline.circle(7, at=("length - 10", 20))
 pin.extrude(outline, 8)
 for overlap in model.overlaps():
     print(overlap)
-# base and pin overlap by 40.8407 cubic mm, 7 x 7 x 4 mm, around (50, 20, 2).
-# arm and pin overlap by 40.8407 cubic mm, 7 x 7 x 4 mm, around (50, 20, 6).
+# base and pin overlap by 40.8407 cubic mm, 7 x 7 x 4 mm, around (80, 20, 2).
+# arm and pin overlap by 40.8407 cubic mm, 7 x 7 x 4 mm, around (80, 20, 6).
 
 # Look at it from the front, cut open through the middle. The overlap is red.
 model.picture("pin.png", "front", cut={"y": 20}, close_up=overlap.center, across=20)

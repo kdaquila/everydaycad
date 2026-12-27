@@ -63,9 +63,43 @@ function drawn(clicks: Landing[]): EcadFile {
   );
 }
 
+/** New ids for a bit of everything, as when someone else had the same ones. */
+const newIds: edits.NewId[] = (
+  [
+    ["parts/arm", "arm-2"],
+    ["steps/base", "base-2"],
+    ["steps/base-outline/points/p1", "p9"],
+    ["steps/base-outline/shapes/l1", "l9"],
+    ["steps/arm-outline/points/p1", "p8"],
+    ["steps/arm-outline/shapes/l2", "l8"],
+    ["steps/base-hole-outline/shapes/o1", "o7"],
+  ] as const
+).map(([where, id]) => ({ where: ["documents", "two-plates", ...where.split("/")], id }));
+
 /** Each change made here, and in Python. Without Python, the result only has to make sense. */
 const changes: Record<string, [EcadFile, python?: string]> = {
   "a new file": [edits.newFile("Two plates"), 'model = ecad.new("Two plates")'],
+  "new ids": [
+    edits.changeIds(plates, newIds),
+    `
+from everydaycad import apart
+ids = ${JSON.stringify(newIds)}
+apart.rename(model.file, {tuple(each["where"]): each["id"] for each in ids})`,
+  ],
+  "new ids for the line and sketch that a plane is on": [
+    edits.changeIds(
+      edits.addPlane(plates, "two-plates", {
+        name: "Tilt",
+        place: { kind: "lean", on: "arm-outline/l2", toward_x: 5 },
+      }),
+      newIds,
+    ),
+    `
+from everydaycad import apart
+model.add_plane("Tilt", on="arm-outline/l2", toward_x=5)
+ids = ${JSON.stringify(newIds)}
+apart.rename(model.file, {tuple(each["where"]): each["id"] for each in ids})`,
+  ],
   "a new variable": [
     edits.addVariable(plates, { name: "gap", value: "length / 3", note: "Air" }),
     'model.set_variable("gap", "length / 3", note="Air")',

@@ -9,13 +9,14 @@ import { select, useSelection } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
 import type { PlaneShape, Problem } from "@/server/messages";
 import { useServer } from "@/server/store";
-import { cancelSketch, finishSketch, startOnPlane } from "@/sketch/mode";
+import { cancelSketch, editSketch, finishSketch, startOnPlane } from "@/sketch/mode";
 import { ORIGIN_PLANES, toPixel } from "@/sketch/plane";
 import { useSketch } from "@/sketch/state";
-import { newFile } from "@/state/edits";
+import { changeIds, newFile } from "@/state/edits";
 import {
   addPlane,
   addVariable,
+  changeSketch,
   changeVariable,
   currentDocument,
   openFile,
@@ -144,7 +145,7 @@ test("a plane that leans two ways is saved once, and can be undone", async () =>
   expect(useSelection.getState().selected).toEqual([{ kind: "step", part: "", name: "plane-1" }]);
   expect(usePlane.getState().draft).toBeUndefined();
 
-  act(undo);
+  act(() => void undo());
   expect(steps()).toEqual([]);
 });
 
@@ -297,7 +298,7 @@ test("what something else changes meanwhile is kept, beside what was typed", asy
   expect(plane()?.place).toEqual({ kind: "lean", on: "XY", at: [9, 9], toward_x: 7, toward_y: 12 });
 
   await edit();
-  act(undo);
+  act(() => void undo());
   press("Escape");
   expect(plane()?.place.toward_x).toBe(5);
   expect(useFile.getState().future).toHaveLength(1);
@@ -340,4 +341,42 @@ test("cancelling a new sketch keeps it if a plane leans from its line", () => {
   act(cancelSketch);
   expect(steps()).toHaveLength(2);
   expect(said()).toMatch(/^Kept Sketch 1/);
+});
+
+test("an open panel goes on with its own plane and line when they get other ids", async () => {
+  open([row, { ...pinPlane, place: { ...pinPlane.place, on: "row/l1" } }]);
+  await edit();
+  await type("Lean to x", "8");
+  const file = openFile()!;
+  const home = ["documents", file.documents[0]!.id];
+  const newIds = [
+    { where: home, id: "mine" },
+    { where: [...home, "steps", "pin-plane"], id: "pin-plane-2" },
+    { where: [...home, "steps", "row"], id: "row-2" },
+    { where: [...home, "steps", "row", "shapes", "l1"], id: "l4" },
+  ];
+  act(() => useServer.setState({ file: changeIds(file, newIds), newIds }));
+  // What the other side added under those ids comes in after that.
+  const [mine] = openFile()!.documents;
+  const both = [row, pinPlane, ...mine!.steps];
+  act(() => useServer.setState({ file: { ...file, documents: [{ ...mine!, steps: both }] } }));
+  press("Escape");
+  const planes = currentDocument()!.steps.filter((step) => step.kind === "plane");
+  expect(planes[0]).toEqual(pinPlane);
+  expect(planes[1]).toMatchObject({ id: "pin-plane-2", place: { on: "row-2/l4", toward_x: 8 } });
+});
+
+test("cancelling a sketch on a plane only takes back what was drawn", () => {
+  const drawing: Sketch = { ...row, id: "pin", name: "Pin", on: "pin-plane/plane" };
+  open([pinPlane, drawing], [built]);
+  const { solids } = useServer.getState();
+  const shape = { id: "pin", plane: built.plane, outline: [], points: {}, radii: {} };
+  act(() => useServer.setState({ solids: { ...solids!, sketches: [shape] } }));
+  act(() => editSketch("pin"));
+  expect(useSketch.getState().open).toBeDefined();
+  act(() => changeSketch("pin", (sketch) => ({ ...sketch, shapes: [] })));
+  outside({ ...pinPlane, place: { ...pinPlane.place, toward_y: 12 } });
+  act(cancelSketch);
+  expect(currentDocument()!.steps[1]).toEqual(drawing);
+  expect(plane()?.place).toMatchObject({ toward_x: 5, toward_y: 12 });
 });

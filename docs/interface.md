@@ -39,7 +39,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves a sketch, and `state.ts` holds what is open.
 
 - A new sketch is saved as soon as you pick its plane or face. So leaving never has to save, and Undo can take it away at any time, also while drawing.
-- Esc goes back one thing at a time: what is being drawn, then the tool, then the sketch if it is new and still empty. It never leaves a sketch with something in it. Enter and ✓ do. ✗ puts the sketch back the way it was when you opened it, and Undo brings the changes back.
+- Esc goes back one thing at a time: what is being drawn, then the tool, then the sketch if it is new and still empty. It never leaves a sketch with something in it. Enter and ✓ do. ✗ takes back what you drew since you opened it, and Undo brings that back. What an agent changed in the sketch meanwhile stays.
 - Points and lines are drawn where the engine solved them (`built.ts`), except the ones that were added or moved since.
 - Your own lines are never in the colors of the origin (`origin`) or the outline of the face (`reference`).
 
@@ -78,7 +78,7 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 - Plain and short. Sentence case. Name what you see, not how it works.
 - Buttons and menu lines start with a verb or are the tool's name. End one with "…" if it asks for a file.
 - Reasons and problems are full sentences that say what to do: "Draw a sketch first."
-- News about the open file, such as another program changing it, goes in the bar under the menus (`NoticeBar`) and stays until it is closed.
+- News about the open file, such as an agent changing it, goes in the bar under the menus (`NoticeBar`) and stays until it is closed. Say who did it and what changed, with an Undo. `whoMade` in `state/who.ts` has the words for who.
 - After deleting, say how to get it back: "Deleted wall. Ctrl+Z brings it back."
 - Write shortcuts as Ctrl+Z.
 

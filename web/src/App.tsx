@@ -13,10 +13,12 @@ import { Viewport } from "@/view/Viewport";
 import { CommandSearch } from "@/window/CommandSearch";
 import { FileDialog } from "@/window/FileDialog";
 import { Footer } from "@/window/Footer";
+import { HistoryPanel } from "@/window/HistoryPanel";
 import { ModelPanel } from "@/window/ModelPanel";
 import { NoticeBar } from "@/window/NoticeBar";
 import { PickAgainTool } from "@/window/PickAgainTool";
 import { SidePanel } from "@/window/SidePanel";
+import { SidesDialog } from "@/window/SidesDialog";
 import { ToolsPanel } from "@/window/ToolsPanel";
 import { TopBar } from "@/window/TopBar";
 import { VariablesPanel } from "@/window/VariablesPanel";
@@ -73,7 +75,17 @@ export function App() {
           </ResizablePanel>
           <ResizableHandle />
           <SidePanel name="model" title="Model" size={250} minSize={180}>
-            <ModelPanel />
+            <ResizablePanelGroup orientation="vertical">
+              <ResizablePanel minSize={120}>
+                <div className="h-full overflow-auto">
+                  <ModelPanel />
+                </div>
+              </ResizablePanel>
+              <ResizableHandle />
+              <SidePanel name="history" title="History" size={300} minSize={120}>
+                <HistoryPanel />
+              </SidePanel>
+            </ResizablePanelGroup>
           </SidePanel>
         </ResizablePanelGroup>
       </div>
@@ -83,6 +95,7 @@ export function App() {
       <PickAgainTool />
       <CommandSearch />
       <FileDialog />
+      <SidesDialog />
     </TooltipProvider>
   );
 }

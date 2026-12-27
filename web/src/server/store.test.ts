@@ -27,6 +27,15 @@ const wide = (width: number): EcadFile => ({
 });
 const empty = { id: "d", name: "D", parts: [], steps: [], joints: [] };
 const width = (file: EcadFile | null) => file?.variables[0]?.value;
+/** A second variable, for changes that don't get in each other's way. */
+const both = (one: number, two: number): EcadFile => ({
+  ...wide(one),
+  variables: [...wide(one).variables, { name: "height", value: two }],
+});
+const values = (file: EcadFile | null) => file?.variables.map(({ value }) => value);
+const isSaved = () => until(() => expect(state().saved).toBe(true));
+/** The history has a folder of its own, out of sight. */
+const files = async () => (await readdir(folder)).filter((name) => name !== ".everydaycad");
 const onDisk = async (name = "a.ecad.json") =>
   width(JSON.parse(await readFile(path.join(folder, name), "utf8")));
 const write = (file: EcadFile, name = "a.ecad.json") =>
@@ -94,7 +103,7 @@ test("saves quick changes one after another, ending with the last", async () => 
   await until(() => expect(state().saved).toBe(true));
 
   expect(await onDisk()).toBe(50);
-  expect(await readdir(folder)).toEqual(["a.ecad.json"]);
+  expect(await files()).toEqual(["a.ecad.json"]);
 });
 
 test("shows what another program wrote", async () => {
@@ -105,21 +114,134 @@ test("shows what another program wrote", async () => {
   await until(() => expect(state().saved).toBe(true));
 
   expect(await onDisk()).toBe(8);
-  expect(await readdir(folder)).toEqual(["a.ecad.json"]);
+  expect(await files()).toEqual(["a.ecad.json"]);
 });
 
-test("keeps both when another program got there first, and goes on in the copy", async () => {
-  const copy = "a (kept copy).ecad.json";
-  await write(wide(7));
+test("combines with what another program wrote, and says what that was", async () => {
+  await write(both(1, 7));
+  const mine = wide(2);
+  state().change(mine);
+
+  await isSaved();
+  await until(() => expect(values(state().file)).toEqual([2, 7]));
+
+  expect(state().notice).toMatchObject({
+    kind: "news",
+    by: [{ kind: "other" }],
+    changes: ["Added variable height, 7."],
+    before: mine,
+    after: state().file,
+  });
+  expect(state().clashes).toEqual([]);
+  expect(await files()).toEqual(["a.ecad.json"]);
+});
+
+test("a clash leaves the file alone, and can still be settled later", async () => {
+  await write(both(7, 1));
+  state().change(both(2, 5));
+  await until(() => expect(state().clashes).toHaveLength(1));
+  const [clash] = state().clashes;
+  if (!clash) throw new Error("There is no clash.");
+  expect(clash.mine).toContain("Variable width changed from 1 to 2.");
+  expect(clash.theirs).toContain("Variable width changed from 1 to 7.");
+  expect(width(state().file)).toBe(7);
+
+  // More happens before the user decides.
+  state().change({ ...(state().file ?? wide(0)), documents: [{ ...empty, name: "New" }] });
+  state().apply({ before: clash.base, after: clash.file, note: "" });
+  await until(() => expect(width(state().file)).toBe(2));
+  await isSaved();
+
+  expect(state().file?.documents[0]?.name).toBe("New");
+  expect(await onDisk()).toBe(2);
+  expect(await files()).toEqual(["a.ecad.json"]);
+});
+
+test("changes made while a save is under way are combined too", async () => {
+  // The first save brings in the height, when the page has already gone on.
+  await write(both(1, 7));
   state().change(wide(2));
-
-  await until(() => expect(state().name).toBe(copy));
   state().change(wide(3));
-  await until(() => expect(state().saved).toBe(true));
 
-  expect(state().notice).toEqual({ kind: "kept-copy", original: "a.ecad.json", copy });
-  expect(await onDisk()).toBe(7);
-  expect(await onDisk(copy)).toBe(3);
+  await isSaved();
+
+  expect(values(state().file)).toEqual([3, 7]);
+  expect(state().notice).toMatchObject({ changes: ["Added variable height, 7."] });
+  expect(state().clashes).toEqual([]);
+});
+
+test("takes back one change of another program, and keeps what came after it", async () => {
+  await write(both(1, 7));
+  await until(() => expect(values(state().file)).toEqual([1, 7]));
+  const { notice } = state();
+  if (notice?.kind !== "news") throw new Error("There is no news.");
+  state().change(both(4, 7));
+  state().apply({ before: notice.after, after: notice.before, note: "Undid it." });
+
+  await until(() => expect(values(state().file)).toEqual([4]));
+  await isSaved();
+  expect(await onDisk()).toBe(4);
+  const versions = (await state().listVersions(9))?.versions;
+  expect(versions?.[0]).toMatchObject({ by: [{ kind: "you" }], note: "Undid it.", now: true });
+});
+
+test("lists the history, reads an old version and names it", async () => {
+  state().change(wide(2));
+  await isSaved();
+  state().change(wide(3), "Because.");
+  await isSaved();
+  const versions = (await state().listVersions(2))?.versions ?? [];
+  expect(versions).toMatchObject([
+    { note: "Because.", now: true },
+    { changes: ["Variable width changed from 1 to 2."] },
+  ]);
+  const old = versions[1]?.id ?? "";
+
+  expect(width(await state().readVersion(old))).toBe(2);
+  expect(await state().readVersion("none")).toBeNull();
+  expect(await state().nameVersion(old, "Two")).toBe(true);
+  expect((await state().listVersions(2))?.versions[1]?.called).toBe("Two");
+});
+
+test("follows the file when it gets another name", async () => {
+  state().change(wide(2));
+  await isSaved();
+  await until(() => rename(path.join(folder, "a.ecad.json"), path.join(folder, "b.ecad.json")));
+
+  await until(() => expect(state().name).toBe("b.ecad.json"));
+  state().change(wide(3));
+  await isSaved();
+
+  expect(state().notice).toBeNull();
+  expect(await onDisk("b.ecad.json")).toBe(3);
+  expect(await files()).toEqual(["b.ecad.json"]);
+});
+
+test("never saves into another folder that the server was started for", async () => {
+  const other = await mkdtemp(path.join(tmpdir(), "ecad-other-"));
+  const first = folder;
+  await python.stop();
+  await until(() => expect(state().connection).toBe("lost"));
+  state().change(wide(2));
+  try {
+    folder = other;
+    await write(wide(50));
+    await startServer(port);
+    await until(() => expect(state().notice?.kind).toBe("elsewhere"));
+    state().change(wide(3));
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(await onDisk()).toBe(50);
+    expect(state()).toMatchObject({ saved: false, name: "a.ecad.json" });
+    await python.stop();
+  } finally {
+    folder = first;
+    await rm(other, { recursive: true, maxRetries: 10, retryDelay: 50 });
+  }
+  await startServer(port);
+
+  await isSaved();
+  expect(await onDisk()).toBe(3);
+  expect(state().notice).toBeNull();
 });
 
 test("saves the current file before opening another", async () => {
@@ -146,17 +268,16 @@ test("reconnects, and saves what was changed while the server was gone", async (
   expect(await onDisk()).toBe(2);
 });
 
-test("reconnects, and stays in the copy if the file had changed as well", async () => {
+test("reconnects, and combines if the file had changed as well", async () => {
   await python.stop();
   state().change(wide(2));
-  await write(wide(7));
+  await write(both(1, 7));
   await startServer(port);
 
-  await until(() => expect(state().saved).toBe(true));
-  await until(() => expect(state().files).toHaveLength(2));
+  await isSaved();
 
-  expect(state().name).toBe("a (kept copy).ecad.json");
-  expect(await onDisk()).toBe(7);
+  expect(values(state().file)).toEqual([2, 7]);
+  expect(await files()).toEqual(["a.ecad.json"]);
 });
 
 test("doesn't call a file saved while an older save is under way", async () => {
@@ -176,13 +297,13 @@ test("keeps the last good version when the file breaks or goes away", async () =
   await until(() => expect(state().notice?.kind).toBe("broken"));
   expect(width(state().file)).toBe(1);
 
-  await until(() => rename(path.join(folder, "a.ecad.json"), path.join(folder, "b.ecad.json")));
+  await remove("a.ecad.json");
   await until(() => expect(state().notice?.kind).toBe("removed"));
   expect(width(state().file)).toBe(1);
 
   await write(wide(9));
   await until(() => expect(width(state().file)).toBe(9));
-  expect(state().notice?.kind).toBe("replaced");
+  expect(state().notice?.kind).toBe("news");
 });
 
 test("goes on saving after something the server couldn't read", async () => {
@@ -198,12 +319,13 @@ test("goes on saving after something the server couldn't read", async () => {
   expect(await onDisk()).toBe(3);
 });
 
-/** A folder in place of the file makes every save fail, on Windows and Linux alike. */
+/** A folder in place of the lock makes every save fail, on Windows and Linux alike. */
+const lock = () => path.join(folder, ".everydaycad", "lock");
 async function blockSaving() {
-  await remove("a.ecad.json");
-  await mkdir(path.join(folder, "a.ecad.json"));
+  await rm(lock(), { force: true, maxRetries: 10, retryDelay: 50 });
+  await mkdir(lock(), { recursive: true });
 }
-const allowSaving = () => rmdir(path.join(folder, "a.ecad.json"));
+const allowSaving = () => rmdir(lock());
 
 test("tries again by itself when the disk refuses", async () => {
   await blockSaving();
@@ -233,8 +355,7 @@ test("doesn't call something saved after undoing a failed save", async () => {
 
   await until(() => expect(state().saved).toBe(true));
 
-  expect(await onDisk(state().name ?? "")).toBe(width(state().file));
-  expect(await onDisk()).toBe(77);
+  expect(await onDisk()).toBe(width(state().file));
 });
 
 test("can leave a file that can't be saved", async () => {
@@ -259,7 +380,14 @@ test("says so when another program replaces the file", async () => {
 
   await until(() => expect(width(state().file)).toBe(50));
 
-  expect(state().notice).toEqual({ kind: "replaced" });
+  expect(state().notice).toMatchObject({
+    kind: "news",
+    changes: ["Variable width changed from 2 to 50."],
+    earlier: 0,
+  });
+
+  await write(wide(51));
+  await until(() => expect(state().notice).toMatchObject({ earlier: 1 }));
 });
 
 test("notices a file that was repaired while disconnected", async () => {
@@ -283,7 +411,7 @@ test("notices a file that was deleted while disconnected", async () => {
 
   await until(() => expect(state().notice).toEqual({ kind: "removed" }));
   expect(state().saved).toBe(false);
-  expect(await readdir(folder)).toEqual([]);
+  expect(await files()).toEqual([]);
 
   state().change(wide(2));
   await until(() => expect(state().saved).toBe(true));
@@ -307,7 +435,9 @@ test("starts the server again when it dies", async () => {
   });
   const leave = other.getState().connect();
 
-  await until(() => expect(seen.slice(0, 3)).toEqual(["connected", "lost", "connected"]));
+  await until(() =>
+    expect(seen.slice(0, 4)).toEqual(["connecting", "connected", "lost", "connected"]),
+  );
 
   leave();
   await kept.stop();
@@ -347,7 +477,7 @@ test("makes a new file with the name of the open one, if that was deleted", asyn
   state().change(wide(6));
   await until(() => expect(state().saved).toBe(true));
   expect(await onDisk()).toBe(6);
-  expect(await readdir(folder)).toEqual(["a.ecad.json"]);
+  expect(await files()).toEqual(["a.ecad.json"]);
 });
 
 test("a new layout alone isn't news, and doesn't get in the way of saving", async () => {
@@ -360,7 +490,7 @@ test("a new layout alone isn't news, and doesn't get in the way of saving", asyn
 
   state().change(wide(2));
   await until(() => expect(state().saved).toBe(true));
-  expect(await readdir(folder)).toEqual(["a.ecad.json"]);
+  expect(await files()).toEqual(["a.ecad.json"]);
 });
 
 test("never makes a new file over one that is there", async () => {

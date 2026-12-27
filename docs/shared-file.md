@@ -1,0 +1,98 @@
+# One shared file
+
+How a person in the app and agents using Python work on one `.ecad.json` file without losing anything. This is for whoever changes the saving code.
+
+**The promise:** whatever EverydayCAD replaces, it has kept first. Changes that fit together are combined. Where they clash, what is in the file stays, and the other side's version is kept and shown.
+
+## The history
+
+- It is in the hidden `.everydaycad` folder beside the file. Each version has its contents, named by their SHA-256, and a small note: who saved it, when, what it was made from, and what changed in plain sentences. The first one is the file as it was before the history started, and says no name.
+- **Who:** `you` for the app, `script` for Python with the name it gave, if any, and `other` for a change that some other program made. An agent can't pass for you, because this is a field of its own and not part of the name. A script that calls itself "you" is shown as `a script called "you"`.
+- A version that wasn't used because of a clash is kept too, marked `unused`. It is in the list, but it is never what the file came from.
+- The versions are numbered, so the order is right even if the computer's clock is not.
+
+## Saving
+
+App and Python save through the same code, in `saving.py`:
+
+1. Take the lock: `.everydaycad/lock`, held through the operating system, which lets go of it if the program crashes. One for the folder.
+2. Finish or take back a save that was cut off (see below).
+3. Read the file. If it isn't the newest version in the history, another program changed it, so that becomes a version first.
+4. If it isn't what this save started from, combine: what it started from, what is being saved, and what is there now.
+5. Write the contents of the new version, then its note, marked as under way.
+6. Swap the new file in, in a way that hands over whatever was there at that very moment. On Windows that is two renames that refuse to overwrite anything, and on Linux `renameat2` with `RENAME_EXCHANGE`. (`ReplaceFileW` looks made for this, but lost 33 of 356 changes in a test. The two renames lost none of 553.) If that isn't what step 3 read, a program that doesn't know the lock got in between: swap it back, and go again from step 3.
+7. Mark the note as done. What was swapped out stays for at least 10 seconds and is then looked at again, as another program may still have been writing into it. If so, that is kept as an unused version.
+
+Whoever saves always sends what it started from along with the result, so combining never depends on the history still having it.
+
+If the file is gone, a save doesn't quietly make it again. The one saving has to say so (`make`), which the app does after telling you the file is gone.
+
+Without a history folder (a read-only one, say) saving still works, with a warning. Then a clash in the app makes a second file, as there is nowhere else to keep it.
+
+### Cut off halfway
+
+A note that is still marked as under way says that a save was cut off. The next look at the file, by anyone, sorts it out under the lock:
+
+- The new file is first written under another name (`.partial`), so half of one is never taken for the whole.
+- The file holds the new version: the save worked. Mark the note as done.
+- The file holds anything else: it didn't. Keep the version as unused, so nothing is lost.
+- There is no file, which can only be on Windows between the two renames: put back what was swapped out.
+- Something was swapped out that isn't in the history: another program wrote it. Keep it, and never delete what can't be recognized.
+
+### What can still go wrong
+
+- A program that doesn't know the lock, had the file open, and is still writing into it more than 10 seconds after it was swapped out.
+- On Windows the file is missing for about 0.2 ms during the swap. EverydayCAD's own reading waits for it. Another program could stumble.
+- On a disk that can't swap (some network drives), step 6 is a check followed by a replace, with a tiny gap between them.
+- The lock doesn't reach other computers. In a folder synced by OneDrive or the like, two computers are two programs that don't know each other's lock.
+- If someone deletes the history while the connection is down, a save that is sent again can't be recognized. It is combined like any other.
+
+## In the app
+
+- The page keeps the version its edits are built on, and sends it with each save. If the server had to combine, the reply has the result, and the page shows it as a change from outside.
+- If more was edited while the reply was on its way, the page doesn't take the result over. What it just sent becomes what its edits are built on, and the next save combines again.
+- Each save has an id, which the history keeps. When the connection drops before the reply, the page sends the save again, and the server sees that it is already in. Without that, a change that an agent has since undone would come back.
+- The page knows which folder it belongs to. If the server is started again for another one, nothing is saved there.
+- Nothing is saved during a drag.
+
+**Undo** stays a line of whole versions. An agent's change is one more step on it, so Ctrl+Z after it takes back the agent's change, and says so. The Undo button in the message takes back only that change, even if you have gone on since: it combines the version before it with what is there now. Undoing is a save like any other, so the agent sees it, and combining doesn't bring it back.
+
+**One change, sent aside:** that button, and settling a clash, send only a difference (`aside`), which can be based on an old version. It can never take the place of a whole file. If the file is gone or can't be read, the server refuses, and the page saves all it has first.
+
+**New ids:** when something of yours gets a new id, the reply says so. The page then uses it everywhere: in what its edits are built on, in the versions to undo, in what is selected, and in the open sketch. Otherwise your next edit would land on the other side's thing.
+
+**An open sketch** stays open when an agent changes it. ✗ takes back only what you drew since you opened it. Each time an agent changes the sketch, the page starts a new stretch of your work, and ✗ takes back every stretch by itself. If that clashes with what the agent did, you are asked. A new sketch that an agent has changed too is kept.
+
+## Clashes
+
+- **In the app:** the file keeps what the agent saved. The message has both values, and a button to use yours. Everything of yours that doesn't clash goes in at once. Your whole version is in the history as unused. Ctrl+Z right after also settles it, with your side, and Ctrl+Y asks again.
+- **In Python:** `save()` raises `ConflictError` with both values, and writes nothing. The agent asks, then calls `save(choose=...)`. If the other side changes that value again in the meantime, it asks again. A choice only counts for the values that were shown. The agent's version is in the history as unused until it saves.
+
+**New things with the same id** don't clash, such as a hole from each side. Both stay. The one that is saved second gets a new id, and what uses it follows (`apart.py`). The other one keeps its id, as others may know it by that. If both act on the same thing, such as two fillets of the same edge, it is still a choice.
+
+**The same goes for what is drawn in a sketch.** A script that runs for a few seconds while you use the pen picks the same ids as the pen, such as `p3` and `l2`. Both drawings stay, and the pen goes on from your own point. Two sizes for one line are a choice, as it can only have one.
+
+One case isn't noticed: a script measures a line, and while it runs you undo that line and draw another, which gets the same id. Then the size lands on the new line. The script's warning says that the line changed.
+
+Changes can also be fine alone and wrong together. So every combined version remembers both sides, and can be shown as three pictures: yours, theirs, and both together.
+
+## Going back
+
+Going back to an old version is a change like any other. It goes on top, so it can be undone, and nothing after it is lost.
+
+## Cleaning up
+
+Once a day, after a save, under the lock:
+
+- Everything from the last 3 days stays. Of older days, the last version of each stays.
+- Always kept: versions with a name, unused ones, the newest 50, the last one that each script saved (`changes_in` needs it), and any that another file in the folder was made from.
+- What is left points past what was deleted, and says all that changed since the version before it, and who did it.
+- Notes are deleted before contents, so if this is cut off, only some unused contents are left for the next time.
+
+## Renaming, moving, sharing, copying
+
+- **Renamed** in its folder: the history follows, if the new file is the same one on the disk, holds the newest version, and the old name is gone. The open page follows too. A save to the old name finds it, if it was made from a version that this file held, and no other file has had the old name since. If it was also changed before anyone looked, it starts a new history, and the old one stays under the old name.
+- **Moved with its folder:** the history comes along.
+- **Moved alone, or sent to someone:** it starts a new history there. The file itself never holds old versions. The old history stays where it was, and goes on if the file comes back.
+- **Copied:** the copy starts its own history, and knows which version it came from.
+- **Deleted:** its history stays, and shows up again when there is a file with that name.

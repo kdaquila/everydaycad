@@ -1,10 +1,18 @@
 import { isSame } from "@/isSame";
-import type { LeanPlace, PlaneStep, Position, Size, Variable } from "@/format";
+import type { EcadFile, LeanPlace, PlaneStep, Position, Size, Variable } from "@/format";
 import { hover, select, useSelection } from "@/model/selection";
 import { useServer } from "@/server/store";
 import type { Plane } from "@/sketch/plane";
 import { useSketch } from "@/sketch/state";
-import { renamedVariable, renameInFormulas, toSize, valueProblem } from "@/state/edits";
+import {
+  type NewId,
+  newIdOf,
+  renamedVariable,
+  renameInFormulas,
+  toSize,
+  valueProblem,
+  withNewIds,
+} from "@/state/edits";
 import * as files from "@/state/file";
 import { hasDraft, say, useWindow } from "@/state/window";
 
@@ -181,10 +189,12 @@ export function escapePlane() {
 
 // Keeping up with the file
 
+let followed = useServer.getState().newIds;
+
 /** Undo, another program or another document can take the plane away. */
 function follow() {
   const { draft } = get();
-  if (!draft) return;
+  if (!draft || useServer.getState().newIds !== followed) return; // It gets its new ids first.
   const document = files.currentDocument();
   const step = files.planeIn(document, draft.id);
   if (document?.id !== draft.documentId || (draft.id && !step)) {
@@ -213,6 +223,25 @@ function takeOver(draft: Draft, step: PlaneStep): Draft {
   };
 }
 
+/** Something else can have used the same ids meanwhile. Then the ones from here get other ids. */
+function followIds(was: EcadFile | null, ids: NewId[]) {
+  const { draft } = get();
+  const home = was?.documents.find(({ id }) => id === draft?.documentId);
+  if (!draft || !home) return;
+  const change = <Data>(data: Data) => withNewIds(data, home, ids);
+  const { id, before, base } = draft;
+  set({
+    draft: {
+      ...draft,
+      id: id && newIdOf(ids, "documents", home.id, "steps", id),
+      before: change(before),
+      documentId: newIdOf(ids, "documents", home.id),
+      // Each of its sides is the name of a face, like `face`.
+      base: base && { ...change(base), faces: base.faces?.map((face) => change({ face }).face) },
+    },
+  });
+}
+
 /** What was typed has to use the name that a variable has by now. */
 function followNames(was: Variable[], now: Variable[]) {
   const { draft } = get();
@@ -238,11 +267,14 @@ useServer.subscribe((now, before) => {
   // Another file can have a step with the same id.
   if (now.name !== before.name && now.file !== before.file) cancelPlane();
   else {
+    if (now.newIds && now.newIds !== before.newIds) followIds(before.file, now.newIds);
+    followed = now.newIds;
     followNames(before.file?.variables ?? [], now.file?.variables ?? []);
     follow();
   }
 });
 files.useFile.subscribe((now, before) => {
-  if (now.currentId !== before.currentId) cancelPlane();
+  // A document that only gets another id is still the same one.
+  if (now.currentId !== before.currentId && useServer.getState().newIds === followed) cancelPlane();
   else follow();
 });

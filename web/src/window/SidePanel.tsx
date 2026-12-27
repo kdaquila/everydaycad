@@ -10,6 +10,7 @@ const FOLDED = 36;
 const arrows: Record<PanelName, [open: IconName, folded: IconName]> = {
   tools: ["left", "right"],
   model: ["right", "left"],
+  history: ["down", "up"],
   variables: ["down", "up"],
 };
 
@@ -29,7 +30,7 @@ export function SidePanel({
   const isOpen = useWindow((state) => state.open[name]);
   const panel = usePanelRef();
   const lastSize = useRef(size);
-  const isSideways = !isOpen && name !== "variables";
+  const isSideways = !isOpen && (name === "tools" || name === "model");
 
   useEffect(() => {
     if (isOpen === !panel.current?.isCollapsed()) return;

@@ -6,6 +6,8 @@ import { type End, endsAt, handleAt, lengthOf, minus, NOTHING, plus } from "@/sk
 import { linesOf } from "@/sketch/lines";
 import { openSketch, useSketch } from "@/sketch/state";
 import { useServer } from "@/server/store";
+import { newItemIdOf } from "@/state/edits";
+import { useFile } from "@/state/file";
 
 import { pointsOf } from "./reshape";
 
@@ -56,6 +58,26 @@ function follow() {
   if (hovered && !there.has(hovered)) set({ hovered: undefined });
   if (menu && !there.has(menu.id)) set({ menu: undefined, doomed: [] });
 }
+/** Calls this when things in the open sketch get other ids, with the new one for each old one. */
+export function onNewItemIds(change: (follow: (id: string) => string) => void) {
+  useServer.subscribe((now, before) => {
+    const { newIds: ids } = now;
+    const { open } = useSketch.getState();
+    if (!ids || ids === before.newIds || !open) return;
+    // Only what is in a sketch that both sides had already gets new ids, so that one kept its own.
+    const { currentId } = useFile.getState();
+    change((id) => newItemIdOf(ids, currentId, open.id, id));
+  });
+}
+onNewItemIds((change) => {
+  const { selected, hovered, menu, doomed } = get();
+  set({
+    selected: selected.map(change),
+    ...(hovered && { hovered: change(hovered) }),
+    ...(menu && { menu: { ...menu, id: change(menu.id) } }),
+    doomed: doomed.map(change),
+  });
+});
 useServer.subscribe((now, before) => {
   if (now.file !== before.file) follow();
 });

@@ -12,19 +12,24 @@ export type Message = PageMessage | ServerMessage;
 /**
  * From the page. Each one gets exactly one reply, which carries its id in reply_to.
  */
-export type PageMessage = Open | Save | Measure | Look | Grab | Pull | Rattle | Sway;
+export type PageMessage =
+  Open | Save | Measure | ListVersions | GetVersion | NameVersion | ShowVersion | Look | Grab | Pull | Rattle | Sway;
 /**
  * The name of a file in the server's folder, such as bracket.ecad.json.
  */
 export type FileName = string;
 /**
+ * Which contents of a file is meant: the SHA-256 of its bytes.
+ */
+export type Revision = string;
+/**
  * A whole EverydayCAD file. Python checks it with everydaycad.format.
  */
 export type Content = import("../format").EcadFile;
 /**
- * Which contents of a file is meant: the SHA-256 of its bytes.
+ * One version in the history of a file.
  */
-export type Revision = string;
+export type VersionId = string;
 /**
  * A sketch as it is in the file, or as the page has it. Python checks it.
  */
@@ -54,12 +59,17 @@ export type ServerMessage =
   | Broken
   | Removed
   | Measured
+  | Shapes
+  | Renamed
+  | Versions
+  | VersionContents
+  | VersionNamed
+  | Pictures
   | Looked
   | Grabbed
   | Pulled
   | Rattled
-  | Swayed
-  | Shapes;
+  | Swayed;
 export type Problems = Problem[];
 /**
  * Unlike any other of its kind in the part. One that ends like (1 of 2) only counts pieces that nothing tells apart, so it means nothing after the next rebuild.
@@ -82,9 +92,13 @@ export interface Open {
   kind: "open";
   id: number;
   name: FileName;
+  /**
+   * What the page last knew to be on disk, if it had the file open. Then the reply can say what changed since.
+   */
+  revision?: Revision;
 }
 /**
- * Save a file. The reply is saved, conflict or failed.
+ * Save a file. If someone else has changed it meanwhile, both changes are combined. The reply is saved, conflict or failed.
  */
 export interface Save {
   kind: "save";
@@ -92,9 +106,29 @@ export interface Save {
   name: FileName;
   file: Content;
   /**
-   * What the page last knew to be on disk. Left out for a new file.
+   * The contents that the page's changes were made to. Left out for a new file.
    */
-  revision?: Revision;
+  base?: Content;
+  /**
+   * Its own for every save. Sending the same save again has no further effect.
+   */
+  save_id?: string;
+  /**
+   * The newest contents of the file that the page has shown. Only used to tell who made the changes that are new to it.
+   */
+  seen?: Revision;
+  /**
+   * What to say about it in the history, if the changes themselves don't.
+   */
+  note?: string;
+  /**
+   * Make the file again if it was deleted. Otherwise the reply is failed, with missing.
+   */
+  make?: boolean;
+  /**
+   * This isn't what the page shows, but an older version to go back to, or the page's side of a clash. So the news in the reply is about what changed since seen.
+   */
+  aside?: boolean;
 }
 /**
  * Measure between two things that the page was sent. The reply is measured or failed, and may come after replies to later messages.
@@ -126,6 +160,49 @@ export interface Thing {
    * Empty for the part itself.
    */
   name: string;
+}
+/**
+ * Ask for a file's history. The reply is versions or failed.
+ */
+export interface ListVersions {
+  kind: "list_versions";
+  id: number;
+  name: FileName;
+  /**
+   * How many of the newest ones.
+   */
+  count: number;
+}
+/**
+ * Ask for the contents of an old version. The reply is version_contents or failed.
+ */
+export interface GetVersion {
+  kind: "get_version";
+  id: number;
+  name: FileName;
+  version: VersionId;
+}
+/**
+ * Give a version a name, or take it away. One with a name is never cleaned up. The reply is version_named or failed.
+ */
+export interface NameVersion {
+  kind: "name_version";
+  id: number;
+  name: FileName;
+  version: VersionId;
+  /**
+   * Empty for no name.
+   */
+  called: string;
+}
+/**
+ * Ask for pictures of a combined version and its two sides. The reply is pictures or failed, and may come after replies to later messages.
+ */
+export interface ShowVersion {
+  kind: "show_version";
+  id: number;
+  name: FileName;
+  version: VersionId;
 }
 /**
  * Ask what is loose in a sketch, and what clashes. The reply is looked or failed.
@@ -188,6 +265,10 @@ export interface Opened {
   revision: Revision;
   file: Content;
   problems: Problems;
+  /**
+   * What changed since the revision that the page sent.
+   */
+  news?: News;
 }
 /**
  * Something to fix, in plain words.
@@ -203,15 +284,102 @@ export interface Problem {
    */
   choices?: Thing[];
 }
+/**
+ * What someone else changed.
+ */
+export interface News {
+  /**
+   * Everyone who made some of it.
+   */
+  by: Author[];
+  /**
+   * What they say they did, if it was one save.
+   */
+  note?: string;
+  /**
+   * Plain sentences.
+   */
+  changes: string[];
+}
+/**
+ * Who made a version.
+ */
+export interface Author {
+  /**
+   * you: in the app. script: with the Python API, so an agent too. other: a program that isn't part of EverydayCAD.
+   */
+  kind: "you" | "script" | "other";
+  /**
+   * What a script calls itself, if it says.
+   */
+  name?: string;
+}
 export interface Saved {
   kind: "saved";
   reply_to: number;
   name: FileName;
   revision: Revision;
   problems: Problems;
+  /**
+   * What the file holds now, if that isn't what was sent, because of changes that someone else made.
+   */
+  file?: Content;
+  /**
+   * What else is in it now.
+   */
+  news?: News;
+  /**
+   * The file without that news, for a save that was sent aside. Otherwise that is what was sent.
+   */
+  before?: Content;
+  /**
+   * What the page would show with this save and without that news, if that isn't before. That happens when this save clashes with what the page shows itself.
+   */
+  shown?: Content;
+  /**
+   * New ids for things in what was sent, because someone else had added something with the same id.
+   */
+  renamed?: NewId[];
+  clash?: Clash;
+  /**
+   * Given when both sides had changes, for show_version.
+   */
+  combined?: VersionId;
+  /**
+   * Something that needs attention, though the file is saved.
+   */
+  warning?: string;
+}
+export interface NewId {
+  /**
+   * Such as documents, lid for a document, or documents, lid, steps, hole. For something in a sketch, that goes on with the likes of points, p1. All with the ids that were sent.
+   */
+  where: string[];
+  id: string;
 }
 /**
- * Something else had changed the file, so it was left alone and the page's version was saved beside it.
+ * Both sides changed the same things. The file has what was there, and the page's own version is in the history.
+ */
+export interface Clash {
+  /**
+   * What the page's side changed, in plain sentences.
+   */
+  mine: string[];
+  /**
+   * What the other side changed instead.
+   */
+  theirs: string[];
+  /**
+   * What was saved, but with the page's side of every clash.
+   */
+  file: Content;
+  /**
+   * Who is on the other side.
+   */
+  by: Author[];
+}
+/**
+ * The page's version was saved beside the file, which was left alone. That happens when a new file's name is taken, when the file can't be read any more, or when both sides changed the same thing and there is no history to keep one of them in.
  */
 export interface Conflict {
   kind: "conflict";
@@ -230,9 +398,9 @@ export interface Conflict {
 export interface Failed {
   kind: "failed";
   /**
-   * missing: there is no such file. invalid: the file or message can't be used as it is. disk: reading or writing failed, and may work later.
+   * missing: there is no such file. invalid: the file or message can't be used as it is. unreadable: this was sent aside, and the file on disk can't be read, so there is nothing to change it in. disk: reading or writing failed, and may work later.
    */
-  reason: "missing" | "invalid" | "disk" | "unknown";
+  reason: "missing" | "invalid" | "unreadable" | "disk" | "unknown";
   /**
    * Left out when the message couldn't be read at all. It is then the open or save under way.
    */
@@ -244,6 +412,10 @@ export interface Failed {
  */
 export interface Files {
   kind: "files";
+  /**
+   * Tells one folder from another, without saying where it is. The server can be started again for another one while a page is open.
+   */
+  folder: string;
   names: FileName[];
 }
 /**
@@ -266,6 +438,10 @@ export interface Changed {
   revision: Revision;
   file: Content;
   problems: Problems;
+  /**
+   * What is different from what the page last knew.
+   */
+  news?: News;
 }
 /**
  * Something else changed the file on disk, and it can't be opened any more.
@@ -293,85 +469,6 @@ export interface Measured {
    * In degrees, from 0 to 90, between straight edges and flat faces.
    */
   angle?: number;
-}
-export interface Looked {
-  kind: "looked";
-  reply_to: number;
-  /**
-   * Where everything is once solved. Left out when it can't be solved.
-   */
-  place?: SketchPlace;
-  /**
-   * In how many ways it can still move. Left out when it can't be solved.
-   */
-  freedoms?: number;
-  /**
-   * The points and shapes that can still move or change size.
-   */
-  loose: string[];
-  /**
-   * The constraints and dimensions that can't all be true at once.
-   */
-  clashing: string[];
-  /**
-   * Why it can't be solved, in plain words.
-   */
-  problem?: string;
-}
-/**
- * Where things in a sketch are, by id.
- */
-export interface SketchPlace {
-  points: {
-    [k: string]: Spot;
-  };
-  /**
-   * Of circles and arcs.
-   */
-  radii: {
-    [k: string]: number;
-  };
-}
-export interface Grabbed {
-  kind: "grabbed";
-  reply_to: number;
-  can_move: boolean;
-  /**
-   * The place that is held.
-   */
-  at: Spot;
-}
-export interface Pulled {
-  kind: "pulled";
-  reply_to: number;
-  /**
-   * Where the held place is now.
-   */
-  at: Spot;
-  /**
-   * Everything that this drag moves. The rest is where it was.
-   */
-  place: SketchPlace;
-}
-export interface Rattled {
-  kind: "rattled";
-  reply_to: number;
-  /**
-   * The points, circles and arcs that move with each one.
-   */
-  freedoms: string[][];
-}
-export interface Swayed {
-  kind: "swayed";
-  reply_to: number;
-  /**
-   * From one end of the sway to the other. Each has just what moves.
-   */
-  frames: SketchPlace[];
-  /**
-   * The frame where everything is as it was, starting at 0.
-   */
-  rest: number;
 }
 /**
  * The solids of the open file, sent each time they have been rebuilt. This is a binary message. It starts with the length of this JSON, as 4 bytes, and the JSON itself, filled up with spaces so that the numbers after it start at a multiple of 4. The numbers follow part by part: the points and then the normals of its faces (3 floats each), the triangles (3 whole numbers each, counting points from 0 in each part), and the points along its edges (3 floats each). Every number takes 4 bytes, the lowest byte first.
@@ -517,4 +614,171 @@ export interface PlaneShape {
    */
   id: string;
   plane: SketchPlane;
+}
+/**
+ * The file has another name now. Its contents and history are the same.
+ */
+export interface Renamed {
+  kind: "renamed";
+  name: FileName;
+  to: FileName;
+}
+export interface Versions {
+  kind: "versions";
+  reply_to: number;
+  name: FileName;
+  /**
+   * Newest first.
+   */
+  versions: PastVersion[];
+  /**
+   * Whether there are older ones.
+   */
+  more: boolean;
+}
+export interface PastVersion {
+  id: VersionId;
+  /**
+   * In milliseconds since 1970.
+   */
+  time: number;
+  /**
+   * Several when older versions were cleaned up.
+   */
+  by: Author[];
+  /**
+   * What they say they did.
+   */
+  note?: string;
+  /**
+   * The name you gave it.
+   */
+  called?: string;
+  /**
+   * What changed since the version before it, in plain sentences.
+   */
+  changes: string[];
+  /**
+   * Whether the file holds this one.
+   */
+  now?: boolean;
+  /**
+   * It clashed with other changes, so the file never held it.
+   */
+  unused?: boolean;
+  /**
+   * It has the changes of two sides, for show_version.
+   */
+  combined?: boolean;
+}
+export interface VersionContents {
+  kind: "version_contents";
+  reply_to: number;
+  file: Content;
+}
+export interface VersionNamed {
+  kind: "version_named";
+  reply_to: number;
+}
+export interface Pictures {
+  kind: "pictures";
+  reply_to: number;
+  /**
+   * One side, the other side, and both together.
+   */
+  sides: Side[];
+}
+export interface Side {
+  /**
+   * Whose version it is.
+   */
+  title: string;
+  /**
+   * What that side changed.
+   */
+  changes: string[];
+  /**
+   * A PNG as a data URL. Left out when it can't be drawn.
+   */
+  picture?: string;
+  problems: Problems;
+}
+export interface Looked {
+  kind: "looked";
+  reply_to: number;
+  /**
+   * Where everything is once solved. Left out when it can't be solved.
+   */
+  place?: SketchPlace;
+  /**
+   * In how many ways it can still move. Left out when it can't be solved.
+   */
+  freedoms?: number;
+  /**
+   * The points and shapes that can still move or change size.
+   */
+  loose: string[];
+  /**
+   * The constraints and dimensions that can't all be true at once.
+   */
+  clashing: string[];
+  /**
+   * Why it can't be solved, in plain words.
+   */
+  problem?: string;
+}
+/**
+ * Where things in a sketch are, by id.
+ */
+export interface SketchPlace {
+  points: {
+    [k: string]: Spot;
+  };
+  /**
+   * Of circles and arcs.
+   */
+  radii: {
+    [k: string]: number;
+  };
+}
+export interface Grabbed {
+  kind: "grabbed";
+  reply_to: number;
+  can_move: boolean;
+  /**
+   * The place that is held.
+   */
+  at: Spot;
+}
+export interface Pulled {
+  kind: "pulled";
+  reply_to: number;
+  /**
+   * Where the held place is now.
+   */
+  at: Spot;
+  /**
+   * Everything that this drag moves. The rest is where it was.
+   */
+  place: SketchPlace;
+}
+export interface Rattled {
+  kind: "rattled";
+  reply_to: number;
+  /**
+   * The points, circles and arcs that move with each one.
+   */
+  freedoms: string[][];
+}
+export interface Swayed {
+  kind: "swayed";
+  reply_to: number;
+  /**
+   * From one end of the sway to the other. Each has just what moves.
+   */
+  frames: SketchPlace[];
+  /**
+   * The frame where everything is as it was, starting at 0.
+   */
+  rest: number;
 }

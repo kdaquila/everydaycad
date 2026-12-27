@@ -19,6 +19,8 @@ export function openForTest(file: EcadFile = newFile("Document 1")) {
     stuck: false,
     opening: null,
     notice: null,
+    clashes: [],
+    revision: "",
   });
   useFile.setState({ currentId: file.documents[0]?.id ?? "", past: [], future: [] });
 }

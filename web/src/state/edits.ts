@@ -8,6 +8,7 @@ import type {
   Step,
   Variable,
 } from "@/format";
+import { isSame } from "@/isSame";
 
 /*
  * Every change the page makes to a file, as a function from one file to the next. Whatever
@@ -129,7 +130,17 @@ export const newId = (file: EcadFile, kind: Kind, name: string) =>
 const ITEM_IN_NAME = /(?<![a-z0-9])[a-z]+[0-9]+(?![a-z0-9])/g;
 
 /** Makes an id for something in a sketch, such as p1 for the prefix "p", like `format.new_item_id`. */
-export function newItemId(file: EcadFile, sketch: Sketch, prefix: string) {
+export const newItemId = (file: EcadFile, sketch: Sketch, prefix: string) =>
+  pickItemId(takenItemIds(file, sketch), prefix);
+
+function pickItemId(taken: Set<string>, prefix: string) {
+  let number = 1;
+  while (taken.has(`${prefix}${number}`)) number++;
+  return `${prefix}${number}`;
+}
+
+/** Every id in this sketch, and those still mentioned after what had them was deleted. */
+function takenItemIds(file: EcadFile, sketch: Sketch) {
   const taken = new Set<string>();
   const take = (text: string) => {
     for (const [id] of text.matchAll(ITEM_IN_NAME)) taken.add(id);
@@ -145,9 +156,7 @@ export function newItemId(file: EcadFile, sketch: Sketch, prefix: string) {
         : text,
     );
   }
-  let number = 1;
-  while (taken.has(`${prefix}${number}`)) number++;
-  return `${prefix}${number}`;
+  return taken;
 }
 
 // Files and documents
@@ -221,6 +230,186 @@ export function duplicateDocument(file: EcadFile, id: string): EcadFile {
     joints: original.joints.map((each) => ({ ...follow(each), id: joint(each.id) })),
   };
   return { ...file, documents: file.documents.toSpliced(index + 1, 0, copy) };
+}
+
+/** A thing in a file that got another id, and where it was. */
+export interface NewId {
+  /** Such as documents, lid, steps, hole, with the old ids. */
+  where: string[];
+  id: string;
+}
+
+/** A side in a face name, such as base/l2, which line l2 made. */
+const ITEM_OF_STEP = /(?<![a-z0-9/-])([a-z0-9-]+)\/([a-z]+[0-9]+)(?![a-z0-9])/g;
+/** Fields that hold the ids of points and lines in the same sketch. */
+const DRAWN_ON = new Set(["start", "end", "center", "items", "about"]);
+const IN_SKETCH = ["points", "shapes", "constraints", "dimensions"] as const;
+
+/** The new id of something in a sketch. The sketch and its document go by the old ids. */
+export const newItemIdOf = (ids: NewId[], document: string, sketch: string, item: string) =>
+  ids.find(
+    ({ where }) =>
+      where.length === 6 && where[1] === document && where[3] === sketch && where[5] === item,
+  )?.id ?? item;
+
+/** A sketch with new ids for what is drawn in it. */
+export function withNewItems(sketch: Sketch, document: string, ids: NewId[]): Sketch {
+  if (!ids.some(({ where }) => where.length === 6 && where[3] === sketch.id)) return sketch;
+  const follow = (id: string) => newItemIdOf(ids, document, sketch.id, id);
+  const change = <Item extends { id: string }>(items: Item[]) =>
+    items.map((item) => {
+      const next = mapText(item, (text, field) => (DRAWN_ON.has(field) ? follow(text) : text));
+      const id = follow(item.id);
+      return id === item.id ? next : { ...next, id };
+    });
+  return {
+    ...sketch,
+    points: change(sketch.points),
+    shapes: change(sketch.shapes),
+    constraints: change(sketch.constraints),
+    dimensions: change(sketch.dimensions),
+  };
+}
+
+/**
+ * Changes the text in something from a document to go with the new ids. The document is the one from
+ * before, to see which sketch each step was made from.
+ */
+export function withNewIds<Data>(data: Data, document: EcadDocument, ids: NewId[]): Data {
+  const find = (kind: string) => {
+    const found = ids.filter(
+      ({ where }) => where.length === 4 && where[1] === document.id && where[2] === kind,
+    );
+    const map = new Map(found.map(({ where, id }) => [where[3], id]));
+    return (old: string) => map.get(old) ?? old;
+  };
+  const part = find("parts");
+  const step = find("steps");
+  const sketches = new Map(
+    document.steps.flatMap((each) => {
+      if (each.kind === "extrude") return [[each.id, each.sketch]];
+      return each.kind === "sketch" ? [[each.id, each.id]] : []; // As in row/l1.
+    }),
+  );
+  return mapText(data, (text, field) => {
+    if (PARTS.has(field)) return part(text);
+    if (STEPS.has(field)) return step(text);
+    if (!GEOMETRY.has(field)) return text;
+    return text
+      .replace(ITEM_OF_STEP, (_, from: string, item: string) => {
+        const sketch = sketches.get(from);
+        return `${from}/${sketch ? newItemIdOf(ids, document.id, sketch, item) : item}`;
+      })
+      .replace(STEP_IN_NAME, step);
+  });
+}
+
+/** The id that a document had before, if it is one of these now. */
+export const oldDocumentId = (ids: NewId[], now: string) =>
+  ids.find(({ where, id }) => where.length === 2 && id === now)?.where[1] ?? now;
+
+export const newIdOf = (ids: NewId[], ...where: string[]) =>
+  ids.find((each) => isSame(each.where, where))?.id ?? where.at(-1) ?? "";
+
+/** New ids for whatever has one of these by now, though it is something else. */
+export function makeRoom(file: EcadFile, ids: NewId[]): NewId[] {
+  const things = ids.filter(({ where }) => where.length < 6);
+  const wanted = new Set(things.map(({ id }) => id));
+  const kinds = ["document", "part", "step", "joint"] as const;
+  const taken = new Set([...wanted, ...kinds.flatMap((kind) => [...takenIds(file, kind)])]);
+  const room: NewId[] = [];
+  const move = (...where: string[]) => {
+    const old = where.at(-1) ?? "";
+    if (!wanted.has(old)) return;
+    const id = pickId(taken, old.replace(/-\d+$/, ""));
+    taken.add(id);
+    room.push({ where, id });
+  };
+  for (const { id, parts, steps, joints } of file.documents) {
+    move("documents", id);
+    for (const [kind, items] of Object.entries({ parts, steps, joints }))
+      for (const item of items) move("documents", id, kind, item.id);
+    for (const step of steps) if (step.kind === "sketch") room.push(...roomIn(file, id, step, ids));
+  }
+  return room;
+}
+
+function roomIn(file: EcadFile, document: string, sketch: Sketch, ids: NewId[]): NewId[] {
+  const here = ids.filter(
+    ({ where }) => where.length === 6 && where[1] === document && where[3] === sketch.id,
+  );
+  if (!here.length) return [];
+  const wanted = new Set(here.map(({ id }) => id));
+  const taken = takenItemIds(file, sketch);
+  for (const id of wanted) taken.add(id);
+  return IN_SKETCH.flatMap((kind) =>
+    sketch[kind].flatMap((item) => {
+      if (!wanted.has(item.id)) return [];
+      const id = pickItemId(taken, item.id.replace(/\d+$/, ""));
+      taken.add(id);
+      return [{ where: ["documents", document, "steps", sketch.id, kind, item.id], id }];
+    }),
+  );
+}
+
+/** What each file became, so that the same version stays the same object everywhere. */
+const withIds = new WeakMap<EcadFile, { ids: NewId[]; to: EcadFile }>();
+
+/** Gives things in a file other ids, everywhere they are used, like `apart.rename`. */
+export function changeIds(file: EcadFile, ids: NewId[]): EcadFile {
+  const before = withIds.get(file);
+  if (before?.ids === ids) return before.to;
+  const to = putIds(file, ids);
+  withIds.set(file, { ids, to });
+  return to;
+}
+
+function putIds(file: EcadFile, ids: NewId[]): EcadFile {
+  // An old version can have something else by that id. Then it is left as it was.
+  const isTaken = ({ where, id }: NewId) =>
+    file.documents.some((document) => {
+      if (where.length === 2) return document.id === id;
+      if (where.length === 4)
+        return [...document.parts, ...document.steps, ...document.joints].some(
+          (it) => it.id === id,
+        );
+      return document.steps.some(
+        (step) =>
+          document.id === where[1] &&
+          step.id === where[3] &&
+          step.kind === "sketch" &&
+          IN_SKETCH.some((kind) => step[kind].some((item) => item.id === id)),
+      );
+    });
+  const free = ids.filter((each) => !isTaken(each));
+  const documents = file.documents.map((document) => {
+    if (!free.some(({ where }) => where[1] === document.id)) return document;
+    const follow = <Item extends { id: string }>(kind: string, items: Item[]) =>
+      items.map((item) => {
+        const id = newIdOf(free, "documents", document.id, kind, item.id);
+        const next = withNewIds(item, document, free);
+        return id === item.id ? next : { ...next, id };
+      });
+    const steps = document.steps.map((step) => {
+      if (step.kind === "sketch") return withNewItems(step, document.id, free);
+      if (step.kind !== "extrude") return step;
+      return mapText(step, (text, field) => {
+        if (field !== "around") return text;
+        const item = text.replace(/^-/, "");
+        const sign = text.slice(0, text.length - item.length);
+        return sign + newItemIdOf(free, document.id, step.sketch, item);
+      });
+    });
+    return {
+      ...document,
+      id: newIdOf(free, "documents", document.id),
+      parts: follow("parts", document.parts),
+      steps: follow("steps", steps),
+      joints: follow("joints", document.joints),
+    };
+  });
+  const isChanged = documents.some((document, index) => document !== file.documents[index]);
+  return isChanged ? { ...file, documents } : file;
 }
 
 // Sketches

@@ -1,0 +1,436 @@
+"""The files that the app works on, for the server. Everything here waits for the disk.
+
+`saving.py` has the rules for saving. This puts them into the messages of the page.
+"""
+
+import json
+import ntpath
+import os
+import time
+from collections.abc import Generator, Iterable
+from contextlib import contextmanager, suppress
+from dataclasses import dataclass
+from pathlib import Path
+
+from everydaycad import disk, format, saving
+from everydaycad import message_types as mt
+from everydaycad.disk import read_if_there
+from everydaycad.format import FormatError, parse, to_text
+from everydaycad.format_types import EcadFile
+from everydaycad.kept import SUFFIX, Author, Home, Version, sha256
+from everydaycad.merge import shared_parts
+from everydaycad.worker import Look
+
+YOU = Author(kind="you")
+PATIENCE = 3  # seconds. The page tries again after this.
+
+type Stamp = tuple[int, ...]
+"""What a file on disk looks like from outside. It changes when the file does."""
+
+
+class NoSuchFile(Exception):
+    pass
+
+
+class NotNow(Exception):
+    """A change that was sent aside can't be made to what the file holds now."""
+
+    def __init__(self, *, is_clash: bool) -> None:
+        super().__init__()
+        self.is_clash = is_clash
+
+
+@dataclass(frozen=True)
+class Now:
+    """What a file holds, and what it is called."""
+
+    name: str
+    data: bytes | None = None
+
+    @property
+    def revision(self) -> str | None:
+        return None if self.data is None else sha256(self.data)
+
+
+class Folder:
+    """Use it from one thread at a time."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path.resolve(strict=True)
+        self.id = sha256(os.fsencode(os.path.normcase(self.path)))[:16]
+        self._home = Home(self.path)
+        # What each file held when it was last looked at. If another program changes a
+        # file that has no history yet, this is the only copy of what it replaced.
+        self._held: dict[str, bytes] = {}
+
+    def look(self) -> dict[str, Stamp]:
+        """The files that are there."""
+        stamps: dict[str, Stamp] = {}
+        with os.scandir(self.path) as entries:
+            for entry in entries:
+                if is_allowed(entry.name) and entry.is_file(follow_symlinks=False):
+                    with suppress(FileNotFoundError):
+                        stamps[entry.name] = _stamp(entry.path)
+        for name in self._held.keys() - stamps.keys():
+            # While it is being saved, a file can be gone for an instant on Windows.
+            time.sleep(0.02)
+            path = self.path / name
+            with suppress(FileNotFoundError):
+                if not path.is_symlink():
+                    stamps[name] = _stamp(path)
+        return stamps
+
+    def settle(self) -> None:
+        """Finish what was cut off, and delete what isn't needed any more."""
+        if self._home.path.is_dir():
+            with suppress(OSError), self._home.locked(0.2):
+                saving.recover(self._home)
+                saving.tidy(self._home)
+
+    @contextmanager
+    def _history(self, name: str, *, make: bool = False) -> Generator[Home | None]:
+        """The history, with everything in it that the file has held up to now.
+
+        None if there isn't one. It is only made once something changes.
+        """
+        home = self._home
+        if not (home.make() if make else home.path.is_dir()):
+            yield None
+            return
+        with home.locked(PATIENCE):
+            saving.recover(home)
+            data = read_if_there(self.path / name)
+            if data is not None:
+                saving.follow(home, self.path / name, data)
+                held = self._held.get(name)
+                if held is not None and held != data and not home.of(name):
+                    home.add(name, held)
+                if home.of(name):
+                    saving.note_outside(home, self.path / name, data)
+            yield home
+
+    # Opening
+
+    def open(self, message: mt.Open) -> tuple[mt.Opened, bytes]:
+        name, known = message.name, message.revision
+        _check(name)
+        now = self.now(name, is_there=name in self.look(), known=known)
+        if now.data is None:
+            raise NoSuchFile(name)
+        file, problems = parse(now.data)
+        opened = mt.Opened(
+            kind="opened",
+            reply_to=message.id,
+            name=now.name,
+            revision=sha256(now.data),
+            file=_content(file),
+            problems=plain(problems),
+        )
+        if known and known != opened.revision:
+            opened.news = self._news(now, known)
+        return opened, now.data
+
+    def now(self, name: str, *, is_there: bool, known: str | None) -> Now:
+        """What a file holds now, after adding that to its history if it is new. If it
+        has another name by now, that is found for whoever knew a version of it."""
+        _check(name)
+        path = self.path / name
+        data = disk.read(path) if is_there else None
+        if data is None:
+            with self._history(name) as home:
+                data = read_if_there(path) if _is_plain(path) else None
+                if data is None and known and home:
+                    found = saving.find_renamed(home, name, {known})
+                    if found and _is_plain(found):
+                        self._held.pop(name, None)
+                        name, data = found.name, disk.read(found)
+        elif data != self._held.get(name):
+            # Not at the first look, unless there is a history to go on with.
+            # Trouble with the history is no reason not to show the file.
+            make = name in self._held
+            with suppress(OSError), self._history(name, make=make):
+                pass
+        if data is None:
+            self._held.pop(name, None)
+        else:
+            self._held[name] = data
+        return Now(name, data)
+
+    def news(self, now: Now, known: str | None) -> mt.Changed | mt.Broken | mt.Removed:
+        """For a page that knows another version of the file."""
+        if now.data is None:
+            return mt.Removed(kind="removed", name=now.name)
+        try:
+            file, problems = parse(now.data)
+        except FormatError as error:
+            problems = plain(error.problems)
+            return mt.Broken(kind="broken", name=now.name, problems=problems)
+        changed = mt.Changed(
+            kind="changed",
+            name=now.name,
+            revision=sha256(now.data),
+            file=_content(file),
+            problems=plain(problems),
+        )
+        if known and (news := self._news(now, known)):
+            changed.news = news
+        return changed
+
+    def _news(self, now: Now, known: str) -> mt.News | None:
+        """What changed since a version. None if that isn't there to compare with."""
+        before = self._home.contents(known)
+        if before is None or now.data is None:
+            return None
+        changes = saving.sentences(before, now.data)
+        by, note = saving.who_since(self._home.of(now.name), known)
+        return _said(by, note, changes) if changes else None
+
+    # Saving
+
+    def save(self, message: mt.Save) -> tuple[mt.Saved | mt.Conflict, bytes]:
+        if not is_allowed(message.name):
+            problem = f'"{message.name}" can\'t be used as a name. It should be a plain'
+            problem += f" file name that ends in {SUFFIX}."
+            raise FormatError(format.Problem("", problem))
+        path = self.path / message.name
+        file, _ = parse(json.dumps(message.file))
+        request = saving.Request(
+            path=path,
+            file=file,
+            by=YOU,
+            base=None if message.base is None else parse(json.dumps(message.base))[0],
+            note=message.note or "",
+            save_id=message.save_id or "",
+            seen=message.seen or "",
+            clash="theirs",
+            make=bool(message.make) and not message.aside,
+        )
+        try:
+            if path.is_symlink():
+                raise saving.Taken
+            saved = saving.save(request, PATIENCE)
+        except saving.Gone:
+            raise NoSuchFile(message.name) from None
+        except (saving.Taken, saving.Unreadable, saving.CannotKeep) as error:
+            if (
+                message.aside
+            ):  # It has only one change that counts, and is old otherwise.
+                is_clash = isinstance(error, saving.CannotKeep)
+                raise NotNow(is_clash=is_clash) from None
+            return self._save_beside(message, file)
+        self._held[saved.path.name] = saved.data
+        reply = mt.Saved(
+            kind="saved",
+            reply_to=message.id,
+            name=saved.path.name,
+            revision=sha256(saved.data),
+            problems=plain(parse(saved.data)[1]),
+        )
+        if to_text(file).encode() != saved.data:
+            reply.file = _content(saved.file)
+        came_in = [*saved.came_in]
+        if message.aside:
+            came_in.clear()
+            shown = self._home.contents(message.seen or "")
+            if shown and request.base and saved.ours:
+                # What the page shows, with only this change made to it.
+                page = parse(shown)[0]
+                before, _ = saving.settle(request.base, saved.ours, page, "ours")
+                came_in = saving.what_changed(before, saved.mine or saved.file)
+                if came_in:
+                    reply.before = _content(before)
+                    shows, _ = saving.settle(request.base, saved.ours, page, "theirs")
+                    if shows != before:
+                        reply.shown = _content(shows)
+        if came_in:
+            reply.news = _said(saved.by, saved.note, came_in)
+        if saved.renamed:
+            reply.renamed = [
+                mt.NewId(where=list(where), id=id)
+                for where, id in saved.renamed.items()
+            ]
+        if saved.clashes and saved.mine:
+            reply.clash = mt.Clash(
+                mine=_all(change for clash in saved.clashes for change in clash.ours),
+                theirs=_all(
+                    change for clash in saved.clashes for change in clash.theirs
+                ),
+                file=_content(saved.mine),
+                by=_authors(saved.by),
+            )
+        if saved.combined:
+            reply.combined = saved.combined
+        warnings: list[str] = []
+        if saved.theirs and saved.ours and request.base:
+            warnings += shared_parts(request.base, saved.ours, saved.theirs, saved.file)
+        if not saved.is_kept:
+            warnings.append(
+                "The history of this folder can't be written, so there is no going "
+                "back to this version later."
+            )
+        if warnings:
+            reply.warning = " ".join(warnings)
+        return reply, saved.data
+
+    def _save_beside(
+        self, message: mt.Save, file: EcadFile
+    ) -> tuple[mt.Conflict, bytes]:
+        """Leave the file alone, and save this in one of its own."""
+        for path in saving.copies(self.path / message.name):
+            try:
+                if path.is_symlink():
+                    continue
+                saved = saving.save(saving.Request(path, file, YOU), PATIENCE)
+            except saving.Taken:
+                continue
+            self._held[path.name] = saved.data
+            reply = mt.Conflict(
+                kind="conflict",
+                reply_to=message.id,
+                name=message.name,
+                kept_as=path.name,
+                revision=sha256(saved.data),
+                problems=plain(parse(saved.data)[1]),
+            )
+            return reply, saved.data
+        raise AssertionError
+
+    # The history
+
+    def versions(self, message: mt.ListVersions) -> mt.Versions:
+        _check(message.name)
+        with self._history(message.name) as home:
+            found = home.versions(message.name) if home else []
+        used = [version for version in found if not version.unused]
+        now = read_if_there(self.path / message.name)
+        is_now = used and now is not None and used[-1].sha256 == sha256(now)
+        return mt.Versions(
+            kind="versions",
+            reply_to=message.id,
+            name=message.name,
+            versions=[
+                _past(version, is_now=bool(is_now) and version is used[-1])
+                for version in reversed(found[-message.count :])
+            ],
+            more=len(found) > message.count,
+        )
+
+    def _find(self, home: Home | None, name: str, id: str) -> tuple[Version, bytes]:
+        _check(name)
+        for version in home.versions(name) if home else ():
+            if version.id == id and home and (data := home.contents(version.sha256)):
+                return version, data
+        problem = "This version isn't in the history any more."
+        raise FormatError(format.Problem("", problem))
+
+    def version(self, message: mt.GetVersion) -> mt.VersionContents:
+        with self._history(message.name) as home:
+            _, data = self._find(home, message.name, message.version)
+        file = _content(parse(data)[0])
+        return mt.VersionContents(
+            kind="version_contents", reply_to=message.id, file=file
+        )
+
+    def name_version(self, message: mt.NameVersion) -> mt.VersionNamed:
+        with self._history(message.name) as home:
+            version, _ = self._find(home, message.name, message.version)
+            if home:
+                called = message.called.strip()
+                home.write(version.model_copy(update={"called": called}))
+        return mt.VersionNamed(kind="version_named", reply_to=message.id)
+
+    def sides(self, message: mt.ShowVersion) -> tuple[Look, ...]:
+        """A combined version, after what each side had by itself."""
+        with self._history(message.name) as home:
+            version, both = self._find(home, message.name, message.version)
+            sides = version.sides
+            if not home or not sides:
+                problem = "This version wasn't combined from others."
+                raise FormatError(format.Problem("", problem))
+            base, ours, theirs = (
+                home.contents(sha) for sha in (sides.base, sides.ours, sides.theirs)
+            )
+            earlier = [v for v in home.of(message.name) if v.place < version.place]
+        if base is None or ours is None or theirs is None:
+            problem = "What this was combined from isn't in the history any more."
+            raise FormatError(format.Problem("", problem))
+        others, _ = saving.who_since(earlier, sides.base)
+        looks = [
+            Look(_whose(version.by), tuple(saving.sentences(base, ours)), ours),
+            Look(_whose(others), tuple(saving.sentences(base, theirs)), theirs),
+        ]
+        if not version.unused:
+            looks.append(Look("Both together", (), both))
+        return tuple(looks)
+
+
+def is_allowed(name: str) -> bool:
+    """A plain, visible name with no folder in it, that works on Windows and Linux."""
+    return (
+        name.endswith(SUFFIX)
+        and not name.startswith(".")
+        and name.isprintable()
+        and ntpath.basename(name) == name
+        and not ntpath.isreserved(name)
+    )
+
+
+def _check(name: str) -> None:
+    if not is_allowed(name):
+        raise NoSuchFile(name)
+
+
+def _is_plain(path: Path) -> bool:
+    return is_allowed(path.name) and path.is_file() and not path.is_symlink()
+
+
+def _stamp(path: str | Path) -> Stamp:
+    # Windows only keeps the folder's own list up to date now and then.
+    stat = os.stat(path, follow_symlinks=False)
+    return stat.st_mtime_ns, stat.st_size, stat.st_ino
+
+
+def _content(file: EcadFile) -> dict[str, object]:
+    return file.model_dump(exclude_defaults=True)
+
+
+def plain(problems: Iterable[format.Problem]) -> list[mt.Problem]:
+    return [mt.Problem(where=p.where, message=p.message) for p in problems]
+
+
+def _authors(by: Iterable[Author]) -> list[mt.Author]:
+    return [mt.Author(kind=it.kind, name=it.name or None) for it in by]
+
+
+def _said(by: Iterable[Author], note: str, changes: list[str]) -> mt.News:
+    return mt.News(by=_authors(by), note=note or None, changes=changes)
+
+
+def _all(changes: Iterable[object]) -> list[str]:
+    """Each once: a change can be part of several clashes."""
+    return list(dict.fromkeys(map(str, changes)))
+
+
+def _whose(by: tuple[Author, ...]) -> str:
+    if by == (YOU,):
+        return "Yours"
+    who = saving.and_list([str(author) for author in by]) or "someone else"
+    return f"{who[:1].upper()}{who[1:]}'s"
+
+
+def _past(version: Version, *, is_now: bool) -> mt.PastVersion:
+    past = mt.PastVersion(
+        id=version.id,
+        time=version.time // 10**6,
+        by=_authors(version.by),
+        note=version.note or None,
+        called=version.called or None,
+        changes=[*version.changes],
+    )
+    if is_now:
+        past.now = True
+    if version.unused:
+        past.unused = True
+    if version.sides:
+        past.combined = True
+    return past

@@ -7,7 +7,6 @@ that either answer gives a file that makes sense.
 """
 
 import json
-import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass, field
@@ -16,6 +15,7 @@ from itertools import chain
 from typing import Any, Literal
 
 from everydaycad import format
+from everydaycad.apart import ITEM_NAME, set_apart
 from everydaycad.changes import (
     LISTS,
     Change,
@@ -41,7 +41,6 @@ TOGETHER = {
     "steps": {"sketch", "areas"},
     "shapes": {"start", "end", "center"},
 }
-ITEM_NAME = re.compile(r"(?<![a-z0-9/-])([a-z0-9-]+)/([a-z]+[0-9]+)(?![a-z0-9])")
 
 
 @dataclass(frozen=True)
@@ -67,13 +66,18 @@ def merge(
     ours: EcadFile,
     theirs: EcadFile,
     choose: Mapping[str, Side] | None = None,
+    *,
+    apart: bool = True,
 ) -> tuple[EcadFile | None, list[Conflict]]:
     """Both sets of changes in one file, or the conflicts that are still open.
 
     `choose` settles conflicts by their key. With several bases, whatever they don't
-    agree on is a conflict, unless both sides have the same.
+    agree on is a conflict, unless both sides have the same. Different new things with
+    the same id are both kept, and ours gets a new one, unless `apart` is off.
     """
     bases = [base] if isinstance(base, EcadFile) else base
+    if apart:
+        ours, _ = set_apart(bases, ours, theirs)
     return _Merge(bases, ours, theirs).result(choose or {})
 
 
@@ -385,6 +389,15 @@ class _Merge:
         things = {thing}
         if where[2:3] == ("steps",):
             things.add((*where[:2], "order"))
+        if where[-1] == "operation":  # Both sides made the same part.
+            things |= {
+                cell[:-1]
+                for side in SIDES
+                for cell, value in self.cells[side].items()
+                if cell[:-2] == thing[:-1]
+                and (cell[-1], value) == ("operation", "new")
+                and self._part_of(side, cell[:-1]) & self._part_of(None, thing)
+            }
         for side in SIDES:
             for cell, paths in self.mentions[side].items():
                 if cell[: len(thing)] == thing and cell in self.changed[side]:
@@ -394,6 +407,10 @@ class _Merge:
             for unit in self.units.values()
             if any(unit[: len(path)] == path for path in things)
         }
+
+    def _part_of(self, side: Side | None, step: Key) -> set[object]:
+        """The part that a step works on, on one side or either."""
+        return {self.cells[s].get((*step, "part")) for s in SIDES if side in {s, None}}
 
     def _is_thing(self, path: Key) -> bool:
         return any(path in file.things for file in self.sides.values())

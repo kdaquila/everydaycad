@@ -10,14 +10,10 @@ It listens on this computer only, turns other websites away, and only touches th
 
 import argparse
 import asyncio
-import hashlib
-import json
 import logging
-import ntpath
-import os
-from collections.abc import Callable, Iterable
+import time
+from collections.abc import Callable
 from contextlib import suppress
-from itertools import count
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
@@ -27,28 +23,30 @@ from aiohttp.typedefs import Handler
 from pydantic import Field, TypeAdapter, ValidationError
 
 from everydaycad import format
-from everydaycad.format import FormatError, parse, patiently, to_text, write_text
+from everydaycad.disk import Busy
+from everydaycad.folder import Folder, NoSuchFile, NotNow, Stamp, is_allowed, plain
+from everydaycad.format import FormatError
 from everydaycad.message_types import (
-    Broken,
     Changed,
     Conflict,
     Engine,
     Failed,
     Files,
+    GetVersion,
     Grab,
+    ListVersions,
     Look,
     Measure,
     Measured,
+    NameVersion,
     Open,
-    Opened,
     PageMessage,
-    Problem,
     Pull,
     Rattle,
-    Removed,
+    Renamed,
     Save,
-    Saved,
     ServerMessage,
+    ShowVersion,
     Sway,
 )
 from everydaycad.sketch_desk import SketchDesk
@@ -56,34 +54,25 @@ from everydaycad.worker import (
     Answer,
     Build,
     Built,
+    Draw,
     Job,
     Loaded,
     News,
     Question,
     Worker,
+    without_pictures,
 )
 
-ENDING = ".ecad.json"
 PORT = 4870
 LOOK_EVERY = 0.25  # seconds
+TIDY_EVERY = 15  # seconds
 BIGGEST_MESSAGE = 64 * 1024 * 1024  # bytes, the same as in store.ts
 BUILT_PAGE = Path(__file__).parents[3] / "web" / "dist"
-
-# What a file on disk looks like from outside. None means that it isn't there.
-type Stamp = tuple[int, ...] | None
 
 READ_MESSAGE: TypeAdapter[PageMessage] = TypeAdapter(
     Annotated[PageMessage, Field(discriminator="kind")]
 )
 log = logging.getLogger(__name__)
-
-
-class ChangedMeanwhile(Exception):
-    """Something else wrote to the file since the page last saw it."""
-
-
-class NoSuchFile(Exception):
-    pass
 
 
 class Page:
@@ -96,6 +85,8 @@ class Page:
         # The contents of the file it has open, and whether it was sent their shapes.
         self.showing: Build | None = None
         self.is_drawn = False
+        # The pictures it waits for. Only the last ones it asked for count.
+        self.pictures: Draw | None = None
         self.sketching = SketchDesk()
         self._outbox = asyncio.Queue[str | bytes]()
 
@@ -119,7 +110,7 @@ class Page:
 
 class Server:
     def __init__(self, folder: Path, load_engine: Callable[[], None] | None) -> None:
-        self.folder = folder.resolve(strict=True)
+        self.folder = Folder(folder)
         self.pages: set[Page] = set()
         self.engine = Engine(kind="engine", status="loading")
         self._worker = (
@@ -131,10 +122,11 @@ class Server:
         # are always in the order that things happened.
         self._lock = asyncio.Lock()
         self._stamps: dict[str, Stamp] = {}
-        self._compared: dict[str, Stamp] = {}
+        self._compared: dict[str, Stamp | None] = {}
 
     async def start(self, _app: web.Application) -> None:
-        self._stamps = _look(self.folder)
+        await asyncio.to_thread(self.folder.settle)
+        self._stamps = await asyncio.to_thread(self.folder.look)
         self._watching = asyncio.create_task(self._watch())
         if self._worker:
             self._working = asyncio.create_task(self._worker.run())
@@ -166,6 +158,8 @@ class Server:
     def _is_wanted(self, job: Job) -> bool:
         if isinstance(job, Build):
             return any(page.showing == job and not page.is_drawn for page in self.pages)
+        if isinstance(job, Draw):
+            return any(page.pictures == job for page in self.pages)
         return any(
             id(page) == job.asker and page.showing == job.build for page in self.pages
         )
@@ -196,7 +190,10 @@ class Server:
             case Answer():
                 for page in self.pages:
                     if id(page) == news.asker:
-                        page.send(news.measured)
+                        page.send(news.reply)
+
+    def _files(self) -> Files:
+        return Files(kind="files", folder=self.folder.id, names=sorted(self._stamps))
 
     def _tell_all(self, message: ServerMessage) -> None:
         for page in self.pages:
@@ -212,7 +209,7 @@ class Server:
         )
         await socket.prepare(request)
         page = Page(socket)
-        page.send(Files(kind="files", names=sorted(self._stamps)))
+        page.send(self._files())
         page.send(self.engine)
         self.pages.add(page)
         delivery = asyncio.create_task(page.deliver())
@@ -241,6 +238,16 @@ class Server:
         except NoSuchFile as error:
             problem = f'There is no file called "{error}" in this folder.'
             return _failed(message.id, "missing", format.Problem("", problem))
+        except NotNow as error:
+            problem = "The file can't be read any more."
+            if error.is_clash:
+                problem = "That has changed again since, and the history of this folder"
+                problem += " can't be written. So the file was left as it is."
+            reason = "invalid" if error.is_clash else "unreadable"
+            return _failed(message.id, reason, format.Problem("", problem))
+        except Busy:
+            problem = "Another program is busy with the files in this folder."
+            return _failed(message.id, "disk", format.Problem("", problem))
         except OSError as error:
             problem = f"The disk said no: {error.strerror or error}."
             return _failed(message.id, "disk", format.Problem("", problem))
@@ -267,76 +274,52 @@ class Server:
                     return Measured(kind="measured", reply_to=message.id)
                 self._worker.give(Question(id(page), message, now))
                 return None
+            case ListVersions():
+                return await self._in_folder(self.folder.versions, message)
+            case GetVersion():
+                return await self._in_folder(self.folder.version, message)
+            case NameVersion():
+                return await self._in_folder(self.folder.name_version, message)
+            case ShowVersion():
+                looks = await self._in_folder(self.folder.sides, message)
+                page.pictures = Draw(id(page), message.id, looks)
+                if not self._worker:
+                    return without_pictures(page.pictures)
+                self._worker.give(page.pictures)
+                return None
             case Look() | Grab() | Pull() | Rattle() | Sway():
                 # Not in the worker, where a drag would wait for the solids.
                 return await asyncio.to_thread(page.sketching.answer, message)
 
-    async def _open(self, page: Page, message: Open) -> Opened:
-        name = message.name
+    async def _in_folder[M, R](self, action: Callable[[M], R], message: M) -> R:
         async with self._lock:
-            if name not in await asyncio.to_thread(_look, self.folder):
-                page.known[name] = None
-                raise NoSuchFile(name)
-            data = await asyncio.to_thread(patiently, (self.folder / name).read_bytes)
-            revision = page.known[name] = _revision(data)
-            file, problems = parse(data)
-            self._show_next(page, name, revision, data)
-            return Opened(
-                kind="opened",
-                reply_to=message.id,
-                name=name,
-                revision=revision,
-                file=file.model_dump(exclude_defaults=True),
-                problems=_plain(problems),
-            )
+            return await asyncio.to_thread(action, message)
 
-    async def _save(self, page: Page, message: Save) -> Saved | Conflict:
+    async def _open(self, page: Page, message: Open) -> ServerMessage:
         async with self._lock:
-            name, revision, text, found = await asyncio.to_thread(self._store, message)
-            page.known[name] = revision
-            self._show_next(page, name, revision, text)
-        problems = _plain(found)
-        if name == message.name:
-            return Saved(
-                kind="saved",
-                reply_to=message.id,
-                name=name,
-                revision=revision,
-                problems=problems,
-            )
-        return Conflict(
-            kind="conflict",
-            reply_to=message.id,
-            name=message.name,
-            kept_as=name,
-            revision=revision,
-            problems=problems,
-        )
+            if is_allowed(message.name):  # It may still come.
+                page.known[message.name] = None
+            opened, data = await asyncio.to_thread(self.folder.open, message)
+            self._follow(page, message.name, opened.name)
+            page.known[opened.name] = opened.revision
+            self._show_next(page, opened.name, opened.revision, data)
+            return opened
 
-    def _store(self, message: Save) -> tuple[str, str, bytes, list[format.Problem]]:
-        """Write the file, or a copy beside it if something else changed it."""
-        if not _allowed(message.name):
-            problem = f'"{message.name}" can\'t be used as a name. It should be a plain'
-            problem += f" file name that ends in {ENDING}."
-            raise FormatError(format.Problem("", problem))
-        file, problems = parse(json.dumps(message.file))
-        text = to_text(file, just_parsed=True)
-        revision = _revision(text.encode())
-        stem = message.name.removesuffix(ENDING)
-        copies = (f"{stem} (kept copy{n}){ENDING}" for n in _numbers())
-        # The same contents are fine: a page that lost its connection saves again,
-        # and may have a kept copy already.
-        fine: set[str | None] = {None, message.revision, revision}
-        name = message.name
-        while True:
-            try:
-                write_text(
-                    text, self.folder / name, _only_over(self.folder / name, fine)
-                )
-                return name, revision, text.encode(), problems
-            except ChangedMeanwhile:
-                name = next(copies)
-                fine = {None, revision}
+    async def _save(self, page: Page, message: Save) -> ServerMessage:
+        async with self._lock:
+            reply, data = await asyncio.to_thread(self.folder.save, message)
+            name = reply.kept_as if isinstance(reply, Conflict) else reply.name
+            if not isinstance(reply, Conflict):
+                self._follow(page, message.name, name)
+            page.known[name] = reply.revision
+            self._show_next(page, name, reply.revision, data)
+            return reply
+
+    def _follow(self, page: Page, name: str, now: str) -> None:
+        """Tell a page that a file it knows has another name, if it has."""
+        if name != now:
+            page.known.pop(name, None)
+            page.send(Renamed(kind="renamed", name=name, to=now))
 
     # Watching the folder
 
@@ -346,11 +329,15 @@ class Server:
         This sees every way of changing a file, including replacing it, and needs no
         help from the operating system.
         """
+        tidied = time.monotonic()
         while True:
             await asyncio.sleep(LOOK_EVERY)
             try:
                 async with self._lock:
                     await self._look_again()
+                    if time.monotonic() > tidied + TIDY_EVERY:
+                        tidied = time.monotonic()
+                        await asyncio.to_thread(self.folder.settle)
             except OSError:
                 pass  # Something is busy with the folder. Next time, then.
             except Exception:
@@ -358,9 +345,9 @@ class Server:
 
     async def _look_again(self) -> None:
         before = self._stamps
-        now = self._stamps = await asyncio.to_thread(_look, self.folder)
+        now = self._stamps = await asyncio.to_thread(self.folder.look)
         if now.keys() != before.keys():
-            self._tell_all(Files(kind="files", names=sorted(now)))
+            self._tell_all(self._files())
         for name in {name for page in self.pages for name in page.known}:
             stamp = now.get(name)
             # Only once it has settled, as it may still be half written.
@@ -369,102 +356,36 @@ class Server:
                 await self._compare(name, stamp)
                 self._compared[name] = stamp
 
-    async def _compare(self, name: str, stamp: Stamp) -> None:
+    async def _compare(self, name: str, stamp: Stamp | None) -> None:
         """Tell the pages that know this file if it isn't what they last knew."""
-        data = revision = None
-        if stamp:
-            data = await asyncio.to_thread((self.folder / name).read_bytes)
-            revision = _revision(data)
-        outdated = [
-            page
-            for page in self.pages
-            if name in page.known and page.known[name] != revision
-        ]
-        if not outdated:
-            return
-        news = _news(name, data)
-        for page in outdated:
-            page.known[name] = revision
-            page.send(news)
+        known = next(filter(None, (page.known.get(name) for page in self.pages)), None)
+        now = await asyncio.to_thread(
+            self.folder.now, name, is_there=bool(stamp), known=known
+        )
+        for page in list(self.pages):
+            if name not in page.known:
+                continue
             is_open = page.showing is not None and page.showing.name == name
-            if is_open and data is not None and isinstance(news, Changed):
-                self._show(page, name, news.revision, data)
+            known = page.known[name]
+            self._follow(page, name, now.name)
+            page.known[now.name] = now.revision
+            is_new = known != now.revision
+            can_be_shown = True
+            if is_new:
+                news = await asyncio.to_thread(self.folder.news, now, known)
+                page.send(news)
+                can_be_shown = isinstance(news, Changed)
+            is_other = is_new or now.name != name
+            if is_open and is_other and can_be_shown and now.data is not None:
+                self._show(page, now.name, now.revision or "", now.data)
 
 
 def _failed(
     id: int | None,
-    reason: Literal["missing", "invalid", "disk", "unknown"],
+    reason: Literal["missing", "invalid", "unreadable", "disk", "unknown"],
     *problems: format.Problem,
 ) -> Failed:
-    return Failed(kind="failed", reply_to=id, reason=reason, problems=_plain(problems))
-
-
-def _news(name: str, data: bytes | None) -> Changed | Broken | Removed:
-    if data is None:
-        return Removed(kind="removed", name=name)
-    try:
-        file, problems = parse(data)
-    except FormatError as error:
-        return Broken(kind="broken", name=name, problems=_plain(error.problems))
-    return Changed(
-        kind="changed",
-        name=name,
-        revision=_revision(data),
-        file=file.model_dump(exclude_defaults=True),
-        problems=_plain(problems),
-    )
-
-
-def _look(folder: Path) -> dict[str, Stamp]:
-    stamps: dict[str, Stamp] = {}
-    with os.scandir(folder) as entries:
-        for entry in entries:
-            if _allowed(entry.name) and entry.is_file(follow_symlinks=False):
-                with suppress(FileNotFoundError):
-                    # Windows only keeps the entry itself up to date now and then.
-                    stat = os.stat(entry.path, follow_symlinks=False)
-                    stamps[entry.name] = (stat.st_mtime_ns, stat.st_size, stat.st_ino)
-    return stamps
-
-
-def _allowed(name: str) -> bool:
-    """A plain, visible name with no folder in it, that works on Windows and Linux."""
-    return (
-        name.endswith(ENDING)
-        and not name.startswith(".")
-        and name.isprintable()
-        and ntpath.basename(name) == name
-        and not ntpath.isreserved(name)
-    )
-
-
-def _only_over(path: Path, fine: set[str | None]) -> Callable[[], None]:
-    """Stops a save if the file holds anything else than what is fine to replace."""
-
-    def check() -> None:
-        if path.is_symlink():
-            raise ChangedMeanwhile
-        try:
-            on_disk = _revision(path.read_bytes())
-        except FileNotFoundError:
-            on_disk = None
-        if on_disk not in fine:
-            raise ChangedMeanwhile
-
-    return check
-
-
-def _numbers() -> Iterable[str]:
-    yield ""
-    yield from (f" {n}" for n in count(2))
-
-
-def _revision(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
-def _plain(problems: Iterable[format.Problem]) -> list[Problem]:
-    return [Problem(where=p.where, message=p.message) for p in problems]
+    return Failed(kind="failed", reply_to=id, reason=reason, problems=plain(problems))
 
 
 # Starting and stopping

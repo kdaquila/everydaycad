@@ -59,22 +59,26 @@ Click Variables at the bottom to unfold them. Click the value of `length`, chang
 ## 4. The agent carries on
 
 ```text
-I changed hinge.ecad.json in the app. Tell me what I changed. Then make the arm 10 mm longer, and save that as a new copy.
+I changed hinge.ecad.json in the app. Tell me what I changed. Then make the arm 10 mm longer.
 ```
 
-**You should see** the agent say that `length` went from 60 to 90 mm, and a new file, `hinge-2.ecad.json`. Your own file stays as you left it.
+**You should see** the agent say that `length` went from 60 to 90 mm. A moment later the arm gets longer in the app, by itself. A bar at the top says who did that and what changed, with an Undo button. Leave it as it is.
+
+There is still one file. Unfold History at the bottom right to see every version of it, who made it and what changed. The three dots beside a version let you go back to it or give it a name.
 
 ## 5. Once more, the other way
 
-In the app, choose File > Open file… and pick `hinge-2`. The base is still 90 mm long, and the arm is longer. Now change your mind: set `length` back to `60`. Then tell your agent:
+Change your mind in the app: set `length` back to `60`. Then tell your agent:
 
 ```text
-I changed hinge-2.ecad.json. Tell me what I changed, and carry on from it: round the pin up to 8 mm, and save a new copy. Then read docs/blender-and-godot.md, export the new copy as hinge.glb in the same folder, and make a picture with Blender, with the arm swung 50 degrees. Look at a draft first, then make the finished one, hinge-finished.png.
+I changed hinge.ecad.json again. Tell me what I changed, and carry on from it: round the pin up to 8 mm. Then read docs/blender-and-godot.md, export it as hinge.glb in the same folder, and make a picture with Blender, with the arm swung 50 degrees. Look at a draft first, then make the finished one, hinge-finished.png.
 ```
+
+You don't have to wait for it. Change something else in the app while it works, such as the note of a variable. Both end up in the file. If you both change the same thing, nothing is overwritten: whoever saves last is shown both, and picks one.
 
 The finished picture takes about a minute and a half without a fast graphics card.
 
-**You should see** the agent say that `length` went from 90 back to 60 mm, then `hinge-3.ecad.json`, `hinge.glb`, and `hinge-finished.png`: the finished picture, with the arm swung.
+**You should see** the agent say that `length` went from 90 back to 60 mm, then the pin getting thicker in the app, `hinge.glb`, and `hinge-finished.png`: the finished picture, with the arm swung.
 
 ## 6. You swing it
 
@@ -91,7 +95,7 @@ godot --path tools/godot -- $HOME\hinge\hinge.glb
 The point is to find out whether this is the right direction, before more is built on it:
 
 - Was it clear what the agent did, and what you did?
-- Did your changes and the agent's ever get in each other's way?
+- Did your changes and the agent's ever get in each other's way? Was the message in the app enough to know what happened?
 - Is this how you would want to go from a model to a picture, and to something that moves?
 
 **Not there yet:** the app has no drawing tools, only sizes that are variables can be changed in it, and it doesn't show the hinge itself. To start over, delete the `hinge` folder.

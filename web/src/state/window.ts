@@ -6,7 +6,7 @@ import { useServer } from "@/server/store";
 import { toSize, valueProblem } from "./edits";
 import { addVariable, deleteDocument, deleteVariable, nameProblem, openFile } from "./file";
 
-export type PanelName = "tools" | "model" | "variables";
+export type PanelName = "tools" | "model" | "history" | "variables";
 
 /** What has been typed into the New variable panel so far. */
 export interface VariableDraft {
@@ -22,6 +22,8 @@ interface WindowState {
   /** Which of the windows about files is showing. */
   fileDialog: "open" | "new" | undefined;
   renamingId: string | undefined;
+  /** The combined version whose two sides are showing. */
+  comparing: string | undefined;
   draft: VariableDraft | undefined;
   /** Says what just happened, or why nothing did. */
   notice: string;
@@ -32,11 +34,12 @@ interface WindowState {
 }
 
 const start: WindowState = {
-  open: { tools: true, model: true, variables: false },
+  open: { tools: true, model: true, history: false, variables: false },
   searching: false,
   choosingDocument: false,
   fileDialog: undefined,
   renamingId: undefined,
+  comparing: undefined,
   draft: undefined,
   notice: "",
   hovered: "",
@@ -47,7 +50,7 @@ const start: WindowState = {
 /** Small windows start with the side panels folded, so there is room for the view. */
 export const startingWindow = (width: number): WindowState => ({
   ...start,
-  open: { tools: width >= 620, model: width >= 860, variables: false },
+  open: { ...start.open, tools: width >= 620, model: width >= 860 },
 });
 
 export const useWindow = create<WindowState>(() => startingWindow(window.innerWidth));
@@ -56,7 +59,7 @@ const { getState: get, setState: set } = useWindow;
 /** What was being typed belongs to the file that was open. */
 useServer.subscribe((now, before) => {
   if (now.name !== before.name && now.file !== before.file) {
-    set({ draft: undefined, renamingId: undefined });
+    set({ draft: undefined, renamingId: undefined, comparing: undefined });
   }
 });
 
@@ -66,6 +69,11 @@ export const setPanel = (name: PanelName, open: boolean) =>
   set({ open: { ...get().open, [name]: open } });
 
 export const resetPanels = () => set({ open: startingWindow(window.innerWidth).open });
+
+/** It is under the model, in the same column. */
+export const showHistory = () => set({ open: { ...get().open, model: true, history: true } });
+
+export const isHistoryShown = () => get().open.model && get().open.history;
 
 /** Opens the list of documents, with the name of this one ready to change. */
 export function startRename(id: string) {

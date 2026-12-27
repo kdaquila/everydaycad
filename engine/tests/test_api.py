@@ -2,17 +2,15 @@
 
 import hashlib
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import cast
 
 import pytest
 
 import everydaycad as ecad
-from everydaycad import format
 from everydaycad import format_types as ft
 from everydaycad.api import Sketch
-from everydaycad.format import FormatError, to_text
+from everydaycad.format import FormatError, parse, to_text
 from everydaycad.format_types import Curve, Revolute
 
 
@@ -34,75 +32,49 @@ def saved(tmp_path: Path, name: str = "plate.ecad.json") -> Path:
     return plate().save(tmp_path / name)
 
 
-def test_a_copy_gets_the_next_number_and_the_original_is_untouched(tmp_path: Path):
-    original = saved(tmp_path)
-    before = original.read_bytes()
-    model = ecad.open(original)
+def test_saving_changes_the_file_that_was_opened(tmp_path: Path):
+    path = saved(tmp_path)
+    before = ids(ecad.open(path))
+    model = ecad.open(path)
     model.set_variable("length", 90)
-    copy = model.save()
-
-    assert original.read_bytes() == before
-    assert copy == tmp_path / "plate-2.ecad.json"
-    again = ecad.open(copy)
-    assert again.file.based_on is not None
-    assert again.file.based_on.file == "plate.ecad.json"
-    assert again.file.based_on.sha256 == hashlib.sha256(before).hexdigest()
-    assert ids(again) == ids(ecad.open(original))
+    assert model.save() == path
+    assert model.save() == path
+    assert list(tmp_path.glob("*.json")) == [path]
+    again = ecad.open(path)
+    assert again.file.based_on is None
+    assert ids(again) == before
     assert again.parts["plate"].size == (90, 40, 8)
 
 
-def test_numbers_already_taken_are_skipped(tmp_path: Path):
-    original = saved(tmp_path)
-    saved(tmp_path, "plate-2.ecad.json")
-    assert ecad.open(original).save().name == "plate-3.ecad.json"
-    assert ecad.open(tmp_path / "plate-2.ecad.json").save().name == "plate-4.ecad.json"
-    saved(tmp_path, "plate-9.ecad.json")
-    assert ecad.open(original).save().name == "plate-10.ecad.json"
-
-
-def test_saving_twice_makes_two_files_each_based_on_the_last(tmp_path: Path):
-    model = ecad.open(saved(tmp_path))
-    model.save()
-    model.set_variable("length", 70)
-    model.save()
-    third = ecad.open(tmp_path / "plate-3.ecad.json")
-    assert third.file.based_on is not None
-    assert third.file.based_on.file == "plate-2.ecad.json"
-
-
-def test_agents_saving_at_once_get_a_file_each(tmp_path: Path):
-    original = saved(tmp_path)
-    models = [ecad.open(original) for _ in range(8)]
-    with ThreadPoolExecutor(8) as pool:
-        paths = list(pool.map(ecad.Model.save, models))
-    assert len(set(paths)) == 8
-
-
-def test_replacing_a_file_has_to_be_asked_for_by_name(tmp_path: Path):
+def test_a_second_file_on_purpose_knows_where_it_came_from(tmp_path: Path):
     original = saved(tmp_path)
     before = original.read_bytes()
     model = ecad.open(original)
     model.set_variable("length", 90)
-    with pytest.raises(FileExistsError, match="overwrite=True"):
-        model.save(original)
-    with pytest.raises(ValueError, match="Give the path"):
-        model.save(overwrite=True)
+    copy = model.save(tmp_path / "longer.ecad.json")
+    assert original.read_bytes() == before
+    based_on = ecad.open(copy).file.based_on
+    assert based_on is not None
+    assert based_on.file == "plate.ecad.json"
+    assert based_on.sha256 == hashlib.sha256(before).hexdigest()
+
+    # From then on, the model is that file.
+    model.set_variable("length", 95)
+    assert model.save() == copy
     assert original.read_bytes() == before
 
-    assert model.save(original, overwrite=True) == original
-    assert ecad.open(original).variables == {"length": 90}
-    assert ecad.open(original).file.based_on is None  # it isn't a copy
 
-
-def test_a_file_changed_by_someone_else_is_not_replaced(tmp_path: Path):
+def test_replacing_another_file_has_to_be_asked_for(tmp_path: Path):
     original = saved(tmp_path)
-    model = ecad.open(original)
-    theirs = ecad.open(original)
-    theirs.set_variable("length", 75)
-    theirs.save(original, overwrite=True)
-    with pytest.raises(ValueError, match="changed by something else"):
-        model.save(original, overwrite=True)
-    assert ecad.open(original).variables == {"length": 75}
+    with pytest.raises(FileExistsError, match="overwrite=True"):
+        plate(75).save(original)
+    with pytest.raises(ValueError, match="path of the file"):
+        ecad.open(original).save(overwrite=True)
+    with pytest.raises(ValueError, match="say where to save it"):
+        plate().save()
+    assert ecad.open(original).variables["length"] == 60
+    plate(75).save(original, overwrite=True)
+    assert ecad.open(original).variables["length"] == 75
 
 
 def test_a_failed_save_leaves_nothing_behind(tmp_path: Path):
@@ -404,29 +376,14 @@ def test_sizes_come_before_places():
     assert dict(sketch.dimensions) == {"d1": 5, "d2": 6, "d3": 1, "d4": 2}
 
 
-def test_a_write_right_after_opening_is_noticed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    original = saved(tmp_path)
-    parse = format.parse
-
-    def slow(data: str | bytes) -> object:
-        with original.open("a") as file:
-            file.write("\n")
-        return parse(data)
-
-    monkeypatch.setattr(format, "parse", slow)
-    model = ecad.open(original)
-    with pytest.raises(ValueError, match="changed by something else"):
-        model.save(original, overwrite=True)
-
-
 def test_a_differently_spelled_path_is_the_same_file(tmp_path: Path):
     original = saved(tmp_path)
     (tmp_path / "sub").mkdir()
     same = tmp_path / "sub" / ".." / "plate.ecad.json"
     model = ecad.open(original)
-    model.save(same, overwrite=True)
+    model.set_variable("length", 90)
+    model.save(same)
+    assert ecad.open(original).variables["length"] == 90
     assert ecad.open(original).file.based_on is None
 
 
@@ -447,23 +404,6 @@ def test_an_id_in_place_of_a_sketch_is_explained():
         with pytest.raises(TypeError, match="Pass the sketch itself"):
             change()
     assert to_text(model.file) == before
-
-
-def test_a_change_right_before_replacing_is_noticed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    path = plate().save(tmp_path / "plate.ecad.json")
-    model = ecad.open(path)
-    write_text = format.write_text
-
-    def late(text: str, target: Path, check: Callable[[], None]) -> None:
-        path.write_text("someone else's work")
-        write_text(text, target, check)
-
-    monkeypatch.setattr(format, "write_text", late)
-    with pytest.raises(ValueError, match="changed by something else"):
-        model.save(path, overwrite=True)
-    assert path.read_text() == "someone else's work"
 
 
 def test_what_is_loose_can_be_dragged():
@@ -561,7 +501,7 @@ def test_a_path_has_lines_and_curves():
         "symmetric",
         "automatic",
     ]
-    assert format.parse(to_text(model.file))[1] == []
+    assert parse(to_text(model.file))[1] == []
 
     more = sketch.path(["p1", (0, -20)], construction=True)
     assert more.points == ["p1", "p6"]

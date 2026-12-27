@@ -108,11 +108,11 @@ class LeanPlace(BaseModel):
     """
     Where the plane's own 0, 0 is, in the x and y of what it is measured from. It leans about this point. Left out, it is 0, 0.
     """
-    toward_x: Size = 0
+    toward_x: Size = 0.0
     """
     How far the way it faces leans toward x, in degrees. From -180 to 180, or between -90 and 90 if it leans both ways.
     """
-    toward_y: Size = 0
+    toward_y: Size = 0.0
     """
     The same toward y.
     """

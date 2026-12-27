@@ -298,12 +298,12 @@
         },
         "toward_x": {
           "$ref": "#/$defs/Size",
-          "default": 0,
+          "default": 0.0,
           "description": "How far the way it faces leans toward x, in degrees. From -180 to 180, or between -90 and 90 if it leans both ways."
         },
         "toward_y": {
           "$ref": "#/$defs/Size",
-          "default": 0,
+          "default": 0.0,
           "description": "The same toward y."
         }
       }
