@@ -339,6 +339,64 @@ def test_removing_a_dimension_keeps_the_size():
     assert model.parts["plate"].size == (500, 40, 8)
 
 
+def test_notes_on_parts_and_dimensions(tmp_path: Path):
+    model = plate()
+    base = model.add_part("Other", note="Bought")
+    assert base.note == "Bought"
+    model.parts["plate"].note = "Birch"
+    sketch = model.sketches["outline"]
+    sketch.set_dimension("d2", 40, note="Fits the tray")
+    sketch.set_dimension("d2", 41)
+    model.save(tmp_path / "noted.ecad.json")
+    again = ecad.open(tmp_path / "noted.ecad.json")
+    assert again.parts["plate"].note == "Birch"
+    dimension = again.sketches["outline"].data.dimensions[1]
+    assert (dimension.value, dimension.note) == (41, "Fits the tray")
+    again.parts["plate"].note = None
+    assert again.parts["plate"].note is None
+
+
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [
+        ("", "needs some text"),
+        (" seat", "only between words"),
+        ("a & b", "mean something"),
+        ("Top", "ends of an extrude"),
+        ("l3", "looks like an id"),
+        ("seat2", "looks like an id"),
+    ],
+)
+def test_names_that_a_line_cannot_have(name: str, message: str):
+    model = plate()
+    sketch = model.sketches["outline"]
+    with pytest.raises(ValueError, match=message):
+        sketch.name_shape("l1", name)
+    assert sketch.shape("l1").name is None
+    if name:  # a file can say it all the same, and still opens
+        sketch.shape("l1").name = name
+        assert message in str(model.problems[0])
+
+
+def test_lines_are_found_by_id_or_name():
+    sketch = plate().sketches["outline"]
+    sketch.name_shape("l1", "felt seat")
+    assert sketch.shape("felt seat").id == "l1"
+    sketch.name_shape("felt seat", None)
+    assert sketch.shape("l1").name is None
+    with pytest.raises(ValueError, match="There is: l1, l2"):
+        sketch.shape("felt seat")
+
+
+def test_there_are_no_lines_to_keep_in_a_new_part():
+    model = ecad.new("Test")
+    part = model.add_part("Plate")
+    sketch = part.add_sketch("Outline")
+    sketch.circle(10)
+    with pytest.raises(ValueError, match="nothing to join yet"):
+        part.extrude(sketch, 5, keep_lines=True)
+
+
 def test_sizes_come_before_places():
     sketch = plate().parts["plate"].add_sketch("More")
     shape = sketch.rectangle(5, 6, at=(1, 2))

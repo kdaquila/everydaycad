@@ -197,10 +197,13 @@ class Model:
                 return
         self.file.variables.append(changed)
 
-    def add_part(self, name: str, document: str | None = None) -> "Part":
+    def add_part(
+        self, name: str, document: str | None = None, *, note: str | None = None
+    ) -> "Part":
         """Add a part. It stays empty until something is extruded into it."""
         home = self._document(document)
-        part = _make(ft.Part, id=format.new_id(self.file, "part", name), name=name)
+        id = format.new_id(self.file, "part", name)
+        part = _make(ft.Part, id=id, name=name, note=note)
         home.parts.append(part)
         return Part(self, part, home)
 
@@ -423,6 +426,14 @@ class Part:
         _make(ft.Part, id=self.id, name=name)
         self._part.name = name
 
+    @property
+    def note(self) -> str | None:
+        return self._part.note
+
+    @note.setter
+    def note(self, note: str | None) -> None:
+        self._part.note = _make(ft.Part, id=self.id, name=self.name, note=note).note
+
     def remove(self) -> None:
         """Take out a part that no step or joint uses."""
         users = [f'step "{s.id}"' for s in self._home.steps if s.part == self.id]
@@ -447,7 +458,7 @@ class Part:
             kind="sketch",
             note=note,
             part=self.id,
-            on=on,
+            on=format.with_ids(self._home, on),
             points=[],
             shapes=[],
             constraints=[],
@@ -461,26 +472,35 @@ class Part:
         sketch: "Sketch",
         distance: Size,
         *,
+        back: Size | None = None,
         name: str | None = None,
         reverse: bool = False,
+        keep_lines: bool = False,
         note: str | None = None,
     ) -> "Extrude":
         """Push a sketch into a solid, the way the sketch faces.
 
         The first one makes the part, and is named after it. Later ones add to it.
+        `back` is how far it goes the other way too. Where a later one meets the part,
+        flush faces become one, unless `keep_lines` is set.
         """
         first = not self._has_steps()
-        extent = self._by_distance(distance)
+        if first and keep_lines:
+            raise ValueError("There is nothing to join yet, so no lines to keep.")
+        extent = self._by_distance(distance, back)
         if name is None:
             name = self.name if first else f"{self.name} add"
         operation = "new" if first else "add"
-        return self._extrude(sketch, extent, name, operation, reverse, note)
+        return self._extrude(
+            sketch, extent, name, operation, reverse, note, keep_lines=keep_lines
+        )
 
     def cut(
         self,
         sketch: "Sketch",
         distance: Size | None = None,
         *,
+        back: Size | None = None,
         name: str | None = None,
         reverse: bool | None = None,
         note: str | None = None,
@@ -488,12 +508,15 @@ class Part:
         """Cut a sketch out of the part, all the way through unless given a distance.
 
         From a face it goes into the solid. From a plane, all the way through is both
-        ways, and a distance goes the way the plane faces. `reverse` turns it round.
+        ways, and a distance goes the way the plane faces. `reverse` turns it round, and
+        `back` is how far it goes the other way too.
         """
+        if distance is None and back is not None:
+            raise ValueError("Give the distance as well as how far to go back.")
         extent = (
             ft.OpenExtent(kind="all")
             if distance is None
-            else self._by_distance(distance)
+            else self._by_distance(distance, back)
         )
         name = f"{self.name} cut" if name is None else name
         return self._extrude(sketch, extent, name, "cut", reverse, note)
@@ -506,6 +529,8 @@ class Part:
         operation: Literal["add", "cut", "new"],
         reverse: bool | None,
         note: str | None,
+        *,
+        keep_lines: bool = False,
     ) -> "Extrude":
         if not isinstance(sketch, Sketch):  # a script may pass an id
             message = "Pass the sketch itself, as add_sketch gave it back"
@@ -529,13 +554,16 @@ class Part:
             sketch=sketch.id,
             extent=extent,
             reverse=reverse,
+            keep_lines=keep_lines,
         )
         self._home.steps.append(step)
         return Extrude(self._model, step, self._home)
 
-    def _by_distance(self, distance: Size) -> ft.DistanceExtent:
+    def _by_distance(self, distance: Size, back: Size | None) -> ft.DistanceExtent:
         _above_zero(self._model, "The distance", distance)
-        return _make(ft.DistanceExtent, kind="distance", distance=distance)
+        if back is not None:
+            _above_zero(self._model, "The distance the other way", back)
+        return _make(ft.DistanceExtent, kind="distance", distance=distance, back=back)
 
     def _has_steps(self) -> bool:
         return any(
@@ -737,13 +765,9 @@ class Extrude(Step[ft.Extrude]):
         return f"{self.id}/bottom"
 
     def side(self, shape: str) -> str:
-        """The side that a line or circle of its sketch made, by that shape's id."""
-        sketch = self._model.sketches[self.data.sketch]
-        ids = [shape.id for shape in sketch.data.shapes]
-        if shape not in ids:
-            message = f'Sketch "{sketch.id}" has no line or circle "{shape}".'
-            raise ValueError(f"{message} There is: {', '.join(ids)}.")
-        return f"{self.id}/{shape}"
+        """The side that a line or circle of its sketch made, by the id or name of that
+        line or circle."""
+        return f"{self.id}/{self._model.sketches[self.data.sketch].shape(shape).id}"
 
 
 @dataclass(frozen=True)
@@ -778,7 +802,31 @@ class Sketch(Step[ft.Sketch]):
         values = {dimension.id: dimension.value for dimension in self.data.dimensions}
         return Lookup("dimension", values, {}, "Use set_dimension to change one.")
 
-    def set_dimension(self, id: str, value: Size) -> None:
+    def shape(self, id: str) -> ft.Shape:
+        """The line or circle with this id, or with this name if only one has it."""
+        shapes = {shape.id: shape for shape in self.data.shapes}
+        if id in shapes:
+            return shapes[id]
+        named = [shape for shape in shapes.values() if shape.name == id]
+        if len(named) == 1:
+            return named[0]
+        if named:
+            ids = ", ".join(shape.id for shape in named)
+            message = f'Sketch "{self.id}" has more than one "{id}". Use an id: {ids}.'
+            raise ValueError(message)
+        message = f'Sketch "{self.id}" has no line or circle "{id}".'
+        raise ValueError(f"{message} There is: {', '.join(shapes) or 'none'}.")
+
+    def name_shape(self, id: str, name: str | None) -> None:
+        """Name a line or circle, and the side it makes. None takes the name away. The
+        id stays, so nothing else changes."""
+        shape = self.shape(id)
+        if name is not None and (wrong := format.shape_name_problem(name)):
+            raise ValueError(wrong)
+        shape.name = name
+
+    def set_dimension(self, id: str, value: Size, note: str | None = None) -> None:
+        """Change a dimension. Leaving out the note keeps the old one."""
         dimension = self._dimension_called(id)
         if dimension.kind == "angle":
             Formulas(self._model.file.variables).angle(value)
@@ -787,7 +835,10 @@ class Sketch(Step[ft.Sketch]):
                 raise ValueError(f"{id} can't be less than 0.")
         else:
             _above_zero(self._model, id, value)
+        fields = {**dimension.model_dump(warnings=False), "value": value, "note": note}
+        note = _make(ft.Dimension, **fields).note  # refuses anything but text
         dimension.value = value
+        dimension.note = note or dimension.note
 
     def remove_dimension(self, id: str) -> None:
         """Take out a dimension. The shape stays the size it is now."""

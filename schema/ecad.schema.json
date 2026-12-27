@@ -141,6 +141,9 @@
         "name": {
           "type": "string",
           "minLength": 1
+        },
+        "note": {
+          "type": "string"
         }
       }
     },
@@ -272,6 +275,11 @@
         "propertyName": "kind"
       }
     },
+    "ShapeName": {
+      "type": "string",
+      "minLength": 1,
+      "description": "What people call a line, arc, circle or curve, such as felt seat. The side it makes has this name too. The file always refers to it by id, as names can change and two shapes can share one. It can't be top or bottom, look like an id, or have / & , [ or ] in it."
+    },
     "Line": {
       "type": "object",
       "description": "A straight line between two points.",
@@ -280,6 +288,9 @@
       "properties": {
         "id": {
           "$ref": "#/$defs/ItemId"
+        },
+        "name": {
+          "$ref": "#/$defs/ShapeName"
         },
         "kind": {
           "type": "string",
@@ -306,6 +317,9 @@
       "properties": {
         "id": {
           "$ref": "#/$defs/ItemId"
+        },
+        "name": {
+          "$ref": "#/$defs/ShapeName"
         },
         "kind": {
           "type": "string",
@@ -336,6 +350,9 @@
         "id": {
           "$ref": "#/$defs/ItemId"
         },
+        "name": {
+          "$ref": "#/$defs/ShapeName"
+        },
         "kind": {
           "type": "string",
           "const": "circle"
@@ -361,6 +378,9 @@
       "properties": {
         "id": {
           "$ref": "#/$defs/ItemId"
+        },
+        "name": {
+          "$ref": "#/$defs/ShapeName"
         },
         "kind": {
           "type": "string",
@@ -496,6 +516,9 @@
         },
         "value": {
           "$ref": "#/$defs/Size"
+        },
+        "note": {
+          "type": "string"
         }
       }
     },
@@ -545,6 +568,11 @@
           "type": "boolean",
           "default": false,
           "description": "True to go the opposite way."
+        },
+        "keep_lines": {
+          "type": "boolean",
+          "default": false,
+          "description": "True to keep the lines where an add meets the part, so that flush faces stay apart. Left out, they become one face. It makes no difference to a new part or a cut."
         }
       }
     },
@@ -612,6 +640,10 @@
         },
         "distance": {
           "$ref": "#/$defs/Size"
+        },
+        "back": {
+          "$ref": "#/$defs/Size",
+          "description": "How far it also goes the other way from the sketch. Left out, it only goes one way."
         }
       }
     },

@@ -10,7 +10,7 @@ import pytest
 import everydaycad as ecad
 from everydaycad.api import Part, Sketch
 from everydaycad.format import parse, read, to_text
-from everydaycad.format_types import Area, FaceExtent, OpenExtent
+from everydaycad.format_types import Area, DistanceExtent, FaceExtent, OpenExtent
 from everydaycad.rebuild import rebuild
 
 EXAMPLES = Path(__file__).parents[2] / "examples"
@@ -205,6 +205,44 @@ def test_a_cut_by_distance_from_a_plane_and_the_other_way():
     assert names(part)["slot/top"] == pytest.approx(100)
     step.data.reverse = True
     assert "cut misses the part" in problems(model)[0]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_an_extrude_that_goes_both_ways(reverse: bool):
+    model = ecad.new("Test")
+    model.set_variable("rail", 6)
+    part = model.add_part("Rail")
+    sketch = part.add_sketch("Outline")
+    sketch.rectangle(60, 10)
+    step = part.extrude(sketch, "rail / 2", back="rail / 6", reverse=reverse)
+    low, high = (-3, 1) if reverse else (-1, 3)
+    assert part.face(step.top).center == pytest.approx((30, 5, high))
+    assert part.face(step.top).normal == (0, 0, 1)
+    assert part.face(step.bottom).center == pytest.approx((30, 5, low))
+    assert part.edge("rail/p1").length == pytest.approx(4)
+    model.set_variable("rail", 12)
+    assert part.size == (60, 10, 8)
+    model.file.variables[0].value = -1
+    assert "has to be more than 0" in problems(model)[0]
+
+
+def test_going_back_nowhere_is_a_problem():
+    model, _ = plate()
+    model.extrudes["plate"].data.extent = DistanceExtent(
+        kind="distance", distance=8, back=0
+    )
+    assert "other way has to be more than 0. Leave it out" in problems(model)[0]
+
+
+def test_a_cut_that_goes_both_ways():
+    _, part = plate()
+    middle = part.add_sketch("Slot outline", on="XZ")
+    middle.rectangle(10, 4, at=(5, 2))
+    slot = part.cut(middle, 1, back=15, name="Slot")  # XZ faces away from the plate
+    assert part.volume == pytest.approx(60 * 40 * 8 - 10 * 4 * 15)
+    assert part.face(slot.bottom).center == pytest.approx((10, 15, 4))
+    with pytest.raises(ValueError, match="Give the distance as well"):
+        part.cut(middle, back=5)
 
 
 def test_an_add_has_to_touch_and_to_add_something():

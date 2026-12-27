@@ -84,11 +84,18 @@ class Part(BaseModel):
     )
     id: Id
     name: Annotated[str, Field(min_length=1)]
+    note: str | None = None
 
 
 type Position = tuple[float, float]
 """
 x and y in the sketch.
+"""
+
+
+type ShapeName = Annotated[str, Field(min_length=1)]
+"""
+What people call a line, arc, circle or curve, such as felt seat. The side it makes has this name too. The file always refers to it by id, as names can change and two shapes can share one. It can't be top or bottom, look like an id, or have / & , [ or ] in it.
 """
 
 
@@ -101,6 +108,7 @@ class Line(BaseModel):
         extra="forbid",
     )
     id: ItemId
+    name: ShapeName | None = None
     kind: Literal["line"]
     start: ItemId
     end: ItemId
@@ -119,6 +127,7 @@ class Arc(BaseModel):
         extra="forbid",
     )
     id: ItemId
+    name: ShapeName | None = None
     kind: Literal["arc"]
     center: ItemId
     start: ItemId
@@ -138,6 +147,7 @@ class Circle(BaseModel):
         extra="forbid",
     )
     id: ItemId
+    name: ShapeName | None = None
     kind: Literal["circle"]
     center: ItemId
     radius: float
@@ -156,6 +166,7 @@ class Curve(BaseModel):
         extra="forbid",
     )
     id: ItemId
+    name: ShapeName | None = None
     kind: Literal["curve"]
     start: ItemId
     end: ItemId
@@ -221,6 +232,7 @@ class Dimension(BaseModel):
     kind: Literal["horizontal", "vertical", "distance", "radius", "diameter", "angle"]
     items: Annotated[list[SketchReference], Field(max_length=2, min_length=1)]
     value: Size
+    note: str | None = None
 
 
 type AroundItem = Annotated[str, Field(pattern="^-?[a-z]+[0-9]+$")]
@@ -262,6 +274,10 @@ class DistanceExtent(BaseModel):
     )
     kind: Literal["distance"]
     distance: Size
+    back: Size | None = None
+    """
+    How far it also goes the other way from the sketch. Left out, it only goes one way.
+    """
 
 
 class FaceExtent(BaseModel):
@@ -448,6 +464,10 @@ class Extrude(BaseModel):
     reverse: bool = False
     """
     True to go the opposite way.
+    """
+    keep_lines: bool = False
+    """
+    True to keep the lines where an add meets the part, so that flush faces stay apart. Left out, they become one face. It makes no difference to a new part or a cut.
     """
 
 

@@ -30,6 +30,10 @@ export type ItemId = string;
  */
 export type Position = [number, number];
 export type Shape = Line | Arc | Circle | Curve;
+/**
+ * What people call a line, arc, circle or curve, such as felt seat. The side it makes has this name too. The file always refers to it by id, as names can change and two shapes can share one. It can't be top or bottom, look like an id, or have / & , [ or ] in it.
+ */
+export type ShapeName = string;
 export type Constraint = LevelConstraint | PairConstraint | SymmetryConstraint;
 /**
  * What a constraint or dimension is tied to: an item in the same sketch, the document's origin, or a face or edge outside the sketch.
@@ -89,6 +93,7 @@ export interface EcadDocument {
 export interface Part {
   id: Id;
   name: string;
+  note?: string;
 }
 /**
  * Flat shapes to build from.
@@ -124,6 +129,7 @@ export interface Point {
  */
 export interface Line {
   id: ItemId;
+  name?: ShapeName;
   kind: "line";
   start: ItemId;
   end: ItemId;
@@ -137,6 +143,7 @@ export interface Line {
  */
 export interface Arc {
   id: ItemId;
+  name?: ShapeName;
   kind: "arc";
   center: ItemId;
   start: ItemId;
@@ -151,6 +158,7 @@ export interface Arc {
  */
 export interface Circle {
   id: ItemId;
+  name?: ShapeName;
   kind: "circle";
   center: ItemId;
   radius: number;
@@ -164,6 +172,7 @@ export interface Circle {
  */
 export interface Curve {
   id: ItemId;
+  name?: ShapeName;
   kind: "curve";
   start: ItemId;
   end: ItemId;
@@ -223,6 +232,7 @@ export interface Dimension {
    */
   items: [SketchReference] | [SketchReference, SketchReference];
   value: Size;
+  note?: string;
 }
 /**
  * Pushes areas of a sketch into a solid, along the way the sketch faces.
@@ -249,6 +259,10 @@ export interface Extrude {
    * True to go the opposite way.
    */
   reverse?: boolean;
+  /**
+   * True to keep the lines where an add meets the part, so that flush faces stay apart. Left out, they become one face. It makes no difference to a new part or a cut.
+   */
+  keep_lines?: boolean;
 }
 /**
  * One area of a sketch, named by what surrounds it.
@@ -267,6 +281,10 @@ export interface Area {
 export interface DistanceExtent {
   kind: "distance";
   distance: Size;
+  /**
+   * How far it also goes the other way from the sketch. Left out, it only goes one way.
+   */
+  back?: Size;
 }
 /**
  * Up to a face.

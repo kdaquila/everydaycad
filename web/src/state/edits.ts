@@ -10,7 +10,7 @@ import type { EcadDocument, EcadFile, Size, Variable } from "@/format";
 
 // Field names and formulas. A test compares these with the schema and `format.py`.
 
-export const SIZES = new Set(["value", "distance", "radius", "min", "max", "at"]);
+export const SIZES = new Set(["value", "distance", "back", "radius", "min", "max", "at"]);
 export const PARTS = new Set(["part", "parts"]);
 export const STEPS = new Set(["sketch"]);
 /** Fields that can name a face or edge. */
