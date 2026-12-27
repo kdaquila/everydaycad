@@ -8,6 +8,7 @@ part built from a half-solved sketch looks right and isn't.
 import math
 from collections.abc import Iterator
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Literal
 
 from everydaycad.format_types import (
@@ -16,6 +17,7 @@ from everydaycad.format_types import (
     Constraint,
     Dimension,
     Line,
+    PolygonConstraint,
     Sketch,
     SymmetryConstraint,
 )
@@ -259,6 +261,9 @@ class _Reader:
     # Constraints
 
     def _constraint(self, rule: Constraint) -> Iterator[Relation]:
+        if isinstance(rule, PolygonConstraint):
+            yield from self._regular(rule)
+            return
         items = list(rule.items)
         if rule.kind in {"horizontal", "vertical"} and (pair := self._pair(items)):
             along: Literal[0, 1] = 0 if rule.kind == "horizontal" else 1
@@ -298,6 +303,29 @@ class _Reader:
                 yield self._circles_touch(a, b)
             case _:
                 raise _not_yet(rule)
+
+    def _regular(self, rule: PolygonConstraint) -> Iterator[Relation]:
+        """Each side is as long as the one before, and turned from it by the same angle.
+
+        The angle has a direction, so it can't turn over or cross itself into a star.
+        The last side is left out, because the others decide it.
+        """
+        ends = [self._lines[id] for id in rule.items]
+        corners = [
+            a if a in before else b
+            for before, (a, b) in zip([ends[-1], *ends], ends, strict=False)
+        ]
+        at = [self._place.points[corner] for corner in corners]
+        twice_the_area = sum(
+            ax * by - ay * bx for (ax, ay), (bx, by) in pairwise([*at, at[0]])
+        )
+        turn = math.copysign(math.tau / len(corners), twice_the_area)
+        for a, b in pairwise(pairwise(corners)):
+            yield SameLength(a, b)
+            yield Turned(a, b, turn)
+        if rule.center:
+            spokes = [(rule.center, corner) for corner in corners[:3]]
+            yield from (SameLength(a, b) for a, b in pairwise(spokes))
 
     def _mirror(
         self, points: list[str], ends: list[Segment], rounds: list[str], line: Segment

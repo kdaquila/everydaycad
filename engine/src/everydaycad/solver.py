@@ -265,7 +265,11 @@ class _Checker:
 
     def check(self) -> SketchCheck:
         found = self._gcs.diagnose()
-        return SketchCheck(found.dof, self._named(found.redundant))
+        # A polygon is many relations, and a distance between lines is two. One of those
+        # that repeats something doesn't make the whole of it a repeat.
+        needed = {id for tag, id in self._tags.items() if tag not in found.redundant}
+        repeated = [id for id in self._named(found.redundant) if id not in needed]
+        return SketchCheck(found.dof, repeated)
 
     def _named(self, tags: list[ConstraintTag]) -> list[str]:
         return sorted(
