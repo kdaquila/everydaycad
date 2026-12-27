@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Tip } from "@/pieces/Tip";
 import { useOpenSketch, useSketch } from "@/sketch/state";
 import { useShown } from "@/sketch/SketchView";
+import { keepClear, usePanelIn } from "@/sketch/clear";
 import { useBuilt } from "@/sketch/built";
 import { toPixel } from "@/sketch/plane";
 import type { Sketch } from "@/format";
@@ -19,6 +20,8 @@ import { type Box, escapeBox, keepBox, switchBox, switchedIn, typeSize, useSizin
 const WIDTH = 150;
 /** With what is under it. */
 const HEIGHT = 80;
+/** From the top to the middle of the field. */
+const UP = 16;
 
 const clamp = (value: number, low: number, high: number) =>
   Math.max(low, Math.min(value, Math.max(low, high)));
@@ -35,13 +38,14 @@ function Placed({ box, saved }: { box: Box; saved: Sketch }) {
   return spot && <Field box={box} saved={saved} spot={spot} />;
 }
 
-/** The middle of the label, kept inside the view. */
+/** The corner of the box, with its field in the middle of the label if there is room for that. */
 function useSpot(saved: Sketch, box: Box) {
   useView();
   useBuilt();
   const sketch = useShown(saved);
   const place = useSketch((state) => state.open?.place);
   const element = useSketch((state) => state.element);
+  const panel = usePanelIn(element);
   if (!place || !element) return undefined;
   const lens = lensOf(element);
   const id = box.id ?? "new";
@@ -49,12 +53,12 @@ function useSpot(saved: Sketch, box: Box) {
     { id, draft: box.draft },
   ]);
   const pixel = labels.find((label) => label.id === id)?.pixel;
-  return (
-    pixel && {
-      x: clamp(pixel.x, WIDTH / 2 + 8, lens.width - WIDTH / 2 - 40),
-      y: clamp(pixel.y, 24, lens.height - HEIGHT),
-    }
-  );
+  if (!pixel) return undefined;
+  const corner = {
+    x: clamp(pixel.x, WIDTH / 2 + 8, lens.width - WIDTH / 2 - 40) - WIDTH / 2,
+    y: clamp(pixel.y, 24, lens.height - HEIGHT) - UP,
+  };
+  return keepClear(corner, { width: WIDTH, height: HEIGHT }, panel, lens);
 }
 
 function Field({ box, saved, spot }: { box: Box; saved: Sketch; spot: Pixel }) {
@@ -79,7 +83,7 @@ function Field({ box, saved, spot }: { box: Box; saved: Sketch; spot: Pixel }) {
   const answer = result && (result.problem ?? `= ${inWords(result)}`);
   return (
     <div
-      className="pointer-events-auto absolute z-20 -mt-4 -ml-[75px] w-[150px]"
+      className="pointer-events-auto absolute z-20 w-[150px]"
       style={{ left: spot.x, top: spot.y }}
       onBlur={(event) => {
         // Another window in front isn't leaving it.

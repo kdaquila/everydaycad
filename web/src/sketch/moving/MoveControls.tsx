@@ -7,6 +7,8 @@ import type { Position, Sketch } from "@/format";
 import { Icon } from "@/pieces/Icon";
 import { Tip } from "@/pieces/Tip";
 import { solvedIn, useBuilt } from "@/sketch/built";
+import { keepClear, labelBounds, usePanelIn } from "@/sketch/clear";
+import { labelsOf } from "@/sketch/dimensions/labels";
 import { linesOf } from "@/sketch/lines";
 import { meet, toPixel } from "@/sketch/plane";
 import { outsideOf } from "@/sketch/outside";
@@ -46,6 +48,7 @@ const STEM = 44; // from the shape to the round handle
 const EDGE = 16; // pixels to stay clear of the edge of the view
 /** About as big as the box gets. */
 const [WIDTH, HEIGHT] = [268, 40];
+const HANDLE = 24; // how big the round handle is
 const [OFFER_WIDTH, OFFER_HEIGHT] = [272, 150];
 const STEP = 15; // degrees that the round handle snaps to
 
@@ -126,6 +129,7 @@ function Beside({ sketch, items }: { sketch: Sketch; items: string[] }) {
   const copied = useMoving((state) => state.copied);
   const isSwaying = useRattle((state) => state.freedoms !== undefined);
   const hasTurn = canShowTurn(sketch, items);
+  const panel = usePanelIn(element);
   const key = items.join();
 
   if (!place || !element || isSwaying) return null;
@@ -139,9 +143,12 @@ function Beside({ sketch, items }: { sketch: Sketch; items: string[] }) {
   const now = by
     ? { x: inShort(by[0]), y: inShort(by[1]), turn: "" }
     : turning && { x: "", y: "", turn: inShort(turning.angle) };
+  const labels = labelsOf(moving ?? sketch, pixel, []).map(labelBounds);
+  const size = { width: WIDTH, height: HEIGHT };
+  const box = keepClear(boxPlace(bounds, lens), size, panel, lens, labels);
   return (
     <>
-      <MoveBox {...{ sketch, items, hasTurn, now }} key={key} place={boxPlace(bounds, lens)} />
+      <MoveBox {...{ sketch, items, hasTurn, now }} key={key} place={box} />
       {hasTurn && held && !isDragged && (
         // It goes round from where it was before the turn.
         <TurnHandle {...{ held, element }} bounds={boundsOf(sketch, items, pixel)} />
@@ -226,6 +233,7 @@ function TurnHandle({
   const turning = useMoving((state) => state.turning);
   const isOffering = useMoving((state) => state.isOffering);
   const plane = useSketch((state) => state.open?.place.plane);
+  const panel = usePanelIn(element);
   /** Where the mouse was last, as an angle around the middle, and how far it has gone in all. */
   const grip = useRef<{ last: number; turned: number; x: number; y: number; isTurning?: boolean }>(
     undefined,
@@ -247,10 +255,14 @@ function TurnHandle({
   const { about, can_turn: canTurn, held_by: heldBy } = held.answer;
   const lens = lensOf(element);
   const top = { x: (bounds.left + bounds.right) / 2, y: bounds.top };
-  const rest = {
-    x: clamp(top.x, EDGE, lens.width - EDGE),
-    y: clamp(top.y - STEM, EDGE, lens.height - EDGE),
+  const corner = {
+    x: clamp(top.x, EDGE, lens.width - EDGE) - HANDLE / 2,
+    y: clamp(top.y - STEM, EDGE, lens.height - EDGE) - HANDLE / 2,
   };
+  // As they were before the turn, so that this doesn't jump meanwhile.
+  const labels = labelsOf(held.sketch, (spot) => toPixel(plane, spot, lens), []).map(labelBounds);
+  const clear = keepClear(corner, { width: HANDLE, height: HANDLE }, panel, lens, labels);
+  const rest = { x: clear.x + HANDLE / 2, y: clear.y + HANDLE / 2 };
   const middle = toPixel(plane, about, lens);
 
   const spotAt = (at: Pixel) => meet(plane, rayAt(lens, at.x, at.y))?.at;
@@ -352,7 +364,7 @@ function TurnHandle({
           <Icon name="turn" />
         </button>
       </Tip>
-      {isOffering && !canTurn && heldBy && <Offer {...{ held, bounds, lens }} />}
+      {isOffering && !canTurn && heldBy && <Offer {...{ held, bounds, lens, element }} />}
     </>
   );
 }
@@ -361,21 +373,24 @@ function TurnHandle({
  * What holds something that can't turn, and a button for what helps. It goes beside the shape, as the
  * icons of what holds it light up.
  */
-function Offer({ held, bounds, lens }: { held: Held; bounds: Bounds; lens: Lens }) {
+function Offer(props: { held: Held; bounds: Bounds; lens: Lens; element: HTMLElement }) {
+  const { held, bounds, lens, element } = props;
   const right = bounds.right + ASIDE;
   const left = bounds.left - ASIDE - OFFER_WIDTH;
   const fits = right + OFFER_WIDTH + EDGE < lens.width || left < EDGE;
   const { why, help } = offerWords(held);
+  const beside = {
+    x: clamp(fits ? right : left, EDGE, lens.width - OFFER_WIDTH - EDGE),
+    // Clear of the box, which is under the shape.
+    y: clamp(bounds.bottom + EDGE - OFFER_HEIGHT, EDGE, lens.height - OFFER_HEIGHT - EDGE),
+  };
+  const size = { width: OFFER_WIDTH, height: OFFER_HEIGHT };
+  const at = keepClear(beside, size, usePanelIn(element), lens);
   return (
     <section
       aria-label="This can't turn"
       className="absolute z-20 flex flex-col items-start gap-2 rounded-float bg-float p-3 shadow-float"
-      style={{
-        width: OFFER_WIDTH,
-        left: clamp(fits ? right : left, EDGE, lens.width - OFFER_WIDTH - EDGE),
-        // Clear of the box, which is under the shape.
-        top: clamp(bounds.bottom + EDGE - OFFER_HEIGHT, EDGE, lens.height - OFFER_HEIGHT - EDGE),
-      }}
+      style={{ width: OFFER_WIDTH, left: at.x, top: at.y }}
     >
       <p>
         <span className="font-semibold">This can't turn.</span> {why}

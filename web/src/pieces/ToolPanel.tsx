@@ -1,4 +1,5 @@
 import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { create } from "zustand";
 
 import { say } from "@/state/window";
 
@@ -24,6 +25,20 @@ const startingPlace = (isSecond?: boolean) => ({
   y: isSecond ? 388 : 188,
 });
 
+export interface Bounds {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+/** Where the first panel is in the window, for what has to stay clear of it. */
+export const usePanelBounds = create<{ bounds?: Bounds }>(() => ({}));
+function measure(element: HTMLElement | null) {
+  if (!element) return;
+  const { left, right, top, bottom } = element.getBoundingClientRect();
+  usePanelBounds.setState({ bounds: { left, right, top, bottom } });
+}
+
 /** The floating panel for the current tool. Drag it by its title bar, or double-click that to put it back. */
 export function ToolPanel(props: Props) {
   const { title, whyNotOk, onOk, onCancel, keepsFocus, isSecond, children } = props;
@@ -38,6 +53,25 @@ export function ToolPanel(props: Props) {
     first?.focus();
     first?.select();
   }, [keepsFocus]);
+
+  const isFirst = !isSecond;
+  // After every drag of it.
+  useEffect(() => {
+    if (isFirst) measure(form.current);
+  });
+  useEffect(() => {
+    const element = form.current;
+    if (!isFirst || !element) return undefined;
+    const again = () => measure(element);
+    const size = new ResizeObserver(again);
+    size.observe(element);
+    window.addEventListener("resize", again);
+    return () => {
+      size.disconnect();
+      window.removeEventListener("resize", again);
+      usePanelBounds.setState({ bounds: undefined });
+    };
+  }, [isFirst]);
 
   function grab(event: PointerEvent<HTMLElement>) {
     if (event.button !== 0 || event.target !== event.currentTarget) return;
