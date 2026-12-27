@@ -184,6 +184,47 @@ def test_a_lost_face_comes_with_what_there_is_to_pick_from():
     assert lost.on == "plate/top[near plate/l2]"
 
 
+def disc(diameter: float, height: float, at: tuple[float, float]) -> Part:
+    part = ecad.new("Test").add_part("Disc")
+    sketch = part.add_sketch("Outline")
+    sketch.circle(diameter, at=at)
+    part.extrude(sketch, height)
+    return part
+
+
+def test_pieces_that_nothing_tells_apart_are_not_offered():
+    part = disc(40, 8, (0, 0))
+    groove = part.add_sketch("Groove outline", on="XZ")
+    groove.circle(6, at=(0, 8))
+    part.cut(groove, name="Groove")
+    part.add_sketch("Lost", on="disc/top")
+    [problem] = part._model.problems
+    assert problem.message == (
+        '"disc/top" is now 2 faces, and nothing tells them apart. Use another face.'
+    )
+    assert [choice.name for choice in problem.choices] == ["disc/bottom"]
+
+
+def test_joining_flush_faces_never_breaks_a_solid():
+    # The hole touches the plane of the disc's seam, and the volume came out negative.
+    part = disc(12, 5, (0, 0))
+    slot = part.add_sketch("Slot outline", on="YZ")
+    slot.circle(4, at=(2, 4.5))
+    part.cut(slot, name="Slot")
+    assert part.volume == pytest.approx(473.83, abs=0.01)
+    assert part.solid.is_valid
+    assert part.face("disc/bottom").area == pytest.approx(36 * pi)
+
+
+def test_a_solid_that_open_cascade_breaks_is_a_problem():
+    # This lost the volume of the rod instead of adding it, with no error.
+    part = disc(8, 4, (6, 5))
+    rod = part.add_sketch("Rod outline", on="YZ")
+    rod.circle(3, at=(5, 5.5))
+    part.extrude(rod, 8, name="Rod")
+    assert "makes a broken solid here" in problems(part._model)[0]
+
+
 def test_only_faces_from_before_the_step_can_be_picked():
     model, part = plate()
     part.add_sketch("Lost", on="plate/round")

@@ -96,6 +96,12 @@ test("a face that isn't there yet at that step is refused, and nothing is guesse
   expect(sketchNow()).toEqual(sketch);
 });
 
+test("a face that nothing tells apart from another is refused, and that is why", () => {
+  click(face("plate/top (1 of 2)"));
+  expect(useWindow.getState().notice).toContain("Nothing tells this face apart");
+  expect(selected()).toEqual([]);
+});
+
 test("a face that is two of the choices joined is refused", () => {
   const halves = [face("plate/top[near plate/l1]"), face("plate/top[near plate/l2]")];
   act(() => build(halves));

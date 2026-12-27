@@ -428,6 +428,7 @@ def test_fillet_and_chamfer(width: float, size: float, round: bool):
     }
     found = find_shapes(blended).faces
     [corner] = [face.shape for face in found if face.name == "soft/corner"]
+    assert corner.distance_to(Vertex(w, 0, 8)) < 2 * size
     middle = corner.position_at(0.5, 0.5)
     check(blended, old | new | {"soft/corner": (middle.X, middle.Y, middle.Z)})
 

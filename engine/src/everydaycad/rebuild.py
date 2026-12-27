@@ -36,9 +36,11 @@ class StepError(ValueError):
 class PickAgain(StepError):
     """A step that can't be built until another face is picked for one of its fields."""
 
-    def __init__(self, field: str, message: str) -> None:
+    def __init__(self, field: str, name: str, message: str) -> None:
         super().__init__(message)
         self.field = field
+        self.name = name
+        """The name that can't be used."""
 
 
 @dataclass(frozen=True)
@@ -120,13 +122,13 @@ class _Builder:
             # the code below never meets a missing point or sketch.
             if self._has_problem(step.id):
                 if isinstance(step, Sketch):
-                    self._add_choices(step, f"{here}/on")
+                    self._add_choices(step.on, f"{here}/on")
                 continue
             try:
                 self._carry_out(step)
             except PickAgain as error:
                 where = f"{here}/{error.field}"
-                problem = Problem(where, str(error), self._flat_faces(step))
+                problem = Problem(where, str(error), self._flat_faces(error.name))
                 self._result.problems.append(problem)
             except (StepError, SketchError, FormulaError) as error:
                 self._result.problems.append(Problem(here, str(error)))
@@ -141,17 +143,17 @@ class _Builder:
         here = f"documents/{self._document.id}/steps/{step}/"
         return any(f"{p.where}/".startswith(here) for p in self._result.problems)
 
-    def _add_choices(self, step: Sketch, where: str) -> None:
+    def _add_choices(self, on: str, where: str) -> None:
         """For a sketch on a face of a step that is gone, or that comes later."""
         problems = self._result.problems
         for index, problem in enumerate(problems):
             if problem.where == where:
-                problems[index] = replace(problem, choices=self._flat_faces(step))
+                problems[index] = replace(problem, choices=self._flat_faces(on))
 
-    def _flat_faces(self, sketch: Sketch) -> tuple[Choice, ...]:
+    def _flat_faces(self, on: str) -> tuple[Choice, ...]:
         """What a sketch can go on, as things are at this step. What is most like the
         face it was on comes first: pieces of that, then others of the same step."""
-        lost = sketch.on.partition("[")[0]
+        lost = on.partition("[")[0]
         step = lost.partition("/")[0] + "/"
         solids = self._result.parts
         found = [
@@ -193,9 +195,10 @@ class _Builder:
                 if self._has_problem(step):
                     message = f'Step "{step}" has a problem. Fix that first.'
                     raise StepError(message) from error
-            raise PickAgain("on", str(error)) from error
+            raise PickAgain("on", on, str(error)) from error
         if face.geom_type != GeomType.PLANE:
-            raise PickAgain("on", f"\"{on}\" isn't flat, so it can't hold a sketch.")
+            message = f"\"{on}\" isn't flat, so it can't hold a sketch."
+            raise PickAgain("on", on, message)
         out = face.normal_at()
         across = Vector(0, 0, 1).cross(out)
         if across.length < 1e-9:
@@ -229,6 +232,11 @@ class _Builder:
         changed = combine(step.operation, part, pieces)
         if changed is None:
             raise StepError("This cuts the whole part away.")
+        # Where round faces just touch, Open CASCADE can give a solid that is inside out
+        # in places, and say nothing.
+        if not changed.raw.is_valid:
+            message = "Open CASCADE makes a broken solid here. Move or resize this a "
+            raise StepError(f"{message}little, so that round faces don't just touch.")
         if _same(changed.shape.volume, part.shape.volume):
             if step.operation == "add":
                 raise StepError("This adds nothing. It is all inside the part.")

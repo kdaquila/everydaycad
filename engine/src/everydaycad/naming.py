@@ -15,6 +15,7 @@ from typing import Literal
 from build123d import Compound, Edge, Face, Solid, Vector, Vertex
 from nanocct import TopoDS
 from nanocct.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
+from nanocct.BRepBuilderAPI import BRepBuilderAPI_Copy
 from nanocct.BRepPrimAPI import BRepPrimAPI_MakePrism
 from nanocct.gp import gp_Vec
 from nanocct.NCollection import NCollection_List
@@ -42,7 +43,20 @@ class NamedSolid:
     def _merged(
         self,
     ) -> tuple[Solid | Compound, dict[Face, list[str]], dict[Edge, list[str]]]:
-        work = ShapeUpgrade_UnifySameDomain(self.raw.wrapped)
+        # Where round faces just touch, joining faces can break the solid, and also the
+        # one it is given. So it gets a copy, and if need be, only edges are joined.
+        merged, names, edges = self._merge(faces_too=True)
+        if not merged.is_valid:
+            merged, names, edges = self._merge(faces_too=False)
+        for one in (*names.values(), *edges.values()):
+            one.sort(key=self.age)
+        return merged, names, edges
+
+    def _merge(
+        self, *, faces_too: bool
+    ) -> tuple[Solid | Compound, dict[Face, list[str]], dict[Edge, list[str]]]:
+        copy = BRepBuilderAPI_Copy(self.raw.wrapped)
+        work = ShapeUpgrade_UnifySameDomain(copy.Shape(), True, faces_too, False)
         work.Build()
         shape = work.Shape()
         merged = (
@@ -51,11 +65,19 @@ class NamedSolid:
             else Compound(TopoDS.Compound(shape))
         )
         history = work.History()
-        names = _pass_on(self.raw_names.items(), merged.faces(), history.Modified)
-        edges = _pass_on(self.raw_edges.items(), merged.edges(), history.Modified)
-        for one in (*names.values(), *edges.values()):
-            one.sort(key=self.age)
-        return merged, names, edges
+        old_faces = [
+            (_face(copy.ModifiedShape(face.wrapped)), names)
+            for face, names in self.raw_names.items()
+        ]
+        old_edges = [
+            (Edge(TopoDS.Edge(copy.ModifiedShape(edge.wrapped))), names)
+            for edge, names in self.raw_edges.items()
+        ]
+        return (
+            merged,
+            _pass_on(old_faces, merged.faces(), history.Modified),
+            _pass_on(old_edges, merged.edges(), history.Modified),
+        )
 
     def age(self, name: str) -> tuple[int, str]:
         """Sorts names by the step that made them. The oldest is the one to go by, as

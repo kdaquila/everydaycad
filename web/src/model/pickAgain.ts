@@ -7,7 +7,7 @@ import { hasDraft, say, useWindow } from "@/state/window";
 
 import { fits } from "./fits";
 import { shownParts } from "./open";
-import { hover, isSame, type Picked, select } from "./selection";
+import { hover, isOnlyCounted, isSame, type Picked, select } from "./selection";
 
 /*
  * Picking another face for a sketch whose own is lost. The engine says what there is to pick from.
@@ -79,6 +79,8 @@ export function chooseShown(thing: Picked | null) {
     shownFaces(each).some((face) => isSame(face, thing)),
   );
   if (choice && !others.length) choose(choice);
+  else if (isOnlyCounted(thing.name))
+    say("Nothing tells this face apart from another one. Pick one from the list.");
   else say("A sketch can't go on that face at this step. Pick one from the list.");
 }
 
