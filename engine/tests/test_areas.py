@@ -244,6 +244,83 @@ def test_areas_that_nothing_tells_apart_cannot_be_picked():
     assert "apart" in problem.message
 
 
+# Found by an agent that tried to break it
+
+
+def loop_and_hole(part: Part) -> Sketch:
+    """A curve that crosses itself, and a round hole beside it."""
+    tool = part.add_sketch("Holes")
+    point = ecad.PathPoint
+    ends = [point(15, 5, ahead=(25, 20)), point(25, 5, behind=(-25, 20), type="free")]
+    tool.path(ends)
+    tool.circle(4, at=(5, 5))
+    return tool
+
+
+@pytest.mark.parametrize("in_halves", [False, True])
+def test_the_loop_of_a_curve_cuts_and_adds(in_halves: bool):
+    """Open CASCADE left it out of a cut without a word."""
+    for step in ("cut", "add"):
+        _, part, sketch = drawing()
+        sketch.rectangle(40, 40)
+        part.extrude(sketch, 4)
+        tool = loop_and_hole(part)
+        if in_halves:
+            tool.path([(20, 0), (20, 30)])
+        size = sum(area.size for area in tool.areas)
+        assert size == pytest.approx(51.843 + 4 * pi, abs=1e-3)
+        if step == "cut":
+            part.cut(tool, areas=tool.areas)
+            assert part.volume == near(4 * (1600 - size))
+        else:
+            part.extrude(tool, 6, areas=tool.areas)
+            assert part.volume == near(4 * 1600 + 2 * size)
+
+
+@pytest.mark.parametrize(
+    ("small", "at", "big"),
+    [(5, 52.49992, 100), (2, 499.002, 1000), (20, 19.999992, 20), (2, 500.9995, 1000)],
+)
+def test_circles_that_only_just_overlap(small: float, at: float, big: float):
+    for is_turned in (False, True):
+        model, part, sketch = drawing()
+        circles = [(small, (at, 0)), (big, (0, 0))]
+        for size, place in reversed(circles) if is_turned else circles:
+            sketch.circle(size, at=place)
+        assert all(area.size > 0 for area in sketch.areas)
+        # Below 0.00001 mm, what lies in both is too thin to be anything.
+        assert len(sketch.areas) == (2 if small == big else 3)
+        part.extrude(sketch, 2)
+        assert "touch or cross" in model.problems[0].message
+
+
+def test_a_tiny_area_far_away():
+    for x, y in ((0, 0), (1000, -700), (-973.7, 304.1)):
+        for turn in range(20):
+            _, _, sketch = drawing()
+            way = complex(1, 0) * 1j ** (turn / 5)
+            places = [0, 10 * way, 10 * way + 8j * way, 8j * way]
+            sketch.path([(x + p.real, y + p.imag) for p in places], closed=True)
+            tip = [4 * way, (4.005 - 0.01j) * way, 4.01 * way]
+            sketch.path([(x + p.real, y + p.imag) for p in tip])
+            small, large = sizes(sketch)
+            assert small == pytest.approx(0.01 * 0.01 / 2, rel=0.01)
+            assert large == near(80)
+
+
+def test_curves_almost_on_top_of_each_other_are_refused_quickly():
+    model, part, sketch = drawing()
+    point = ecad.PathPoint
+    for off in (0, 0.000015):
+        ends = [
+            point(0, 0, ahead=(300, 400), type="free"),
+            point(1000, 0, behind=(-300, 400 + off), type="free"),
+        ]
+        sketch.path(ends)
+    part.extrude(sketch, 1)
+    assert "almost on top of each other" in model.problems[0].message
+
+
 # Asking for them
 
 

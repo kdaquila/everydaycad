@@ -21,13 +21,15 @@ from everydaycad.flat import (
     Flat,
     Round,
     Straight,
+    TooClose,
     box_of,
+    cross,
     meet,
     read_shapes,
     turned,
 )
 from everydaycad.format_types import Circle, Sketch
-from everydaycad.relations import Place
+from everydaycad.relations import Place, SketchError
 
 PIECES = 64  # in a whole circle or a curve, when drawn. The page uses the same number.
 MOST_LISTED = 6
@@ -135,9 +137,10 @@ class _Half:
         part = 1 - part if self.is_backward else part
         return self.edge.shape.at(t0 + (t1 - t0) * part)
 
-    @property
-    def swept(self) -> float:
-        size = self.edge.shape.swept(self.edge.t0, self.edge.t1)
+    def swept_from(self, place: complex) -> float:
+        """The area between this edge and a place."""
+        shape, t0, t1 = self.edge.shape, self.edge.t0, self.edge.t1
+        size = shape.swept(t0, t1) - cross(place, shape.at(t1) - shape.at(t0)) / 2
         return -size if self.is_backward else size
 
 
@@ -307,7 +310,7 @@ def find_areas(sketch: Sketch, solved: Place) -> SketchAreas:
                 f"{inside.ids[0]} is inside this area, but doesn't close anything off. "
                 "Close it, delete it, or make it a construction line."
             )
-        size = sum(half.swept for loop in (outside, *holes) for half in loop)
+        size = sum(_size_of(loop) for loop in (outside, *holes))
         region = Region(_runs(outside), [_runs(hole) for hole in holes])
         areas.append(SketchArea(around, size, region, problem))
     loops = [[outside, *holes] for _, outside, holes in named]
@@ -378,7 +381,14 @@ class _Builder:
 
     def edges(self) -> list[_Edge]:
         for one, other in self._near():
-            for hit in meet(self._shapes[one], self._shapes[other]):
+            try:
+                hits = meet(self._shapes[one], self._shapes[other])
+            except TooClose:
+                raise SketchError(
+                    f"{one} and {other} are almost on top of each other. Move one of "
+                    "them, or delete it."
+                ) from None
+            for hit in hits:
                 corner = self.corners.at(hit.place)
                 self._cuts[one].append((hit.s, corner))
                 self._cuts[other].append((hit.t, corner))
@@ -397,7 +407,7 @@ class _Builder:
             for edge in self._pieces(id, shape):
                 same = found.setdefault(frozenset((edge.start, edge.end)), [])
                 for known in same:
-                    if _lie_together(known, edge):
+                    if id not in known.ids and _lie_together(known, edge):
                         known.ids.append(id)
                         self._say_they_meet(known.ids[0], id)
                         break
@@ -459,12 +469,10 @@ def _lie_together(a: _Edge, b: _Edge) -> bool:
     for part in (0.5, 0.25, 0.75):
         place = b.shape.at(b.t0 + (b.t1 - b.t0) * part)
         t = a.shape.nearest(place)
-        if abs(a.shape.at(t) - place) > 2 * TOUCH:
-            return False
-        if isinstance(a.shape, Round) and a.shape.is_whole and t < a.t0:
-            t += 1
-        slack = 1e-3 * (a.t1 - a.t0)
-        if not a.t0 - slack <= t <= a.t1 + slack:
+        # On a circle, an edge can go on past 1.
+        turns = (t, t + 1) if isinstance(a.shape, Round) and a.shape.is_whole else (t,)
+        within = (min(max(t, a.t0), a.t1) for t in turns)
+        if all(abs(a.shape.at(t) - place) > 2 * TOUCH for t in within):
             return False
     return True
 
@@ -549,7 +557,7 @@ def _nest(loops: list[_Loop]) -> list[tuple[_Loop, list[_Loop]]]:
     outside: list[tuple[float, _Loop, list[_Loop]]] = []
     holes: list[_Loop] = []
     for loop in loops:
-        size = sum(half.swept for half in loop)
+        size = _size_of(loop)
         if size > 0:
             outside.append((size, loop, []))
         else:
@@ -568,6 +576,13 @@ def _nest(loops: list[_Loop]) -> list[tuple[_Loop, list[_Loop]]]:
                 inside.append(hole)
                 break  # The smallest one that it is in.
     return [(loop, inside) for _, loop, inside in outside]
+
+
+def _size_of(loop: _Loop) -> float:
+    """Below 0 if it goes clockwise. Seen from a place on the loop, as shapes can miss
+    each other a little where they meet, and from far away that counts for a lot."""
+    place = loop[0].at(0)
+    return sum(half.swept_from(place) for half in loop)
 
 
 def _goes_round(loop: _Loop, place: complex) -> bool:

@@ -84,7 +84,9 @@ Tested for [issue 24](https://github.com/kdaquila/everydaycad/issues/24).
 - **Open CASCADE measures curved solids badly by default.** Asked for 0.0000001, volumes were up to 4 millionths off, and 20 millionths for a part in several pieces, though the solids were right. It is now asked for much more, one piece at a time.
 - **An edge between two sides that cross without a point** is named by those two. If the same two cross again, their edges are only counted, and a later step can't use them. A point where they cross fixes that.
 
-Checked on about 1,300 random sketches against [Shapely](https://shapely.readthedocs.io), and about 8,700 random solids of lines, arcs, circles and curves: volume, names, and where each side is. The few differences with Shapely were places where shapes exactly touch, which it draws as short straight lines.
+- **Open CASCADE can lose a loop.** When one curve crosses itself, the loop was made as a part of that longer curve. The solid was right, but cutting or adding with it did nothing in some cases, without an error. Now a loop gets a curve of its own, and that works.
+
+Checked on about 1,300 random sketches against [Shapely](https://shapely.readthedocs.io), and about 8,700 random solids of lines, arcs, circles and curves: volume, names, and where each side is. About 950 more were cut from a plate or added to it, with loops and with circles that almost touch. The few differences with Shapely were places where shapes exactly touch, which it draws as short straight lines.
 
 ## Dragging a constrained sketch
 

@@ -19,7 +19,7 @@ from nanocct.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Lin, gp_Pln, gp_Pnt
 from nanocct.NCollection import NCollection_Array1
 from nanocct.TopAbs import TopAbs_Orientation
 
-from everydaycad.areas import Outline, Region, Run, SketchAreas
+from everydaycad.areas import AreaLost, Outline, Region, Run, SketchAreas
 from everydaycad.flat import Bent, Round, Straight
 
 EXACT = 1e-7  # mm, what Open CASCADE takes to be the same place
@@ -56,7 +56,10 @@ class _Maker:
             made.Add(self._wire(hole))
         face = Face(made.Face())
         if not made.IsDone() or not face.is_valid:
-            raise RuntimeError("the outline makes no flat face")
+            raise AreaLost(
+                "Open CASCADE can't make a flat face of this outline. Shapes in it may "
+                "almost touch. Move or resize something a little."
+            )
         return FlatFace(face, self._edges, self._points)
 
     def _wire(self, outline: Outline) -> TopoDS.TopoDS_Wire:
@@ -107,11 +110,16 @@ class _Maker:
                     shape.angle + shape.turn * run.t1,
                 )
             case Bent():
-                poles = NCollection_Array1[gp_Pnt](1, 4)
-                for number, pole in enumerate(shape.poles, 1):
-                    poles.SetValue(number, _point(self._place(pole)))
+                poles, t0, t1 = shape.poles, run.t0, run.t1
+                if first == last:
+                    # As a part of a longer curve, Open CASCADE can lose a loop when it
+                    # cuts with it, and says nothing. So it gets a curve of its own.
+                    poles, t0, t1 = shape.hull(t0, t1), 0.0, 1.0
+                placed = NCollection_Array1[gp_Pnt](1, 4)
+                for number, pole in enumerate(poles, 1):
+                    placed.SetValue(number, _point(self._place(pole)))
                 made = BRepBuilderAPI_MakeEdge(
-                    Geom_BezierCurve(poles), start, end, run.t0, run.t1
+                    Geom_BezierCurve(placed), start, end, t0, t1
                 )
         if not made.IsDone():
             raise RuntimeError(f"{run.ids[0]} makes no edge")

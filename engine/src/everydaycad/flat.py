@@ -21,6 +21,9 @@ from everydaycad.relations import Place, SketchError
 
 TOUCH = 5e-6  # mm
 SHORT = 0.1  # mm, the longest stretch along which two shapes can just touch
+MOST_CLOSE = (
+    200  # short pieces of two shapes that may touch. Curves cross 9 times at most
+)
 REACH = 1 / 3  # how far an automatic handle goes, of the way to the other end
 
 type Box = tuple[float, float, float, float]
@@ -177,6 +180,10 @@ class Bent:
 
 
 type Flat = Straight | Round | Bent
+
+
+class TooClose(Exception):
+    """Two shapes run beside each other, too close to say where they meet."""
 
 
 def _within(t: float) -> float:
@@ -428,15 +435,18 @@ def _crossings(a: Flat, b: Flat) -> Iterator[tuple[float, float]]:
                 return
             out = (abs(gap) + (a.radius**2 - b.radius**2) / abs(gap)) / 2
             # Touching, the circles are this far apart where they are nearest.
-            near = min(
-                abs(a.radius + b.radius - abs(gap)),
-                abs(abs(a.radius - b.radius) - abs(gap)),
-            )
-            if near < TOUCH:
+            most, least = a.radius + b.radius, abs(a.radius - b.radius)
+            # In this form it is exact for circles that only just overlap, too.
+            square = (most - abs(gap)) * (most + abs(gap))
+            square *= (abs(gap) - least) * (abs(gap) + least)
+            if min(abs(most - abs(gap)), abs(least - abs(gap))) < TOUCH:
                 halves = [0.0]
                 out = math.copysign(a.radius, out)
+            elif square < 0:
+                return
             else:
-                halves = _half_chord(a.radius, abs(out))
+                half = math.sqrt(square) / (2 * abs(gap))
+                halves = [-half, half]
             way = gap / abs(gap)
             for along in halves:
                 place = a.center + way * complex(out, along)
@@ -458,6 +468,7 @@ def _search(a: Flat, b: Flat) -> Iterator[tuple[float, float]]:
     """Halves both until they are as good as straight, where they come close."""
     straight = TOUCH / 4
     waiting = [(0.0, 1.0, 0.0, 1.0)]
+    found = 0
     while waiting:
         s0, s1, t0, t1 = waiting.pop()
         one, other = a.hull(s0, s1), b.hull(t0, t1)
@@ -489,6 +500,9 @@ def _search(a: Flat, b: Flat) -> Iterator[tuple[float, float]]:
                 tries.append((s0 + (s1 - s0) * u, t0 + (t1 - t0) * v))
         if not tries:
             tries.append(((s0 + s1) / 2, (t0 + t1) / 2))
+        found += 1
+        if found > MOST_CLOSE:
+            raise TooClose
         for s, t in tries:
             yield _settle(a, b, s, t)
 
