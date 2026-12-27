@@ -244,8 +244,9 @@ def _mesh(
     """The corners of every triangle, which way the surface faces at each, and whether
     the triangle is on a face that a cut made. `trim` says how much of a face to do."""
     faces = [(piece, face in made) for face in part.faces() for piece in trim(face)]
+    nothing = np.zeros((0, 3)), np.zeros((0, 3)), np.zeros(0, bool)
     if not faces:
-        return np.zeros((0, 3)), np.zeros((0, 3)), np.zeros(0, bool)
+        return nothing
     corners: list[Array] = []
     normals: list[Array] = []
     striped: list[NDArray[np.bool_]] = []
@@ -254,6 +255,8 @@ def _mesh(
     BRepMesh_IncrementalMesh(every, detail, False, SMOOTH, True)
     for face, is_made in faces:
         points, triangles = face.tessellate(math.inf, SMOOTH)  # reads what is there
+        if not triangles:  # too thin a sliver, or Open CASCADE couldn't
+            continue
         places = np.array([tuple(point) for point in points])
         order = np.array(triangles)
         a, b, c = (places[order[:, i]] for i in range(3))
@@ -266,6 +269,8 @@ def _mesh(
         corners.append(places[order].reshape(-1, 3))
         normals.append((smooth / np.maximum(lengths, 1e-30))[order].reshape(-1, 3))
         striped.append(np.full(len(order), is_made))
+    if not corners:
+        return nothing
     return np.concatenate(corners), np.concatenate(normals), np.concatenate(striped)
 
 

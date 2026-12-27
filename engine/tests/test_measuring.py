@@ -187,3 +187,37 @@ def test_parts_in_other_documents_are_not_compared():
     assert model.problems == []
     assert list(model.parts) == ["plate", "twin"]
     assert model.overlaps() == []
+
+
+def test_split_and_renamed_faces(tmp_path: Path):
+    """A 60 x 40 x 10 plate, cut in two halves on top by a groove from x = 20 to 30."""
+    model = ecad.new("Test")
+    part = model.add_part("Plate")
+    outline = part.add_sketch("Outline")
+    shape = outline.rectangle(60, 40)
+    outline.name_shape(shape.right_line, "felt seat")
+    plate = part.extrude(outline, 10)
+    groove = part.add_sketch("Groove outline", on=plate.top)
+    groove.rectangle(10, 40, at=(20, 0))
+    part.cut(groove, 4, name="Groove")
+
+    for length in (60, 80):
+        outline.set_dimension(shape.width_id, length)
+        left = part.face("plate/top[near plate/l4]")
+        right = part.face("plate/top[near plate/felt seat]")
+        seat = part.face("plate/felt seat")
+        assert (left.area, right.area) == (20 * 40, (length - 30) * 40)
+        assert ecad.distance(left, right) == 10
+        assert ecad.distance(left, seat) == length - 20
+        assert ecad.distance(right, part.face("groove/bottom")) == 4
+        assert seat.name == part.face(plate.side("felt seat")).name
+
+        # From above, 80 mm across 800 pixels, with this piece's middle in the middle.
+        path = tmp_path / "piece.png"
+        model.picture(path, "top", (800, 600), close_up=right, across=80)
+        assert right.center == ((30 + length) / 2, 20, 10)
+        by_point = tmp_path / "point.png"
+        model.picture(by_point, "top", (800, 600), close_up=right.center, across=80)
+        assert path.read_bytes() == by_point.read_bytes()
+    with pytest.raises(ValueError, match='"plate/top" is now 2 faces'):
+        part.face("plate/top")

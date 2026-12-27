@@ -422,6 +422,26 @@ def test_a_cut_that_touches_a_round_side_adds_no_line():
     assert len(darkness(image[60, 85:115])) == 0
 
 
+def test_a_cut_that_touches_the_side_of_a_hole_adds_no_line():
+    hole = Solid.make_cylinder(8, 20, Plane((20, 20, 0)))
+    block = Solid.make_box(40, 40, 20).cut(hole)
+    assert isinstance(block, Solid)
+    for y in (12, 28):
+        image = pixels(draw([block], "front", SIZE, across=60, cut={"y": y}))
+        clean = pixels(draw([block], "front", SIZE, across=60, cut={"y": 35}))
+        assert (image == clean).all()
+
+
+def test_a_sliver_at_the_border_is_left_out():
+    # The picture's corner cuts off a piece of the side that is too thin to draw.
+    view = (2.1299745658699907, 0.11788122092305925, 0.48324365538900677)
+    place = (0.611925939471803, 0.820696533101498, 0.12170206632168376)
+    disc = Solid.make_cylinder(1, 0.1)
+    across = 0.07165577021770526
+    image = pixels(draw([disc], view, (80, 300), close_up=place, across=across))
+    assert is_shown(image).any()
+
+
 def test_the_line_round_a_big_curve_is_on_its_edge():
     slant = 2 * math.pi * 200.5 / 2000
     rim = (2500 * math.cos(slant), 2500 * math.sin(slant), 50)

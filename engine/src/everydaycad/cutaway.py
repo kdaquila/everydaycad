@@ -85,10 +85,15 @@ def _cut(
     # Where the cut runs along a face that was there already, it made nothing.
     made = frozenset(face for face in faces if face not in came_from)
     level = {face for face in faces if _is_level(face, cut, toward)}
+    # The cut can also touch the side of a hole, which splits what it made along a line.
+    sides: dict[int, Face] = {}
+    for face in made:
+        out = [abs(each) for each in face.normal_at()]
+        came_from[face] = sides.setdefault(out.index(max(out)), face)
     beside: dict[Edge, list[Face]] = {}
     for face in faces:
         for edge in set(face.edges()):
-            beside.setdefault(edge, []).append(came_from.get(face, face))
+            beside.setdefault(edge, []).append(came_from[face])
     split = (e for e, around in beside.items() if len(around) > len(set(around)))
     return Opened(left, made, made | level, frozenset(split))
 
