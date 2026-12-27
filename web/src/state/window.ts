@@ -40,6 +40,8 @@ export interface Arrangement {
 interface WindowState extends Arrangement {
   /** The panel that was opened last. If there isn't room for all of them, others fold first. */
   opened: PanelName | undefined;
+  /** The ones that are folded for lack of room, though someone wants them open. */
+  squeezed: Partial<Record<PanelName, boolean>>;
   searching: boolean;
   choosingDocument: boolean;
   /** Which of the windows about files is showing. */
@@ -67,6 +69,7 @@ const start: WindowState = {
   },
   sizes: {},
   opened: undefined,
+  squeezed: {},
   searching: false,
   choosingDocument: false,
   fileDialog: undefined,
@@ -110,8 +113,16 @@ export const showHistory = () =>
 export const showNotes = () =>
   set({ open: { ...get().open, model: true, notes: true }, opened: "notes" });
 
-export const isMaterialShown = () => get().open.model && get().open.material;
-export const isHistoryShown = () => get().open.model && get().open.history;
+const isShown = (name: PanelName) => get().open[name] && !get().squeezed[name];
+export const isMaterialShown = () => isShown("model") && isShown("material");
+export const isHistoryShown = () => isShown("model") && isShown("history");
+
+/** Keeps whether there was room for a panel. */
+export function noteSqueezed(name: PanelName, isSqueezed: boolean) {
+  const { squeezed } = get();
+  if (Boolean(squeezed[name]) !== isSqueezed)
+    set({ squeezed: { ...squeezed, [name]: isSqueezed } });
+}
 
 /** Opens the list of documents, with the name of this one ready to change. */
 export function startRename(id: string) {

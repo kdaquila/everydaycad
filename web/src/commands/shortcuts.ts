@@ -105,12 +105,19 @@ export function onKeyDown(event: KeyboardEvent) {
       escape();
     }
   }
+  const isBesideTool =
+    isDeleting() ||
+    isExtruding() ||
+    isPlacing() ||
+    isNoting() ||
+    isSectioning() ||
+    isPickingAgain();
   // Inside a tool panel, Enter reaches its OK button by itself.
   if (key === "Enter" && !isBusy && !isOnButton) {
-    if (isDeleting()) {
-      event.preventDefault(); // Or the row that has the focus would be clicked too.
-      finishDeleting();
-    } else if (isPickingAgain()) finishPickAgain();
+    // Or the row that has the focus would be clicked too.
+    if (isBesideTool || isExporting() || useWindow.getState().draft) event.preventDefault();
+    if (isDeleting()) finishDeleting();
+    else if (isPickingAgain()) finishPickAgain();
     else if (isExporting()) void finishExport();
     else if (useWindow.getState().draft) finishTool();
     else if (isExtruding()) finishExtrude();
@@ -120,13 +127,6 @@ export function onKeyDown(event: KeyboardEvent) {
     else if (!onEnter() && editSelected()) event.preventDefault();
   }
   const isInView = !target || target === document.body;
-  const isBesideTool =
-    isDeleting() ||
-    isExtruding() ||
-    isPlacing() ||
-    isNoting() ||
-    isSectioning() ||
-    isPickingAgain();
   const canMoveInList = isOnRow ? !isDeleting() : isInView && !isBesideTool;
   if (canMoveInList && !isBusy && !useSketch.getState().open && onListKey(key, isOnRow)) {
     event.preventDefault();

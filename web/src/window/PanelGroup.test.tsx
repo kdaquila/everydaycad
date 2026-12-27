@@ -187,3 +187,13 @@ test("panels get their sizes back after the column that they are in was folded a
   resizeTo(1200);
   expect(widths()).toEqual([300, 400]);
 });
+
+test("a panel that folds for lack of room is known to be out of sight", () => {
+  render(<Page />);
+  resizeTo(400);
+  const { open, squeezed } = useWindow.getState();
+  expect(open).toMatchObject({ tools: true, model: true });
+  expect([squeezed.tools, squeezed.model]).toContain(true);
+  resizeTo(1200);
+  expect(Object.values(useWindow.getState().squeezed)).not.toContain(true);
+});

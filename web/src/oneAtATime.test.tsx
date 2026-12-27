@@ -10,7 +10,7 @@ import { useExport } from "@/export/state";
 import { editExtrude } from "@/extrude/mode";
 import { useExtrude } from "@/extrude/state";
 import type { EcadFile, Note, Sketch } from "@/format";
-import { startPickAgain } from "@/model/pickAgain";
+import { startPickAgain, usePickAgain } from "@/model/pickAgain";
 import { solidForTest } from "@/model/solidForTest";
 import { editNote, type } from "@/notes/mode";
 import { useNotes } from "@/notes/state";
@@ -194,4 +194,13 @@ test("a step can be deleted and parts exported while the view is cut open", () =
 test("every key does one thing", () => {
   const keys = commands.flatMap((command) => command.keys ?? []);
   expect(keys.filter((key, index) => keys.indexOf(key) !== index)).toEqual([]);
+});
+
+test("deleting doesn't throw away a face that was picked again", () => {
+  act(starts["picking a lost face again"]);
+  const chosen = { kind: "face", part: "plate", name: "plate/top" } as const;
+  act(() => usePickAgain.setState({ chosen }));
+  act(starts["deleting a step"]);
+  expect(isOpen()).toBe(0);
+  expect(usePickAgain.getState().chosen).toEqual(chosen);
 });

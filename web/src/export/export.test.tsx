@@ -163,6 +163,9 @@ test("nothing is saved once the panel is closed, and it can't be asked for twice
   expect(button("OK").ariaDisabled).toBe("true");
   await ok();
   expect(exportParts).toHaveBeenCalledTimes(1);
+  press("Selected");
+  expect(said()).toBe("It is being made. This can take a moment.");
+  expect(button("Selected").ariaPressed).not.toBe("true");
   press("Cancel");
   expect(stopExport).toHaveBeenCalledTimes(1);
   await act(async () => resolve?.({ data: new Uint8Array(1) }));
@@ -196,4 +199,15 @@ test("a file name fits every computer", () => {
   expect(fileNameFor('  ..a<b>:"c"/d\\e|f?g*\n', "stl")).toBe("a b c d e f g.stl");
   expect(fileNameFor("???", "glb")).toBe("Parts.glb");
   expect(fileNameFor("Säge 😀", "step")).toBe("Säge 😀.step");
+});
+
+test("clicking the other choice while it is being made doesn't lose the file", async () => {
+  let resolve: ((made: ExportedFile) => void) | undefined;
+  exportParts.mockReturnValue(new Promise((done) => (resolve = done)));
+  start();
+  await ok();
+  press("Selected");
+  await act(async () => resolve?.({ data: new Uint8Array(1) }));
+  expect(saved).toHaveLength(1);
+  expect(isExporting()).toBe(false);
 });

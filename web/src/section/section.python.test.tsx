@@ -16,7 +16,7 @@ import { editSketch, finishSketch } from "@/sketch/mode";
 import { ORIGIN_PLANES } from "@/sketch/plane";
 import { useSketch } from "@/sketch/state";
 import { pickUnder } from "@/sketch/tools/constraints/picking";
-import { addVariable, changeVariable, openFile, newDocument } from "@/state/file";
+import { addVariable, changeVariable, newDocument, openDocument, openFile } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
 import { lensOf } from "@/view/lens";
@@ -125,6 +125,7 @@ const view = () => screen.getByRole("region", { name: "3D view" });
 const run = (id: Parameters<typeof commandOf>[0]) => act(() => runCommand(commandOf(id)));
 const press = (key: string) => act(() => void fireEvent.keyDown(document.body, { key }));
 const section = () => useSection.getState().section;
+const row = (name: string) => screen.getByRole("button", { name });
 const said = () => useWindow.getState().notice;
 const lookFromAbove = () =>
   act(() => useView.setState({ pose: lookFrom(useView.getState().pose, 0, 0, 1) }));
@@ -173,7 +174,7 @@ test("a flat face or a plane can be clicked, and a distance typed", async () => 
   await user.clear(distance());
   await user.type(distance(), "5");
   expect(reach(2)).toEqual([0, 7]);
-  act(() => select({ kind: "step", part: "", name: "far" }));
+  act(() => row("Far").click());
   expect(section()).toMatchObject({ on: "far/plane", length: 0 });
   expect(reach(2)).toEqual([0, 15]);
 });
@@ -303,8 +304,7 @@ test("a rebuild keeps what was set, also with the plane selected in the list", (
   fireEvent.change(distance(), { target: { value: "-3" } });
   act(() => useServer.setState({ solids: solidsWith() }));
   expect(section()).toMatchObject({ on: "XZ", length: -3 });
-  // It can still be picked there again.
-  act(() => select(far));
+  act(() => row("Far").click());
   expect(section()?.on).toBe("far/plane");
 });
 
@@ -436,4 +436,31 @@ test("a face that is half picked again isn't lost to a section", () => {
   expect(section()).toBeUndefined();
   expect(said()).toBe("Finish picking the face first.");
   act(() => usePickAgain.setState(usePickAgain.getInitialState(), true));
+});
+
+test("the arrow keys and the menu of the list leave the cut where it is", () => {
+  run("section");
+  const { on } = section()!;
+  act(() => select({ kind: "step", part: "", name: "far" }));
+  fireEvent.contextMenu(row("Far"));
+  expect(section()?.on).toBe(on);
+  expect(useSelection.getState().selected).toMatchObject([{ name: "far" }]);
+});
+
+test("Enter on a row of the list only closes the panel", () => {
+  run("section");
+  act(() => row("Far").focus());
+  // The browser clicks the button that has the focus, unless this was prevented.
+  expect(fireEvent.keyDown(row("Far"), { key: "Enter" })).toBe(false);
+  expect(useSection.getState().isOpen).toBe(false);
+});
+
+test("nothing stays cut when someone else deletes the document", () => {
+  act(newDocument);
+  const [first, second] = openFile()!.documents;
+  act(() => openDocument(first!.id));
+  run("section");
+  press("Enter");
+  act(() => useServer.setState({ file: { ...openFile()!, documents: [second!] } }));
+  expect(useSection.getState()).toMatchObject({ isOn: false, section: undefined });
 });

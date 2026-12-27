@@ -29,7 +29,7 @@ export function SidePanel({
   children: ReactNode;
 }) {
   const wanted = useWindow((state) => state.open[name]);
-  // It can also fold because there is no room, or halfway a drag. Nothing else has to know.
+  // It can also fold because there is no room, or halfway a drag. `PanelGroup` tells the rest of the page.
   const [seen, setSeen] = useState({ wanted, isOpen: wanted });
   const isOpen = seen.wanted === wanted ? seen.isOpen : wanted;
   const panel = usePanelRef();

@@ -7,7 +7,6 @@ import {
   Color,
   DoubleSide,
   MeshLambertMaterial,
-  type MeshLambertMaterialParameters,
 } from "three";
 
 import { useDeleting } from "@/deleting/state";
@@ -96,18 +95,15 @@ function makeMaterials(look: Look, isXray: boolean, shading: View["shading"]) {
   if (shading === "materials") {
     // Something clear stays clear. X-ray makes everything else so.
     const seen = look.opacity < 1 ? { ...options, ...clear(look.opacity) } : options;
-    const orange = new Color(themeColor("selected-face"));
     return [
       realMaterial(look, seen),
       realMaterial(look, seen),
-      // Mostly its own glow, so that it is as orange in every light.
       new MeshLambertMaterial({
         ...options,
         opacity: isXray ? 0.8 : 1,
-        color: orange.clone().multiplyScalar(0.2),
-        emissive: orange.clone().multiplyScalar(0.75),
+        ...glowing("selected-face"),
       }),
-      doomedMaterial(options, isXray),
+      new MeshLambertMaterial({ ...options, opacity: isXray ? 0.8 : 1, ...glowing("doomed-face") }),
     ];
   }
   return [
@@ -123,18 +119,23 @@ function makeMaterials(look: Look, isXray: boolean, shading: View["shading"]) {
       color: themeColor("selected-face"),
       emissive: themeColor("selected-glow"),
     }),
-    doomedMaterial(options, isXray),
+    new MeshLambertMaterial({
+      ...options,
+      opacity: isXray ? 0.8 : 1,
+      color: themeColor("doomed-face"),
+      emissive: themeColor("doomed-glow"),
+    }),
   ];
 }
 
-/** For what is about to be deleted, in every way of shading. */
-const doomedMaterial = (options: MeshLambertMaterialParameters, isXray: boolean) =>
-  new MeshLambertMaterial({
-    ...options,
-    opacity: isXray ? 0.8 : 1,
-    color: themeColor("doomed-face"),
-    emissive: themeColor("doomed-glow"),
-  });
+/** Mostly its own glow, so that it is the same color in every light. */
+function glowing(name: Parameters<typeof themeColor>[0]) {
+  const color = new Color(themeColor(name));
+  return {
+    color: color.clone().multiplyScalar(0.2),
+    emissive: color.multiplyScalar(0.75),
+  };
+}
 
 const clear = (opacity: number) => ({ transparent: true, opacity, depthWrite: false });
 

@@ -6,7 +6,7 @@ import type { EcadFile } from "@/format";
 import { shownParts } from "@/model/open";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { usePreview } from "@/model/preview";
-import { hover, isOnlyCounted, isSame, type Picked, select, useSelection } from "@/model/selection";
+import { hover, isOnlyCounted, type Picked, useSelection } from "@/model/selection";
 import { isNoting, useNotes } from "@/notes/state";
 import { frameOf, madePlanes } from "@/plane/bases";
 import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
@@ -88,8 +88,6 @@ export function openSection() {
   useSketch.setState({ isPicking: false, aimed: undefined });
   set({ isOpen: true, isOn: true, before: { section, isOn } });
   const picked = others.length || !selected ? undefined : nameOfFlat(selected);
-  // Now it can be picked in the list again, for the section.
-  if (selected?.kind === "step") select(null);
   if (section) return;
   if (picked === undefined || !chooseBase(picked)) chooseBase(facingPlane());
 }
@@ -160,6 +158,12 @@ export function chooseThing(thing: Picked | null) {
   if (on !== undefined) chooseBase(on);
   else if (isOnlyCounted(thing.name)) say(TWINS);
   else say(thing.kind === "face" ? "That face is round. Pick a flat one." : PICK);
+}
+
+/** Takes a plane that was clicked in the list. Gives back whether it was for this. */
+export function chooseListed(thing: Picked) {
+  const on = isSectioning() && thing.kind === "step" ? nameOfFlat(thing) : undefined;
+  return on !== undefined && chooseBase(on);
 }
 
 const change = (changed: Partial<Section>) => {
@@ -289,6 +293,11 @@ useServer.subscribe((now, before) => {
     return;
   }
   if (areNew && now.newIds) followIds(before.file, now.newIds);
+  // The document can also be gone, by someone else or by going back to an old version.
+  if (now.file && files.currentDocument()?.id !== get().section?.documentId) {
+    forget();
+    return;
+  }
   if (now.file !== before.file && before.file && now.file) {
     for (const [old, name] of renamedVariables(before.file, now.file, files.isMadeHere())) {
       const { section, before: kept } = get();
@@ -308,18 +317,6 @@ usePreview.subscribe(refresh);
 files.useFile.subscribe((now, before) => {
   // A document that only gets another id is still the same one.
   if (now.currentId !== before.currentId && useServer.getState().newIds === followed) forget();
-});
-
-/** A plane can also be picked in the list. */
-useSelection.subscribe(({ selected }, before) => {
-  const [thing, ...others] = selected;
-  if (!isSectioning() || !thing || others.length) return;
-  // After a rebuild it is a new list of the same things.
-  if (before.selected.length === 1 && isSame(thing, before.selected[0]!)) return;
-  const on = thing.kind === "step" ? nameOfFlat(thing) : undefined;
-  if (on === undefined) return;
-  chooseBase(on);
-  select(null);
 });
 
 // One tool at a time. They ask first, but nothing may be left half open.

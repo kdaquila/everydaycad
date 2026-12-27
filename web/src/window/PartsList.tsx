@@ -40,6 +40,7 @@ import { RenameField } from "@/pieces/RenameField";
 import { iconOf } from "@/pieces/stepIcon";
 import { editPlaced } from "@/plane/mode";
 import type { Problem } from "@/server/messages";
+import { chooseListed } from "@/section/mode";
 import { useBuilt } from "@/sketch/built";
 import { lostIn } from "@/sketch/lost";
 import { editSketch, startTool } from "@/sketch/mode";
@@ -215,7 +216,10 @@ function PlainRow({
       name={step.name}
       problems={problems}
       fix={fix}
-      onClick={(event) => selectRow({ key, things }, event.shiftKey)}
+      onClick={(event) => {
+        if (event.shiftKey || !chooseListed(stepThing(step)))
+          selectRow({ key, things }, event.shiftKey);
+      }}
       onDoubleClick={open}
       onContextMenu={(event) => openMenu(event, key, things)}
       actions={<RowActions name={step.name} things={things} rowKey={key} onEdit={open} />}

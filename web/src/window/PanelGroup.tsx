@@ -3,7 +3,14 @@ import { type GroupProps, useGroupRef } from "react-resizable-panels";
 
 import { ResizablePanelGroup } from "@/components/ui/resizable";
 import { keepDragged, useLayouts } from "@/state/layouts";
-import { type Arrangement, PANEL_SIZES, PANELS, type PanelName, useWindow } from "@/state/window";
+import {
+  type Arrangement,
+  noteSqueezed,
+  PANEL_SIZES,
+  PANELS,
+  type PanelName,
+  useWindow,
+} from "@/state/window";
 
 import { fitPanels, FOLDED } from "./fitPanels";
 
@@ -75,6 +82,7 @@ export function PanelGroup({ orientation = "horizontal", ...props }: GroupProps)
         ? { least: VIEW_WIDTH, comfortable: 360 }
         : { least: LEAST_HEIGHT, comfortable: 180 },
     );
+    mine.forEach((name, index) => noteSqueezed(name, isOpen[name] && fitted[index]! <= FOLDED));
     const layout = Object.fromEntries(
       mine.map((name, index) => [idOf(name), (fitted[index]! / room) * 100]),
     );
@@ -114,6 +122,7 @@ export function PanelGroup({ orientation = "horizontal", ...props }: GroupProps)
           const size = Math.round((share / 100) * room);
           nowOpen[name] = size > FOLDED + 1; // It is rounded, so a folded panel can be one off.
           if (nowOpen[name]) sizes[name] = size;
+          noteSqueezed(name, false);
         }
         shares.current = layout;
         keepDragged({ open: nowOpen, sizes });

@@ -71,6 +71,10 @@ export function choose(chosen: Partial<Omit<ReturnType<typeof get>, "draft">>) {
 
 export function chooseOnlySelected(isOnlySelected: boolean) {
   const { draft } = get();
+  if (draft?.isBusy) {
+    say(BUSY);
+    return;
+  }
   if (draft) set({ draft: { ...draft, isOnlySelected } });
   forgetRefusal();
 }
@@ -87,8 +91,10 @@ export const cancelExport = () => {
   if (draft) set({ draft: undefined });
 };
 
+const BUSY = "It is being made. This can take a moment.";
+
 export function whyNotReady(draft: Draft, parts: Part[]) {
-  if (draft.isBusy) return "It is being made. This can take a moment.";
+  if (draft.isBusy) return BUSY;
   if (parts.length) return undefined;
   return draft.isOnlySelected
     ? "Select a part in the view or in the list. Hold Shift for more than one."

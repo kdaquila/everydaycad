@@ -317,3 +317,41 @@ test("the list stays where it is when a face is picked or nothing is", () => {
   expect(row("Doodle").tabIndex).toBe(0); // Tab still goes back to it.
   scroll.mockRestore();
 });
+
+/** Someone else has used the id of Slab meanwhile, so this one gets another. */
+const takeSlab = () => {
+  const [home] = openFile()!.documents;
+  const steps = home!.steps.flatMap((step) =>
+    step.id === "slab"
+      ? [
+          { ...step, name: "Theirs" },
+          { ...step, id: "slab-2" },
+        ]
+      : [step],
+  );
+  act(() =>
+    useServer.setState({
+      file: { ...openFile()!, documents: [{ ...home!, steps }] },
+      newIds: [{ where: ["documents", "d", "steps", "slab"], id: "slab-2" }],
+    }),
+  );
+};
+
+test("a name that is being typed stays with its step when that gets another id", () => {
+  fireEvent.click(row("Slab"));
+  press("F2");
+  takeSlab();
+  expect(screen.getByRole("textbox", { name: "New name for Slab" })).toBeTruthy();
+  expect(useList.getState()).toMatchObject({ renaming: "step slab-2", cursor: "step slab-2" });
+  expect(row("Theirs")).toBeTruthy();
+});
+
+test("deleting goes on with a step that gets another id", () => {
+  fireEvent.click(row("Slab"));
+  press("Delete");
+  takeSlab();
+  expect(useDeleting.getState().deletion?.asked.steps).toEqual(["slab-2"]);
+  press("Enter");
+  expect(steps()).toContain("slab");
+  expect(steps()).not.toContain("slab-2");
+});

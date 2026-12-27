@@ -1,7 +1,9 @@
 import { useAreas } from "@/area/state";
 import type { Command } from "@/commands/commands";
+import { useDeleting } from "@/deleting/state";
 import { useExport } from "@/export/state";
 import { useExtrude } from "@/extrude/state";
+import { usePickAgain } from "@/model/pickAgain";
 import { useSelection } from "@/model/selection";
 import { useNotes } from "@/notes/state";
 import { usePlane } from "@/plane/state";
@@ -27,6 +29,8 @@ export function useAnswer<Answer>(ask?: () => Answer) {
   usePlane(answer);
   useAreas(answer);
   useExtrude(answer);
+  useDeleting(answer);
+  usePickAgain(answer);
   useExport(answer);
   useNotes(answer);
   useSection(answer);
