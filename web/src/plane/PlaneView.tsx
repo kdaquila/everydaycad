@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { DoubleSide, Quaternion, Vector3 } from "three";
 
 import type { EcadDocument, Position } from "@/format";
+import { usePreview } from "@/model/preview";
 import { useSelection } from "@/model/selection";
 import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
@@ -21,11 +22,11 @@ import {
   itemIn,
   lineAt,
   madeAxes,
+  madePlanes,
   madePoints,
   ORIGIN_AXES,
   outlineOf,
   spotOf,
-  useMadePlanes,
 } from "./bases";
 import { ends } from "./looks";
 import type { Line } from "./maths";
@@ -209,10 +210,11 @@ const isUsed = (id: string, on: string, document: EcadDocument | undefined) =>
 /** Planes, axes, points and coordinate systems that nothing uses yet, and those that are selected. */
 function Made() {
   const document = useCurrentDocument();
-  const solids = useServer((state) => state.solids);
-  const planes = useMadePlanes();
-  const [axes, points] = useMemo(
-    () => [madeAxes(document, solids), madePoints(document, solids)],
+  const saved = useServer((state) => state.solids);
+  // They move along with a part that is previewed.
+  const solids = usePreview((state) => state.preview?.solids) ?? saved;
+  const [planes, axes, points] = useMemo(
+    () => [madePlanes(document, solids), madeAxes(document, solids), madePoints(document, solids)],
     [document, solids],
   );
   const draft = usePlane((state) => state.draft);

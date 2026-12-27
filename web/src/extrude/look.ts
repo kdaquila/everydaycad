@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { useAreas } from "@/area/state";
 import type { EcadDocument, EcadFile } from "@/format";
 import { isSame } from "@/isSame";
+import { isSameShape } from "@/model/isSameShape";
 import { usePreview } from "@/model/preview";
 import type { Problem, Thing } from "@/server/messages";
 import type { Solids } from "@/server/shapes";
@@ -127,19 +128,21 @@ let held: { file: EcadFile | null; solids: Solids | null } | undefined;
 /**
  * Leaves the preview in the view until this is built, as the old version would flash by otherwise.
  * Gives back what to save, which is the very file that the preview was made of if that is the same.
+ * A material or color can have changed since the engine was asked.
  */
 export function holdPreview(file: EcadFile) {
   const { preview } = usePreview.getState();
   const { file: saved, solids } = useServer.getState();
-  if (!preview || !isSame(preview.file, file) || isSame(saved, file)) return file;
-  usePreview.setState({ preview: { ...preview, step: undefined } });
-  held = { file: preview.file, solids };
-  return preview.file;
+  if (!preview || !isSameShape(preview.file, file) || isSame(saved, file)) return file;
+  const kept = isSame(preview.file, file) ? preview.file : file;
+  usePreview.setState({ preview: { ...preview, file: kept, step: undefined } });
+  held = { file: kept, solids };
+  return kept;
 }
 
 function letGo() {
   const { file, solids } = useServer.getState();
-  if (!held || (file === held.file && solids === held.solids)) return;
+  if (!held || (solids === held.solids && isSameShape(file, held.file))) return;
   held = undefined;
   usePreview.setState({ preview: undefined });
 }
@@ -156,7 +159,7 @@ function keepUp() {
     return;
   }
   held = undefined;
-  if (wanted && next.step === wanted.step && isSame(next.file, wanted.file)) {
+  if (wanted && next.step === wanted.step && isSameShape(next.file, wanted.file)) {
     ask();
     return;
   }

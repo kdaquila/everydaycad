@@ -1,7 +1,10 @@
+import { useMemo } from "react";
 import { create } from "zustand";
 
 import type { EcadFile, Position, Sketch } from "@/format";
+import { usePreview } from "@/model/preview";
 import type { OutlineEdge, SketchPlace, SketchShape } from "@/server/messages";
+import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { sketchIn } from "@/state/file";
 
@@ -20,6 +23,8 @@ let answer: ReturnType<typeof useServer.getState>["solids"] = null;
 
 export const useBuilt = create<Built>(() => ({ file: null, sketches: new Map() }));
 
+const sketchesOf = ({ sketches }: Solids) => new Map(sketches.map((each) => [each.id, each]));
+
 function keepUp() {
   const { file, solids, saved, isBuilding } = useServer.getState();
   // Otherwise the solids are of an older version, where the same id can be another sketch.
@@ -30,10 +35,20 @@ function keepUp() {
   if (!solids || !saved || isBuilding) return;
   if (file === useBuilt.getState().file && solids === answer) return;
   answer = solids;
-  useBuilt.setState({ file, sketches: new Map(solids.sketches.map((each) => [each.id, each])) });
+  useBuilt.setState({ file, sketches: sketchesOf(solids) });
 }
 useServer.subscribe(keepUp);
 keepUp();
+
+/** The sketches as the view shows them, which move along with a part that is previewed. */
+export function useShownBuilt(): Built {
+  const built = useBuilt();
+  const preview = usePreview((state) => state.preview);
+  return useMemo(
+    () => (preview ? { file: preview.file, sketches: sketchesOf(preview.solids) } : built),
+    [built, preview],
+  );
+}
 
 /** A sketch as it was built, and as it was in that file. */
 function lastBuilt({ file, sketches }: Built, id: string) {

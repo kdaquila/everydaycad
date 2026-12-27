@@ -8,7 +8,7 @@ import { useCurrentDocument } from "@/state/file";
 import { Dot } from "@/view/Parts";
 import { WideLine } from "@/view/WideLine";
 
-import { type Place, placeOf, solvedIn, useBuilt } from "./built";
+import { type Place, placeOf, solvedIn, useBuilt, useShownBuilt } from "./built";
 import { linesOf } from "./lines";
 import type { Plane } from "./plane";
 import { AXIS_COLORS, flat, OnPlane, Planes } from "./Planes";
@@ -159,7 +159,7 @@ function OpenSketch({ sketch: saved, place }: { sketch: Sketch; place: Place }) 
 /** Sketches that nothing has been made from yet, and those that are selected. */
 function OtherSketches() {
   const document = useCurrentDocument();
-  const built = useBuilt();
+  const built = useShownBuilt();
   const selected = useSelection((state) => state.selected);
   const openId = useSketch((state) => state.open?.id);
   if (!document) return null;
