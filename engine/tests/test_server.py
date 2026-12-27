@@ -818,9 +818,13 @@ def broken() -> None:
 
 def test_says_when_the_engine_does_not_load(tmp_path: Path):
     async def test(browser: Browser) -> None:
-        news = await hear(await browser.connect(), wait=60)
+        ws = await browser.connect()
+        news = await hear(ws, wait=60)
         assert news["status"] == "failed"
         assert "no such library" in news["message"]
+        opened = await ask(ws, kind="open", name=NAME)
+        reply = await ask(ws, kind="preview", name=NAME, file=opened["file"])
+        assert reply["kind"] == "previewed"
 
     run(tmp_path, test, broken)
 
@@ -1226,6 +1230,52 @@ def test_a_preview_never_stops_a_slow_build(
             await asyncio.sleep(0.1)
         head, _ = await shapes(page.ws)
         assert (head["reply_to"], longest(head)) == (302, 76)
+
+    run(tmp_path, test, strange_engine)
+
+
+def test_a_preview_steps_aside_for_the_file_of_another_page(tmp_path: Path):
+    (tmp_path / "other.ecad.json").write_text(BRACKET, encoding="utf-8")
+
+    async def test(browser: Browser) -> None:
+        other = await Showing.open(browser)
+        await other.shapes()
+        page = await Showing.open(browser, "other.ecad.json")
+        await page.shapes()
+        file = with_width(other.file, NEVER_ENDS)
+        message = {"kind": "preview", "id": 400, "name": other.name, "file": file}
+        await other.ws.send_json(message)
+        await asyncio.sleep(0.1)
+        start = time.perf_counter()
+        await page.widen(77)
+        assert longest(await page.shapes()) == 77
+        assert time.perf_counter() - start < PATIENCE - 1
+        # It is still there afterwards, until something newer takes over.
+        file = with_width(other.file, 78)
+        await other.ws.send_json({**message, "id": 401, "file": file})
+        other.last_id = 400
+        assert await other.reply() == {"kind": "previewed", "reply_to": 400}
+        head, _ = await shapes(other.ws)
+        assert (head["reply_to"], longest(head)) == (401, 78)
+
+    run(tmp_path, test, strange_engine)
+
+
+def test_a_preview_right_after_saving_counts(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        page = await Showing.open(browser)
+        await page.shapes()
+        named = {"name": page.name}
+        file = with_width(page.file, 70)
+        save = {"kind": "save", "id": 499, "file": file, "base": page.file}
+        look = {"kind": "preview", "id": 500, "file": with_width(page.file, 75)}
+        await page.ws.send_json({**save, **named})
+        await page.ws.send_json({**look, **named})
+        page.last_id = 499
+        assert (await page.reply())["kind"] == "saved"
+        heads = [(await shapes(page.ws))[0] for _ in range(2)]
+        assert [longest(head) for head in heads] == [70, 75]
+        assert heads[1]["reply_to"] == 500
 
     run(tmp_path, test, strange_engine)
 

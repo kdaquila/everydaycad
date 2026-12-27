@@ -202,13 +202,14 @@ class Worker:
         while not receiving.done():
             self._wake.clear()
             self._forget_unwanted()
-            if not dropped and not self._is_wanted(job):
+            # A preview can wait, so nothing else is stopped for one.
+            others = [it for it in self._waiting if not isinstance(it[1], Preview)]
+            steps_aside = bool(others) and isinstance(job, Preview)
+            if not dropped and (steps_aside or not self._is_wanted(job)):
                 dropped = True
                 with suppress(OSError):
                     await asyncio.to_thread(pipe.send, Drop())
             left = None  # A long job is left alone while nothing else waits.
-            # A preview can wait, so nothing else is stopped for one.
-            others = [it for it in self._waiting if not isinstance(it[1], Preview)]
             if others or (self._waiting and isinstance(job, Preview)):
                 first = min(given for given, _ in others or self._waiting)
                 left = max(first, started) + PATIENCE - time.monotonic()
@@ -226,6 +227,8 @@ class Worker:
             self._hear(reply)
         elif isinstance(job, Preview) and reply is None:
             self._hear(_no_answer(job, "Building this crashes the CAD engine."))
+        elif isinstance(job, Preview) and self._is_wanted(job):
+            self._waiting.append((time.monotonic(), job))  # It stepped aside.
         elif not isinstance(job, Build):
             self._hear(_no_answer(job))
         elif reply is None:

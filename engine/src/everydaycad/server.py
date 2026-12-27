@@ -151,7 +151,6 @@ class Server:
     def _show(self, page: Page, name: str, revision: str, data: bytes) -> None:
         """Send a page the shapes of what it now has open, once they are built."""
         page.showing = Build(name, revision, data)
-        page.preview = None  # It was for what was open before.
         built = self._shapes.get(name)
         page.is_drawn = built is not None and built.revision == revision
         if built and page.is_drawn:
@@ -174,6 +173,7 @@ class Server:
 
     def _show_next(self, page: Page, name: str, revision: str, data: bytes) -> None:
         """The same, but after the reply that is being made."""
+        page.preview = None  # It was for what was open before. A newer one may follow.
         asyncio.get_running_loop().call_soon(self._show, page, name, revision, data)
 
     def _hear(self, news: News) -> None:
@@ -185,6 +185,10 @@ class Server:
                 message = f"The CAD libraries didn't load: {error}"
                 self.engine = Engine(kind="engine", status="failed", message=message)
                 self._tell_all(self.engine)
+                for page in self.pages:
+                    if page.preview:
+                        page.send(Previewed(kind="previewed", reply_to=page.preview.id))
+                        page.preview = None
             case Built():
                 showing = {page.showing.name for page in self.pages if page.showing}
                 self._shapes[news.name] = news
@@ -283,7 +287,7 @@ class Server:
                 self._worker.give(Question(id(page), message, now))
                 return None
             case Preview():
-                if not self._worker:
+                if not self._worker or self.engine.status == "failed":
                     return Previewed(kind="previewed", reply_to=message.id)
                 data = json.dumps(message.file).encode()
                 build = Build(message.name, "", data)
@@ -393,6 +397,7 @@ class Server:
                 can_be_shown = isinstance(news, Changed)
             is_other = is_new or now.name != name
             if is_open and is_other and can_be_shown and now.data is not None:
+                page.preview = None
                 self._show(page, now.name, now.revision or "", now.data)
 
 

@@ -196,7 +196,7 @@ def test_a_wedge_that_starts_with_nothing():
             ((20, -5), (-20, -10), (-20, -30), (20, -30)),
             "never gets to that face",
         ),  # behind
-        (((-20, -5), (20, 5), (20, 60), (-20, 60)), "cuts through the sketch"),
+        (((-20, -5), (20, 5), (20, 60), (-20, 60)), "or cuts through it"),
         (
             ((20, 20), (19.999, 60), (40, 60), (40, 20)),
             "runs along the way",
@@ -375,3 +375,96 @@ def test_the_api_takes_one_of_the_two():
         more.go()
     more.go("2 * 3", back=1)
     assert size(part) == near(24000 + 600)
+
+
+def rods(model: ecad.Model, *places: tuple[float, float]) -> Part:
+    """A part of round rods along y, 100 mm long, each by its height and radius."""
+    part = model.add_part("Rods")
+    front = part.add_sketch("Rods front", on="XZ")
+    for height, radius in places:
+        front.circle(2 * radius, at=(0, height))
+    part.extrude(front, 50, back=50)
+    return part
+
+
+def frame(part: Part, wide: float, thick: float, at: float = 0) -> Sketch:
+    """A square with a square hole in it."""
+    sketch = part.add_sketch("Frame", on="XY")
+    for side in (wide, wide - 2 * thick):
+        sketch.rectangle(side, side, at=(at - side / 2, -side / 2))
+    return sketch
+
+
+@pytest.mark.parametrize("radii", [(10, 5), (5, 10), (5, 5), (10, 10)])
+@pytest.mark.parametrize("half", [7, 12, 30])
+def test_a_cut_through_the_next_of_two_rods(radii: tuple[float, float], half: float):
+    """Also where it is wider than a rod, as the side is then one face all round."""
+    model = ecad.new("Test")
+    low, high = radii
+    part = rods(model, (30, low), (70, high))
+    part.cut(square(part, half), up_to="next")
+    gone = 2 * under_arc(low, min(half, low)) * 10
+    assert size(part) == near(pi * (low**2 + high**2) * 100 - gone)
+
+
+def test_a_cut_through_the_next_curved_thing():
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    front = part.add_sketch("Front", on="XZ")
+    around = [
+        PathPoint(0, 20, ahead=(12, 0)),
+        PathPoint(20, 35, ahead=(0, 8)),
+        PathPoint(0, 40, ahead=(-15, 0)),
+        PathPoint(-15, 28, ahead=(0, -6)),
+    ]
+    front.path(around, closed=True)
+    part.extrude(front, 50, back=50)
+    blob = size(part)
+    front.rectangle(100, 10, at=(-50, 60))
+    part.cut(square(part, 40), up_to="next")
+    assert size(part) == near(blob * 0.9 + 100 * 10 * 100)
+
+
+@pytest.mark.parametrize("thick", [4, 1, 0.5, 0.1])
+def test_a_thin_frame_cuts_only_the_next_wall(thick: float):
+    model = ecad.new("Test")
+    part = model.add_part("Pipe")
+    front = part.add_sketch("Front", on="XZ")
+    front.circle(60, at=(0, 50))
+    front.circle(50, at=(0, 50))
+    part.extrude(front, 50, back=50)
+    part.cut(frame(part, 20, thick), up_to="next")
+
+    def wall(half: float) -> float:
+        return 2 * half * (under_arc(30, half) - under_arc(25, half))
+
+    gone = wall(10) - wall(10 - thick)
+    assert size(part) == near(pi * (30**2 - 25**2) * 100 - gone)
+
+
+@pytest.mark.parametrize("thick", [2, 1, 0.5, 0.1])
+def test_a_thin_frame_does_not_fill_what_is_behind_something(thick: float):
+    model = ecad.new("Test")
+    rods(model, (30, 10))
+    bar(model, "Ceiling", (-50, 60), (50, 60), (50, 70), (-50, 70))
+    post = model.add_part("Post")
+    post.extrude(frame(post, 20, thick, at=5), up_to="next")
+    assert "in the way of only some" in problem(model)
+
+
+@pytest.mark.parametrize("height", [10, 9.99, 9, 0])
+def test_a_cylinder_that_the_sketch_touches_is_refused(height: float):
+    """It would otherwise go on to the far side."""
+    model = ecad.new("Test")
+    rods(model, (height, 10))
+    post = model.add_part("Post")
+    post.extrude(square(post, 8 if height else 12), up_to="rods/o1")
+    assert "touches the sketch or cuts through it" in problem(model)
+
+
+def test_a_face_in_the_plane_of_the_sketch_is_refused():
+    model = ecad.new("Test")
+    _, step, _ = bar(model, "Block", (0, -10), (50, -10), (50, 0), (0, 0))
+    post = model.add_part("Post")
+    post.extrude(square(post, 5, at=20), up_to=step.side("l3"))
+    assert "touches the sketch or cuts through it" in problem(model)

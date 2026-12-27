@@ -38,11 +38,11 @@ from everydaycad.naming import (
 )
 
 FARTHEST = 100_000
+"""In mm. A face that is only met farther away than this counts as never met."""
 MISSES = (
     "This cut misses the part. Check where the sketch is, "
     'or make the cut go the opposite way ("reverse").'
 )
-"""In mm. A face that is only met farther away than this counts as never met."""
 LEVEL = (
     1e-6  # how much a way may rise from a face, for its length, and still lie along it
 )
@@ -112,17 +112,25 @@ def push_to_face(push: Push, target: Face) -> NamedSolid:
     else:
         length, ends = _length_past(start, way, [target]), [target]
     long = push.by(length)
+    cuts = False
     for end in ends:
-        found = _up_to(push, long, end)
-        if found:
-            return found
+        started = _started(push, long, end)
+        if len(started) == 1 and started[0].is_stopped(push.way):
+            return started[0].solid
+        cuts = cuts or len(started) > 1
+        # Past the near side of a cylinder there is no going on to the far one.
+        if kind == GeomType.CYLINDER and end is not target and _touches(long, end):
+            break
     # Which of the two it is only matters for what to say.
     if not any(_touches(long, end) for end in ends):
         raise WrongFace(
             "This never gets to that face. Turn it round, or pick another face."
         )
-    if kind == GeomType.PLANE:
-        message = "That face cuts through the sketch itself, so part of it is behind. "
+    if kind == GeomType.PLANE or cuts:
+        message = (
+            "That face touches the sketch or cuts through it, so there is nowhere "
+        )
+        message += "to go for some of it. "
         raise WrongFace(message + "Pick another face, or move the sketch.")
     message = "That face doesn't reach across all of this. Make the sketch smaller, "
     raise WrongFace(message + "or pick another face.")
@@ -163,8 +171,8 @@ def push_through_next(push: Push, part: NamedSolid) -> list[NamedSolid]:
         """Whether some of this comes after the other one."""
         shadows = [
             Solid(TopoDS.Solid(shadow.Shape()))
-            for face in other.caps
-            if other.faces_way(face, way)
+            for cap in other.caps
+            for face in _facing(cap, way)
             for shadow in [BRepPrimAPI_MakePrism(face.wrapped, _vec(way * length))]
         ]
         if not shadows:
@@ -196,24 +204,19 @@ class _Piece:
         self.is_open = is_open
         """Whether it goes on to the far end, so that nothing stopped it."""
 
-    def faces_way(self, cap: Face, way: Vector) -> bool:
-        return any(rise > LEVEL for rise in _rises(cap, way))
-
     def goes_back(self, way: Vector) -> bool:
         """Whether some of it lies behind what stopped it, reached from the side."""
-        return any(rise < -LEVEL for cap in self.caps for rise in _rises(cap, way))
+        return any(min(_rises(cap, way)) < -_slack(cap) for cap in self.caps)
+
+    def is_stopped(self, way: Vector) -> bool:
+        return bool(self.caps) and not self.is_open and not self.goes_back(way)
 
 
-def _up_to(push: Push, long: NamedSolid, end: Face) -> NamedSolid | None:
+def _started(push: Push, long: NamedSolid, end: Face) -> list[_Piece]:
+    """What touches the sketch, once a face has split a long push."""
     work = BRepAlgoAPI_Splitter()
     _do(work, [long.raw], [end])
-    started = [it for it in _pieces(work, push, long, [end]) if it.starts]
-    if len(started) != 1:
-        return None
-    [piece] = started
-    if piece.is_open or not piece.caps or piece.goes_back(push.way):
-        return None
-    return piece.solid
+    return [it for it in _pieces(work, push, long, [end]) if it.starts]
 
 
 def _touches(long: NamedSolid, end: Face) -> bool:
@@ -366,17 +369,76 @@ def _faces_of(parts: Iterable[NamedSolid]) -> list[Face]:
     return [face for part in parts for face in part.raw_names]
 
 
-def _rises(cap: Face, way: Vector) -> Iterator[float]:
-    """How much a face points along this way, at places all over it."""
+SWEPT = (GeomType.CYLINDER, GeomType.EXTRUSION)
+"""A curve pushed straight on. Which way it faces only changes along the curve."""
+
+
+def _rises(cap: Face, way: Vector) -> list[float]:
+    """How much a face points along this way, all over it."""
     if cap.geom_type == GeomType.PLANE:
-        yield cap.normal_at().dot(way)
-        return
+        return [cap.normal_at().dot(way)]
+    if cap.geom_type in SWEPT:
+        # The face is somewhere on each of these lines, however thin or hollow it is.
+        return [_rise(cap, way, step / TURNS) for step in range(TURNS + 1)]
     count = 7
-    for across in range(count):
-        for up in range(count):
-            u, v = (across + 0.5) / count, (up + 0.5) / count
-            if cap.is_inside(cap.position_at(u, v), 1e-5):
-                yield cap.normal_at(u, v).dot(way)
+    places = [(n + 0.5) / count for n in range(count)]
+    spots = [(u, v) for u in places for v in places]
+    inside = [it for it in spots if cap.is_inside(cap.position_at(*it), 1e-5)]
+    # When it is too thin to find, all of the surface counts, so it is rather refused.
+    return [cap.normal_at(*it).dot(way) for it in inside or spots]
+
+
+TURNS = 48
+
+
+def _rise(cap: Face, way: Vector, along: float) -> float:
+    return cap.normal_at(along, 0.5).dot(way)
+
+
+EDGE = 1e-2
+"""How much a face has to point along a way to be swept that way. With less, Open
+CASCADE can't use the solid. What this leaves out at the edge of a round face is only
+as wide as 1/20000 of its radius."""
+
+
+def _facing(cap: Face, way: Vector) -> list[Face]:
+    """The parts of a face that point along this way."""
+    rises = _rises(cap, way)
+    if cap.geom_type not in SWEPT:
+        return [cap] if max(rises) > _slack(cap) else []
+    if min(rises) > EDGE:
+        return [cap]
+    # Cut straight through where it turns away. What is left has no two places behind
+    # each other, so pushing it on makes a sound solid.
+    size = 2 * _size(_corners(cap)) + 1
+    knives: list[Face] = []
+    for step in range(TURNS):
+        low, high = step / TURNS, (step + 1) / TURNS
+        does_rise = rises[step] > EDGE
+        if does_rise == (rises[step + 1] > EDGE):
+            continue
+        for _ in range(50):
+            middle = (low + high) / 2
+            if (_rise(cap, way, middle) > EDGE) == does_rise:
+                low = middle
+            else:
+                high = middle
+        at, out = cap.position_at(low, 0.5), cap.normal_at(low, 0.5)
+        across = out.cross(cap.position_at(low, 1) - cap.position_at(low, 0))
+        flat = gp_Pln(_pnt(at), gp_Dir(*across))
+        made = BRepBuilderAPI_MakeFace(flat, -size, size, -size, size)
+        knives.append(Face(made.Face()))
+    if not knives:
+        return []
+    work = BRepAlgoAPI_Splitter()
+    _do(work, [cap], knives)
+    return [it for it in _result(work).faces() if _rise(it, way, 0.5) > EDGE]
+
+
+def _slack(cap: Face) -> float:
+    """How much of the other way doesn't count, as it is only from rounding. Where a
+    round face turns away, a tiny step along it already changes this much."""
+    return LEVEL if cap.geom_type == GeomType.PLANE else 1e-3
 
 
 def _has_volume(shape: Solid | Compound) -> bool:

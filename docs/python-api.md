@@ -136,7 +136,8 @@ The same as data: `both.files`, `both.started_from`, `both.ours`, `both.theirs`,
 - `extrude(sketch, up_to=lid.bottom)` goes up to a face, and `up_to="next"` up to whatever comes next. `cut` has `up_to` too.
   - The face can lean or be round, and can be of any part made before. A flat face stops it as if it went on for ever, and a round one as a whole cylinder. Any other face has to be in the way of all of it.
   - For `"next"`, a new part stops at the other parts, and an add at its own part. A cut goes through the first wall it meets, and leaves the rest.
-  - It goes the way the sketch faces, or the opposite way with `reverse=True`. If the face isn't that way, `model.problems` says so.
+  - It goes the way the sketch faces, or the opposite way with `reverse=True`. If the face isn't that way, or the sketch touches it or is cut by it, `model.problems` says so.
+  - `step.go(8)` or `step.go(up_to=lid.bottom)` changes how far an extrude or a cut goes.
 - Shapes never join because they touch or line up, only when you extrude into the same part. Flush faces then become one. `extrude(sketch, 8, keep_lines=True)` keeps the line where the new shape meets the part, and so a face on each side of it. A later add that is flush with both sides, past the end of the line, joins them, unless it has `keep_lines` too.
 - Where lines cross, or for only some of a sketch, say which [areas](#areas-of-a-sketch) to take: `extrude(sketch, 5, areas=[sketch.area_at((5, 5))])`. `cut` has `areas` too.
 - Every distance can be a formula, such as `"thickness + 0.4"`. `extrude` and `cut` take a `name` for the step.
