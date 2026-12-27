@@ -61,7 +61,8 @@ const placed: Sketch = {
   ],
 };
 const label = (text: string) => screen.getByRole("button", { name: `Dimension ${text}` });
-const undo = () => act(() => runCommand(commands.find(({ id }) => id === "undo")!));
+const run = (id: string) => act(() => runCommand(commands.find((command) => command.id === id)!));
+const undo = () => run("undo");
 const ids = (sketch: Sketch) => sketch.dimensions.map(({ id }) => id);
 
 /** Keeps the engine from answering this kind of question until the test says so. */
@@ -126,7 +127,6 @@ test("✓ waits for a piece that is still being deleted", async () => {
 });
 
 test("an extrude can't start while ✓ still waits, and undo right after OK takes only that back", async () => {
-  const run = (id: string) => act(() => runCommand(commands.find((command) => command.id === id)!));
   await openInPage(sized);
   await click([46, 10]);
   const answer = holdBack("trim");
