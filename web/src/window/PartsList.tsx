@@ -49,6 +49,7 @@ import { rulesOf } from "@/sketch/rules";
 import { openSketch } from "@/sketch/state";
 import { isMarker } from "@/state/edits";
 import { renamePart, renameStep, useCurrentDocument } from "@/state/file";
+import { isShown, useWindow } from "@/state/window";
 
 /** Steps that a selected face, edge or corner is named after. */
 const madeBy = (selected: Picked[]) =>
@@ -320,6 +321,8 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
   const selected = useSelection((state) => state.selected);
   const { folded, renaming, cursor } = useList();
   const doomed = useDeleting((state) => state.doomed);
+  // What was selected out of sight is scrolled to once the list shows.
+  const isSeen = useWindow((state) => isShown("outline", state));
   const doomedParts = useDeleting((state) => state.deletion?.removal.parts);
   const { sections, rows, users, parts } = useMemo(
     () => ({
@@ -346,7 +349,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
 
   const stateOf = (key: string) => ({
     isCurrent: key === current,
-    isAt: key === at,
+    isAt: isSeen && key === at,
     isRenaming: key === renaming,
   });
   const flagsIn = (steps: Step[]) => steps.filter(({ id }) => wrong.has(stepKey(id))).length;

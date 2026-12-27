@@ -264,6 +264,8 @@ test("which tab is in front only counts as a change while it can be seen", () =>
   showPanel("notes");
   hidePanel("notes");
   expect(hasChanged()).toBe(false);
+  restoreLayouts();
+  expect(now().front).toBe("notes"); // But it is kept.
 });
 
 const before = { tools: true, model: true, material: true, notes: false, history: false };

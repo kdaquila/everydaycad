@@ -179,7 +179,9 @@ export function isChanged(now: Arrangement, layout: Arrangement) {
 function keepArrangement() {
   const now = arrangement();
   const { name } = pickedLayout();
-  const isUntouched = name === MODEL && !isChanged(now, modelLayout());
+  const model = modelLayout();
+  // Folded tabs can still be read, so the one in front counts here.
+  const isUntouched = name === MODEL && now.front === model.front && !isChanged(now, model);
   write(LAST, isUntouched ? null : { picked: name, ...now });
 }
 

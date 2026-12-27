@@ -15,6 +15,7 @@ import { Icon } from "@/pieces/Icon";
 import { MenuAction } from "@/pieces/MenuAction";
 import { Tip } from "@/pieces/Tip";
 import { changeNote, useCurrentDocument } from "@/state/file";
+import { isShown, useWindow } from "@/state/window";
 
 import { editNote, removeNote, selectNote } from "./mode";
 import { type Numbered, useNumbered } from "./open";
@@ -36,9 +37,10 @@ function Row({ note, number, problem }: Numbered & { problem?: string }) {
   const isSelected = useNotes((state) => state.selected === note.id);
   const { id, text, done, by, spot } = note;
   const row = useRef<HTMLLIElement>(null);
+  const isSeen = useWindow((state) => isShown("notes", state));
   useEffect(() => {
-    if (isSelected) row.current?.scrollIntoView({ block: "nearest" });
-  }, [isSelected]);
+    if (isSelected && isSeen) row.current?.scrollIntoView({ block: "nearest" });
+  }, [isSelected, isSeen]);
   const where = describe({ kind: spot.kind, part: spot.part, name: spot.on }, document);
   return (
     <li

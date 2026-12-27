@@ -126,7 +126,8 @@ export function onKeyDown(event: KeyboardEvent) {
     else if (isSectioning()) finishSection();
     else if (!onEnter() && editSelected()) event.preventDefault();
   }
-  const isInView = !target || target === document.body;
+  // A click on nothing in a tab gives the focus to the whole panel.
+  const isInView = !target || target === document.body || target.matches("[role=tabpanel]");
   const canMoveInList = isOnRow ? !isDeleting() : isInView && !isBesideTool;
   if (canMoveInList && !isBusy && !useSketch.getState().open && onListKey(key, isOnRow)) {
     event.preventDefault();

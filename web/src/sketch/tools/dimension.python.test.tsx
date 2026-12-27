@@ -426,7 +426,7 @@ test("the grid shows what variables come to, and what uses them", async () => {
     ];
     useServer.setState({ file: { ...file!, variables } });
   });
-  fireEvent.click(screen.getByRole("button", { name: /^Variables/ }));
+  fireEvent.click(screen.getByRole("tab", { name: "Variables" }));
   await act(settled);
   expect(cells("width")).toEqual(expect.arrayContaining(["60", "half, Sketch 1"]));
   expect(cells("half")).toEqual(expect.arrayContaining(["30", "Not used"]));

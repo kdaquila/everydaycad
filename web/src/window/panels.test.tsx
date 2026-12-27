@@ -18,6 +18,7 @@ import {
   startRename,
   useWindow,
 } from "@/state/window";
+import { useView } from "@/view/view";
 
 const user = userEvent.setup();
 const now = () => useWindow.getState();
@@ -108,6 +109,11 @@ test("arrow keys go through the tabs, and Enter unfolds them", async () => {
   await user.keyboard("{End}");
   expect(frontTab()).toBe("History");
   await user.keyboard("{ArrowRight}");
+  expect(frontTab()).toBe("Variables");
+  const { pose } = useView.getState();
+  await user.keyboard("{Home}");
+  expect(useView.getState().pose).toBe(pose); // Home isn't for the view here.
+  await user.keyboard("{End}{Home}");
   expect(frontTab()).toBe("Variables");
 });
 

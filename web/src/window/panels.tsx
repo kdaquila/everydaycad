@@ -53,7 +53,10 @@ export function PanelContents() {
 export function PanelBody({ name }: { name: PanelName }) {
   const spot = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    spot.current?.append(boxOf(name));
+    const box = boxOf(name);
+    const { scrollTop } = box;
+    spot.current?.append(box);
+    box.scrollTop = scrollTop; // The browser forgets it when an element moves.
   }, [name]);
   return <div ref={spot} className="h-full" />;
 }
