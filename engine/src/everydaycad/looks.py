@@ -62,34 +62,71 @@ def is_dark(look: Look) -> bool:
     return float(screen_color(look.color) @ (0.2126, 0.7152, 0.0722)) < 0.25
 
 
-def lit(normals: Array, toward: Array, look: Look, light: Light) -> Array:
-    """The colors of a surface that faces these ways, as written for a screen.
+class Lamps:
+    """The light in one picture. `toward` points at the viewer.
 
-    `toward` points at the viewer. This is what the page's Material preview does, apart
-    from shadows: a room of glowing panels that reflect in the surface, and a sun.
+    What the room gives takes long to add up, so it is remembered for each way that a
+    surface can face, to about half a degree. Parts often face the same ways.
     """
-    known, back = np.unique(normals.round(4), axis=0, return_inverse=True)
-    pieces = np.array_split(known, len(known) // 500 + 1)
-    colors = [_lit(piece, toward, look, light) for piece in pieces]
-    return np.concatenate(colors)[back.reshape(-1)]
+
+    def __init__(self, light: Light, toward: Array) -> None:
+        self._light: Light = light
+        self._toward = toward
+        # By how rough the surface is: which ways are known, and what each gets.
+        self._known: dict[float, tuple[NDArray[np.int64], Array]] = {}
+
+    def on(self, normals: Array, look: Look) -> Array:
+        """The colors of a surface that faces these ways, as written for a screen."""
+        return _lit(normals, self._toward, look, self._light, self._room(normals, look))
+
+    def _room(self, normals: Array, look: Look) -> Array:
+        rough = _rough(look)
+        steps = (normals * STEPS).round().astype(np.int64) + STEPS
+        wide = 2 * STEPS + 1
+        ways, back = np.unique(steps @ (wide**2, wide, 1), return_inverse=True)
+        known, given = self._known.get(rough, (ways[:0], np.empty((0, 6))))
+        new = np.setdiff1d(ways, known)
+        if len(new):
+            facing = np.stack(np.unravel_index(new, (wide, wide, wide)), axis=1) - STEPS
+            facing = facing / np.linalg.norm(facing, axis=1, keepdims=True)
+            pieces = np.array_split(facing, len(facing) // 500 + 1)
+            more = [_from_room(p, self._toward, rough, self._light) for p in pieces]
+            known = np.concatenate((known, new))
+            order = np.argsort(known)
+            known, given = known[order], np.concatenate((given, *more))[order]
+            self._known[rough] = known, given
+        return given[np.searchsorted(known, ways)][back.reshape(-1)]
 
 
-def _lit(normals: Array, toward: Array, look: Look, light: Light) -> Array:
+STEPS = 100
+
+
+def _rough(look: Look) -> float:
+    return max(look.roughness, 0.0525)
+
+
+def _from_room(normals: Array, toward: Array, rough: float, light: Light) -> Array:
+    """What the room gives from all around, and what a surface reflects of it."""
+    ways, glow = _room(light)
+    soft = np.maximum(normals @ ways.T, 0) @ glow * (4 / len(ways))
+    reflected = 2 * (normals @ toward)[:, None] * normals - toward
+    sharp = _blurred(reflected, rough**2, _NUMBERS["lights"][light])
+    return np.concatenate((soft, sharp), axis=1)
+
+
+def _lit(normals: Array, toward: Array, look: Look, light: Light, room: Array) -> Array:
+    """What the page's Material preview does, apart from shadows: a room of glowing
+    panels that reflect in the surface, and a sun."""
     preset = _NUMBERS["lights"][light]
     base = linear_color(look.color)
     diffuse = base * (1 - look.metalness)
     mirror = 0.04 * (1 - look.metalness) + base * look.metalness
-    rough = max(look.roughness, 0.0525)
+    rough = _rough(look)
     alpha = rough**2
     seen = np.clip(normals @ toward, 1e-3, 1)
 
-    # The room: what it gives from all around, and what the surface reflects of it.
-    ways, glow = _room(light)
-    soft = np.maximum(normals @ ways.T, 0) @ glow * (4 / len(ways))
-    color = diffuse * soft
-    reflected = 2 * (normals @ toward)[:, None] * normals - toward
     share, extra = _reflecting(seen, rough)
-    color += _blurred(reflected, alpha, preset) * (share * mirror + extra)
+    color = diffuse * room[:, :3] + room[:, 3:] * (share * mirror + extra)
 
     # The sun, with the same formulas that three.js uses.
     sun = _unit(np.array(preset["sun"]["from"], dtype=float))

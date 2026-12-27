@@ -73,17 +73,24 @@ function Swatches({ parts, place }: { parts: Part[]; place: number }) {
   );
 }
 
+/** Saves the color that was being picked, if there is one. */
+function keepTried() {
+  const { parts, color } = useTrying.getState();
+  stopTrying();
+  if (color) setColor(parts, color);
+}
+
 function ColorField({ parts, place }: { parts: Part[]; place: number }) {
   const input = useRef<HTMLInputElement>(null);
   const ids = parts.map(({ id }) => id).join(" ");
   const saved = shared(parts.map(({ color }) => color));
   const tried = useTrying((state) => state.color);
+  const shown = lookOf({ ...parts[0], color: saved ?? parts[0]?.color }, place).color;
   // React calls every move of the mouse in the color window a change. This is when it closes.
   useEffect(() => {
     const field = input.current;
     const keep = () => {
-      if (field) setColor(ids.split(" "), field.value);
-      stopTrying();
+      keepTried();
       field?.blur();
     };
     field?.addEventListener("change", keep);
@@ -91,7 +98,7 @@ function ColorField({ parts, place }: { parts: Part[]; place: number }) {
       field?.removeEventListener("change", keep);
       stopTrying();
     };
-  }, [ids]);
+  }, []);
   const hasOwn = parts.some(({ color }) => color);
   return (
     <>
@@ -100,9 +107,13 @@ function ColorField({ parts, place }: { parts: Part[]; place: number }) {
           ref={input}
           type="color"
           className="h-control w-full cursor-pointer rounded-control border border-border bg-input p-1"
-          value={tried ?? lookOf({ ...parts[0], color: saved ?? parts[0]?.color }, place).color}
-          onChange={(event) => tryColor(ids.split(" "), event.target.value)}
-          onBlur={stopTrying}
+          value={tried ?? shown}
+          onChange={({ target }) => {
+            // Esc in the color window puts back what was there.
+            if (target.value === shown) stopTrying();
+            else tryColor(ids.split(" "), target.value);
+          }}
+          onBlur={keepTried} // A click beside the window comes here first.
         />
       </LabelledRow>
       {hasOwn && (

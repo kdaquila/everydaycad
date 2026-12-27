@@ -90,6 +90,33 @@ test("a color shows while it is picked, and is saved once at the end", () => {
   expect(parts()?.[1]).toEqual(arm);
 });
 
+test.each([arm, base])("a click beside the color window keeps the color of $name", (part) => {
+  renderPanel();
+  pick(part.id);
+  const field = screen.getByLabelText<HTMLInputElement>("Color");
+  fireEvent.input(field, { target: { value: "#aa0000" } });
+  // The order that Chrome has them in.
+  fireEvent.blur(field);
+  act(() => void field.dispatchEvent(new Event("change", { bubbles: true })));
+
+  const saved = () => parts()?.find(({ id }) => id === part.id);
+  expect(saved()).toEqual({ ...part, color: "#aa0000" });
+  act(() => void undo());
+  expect(parts()).toEqual([base, arm]);
+});
+
+test("Esc in the color window changes nothing", () => {
+  renderPanel();
+  pick("arm");
+  const before = openFile();
+  const field = screen.getByLabelText("Color");
+  fireEvent.input(field, { target: { value: "#aa0000" } });
+  fireEvent.input(field, { target: { value: "#112233" } });
+  expect(useTrying.getState().color).toBeUndefined();
+  fireEvent.blur(field);
+  expect(openFile()).toBe(before);
+});
+
 test("with only one part there is nothing to pick first", () => {
   openForTest(withParts(base));
   renderPanel();

@@ -24,10 +24,10 @@ from everydaycad.cutaway import Cut, Opened, cut_away, find_clashes
 from everydaycad.looks import (
     LIGHTS,
     PART_COLORS,
+    Lamps,
     Light,
     Look,
     is_dark,
-    lit,
     screen_color,
 )
 from everydaycad.measure import Exact, Place
@@ -161,10 +161,12 @@ def draw(
     # What you can see through comes last, over what is behind it.
     closeness = [float(np.sum(m[0] @ toward)) / (len(m[0]) or 1) for m in meshes]
     clear = [i for i, look in enumerate(looks) if light and look.opacity < 1]
-    order = [i for i in range(len(meshes)) if i not in clear]
-    order += sorted(clear, key=closeness.__getitem__)
+    clear.sort(key=closeness.__getitem__)
+    lamps = Lamps(light, toward) if light else None
     solid = depth
-    for index in order:
+
+    def paint(index: int) -> None:
+        nonlocal image, depth
         corners, normals, striped = meshes[index]
         look = looks[index]
         opacity = look.opacity if light else 1
@@ -172,24 +174,29 @@ def draw(
         if opacity < 1:
             onto, near = image.copy(), solid.copy()
         triangles = to_pixels(corners).reshape(-1, 3, 3)
-        if light:
-            shades = lit(normals, toward, look, light).reshape(-1, 3, 3)
-        else:
-            shades = _light(normals).reshape(-1, 3, 3) * screen_color(look.color)
         ab, ac = triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0]
         # Below 0 faces the viewer. As y goes down, the usual rule is turned round.
         facing = ab[:, 0] * ac[:, 1] - ab[:, 1] * ac[:, 0] < -1e-9
         facing &= (triangles.max(axis=1)[:, :2] > 0).all(axis=1)
         facing &= (triangles.min(axis=1)[:, :2] < (width, height)).all(axis=1)
+        normals = normals.reshape(-1, 3, 3)[facing].reshape(-1, 3)
+        if lamps:
+            shades = lamps.on(normals, look)
+        else:
+            shades = _light(normals) * screen_color(look.color)
         # So that two parts beside each other can be told apart.
         leaning = 1 if index % 2 else -1
         for triangle, shade, stripes in zip(
-            triangles[facing], shades[facing], striped[facing], strict=True
+            triangles[facing], shades.reshape(-1, 3, 3), striped[facing], strict=True
         ):
             _fill(onto, near, triangle, shade, leaning if stripes else 0)
         if opacity < 1:
             image += (onto - image) * opacity
             depth = np.maximum(depth, near)
+
+    for index in range(len(meshes)):
+        if index not in clear:
+            paint(index)
     if len(shown) > 1:
         # Just in front of both parts, which are equally far away there.
         for clash in find_clashes(shown):
@@ -199,7 +206,9 @@ def draw(
             triangles[:, :, 2] += 0.25
             for triangle in triangles:
                 _fill(image, solid, triangle, red, 0)
-        depth = np.maximum(depth, solid)
+    for index in clear:
+        paint(index)
+    depth = np.maximum(depth, solid)
     if np.isneginf(depth).all():
         message = "There is nothing to see there. Look at another place"
         raise ValueError(f"{message}, or change how many mm go across.")

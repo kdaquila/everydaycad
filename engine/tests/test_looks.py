@@ -15,7 +15,15 @@ import everydaycad as ecad
 from everydaycad import format
 from everydaycad import rebuild as rebuilding
 from everydaycad.format_types import Material, Part
-from everydaycad.looks import LIGHTS, MATERIALS, PART_COLORS, Light, is_dark, look_of
+from everydaycad.looks import (
+    LIGHTS,
+    MATERIALS,
+    PART_COLORS,
+    Lamps,
+    Light,
+    is_dark,
+    look_of,
+)
 from everydaycad.picture import BACKGROUND, EDGE, EDGE_ON_DARK, draw
 from everydaycad.worker import Build, _Desk
 
@@ -145,6 +153,18 @@ def test_materials_can_be_told_apart_in_every_light(light: Light):
     assert sum(seen["plastic"]) < sum(seen["cast iron"]) < sum(seen["aluminum"])
     red, _, blue = seen["brass"]
     assert red > blue + 40
+
+
+def test_what_was_lit_before_does_not_change_a_color():
+    ways = np.random.default_rng(1).normal(size=(60, 3))
+    ways /= np.linalg.norm(ways, axis=1, keepdims=True)
+    toward = np.array((0.0, 0.0, 1.0))
+    lamps, brass = Lamps("studio", toward), look(material="brass")
+    lamps.on(ways[:40], look(material="wood"))
+    lamps.on(ways[:40], brass)
+    seen = lamps.on(ways, brass)
+    alone = [Lamps("studio", toward).on(way[None], brass)[0] for way in ways[::10]]
+    assert np.allclose(seen[::10], alone)
 
 
 def test_what_is_behind_clear_plastic_shows_through():

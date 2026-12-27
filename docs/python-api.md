@@ -414,7 +414,7 @@ An `extrude` that adds nothing or doesn't touch the part, and a `cut` that misse
 | `size=(1200, 900)` | The picture's size in pixels. |
 
 - A part has its own `color`, or else the one of its material. The colors of the others go by the order of the parts: blue, tan, green, purple, olive, and then blue again.
-- Without a `light`, every color is plain and nothing is see-through, which is best for checking shapes. With one, metal reflects and acrylic is clear, as in the app's Material preview, but there are no shadows. It takes a second or two longer.
+- Without a `light`, every color is plain and nothing is see-through, which is best for checking shapes. With one, metal reflects and acrylic is clear, as in the app's Material preview, but there are no shadows. It can take a second or two longer.
 - On dark parts the edges are light instead of dark.
 - Faces that a cut made have stripes, and everything else is plain. `cut={"x": 50, "y": 20}` takes out only the corner between the two.
 - Where two parts overlap, a cut through both is solid red there.

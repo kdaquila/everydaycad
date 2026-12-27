@@ -44,7 +44,16 @@ const PLAIN = 0;
 const HOVERED = 1;
 const SELECTED = 2;
 
-/** How a face is drawn: as it is, under the mouse, and selected. */
+/** Changes only the color, as new materials would have to be compiled for each step of a drag. */
+function paint(materials: { color: Color }[], look: Look, shading: View["shading"]) {
+  const [plain, lighter] = materials;
+  const read = shading === "materials" ? linear : (text: string) => new Color(text);
+  const color = read(look.color);
+  plain?.color.copy(color);
+  lighter?.color.copy(color).lerp(read(themeColor("light")), 0.35);
+}
+
+/** How a face is drawn: as it is, under the mouse, and selected. `paint` colors the first two. */
 function makeMaterials(look: Look, isXray: boolean, shading: View["shading"]) {
   const isWireframe = shading === "wireframe";
   const options = {
@@ -60,12 +69,10 @@ function makeMaterials(look: Look, isXray: boolean, shading: View["shading"]) {
   if (shading === "materials") {
     // Something clear stays clear. X-ray makes everything else so.
     const seen = look.opacity < 1 ? { ...options, ...clear(look.opacity) } : options;
-    const lighter = realMaterial(look, seen);
-    lighter.color.lerp(linear(themeColor("light")), 0.35);
     const orange = new Color(themeColor("selected-face"));
     return [
       realMaterial(look, seen),
-      lighter,
+      realMaterial(look, seen),
       // Mostly its own glow, so that it is as orange in every light.
       new MeshLambertMaterial({
         ...options,
@@ -75,14 +82,11 @@ function makeMaterials(look: Look, isXray: boolean, shading: View["shading"]) {
       }),
     ];
   }
-  const plain = new Color(look.color);
-  const light = plain.clone().lerp(new Color(themeColor("light")), 0.35);
   return [
-    new MeshLambertMaterial({ ...options, color: plain, visible: !isWireframe }),
+    new MeshLambertMaterial({ ...options, visible: !isWireframe }),
     // In a wireframe there is nothing to light up, so the face itself shines through.
     new MeshLambertMaterial({
       ...options,
-      color: light,
       ...(isWireframe && { transparent: true, opacity: 0.3, depthWrite: false }),
     }),
     new MeshLambertMaterial({
@@ -148,7 +152,15 @@ const Part = memo(function Part({ solid, index, material, color: saved }: ShownP
   const tried = useTrying((state) => (state.parts.includes(solid.id) ? state.color : undefined));
   const color = tried ?? saved;
   const look = useMemo(() => lookOf({ material, color }, index), [material, color, index]);
-  const materials = useMemo(() => makeMaterials(look, isXray, shading), [look, isXray, shading]);
+  const surface = useMemo(() => lookOf({ material }, 0), [material]);
+  const materials = useMemo(
+    () => makeMaterials(surface, isXray, shading),
+    [surface, isXray, shading],
+  );
+  useLayoutEffect(() => {
+    paint(materials, look, shading);
+    invalidate();
+  }, [materials, look, shading, invalidate]);
   const edgeColor = isWireframe ? "edge-alone" : isDark(look) ? "edge-on-dark" : "edge";
   useEffect(() => () => faces.dispose(), [faces]);
   useEffect(() => () => edges.dispose(), [edges]);
