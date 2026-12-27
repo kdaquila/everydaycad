@@ -833,3 +833,204 @@ def test_no_history_is_no_error(path: Path):
     assert not (path.parent / kept.FOLDER).exists()
     with pytest.raises(FileNotFoundError, match="no history"):
         ecad.history(path.with_name("other.ecad.json"))
+
+
+# What an independent review found
+
+
+def test_groups_and_areas_stay_apart_after_saving(tmp_path: Path):
+    path = tmp_path / "plate.ecad.json"
+    model = ecad.new("Plate")
+    plate = model.add_part("Plate")
+    outline = plate.add_sketch("Outline")
+    outline.circle(10, at=(0, 0))
+    outline.circle(10, at=(30, 0))
+    plate.extrude(outline, 5, name="Plate")
+    top = ["plate/top & plate/c1"], ["plate/top & plate/c2"]
+    data: list[Json] = [
+        {"edges": edges, "radius": i + 1} for i, edges in enumerate(top)
+    ]
+    raw: Json = json.loads(format.to_text(model.file))
+    fillet = {"id": "round", "name": "Round", "kind": "fillet", "part": "plate"}
+    raw["documents"][0]["steps"].append({**fillet, "groups": data})
+    raw["documents"][0]["steps"][1]["areas"] = [{"around": ["c1"]}, {"around": ["c2"]}]
+    path.write_text(json.dumps(raw))
+    before = format.read(path)[0]
+    model = ecad.open(path)
+    for size in (1, 2, 3):
+        model.set_variable("size", size)
+        model.save()
+        assert model.file.documents == before.documents
+        assert format.read(path)[0].documents == before.documents
+
+
+def test_an_answer_only_settles_what_was_asked(path: Path):
+    for side, length in (("ours", 30), ("theirs", 50)):
+        model = ecad.open(path)
+        model.set_variable("length", 30)
+        app(path, variable("length", 50), variable("pin", 20))
+        with pytest.raises(ecad.ConflictError):
+            model.save(by="Claude")
+        again = ecad.open(path)
+        again.set_variable("length", 30)
+        again.set_variable("extra", length)
+        app(path, variable("pin", 33))
+        with pytest.raises(ecad.ConflictError) as asked:
+            again.save(by="Claude")
+        assert [c.key for c in asked.value.conflicts] == ["variables/length/value"]
+        with pytest.warns(UserWarning, match="pin"):
+            again.save(by="Claude", choose={"variables/length/value": side})  # type: ignore[dict-item]
+        assert values(path) == {"length": length, "pin": 33, "extra": length}
+        app(path, variable("length", 60), variable("pin", 6))
+
+
+def test_a_name_that_was_used_again_is_another_file(path: Path):
+    app(path, variable("length", 90))
+    lid = path.rename(path.with_name("lid.ecad.json"))
+    app(lid, variable("pin", 7))
+    path.write_bytes((EXAMPLES / "bracket.ecad.json").read_bytes())
+    model = ecad.open(path)
+    model.set_variable("length", 11)
+    path.unlink()
+    before = lid.read_bytes()
+    with pytest.raises(FileNotFoundError, match="deleted or moved"):
+        model.save()
+    assert lid.read_bytes() == before
+    model.save(path)
+    assert values(path)["length"] == 11
+
+
+def test_a_half_written_file_is_not_taken_for_saved(
+    path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    app(path, variable("length", 90))
+    base = format.read(path)[0]
+    real = disk.write_through
+
+    def half(target: Path, data: bytes) -> None:
+        if ".swap" in target.name:
+            target.write_bytes(data[: len(data) // 2])
+            raise Crash
+        real(target, data)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(disk, "write_through", half)
+        with pytest.raises(Crash):
+            app(path, variable("pin", 20), save_id="a")
+    saved = app(path, variable("pin", 20), base=base, save_id="a")
+    assert saved.came_in == []
+    assert values(path) == {"length": 90, "pin": 20}
+    assert not any("another program" in who for who, _ in said(path))
+    assert not list(Home(path.parent).path.glob("*.partial"))
+
+
+@pytest.mark.parametrize("stop", ["copying", "replacing"])
+def test_stopping_on_a_disk_that_can_not_swap(path: Path, stop: str):
+    """The states that this can leave, whatever system the test runs on."""
+    app(path, variable("length", 90))
+    before = path.read_bytes()
+    app(path, variable("pin", 20))
+    after, home = path.read_bytes(), Home(path.parent)
+    version = history(path)[-1]
+    home.write(version, kept.UNDER_WAY)
+    home.note(version).unlink()
+    slot = home.slot(version)
+    slot.unlink(missing_ok=True)
+    if stop == "copying":
+        path.write_bytes(before)
+        slot.write_bytes(after)
+        disk.partial(slot).write_bytes(before[:100])
+    else:
+        disk.partial(slot).write_bytes(before)
+    with home.locked():
+        saving.recover(home)
+    assert path.read_bytes() == (before if stop == "copying" else after)
+    assert [v.unused for v in history(path)][-1] == (stop == "copying")
+    assert not disk.partial(slot).exists()
+
+
+def test_a_link_that_was_left_is_not_another_version(path: Path):
+    app(path, variable("pin", 20))
+    home, version = Home(path.parent), history(path)[-1]
+    home.write(version, kept.UNDER_WAY)
+    home.note(version).unlink()
+    home.slot(version).write_bytes(path.read_bytes())
+    app(path, variable("pin", 21))
+    assert [v.unused for v in history(path)] == [False] * 3
+
+
+def test_changes_are_found_after_a_new_name(path: Path):
+    model = ecad.open(path)
+    model.set_variable("length", 70)
+    model.save(by="Claude")
+    app(path, variable("length", 90))
+    app(path, variable("pin", 9))
+    lid = path.rename(path.with_name("lid.ecad.json"))
+    ecad.history(lid)
+    assert len(ecad.changes_in(lid)) == 2
+
+
+def test_cleaning_up_twice_keeps_what_a_script_saved(
+    path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(saving, "ALWAYS_KEEP", 1)
+    app(path, variable("length", 70))
+    model = ecad.open(path)
+    model.set_variable("length", 72)
+    model.save(by="Claude")
+    for length in (80, 90, 100):
+        app(path, variable("length", length))
+        ages(path, 10)
+        app(path, variable("length", length + 1))
+        [change] = ecad.changes_in(path, by="Claude")
+        assert str(change).endswith(f"from 72 to {length + 1} mm.")
+
+
+def test_trouble_with_cleaning_up_does_not_fail_the_save(
+    path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    def refuse(*_: object) -> None:
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(saving, "clean_up", refuse)
+    app(path, variable("length", 90))
+    monkeypatch.setattr(saving, "finish", refuse)
+    app(path, variable("length", 91))
+    monkeypatch.undo()
+    app(path, variable("length", 92))
+    assert values(path)["length"] == 92
+    assert [v.unused for v in history(path)] == [False] * 4
+
+
+def test_a_save_without_effect_has_none_later_either(path: Path):
+    app(path, variable("length", 90))
+    base = format.read(path)[0]
+    app(path, variable("pin", 20))
+    app(path, variable("pin", 20), base=base, save_id="a")
+    app(path, variable("pin", 6))
+    again = app(path, variable("pin", 20), base=base, save_id="a")
+    assert again.came_in
+    assert values(path)["pin"] == 6
+
+
+def test_a_new_name_that_was_cut_off_is_finished(
+    path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    for length in (70, 80, 90):
+        app(path, variable("length", length))
+    count = len(history(path))
+    lid = path.rename(path.with_name("lid.ecad.json"))
+    real, left = Home.write, [2]
+
+    def write(home: Home, version: Version, *more: str) -> Version:
+        left[0] -= 1
+        if left[0] < 0:
+            raise Crash
+        return real(home, version, *more)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Home, "write", write)
+        with pytest.raises(Crash):
+            ecad.history(lid)
+    assert len(ecad.history(lid)) == count
+    assert history(path) == []

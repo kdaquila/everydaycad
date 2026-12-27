@@ -10,7 +10,7 @@ from everydaycad.apart import in_words, set_apart
 from everydaycad.api import Model
 from everydaycad.changes import Change
 from everydaycad.format_types import EcadFile
-from everydaycad.kept import History, Home, Seen, Version, look, sha256
+from everydaycad.kept import History, Home, Seen, Source, Version, look, sha256
 from everydaycad.merge import Conflict, Side, merge, shared_parts
 
 
@@ -42,14 +42,16 @@ def changes_in(path: str | Path, *, by: str = "") -> list[Change]:
     now = _file(path)
     history = History(path.parent)
     versions = history.of(path)
+    own = {version.id for version in versions}
     copied = {
         source.id
         for version in history.all()
         for source in version.made_from or ()
-        if not by and source.file != version.file
+        if not by and version.id not in own
     }
     for version in reversed(versions):
-        saved = any(a.kind == "script" and by in {"", a.name} for a in version.by)
+        author = version.author
+        saved = author and author.kind == "script" and by in {"", author.name}
         if (saved or version.id in copied) and (data := history.contents(version)):
             return changes.compare(format.parse(data)[0], now)
     who = f'"{by}"' if by else "a script"
@@ -260,9 +262,10 @@ def _other_file(mine: Seen) -> Path:
         seen.add(version.id)
         sources = history.sources(version)
         if version.made_from and len(version.made_from) > 1:
-            names.insert(0, version.made_from[-1].file)
+            names.insert(0, _name_now(history, version.made_from[-1]))
             break
-        names += [source.file for source in sources if source.file != mine.path.name]
+        others = (_name_now(history, source) for source in sources)
+        names += [name for name in others if name != mine.path.name]
         version = history.find(sources[0]) if sources else None
     if not names:
         raise ValueError(f"{mine.path.name} isn't a copy. Say what to combine it with.")
@@ -273,6 +276,12 @@ def _other_file(mine: Seen) -> Path:
             "more. Say where it is now: combine(ours, theirs)."
         )
     return path
+
+
+def _name_now(history: History, source: Source) -> str:
+    """What the file is called that this is a version of. It may have a new name."""
+    version = history.find(source) if source.id else None
+    return version.file if version else source.file
 
 
 def _starts(

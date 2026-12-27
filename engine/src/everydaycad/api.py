@@ -393,6 +393,7 @@ class Model:
             choose=choose or {},
             asked=self._asked,
             replace=overwrite,
+            make=path is not None,
             made_from=tuple(filter(None, map(_kept, others))),
         )
         try:
@@ -487,10 +488,20 @@ def _take_over(old: BaseModel, new: BaseModel) -> None:
     for name in type(new).model_fields:
         before, after = getattr(old, name), getattr(new, name)
         if isinstance(before, list) and isinstance(after, list):
-            there = {_name_of(item): item for item in before}
-            before[:] = [_newer(there.get(_name_of(item)), item) for item in after]
+            left = list(before)
+            before[:] = [_newer(_take(left, item), item) for item in after]
         else:
             setattr(old, name, _newer(before, after))
+
+
+def _take(left: list[object], item: object) -> object:
+    """Take out what this item was before. Without an id or a name, such as a group of
+    edges, that is only something that hasn't changed."""
+    name = _name_of(item)
+    for index, old in enumerate(left):
+        if old == item if name is None else _name_of(old) == name:
+            return left.pop(index)
+    return None
 
 
 def _newer(before: object, after: object) -> object:

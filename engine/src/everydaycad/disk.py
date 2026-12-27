@@ -137,7 +137,14 @@ def swap(
     that has it open can still write to it. If this program is stopped halfway, the old
     file is there or at `old(slot)`.
     """
-    write_through(slot, data)
+    # Under its own name, it is always whole.
+    try:
+        write_through(partial(slot), data)
+        os.rename(partial(slot), slot)
+    except OSError:
+        with suppress(OSError):
+            partial(slot).unlink()
+        raise
     if expected is None:
         try:
             patiently(lambda: _move_to_free_name(slot, target))
@@ -187,13 +194,18 @@ def _settle(folder: Path) -> None:
 
 def replace(target: Path, data: bytes) -> None:
     """Write a file of our own, whole or not at all."""
-    partial = target.with_name(f"{uuid4().hex}.partial")
+    new = target.with_name(f"{uuid4().hex}.partial")
     try:
-        write_through(partial, data)
-        patiently(lambda: os.replace(partial, target))
+        write_through(new, data)
+        patiently(lambda: os.replace(new, target))
         _settle(target.parent)
     finally:
-        partial.unlink(missing_ok=True)
+        new.unlink(missing_ok=True)
+
+
+def partial(slot: Path) -> Path:
+    """Where a file is while it is being written."""
+    return slot.with_name(f"{slot.name}.partial")
 
 
 def old(slot: Path) -> Path:
@@ -236,14 +248,17 @@ else:
     def _exchange(slot: Path, target: Path) -> bool:
         """Swap two files in one step."""
         a, b = os.fsencode(slot), os.fsencode(target)
-        if _libc.renameat2(AT_FDCWD, a, AT_FDCWD, b, RENAME_EXCHANGE):
-            code = ctypes.get_errno()
-            if code not in {errno.EINVAL, errno.ENOSYS, errno.ENOTSUP}:
-                raise OSError(code, os.strerror(code), str(target))
-            # This disk can't swap, so here a tiny gap stays.
-            before = target.read_bytes()
-            os.replace(slot, target)
-            slot.write_bytes(before)
+        renameat2 = getattr(_libc, "renameat2", None)  # Not every system has it.
+        if renameat2 and not renameat2(AT_FDCWD, a, AT_FDCWD, b, RENAME_EXCHANGE):
+            return True
+        code = ctypes.get_errno() if renameat2 else errno.ENOSYS
+        if code not in {errno.EINVAL, errno.ENOSYS, errno.ENOTSUP}:
+            raise OSError(code, os.strerror(code), str(target))
+        # This disk can't swap, so here a tiny gap stays.
+        copy = partial(slot)
+        write_through(copy, target.read_bytes())
+        os.replace(slot, target)
+        os.replace(copy, slot)
         return True
 
     def _move_to_free_name(file: Path, free: Path) -> None:

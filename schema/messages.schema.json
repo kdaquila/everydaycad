@@ -208,6 +208,15 @@
           "description": "What the file holds now, if that isn't what was sent, because of changes that someone else made."
         },
         "news": { "$ref": "#/$defs/News", "description": "What else is in it now." },
+        "before": {
+          "$ref": "#/$defs/Content",
+          "description": "The file without that news, for a save that was sent aside. Otherwise that is what was sent."
+        },
+        "renamed": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/NewId" },
+          "description": "New ids for things in what was sent, because someone else had added something with the same id."
+        },
         "clash": { "$ref": "#/$defs/Clash" },
         "combined": {
           "$ref": "#/$defs/VersionId",
@@ -217,6 +226,19 @@
           "type": "string",
           "description": "Something that needs attention, though the file is saved."
         }
+      }
+    },
+    "NewId": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["where", "id"],
+      "properties": {
+        "where": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Such as documents, lid for a document, or documents, lid, steps, hole. All with the ids that were sent."
+        },
+        "id": { "type": "string" }
       }
     },
     "Conflict": {
@@ -244,8 +266,8 @@
       "properties": {
         "kind": { "const": "failed" },
         "reason": {
-          "enum": ["missing", "invalid", "disk", "unknown"],
-          "description": "missing: there is no such file. invalid: the file or message can't be used as it is. disk: reading or writing failed, and may work later."
+          "enum": ["missing", "invalid", "unreadable", "disk", "unknown"],
+          "description": "missing: there is no such file. invalid: the file or message can't be used as it is. unreadable: this was sent aside, and the file on disk can't be read, so there is nothing to change it in. disk: reading or writing failed, and may work later."
         },
         "reply_to": {
           "type": "integer",

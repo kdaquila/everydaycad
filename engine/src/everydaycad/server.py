@@ -24,7 +24,7 @@ from pydantic import Field, TypeAdapter, ValidationError
 
 from everydaycad import format
 from everydaycad.disk import Busy
-from everydaycad.folder import Folder, NoSuchFile, Stamp, is_allowed, plain
+from everydaycad.folder import Folder, NoSuchFile, NotNow, Stamp, is_allowed, plain
 from everydaycad.format import FormatError
 from everydaycad.message_types import (
     Changed,
@@ -231,6 +231,13 @@ class Server:
         except NoSuchFile:
             problem = f'There is no file called "{message.name}" in this folder.'
             return _failed(message.id, "missing", format.Problem("", problem))
+        except NotNow as error:
+            problem = "The file can't be read any more."
+            if error.is_clash:
+                problem = "That has changed again since, and the history of this folder"
+                problem += " can't be written. So the file was left as it is."
+            reason = "invalid" if error.is_clash else "unreadable"
+            return _failed(message.id, reason, format.Problem("", problem))
         except Busy:
             problem = "Another program is busy with the files in this folder."
             return _failed(message.id, "disk", format.Problem("", problem))
@@ -341,7 +348,10 @@ class Server:
 
     async def _compare(self, name: str, stamp: Stamp | None) -> None:
         """Tell the pages that know this file if it isn't what they last knew."""
-        now = await asyncio.to_thread(self.folder.now, name, is_there=bool(stamp))
+        known = next(filter(None, (page.known.get(name) for page in self.pages)), None)
+        now = await asyncio.to_thread(
+            self.folder.now, name, is_there=bool(stamp), known=known
+        )
         for page in list(self.pages):
             if name not in page.known:
                 continue
@@ -362,7 +372,7 @@ class Server:
 
 def _failed(
     id: int | None,
-    reason: Literal["missing", "invalid", "disk", "unknown"],
+    reason: Literal["missing", "invalid", "unreadable", "disk", "unknown"],
     *problems: format.Problem,
 ) -> Failed:
     return Failed(kind="failed", reply_to=id, reason=reason, problems=plain(problems))

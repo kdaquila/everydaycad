@@ -85,6 +85,8 @@ class Version(Source, frozen=True):
     that the file had before."""
     by: tuple[Author, ...] = ()
     """Several after cleaning up. None for what was there before the history."""
+    saved_by: Author | None = None
+    """Who really wrote it, if cleaning up has added others."""
     note: str = ""
     """What they say they did."""
     called: str = ""
@@ -97,6 +99,8 @@ class Version(Source, frozen=True):
     asked: dict[str, str] = {}
     """The clashes that a script still has to choose about, and what it was shown."""
     save_ids: tuple[str, ...] = ()
+    no_effect: dict[str, str] = {}
+    """The ids of saves that changed nothing in this version, and what they sent."""
     sent: str = ""
     """The hash of what was to be saved, before anything was combined."""
     replaces: str = ""
@@ -105,6 +109,10 @@ class Version(Source, frozen=True):
     """What the disk calls the file. It stays when the file gets a new name."""
     was_called: str = ""
     """The name the file had before it got a new one."""
+
+    @property
+    def author(self) -> Author | None:
+        return self.saved_by or (self.by[0] if len(self.by) == 1 else None)
 
     @property
     def place(self) -> tuple[int, int]:

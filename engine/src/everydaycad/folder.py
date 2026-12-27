@@ -32,6 +32,14 @@ class NoSuchFile(Exception):
     pass
 
 
+class NotNow(Exception):
+    """A change that was sent aside can't be made to what the file holds now."""
+
+    def __init__(self, *, is_clash: bool) -> None:
+        super().__init__()
+        self.is_clash = is_clash
+
+
 @dataclass(frozen=True)
 class Now:
     """What a file holds, and what it is called."""
@@ -106,7 +114,7 @@ class Folder:
     def open(self, message: mt.Open) -> tuple[mt.Opened, bytes]:
         name, known = message.name, message.revision
         _check(name)
-        now = self.now(name, is_there=name in self.look(), was_known=known is not None)
+        now = self.now(name, is_there=name in self.look(), known=known)
         if now.data is None:
             raise NoSuchFile
         file, problems = parse(now.data)
@@ -122,16 +130,17 @@ class Folder:
             opened.news = self._news(now, known)
         return opened, now.data
 
-    def now(self, name: str, *, is_there: bool, was_known: bool = True) -> Now:
-        """What a file holds now, after adding that to its history if it is new."""
+    def now(self, name: str, *, is_there: bool, known: str | None) -> Now:
+        """What a file holds now, after adding that to its history if it is new. If it
+        has another name by now, that is found for whoever knew a version of it."""
         _check(name)
         path = self.path / name
         data = disk.read(path) if is_there else None
         if data is None:
             with self._history(name) as home:
                 data = read_if_there(path) if _is_plain(path) else None
-                if data is None and was_known and home:
-                    found = saving.find_renamed(home, name)
+                if data is None and known and home:
+                    found = saving.find_renamed(home, name, {known})
                     if found and _is_plain(found):
                         self._held.pop(name, None)
                         name, data = found.name, disk.read(found)
@@ -194,7 +203,7 @@ class Folder:
             save_id=message.save_id or "",
             seen=message.seen or "",
             clash="theirs",
-            make=bool(message.make),
+            make=bool(message.make) and not message.aside,
         )
         try:
             if path.is_symlink():
@@ -202,7 +211,12 @@ class Folder:
             saved = saving.save(request, PATIENCE)
         except saving.Gone:
             raise NoSuchFile from None
-        except (saving.Taken, saving.Unreadable, saving.CannotKeep):
+        except (saving.Taken, saving.Unreadable, saving.CannotKeep) as error:
+            if (
+                message.aside
+            ):  # It has only one change that counts, and is old otherwise.
+                is_clash = isinstance(error, saving.CannotKeep)
+                raise NotNow(is_clash=is_clash) from None
             return self._save_beside(message, file)
         self._held[saved.path.name] = saved.data
         reply = mt.Saved(
@@ -214,13 +228,24 @@ class Folder:
         )
         if to_text(file).encode() != saved.data:
             reply.file = _content(saved.file)
-        came_in = saved.came_in
+        came_in = [*saved.came_in]
         if message.aside:
+            came_in.clear()
             shown = self._home.contents(message.seen or "")
-            theirs = saved.theirs and to_text(saved.theirs).encode()
-            came_in = saving.sentences(shown, theirs) if shown and theirs else []
+            if shown and request.base and saved.ours:
+                # What the page shows, with only this change made to it.
+                page = parse(shown)[0]
+                before, _ = saving.settle(request.base, saved.ours, page, "ours")
+                came_in = saving.what_changed(before, saved.mine or saved.file)
+                if came_in:
+                    reply.before = _content(before)
         if came_in:
             reply.news = _said(saved.by, saved.note, came_in)
+        if saved.renamed:
+            reply.renamed = [
+                mt.NewId(where=list(where), id=id)
+                for where, id in saved.renamed.items()
+            ]
         if saved.clashes and saved.mine:
             reply.clash = mt.Clash(
                 mine=_all(change for clash in saved.clashes for change in clash.ours),

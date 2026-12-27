@@ -447,6 +447,61 @@ def test_takes_back_an_older_change_of_an_agent(tmp_path: Path):
     run(tmp_path, test)
 
 
+def test_an_undo_is_not_news_and_does_not_come_back(tmp_path: Path):
+    """The agent changes something else, just before the undo of its first change."""
+
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        await asyncio.to_thread(as_agent, browser.path, "extra", 5)
+        theirs = await news(ws)
+        await asyncio.to_thread(as_agent, browser.path, "width", 99)
+        undo = {"base": theirs["file"], "file": opened["file"], "aside": True}
+        reply = await ask(ws, kind="save", name=NAME, seen=theirs["revision"], **undo)
+        assert reply["news"]["changes"] == ["Variable width changed from 60 to 99 mm."]
+        assert values({"file": reply["before"]}) == values(opened)
+
+    run(tmp_path, test)
+
+
+@pytest.mark.parametrize("state", ["gone", "broken"])
+def test_one_change_never_takes_the_place_of_a_whole_file(tmp_path: Path, state: str):
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        file = with_width(opened["file"], 80)
+        if state == "gone":
+            browser.path.unlink()
+        else:
+            browser.path.write_text("{")
+        save = {"kind": "save", "id": 1, "name": NAME, "file": file}
+        await ws.send_json(
+            {**save, "base": opened["file"], "aside": True, "make": True}
+        )
+        while (reply := await hear(ws)).get("reply_to") != 1:
+            pass
+        expected = {"gone": "missing", "broken": "unreadable"}
+        assert reply["reason"] == expected[state]
+        assert not list(tmp_path.glob("*(kept copy)*"))
+
+    run(tmp_path, test)
+
+
+def test_says_which_ids_are_new(tmp_path: Path):
+    def add(file: Message, name: str) -> Message:
+        new = {**file["documents"][0], "id": "lid", "name": name}
+        new |= {key: list[Message]() for key in ("parts", "steps", "joints")}
+        return {**file, "documents": [*file["documents"], new]}
+
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        base = opened["file"]
+        first = await ask(ws, kind="save", name=NAME, file=add(base, "A"), base=base)
+        assert "renamed" not in first
+        reply = await ask(ws, kind="save", name=NAME, file=add(base, "B"), base=base)
+        assert reply["renamed"] == [{"where": ["documents", "lid"], "id": "lid-2"}]
+
+    run(tmp_path, test)
+
+
 def test_lists_names_and_brings_back_versions(tmp_path: Path):
     async def test(browser: Browser) -> None:
         ws, opened = await browser.open()

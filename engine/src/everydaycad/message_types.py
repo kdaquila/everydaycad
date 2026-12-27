@@ -184,32 +184,15 @@ class Opened(BaseModel):
     """
 
 
-class Saved(BaseModel):
+class NewId(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    kind: Literal["saved"]
-    reply_to: int
-    name: FileName
-    revision: Revision
-    problems: Problems
-    file: Content | None = None
+    where: list[str]
     """
-    What the file holds now, if that isn't what was sent, because of changes that someone else made.
+    Such as documents, lid for a document, or documents, lid, steps, hole. All with the ids that were sent.
     """
-    news: News | None = None
-    """
-    What else is in it now.
-    """
-    clash: Clash | None = None
-    combined: VersionId | None = None
-    """
-    Given when both sides had changes, for show_version.
-    """
-    warning: str | None = None
-    """
-    Something that needs attention, though the file is saved.
-    """
+    id: str
 
 
 class Conflict(BaseModel):
@@ -240,9 +223,9 @@ class Failed(BaseModel):
         extra="forbid",
     )
     kind: Literal["failed"]
-    reason: Literal["missing", "invalid", "disk", "unknown"]
+    reason: Literal["missing", "invalid", "unreadable", "disk", "unknown"]
     """
-    missing: there is no such file. invalid: the file or message can't be used as it is. disk: reading or writing failed, and may work later.
+    missing: there is no such file. invalid: the file or message can't be used as it is. unreadable: this was sent aside, and the file on disk can't be read, so there is nothing to change it in. disk: reading or writing failed, and may work later.
     """
     reply_to: int | None = None
     """
@@ -546,6 +529,42 @@ class Side(BaseModel):
     A PNG as a data URL. Left out when it can't be drawn.
     """
     problems: Problems
+
+
+class Saved(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["saved"]
+    reply_to: int
+    name: FileName
+    revision: Revision
+    problems: Problems
+    file: Content | None = None
+    """
+    What the file holds now, if that isn't what was sent, because of changes that someone else made.
+    """
+    news: News | None = None
+    """
+    What else is in it now.
+    """
+    before: Content | None = None
+    """
+    The file without that news, for a save that was sent aside. Otherwise that is what was sent.
+    """
+    renamed: list[NewId] | None = None
+    """
+    New ids for things in what was sent, because someone else had added something with the same id.
+    """
+    clash: Clash | None = None
+    combined: VersionId | None = None
+    """
+    Given when both sides had changes, for show_version.
+    """
+    warning: str | None = None
+    """
+    Something that needs attention, though the file is saved.
+    """
 
 
 class Measure(BaseModel):

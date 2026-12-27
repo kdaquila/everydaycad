@@ -256,6 +256,14 @@ export interface Saved {
    * What else is in it now.
    */
   news?: News;
+  /**
+   * The file without that news, for a save that was sent aside. Otherwise that is what was sent.
+   */
+  before?: Content;
+  /**
+   * New ids for things in what was sent, because someone else had added something with the same id.
+   */
+  renamed?: NewId[];
   clash?: Clash;
   /**
    * Given when both sides had changes, for show_version.
@@ -265,6 +273,13 @@ export interface Saved {
    * Something that needs attention, though the file is saved.
    */
   warning?: string;
+}
+export interface NewId {
+  /**
+   * Such as documents, lid for a document, or documents, lid, steps, hole. All with the ids that were sent.
+   */
+  where: string[];
+  id: string;
 }
 /**
  * Both sides changed the same things. The file has what was there, and the page's own version is in the history.
@@ -307,9 +322,9 @@ export interface Conflict {
 export interface Failed {
   kind: "failed";
   /**
-   * missing: there is no such file. invalid: the file or message can't be used as it is. disk: reading or writing failed, and may work later.
+   * missing: there is no such file. invalid: the file or message can't be used as it is. unreadable: this was sent aside, and the file on disk can't be read, so there is nothing to change it in. disk: reading or writing failed, and may work later.
    */
-  reason: "missing" | "invalid" | "disk" | "unknown";
+  reason: "missing" | "invalid" | "unreadable" | "disk" | "unknown";
   /**
    * Left out when the message couldn't be read at all. It is then the open or save under way.
    */
@@ -480,6 +495,39 @@ export interface CornerShape {
    */
   beside: FacePlaces;
 }
+export interface SketchShape {
+  /**
+   * The step's id.
+   */
+  id: string;
+  plane: SketchPlane;
+  /**
+   * The edges of the face it is on, as that was when the sketch's turn came. Empty on XY, XZ and YZ.
+   */
+  outline: OutlineEdge[];
+  /**
+   * Where its constraints and dimensions put each point, by id. Empty if they couldn't be solved.
+   */
+  points: {
+    [k: string]: Spot;
+  };
+  /**
+   * The same for the size of each circle.
+   */
+  radii: {
+    [k: string]: number;
+  };
+}
+export interface OutlineEdge {
+  /**
+   * From one end to the other. Only a straight edge has two.
+   */
+  points: Spot[];
+  /**
+   * Of a circle, or part of one.
+   */
+  center?: Spot;
+}
 /**
  * The file has another name now. Its contents and history are the same.
  */
@@ -567,37 +615,4 @@ export interface Side {
    */
   picture?: string;
   problems: Problems;
-}
-export interface SketchShape {
-  /**
-   * The step's id.
-   */
-  id: string;
-  plane: SketchPlane;
-  /**
-   * The edges of the face it is on, as that was when the sketch's turn came. Empty on XY, XZ and YZ.
-   */
-  outline: OutlineEdge[];
-  /**
-   * Where its constraints and dimensions put each point, by id. Empty if they couldn't be solved.
-   */
-  points: {
-    [k: string]: Spot;
-  };
-  /**
-   * The same for the size of each circle.
-   */
-  radii: {
-    [k: string]: number;
-  };
-}
-export interface OutlineEdge {
-  /**
-   * From one end to the other. Only a straight edge has two.
-   */
-  points: Spot[];
-  /**
-   * Of a circle, or part of one.
-   */
-  center?: Spot;
 }

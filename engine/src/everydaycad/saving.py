@@ -8,7 +8,7 @@ being saved. Otherwise those changes look undone.
 import errno
 import time
 from collections.abc import Iterable, Mapping
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import count
@@ -152,8 +152,9 @@ def save(request: Request, patience: float = disk.LOCK_PATIENCE) -> Saved:
         else:
             raise disk.Busy(errno.EBUSY, "Another program keeps changing this file")
         if has_history:
-            tidy(home)
-            clean_up(home)
+            with suppress(OSError):  # It is saved. The rest can wait until next time.
+                tidy(home)
+                clean_up(home)
     return saved
 
 
@@ -168,7 +169,8 @@ class _Attempt:
         self.data = to_text(self.ours, just_parsed=True).encode()
         self.current = read_if_there(self.path)
         if self.current is None and request.base and not request.make:
-            renamed = home and find_renamed(home, self.path.name)
+            known = {request.seen, _hash(request.base)}
+            renamed = home and find_renamed(home, self.path.name, known)
             if not renamed:
                 raise Gone(errno.ENOENT, "It was deleted or moved", str(self.path))
             self.path = renamed
@@ -186,6 +188,8 @@ class _Attempt:
             return self._put(self.ours, None)
         if request.save_id:
             for version in self.versions:
+                if version.no_effect.get(request.save_id) == sha256(self.data):
+                    return self._result(_read_settled(self.path, current), current)
                 if request.save_id in version.save_ids and version.sent in {
                     "",
                     sha256(self.data),
@@ -193,6 +197,7 @@ class _Attempt:
                     return self._already_in(version)
         if current == self.data:
             self._answered()
+            self._had_no_effect()
             return self._result(self.ours, current)
         if request.base is None:
             if not request.replace:
@@ -238,27 +243,26 @@ class _Attempt:
         conflicts: list[Conflict] = []
         if base is not theirs:
             file, conflicts = combine(base, self.ours, theirs)
-        only: set[str] | None = None
-        apart = True
+        earlier: EcadFile | None = None
         if not conflicts and pending and pending.sides and self.home:
             # A script that asked and is run again opens the file with the other
             # side's change in it, and would replace that without anyone choosing.
             data = self.home.contents(pending.sides.base)
             if data:
-                earlier = format.parse(data)[0]
+                start = format.parse(data)[0]
                 # It has their new things already, and maybe changed them.
-                again = combine(earlier, self.ours, theirs, apart=False)[1]
+                again = combine(start, self.ours, theirs, apart=False)[1]
                 if any(conflict.key in pending.asked for conflict in again):
-                    only = {*pending.asked}
-                    base, conflicts, apart = earlier, again, False
+                    earlier, conflicts = start, again
         shown: dict[str, str] = {}
         chosen: dict[str, Side] = {}
+        others: dict[str, Side] = {}
         while conflicts:
             still_open: list[Conflict] = []
             for conflict in conflicts:
                 key = conflict.key
-                if only is not None and key not in only:
-                    chosen[key] = "ours"
+                if earlier and pending and key not in pending.asked:
+                    others[key] = "ours"
                     continue
                 shown[key] = _signature(conflict)
                 if key in request.choose and asked.get(key) == shown[key]:
@@ -266,9 +270,31 @@ class _Attempt:
                 else:
                     still_open.append(conflict)
             if still_open:
-                self._keep_unused(base, still_open, shown)
+                self._keep_unused(earlier or base, still_open, shown)
                 raise Clash(still_open, shown)
-            file, conflicts = combine(base, self.ours, theirs, chosen, apart=apart)
+            file, conflicts = combine(
+                earlier or base,
+                self.ours,
+                theirs,
+                {**others, **chosen},
+                apart=earlier is None,
+            )
+        if earlier and file:
+            # That was only about the open question. What others did since the script
+            # opened the file isn't for this script to take back.
+            answered, file = file, None
+            again: list[Conflict] = []
+            picked: dict[str, Side] = {}
+            while file is None:
+                file, again = combine(base, answered, theirs, picked, apart=False)
+                keys = {conflict.key for conflict in again} - picked.keys()
+                if not keys & chosen.keys():
+                    break
+                picked |= {key: chosen[key] for key in keys & chosen.keys()}
+            if conflicts := again:
+                shown |= {conflict.key: _signature(conflict) for conflict in conflicts}
+                self._keep_unused(earlier, conflicts, shown)
+                raise Clash(conflicts, shown)
         if odd := request.choose.keys() - chosen.keys():
             raise ValueError(
                 f"There is no conflict {', '.join(sorted(odd))} any more, so there is "
@@ -284,7 +310,17 @@ class _Attempt:
 
     def _answered(self) -> None:
         if self.home and (pending := self._pending()):
-            self.home.write(pending.model_copy(update={"asked": {}}))
+            with suppress(OSError):
+                self.home.write(pending.model_copy(update={"asked": {}}))
+
+    def _had_no_effect(self) -> None:
+        """Remember this save. Sent again later, it must not have one after all."""
+        id = self.request.save_id
+        if self.home and id and self.versions:
+            last = self.versions[-1]
+            sent = {**last.no_effect, id: sha256(self.data)}
+            with suppress(OSError):
+                self.home.write(last.model_copy(update={"no_effect": sent}))
 
     def _pending(self) -> Version | None:
         """What this script asked last time, if nobody has answered."""
@@ -390,6 +426,8 @@ class _Attempt:
         current = self.current
         same = theirs is not None and data == to_text(theirs).encode()
         if same and current is not None:  # Only others changed something.
+            if not clashes:
+                self._had_no_effect()
             return self._result(file, current, clashes=clashes, mine=mine)
         combined = base is not None and base is not theirs
         request, home = self.request, self.home
@@ -431,8 +469,9 @@ class _Attempt:
                 home.slot(version).unlink(missing_ok=True)
                 home.note(version, UNDER_WAY).unlink(missing_ok=True)
             raise
-        finish(home, version)
-        self._forget_cut_off()
+        with suppress(OSError):  # It is saved. The next look at the file does the rest.
+            finish(home, version)
+            self._forget_cut_off()
         return self._result(
             file,
             data,
@@ -645,9 +684,10 @@ def _file_id(path: Path) -> int:
 
 def follow(home: Home, path: Path, data: bytes) -> str:
     """Bring the history along if this file had another name. Returns that name."""
-    if home.versions(path.name):
-        return ""
     found, file_id = sha256(data), _file_id(path)
+    moved = home.versions(path.name)
+    if moved and (moved[-1].sha256 == found or not all(v.was_called for v in moved)):
+        return ""
     newest = {version.file: version for version in home.of("")}
     fits = [
         version.file
@@ -655,7 +695,8 @@ def follow(home: Home, path: Path, data: bytes) -> str:
         if (version.sha256, version.file_id) == (found, file_id)
         and not (home.folder / version.file).exists()
     ]
-    if len(fits) != 1:
+    # If some have moved already, that was cut off. The newest always goes last.
+    if len(fits) != 1 or any(v.was_called != fits[0] for v in moved):
         return ""
     for version in home.versions(fits[0]):
         old_note = home.note(version)
@@ -666,13 +707,16 @@ def follow(home: Home, path: Path, data: bytes) -> str:
     return fits[0]
 
 
-def find_renamed(home: Home, name: str) -> Path | None:
-    """Where a file is now that had this name."""
+def find_renamed(home: Home, name: str, known: set[str]) -> Path | None:
+    """Where a file is now that had this name. `known` has hashes of what it held: only
+    a file that held one of those too is the same one."""
     for path in home.folder.glob(f"*{SUFFIX}"):
         data = read_if_there(path)
         if data and follow(home, path, data) == name:
             return path
-    names = {v.file for v in home.of("") if v.was_called == name}
+    if home.versions(name):
+        return None  # Another file had the name since.
+    names = {v.file for v in home.of("") if v.was_called == name and v.sha256 in known}
     there = [home.folder / name for name in names if (home.folder / name).exists()]
     return there[0] if len(there) == 1 else None
 
@@ -688,7 +732,19 @@ def recover(home: Home) -> None:
     """Finish or take back what was cut off, without losing either side."""
     for version in list(under_way(home.path)):
         target, slot = home.folder / version.file, home.slot(version)
-        beside = old(slot)
+        beside, copy = old(slot), disk.partial(slot)
+        back = old(_back(home, version))
+        if back.exists():  # Putting something back was cut off too.
+            if target.exists():
+                back.unlink()
+            else:
+                back.rename(target)
+        if copy.exists():
+            now = read_if_there(target)
+            if not slot.exists() and now and sha256(now) == version.sha256:
+                copy.rename(slot)  # The disk can't swap, and this is the old file.
+            else:
+                copy.unlink()  # Only half of it may be there.
         if beside.exists():
             if not slot.exists():  # Only the last rename is left to do.
                 beside.rename(slot)
@@ -703,6 +759,10 @@ def recover(home: Home) -> None:
             is_in = there is not None and sha256(there) == version.sha256
         else:
             is_in = sha256(waiting) != version.sha256
+            if not is_in and there == waiting:  # A link to it, on a disk with those.
+                is_in = True
+                slot.unlink()
+                waiting = None
         if is_in and waiting is not None and sha256(waiting) != version.replaces:
             # It took the place of something that nobody had seen. So put that back.
             _keep_if_new(home, version, waiting)
@@ -717,10 +777,14 @@ def recover(home: Home) -> None:
         slot.unlink(missing_ok=True)
 
 
+def _back(home: Home, version: Version) -> Path:
+    return home.path / f"{version.id}.back"
+
+
 def _put_back(
     home: Home, version: Version, target: Path, there: bytes, data: bytes
 ) -> None:
-    slot = home.path / f"{version.id}.back"
+    slot = _back(home, version)
     slot.unlink(missing_ok=True)
     try:
         disk.swap(target, data, there, slot, lambda b: _keep_if_new(home, version, b))
@@ -761,17 +825,19 @@ def clean_up(home: Home, now: int | None = None) -> None:
         return
     done.touch()
     versions = home.versions()
+    # By id, because a file can have another name since.
+    files = {version.id: version.file for version in versions}
     used_elsewhere = {
         made.id
         for version in versions
         for made in version.made_from or ()
-        if made.file != version.file
+        if files.get(made.id) not in {None, version.file}
     }
     for name in {version.file for version in versions}:
         used = home.of(name)
         last_of_day = {_day(version.time): version.id for version in used}
         # `changes_in` compares with what a script saved last.
-        last_by = {v.by: v.id for v in used if len(v.by) == 1}
+        last_by = {v.author: v.id for v in used if v.author}
         stay = {version.id for version in used[-ALWAYS_KEEP:]}
         stay |= {*last_of_day.values(), *last_by.values()} | used_elsewhere
         stay |= {v.id for v in used if v.called or v.time > now - KEEP_ALL}
@@ -803,14 +869,17 @@ def _drop(home: Home, versions: list[Version], stay: set[str]) -> None:
             data = [home.contents(v.sha256) if v else None for v in (before, version)]
             said = sentences(data[0], data[1]) if data[0] and data[1] else ()
             ids = (id for v in (*going, version) for id in v.save_ids)
+            nothing: dict[str, str] = {}
             news = {
                 "made_from": made_from,
                 "by": authors([*going, version]),
+                "saved_by": version.author,
                 "changes": tuple(said),
                 "note": "",
                 "sides": None,
                 "save_ids": tuple(dict.fromkeys(ids)),
                 "sent": "",
+                "no_effect": nothing,
             }
             home.write(version.model_copy(update=news))
             gone += going
