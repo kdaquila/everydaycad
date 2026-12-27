@@ -156,6 +156,11 @@ Still rough:
 
 planegcs can't be trusted with sides. It turned rounded corners inside out, gave circles a radius below 0, and met clashing sizes by shrinking a line to nothing. So every answer is checked for that. If it fails, our own solver tries from where things are drawn, and if that fails too, the sketch is refused with the names of what clashes.
 
+Two things it doesn't do well:
+
+- Refusing a sketch can take long: 1 to 6 s on the three large sketches when an added triangle could only fold flat.
+- A few contradictory sketches with arcs are accepted, with an arc many metres wide. Such an arc is so flat that the error is too small to notice.
+
 What it does in the awkward cases:
 
 - An arm that was pulled straight bends back the same way, because a drag retraces its steps.

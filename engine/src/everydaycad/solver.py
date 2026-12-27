@@ -96,18 +96,21 @@ def solve(sketch: Sketch, formulas: Formulas) -> SolvedSketch:
         elif solved and not flipped:
             return solved
     # planegcs doesn't look at which side things are on. Going down from where they are
-    # drawn often finds the right one. With circles there are two ways to do that, and
-    # each finds some that the other misses.
+    # drawn often finds the right one. If a radius gets in the way, there are two
+    # ways to go on, and each finds some answers that the other misses.
     wrong: SketchError | None = None
-    for halve in (False, True) if start.radii else (False,):
+    for halve in (False, True):
+        shrinking = _Shrinking(halve)
         try:
-            nearest = _closest(sketch, rules, start, halve=halve)
+            nearest = _closest(sketch, rules, start, shrinking)
             flaw = _find_flips(sketch, start, nearest)
             if not flaw:
                 return nearest
         except SketchError as error:
             flaw = error
         wrong = wrong or flaw
+        if not shrinking.got_in_the_way:
+            break  # The other way hardly ever ends up anywhere else then.
     # In a rough drawing, a line may turn so far that it passes a point beside it.
     if found and not flipped:
         passed = [(id, _pass(sketch, rule, start, found)) for id, rule in rules]
@@ -319,13 +322,25 @@ class _Checker:
                 return [gcs.tangent_circle_circle(circles[a], circles[b])]
 
 
-def _closest(sketch: Sketch, rules: Rules, start: Place, *, halve: bool) -> Place:
+@dataclass
+class _Shrinking:
+    """What to do with a step that would take a radius to 0."""
+
+    halve: bool
+    """Only halve that radius, and keep the rest of the step. Else make all of the step
+    smaller."""
+    got_in_the_way: bool = False
+
+
+def _closest(
+    sketch: Sketch, rules: Rules, start: Place, shrinking: _Shrinking
+) -> Place:
     """Solve it going down from `start`, without lines that shrink to nothing.
 
     If that isn't possible, what is still off is what clashes, such as three lengths
     that can't make a triangle. planegcs doesn't name those.
     """
-    found, off = _descend(sketch, rules, start, halve=halve)
+    found, off = _descend(sketch, rules, start, shrinking)
     stay: list[Segment] = []
     while max(off.values(), default=0) < CLOSE_ENOUGH:
         found = _touch_up(sketch, rules, found) or found
@@ -336,11 +351,11 @@ def _closest(sketch: Sketch, rules: Rules, start: Place, *, halve: bool) -> Plac
         if not new:
             # They only fit without any length. So what is off when the lines are
             # asked to stay is what clashes.
-            _, off = _descend(sketch, rules, start, stay, halve=halve)
+            _, off = _descend(sketch, rules, start, shrinking, stay)
             break
         stay += new
-        longer, _ = _descend(sketch, rules, start, stay, halve=halve)
-        found, off = _descend(sketch, rules, longer, halve=halve)
+        longer, _ = _descend(sketch, rules, start, shrinking, stay)
+        found, off = _descend(sketch, rules, longer, shrinking)
     most = max(off.values(), default=0)
     ids = [id for id, much in off.items() if much > most / 100]
     message = f"There seems to be no way to meet all of these: {', '.join(ids)}."
@@ -351,15 +366,11 @@ def _descend(
     sketch: Sketch,
     rules: Rules,
     start: Place,
+    shrinking: _Shrinking,
     stay: Sequence[Segment] = (),
-    *,
-    halve: bool,
 ) -> tuple[Place, dict[str, float]]:
     """Get as near as possible to meeting everything, and to the length that the lines
-    in `stay` have. Gives how far off each constraint and dimension still is, in mm.
-
-    A step that would take a radius to 0 is made smaller. With `halve`, only that radius
-    changes less, and the rest of the step stays."""
+    in `stay` have. Gives how far off each constraint and dimension still is, in mm."""
     layout = Layout(start, centers(sketch))
     every = [rule for _, rule in rules]
     every += [Apart(a, b, math.dist(*_ends(start, a, b))) for a, b in stay]
@@ -379,9 +390,11 @@ def _descend(
         step = solve_square(square, pull)
         least = equations.coordinates(unknowns)[radii] / 2 - equations.base[radii]
         next = unknowns - step
-        if halve:
+        shrinks = bool((equations.coordinates(next)[radii] <= 0).any())
+        shrinking.got_in_the_way |= shrinks
+        if shrinking.halve:
             next[radius] = np.maximum(next[radius], least)
-        shrinks = (equations.coordinates(next)[radii] <= 0).any()
+            shrinks = False
         next_errors, next_slopes = equations.both(next)
         if not shrinks and next_errors @ next_errors < errors @ errors:
             unknowns, errors, slopes = next, next_errors, next_slopes
