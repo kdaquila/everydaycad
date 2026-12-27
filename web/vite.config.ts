@@ -6,6 +6,8 @@ import { pythonServer } from "./dev-server.ts";
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), pythonServer()],
+  // The licenses of the packages that end up in the page have to come with it.
+  build: { license: { fileName: "licenses.md" } },
   resolve: { tsconfigPaths: true },
   test: { environment: "jsdom", setupFiles: "src/testSetup.ts" },
 });

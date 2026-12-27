@@ -7,12 +7,18 @@ export const DropdownMenuTrigger = MenuPrimitive.Trigger;
 
 export function DropdownMenuContent({
   sideOffset = 4,
+  anchor,
   ...props
-}: MenuPrimitive.Popup.Props & Pick<MenuPrimitive.Positioner.Props, "sideOffset">) {
+}: MenuPrimitive.Popup.Props & Pick<MenuPrimitive.Positioner.Props, "sideOffset" | "anchor">) {
   const popup = useRef<HTMLDivElement>(null);
   return (
     <MenuPrimitive.Portal>
-      <MenuPrimitive.Positioner align="start" sideOffset={sideOffset} className="z-40">
+      <MenuPrimitive.Positioner
+        align="start"
+        sideOffset={sideOffset}
+        anchor={anchor}
+        className="z-40"
+      >
         <MenuPrimitive.Popup
           ref={popup}
           // What was chosen may want the focus. The menu's button only gets it back after Esc.

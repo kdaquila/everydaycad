@@ -1,6 +1,15 @@
 """The EverydayCAD engine and Python API. Start with `new` or `open`."""
 
-from everydaycad.api import BuildError, Model, angle, distance, new, open
+from everydaycad.api import (
+    BuildError,
+    Model,
+    PathPoint,
+    angle,
+    closest_points,
+    distance,
+    new,
+    open,
+)
 from everydaycad.versions import (
     ConflictError,
     MissingVersion,
@@ -14,8 +23,10 @@ __all__ = [
     "ConflictError",
     "MissingVersion",
     "Model",
+    "PathPoint",
     "angle",
     "changes_in",
+    "closest_points",
     "combine",
     "compare",
     "distance",

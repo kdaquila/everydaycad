@@ -1,0 +1,91 @@
+#!/usr/bin/env node
+/** `npx everydaycad C:\my\folder` opens the app in the browser, on the files in that folder. */
+
+import { spawn } from "node:child_process";
+import { statSync } from "node:fs";
+import path from "node:path";
+
+import { keepPythonRunning } from "../dev-server.ts";
+import { installPython, userFolder } from "./install.ts";
+
+const PORT = 4870; // The browser keeps things per address, so it is the same one each time.
+const inPackage = path.resolve(import.meta.dirname, "..");
+
+function stop(why: unknown): never {
+  console.error(why instanceof Error ? why.message : why);
+  process.exit(1);
+}
+
+const typed = process.argv[2];
+if (!typed || typed.startsWith("-"))
+  stop("Say which folder your files are in, such as: npx everydaycad C:\\my\\folder");
+const folder = path.resolve(typed);
+if (!statSync(folder, { throwIfNoEntry: false })?.isDirectory())
+  stop(`There is no folder ${folder}. Make it first, or check its name.`);
+
+const stopping = new AbortController();
+let askedAt = 0;
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
+  process.on(signal, () => {
+    // The second time, it doesn't wait for anything. But one Ctrl+C can arrive twice,
+    // from the terminal and from npx.
+    if (stopping.signal.aborted) {
+      if (Date.now() - askedAt > 1000) process.exit(1);
+      return;
+    }
+    askedAt = Date.now();
+    stopping.abort();
+  });
+
+function openBrowser(address: string) {
+  // Set BROWSER to none to only print the address.
+  if (process.env.BROWSER === "none") return;
+  const [command, args] =
+    process.platform === "win32"
+      ? ["rundll32", ["url.dll,FileProtocolHandler", address]]
+      : ["xdg-open", [address]];
+  const browser = spawn(command, args, { stdio: "ignore", detached: true });
+  browser.on("error", () => console.log("  Open that address in your browser."));
+  browser.unref();
+}
+
+async function run() {
+  const python = await installPython(path.join(inPackage, "engine"), userFolder(), stopping.signal);
+  try {
+    const server = await keepPythonRunning(
+      // -I keeps Python from picking up modules that happen to be in the way.
+      ["-m", "everydaycad.server", folder, "--page", path.join(inPackage, "web", "dist")],
+      undefined,
+      PORT,
+      {
+        command: python.command,
+        args: ["-I"],
+        cwd: python.folder,
+        whenMissing: "Python didn't start.",
+      },
+    );
+    stopping.signal.addEventListener("abort", () => void server.stop());
+    if (stopping.signal.aborted) await server.stop();
+    else {
+      console.log(`EverydayCAD is at ${server.address}`);
+      console.log(`  It opens and saves files in ${folder}`);
+      console.log("  Press Ctrl+C to stop.");
+      openBrowser(server.address);
+      python.removeOthers().catch(() => {}); // The next start tries again.
+    }
+    await server.gaveUp;
+  } catch (error) {
+    if (!stopping.signal.aborted)
+      console.error(`If this keeps happening, delete ${python.folder}, then start again.`);
+    throw error;
+  } finally {
+    python.release();
+  }
+}
+
+try {
+  await run();
+} catch (error) {
+  if (!stopping.signal.aborted) stop(error);
+}
+process.exit();

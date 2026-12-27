@@ -1,0 +1,200 @@
+import { create } from "zustand";
+
+import type { Curve, EcadFile, Line, Position, Sketch } from "@/format";
+import { solvedIn } from "@/sketch/built";
+import { endsAt, lengthOf, NOTHING, type Places, spanOf, times, typeOf } from "@/sketch/handles";
+import { openSketch } from "@/sketch/state";
+import { newItemId } from "@/state/edits";
+import { changeSketch } from "@/state/file";
+
+import { changePoint, keepHandles, setHandle, smoothHandle, tidySpot } from "./reshape";
+
+/* The line that the pen is drawing. Everything clicked so far is in the file already. */
+
+/** Where a click lands: on a point that is there, or on a new one. */
+export interface Landing {
+  at: Position;
+  id?: string;
+  /** How far the mouse was dragged from there, which makes it a curve. */
+  pull?: Position;
+}
+
+export interface From {
+  id: string;
+  /** The handle that the next curve starts with. */
+  out?: Position;
+}
+
+const drawnAt = (sketch: Sketch, id: string) =>
+  endsAt(sketch, id).filter(({ shape }) => !shape.construction).length;
+
+/** Adds what one click of the pen draws. Gives back the point it landed on too. */
+export function place(
+  file: EcadFile,
+  sketch: Sketch,
+  places: Places,
+  from: From | undefined,
+  { at, id: landed, pull }: Landing,
+): { sketch: Sketch; id: string; added?: string } {
+  let next = sketch;
+  // Undo or another program can take the point away while the button is down.
+  const id = sketch.points.some((point) => point.id === landed) ? landed : undefined;
+  const isPulled = pull !== undefined && lengthOf(pull) > NOTHING;
+  const isNew = id === undefined;
+  const to = id ?? newItemId(file, sketch, "p");
+  if (isNew) {
+    const point = { id: to, at: tidySpot(at), ...(isPulled && { type: "symmetric" as const }) };
+    next = { ...sketch, points: [...sketch.points, point] };
+  }
+  if (!from || from.id === to) {
+    const isBare = isPulled && !endsAt(next, to).length;
+    return { sketch: isBare ? changePoint(next, to, { type: "symmetric" }) : next, id: to };
+  }
+
+  // An automatic point between two lines has no handles once there is a third.
+  for (const each of [from.id, to])
+    if (typeOf(next, each) === "automatic" && drawnAt(next, each) === 2)
+      next = keepHandles(next, places, each);
+
+  const all = new Map([...places, [to, places.get(to) ?? tidySpot(at)]]);
+  const ends = isNew ? [] : endsAt(next, to);
+  const partner = ends.length === 1 ? ends[0] : undefined;
+  const type = typeOf(next, to);
+  const span = spanOf(all, {
+    shape: { id: "", kind: "line", start: from.id, end: to },
+    side: "end",
+  });
+  const back = partner ? smoothHandle(next, all, type, partner, span) : ([0, 0] as Position);
+  const isBent =
+    isPulled ||
+    lengthOf(from.out ?? [0, 0]) > NOTHING ||
+    lengthOf(back) > NOTHING ||
+    typeOf(next, from.id) === "automatic" ||
+    type === "automatic";
+  if (!isBent) {
+    const isThere = next.shapes.some(
+      ({ kind, ...shape }) =>
+        kind === "line" &&
+        "start" in shape &&
+        [shape.start, shape.end].toSorted().join() === [from.id, to].toSorted().join(),
+    );
+    if (isThere) return { sketch: next, id: to };
+    const line: Line = { id: newItemId(file, next, "l"), kind: "line", start: from.id, end: to };
+    return { sketch: { ...next, shapes: [...next.shapes, line] }, id: to, added: line.id };
+  }
+  const curve: Curve = {
+    id: newItemId(file, next, "s"),
+    kind: "curve",
+    start: from.id,
+    end: to,
+    ...(from.out && lengthOf(from.out) > NOTHING && { start_handle: tidySpot(from.out) }),
+    ...(!isPulled && lengthOf(back) > NOTHING && { end_handle: tidySpot(back) }),
+  };
+  next = { ...next, shapes: [...next.shapes, curve] };
+  if (isPulled) next = setHandle(next, all, curve.id, "end", times(pull, -1));
+  return { sketch: next, id: to, added: curve.id };
+}
+
+interface Pen {
+  /** The points clicked so far. Undo can take some away again, and redo bring them back. */
+  clicked: string[];
+  /** Where the button went down, while it is held. */
+  pressed?: Landing;
+  /** Where the next click would land. */
+  aim?: Landing;
+}
+
+export const usePen = create<Pen>(() => ({ clicked: [] }));
+const { getState: get, setState: set } = usePen;
+
+/**
+ * Handles that start the next curve, which the file has no place for until that is drawn. They go
+ * by what the point is like, so that undoing a change to the point brings back the right one.
+ */
+const waiting = new Map<string, Position>();
+
+function keyOf(sketch: Sketch, id: string) {
+  const { at, type } = sketch.points.find((point) => point.id === id) ?? {};
+  return JSON.stringify([sketch.id, id, type, at]);
+}
+
+/** Which of the points clicked are still there. The last one is where the next line starts. */
+export function clickedIn(sketch: Sketch, { clicked }: Pen) {
+  const there = new Set(sketch.points.map(({ id }) => id));
+  return clicked.filter((id) => there.has(id));
+}
+
+/** Where the next line starts, and the handle it starts with. */
+export function fromIn(sketch: Sketch, places: Places, pen: Pen): From | undefined {
+  const id = clickedIn(sketch, pen).at(-1);
+  if (!id) return undefined;
+  const type = typeOf(sketch, id);
+  const ends = endsAt(sketch, id);
+  const [partner] = ends;
+  if (ends.length === 1 && partner && (type === "symmetric" || type === "smooth"))
+    return { id, out: smoothHandle(sketch, places, type, partner, spanOf(places, partner)) };
+  const out =
+    type === "corner" || type === "automatic" ? undefined : waiting.get(keyOf(sketch, id));
+  return { id, ...(out && { out }) };
+}
+
+export const isDrawing = () => {
+  const sketch = openSketch();
+  return Boolean(sketch && clickedIn(sketch, get()).length);
+};
+
+/** Whether a click on this point closes the shape. */
+export function closes(sketch: Sketch, pen: Pen, id: string | undefined) {
+  const clicked = clickedIn(sketch, pen);
+  if (id === undefined || clicked[0] !== id || clicked.at(-1) === id) return false;
+  // Two points with only a straight line between them have nothing to close yet.
+  return clicked.length > 2 || endsAt(sketch, id).some(({ shape }) => shape.kind === "curve");
+}
+
+export function forget() {
+  waiting.clear();
+  set({ clicked: [], pressed: undefined, aim: undefined });
+}
+
+export const startFrom = (id: string) => set({ clicked: [id], pressed: undefined });
+
+/** Goes on from the point before the last one. */
+export const goBack = (sketch: Sketch) => set({ clicked: clickedIn(sketch, get()).slice(0, -1) });
+
+/** Puts what was clicked in the file, as one step to undo. */
+export function finishClick(landing: Landing) {
+  const sketch = openSketch();
+  set({ pressed: undefined });
+  if (!sketch) return;
+  const places = solvedIn(sketch).points;
+  const from = fromIn(sketch, places, get());
+  const { id, pull } = landing;
+  const isClosing = closes(sketch, get(), id);
+  if (from && from.id === id) {
+    // Once more on the last point: a click stops the curve there, and a drag starts a new one.
+    const isBare = !endsAt(sketch, id).length;
+    if (!pull && !from.out) return;
+    const type = isBare && pull ? ("symmetric" as const) : ("free" as const);
+    const isAutomatic = typeOf(sketch, id) === "automatic";
+    changeSketch(sketch.id, (now) =>
+      changePoint(isAutomatic ? keepHandles(now, places, id) : now, id, { type }),
+    );
+  } else {
+    let landed = "";
+    changeSketch(sketch.id, (now, file) => {
+      const placed = place(file, now, places, from, landing);
+      landed = placed.id;
+      return placed.sketch;
+    });
+    if (isClosing) {
+      forget();
+      return;
+    }
+    set({ clicked: [...clickedIn(sketch, get()), landed] });
+  }
+  const now = openSketch();
+  const last = get().clicked.at(-1);
+  if (!now || !last) return;
+  if (pull) waiting.set(keyOf(now, last), pull);
+  else waiting.delete(keyOf(now, last));
+}
