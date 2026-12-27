@@ -25,6 +25,20 @@ const drawings = {
     </>
   ),
   arc: <path d="M4 15a11 11 0 0112-11" />,
+  polygon: <path d="M10 3l6.5 3.75v6.5L10 17l-6.5-3.75v-6.5z" />,
+  slot: (
+    <>
+      <path d="M6.5 6h7a4 4 0 010 8h-7a4 4 0 010-8z" />
+      <circle {...f} cx="6.5" cy="10" r="1.4" />
+      <circle {...f} cx="13.5" cy="10" r="1.4" />
+    </>
+  ),
+  point: (
+    <>
+      <path d="M10 3v3.5M10 13.5V17M3 10h3.5M13.5 10H17" />
+      <circle {...f} cx="10" cy="10" r="1.8" />
+    </>
+  ),
   dimension: <path d="M3 5v10M17 5v10M3 10h14M6 7l-3 3 3 3M14 7l3 3-3 3" />,
   coincident: (
     <>
@@ -146,6 +160,7 @@ const drawings = {
   rename: <path d="M4 16l1-4 8-8 3 3-8 8zM11 6l3 3" />,
   copy: <path d="M7 7h9v9H7zM13 7V4H4v9h3" />,
   down: <path d="M6 8l4 4 4-4" />,
+  back: <path d="M16 10H4M9 5l-5 5 5 5" />,
   up: <path d="M6 12l4-4 4 4" />,
   left: <path d="M10 6l-4 4 4 4M15 6l-4 4 4 4" />,
   right: <path d="M10 6l4 4-4 4M5 6l4 4-4 4" />,

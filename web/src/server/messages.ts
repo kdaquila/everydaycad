@@ -55,9 +55,21 @@ export type Problems = Problem[];
  */
 export type ShapeName = string;
 /**
+ * @minItems 3
+ * @maxItems 3
+ */
+export type Place = [number, number, number];
+/**
  * Places in the part's list of faces, starting at 0.
  */
 export type FacePlaces = number[];
+/**
+ * x and y in a sketch.
+ *
+ * @minItems 2
+ * @maxItems 2
+ */
+export type Spot = [number, number];
 
 /**
  * Open a file. The reply is opened or failed. News about the file follows from then on.
@@ -376,6 +388,10 @@ export interface Shapes {
   revision: Revision;
   parts: PartShape[];
   /**
+   * Every sketch whose plane or face was found.
+   */
+  sketches: SketchShape[];
+  /**
    * Everything wrong with the file, steps that couldn't be built included. The parts are built without those steps.
    */
   problems: Problems;
@@ -407,9 +423,21 @@ export interface FaceShape {
   area: number;
   radius?: number;
   /**
+   * Where a sketch on it would lie. Only a flat face has one.
+   */
+  plane?: SketchPlane;
+  /**
    * The faces next to it.
    */
   beside: FacePlaces;
+}
+/**
+ * Where a sketch lies: its 0, 0 and the directions of its x and y, all in the document.
+ */
+export interface SketchPlane {
+  at: Place;
+  x: Place;
+  y: Place;
 }
 export interface EdgeShape {
   name: ShapeName;
@@ -539,4 +567,37 @@ export interface Side {
    */
   picture?: string;
   problems: Problems;
+}
+export interface SketchShape {
+  /**
+   * The step's id.
+   */
+  id: string;
+  plane: SketchPlane;
+  /**
+   * The edges of the face it is on, as that was when the sketch's turn came. Empty on XY, XZ and YZ.
+   */
+  outline: OutlineEdge[];
+  /**
+   * Where its constraints and dimensions put each point, by id. Empty if they couldn't be solved.
+   */
+  points: {
+    [k: string]: Spot;
+  };
+  /**
+   * The same for the size of each circle.
+   */
+  radii: {
+    [k: string]: number;
+  };
+}
+export interface OutlineEdge {
+  /**
+   * From one end to the other. Only a straight edge has two.
+   */
+  points: Spot[];
+  /**
+   * Of a circle, or part of one.
+   */
+  center?: Spot;
 }

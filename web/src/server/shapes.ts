@@ -27,7 +27,7 @@ export interface Solids extends Omit<Shapes, "kind" | "parts"> {
 /** Reads the binary message. The schema says how it is laid out, under `Shapes`. */
 export function readShapes(data: ArrayBuffer): Solids {
   const length = new DataView(data).getUint32(0, true);
-  const { parts, name, revision, problems }: Shapes = JSON.parse(
+  const { parts, name, revision, sketches, problems }: Shapes = JSON.parse(
     new TextDecoder().decode(new Uint8Array(data, 4, length)),
   );
   let at = 4 + length;
@@ -44,6 +44,7 @@ export function readShapes(data: ArrayBuffer): Solids {
   return {
     name,
     revision,
+    sketches,
     problems,
     parts: parts.map(({ id, volume, points, corners, faces, edges }) => {
       let count = 0;

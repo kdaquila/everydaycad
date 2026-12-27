@@ -68,6 +68,7 @@ export function messageForTest(solid: Solid, problems: Problem[] = []): ArrayBuf
     name: "a.ecad.json",
     revision: "r1",
     problems,
+    sketches: [],
     parts: [
       {
         id,

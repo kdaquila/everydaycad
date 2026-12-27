@@ -208,6 +208,41 @@ class Model:
         home.parts.append(part)
         return Part(self, part, home)
 
+    def add_sketch(
+        self,
+        name: str,
+        on: str = "XY",
+        *,
+        note: str | None = None,
+        document: str | None = None,
+    ) -> "Sketch":
+        """Start a sketch that isn't in a part yet. See `Part.add_sketch` for `on`."""
+        return self._add_sketch(name, on, note, None, self._document(document))
+
+    def _add_sketch(
+        self,
+        name: str,
+        on: str,
+        note: str | None,
+        part: str | None,
+        home: ft.EcadDocument,
+    ) -> "Sketch":
+        step = _make(
+            ft.Sketch,
+            id=format.new_id(self.file, "step", name),
+            name=name,
+            kind="sketch",
+            note=note,
+            part=part,
+            on=format.with_ids(home, on),
+            points=[],
+            shapes=[],
+            constraints=[],
+            dimensions=[],
+        )
+        home.steps.append(step)
+        return Sketch(self, step, home)
+
     def add_revolute(
         self,
         name: str,
@@ -525,21 +560,7 @@ class Part:
         """Start a sketch on "XY", "XZ" or "YZ", or on a face, such as `plate.top` for
         the `plate` that `extrude` gave back."""
         self._check_here()
-        step = _make(
-            ft.Sketch,
-            id=format.new_id(self._model.file, "step", name),
-            name=name,
-            kind="sketch",
-            note=note,
-            part=self.id,
-            on=format.with_ids(self._home, on),
-            points=[],
-            shapes=[],
-            constraints=[],
-            dimensions=[],
-        )
-        self._home.steps.append(step)
-        return Sketch(self._model, step, self._home)
+        return self._model._add_sketch(name, on, note, self.id, self._home)
 
     def extrude(
         self,

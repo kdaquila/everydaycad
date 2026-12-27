@@ -826,6 +826,17 @@ def test_sends_shapes_that_match_their_measures(tmp_path: Path):
             assert {tuple(p) for p in line} <= {tuple(p) for p in points}
         assert numbers == b""
 
+        # Each sketch as it was solved, and where a sketch on each flat face would lie.
+        base, arm, base_hole, _ = head["sketches"]
+        assert (base["id"], base["outline"]) == ("base-outline", [])
+        assert base["points"]["p3"] == [60, 40]
+        assert arm["plane"] == {"at": [0, 0, 4], "x": [1, 0, 0], "y": [0, 1, 0]}
+        assert len(arm["outline"]) == 4
+        assert base_hole["radii"] == {"o1": 3}
+        faces = {face["name"]: face for face in head["parts"][0]["faces"]}
+        assert faces["base/top"]["plane"] == arm["plane"]
+        assert "plane" not in faces["base-hole/o1"]
+
         await ws.send_json(
             {
                 "kind": "measure",

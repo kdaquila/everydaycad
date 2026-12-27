@@ -13,7 +13,7 @@ export function openForTest(file: EcadFile = newFile("Document 1")) {
     files: [],
     name: "test.ecad.json",
     file,
-    solids: { name: "test.ecad.json", revision: "", parts: [], problems: [] },
+    solids: { name: "test.ecad.json", revision: "", parts: [], sketches: [], problems: [] },
     isBuilding: false,
     saved: true,
     stuck: false,

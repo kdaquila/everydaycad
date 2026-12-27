@@ -8,5 +8,11 @@ test("the binary message gives every face its triangles and every edge its point
   const solid = solidForTest();
   const problems = [{ where: "parts/arm", message: "No." }];
   const read = readShapes(messageForTest(solid, problems));
-  expect(read).toEqual({ name: "a.ecad.json", revision: "r1", problems, parts: [solid] });
+  expect(read).toEqual({
+    name: "a.ecad.json",
+    revision: "r1",
+    sketches: [],
+    problems,
+    parts: [solid],
+  });
 });

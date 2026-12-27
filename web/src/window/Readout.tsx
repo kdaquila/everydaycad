@@ -1,6 +1,7 @@
-import { factsOf, show, useGap } from "@/model/readout";
+import { asLength, factsOf, show, useGap } from "@/model/readout";
 import { useSelection } from "@/model/selection";
 import { useServer } from "@/server/store";
+import { useSketch } from "@/sketch/state";
 import { say, useWindow } from "@/state/window";
 import { gridStep } from "@/view/orbit";
 import { useView } from "@/view/view";
@@ -21,6 +22,8 @@ export function Readout() {
   const selected = useSelection((state) => state.selected);
   const solids = useServer((state) => state.solids);
   const facts = factsOf(selected, solids, useGap(selected));
+  const isSketching = useSketch((state) => state.open !== undefined);
+  const mark = useSketch((state) => state.mark);
   const showGrid = useWindow((state) => state.showGrid);
   const step = useView((view) => gridStep(view.pose.distance));
   return (
@@ -51,7 +54,13 @@ export function Readout() {
           </span>
         </button>
       ))}
-      {!selected.length && <span className="px-2.5 py-1.5">Nothing selected</span>}
+      {!selected.length && !isSketching && <span className="px-2.5 py-1.5">Nothing selected</span>}
+      {mark && (
+        <span className="px-2.5 py-1.5">
+          x <span className="text-text">{asLength(mark.at[0])}</span> y{" "}
+          <span className="text-text">{asLength(mark.at[1])}</span> mm
+        </span>
+      )}
       {showGrid && <span className="px-2.5 py-1.5">Grid {step} mm</span>}
     </section>
   );
