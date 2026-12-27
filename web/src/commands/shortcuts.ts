@@ -140,7 +140,10 @@ export function onKeyDown(event: KeyboardEvent) {
   event.preventDefault();
   if (command.id === "save") {
     finishField();
-    saveWords();
+    const problem = saveWords();
+    runCommand(command);
+    if (problem) say(problem);
+    return;
   }
   runCommand(command);
 }

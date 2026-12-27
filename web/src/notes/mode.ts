@@ -144,10 +144,10 @@ export function whyNotFinish(draft: Draft) {
 export function cancelNote() {
   const { draft } = get();
   if (!draft) return;
-  set({ draft: undefined });
-  hover(null);
   // From here on it is about the note again, and not about what it is on.
   if (draft.id) select(null);
+  set({ draft: undefined });
+  hover(null);
 }
 
 export function finishNote() {
@@ -204,16 +204,24 @@ export function leaveNote() {
   if (draft?.isAtPin) {
     if (!hasNewInNote()) cancelNote();
     else if (draft.theirs === undefined) finishNote();
-    else say("Something else changed this note too. Choose ✓ for your words, or ✗ for the others.");
+    else say(CHOOSE);
   }
   return !isNoting();
 }
 
-/** Puts the words that are typed beside a pin in the file, and goes on typing. For saving. */
+const CHOOSE =
+  "Something else changed this note too. Choose ✓ for your words, or ✗ for the others.";
+
+/**
+ * Puts the words that are typed beside a pin in the file, and goes on typing. For saving. Gives back
+ * why that can't be done.
+ */
 export function saveWords() {
   const { draft } = get();
-  if (!draft?.isAtPin || !draft.id || draft.theirs !== undefined || whyNotFinish(draft)) return;
-  if (isTyped(draft)) files.changeNote(draft.id, { text: draft.text.trim() });
+  if (!draft?.isAtPin || !draft.id || !isTyped(draft)) return undefined;
+  const problem = draft.theirs === undefined ? whyNotFinish(draft) : CHOOSE;
+  if (!problem) files.changeNote(draft.id, { text: draft.text.trim() });
+  return problem;
 }
 
 /** Closes the open note, but not one that is being changed. */
@@ -251,13 +259,15 @@ function follow() {
 /** Takes over what something else changed, except for what was changed here as well. */
 function takeOver(draft: Draft, before: { text: string; spot: NoteSpot }, { text, spot }: Note) {
   if (text === before.text && isSameData(spot, before.spot)) return;
-  const isMine = isTyped(draft) && draft.text.trim() !== text.trim();
+  const isSaved = draft.text.trim() === text.trim();
+  const isMine = isTyped(draft) && !isSaved;
   const isTheirs = text !== before.text;
   set({
     draft: {
       ...draft,
       before: { text, spot },
-      text: isMine ? draft.text : text,
+      // After saving, a space at the end is still being typed on from.
+      text: isMine || isSaved ? draft.text : text,
       theirs: isMine ? (isTheirs ? text : draft.theirs) : undefined,
       ...(!isMoved(draft) && { spot, at: undefined }),
     },
@@ -308,7 +318,8 @@ files.useFile.subscribe((now, before) => {
   else follow();
 });
 /** Selecting something is about that, and not about a note any more. */
-useSelection.subscribe(({ selected }) => {
+useSelection.subscribe(({ selected }, before) => {
+  if (selected === before.selected) return;
   if (selected.length && get().selected && !isNoting()) set({ selected: undefined });
 });
 /** One tool at a time. */

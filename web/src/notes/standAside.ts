@@ -5,7 +5,8 @@ import type { Solid } from "@/server/shapes";
 
 /*
  * Where the pins go. Each stands a little beside its spot, so that what is under the spot can still
- * be clicked. All of it changes little by little while the view turns, so pins don't jump about.
+ * be clicked. Sometimes another side of the spot becomes the better one while the view turns. Then the
+ * pin glides there instead of jumping.
  */
 
 /** From a spot to the middle of its pin, in pixels. */
@@ -22,7 +23,7 @@ const ROUNDS = 12;
 /** Spots that are closer than this, in millimeters, are the same one. */
 const SAME = 1e-3;
 /** How much a pin wants to stand above its spot, for when no other side is better. */
-const UP = 0.25;
+const UP = 0.1;
 
 const boxes = new WeakMap<Solid, Box3>();
 
@@ -99,25 +100,53 @@ export function standAside(flags: Flag[], view: View) {
   // Those that are still too close push each other away, all at the same time.
   for (let round = 0; round < ROUNDS; round++) {
     const pushes = pins.map(() => new Vector2());
-    pins.forEach((pin, index) => {
+    /** Pushes one away from something, if that is nearer than it should be. */
+    const push = (index: number, from: Vector2, least: number, share: number, side: number) => {
+      const x = pins[index]!.x - from.x;
+      const y = pins[index]!.y - from.y;
+      const squared = x * x + y * y;
+      if (squared >= least * least) return;
+      const gap = Math.sqrt(squared);
+      const way = pushes[index]!;
+      if (gap < 1e-6) way.x += side * least * share;
+      else
+        way.set(
+          way.x + (x / gap) * (least - gap) * share,
+          way.y + (y / gap) * (least - gap) * share,
+        );
+    };
+    for (let index = 0; index < pins.length; index++) {
       for (let other = 0; other < pins.length; other++) {
-        if (other === index) continue;
-        const away = pin.clone().sub(pins[other]!);
-        const gap = away.length();
-        if (gap < APART) {
-          if (gap < 1e-6) away.set(index < other ? -1 : 1, 0);
-          pushes[index]!.add(away.setLength((APART - gap) / 2));
-        }
-        const fromSpot = pin.clone().sub(spots[other]!);
-        const room = fromSpot.length();
-        if (room > 1e-6 && room < CLEAR) pushes[index]!.add(fromSpot.setLength(CLEAR - room));
+        const side = index < other ? -1 : 1;
+        if (index !== other) push(index, pins[other]!, APART, 0.5, side);
+        push(index, spots[other]!, CLEAR, 1, side);
       }
-    });
-    if (pushes.every((push) => push.lengthSq() < 1e-4)) break;
+    }
+    if (pushes.every((each) => each.lengthSq() < 1e-4)) break;
     pins.forEach((pin, index) => {
       pin.add(pushes[index]!);
       pin.set(clamp(pin.x, view.width), clamp(pin.y, view.height));
     });
   }
   return new Map(flags.map(({ id }, index) => [id, { left: pins[index]!.x, top: pins[index]!.y }]));
+}
+
+/** Where a pin was drawn, from its spot, and on which side its card goes. */
+export interface Stand {
+  x: number;
+  y: number;
+  isLeft: boolean;
+}
+
+/** How far a pin may move beside its spot, in pixels per picture. Usually it needs far less. */
+export const GLIDE = 6;
+
+/** Where to draw a pin next, on its way from where it was to where it should be. */
+export function glide(before: Stand | undefined, x: number, y: number): Stand {
+  if (!before) return { x, y, isLeft: x < -8 };
+  const far = Math.hypot(x - before.x, y - before.y);
+  const share = far > GLIDE ? GLIDE / far : 1;
+  const now = { x: before.x + (x - before.x) * share, y: before.y + (y - before.y) * share };
+  // The card only changes sides once its pin is clearly on the other one.
+  return { ...now, isLeft: before.isLeft ? now.x < 20 : now.x < -20 };
 }

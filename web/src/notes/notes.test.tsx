@@ -7,7 +7,7 @@ import { App } from "@/App";
 import { cancelExtrude, startExtrude } from "@/extrude/mode";
 import { commandOf, runCommand } from "@/commands/commands";
 import type { EcadFile, Note } from "@/format";
-import { select, useSelection } from "@/model/selection";
+import { hover, select, useSelection } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
 import type { NotePlace, Place, Problem } from "@/server/messages";
 import { useServer } from "@/server/store";
@@ -25,7 +25,16 @@ import { useView } from "@/view/view";
 
 import { editNote, finishNote, type } from "./mode";
 import { isInside, placeCard } from "./placeCard";
-import { ASIDE, type Flag, standAside, wayInView, wayOut } from "./standAside";
+import {
+  ASIDE,
+  type Flag,
+  GLIDE,
+  glide,
+  type Stand,
+  standAside,
+  wayInView,
+  wayOut,
+} from "./standAside";
 import { useNotes } from "./state";
 
 const user = userEvent.setup();
@@ -626,11 +635,15 @@ test("a corner with a note can be clicked, and the two are never selected togeth
 test("saving puts the words in the file, and typing goes on", async () => {
   open([note("a")]);
   fireEvent.doubleClick(pin(/About a/)!);
-  await user.keyboard("!{Control>}s{/Control}");
+  await user.keyboard("! {Control>}s{/Control}");
   expect(notesNow()?.[0]?.text).toBe("About a!");
   await user.keyboard("?");
-  expect(field().value).toBe("About a!?");
+  expect(field().value).toBe("About a! ?");
   expect(document.activeElement).toBe(field());
+  await user.clear(field());
+  await user.keyboard("{Control>}s{/Control}");
+  expect(said()).toBe("Type what to say.");
+  expect(notesNow()?.[0]?.text).toBe("About a!");
 });
 
 test("a press beside the field leaves the keyboard with the words", () => {
@@ -671,6 +684,17 @@ test("a pin stands beside its spot, away from the part, and doesn't jump while i
   expect(pinned.left).toBeGreaterThan(spot.left + 10);
   expect(pinned.top).toBeLessThan(spot.top - 10);
 
+  // It changes sides here, as this is the middle of a side that comes to point straight at you.
+  let stand: Stand | undefined;
+  const moves: number[] = [];
+  for (let pitch = -0.5; pitch < 0.5; pitch += 0.02) {
+    const { left, top } = standAside([flagAt("a", [5, 0, 5], { ...front, pitch })], VIEW).get("a")!;
+    const next = glide(stand, left - spot.left, top - spot.top);
+    if (stand) moves.push(Math.hypot(next.x - stand.x, next.y - stand.y));
+    stand = next;
+  }
+  expect(Math.max(...moves)).toBeCloseTo(GLIDE);
+
   const DEGREE = Math.PI / 180;
   let pose = HOME;
   let before = standAside([flagAt("a", [10, 0, 10], pose)], VIEW).get("a")!;
@@ -706,4 +730,25 @@ test.each([
   expect(pinned.top).toBeGreaterThanOrEqual(14);
   expect(pinned.top).toBeLessThanOrEqual(586);
   expect(between(pinned, { left, top })).toBeGreaterThan(16);
+});
+
+test("pins that are crowded together still leave every spot free", () => {
+  const flags = Array.from({ length: 12 }, (_, index) =>
+    flagAt(`${index}`, [10, 0, index / 2], HOME, {
+      left: 400 + ((index * 37) % 80),
+      top: 300 + ((index * 53) % 80),
+    }),
+  );
+  const pins = standAside(flags, VIEW);
+  for (const { id, spot } of flags) expect(between(pins.get(id)!, spot)).toBeGreaterThan(12);
+});
+
+test("Esc after Move goes back to the open note, also with the mouse on the part", async () => {
+  open([note("a")]);
+  clickOn(pin(/About a/)!);
+  clickOn(onCard("Move"));
+  act(() => hover({ kind: "face", part: "plate", name: "plate/top" }));
+  await user.keyboard("{Escape}");
+  expect(card()).not.toBeNull();
+  expect(useSelection.getState().selected).toEqual([]);
 });

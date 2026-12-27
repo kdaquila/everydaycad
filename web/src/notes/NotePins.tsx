@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Vector3 } from "three";
 
 import { useExtrude } from "@/extrude/state";
@@ -21,7 +21,7 @@ import { closeNote, leaveNote, moveNote, removeNote, selectNote, typeAtPin } fro
 import { OpenNote, type Spot, TypedNote, Words } from "./NoteCard";
 import { type Numbered, useNumbered } from "./open";
 import { isInside } from "./placeCard";
-import { type Flag, standAside, wayInView, wayOut } from "./standAside";
+import { type Flag, glide, type Stand, standAside, wayInView, wayOut } from "./standAside";
 import { type Draft, useNotes } from "./state";
 
 /** Where a place is in the view, in pixels. */
@@ -79,9 +79,6 @@ const pinLook = (isOn?: boolean) =>
 
 /** The spot that is being picked, which has no id yet if the note is new. */
 const NEW = "";
-
-/** Its card then goes on the left too, clear of the spot. */
-const isLeftOf = (pin: Flag["spot"], spot: Flag["spot"]) => pin.left < spot.left - 8;
 
 interface LeaderProps {
   spot: Flag["spot"];
@@ -166,7 +163,7 @@ function Pin({ note, number, pixel, view, isLeft, isHidden, isOn, draft }: PinPr
     <div
       role="presentation"
       className={cn("absolute", isFront && "z-10", isHidden && !isFront && "opacity-45")}
-      style={pixel}
+      style={{ left: pixel.left, top: pixel.top }}
       onPointerEnter={() => aim(true)}
       onPointerLeave={() => aim(false)}
       onFocus={() => {
@@ -220,6 +217,41 @@ function Pin({ note, number, pixel, view, isLeft, isHidden, isOn, draft }: PinPr
   );
 }
 
+/** The pins in the last picture. There is only one view. */
+let drawn: ReadonlyMap<string, Stand> = new Map();
+
+/** Where to draw the pins. One that has to go to another side of its spot takes a few pictures. */
+function useGliding(flags: Flag[], view: Spot["view"]) {
+  const [, drawAgain] = useState({});
+  const wanted = standAside(flags, view);
+  const stands = new Map<string, Stand>();
+  const pins = new Map<string, Spot["pixel"] & { isLeft: boolean }>();
+  let isThere = true;
+  for (const { id, spot } of flags) {
+    const goal = wanted.get(id)!;
+    const [x, y] = [goal.left - spot.left, goal.top - spot.top];
+    const stand = glide(drawn.get(id), x, y);
+    if (Math.hypot(x - stand.x, y - stand.y) > 0.01) isThere = false;
+    stands.set(id, stand);
+    pins.set(id, { left: spot.left + stand.x, top: spot.top + stand.y, isLeft: stand.isLeft });
+  }
+  useLayoutEffect(() => {
+    drawn = stands;
+  });
+  useEffect(
+    () => () => {
+      drawn = new Map();
+    },
+    [],
+  );
+  useEffect(() => {
+    if (isThere) return undefined;
+    const frame = requestAnimationFrame(() => drawAgain({}));
+    return () => cancelAnimationFrame(frame);
+  });
+  return pins;
+}
+
 function Pins({ element, notes }: { element: HTMLElement; notes: Numbered[] }) {
   // The view moving is what moves them.
   const pose = useView((state) => state.pose);
@@ -265,7 +297,7 @@ function Pins({ element, notes }: { element: HTMLElement; notes: Numbered[] }) {
   });
   const picked = at && pixel && !isAtPin ? flagOf(NEW, at, pixel, draft?.spot?.part) : undefined;
   const flags = picked ? [picked] : shown.map(({ flag }) => flag);
-  const pins = standAside(flags, view);
+  const pins = useGliding(flags, view);
   const pickedPin = pins.get(NEW);
   return (
     <>
@@ -281,26 +313,33 @@ function Pins({ element, notes }: { element: HTMLElement; notes: Numbered[] }) {
           />
         ))}
       </svg>
-      {shown.map(({ note, number, isOn, isHidden, typed, flag }) => {
+      {shown.map(({ note, number, isOn, isHidden, typed }) => {
         const pin = pins.get(note.id)!;
-        const isLeft = isLeftOf(pin, flag.spot);
         return (
           <Pin
             key={note.id}
-            {...{ note, number, pixel: pin, view, isLeft, isHidden, isOn, draft: typed }}
+            {...{
+              note,
+              number,
+              pixel: pin,
+              view,
+              isLeft: pin.isLeft,
+              isHidden,
+              isOn,
+              draft: typed,
+            }}
           />
         );
       })}
       {picked && pickedPin && (
-        <div className="absolute" style={pickedPin} aria-hidden="true">
+        <div
+          className="absolute"
+          style={{ left: pickedPin.left, top: pickedPin.top }}
+          aria-hidden="true"
+        >
           <span className={pinLook(true)} />
           {draft?.text.trim() && (
-            <Words
-              text={draft.text}
-              pixel={pickedPin}
-              view={view}
-              isLeft={isLeftOf(pickedPin, picked.spot)}
-            />
+            <Words text={draft.text} pixel={pickedPin} view={view} isLeft={pickedPin.isLeft} />
           )}
         </div>
       )}
