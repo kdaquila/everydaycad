@@ -98,6 +98,21 @@ test("renames the file, and says why a name can't be used", async () => {
   expect(asked).toEqual(files("arm", "arm"));
 });
 
+test("still says why a name can't be used after its window was closed", async () => {
+  let answer!: (why: string) => void;
+  const asked = new Promise<string>((resolve) => {
+    answer = resolve;
+  });
+  act(() => useServer.setState({ rename: () => asked }));
+  const field = await startRename();
+  await user.clear(field);
+  await user.type(field, "arm{Enter}{Escape}");
+  await waitFor(() => expect(screen.queryByLabelText("File name")).toBeNull());
+
+  await act(async () => answer("There's already a file with this name."));
+  expect(await screen.findByText("There's already a file with this name.")).toBeDefined();
+});
+
 test("only the capitals of a name can change, and the same name is no change", async () => {
   const asked = vi.fn<typeof rename>(async () => undefined);
   act(() => useServer.setState({ files: files("test"), rename: asked }));

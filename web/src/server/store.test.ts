@@ -239,6 +239,25 @@ test("renames the open file, in every window that has it open", async () => {
   hangUp();
 });
 
+test("of two windows that rename a file at once, the second hears why it can't", async () => {
+  const other = createServerStore(`ws://127.0.0.1:${port}/ws`);
+  const hangUp = other.getState().connect();
+  other.getState().open("a.ecad.json");
+  await until(() => expect(other.getState().name).toBe("a.ecad.json"));
+
+  const answers = await Promise.all([
+    state().rename("b.ecad.json"),
+    other.getState().rename("c.ecad.json"),
+  ]);
+
+  expect(answers.filter(Boolean)).toEqual([
+    "This file was just given another name in another window.",
+  ]);
+  expect(await files()).toEqual([state().name]);
+  expect(other.getState().name).toBe(state().name);
+  hangUp();
+});
+
 test("says why the open file can't have a name, and changes nothing", async () => {
   await write(wide(5), "b.ecad.json");
 

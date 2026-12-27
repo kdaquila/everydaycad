@@ -568,6 +568,9 @@ def test_follows_a_new_name(tmp_path: Path):
     run(tmp_path, test)
 
 
+LID = "lid.ecad.json"
+
+
 def test_renames_a_file_for_everyone(tmp_path: Path):
     async def test(browser: Browser) -> None:
         ws, opened = await browser.open()
@@ -576,7 +579,7 @@ def test_renames_a_file_for_everyone(tmp_path: Path):
         await ask(ws, kind="save", name=NAME, file=file, base=opened["file"])
         assert (await news(other))["kind"] == "changed"
 
-        lid = "lid.ecad.json"
+        lid = LID
         await ws.send_json({"kind": "rename_file", "id": 1, "name": NAME, "to": lid})
         assert await news(ws) == {"kind": "renamed", "name": NAME, "to": lid}
         assert await news(ws) == {"kind": "file_renamed", "reply_to": 1, "name": lid}
@@ -622,8 +625,46 @@ def test_says_why_a_file_can_not_have_a_name(tmp_path: Path, to: str, why: str):
         assert browser.path.exists()
         assert (browser.folder / "taken.ecad.json").read_text() == "mine"
 
-        missing = await ask(ws, kind="rename_file", name="no.ecad.json", to="x")
-        assert missing["reason"] in {"missing", "invalid"}
+        missing = await ask(ws, kind="rename_file", name="no.ecad.json", to=LID)
+        assert missing["reason"] == "missing"
+
+    run(tmp_path, test)
+
+
+def test_a_page_that_was_away_finds_its_file_by_the_old_name(tmp_path: Path):
+    """The file has another name since, and a new file has the one it had."""
+
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        file = with_width(opened["file"], 99)
+        saved = await ask(ws, kind="save", name=NAME, file=file, base=opened["file"])
+        await ws.close()
+        ws = await browser.connect()
+        await ask(ws, kind="rename_file", name=NAME, to=LID)
+        browser.path.write_text(BRACKET.replace('"value": 60', '"value": 61', 1))
+        revision = saved["revision"]
+        ws = await browser.connect()
+        await ws.send_json(
+            {"kind": "open", "id": 1, "name": NAME, "revision": revision}
+        )
+        assert await news(ws) == {"kind": "renamed", "name": NAME, "to": LID}
+        again = await news(ws)
+        assert (again["name"], again["revision"]) == (LID, revision)
+        fresh = await ask(ws, kind="open", name=NAME)
+        assert fresh["name"] == NAME
+
+    run(tmp_path, test)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Capitals make another name")
+def test_tells_a_page_that_has_it_open_with_other_capitals(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        ws, _ = await browser.open()
+        other = await browser.connect()
+        await ask(other, kind="open", name="BRACKET.ecad.json")
+        await ask(ws, kind="rename_file", name=NAME, to=LID)
+        told = await news(other)
+        assert (told["kind"], told["to"]) == ("renamed", LID)
 
     run(tmp_path, test)
 

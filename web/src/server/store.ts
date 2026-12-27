@@ -717,7 +717,11 @@ function serverState(url: () => string): StateCreator<ServerState> {
         const reply = await askAnything({ kind: "rename_file", name, to });
         if (!reply) return "There's no connection to EverydayCAD on this computer right now.";
         if (reply.kind !== "failed") return undefined;
-        if (reply.reason === "missing") return "The file isn't there any more.";
+        if (reply.reason === "missing") {
+          return get().name === name
+            ? "The file isn't there any more."
+            : "This file was just given another name in another window.";
+        }
         return reply.problems.map((it) => it.message).join(" ");
       },
 

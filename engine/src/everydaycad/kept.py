@@ -28,6 +28,7 @@ SUFFIX = ".ecad.json"
 FOLDER = ".everydaycad"
 NOTE = ".version.json"
 UNDER_WAY = ".saving.json"
+RENAMING = ".renaming.json"
 DAY = 24 * 60 * 60 * 10**9  # nanoseconds
 
 
@@ -119,6 +120,18 @@ class Version(Source, frozen=True):
     @property
     def place(self) -> tuple[int, int]:
         return self.number, self.time
+
+
+class Renaming(BaseModel, frozen=True):
+    """A file that is getting another name. This is on the disk until all is done."""
+
+    id: str
+    name: str
+    to: str
+    file_id: int
+    sha256: str
+    versions: tuple[str, ...]
+    """The ids of those that go along, which is all that the file has."""
 
 
 def look(path: Path) -> Seen:
@@ -383,6 +396,13 @@ def under_way(home: Path) -> Iterator[Version]:
     for path in home.glob(f"*{UNDER_WAY}"):
         with suppress(ValidationError, FileNotFoundError):
             yield Version.model_validate_json(disk.patiently(path.read_bytes))
+
+
+def half_renamed(home: Path) -> Iterator[Renaming]:
+    """The files that didn't get their new name completely."""
+    for path in home.glob(f"*{RENAMING}"):
+        with suppress(ValidationError, FileNotFoundError):
+            yield Renaming.model_validate_json(disk.patiently(path.read_bytes))
 
 
 def same_name(a: str, b: str) -> bool:

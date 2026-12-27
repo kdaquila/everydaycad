@@ -27,6 +27,7 @@ from everydaycad import format, worker
 from everydaycad.disk import Busy
 from everydaycad.folder import Folder, NoSuchFile, NotNow, Stamp, is_allowed, plain
 from everydaycad.format import FormatError
+from everydaycad.kept import same_name
 from everydaycad.message_types import (
     Changed,
     Conflict,
@@ -359,15 +360,14 @@ class Server:
             reply = await asyncio.to_thread(self.folder.rename, message)
             name, to = message.name, message.to
             for page in self.pages:
-                if name == to or name not in page.known:
-                    continue
-                # If it hasn't heard of the newest contents yet, `_watch` tells it.
-                known, now = page.known[name], page.showing
-                self._follow(page, name, to)
-                page.known[to] = known
-                if now and now.name == name:
-                    page.preview = None
-                    self._show(page, to, now.revision, now.data)
+                # On Windows, a page can know it with other capitals.
+                for old in [each for each in page.known if same_name(each, name)]:
+                    # If it hasn't heard of the newest contents yet, `_watch` tells it.
+                    known, now = page.known[old], page.showing
+                    self._follow(page, old, to)
+                    page.known[to] = known
+                    if now and now.name == old != to:
+                        self._show(page, to, now.revision, now.data)
             return reply
 
     def _follow(self, page: Page, name: str, now: str) -> None:

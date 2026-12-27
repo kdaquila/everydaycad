@@ -81,9 +81,10 @@ function NameForm({
     isBusy.current = true;
     const why = await give(name);
     isBusy.current = false;
-    if (why) setRefused({ name, why });
     // Esc may have closed it, and another window can be open by now.
+    if (form.current && why) setRefused({ name, why });
     else if (form.current) close();
+    else if (why) say(why);
   };
   return (
     <form

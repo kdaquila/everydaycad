@@ -115,6 +115,8 @@ class Folder:
         name, known = message.name, message.revision
         _check(name)
         now = self.now(name, is_there=name in self.look(), known=known)
+        if now.data is not None and known and sha256(now.data) != known:
+            now = self._went_on(now, known)
         if now.data is None:
             raise NoSuchFile(name)
         file, problems = parse(now.data)
@@ -129,6 +131,16 @@ class Folder:
         if known and known != opened.revision:
             opened.news = self._news(now, known)
         return opened, now.data
+
+    def _went_on(self, now: Now, known: str) -> Now:
+        """The file that a page knew, if another one has its old name by now."""
+        found: Path | None = None
+        with suppress(OSError), self._history(now.name) as home:
+            if home:
+                found = saving.went_on_as(home, now.name, {known})
+        if found is None or not _is_plain(found):
+            return now
+        return self.now(found.name, is_there=True, known=known)
 
     def now(self, name: str, *, is_there: bool, known: str | None) -> Now:
         """What a file holds now, after adding that to its history if it is new. If it
@@ -280,7 +292,7 @@ class Folder:
         _check(name)
         if not is_allowed(to):
             raise _refusal("This name can't be used for a file. Try another one.")
-        if not _is_plain(self.path / name):
+        if (self.path / name).is_symlink():
             raise NoSuchFile(name)
         try:
             self._keep_held(name)
