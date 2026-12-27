@@ -14,7 +14,7 @@ import { useWindow } from "@/state/window";
 import { useView } from "@/view/view";
 
 /** Asks again whenever a store changes, but only draws again when the answer is different. */
-function useAnswer<Answer>(ask?: () => Answer) {
+export function useAnswer<Answer>(ask?: () => Answer) {
   const answer = () => ask?.();
   useFile(answer);
   useServer(answer);

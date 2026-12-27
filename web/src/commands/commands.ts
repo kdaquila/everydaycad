@@ -7,6 +7,13 @@ import { isNoting } from "@/notes/state";
 import { startNote, whyNotNote } from "@/notes/mode";
 import { type Kind, usePlane } from "@/plane/state";
 import { editPlaced, startPlacing, whyNotEditPlaced, whyNotPlace } from "@/plane/mode";
+import {
+  copyDocument,
+  dropDocument,
+  makeDocument,
+  whyNotRedoYet,
+  whyNotUndoYet,
+} from "@/leaving/moves";
 import { useServer } from "@/server/store";
 import {
   backToSketch,
@@ -28,8 +35,6 @@ import {
   canRedo,
   canUndo,
   currentDocument,
-  duplicateDocument,
-  newDocument,
   redo,
   undo,
   whyNoDocument,
@@ -41,7 +46,6 @@ import { startDimension } from "@/sketch/dimensions/start";
 import {
   isHistoryShown,
   isMaterialShown,
-  removeDocument,
   resetPanels,
   say,
   setPanel,
@@ -189,7 +193,7 @@ const list = [
     menu: "File",
     icon: "file",
     whyNot: whyNoFile,
-    run: newDocument,
+    run: makeDocument,
   },
   {
     id: "renameDocument",
@@ -205,7 +209,7 @@ const list = [
     menu: "File",
     icon: "copy",
     whyNot: whyNoDocument,
-    run: () => duplicateDocument(currentId()),
+    run: () => copyDocument(currentId()),
   },
   {
     id: "deleteDocument",
@@ -213,7 +217,7 @@ const list = [
     menu: "File",
     icon: "delete",
     whyNot: whyNotDeleteDocument,
-    run: () => removeDocument(currentId()),
+    run: () => dropDocument(currentId()),
   },
   {
     id: "newFile",
@@ -260,7 +264,7 @@ const list = [
     menu: "Edit",
     icon: "undo",
     keys: ["Ctrl+Z"],
-    whyNot: () => (canUndo() || isAdding() ? undefined : "There's nothing to undo."),
+    whyNot: () => (canUndo() || isAdding() ? whyNotUndoYet() : "There's nothing to undo."),
     run: () => {
       settleTool();
       // What was only just asked for is what this takes back.
@@ -273,7 +277,7 @@ const list = [
     menu: "Edit",
     icon: "redo",
     keys: ["Ctrl+Y", "Ctrl+Shift+Z"],
-    whyNot: () => (canRedo() ? undefined : "There's nothing to redo."),
+    whyNot: () => (canRedo() ? whyNotRedoYet() : "There's nothing to redo."),
     run: redo,
   },
   deleting({ id: "delete", name: "Delete", icon: "delete", keys: ["Delete"] }, false),

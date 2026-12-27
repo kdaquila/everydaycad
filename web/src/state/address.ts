@@ -1,14 +1,21 @@
+import { showFile } from "@/leaving/moves";
 import { useServer } from "@/server/store";
 
-import { openAnother } from "./file";
 import { useWindow } from "./window";
 
 /** The name of the file in the page's address, such as `#file=bracket.ecad.json`. */
 const fileInAddress = () => new URLSearchParams(window.location.hash.slice(1)).get("file");
 
+function showInAddress() {
+  const { name } = useServer.getState();
+  const { pathname, search } = window.location;
+  const hash = name ? `#${new URLSearchParams({ file: name })}` : "";
+  window.history.replaceState(null, "", `${pathname}${search}${hash}`);
+}
+
 function openFromAddress() {
   const name = fileInAddress();
-  if (name) openAnother(name);
+  if (name) showFile(name, showInAddress);
   else useWindow.setState({ fileDialog: "open" });
 }
 
@@ -18,10 +25,7 @@ export function followAddress() {
     // A file that couldn't be opened makes way for the one that is.
     const hasFailed =
       notice !== before.notice && notice?.kind === "failed" && notice.name === fileInAddress();
-    if (name === before.name && !hasFailed) return;
-    const { pathname, search } = window.location;
-    const hash = name ? `#${new URLSearchParams({ file: name })}` : "";
-    window.history.replaceState(null, "", `${pathname}${search}${hash}`);
+    if (name !== before.name || hasFailed) showInAddress();
   });
   window.addEventListener("hashchange", openFromAddress);
   openFromAddress();

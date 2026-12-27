@@ -2,10 +2,11 @@ import { cn } from "cn";
 import { type MouseEvent, type ReactNode, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { showFile } from "@/leaving/moves";
 import { Icon } from "@/pieces/Icon";
 import type { Problem } from "@/server/messages";
 import { type Notice, type OpenClash, type OutsideNews, useServer } from "@/server/store";
-import { openAnother, shortName, undoNews, takeMine } from "@/state/file";
+import { shortName, undoNews, takeMine } from "@/state/file";
 import { capital, sumUp, whoMade } from "@/state/who";
 import { say, showHistory, useWindow } from "@/state/window";
 
@@ -72,7 +73,7 @@ function actionsOf(notice: Notice): Action[] {
       ];
     case "kept-copy": {
       const { original } = notice;
-      return [{ name: `Open ${shortName(original)}`, run: () => openAnother(original) }];
+      return [{ name: `Open ${shortName(original)}`, run: () => showFile(original) }];
     }
     case "failed": {
       if (notice.doing !== "save") return [];

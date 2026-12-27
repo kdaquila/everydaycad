@@ -136,6 +136,10 @@ function change(edit: (file: EcadFile) => EcadFile, currentId = get().currentId,
 export const canUndo = () => get().past.length > 0;
 export const canRedo = () => get().future.length > 0;
 
+/** The document that is shown after an undo or a redo. */
+export const undoShows = () => get().past.at(-1)?.from;
+export const redoShows = () => get().future[0]?.to;
+
 /** Gives back what to say about it, which is only something if it was someone else's change. */
 export function undo(): string {
   const file = openFile();

@@ -5,8 +5,9 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ExportTool } from "@/export/ExportTool";
 import { ExtrudeTool } from "@/extrude/ExtrudeTool";
+import { unfinishedInFile } from "@/leaving/leaving";
+import { LeavingDialog } from "@/leaving/LeavingDialog";
 import { MaterialPanel } from "@/material/MaterialPanel";
-import { isNoteTyped } from "@/notes/mode";
 import { NotePins } from "@/notes/NotePins";
 import { NotesPanel } from "@/notes/NotesPanel";
 import { NoteTool } from "@/notes/NoteTool";
@@ -16,7 +17,6 @@ import { isAdding } from "@/sketch/adding";
 import { useSizing } from "@/sketch/dimensions/sizing";
 import { SketchOverlay } from "@/sketch/SketchOverlay";
 import { SketchPanel } from "@/sketch/SketchPanel";
-import { hasDraft } from "@/state/window";
 import { ViewCube } from "@/view/ViewCube";
 import { Viewport } from "@/view/Viewport";
 import { CommandSearch } from "@/window/CommandSearch";
@@ -36,7 +36,7 @@ import { ViewBar } from "@/window/ViewBar";
 /** Leaving the page would lose work that isn't saved, so the browser asks first. */
 function askBeforeLeaving(event: BeforeUnloadEvent) {
   finishField();
-  const isTyping = hasDraft() || isNoteTyped() || hasUnusableText();
+  const isTyping = unfinishedInFile() !== undefined || hasUnusableText();
   // A size that was just typed is tried first, and saved after that.
   const isTrying = isAdding() || useSizing.getState().box !== undefined;
   if (isTyping || isTrying || !useServer.getState().saved) event.preventDefault();
@@ -114,6 +114,7 @@ export function App() {
       <CommandSearch />
       <FileDialog />
       <SidesDialog />
+      <LeavingDialog />
     </TooltipProvider>
   );
 }
