@@ -167,7 +167,7 @@ test("a kind of constraint from a newer version is never made false", () => {
   const newer: Sketch = JSON.parse(
     JSON.stringify({
       ...corner,
-      constraints: [{ id: "c1", kind: "polygon", items: ["l1", "l2"] }],
+      constraints: [{ id: "c1", kind: "not-yet-made", items: ["l1", "l2"] }],
     }),
   );
   expect(whyNotSplit(newer, "l1")).toContain("in one piece");

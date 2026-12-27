@@ -10,6 +10,7 @@ import re
 import warnings
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, override
 
@@ -1191,6 +1192,40 @@ class Circle:
     diameter_id: str
 
 
+@dataclass(frozen=True)
+class Arc:
+    """The ids of what an arc added."""
+
+    arc_id: str
+    start: str
+    end: str
+    center: str
+    radius_id: str
+
+
+@dataclass(frozen=True)
+class Polygon:
+    """The ids of what a polygon added."""
+
+    lines: list[str]
+    """Its sides, counter-clockwise from the bottom one."""
+    center: str
+    size_id: str
+    """The dimension that holds `side` or `across`."""
+
+
+@dataclass(frozen=True)
+class Slot:
+    """The ids of what a slot added."""
+
+    right_line: str
+    """The side on your right, going from start to end."""
+    left_line: str
+    start_arc: str
+    end_arc: str
+    width_id: str
+
+
 type Way = tuple[float, float]
 type PointType = Literal["corner", "automatic", "symmetric", "smooth", "free"]
 
@@ -1411,6 +1446,131 @@ class Sketch(Step[ft.Sketch]):
         self._place(center, at)
         return Circle(id, diameter_id)
 
+    def point(self, at: tuple[Size, Size]) -> str:
+        """Add a point to build on, and give back its id."""
+        x, y = self._spot(at)
+        id = self._point(x, y)
+        self._place(id, at)
+        return id
+
+    def arc(
+        self,
+        start: tuple[Size, Size],
+        end: tuple[Size, Size],
+        radius: Size,
+        *,
+        long: bool = False,
+    ) -> Arc:
+        """Add an arc from `start` to `end`, going counter-clockwise.
+
+        Swap the two to bend it the other way. `long` goes the long way round, which is
+        more than half a circle. For exactly half, the radius is half the distance
+        between the ends.
+        """
+        a, b = self._spot(start), self._spot(end)
+        r = _above_zero(self._model, "The radius", radius)
+        across = math.dist(a, b)
+        if across == 0:
+            raise ValueError("An arc can't end where it starts.")
+        if r < across / 2 - 1e-6:
+            message = f"The ends are {across:g} mm apart, so the radius has to be at"
+            raise ValueError(f"{message} least {across / 2:g} mm.")
+        # The center is on the left of the way from start to end, or for a long arc on
+        # the right.
+        off = math.sqrt(max(0, r**2 - (across / 2) ** 2)) / across
+        off = -off if long else off
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        first, last = self._point(*a), self._point(*b)
+        center = self._point((a[0] + b[0]) / 2 - dy * off, (a[1] + b[1]) / 2 + dx * off)
+        id = self._arc(center, first, last)
+        radius_id = self._dimension("radius", [id], radius)
+        self._place(first, start)
+        self._place(last, end)
+        return Arc(id, first, last, center, radius_id)
+
+    def polygon(
+        self,
+        sides: int,
+        *,
+        side: Size | None = None,
+        across: Size | None = None,
+        at: tuple[Size, Size] = (0, 0),
+    ) -> Polygon:
+        """Add a shape with equal sides, with its center at `at` and its bottom level.
+
+        Give either `side`, how long each one is, or `across`, the distance between
+        opposite sides. Only an even number of sides has those.
+        """
+        if isinstance(sides, bool) or not isinstance(sides, int) or sides < 3:
+            raise ValueError("A polygon needs a whole number of sides, at least 3.")
+        if side is not None and across is None:
+            size, half = side, math.sin(math.pi / sides)
+        elif across is not None and side is None:
+            if sides % 2:
+                message = f"With {sides} sides, none are opposite each other."
+                raise ValueError(f"{message} Use `side` for the size.")
+            size, half = across, math.cos(math.pi / sides)
+        else:
+            raise ValueError("Give a polygon either `side` or `across`.")
+        x, y = self._spot(at)
+        radius = _above_zero(self._model, "The size", size) / 2 / half
+        center = self._point(x, y)
+        first = -math.pi / 2 - math.pi / sides
+        turns = [first + math.tau * i / sides for i in range(sides)]
+        corners = [
+            self._point(x + radius * math.cos(turn), y + radius * math.sin(turn))
+            for turn in turns
+        ]
+        lines = [self._line(a, b) for a, b in pairwise([*corners, corners[0]])]
+        self._keep_regular(lines, center)
+        ends = [lines[0]] if across is None else [lines[0], lines[sides // 2]]
+        size_id = self._dimension("distance", ends, size)
+        self._level("horizontal", [lines[0]])
+        self._place(center, at)
+        return Polygon(lines, center, size_id)
+
+    def slot(
+        self, start: tuple[Size, Size], end: tuple[Size, Size], width: Size
+    ) -> Slot:
+        """Add a slot, from the center of one round end to the center of the other."""
+        a, b = self._spot(start), self._spot(end)
+        radius = _above_zero(self._model, "The width", width) / 2
+        long = math.dist(a, b)
+        if long == 0:
+            raise ValueError("A slot can't end where it starts. Use a circle for that.")
+        x, y = radius * (a[1] - b[1]) / long, radius * (b[0] - a[0]) / long
+        first, last = self._point(*a), self._point(*b)
+        corners = [
+            self._point(at[0] + way * x, at[1] + way * y)
+            for at, way in ((a, -1), (b, -1), (b, 1), (a, 1))
+        ]
+        lines = (self._line(*corners[:2]), self._line(*corners[2:]))
+        ends = (
+            self._arc(last, corners[1], corners[2]),
+            self._arc(first, corners[3], corners[0]),
+        )
+        self._keep_slot(lines, ends)
+        width_id = self._dimension("diameter", [ends[0]], width)
+        self._place(first, start)
+        self._place(last, end)
+        return Slot(*lines, start_arc=ends[1], end_arc=ends[0], width_id=width_id)
+
+    # What keeps a shape that isn't just lines in shape, as in the app's `shapes.ts`
+
+    def _keep_regular(self, lines: list[str], center: str) -> None:
+        """It can still move, turn and change size."""
+        rule = ft.PolygonConstraint(
+            id=self._new_id("c"), kind="polygon", items=lines, center=center
+        )
+        self.data.constraints.append(rule)
+
+    def _keep_slot(self, lines: tuple[str, str], ends: tuple[str, str]) -> None:
+        """It can still move, turn, and change length and width."""
+        for line in lines:
+            for end in ends:
+                self._tie("tangent", line, end)
+        self._tie("equal", *ends)
+
     def path(
         self,
         points: Sequence[tuple[float, float] | PathPoint | str],
@@ -1508,6 +1668,21 @@ class Sketch(Step[ft.Sketch]):
 
     # The pieces those are made of
 
+    def _spot(self, at: tuple[Size, Size]) -> tuple[float, float]:
+        x, y = at
+        return self._length(x), self._length(y)
+
+    def _arc(self, center: str, start: str, end: str) -> str:
+        """It goes counter-clockwise from start to end."""
+        id = self._new_id("a")
+        arc = ft.Arc(id=id, kind="arc", center=center, start=start, end=end)
+        self.data.shapes.append(arc)
+        return id
+
+    def _tie(self, kind: Literal["tangent", "equal"], a: str, b: str) -> None:
+        rule = ft.PairConstraint(id=self._new_id("c"), kind=kind, items=(a, b))
+        self.data.constraints.append(rule)
+
     def _length(self, size: Size) -> float:
         return Formulas(self._model.file.variables).length(size)
 
@@ -1515,7 +1690,8 @@ class Sketch(Step[ft.Sketch]):
         return format.new_item_id(self._model.file, self.data, prefix)
 
     def _point(self, x: float, y: float) -> str:
-        point = ft.Point(id=self._new_id("p"), at=(x, y))
+        # Without rounding error, as in the app.
+        point = ft.Point(id=self._new_id("p"), at=(round(x, 6), round(y, 6)))
         self.data.points.append(point)
         return point.id
 
@@ -1530,7 +1706,7 @@ class Sketch(Step[ft.Sketch]):
 
     def _dimension(
         self,
-        kind: Literal["horizontal", "vertical", "distance", "diameter"],
+        kind: Literal["horizontal", "vertical", "distance", "radius", "diameter"],
         items: list[str],
         value: Size,
     ) -> str:

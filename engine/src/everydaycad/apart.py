@@ -173,6 +173,8 @@ def _drawn_apart(
             size = len(found)
             moved = {name for _, name in found}
             found |= {path for path in shared if moved & _drawn_on(mine[path])}
+            if size == len(found):
+                found |= _met_by_chance(sketch, others[id], shared, found)
         if not found:
             continue
         taken = {
@@ -190,6 +192,34 @@ def _drawn_apart(
                 taken.add(new)
                 renames["steps", id, *path] = new
     return renames
+
+
+def _met_by_chance(
+    ours: ft.Sketch,
+    theirs: ft.Sketch,
+    shared: set[tuple[str, str]],
+    found: set[tuple[str, str]],
+) -> set[tuple[str, str]]:
+    """New points in one place that each side uses for something else.
+
+    As one point they would tie the two drawings together, and then neither could be
+    taken back without the other. If the same line is on it too, it is one drawing.
+    `found` is what isn't the same, though it can look like it.
+    """
+    mine, other = (
+        {(kind, item.id): item for kind, item in _in_sketch(sketch)}
+        for sketch in (ours, theirs)
+    )
+    same = {
+        name
+        for path in mine.keys() & other.keys() - found
+        if _drawn(mine[path]) == _drawn(other[path])
+        for name in _drawn_on(mine[path])
+    }
+    used = {
+        name for item in (*mine.values(), *other.values()) for name in _drawn_on(item)
+    }
+    return {path for path in shared if path[0] == "points" and path[1] in used - same}
 
 
 def _drawn(item: InSketch) -> dict[str, object]:

@@ -129,10 +129,6 @@ export const newId = (file: EcadFile, kind: Kind, name: string) =>
 /** Text such as p1, wherever it stands in something longer. */
 const ITEM_IN_NAME = /(?<![a-z0-9])[a-z]+[0-9]+(?![a-z0-9])/g;
 
-/** Makes an id for something in a sketch, such as p1 for the prefix "p", like `format.new_item_id`. */
-export const newItemId = (file: EcadFile, sketch: Sketch, prefix: string) =>
-  pickItemId(takenItemIds(file, sketch), prefix);
-
 function pickItemId(taken: Set<string>, prefix: string) {
   let number = 1;
   while (taken.has(`${prefix}${number}`)) number++;
@@ -158,6 +154,23 @@ function takenItemIds(file: EcadFile, sketch: Sketch) {
   }
   return taken;
 }
+
+/**
+ * Makes ids for things in a sketch, such as p1 for the prefix "p", like `format.new_item_id`. It never
+ * gives the same one twice, so it can be asked for all the ids of a shape before that is added.
+ */
+export function itemIds(file: EcadFile, sketch: Sketch) {
+  const taken = takenItemIds(file, sketch);
+  return (prefix: string) => {
+    const id = pickItemId(taken, prefix);
+    taken.add(id);
+    return id;
+  };
+}
+
+/** One id. For a second one, put what has the first in the sketch before asking again. */
+export const newItemId = (file: EcadFile, sketch: Sketch, prefix: string) =>
+  itemIds(file, sketch)(prefix);
 
 // Files and documents
 

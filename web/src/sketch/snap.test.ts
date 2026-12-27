@@ -86,3 +86,8 @@ test("what is being drawn isn't something to land on", () => {
   const others = targetsOf(sketch, { plane: ORIGIN_PLANES.XY!, outline }, ["a", "l"]);
   expect(land([20.8, 20.6], { on: others })).toEqual({ at: [20, 20] });
 });
+
+test("when the grid pushes it onto a point from further away, it is that point", () => {
+  expect(land([22, 18.5])).toEqual({ at: [20, 20], name: "Point", id: "a" });
+  expect(land([22, 18.5], { isOn: false }).id).toBeUndefined();
+});

@@ -1,7 +1,9 @@
 """Editing, saving copies, and measuring through the Python API."""
 
 import hashlib
+import math
 from collections.abc import Callable
+from itertools import pairwise
 from pathlib import Path
 from typing import cast
 
@@ -11,7 +13,7 @@ import everydaycad as ecad
 from everydaycad import format_types as ft
 from everydaycad.api import Sketch
 from everydaycad.format import FormatError, parse, to_text
-from everydaycad.format_types import Curve, Revolute
+from everydaycad.format_types import Curve, Line, Revolute
 
 
 def plate(length: float = 60) -> ecad.Model:
@@ -476,6 +478,108 @@ def test_a_sketch_can_start_without_a_part():
     assert pin.face("pin/bottom").center == (10, 10, 8)
     with pytest.raises(ValueError, match="on should be"):
         model.add_sketch("Nowhere", on="top")
+
+
+def solved(sketch: Sketch) -> dict[str, tuple[float, float]]:
+    """Where its points are, after making sure that nothing in it is loose."""
+    assert sketch.freedoms == []
+    points = sketch._model.rebuild().sketches[sketch.id].solved.points
+    return {id: (round(x, 6), round(y, 6)) for id, (x, y) in points.items()}
+
+
+def sized_sketch() -> tuple[ecad.Model, Sketch]:
+    model = ecad.new("Shapes")
+    model.set_variable("size", 10)
+    return model, model.add_sketch("Outline")
+
+
+def test_an_arc_bends_the_way_and_as_far_as_asked():
+    model, sketch = sized_sketch()
+    arc = sketch.arc((0, 0), ("size + 6", 0), "size")
+    assert solved(sketch)[arc.center] == (8, 6)
+    model.set_variable("size", 26)
+    assert solved(sketch)[arc.center] == (16, round((26**2 - 16**2) ** 0.5, 6))
+
+    _, sketch = sized_sketch()
+    long = sketch.arc((0, 0), (16, 0), "size", long=True)
+    assert solved(sketch)[long.center] == (8, -6)
+
+
+def test_half_a_circle_follows_its_size():
+    model, sketch = sized_sketch()
+    arc = sketch.arc((0, 0), ("size", 0), "size / 2")
+    model.set_variable("size", 30)
+    points = model.rebuild().sketches[sketch.id].solved.points
+    assert points[arc.center] == pytest.approx((15, 0), abs=1e-3)
+
+
+@pytest.mark.parametrize(
+    ("sides", "way"),
+    [(3, "side"), (4, "across"), (5, "side"), (6, "across"), (6, "side"), (12, "side")],
+)
+def test_a_polygon_stays_regular_and_level(sides: int, way: str):
+    model, sketch = sized_sketch()
+    if way == "side":
+        shape = sketch.polygon(sides, side="size", at=(5, "size"))
+        radius = 15 / math.sin(math.pi / sides)
+    else:
+        shape = sketch.polygon(sides, across="size", at=(5, "size"))
+        radius = 15 / math.cos(math.pi / sides)
+    model.set_variable("size", 30)
+    points = solved(sketch)
+    corners = [
+        points[line.start]
+        for line in map(sketch.shape, shape.lines)
+        if isinstance(line, Line)
+    ]
+    assert len(corners) == sides
+    assert [math.dist(at, (5, 30)) for at in corners] == pytest.approx([radius] * sides)
+    assert corners[0][1] == pytest.approx(corners[1][1]) == min(y for _, y in corners)
+    lengths = [math.dist(a, b) for a, b in pairwise([*corners, corners[0]])]
+    assert lengths == pytest.approx([lengths[0]] * sides)
+
+
+def test_a_slot_keeps_round_ends_when_its_sizes_change():
+    model, sketch = sized_sketch()
+    slot = sketch.slot((0, 0), (40, 0), "size")
+    model.set_variable("size", 16)
+    points = solved(sketch)
+    right, left = sketch.shape(slot.right_line), sketch.shape(slot.left_line)
+    assert isinstance(right, Line)
+    assert isinstance(left, Line)
+    assert (points[right.start], points[right.end]) == ((0, -8), (40, -8))
+    assert (points[left.start], points[left.end]) == ((40, 8), (0, 8))
+
+
+def test_a_polygon_can_be_built():
+    model = ecad.new("Nut")
+    part = model.add_part("Nut")
+    sketch = part.add_sketch("Outline")
+    shape = sketch.polygon(6, side=10)
+    sketch.point((3, 0))
+    nut = part.extrude(sketch, 5)
+    assert part.volume == pytest.approx(5 * 1.5 * 3**0.5 * 100)
+    assert part.face(nut.side(shape.lines[0])).normal == pytest.approx((0, -1, 0))
+
+
+def test_shapes_that_cannot_be_are_refused():
+    model, sketch = sized_sketch()
+    before = to_text(model.file)
+    refused: list[tuple[Callable[[], object], str]] = [
+        (lambda: sketch.arc((0, 0), (0, 0), 5), "can't end where it starts"),
+        (lambda: sketch.arc((0, 0), (20, 0), 5), "at least 10 mm"),
+        (lambda: sketch.polygon(2, side=5), "at least 3"),
+        (lambda: sketch.polygon(6, side=0), "more than 0"),
+        (lambda: sketch.polygon(6), "either `side` or `across`"),
+        (lambda: sketch.polygon(6, side=5, across=9), "either `side` or `across`"),
+        (lambda: sketch.polygon(5, across=9), "none are opposite"),
+        (lambda: sketch.slot((1, 1), (1, 1), 5), "Use a circle"),
+        (lambda: sketch.slot((0, 0), (9, 0), -5), "more than 0"),
+    ]
+    for draw, message in refused:
+        with pytest.raises(ValueError, match=message):
+            draw()
+    assert to_text(model.file) == before
 
 
 def test_a_path_has_lines_and_curves():

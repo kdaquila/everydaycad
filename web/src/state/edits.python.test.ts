@@ -7,6 +7,8 @@ import path from "node:path";
 import { expect, test } from "vite-plus/test";
 
 import type { EcadFile } from "../format";
+import { type Corner, Draft } from "../sketch/tools/shapes/draft";
+import * as shapes from "../sketch/tools/shapes/shapes";
 import { type From, type Landing, place } from "../sketch/tools/editing/penPath";
 import * as edits from "./edits";
 
@@ -46,6 +48,21 @@ model = ecad.new(${JSON.stringify(name)})
 id = format.new_id(model.file, "document", ${JSON.stringify(name)})
 document = model.file.documents[0].model_copy(update={"id": id})
 model.file.documents.append(document)`;
+
+/** The example with a shape that is drawn by clicking these places. */
+const withShape = (add: (draft: Draft) => boolean) =>
+  edits.changeSketch(plates, "base-outline", (sketch) => {
+    const draft = new Draft(sketch, edits.itemIds(plates, sketch));
+    add(draft);
+    return draft.sketch;
+  });
+/** Python also gives it sizes and a place. Clicking doesn't, so those are taken off. */
+const shapeInPython = (call: string, constraints: number) => `
+data = model.sketches["base-outline"].data
+sizes, ties = len(data.dimensions), len(data.constraints)
+model.sketches["base-outline"].${call}
+del data.dimensions[sizes:], data.constraints[ties + ${constraints}:]`;
+const click = (x: number, y: number): Corner => ({ at: [x, y] });
 
 /** What the pen draws in a new sketch with these clicks, each going on from the one before. */
 function drawn(clicks: Landing[]): EcadFile {
@@ -196,6 +213,36 @@ tilt.lean(-5)`,
       points: [...sketch.points, { id: edits.newItemId(plates, sketch, "p"), at: [1, 2] }],
     })),
     'model.sketches["base-outline"]._point(1, 2)',
+  ],
+  "a point": [
+    withShape((draft) => shapes.addPoint(draft, [click(3, 4)])),
+    shapeInPython("point((3, 4))", 0),
+  ],
+  "a rectangle": [
+    withShape((draft) => shapes.addRectangle(draft, [click(80, 30), click(70, 10)])),
+    shapeInPython("rectangle(10, 20, at=(70, 10))", 4),
+  ],
+  "a circle": [
+    withShape((draft) => shapes.addCircle(draft, [click(10, 10), click(13, 14)])),
+    shapeInPython("circle(10, at=(10, 10))", 0),
+  ],
+  "an arc": [
+    withShape((draft) => shapes.addArc(draft, [click(0, 0), click(16, 0), click(8, -4)])),
+    shapeInPython("arc((0, 0), (16, 0), 10)", 0),
+  ],
+  "a long arc": [
+    withShape((draft) => shapes.addArc(draft, [click(0, 0), click(16, 0), click(8, -16)])),
+    shapeInPython("arc((0, 0), (16, 0), 10, long=True)", 0),
+  ],
+  "a polygon": [
+    withShape((draft) =>
+      shapes.addPolygon(draft, [click(5, 6), click(-5, 6 - 10 * Math.sqrt(3))], 6),
+    ),
+    shapeInPython("polygon(6, side=20, at=(5, 6))", 1),
+  ],
+  "a slot": [
+    withShape((draft) => shapes.addSlot(draft, [click(1, 2), click(31, 42), click(1, 12)])),
+    shapeInPython("slot((1, 2), (31, 42), 12)", 5),
   ],
   "lines and curves from the pen": [
     drawn([

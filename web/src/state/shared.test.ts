@@ -7,6 +7,9 @@ import path from "node:path";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { type Python, startPython } from "../../dev-server.ts";
+import { Draft } from "../sketch/tools/shapes/draft";
+import { addPolygon } from "../sketch/tools/shapes/shapes";
+import * as edits from "./edits";
 import type { EcadDocument, EcadFile, Extrude, Sketch } from "../format";
 
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
@@ -339,4 +342,53 @@ test("taking back changes to a sketch keeps what someone else drew in it", async
   page.takeBackInSketch("s", [{ before, after }]);
   await settled();
   expect((await disk()).documents[0]?.steps).toEqual([{ ...before, points: [point("p2", 2)] }]);
+});
+
+/** A polygon around this place, with its center, as the Polygon tool draws it. */
+function withPolygon(from: EcadFile, x: number, sides = 3) {
+  const on = outline(from);
+  const draft = new Draft(on, edits.itemIds(from, on));
+  addPolygon(draft, [{ at: [x, 0] }, { at: [x + 5, 0] }], sides);
+  return edits.changeSketch(from, "s", () => draft.sketch);
+}
+
+/** Where the center and the corners of every polygon are. */
+function polygons(from: EcadFile) {
+  const { points, shapes, constraints } = outline(from);
+  const x = (id = "") => points.find((each) => each.id === id)?.at[0];
+  return constraints
+    .flatMap((rule) => (rule.kind === "polygon" ? [rule] : []))
+    .map(({ items, center }) => {
+      const sides = shapes.flatMap((each) =>
+        each.kind === "line" && items.includes(each.id) ? [each] : [],
+      );
+      const corners = new Set(sides.flatMap(({ start, end }) => [start, end]));
+      const sum = [...corners].reduce((all, id) => all + (x(id) ?? NaN), 0);
+      return { center: x(center), corners: corners.size, middle: Math.round(sum / corners.size) };
+    })
+    .toSorted((a, b) => a.middle - b.middle || a.corners - b.corners);
+}
+
+test.each([
+  ["somewhere else", 90],
+  ["in the same place", 10],
+])("a polygon from each side stays whole, and ✗ takes back yours: %s", async (_, there) => {
+  const empty = make({ x: 1, y: 1, z: 1 }, [doc("d", "D", [sketch("s")])]);
+  await open(empty);
+  const before = outline(file());
+  const mine = withPolygon(file(), 10);
+  const was = state().newIds;
+  await meanwhile(() => page.changeSketch("s", () => outline(mine)), withPolygon(empty, there, 4));
+
+  const both = [10, there].map((x, index) => ({ center: x, corners: 3 + index, middle: x }));
+  expect(polygons(file())).toEqual(both);
+  expect(polygons(await disk())).toEqual(both);
+  expect(state().newIds).not.toBe(was);
+
+  // What ✗ remembers has the new ids too.
+  const after = edits.withNewItems(outline(mine), "d", state().newIds ?? []);
+  page.takeBackInSketch("s", [{ before, after }]);
+  await settled();
+  expect(outline(await disk())).toEqual(outline(withPolygon(empty, there, 4)));
+  expect(state().clashes).toEqual([]);
 });

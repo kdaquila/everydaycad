@@ -304,6 +304,68 @@ def test_outside_edges_and_either_order_fit_a_constraint():
     ]
 
 
+def with_polygon(items: list[str], center: str | None = None) -> str:
+    """The bracket file, whose outline goes around l1, l2, l3 and l4."""
+    file = json.loads(BRACKET)
+    rule = {"id": "c99", "kind": "polygon", "items": items}
+    if center:
+        rule["center"] = center
+    sketch = file["documents"][0]["steps"][0]
+    sketch["points"].append({"id": "p99", "at": [1, 1]})
+    sketch["shapes"].append({"id": "l99", "kind": "line", "start": "p1", "end": "p3"})
+    sketch["shapes"].append(
+        {"id": "o99", "kind": "circle", "center": "p1", "radius": 1}
+    )
+    sketch["constraints"].append(rule)
+    return json.dumps(file)
+
+
+@pytest.mark.parametrize(
+    ("items", "center"),
+    [
+        (["l1", "l2", "l3", "l4"], None),
+        (["l3", "l2", "l1", "l4"], "p99"),
+        (["l1", "l2", "l99"], None),
+    ],
+)
+def test_a_polygon_goes_around_in_either_direction(
+    items: list[str], center: str | None
+):
+    text = with_polygon(items, center)
+    file, problems = parse(text)
+    assert problems == []
+    assert to_text(parse(to_text(file))[0]) == to_text(file)
+    Draft202012Validator(SCHEMA).validate(json.loads(to_text(file)))
+
+
+@pytest.mark.parametrize(
+    ("items", "center", "where", "message"),
+    [
+        (["l1", "l2", "l3"], None, "items", "go around a closed shape, in order"),
+        (["l1", "l3", "l2", "l4"], None, "items", "go around a closed shape"),
+        (["l1", "l2", "l3", "l3"], None, "items", "go around a closed shape"),
+        (["l1", "l2", "l3", "l4", "l99"], None, "items", "go around a closed shape"),
+        (["l1", "l4", "l99"], None, "items", "go around a closed shape"),
+        (["l1", "l2", "o99"], None, "items", "needs lines"),
+        (["l1", "l2", "p1"], None, "items", "needs lines"),
+        (["l1", "l2", "l3", "l77"], None, "items/item 4", 'no point or shape "l77"'),
+        (["l1", "l2", "l3", "l4"], "p1", "center", "can't be the center"),
+        (["l1", "l2", "l3", "l4"], "p77", "center", 'no point "p77"'),
+    ],
+)
+def test_a_polygon_has_to_be_one_closed_shape(
+    items: list[str], center: str | None, where: str, message: str
+):
+    [problem] = parse(with_polygon(items, center))[1]
+    assert problem.where.endswith(f"constraints/c99/{where}")
+    assert message in problem.message
+
+
+def test_a_polygon_needs_three_sides():
+    with pytest.raises(FormatError, match="at least 3 items"):
+        parse(with_polygon(["l1", "l2"]))
+
+
 def test_formulas_can_hold_units_functions_and_powers_of_ten():
     text = changed('"radius": 5', '"radius": "1e3 mm + 2.5E-1in * sin(30 deg) + pi"')
 

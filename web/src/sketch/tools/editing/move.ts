@@ -2,7 +2,7 @@ import type { Arc, Position, Sketch } from "@/format";
 import { solvedIn } from "@/sketch/built";
 import { handleAt, lengthOf, minus, plus, type Side, withLength } from "@/sketch/handles";
 
-import { isTied, pointsOf, setHandle, settle, tidySpot } from "./reshape";
+import { isTied, itemsOf, pointsOf, setHandle, settle, tidySpot } from "./reshape";
 
 /* Dragging things in a sketch. */
 
@@ -92,6 +92,16 @@ export function movingPoints(sketch: Sketch, ids: string[]) {
     for (const { center, start, end } of sketch.shapes.filter(isArc))
       if (moving.has(center) || (moving.has(start) && moving.has(end)))
         for (const point of [center, start, end]) moving.add(point);
+    // A polygon too: with its center, or with all of its corners.
+    for (const rule of sketch.constraints) {
+      if (rule.kind !== "polygon") continue;
+      const sides = new Set<string>(rule.items);
+      const corners = sketch.shapes.filter(({ id }) => sides.has(id)).flatMap(pointsOf);
+      const { center } = rule;
+      const isWhole = corners.length > 0 && corners.every((point) => moving.has(point));
+      if ((center && moving.has(center)) || isWhole)
+        for (const point of center ? [center, ...corners] : corners) moving.add(point);
+    }
   }
   return moving;
 }
@@ -209,7 +219,7 @@ export function keepsRules(before: Sketch, after: Sketch) {
     });
   };
   return [...before.constraints, ...before.dimensions].every((rule) => {
-    const items = [...rule.items, ...("about" in rule ? [rule.about] : [])];
+    const items = itemsOf(rule);
     const moved = items.flatMap(places).map(shift);
     const [first = [0, 0] as Position] = moved;
     if (items.some(isReshaped)) return false;

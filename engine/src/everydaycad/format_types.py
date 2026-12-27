@@ -251,6 +251,26 @@ class SymmetryConstraint(BaseModel):
     about: SketchReference
 
 
+class PolygonConstraint(BaseModel):
+    """
+    Keeps a closed shape regular: its sides equally long, and its corners equal.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: ItemId
+    kind: Literal["polygon"]
+    items: Annotated[list[ItemId], Field(min_length=3)]
+    """
+    Its sides, in order around it. Each shares a point with the next.
+    """
+    center: ItemId | None = None
+    """
+    A point to keep in the middle.
+    """
+
+
 class Dimension(BaseModel):
     """
     A size given to one thing, or between two. An angle goes counter-clockwise from the first line to the second, each pointing from its start to its end.
@@ -413,7 +433,8 @@ type Shape = Annotated[Line | Arc | Circle | Curve, Field(discriminator="kind")]
 
 
 type Constraint = Annotated[
-    LevelConstraint | PairConstraint | SymmetryConstraint, Field(discriminator="kind")
+    LevelConstraint | PairConstraint | SymmetryConstraint | PolygonConstraint,
+    Field(discriminator="kind"),
 ]
 
 

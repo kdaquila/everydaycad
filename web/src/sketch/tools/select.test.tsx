@@ -1,8 +1,11 @@
-import { cleanup, screen } from "@testing-library/react";
+import { act, cleanup, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 
+import type { Sketch } from "@/format";
+import type { SketchShape } from "@/server/messages";
+import { useBuilt } from "@/sketch/built";
 import { useSketch } from "@/sketch/state";
-import { canUndo, undo } from "@/state/file";
+import { canUndo, openFile, undo } from "@/state/file";
 
 import { useEditing } from "./editing/editing";
 import {
@@ -49,6 +52,32 @@ test("dragging a point is one step to undo, saved only when it is let go", async
   undo();
   expect(sketchNow()).toEqual(box);
   expect(canUndo()).toBe(false);
+});
+
+test("what a lost constraint held in place stays where it is shown", async () => {
+  const equal: Sketch = {
+    ...box,
+    constraints: [{ id: "c1", kind: "equal", items: ["l1", "l3"] }],
+  };
+  // As if the engine had moved p3 up from where it was drawn.
+  const built: SketchShape = {
+    id: equal.id,
+    plane: { at: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0] },
+    outline: [],
+    points: { ...Object.fromEntries(equal.points.map(({ id, at }) => [id, at])), p3: [40, 35] },
+    radii: {},
+  };
+  for (const way of ["{Delete}", "{Shift>}{Delete}{/Shift}"]) {
+    await openInPage(equal);
+    act(() => useBuilt.setState({ file: openFile(), sketches: new Map([[equal.id, built]]) }));
+    await click([10, 10]);
+    await user.keyboard(way);
+    expect(sketchNow().constraints).toEqual([]);
+    expect(placeOf("p3")).toEqual([40, 35]);
+    undo();
+    expect(sketchNow()).toEqual(equal);
+    cleanup();
+  }
 });
 
 test("Esc during a drag puts it back", async () => {

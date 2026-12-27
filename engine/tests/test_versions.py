@@ -16,6 +16,7 @@ import pytest
 
 import everydaycad as ecad
 from everydaycad import format, kept
+from everydaycad.apart import set_apart
 from everydaycad.changes import Change, compare
 from everydaycad.folder import Folder
 from everydaycad.format_types import EcadFile, Line, Sketch
@@ -711,6 +712,17 @@ def bend_a_side(raw: Json) -> None:
     outline["dimensions"].pop(1)
 
 
+def keep_regular(raw: Json) -> None:
+    rule = {"id": "c6", "kind": "polygon", "items": ["l1", "l2", "l3", "l4"]}
+    step(raw, "arm-outline")["constraints"].append(rule)
+
+
+def open_a_side(raw: Json) -> None:
+    outline = step(raw, "arm-outline")
+    outline["shapes"].pop(3)
+    outline["constraints"].pop(3)
+
+
 def make_parallel(raw: Json) -> None:
     rule = {"id": "c6", "kind": "parallel", "items": ["l2", "l4"]}
     step(raw, "arm-outline")["constraints"].append(rule)
@@ -760,12 +772,37 @@ def make_parallel(raw: Json) -> None:
             [bend_a_side],
             [make_parallel],
         ),
+        ([bend_a_side], [keep_regular]),
+        ([open_a_side], [keep_regular]),
         ([variable("length", "pin * 10")], [variable("pin", "length / 10")]),
     ],
 )
 def test_what_clashes_by_meaning_is_one_choice(ours: list[Edit], theirs: list[Edit]):
     both_ways(ours, theirs)
     both_ways(theirs, ours)
+
+
+def test_a_polygon_reads_well_and_combines_with_other_changes():
+    def with_center(raw: Json) -> None:
+        keep_regular(raw)
+        outline = step(raw, "arm-outline")
+        outline["points"].append({"id": "p5", "at": [50, 35]})
+        outline["constraints"][-1]["center"] = "p5"
+
+    assert says(keep_regular) == [
+        'Added polygon constraint c6 to sketch "Arm outline".'
+    ]
+    old, new = edited(keep_regular), edited(with_center)
+    assert [str(change) for change in compare(old, new)] == [
+        'Added point p5 to sketch "Arm outline".',
+        'Added center p5 to polygon constraint c6 in sketch "Arm outline".',
+    ]
+    file, conflicts = merge(
+        edited(), edited(keep_regular), edited(variable("length", 80))
+    )
+    assert not conflicts
+    assert file
+    assert compare(file, edited(keep_regular, variable("length", 80))) == []
 
 
 def test_a_side_line_that_the_other_removed_is_a_conflict():
@@ -1348,3 +1385,65 @@ def test_a_plane_follows_its_line_to_a_new_id():
     assert file and conflicts == []
     steps = {each.id: each.model_dump() for each in file.documents[0].steps}
     assert steps["tilt"]["place"]["on"] == "arm-outline/l6"
+
+
+def polygon(x: float, items: list[str] | None = None) -> Edit:
+    """A new triangle with its center, as the page or Python draws it."""
+
+    def edit(raw: Json) -> None:
+        outline = step(raw, "arm-outline")
+        corners = {"p5": [x, 0], "p6": [x - 6, 0], "p7": [x - 3, 5.196152]}
+        outline["points"] += [{"id": id, "at": at} for id, at in corners.items()]
+        outline["points"].append({"id": "p8", "at": [x - 3, 1.732051]})
+        for id, start, end in (("l5", "p5", "p6"), ("l6", "p6", "p7")):
+            line = {"id": id, "kind": "line", "start": start, "end": end}
+            outline["shapes"].append(line)
+        last = {"id": "l7", "kind": "line", "start": "p7", "end": "p5"}
+        outline["shapes"].append(last)
+        rule = {"id": "c6", "kind": "polygon", "items": items or ["l5", "l6", "l7"]}
+        outline["constraints"].append(rule | {"center": "p8"})
+
+    return edit
+
+
+def test_a_polygon_from_each_side_keeps_its_own_sides_and_center():
+    file, conflicts = merged([polygon(100)], [polygon(200)])
+    assert file and conflicts == []
+    assert format.check(file) == []
+    [outline] = [s for s in file.documents[0].steps if s.id == "arm-outline"]
+    assert isinstance(outline, Sketch)
+    x = {point.id: point.at[0] for point in outline.points}
+    starts = {s.id: x[s.start] for s in outline.shapes if isinstance(s, Line)}
+    rules = [r for r in outline.constraints if r.kind == "polygon"]
+    assert sorted(
+        [*(starts[side] for side in rule.items), x[rule.center or ""]] for rule in rules
+    ) == [[100, 94, 97, 97], [200, 194, 197, 197]]
+
+
+def test_a_polygon_never_ends_up_on_an_open_shape():
+    def open_it(raw: Json) -> None:
+        step(raw, "arm-outline")["shapes"][1]["end"] = "p1"
+
+    both_ways([keep_regular], [open_it])
+
+
+def test_two_shapes_from_one_place_are_not_tied_together():
+    def round_it(raw: Json) -> None:
+        outline = step(raw, "arm-outline")
+        outline["points"].append({"id": "p5", "at": [100, 0]})
+        circle = {"id": "o9", "kind": "circle", "center": "p5", "radius": 3}
+        outline["shapes"].append(circle)
+
+    for ours, theirs in ((polygon(100), round_it), (round_it, polygon(100))):
+        file, conflicts = merged([ours], [theirs])
+        assert file and conflicts == []
+        # Taking ours back again leaves all of theirs.
+        apart, _ = set_apart([edited()], edited(ours), edited(theirs))
+        left, conflicts = merge(apart, edited(), file)
+        assert left and conflicts == []
+        assert compare(edited(theirs), left) == []
+
+    # The same drawing from both sides is still one, also when one side went on.
+    file, conflicts = merged([polygon(100)], [polygon(100), variable("length", 80)])
+    assert file and conflicts == []
+    assert compare(edited(polygon(100), variable("length", 80)), file) == []

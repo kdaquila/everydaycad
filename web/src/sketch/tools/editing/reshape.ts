@@ -66,8 +66,62 @@ function withHandle(curve: Curve, side: Side, handle: Position | undefined): Cur
   return { ...rest, [handleField(side)]: tidySpot(handle) };
 }
 
-const refersTo = (rule: { items: readonly string[]; about?: string }, ids: Set<string>) =>
-  [...rule.items, ...(rule.about ? [rule.about] : [])].some((item) => ids.has(item));
+type Rule<List extends "constraints" | "dimensions" = "constraints" | "dimensions"> =
+  Sketch[List][number];
+
+/** Everything a constraint or dimension is about. */
+export const itemsOf = (rule: Rule): string[] => [
+  ...rule.items,
+  ...("about" in rule ? [rule.about] : []),
+  ...("center" in rule && rule.center ? [rule.center] : []),
+];
+const refersTo = (rule: Rule, ids: Set<string>) => itemsOf(rule).some((item) => ids.has(item));
+
+/** All that hangs together with these through shapes, constraints and dimensions. */
+function tiedTo(sketch: Sketch, ids: string[]) {
+  const there = new Set([...sketch.points, ...sketch.shapes].map(({ id }) => id));
+  const groups = [
+    ...sketch.shapes.map((shape) => [shape.id, ...pointsOf(shape)]),
+    ...[...sketch.constraints, ...sketch.dimensions].map(itemsOf),
+  ].map((group) => group.filter((id) => there.has(id)));
+  const tied = new Set(ids.filter((id) => there.has(id)));
+  for (let before = -1; before !== tied.size;) {
+    before = tied.size;
+    for (const group of groups)
+      if (group.some((id) => tied.has(id))) for (const id of group) tied.add(id);
+  }
+  return tied;
+}
+
+/**
+ * The sketch with all that these constraints and dimensions held in place written down where it is
+ * shown. Without this, it jumps back to where it was drawn once they are gone. Nothing else is
+ * touched, as someone else could be changing that.
+ */
+export function whereShown(
+  sketch: Sketch,
+  { points, radii }: { points: Places; radii: ReadonlyMap<string, number> },
+  lost: string[],
+): Sketch {
+  const rules = [...sketch.constraints, ...sketch.dimensions];
+  const tied = tiedTo(
+    sketch,
+    rules.flatMap((rule) => (lost.includes(rule.id) ? itemsOf(rule) : [])),
+  );
+  return {
+    ...sketch,
+    points: sketch.points.map((point) => {
+      if (!tied.has(point.id)) return point;
+      const at = tidySpot(points.get(point.id) ?? point.at);
+      return lengthOf(minus(at, point.at)) > 1e-5 ? { ...point, at } : point;
+    }),
+    shapes: sketch.shapes.map((shape) => {
+      if (shape.kind !== "circle" || !tied.has(shape.id)) return shape;
+      const radius = tidy(radii.get(shape.id) ?? shape.radius);
+      return Math.abs(radius - shape.radius) > 1e-5 ? { ...shape, radius } : shape;
+    }),
+  };
+}
 
 /** Whether a constraint or dimension is tied to one of these. */
 export function isTied(sketch: Sketch, ...ids: string[]) {
@@ -75,10 +129,22 @@ export function isTied(sketch: Sketch, ...ids: string[]) {
   return [...sketch.constraints, ...sketch.dimensions].some((rule) => refersTo(rule, those));
 }
 
+/**
+ * A side of a polygon can be changed by itself, and then it isn't a polygon any more. So Polygon
+ * doesn't stand in the way of that, as other constraints do.
+ */
+const withoutPolygon = (sketch: Sketch, side: string): Sketch => ({
+  ...sketch,
+  constraints: sketch.constraints.filter(
+    ({ kind, items }) => kind !== "polygon" || !items.some((item) => item === side),
+  ),
+});
+const isHeld = (sketch: Sketch, id: string) => isTied(withoutPolygon(sketch, id), id);
+
 // Lines and curves
 
 function toCurve(sketch: Sketch, { id, name, start, end, construction }: Line): Sketch {
-  return replaceShape(sketch, {
+  return replaceShape(withoutPolygon(sketch, id), {
     id,
     ...(name && { name }),
     kind: "curve",
@@ -215,7 +281,7 @@ export function whyNotType(sketch: Sketch, id: string, type: PointType) {
 }
 
 const canBend = (sketch: Sketch, shape: Shape) =>
-  shape.kind === "line" && !isTied(sketch, shape.id);
+  shape.kind === "line" && !isHeld(sketch, shape.id);
 
 /** Whether a line or curve ends at this point, so that its type makes a difference. */
 export const hasType = (sketch: Sketch, id: string) =>
@@ -266,7 +332,7 @@ export function setType(sketch: Sketch, places: Places, id: string, type: PointT
 
 /** Why a line can't be bent or a curve straightened, or nothing. */
 export const whyNotBend = (sketch: Sketch, id: string) =>
-  isTied(sketch, id) ? "A constraint or dimension holds its shape. Delete that first." : undefined;
+  isHeld(sketch, id) ? "A constraint or dimension holds its shape. Delete that first." : undefined;
 
 /** Turns a line into a curve, or a curve into a line. */
 export function bendOrStraighten(sketch: Sketch, places: Places, id: string): Sketch {
@@ -318,9 +384,15 @@ export const pointsOf = (shape: Shape) =>
     ? [shape.center]
     : [shape.start, shape.end, ...(shape.kind === "arc" ? [shape.center] : [])];
 
+/** A polygon can do without its center, but every side has to be there. */
 const withoutRules = (sketch: Sketch, gone: Set<string>): Sketch => ({
   ...sketch,
-  constraints: sketch.constraints.filter((rule) => !refersTo(rule, gone)),
+  constraints: sketch.constraints.flatMap((rule): Rule<"constraints">[] => {
+    if (rule.kind !== "polygon" || !rule.center || !gone.has(rule.center))
+      return refersTo(rule, gone) ? [] : [rule];
+    const { center: _, ...rest } = rule;
+    return refersTo(rest, gone) ? [] : [rest];
+  }),
   dimensions: sketch.dimensions.filter((rule) => !refersTo(rule, gone)),
 });
 
@@ -333,10 +405,18 @@ export function remove(sketch: Sketch, ids: string[], kept: string[] = []): Sket
   const isGone = (shape: Shape) =>
     gone.has(shape.id) || pointsOf(shape).some((point) => gone.has(point));
   const left = sketch.shapes.filter((shape) => !isGone(shape));
-  const used = new Set([...left.flatMap(pointsOf), ...kept]);
   const removed = sketch.shapes.filter(isGone);
   for (const { id } of removed) gone.add(id);
-  for (const point of removed.flatMap(pointsOf)) if (!used.has(point)) gone.add(point);
+  // The center of a polygon goes once all of its sides do, like the center of a circle.
+  const centers = (areUsed: boolean) =>
+    sketch.constraints.flatMap((rule) =>
+      rule.kind === "polygon" && rule.center && areUsed !== rule.items.every((id) => gone.has(id))
+        ? [rule.center]
+        : [],
+    );
+  const used = new Set([...left.flatMap(pointsOf), ...centers(true), ...kept]);
+  for (const point of [...removed.flatMap(pointsOf), ...centers(false)])
+    if (!used.has(point)) gone.add(point);
   const points = sketch.points.filter(({ id }) => !gone.has(id));
   return withoutRules({ ...sketch, points, shapes: left }, gone);
 }
@@ -459,16 +539,16 @@ export function whyNotSplit(sketch: Sketch, id: string) {
   // Half of a line lies on the same endless line, but half of a curve is something else.
   const isCurve = sketch.shapes.some((shape) => shape.id === id && shape.kind === "curve");
   return (isCurve && isTied(sketch, id)) ||
-    sketch.constraints.some((rule) => !FITS_HALF.has(rule.kind) && refersTo(rule, those))
+    withoutPolygon(sketch, id).constraints.some(
+      (rule) => !FITS_HALF.has(rule.kind) && refersTo(rule, those),
+    )
     ? "A constraint needs this in one piece. Delete that first."
     : undefined;
 }
 
 /** What said something about a whole line goes on saying it about the points at its ends. */
 function aboutEnds(sketch: Sketch, { id, start, end }: Line): Sketch {
-  const move = <Rule extends Sketch["constraints"][number] | Sketch["dimensions"][number]>(
-    rule: Rule,
-  ): Rule =>
+  const move = <Each extends Rule>(rule: Each): Each =>
     ["horizontal", "vertical", "distance"].includes(rule.kind) &&
     rule.items.length === 1 &&
     rule.items[0] === id
@@ -513,7 +593,7 @@ export function split(
     shapes: next.shapes.flatMap((each) => (each.id === id ? [first, second] : [each])),
   });
   if (shape.kind === "line") {
-    const next = aboutEnds(add(between(start, end, t)), shape);
+    const next = aboutEnds(withoutPolygon(add(between(start, end, t)), id), shape);
     const second: Line = { ...shape, id: newItemId(file, next, "l"), start: point };
     delete second.name;
     return { sketch: halve(next, { ...shape, end: point }, second), point };

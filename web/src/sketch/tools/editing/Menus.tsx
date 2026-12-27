@@ -30,6 +30,7 @@ import {
   split,
   switchConstruction,
   TYPES,
+  whereShown,
   whyNotBend,
   whyNotSplit,
   whyNotType,
@@ -58,13 +59,27 @@ function goingIn(before: Sketch, after: Sketch) {
   return [...things.filter((id) => !left.has(id)), ...constraints, ...dimensions];
 }
 
-function apply(next: Sketch | string, before: Sketch, what: string) {
+/** Makes a change. If a constraint or dimension can't stay, the rest stays where it is shown. */
+function keepingPlaces(now: Sketch, edit: (now: Sketch) => Sketch) {
+  const next = edit(now);
+  const { constraints, dimensions } = rulesLost(now, next);
+  const lost = [...constraints, ...dimensions];
+  return lost.length ? edit(whereShown(now, solvedIn(now), lost)) : next;
+}
+
+function apply(edit: (now: Sketch) => Sketch | string, before: Sketch, what: string) {
+  const next = edit(before);
   if (typeof next === "string") {
     say(next);
     return;
   }
   const lost = lostWords(before, next);
-  changeSketch(before.id, () => next);
+  changeSketch(before.id, () =>
+    keepingPlaces(before, (now) => {
+      const edited = edit(now);
+      return typeof edited === "string" ? next : edited;
+    }),
+  );
   say(`Deleted ${what}${lost ? `, with ${lost}` : ""}. Ctrl+Z brings it back.`);
 }
 
@@ -78,17 +93,25 @@ export function deleteItems(ids: string[], closeGap: boolean, kept: string[] = [
   const kind = sketch.shapes.find(({ id }) => id === ids[0])?.kind;
   const what =
     ids.length > 1 ? `${ids.length} things` : isPoint || !kind ? "the point" : `the ${NAMES[kind]}`;
-  const next =
+  const edit = (now: Sketch) =>
     closeGap && isPoint && ids.length === 1
-      ? dissolve(sketch, solvedIn(sketch).points, ids[0]!)
-      : remove(sketch, ids, kept);
-  apply(next, sketch, what);
+      ? dissolve(now, solvedIn(now).points, ids[0]!)
+      : remove(now, ids, kept);
+  apply(edit, sketch, what);
 }
 
-export function changeType(id: string, type: PointType) {
-  const sketch = openSketch();
-  if (sketch) changeSketch(sketch.id, (now) => setType(now, solvedIn(now).points, id, type));
+/** Changes the open sketch, and says so if a constraint can't stay. */
+function change(edit: Parameters<typeof changeSketch>[1]) {
+  const before = openSketch();
+  if (!before) return;
+  changeSketch(before.id, (sketch, file) => keepingPlaces(sketch, (now) => edit(now, file)));
+  const after = openSketch();
+  const lost = after && lostWords(before, after);
+  if (lost) say(`That took ${lost} with it. Ctrl+Z brings it back.`);
 }
+
+export const changeType = (id: string, type: PointType) =>
+  change((now) => setType(now, solvedIn(now).points, id, type));
 
 function TypeActions({ sketch, id }: { sketch: Sketch; id: string }) {
   const now = typeOf(sketch, id);
@@ -240,10 +263,9 @@ function PointMenu({ sketch, id }: { sketch: Sketch; id: string }) {
 function ShapeMenu({ sketch, menu: { id, along } }: { sketch: Sketch; menu: MenuAt }) {
   const shape = sketch.shapes.find((each) => each.id === id);
   if (!shape) return null;
-  const change = (edit: (now: Sketch) => Sketch) => () => changeSketch(sketch.id, edit);
   function addPoint() {
     let added: string | undefined;
-    changeSketch(sketch.id, (now, file) => {
+    change((now, file) => {
       const halves = split(file, now, solvedIn(now).points, id, along);
       added = halves?.point;
       return halves?.sketch ?? now;
@@ -266,7 +288,7 @@ function ShapeMenu({ sketch, menu: { id, along } }: { sketch: Sketch; menu: Menu
           name={shape.kind === "line" ? "Make it a curve" : "Make it straight"}
           whyNot={whyNotBend(sketch, id)}
           onClick={() => {
-            change((now) => bendOrStraighten(now, solvedIn(now).points, id))();
+            change((now) => bendOrStraighten(now, solvedIn(now).points, id));
             selectItems([id]);
           }}
         />
@@ -276,7 +298,7 @@ function ShapeMenu({ sketch, menu: { id, along } }: { sketch: Sketch; menu: Menu
         name="Construction line"
         help="Only guides other shapes. It never becomes part of a solid."
         isOn={shape.construction === true}
-        onClick={change((now) => switchConstruction(now, [id]))}
+        onClick={() => change((now) => switchConstruction(now, [id]))}
       />
       <DropdownMenuSeparator />
       <DeleteAction
