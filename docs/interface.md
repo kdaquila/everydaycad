@@ -50,6 +50,7 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 4. When something is finished, put all of it in the file with one `changeSketch(id, (sketch, file) => ...)`. `newItemId` in `state/edits.ts` makes the ids, one at a time: put a point in the sketch before asking for the next id. A click of the Pen is something finished, so it is saved and can be undone by itself. Only what still follows the mouse stays with the tool, drawn in `Preview` with the color `moving`.
 5. `remove` gets Delete and Shift+Delete, and `usePixel` says where to put a control that goes beside a point.
 6. Put tests beside it. `sketch/sketch.test.tsx` shows how to press and move the mouse over a sketch.
+7. A shape that takes a few clicks is one entry in `sketch/tools/shapes.ts`. `byClicks` does the clicking, dragging, preview and stopping, so the shape only has to say what it adds to the sketch. The tool stays in use after a shape, until Esc or another tool.
 
 ## Tool panels
 

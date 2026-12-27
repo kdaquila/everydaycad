@@ -964,19 +964,21 @@ class Sketch(Step[ft.Sketch]):
         """Add an arc from `start` to `end`, going counter-clockwise.
 
         Swap the two to bend it the other way. `long` goes the long way round, which is
-        more than half a circle.
+        more than half a circle. For exactly half, the radius is half the distance
+        between the ends.
         """
         a, b = self._spot(start), self._spot(end)
         r = _above_zero(self._model, "The radius", radius)
         across = math.dist(a, b)
         if across == 0:
             raise ValueError("An arc can't end where it starts.")
-        if r <= across / 2:
-            message = f"The ends are {across:g} mm apart, so the radius has to be more"
-            raise ValueError(f"{message} than {across / 2:g} mm.")
+        if r < across / 2 - 1e-6:
+            message = f"The ends are {across:g} mm apart, so the radius has to be at"
+            raise ValueError(f"{message} least {across / 2:g} mm.")
         # The center is on the left of the way from start to end, or for a long arc on
         # the right.
-        off = math.sqrt(r**2 - (across / 2) ** 2) / across * (-1 if long else 1)
+        off = math.sqrt(max(0, r**2 - (across / 2) ** 2)) / across
+        off = -off if long else off
         dx, dy = b[0] - a[0], b[1] - a[1]
         first, last = self._point(*a), self._point(*b)
         center = self._point((a[0] + b[0]) / 2 - dy * off, (a[1] + b[1]) / 2 + dx * off)
