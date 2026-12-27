@@ -54,10 +54,11 @@ export function waitFor(work: Promise<unknown>) {
 
 /** Remembers which ids there are now, to tell later whether they may mean something else by then. */
 export function watchIds() {
-  const { newIds, name } = useServer.getState();
+  const { newIds, name, file } = useServer.getState();
   return () => {
     const now = useServer.getState();
-    return now.newIds !== newIds || now.name !== name;
+    // With only another name, it is the same file.
+    return now.newIds !== newIds || (now.name !== name && now.file !== file);
   };
 }
 
