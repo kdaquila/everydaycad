@@ -95,16 +95,18 @@ export const turnBy = (yaw: number, pitch: number) => flyTo(turn(heading().pose,
 export const turnAround = () => flyTo(opposite(heading().pose));
 export const zoomBy = (factor: number) => flyTo(zoom(heading().pose, factor));
 
-/** Shows all of every part, or the origin while there are none. */
-export function zoomToFit() {
+/** This view, moved so that all of every part is in it, or the origin while there are none. */
+export function fitted(from: Pose) {
   const box = new Box3();
   const point = new Vector3();
   for (const { solid } of shownParts()) {
     for (let i = 0; i < solid.positions.length; i += 3)
       box.expandByPoint(point.fromArray(solid.positions, i));
   }
-  flyTo(fit(heading().pose, box.isEmpty() ? originBox : box, get().aspect));
+  return fit(from, box.isEmpty() ? originBox : box, get().aspect);
 }
+
+export const zoomToFit = () => flyTo(fitted(heading().pose));
 
 export function switchProjection() {
   const wasOrthographic = isOrthographic(get());

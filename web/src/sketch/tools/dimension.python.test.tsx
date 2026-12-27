@@ -3,9 +3,11 @@ import { afterAll, afterEach, beforeAll, expect, test, vi } from "vite-plus/test
 
 import { commands, runCommand } from "@/commands/commands";
 import type { Position, Sketch } from "@/format";
+import { solidForTest } from "@/model/solidForTest";
 import { useServer } from "@/server/store";
 import { finishSketch } from "@/sketch/mode";
 import { settled, stopEngine, useEngine } from "@/sketch/engineForTest";
+import { pickRuleAgain } from "@/sketch/pickRule";
 import { useSolving } from "@/sketch/solving";
 import { useSketch } from "@/sketch/state";
 import { changeSketch, undo } from "@/state/file";
@@ -332,4 +334,112 @@ test("dragging keeps every size", async () => {
   const [a, b] = [at("p3"), at("p4")];
   expect(b).not.toEqual([-10, -20]);
   expect(Math.hypot(a[0] - b[0], a[1] - b[1])).toBeCloseTo(30, 3);
+});
+
+/** The same drawing in a file with a block, whose front edge runs from 0, 0 to 10, 0. */
+async function openBesideBlock(rest: Partial<Sketch> = {}) {
+  await openInPage({ ...drawing, ...rest });
+  act(() => {
+    const { file, solids } = useServer.getState();
+    const [document] = file!.documents;
+    const block = {
+      id: "plate",
+      name: "Plate",
+      kind: "extrude",
+      part: "plate",
+      sketch: "sketch-0",
+      operation: "add",
+      extent: { kind: "distance", distance: 10 },
+    } as const;
+    useServer.setState({
+      file: {
+        ...file!,
+        documents: [
+          {
+            ...document!,
+            parts: [{ id: "plate", name: "Plate" }],
+            steps: [block, ...document!.steps],
+          },
+        ],
+      },
+      solids: { ...solids!, parts: [solidForTest()] },
+    });
+  });
+  await act(settled);
+}
+/** It is right above the one at the bottom, and nearer to you. */
+const FRONT = "plate/l1 & plate/top";
+
+test("a point is measured to an edge outside, and moves to fit", async () => {
+  await openBesideBlock();
+  await start();
+  await measure([15, 15], [7, 0], [30, 7]);
+  await type("12");
+  expect(sizes()).toEqual([{ kind: "distance", items: ["p5", FRONT], value: 12 }]);
+  expect(at("p5")[1]).toBeCloseTo(12, 6);
+});
+
+test("a dimension that lost its edge says so, and can be tied to another", async () => {
+  await openBesideBlock({
+    dimensions: [{ id: "d1", kind: "distance", items: ["p5", "plate/l9 & plate/top"], value: 15 }],
+  });
+  fireEvent.contextMenu(label("15"));
+  await user.keyboard("{Escape}");
+  act(() => pickRuleAgain("d1"));
+  expect(screen.getByText(/Click what .* should go to now/)).toBeTruthy();
+  await click([7, 0]);
+  expect(sizes()).toEqual([{ kind: "distance", items: ["p5", FRONT], value: 15 }]);
+  expect(useSketch.getState().tool).toBeUndefined();
+  await takeBack();
+  expect(sizes()[0]?.items).toEqual(["p5", "plate/l9 & plate/top"]);
+});
+
+test("measuring the same thing again changes the size that is there", async () => {
+  await openInPage({
+    ...drawing,
+    dimensions: [{ id: "d1", kind: "distance", items: ["l2"], value: 30 }],
+  });
+  await start();
+  await measure([-25, -20], [-18, -36]);
+  expect(box().value).toBe("30");
+  await type("25");
+  expect(sizes()).toEqual([{ kind: "distance", items: ["l2"], value: 25 }]);
+});
+
+/** What a row of the variables grid says. */
+const cells = (name: string) =>
+  [...screen.getByDisplayValue(name).closest("tr")!.querySelectorAll("td")].map(
+    ({ textContent }) => textContent,
+  );
+
+test("the grid shows what variables come to, and what uses them", async () => {
+  await openInPage({
+    ...drawing,
+    dimensions: [{ id: "d1", kind: "distance", items: ["l2"], value: "width / 2" }],
+  });
+  act(() => {
+    const { file } = useServer.getState();
+    const variables = [
+      { name: "width", value: 60 },
+      { name: "half", value: "width / 2" },
+      { name: "wrong", value: "gone + 1" },
+    ];
+    useServer.setState({ file: { ...file!, variables } });
+  });
+  fireEvent.click(screen.getByRole("button", { name: /^Variables/ }));
+  await act(settled);
+  expect(cells("width")).toEqual(expect.arrayContaining(["60", "half, Sketch 1"]));
+  expect(cells("half")).toEqual(expect.arrayContaining(["30", "Not used"]));
+  expect(cells("wrong").join()).toContain("gone");
+});
+
+test("a formula with an unknown name is explained without the inner workings", async () => {
+  await openInPage(drawing);
+  await start();
+  await measure([-25, -20], [-25, -32]);
+  await type("nope + 1");
+  expect(screen.getByText(/There is no variable called "nope"/).textContent).not.toContain(
+    "/value",
+  );
+  expect(sizes()).toEqual([]);
 });

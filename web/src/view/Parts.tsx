@@ -13,10 +13,11 @@ import { type ShownPart, useShownParts } from "@/model/open";
 import { isIn, type Picked, useSelection } from "@/model/selection";
 import type { Face, Solid } from "@/server/shapes";
 import { useServer } from "@/server/store";
+import { useSketch } from "@/sketch/state";
 
 import { edgePieces } from "./edgePieces";
 import { themeColor } from "./themeColor";
-import { useView, zoomToFit } from "./view";
+import { fitted, useView, zoomToFit } from "./view";
 import { WideLine } from "./WideLine";
 
 const PART_COLORS = ["part-1", "part-2", "part-3", "part-4", "part-5"];
@@ -212,7 +213,14 @@ export function Parts() {
   const hovered = useSelection((state) => state.hovered);
   const isOpen = useServer((state) => state.solids !== null);
   useEffect(() => {
-    if (isOpen) zoomToFit();
+    if (!isOpen) return;
+    // A sketch opened before this keeps its view. What you go back to afterwards shows it all.
+    const { open } = useSketch.getState();
+    if (!open) zoomToFit();
+    else
+      useSketch.setState({
+        open: { ...open, view: { ...open.view, pose: fitted(open.view.pose) } },
+      });
   }, [isOpen]);
 
   return (

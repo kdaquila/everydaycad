@@ -35,8 +35,8 @@ function middleOf(a: Vector3, b: Vector3, c: Vector3) {
   if (!size) return undefined;
   return a
     .clone()
-    .addScaledVector(v.clone().cross(out), -u.lengthSq() / size)
-    .addScaledVector(u.clone().cross(out), v.lengthSq() / size);
+    .addScaledVector(v.clone().cross(out), u.lengthSq() / size)
+    .addScaledVector(u.clone().cross(out), -v.lengthSq() / size);
 }
 
 const pointsAlong = ({ line }: Edge) =>
