@@ -35,7 +35,7 @@ export function unfinished(): Unfinished | undefined {
   const { draft: extrude } = useExtrude.getState();
   if (extrude && (extrude.isTouched || useAreas.getState().picking?.isChanged))
     return {
-      what: "extrude",
+      what: extrude.kind,
       whyNot: whyNotDone(extrude),
       finish: finishExtrude,
       drop: cancelExtrude,

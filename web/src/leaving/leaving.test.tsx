@@ -64,6 +64,16 @@ const file: EcadFile = {
           extent: { kind: "distance", distance: 10 },
         },
         {
+          id: "ball",
+          name: "Ball",
+          kind: "revolve",
+          part: "plate",
+          operation: "add",
+          sketch: "drawn",
+          axis: "X",
+          extent: { kind: "full" },
+        },
+        {
           id: "soft",
           name: "Soft",
           kind: "fillet",
@@ -134,6 +144,13 @@ const panels = {
     now: () => useExtrude.getState().draft,
     saved: () => step("plate"),
     done: { extent: { kind: "distance", distance: 25 } },
+  },
+  revolve: {
+    begin: () => editExtrude("ball"),
+    change: () => chooseExtrude({ turns: "angle", angle: "120" }),
+    now: () => useExtrude.getState().draft,
+    saved: () => step("ball"),
+    done: { extent: { kind: "angle", angle: 120 } },
   },
   fillet: {
     begin: () => editBlend("soft"),
