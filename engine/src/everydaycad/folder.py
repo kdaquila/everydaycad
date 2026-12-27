@@ -233,8 +233,8 @@ class Folder:
         if saved.combined:
             reply.combined = saved.combined
         warnings: list[str] = []
-        if saved.theirs and request.base:
-            warnings += shared_parts(request.base, file, saved.theirs, saved.file)
+        if saved.theirs and saved.ours and request.base:
+            warnings += shared_parts(request.base, saved.ours, saved.theirs, saved.file)
         if not saved.is_kept:
             warnings.append(
                 "The history of this folder can't be written, so there is no going "

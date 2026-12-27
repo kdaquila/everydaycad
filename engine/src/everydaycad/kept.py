@@ -112,8 +112,8 @@ class Version(Source, frozen=True):
 
 
 def look(path: Path) -> Seen:
-    data = disk.read(path)
-    return Seen(path.absolute(), data, time.time_ns())
+    before = time.time_ns()
+    return Seen(path.absolute(), disk.read(path), before)
 
 
 def new_id() -> str:
@@ -204,11 +204,13 @@ class Home:
         """Keep what a file held at some moment, if that isn't kept yet."""
         found = sha256(seen.data)
         name = seen.path.name
-        same = [v for v in self.of(name) if v.sha256 == found]
-        if same:
-            return same[-1]
-        # Another version may have come after it by now.
+        # The same contents can also have been there earlier. That is another version.
+        # And others may have come after it by now.
         before = [v for v in self.of(name) if v.time <= seen.time]
+        later = [v for v in self.of(name) if v.time > seen.time]
+        for version in (*before[-1:], *later):
+            if version.sha256 == found:
+                return version
         number = before[-1].number if before else 0
         by = (OUTSIDE,) if before else ()
         return self.add(name, seen.data, time=seen.time, number=number, by=by)
@@ -245,6 +247,9 @@ class History:
             if self._homes[version.id] == path.parent and _same(version.file, path.name)
         ]
         return sorted(found, key=lambda version: version.place)
+
+    def all(self) -> list[Version]:
+        return list(self._versions.values())
 
     def now(self, seen: Seen) -> Version:
         """What a file holds now, as a version."""

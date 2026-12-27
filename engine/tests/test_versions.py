@@ -4,9 +4,11 @@ import dataclasses
 import json
 import os
 import random
+import re
 import shutil
 from collections.abc import Callable
 from copy import deepcopy
+from itertools import count
 from pathlib import Path
 from typing import Any
 
@@ -471,6 +473,92 @@ def test_one_side_doing_nothing_gives_the_other_side():
         assert format.to_text(file) == format.to_text(edited(*edits))
 
 
+def ids(file: EcadFile | None) -> list[str]:
+    assert file and format.check(file) == []
+    return [each.id for each in file.documents[0].steps][8:]
+
+
+def test_new_steps_with_the_same_id_are_both_kept():
+    """Ours gets another id, and what uses it follows, also in face names."""
+    ours: list[Edit] = [
+        add_boss,
+        add_step(sketch("knob-outline", "boss/top")),
+        add_step(extrude("knob", "knob-outline")),
+    ]
+    theirs = [
+        add_step(sketch("boss-outline", "arm/top", name="Other")),
+        add_step(extrude("boss", "boss-outline", "arm")),
+        add_step(sketch("boss-2", "arm/top")),
+    ]
+    file, conflicts = merged(ours, theirs)
+    assert file and conflicts == []
+    assert set(ids(file)) == {
+        "boss-outline",
+        "boss",
+        "boss-2",
+        "boss-outline-2",
+        "boss-3",
+        "knob-outline",
+        "knob",
+    }
+    steps = {each.id: each.model_dump() for each in file.documents[0].steps}
+    assert steps["boss-outline"]["name"] == "Other"
+    assert (steps["boss-3"]["sketch"], steps["boss"]["sketch"]) == (
+        "boss-outline-2",
+        "boss-outline",
+    )
+    assert steps["knob-outline"]["on"] == "boss-3/top"
+    assert steps["knob"]["sketch"] == "knob-outline"
+
+
+def test_steps_that_look_the_same_but_use_different_ones_are_kept_too():
+    ours = [add_step(sketch("s", "base/top")), add_step(extrude("e", "s"))]
+    theirs = [add_step(sketch("s", "arm/top")), add_step(extrude("e", "s"))]
+    file, _ = merged(ours, theirs)
+    assert sorted(ids(file)) == ["e", "e-2", "s", "s-2"]
+
+
+def test_the_same_new_step_on_both_sides_is_there_once():
+    file, conflicts = merged([add_boss], [add_boss, variable("pin", 8)])
+    assert (ids(file), conflicts) == (["boss-outline", "boss"], [])
+
+
+def test_new_parts_and_documents_with_the_same_id_are_both_kept():
+    def lid(on: str) -> Edit:
+        def edit(raw: Json) -> None:
+            raw["documents"][0]["parts"].append({"id": "lid", "name": "Lid"})
+            add_step(sketch("lid-outline", on, part="lid"))(raw)
+            add_step(extrude("lid", "lid-outline", "lid", operation="new"))(raw)
+
+        return edit
+
+    def page(name: str, id: str = "x") -> Edit:
+        parts = [{"id": "floor", "name": "Floor"}]
+        steps = [
+            sketch("tile", name=name),
+            extrude("floor", "tile", "floor", operation="new"),
+        ]
+        joints: list[Json] = []
+        new = {"id": id, "name": name, "parts": parts, "steps": steps, "joints": joints}
+        return lambda raw: raw["documents"].append(deepcopy(new))
+
+    file, conflicts = merged([lid("XY"), page("A")], [lid("XZ"), page("B")])
+    assert file and conflicts == []
+    assert format.check(file) == []
+    first, *others = file.documents
+    assert sorted(part.id for part in first.parts) == ["arm", "base", "lid", "lid-2"]
+    [mine] = [s for s in first.steps if s.part == "lid-2" and s.kind == "extrude"]
+    assert mine.sketch == "lid-outline-2"
+    assert {(d.id, d.name) for d in others} == {("x", "B"), ("x-2", "A")}
+
+    # Under different ids, what is in them still has to be told apart.
+    file, conflicts = merged([page("A", "y")], [page("B")])
+    assert file and conflicts == []
+    assert format.check(file) == []
+    found = {d.id: [s.id for s in d.steps] for d in file.documents[1:]}
+    assert found == {"x": ["tile", "floor"], "y": ["tile-2", "floor-3"]}
+
+
 def test_the_same_size_changed_by_both_is_a_choice():
     conflict = both_ways([variable("length", 90)], [variable("length", 80)])
     assert str(conflict) == (
@@ -544,10 +632,10 @@ def make_parallel(raw: Json) -> None:
             ],
             [dimension("base-hole-outline", 2, "pin * 3")],
         ),
-        # Both add the same id, with more hanging on it
+        # Both build on the same sketch, so it's the same step with another size
         (
-            [add_boss, add_step(sketch("knob-outline", "boss/top"))],
-            [add_step(sketch("boss-outline", "arm/top", name="Other"))],
+            [add_step(extrude("slab", "base-outline"))],
+            [add_step(extrude("slab", "base-outline", reverse=True))],
         ),
         ([add_hole(10)], [add_hole(20)]),
         # Same steps, moved differently
@@ -625,6 +713,15 @@ def app_saves(path: Path, *edits: Edit) -> None:
     format.write(parsed(raw), path)
 
 
+def new_copy(model: ecad.Model) -> Path:
+    """Save a second file on purpose, as hinge-2, hinge-3 and so on."""
+    assert model.path
+    stem = re.sub(r"-[0-9]+$", "", model.path.name.removesuffix(kept.SUFFIX))
+    names = (f"{stem}-{n}{kept.SUFFIX}" for n in count(2))
+    path = next(p for name in names if not (p := model.path.with_name(name)).exists())
+    return model.save(path)
+
+
 @pytest.fixture
 def hinge(tmp_path: Path) -> Path:
     """The agent has made hinge-2 from this, with a longer arm."""
@@ -632,7 +729,7 @@ def hinge(tmp_path: Path) -> Path:
     path.write_bytes((EXAMPLES / "two-plates.ecad.json").read_bytes())
     model = ecad.open(path)
     model.sketches["arm-outline"].set_dimension("d2", 80)
-    model.save()
+    new_copy(model)
     return path
 
 
@@ -646,7 +743,7 @@ def test_the_person_edits_the_original(hinge: Path):
     ]
     assert ecad.changes_in(copy) == []
     model = ecad.combine(copy).model
-    third = model.save()
+    third = new_copy(model)
     assert third.name == "hinge-3.ecad.json"
     assert model.parts["base"].size == (90, 40, 4)
     assert model.parts["arm"].size == (20, 80, 4)
@@ -680,7 +777,7 @@ def test_both_change_the_same_thing(hinge: Path):
 def test_two_copies_of_the_same_file(hinge: Path):
     other = ecad.open(hinge)
     other.set_variable("pin", 8)
-    third = other.save()
+    third = new_copy(other)
     app_saves(hinge, variable("length", 90))
     model = ecad.combine(hinge.with_name("hinge-2.ecad.json"), third).model
     assert model.variables == {"length": 60, "pin": 8}
@@ -689,7 +786,7 @@ def test_two_copies_of_the_same_file(hinge: Path):
 def test_a_later_copy_still_finds_where_it_started(hinge: Path):
     model = ecad.open(hinge.with_name("hinge-2.ecad.json"))
     model.set_variable("pin", 5)
-    third = model.save()
+    third = new_copy(model)
     app_saves(hinge, variable("length", 90))
     assert ecad.combine(third, hinge).model.variables == {"length": 90, "pin": 5}
     assert ecad.combine(hinge, third).model.variables == {"length": 90, "pin": 5}
@@ -706,7 +803,7 @@ def test_a_missing_version_is_explained(hinge: Path):
     app_saves(hinge, variable("length", 90))
     with pytest.raises(ecad.MissingVersion, match="isn't kept any more"):
         ecad.combine(copy)
-    with pytest.raises(ecad.MissingVersion, match="No earlier version"):
+    with pytest.raises(ecad.MissingVersion, match="There is no version"):
         ecad.changes_in(hinge)
     assert ecad.combine(copy, base=old).model.variables["length"] == 90
 
@@ -737,7 +834,7 @@ def test_a_damaged_kept_version_does_not_look_like_a_broken_file(hinge: Path):
     app_saves(hinge, variable("length", 90))
     for path in hinge.with_name(kept.FOLDER).glob("hinge.*.ecad.json"):
         path.write_text("{}")
-    with pytest.raises(ecad.MissingVersion, match="No earlier version"):
+    with pytest.raises(ecad.MissingVersion, match="There is no version"):
         ecad.changes_in(hinge)
 
 
@@ -750,7 +847,7 @@ def test_kept_versions_stay_out_of_sight(hinge: Path):
     if os.name == "nt":
         assert home.stat().st_file_attributes & 2
     before = len(list(home.iterdir()))
-    ecad.open(hinge).save()  # the original is there already, so only the copy is new
+    new_copy(ecad.open(hinge))  # the original is there already, so only the copy is new
     assert len(list(home.iterdir())) == before + 2  # its contents, and a note
 
 
@@ -764,7 +861,7 @@ def texts(changes: list[Change]) -> list[str]:
 def test_what_the_person_undoes_stays_undone(hinge: Path):
     copy = hinge.with_name("hinge-2.ecad.json")
     app_saves(hinge, variable("length", 90), add_boss)
-    third = ecad.combine(copy).model.save()
+    third = new_copy(ecad.combine(copy).model)
     app_saves(hinge, variable("length", 60), drop("boss", "boss-outline"))
     both = ecad.combine(third, hinge)
     assert "Variable length changed from 90 to 60 mm." in texts(both.theirs)
@@ -780,9 +877,9 @@ def test_a_reverted_copy_is_noticed_without_combining(hinge: Path):
     model.set_variable("length", 90)
     model.save(copy, overwrite=True)
     model.set_variable("pin", 7)
-    third = model.save()
+    third = new_copy(model)
     app_saves(copy, variable("length", 60))
-    fourth = ecad.open(copy).save()
+    fourth = new_copy(ecad.open(copy))
     for ours, theirs in ((third, fourth), (fourth, third)):
         both = ecad.combine(ours, theirs)
         assert both.model.variables == {"length": 60, "pin": 7}
@@ -792,7 +889,7 @@ def test_an_answered_question_only_comes_back_after_a_change(hinge: Path):
     copy = hinge.with_name("hinge-2.ecad.json")
     app_saves(hinge, dimension("arm-outline", 1, 75))
     [conflict] = ecad.combine(copy).conflicts
-    third = ecad.combine(copy, choose={conflict.key: "ours"}).model.save()
+    third = new_copy(ecad.combine(copy, choose={conflict.key: "ours"}).model)
     again = ecad.combine(third)
     assert again.files[1].name == "hinge.ecad.json"
     assert again.theirs == [] and again.conflicts == []
@@ -808,7 +905,7 @@ def test_two_newest_shared_versions_ask_and_never_pick(hinge: Path):
     app_saves(hinge, variable("pin", 8))
     model = ecad.combine(copy, hinge).model
     model.set_variable("pin", 6)
-    third = model.save()
+    third = new_copy(model)
     fourth = ecad.combine(hinge, copy).model.save(hinge.with_name("x.ecad.json"))
     both = ecad.combine(third, fourth)
     assert len(both.started_from) == 2
@@ -832,7 +929,7 @@ def test_the_result_says_what_was_combined(hinge: Path):
 def test_a_change_in_a_file_that_was_not_combined_is_mentioned(hinge: Path):
     copy = hinge.with_name("hinge-2.ecad.json")
     app_saves(hinge, variable("pin", 8))
-    third = ecad.combine(copy).model.save()
+    third = new_copy(ecad.combine(copy).model)
     app_saves(copy, variable("length", 70))
     [warning] = ecad.combine(third).warnings
     assert warning.startswith("hinge-2.ecad.json has changed too")
@@ -841,7 +938,7 @@ def test_a_change_in_a_file_that_was_not_combined_is_mentioned(hinge: Path):
 def test_a_lost_version_is_never_replaced_by_an_older_one(hinge: Path):
     copy = hinge.with_name("hinge-2.ecad.json")
     app_saves(hinge, variable("length", 90))
-    third = ecad.combine(copy).model.save()
+    third = new_copy(ecad.combine(copy).model)
     newest = kept.History(hinge.parent).of(hinge)[-1]
     app_saves(hinge, variable("length", 60))
     [note] = hinge.with_name(kept.FOLDER).glob(f"hinge.{newest.id}.*")
@@ -853,10 +950,10 @@ def test_a_lost_version_is_never_replaced_by_an_older_one(hinge: Path):
 def test_a_reused_name_is_not_a_later_version(hinge: Path):
     copy = hinge.with_name("hinge-2.ecad.json")
     model = ecad.open(copy)
-    third = model.save()
+    third = new_copy(model)
     copy.unlink()
     third.rename(hinge.with_name("mine.ecad.json"))
-    fresh = ecad.open(hinge).save()
+    fresh = new_copy(ecad.open(hinge))
     assert fresh == copy
     model = ecad.combine(hinge.with_name("mine.ecad.json"), fresh).model
     assert model.sketches["arm-outline"].dimensions["d2"] == 80
@@ -865,8 +962,8 @@ def test_a_reused_name_is_not_a_later_version(hinge: Path):
 def test_a_late_save_does_not_make_an_old_version_new(hinge: Path):
     slow = ecad.open(hinge)
     app_saves(hinge, variable("pin", 8))
-    ecad.open(hinge).save()
-    late = slow.save()
+    new_copy(ecad.open(hinge))
+    late = new_copy(slow)
     assert ecad.changes_in(hinge) == []
     assert ecad.combine(late, hinge).model.variables["pin"] == 8
 
@@ -914,7 +1011,7 @@ def test_a_save_counts_even_if_its_history_cannot_be_kept(tmp_path: Path):
     (tmp_path / kept.FOLDER).write_text("in the way")
     model = ecad.open(path)
     with pytest.warns(UserWarning, match=r"a-2\.ecad\.json is saved, but"):
-        copy = model.save()
+        copy = new_copy(model)
     assert model.path == copy
     assert ecad.open(copy).variables["length"] == 60
 
@@ -926,7 +1023,7 @@ def test_three_rounds(hinge: Path):
     model = ecad.combine(hinge.with_name("hinge-2.ecad.json")).model
     model.parts["arm"].rename("Swing arm")
     model.set_variable("wall", 3)
-    third = model.save()
+    third = new_copy(model)
 
     # Round 2: the person undoes the length and the step. Both change the pin.
     app_saves(
@@ -940,7 +1037,7 @@ def test_three_rounds(hinge: Path):
     model = ecad.combine(third, choose={conflict.key: "theirs"}).model
     assert model.variables == {"length": 60, "pin": 9, "wall": 3}
     assert "boss" not in model.steps
-    fourth = model.save()
+    fourth = new_copy(model)
 
     # Round 3: the person deletes the arm's hole, and undoes the pin.
     app_saves(hinge, drop("arm-hole", "arm-hole-outline"), variable("pin", 6))
@@ -953,7 +1050,7 @@ def test_three_rounds(hinge: Path):
         "Variable pin changed from 9 to 6 mm.",
     ]
     assert both.conflicts == [] and both.warnings == []
-    fifth = both.model.save()
+    fifth = new_copy(both.model)
     final = ecad.open(fifth)
     assert final.problems == []
     assert final.variables == {"length": 60, "pin": 6, "wall": 3}
@@ -1080,11 +1177,11 @@ def test_every_change_of_the_last_round_comes_in(tmp_path: Path):
     rnd = random.Random(1)
     path = tmp_path / "hinge.ecad.json"
     path.write_bytes((EXAMPLES / "two-plates.ecad.json").read_bytes())
-    newest = ecad.open(path).save()
+    newest = new_copy(ecad.open(path))
     for _ in range(8):
         length = rnd.choice([60, 70, 80])
         app_saves(path, variable("length", length))
         model = ecad.combine(newest, path).model
         assert model.variables["length"] == length
         model.set_variable("pin", rnd.choice([5, 6, 7]))
-        newest = model.save()
+        newest = new_copy(model)

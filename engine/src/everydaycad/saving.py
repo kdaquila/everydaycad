@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Literal
 
 from everydaycad import disk, format
+from everydaycad.apart import Renames, set_apart
 from everydaycad.changes import compare
 from everydaycad.disk import SomethingElse, old, read_if_there
 from everydaycad.format import FormatError, to_text
@@ -94,6 +95,12 @@ class Saved:
     """What others had changed that is gone, because `replace` was asked."""
     theirs: EcadFile | None = None
     """What the file held right before, if both sides had changes."""
+    ours: EcadFile | None = None
+    """What was sent, with new ids for what others had added under the same one."""
+    renamed: Renames = field(default_factory=dict)
+    """Those new ids."""
+    time: int = 0
+    """When the file got to hold this."""
     is_kept: bool = True
     """Whether this is in the history."""
 
@@ -166,6 +173,7 @@ class _Attempt:
                 raise Gone(errno.ENOENT, "It was deleted or moved", str(self.path))
             self.path = renamed
             self.current = read_if_there(renamed)
+        self.renamed: Renames = {}
         self.versions: list[Version] = []
         if home:
             if self.current is not None:
@@ -199,9 +207,14 @@ class _Attempt:
         base = format.parse(to_text(request.base))[0]
         if to_text(theirs, just_parsed=True) == to_text(base, just_parsed=True):
             base = theirs
+        else:
+            self._set_apart(base, theirs)
         if request.clash == "theirs":
             return self._leave_theirs(base, theirs)
         return self._ask(base, theirs)
+
+    def _set_apart(self, base: EcadFile, theirs: EcadFile) -> None:
+        self.ours, self.renamed = set_apart([base], self.ours, theirs)
 
     # What to do with clashes
 
@@ -226,16 +239,18 @@ class _Attempt:
         if base is not theirs:
             file, conflicts = combine(base, self.ours, theirs)
         only: set[str] | None = None
+        apart = True
         if not conflicts and pending and pending.sides and self.home:
             # A script that asked and is run again opens the file with the other
             # side's change in it, and would replace that without anyone choosing.
             data = self.home.contents(pending.sides.base)
             if data:
                 earlier = format.parse(data)[0]
-                again = combine(earlier, self.ours, theirs)[1]
+                # It has their new things already, and maybe changed them.
+                again = combine(earlier, self.ours, theirs, apart=False)[1]
                 if any(conflict.key in pending.asked for conflict in again):
                     only = {*pending.asked}
-                    base, conflicts = earlier, again
+                    base, conflicts, apart = earlier, again, False
         shown: dict[str, str] = {}
         chosen: dict[str, Side] = {}
         while conflicts:
@@ -253,7 +268,7 @@ class _Attempt:
             if still_open:
                 self._keep_unused(base, still_open, shown)
                 raise Clash(still_open, shown)
-            file, conflicts = combine(base, self.ours, theirs, chosen)
+            file, conflicts = combine(base, self.ours, theirs, chosen, apart=apart)
         if odd := request.choose.keys() - chosen.keys():
             raise ValueError(
                 f"There is no conflict {', '.join(sorted(odd))} any more, so there is "
@@ -354,7 +369,12 @@ class _Attempt:
             theirs = None
         saved = self._put(self.ours, theirs)
         return Saved(
-            saved.path, saved.file, saved.data, replaced=gone, is_kept=saved.is_kept
+            path=saved.path,
+            file=saved.file,
+            data=saved.data,
+            replaced=gone,
+            time=saved.time,
+            is_kept=saved.is_kept,
         )
 
     def _put(
@@ -379,7 +399,8 @@ class _Attempt:
             slot.unlink(missing_ok=True)
             return self._result(file, data, clashes=clashes, mine=mine)
 
-        before = self.versions[-1:]
+        # A new file in the place of another one has none of its changes.
+        before = self.versions[-1:] if request.base else []
         version = Version(
             id=new_id(),
             file=self.path.name,
@@ -419,6 +440,7 @@ class _Attempt:
             mine=mine,
             combined=version.id * combined,
             theirs=theirs if combined else None,
+            when=version.time,
         )
 
     def _already_in(self, version: Version) -> Saved:
@@ -432,6 +454,7 @@ class _Attempt:
             files = [self.home.contents(s) for s in (sides.base, sides.theirs)]
             if files[0] and files[1]:
                 base, theirs = (format.parse(data)[0] for data in files if data)
+                self._set_apart(base, theirs)
                 _, clashes = combine(base, self.ours, theirs)
                 was = self.home.contents(version.sha256)
                 if clashes and was:
@@ -455,6 +478,7 @@ class _Attempt:
         mine: EcadFile | None = None,
         combined: str = "",
         theirs: EcadFile | None = None,
+        when: int = 0,
     ) -> Saved:
         came_in: list[str] = []
         by: tuple[Author, ...] = ()
@@ -462,7 +486,7 @@ class _Attempt:
         if mine:  # What clashed is told apart from the rest.
             came_in = what_changed(self.ours, mine)
         elif data != self.data:
-            came_in = sentences(self.data, data)
+            came_in = sentences(to_text(self.ours).encode(), data)
         if came_in or clashes:
             by, note = who_since(
                 self.versions, self.request.seen or _hash(self.request.base)
@@ -478,6 +502,9 @@ class _Attempt:
             clashes=clashes or [],
             mine=mine,
             theirs=theirs,
+            ours=self.ours,
+            renamed=self.renamed,
+            time=when or (self.versions[-1].time if self.versions else time.time_ns()),
             is_kept=self.home is not None,
         )
 
@@ -514,9 +541,11 @@ def combine(
     ours: EcadFile,
     theirs: EcadFile,
     choose: Mapping[str, Side] | None = None,
+    *,
+    apart: bool = True,
 ) -> tuple[EcadFile | None, list[Conflict]]:
     try:
-        return merge(base, ours, theirs, choose)
+        return merge(base, ours, theirs, choose, apart=apart)
     except ValueError as error:  # The same id is there twice, for one.
         raise Unreadable(format.Problem("", str(error))) from error
 
@@ -741,8 +770,10 @@ def clean_up(home: Home, now: int | None = None) -> None:
     for name in {version.file for version in versions}:
         used = home.of(name)
         last_of_day = {_day(version.time): version.id for version in used}
+        # `changes_in` compares with what a script saved last.
+        last_by = {v.by: v.id for v in used if len(v.by) == 1}
         stay = {version.id for version in used[-ALWAYS_KEEP:]}
-        stay |= set(last_of_day.values()) | used_elsewhere
+        stay |= {*last_of_day.values(), *last_by.values()} | used_elsewhere
         stay |= {v.id for v in used if v.called or v.time > now - KEEP_ALL}
         _drop(home, used, stay)
     _drop_contents(home, now)

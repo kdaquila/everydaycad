@@ -27,7 +27,8 @@ from test_versions import (
 
 import everydaycad as ecad
 from everydaycad import disk, format, kept, saving
-from everydaycad.format_types import EcadFile
+from everydaycad.api import Extrude
+from everydaycad.format_types import EcadFile, Sketch
 from everydaycad.kept import DAY, Author, Home, Version
 from everydaycad.saving import Request, Saved
 
@@ -702,3 +703,109 @@ def test_a_damaged_note_stops_contents_from_being_deleted(
         os.utime(old, (0, 0))
     app(path, variable("length", 90))
     assert before <= set(home.path.glob("*.ecad.json"))
+
+
+# New things with the same id, and the history in Python
+
+
+def test_a_new_hole_from_each_side_goes_in(path: Path):
+    """The script goes on with its own one, which has another id by then."""
+
+    def hole(model: ecad.Model, x: float) -> Extrude:
+        arm = model.parts["arm"]
+        outline = arm.add_sketch("Hole outline", on="arm/top")
+        outline.circle(4, at=(x, 10))
+        return arm.cut(outline, name="Hole")
+
+    first, second = ecad.open(path), ecad.open(path)
+    hole(first, 45)
+    first.save(by="Other")
+    mine = hole(second, 55)
+    with pytest.warns(UserWarning, match='yours has the id "hole-2" now'):
+        second.save(by="Claude")
+    assert (mine.id, mine.data.sketch) == ("hole-2", "hole-outline-2")
+    file, problems = format.read(path)
+    assert problems == []
+    places = {
+        step.id: step.points[0].at
+        for step in file.documents[0].steps
+        if isinstance(step, Sketch) and step.name == "Hole outline"
+    }
+    assert places == {"hole-outline": (45, 10), "hole-outline-2": (55, 10)}
+
+    # Both keep working on what they have.
+    mine.rename("My hole")
+    second.save(by="Claude")
+    names = {s.id: s.name for s in format.read(path)[0].documents[0].steps}
+    assert (names["hole"], names["hole-2"]) == ("Hole", "My hole")
+
+
+def test_changes_in_counts_from_the_last_save_of_a_script(path: Path):
+    with pytest.raises(ecad.MissingVersion, match="that a script saved"):
+        ecad.changes_in(path)
+    model = ecad.open(path)
+    model.set_variable("pin", 7)
+    model.save(by="Claude")
+    app(path, variable("length", 90))
+    app(path, variable("length", 95))
+    assert [str(c) for c in ecad.changes_in(path)] == [
+        "Variable length changed from 60 to 95 mm."
+    ]
+    model = ecad.open(path)
+    model.set_variable("pin", 8)
+    model.save(by="Other")
+    assert ecad.changes_in(path) == []
+    assert len(ecad.changes_in(path, by="Claude")) == 2
+    ages(path, 40)
+    for n in range(saving.ALWAYS_KEEP + 5):
+        app(path, variable("length", 100 + n))
+    ages(path, 40)
+    app(path, variable("length", 61))
+    assert len(ecad.changes_in(path, by="Claude")) == 2
+
+
+def test_a_script_can_look_back_and_go_back(path: Path):
+    app(path, variable("length", 90))
+    model = ecad.open(path)
+    model.set_variable("pin", 8)
+    app(path, variable("length", 70))
+    with pytest.warns(UserWarning):
+        model.save(by="Claude", note="Rounder.")
+
+    newest, theirs, old, start = ecad.history(path)
+    assert (newest.by, newest.note, newest.is_combined) == (
+        ["Claude"],
+        "Rounder.",
+        True,
+    )
+    assert (theirs.by, start.by) == (["you"], [])
+    assert "Variable length changed from 60 to 90 mm." in str(old)
+    ours, others = newest.sides()
+    assert ours.variables == {"length": 90, "pin": 8}
+    assert others.variables == {"length": 70, "pin": 6}
+    with pytest.raises(ecad.MissingVersion):
+        old.sides()
+
+    old.rename("Long")
+    again = old.open()
+    assert again.variables == {"length": 90, "pin": 6}
+    app(path, variable("pin", 9), base=format.read(path)[0])
+    with pytest.raises(ecad.ConflictError):
+        again.save()  # The pin is a newer choice of the person.
+    again.save(choose={"variables/pin/value": "ours"})
+    assert values(path) == {"length": 90, "pin": 6}
+    versions = ecad.history(path)
+    assert len([v for v in versions if not v.is_unused]) == 6
+    assert [v.name for v in versions if v.name] == ["Long"]
+
+    path.unlink()
+    assert len(ecad.history(path)) == len(versions)
+    ecad.history(path)[0].open().save(path)
+    assert values(path) == {"length": 90, "pin": 6}
+
+
+def test_no_history_is_no_error(path: Path):
+    assert ecad.history(path) == []
+    assert not (path.parent / kept.FOLDER).exists()
+    with pytest.raises(FileNotFoundError, match="no history"):
+        ecad.history(path.with_name("other.ecad.json"))

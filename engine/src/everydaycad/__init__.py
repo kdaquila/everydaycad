@@ -4,9 +4,11 @@ from everydaycad.api import BuildError, Model, angle, distance, new, open
 from everydaycad.versions import (
     ConflictError,
     MissingVersion,
+    PastVersion,
     changes_in,
     combine,
     compare,
+    history,
 )
 
 __all__ = [
@@ -14,11 +16,13 @@ __all__ = [
     "ConflictError",
     "MissingVersion",
     "Model",
+    "PastVersion",
     "angle",
     "changes_in",
     "combine",
     "compare",
     "distance",
+    "history",
     "new",
     "open",
 ]

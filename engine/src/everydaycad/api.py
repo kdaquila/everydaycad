@@ -6,7 +6,6 @@ CAD libraries, which take seconds. The first measurement does.
 """
 
 import re
-import time
 import warnings
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
@@ -15,7 +14,7 @@ from typing import TYPE_CHECKING, Literal, override
 
 from pydantic import BaseModel, ValidationError
 
-from everydaycad import format, saving
+from everydaycad import apart, format, saving
 from everydaycad import format_types as ft
 from everydaycad.format import FormatError, Problem
 from everydaycad.format_types import Size
@@ -381,12 +380,13 @@ class Model:
                 f"{target} was changed by something else and can't be combined with "
                 f"this, so nothing was saved. {error}"
             ) from None
-        ours, base = self.file.model_copy(deep=True), self._base
+        ours, base = saved.ours or self.file.model_copy(deep=True), self._base
+        apart.rename(self.file, saved.renamed)
         _take_over(self.file, saved.file)
         if saved.path != target.resolve():
             target = saved.path
         self.path = target
-        seen = Seen(target.absolute(), saved.data, time.time_ns())
+        seen = Seen(target.absolute(), saved.data, saved.time)
         self._remember(seen)
         self._warn(saved, ours, base)
         return target
@@ -414,6 +414,7 @@ class Model:
                 f"{name} was changed by {who} while you worked. That is in it too now, "
                 "and in this model:" + "".join(f"\n  {it}" for it in saved.came_in)
             )
+        said += apart.in_words(saved.renamed)
         if saved.theirs and base:
             said += shared_parts(base, ours, saved.theirs, saved.file)
             if problems := self.problems:

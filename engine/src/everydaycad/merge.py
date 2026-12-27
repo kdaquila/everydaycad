@@ -16,6 +16,7 @@ from itertools import chain
 from typing import Any, Literal
 
 from everydaycad import format
+from everydaycad.apart import set_apart
 from everydaycad.changes import (
     LISTS,
     Change,
@@ -67,13 +68,18 @@ def merge(
     ours: EcadFile,
     theirs: EcadFile,
     choose: Mapping[str, Side] | None = None,
+    *,
+    apart: bool = True,
 ) -> tuple[EcadFile | None, list[Conflict]]:
     """Both sets of changes in one file, or the conflicts that are still open.
 
     `choose` settles conflicts by their key. With several bases, whatever they don't
-    agree on is a conflict, unless both sides have the same.
+    agree on is a conflict, unless both sides have the same. Different new things with
+    the same id are both kept, and ours gets a new one, unless `apart` is off.
     """
     bases = [base] if isinstance(base, EcadFile) else base
+    if apart:
+        ours, _ = set_apart(bases, ours, theirs)
     return _Merge(bases, ours, theirs).result(choose or {})
 
 
