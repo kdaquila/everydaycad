@@ -7,7 +7,7 @@ import { Icon, type IconName } from "@/pieces/Icon";
 import { Tip } from "@/pieces/Tip";
 import { changeNote } from "@/state/file";
 
-import { cancelNote, finishNote, moveNote, removeNote, typeAtPin, whyNotFinish } from "./mode";
+import { cancelNote, finishNote, moveNote, typeAtPin, whyNotFinish } from "./mode";
 import { placeCard } from "./placeCard";
 import type { Draft } from "./state";
 import { Theirs, WordsField } from "./WordsField";
@@ -16,12 +16,15 @@ export interface Spot {
   pixel: { left: number; top: number };
   /** How big the view is. */
   view: { width: number; height: number };
+  /** Whether it goes on the left of the pin if it can. */
+  isLeft?: boolean;
 }
 
 /** Something beside a pin, on the side where there is room. */
 export function Beside({
   pixel,
   view,
+  isLeft,
   className,
   children,
 }: Spot & { className?: string; children: ReactNode }) {
@@ -41,7 +44,7 @@ export function Beside({
     <div
       ref={element}
       className={cn("absolute rounded-control bg-float shadow-float", className)}
-      style={{ ...placeCard(pixel, size, view), maxWidth: view.width - 16 }}
+      style={{ ...placeCard(pixel, size, view, isLeft), maxWidth: view.width - 16 }}
     >
       {children}
     </div>
@@ -97,7 +100,12 @@ const Action = ({ name, icon, onClick, ...tip }: ActionProps) => (
 );
 
 /** An open note beside its pin: all of what it says, who wrote it, and what can be done with it. */
-export function OpenNote({ note, label, ...spot }: Spot & { note: Note; label: string }) {
+export function OpenNote({
+  note,
+  label,
+  onRemove,
+  ...spot
+}: Spot & { note: Note; label: string; onRemove: () => void }) {
   const { id, text, by, done } = note;
   return (
     <Beside {...spot} className="pointer-events-auto w-60">
@@ -129,7 +137,7 @@ export function OpenNote({ note, label, ...spot }: Spot & { note: Note; label: s
             icon={done ? "undo" : "check"}
             onClick={() => changeNote(id, { done: !done })}
           />
-          <Action name="Delete" icon="delete" onClick={() => removeNote(id)} />
+          <Action name="Delete" icon="delete" onClick={onRemove} />
         </div>
       </fieldset>
     </Beside>

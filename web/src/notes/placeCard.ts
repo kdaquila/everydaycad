@@ -8,18 +8,24 @@ const BESIDE = 12;
 /** Between a card and the edge of the view. */
 const EDGE = 8;
 
-/** On the right of the pin or below it, on the other side if there is no room, and never outside. */
-function along(pin: number, size: number, room: number) {
+/** After the pin or before it, on the other side if there is no room, and never outside. */
+function along(pin: number, size: number, room: number, isBefore = false) {
   const after = pin + BESIDE;
   const before = pin - BESIDE - size;
-  const fits = after + size <= room - EDGE || before < EDGE;
-  return Math.max(EDGE, Math.min(fits ? after : before, room - EDGE - size));
+  const [fitsAfter, fitsBefore] = [after + size <= room - EDGE, before >= EDGE];
+  const goesBefore = isBefore ? fitsBefore || !fitsAfter : fitsBefore && !fitsAfter;
+  return Math.max(EDGE, Math.min(goesBefore ? before : after, room - EDGE - size));
 }
 
 /** Where the card of a pin goes in the view, in pixels from the pin. */
-export function placeCard(pin: { left: number; top: number }, card: Size, view: Size) {
+export function placeCard(
+  pin: { left: number; top: number },
+  card: Size,
+  view: Size,
+  isLeft?: boolean,
+) {
   return {
-    left: along(pin.left, card.width, view.width) - pin.left,
+    left: along(pin.left, card.width, view.width, isLeft) - pin.left,
     top: along(pin.top, card.height, view.height) - pin.top,
   };
 }

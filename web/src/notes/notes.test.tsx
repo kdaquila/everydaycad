@@ -20,15 +20,18 @@ import { isPickingAgain, startPickAgain } from "@/model/pickAgain";
 import { changeNote as edited } from "@/state/edits";
 import { startingWindow, startVariable, useWindow } from "@/state/window";
 import { lensOf } from "@/view/lens";
-import { HOME } from "@/view/orbit";
+import { axes, HOME, turn } from "@/view/orbit";
 import { useView } from "@/view/view";
 
 import { editNote, finishNote, type } from "./mode";
 import { isInside, placeCard } from "./placeCard";
+import { ASIDE, type Flag, standAside, wayInView, wayOut } from "./standAside";
 import { useNotes } from "./state";
 
 const user = userEvent.setup();
 const [WIDTH, HEIGHT] = [800, 600];
+
+const CORNER = "plate/l1 & plate/l2 & plate/top";
 
 const note = (id: string, more: Partial<Note> = {}): Note => ({
   id,
@@ -272,15 +275,13 @@ test("a pin behind the part is faint once the view is still", async () => {
   await vi.waitFor(() => expect(lookOf(/About a/)).toContain("opacity"));
 });
 
-test("clicking a pin shows what it says and lights up the face, and Esc lets go", async () => {
+test("clicking a pin opens the note but doesn't select what it is on, and Esc closes it", async () => {
   open([note("a")]);
   const found = pin(/^Note 1: About a/)!;
   expect(card()).toBeNull();
   clickOn(found);
   expect(card()?.textContent).toContain("About a");
-  expect(useSelection.getState().selected).toEqual([
-    { kind: "face", part: "plate", name: "plate/top" },
-  ]);
+  expect(useSelection.getState().selected).toEqual([]);
   const { distance } = useView.getState().pose;
   fireEvent.wheel(found, { deltaY: -100, clientX: 400, clientY: 300 });
   expect(useView.getState().pose.distance).toBeLessThan(distance);
@@ -604,4 +605,105 @@ test("a card goes where there is room beside its pin", () => {
     top: -38,
   });
   expect(isInside({ left: 900, top: 50 }, room)).toBe(false);
+});
+
+test("a corner with a note can be clicked, and the two are never selected together", async () => {
+  open([note("a", { spot: { part: "plate", kind: "corner", on: CORNER } })]);
+  act(() => build([{ id: "a", at: [10, 0, 10] }]));
+  await click(10, 0, 10);
+  expect(useSelection.getState().selected).toEqual([
+    { kind: "corner", part: "plate", name: CORNER },
+  ]);
+  expect(card()).toBeNull();
+  clickOn(pin(/About a/)!);
+  expect(card()).not.toBeNull();
+  expect(useSelection.getState().selected).toEqual([]);
+  await click(10, 0, 10);
+  expect(useSelection.getState().selected).toHaveLength(1);
+  expect(card()).toBeNull();
+});
+
+test("saving puts the words in the file, and typing goes on", async () => {
+  open([note("a")]);
+  fireEvent.doubleClick(pin(/About a/)!);
+  await user.keyboard("!{Control>}s{/Control}");
+  expect(notesNow()?.[0]?.text).toBe("About a!");
+  await user.keyboard("?");
+  expect(field().value).toBe("About a!?");
+  expect(document.activeElement).toBe(field());
+});
+
+test("a press beside the field leaves the keyboard with the words", () => {
+  open([note("a", { by: "Claude" })]);
+  fireEvent.doubleClick(pin(/About a/)!);
+  expect(fireEvent.mouseDown(inView().getByText("From Claude"))).toBe(false);
+  expect(fireEvent.mouseDown(pin(/^Note 1/)!)).toBe(false);
+  expect(fireEvent.mouseDown(field())).toBe(true);
+});
+
+test("after deleting with the keyboard, it is at the next pin", async () => {
+  open([note("a"), note("b")]);
+  act(() => pin(/About a/)!.focus());
+  await user.keyboard("{Enter}");
+  act(() => onCard("Delete").focus());
+  await user.keyboard("{Enter}");
+  expect(notesNow()).toEqual([note("b")]);
+  expect(document.activeElement).toBe(pin(/About b/));
+});
+
+const VIEW = { width: 800, height: 600 };
+/** A flag at a corner of the cube, or somewhere else on it. */
+const flagAt = (id: string, at: Place, pose = HOME, spot = { left: 400, top: 300 }): Flag => ({
+  id,
+  at,
+  spot,
+  way: wayInView(wayOut(at, solidForTest()), axes(pose)),
+});
+const between = (a: Flag["spot"], b: Flag["spot"]) => Math.hypot(a.left - b.left, a.top - b.top);
+
+test("a pin stands beside its spot, away from the part, and doesn't jump while it turns", () => {
+  const spot = { left: 400, top: 300 };
+  const right = standAside([flagAt("a", [10, 0, 10])], VIEW).get("a")!;
+  expect(between(right, spot)).toBeCloseTo(ASIDE);
+  // From the front, this corner is on the right, at the top.
+  const front = { ...HOME, yaw: -Math.PI / 2, pitch: 0 };
+  const pinned = standAside([flagAt("a", [10, 0, 10], front)], VIEW).get("a")!;
+  expect(pinned.left).toBeGreaterThan(spot.left + 10);
+  expect(pinned.top).toBeLessThan(spot.top - 10);
+
+  const DEGREE = Math.PI / 180;
+  let pose = HOME;
+  let before = standAside([flagAt("a", [10, 0, 10], pose)], VIEW).get("a")!;
+  for (let step = 0; step < 360; step++) {
+    pose = turn(pose, DEGREE, 0);
+    const now = standAside([flagAt("a", [10, 0, 10], pose)], VIEW).get("a")!;
+    expect(between(now, before)).toBeLessThan(3);
+    before = now;
+  }
+});
+
+test("pins of notes on the same spot or close together stay apart", () => {
+  const same = Array.from({ length: 8 }, (_, index) => flagAt(`${index}`, [10, 0, 10]));
+  const near = flagAt("near", [10, 0, 9], HOME, { left: 403, top: 304 });
+  const pins = [...standAside([...same, near], VIEW).values()];
+  const gaps = pins.flatMap((a, index) => pins.slice(index + 1).map((b) => between(a, b)));
+  // Wide enough for one with a single digit, however many there are.
+  expect(Math.min(...gaps)).toBeGreaterThan(21);
+  for (const each of pins) expect(between(each, near.spot)).toBeGreaterThan(17);
+});
+
+test.each([
+  [2, 2],
+  [798, 2],
+  [2, 598],
+  [798, 598],
+  [400, 5],
+  [795, 300],
+])("a pin at %i, %i is in the view, and not on its spot", (left, top) => {
+  const pinned = standAside([flagAt("a", [10, 0, 10], HOME, { left, top })], VIEW).get("a")!;
+  expect(pinned.left).toBeGreaterThanOrEqual(14);
+  expect(pinned.left).toBeLessThanOrEqual(786);
+  expect(pinned.top).toBeGreaterThanOrEqual(14);
+  expect(pinned.top).toBeLessThanOrEqual(586);
+  expect(between(pinned, { left, top })).toBeGreaterThan(16);
 });

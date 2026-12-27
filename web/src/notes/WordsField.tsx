@@ -35,7 +35,10 @@ export function WordsField({ text, className }: { text: string; className?: stri
 
 /** What to know if something else changed the words too. */
 export const Theirs = ({ theirs }: { theirs: string }) => (
-  <p className="max-h-32 overflow-auto text-small wrap-anywhere whitespace-pre-line text-warning">
+  <p
+    className="max-h-32 overflow-auto text-small wrap-anywhere whitespace-pre-line text-warning"
+    data-scrolls
+  >
     Something else changed this note too. It now says “{theirs}”. OK puts your words there instead.
   </p>
 );

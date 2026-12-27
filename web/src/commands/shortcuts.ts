@@ -10,7 +10,7 @@ import { escapePickAgain, finishPickAgain, isPickingAgain } from "@/model/pickAg
 import { editSelected, onListKey } from "@/list/actions";
 import { select } from "@/model/selection";
 import { escapePlacing, finishPlacing } from "@/plane/mode";
-import { escapeNote, finishNote, selectNote } from "@/notes/mode";
+import { escapeNote, finishNote, saveWords, selectNote } from "@/notes/mode";
 import { isNoting } from "@/notes/state";
 import { useLeaving } from "@/leaving/leaving";
 import { isPlacing } from "@/plane/state";
@@ -138,6 +138,9 @@ export function onKeyDown(event: KeyboardEvent) {
   // Space presses the button that has the focus.
   if (key === "Space" && isOnButton) return;
   event.preventDefault();
-  if (command.id === "save") finishField();
+  if (command.id === "save") {
+    finishField();
+    saveWords();
+  }
   runCommand(command);
 }

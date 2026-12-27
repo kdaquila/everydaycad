@@ -4,6 +4,7 @@ import { Vector3 } from "three";
 
 import { useExtrude } from "@/extrude/state";
 import { isSame as isSameData } from "@/isSame";
+import { useShownParts } from "@/model/open";
 import { usePickAgain } from "@/model/pickAgain";
 import { usePlane } from "@/plane/state";
 import { cutNow, useVisibleParts, type VisiblePart } from "@/section/shown";
@@ -13,12 +14,14 @@ import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
 import { lensOf } from "@/view/lens";
 import { canSee, type Lens } from "@/view/pick";
+import { axes } from "@/view/orbit";
 import { useView } from "@/view/view";
 
-import { closeNote, leaveNote, moveNote, selectNote, typeAtPin } from "./mode";
+import { closeNote, leaveNote, moveNote, removeNote, selectNote, typeAtPin } from "./mode";
 import { OpenNote, type Spot, TypedNote, Words } from "./NoteCard";
 import { type Numbered, useNumbered } from "./open";
 import { isInside } from "./placeCard";
+import { type Flag, standAside, wayInView, wayOut } from "./standAside";
 import { type Draft, useNotes } from "./state";
 
 /** Where a place is in the view, in pixels. */
@@ -74,6 +77,37 @@ const pinLook = (isOn?: boolean) =>
     isOn ? "bg-selected text-on-tip" : "bg-tip text-on-tip",
   );
 
+/** The spot that is being picked, which has no id yet if the note is new. */
+const NEW = "";
+
+/** Its card then goes on the left too, clear of the spot. */
+const isLeftOf = (pin: Flag["spot"], spot: Flag["spot"]) => pin.left < spot.left - 8;
+
+interface LeaderProps {
+  spot: Flag["spot"];
+  pin: Flag["spot"];
+  isOn?: boolean;
+  /** Behind a part, like its pin. */
+  isFaint?: boolean;
+}
+
+/** From the spot of a note to its pin. The mouse goes right through it, to what is there. */
+function Leader({ spot, pin, isOn, isFaint }: LeaderProps) {
+  const line = { x1: spot.left, y1: spot.top, x2: pin.left, y2: pin.top };
+  return (
+    <g className={cn(isFaint && "opacity-45")}>
+      <line {...line} className="stroke-bar stroke-[3.5]" />
+      <line {...line} className={cn("stroke-[1.5]", isOn ? "stroke-selected" : "stroke-tip")} />
+      <circle
+        cx={spot.left}
+        cy={spot.top}
+        r={3}
+        className={cn("stroke-bar", isOn ? "fill-selected" : "fill-tip")}
+      />
+    </g>
+  );
+}
+
 /** Long enough to get from a pin to its words, in milliseconds. */
 const LINGER = 200;
 
@@ -85,7 +119,7 @@ interface PinProps extends Spot, Numbered {
   draft?: Draft;
 }
 
-function Pin({ note, number, pixel, view, isHidden, isOn, draft }: PinProps) {
+function Pin({ note, number, pixel, view, isLeft, isHidden, isOn, draft }: PinProps) {
   const { id, text, by } = note;
   const label = number ? String(number) : "✓";
   const [isAimed, setAimed] = useState(false);
@@ -118,10 +152,16 @@ function Pin({ note, number, pixel, view, isHidden, isOn, draft }: PinProps) {
     pin.current?.focus();
   }, [isTyping, isOn]);
 
-  // One past the edge of the view takes its note along, but never while that is being typed.
-  const isSeen = isInside(pixel, view);
+  /** The keyboard goes on to the next pin. */
+  const remove = () => {
+    const all = [...document.querySelectorAll<HTMLElement>("[data-pin]")];
+    const next = all[(all.indexOf(pin.current!) + 1) % all.length];
+    removeNote(id);
+    if (isKeyed.current && next !== pin.current) next?.focus();
+  };
+
   const isFront = isOn || isAimed || isTyping;
-  const spot = { pixel, view };
+  const spot = { pixel, view, isLeft };
   return (
     <div
       role="presentation"
@@ -145,6 +185,12 @@ function Pin({ note, number, pixel, view, isHidden, isOn, draft }: PinProps) {
         isOpenedByKey.current = detail === 0;
         if (detail === 0) byKey();
       }}
+      // A press beside the field, such as on who wrote it, leaves the keyboard with the words.
+      onMouseDown={(event) => {
+        const { target } = event;
+        const isForPress = target instanceof Element && target.closest("textarea, form button");
+        if (isTyping && !isForPress) event.preventDefault();
+      }}
       onKeyDown={({ key }) => {
         if (key !== "Escape" && key !== "Enter") return;
         byKey();
@@ -154,6 +200,7 @@ function Pin({ note, number, pixel, view, isHidden, isOn, draft }: PinProps) {
       <button
         ref={pin}
         type="button"
+        data-pin
         aria-label={`Note ${label}: ${text}`}
         aria-expanded={isOn}
         className={cn(pinLook(isOn), "pointer-events-auto")}
@@ -165,7 +212,7 @@ function Pin({ note, number, pixel, view, isHidden, isOn, draft }: PinProps) {
       {draft ? (
         <TypedNote draft={draft} by={by} {...spot} />
       ) : isOn ? (
-        isSeen && <OpenNote note={note} label={label} {...spot} />
+        <OpenNote note={note} label={label} onRemove={remove} {...spot} />
       ) : (
         isAimed && <Words id={id} text={text} {...spot} />
       )}
@@ -175,7 +222,9 @@ function Pin({ note, number, pixel, view, isHidden, isOn, draft }: PinProps) {
 
 function Pins({ element, notes }: { element: HTMLElement; notes: Numbered[] }) {
   // The view moving is what moves them.
+  const pose = useView((state) => state.pose);
   useView();
+  const parts = useShownParts();
   const found = useServer((state) => state.solids?.notes);
   const hidden = useHidden(element, useVisibleParts(), found);
   const places = new Map(found?.map(({ id, at }) => [id, at] as const));
@@ -187,33 +236,72 @@ function Pins({ element, notes }: { element: HTMLElement; notes: Numbered[] }) {
   const at =
     draft?.at ??
     (draft?.id && isSameData(draft.spot, draft.before?.spot) ? places.get(draft.id) : undefined);
-  const spot = at && pixelOf(at, lens);
+  const pixel = at && pixelOf(at, lens);
   const isAtPin = draft?.isAtPin;
   // Without a pin to type beside, the panel goes on with it. It also says if the spot is gone.
-  const isPinGone = isAtPin && !spot;
+  const isPinGone = isAtPin && !pixel;
   useEffect(() => {
     if (isPinGone && draft?.id) moveNote(draft.id);
   }, [isPinGone, draft?.id]);
   const view = { width: lens.width, height: lens.height };
+  const facing = axes(pose);
+  const flagOf = (id: string, place: Place, spot: Flag["spot"], part?: string): Flag => {
+    const solid = parts.find((each) => each.solid.id === part)?.solid;
+    return { id, at: place, spot, way: wayInView(wayOut(place, solid), facing) };
+  };
+
+  const shown = notes.flatMap(({ note, number }) => {
+    const { id, spot, done } = note;
+    const place = places.get(id);
+    const isOn = selected === id;
+    // Pins would only be in the way of picking a spot, and one that is done has had its use.
+    if (!place || (draft && !isAtPin) || (done && !isOn)) return [];
+    const typed = draft?.id === id ? draft : undefined;
+    const there = pixelOf(place, lens);
+    // One past the edge of the view takes its note along, but never while that is being typed.
+    if (!there || !(typed || isInside(there, view))) return [];
+    const isHidden = hidden.has(id);
+    return [{ note, number, isOn, isHidden, typed, flag: flagOf(id, place, there, spot.part) }];
+  });
+  const picked = at && pixel && !isAtPin ? flagOf(NEW, at, pixel, draft?.spot?.part) : undefined;
+  const flags = picked ? [picked] : shown.map(({ flag }) => flag);
+  const pins = standAside(flags, view);
+  const pickedPin = pins.get(NEW);
   return (
     <>
-      {notes.map(({ note, number }) => {
-        const place = places.get(note.id);
-        const isOn = selected === note.id;
-        // Pins would only be in the way of picking a spot, and one that is done has had its use.
-        if (!place || (draft && !isAtPin) || (note.done && !isOn)) return null;
-        const pixel = pixelOf(place, lens);
-        if (!pixel) return null;
-        const typed = draft?.id === note.id ? draft : undefined;
-        const isHidden = hidden.has(note.id);
+      <svg className="absolute size-full" aria-hidden="true">
+        {picked && pickedPin && <Leader spot={picked.spot} pin={pickedPin} isOn />}
+        {shown.map(({ flag, isOn, isHidden }) => (
+          <Leader
+            key={flag.id}
+            spot={flag.spot}
+            pin={pins.get(flag.id)!}
+            isOn={isOn}
+            isFaint={isHidden && !isOn}
+          />
+        ))}
+      </svg>
+      {shown.map(({ note, number, isOn, isHidden, typed, flag }) => {
+        const pin = pins.get(note.id)!;
+        const isLeft = isLeftOf(pin, flag.spot);
         return (
-          <Pin key={note.id} {...{ note, number, pixel, view, isHidden, isOn, draft: typed }} />
+          <Pin
+            key={note.id}
+            {...{ note, number, pixel: pin, view, isLeft, isHidden, isOn, draft: typed }}
+          />
         );
       })}
-      {spot && !isAtPin && (
-        <div className="absolute" style={spot} aria-hidden="true">
+      {picked && pickedPin && (
+        <div className="absolute" style={pickedPin} aria-hidden="true">
           <span className={pinLook(true)} />
-          {draft?.text.trim() && <Words text={draft.text} pixel={spot} view={view} />}
+          {draft?.text.trim() && (
+            <Words
+              text={draft.text}
+              pixel={pickedPin}
+              view={view}
+              isLeft={isLeftOf(pickedPin, picked.spot)}
+            />
+          )}
         </div>
       )}
     </>
@@ -275,7 +363,7 @@ export function NotePins() {
     <section
       ref={setElement}
       aria-label="Notes in the view"
-      className="pointer-events-none absolute inset-0 overflow-hidden"
+      className="pointer-events-none absolute inset-0 overflow-clip"
     >
       {element && !isInTheWay && (notes.length > 0 || isNoting) && (
         <Pins element={element} notes={notes} />

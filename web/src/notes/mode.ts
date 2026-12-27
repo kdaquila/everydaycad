@@ -74,7 +74,8 @@ export function editNote(id: string, isAtPin = false) {
   }
   const { text, spot } = note;
   begin({ id, before: { text, spot }, documentId: document.id, text, spot, isAtPin });
-  if (placeOf(id)) select(thingAt(spot, solidOf(spot.part)));
+  // The panel shows what it is on, as a click can change that.
+  if (!isAtPin && placeOf(id)) select(thingAt(spot, solidOf(spot.part)));
 }
 
 /** Lets someone type the words right beside the pin. */
@@ -83,8 +84,13 @@ export const typeAtPin = (id: string) => editNote(id, true);
 /** Asks for another spot in the panel. What was typed beside the pin comes along. */
 export function moveNote(id: string) {
   const { draft } = get();
-  if (draft?.id === id) set({ draft: { ...draft, isAtPin: false } });
-  else editNote(id);
+  if (draft?.id !== id) {
+    editNote(id);
+    return;
+  }
+  const { spot } = draft;
+  set({ draft: { ...draft, isAtPin: false } });
+  if (spot && placeOf(id)) select(thingAt(spot, solidOf(spot.part)));
 }
 
 /** Where a note is in the view, unless its spot is gone. */
@@ -136,9 +142,12 @@ export function whyNotFinish(draft: Draft) {
 }
 
 export function cancelNote() {
-  if (!isNoting()) return;
+  const { draft } = get();
+  if (!draft) return;
   set({ draft: undefined });
   hover(null);
+  // From here on it is about the note again, and not about what it is on.
+  if (draft.id) select(null);
 }
 
 export function finishNote() {
@@ -161,6 +170,7 @@ export function finishNote() {
     return;
   }
   const added = files.addNote(text, spot);
+  select(null);
   set({ selected: added, placed: added && at ? { id: added, at } : undefined });
   showNotes();
 }
@@ -199,6 +209,13 @@ export function leaveNote() {
   return !isNoting();
 }
 
+/** Puts the words that are typed beside a pin in the file, and goes on typing. For saving. */
+export function saveWords() {
+  const { draft } = get();
+  if (!draft?.isAtPin || !draft.id || draft.theirs !== undefined || whyNotFinish(draft)) return;
+  if (isTyped(draft)) files.changeNote(draft.id, { text: draft.text.trim() });
+}
+
 /** Closes the open note, but not one that is being changed. */
 export function closeNote() {
   if (!isNoting()) set({ selected: undefined });
@@ -206,10 +223,9 @@ export function closeNote() {
 
 // The list
 
-/** Lights up a note, and what it is on. */
+/** Opens a note. What it is on is a thing of its own, so that isn't selected with it. */
 export function selectNote(id: string | undefined) {
-  const spot = files.noteIn(files.currentDocument(), id)?.spot;
-  if (id) select(spot && placeOf(id) ? thingAt(spot, solidOf(spot.part)) : null);
+  if (id) select(null);
   set({ selected: id });
 }
 
@@ -291,13 +307,9 @@ files.useFile.subscribe((now, before) => {
   if (now.currentId !== before.currentId && useServer.getState().newIds === followed) cancelNote();
   else follow();
 });
-/** Selecting something else is about that, and not about a note any more. */
-useSelection.subscribe(({ selected }, before) => {
-  const { selected: id } = get();
-  if (!id || isNoting() || !selected.length || isSameData(selected, before.selected)) return;
-  const spot = files.noteIn(files.currentDocument(), id)?.spot;
-  const thing = spot && thingAt(spot, solidOf(spot.part));
-  if (selected.length > 1 || !thing || !isSame(selected[0]!, thing)) set({ selected: undefined });
+/** Selecting something is about that, and not about a note any more. */
+useSelection.subscribe(({ selected }) => {
+  if (selected.length && get().selected && !isNoting()) set({ selected: undefined });
 });
 /** One tool at a time. */
 useSketch.subscribe(({ open }) => {
