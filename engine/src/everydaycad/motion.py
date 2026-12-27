@@ -21,8 +21,10 @@ from everydaycad.format import check, outside_fields
 from everydaycad.format_types import (
     Arc,
     Circle,
+    Dimension,
     EcadDocument,
     EcadFile,
+    Line,
     Shape,
     Sketch,
     Variable,
@@ -35,6 +37,7 @@ from everydaycad.relations import (
     SketchError,
     Spot,
     centers,
+    inside,
     is_fixed,
     relations,
     segments,
@@ -96,6 +99,61 @@ def look_at(
     if wrong:
         raise SketchError("\n".join(wrong))
     return Motion(with_outside(sketch, outside or {}), Formulas(variables))
+
+
+def try_new(
+    sketch: Sketch,
+    new: Sequence[str],
+    variables: Sequence[Variable],
+    outside: Outside | None = None,
+) -> "Motion":
+    """The same as `look_at`, when these constraints are new. What they are about moves
+    into place, and keeps its size if it can: a circle rolls up to a line instead of
+    growing until it touches. Raises `SketchError` if they clash with the others."""
+    added = [it for it in sketch.constraints if it.id in new]
+    about = {item for it in added for item in it.items}
+    places = {point.id: point.at for point in sketch.points}
+    sizes: list[Dimension] = []
+    for shape in sketch.shapes:
+        match shape:
+            case Circle():
+                kind, size = "radius", shape.radius
+            case Arc():
+                kind = "radius"
+                size = math.dist(places[shape.center], places[shape.start])
+            case Line():
+                kind = "distance"
+                size = math.dist(places[shape.start], places[shape.end])
+            case _:
+                continue
+        if shape.id in about and size > CLOSE_ENOUGH:
+            id = f"d{len(sizes) + 1_000_000}"
+            sizes.append(Dimension(id=id, kind=kind, items=[shape.id], value=size))
+    if sizes:
+        held = [*sketch.dimensions, *sizes]
+        try:
+            kept = look_at(
+                sketch.model_copy(update={"dimensions": held}), variables, outside
+            )
+        except SketchError:
+            pass  # They can't, as with two circles that have to be equal.
+        else:
+            sketch = _written_down(sketch, inside(kept.start))
+    return look_at(sketch, variables, outside)
+
+
+def _written_down(sketch: Sketch, place: Place) -> Sketch:
+    points = [
+        point.model_copy(update={"at": place.points[point.id]})
+        for point in sketch.points
+    ]
+    shapes = [
+        shape.model_copy(update={"radius": place.radii[shape.id]})
+        if isinstance(shape, Circle)
+        else shape
+        for shape in sketch.shapes
+    ]
+    return sketch.model_copy(update={"points": points, "shapes": shapes})
 
 
 def says_nothing_new(

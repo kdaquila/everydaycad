@@ -86,8 +86,11 @@ class SketchDesk:
 
 def _look(message: mt.Look) -> mt.Looked:
     looked = mt.Looked(kind="looked", reply_to=message.id, loose=[], clashing=[])
+    from everydaycad.motion import says_nothing_new, try_new
+
     try:
-        motion = _motion(message)
+        sketch, variables, outside = _read(message)
+        motion = try_new(sketch, message.new or [], variables, outside)
     except SketchError as error:
         looked.problem = str(error)
         looked.clashing = error.clashing
@@ -96,16 +99,13 @@ def _look(message: mt.Look) -> mt.Looked:
         looked.loose = motion.loose
         looked.place = _plain(motion.start)
         if message.new:
-            from everydaycad.motion import says_nothing_new
-
-            sketch, variables, outside = _read(message)
             looked.adds_nothing = says_nothing_new(
                 sketch, message.new, variables, outside
             )
     return looked
 
 
-def _motion(message: mt.Look | mt.Grab | mt.Rattle) -> "Motion":
+def _motion(message: mt.Grab | mt.Rattle) -> "Motion":
     from everydaycad.motion import look_at
 
     sketch, variables, outside = _read(message)

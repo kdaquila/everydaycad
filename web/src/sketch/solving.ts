@@ -51,6 +51,7 @@ export const aboutSketch = (sketch: Sketch) => ({
 
 let isAsking = false;
 let isStale = false;
+let hasAnswered = false;
 
 /** Asks about the open sketch. While an answer is on its way, that waits, and then only the newest counts. */
 async function look() {
@@ -61,12 +62,14 @@ async function look() {
   const started = performance.now();
   const looked = await useServer.getState().askSketch("look", { ...aboutSketch(sketch) });
   isAsking = false;
+  // The engine takes a moment to wake up, which says nothing about this sketch.
+  const time = hasAnswered ? performance.now() - started : undefined;
+  hasAnswered = true;
   if (isStale) void look();
-  else if (openSketch()?.id === sketch.id && typeof looked !== "string")
-    keep(sketch, looked, performance.now() - started);
+  else if (openSketch()?.id === sketch.id && typeof looked !== "string") keep(sketch, looked, time);
 }
 
-function keep(sketch: Sketch, looked: Looked, time: number) {
+function keep(sketch: Sketch, looked: Looked, time?: number) {
   const { place, freedoms, problem, clashing } = looked;
   useBuilt.setState({ looked: place && { sketch, place } });
   set({ sketch, loose: new Set(looked.loose), freedoms, problem, clashing, look: time });

@@ -134,7 +134,7 @@ def _find_chain(rules: Rules, clashing: Sequence[str]) -> list[str]:
 
 def _turn(rules: Rules, start: Place, clashing: Sequence[str]) -> Place | None:
     """The first line that each of these is about, turned square about the point it
-    shares with the other line, or else about its middle. None if there is nothing to turn."""
+    shares with the other line, or else its middle. None if there is nothing to turn."""
     points = dict(start.points)
     for id, rule in rules:
         match rule:

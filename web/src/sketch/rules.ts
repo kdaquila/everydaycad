@@ -25,6 +25,10 @@ export const KINDS: Record<Constraint["kind"], { name: string; icon: IconName }>
   polygon: { name: "Polygon", icon: "polygon" },
 };
 
+/** A size as someone would write it: formulas as they are, and numbers without a long tail. */
+const sizeInWords = (value: number | string) =>
+  typeof value === "number" ? String(Math.round(value * 1000) / 1000) : value;
+
 const isDimension = (rule: Rule): rule is Sketch["dimensions"][number] => "value" in rule;
 
 /** What something in a sketch is called: its own name, or else what it is. */
@@ -40,7 +44,7 @@ export function itemName(sketch: Sketch, id: string, document?: EcadDocument) {
 
 /** Such as "Equal, line to line". */
 export function ruleName(sketch: Sketch, rule: Rule, document?: EcadDocument) {
-  if (isDimension(rule)) return `Dimension ${rule.value}`;
+  if (isDimension(rule)) return `Dimension ${sizeInWords(rule.value)}`;
   const { name } = KINDS[rule.kind];
   if (rule.kind === "polygon") return `${name}, ${rule.items.length} sides`;
   const items = rule.items.map((id) => itemName(sketch, id, document));
@@ -56,7 +60,7 @@ export function rulesInWords(sketch: Sketch, ids: string[]) {
   const counts = new Map<string, number>();
   for (const rule of rulesOf(sketch)) {
     if (!ids.includes(rule.id)) continue;
-    const name = isDimension(rule) ? `dimension ${rule.value}` : KINDS[rule.kind].name;
+    const name = isDimension(rule) ? `dimension ${sizeInWords(rule.value)}` : KINDS[rule.kind].name;
     counts.set(name, (counts.get(name) ?? 0) + 1);
   }
   const names = [...counts].map(([name, count]) => (count > 1 ? `${count} × ${name}` : name));

@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 import everydaycad as ecad
+from everydaycad import format_types as ft
 from everydaycad.api import Model, Part, Sketch
 from everydaycad.formulas import Formulas
 from everydaycad.relations import SketchError
@@ -312,3 +313,18 @@ def test_saves_and_opens(tmp_path: Path):
     again = ecad.open(tmp_path / "test.ecad.json").sketches["more"]
     (rule,) = again.constraints.values()
     assert rule.items == ("p1", hole)
+
+
+def test_what_is_tied_keeps_its_size_if_it_can():
+    sketch = blank()
+    (wall, slanted) = lines(sketch, ((0, 0), (0, 40)), ((10, 60), (40, 90)))
+    # Without a size of its own, a circle could also grow until it touches.
+    sketch.data.points.append(ft.Point(id="p90", at=(30, 20)))
+    sketch.data.shapes.append(ft.Circle(id="o1", kind="circle", center="p90", radius=5))
+    sketch.tangent("o1", wall)
+    assert sketch.data.shapes[-1].model_dump()["radius"] == pytest.approx(5)
+    assert spot(sketch, "p90")[0] == pytest.approx(
+        spot(sketch, start(sketch, wall))[0] + 5
+    )
+    sketch.horizontal(slanted)
+    assert abs(way(sketch, slanted)[0]) == pytest.approx(math.hypot(30, 30))

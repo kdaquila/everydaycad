@@ -204,7 +204,9 @@ useServer.subscribe((now, before) => {
   // Who it was can come right after the change itself.
   queueMicrotask(() => {
     const { notice } = useServer.getState();
-    const who = capital(whoMade(notice?.kind === "news" ? notice.by : []));
+    const by = notice?.kind === "news" ? notice.by : [];
+    const isYou = by.length > 0 && by.every(({ kind }) => kind === "you");
+    const who = isYou ? "Another window" : capital(whoMade(by));
     say(`${who} changed this sketch during your drag, so what you dragged went back.`);
   });
 });

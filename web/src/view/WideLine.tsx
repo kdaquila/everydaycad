@@ -23,20 +23,25 @@ const DASH = { dashSize: 7, gapSize: 4 };
 
 /** A line with a width in pixels, which plain WebGL lines can't have. */
 export function WideLine({ points, color, width, onTop = false, isDashed = false }: Props) {
+  const geometry = useMemo(() => new LineGeometry().setPositions(points), [points]);
+  // Kept while only the points change, as a new one can cost a whole picture during a drag.
+  const material = useMemo(
+    () =>
+      new LineMaterial({
+        color: themeColor(color),
+        linewidth: width,
+        depthTest: !onTop,
+        transparent: onTop,
+        dashed: isDashed,
+        ...DASH,
+        // An edge of a part that lies on the same line is drawn in front.
+        polygonOffset: true,
+        polygonOffsetFactor: 1,
+        polygonOffsetUnits: 1,
+      }),
+    [color, width, onTop, isDashed],
+  );
   const line = useMemo(() => {
-    const geometry = new LineGeometry().setPositions(points);
-    const material = new LineMaterial({
-      color: themeColor(color),
-      linewidth: width,
-      depthTest: !onTop,
-      transparent: onTop,
-      dashed: isDashed,
-      ...DASH,
-      // An edge of a part that lies on the same line is drawn in front.
-      polygonOffset: true,
-      polygonOffsetFactor: 1,
-      polygonOffsetUnits: 1,
-    });
     const made = new Line2(geometry, material);
     if (isDashed) {
       made.computeLineDistances();
@@ -44,17 +49,12 @@ export function WideLine({ points, color, width, onTop = false, isDashed = false
       made.onBeforeRender = (renderer, ...rest) => {
         prepare(renderer, ...rest);
         const { y: height } = renderer.getSize(new Vector2());
-        material.dashScale = height / (2 * halfHeight(useView.getState().pose));
+        made.material.dashScale = height / (2 * halfHeight(useView.getState().pose));
       };
     }
     return Object.assign(made, { renderOrder: onTop ? 1 : 0 });
-  }, [points, color, width, onTop, isDashed]);
-  useEffect(
-    () => () => {
-      line.geometry.dispose();
-      line.material.dispose();
-    },
-    [line],
-  );
+  }, [geometry, material, onTop, isDashed]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  useEffect(() => () => material.dispose(), [material]);
   return <primitive object={line} />;
 }

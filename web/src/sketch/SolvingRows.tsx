@@ -20,15 +20,16 @@ const inWords = (time: number) => (time < 10 ? time.toFixed(1) : time.toFixed(0)
 function Speed() {
   const { pulls, look } = useSolving();
   const pull = typical(pulls);
-  if (look === undefined) return null;
-  const isSlow = (pull ?? 0) > SLOW_PULL || look > SLOW_LOOK;
+  if (look === undefined && pull === undefined) return null;
+  const isLookSlow = look !== undefined && look > SLOW_LOOK;
+  const isSlow = (pull ?? 0) > SLOW_PULL || isLookSlow;
   const parts = [
     ...(pull === undefined
       ? []
       : [
           `A step of a drag takes ${inWords(pull)} ms, and ${inWords(Math.max(...pulls))} at worst.`,
         ]),
-    `The last change took ${inWords(look)} ms to work out.`,
+    ...(look === undefined ? [] : [`The last change took ${inWords(look)} ms to work out.`]),
   ];
   return (
     <Tip
@@ -41,7 +42,7 @@ function Speed() {
         aria-label={isSlow ? "Solving is slow here" : "Solving is quick"}
         className="flex h-control min-w-5 shrink-0 cursor-default items-center justify-end gap-1.5 text-small text-warning"
       >
-        {isSlow && `${inWords(Math.max(pull ?? 0, look > SLOW_LOOK ? look : 0))} ms`}
+        {isSlow && `${inWords(Math.max(pull ?? 0, isLookSlow ? look : 0))} ms`}
         <span className={cn("size-1.5 rounded-full", isSlow ? "bg-warning" : "bg-unavailable")} />
       </button>
     </Tip>

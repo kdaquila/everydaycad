@@ -1458,7 +1458,7 @@ class Sketch(Step[ft.Sketch]):
         return format.with_ids(self._home, item) if "/" in item else item
 
     def _constrain(self, rule: ft.Constraint) -> str:
-        from everydaycad.motion import says_nothing_new
+        from everydaycad.motion import says_nothing_new, try_new
         from everydaycad.relations import SketchError
 
         self._check_here()
@@ -1471,7 +1471,9 @@ class Sketch(Step[ft.Sketch]):
                 found = [p.message for p in self._model.problems if where in p.where]
                 raise SketchError(" ".join(found) or "That can't be found.")
             try:
-                place = self._motion().start
+                place = try_new(
+                    self.data, [rule.id], self._model.file.variables, outside
+                ).start
             except SketchError as error:
                 every = (*self.data.constraints, *self.data.dimensions)
                 others = [

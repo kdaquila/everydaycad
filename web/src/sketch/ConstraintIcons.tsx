@@ -1,8 +1,8 @@
 import { cn } from "cn";
-import { useState } from "react";
+import { memo, useState } from "react";
 
 import type { Position, Sketch } from "@/format";
-import { Icon } from "@/pieces/Icon";
+import { Icon, type IconName } from "@/pieces/Icon";
 import { Tip } from "@/pieces/Tip";
 import { useServer } from "@/server/store";
 import { useCurrentDocument } from "@/state/file";
@@ -205,62 +205,89 @@ function Icons({ saved }: { saved: Sketch }) {
         const at = places.get(rule.id);
         if (!at) return null;
         const why = lost.get(rule.id);
-        const isWrong = why !== undefined || clashing.includes(rule.id);
-        const isSelected = selected.includes(rule.id);
-        const isLit = lit.has(rule.id);
-        const isSmall = at.isSmall && !isLit;
-        const name = ruleName(saved, rule, document);
         return (
-          <Tip
+          <RuleIcon
             key={rule.id}
-            name={name}
-            shortcut="Del"
-            help={why ?? (isWrong ? "This clashes with others. Remove one of them." : undefined)}
-            side="bottom"
-          >
-            <button
-              type="button"
-              aria-label={name}
-              aria-pressed={isSelected}
-              data-small={at.isSmall || undefined}
-              className={cn(
-                "absolute flex -translate-1/2 items-center justify-center border text-text [&_svg]:size-4",
-                isInert ? "pointer-events-none" : "pointer-events-auto",
-                isSmall ? "size-2.5 rounded-full [&_svg]:hidden" : "size-5 rounded-[5px]",
-                isLit ? "z-10 border-text" : "border-bar",
-                isWrong
-                  ? "bg-rule-wrong"
-                  : isSelected || holding.includes(rule.id)
-                    ? "bg-rule-selected"
-                    : isLit
-                      ? "bg-rule-hovered"
-                      : "bg-rule",
-              )}
-              style={{ left: at.x, top: at.y }}
-              onClick={({ shiftKey }) => {
-                const others = selected.filter((id) => id !== rule.id);
-                if (!shiftKey) selectItems([rule.id]);
-                else selectItems(isSelected ? others : [...others, rule.id]);
-              }}
-              onContextMenu={(event) => {
-                event.preventDefault();
-                selectItems([rule.id]);
-                const { clientX: x, clientY: y } = event;
-                useEditing.setState({ menu: { x, y, id: rule.id, along: 0 } });
-              }}
-              onPointerEnter={() => hoverItem(rule.id)}
-              onPointerLeave={() => hoverItem(undefined)}
-              onFocus={() => hoverItem(rule.id)}
-              onBlur={() => hoverItem(undefined)}
-              onWheel={({ nativeEvent }) =>
-                element.dispatchEvent(new WheelEvent(nativeEvent.type, nativeEvent))
-              }
-            >
-              <Icon name={KINDS[rule.kind].icon} />
-            </button>
-          </Tip>
+            id={rule.id}
+            name={ruleName(saved, rule, document)}
+            icon={KINDS[rule.kind].icon}
+            x={at.x}
+            y={at.y}
+            isSmall={at.isSmall && !lit.has(rule.id)}
+            isInert={isInert}
+            isLit={lit.has(rule.id)}
+            isSelected={selected.includes(rule.id)}
+            isHolding={holding.includes(rule.id)}
+            problem={why ?? (clashing.includes(rule.id) ? CLASHES : undefined)}
+          />
         );
       })}
     </fieldset>
   );
 }
+
+const CLASHES = "This clashes with others. Remove one of them.";
+
+function onClick(id: string, isAdded: boolean) {
+  const { selected } = useEditing.getState();
+  const others = selected.filter((each) => each !== id);
+  if (!isAdded) selectItems([id]);
+  else selectItems(selected.includes(id) ? others : [...others, id]);
+}
+
+/** Only drawn again if something about it changed, as there can be a hundred during a drag. */
+const RuleIcon = memo(function RuleIcon(props: {
+  id: string;
+  name: string;
+  icon: IconName;
+  x: number;
+  y: number;
+  isSmall: boolean;
+  isInert: boolean;
+  isLit: boolean;
+  isSelected: boolean;
+  isHolding: boolean;
+  problem?: string;
+}) {
+  const { id, name, x, y, isSmall, isInert, isLit, isSelected, isHolding, problem } = props;
+  const color = problem
+    ? "bg-rule-wrong"
+    : isSelected || isHolding
+      ? "bg-rule-selected"
+      : isLit
+        ? "bg-rule-hovered"
+        : "bg-rule";
+  return (
+    <Tip name={name} shortcut={isSelected ? "Del" : undefined} help={problem} side="bottom">
+      <button
+        type="button"
+        aria-label={name}
+        aria-pressed={isSelected}
+        className={cn(
+          "absolute flex -translate-1/2 items-center justify-center border text-text [&_svg]:size-4",
+          isInert ? "pointer-events-none" : "pointer-events-auto",
+          isSmall ? "size-2.5 rounded-full [&_svg]:hidden" : "size-5 rounded-[5px]",
+          isLit ? "z-10 border-text" : "border-bar",
+          color,
+        )}
+        style={{ left: x, top: y }}
+        onClick={({ shiftKey }) => onClick(id, shiftKey)}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          selectItems([id]);
+          const { clientX, clientY } = event;
+          useEditing.setState({ menu: { x: clientX, y: clientY, id, along: 0 } });
+        }}
+        onPointerEnter={() => hoverItem(id)}
+        onPointerLeave={() => hoverItem(undefined)}
+        onFocus={() => hoverItem(id)}
+        onBlur={() => hoverItem(undefined)}
+        onWheel={({ nativeEvent }) =>
+          useSketch.getState().element?.dispatchEvent(new WheelEvent(nativeEvent.type, nativeEvent))
+        }
+      >
+        <Icon name={props.icon} />
+      </button>
+    </Tip>
+  );
+});

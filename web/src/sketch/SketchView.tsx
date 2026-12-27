@@ -1,6 +1,7 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 
 import type { Sketch } from "@/format";
+import { isSame } from "@/isSame";
 import { useSelection } from "@/model/selection";
 import { useMadePlanes } from "@/plane/bases";
 import { useCurrentDocument } from "@/state/file";
@@ -40,7 +41,7 @@ function Lines({
     [sketch, built],
   );
   return lines.map(({ id, flat: points, isConstruction }) => (
-    <WideLine
+    <Line
       key={id}
       points={points}
       color={colorOf(id)}
@@ -50,6 +51,10 @@ function Lines({
     />
   ));
 }
+
+/** During a drag most lines and points stay where they are, and aren't made again. */
+const Line = memo(WideLine, isSame);
+const PointDot = memo(Dot, isSame);
 
 /** The color of the document's axis that a direction is closest to. */
 function axisColor(direction: Plane["x"]) {
@@ -144,7 +149,7 @@ function OpenSketch({ sketch: saved, place }: { sketch: Sketch; place: Place }) 
       <References place={place} />
       <Lines sketch={sketch} colorOf={colorOf} width={3} />
       {[...points].map(([id, [x, y]]) => (
-        <Dot key={id} at={[x, y, 0]} color={colorOf(id)} size={12} />
+        <PointDot key={id} at={[x, y, 0]} color={colorOf(id)} size={12} />
       ))}
       {Preview && <Preview />}
     </OnPlane>

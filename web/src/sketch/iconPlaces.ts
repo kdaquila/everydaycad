@@ -31,6 +31,9 @@ const DOT_FROM_POINT = 12;
 const FROM_LINE = 13;
 const DOT_FROM_LINE = 5;
 
+/** No icon is further from its anchor than this, with some room around it. */
+const NEAR = 110;
+
 const SLIDES = [0, 24, -24, 48, -48, 72, -72];
 
 /** Places to try, the best one first. */
@@ -70,8 +73,27 @@ function fromLine(at: Pixel, [a, b]: [Pixel, Pixel]) {
  */
 export function placeIcons(anchors: Anchor[], around: Around, before: Map<string, number>) {
   const placed: IconPlace[] = [];
+  // Quicker to look at than the lines themselves.
+  const boxes = around.lines.map((line) => {
+    const [a, b] = line;
+    return {
+      line,
+      left: Math.min(a.x, b.x) - NEAR,
+      right: Math.max(a.x, b.x) + NEAR,
+      top: Math.min(a.y, b.y) - NEAR,
+      bottom: Math.max(a.y, b.y) + NEAR,
+    };
+  });
   const found = new Map<string, IconPlace>();
   for (const anchor of anchors) {
+    // Only what is near can be in the way, and that is little of a big sketch.
+    const { x, y } = anchor;
+    const isNear = (other: Pixel) => Math.abs(other.x - x) < NEAR && Math.abs(other.y - y) < NEAR;
+    const points = around.points.filter(isNear);
+    const icons = placed.filter(isNear);
+    const lines = boxes
+      .filter((box) => x > box.left && x < box.right && y > box.top && y < box.bottom)
+      .map(({ line }) => line);
     const choose = (isSmall: boolean) => {
       const [pointRoom, lineRoom] = isSmall
         ? [DOT_FROM_POINT, DOT_FROM_LINE]
@@ -80,11 +102,11 @@ export function placeIcons(anchors: Anchor[], around: Around, before: Map<string
       for (const [index, at] of placesFor(anchor, isSmall ? 11 : 17).entries()) {
         // Before the slow part, as no later place can beat this one.
         if (best && best.cost <= index * 0.1 - 1) break;
-        const isOnIcon = placed.some(
+        const isOnIcon = icons.some(
           (other) => apart(at, other) < (isSmall || other.isSmall ? DOT_PITCH : PITCH),
         );
-        const isOnPoint = around.points.some((point) => apart(at, point) < pointRoom);
-        const crossed = around.lines.filter((line) => fromLine(at, line) < lineRoom).length;
+        const isOnPoint = points.some((point) => apart(at, point) < pointRoom);
+        const crossed = lines.filter((line) => fromLine(at, line) < lineRoom).length;
         const cost =
           (isOnIcon ? 100 : 0) +
           (isOnPoint ? 100 : 0) +
