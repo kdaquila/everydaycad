@@ -303,6 +303,8 @@ print(block.face("bridge-pin/top").center)  # (75.061296, 32.451967, 43.905795)
 
 Measuring a part raises `BuildError`, which says what to fix, if a step that part depends on has a problem. Problems elsewhere don't stop it. Drawing needs every part to be right. `model.problems` lists everything without raising, and `model.rebuild()` gives whatever could still be built.
 
+After a change, only the steps it affects are built again, so asking for measurements between changes is quick.
+
 An `extrude` that adds nothing or doesn't touch the part, and a `cut` that misses it, are problems too.
 
 **Can't be built yet:** arcs and curves, outlines that touch or cross, fillets, chamfers, and extruding up to a face. Joints are checked and saved, but nothing moves. New steps always go at the end. A file that uses these still opens and saves.

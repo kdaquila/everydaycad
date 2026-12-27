@@ -32,6 +32,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - `model/pickAgain.ts` asks for another face when a step's own is lost. The engine's problem lists the `choices`, as the faces at that step can differ from those in the view. A click only counts if it can be just one of them. For now only sketches use it. When fillets, chamfers and "up to a face" are built, they can too. It can't start while a sketch is open, and starting or opening a sketch ends it, as both need the mouse.
 - A plane that lost what it is measured from has "Pick again" too, but that opens its own panel, as a plane can also be on an edge, a line or another plane.
 - `view/pick.ts` finds what is at a pixel. Corners win over edges, and edges over faces.
+- A part the engine sends again unchanged has the same `key`, and stays the same object (`server/shapes.ts`). So `Parts.tsx` only draws the parts that changed. Never change a solid in place.
 - Every measurement comes from the engine. Never measure the triangles, as those are only close.
 
 ## Sketch mode

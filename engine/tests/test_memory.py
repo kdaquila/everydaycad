@@ -417,14 +417,15 @@ def test_only_what_changed_is_built_again(counter: Counter):
 
 def test_the_value_of_a_formula_counts_and_not_how_it_is_written(counter: Counter):
     model = two_parts()
-    model.set_variable("deep", "lid * 1")
+    model.set_variable("far", 3)  # in no other text, not even as an id
+    model.set_variable("deep", "far * 1")
     model.extrudes["lid"].data.extent = ft.DistanceExtent(
         kind="distance", distance="1 +\ndeep"
     )
     counter.build(model)
-    model.set_variable("lid", "1 + 2")
+    model.set_variable("far", "1 + 2")
     assert counter.build(model)[1] == []
-    model.set_variable("lid", 9)  # two formulas away, and after a new line
+    model.set_variable("far", 9)  # two formulas away, and after a new line
     assert counter.build(model)[1] == ["lid"]
 
 

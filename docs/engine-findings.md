@@ -183,6 +183,36 @@ The first four notes are for that. The others still hold.
 
 **Not tested:** ellipses and splines, slower PCs.
 
+## Rebuilding only what changed
+
+Built for [issue 64](https://github.com/kdaquila/everydaycad/issues/64), with build123d 0.15.0 on the same PC. This is how long the page waits for new shapes after one change. The PC was busy with other work, so only big differences count. `uv run python tests/rebuild_speed.py`, from the `engine` folder, measures it again.
+
+| File | What changed | Before | After | Undo, after |
+|---|---|---|---|---|
+| 190 simple parts | one part | 8.7 s | 0.3 s | 0.3 s |
+| 88 parts of 24 steps | one part | 41 s | 2.4 s | 1 s |
+| One part of 162 steps | near the end | 9.5 s | 1.3–1.9 s | 0.1–0.2 s |
+| | in the middle | 12 s | 6–10 s | 0.1–0.2 s |
+| | near the start | not timed, but everything was rebuilt | 10–14 s | 0.1–0.3 s |
+
+- **Before, building took about 60% of the time in the file with 190 parts, and drawing 30%.** Now both are done only for what changed. Most of what is left is reading and checking the file.
+- **An early change to a long part is still slow.** Every step after it has to be redone, and the last ones take longest, as the part has the most faces by then.
+- **Opening a file is as slow as it was.** Nothing is remembered on disk.
+- **The page** was blocked for about 200 ms per change with 190 parts, and is now blocked for less than 60 ms. It leaves parts alone that are the same as before.
+
+How it works, in [memory.py](../engine/src/everydaycad/memory.py):
+
+- **Nothing is ever marked as out of date.** Each result is stored under a key made from everything it was worked out from: the text of the step, what its variables come to, where its sketch lies, and the key of the part before it. If any of that changes, the key does too, and nothing is found under it. So a result can be missing, but never old.
+- **Checks, the order of steps and problems aren't remembered.** They are worked out every time, so a message is never about an earlier file.
+- **Only refusals of our own are remembered.** After an error from Open CASCADE, the step is tried again each time.
+- **Memory has a limit.** The solids of all steps can have 60,000 faces together, and the ones not used for the longest go first. Changing the long part 21 times levelled off at about 310 MB for the whole process.
+- **It is all in the CAD worker.** If that crashes or is stopped, the next one starts with nothing and builds everything.
+- **A new kind of step** has to put everything it depends on in its key. The random edits in [test_memory.py](../engine/tests/test_memory.py) compare each rebuild with one from scratch, so add the new step there.
+
+It was compared with building from scratch after about 3,000 random edits, including undo, renaming, moving steps and broken files. Solids, names, problems and everything sent to the page were the same. Making keys leave something out on purpose showed that these tests notice it.
+
+**Not tested:** files with hundreds of steps in each of many parts, slower PCs, and working on one file for hours.
+
 ## Starting with npm
 
 `npx everydaycad <folder>` is built, and works from a locally packed copy. Nothing was published. [The README](../README.md#as-it-will-be-installed) says how to try it, and `npm run check:package` tests it on Windows and Linux.
