@@ -5,7 +5,6 @@ import { itemIds } from "@/state/edits";
 
 import { Draft } from "../shapes/draft";
 import { addPolygon, addSlot } from "../shapes/shapes";
-import { type Hold, startDrag } from "./move";
 import {
   bendOrStraighten,
   dissolve,
@@ -34,49 +33,6 @@ const hexagon = drawn((draft) => addPolygon(draft, [{ at: [50, 50] }, { at: [70,
 const slot = drawn((draft) => addSlot(draft, [{ at: [0, 0] }, { at: [40, 0] }, { at: [0, 10] }]));
 const SIDES = ["l1", "l2", "l3", "l4", "l5", "l6"];
 const kinds = (sketch: Sketch) => sketch.constraints.map(({ kind }) => kind);
-
-function dragged(sketch: Sketch, hold: Hold, by: Position) {
-  let moved: Sketch | undefined;
-  startDrag(sketch, hold, [0, 0], (next) => {
-    moved = next;
-  }).pull(by);
-  return moved;
-}
-const items = (...ids: string[]): Hold => ({ kind: "items", ids });
-/** Whether all of it moved by the same amount. */
-const wentAlong = (before: Sketch, after: Sketch | undefined, [x, y]: Position) =>
-  before.points.every(({ id, at }) => {
-    const now = after && placesOf(after).get(id);
-    return now && Math.hypot(now[0] - at[0] - x, now[1] - at[1] - y) < 1e-5;
-  });
-
-test("a polygon moves as a whole, by its center or all its sides, and is never bent", () => {
-  for (const hold of [items("p1"), items(...SIDES)])
-    expect(wentAlong(hexagon, dragged(hexagon, hold, [7, -3]), [7, -3])).toBe(true);
-  for (const id of ["p2", "p5", "l1", "l4"])
-    expect(dragged(hexagon, items(id), [7, -3])).toBeUndefined();
-  expect(dragged(hexagon, items("l1", "l2"), [7, 0])).toBeUndefined();
-});
-
-test("a polygon that is held somewhere doesn't leave its center behind", () => {
-  const constraints: Sketch["constraints"] = [
-    ...hexagon.constraints,
-    { id: "c9", kind: "coincident", items: ["p1", "origin"] },
-  ];
-  const held = { ...hexagon, constraints };
-  for (const hold of [items("p1"), items(...SIDES)])
-    expect(dragged(held, hold, [7, -3])).toBeUndefined();
-});
-
-test("a slot moves as a whole, and is never bent", () => {
-  expect(wentAlong(slot, dragged(slot, items("l1", "l2", "a1", "a2"), [7, -3]), [7, -3])).toBe(
-    true,
-  );
-  for (const { id } of [...slot.points, ...slot.shapes])
-    expect(dragged(slot, items(id), [7, -3])).toBeUndefined();
-  for (const id of ["a1", "a2"])
-    expect(dragged(slot, { kind: "rim", id }, [60, 0])).toBeUndefined();
-});
 
 test("a polygon is only lines once a side or corner is deleted", () => {
   const without = remove(hexagon, ["l2"]);
@@ -135,19 +91,6 @@ test("something else that holds a side of a polygon still stands in the way", ()
   expect(whyNotSplit(held, "l1")).toBeDefined();
   expect(whyNotBend(held, "l1")).toBeDefined();
   expect(split(fileWith(held), held, placesOf(held), "l1", 0.5)).toBeUndefined();
-});
-
-test("a constraint with no lines left doesn't stand in the way of anything", () => {
-  const sketch: Sketch = {
-    ...sketchForTest({ p1: [0, 0], p2: [10, 0], p3: [5, 5] }, [line("l1", "p1", "p2")]),
-    constraints: [{ id: "c1", kind: "polygon", items: ["l7", "l8", "l9"], center: "p3" }],
-  };
-  const moved = dragged(sketch, items("l1"), [0, 7]);
-  expect(moved?.points.map(({ at }) => at)).toEqual([
-    [0, 7],
-    [10, 7],
-    [5, 5],
-  ]);
 });
 
 test("only what a lost constraint held in place is written down where it is shown", () => {

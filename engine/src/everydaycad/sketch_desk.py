@@ -4,6 +4,7 @@ The page sends the sketch along, so none of this touches the file or waits for a
 The page saves the places it was sent when a drag ends.
 """
 
+import math
 from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
@@ -12,7 +13,8 @@ from everydaycad import format
 from everydaycad import format_types as ft
 from everydaycad import message_types as mt
 from everydaycad.format import FormatError, Problem
-from everydaycad.relations import ORIGIN, Place, SketchError
+from everydaycad.outside import Fixed, Outside
+from everydaycad.relations import Place, SketchError, inside
 
 if TYPE_CHECKING:
     from everydaycad.motion import Drag, Motion
@@ -47,9 +49,14 @@ class SketchDesk:
 
     def _grab(self, message: mt.Grab) -> mt.Grabbed:
         self._drag = None  # If this one fails, the last one mustn't go on.
-        self._drag = drag = _motion(message).grab(message.item, message.at)
+        motion = _motion(message)
+        self._drag = drag = motion.grab(message.item, message.at, message.others or [])
         return mt.Grabbed(
-            kind="grabbed", reply_to=message.id, can_move=drag.can_move, at=drag.at
+            kind="grabbed",
+            reply_to=message.id,
+            can_move=drag.can_move,
+            at=drag.at,
+            held_by=drag.held_by,
         )
 
     def _pull(self, message: mt.Pull) -> mt.Pulled:
@@ -80,8 +87,11 @@ class SketchDesk:
 
 def _look(message: mt.Look) -> mt.Looked:
     looked = mt.Looked(kind="looked", reply_to=message.id, loose=[], clashing=[])
+    from everydaycad.motion import says_nothing_new, try_new
+
     try:
-        motion = _motion(message)
+        sketch, variables, outside = _read(message)
+        motion = try_new(sketch, message.new or [], variables, outside)
     except SketchError as error:
         looked.problem = str(error)
         looked.clashing = error.clashing
@@ -89,26 +99,45 @@ def _look(message: mt.Look) -> mt.Looked:
         looked.freedoms = motion.freedoms
         looked.loose = motion.loose
         looked.place = _plain(motion.start)
+        if message.new:
+            looked.adds_nothing = says_nothing_new(
+                sketch, message.new, variables, outside
+            )
     return looked
 
 
-def _motion(message: mt.Look | mt.Grab | mt.Rattle) -> "Motion":
+def _motion(message: mt.Grab | mt.Rattle) -> "Motion":
     from everydaycad.motion import look_at
 
-    return look_at(*_read(message))
+    sketch, variables, outside = _read(message)
+    return look_at(sketch, variables, outside)
 
 
 def _read(
     message: mt.Look | mt.Grab | mt.Rattle,
-) -> tuple[ft.Sketch, list[ft.Variable]]:
+) -> tuple[ft.Sketch, list[ft.Variable], Outside]:
     try:
         sketch = ft.Sketch.model_validate(message.sketch)
         variables = [ft.Variable.model_validate(it) for it in message.variables]
     except ValidationError as error:
         raise SketchError(format.explain(error)) from error
-    return sketch, variables
+    for name, shape in (message.outside or {}).items():
+        numbers = [shape.radius or 0, *(n for at in shape.points for n in at)]
+        count = {1, 2} if shape.radius is None else {1}
+        if (
+            "/" not in name
+            or len(shape.points) not in count
+            or not all(map(math.isfinite, numbers))
+            or (shape.radius is not None and shape.radius <= 0)
+        ):
+            raise SketchError(f'"{name}" is not something outside that can be used.')
+    outside = {
+        name: Fixed(shape.points, shape.radius)
+        for name, shape in (message.outside or {}).items()
+    }
+    return sketch, variables, outside
 
 
 def _plain(place: Place) -> mt.SketchPlace:
-    points = {id: at for id, at in place.points.items() if id != ORIGIN}
-    return mt.SketchPlace(points=points, radii=place.radii)
+    own = inside(place)
+    return mt.SketchPlace(points=own.points, radii=own.radii)

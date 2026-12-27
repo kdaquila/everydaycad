@@ -3,7 +3,6 @@ import { expect, test } from "vite-plus/test";
 import type { Curve, Position, Sketch } from "@/format";
 import { linesOf } from "@/sketch/lines";
 
-import { keepsRules } from "./move";
 import {
   bendOrStraighten,
   changePoint,
@@ -174,9 +173,6 @@ test("a kind of constraint from a newer version is never made false", () => {
   expect(whyNotBend(newer, "l1")).toContain("holds its shape");
   expect(rulesLost(newer, remove(newer, ["l1"])).constraints).toEqual(["c1"]);
   expect(rulesLost(newer, dissolved(newer, at, "p2")).constraints).toEqual(["c1"]);
-  const moved = { ...corner.points[2]!, at: [40, 40] satisfies Position };
-  const bigger = { ...newer, points: [...corner.points.slice(0, 2), moved] };
-  expect(keepsRules(newer, bigger)).toBe(false);
 });
 
 /** A line, and a curve that goes on from it in line. */

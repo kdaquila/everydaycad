@@ -24,17 +24,19 @@ export interface MenuAt {
 }
 
 interface Editing {
-  /** The ids of points and shapes. */
+  /** The ids of points and shapes, and of constraints and dimensions. */
   selected: string[];
   hovered?: string;
   /** The sketch as a drag has it now. It is only saved when the button is let go. */
   moving?: Sketch;
+  /** The points and shapes that have moved in it. */
+  moves: string[];
   menu?: MenuAt;
   /** What would go if you clicked what the mouse is over in a menu: dimensions and constraints too. */
   doomed: string[];
 }
 
-export const useEditing = create<Editing>(() => ({ selected: [], doomed: [] }));
+export const useEditing = create<Editing>(() => ({ selected: [], moves: [], doomed: [] }));
 const { getState: get, setState: set } = useEditing;
 
 export const selectItems = (selected: string[]) => set({ selected });
@@ -46,7 +48,12 @@ export function hoverItem(hovered: string | undefined) {
 export const clearEditing = () => set(useEditing.getInitialState(), true);
 
 const itemsIn = (sketch: Sketch | undefined) =>
-  new Set([...(sketch?.points ?? []), ...(sketch?.shapes ?? [])].map(({ id }) => id));
+  new Set(
+    sketch &&
+      [...sketch.points, ...sketch.shapes, ...sketch.constraints, ...sketch.dimensions].map(
+        ({ id }) => id,
+      ),
+  );
 
 /** Undo and other programs can take away what is selected. */
 function follow() {
@@ -160,10 +167,14 @@ export const handleUnder = (sketch: Sketch, selected: string[], { exact, pixel }
     lengthOf(minus(to, exact)),
   );
 
-/** The point or shape under the mouse. Points win, as they lie on the shapes. */
-export function itemUnder(sketch: Sketch, { exact, pixel }: Aim): Hit | undefined {
+/** The point or shape under the mouse. Points win, as they lie on the shapes, unless they are left out. */
+export function itemUnder(
+  sketch: Sketch,
+  { exact, pixel }: Aim,
+  hasPoints = true,
+): Hit | undefined {
   const solved = solvedIn(sketch);
-  const point = nearest([...solved.points], POINT_REACH * pixel, ([, at]) =>
+  const point = nearest(hasPoints ? [...solved.points] : [], POINT_REACH * pixel, ([, at]) =>
     lengthOf(minus(at, exact)),
   );
   if (point) return { id: point[0], kind: "point", along: 0 };

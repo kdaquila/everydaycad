@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
 import type { EcadFile, Position, Sketch } from "@/format";
-import type { OutlineEdge, SketchShape } from "@/server/messages";
+import type { OutlineEdge, SketchPlace, SketchShape } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { sketchIn } from "@/state/file";
 
@@ -11,6 +11,8 @@ import { ORIGIN_PLANES, type Plane, planeOf } from "./plane";
 interface Built {
   file: EcadFile | null;
   sketches: Map<string, SketchShape>;
+  /** The open sketch as it was solved since, which is quicker than building everything. */
+  looked?: { sketch: Sketch; place: SketchPlace };
 }
 
 /** The answer of the engine that this is from. */
@@ -43,6 +45,14 @@ function lastBuilt({ file, sketches }: Built, id: string) {
   return undefined;
 }
 
+/** Where everything in a sketch was last solved to be, and the sketch that this was worked out from. */
+function lastSolved(built: Built, id: string): { source: Sketch; at: SketchPlace } | undefined {
+  if (built.looked?.sketch.id === id)
+    return { source: built.looked.sketch, at: built.looked.place };
+  const last = lastBuilt(built, id);
+  return last && { source: last.source, at: last.shape };
+}
+
 export interface Place {
   plane: Plane;
   /** Around the face it is on. */
@@ -65,12 +75,12 @@ const isAt = (a: Position, b: Position) => a[0] === b[0] && a[1] === b[1];
  * except for what has been moved or added since.
  */
 export function solvedIn(sketch: Sketch, built: Built = useBuilt.getState()) {
-  const last = lastBuilt(built, sketch.id);
+  const last = lastSolved(built, sketch.id);
   const starts = new Map(last?.source.points.map(({ id, at }) => [id, at]));
   const points = new Map(
     sketch.points.map(({ id, at }) => {
       const start = starts.get(id);
-      const solved = last?.shape.points[id];
+      const solved = last?.at.points[id];
       return [id, solved && start && isAt(start, at) ? solved : at];
     }),
   );
@@ -80,7 +90,7 @@ export function solvedIn(sketch: Sketch, built: Built = useBuilt.getState()) {
   const radii = new Map(
     sketch.shapes.flatMap((shape) => {
       if (shape.kind !== "circle") return [];
-      const solved = last?.shape.radii[shape.id];
+      const solved = last?.at.radii[shape.id];
       const isSame = sizes.get(shape.id) === shape.radius;
       return [[shape.id, solved !== undefined && isSame ? solved : shape.radius]];
     }),

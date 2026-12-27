@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from everydaycad.measure import Place as Spot
     from everydaycad.memory import Memory
     from everydaycad.motion import Motion, Sway
+    from everydaycad.outside import Fixed, Outside
     from everydaycad.overlaps import Overlap
     from everydaycad.picture import View
     from everydaycad.rebuild import Rebuild
@@ -1667,6 +1668,148 @@ class Sketch(Step[ft.Sketch]):
             self._put(result.solved)
         self.data.dimensions.remove(dimension)
 
+    # Constraints. Each one is refused with a SketchError if it clashes with others,
+    # which `clashing` lists, or if they hold that already. Then nothing changes.
+    # Otherwise the sketch is solved with it, and this gives back its id. Things go by
+    # id, and "origin" is a point too. An edge of an earlier part goes by its name.
+
+    @property
+    def constraints(self) -> Lookup[ft.Constraint]:
+        rules = {rule.id: rule for rule in self.data.constraints}
+        return Lookup("constraint", rules, {}, "Use a method such as tangent to add.")
+
+    def coincident(self, a: str, b: str) -> str:
+        """Hold two points together, a point on a line or circle, or two lines in line.
+        For two circles or arcs, their centers. For an edge that goes through the
+        sketch, the place where it does."""
+        rounds = {
+            shape.id: shape.center
+            for shape in self.data.shapes
+            if isinstance(shape, ft.Circle | ft.Arc)
+        }
+        if a in rounds and b in rounds:
+            a, b = rounds[a], rounds[b]
+        return self._tie_on_purpose("coincident", a, b)
+
+    def midpoint(self, point: str, line: str) -> str:
+        """Hold a point in the middle of a line."""
+        return self._tie_on_purpose("midpoint", point, line)
+
+    def horizontal(self, *items: str) -> str:
+        """Keep a line, or two points, level."""
+        return self._level_on_purpose("horizontal", items)
+
+    def vertical(self, *items: str) -> str:
+        """Keep a line upright, or two points one above the other."""
+        return self._level_on_purpose("vertical", items)
+
+    def tangent(self, a: str, b: str) -> str:
+        """Let a circle or arc touch a line, or another circle or arc."""
+        return self._tie_on_purpose("tangent", a, b)
+
+    def equal(self, a: str, b: str) -> str:
+        """Keep two lines equally long, or two circles or arcs the same size."""
+        return self._tie_on_purpose("equal", a, b)
+
+    def parallel(self, a: str, b: str) -> str:
+        return self._tie_on_purpose("parallel", a, b)
+
+    def perpendicular(self, a: str, b: str) -> str:
+        return self._tie_on_purpose("perpendicular", a, b)
+
+    def symmetric(self, a: str, b: str, about: str) -> str:
+        """Mirror two points, lines, circles or arcs across a line."""
+        items = self._outside_by_id(a), self._outside_by_id(b)
+        about = self._outside_by_id(about)
+        id = self._new_id("c")
+        return self._constrain(
+            _make(
+                ft.SymmetryConstraint, id=id, kind="symmetric", items=items, about=about
+            )
+        )
+
+    def regular(self, lines: Sequence[str], center: str | None = None) -> str:
+        """Keep a closed shape regular: all of its sides and corners equal. The lines go
+        in order around it. `center` is a point to keep in its middle."""
+        id = self._new_id("c")
+        return self._constrain(
+            _make(
+                ft.PolygonConstraint,
+                id=id,
+                kind="polygon",
+                items=list(lines),
+                center=center,
+            )
+        )
+
+    def remove_constraint(self, id: str) -> None:
+        """Take out a constraint. Everything stays where it is now."""
+        self._check_here()
+        rule = self.constraints[id]  # says what there is, if this isn't
+        if result := self._model.rebuild().sketches.get(self.id):
+            self._put(result.solved)
+        self.data.constraints.remove(rule)
+
+    def _tie_on_purpose(
+        self,
+        kind: Literal[
+            "coincident", "midpoint", "tangent", "equal", "parallel", "perpendicular"
+        ],
+        a: str,
+        b: str,
+    ) -> str:
+        items = self._outside_by_id(a), self._outside_by_id(b)
+        id = self._new_id("c")
+        return self._constrain(_make(ft.PairConstraint, id=id, kind=kind, items=items))
+
+    def _level_on_purpose(
+        self, kind: Literal["horizontal", "vertical"], items: Sequence[str]
+    ) -> str:
+        items = [self._outside_by_id(item) for item in items]
+        id = self._new_id("c")
+        return self._constrain(_make(ft.LevelConstraint, id=id, kind=kind, items=items))
+
+    def _outside_by_id(self, item: str) -> str:
+        return format.with_ids(self._home, item) if "/" in item else item
+
+    def _constrain(self, rule: ft.Constraint) -> str:
+        from everydaycad.motion import says_nothing_new, try_new
+        from everydaycad.relations import SketchError
+
+        self._check_here()
+        self._motion()  # If it can't be solved as it is, this says so.
+        self.data.constraints.append(rule)
+        try:
+            outside = self._outside()
+            if format.goes_outside(rule) - outside.keys():
+                where = f"steps/{self.id}/constraints/{rule.id}"
+                found = [p.message for p in self._model.problems if where in p.where]
+                raise SketchError(
+                    " ".join(dict.fromkeys(found)) or "That can't be found."
+                )
+            try:
+                place = try_new(
+                    self.data, [rule.id], self._model.file.variables, outside
+                ).start
+            except SketchError as error:
+                every = (*self.data.constraints, *self.data.dimensions)
+                others = [
+                    it for it in every if it.id in error.clashing and it is not rule
+                ]
+                if not others:
+                    raise
+                names = ", ".join(f"{it.id} ({it.kind})" for it in others)
+                message = f"This would clash with {names}. Nothing was changed."
+                raise SketchError(message, [it.id for it in others]) from error
+            variables = self._model.file.variables
+            if says_nothing_new(self.data, [rule.id], variables, outside):
+                raise SketchError("The sketch holds that already. Nothing was changed.")
+        except BaseException:
+            self.data.constraints.pop()
+            raise
+        self._put(place)
+        return rule.id
+
     # What is loose. These raise SketchError if the sketch can't be solved. Its
     # `clashing` lists the constraints and dimensions that can't all be true.
 
@@ -1684,6 +1827,11 @@ class Sketch(Step[ft.Sketch]):
     def sway(self, freedom: int) -> "Sway":
         """Play one of `freedoms`, by its place in that list. Changes nothing."""
         return self._motion().sway(freedom)
+
+    def held_by(self, item: str) -> list[str]:
+        """The constraints and dimensions that together keep a point, line, circle or
+        arc from moving at all. Empty if it can move."""
+        return self._motion().grab(item).held_by
 
     def drag(
         self,
@@ -1709,7 +1857,15 @@ class Sketch(Step[ft.Sketch]):
     def _motion(self) -> "Motion":
         from everydaycad.motion import look_at
 
-        return look_at(self.data, self._model.file.variables)
+        return look_at(self.data, self._model.file.variables, self._outside())
+
+    def _outside(self) -> "Outside":
+        """Where the edges are that it is tied to. Finding those takes a rebuild."""
+        rules = (*self.data.constraints, *self.data.dimensions)
+        if not any(map(format.goes_outside, rules)):
+            return {}
+        place = self._model.rebuild().places.get(self.id)
+        return place.outside if place else dict[str, Fixed]()
 
     def _put(self, place: "Place") -> None:
         """Write down where everything is. What didn't move stays as it was written."""

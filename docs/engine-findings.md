@@ -183,7 +183,30 @@ What it does in the awkward cases:
 - Nothing jumps far in one pull. Near a dead point the drag lags behind the mouse instead.
 - **Perfectly lined-up links** start off sideways. A straight arm pulled exactly along itself doesn't move, although it could fold.
 
-`engine/tests/solver_speed.py` repeats the measurement. **Not tested:** a real browser, slower PCs, curves, and how it feels by hand.
+`engine/tests/solver_speed.py` repeats the measurement. **Not tested:** slower PCs and curves.
+
+### In the page
+
+[Issue 17](https://github.com/kdaquila/everydaycad/issues/17) joined the solver to the page. Milliseconds in the built page, in Edge without a window, with a mouse script that drags in circles for 2.5 s. Same PC (Intel UHD 730 graphics), busy with other work, on 2026-12-27:
+
+| Sketch | A pull and its answer, typical | Slowest 5% | A frame, typical | Slowest 5% | Taking hold | First pull |
+|---|---|---|---|---|---|---|
+| Rectangle, slot and hexagon | 4 | 5 | 16.7 | 17 | 10 to 18 | 6 to 14 |
+| Slanted, 122 constraints and 84 dimensions | 13 to 18 | 17 to 25 | 16.8 | 19 to 24 | 67 to 192 | 20 to 130 |
+| Mixed, 140 constraints and 60 dimensions | 23 to 28 | 31 to 39 | 18 | 29 | 69 to 70 | 36 to 43 |
+
+- 16.7 ms is 60 frames a second, so dragging is smooth. Only one pull is on its way at a time, so on the mixed sketch the shape is up to two frames behind the mouse.
+- One of the runs on the mixed sketch was far slower (42 ms a pull, some frames of 100 ms), while other work kept the PC busy.
+- The first version took 70 ms a frame on the slanted sketch in the development page. Nearly all of that was drawing: every line got a new material, and every icon was drawn again. Now only what moves is.
+- After letting go, checking what is loose takes 0.1 to 0.2 s on the large sketches, and once took 0.7 s. The page doesn't wait for it.
+
+What trying it turned up in the solver:
+
+- **A line that is exactly level couldn't become upright**, and two lines at exactly 90° couldn't become parallel. Exactly in between, neither way to turn is better, so the solver stood still and said it was impossible. Now it turns the lines a quarter and tries again.
+- **Clashes over a direction** only named the new constraint. Now they name every one in the chain, such as Horizontal, Perpendicular and Parallel.
+- **planegcs calls it a clash when two mirrored points meet on the mirror line**, as in a roof. So for sketches with Symmetry, our own solver gets a try before anything is refused.
+- **Joining the far end of a free line to something** was refused in 28 of 150 random tries, as the line would have to turn round. Now the line slides there instead. Midpoint, and an end that goes on a line, can still be refused for that.
+- **A new Tangent made a circle three times as big**, because that was the least movement. Now what you tie keeps its size if it can.
 
 ### If planegcs is ever used for dragging
 

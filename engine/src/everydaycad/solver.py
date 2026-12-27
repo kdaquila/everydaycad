@@ -22,7 +22,6 @@ from everydaycad.equations import (
 from everydaycad.format_types import Arc, Sketch
 from everydaycad.formulas import Formulas
 from everydaycad.relations import (
-    ORIGIN,
     Apart,
     Beside,
     CirclesTouch,
@@ -42,6 +41,7 @@ from everydaycad.relations import (
     Turned,
     centers,
     drawn,
+    is_fixed,
     relations,
     segments,
 )
@@ -82,11 +82,111 @@ def solve(sketch: Sketch, formulas: Formulas) -> SolvedSketch:
     what clashes.
     """
     start = drawn(sketch)
+    try:
+        return _solve_from(sketch, formulas, start)
+    except SketchError as error:
+        # Two lines at exactly a right angle are as far from parallel whichever way they
+        # turn, so nothing says where to go. So one of them starts where it should end.
+        rules = relations(sketch, formulas, start)
+        turned = _turn(rules, start, error.clashing)
+        if not turned:
+            raise
+        try:
+            return _solve_from(sketch, formulas, turned)
+        except SketchError:
+            ids = _find_chain(rules, error.clashing)
+            if not ids:
+                raise error from None
+            message = f"These can't all be true at once: {', '.join(ids)}."
+            raise SketchError(message, ids) from None
+
+
+def _find_chain(rules: Rules, clashing: Sequence[str]) -> list[str]:
+    """What settles the way that a line points, if one of these wants another way: such
+    as a level line, an upright one, and a constraint that they are parallel."""
+    level = frozenset[str]()  # stands for the sketch's own directions
+    links: list[tuple[str, frozenset[str], frozenset[str], float]] = []
+    # Points held together are level and upright at once, and point nowhere.
+    gaps = [
+        (id, rule.axis, rule.a, rule.b)
+        for id, rule in rules
+        if isinstance(rule, Gap) and rule.size == 0
+    ]
+    together = {
+        frozenset((a, b)) for id, axis, a, b in gaps if (id, 1 - axis, a, b) in gaps
+    }
+    for id, rule in rules:
+        match rule:
+            case Turned(a, b, angle):
+                links.append((id, frozenset(a), frozenset(b), angle))
+            case Gap(axis, a, b, 0) if frozenset((a, b)) not in together:
+                upright = math.pi / 2 if axis == 0 else 0
+                links.append((id, level, frozenset((a, b)), upright))
+            case _:
+                pass
+    for wrong, first, last, angle in links:
+        if wrong not in clashing:
+            continue
+        reached: dict[frozenset[str], list[float]] = {first: [0]}
+        queue = [(first, 0.0, [wrong])]
+        # It grows on the way, so this finds the shortest chain.
+        for line, turned, chain in queue:
+            if line == last and not _is_same_way(turned, angle):
+                return sorted(set(chain), key=lambda id: (len(id), id))
+            for id, a, b, more in links:
+                if id == wrong or line not in (a, b):
+                    continue
+                other, way = (b, turned + more) if line == a else (a, turned - more)
+                ways = reached.setdefault(other, [])
+                # One way that agrees and one that doesn't are all there is to find.
+                if len(ways) < 2 and not any(_is_same_way(way, it) for it in ways):
+                    ways.append(way)
+                    queue.append((other, way, [*chain, id]))
+    return []
+
+
+def _is_same_way(a: float, b: float) -> bool:
+    """Whether lines turned by these angles are parallel."""
+    return abs(math.sin(a - b)) < CLOSE_ENOUGH
+
+
+def _turn(rules: Rules, start: Place, clashing: Sequence[str]) -> Place | None:
+    """The first line that each of these is about, turned square about the point it
+    shares with the other line, or else its middle. None if there is nothing to turn."""
+    points = dict(start.points)
+    for id, rule in rules:
+        match rule:
+            case Turned(a, b):
+                lines = [b, a]
+            case Gap(_, a, b):
+                lines = [(a, b)]
+            case _:
+                continue
+        free = [it for it in lines if not (is_fixed(it[0]) or is_fixed(it[1]))]
+        if id not in clashing or not free:
+            continue
+        a, b = free[0]
+        shared = [it for line in lines if line != (a, b) for it in line if it in (a, b)]
+        (ax, ay), (bx, by) = points[a], points[b]
+        x, y = points[shared[0]] if shared else ((ax + bx) / 2, (ay + by) / 2)
+        for point, (px, py) in ((a, (ax, ay)), (b, (bx, by))):
+            points[point] = (x - (py - y), y + (px - x))
+    return None if points == start.points else replace(start, points=points)
+
+
+def _solve_from(sketch: Sketch, formulas: Formulas, start: Place) -> SolvedSketch:
     rules = relations(sketch, formulas, start)
     if solved := _touch_up(sketch, rules, start):
         return solved
     flipped: SketchError | None = None
-    found = _Checker(sketch, rules, start).solve()
+    clash: SketchError | None = None
+    try:
+        found = _Checker(sketch, rules, start).solve()
+    except SketchError as error:
+        # It also says so of points that meet on the line they are mirrored in.
+        if not any(isinstance(rule, Mirrored) for _, rule in rules):
+            raise
+        found, clash = None, error
     if found:
         # planegcs stops a little early. This makes it exact, and checks it.
         solved = _touch_up(sketch, rules, found)
@@ -121,7 +221,7 @@ def solve(sketch: Sketch, formulas: Formulas) -> SolvedSketch:
             and not _find_flips(sketch, start, solved)
         ):
             return solved
-    raise flipped or wrong or SketchError("This sketch can't be solved.")
+    raise clash or flipped or wrong or SketchError("This sketch can't be solved.")
 
 
 def _pass(sketch: Sketch, rule: Relation, start: Place, found: Place) -> Relation:
@@ -197,7 +297,7 @@ def _find_shrunk(sketch: Sketch, start: Place, solved: Place) -> list[Segment]:
 
 def _find_flips(sketch: Sketch, start: Place, solved: Place) -> SketchError | None:
     """What is wrong with an answer, even if it meets every constraint."""
-    nearer = "Change the `at` of its points in the file to nearer where they should be."
+    nearer = "Move its points nearer to where they should be first."
     for id, (a, b) in segments(sketch).items():
         (ax, ay), (bx, by) = _ends(start, a, b)
         (cx, cy), (dx, dy) = _ends(solved, a, b)
@@ -231,12 +331,17 @@ class _Checker:
     def __init__(self, sketch: Sketch, rules: Rules, start: Place) -> None:
         self._gcs = gcs = planegcs.Sketch()
         self._points = {
-            id: gcs.add_fixed_point(*at) if id == ORIGIN else gcs.add_point(*at)
+            id: gcs.add_fixed_point(*at) if is_fixed(id) else gcs.add_point(*at)
             for id, at in start.points.items()
         }
         # An arc is a circle here too. Its ends are held to it by relations.
         self._circles = {
-            id: gcs.add_circle(self._points[center], gcs.add_param(start.radii[id]))
+            id: gcs.add_circle(
+                self._points[center],
+                gcs.add_fixed_param(start.radii[id])
+                if is_fixed(id)
+                else gcs.add_param(start.radii[id]),
+            )
             for id, center in centers(sketch).items()
         }
         self._lines: dict[Segment, LineId] = {}
@@ -379,8 +484,9 @@ def _descend(
     every = [rule for _, rule in rules]
     every += [Apart(a, b, math.dist(*_ends(start, a, b))) for a, b in stay]
     equations, source = make(every, layout, start, share=False)
-    # Without sharing, each radius has an unknown of its own.
-    radii = np.array(list(layout.radii.values()), dtype=np.intp)
+    # Without sharing, each radius that can change has an unknown of its own.
+    loose = [at for id, at in layout.radii.items() if not is_fixed(id)]
+    radii = np.array(loose, dtype=np.intp)
     radius = equations.unknown[radii]
     unknowns = np.zeros(equations.count)
     errors, slopes = equations.both(unknowns)

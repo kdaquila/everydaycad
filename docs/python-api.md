@@ -194,6 +194,40 @@ print(bracket.volume)  # 6400.0
 
 In a formula, a length is always worked out in mm, so `round(2.5 in)` is 64 mm (63.5 rounded), not 3 inches.
 
+## Holding shapes together
+
+Constraints are for what should stay true when sizes change. Each of these gives back the new constraint's id:
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Bracket")
+sketch = model.add_part("Bracket").add_sketch("Outline")
+outline = sketch.path([(0, 0), (80, 5), (75, 40), (0, 45)], closed=True, construction=True)
+bottom, right, top, left = outline.shapes
+
+level = sketch.horizontal(bottom)
+sketch.perpendicular(bottom, right)
+sketch.perpendicular(bottom, left)
+sketch.parallel(top, bottom)
+sketch.equal(top, left)  # The outline is a square now.
+try:
+    sketch.parallel(bottom, right)
+except ecad.SketchError as error:
+    print(error)
+    # This would clash with c2 (perpendicular). Nothing was changed.
+sketch.remove_constraint(level)
+```
+
+- `coincident(a, b)` holds two points together, a point on a line or circle, or two lines in line. With two circles or arcs it is their centers.
+- `midpoint(point, line)`, `horizontal(...)` and `vertical(...)` for a line or two points, `tangent(a, b)`, `equal(a, b)`, `parallel(a, b)` and `perpendicular(a, b)`.
+- `symmetric(a, b, about)` mirrors two points, lines, circles or arcs across a line. `regular(lines, center=None)` keeps a closed shape's sides and corners equal, with the lines in order.
+- Edges from earlier steps work too, by their name in quotes: `sketch.coincident("p1", "base/l3 & base/top")`. If a straight edge crosses the sketch instead of lying along it, `coincident` uses the place where it goes through. A round edge has to lie flat in the sketch. Corners don't work yet.
+- Shapes from methods such as `rectangle` come with every size and place set, so take out a dimension first if a constraint should decide instead. A `path` has no dimensions yet.
+- One that would clash is refused, and so is one that says nothing new. The sketch then stays as it was.
+- Things move as little as possible to fit, and what you tie keeps its size if it can.
+- `sketch.constraints` has them all by id. After `remove_constraint(id)`, everything stays where it is.
+
 ## What is loose in a sketch
 
 A sketch with nothing loose keeps its shape when a size changes. These say what is left, and move it:
@@ -202,11 +236,12 @@ A sketch with nothing loose keeps its shape when a size changes. These say what 
 - `sketch.freedoms` lists each way that is left to move, as the points and circles that move together: `[['p3', 'p4']]` for a rectangle without a height. It is empty when everything is fixed.
 - `sketch.drag("p3", (60, 55))` pulls a point, line, circle or arc as near to a place as it can go, and gives back where that is. It follows the one freedom that best fits the pull, moves as little as possible, and stays there. A pull of many times the size of the sketch may stop part of the way. So a rectangle's corner changes the width or the height, not both. Every constraint holds, and no line turns round.
 - `at=(x, y)` in `drag` says where to take hold of a line, circle or arc. A circle pulled by its edge changes size, or moves if its size is fixed.
+- `sketch.held_by("p2")` lists the constraints and dimensions that together keep something from moving at all. It is empty if it can move.
 - `sketch.sway(0)` plays the first of `freedoms` as a list of `frames`, and changes nothing.
 
 If constraints or dimensions can't all be true at once, these raise `SketchError`. Its message names them, and its `clashing` has the ids.
 
-Everything between points, lines, arcs and circles can be solved. A distance between two lines also makes them parallel. Constraints on curves, or on faces and edges outside the sketch, can't be solved yet.
+Everything between points, lines, arcs and circles can be solved. A distance between two lines also makes them parallel. So can ties to edges outside the sketch, which never move themselves. Constraints on curves can't be solved yet.
 
 ## Faces
 

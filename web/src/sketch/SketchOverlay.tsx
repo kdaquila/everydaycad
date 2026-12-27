@@ -4,6 +4,7 @@ import { Icon } from "@/pieces/Icon";
 import { Tip } from "@/pieces/Tip";
 import { useView } from "@/view/view";
 
+import { ConstraintIcons } from "./ConstraintIcons";
 import { backToSketch, hasTurnedAway } from "./mode";
 import { useSketch } from "./state";
 import { toolCalled } from "./tools";
@@ -37,9 +38,10 @@ function BackButton() {
 /** Where the next point would land, and what on. */
 function MarkDot() {
   const mark = useSketch((state) => state.mark);
+  const isPicking = toolCalled(useSketch((state) => state.tool))?.isPicking;
   // Without a tool, nothing lands anywhere until something is dragged.
   const isDrawing = useSketch((state) => state.tool !== undefined);
-  if (!mark || !(isDrawing || isPressTaken())) return null;
+  if (!mark || isPicking || !(isDrawing || isPressTaken())) return null;
   const { name, pixel } = mark;
   return (
     <div className="absolute" style={{ left: pixel.x, top: pixel.y }} aria-hidden="true">
@@ -64,8 +66,9 @@ export function SketchOverlay() {
   const Controls = toolCalled(useSketch((state) => state.tool))?.Controls;
   if (!isOpen) return null;
   return (
-    <div className="pointer-events-none absolute inset-0 @container">
+    <div className="pointer-events-none absolute inset-0 isolate @container">
       <BackButton />
+      <ConstraintIcons />
       <MarkDot />
       {Controls && (
         <div className="contents *:pointer-events-auto">

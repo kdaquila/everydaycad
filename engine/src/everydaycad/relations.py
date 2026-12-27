@@ -30,6 +30,11 @@ type Segment = tuple[str, str]
 ORIGIN = "origin"
 
 
+def is_fixed(id: str) -> bool:
+    """Whether nothing can move this: the origin, and whatever is outside the sketch."""
+    return id == ORIGIN or "/" in id
+
+
 class SketchError(ValueError):
     """A sketch that can't be solved, with the reason in plain words."""
 
@@ -151,6 +156,14 @@ class Place:
 
     points: dict[str, Spot]
     radii: dict[str, float]
+
+
+def inside(place: Place) -> Place:
+    """Only what belongs to the sketch itself."""
+    return Place(
+        {id: at for id, at in place.points.items() if not is_fixed(id)},
+        {id: radius for id, radius in place.radii.items() if not is_fixed(id)},
+    )
 
 
 def drawn(sketch: Sketch) -> Place:
@@ -285,6 +298,8 @@ class _Reader:
                 yield Beside(a, line, 0)
             case "coincident", [a], [], [circle]:
                 yield OnCircle(a, circle)
+            case "coincident", [], [], [a, b]:
+                yield from _together(self._centers[a], self._centers[b])
             case "coincident", [], [a, b], []:
                 yield from (Beside(point, a, 0) for point in b)
             case "midpoint", [a], [line], []:
@@ -332,22 +347,39 @@ class _Reader:
     ) -> Iterator[Relation]:
         match points, ends, rounds:
             case [a, b], [], []:
-                yield Mirrored(a, b, line)
+                yield from self._mirror_points(a, b, line)
             case [], [a, b], []:
-                # Whichever end is drawn nearer to where the mirror puts it.
-                mirrored = self._reflect(a[0], line)
-                at = self._place.points
-                if math.dist(mirrored, at[b[1]]) < math.dist(mirrored, at[b[0]]):
+                if self._is_crossed(a, b, line):
                     b = b[1], b[0]
-                yield Mirrored(a[0], b[0], line)
-                yield Mirrored(a[1], b[1], line)
+                yield from self._mirror_points(a[0], b[0], line)
+                yield from self._mirror_points(a[1], b[1], line)
             case [], [], [a, b]:
-                yield Mirrored(self._centers[a], self._centers[b], line)
+                centers = self._centers[a], self._centers[b]
+                yield from self._mirror_points(*centers, line)
                 yield SameRadius(a, b)
                 arcs = {s.id: s for s in self._sketch.shapes if isinstance(s, Arc)}
                 if a in arcs and b in arcs:  # A mirrored arc runs the other way.
-                    yield Mirrored(arcs[a].start, arcs[b].end, line)
-                    yield Mirrored(arcs[a].end, arcs[b].start, line)
+                    yield from self._mirror_points(arcs[a].start, arcs[b].end, line)
+                    yield from self._mirror_points(arcs[a].end, arcs[b].start, line)
+
+    def _mirror_points(self, a: str, b: str, line: Segment) -> Iterator[Relation]:
+        first = self._first(a)
+        if first != self._first(b):
+            yield Mirrored(a, b, line)
+        elif first not in map(self._first, line):
+            yield Beside(a, line, 0)  # It is its own mirror image.
+
+    def _is_crossed(self, a: Segment, b: Segment, line: Segment) -> bool:
+        """Whether the start of one line belongs to the end of the other."""
+        starts, ends = [self._first(id) for id in a], [self._first(id) for id in b]
+        if starts[0] == ends[0] or starts[1] == ends[1]:
+            return False
+        if starts[0] == ends[1] or starts[1] == ends[0]:
+            return True
+        # Whichever end is drawn nearer to where the mirror puts it.
+        mirrored = self._reflect(a[0], line)
+        at = self._place.points
+        return math.dist(mirrored, at[b[1]]) < math.dist(mirrored, at[b[0]])
 
     def _reflect(self, point: str, line: Segment) -> Spot:
         (x, y), (ax, ay), (bx, by) = (

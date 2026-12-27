@@ -1,11 +1,15 @@
 import { act, cleanup, screen } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vite-plus/test";
+import { afterAll, afterEach, beforeAll, expect, test, vi } from "vite-plus/test";
 
 import type { Sketch } from "@/format";
 import type { SketchShape } from "@/server/messages";
 import { useBuilt } from "@/sketch/built";
+import { stopEngine, useEngine } from "@/sketch/engineForTest";
 import { useSketch } from "@/sketch/state";
-import { canUndo, openFile, undo } from "@/state/file";
+import { useSolving } from "@/sketch/solving";
+import { type Notice, useServer } from "@/server/store";
+import { canUndo, currentDocument, openFile, undo } from "@/state/file";
+import { useWindow } from "@/state/window";
 
 import { useEditing } from "./editing/editing";
 import {
@@ -20,8 +24,10 @@ import {
   sketchNow,
   user,
 } from "./editing/mouseForTest";
-import { line, sketchForTest } from "./editing/sketchForTest";
+import { fileWith, line, sketchForTest } from "./editing/sketchForTest";
 
+beforeAll(useEngine);
+afterAll(stopEngine);
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -33,6 +39,14 @@ const box = sketchForTest({ p1: [10, 10], p2: [40, 10], p3: [40, 30], p4: [10, 3
   line("l3", "p3", "p4"),
   line("l4", "p4", "p1"),
 ]);
+/** A line from the origin that can't go anywhere. */
+const held = sketchForTest({ p1: [0, 0], p2: [30, 0] }, [line("l1", "p1", "p2")], {
+  constraints: [
+    { id: "c1", kind: "coincident", items: ["p1", "origin"] },
+    { id: "c2", kind: "horizontal", items: ["l1"] },
+  ],
+  dimensions: [{ id: "d1", kind: "distance", items: ["l1"], value: 30 }],
+});
 const placeOf = (id: string) => sketchNow().points.find((point) => point.id === id)?.at;
 const shapeOf = (id: string) => sketchNow().shapes.find((shape) => shape.id === id);
 const selected = () => useEditing.getState().selected;
@@ -40,7 +54,6 @@ const selected = () => useEditing.getState().selected;
 test("dragging a point is one step to undo, saved only when it is let go", async () => {
   await openInPage(box);
   let saves = 0;
-  const { useServer } = await import("@/server/store");
   const stop = useServer.subscribe((now, before) => {
     if (now.file !== before.file) saves++;
   });
@@ -66,10 +79,17 @@ test("what a lost constraint held in place stays where it is shown", async () =>
     outline: [],
     points: { ...Object.fromEntries(equal.points.map(({ id, at }) => [id, at])), p3: [40, 35] },
     radii: {},
+    outside: {},
   };
   for (const way of ["{Delete}", "{Shift>}{Delete}{/Shift}"]) {
     await openInPage(equal);
-    act(() => useBuilt.setState({ file: openFile(), sketches: new Map([[equal.id, built]]) }));
+    act(() =>
+      useBuilt.setState({
+        looked: undefined,
+        file: openFile(),
+        sketches: new Map([[equal.id, built]]),
+      }),
+    );
     await click([10, 10]);
     await user.keyboard(way);
     expect(sketchNow().constraints).toEqual([]);
@@ -117,32 +137,96 @@ test("Shift adds to what is selected, and it moves together", async () => {
   expect(useSketch.getState().open).toBeDefined();
 });
 
-test("what a constraint holds stays put, says why, and leaves nothing to undo", async () => {
+test("what can't move says what holds it, lights that up, and leaves nothing to undo", async () => {
+  await openInPage(held);
+  await hold([30, 0], [40, 10], () => {
+    expect(useSolving.getState().holding.toSorted()).toEqual(["c1", "c2", "d1"]);
+    expect(screen.getByText(/^This can't move\. It is held by .*Coincident/)).toBeDefined();
+  });
+  expect(placeOf("p2")).toEqual([30, 0]);
+  expect(canUndo()).toBe(false);
+});
+
+test("a rectangle keeps its corners square while a side is dragged", async () => {
   await openInPage({
     ...box,
-    constraints: [{ id: "c1", kind: "vertical", items: ["l2"] }],
-    dimensions: [{ id: "d1", kind: "distance", items: ["l2"], value: 20 }],
+    constraints: [
+      { id: "c1", kind: "horizontal", items: ["l1"] },
+      { id: "c2", kind: "horizontal", items: ["l3"] },
+      { id: "c3", kind: "vertical", items: ["l2"] },
+      { id: "c4", kind: "vertical", items: ["l4"] },
+    ],
   });
-  await drag([40, 30], [40, 40]);
-  expect(placeOf("p3")).toEqual([40, 30]);
+  await drag([40, 20], [45, 20], [50, 20]);
+  expect(["p1", "p2", "p3", "p4"].map(placeOf)).toEqual([
+    [10, 10],
+    [50, 10],
+    [50, 30],
+    [10, 30],
+  ]);
+  undo();
   expect(canUndo()).toBe(false);
-  expect(screen.getByText(/holds this, so it can't move that way/)).toBeDefined();
+});
+
+test("when someone else changes the sketch during a drag, theirs stays and you hear of it", async () => {
+  await openInPage(box);
+  const theirs = {
+    ...box,
+    points: box.points.map((it) =>
+      it.id === "p1" ? { ...it, at: [0, 0] as [number, number] } : it,
+    ),
+  };
+  const news: Notice = {
+    kind: "news",
+    by: [{ kind: "script", name: "widen.py" }],
+    changes: ["Moved p1."],
+    note: "",
+    before: fileWith(box),
+    after: fileWith(theirs),
+    earlier: 0,
+  };
+  await hold([40, 30], [50, 40], async () => {
+    await act(async () => {
+      useServer.setState({
+        file: fileWith(theirs),
+        notice: news,
+      });
+    });
+    expect(useEditing.getState().moving).toBeUndefined();
+    expect(useWindow.getState().notice).toMatch(
+      /widen\.py.* changed this sketch during your drag/i,
+    );
+  });
+  expect(sketchNow().points).toEqual(theirs.points);
+});
+
+test("a change to something else doesn't end a drag", async () => {
+  await openInPage(box);
+  await hold([40, 30], [50, 40], () => {
+    act(() => {
+      const file = fileWith(structuredClone(box));
+      const extra = { ...file.documents[0]!, id: "other", name: "Other" };
+      useServer.setState({ file: { ...file, documents: [...file.documents, extra] } });
+    });
+  });
+  expect(currentDocument()?.id).not.toBe("other");
+  expect(placeOf("p3")).toEqual([50, 40]);
 });
 
 test("circles and arcs can be moved and resized", async () => {
   await openInPage(
-    sketchForTest({ c: [30, 20], m: [-20, 0], a: [-10, 0], b: [-30, 0] }, [
-      { id: "o1", kind: "circle", center: "c", radius: 10 },
-      { id: "a1", kind: "arc", center: "m", start: "a", end: "b" },
+    sketchForTest({ p1: [30, 20], p2: [-20, 0], p3: [-10, 0], p4: [-30, 0] }, [
+      { id: "o1", kind: "circle", center: "p1", radius: 10 },
+      { id: "a1", kind: "arc", center: "p2", start: "p3", end: "p4" },
     ]),
   );
   await drag([30, 30], [30, 40]);
   expect(shapeOf("o1")).toMatchObject({ radius: 20 });
   await drag([30, 20], [40, 20]);
-  expect(placeOf("c")).toEqual([40, 20]);
+  expect(placeOf("p1")).toEqual([40, 20]);
 
   await drag([-10, 0], [0, 0]);
-  expect([placeOf("a"), placeOf("m"), placeOf("b")]).toEqual([
+  expect([placeOf("p3"), placeOf("p2"), placeOf("p4")]).toEqual([
     [0, 0],
     [-15, 0],
     [-30, 0],

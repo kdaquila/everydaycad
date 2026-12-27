@@ -464,6 +464,27 @@ class SketchPlace(BaseModel):
     """
 
 
+class OutsideShape(BaseModel):
+    """
+    Something outside a sketch that it is tied to, as seen in the sketch: a point, a line between two points, or a circle around one point. Nothing can move it.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    points: Annotated[list[Spot], Field(max_length=2, min_length=1)]
+    radius: float | None = None
+    """
+    Of a circle.
+    """
+
+
+type Outside = dict[str, OutsideShape]
+"""
+What the sketch is tied to outside it, by the names that its constraints and dimensions use. One that is tied to anything else out there is left out.
+"""
+
+
 class Look(BaseModel):
     """
     Ask what is loose in a sketch, and what clashes. The reply is looked or failed.
@@ -476,6 +497,11 @@ class Look(BaseModel):
     id: int
     sketch: SketchContent
     variables: Variables
+    outside: Outside | None = None
+    new: list[str] | None = None
+    """
+    Constraints and dimensions of the sketch that aren't saved yet, to find out whether they add anything.
+    """
 
 
 class Looked(BaseModel):
@@ -500,6 +526,10 @@ class Looked(BaseModel):
     """
     The constraints and dimensions that can't all be true at once.
     """
+    adds_nothing: bool = False
+    """
+    Whether the new ones only say what the others hold already.
+    """
     problem: str | None = None
     """
     Why it can't be solved, in plain words.
@@ -518,6 +548,7 @@ class Grab(BaseModel):
     id: int
     sketch: SketchContent
     variables: Variables
+    outside: Outside | None = None
     item: str
     """
     A point, line, circle or arc.
@@ -525,6 +556,10 @@ class Grab(BaseModel):
     at: Spot | None = None
     """
     Where to hold a line, circle or arc. The nearest place on it is used.
+    """
+    others: list[str] | None = None
+    """
+    What comes along as it is, if it can: the rest of what is selected.
     """
 
 
@@ -538,6 +573,10 @@ class Grabbed(BaseModel):
     at: Spot
     """
     The place that is held.
+    """
+    held_by: list[str]
+    """
+    If it can't move: the constraints and dimensions that together hold it.
     """
 
 
@@ -582,6 +621,7 @@ class Rattle(BaseModel):
     id: int
     sketch: SketchContent
     variables: Variables
+    outside: Outside | None = None
 
 
 class Rattled(BaseModel):
@@ -852,6 +892,7 @@ class SketchShape(BaseModel):
     """
     What its lines close off, to pick from. No two overlap. Left out if the sketch couldn't be solved.
     """
+    outside: Outside
 
 
 class FaceShape(BaseModel):

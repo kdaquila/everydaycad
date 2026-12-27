@@ -16,6 +16,7 @@ from build123d import Plane
 
 from everydaycad.areas import FlatSketch
 from everydaycad.naming import NamedSolid
+from everydaycad.outside import Fixed
 from everydaycad.places import SketchPlace
 
 FACES = 60_000
@@ -115,6 +116,8 @@ class Memory:
     """Where sketches on faces lie."""
     bases: Shelf[Plane] = field(default_factory=lambda: Shelf(100_000))
     """What planes on faces and edges are measured from."""
+    outside: Shelf[Fixed] = field(default_factory=lambda: Shelf(200_000))
+    """Where edges that a sketch is tied to are in it."""
     candidates: Shelf[Candidates] = field(
         default_factory=lambda: Shelf(
             200_000, lambda it: 1 + len(it.faces) + len(it.edges)

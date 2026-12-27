@@ -59,6 +59,38 @@ const drawings = {
       <circle {...f} cx="16" cy="3.5" r="1.7" />
     </>
   ),
+  midpoint: (
+    <>
+      <path d="M3 15h14M3 12v6M17 12v6" />
+      <path {...f} d="M10 14L6.5 7h7z" />
+    </>
+  ),
+  horizontal: (
+    <>
+      <path d="M3 10h14" strokeWidth="2" />
+      <path d="M5 6v8M15 6v8" />
+    </>
+  ),
+  vertical: (
+    <>
+      <path d="M10 3v14" strokeWidth="2" />
+      <path d="M6 5h8M6 15h8" />
+    </>
+  ),
+  tangent: (
+    <>
+      <path d="M3 16h14" />
+      <circle {...f} cx="10" cy="10.5" r="5.5" />
+    </>
+  ),
+  equal: <path d="M4 7.5h12M4 12.5h12" strokeWidth="2" />,
+  parallel: <path d="M4 16L10 4M10 16l6-12" strokeWidth="2" />,
+  perpendicular: (
+    <>
+      <path d="M3 16h14M10 16V4" strokeWidth="2" />
+      <path {...f} d="M10 12h4v4h-4z" />
+    </>
+  ),
   extrude: (
     <>
       <path d="M3 12l7-3 7 3-7 4z" />
@@ -192,6 +224,10 @@ const drawings = {
       <path {...f} d="M6.5 7.5h7M6.5 10h4" />
     </>
   ),
+  play: <path {...f} d="M6 4l10 6-10 6z" />,
+  stop: <path {...f} d="M5 5h10v10H5z" />,
+  previous: <path d="M15 4l-8 6 8 6zM5 4v12" />,
+  next: <path d="M5 4l8 6-8 6zM15 4v12" />,
   // Plain ones, for the window itself.
   search: (
     <>

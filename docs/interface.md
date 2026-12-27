@@ -22,7 +22,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - Colors, sizes, corners and type come from `theme.css`. Never write a color value. Tailwind's own colors are switched off. A size that only one piece needs, such as how wide it is, can stay in that piece. As soon as a second one needs it, name it in `theme.css`.
 - `h-control` (32 px) is for controls and rows, `h-tool` (36 px) for tools and title bars. Text is `text-base`, or `text-small` for hints, headings and problems.
 - Every change to the file is a function in `state/edits.ts`, from one file to the next. Call it through `state/file.ts`, which saves the result and makes it something to undo. Do that when an action is finished, never during a drag or while typing. If the Python API can make the same change, add it to `edits.python.test.ts`.
-- Sketch lines are `held`, `loose` or `moving`. Things you picked are `selected`.
+- Sketch lines are `held`, `loose` or `moving`. Things you picked are `selected`. A constraint's icon is on `rule`, `rule-hovered`, `rule-selected` or `rule-wrong`.
 - Controls from shadcn/ui are in `components/ui/`. After adding one, swap its colors and sizes for ours and drop the parts you don't use.
 
 ## Parts and picking
@@ -66,9 +66,21 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 **Selecting, dragging and deleting** are done for every kind of shape by `tools/select.tsx`, so a tool that draws needs none of it. What it is made of is in `tools/editing/`, for other tools to use as well:
 
 - `editing.ts` holds what is selected in the open sketch, what is being dragged, and what a delete choice would take with it (`doomed`). Dimensions and constraints that go too are in there by id, so whatever draws them can light them up. It is a store of its own, because a change in `state.ts` makes the page look at the mouse again.
-- `move.ts` works out where things go in a drag. **`startDrag` is the place for the solver.** Until it is there, a drag that would break a constraint or dimension doesn't move, or slides along the one direction left open. It also refuses some moves that the solver would find a way for.
+- `move.ts` works out where things go in a drag. `startDrag` takes hold in the engine, and `follow` sends the newest place of the mouse once the last answer is there. The file only changes when you let go. If someone else changes the sketch meanwhile, theirs stays, the drag goes back, and a message says so. A change elsewhere in the file doesn't stop the drag.
 - `reshape.ts` changes a sketch without the mouse: point types, handles, adding a point, deleting, and closing the gap. Lines that a constraint or dimension holds stay straight. Polygon is the exception: splitting, bending or deleting a side takes the constraint away, because what is left isn't a polygon. Deleting its center only drops the center.
 - `penPath.ts` is what one click of the pen adds. `Sketch.path` in Python makes the same lines and curves, and `edits.python.test.ts` checks that they agree. It can only go on from corners that are there already, and Python has no functions yet to move, split or delete what is drawn: that takes `sketch.data`.
+
+**Constraints and what is loose:**
+
+- `solving.ts` asks the engine about the open sketch after every change: what is loose, what clashes and what holds a thing. Nothing in it is saved.
+- `adding.ts` is the only way to add a constraint. `tryAdding(edit)` lets the engine try it first. If it clashes, what it clashes with lights up and nothing changes. **Dimensions go in the same way** ([issue 18](https://github.com/kdaquila/everydaycad/issues/18)), with `keepRepeats` if a size that says nothing new is fine.
+- `tools/constraints.tsx` has the tools. Pick things first and then the tool, or the tool first. `tools/constraints/pairing.ts` decides what the picks mean, such as midpoint or concentric for Coincident.
+- `rules.ts` has the name and icon of every constraint, and how messages put them in words.
+- `ConstraintIcons.tsx` draws the icons, and `iconPlaces.ts` finds a free place for each. Where there is none it becomes a small dot, which grows when you hover over it or select it. Labels of dimensions can be handed to `placeIcons` as things to stay clear of.
+- `rattle.ts` plays the freedoms. It only changes what is shown, so stopping has nothing to put back in the file.
+- `SolvingRows.tsx` is the part of the sketch's panel with the ways to move, Rattle and the solver indicator. The indicator is a gray dot, and turns orange with a time beside it when solving is slow.
+- `outside.ts` finds the edges of earlier steps that a constraint can use.
+- Tests that need the solver use `engineForTest.ts`, which runs the real one. Their names end in `.python.test.ts`.
 
 ## Notes
 

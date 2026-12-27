@@ -1,6 +1,7 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 
 import type { Sketch } from "@/format";
+import { isSame } from "@/isSame";
 import { useSelection } from "@/model/selection";
 import { useMadePlanes } from "@/plane/bases";
 import { useCurrentDocument } from "@/state/file";
@@ -11,7 +12,10 @@ import { type Place, placeOf, solvedIn, useBuilt } from "./built";
 import { linesOf } from "./lines";
 import type { Plane } from "./plane";
 import { AXIS_COLORS, flat, OnPlane, Planes } from "./Planes";
+import { useRattle } from "./rattle";
+import { itemsOfRule } from "./rules";
 import { isShown } from "./shown";
+import { useSolving } from "./solving";
 import { useOpenSketch, useSketch } from "./state";
 import { toolCalled } from "./tools";
 import { useEditing } from "./tools/editing/editing";
@@ -37,7 +41,7 @@ function Lines({
     [sketch, built],
   );
   return lines.map(({ id, flat: points, isConstruction }) => (
-    <WideLine
+    <Line
       key={id}
       points={points}
       color={colorOf(id)}
@@ -47,6 +51,10 @@ function Lines({
     />
   ));
 }
+
+/** During a drag most lines and points stay where they are, and aren't made again. */
+const Line = memo(WideLine, isSame);
+const PointDot = memo(Dot, isSame);
 
 /** The color of the document's axis that a direction is closest to. */
 function axisColor(direction: Plane["x"]) {
@@ -97,20 +105,43 @@ function References({ place: { plane, outline } }: { place: Place }) {
   );
 }
 
+/** What a constraint or dimension holds lights up with it. */
+const withItems = (sketch: Sketch, ids: string[]) =>
+  new Set(ids.flatMap((id) => [id, ...itemsOfRule(sketch, id)]));
+
 /** The color of each point and shape of the open sketch: what the mouse does with it wins. */
-function useColors() {
-  const { selected, hovered, doomed } = useEditing();
-  return (id: string) => {
-    if (doomed.includes(id)) return "error";
-    if (selected.includes(id)) return "selected";
-    return hovered === id ? "hovered" : "loose";
-  };
+function useColors(sketch: Sketch) {
+  const { selected, hovered, doomed, moves } = useEditing();
+  const solved = useSolving((state) => state.sketch);
+  const problem = useSolving((state) => state.problem);
+  const loose = useSolving((state) => state.loose);
+  const swaying = useRattle((state) => state.moves);
+  return useMemo(() => {
+    const chosen = withItems(sketch, selected);
+    const aimed = withItems(sketch, hovered ? [hovered] : []);
+    const moving = new Set([...moves, ...swaying]);
+    // What was only just drawn isn't held by anything yet, as far as anyone knows.
+    const known = new Set(solved && [...solved.points, ...solved.shapes].map(({ id }) => id));
+    return (id: string) => {
+      if (doomed.includes(id)) return "error";
+      if (chosen.has(id)) return "selected";
+      if (aimed.has(id)) return "hovered";
+      if (moving.has(id)) return "moving";
+      return known.has(id) && !problem && !loose.has(id) ? "held" : "loose";
+    };
+  }, [sketch, selected, hovered, doomed, moves, swaying, solved, problem, loose]);
+}
+
+/** The open sketch as it is on screen: swaying, being dragged, or just as it is saved. */
+export function useShown(saved: Sketch): Sketch {
+  const moving = useEditing((state) => state.moving);
+  return useRattle((state) => state.shown) ?? moving ?? saved;
 }
 
 function OpenSketch({ sketch: saved, place }: { sketch: Sketch; place: Place }) {
   const built = useBuilt();
-  const sketch = useEditing((state) => state.moving) ?? saved;
-  const colorOf = useColors();
+  const sketch = useShown(saved);
+  const colorOf = useColors(saved);
   const Preview = toolCalled(useSketch((state) => state.tool))?.Preview;
   const { points } = useMemo(() => solvedIn(sketch, built), [sketch, built]);
   return (
@@ -118,7 +149,7 @@ function OpenSketch({ sketch: saved, place }: { sketch: Sketch; place: Place }) 
       <References place={place} />
       <Lines sketch={sketch} colorOf={colorOf} width={3} />
       {[...points].map(([id, [x, y]]) => (
-        <Dot key={id} at={[x, y, 0]} color={colorOf(id)} size={12} />
+        <PointDot key={id} at={[x, y, 0]} color={colorOf(id)} size={12} />
       ))}
       {Preview && <Preview />}
     </OnPlane>

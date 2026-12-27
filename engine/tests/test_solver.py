@@ -462,3 +462,33 @@ def test_the_answer_itself_is_checked():
         return
     assert worst(sketch, solved) < 1e-6
     assert not flips(sketch, drawn(sketch), solved)
+
+
+LEVEL_AND_UPRIGHT: list[tuple[float, float]] = [(0, 0), (30, 0), (40, 10), (40, 30)]
+TWO_LINES = {"l1": ("p1", "p2"), "l2": ("p3", "p4")}
+
+
+@pytest.mark.parametrize(
+    ("points", "rule"),
+    [
+        (LEVEL_AND_UPRIGHT, ("parallel", "l1 l2")),
+        ([(0, 0), (30, 0), (0, 20), (30, 20)], ("perpendicular", "l1 l2")),
+        (LEVEL_AND_UPRIGHT, ("vertical", "l1")),
+        (LEVEL_AND_UPRIGHT, ("horizontal", "l2")),
+    ],
+)
+def test_a_line_can_turn_a_quarter(
+    points: list[tuple[float, float]], rule: tuple[str, str]
+):
+    """At exactly a right angle, no way to turn is better than the other."""
+    found = solved(sketch(points, TWO_LINES, [rule], [])).points
+    lengths = [math.dist(found[a], found[b]) for a, b in TWO_LINES.values()]
+    drawn = [math.dist(points[0], points[1]), math.dist(points[2], points[3])]
+    assert lengths == pytest.approx(drawn)
+
+
+def test_names_every_constraint_that_settles_a_direction():
+    rules = [("horizontal", "l1"), ("vertical", "l2"), ("parallel", "l1 l2")]
+    with pytest.raises(SketchError) as caught:
+        solved(sketch(LEVEL_AND_UPRIGHT, TWO_LINES, rules, []))
+    assert caught.value.clashing == ["c1", "c2", "c3"]

@@ -16,13 +16,13 @@ def test_the_python_api_examples(
 ):
     page = (ROOT / "docs" / "python-api.md").read_text(encoding="utf-8")
     examples = re.findall(r"```python\n(.*?)```", page, re.DOTALL)
-    first, second, areas, checking, planes = examples
+    first, second, areas, holding, checking, planes = examples
     monkeypatch.chdir(tmp_path)
 
     def run(script: str) -> None:
         exec(compile(script, "python-api.md", "exec"), {})
         # What it says is beside the print, or on the lines after it.
-        said = re.findall(r"print\(.*\)(?:  |\n)((?:# .*\n)+)", script)
+        said = re.findall(r"print\(.*\)(?:  |\n *)((?:# .*\n)+)", script)
         lines = [line.removeprefix("# ") for one in said for line in one.splitlines()]
         assert capsys.readouterr().out.splitlines() == lines
 
@@ -37,6 +37,7 @@ def test_the_python_api_examples(
 
     run(areas)
     run(planes)
+    run(holding)
 
     file, _ = read("two-plates.ecad.json")
     assert file.variables[0].value == 90

@@ -12,6 +12,7 @@ import { MenuAction } from "@/pieces/MenuAction";
 import { solvedIn } from "@/sketch/built";
 import { type PointType, typeOf } from "@/sketch/handles";
 import { toPixel } from "@/sketch/plane";
+import { KINDS, type Rule, rulesOf } from "@/sketch/rules";
 import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
 import { usePixel } from "@/sketch/usePixel";
 import { changeSketch } from "@/state/file";
@@ -40,9 +41,11 @@ import {
 
 const count = (many: number, one: string) => `${many} ${one}${many === 1 ? "" : "s"}`;
 
-/** What has to go along with something, in words. */
-function lostWords(before: Sketch, after: Sketch) {
-  const { constraints, dimensions } = rulesLost(before, after);
+/** What has to go along with something, in words. `asked` is what was picked to go. */
+function lostWords(before: Sketch, after: Sketch, asked: string[] = []) {
+  const lost = rulesLost(before, after);
+  const constraints = lost.constraints.filter((id) => !asked.includes(id));
+  const dimensions = lost.dimensions.filter((id) => !asked.includes(id));
   return [
     dimensions.length && count(dimensions.length, "dimension"),
     constraints.length && count(constraints.length, "constraint"),
@@ -67,13 +70,18 @@ function keepingPlaces(now: Sketch, edit: (now: Sketch) => Sketch) {
   return lost.length ? edit(whereShown(now, solvedIn(now), lost)) : next;
 }
 
-function apply(edit: (now: Sketch) => Sketch | string, before: Sketch, what: string) {
+function apply(
+  edit: (now: Sketch) => Sketch | string,
+  before: Sketch,
+  what: string,
+  asked: string[] = [],
+) {
   const next = edit(before);
   if (typeof next === "string") {
     say(next);
     return;
   }
-  const lost = lostWords(before, next);
+  const lost = lostWords(before, next, asked);
   changeSketch(before.id, () =>
     keepingPlaces(before, (now) => {
       const edited = edit(now);
@@ -82,6 +90,11 @@ function apply(edit: (now: Sketch) => Sketch | string, before: Sketch, what: str
   );
   say(`Deleted ${what}${lost ? `, with ${lost}` : ""}. Ctrl+Z brings it back.`);
 }
+
+const ruleWords = (rule: Rule) =>
+  "value" in rule
+    ? `the dimension ${rule.value}`
+    : `the ${KINDS[rule.kind].name.toLowerCase()} constraint`;
 
 const NAMES = { line: "line", curve: "curve", arc: "arc", circle: "circle" };
 
@@ -99,13 +112,20 @@ export function deleteItems(
   if (!sketch || !ids.length) return;
   const isPoint = sketch.points.some(({ id }) => id === ids[0]);
   const kind = sketch.shapes.find(({ id }) => id === ids[0])?.kind;
+  const rule = rulesOf(sketch).find(({ id }) => id === ids[0]);
   const what =
-    ids.length > 1 ? `${ids.length} things` : isPoint || !kind ? "the point" : `the ${NAMES[kind]}`;
+    ids.length > 1
+      ? `${ids.length} things`
+      : rule
+        ? ruleWords(rule)
+        : isPoint || !kind
+          ? "the point"
+          : `the ${NAMES[kind]}`;
   const edit = (now: Sketch) =>
     closeGap && isPoint && ids.length === 1
       ? dissolve(now, solvedIn(now).points, ids[0]!)
       : also(remove(now, ids, kept));
-  apply(edit, sketch, what);
+  apply(edit, sketch, what, ids);
 }
 
 /** Changes the open sketch, and says so if a constraint can't stay. */
@@ -204,17 +224,19 @@ function DeleteAction({
   name,
   shortcut,
   help,
+  asked,
   onClick,
 }: {
   sketch: Sketch;
   next: Sketch | string;
+  asked?: string[];
   name: string;
   shortcut: string;
   help: string;
   onClick: () => void;
 }) {
   const isPossible = typeof next !== "string";
-  const lost = isPossible ? lostWords(sketch, next) : "";
+  const lost = isPossible ? lostWords(sketch, next, asked) : "";
   const show = () => useEditing.setState({ doomed: isPossible ? goingIn(sketch, next) : [] });
   return (
     <div
@@ -321,7 +343,21 @@ function ShapeMenu({ sketch, menu: { id, along } }: { sketch: Sketch; menu: Menu
   );
 }
 
-/** The menu of the point or line that was right-clicked, at the mouse. */
+function RuleMenu({ sketch, id }: { sketch: Sketch; id: string }) {
+  return (
+    <DeleteAction
+      sketch={sketch}
+      next={remove(sketch, [id])}
+      asked={[id]}
+      name="Delete"
+      shortcut="Del"
+      help="Everything stays where it is, and can move again."
+      onClick={() => deleteItems([id], false)}
+    />
+  );
+}
+
+/** The menu of the point, line or constraint that was right-clicked, at the mouse. */
 export function ItemMenu() {
   const menu = useEditing((state) => state.menu);
   const sketch = useOpenSketch();
@@ -338,7 +374,9 @@ export function ItemMenu() {
       }}
     >
       <DropdownMenuContent anchor={anchor}>
-        {isPoint ? (
+        {rulesOf(sketch).some((rule) => rule.id === id) ? (
+          <RuleMenu sketch={sketch} id={id} />
+        ) : isPoint ? (
           <PointMenu sketch={sketch} id={id} />
         ) : (
           <ShapeMenu sketch={sketch} menu={menu} />

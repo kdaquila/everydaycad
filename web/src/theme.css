@@ -58,6 +58,12 @@
   --color-snapped: #58d68d;
   --color-snapped-tag: #24583a;
 
+  /* The icons of constraints. */
+  --color-rule: #24583a;
+  --color-rule-hovered: #3a8a5c;
+  --color-rule-selected: #d0661c;
+  --color-rule-wrong: #a33630;
+
   /* Parts, their edges, and what lights them. A part takes the next color in the list. */
   --color-part-1: #a9bccd;
   --color-part-2: #d3b184;

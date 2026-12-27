@@ -481,6 +481,7 @@ test("points are where the engine put them, until they are moved", async () => {
     outline: [],
     points: { a: [1, 2], b: [9, 0] },
     radii: {},
+    outside: {},
   } satisfies SketchShape;
   act(() => openCube([drawing("old", "plate/top")], [built]));
   await user.dblClick(screen.getByText("old"));

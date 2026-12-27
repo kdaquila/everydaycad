@@ -110,6 +110,7 @@ function build(areas: AreaShape[] | undefined, problems: Problem[] = []) {
           outline: [],
           points: {},
           radii: {},
+          outside: {},
           ...(areas && { areas }),
         },
       ],

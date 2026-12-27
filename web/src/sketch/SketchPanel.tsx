@@ -7,6 +7,7 @@ import { useCurrentDocument } from "@/state/file";
 
 import { cancelSketch, finishSketch, PICK_ONE, startOnPlane, stopPicking } from "./mode";
 import { ORIGIN_PLANES } from "./plane";
+import { SolvingRows } from "./SolvingRows";
 import { useOpenSketch, useSketch } from "./state";
 import { toolCalled } from "./tools";
 
@@ -88,6 +89,7 @@ export function SketchPanel() {
         <span className="truncate">{nameOf({ on, part }, document)}</span>
       </div>
       {Options && <Options />}
+      <SolvingRows />
     </ToolPanel>
   );
 }

@@ -24,6 +24,8 @@ export interface Spot extends Snapped {
 export interface DrawingTool {
   /** The id of its command, or "select" for what the mouse does when no tool is in use. */
   id: string;
+  /** Whether it takes what is there already. Then nothing shows where a new point would land. */
+  isPicking?: boolean;
   /** What to do next, for the bottom left. Just text. */
   Hint?: ComponentType;
   /** Drawn in the 3D view, in the sketch's x and y. */
@@ -56,6 +58,8 @@ export interface DrawingTool {
   escape?: () => boolean;
   /** Delete, or Shift+Delete to also close the gap. Without this, those don't do anything. */
   remove?: (closeGap: boolean) => void;
+  /** Undo comes next, or something like it. Save what was finished but still waits for the engine. */
+  settle?: () => void;
   /** Another tool was picked, or the sketch was left. This comes after `stop`. Forget everything. */
   leave?: () => void;
   /** The ids of points and shapes that shouldn't be snapped to, as they move with the mouse. */

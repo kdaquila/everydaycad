@@ -500,29 +500,43 @@
     "SketchShape": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "plane", "outline", "points", "radii"],
+      "required": ["id", "plane", "outline", "points", "radii", "outside"],
       "properties": {
-        "id": { "type": "string", "description": "The step's id." },
-        "plane": { "$ref": "#/$defs/SketchPlane" },
+        "id": {
+          "type": "string",
+          "description": "The step's id."
+        },
+        "plane": {
+          "$ref": "#/$defs/SketchPlane"
+        },
         "outline": {
           "type": "array",
-          "items": { "$ref": "#/$defs/OutlineEdge" },
+          "items": {
+            "$ref": "#/$defs/OutlineEdge"
+          },
           "description": "The edges of the face it is on, as that was when the sketch's turn came. Empty on XY, XZ and YZ."
         },
         "points": {
           "type": "object",
-          "additionalProperties": { "$ref": "#/$defs/Spot" },
+          "additionalProperties": {
+            "$ref": "#/$defs/Spot"
+          },
           "description": "Where its constraints and dimensions put each point, by id. Empty if they couldn't be solved."
         },
         "radii": {
           "type": "object",
-          "additionalProperties": { "type": "number" },
+          "additionalProperties": {
+            "type": "number"
+          },
           "description": "The same for the size of each circle."
         },
         "areas": {
           "type": "array",
           "items": { "$ref": "#/$defs/AreaShape" },
           "description": "What its lines close off, to pick from. No two overlap. Left out if the sketch couldn't be solved."
+        },
+        "outside": {
+          "$ref": "#/$defs/Outside"
         }
       }
     },
@@ -827,6 +841,33 @@
         }
       }
     },
+    "OutsideShape": {
+      "type": "object",
+      "description": "Something outside a sketch that it is tied to, as seen in the sketch: a point, a line between two points, or a circle around one point. Nothing can move it.",
+      "additionalProperties": false,
+      "required": ["points"],
+      "properties": {
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Spot"
+          },
+          "minItems": 1,
+          "maxItems": 2
+        },
+        "radius": {
+          "type": "number",
+          "description": "Of a circle."
+        }
+      }
+    },
+    "Outside": {
+      "type": "object",
+      "description": "What the sketch is tied to outside it, by the names that its constraints and dimensions use. One that is tied to anything else out there is left out.",
+      "additionalProperties": {
+        "$ref": "#/$defs/OutsideShape"
+      }
+    },
     "Look": {
       "type": "object",
       "description": "Ask what is loose in a sketch, and what clashes. The reply is looked or failed.",
@@ -844,6 +885,16 @@
         },
         "variables": {
           "$ref": "#/$defs/Variables"
+        },
+        "outside": {
+          "$ref": "#/$defs/Outside"
+        },
+        "new": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Constraints and dimensions of the sketch that aren't saved yet, to find out whether they add anything."
         }
       }
     },
@@ -880,6 +931,11 @@
           },
           "description": "The constraints and dimensions that can't all be true at once."
         },
+        "adds_nothing": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether the new ones only say what the others hold already."
+        },
         "problem": {
           "type": "string",
           "description": "Why it can't be solved, in plain words."
@@ -904,6 +960,9 @@
         "variables": {
           "$ref": "#/$defs/Variables"
         },
+        "outside": {
+          "$ref": "#/$defs/Outside"
+        },
         "item": {
           "type": "string",
           "description": "A point, line, circle or arc."
@@ -911,13 +970,20 @@
         "at": {
           "$ref": "#/$defs/Spot",
           "description": "Where to hold a line, circle or arc. The nearest place on it is used."
+        },
+        "others": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What comes along as it is, if it can: the rest of what is selected."
         }
       }
     },
     "Grabbed": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["kind", "reply_to", "can_move", "at"],
+      "required": ["kind", "reply_to", "can_move", "at", "held_by"],
       "properties": {
         "kind": {
           "const": "grabbed"
@@ -931,6 +997,13 @@
         "at": {
           "$ref": "#/$defs/Spot",
           "description": "The place that is held."
+        },
+        "held_by": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "If it can't move: the constraints and dimensions that together hold it."
         }
       }
     },
@@ -989,6 +1062,9 @@
         },
         "variables": {
           "$ref": "#/$defs/Variables"
+        },
+        "outside": {
+          "$ref": "#/$defs/Outside"
         }
       }
     },

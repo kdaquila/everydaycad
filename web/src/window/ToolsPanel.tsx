@@ -5,7 +5,19 @@ import { CommandButton } from "./CommandButton";
 
 const groups: { title: string; tools: CommandId[] }[] = [
   { title: "Sketch", tools: ["sketch", "plane", "pen", "rectangle", "circle", "dimension"] },
-  { title: "Constraints", tools: ["coincident", "level"] },
+  {
+    title: "Constraints",
+    tools: [
+      "coincident",
+      "level",
+      "tangent",
+      "equal",
+      "parallel",
+      "perpendicular",
+      "symmetric",
+      "regular",
+    ],
+  },
   { title: "Solid", tools: ["extrude", "fillet", "hole"] },
   { title: "Notes", tools: ["note"] },
 ];

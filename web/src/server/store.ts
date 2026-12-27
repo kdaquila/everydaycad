@@ -77,6 +77,19 @@ export interface OpenClash extends Clash {
   combined?: string;
 }
 
+/** What the engine answers about a sketch, by the kind of question. */
+const SKETCH_REPLIES = {
+  look: "looked",
+  grab: "grabbed",
+  pull: "pulled",
+  rattle: "rattled",
+  sway: "swayed",
+} as const;
+type SketchReply<Kind extends keyof typeof SKETCH_REPLIES> = Extract<
+  Answer,
+  { kind: (typeof SKETCH_REPLIES)[Kind] }
+>;
+
 export interface ServerState {
   connection: "connecting" | "connected" | "lost";
   engine: Engine["status"];
@@ -144,6 +157,14 @@ export interface ServerState {
   nameVersion: (version: string, called: string) => Promise<boolean>;
   /** Pictures of both sides of a combined version, and of the two together. */
   showSides: (version: string) => Promise<Pictures | null>;
+  /**
+   * Ask the engine about a sketch, as it is on the page. Nothing about that is saved. If it can't
+   * be answered, this gives the reason in plain words instead.
+   */
+  askSketch: <Kind extends keyof typeof SKETCH_REPLIES>(
+    kind: Kind,
+    question: Omit<Extract<Question, { kind: Kind }>, "id" | "kind">,
+  ) => Promise<SketchReply<Kind> | string>;
 }
 
 type Answer = Extract<ServerMessage, { reply_to: number }>;
@@ -196,26 +217,33 @@ function serverState(url: () => string): StateCreator<ServerState> {
     let folder: string | undefined;
     let home: string | undefined;
     let saveAgain: ReturnType<typeof setTimeout> | undefined;
-    const asked = new Map<number, (answer: Answer | null) => void>();
+    const asked = new Map<number, (answer: Answer | Failed | null) => void>();
 
-    function answer(id: number, message: Answer | null) {
+    function answer(id: number, message: Answer | Failed | null) {
       asked.get(id)?.(message);
       asked.delete(id);
     }
 
-    /** Null if there is no connection, or the server can't answer. */
-    function ask<Kind extends Answer["kind"]>(kind: Kind, question: WithoutId<Question>) {
-      const isWanted = (message: Answer | null): message is Extract<Answer, { kind: Kind }> =>
-        message?.kind === kind;
-      return new Promise<Extract<Answer, { kind: Kind }> | null>((resolve) => {
+    /** Null if there is no connection. */
+    function askAnything(question: object) {
+      return new Promise<Answer | Failed | null>((resolve) => {
         if (get().connection !== "connected") {
           resolve(null);
           return;
         }
         const id = ++lastId;
-        asked.set(id, (message) => resolve(isWanted(message) ? message : null));
+        asked.set(id, resolve);
         socket?.send(JSON.stringify({ ...question, id }));
       });
+    }
+
+    /** Null if there is no connection, or the server can't answer. */
+    async function ask<Kind extends Answer["kind"]>(kind: Kind, question: WithoutId<Question>) {
+      const isWanted = (
+        message: Answer | Failed | null,
+      ): message is Extract<Answer, { kind: Kind }> => message?.kind === kind;
+      const message = await askAnything(question);
+      return isWanted(message) ? message : null;
     }
 
     /** The solids of a file that is no longer open came too late. */
@@ -416,7 +444,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
           return;
         case "failed":
           if (message.reply_to !== undefined && asked.has(message.reply_to)) {
-            answer(message.reply_to, null);
+            answer(message.reply_to, message);
           } else if (waiting && (message.reply_to ?? waiting.id) === waiting.id) {
             receiveFailure(message, waiting);
           }
@@ -708,6 +736,18 @@ function serverState(url: () => string): StateCreator<ServerState> {
       async showSides(version) {
         const { name } = get();
         return name ? ask("pictures", { kind: "show_version", name, version }) : null;
+      },
+
+      async askSketch<Kind extends keyof typeof SKETCH_REPLIES>(
+        kind: Kind,
+        question: Omit<Extract<Question, { kind: Kind }>, "id" | "kind">,
+      ) {
+        const reply = await askAnything({ ...question, kind });
+        if (!reply) return "There's no connection to the engine right now.";
+        if (reply.kind === "failed") return reply.problems.map((it) => it.message).join(" ");
+        const isWanted = (message: Answer): message is SketchReply<Kind> =>
+          message.kind === SKETCH_REPLIES[kind];
+        return isWanted(reply) ? reply : "The engine gave an answer that doesn't fit.";
       },
     };
   };

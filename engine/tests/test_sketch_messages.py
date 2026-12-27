@@ -67,6 +67,74 @@ def test_drags(tmp_path: Path):
     run(tmp_path, test)
 
 
+def test_says_what_holds_something(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        ws = await browser.connect()
+        drawing = rectangle()
+        tie = next(r.id for r in drawing.sketch().constraints if "origin" in r.items)
+        grabbed = await ask(ws, kind="grab", item="p1", **sent(drawing))
+        assert grabbed["can_move"] is False
+        assert grabbed["held_by"] == [tie]
+        loose = await ask(ws, kind="grab", item="p3", **sent(drawing))
+        assert loose["held_by"] == []
+
+    run(tmp_path, test)
+
+
+def test_what_is_selected_moves_as_one(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        ws = await browser.connect()
+        drawing = Drawing()
+        a, b, c = (drawing.point(*at) for at in ((0, 0), (10, 5), (30, 30)))
+        drawing.line(a, b)
+        await ask(ws, kind="grab", item=a, others=[a, c], **sent(drawing))
+        pulled = await ask(ws, kind="pull", to=[4, 3])
+        points = pulled["place"]["points"]
+        assert points[a] == pytest.approx([4, 3])
+        assert points[c] == pytest.approx([34, 33])
+        assert b not in points
+
+    run(tmp_path, test)
+
+
+def test_tries_out_a_constraint(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        ws = await browser.connect()
+        drawing = rectangle()
+        drawing.rule("parallel", "l1", "l3")
+        new = drawing.sketch().constraints[-1].id
+        looked = await ask(ws, kind="look", new=[new], **sent(drawing))
+        assert looked["adds_nothing"] is True
+
+        drawing = rectangle()
+        drawing.rule("equal", "l1", "l2")
+        new = drawing.sketch().constraints[-1].id
+        looked = await ask(ws, kind="look", new=[new], **sent(drawing))
+        assert looked["adds_nothing"] is False
+        assert looked["place"]["points"]["p3"] == pytest.approx([60, 60])
+
+    run(tmp_path, test)
+
+
+def test_ties_to_what_is_outside(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        ws = await browser.connect()
+        drawing = Drawing()
+        point = drawing.point(3, 4)
+        edge = "plate/top & plate/l1"
+        drawing.rule("coincident", point, edge)
+        outside = {edge: {"points": [[0, 0], [10, 0]]}}
+        looked = await ask(ws, kind="look", outside=outside, **sent(drawing))
+        assert looked["place"]["points"].keys() == {point}
+        assert looked["place"]["points"][point] == pytest.approx([3, 0], abs=0.1)
+        assert looked["loose"] == [point]
+        # Without it, the point is simply free.
+        looked = await ask(ws, kind="look", **sent(drawing))
+        assert looked["freedoms"] == 2
+
+    run(tmp_path, test)
+
+
 def test_a_drag_belongs_to_one_page(tmp_path: Path):
     async def test(browser: Browser) -> None:
         one, two = await browser.connect(), await browser.connect()

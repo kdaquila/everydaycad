@@ -212,6 +212,31 @@ export interface Look {
   id: number;
   sketch: SketchContent;
   variables: Variables;
+  outside?: Outside;
+  /**
+   * Constraints and dimensions of the sketch that aren't saved yet, to find out whether they add anything.
+   */
+  new?: string[];
+}
+/**
+ * What the sketch is tied to outside it, by the names that its constraints and dimensions use. One that is tied to anything else out there is left out.
+ */
+export interface Outside {
+  [k: string]: OutsideShape;
+}
+/**
+ * Something outside a sketch that it is tied to, as seen in the sketch: a point, a line between two points, or a circle around one point. Nothing can move it.
+ */
+export interface OutsideShape {
+  /**
+   * @minItems 1
+   * @maxItems 2
+   */
+  points: [Spot] | [Spot, Spot];
+  /**
+   * Of a circle.
+   */
+  radius?: number;
 }
 /**
  * Take hold of something in a sketch, to drag it. The page's last drag ends. The reply is grabbed or failed.
@@ -221,6 +246,7 @@ export interface Grab {
   id: number;
   sketch: SketchContent;
   variables: Variables;
+  outside?: Outside;
   /**
    * A point, line, circle or arc.
    */
@@ -229,6 +255,10 @@ export interface Grab {
    * Where to hold a line, circle or arc. The nearest place on it is used.
    */
   at?: Spot;
+  /**
+   * What comes along as it is, if it can: the rest of what is selected.
+   */
+  others?: string[];
 }
 /**
  * Bring what is held as near to a place as it can go. The first pull decides which freedom it follows until the next grab, so wait until the mouse has moved a few pixels. Send the next one after the reply. The reply is pulled or failed.
@@ -246,6 +276,7 @@ export interface Rattle {
   id: number;
   sketch: SketchContent;
   variables: Variables;
+  outside?: Outside;
 }
 /**
  * Play one freedom from the last rattle. The reply is swayed or failed.
@@ -617,6 +648,7 @@ export interface SketchShape {
    * What its lines close off, to pick from. No two overlap. Left out if the sketch couldn't be solved.
    */
   areas?: AreaShape[];
+  outside: Outside;
 }
 export interface OutlineEdge {
   /**
@@ -772,6 +804,10 @@ export interface Looked {
    */
   clashing: string[];
   /**
+   * Whether the new ones only say what the others hold already.
+   */
+  adds_nothing?: boolean;
+  /**
    * Why it can't be solved, in plain words.
    */
   problem?: string;
@@ -798,6 +834,10 @@ export interface Grabbed {
    * The place that is held.
    */
   at: Spot;
+  /**
+   * If it can't move: the constraints and dimensions that together hold it.
+   */
+  held_by: string[];
 }
 export interface Pulled {
   kind: "pulled";
