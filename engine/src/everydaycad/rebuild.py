@@ -216,9 +216,16 @@ class _Builder:
             raise StepError(message)
 
         areas, way = self._push(step, sketch, result, part)
+        called = {shape.id: shape.name for shape in sketch.shapes if shape.name}
         pieces = [
             extrude(
-                step.id, area.face, area.edges, area.points, way, reverse=step.reverse
+                step.id,
+                area.face,
+                area.edges,
+                area.points,
+                way,
+                reverse=step.reverse,
+                called=called,
             )
             for area in _chosen(step, areas)
         ]
@@ -229,7 +236,8 @@ class _Builder:
             assert new
             return new
 
-        changed = combine(step.operation, part, pieces)
+        keep = step.operation == "add" and step.keep_lines
+        changed = combine(step.operation, part, pieces, keep_lines=keep)
         if changed is None:
             raise StepError("This cuts the whole part away.")
         # Where round faces just touch, Open CASCADE can give a solid that is inside out
@@ -262,6 +270,13 @@ class _Builder:
                 distance = self._formulas.length(step.extent.distance)
                 if distance <= 0:
                     raise StepError("The distance has to be more than 0.")
+                if step.extent.back is not None:
+                    back = self._formulas.length(step.extent.back)
+                    if back <= 0:
+                        message = "The distance the other way has to be more than 0. "
+                        raise StepError(message + "Leave it out to go one way.")
+                    plane = _moved(plane, way * -back)
+                    distance += back
             case OpenExtent(kind="all") if step.operation == "cut" and part:
                 # Just past the far side of a ball around the part.
                 box = part.shape.bounding_box()
@@ -270,14 +285,17 @@ class _Builder:
                 distance = max(offset + size / 2, 0) + 1
                 if sketch.on in PLANES:  # both ways, as the part can be on either side
                     back = max(size / 2 - offset, 0) + 1
-                    start = plane.origin - way * back
-                    plane = Plane(start, plane.x_dir, plane.z_dir)
+                    plane = _moved(plane, way * -back)
                     distance += back
             case OpenExtent(kind="all"):
                 raise StepError("Going through all only works for a cut.")
             case _:
                 raise StepError(f'Going to "{step.extent.kind}" can\'t be built yet.')
         return find_areas(sketch, result.solved, plane), way * distance
+
+
+def _moved(plane: Plane, by: Vector) -> Plane:
+    return Plane(plane.origin + by, plane.x_dir, plane.z_dir)
 
 
 def _chosen(step: Extrude, areas: list[SketchArea]) -> Iterable[SketchArea]:

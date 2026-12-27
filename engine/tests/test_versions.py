@@ -113,6 +113,15 @@ def rename_base(raw: Json) -> None:
     raw["documents"][0]["parts"][0]["name"] = "Bottom"
 
 
+def note_part(raw: Json) -> None:
+    raw["documents"][0]["parts"][0]["note"] = "Birch"
+
+
+def both_extent(distance: object, back: object) -> Edit:
+    extent = {"kind": "distance", "distance": distance, "back": back}
+    return field("base", "extent", extent)
+
+
 def add_boss(raw: Json) -> None:
     add_step(sketch("boss-outline", "base/top"))(raw)
     add_step(extrude("boss", "boss-outline"))(raw)
@@ -234,11 +243,70 @@ def move_points(raw: Json) -> None:
                 'Added extrude "boss", which adds to part base, 2 mm.',
             ],
         ),
+        (note_part, ['Added note "Birch" to part "Base".']),
+        (
+            inside("dimensions", note="Fits"),
+            [
+                'Added note "Fits" to dimension d2 (distance, l2) in sketch '
+                '"Arm outline".'
+            ],
+        ),
+        (
+            inside("shapes", name="felt seat"),
+            ['Line l2 in sketch "Arm outline" is now called "felt seat".'],
+        ),
+        (
+            field("base", "extent", {"kind": "distance", "distance": 4, "back": "pin"}),
+            [
+                'Extent of extrude "Base" changed from 4 mm to 4 mm and "pin" the '
+                "other way."
+            ],
+        ),
+        (
+            field("arm", "keep_lines", True),
+            ['Extrude "Arm" now keeps the lines where it meets the part.'],
+        ),
         (to_the_end, ['Moved extrude "Base hole" to after extrude "Arm hole".']),
     ],
 )
 def test_each_change_is_one_plain_sentence(edit: Edit, sentences: list[str]):
     assert says(edit) == sentences
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "sentence"),
+    [
+        (
+            inside("shapes", name="seat"),
+            inside("shapes", name="felt seat"),
+            'Line l2 in sketch "Arm outline" is now called "felt seat" instead of '
+            '"seat".',
+        ),
+        (
+            inside("shapes", name="seat"),
+            inside("shapes"),
+            'Line l2 in sketch "Arm outline" is no longer called "seat".',
+        ),
+        (
+            inside("shapes", name="seat"),
+            inside("shapes", name="seat", construction=True),
+            'Line l2 "seat" in sketch "Arm outline" is now a construction line.',
+        ),
+        (
+            both_extent(4, 2),
+            both_extent(5, 2),
+            'Distance of extrude "Base" changed from 4 to 5 mm.',
+        ),
+        (
+            both_extent(4, 2),
+            both_extent(4, 3),
+            'Extent of extrude "Base" changed from 4 mm and 2 mm the other way to '
+            "4 mm and 3 mm the other way.",
+        ),
+    ],
+)
+def test_changes_to_optional_things_read_well(before: Edit, after: Edit, sentence: str):
+    assert [str(c) for c in compare(edited(before), edited(after))] == [sentence]
 
 
 def test_fillets_read_well():
@@ -359,6 +427,32 @@ def test_changes_to_different_things_are_combined():
     assert format.check(file) == []
     assert compare(file, edited(*ours, *theirs)) == []
     assert [s.id for s in file.documents[0].steps][-2:] == ["a-outline", "b-outline"]
+
+
+def test_notes_names_and_ways_to_extrude_are_combined():
+    ours = [
+        note_part,
+        inside("shapes", name="felt seat"),
+        both_extent("length / 10", "pin"),
+    ]
+    theirs = [
+        inside("dimensions", note="Fits"),
+        field("arm", "keep_lines", True),
+        variable("length", 90),
+    ]
+    assert merged(ours, theirs) == (edited(*ours, *theirs), [])
+
+
+def test_naming_one_line_twice_is_a_choice():
+    conflict = both_ways(
+        [inside("shapes", name="seat")], [inside("shapes", name="felt seat")]
+    )
+    assert conflict.key.endswith("arm-outline/shapes/l2/name")
+
+
+def test_changing_each_way_of_an_extrude_is_one_choice():
+    conflict = both_ways([both_extent(5, 2)], [both_extent(4, 2)])
+    assert conflict.key.endswith("steps/base/extent")
 
 
 def test_the_same_change_on_both_sides_is_no_conflict():
