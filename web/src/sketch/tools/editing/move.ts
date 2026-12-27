@@ -1,6 +1,6 @@
 import type { Arc, Position, Sketch } from "@/format";
 import { solvedIn } from "@/sketch/built";
-import { lengthOf, minus, plus, type Side, withLength } from "@/sketch/handles";
+import { handleAt, lengthOf, minus, plus, type Side, withLength } from "@/sketch/handles";
 
 import { isTied, pointsOf, setHandle, settle, tidySpot } from "./reshape";
 
@@ -197,10 +197,16 @@ export function keepsRules(before: Sketch, after: Sketch) {
     const [a, b] = [was.points.get(id), now.points.get(id)];
     return a && b ? minus(b, a) : [0, 0];
   };
+  // An automatic point can bend a curve without anything in the curve itself changing.
   const isReshaped = (item: string) => {
     const [a, b] = [shapes.get(item), later.get(item)];
     if (a?.kind === "circle") return was.radii.get(item) !== now.radii.get(item);
-    return a?.kind === "curve" && JSON.stringify(a) !== JSON.stringify(b);
+    if (a?.kind !== "curve" || b?.kind !== "curve") return a?.kind !== b?.kind;
+    return (["start", "end"] as const).some((side) => {
+      const handle = handleAt(before, was.points, { shape: a, side });
+      const next = handleAt(after, now.points, { shape: b, side });
+      return lengthOf(minus(handle, next)) > CLOSE;
+    });
   };
   return [...before.constraints, ...before.dimensions].every((rule) => {
     const items = [...rule.items, ...("about" in rule ? [rule.about] : [])];
@@ -216,7 +222,9 @@ export function keepsRules(before: Sketch, after: Sketch) {
     // A level line stays level when its ends go up equally, but its width stays by going sideways.
     if (rule.kind === "horizontal") return Math.abs(isSize ? dx : dy) < CLOSE;
     if (rule.kind === "vertical") return Math.abs(isSize ? dy : dx) < CLOSE;
-    if (rule.kind !== "distance") return false;
+    // How far it is to something outside the sketch is for the solver to say.
+    const isHere = (id: string) => id === "origin" || was.points.has(id);
+    if (rule.kind !== "distance" || !isHere(a) || !isHere(b)) return false;
     const length = (points: Map<string, Position>) =>
       lengthOf(minus(points.get(b) ?? [0, 0], points.get(a) ?? [0, 0]));
     return Math.abs(length(was.points) - length(now.points)) < CLOSE;

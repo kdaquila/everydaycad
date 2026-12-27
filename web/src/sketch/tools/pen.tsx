@@ -2,7 +2,7 @@ import { useMemo } from "react";
 
 import type { Position, Sketch } from "@/format";
 import { solvedIn } from "@/sketch/built";
-import { endsAt, lengthOf, minus, plus, times } from "@/sketch/handles";
+import { endsAt, farSide, lengthOf, minus, plus, times } from "@/sketch/handles";
 import { linesOf } from "@/sketch/lines";
 import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
 import type { DrawingTool, Spot } from "@/sketch/tools";
@@ -19,6 +19,7 @@ import {
   finishClick,
   forget,
   fromIn,
+  goBack,
   isDrawing,
   type Landing,
   place,
@@ -67,13 +68,22 @@ function stop() {
   return wasDrawing || pressed !== undefined;
 }
 
-/** Takes back the last point, and goes on from the one before. */
+/** Takes back the last point, and goes on from the one before. What was there already stays. */
 function removeLast() {
   const sketch = openSketch();
   const clicked = sketch ? clickedIn(sketch, usePen.getState()) : [];
   const last = clicked.at(-1);
-  if (last) deleteItems([last], false, clicked.slice(0, -1));
-  else say("Press Esc to put the pen away, and then click what to delete.");
+  if (!sketch || !last) {
+    say("Press Esc to put the pen away, and then click what to delete.");
+    return;
+  }
+  const before = clicked.at(-2);
+  const drawn = endsAt(sketch, last).findLast(
+    ({ shape, side }) => shape[farSide(side)] === before,
+  )?.shape;
+  goBack(sketch);
+  if (drawn) deleteItems([drawn.id], false, clicked.slice(0, -1));
+  else if (!endsAt(sketch, last).length) deleteItems([last], false);
 }
 
 function Hint() {

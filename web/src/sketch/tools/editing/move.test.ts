@@ -115,6 +115,32 @@ test("a drag never breaks a constraint or dimension", () => {
   expect(dragged(tied, all, [0, 0], [5, 5])).toBeUndefined();
 });
 
+test("an automatic point can't bend a curve that is held", () => {
+  const shapes: Sketch["shapes"] = [
+    { id: "s1", kind: "curve", start: "p1", end: "p2" },
+    { id: "s2", kind: "curve", start: "p2", end: "p3" },
+    line("l1", "p0", "p1"),
+  ];
+  const wave = sketchForTest({ p0: [-10, 0], p1: [0, 0], p2: [20, 0], p3: [40, 0] }, shapes);
+  const points = wave.points.map((point) =>
+    point.id === "p2" ? { ...point, type: "automatic" as const } : point,
+  );
+  const held: Sketch = {
+    ...wave,
+    points,
+    constraints: [{ id: "c1", kind: "tangent", items: ["l1", "s1"] }],
+  };
+  expect(dragged(held, items("p3"), [40, 0], [40, 30])).toBeUndefined();
+  expect(dragged({ ...held, constraints: [] }, items("p3"), [40, 0], [40, 30])).toBeDefined();
+});
+
+test("a distance to something outside the sketch is never guessed", () => {
+  const sized = sketchForTest({ a: [3, 10], b: [9, 9] }, [line("l1", "a", "b")], {
+    dimensions: [{ id: "d1", kind: "distance", items: ["a", "plate/p2"], value: 5 }],
+  });
+  expect(dragged(sized, items("a"), [3, 10], [-3, 10])).toBeUndefined();
+});
+
 test("a circle whose size is held can move, but not grow", () => {
   const circle = sketchForTest(
     { c: [5, 5] },

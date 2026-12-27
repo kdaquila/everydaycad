@@ -53,6 +53,17 @@ export function move(at: Position) {
   return nextFrame();
 }
 
+/** Presses the button, does something while it is down, and lets go. */
+export async function hold(from: Position, to: Position, meanwhile: () => unknown) {
+  await move(from);
+  fireEvent.pointerDown(view(), { ...over(from), button: 0, buttons: 1 });
+  fireEvent.pointerMove(view(), { ...over(to), buttons: 1 });
+  await nextFrame();
+  await meanwhile();
+  fireEvent.pointerUp(view(), { ...over(to), button: 0 });
+  await nextFrame();
+}
+
 /** Presses the button at the first place, and lets go at the last one. */
 export async function drag(...places: Position[]) {
   const [from, ...others] = places;

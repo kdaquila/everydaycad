@@ -983,11 +983,7 @@ class Sketch(Step[ft.Sketch]):
         id of a corner that is already in the sketch. Between two points it is a line,
         unless one of them bends it. `closed` goes on to the first point again.
         """
-        if len(points) < (3 if closed else 2) and not (
-            closed
-            and len(points) == 2
-            and any(isinstance(p, PathPoint) for p in points)
-        ):
+        if len(points) < 2:
             raise ValueError("A path needs more points than that.")
         there = {point.id: point for point in self.data.points}
         given: list[PathPoint | str] = []
@@ -1005,6 +1001,22 @@ class Sketch(Step[ft.Sketch]):
         nothing = (None, None)
         handles = [nothing if isinstance(p, str) else p.handles() for p in given]
         bends = [isinstance(p, PathPoint) and p.type == "automatic" for p in given]
+        if (
+            closed
+            and len(points) == 2
+            and not any(bends)
+            and not any(map(any, handles))
+        ):
+            raise ValueError("Two corners have nothing to close. Add another point.")
+        after = [*given[1:], given[0]] if closed else given[1:]
+        for one, other in zip(given, after, strict=False):
+            if isinstance(one, str) and one == other:
+                hint = (
+                    " closed=True goes back to the first point itself."
+                    if closed
+                    else ""
+                )
+                raise ValueError(f"The path goes from {one} to itself.{hint}")
         # Refuse bad numbers before anything is added.
         places = [
             None

@@ -522,4 +522,15 @@ def test_a_path_that_makes_no_sense_adds_nothing():
     ):
         with pytest.raises(ValueError, match=why):
             sketch.path(points)
+    corner = ecad.PathPoint(1, 1, "corner")
+    with pytest.raises(ValueError, match="nothing to close"):
+        sketch.path([(0, 0), corner], closed=True)
     assert sketch.data.points == []
+
+    line = sketch.path([(0, 0), (5, 5)])
+    first = line.points[0]
+    with pytest.raises(ValueError, match="to itself"):
+        sketch.path([first, first])
+    with pytest.raises(ValueError, match="closed=True goes back"):
+        sketch.path([first, (9, 0), (9, 5), first], closed=True)
+    assert len(sketch.data.shapes) == 1

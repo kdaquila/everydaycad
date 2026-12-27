@@ -56,7 +56,7 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 - `editing.ts` holds what is selected in the open sketch, what is being dragged, and what a delete choice would take with it (`doomed`). Dimensions and constraints that go too are in there by id, so whatever draws them can light them up. It is a store of its own, because a change in `state.ts` makes the page look at the mouse again.
 - `move.ts` works out where things go in a drag. **`startDrag` is the place for the solver.** Until it is there, a drag that would break a constraint or dimension doesn't move, or slides along the one direction left open. It also refuses some moves that the solver would find a way for.
 - `reshape.ts` changes a sketch without the mouse: point types, handles, adding a point, deleting, and closing the gap. Lines that a constraint or dimension holds stay straight.
-- `penPath.ts` is what one click of the pen adds. `Sketch.path` in Python does the same, and `edits.python.test.ts` checks that they agree.
+- `penPath.ts` is what one click of the pen adds. `Sketch.path` in Python makes the same lines and curves, and `edits.python.test.ts` checks that they agree. It can only go on from corners that are there already, and Python has no functions yet to move, split or delete what is drawn: that takes `sketch.data`.
 
 ## Tool panels
 

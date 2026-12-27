@@ -7,7 +7,7 @@ import { openSketch } from "@/sketch/state";
 import { newItemId } from "@/state/edits";
 import { changeSketch } from "@/state/file";
 
-import { changePoint, setHandle, smoothHandle, tidySpot } from "./reshape";
+import { changePoint, keepHandles, setHandle, smoothHandle, tidySpot } from "./reshape";
 
 /* The line that the pen is drawing. Everything clicked so far is in the file already. */
 
@@ -25,15 +25,20 @@ export interface From {
   out?: Position;
 }
 
+const drawnAt = (sketch: Sketch, id: string) =>
+  endsAt(sketch, id).filter(({ shape }) => !shape.construction).length;
+
 /** Adds what one click of the pen draws. Gives back the point it landed on too. */
 export function place(
   file: EcadFile,
   sketch: Sketch,
   places: Places,
   from: From | undefined,
-  { at, id, pull }: Landing,
+  { at, id: landed, pull }: Landing,
 ): { sketch: Sketch; id: string; added?: string } {
   let next = sketch;
+  // Undo or another program can take the point away while the button is down.
+  const id = sketch.points.some((point) => point.id === landed) ? landed : undefined;
   const isPulled = pull !== undefined && lengthOf(pull) > NOTHING;
   const isNew = id === undefined;
   const to = id ?? newItemId(file, sketch, "p");
@@ -45,6 +50,11 @@ export function place(
     const isBare = isPulled && !endsAt(next, to).length;
     return { sketch: isBare ? changePoint(next, to, { type: "symmetric" }) : next, id: to };
   }
+
+  // An automatic point between two lines has no handles once there is a third.
+  for (const each of [from.id, to])
+    if (typeOf(next, each) === "automatic" && drawnAt(next, each) === 2)
+      next = keepHandles(next, places, each);
 
   const all = new Map([...places, [to, places.get(to) ?? tidySpot(at)]]);
   const ends = isNew ? [] : endsAt(next, to);
@@ -141,9 +151,15 @@ export function closes(sketch: Sketch, pen: Pen, id: string | undefined) {
   return clicked.length > 2 || endsAt(sketch, id).some(({ shape }) => shape.kind === "curve");
 }
 
-export const forget = () => set({ clicked: [], pressed: undefined, aim: undefined });
+export function forget() {
+  waiting.clear();
+  set({ clicked: [], pressed: undefined, aim: undefined });
+}
 
 export const startFrom = (id: string) => set({ clicked: [id], pressed: undefined });
+
+/** Goes on from the point before the last one. */
+export const goBack = (sketch: Sketch) => set({ clicked: clickedIn(sketch, get()).slice(0, -1) });
 
 /** Puts what was clicked in the file, as one step to undo. */
 export function finishClick(landing: Landing) {
@@ -157,9 +173,12 @@ export function finishClick(landing: Landing) {
   if (from && from.id === id) {
     // Once more on the last point: a click stops the curve there, and a drag starts a new one.
     const isBare = !endsAt(sketch, id).length;
-    if (!pull && !from.out && typeOf(sketch, id) !== "automatic") return;
+    if (!pull && !from.out) return;
     const type = isBare && pull ? ("symmetric" as const) : ("free" as const);
-    changeSketch(sketch.id, (now) => changePoint(now, id, { type }));
+    const isAutomatic = typeOf(sketch, id) === "automatic";
+    changeSketch(sketch.id, (now) =>
+      changePoint(isAutomatic ? keepHandles(now, places, id) : now, id, { type }),
+    );
   } else {
     let landed = "";
     changeSketch(sketch.id, (now, file) => {

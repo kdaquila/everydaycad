@@ -1,6 +1,8 @@
 import { cleanup, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
+import type { Position } from "@/format";
+import { linesOf } from "@/sketch/lines";
 import { useSketch } from "@/sketch/state";
 import { canUndo } from "@/state/file";
 
@@ -9,6 +11,7 @@ import {
   click,
   doubleClick,
   drag,
+  hold,
   move,
   openInPage,
   rightClick,
@@ -28,6 +31,12 @@ afterEach(() => {
 
 const places = () => sketchNow().points.map(({ at }) => at);
 const shapes = () => sketchNow().shapes;
+const rounded = ([x, y]: Position) => [x.toFixed(3), y.toFixed(3)];
+/** How the first two lines look. */
+const drawn = () =>
+  linesOf(sketchNow())
+    .slice(0, 2)
+    .map(({ points }) => points.map(rounded));
 const undoOnce = () => user.keyboard("{Control>}z{/Control}");
 const redoOnce = () => user.keyboard("{Control>}y{/Control}");
 
@@ -139,6 +148,61 @@ test("clicking the last point again ends the curve there in a corner", async () 
     { id: "s1", kind: "curve", start: "p1", end: "p2", end_handle: [0, -10] },
     line("l1", "p2", "p3"),
   ]);
+});
+
+test("undoing while the button is down never leaves a line without its point", async () => {
+  await click([10, 10]);
+  await click([40, 10]);
+  await click([40, 40]);
+  await hold([40, 40], [40, 40], undoOnce);
+  const there = new Set(sketchNow().points.map(({ id }) => id));
+  const ends = shapes().flatMap((shape) =>
+    shape.kind === "circle" ? [] : [shape.start, shape.end],
+  );
+  expect(ends.filter((id) => !there.has(id))).toEqual([]);
+});
+
+test("Delete leaves what was there before the pen", async () => {
+  await click([10, 10]);
+  await click([40, 10]);
+  await click([40, 40]);
+  await click([10, 10]);
+  await click([70, 40]);
+  await click([40, 40]);
+  expect(shapes()).toHaveLength(4);
+  await user.keyboard("{Delete}");
+  expect(shapes().map(({ id }) => id)).toEqual(["l1", "l2", "l3"]);
+  await user.keyboard("{Delete}");
+  expect(places()).toHaveLength(3);
+});
+
+test("joining an automatic point leaves its curves as they are", async () => {
+  await click([10, 10]);
+  await click([40, 40]);
+  await click([70, 10]);
+  await user.keyboard("{Escape}");
+  await rightClick([40, 40]);
+  await choose(/^Automatic/);
+  const before = drawn();
+  await click([40, 80]);
+  await doubleClick([40, 40]);
+  expect(drawn()).toEqual(before);
+  expect(shapes()).toHaveLength(3);
+});
+
+test("a handle from an earlier line doesn't come back", async () => {
+  await click([10, 10]);
+  await click([40, 10]);
+  // A second drag on the last point starts a new curve there.
+  await drag([40, 10], [40, 20]);
+  await click([70, 10]);
+  await user.keyboard("{Escape}");
+  expect(shapes()[1]).toMatchObject({ kind: "curve", start_handle: [0, 10] });
+
+  await rightClick([40, 10]);
+  await choose(/^Draw from here/);
+  await click([40, 40]);
+  expect(shapes()[2]?.kind).toBe("line");
 });
 
 test("Delete takes out the last point", async () => {

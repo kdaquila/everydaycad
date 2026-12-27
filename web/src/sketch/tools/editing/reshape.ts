@@ -99,6 +99,21 @@ function toLine(sketch: Sketch, { id, name, start, end, construction }: Curve): 
   });
 }
 
+/** Bends a line at this point. If its other end is smooth, it goes on from what is there. */
+function bendAt(sketch: Sketch, places: Places, line: Line, point: string): Sketch {
+  const bent = toCurve(sketch, line);
+  const side = line.start === point ? "end" : "start";
+  const curve = bent.shapes.find(({ id }) => id === line.id);
+  const partner = curve?.kind === "curve" && partnerOf(bent, { shape: curve, side });
+  if (!curve || curve.kind !== "curve" || !partner) return bent;
+  const type = typeOf(bent, line[side]);
+  const span = spanOf(places, { shape: curve, side });
+  return replaceShape(
+    bent,
+    withHandle(curve, side, smoothHandle(bent, places, type, partner, span)),
+  );
+}
+
 /** Turns curves that nothing bends any more into lines, among those at this point. */
 function straightenAt(sketch: Sketch, id: string): Sketch {
   let next = sketch;
@@ -142,6 +157,9 @@ export function settle(sketch: Sketch, places: Places): Sketch {
   return next;
 }
 
+/** How short a handle beside a straight line can get, as a part of the way to the other end. */
+const SHORTEST = 0.02;
+
 /** Moves one handle. What the one across the point does follows from the point's type. */
 export function setHandle(
   sketch: Sketch,
@@ -159,11 +177,14 @@ export function setHandle(
   if (was === "corner" || was === "free") return withType(next, point, "free");
   // Pulling at a handle that was worked out makes it your own. It stays in line.
   const typed = was === "automatic" ? withType(next, point, "smooth") : next;
+  // Without any length there would be nothing left to pull on.
+  if (lengthOf(to) < NOTHING) return sketch;
   if (!partner) return typed;
   if (!isCurveEnd(partner)) {
     // A straight line or arc holds the direction, so only the length follows.
     const way = times(wayOut(places, partner), -1);
-    const along = Math.max(to[0] * way[0] + to[1] * way[1], 0);
+    const least = spanOf(places, { shape, side }) * SHORTEST;
+    const along = Math.max(to[0] * way[0] + to[1] * way[1], least);
     return replaceShape(typed, withHandle(shape, side, withLength(way, along)));
   }
   const length = was === "symmetric" ? lengthOf(to) : lengthOf(handleAt(sketch, places, partner));
@@ -182,8 +203,11 @@ export const TYPES: { type: PointType; name: string; help: string }[] = [
 
 /** Why a point can't have a type, or nothing. Undefined ends mean that types don't matter there. */
 export function whyNotType(sketch: Sketch, id: string, type: PointType) {
-  if (type === typeOf(sketch, id) || type === "corner") return undefined;
+  if (type === typeOf(sketch, id)) return undefined;
   const ends = endsAt(sketch, id);
+  if (ends.some(({ shape }) => shape.kind === "curve" && isTied(sketch, shape.id)))
+    return "A constraint or dimension holds the curve here. Delete that first.";
+  if (type === "corner") return undefined;
   if (type !== "free" && ends.length > 2) return "Only works where no more than two lines meet.";
   if (!ends.some(({ shape }) => shape.kind === "curve" || canBend(sketch, shape)))
     return "A constraint or dimension keeps the lines here straight. Delete that first.";
@@ -206,13 +230,13 @@ export function setType(sketch: Sketch, places: Places, id: string, type: PointT
       const now = next.shapes.find((each) => each.id === shape.id);
       if (now?.kind === "curve") next = replaceShape(next, withHandle(now, side, undefined));
       else if (type === "automatic" && now?.kind === "line" && canBend(sketch, now))
-        next = toCurve(next, now);
+        next = bendAt(next, places, now, id);
     }
     return straightenAt(withType(next, id, type), id);
   }
   // Start from the handles there are, or else from what an automatic point would do.
   for (const { shape } of endsAt(sketch, id)) {
-    if (shape.kind === "line" && canBend(sketch, shape)) next = toCurve(next, shape);
+    if (shape.kind === "line" && canBend(sketch, shape)) next = bendAt(next, places, shape, id);
   }
   const ends = endsAt(next, id).filter(isCurveEnd);
   const handles = ends.map((end) => {
@@ -336,6 +360,9 @@ export function dissolve(sketch: Sketch, places: Places, id: string): Sketch | s
   const first = sketch.shapes.find(({ id: each }) => each === a.shape.id);
   if (!first || !isLoose(first)) return sketch;
 
+  if ((a.shape.construction === true) !== (b.shape.construction === true))
+    return "One of these is a construction line, so they can't be one line. Delete it instead.";
+
   const handle = ({ shape, side }: End) =>
     shape.kind === "curve" ? handleAt(sketch, places, { shape, side }) : ([0, 0] as Position);
   /** The other end's handle, unless that point works it out by itself. */
@@ -416,12 +443,23 @@ export function rulesLost(before: Sketch, after: Sketch) {
 
 // Adding a point
 
-const NEEDS_WHOLE = new Set(["equal", "midpoint", "symmetric"]);
+/** Constraints that are as true for half of a line or arc. Any other kind needs all of it. */
+const FITS_HALF = new Set<string>([
+  "horizontal",
+  "vertical",
+  "coincident",
+  "tangent",
+  "parallel",
+  "perpendicular",
+]);
 
 /** Why a point can't be added to a shape, or nothing. */
 export function whyNotSplit(sketch: Sketch, id: string) {
   const those = new Set([id]);
-  return sketch.constraints.some((rule) => NEEDS_WHOLE.has(rule.kind) && refersTo(rule, those))
+  // Half of a line lies on the same endless line, but half of a curve is something else.
+  const isCurve = sketch.shapes.some((shape) => shape.id === id && shape.kind === "curve");
+  return (isCurve && isTied(sketch, id)) ||
+    sketch.constraints.some((rule) => !FITS_HALF.has(rule.kind) && refersTo(rule, those))
     ? "A constraint needs this in one piece. Delete that first."
     : undefined;
 }
@@ -449,7 +487,8 @@ const between = (a: Position, b: Position, t: number): Position => [
 ];
 
 /**
- * Adds a point to a line, arc or curve, `t` of the way along, without changing how it looks. The
+ * Adds a point to a line, arc or curve, `t` of the way along, without changing how it looks. Only
+ * between two automatic points the new one is automatic too, and that moves the curve a little. The
  * first half keeps the id. Gives back the new point's id too.
  */
 export function split(
@@ -521,6 +560,10 @@ export function split(
     if (typeOf(halves, each) === "automatic") kept = ownHandles(kept, sketch, places, each, id);
   return { sketch: evenOut(kept, places, [shape.start, shape.end]), point };
 }
+
+/** Makes an automatic point smooth, with the handles it has now, so that new lines don't change it. */
+export const keepHandles = (sketch: Sketch, places: Places, point: string) =>
+  ownHandles(sketch, sketch, places, point, "");
 
 /** Writes down what an automatic point had worked out, for the curve that isn't being split. */
 function ownHandles(next: Sketch, was: Sketch, places: Places, point: string, but: string): Sketch {

@@ -10,6 +10,7 @@ import {
   click,
   doubleClick,
   drag,
+  hold,
   move,
   openInPage,
   rightClick,
@@ -47,6 +48,13 @@ test("dragging a point is one step to undo, saved only when it is let go", async
   expect(saves).toBe(1);
   undo();
   expect(sketchNow()).toEqual(box);
+  expect(canUndo()).toBe(false);
+});
+
+test("Esc during a drag puts it back", async () => {
+  await openInPage(box);
+  await hold([40, 30], [50, 40], () => user.keyboard("{Escape}"));
+  expect(placeOf("p3")).toEqual([40, 30]);
   expect(canUndo()).toBe(false);
 });
 

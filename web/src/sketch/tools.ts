@@ -52,7 +52,7 @@ export interface DrawingTool {
    * anything to stop.
    */
   stop?: () => boolean;
-  /** Esc, with nothing left to stop. Say whether that did something, or else it goes one step back. */
+  /** Esc, before `stop`. Say whether that did something, or else it stops the tool or goes one step back. */
   escape?: () => boolean;
   /** Delete, or Shift+Delete to also close the gap. Without this, those don't do anything. */
   remove?: (closeGap: boolean) => void;

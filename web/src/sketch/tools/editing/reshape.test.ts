@@ -3,8 +3,10 @@ import { expect, test } from "vite-plus/test";
 import type { Curve, Position, Sketch } from "@/format";
 import { linesOf } from "@/sketch/lines";
 
+import { keepsRules } from "./move";
 import {
   bendOrStraighten,
+  changePoint,
   dissolve,
   remove,
   rulesLost,
@@ -158,6 +160,62 @@ test("adding a point to a line keeps what is said about its ends", () => {
   };
   expect(whyNotSplit(equal, "l1")).toContain("in one piece");
   expect(split(fileWith(equal), equal, at, "l1", 0.5)).toBeUndefined();
+});
+
+test("a kind of constraint from a newer version is never made false", () => {
+  // The format has no such kind yet.
+  const newer: Sketch = JSON.parse(
+    JSON.stringify({
+      ...corner,
+      constraints: [{ id: "c1", kind: "polygon", items: ["l1", "l2"] }],
+    }),
+  );
+  expect(whyNotSplit(newer, "l1")).toContain("in one piece");
+  expect(whyNotBend(newer, "l1")).toContain("holds its shape");
+  expect(rulesLost(newer, remove(newer, ["l1"])).constraints).toEqual(["c1"]);
+  expect(rulesLost(newer, dissolved(newer, at, "p2")).constraints).toEqual(["c1"]);
+  const moved = { ...corner.points[2]!, at: [40, 40] satisfies Position };
+  const bigger = { ...newer, points: [...corner.points.slice(0, 2), moved] };
+  expect(keepsRules(newer, bigger)).toBe(false);
+});
+
+/** A line, and a curve that goes on from it in line. */
+const tangent: Sketch = {
+  ...sketchForTest({ p1: [0, 0], p2: [30, 0], p3: [60, 30] }, [
+    line("l1", "p1", "p2"),
+    curve("s1", "p2", "p3", { start_handle: [10, 0] }),
+  ]),
+  constraints: [{ id: "c1", kind: "tangent", items: ["l1", "s1"] }],
+};
+
+test("a curve that a constraint holds keeps its shape", () => {
+  const places = placesOf(tangent);
+  expect(whyNotSplit(tangent, "s1")).toContain("in one piece");
+  expect(whyNotSplit(tangent, "l1")).toBeUndefined();
+  expect(whyNotType(tangent, "p2", "corner")).toContain("holds the curve");
+  expect(setType(tangent, places, "p2", "corner")).toBe(tangent);
+});
+
+test("bending a line goes on smoothly from its other end", () => {
+  const joined = sketchForTest({ p1: [0, 30], p2: [0, 0], p3: [30, 0], p4: [60, 30] }, [
+    line("l1", "p1", "p2"),
+    line("l2", "p2", "p3"),
+    curve("s1", "p3", "p4", { start_handle: [10, 0] }),
+  ]);
+  const places = placesOf(joined);
+  const next = setType(changePoint(joined, "p3", { type: "smooth" }), places, "p2", "automatic");
+  expect(shapeIn(next, "l2")).toMatchObject({ kind: "curve", end_handle: [-10, 0] });
+});
+
+test("a handle beside a straight line never gets lost", () => {
+  const smooth = changePoint(tangent, "p2", { type: "smooth" });
+  const pulled = setHandle(smooth, placesOf(smooth), "s1", "start", [-20, 0]);
+  expect(curveIn(pulled, "s1").start_handle![0]).toBeGreaterThan(0);
+});
+
+test("a construction line never swallows a real one", () => {
+  const mixed = switchConstruction(corner, ["l1"]);
+  expect(dissolve(mixed, at, "p2")).toContain("construction line");
 });
 
 test("adding a point to an arc makes two arcs around the same center", () => {

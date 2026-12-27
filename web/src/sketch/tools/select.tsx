@@ -178,6 +178,10 @@ export const tools: DrawingTool[] = [
     },
     stop: () => onRelease(),
     escape() {
+      if (press?.drag) {
+        letGo();
+        return true;
+      }
       const hasAny = useEditing.getState().selected.length > 0;
       selectItems([]);
       return hasAny;
