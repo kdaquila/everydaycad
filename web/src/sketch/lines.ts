@@ -1,0 +1,71 @@
+import type { Position, Sketch } from "@/format";
+
+import { solvedIn } from "./built";
+
+const PIECES = 64; // in a whole circle, or a curve
+
+/** A shape of a sketch, ready to draw or to snap to. */
+export interface DrawnLine {
+  id: string;
+  /** Two for a straight line, and close together along anything else. */
+  points: Position[];
+  /** Of a circle or an arc. */
+  center?: Position;
+  isConstruction: boolean;
+}
+
+/** From one angle to another, both in radians. */
+function around([x, y]: Position, radius: number, from: number, to: number): Position[] {
+  const count = Math.max(2, Math.ceil((Math.abs(to - from) / (2 * Math.PI)) * PIECES));
+  return Array.from({ length: count + 1 }, (_, index) => {
+    const angle = from + ((to - from) * index) / count;
+    return [x + radius * Math.cos(angle), y + radius * Math.sin(angle)];
+  });
+}
+
+/** A cubic curve. A handle that the file leaves out counts as none. */
+function bend(from: Position, to: Position, out: Position = [0, 0], back: Position = [0, 0]) {
+  const held = [
+    from,
+    [from[0] + out[0], from[1] + out[1]],
+    [to[0] + back[0], to[1] + back[1]],
+    to,
+  ] as const;
+  return Array.from({ length: PIECES + 1 }, (_, index): Position => {
+    const t = index / PIECES;
+    const parts = [(1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t ** 2 * (1 - t), t ** 3] as const;
+    const along = (axis: 0 | 1) =>
+      held[0][axis] * parts[0] +
+      held[1][axis] * parts[1] +
+      held[2][axis] * parts[2] +
+      held[3][axis] * parts[3];
+    return [along(0), along(1)];
+  });
+}
+
+/** The shapes of a sketch as lines, in the sketch's own x and y. */
+export function linesOf(sketch: Sketch, solved = solvedIn(sketch)): DrawnLine[] {
+  const { points, radii } = solved;
+  return sketch.shapes.flatMap((shape): DrawnLine[] => {
+    const line = { id: shape.id, isConstruction: shape.construction === true };
+    if (shape.kind === "circle") {
+      const center = points.get(shape.center);
+      const radius = radii.get(shape.id) ?? shape.radius;
+      return center ? [{ ...line, center, points: around(center, radius, 0, 2 * Math.PI) }] : [];
+    }
+    const [start, end] = [points.get(shape.start), points.get(shape.end)];
+    if (!start || !end) return [];
+    if (shape.kind === "line") return [{ ...line, points: [start, end] }];
+    if (shape.kind === "curve") {
+      return [{ ...line, points: bend(start, end, shape.start_handle, shape.end_handle) }];
+    }
+    const center = points.get(shape.center);
+    if (!center) return [];
+    const [from, to] = [start, end].map(([x, y]) => Math.atan2(y - center[1], x - center[0]));
+    if (from === undefined || to === undefined) return [];
+    // Always counter-clockwise, as the schema says.
+    const turn = to > from ? to : to + 2 * Math.PI;
+    const radius = Math.hypot(start[0] - center[0], start[1] - center[1]);
+    return [{ ...line, center, points: around(center, radius, from, turn) }];
+  });
+}

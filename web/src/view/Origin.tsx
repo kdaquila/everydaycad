@@ -3,6 +3,7 @@ import { DoubleSide } from "three";
 
 import { useShownParts } from "@/model/open";
 import { useSelection } from "@/model/selection";
+import { useSketch } from "@/sketch/state";
 import { useWindow } from "@/state/window";
 
 import { themeColor } from "./themeColor";
@@ -68,6 +69,9 @@ function Plane({ name, rotation }: (typeof PLANES)[number]) {
 /** The axes, and the planes to start on. Those would only be in the way once there are parts. */
 export function Origin() {
   const isEmpty = useShownParts().length === 0;
+  // Then these are drawn in a way that suits it.
+  const isSketching = useSketch((state) => state.isPicking || state.open !== undefined);
+  if (isSketching) return null;
   return (
     <>
       {isEmpty && PLANES.map((plane) => <Plane key={plane.name} {...plane} />)}

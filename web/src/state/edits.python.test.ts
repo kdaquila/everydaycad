@@ -75,6 +75,21 @@ const changes: Record<string, [EcadFile, python?: string]> = {
     edits.putOn(plates, "arm-outline", "base/bottom"),
     'model.sketches["arm-outline"].put_on("base/bottom")',
   ],
+  "a sketch on a plane": [
+    edits.addSketch(plates, "two-plates", { name: "Sketch 1", on: "XZ" }),
+    'model.add_sketch("Sketch 1", on="XZ")',
+  ],
+  "a sketch on a face": [
+    edits.addSketch(plates, "two-plates", { name: "Arm", on: "arm/top", part: "arm" }),
+    'model.parts["arm"].add_sketch("Arm", on=model.extrudes["arm"].top)',
+  ],
+  "a new point in a sketch": [
+    edits.changeSketch(plates, "base-outline", (sketch) => ({
+      ...sketch,
+      points: [...sketch.points, { id: edits.newItemId(plates, sketch, "p"), at: [1, 2] }],
+    })),
+    'model.sketches["base-outline"]._point(1, 2)',
+  ],
   "a change beside what the page has no controls for": [
     edits.changeVariable(withExtras(), pin, { value: 7 }),
     `${extrasInPython}\nmodel.set_variable("pin", 7)`,

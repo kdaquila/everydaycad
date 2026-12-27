@@ -42,6 +42,7 @@ const edge: Picked = { kind: "edge", part: "plate", name: "plate/l1 & plate/top"
 const solids: Solids = {
   name: "a.ecad.json",
   revision: "r1",
+  sketches: [],
   parts: [solidForTest()],
   problems: [
     { where: "documents/d/steps/arm", message: "This sketch isn't closed." },

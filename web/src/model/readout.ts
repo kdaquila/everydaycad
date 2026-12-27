@@ -20,6 +20,9 @@ const area = (label: string, value: number) => ({ label, value, unit: "mm²", de
 export const show = ({ value, decimals }: Fact, grouped = true) =>
   value.toLocaleString("en-US", { maximumFractionDigits: decimals, useGrouping: grouped });
 
+/** Only the number, as precise as a measured length. */
+export const asLength = (value: number) => show(length("", value));
+
 const sum = (values: (number | undefined)[]) =>
   values.reduce<number>((total, value) => total + (value ?? 0), 0);
 

@@ -1,0 +1,324 @@
+import { Box2, MathUtils, Vector2, Vector3 } from "three";
+
+import { shownParts } from "@/model/open";
+import { isSame } from "@/isSame";
+import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model/selection";
+import type { Solid } from "@/server/shapes";
+import { useServer } from "@/server/store";
+import type { Position, Sketch, Variable } from "@/format";
+import { renameInFormulas } from "@/state/edits";
+import * as files from "@/state/file";
+import { say, useWindow } from "@/state/window";
+import { lookFrom, type Pose } from "@/view/orbit";
+import { flyTo, heading, useView } from "@/view/view";
+
+import { type Place, placeOf, solvedIn, useBuilt } from "./built";
+import { linesOf } from "./lines";
+import { ORIGIN_PLANES, type Plane, planeOf, toSketch, toSpace } from "./plane";
+import { openSketch, type Start, useSketch } from "./state";
+import { toolCalled } from "./tools";
+
+/* Starting a sketch, drawing in it, and leaving it. */
+
+const { getState: get, setState: set } = useSketch;
+
+// Starting
+
+/** The tool to go on with once there is a sketch. */
+let toolAfterwards: string | undefined;
+
+export const PICK_ONE = "Pick a plane or a flat face.";
+
+const round = (value: number) => Math.round(value * 1e4) / 1e4 + 0;
+
+/**
+ * What is around a face, from the lines it is drawn with. That will do until the engine has built the
+ * sketch and sends the real outline. Those lines are rounded, so this is too.
+ */
+function drawnOutline({ edges }: Solid, face: number, plane: Plane) {
+  return edges
+    .filter(({ faces }) => faces.includes(face))
+    .map(({ line }) => ({
+      points: Array.from({ length: line.length / 3 }, (_, index) => {
+        const [x, y] = toSketch(plane, new Vector3().fromArray(line, index * 3));
+        return [round(x), round(y)] satisfies Position;
+      }),
+    }));
+}
+
+/** The face as something to start on, or why it can't be. */
+export function startOn(thing: Picked): Start | string {
+  const solid = shownParts().find((part) => part.solid.id === thing.part)?.solid;
+  const index = solid?.faces.findIndex(({ name }) => name === thing.name) ?? -1;
+  const face = solid?.faces[index];
+  if (thing.kind !== "face" || !solid || !face) return PICK_ONE;
+  if (!face.plane) return "That face is round. Pick a flat one.";
+  if (isOnlyCounted(face.name))
+    return "Another face looks just like this one, so a sketch couldn't tell them apart. Pick another.";
+  const plane = planeOf(face.plane);
+  return {
+    on: face.name,
+    part: thing.part,
+    place: { plane, outline: drawnOutline(solid, index, plane) },
+  };
+}
+
+export const whyNotStart = () =>
+  files.whyNoDocument() ?? (get().open ? "Finish the sketch first." : undefined);
+
+/** Starts on the face that is selected, or else asks for a plane or a face. */
+export function startSketch(tool?: string) {
+  toolAfterwards = tool;
+  const { selected } = useSelection.getState();
+  const start = selected.length === 1 && selected[0] ? startOn(selected[0]) : undefined;
+  if (typeof start === "object") {
+    sketchOn(start);
+    return;
+  }
+  select(null);
+  hover(null);
+  set({ isPicking: true, aimed: undefined });
+}
+
+export function stopPicking() {
+  toolAfterwards = undefined;
+  set({ isPicking: false, aimed: undefined });
+  useWindow.setState({ hovered: "" });
+}
+
+export const startOnPlane = (on: string) => {
+  const plane = ORIGIN_PLANES[on];
+  if (plane) sketchOn({ on, place: { plane, outline: [] } });
+};
+
+export function sketchOn({ on, part, place }: Start) {
+  const tool = toolAfterwards;
+  stopPicking();
+  const id = files.addSketch(on, part);
+  if (!id) return;
+  enter({ id, place });
+  if (tool) startTool(tool);
+}
+
+/** Why a sketch that is already there can't be opened, or nothing. */
+export function whyNotOpen(id: string | undefined) {
+  const problem = whyNotStart();
+  if (problem) return problem;
+  const sketch = files.sketchIn(files.currentDocument(), id);
+  if (!sketch) return "Select a sketch in the list first.";
+  return placeOf(sketch) ? undefined : "The face this sketch is on can't be found.";
+}
+
+export function editSketch(id: string | undefined) {
+  const problem = whyNotOpen(id);
+  const before = files.sketchIn(files.currentDocument(), id);
+  const place = before && placeOf(before);
+  if (problem || !before || !place) {
+    say(problem ?? "");
+    return;
+  }
+  stopPicking();
+  enter({ id: before.id, place, before });
+}
+
+/** The sketch that is selected in the list. */
+export function selectedSketch() {
+  const { selected } = useSelection.getState();
+  const [only] = selected;
+  return selected.length === 1 && only?.kind === "step" ? only.name : undefined;
+}
+
+function enter(sketch: { id: string; place: Place; before?: Sketch }) {
+  const { pose, facing } = heading();
+  select(null);
+  hover(null);
+  set({ open: { ...sketch, view: { pose, facing } }, tool: undefined, mark: undefined });
+  backToSketch();
+}
+
+// The view
+
+const SMALLEST_VIEW = 110; // millimeters away
+const TIGHTNESS = 2.1; // times the size of what has to fit
+const ROOM_FOR_PANEL = 0.085;
+
+/** Around all that belongs in the view, in the sketch's x and y. */
+function boxOf(place: Place) {
+  const box = new Box2();
+  const add = ([x, y]: Position) => box.expandByPoint(new Vector2(x, y));
+  const sketch = openSketch();
+  for (const edge of place.outline) edge.points.forEach(add);
+  if (sketch) {
+    for (const line of linesOf(sketch)) line.points.forEach(add);
+    for (const at of solvedIn(sketch).points.values()) add(at);
+  }
+  if (!box.isEmpty()) return box;
+  // Nothing of its own yet, so show the parts it will have to fit.
+  add([0, 0]);
+  const point = new Vector3();
+  for (const { solid } of shownParts()) {
+    for (let i = 0; i < solid.positions.length; i += 3)
+      add(toSketch(place.plane, point.fromArray(solid.positions, i)));
+  }
+  return box;
+}
+
+/** This view, turned to look straight at a plane. */
+function straightAt({ out }: Plane, pose: Pose): Pose {
+  // A face that points straight up can be off by a rounding error, which would spin the view.
+  const isLevel = Math.hypot(out.x, out.y) < 1e-6;
+  return isLevel ? lookFrom(pose, 0, 0, out.z) : lookFrom(pose, out.x, out.y, out.z);
+}
+
+/** Looks straight at the sketch, with everything in it in view. */
+function poseFor(place: Place): Pose {
+  const { aspect } = useView.getState();
+  const box = boxOf(place);
+  const middle = box.getCenter(new Vector2());
+  const size = box.getSize(new Vector2());
+  const needed = Math.max(size.y, size.x / Math.min(aspect, 1)) * TIGHTNESS;
+  const smallest = place.outline.length ? 2 : SMALLEST_VIEW;
+  const distance = MathUtils.clamp(needed, smallest, 20_000);
+  const aside = aspect > 1 ? distance * ROOM_FOR_PANEL : 0;
+  const target = toSpace(place.plane, [middle.x + aside, middle.y]);
+  return { ...straightAt(place.plane, heading().pose), target, distance };
+}
+
+export const whyNotBack = () => (get().open ? undefined : "Open a sketch first.");
+
+export function backToSketch() {
+  const { open } = get();
+  if (open) flyTo(poseFor(open.place), true);
+}
+
+/** Whether the view has turned away from the sketch. Zooming and sliding don't count. */
+export function hasTurnedAway() {
+  const { open } = get();
+  if (!open) return false;
+  const { pose } = heading();
+  const straight = straightAt(open.place.plane, pose);
+  return Math.abs(pose.pitch - straight.pitch) > 0.01 || Math.cos(pose.yaw - straight.yaw) < 0.9999;
+}
+
+// Drawing
+
+/** Starts a drawing tool, first asking for a plane or face if no sketch is open. */
+export function startTool(id: string) {
+  if (!get().open) {
+    startSketch(id);
+    return;
+  }
+  stopTool();
+  toolCalled(get().tool)?.leave?.();
+  set({ tool: id });
+}
+
+const stopTool = () => toolCalled(get().tool)?.stop?.() ?? false;
+
+// Leaving
+
+const isEmpty = (sketch: Sketch | undefined) => !sketch?.points.length && !sketch?.shapes.length;
+
+function leave() {
+  const { open, tool } = get();
+  if (!open) return;
+  toolCalled(tool)?.leave?.();
+  set({ open: undefined, tool: undefined, mark: undefined });
+  flyTo(open.view.pose, open.view.facing);
+}
+
+/** The check mark. Everything is saved already, so this only closes the sketch. */
+export function finishSketch() {
+  stopTool();
+  const sketch = openSketch();
+  leave();
+  if (sketch) select({ kind: "step", part: sketch.part ?? "", name: sketch.id });
+}
+
+/** Whether another step was built on the sketch in the meantime. */
+const isUsed = (id: string) =>
+  files.currentDocument()?.steps.some((step) => step.kind === "extrude" && step.sketch === id);
+
+/** Puts everything back to how it was before the sketch was opened. Undo brings it back. */
+export function cancelSketch() {
+  const { open } = get();
+  const sketch = openSketch();
+  leave();
+  if (!open || !sketch) return;
+  const { before } = open;
+  if (before) {
+    if (isSame(sketch, before)) return;
+    files.changeSketch(sketch.id, () => before);
+    say(`Undid the changes to ${sketch.name}. Ctrl+Z brings them back.`);
+  } else if (isUsed(sketch.id)) {
+    say(`Kept ${sketch.name}, because another step uses it.`);
+  } else {
+    files.removeStep(sketch.id);
+    if (!isEmpty(sketch)) say(`Deleted ${sketch.name}. Ctrl+Z brings it back.`);
+  }
+}
+
+/** Enter: stops what is being drawn, and otherwise leaves. Gives back whether it was for this. */
+export function onEnter() {
+  const { isPicking, open } = get();
+  if (isPicking) say(PICK_ONE);
+  else if (open && !stopTool()) finishSketch();
+  return isPicking || Boolean(open);
+}
+
+/** Esc: goes back one thing at a time, and never loses anything that was drawn. */
+export function onEscape() {
+  const { isPicking, open, tool } = get();
+  if (isPicking) {
+    stopPicking();
+  } else if (open && !stopTool()) {
+    if (tool) {
+      toolCalled(tool)?.leave?.();
+      set({ tool: undefined });
+    } else if (!open.before && isEmpty(openSketch())) {
+      cancelSketch();
+    } else {
+      say("Press Enter or ✓ to leave the sketch.");
+    }
+  }
+  return isPicking || Boolean(open);
+}
+
+// Keeping up with the file
+
+/** Undo, another program or opening another document can take the sketch away. */
+function follow() {
+  if (get().open && !openSketch()) leave();
+  if (get().isPicking && !files.currentDocument()) stopPicking();
+}
+files.useFile.subscribe(follow);
+
+/** What ✗ goes back to has to use the names that the variables have by now. */
+function followNames(was: Variable[], now: Variable[]) {
+  if (was === now || was.length !== now.length) return;
+  const names = new Set(now.map(({ name }) => name));
+  was.forEach(({ name: old }, index) => {
+    const { open } = get();
+    const { name } = now[index]!;
+    if (!open?.before || name === old || old === "pi" || names.has(old)) return;
+    set({ open: { ...open, before: renameInFormulas(open.before, old, name) } });
+  });
+}
+
+useServer.subscribe((now, was) => {
+  // Another file can have a sketch with the same id. Only the name changes when a copy is kept.
+  if (now.name !== was.name && now.file !== was.file) {
+    leave();
+    stopPicking();
+  }
+  followNames(was.file?.variables ?? [], now.file?.variables ?? []);
+  follow();
+});
+
+/** The engine says exactly where the sketch lies, and what its face looks like. */
+useBuilt.subscribe(() => {
+  const { open } = get();
+  const sketch = openSketch();
+  const place = sketch && placeOf(sketch);
+  if (open && place) set({ open: { ...open, place } });
+});

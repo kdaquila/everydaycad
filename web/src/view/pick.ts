@@ -16,7 +16,7 @@ export interface Lens {
   height: number;
 }
 
-interface Ray {
+export interface Ray {
   from: Vector3;
   way: Vector3;
 }
@@ -28,7 +28,7 @@ interface Hit {
 }
 
 /** The ray that goes into the picture at a pixel. */
-function rayAt({ camera, width, height }: Lens, x: number, y: number): Ray {
+export function rayAt({ camera, width, height }: Lens, x: number, y: number): Ray {
   const [right, up] = [(x / width) * 2 - 1, 1 - (y / height) * 2];
   if (camera instanceof OrthographicCamera) {
     const from = new Vector3(right, up, -1).unproject(camera);
@@ -83,7 +83,7 @@ function meetsBox(box: Float32Array, at: number, from: number[], way: number[], 
  * The nearest face along a ray. Looking at the box of each face first leaves only a few faces whose
  * triangles have to be tried. Plain numbers instead of vectors, as this runs for every mouse move.
  */
-function castRay(solids: Solid[], { from, way }: Ray): Hit | null {
+export function castRay(solids: Solid[], { from, way }: Ray): Hit | null {
   const [origin, step] = [from.toArray(), way.toArray()];
   const [ox, oy, oz] = origin;
   const [dx, dy, dz] = step;

@@ -1,0 +1,167 @@
+import type { Position, Sketch } from "@/format";
+
+import type { Place } from "./built";
+import { solvedIn } from "./built";
+import { linesOf } from "./lines";
+
+/** How near the mouse has to be, in pixels. */
+const POINT_REACH = 13;
+const LINE_REACH = 9;
+/** Closer together than this, in pixels, the first one wins. */
+const SAME_PLACE = 0.5;
+
+export interface SnapPoint {
+  at: Position;
+  /** What to call it, such as "Corner". */
+  name: string;
+  /** Its id, if it is one of the sketch's own points. */
+  id?: string;
+}
+
+export interface SnapLine {
+  points: Position[];
+  center?: Position;
+  name: string;
+}
+
+export interface Targets {
+  points: SnapPoint[];
+  lines: SnapLine[];
+}
+
+export interface Snapped {
+  at: Position;
+  /** What it landed on, if that is something other than the grid. */
+  name?: string;
+  id?: string;
+}
+
+/** Without rounding error, such as 0.30000000000000004. */
+const tidy = (value: number) => Math.round(value * 1e6) / 1e6 + 0;
+const tidySpot = ([x, y]: Position): Position => [tidy(x), tidy(y)];
+
+const isAt = (a: Position, b: Position) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6;
+
+const middleOf = ([[ax, ay], [bx, by]]: [Position, Position]): Position => [
+  (ax + bx) / 2,
+  (ay + by) / 2,
+];
+
+/** The points that stand out on a line: its ends, its middle or its center. */
+function pointsOn({ points, center }: Omit<SnapLine, "name">, endName?: string): SnapPoint[] {
+  const [start, end] = [points[0], points.at(-1)];
+  if (!start || !end) return [];
+  const isClosed = isAt(start, end);
+  return [
+    ...(endName && !isClosed ? [start, end].map((at) => ({ at, name: endName })) : []),
+    ...(points.length === 2 ? [{ at: middleOf([start, end]), name: "Middle" }] : []),
+    ...(center ? [{ at: center, name: "Center" }] : []),
+  ];
+}
+
+/** Everything a point can land on. `ignored` are the ids of what is being drawn or dragged. */
+export function targetsOf(sketch: Sketch, { outline }: Place, ignored: string[] = []): Targets {
+  const solved = solvedIn(sketch);
+  const moving = new Set(ignored);
+  const own = linesOf(sketch, solved).filter(({ id }) => !moving.has(id));
+  const points = sketch.points.flatMap(({ id }): SnapPoint[] => {
+    const at = solved.points.get(id);
+    return at && !moving.has(id) ? [{ at, name: "Point", id }] : [];
+  });
+  return {
+    points: [
+      ...points,
+      { at: [0, 0], name: "Origin" },
+      ...outline.flatMap((edge) => pointsOn(edge, "Corner")),
+      ...own.flatMap((line) => pointsOn(line)),
+    ],
+    lines: [
+      ...own.map(({ points: along, center }) => ({ points: along, center, name: "On line" })),
+      ...outline.map((edge) => ({ ...edge, name: "On edge" })),
+    ],
+  };
+}
+
+const clamp = (value: number, a: number, b: number) =>
+  Math.min(Math.max(value, Math.min(a, b)), Math.max(a, b));
+
+/** The place on a line that is nearest. On a level or upright line it also keeps to the grid. */
+function nearestOn({ points, center }: SnapLine, at: Position, round: (value: number) => number) {
+  let best: { at: Position; off: number } | undefined;
+  points.slice(1).forEach((b, index) => {
+    const a = points[index]!;
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const along = ((at[0] - a[0]) * dx + (at[1] - a[1]) * dy) / (dx * dx + dy * dy || 1);
+    const part = clamp(along, 0, 1);
+    const found: Position = [a[0] + dx * part, a[1] + dy * part];
+    const off = Math.hypot(found[0] - at[0], found[1] - at[1]);
+    if (!best || off < best.off) best = { at: found, off };
+  });
+  const [start, end] = [points[0], points[1]];
+  if (!best || !start || !end) return undefined;
+  if (points.length === 2) {
+    if (Math.abs(start[1] - end[1]) < 1e-6)
+      return [clamp(round(at[0]), start[0], end[0]), start[1]] satisfies Position;
+    if (Math.abs(start[0] - end[0]) < 1e-6)
+      return [start[0], clamp(round(at[1]), start[1], end[1])] satisfies Position;
+  }
+  if (!center) return best.at;
+  // The pieces of a round line cut its corners, so go out to its real radius.
+  const radius = Math.hypot(start[0] - center[0], start[1] - center[1]);
+  const [dx, dy] = [best.at[0] - center[0], best.at[1] - center[1]];
+  const stretch = radius / (Math.hypot(dx, dy) || 1);
+  return [center[0] + dx * stretch, center[1] + dy * stretch] satisfies Position;
+}
+
+/**
+ * Where a point lands when the mouse is at `at`. It only helps with placing, and ties nothing
+ * together.
+ */
+export function snap(
+  at: Position,
+  targets: Targets,
+  {
+    isOn,
+    step,
+    toPixel,
+  }: {
+    isOn: boolean;
+    /** The squares that show, in millimeters, or nothing without a grid. */
+    step: { size: number; shows: boolean };
+    toPixel: (spot: Position) => { x: number; y: number };
+  },
+): Snapped {
+  // Half squares, or fine enough to look free.
+  const unit = step.size / (isOn && step.shows ? 2 : 100);
+  const round = (value: number) => Math.round(value / unit) * unit;
+  if (isOn) {
+    const mouse = toPixel(at);
+    const offBy = (spot: Position) => {
+      const { x, y } = toPixel(spot);
+      return Math.hypot(x - mouse.x, y - mouse.y);
+    };
+    let best: { off: number; point: SnapPoint } | undefined;
+    for (const point of targets.points) {
+      const off = offBy(point.at);
+      if (off < Math.min(POINT_REACH, (best?.off ?? Infinity) - SAME_PLACE)) best = { off, point };
+    }
+    if (best) return { ...best.point, at: tidySpot(best.point.at) };
+    let nearest: { off: number; at: Position; name: string } | undefined;
+    for (const line of targets.lines) {
+      // By how far away the line itself is, however far along it the grid moves the point.
+      const free = nearestOn(line, at, (value) => value);
+      const spot = nearestOn(line, at, round);
+      if (!free || !spot) continue;
+      const off = offBy(free);
+      if (off < Math.min(LINE_REACH, nearest?.off ?? Infinity))
+        nearest = { off, at: spot, name: line.name };
+    }
+    if (nearest) {
+      const { at: spot, name } = nearest;
+      // The grid can move it along the line onto a point, such as its end.
+      const point = targets.points.find((each) => isAt(each.at, spot));
+      return { name, ...point, at: tidySpot(spot) };
+    }
+  }
+  return { at: tidySpot([round(at[0]), round(at[1])]) };
+}

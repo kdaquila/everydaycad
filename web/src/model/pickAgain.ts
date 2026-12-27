@@ -2,6 +2,8 @@ import { create } from "zustand";
 
 import type { Thing } from "@/server/messages";
 import { useServer } from "@/server/store";
+import { stopPicking } from "@/sketch/mode";
+import { isSketching, useSketch } from "@/sketch/state";
 import { currentDocument, putOn, useFile } from "@/state/file";
 import { hasDraft, say, useWindow } from "@/state/window";
 
@@ -46,11 +48,16 @@ export function sketchAt(where: string) {
 }
 
 export function startPickAgain(where: string) {
+  if (useSketch.getState().open) {
+    say("Finish the sketch first.");
+    return;
+  }
   if (hasDraft()) {
     say("Finish the new variable first.");
     return;
   }
   useWindow.setState({ draft: undefined });
+  stopPicking();
   select(null);
   set({ where, chosen: null });
 }
@@ -129,4 +136,7 @@ useFile.subscribe((now, before) => {
 /** One tool at a time. */
 useWindow.subscribe(({ draft }) => {
   if (draft) cancelPickAgain();
+});
+useSketch.subscribe(() => {
+  if (isSketching()) cancelPickAgain();
 });

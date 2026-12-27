@@ -29,9 +29,27 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 
 - `model/open.ts` says what is shown: the open document, its solids and its problems. Read them from there, so nothing else depends on where they come from.
 - `model/selection.ts` holds what is selected and what the mouse is over, by the engine's names. Call `select` and `hover`; never keep a face's number, as the next rebuild changes it. The selection stays through a rebuild while its name is still true, by the rule in `model/fits.ts`, which is the same as in `shapes.py`.
-- `model/pickAgain.ts` asks for another face when a step's own is lost. The engine's problem lists the `choices`, as the faces at that step can differ from those in the view. A click only counts if it can be just one of them. For now only sketches use it. When fillets, chamfers and "up to a face" are built, they can too.
+- `model/pickAgain.ts` asks for another face when a step's own is lost. The engine's problem lists the `choices`, as the faces at that step can differ from those in the view. A click only counts if it can be just one of them. For now only sketches use it. When fillets, chamfers and "up to a face" are built, they can too. It can't start while a sketch is open, and starting or opening a sketch ends it, as both need the mouse.
 - `view/pick.ts` finds what is at a pixel. Corners win over edges, and edges over faces.
 - Every measurement comes from the engine. Never measure the triangles, as those are only close.
+
+## Sketch mode
+
+Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves a sketch, and `state.ts` holds what is open.
+
+- A new sketch is saved as soon as you pick its plane or face. So leaving never has to save, and Undo can take it away at any time, also while drawing.
+- Esc goes back one thing at a time: what is being drawn, then the tool, then the sketch if it is new and still empty. It never leaves a sketch with something in it. Enter and ✓ do. ✗ puts the sketch back the way it was when you opened it, and Undo brings the changes back.
+- Points and lines are drawn where the engine solved them (`built.ts`), except the ones that were added or moved since.
+- Your own lines are never in the colors of the origin (`origin`) or the outline of the face (`reference`).
+
+**A drawing tool** is a file of its own in `web/src/sketch/tools/` (make the folder if it isn't there), so two people can each build one without touching the same files:
+
+1. Export a list called `tools`, of the type `DrawingTool` in `sketch/tools.ts`. The comments there say what each part of it is for.
+2. Give the tool the id of its command. It is found by itself, and the button, menu line and shortcut start working. Pen, Rectangle, Circle, Arc, Polygon, Slot and Point already have a command. The id `select` is for what the mouse does when no tool is in use. There can be only one of each, so agree on who makes `select`.
+3. Use `spot.at` for where a point lands, as it is already snapped. If `spot.id` is there, use that point instead of adding one.
+4. When something is finished, put all of it in the file with one `changeSketch(id, (sketch, file) => ...)`. `newItemId` in `state/edits.ts` makes the ids, one at a time: put a point in the sketch before asking for the next id. A click of the Pen is something finished, so it is saved and can be undone by itself. Only what still follows the mouse stays with the tool, drawn in `Preview` with the color `moving`.
+5. `remove` gets Delete and Shift+Delete, and `usePixel` says where to put a control that goes beside a point.
+6. Put tests beside it. `sketch/sketch.test.tsx` shows how to press and move the mouse over a sketch.
 
 ## Tool panels
 
@@ -53,7 +71,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 
 - Nothing uses `disabled`. Things that can't be used go grey but can still be focused, and say why.
 - A tool panel puts the cursor in its first field. Enter is OK.
-- Esc never discards work. It keeps what is typed, and closes only what is finished or empty. Cancel is the only way to throw a tool away.
+- Esc never discards work. In a tool panel it keeps what is typed, and closes only what is finished or empty. Cancel is the only way to throw a tool away.
 - Fields in a list keep their text when you leave them. Text that can't be used stays there, with the problem under it.
 - After a mouse click on any button, the view gets the keyboard back. One handler in `commands/shortcuts.ts` does this.
 - What a menu line starts keeps the focus. The menu's own button only gets it back after Esc.

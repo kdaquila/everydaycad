@@ -6,6 +6,7 @@ import { isIn, type Picked, select, useSelection } from "@/model/selection";
 import { EmptyState } from "@/pieces/EmptyState";
 import { ListRow } from "@/pieces/ListRow";
 import type { Problem } from "@/server/messages";
+import { editSketch } from "@/sketch/mode";
 import { useCurrentDocument } from "@/state/file";
 
 /** Steps that a selected face, edge or corner is named after. */
@@ -38,6 +39,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
         problems={messagesAt(problems, where)}
         fix={lost && { name: "Pick again", run: () => startPickAgain(lost.where) }}
         onClick={(event) => select(thing, event.shiftKey)}
+        onDoubleClick={step.kind === "sketch" ? () => editSketch(step.id) : undefined}
       />
     );
   };

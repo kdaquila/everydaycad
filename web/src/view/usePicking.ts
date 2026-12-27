@@ -1,35 +1,29 @@
 import { type RefObject, useEffect } from "react";
-import { OrthographicCamera, PerspectiveCamera } from "three";
 
 import { shownParts } from "@/model/open";
 import { chooseShown, isPickingAgain } from "@/model/pickAgain";
 import { hover, select } from "@/model/selection";
 import { useServer } from "@/server/store";
+import { isSketching, useSketch } from "@/sketch/state";
 
-import { place } from "./Camera";
+import { lensOf, pixelIn } from "./lens";
 import { pick, pickFace } from "./pick";
 import { SLIP } from "./useMouse";
-import { isOrthographic, useView } from "./view";
-
-const perspective = new PerspectiveCamera();
-const orthographic = new OrthographicCamera();
+import { useView } from "./view";
 
 /** What is at a place in the window. */
-function pickAt(element: HTMLElement, { x, y }: { x: number; y: number }) {
+function pickAt(element: HTMLElement, mouse: { x: number; y: number }) {
   const view = useView.getState();
-  const { left, top, width, height } = element.getBoundingClientRect();
-  const camera = isOrthographic(view) ? orthographic : perspective;
-  place(camera, view.pose, width / height);
+  const { x, y } = pixelIn(element, mouse);
   const solids = shownParts().map(({ solid }) => solid);
-  const lens = { camera, width, height };
-  if (isPickingAgain()) return pickFace(solids, lens, x - left, y - top);
+  if (isPickingAgain()) return pickFace(solids, lensOf(element), x, y);
   const seeThrough = view.xray || view.shading === "wireframe";
-  return pick(solids, lens, x - left, y - top, seeThrough);
+  return pick(solids, lensOf(element), x, y, seeThrough);
 }
 
 /**
  * Hover lights things up. Click selects, with Shift to add, and a double click selects the whole
- * part.
+ * part. While sketching, `useSketchMouse` has the mouse instead.
  */
 export function usePicking(ref: RefObject<HTMLElement | null>) {
   useEffect(() => {
@@ -44,7 +38,7 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     const look = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        if (!pressed) hover(mouse ? pickAt(element, mouse) : null);
+        if (!pressed && !isSketching()) hover(mouse ? pickAt(element, mouse) : null);
       });
     };
     const onMove = ({ clientX: x, clientY: y, buttons, pointerType }: PointerEvent) => {
@@ -67,13 +61,14 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     };
     const onClick = (event: MouseEvent) => {
       // The second click of a double click is for the whole part.
-      if (wasDragged || event.detail > 1) return;
+      if (wasDragged || event.detail > 1 || isSketching()) return;
       const thing = pickAt(element, event);
       if (isPickingAgain()) chooseShown(thing);
       else select(thing, event.shiftKey);
     };
     const onDoubleClick = (event: MouseEvent) => {
-      const thing = wasDragged || isPickingAgain() ? null : pickAt(element, event);
+      const isTaken = wasDragged || isSketching() || isPickingAgain();
+      const thing = isTaken ? null : pickAt(element, event);
       if (thing) select({ kind: "part", part: thing.part, name: "" });
     };
 
@@ -88,12 +83,16 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     element.addEventListener("dblclick", onDoubleClick, { signal });
     // Things also move under a mouse that stays still.
     const stopView = useView.subscribe(look);
+    const stopSketch = useSketch.subscribe((now, before) => {
+      if (now.open !== before.open || now.isPicking !== before.isPicking) look();
+    });
     const stopSolids = useServer.subscribe((now, before) => {
       if (now.solids !== before.solids) look();
     });
     return () => {
       listeners.abort();
       stopView();
+      stopSketch();
       stopSolids();
       cancelAnimationFrame(frame);
     };

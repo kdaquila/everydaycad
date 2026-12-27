@@ -16,6 +16,7 @@ export function ListRow({
   problems = [],
   fix,
   onClick,
+  onDoubleClick,
   actions,
 }: {
   icon: IconName;
@@ -32,6 +33,7 @@ export function ListRow({
   /** What can be done about that. */
   fix?: { name: string; run: () => void };
   onClick: MouseEventHandler;
+  onDoubleClick?: MouseEventHandler;
   actions?: ReactNode;
 }) {
   return (
@@ -52,6 +54,7 @@ export function ListRow({
             isHeading && "font-semibold",
           )}
           onClick={onClick}
+          onDoubleClick={onDoubleClick}
         >
           <span className="flex h-control items-center gap-2.5">
             <Icon name={icon} />

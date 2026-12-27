@@ -259,12 +259,17 @@
       "type": "object",
       "description": "The solids of the open file, sent each time they have been rebuilt. This is a binary message. It starts with the length of this JSON, as 4 bytes, and the JSON itself, filled up with spaces so that the numbers after it start at a multiple of 4. The numbers follow part by part: the points and then the normals of its faces (3 floats each), the triangles (3 whole numbers each, counting points from 0 in each part), and the points along its edges (3 floats each). Every number takes 4 bytes, the lowest byte first.",
       "additionalProperties": false,
-      "required": ["kind", "name", "revision", "parts", "problems"],
+      "required": ["kind", "name", "revision", "parts", "sketches", "problems"],
       "properties": {
         "kind": { "const": "shapes" },
         "name": { "$ref": "#/$defs/FileName" },
         "revision": { "$ref": "#/$defs/Revision" },
         "parts": { "type": "array", "items": { "$ref": "#/$defs/PartShape" } },
+        "sketches": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/SketchShape" },
+          "description": "Every sketch whose plane or face was found."
+        },
         "problems": {
           "$ref": "#/$defs/Problems",
           "description": "Everything wrong with the file, steps that couldn't be built included. The parts are built without those steps."
@@ -282,6 +287,67 @@
         "faces": { "type": "array", "items": { "$ref": "#/$defs/FaceShape" } },
         "edges": { "type": "array", "items": { "$ref": "#/$defs/EdgeShape" } },
         "corners": { "type": "array", "items": { "$ref": "#/$defs/CornerShape" } }
+      }
+    },
+    "SketchPlane": {
+      "type": "object",
+      "description": "Where a sketch lies: its 0, 0 and the directions of its x and y, all in the document.",
+      "additionalProperties": false,
+      "required": ["at", "x", "y"],
+      "properties": {
+        "at": { "$ref": "#/$defs/Place" },
+        "x": { "$ref": "#/$defs/Place" },
+        "y": { "$ref": "#/$defs/Place" }
+      }
+    },
+    "Place": {
+      "type": "array",
+      "items": { "type": "number" },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "Spot": {
+      "type": "array",
+      "description": "x and y in a sketch.",
+      "items": { "type": "number" },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "SketchShape": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "plane", "outline", "points", "radii"],
+      "properties": {
+        "id": { "type": "string", "description": "The step's id." },
+        "plane": { "$ref": "#/$defs/SketchPlane" },
+        "outline": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/OutlineEdge" },
+          "description": "The edges of the face it is on, as that was when the sketch's turn came. Empty on XY, XZ and YZ."
+        },
+        "points": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/Spot" },
+          "description": "Where its constraints and dimensions put each point, by id. Empty if they couldn't be solved."
+        },
+        "radii": {
+          "type": "object",
+          "additionalProperties": { "type": "number" },
+          "description": "The same for the size of each circle."
+        }
+      }
+    },
+    "OutlineEdge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["points"],
+      "properties": {
+        "points": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Spot" },
+          "description": "From one end to the other. Only a straight edge has two."
+        },
+        "center": { "$ref": "#/$defs/Spot", "description": "Of a circle, or part of one." }
       }
     },
     "ShapeName": {
@@ -302,6 +368,10 @@
         "triangles": { "type": "integer", "description": "How many triangles it has." },
         "area": { "type": "number" },
         "radius": { "type": "number" },
+        "plane": {
+          "$ref": "#/$defs/SketchPlane",
+          "description": "Where a sketch on it would lie. Only a flat face has one."
+        },
         "beside": { "$ref": "#/$defs/FacePlaces", "description": "The faces next to it." }
       }
     },

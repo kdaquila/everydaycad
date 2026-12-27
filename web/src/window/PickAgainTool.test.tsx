@@ -8,6 +8,8 @@ import { type Picked, select, useSelection } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
 import type { Thing } from "@/server/messages";
 import { useServer } from "@/server/store";
+import { finishSketch, startOnPlane, startSketch } from "@/sketch/mode";
+import { useSketch } from "@/sketch/state";
 import { openFile, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { startVariable, useWindow } from "@/state/window";
@@ -42,7 +44,7 @@ const message = 'There is no face "plate/gone" at this point.';
 function build(choices: Thing[] | undefined, solid = solidForTest()) {
   const problems = choices ? [{ where, message, choices }] : [];
   useServer.setState({
-    solids: { name: "test.ecad.json", revision: "r", parts: [solid], problems },
+    solids: { name: "test.ecad.json", revision: "r", parts: [solid], sketches: [], problems },
   });
 }
 
@@ -149,4 +151,23 @@ test("only one tool is open at a time", () => {
   expect(isPickingAgain()).toBe(false);
   expect(useWindow.getState().notice).toBe("Finish the new variable first.");
   act(() => useWindow.setState({ draft: undefined }));
+});
+
+test("starting a sketch ends it, and an open sketch has to be finished first", () => {
+  act(() => startSketch());
+  expect(isPickingAgain()).toBe(false);
+  begin();
+  expect(isPickingAgain()).toBe(true);
+  expect(useSketch.getState().isPicking).toBe(false);
+  act(() => startSketch());
+  act(() => startOnPlane("XY"));
+  begin();
+  expect(isPickingAgain()).toBe(false);
+  expect(useWindow.getState().notice).toBe("Finish the sketch first.");
+  expect(useSketch.getState().open).toBeDefined();
+  act(finishSketch);
+  begin();
+  click(top);
+  press("Enter");
+  expect(sketchNow()).toMatchObject({ on: "plate/top" });
 });

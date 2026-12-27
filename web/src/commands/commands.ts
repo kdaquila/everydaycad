@@ -1,6 +1,18 @@
 import type { IconName } from "@/pieces/Icon";
 import { useServer } from "@/server/store";
 import {
+  backToSketch,
+  editSketch,
+  selectedSketch,
+  startSketch,
+  startTool,
+  whyNotBack,
+  whyNotOpen,
+  whyNotStart,
+} from "@/sketch/mode";
+import { useSketch } from "@/sketch/state";
+import { drawingTools, toolCalled } from "@/sketch/tools";
+import {
   canRedo,
   canUndo,
   currentDocument,
@@ -60,6 +72,37 @@ const later = <const Id extends string>(
   whyNot: () => `${command.name.replace("…", "")} isn't built yet.`,
   run: () => {},
 });
+
+/** A tool that draws in a sketch. It works as soon as `sketch/tools/` has one with this id. */
+const drawing = <const Id extends string>(
+  command: Omit<Command, "id" | "menu" | "run" | "whyNot" | "isOn"> & { id: Id },
+): Command & { id: Id } => ({
+  ...command,
+  menu: "Create",
+  whyNot: () =>
+    drawingTools.has(command.id) ? whyNoDocument() : `${command.name} isn't built yet.`,
+  isOn: () => useSketch.getState().tool === command.id,
+  run: () => startTool(command.id),
+});
+
+/** The tool that deletes things in the open sketch. */
+function remover() {
+  const { open, tool } = useSketch.getState();
+  return open && toolCalled(tool)?.remove;
+}
+
+/** So far only for what a drawing tool can delete in the open sketch. */
+const deleting = <const Id extends string>(
+  command: Omit<Command, "id" | "menu" | "run" | "whyNot"> & { id: Id },
+  closeGap: boolean,
+): Command & { id: Id } => {
+  return {
+    ...command,
+    menu: "Edit",
+    whyNot: () => (remover() ? undefined : "Delete isn't built yet."),
+    run: () => remover()?.(closeGap),
+  };
+};
 
 const currentId = () => currentDocument()?.id ?? "";
 const STEP = Math.PI / 12;
@@ -154,7 +197,11 @@ const list = [
     whyNot: () => (canRedo() ? undefined : "There's nothing to redo."),
     run: redo,
   },
-  later({ id: "delete", name: "Delete", menu: "Edit", icon: "delete", keys: ["Delete"] }),
+  deleting({ id: "delete", name: "Delete", icon: "delete", keys: ["Delete"] }, false),
+  deleting(
+    { id: "dissolve", name: "Delete and close the gap", icon: "delete", keys: ["Shift+Delete"] },
+    true,
+  ),
   {
     id: "search",
     name: "Search actions",
@@ -165,39 +212,51 @@ const list = [
     run: () => useWindow.setState({ searching: true }),
   },
 
-  later({
+  {
     id: "sketch",
     name: "New sketch",
     menu: "Create",
     icon: "sketch",
     keys: ["S"],
     help: "Starts a 2D drawing on a plane or a flat face.",
-  }),
-  later({
+    isOn: () => useSketch.getState().isPicking,
+    whyNot: whyNotStart,
+    run: () => startSketch(),
+  },
+  {
+    id: "editSketch",
+    name: "Edit sketch",
+    menu: "Create",
+    icon: "sketch",
+    help: "Opens the sketch that is selected in the list. Double-clicking it does the same.",
+    whyNot: () => whyNotOpen(selectedSketch()),
+    run: () => editSketch(selectedSketch()),
+  },
+  drawing({
     id: "pen",
     name: "Pen",
-    menu: "Create",
     icon: "rename",
     keys: ["P"],
     help: "Draws lines and curves. Click for a corner, or click and drag for a curve.",
   }),
-  later({
+  drawing({
     id: "rectangle",
     name: "Rectangle",
-    menu: "Create",
     icon: "rectangle",
     keys: ["R"],
     help: "Draws a rectangle from two opposite corners.",
   }),
-  later({
+  drawing({
     id: "circle",
     name: "Circle",
-    menu: "Create",
     icon: "circle",
     keys: ["C"],
     help: "Draws a circle from its center.",
   }),
-  later({ id: "arc", name: "Arc", menu: "Create", icon: "arc" }),
+  drawing({ id: "arc", name: "Arc", icon: "arc" }),
+  drawing({ id: "polygon", name: "Polygon", icon: "polygon" }),
+  drawing({ id: "slot", name: "Slot", icon: "slot" }),
+  drawing({ id: "point", name: "Point", icon: "point" }),
   later({
     id: "extrude",
     name: "Extrude",
@@ -381,6 +440,16 @@ const list = [
     icon: "corner",
     keys: ["."],
   }),
+  {
+    id: "backToSketch",
+    name: "Back to sketch",
+    menu: "View",
+    icon: "sketch",
+    keys: ["N"],
+    help: "Faces the sketch again and fits it in the view.",
+    whyNot: whyNotBack,
+    run: backToSketch,
+  },
   { id: "home", name: "Reset view", menu: "View", icon: "home", keys: ["H"], run: goHome },
   {
     id: "orthographic",
@@ -394,11 +463,20 @@ const list = [
     run: switchProjection,
   },
   {
+    id: "snapping",
+    name: "Snapping",
+    menu: "View",
+    icon: "snap",
+    help: "Pulls new points to corners, middles, centers, edges and the grid. Hold Ctrl to flip it for a moment.",
+    isOn: () => useSketch.getState().isSnapping,
+    run: () => useSketch.setState(({ isSnapping }) => ({ isSnapping: !isSnapping })),
+  },
+  {
     id: "showGrid",
     name: "Grid",
     menu: "View",
     icon: "grid",
-    help: "Shows the grid on the ground.",
+    help: "Shows the grid on the ground, or in the open sketch.",
     isOn: () => useWindow.getState().showGrid,
     run: () => useWindow.setState(({ showGrid }) => ({ showGrid: !showGrid })),
   },

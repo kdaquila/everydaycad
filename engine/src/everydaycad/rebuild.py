@@ -19,10 +19,9 @@ from everydaycad.format_types import (
 )
 from everydaycad.formulas import FormulaError, Formulas
 from everydaycad.naming import NamedSolid, combine, extrude
+from everydaycad.places import PLANES, SketchPlace, place_on
 from everydaycad.shapes import NameLost, find_face, find_shapes
 from everydaycad.solver import SketchError, SolvedSketch, solve
-
-PLANES = {"XY": Plane.XY, "XZ": Plane.XZ, "YZ": Plane.YZ}
 
 
 class Outdated(Exception):
@@ -55,6 +54,8 @@ class Rebuild:
     """The solid of each part, by part id. A part that no step made yet isn't here."""
     sketches: dict[str, SketchResult] = field(default_factory=dict)
     """Where each sketch lies and how it was solved, by step id."""
+    places: dict[str, SketchPlace] = field(default_factory=dict)
+    """Where each sketch lies, by step id, even if it couldn't be solved."""
     problems: list[Problem] = field(default_factory=list)
     """What `format.check` found, and every step that couldn't be built. Such a step is
     left out, and the rest is built without it."""
@@ -174,18 +175,18 @@ class _Builder:
     def _carry_out(self, step: Step) -> None:
         match step:
             case Sketch():
+                place = self._place(step.on)
+                self._result.places[step.id] = place
                 solved = solve(step, self._formulas)
-                result = SketchResult(self._plane(step.on), solved)
-                self._result.sketches[step.id] = result
+                self._result.sketches[step.id] = SketchResult(place.plane, solved)
             case Extrude():
                 self._result.parts[step.part] = self._extrude(step)
             case _:
                 raise StepError(f"A {step.kind} can't be built yet.")
 
-    def _plane(self, on: str) -> Plane:
-        """Where a sketch lies. The rules are under `on` in the schema."""
+    def _place(self, on: str) -> SketchPlace:
         if on in PLANES:
-            return PLANES[on]
+            return SketchPlace(PLANES[on])
         solids = self._result.parts
         try:
             face = find_face(on, (solids[id] for id in self._parts if id in solids))
@@ -196,14 +197,11 @@ class _Builder:
                     message = f'Step "{step}" has a problem. Fix that first.'
                     raise StepError(message) from error
             raise PickAgain("on", on, str(error)) from error
-        if face.geom_type != GeomType.PLANE:
+        place = place_on(face)
+        if place is None:
             message = f"\"{on}\" isn't flat, so it can't hold a sketch."
             raise PickAgain("on", on, message)
-        out = face.normal_at()
-        across = Vector(0, 0, 1).cross(out)
-        if across.length < 1e-9:
-            across = Vector(1, 0, 0)
-        return Plane(out * face.center().dot(out), across, out)
+        return place
 
     def _extrude(self, step: Extrude) -> NamedSolid:
         sketch = self._steps[step.sketch]
