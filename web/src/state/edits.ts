@@ -1,4 +1,4 @@
-import type { EcadDocument, EcadFile, Size, Variable } from "@/format";
+import type { EcadDocument, EcadFile, Size, Sketch, Variable } from "@/format";
 
 /*
  * Every change the page makes to a file, as a function from one file to the next. Whatever
@@ -106,6 +106,31 @@ function pickId(taken: Set<string>, name: string) {
 export const newId = (file: EcadFile, kind: Kind, name: string) =>
   pickId(takenIds(file, kind), name);
 
+/** Text such as p1, wherever it stands in something longer. */
+const ITEM_IN_NAME = /(?<![a-z0-9])[a-z]+[0-9]+(?![a-z0-9])/g;
+
+/** Makes an id for something in a sketch, such as p1 for the prefix "p", like `format.new_item_id`. */
+export function newItemId(file: EcadFile, sketch: Sketch, prefix: string) {
+  const taken = new Set<string>();
+  const take = (text: string) => {
+    for (const [id] of text.matchAll(ITEM_IN_NAME)) taken.add(id);
+    return text;
+  };
+  mapText(sketch, (text, field) => (field === "name" || field === "note" ? text : take(text)));
+  // Areas and face names elsewhere can still mention a line that was deleted.
+  for (const step of file.documents.flatMap((document) => document.steps)) {
+    const isOnIt = step.kind === "extrude" && step.sketch === sketch.id;
+    mapText(step, (text, field) =>
+      (GEOMETRY.has(field) && text.includes("/")) || (field === "around" && isOnIt)
+        ? take(text)
+        : text,
+    );
+  }
+  let number = 1;
+  while (taken.has(`${prefix}${number}`)) number++;
+  return `${prefix}${number}`;
+}
+
 // Files and documents
 
 const emptyDocument = (id: string, name: string): EcadDocument => ({
@@ -179,6 +204,60 @@ export function duplicateDocument(file: EcadFile, id: string): EcadFile {
   return { ...file, documents: file.documents.toSpliced(index + 1, 0, copy) };
 }
 
+// Sketches
+
+const changeSteps = (
+  file: EcadFile,
+  change: (steps: EcadDocument["steps"]) => EcadDocument["steps"],
+): EcadFile => ({
+  ...file,
+  documents: file.documents.map((document) => {
+    const steps = change(document.steps);
+    return steps === document.steps ? document : { ...document, steps };
+  }),
+});
+
+/** Adds an empty sketch at the end of a document's steps. */
+export function addSketch(
+  file: EcadFile,
+  documentId: string,
+  { name, on, part }: Pick<Sketch, "name" | "on" | "part">,
+): EcadFile {
+  const added: Sketch = {
+    id: newId(file, "step", name),
+    name,
+    kind: "sketch",
+    ...(part && { part }),
+    on,
+    points: [],
+    shapes: [],
+    constraints: [],
+    dimensions: [],
+  };
+  return {
+    ...file,
+    documents: file.documents.map((document) =>
+      document.id === documentId ? { ...document, steps: [...document.steps, added] } : document,
+    ),
+  };
+}
+
+export const changeSketch = (
+  file: EcadFile,
+  id: string,
+  change: (sketch: Sketch) => Sketch,
+): EcadFile =>
+  changeSteps(file, (steps) => {
+    const index = steps.findIndex((step) => step.id === id);
+    const sketch = steps[index];
+    return sketch?.kind === "sketch" ? steps.with(index, change(sketch)) : steps;
+  });
+
+export const removeStep = (file: EcadFile, id: string): EcadFile =>
+  changeSteps(file, (steps) =>
+    steps.some((step) => step.id === id) ? steps.filter((step) => step.id !== id) : steps,
+  );
+
 // Variables
 
 /** Plain numbers are kept as numbers, and anything else as a formula. */
@@ -220,6 +299,14 @@ export const addVariable = (file: EcadFile, variable: Variable): EcadFile => ({
   variables: [...file.variables, tidy(variable)],
 });
 
+/** Makes the formulas in part of a file use the new name of a variable. */
+export const renameInFormulas = <Data>(data: Data, old: string, name: string) =>
+  mapText(data, (text, field) =>
+    SIZES.has(field)
+      ? text.replace(FORMULA_PART, (part, used) => (used === old ? name : part))
+      : text,
+  );
+
 /** Changes one variable of this file. Formulas anywhere in the file follow a new name. */
 export function changeVariable(
   file: EcadFile,
@@ -236,12 +323,7 @@ export function changeVariable(
   // variable with the same name, which is a problem that renaming one of them solves.
   const stays = old === "pi" || variables.some(({ name }) => name === old);
   const renamed = { ...file, variables };
-  if (stays) return renamed;
-  return mapText(renamed, (text, field) =>
-    SIZES.has(field)
-      ? text.replace(FORMULA_PART, (part, used) => (used === old ? changed.name : part))
-      : text,
-  );
+  return stays ? renamed : renameInFormulas(renamed, old, changed.name);
 }
 
 export function removeVariable(file: EcadFile, variable: Variable): EcadFile {

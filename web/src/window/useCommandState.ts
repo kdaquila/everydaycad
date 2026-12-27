@@ -1,5 +1,8 @@
 import type { Command } from "@/commands/commands";
+import { useSelection } from "@/model/selection";
 import { useServer } from "@/server/store";
+import { useBuilt } from "@/sketch/built";
+import { useSketch } from "@/sketch/state";
 import { useFile } from "@/state/file";
 import { useWindow } from "@/state/window";
 import { useView } from "@/view/view";
@@ -10,6 +13,9 @@ function useAnswer<Answer>(ask?: () => Answer) {
   useFile(answer);
   useServer(answer);
   useWindow(answer);
+  useSelection(answer);
+  useBuilt(answer);
+  useSketch(answer);
   return useView(answer);
 }
 

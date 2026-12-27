@@ -237,6 +237,29 @@ class Measured(BaseModel):
     """
 
 
+type Place = tuple[float, float, float]
+
+
+type Spot = tuple[float, float]
+"""
+x and y in a sketch.
+"""
+
+
+class OutlineEdge(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    points: list[Spot]
+    """
+    From one end to the other. Only a straight edge has two.
+    """
+    center: Spot | None = None
+    """
+    Of a circle, or part of one.
+    """
+
+
 type ShapeName = str
 """
 Unlike any other of its kind in the part. One that ends like (1 of 2) only counts pieces that nothing tells apart, so it means nothing after the next rebuild.
@@ -464,6 +487,42 @@ class Measure(BaseModel):
     items: tuple[Thing, Thing]
 
 
+class SketchPlane(BaseModel):
+    """
+    Where a sketch lies: its 0, 0 and the directions of its x and y, all in the document.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    at: Place
+    x: Place
+    y: Place
+
+
+class SketchShape(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: str
+    """
+    The step's id.
+    """
+    plane: SketchPlane
+    outline: list[OutlineEdge]
+    """
+    The edges of the face it is on, as that was when the sketch's turn came. Empty on XY, XZ and YZ.
+    """
+    points: dict[str, Spot]
+    """
+    Where its constraints and dimensions put each point, by id. Empty if they couldn't be solved.
+    """
+    radii: dict[str, float]
+    """
+    The same for the size of each circle.
+    """
+
+
 class FaceShape(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -479,6 +538,10 @@ class FaceShape(BaseModel):
     """
     area: float
     radius: float | None = None
+    plane: SketchPlane | None = None
+    """
+    Where a sketch on it would lie. Only a flat face has one.
+    """
     beside: FacePlaces
     """
     The faces next to it.
@@ -566,6 +629,10 @@ class Shapes(BaseModel):
     name: FileName
     revision: Revision
     parts: list[PartShape]
+    sketches: list[SketchShape]
+    """
+    Every sketch whose plane or face was found.
+    """
     problems: Problems
     """
     Everything wrong with the file, steps that couldn't be built included. The parts are built without those steps.

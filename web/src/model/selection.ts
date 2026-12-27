@@ -39,7 +39,7 @@ export function hover(thing: Picked | null) {
 }
 
 /** Pieces that nothing tells apart are only counted, so the next rebuild may count differently. */
-const isOnlyCounted = (name: string) => /\(\d+ of \d+\)$/.test(name);
+export const isOnlyCounted = (name: string) => /\(\d+ of \d+\)$/.test(name);
 
 /**
  * The same thing in a rebuilt part, or nothing if its name no longer fits exactly one. It may go by

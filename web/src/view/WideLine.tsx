@@ -1,9 +1,12 @@
 import { useEffect, useMemo } from "react";
+import { Vector2 } from "three";
 import { Line2 } from "three/addons/lines/Line2.js";
 import { LineGeometry } from "three/addons/lines/LineGeometry.js";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 
+import { halfHeight } from "./orbit";
 import { themeColor } from "./themeColor";
+import { useView } from "./view";
 
 interface Props {
   points: number[] | Float32Array;
@@ -12,10 +15,14 @@ interface Props {
   width: number;
   /** Draws it over everything, even what is in front of it. */
   onTop?: boolean;
+  isDashed?: boolean;
 }
 
+/** In pixels, whatever the zoom. */
+const DASH = { dashSize: 7, gapSize: 4 };
+
 /** A line with a width in pixels, which plain WebGL lines can't have. */
-export function WideLine({ points, color, width, onTop = false }: Props) {
+export function WideLine({ points, color, width, onTop = false, isDashed = false }: Props) {
   const line = useMemo(() => {
     const geometry = new LineGeometry().setPositions(points);
     const material = new LineMaterial({
@@ -23,13 +30,25 @@ export function WideLine({ points, color, width, onTop = false }: Props) {
       linewidth: width,
       depthTest: !onTop,
       transparent: onTop,
+      dashed: isDashed,
+      ...DASH,
       // An edge of a part that lies on the same line is drawn in front.
       polygonOffset: true,
       polygonOffsetFactor: 1,
       polygonOffsetUnits: 1,
     });
-    return Object.assign(new Line2(geometry, material), { renderOrder: onTop ? 1 : 0 });
-  }, [points, color, width, onTop]);
+    const made = new Line2(geometry, material);
+    if (isDashed) {
+      made.computeLineDistances();
+      const prepare = made.onBeforeRender.bind(made);
+      made.onBeforeRender = (renderer, ...rest) => {
+        prepare(renderer, ...rest);
+        const { y: height } = renderer.getSize(new Vector2());
+        material.dashScale = height / (2 * halfHeight(useView.getState().pose));
+      };
+    }
+    return Object.assign(made, { renderOrder: onTop ? 1 : 0 });
+  }, [points, color, width, onTop, isDashed]);
   useEffect(
     () => () => {
       line.geometry.dispose();

@@ -2,6 +2,9 @@ import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import { BufferGeometry, Color, Float32BufferAttribute, type Group } from "three";
 
+import { ORIGIN_PLANES, toSketch, toSpace, turnOnto } from "@/sketch/plane";
+import { useSketch } from "@/sketch/state";
+
 import { gridStep } from "./orbit";
 import { themeColor } from "./themeColor";
 import { useView } from "./view";
@@ -34,11 +37,13 @@ function fadingGrid() {
 }
 
 /**
- * A ground grid that changes size with the zoom and follows the view. It lies a hair below zero, so
- * lines drawn on the ground cover it.
+ * A grid that changes size with the zoom and follows the view. It is on the ground, a hair below
+ * zero, so lines drawn there cover it. While sketching it is in the sketch, over the parts.
  */
 export function Grid() {
   const group = useRef<Group>(null);
+  const sketch = useSketch((state) => state.open?.place.plane);
+  const plane = sketch ?? ORIGIN_PLANES.XY!;
   const geometry = useMemo(() => fadingGrid(), []);
 
   useFrame(() => {
@@ -46,13 +51,15 @@ export function Grid() {
     const step = gridStep(distance);
     const snap = (value: number) => Math.round(value / step / 10) * step * 10;
     group.current?.scale.setScalar(step);
-    group.current?.position.set(snap(target.x), snap(target.y), -step * 0.02);
+    const [x, y] = toSketch(plane, target);
+    const middle = toSpace(plane, [snap(x), snap(y)]);
+    group.current?.position.copy(middle).addScaledVector(plane.out, -step * 0.02);
   });
 
   return (
-    <group ref={group}>
+    <group ref={group} quaternion={turnOnto(plane)}>
       <lineSegments geometry={geometry} renderOrder={-1}>
-        <lineBasicMaterial vertexColors transparent depthWrite={false} />
+        <lineBasicMaterial vertexColors transparent depthWrite={false} depthTest={!sketch} />
       </lineSegments>
     </group>
   );

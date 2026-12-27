@@ -142,7 +142,6 @@ function Part({ solid, index }: ShownPart) {
   );
 }
 
-const DOT = 14; // pixels
 let dot: CanvasTexture | undefined;
 
 /** A white dot with a dark rim. The rim stays dark whatever color the dot is given. */
@@ -163,7 +162,16 @@ function dotPicture() {
   return dot;
 }
 
-function Dot({ at, color }: { at: [number, number, number]; color: string }) {
+/** Over everything else, and as big at any distance. The size is in pixels. */
+export function Dot({
+  at,
+  color,
+  size = 14,
+}: {
+  at: [number, number, number];
+  color: string;
+  size?: number;
+}) {
   const place = useMemo(() => new Float32Array(at), [at]);
   return (
     <points renderOrder={2}>
@@ -173,7 +181,7 @@ function Dot({ at, color }: { at: [number, number, number]; color: string }) {
       <pointsMaterial
         map={dotPicture()}
         color={themeColor(color)}
-        size={DOT}
+        size={size}
         sizeAttenuation={false}
         depthTest={false}
         transparent

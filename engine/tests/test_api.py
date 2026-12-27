@@ -521,3 +521,18 @@ def test_an_arc_is_solved_but_not_built_yet():
     assert "a1" in sketch.loose
     plate.extrude(sketch, 2)
     assert "a1 can't be built yet: arc" in str(model.problems[0])
+
+
+def test_a_sketch_can_start_without_a_part():
+    model = plate()
+    loose = model.add_sketch("Pin outline", on=model.extrudes["plate"].top)
+    loose.circle(5, at=(10, 10))
+    assert loose.data.part is None
+    assert model.problems == []
+
+    pin = model.add_part("Pin")
+    pin.extrude(loose, 20)
+    assert pin.size == (5, 5, 20)
+    assert pin.face("pin/bottom").center == (10, 10, 8)
+    with pytest.raises(ValueError, match="on should be"):
+        model.add_sketch("Nowhere", on="top")

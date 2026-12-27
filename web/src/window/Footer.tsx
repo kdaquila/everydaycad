@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 
 import { useSelection } from "@/model/selection";
 import { useServer } from "@/server/store";
+import { SketchHint } from "@/sketch/SketchHint";
+import { useSketch } from "@/sketch/state";
 import { useWindow } from "@/state/window";
 
 import { Readout } from "./Readout";
@@ -30,9 +32,11 @@ function Message() {
   const isFirst = useServer(({ file, solids }) => Boolean(file && !solids));
   const isSlow = useIsLong(useServer((state) => state.isBuilding));
   const engine = useServer((state) => state.engine);
+  const isSketching = useSketch((state) => state.isPicking || state.open !== undefined);
 
   if (hovered) return <ThingName thing={hovered} />;
   if (said) return <span>{said}</span>;
+  if (isSketching) return <SketchHint />;
   if (engine === "failed") return "The CAD engine didn't start, so parts can't be shown.";
   if (isFirst) return engine === "loading" ? "Starting the CAD engine…" : "Building the parts…";
   return isSlow ? "Still building the last change…" : null;
