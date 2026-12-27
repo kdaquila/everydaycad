@@ -89,7 +89,7 @@ export const centerOf = ({ or = [] }: Taken) => or.find(({ at }) => at === "cent
 export function read(kind: Kind, picks: Draft["picks"]): Reading | undefined {
   if (kind === "ucs") {
     const [place, z, x] = picks;
-    const at = place && [place, ...(place.or ?? [])].find(({ as }) => as === "spot");
+    const at = spotIn(place);
     const isWrong = [z, x].some((pick) => pick && !directionOf(pick)) || (place && !at);
     return isWrong ? undefined : { way: at && "ucs", bases: at ? [at] : [] };
   }
@@ -108,6 +108,10 @@ export function read(kind: Kind, picks: Draft["picks"]): Reading | undefined {
   }
   return partly;
 }
+
+/** The point that something gives, if it has one. */
+export const spotIn = (pick: Taken | undefined): Base | undefined =>
+  pick && [pick, ...(pick.or ?? [])].find(({ as }) => as === "spot");
 
 /** The direction that something gives, if it has one. */
 export const directionOf = (pick: Taken | undefined): Base | undefined =>
@@ -141,6 +145,8 @@ export function pickNext(
 
 function pickForUcs(picks: Draft["picks"], slot: number, pick: Taken) {
   const [place, z, x] = picks;
+  // An axis has no place of its own, so it can only be a direction.
+  if (slot === 0 && !spotIn(pick)) return { picks: [place, pick, x], slot };
   // Only a place can be without a direction, whatever the next click was for.
   if (slot === 0 || !directionOf(pick)) {
     const wasFromPlace = !z || z.on === place?.on;
@@ -232,8 +238,8 @@ export function typedIn(place: Marker["place"]): Typed & { reverse: boolean } {
   };
 }
 
-/** Whether a name is of a sketch's own point or shape, such as row/l1. */
-type IsInSketch = (on: string) => boolean;
+/** Whether a name is of a sketch line or an edge, such as row/l1. */
+type IsLine = (on: string) => boolean;
 
 const spot = (field: string, { kind: at, on }: PointRef) => ({
   field,
@@ -245,11 +251,11 @@ const other = (field: string, as: Role, on: string) => ({ field, pick: { as, on 
 export function picksIn(
   kind: Kind,
   place: Marker["place"],
-  isInSketch: IsInSketch,
+  isLine: IsLine,
 ): { field: string; pick: Taken }[] {
   const direction = (field: string, on: string) => {
     const isFlat = /^(?:XY|XZ|YZ)$|\/(?:plane|ucs)$/.test(on);
-    const isStraight = /^[XYZ]$|\/axis$/.test(on) || isInSketch(on) || on.includes(" & ");
+    const isStraight = /^[XYZ]$|\/axis$/.test(on) || isLine(on);
     return other(field, isFlat || !isStraight ? "flat" : "straight", on);
   };
   if (!("kind" in place)) {
@@ -263,7 +269,7 @@ export function picksIn(
   switch (place.kind) {
     case "lean": {
       const { on, face } = place;
-      const as = face !== undefined || isInSketch(on) ? "line" : "flat";
+      const as = face !== undefined || isLine(on) ? "line" : "flat";
       return [{ field: "", pick: { as, on, ...(face !== undefined && { face }) } }];
     }
     case "touching":

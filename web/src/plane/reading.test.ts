@@ -94,6 +94,13 @@ test("a UCS gets its place first, with the directions of that, and then z and x"
   });
 });
 
+test("an axis has no place, so a UCS that starts with one still asks for that", () => {
+  const axis: Taken = { as: "straight", on: "hinge/axis" };
+  expect(clicked("ucs", axis)).toBeUndefined();
+  const top: Taken = { ...flat("top"), or: [center("top")] };
+  expect(clicked("ucs", axis, top)).toEqual({ at: ref(center("top")), z: "hinge/axis" });
+});
+
 test("a click takes the place of what it doesn't go with, and takes itself out again", () => {
   expect(clicked("plane", flat("top"), edge("e", "plane"))).toEqual({ kind: "lean", on: "e" });
   expect(clicked("plane", corner("a"), corner("b"), flat("top"))).toEqual({
@@ -153,7 +160,7 @@ test.each(
 )("opening a $kind and pressing OK gives the same place: $place", ({ kind: name, place }) => {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The keys of an object are only text.
   const kind = name as Kind;
-  const found = picksIn(kind, place, (on) => on.startsWith("row/"));
+  const found = picksIn(kind, place, (on) => on.startsWith("row/") || on.includes(" & "));
   const picks =
     kind === "ucs"
       ? ["at", "z", "x"].map((slot) => found.find(({ field }) => field === slot)?.pick)

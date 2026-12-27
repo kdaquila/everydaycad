@@ -26,7 +26,7 @@ import {
   wayOf,
   whyNotPlaced,
 } from "./mode";
-import { directionOf, read, type Way } from "./reading";
+import { directionOf, read, spotIn, type Way } from "./reading";
 import { CALLED, type Draft, type Kind, type Taken, type Typed, usePlane } from "./state";
 
 const row = "grid grid-cols-[78px_minmax(0,1fr)] items-center gap-2";
@@ -44,7 +44,7 @@ function Buttons({ draft: { kind, picks }, names }: { draft: Draft; names: strin
             key={on}
             type="button"
             aria-label={
-              ORIGIN_PLANES[on] ? `${on} plane` : ORIGIN_AXES[on] ? `${on} axis` : "Origin"
+              ORIGIN_PLANES[on] ? `${on} plane` : ORIGIN_AXES[on] ? `${on} axis` : "Origin 0, 0"
             }
             aria-pressed={picks.some((each) => each?.on === on)}
             className="h-control flex-1 hover:bg-raised aria-pressed:bg-accent aria-pressed:text-on-accent"
@@ -137,7 +137,7 @@ function Slots({ draft }: { draft: Draft }) {
     <fieldset aria-label="What the next click is for" className="-mx-1.5">
       {SLOTS.map((name, index) => {
         const pick = draft.picks[index];
-        const spot = pick && [pick, ...(pick.or ?? [])].find(({ as }) => as === "spot");
+        const spot = spotIn(pick);
         const shown = pick && { ...pick, ...(index ? directionOf(pick) : spot) };
         const isNext = draft.slot === index;
         return (
@@ -215,7 +215,7 @@ const SAYS: Record<Way, string> = {
   lean: "In the view, x is red and y is green. It leans about the dot.",
   touching: "It touches the round face at this angle around its axis.",
   middle: "Halfway between the two, or halfway in the angle between them.",
-  square: "Square to the first, at the second.",
+  square: "Square to the line or flat face, at the point.",
   through: "Through all of these, in the order you picked them.",
   along: "It goes on past both ends.",
   meeting: "Where the two meet.",

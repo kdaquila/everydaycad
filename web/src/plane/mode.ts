@@ -1,7 +1,7 @@
 import { isPickingAreas, whyNotBesideAreas } from "@/area/state";
 import type { EcadFile, Position, Size } from "@/format";
 import { isSame } from "@/isSame";
-import { hover, select, useSelection } from "@/model/selection";
+import { hover, type Picked, select, useSelection } from "@/model/selection";
 import { isNoting } from "@/notes/state";
 import { useServer } from "@/server/store";
 import type { Plane } from "@/sketch/plane";
@@ -26,7 +26,7 @@ import {
   frameOf,
   isAfter,
   isInFile,
-  isInSketch,
+  isLine,
   PICK,
   pickOf,
   sidesOf,
@@ -73,9 +73,12 @@ export function whyNotPlace() {
   return useSketch.getState().open ? "Finish the sketch first." : undefined;
 }
 
-/** Starts a new one, measured from what is selected if that can be. */
+/** What was selected by itself after it was made or changed here. */
+let made: Picked | undefined;
+
+/** Starts a new one, measured from what someone selected if that can be. */
 export function startPlacing(kind: Kind) {
-  const { selected } = useSelection.getState();
+  const selected = useSelection.getState().selected.filter((thing) => thing !== made);
   begin({ ...EMPTY, kind, documentId: files.currentDocument()?.id ?? "", picks: [], slot: 0 });
   for (const thing of selected) {
     const pick = pickOf(kind, thing);
@@ -122,7 +125,7 @@ export function editPlaced(id: string | undefined, lost: string[] = []) {
 
 /** What a step is measured from, as if it had been clicked. */
 function picksOf({ kind, part, place }: Marker, lost: string[] = []) {
-  const found = picksIn(kind, place, isInSketch).map(({ field, pick }) => {
+  const found = picksIn(kind, place, isLine).map(({ field, pick }) => {
     const isGone = lost.some((name) => !field || `${name}/`.startsWith(`${field}/`));
     const faces = sidesOf(pick);
     const whole: Taken = {
@@ -374,7 +377,7 @@ export function isChanged(draft: Draft) {
 }
 
 const picksInFile = (kind: Kind, place: Marker["place"]) => {
-  const found = picksIn(kind, place, isInSketch);
+  const found = picksIn(kind, place, isLine);
   return kind === "ucs"
     ? ["at", "z", "x"].map((name) => found.find(({ field }) => field === name)?.pick)
     : found.map(({ pick }) => pick);
@@ -413,7 +416,9 @@ export function finishPlacing() {
 function leaveOn(id: string | undefined) {
   cancelPlacing();
   const step = files.markerIn(files.currentDocument(), id);
-  if (step) select({ kind: "step", part: step.part ?? "", name: step.id });
+  if (!step) return;
+  made = { kind: "step", part: step.part ?? "", name: step.id };
+  select(made);
 }
 
 /**

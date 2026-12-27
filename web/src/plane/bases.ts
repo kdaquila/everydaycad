@@ -101,9 +101,6 @@ export function itemIn(on: string, document = currentDocument()) {
   return sketch && (shape || point) ? { sketch, shape, point } : undefined;
 }
 
-export const isInSketch = (on: string) =>
-  sketchIn(currentDocument(), on.split("/")[0]) !== undefined;
-
 /** Where a line such as row/l1 is: the plane of its sketch, and its ends in there. */
 export function lineAt(on: string) {
   const { sketch, shape } = itemIn(on) ?? {};
@@ -156,6 +153,22 @@ const edgeAt = (name: string) =>
     const index = edgeCalled(name, solid);
     return index === undefined ? undefined : solid.edges[index];
   });
+
+/** Whether a name is of a sketch line or an edge. Some edges go by a point, such as plate/p1. */
+export const isLine = (on: string) =>
+  sketchIn(currentDocument(), on.split("/")[0]) !== undefined ||
+  on.includes(" & ") ||
+  edgeAt(on) !== undefined;
+
+/** The lines that show which face or edge was picked: the edge, or all of those around the face. */
+export const outlineOf = (on: string): Float32Array[] =>
+  inParts((solid) => {
+    const face = faceCalled(on, solid);
+    if (face !== undefined)
+      return solid.edges.filter(({ faces }) => faces.includes(face)).map(({ line }) => line);
+    const edge = edgeCalled(on, solid);
+    return edge === undefined ? undefined : [solid.edges[edge]!.line];
+  }) ?? [];
 
 /** Where something flat is, or a line to lean from. Nothing if it is gone or not built yet. */
 export function frameOf({ on, face }: Base): Plane | undefined {
@@ -376,15 +389,17 @@ const SHAPES = { line: "Line", circle: "Circle", arc: "Arc", curve: "Curve" };
 
 /** What to call it, such as "Top of Base", "Line of Row" or "Center of Top of Base". */
 export function nameOf(
-  { as, at, on, face, part = "" }: Partial<Base> & { on: string },
+  { as = "flat", at, on, face, part = "" }: Partial<Base> & { on: string },
   document: EcadDocument | undefined,
 ) {
   if (on === "origin") return "Origin";
   if (ORIGIN_PLANES[on]) return `${on} plane`;
   if (ORIGIN_AXES[on]) return `${on} axis`;
   const { sketch, shape } = itemIn(on, document) ?? {};
-  const isEdge = face !== undefined || on.includes(" & ");
-  const kind = at === "corner" ? "corner" : isEdge ? "edge" : "face";
+  const isEdge = face !== undefined || (as === "spot" ? at === "middle" : as !== "flat");
+  const isRoundEdge = at === "center" && on.includes(" & ");
+  const kind =
+    at === "corner" ? "corner" : (isEdge && as !== "round") || isRoundEdge ? "edge" : "face";
   const name = sketch
     ? `${shape ? (shape.name ?? SHAPES[shape.kind]) : "Point"} of ${sketch.name}`
     : describe({ kind, part, name: on }, document);

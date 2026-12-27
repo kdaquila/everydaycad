@@ -181,14 +181,14 @@ print(bracket.volume)  # 6400.0
 
 ## Finding and changing things
 
-- `model.parts`, `model.steps`, `model.sketches`, `model.planes` and `model.extrudes` find things by id, or by name if only one has it: `model.sketches["Base outline"]`. If nothing fits, the error lists the ids there are. `model.variables` works by name. A loop over any of them gives ids or names, so use `.values()` for the things themselves.
+- `model.parts`, `model.steps`, `model.sketches`, `model.planes`, `model.axes`, `model.points`, `model.ucs` and `model.extrudes` find things by id, or by name if only one has it: `model.sketches["Base outline"]`. If nothing fits, the error lists the ids there are. `model.variables` works by name. A loop over any of them gives ids or names, so use `.values()` for the things themselves.
 - `model.set_variable("length", 80)` and `sketch.set_dimension(id, 80)` change a size. Both refuse a formula that doesn't work out, and leave the model as it was.
 - `sketch.rectangle(...)` gives back `width_id` and `height_id`, and `sketch.circle(...)` gives back `diameter_id`, for `set_dimension`. `sketch.dimensions` lists them all.
 - `sketch.arc(...)` gives back `arc_id`, `start`, `end`, `center` and `radius_id`. `sketch.polygon(...)` gives back `lines`, `center` and `size_id`, and `sketch.slot(...)` gives back `right_line`, `left_line`, `start_arc`, `end_arc` and `width_id`.
 - `set_variable` and `set_dimension` take a `note`, and so do `add_part`, `add_sketch`, `add_revolute`, `extrude` and `cut`. `part.note` reads or changes the one on a part.
 - `sketch.name_shape(id, "felt seat")` names a line, arc, circle or curve, and `None` takes the name away. `sketch.shape("felt seat")` finds it again, by name or id.
 - `sketch.remove_dimension(id)` takes a size out. The shape stays as big as it is now.
-- `sketch.put_on(plate.top)` moves a sketch to another face or plane.
+- `sketch.put_on(plate.top)` moves a sketch to another face, plane or UCS.
 - Steps and parts have `rename(name)` and `remove()`. Renaming keeps the id. Removing something that is still used is refused, and says what uses it.
 - For anything else, `step.data` is the step as it is in the file, and changing a field changes the model: `model.extrudes["base"].data.reverse = True`. The [schema](../schema/ecad.schema.json) lists the fields. `model.file` is the whole file, as a Pydantic model.
 
@@ -367,14 +367,73 @@ print(block.face("bridge-pin/top").center)  # (75.061296, 32.451967, 43.905795)
 | Measured from, in `on` | Its 0, 0 | x goes | y goes |
 | --- | --- | --- | --- |
 | "XY", "XZ", "YZ", or a flat face | as for a sketch on it | as for a sketch | as for a sketch |
-| another plane, from `add_plane` | that plane's `at` | as for a sketch on it | as for a sketch |
+| another plane, or a UCS | its own 0, 0 | as for a sketch on it | as for a sketch |
 | a straight line, `sketch.line(id)` | the line's start | along the line | to its left, in its sketch |
 | a straight edge, with `face=` one of its two faces | where the edge starts | along the edge, with that face on the left | into that face |
 
-- Leans and `at` can be formulas. One lean can be anything from -180 to 180. If it leans both ways, each has to be between -90 and 90.
+- `offset=5` puts the plane 5 mm out from there, so without leans it is just a plane at a distance.
+- Leans, `at` and `offset` can be formulas. One lean can be anything from -180 to 180. If it leans both ways, each has to be between -90 and 90.
 - A sketch on it has its x along the plane's x, tipped down by `toward_x`. Its y completes that, at a right angle.
-- `plane.lean(toward_y=3)` changes a lean and keeps the other, and `plane.put_on(slab.top)` measures it from something else. `plane.origin` and `plane.facing` say where it ended up, and `model.planes` finds one again.
+- `plane.lean(toward_y=3)` changes a lean and keeps the other, and `plane.put_on(slab.top)` measures it from something else, with the same leans and offset. `plane.origin` and `plane.facing` say where it ended up, and `model.planes` finds one again.
 - The plane follows what it is measured from. If that is gone, it is a problem in `model.problems`, with `choices` if it was a face or an edge.
+
+## Planes, axes, points and coordinate systems
+
+These are steps to build on, like the leaning planes above. They add nothing to the part by themselves, and they follow what they are placed by:
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Lever")
+lever = model.add_part("Lever")
+outline = lever.add_sketch("Outline")
+outline.rectangle(80, 20)
+hole = outline.circle(8, at=(10, 10))
+arm = lever.extrude(outline, 12, name="Arm")
+
+# An axis through the hole.
+pivot = lever.add_axis("Pivot", arm.side(hole.circle_id))
+print(pivot.at, pivot.direction)  # (10.0, 10.0, 6.0) (0.0, 0.0, 1.0)
+
+# A plane halfway through the thickness.
+middle = lever.add_plane("Middle", between=(arm.top, arm.bottom))
+print(middle.origin, middle.facing)  # (0.0, 0.0, 6.0) (0.0, 0.0, 1.0)
+
+# A point on top, and a coordinate system there. Its x goes by Y, turned 30 degrees.
+tip = lever.add_point("Tip", on=arm.top, at=(70, 10))
+wrist = lever.add_ucs("Wrist", tip, x="Y", turn=30)
+print(wrist.origin, wrist.x)  # (70.0, 10.0, 12.0) (-0.5, 0.866025, 0.0)
+
+# A sketch can go on any plane, and on a coordinate system.
+peg = lever.add_sketch("Peg outline", on=wrist)
+peg.circle(6)
+lever.extrude(peg, 10, name="Peg")
+print(lever.face("peg/top").center)  # (70.0, 10.0, 22.0)
+```
+
+| | Ways to place it |
+| --- | --- |
+| `add_plane(name, ...)` | `on`, with `offset`, leans and `at`, as above |
+| | `between=(a, b)`: halfway between two flat things, or halfway in the angle between them |
+| | `through=(p, q, r)`: through three points. The first is its 0, 0, and x goes toward the second |
+| | `square_to=line, through=p`: square to something straight, at a point |
+| | `touching=face, angle=30`: against a round face, that far around it |
+| `add_axis(name, ...)` | `along`: an edge, a line of a sketch, or the center line of something round |
+| | `through=(p, q)`: from one point to another |
+| | `square_to=face, through=p`: straight out of something flat, at a point |
+| | `where=(a, b)`: where two flat things meet |
+| `add_point(name, ...)` | `at`: a point that is there already, or three sizes, `(x, y, z)` |
+| | `on=face, at=(x, y), offset=3`: that far along something flat, and out of it |
+| | `where=(a, b)`: where something straight goes through something else |
+| `add_ucs(name, at, ...)` | `at` is as for a point. `z` and `x` say what those go by: anything straight, or anything flat, which counts as the way it faces. Then `reverse=True` turns it over, `turn` turns it around z, and `offset=(x, y, z)` moves it along its own directions |
+
+- **Something flat** is "XY", "XZ", "YZ", a flat face, a plane or a UCS. **Something straight** is "X", "Y", "Z", an edge, a round face, a line of a sketch such as `sketch.line("l1")`, an axis, or a UCS, which goes by its z.
+- **A point that is there already** is a corner, a straight edge (its middle), a round edge or a face (its center), "origin", a point of a sketch such as `sketch.point_name("p1")`, or a point, plane or UCS that was added.
+- `axis.at` and `axis.direction`, `point.at`, and `ucs.origin`, `ucs.x`, `ucs.y` and `ucs.z` say where they ended up. `exact` has the build123d one.
+- `move(...)` places one afresh, in any of the ways to add it. Nothing stays of how it was placed before, and its name does, so what is built on it comes along.
+- `reverse=True` makes an axis point the other way.
+- They only use what was made before them. If something they go by is gone, that is a problem with `choices`, and they never take something else by themselves.
+- `model.add_plane` and the others add one that isn't in a part.
 
 ## Notes on a spot
 

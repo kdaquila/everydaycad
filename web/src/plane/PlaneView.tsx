@@ -17,11 +17,20 @@ import { themeColor } from "@/view/themeColor";
 import { useView } from "@/view/view";
 import { WideLine } from "@/view/WideLine";
 
-import { itemIn, lineAt, madeAxes, madePoints, ORIGIN_AXES, spotOf, useMadePlanes } from "./bases";
+import {
+  itemIn,
+  lineAt,
+  madeAxes,
+  madePoints,
+  ORIGIN_AXES,
+  outlineOf,
+  spotOf,
+  useMadePlanes,
+} from "./bases";
 import { ends } from "./looks";
 import type { Line } from "./maths";
 import { previewOf } from "./mode";
-import { directionOf, pickNext } from "./reading";
+import { directionOf, pickNext, spotIn } from "./reading";
 import { type Draft, type Taken, usePlane } from "./state";
 import { placeOf } from "@/sketch/built";
 
@@ -145,8 +154,9 @@ function Preview({ draft }: { draft: Draft }) {
   );
 }
 
-/** The sketch line, point or axis that the mouse is over, or that was picked. */
-function Mark({ pick, color }: { pick: Taken; color: string }) {
+/** What was picked, or what the mouse is over. Faces and edges are lit up by `hover` for that. */
+function Mark({ pick, isPicked = false }: { pick: Taken; isPicked?: boolean }) {
+  const color = isPicked ? "selected" : "hovered";
   useBuilt();
   useServer((state) => state.solids);
   useCurrentDocument();
@@ -156,7 +166,7 @@ function Mark({ pick, color }: { pick: Taken; color: string }) {
   const { sketch, shape } = itemIn(on) ?? {};
   const place = sketch && placeOf(sketch);
   const drawn = shape && place && linesOf(sketch).find(({ id }) => id === shape.id);
-  const spot = [pick, ...(pick.or ?? [])].find(({ as }) => as === "spot");
+  const spot = spotIn(pick);
   // Corners of parts are lit up along with edges and faces, while the mouse is on them.
   const isDot = pick.as === "spot" || (shape && shape.kind !== "line" && spot);
   const dot = isDot && spot ? spotOf(spot) : undefined;
@@ -183,6 +193,10 @@ function Mark({ pick, color }: { pick: Taken; color: string }) {
           <WideLine points={line(place.plane, ...drawn.points)} color={color} width={5} onTop />
         )
       )}
+      {isPicked &&
+        outlineOf(on).map((points) => (
+          <WideLine key={points.slice(0, 6).join()} points={points} color={color} width={3} onTop />
+        ))}
       {dot && <Dot at={dot.toArray()} color={color} />}
     </>
   );
@@ -254,14 +268,14 @@ export function PlaneView() {
     <>
       <Made />
       {draft && isEmpty && <Planes aimed={aimed?.on} made={[]} />}
-      {draft && aimed && <Mark pick={aimed} color="hovered" />}
+      {draft && aimed && <Mark pick={aimed} />}
       {draft?.picks.map(
         (pick, index) =>
           pick && (
             <Mark
               key={`${pick.on} ${pick.at}`}
               pick={{ ...pick, ...(draft.kind === "ucs" && index > 0 && directionOf(pick)) }}
-              color="selected"
+              isPicked
             />
           ),
       )}
