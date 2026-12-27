@@ -2,6 +2,7 @@
 
 import json
 import math
+from multiprocessing import Pipe
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,7 @@ from everydaycad.api import Model, Part
 from everydaycad.changes import compare
 from everydaycad.format_types import EcadFile, Extrude, Note, NoteSpot
 from everydaycad.merge import merge
+from everydaycad.worker import Build, _Desk
 
 PLATES = Path(__file__).parents[2] / "examples" / "two-plates.ecad.json"
 
@@ -316,3 +318,16 @@ def test_a_note_needs_no_rebuild(model: Model, base: Part):
     assert near(note.at, 46, 20, 4)
     model.set_variable("length", 90)
     assert base.solid is not solid
+
+
+def test_the_page_hears_where_notes_are(model: Model, base: Part):
+    base.add_note("rounder here", "base/top", (46, 20, 4))
+    lost = base.add_note("gone", "base/l1")
+    lost.data.spot.on = "base/l9"
+    build = Build("a.ecad.json", "r", format.to_text(model.file).encode())
+    message = _Desk(Pipe()[0])._build(build).message
+    size = int.from_bytes(message[:4], "little")
+    shapes = json.loads(message[4 : 4 + size])
+    assert shapes["notes"] == [{"id": "rounder-here", "at": [46, 20, 4]}]
+    [problem] = shapes["problems"]
+    assert problem["where"] == "documents/two-plates/notes/gone/spot"
