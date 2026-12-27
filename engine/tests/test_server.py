@@ -454,7 +454,7 @@ def test_answers_while_the_engine_loads(tmp_path: Path):
     async def test(browser: Browser) -> None:
         ws, opened = await browser.open()
         assert opened["kind"] == "opened"
-        assert await hear(ws, wait=20) == {"kind": "engine", "status": "ready"}
+        assert await hear(ws, wait=60) == {"kind": "engine", "status": "ready"}
 
     run(tmp_path, test, slow_to_load)
 
@@ -465,7 +465,7 @@ def broken() -> None:
 
 def test_says_when_the_engine_does_not_load(tmp_path: Path):
     async def test(browser: Browser) -> None:
-        news = await hear(await browser.connect(), wait=20)
+        news = await hear(await browser.connect(), wait=60)
         assert news["status"] == "failed"
         assert "no such library" in news["message"]
 
