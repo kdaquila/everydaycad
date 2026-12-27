@@ -226,16 +226,7 @@ class _Words:
             case "extent", _:
                 return "all the way through"
             case "place", _:
-                leans = [
-                    f"{self._show('toward_x', value[lean], ' degrees')} toward {axis}"
-                    for lean, axis in (("toward_x", "x"), ("toward_y", "y"))
-                    if value[lean]
-                ]
-                text = f"{' and '.join(leans) or '0 degrees'} from {value['on']}"
-                if face := value.get("face"):
-                    text += f" on {face}"
-                at = value.get("at")
-                return f"{text} at {self._show('at', at, ' mm')}" if at else text
+                return f"{self._lean(value)} from {self._measured_from(value)}"
             case "groups", _:
                 return " and ".join(
                     self._show("radius", g.get("radius", g.get("distance")), " mm")
@@ -254,6 +245,21 @@ class _Words:
                 return json.dumps(value, ensure_ascii=False)
             case _:
                 return str(value)
+
+    def _lean(self, place: Fields) -> str:
+        leans = [
+            f"{self._show('toward_x', place[lean], ' degrees')} toward {axis}"
+            for lean, axis in (("toward_x", "x"), ("toward_y", "y"))
+            if place[lean]
+        ]
+        return " and ".join(leans) or "0 degrees"
+
+    def _measured_from(self, place: Fields) -> str:
+        text = place["on"]
+        if face := place.get("face"):
+            text += f" on {face}"
+        at = place.get("at")
+        return f"{text} at {self._show('at', at, ' mm')}" if at else text
 
     def _details(self, path: Key, fields: Fields) -> str:
         """What to say about something that was added or removed."""
@@ -333,6 +339,15 @@ class _Words:
         by_distance = field == "extent" and a["kind"] == b["kind"] == "distance"
         if by_distance and a.get("back") == b.get("back"):
             field, a, b, unit = "distance", a["distance"], b["distance"], " mm"
+        if field == "place" and a and b:
+            (lean, base), (new_lean, new_base) = (
+                (self._lean(place), self._measured_from(place)) for place in (a, b)
+            )
+            if lean == new_lean:
+                now = f"is now measured from {new_base} instead of {base}"
+                return f"{_capital(thing)} {now}."
+            if base == new_base:
+                return f"Lean of {thing} changed from {lean} to {new_lean}."
         what = CALLED.get(field, field.replace("_", " "))
         if field == "radius" and path[-2] == "shapes":
             what = "drawn radius"  # a dimension may say otherwise

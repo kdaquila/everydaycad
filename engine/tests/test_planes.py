@@ -361,8 +361,11 @@ def test_changes_to_planes_read_well():
         return [str(change) for change in ecad.compare(before, after)]
 
     assert said(lambda m: m.planes["pin"].lean(5, 3)) == [
-        'Lean of plane "Pin" changed from "tilt" toward x from block/top at '
-        "(40, 20) mm to 5 degrees toward x and 3 degrees toward y from block/top at "
+        'Lean of plane "Pin" changed from "tilt" toward x to 5 degrees toward x and '
+        "3 degrees toward y."
+    ]
+    assert said(lambda m: m.planes["pin"].put_on("XY")) == [
+        'Plane "Pin" is now measured from XY at (40, 20) mm instead of block/top at '
         "(40, 20) mm."
     ]
     assert said(lambda m: m.set_variable("tilt", 6)) == [
