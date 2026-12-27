@@ -1,7 +1,7 @@
 """Fillets and chamfers: sizes, messages, and never a broken solid."""
 
 import re
-from math import pi, sqrt
+from math import pi, radians, sqrt, tan
 
 import pytest
 from build123d import GeomType, Vertex, export_step, import_step
@@ -450,3 +450,55 @@ def test_what_python_refuses_right_away():
         part.fillet([], 1)
     with pytest.raises(TypeError, match="not int"):
         part.fillet([3], 1)  # type: ignore[arg-type]
+
+
+def knob(inner: float, angle: float | None) -> tuple[ecad.Model, Part]:
+    """Up to 10 mm from the axis, and 20 high."""
+    model = ecad.new("Knob")
+    part = model.add_part("Knob")
+    side = part.add_sketch("Side", on="XZ")
+    corners = [(inner, 0), (10, 0), (10, 20), (inner, 20)]
+    side.path(corners, closed=True)
+    part.revolve(side, "Z", angle, name="Knob")
+    return model, part
+
+
+@pytest.mark.parametrize("angle", [None, 30, 90, 180, 270, 359])
+@pytest.mark.parametrize("inner", [0, 5])
+def test_the_rim_of_what_was_turned(inner: float, angle: float | None):
+    """The seam of a full turn is in the way of nothing, and neither is the axis."""
+    model, part = knob(inner, angle)
+    share = (angle or 360) / 360
+    whole = pi * (100 - inner**2) * 20 * share
+    assert size_of(model) == pytest.approx(whole)
+    rim = part.chamfer("knob/p3", 2, name="Rim")
+    less = pi * 4 * (10 - 2 / 3) * share
+    assert size_of(model) == pytest.approx(whole - less)
+    rim.remove()
+    part.fillet("knob/p3", 2, name="Rim")
+    middle = 10 - 2 * (10 - 3 * pi) / (12 - 3 * pi)
+    less = 2 * pi * middle * 4 * (1 - pi / 4) * share
+    assert size_of(model) == pytest.approx(whole - less)
+
+
+@pytest.mark.parametrize("angle", [30, 90, 270])
+def test_the_edge_on_the_axis(angle: float):
+    model, part = knob(0, angle)
+    whole = size_of(model)
+    part.fillet("knob/start & knob/end", 1, name="Soft")
+    half = radians(angle) / 2
+    corner = abs(1 / tan(half) - (pi / 2 - half))
+    more = corner if angle > 180 else -corner  # An inside corner is filled.
+    assert size_of(model) - whole == pytest.approx(more * 20)
+
+
+def test_a_half_turn_has_no_edge_on_the_axis():
+    """Its two ends are one flat face, and so an edge of that can be on either side."""
+    model, part = knob(0, 180)
+    step = part.fillet("knob/start & knob/end", 1, name="Soft")
+    where, message = problem(model)
+    assert where == "soft/groups/item 1/edges/item 1"
+    assert "There is no edge" in message
+    step.remove()
+    part.fillet("knob/l2 & knob/start", 1, name="Soft")
+    assert "nothing tells them apart" in problem(model)[1]

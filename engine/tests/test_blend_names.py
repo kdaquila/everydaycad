@@ -11,13 +11,15 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 import pytest
-from build123d import Edge, Face, Plane, Vector, Vertex, Wire
+from build123d import Axis, Edge, Face, Plane, Vector, Vertex, Wire
 from nanocct.BRep import BRep_Tool
 from nanocct.GeomAPI import GeomAPI_ProjectPointOnCurve, GeomAPI_ProjectPointOnSurf
-from test_naming_trials import box
+from test_naming_trials import Outline, box
 
 from everydaycad.blend import Group, Kind, NotBlended, blend
+from everydaycad.faces import FlatFace
 from everydaycad.naming import NamedSolid, combine, extrude
+from everydaycad.revolve import Turn, revolve
 from everydaycad.shapes import NameLost, Shapes, find, find_shapes
 
 NEAR = 1.6  # mm, a little more than a blend of 1 mm can move an edge
@@ -34,6 +36,8 @@ class Shape:
     size: Place
     at: Place
     is_round: bool = False
+    turn: float = 0
+    """Degrees, if it is made by turning a rectangle, with a hole if it is wide."""
 
 
 @dataclass(frozen=True)
@@ -53,7 +57,20 @@ def rod(step: str, radius: float, height: float, at: Place) -> NamedSolid:
     return extrude(step, face, [("o1", edge)], {}, way, reverse=False)
 
 
+def turned(shape: Shape) -> NamedSolid:
+    x, y, z = shape.at
+    outer = shape.size[0] / 2
+    inner = 2 if outer > 4 else 0
+    corners = [(inner, 0), (outer, 0), (outer, shape.size[2]), (inner, shape.size[2])]
+    outline = Outline(*((x + r, y, z + up) for r, up in corners))
+    flat = FlatFace(Face(outline.wire), [*outline.lines.items()], outline.points)
+    axis = Axis((x, y, z), (0, 0, 1))
+    return revolve(shape.step, flat, axis, Turn(shape.turn))
+
+
 def solid_of(shape: Shape) -> NamedSolid:
+    if shape.turn:
+        return turned(shape)
     if shape.is_round:
         return rod(shape.step, shape.size[0] / 2, shape.size[2], shape.at)
     return box(shape.step, *shape.size, shape.at)
@@ -227,7 +244,10 @@ def random_shape(dice: random.Random, step: str) -> Shape:
     if dice.random() < 0.3:
         wide = dice.choice([4, 8, 12])
         size = (wide, wide, size[2])
-        return Shape(step, dice.choice(["add", "cut"]), size, at, is_round=True)
+        how = dice.choice(["add", "cut"])
+        if dice.random() < 0.6:
+            return Shape(step, how, size, at, turn=dice.choice([90, 180, 270, 360]))
+        return Shape(step, how, size, at, is_round=True)
     return Shape(step, dice.choice(["add", "add", "cut"]), size, at)
 
 

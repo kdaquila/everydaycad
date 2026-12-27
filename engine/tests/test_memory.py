@@ -370,7 +370,10 @@ def marker(dice: random.Random, steps: list[Data], part: str, id: str) -> Data:
 
 def an_edge(dice: random.Random, extrudes: list[Data]) -> str:
     """One that a rectangle has. It may be gone, or never have been there."""
-    step = dice.choice(extrudes)["id"]
+    made = dice.choice(extrudes)
+    step = made["id"]
+    if made["kind"] == "revolve" and dice.random() < 0.7:
+        return f"{step}/p{dice.randint(1, 4)}"  # The others aren't there after a turn.
     line = f"{step}/l{dice.randint(1, 4)}"
     flat = f"{step}/{dice.choice(['top', 'bottom'])}"
     return dice.choice([f"{step}/p{dice.randint(1, 4)}", f"{line} & {flat}"])
@@ -795,7 +798,8 @@ class Counter:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.memory = Memory()
         self._done: list[str] = []
-        for where, name in ((reach, "extrude"), (module, "revolve")):
+        watched = ((reach, "extrude"), (module, "revolve"), (module, "blend"))
+        for where, name in watched:
             monkeypatch.setattr(where, name, self._counted(getattr(where, name)))
 
     def _counted(self, real: Callable[..., object]) -> Callable[..., object]:
