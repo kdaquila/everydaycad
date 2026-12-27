@@ -126,3 +126,12 @@ test("a rolled view has a direction to the right, and turning levels it again", 
   expect(axes(turned).back.dot(axes(facing).back)).toBeGreaterThan(0.99);
   expect(axes(between(HOME, rolled, 1)).right.distanceTo(way)).toBeCloseTo(0);
 });
+
+test.each([
+  ["a front seen upside down", [0, -1, 0], [-1, 0, 0]],
+  ["a slope seen upside down", [0, -Math.sin(1), Math.cos(1)], [-1, 0, 0]],
+  ["a front on its side", [0, -1, 0], [0, 0, 1]],
+] as const)("leveling %s still faces it", (_, [a, b, c], x) => {
+  const rolled = rollTo(lookFrom(HOME, a, b, c), new Vector3(...x));
+  expect(axes(turn(rolled, 0, 0)).back.dot(new Vector3(a, b, c))).toBeCloseTo(1);
+});

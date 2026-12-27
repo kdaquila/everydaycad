@@ -1,5 +1,7 @@
 import { create } from "zustand";
 
+import type { LeanPlace } from "@/format";
+
 /** What a plane is measured from. */
 export interface Base {
   /** By the names in the file: XY, plate/top, row/l1 or pin-plane/plane. */
@@ -24,6 +26,10 @@ export interface Typed {
 export interface Draft extends Typed {
   /** The step, if it is there already. */
   id?: string;
+  /** Where that step was the last time this looked, to notice when something else changes it. */
+  before?: LeanPlace;
+  /** The document it goes in. */
+  documentId: string;
   base?: Base;
 }
 

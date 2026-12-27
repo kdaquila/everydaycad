@@ -373,6 +373,16 @@ export const renameInFormulas = <Data>(data: Data, old: string, name: string) =>
       : text,
   );
 
+/** The old and new name of the variable that was renamed between two lists, if one was. */
+export function renamedVariable(was: Variable[], now: Variable[]): [string, string] | undefined {
+  if (was === now || was.length !== now.length) return undefined;
+  const names = new Set(now.map(({ name }) => name));
+  const index = was.findIndex(
+    ({ name }, at) => name !== now[at]!.name && name !== "pi" && !names.has(name),
+  );
+  return index < 0 ? undefined : [was[index]!.name, now[index]!.name];
+}
+
 /** Changes one variable of this file. Formulas anywhere in the file follow a new name. */
 export function changeVariable(
   file: EcadFile,

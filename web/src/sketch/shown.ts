@@ -5,6 +5,11 @@ import type { Picked } from "@/model/selection";
 export const isUsed = (id: string, document: EcadDocument | undefined) =>
   document?.steps.some((step) => step.kind === "extrude" && step.sketch === id) ?? false;
 
+/** Whether a plane is measured from one of its lines. */
+export const holdsPlane = (id: string, document: EcadDocument | undefined) =>
+  document?.steps.some((step) => step.kind === "plane" && step.place.on.startsWith(`${id}/`)) ??
+  false;
+
 /** Whether a sketch that isn't open is in the view: nothing was made from it yet, or it is selected. */
 export const isShown = ({ id }: Sketch, document: EcadDocument, selected: Picked[]) =>
   selected.some(({ kind, name }) => kind === "step" && name === id) || !isUsed(id, document);

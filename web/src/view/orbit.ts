@@ -41,15 +41,19 @@ export function rollTo(pose: Pose, way: Vector3): Pose {
   return { ...pose, roll: Math.abs(roll) < 1e-6 ? undefined : roll };
 }
 
-/** The closest view that isn't rolled, as turning goes around an upright axis. */
+/** Leveling keeps what points right, if it turns the view by less than 25 degrees. */
+const CLOSE = Math.cos(MathUtils.degToRad(25));
+
+/** A view close by that isn't rolled, as turning goes around an upright axis. */
 function level(pose: Pose): Pose {
   if (!pose.roll) return pose;
   const { right, back } = axes(pose);
-  // On its side, there is nothing to keep level.
-  if (Math.hypot(right.x, right.y) < 0.5) return lookFrom(pose, back.x, back.y, back.z);
   const yaw = Math.atan2(-right.x, right.y);
   const pitch = Math.atan2(back.z, back.x * Math.cos(yaw) + back.y * Math.sin(yaw));
-  return { ...pose, yaw, pitch: clampPitch(pitch), roll: undefined };
+  const upright = { ...pose, yaw, pitch: clampPitch(pitch), roll: undefined };
+  // Keeping right where it is can mean facing something else, such as when it was upside down.
+  const isClose = axes(upright).back.dot(back) > CLOSE;
+  return isClose ? upright : lookFrom(pose, back.x, back.y, back.z);
 }
 
 export function turnTo(pose: Pose, quaternion: Quaternion) {

@@ -1,13 +1,14 @@
-import type { LeanPlace, Position, Size } from "@/format";
+import { isSame } from "@/isSame";
+import type { LeanPlace, PlaneStep, Position, Size, Variable } from "@/format";
 import { hover, select, useSelection } from "@/model/selection";
 import { useServer } from "@/server/store";
 import type { Plane } from "@/sketch/plane";
 import { useSketch } from "@/sketch/state";
-import { toSize, valueProblem } from "@/state/edits";
+import { renamedVariable, renameInFormulas, toSize, valueProblem } from "@/state/edits";
 import * as files from "@/state/file";
 import { hasDraft, say, useWindow } from "@/state/window";
 
-import { baseOf, frameOf, isAfter, PICK_BASE, sidesOf } from "./bases";
+import { baseOf, frameOf, isAfter, isInFile, PICK_BASE, sidesOf } from "./bases";
 import { leaning, leanProblem } from "./lean";
 import { type Base, type Draft, isPlacing, type Typed, usePlane } from "./state";
 
@@ -28,7 +29,11 @@ export function startPlane() {
   const { selected } = useSelection.getState();
   const [only] = selected;
   const base = selected.length === 1 && only ? baseOf(only) : undefined;
-  begin({ ...EMPTY, base: typeof base === "object" ? base : undefined });
+  begin({
+    ...EMPTY,
+    documentId: files.currentDocument()?.id ?? "",
+    base: typeof base === "object" ? base : undefined,
+  });
 }
 
 /** The lines of a sketch that is selected stay in the view, to pick from. */
@@ -55,17 +60,27 @@ export function editPlane(id: string | undefined, isLost = false) {
     say(problem ?? "");
     return;
   }
-  const { on, face, at = [0, 0], toward_x: towardX = 0, toward_y: towardY = 0 } = step.place;
-  const base: Base = { on, face, part: step.part };
   begin({
     id: step.id,
-    base: isLost ? undefined : { ...base, faces: sidesOf(base) },
-    towardX: String(towardX),
-    towardY: String(towardY),
-    x: String(at[0]),
-    y: String(at[1]),
+    before: step.place,
+    documentId: files.currentDocument()?.id ?? "",
+    base: isLost ? undefined : baseIn(step),
+    ...typedIn(step.place),
   });
 }
+
+function baseIn({ part, place: { on, face } }: PlaneStep): Base {
+  const base = { on, face, part };
+  return { ...base, faces: sidesOf(base) };
+}
+
+/** What the fields show for a plane that is in the file. */
+const typedIn = ({ at = [0, 0], toward_x: x = 0, toward_y: y = 0 }: LeanPlace): Typed => ({
+  towardX: String(x),
+  towardY: String(y),
+  x: String(at[0]),
+  y: String(at[1]),
+});
 
 export const type = (typed: Partial<Draft>) => {
   const { draft } = get();
@@ -151,16 +166,15 @@ export function finishPlane() {
   if (step) select({ kind: "step", part: step.part ?? "", name: step.id });
 }
 
-/** Whether there is nothing in it yet that would be lost. */
-const isUntouched = ({ base, towardX, towardY, x, y }: Draft) =>
-  !base && [towardX, towardY, x, y].every((typed) => !typed.trim() || toSize(typed) === 0);
-
-/** Esc keeps what was done, like in every other tool. Gives back whether it was for this. */
+/**
+ * Esc keeps what was done, like in every other tool. Without anything to measure from there is no
+ * plane yet, so then it only closes. Gives back whether it was for this.
+ */
 export function escapePlane() {
   const { draft } = get();
   if (!draft) return false;
   say("");
-  if (isUntouched(draft)) cancelPlane();
+  if (!draft.base) cancelPlane();
   else finishPlane();
   return true;
 }
@@ -172,12 +186,61 @@ function follow() {
   const { draft } = get();
   if (!draft) return;
   const document = files.currentDocument();
-  if (!document || (draft.id && !files.planeIn(document, draft.id))) cancelPlane();
+  const step = files.planeIn(document, draft.id);
+  if (document?.id !== draft.documentId || (draft.id && !step)) {
+    cancelPlane();
+    return;
+  }
+  let next = step && !isSame(step.place, draft.before) ? takeOver(draft, step) : draft;
+  if (next.base && !isInFile(next.base)) next = { ...next, base: undefined };
+  if (next !== draft) set({ draft: next });
 }
+
+/** Takes over what something else changed, except for what was changed here as well. */
+function takeOver(draft: Draft, step: PlaneStep): Draft {
+  const { before = step.place, base } = draft;
+  const [was, now] = [typedIn(before), typedIn(step.place)];
+  const pick = (name: keyof Typed) => (draft[name] === was[name] ? now[name] : draft[name]);
+  const isUnchanged = base?.on === before.on && base.face === before.face;
+  return {
+    ...draft,
+    before: step.place,
+    base: isUnchanged ? baseIn(step) : base,
+    towardX: pick("towardX"),
+    towardY: pick("towardY"),
+    x: pick("x"),
+    y: pick("y"),
+  };
+}
+
+/** What was typed has to use the name that a variable has by now. */
+function followNames(was: Variable[], now: Variable[]) {
+  const { draft } = get();
+  const renamed = renamedVariable(was, now);
+  if (!draft || !renamed) return;
+  // As they are called in the file, as those are the fields that can hold a formula.
+  const { towardX, towardY, x, y } = draft;
+  const sizes = { toward_x: towardX, toward_y: towardY, at: [x, y] as const };
+  const next = renameInFormulas(sizes, ...renamed);
+  set({
+    draft: {
+      ...draft,
+      before: draft.before && renameInFormulas(draft.before, ...renamed),
+      towardX: next.toward_x,
+      towardY: next.toward_y,
+      x: next.at[0],
+      y: next.at[1],
+    },
+  });
+}
+
 useServer.subscribe((now, before) => {
   // Another file can have a step with the same id.
   if (now.name !== before.name && now.file !== before.file) cancelPlane();
-  else follow();
+  else {
+    followNames(before.file?.variables ?? [], now.file?.variables ?? []);
+    follow();
+  }
 });
 files.useFile.subscribe((now, before) => {
   if (now.currentId !== before.currentId) cancelPlane();

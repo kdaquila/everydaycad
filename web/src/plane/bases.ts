@@ -150,6 +150,14 @@ export function sidesOf({ on, face }: Base) {
   return [face];
 }
 
+/** Whether the steps that it names are still there, and the line if it is one. */
+export function isInFile({ on, face = "" }: Base, document = currentDocument()) {
+  const ids = new Set(document?.steps.map(({ id }) => id));
+  if (!stepsIn(`${on} ${face}`).every((id) => ids.has(id ?? ""))) return false;
+  const isOnSketch = sketchIn(document, on.split("/")[0]) !== undefined;
+  return !isOnSketch || lineIn(on, document) !== undefined;
+}
+
 /** Whether something was made by this step or a later one, so that the step can't be based on it. */
 export function isAfter({ on, face = "" }: Base, id: string | undefined) {
   const steps = currentDocument()?.steps ?? [];

@@ -17,7 +17,7 @@ import { flyTo, heading, useView } from "@/view/view";
 import { type Place, placeOf, solvedIn, useBuilt } from "./built";
 import { linesOf } from "./lines";
 import { ORIGIN_PLANES, type Plane, planeOf, toSketch, toSpace } from "./plane";
-import { isUsed } from "./shown";
+import { holdsPlane, isUsed } from "./shown";
 import { openSketch, type Start, useSketch } from "./state";
 import { toolCalled } from "./tools";
 
@@ -259,7 +259,7 @@ export function cancelSketch() {
     if (isSame(sketch, before)) return;
     files.changeSketch(sketch.id, () => before);
     say(`Undid the changes to ${sketch.name}. Ctrl+Z brings them back.`);
-  } else if (isUsed(sketch.id, files.currentDocument())) {
+  } else if ([isUsed, holdsPlane].some((check) => check(sketch.id, files.currentDocument()))) {
     say(`Kept ${sketch.name}, because another step uses it.`);
   } else {
     files.removeStep(sketch.id);

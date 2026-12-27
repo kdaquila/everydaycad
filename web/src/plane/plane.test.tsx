@@ -9,17 +9,27 @@ import { select, useSelection } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
 import type { PlaneShape, Problem } from "@/server/messages";
 import { useServer } from "@/server/store";
-import { finishSketch } from "@/sketch/mode";
+import { cancelSketch, finishSketch, startOnPlane } from "@/sketch/mode";
 import { ORIGIN_PLANES, toPixel } from "@/sketch/plane";
 import { useSketch } from "@/sketch/state";
 import { newFile } from "@/state/edits";
-import { currentDocument, openFile, undo, useFile } from "@/state/file";
+import {
+  addPlane,
+  addVariable,
+  changeVariable,
+  currentDocument,
+  openFile,
+  removeStep,
+  undo,
+  useFile,
+} from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, startVariable, useWindow } from "@/state/window";
 import { lensOf } from "@/view/lens";
 import { axes, HOME } from "@/view/orbit";
 import { heading, useView } from "@/view/view";
 
+import { editPlane } from "./mode";
 import { usePlane } from "./state";
 
 const user = userEvent.setup();
@@ -266,4 +276,68 @@ test("another file closes the panel", () => {
   start();
   act(() => useServer.setState({ name: "other.ecad.json", file: newFile("Other") }));
   expect(usePlane.getState().draft).toBeUndefined();
+});
+
+/** Another program saves the file with this plane changed. */
+const outside = (step: PlaneStep) =>
+  act(() => {
+    const file = openFile()!;
+    const [document] = file.documents;
+    const next = document!.steps.map((each) => (each.id === step.id ? step : each));
+    useServer.setState({ file: { ...file, documents: [{ ...document!, steps: next }] } });
+  });
+const edit = async () => user.dblClick(screen.getByRole("button", { name: /^Pin plane/ }));
+
+test("what something else changes meanwhile is kept, beside what was typed", async () => {
+  open([pinPlane], [built]);
+  await edit();
+  outside({ ...pinPlane, place: { ...pinPlane.place, toward_y: 12, at: [9, 9] } });
+  await type("Lean to x", "7");
+  press("Escape");
+  expect(plane()?.place).toEqual({ kind: "lean", on: "XY", at: [9, 9], toward_x: 7, toward_y: 12 });
+
+  await edit();
+  act(undo);
+  press("Escape");
+  expect(plane()?.place.toward_x).toBe(5);
+  expect(useFile.getState().future).toHaveLength(1);
+});
+
+test("a formula follows a variable that gets another name", async () => {
+  open([pinPlane], [built]);
+  act(() => addVariable({ name: "tilt", value: 5 }));
+  await edit();
+  await type("Lean to x", "tilt / 2");
+  act(() => changeVariable(openFile()!.variables[0]!, { name: "angle" }));
+  press("Escape");
+  expect(plane()?.place.toward_x).toBe("angle / 2");
+});
+
+test("Esc closes the panel while there is nothing to measure from", () => {
+  open([pinPlane], [built]);
+  act(() => editPlane("pin-plane", true));
+  press("Escape");
+  expect(usePlane.getState().draft).toBeUndefined();
+  expect(plane()).toEqual(pinPlane);
+});
+
+test("a base or document that goes away isn't saved", () => {
+  open([row]);
+  start();
+  click(20, -30);
+  act(() => removeStep("row"));
+  expect(usePlane.getState().draft?.base).toBeUndefined();
+
+  act(() => useServer.setState({ file: newFile("Other") }));
+  expect(usePlane.getState().draft).toBeUndefined();
+});
+
+test("cancelling a new sketch keeps it if a plane leans from its line", () => {
+  open();
+  act(() => startOnPlane("XY"));
+  const id = steps()[0]!.id;
+  act(() => void addPlane({ kind: "lean", on: `${id}/l1` }));
+  act(cancelSketch);
+  expect(steps()).toHaveLength(2);
+  expect(said()).toMatch(/^Kept Sketch 1/);
 });
