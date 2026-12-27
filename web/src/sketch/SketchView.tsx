@@ -16,6 +16,7 @@ import { planeSquares, type PlaneSquare } from "./originPlanes";
 import { type Plane, turnOnto } from "./plane";
 import { useOpenSketch, useSketch } from "./state";
 import { toolCalled } from "./tools";
+import { useEditing } from "./tools/editing/editing";
 
 const AXIS_COLORS = ["axis-x", "axis-y", "axis-z"];
 
@@ -88,7 +89,15 @@ function Planes() {
 
 // The sketches themselves
 
-function Lines({ sketch, color, width }: { sketch: Sketch; color: string; width: number }) {
+function Lines({
+  sketch,
+  colorOf,
+  width,
+}: {
+  sketch: Sketch;
+  colorOf: (id: string) => string;
+  width: number;
+}) {
   const built = useBuilt();
   const lines = useMemo(
     () =>
@@ -102,7 +111,7 @@ function Lines({ sketch, color, width }: { sketch: Sketch; color: string; width:
     <WideLine
       key={id}
       points={points}
-      color={color}
+      color={colorOf(id)}
       width={isConstruction ? 1.25 : width}
       isDashed={isConstruction}
       onTop
@@ -159,16 +168,28 @@ function References({ place: { plane, outline } }: { place: Place }) {
   );
 }
 
-function OpenSketch({ sketch, place }: { sketch: Sketch; place: Place }) {
+/** The color of each point and shape of the open sketch: what the mouse does with it wins. */
+function useColors() {
+  const { selected, hovered, doomed } = useEditing();
+  return (id: string) => {
+    if (doomed.includes(id)) return "error";
+    if (selected.includes(id)) return "selected";
+    return hovered === id ? "hovered" : "loose";
+  };
+}
+
+function OpenSketch({ sketch: saved, place }: { sketch: Sketch; place: Place }) {
   const built = useBuilt();
+  const sketch = useEditing((state) => state.moving) ?? saved;
+  const colorOf = useColors();
   const Preview = toolCalled(useSketch((state) => state.tool))?.Preview;
   const { points } = useMemo(() => solvedIn(sketch, built), [sketch, built]);
   return (
     <OnPlane plane={place.plane}>
       <References place={place} />
-      <Lines sketch={sketch} color="loose" width={3} />
+      <Lines sketch={sketch} colorOf={colorOf} width={3} />
       {[...points].map(([id, [x, y]]) => (
-        <Dot key={id} at={[x, y, 0]} color="loose" size={12} />
+        <Dot key={id} at={[x, y, 0]} color={colorOf(id)} size={12} />
       ))}
       {Preview && <Preview />}
     </OnPlane>
@@ -191,7 +212,11 @@ function OtherSketches() {
     if (!place) return null;
     return (
       <OnPlane key={step.id} plane={place.plane}>
-        <Lines sketch={step} color={chosen.has(step.id) ? "selected" : "held"} width={2} />
+        <Lines
+          sketch={step}
+          colorOf={() => (chosen.has(step.id) ? "selected" : "held")}
+          width={2}
+        />
       </OnPlane>
     );
   });

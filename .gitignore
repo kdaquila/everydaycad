@@ -10,3 +10,4 @@ __pycache__/
 *.glb
 *.glb.import
 .claude/worktrees/
+*.tgz
