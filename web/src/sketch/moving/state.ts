@@ -1,6 +1,7 @@
 import type { Position, Sketch } from "@/format";
 import { useServer } from "@/server/store";
 import { solvedIn } from "@/sketch/built";
+import { inLine } from "@/sketch/adding";
 import { stopRattle } from "@/sketch/rattle";
 import { isSameSketch } from "@/sketch/sameSketch";
 import { aboutSketch, dim, useSolving } from "@/sketch/solving";
@@ -11,7 +12,7 @@ import { rulesInWords, rulesOf } from "@/sketch/rules";
 import { changeSketch } from "@/state/file";
 import { say } from "@/state/window";
 
-import { turnHandles, withFix, withPoints } from "./pieces";
+import { turnAlong, withFix, withPoints } from "./pieces";
 import { type Held, useMoving } from "./store";
 
 export { type Held, useMoving } from "./store";
@@ -70,8 +71,16 @@ export interface Typed {
 }
 
 /** Moves and turns these by what was typed, as one step to undo. Says whether it did. */
-export async function shiftBy(sketch: Sketch, items: string[], { x, y, turn }: Typed) {
+export function shiftBy({ id }: Sketch, items: string[], typed: Typed) {
   stopRattle();
+  return inLine(async () => {
+    // Something else that was asked for just before this can have changed it.
+    const sketch = openSketch();
+    return sketch?.id === id && shiftNow(sketch, items, typed);
+  });
+}
+
+async function shiftNow(sketch: Sketch, items: string[], { x, y, turn }: Typed) {
   const isMoved = Boolean(x || y);
   const shifted = await useServer.getState().askSketch("shift", {
     ...aboutSketch(sketch),
@@ -97,7 +106,7 @@ export async function shiftBy(sketch: Sketch, items: string[], { x, y, turn }: T
   }
   dim();
   const { points, radii } = shifted.place;
-  const next = withPlaces(turnHandles(sketch, items, shifted.angle ?? 0), shifted.place);
+  const next = withPlaces(turnAlong(sketch, items, shifted.angle ?? 0), shifted.place);
   const moves = [...Object.keys(points), ...Object.keys(radii)];
   if (moves.length) changeSketch(sketch.id, () => withAllPlaces(next, moves));
   return true;
@@ -123,7 +132,7 @@ async function follow(held: Held) {
     const { sketch, items } = held;
     const { points, radii } = turned.place;
     const moves = [...Object.keys(points), ...Object.keys(radii)];
-    const moving = withPlaces(turnHandles(sketch, items, turned.angle), turned.place);
+    const moving = withPlaces(turnAlong(sketch, items, turned.angle), turned.place);
     useEditing.setState({ moving, moves });
     set({ turning: { held, angle: turned.angle } });
   }

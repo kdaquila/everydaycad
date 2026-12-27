@@ -77,13 +77,13 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 - Lines, points and icons always win over a middle. A tool that needs presses inside a shape gets them, as middles only work while no tool is in use.
 - `MoveControls.tsx` is the box to type in and the round handle, beside whatever is selected. `state.ts` asks the engine and saves.
 - Exact amounts are `shift` and turning is `hold_turn` and `turn` in `messages.schema.json`. Both keep the selection rigid (`body.py`), unlike a drag, which follows one freedom.
-- `hold_turn` also says what would let something turn that can't (`turning.py`). `withFix` in `pieces.ts` makes that change.
+- `hold_turn` also says what would let something turn that can't (`turning.py`). `withFix` in `pieces.ts` makes that change. `turnAlong` turns what the engine doesn't know about: the handles of curves, and labels that someone placed.
 - `withCopy`, `withFix` and `turnHandles` do the same as Python, and `edits.python.test.ts` checks it. **A new kind of constraint, dimension or shape has to be handled in both.**
 
 **Constraints and what is loose:**
 
 - `solving.ts` asks the engine about the open sketch after every change: what is loose, what clashes and what holds a thing. Nothing in it is saved.
-- `adding.ts` is the only way to add a constraint. `tryAdding(edit)` lets the engine try it first. If it clashes, what it clashes with lights up and nothing changes. Dimensions go in the same way. `tryRules` does the same, but gives the reason back instead of saying it in the footer. `afterAdding` waits until nothing is being tried any more, as Undo and leaving the sketch do.
+- `adding.ts` is the only way to add a constraint. `tryAdding(edit)` lets the engine try it first. If it clashes, what it clashes with lights up and nothing changes. Dimensions go in the same way. `tryRules` does the same, but gives the reason back instead of saying it in the footer. `inLine` is for anything else that has to ask the engine before it can change the sketch, such as deleting a piece or a move that was typed. `afterAdding` waits until nothing of all that is under way any more, as Undo and leaving the sketch do.
 - `tools/constraints.tsx` has the tools. Pick things first and then the tool, or the tool first. `tools/constraints/pairing.ts` decides what the picks mean, such as midpoint or concentric for Coincident.
 - `rules.ts` has the name and icon of every constraint, and how messages put them in words.
 - `ConstraintIcons.tsx` draws the icons, and `iconPlaces.ts` finds a free place for each. Where there is none it becomes a small dot, which grows when you hover over it or select it. Labels of dimensions can be handed to `placeIcons` as things to stay clear of.

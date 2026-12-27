@@ -29,6 +29,17 @@ export function afterAdding(then: () => void) {
   else then();
 }
 
+/**
+ * Does something that has to ask the engine first, after whatever else is still being tried. Undo
+ * and ✓ wait for it.
+ */
+export function inLine<Result>(work: () => Promise<Result>): Promise<Result> {
+  const mine = line.then(work);
+  waiting++;
+  line = mine.catch(() => {}).then(() => waiting--);
+  return mine;
+}
+
 /** Why it wasn't done, or nothing if it was. Empty if there was nothing to do. */
 type Refusal = string | undefined;
 
@@ -50,10 +61,7 @@ export function tryRules(edit: Edit, { keepRepeats = false } = {}): Promise<Refu
     const now = useServer.getState();
     return now.newIds !== newIds || now.name !== name;
   };
-  const mine = line.then(() => tryNow(edit, keepRepeats, isStale));
-  waiting++;
-  line = mine.catch(() => {}).then(() => waiting--);
-  return mine;
+  return inLine(() => tryNow(edit, keepRepeats, isStale));
 }
 
 /** `isStale` says whether ids may mean something else by now than when this was asked for. */

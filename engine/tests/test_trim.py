@@ -554,3 +554,33 @@ def test_an_angle_and_a_tangent_survive():
     sketch.trim("l1", (38, 0))
     sketch.trim("l2", (30, -8))
     assert [*sketch.dimensions] == ["d1"]
+
+
+def test_sizes_of_every_kind_after_a_trim():
+    model, _, sketch = drawing()
+    model.set_variable("gap", 20)
+    sketch.path([(0, 5), (40, 5)])
+    sketch.path([(0, 5), (30, 35)])
+    sketch.path([(30, -10), (30, 10)])
+    kept = [
+        sketch.dimension("l1", "l2", beside=True, label=(4, 6)),
+        sketch.dimension("l1", "origin", kind="distance"),
+        sketch.dimension("p4", "l1", value="gap * 1.5"),
+    ]
+    gone = [sketch.dimension("l1", kind="horizontal")]
+    before = {id: sketch.dimensions[id] for id in kept}
+    result = sketch.trim("l1", (38, 5))
+    assert result.lost == gone
+    assert {**sketch.dimensions} == before
+    assert not model.rebuild().problems
+
+
+def test_a_circle_that_becomes_an_arc_keeps_its_diameter_and_place():
+    model, _, sketch = drawing()
+    circle = sketch.circle(20, at=(30, 10))
+    sketch.path([(20, 10), (40, 10)])
+    sizes = {**sketch.dimensions}
+    result = sketch.trim(circle.circle_id, (30, 20))
+    assert result.lost == []
+    assert {**sketch.dimensions} == sizes
+    assert not model.rebuild().problems

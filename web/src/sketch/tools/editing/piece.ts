@@ -3,6 +3,7 @@ import { create } from "zustand";
 import type { EcadFile, Position, Sketch } from "@/format";
 import type { AreaPicks, TrimCut } from "@/server/messages";
 import { useServer } from "@/server/store";
+import { inLine } from "@/sketch/adding";
 import { useBuilt } from "@/sketch/built";
 import { isOutside, outsideOf } from "@/sketch/outside";
 import { aboutSketch } from "@/sketch/solving";
@@ -158,7 +159,7 @@ export function deletePiece() {
   const piece = now();
   if (!piece) return false;
   if (piece.file === openFile()) put(piece);
-  else void finish(piece);
+  else void inLine(() => finish(piece));
   return true;
 }
 

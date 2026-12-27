@@ -1,4 +1,4 @@
-"""Copies of points and shapes, and handles that turn along. Only edits data."""
+"""Copies of points and shapes, and what turns along with them. Only edits data."""
 
 import math
 from collections.abc import Callable, Iterable, Sequence
@@ -76,8 +76,9 @@ def _alike(items: Iterable[str], ids: dict[str, str]) -> object:
     return tuple(found) if isinstance(items, tuple) else found
 
 
-def turn_handles(sketch: Sketch, items: Sequence[str], angle: float) -> None:
-    """Turn the handles of curves along with their points, by an angle in radians.
+def turn_along(sketch: Sketch, items: Sequence[str], angle: float) -> None:
+    """Turn the handles of curves and the labels of dimensions along with these, by an
+    angle in radians.
 
     Where two handles have to stay in line, the one of a curve that stays behind turns
     too.
@@ -99,6 +100,9 @@ def turn_handles(sketch: Sketch, items: Sequence[str], angle: float) -> None:
         x, y = handle
         return round(cos * x - sin * y, 6), round(sin * x + cos * y, 6)
 
+    for size in sketch.dimensions:
+        if size.kind not in {"horizontal", "vertical"} and mine.issuperset(size.items):
+            size.label = turned(size.label)
     for shape in sketch.shapes:
         if not isinstance(shape, Curve):
             continue

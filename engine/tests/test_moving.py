@@ -427,3 +427,66 @@ def test_typing_a_0_beside_a_turn_holds_nothing_in_place(sketch: Sketch):
     shifted = SketchDesk().answer(mt.Shift.model_validate(message))
     assert isinstance(shifted, mt.Shifted)
     assert shifted.place
+
+
+# With dimensions
+
+
+def sized() -> tuple[ecad.Model, Sketch, list[object]]:
+    """A closed shape and a circle beside a guide line, with every kind of size."""
+    model = ecad.new("Sized")
+    model.set_variable("wide", 40)
+    sketch = model.add_part("Sized").add_sketch("Outline")
+    path = sketch.path([(0, 0), (40, 0), (40, 20), (10, 25)], closed=True)
+    hole = sketch.circle(6, at=(20, 10))
+    guide = sketch.path([(-20, -10), (-20, 40)]).shapes[0]
+    line = next(it for it in sketch.data.shapes if it.id == guide)
+    line.construction = True
+    for id in list(sketch.dimensions):
+        if id != hole.diameter_id:
+            sketch.remove_dimension(id)
+    bottom, slant = path.shapes[0], path.shapes[3]
+    sketch.dimension(bottom, value="wide", label=(0, -8))
+    sketch.dimension(bottom, slant, beside=True, label=(5, 5))
+    sketch.dimension(path.points[2], path.points[3], kind="horizontal", label=(0, 9))
+    sketch.dimension(hole.circle_id, bottom, value="wide / 4")
+    sketch.dimension(hole.circle_id, guide, kind="diameter")
+    return model, sketch, [path, hole, guide]
+
+
+def test_a_copy_has_every_size_inside_it_too():
+    model, sketch, things = sized()
+    before = sketch.data.model_copy(deep=True).dimensions
+    sketch.copy(things, by=(100, 0))
+    added = sketch.data.dimensions[len(before) :]
+    assert sketch.data.dimensions[: len(before)] == before
+    assert len(added) == len(before) == 6
+    for old, new in zip(before, added, strict=True):
+        assert (new.kind, new.value) == (old.kind, old.value)
+        assert (new.reverse, new.label) == (old.reverse, old.label)
+        assert not {*new.items} & {*old.items}
+    model.set_variable("wide", 50)  # Both follow the variable.
+    assert not model.rebuild().problems
+
+
+def test_sizes_and_their_labels_turn_along():
+    model, sketch, things = sized()
+    with pytest.raises(SketchError, match=r"held by d4 \(horizontal\)"):
+        sketch.turn(things, 90)
+    assert sketch.let_turn(things) == ["d4"]
+    before = sketch.data.model_copy(deep=True).dimensions
+    sketch.turn(things, 90)
+    assert not model.rebuild().problems
+    for old, new in zip(before, sketch.data.dimensions, strict=True):
+        assert new.value == old.value
+        if old.label:
+            assert new.label
+            assert near(new.label, (-old.label[1], old.label[0]))
+
+
+def test_a_label_stays_when_its_size_is_to_something_else(sketch: Sketch):
+    line = sketch.path([(10, 10), (40, 10)])
+    size = sketch.dimension("origin", line.points[0], label=(3, 4))
+    sketch.turn(line, 30, about=(0, 0))
+    assert sketch.data.dimensions[0].id == size
+    assert sketch.data.dimensions[0].label == (3, 4)

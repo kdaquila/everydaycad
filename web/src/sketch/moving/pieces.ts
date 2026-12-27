@@ -96,10 +96,10 @@ export function withCopy(
 }
 
 /**
- * Turns the handles of curves along with these, by an angle in degrees. Where two handles have to
- * stay in line, the one of a curve that stays behind turns too.
+ * Turns the handles of curves along with these, by an angle in degrees, and the labels of their
+ * dimensions. Where two handles have to stay in line, the one of a curve that stays behind turns too.
  */
-export function turnHandles(sketch: Sketch, items: string[], degrees: number): Sketch {
+export function turnAlong(sketch: Sketch, items: string[], degrees: number): Sketch {
   const mine = withPoints(sketch, items);
   const inLine = new Set(
     sketch.points
@@ -108,18 +108,23 @@ export function turnHandles(sketch: Sketch, items: string[], degrees: number): S
   );
   const angle = (degrees * Math.PI) / 180;
   const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  const turned = ([x, y]: Position) => tidySpot([cos * x - sin * y, sin * x + cos * y]);
   return {
     ...sketch,
+    dimensions: sketch.dimensions.map((size) => {
+      const isLevel = size.kind === "horizontal" || size.kind === "vertical";
+      if (!size.label || isLevel || !size.items.every((id) => mine.has(id))) return size;
+      return { ...size, label: turned(size.label) };
+    }),
     shapes: sketch.shapes.map((shape) => {
       if (shape.kind !== "curve") return shape;
-      const turned = { ...shape };
+      const next = { ...shape };
       for (const side of ["start", "end"] as const) {
         const handle = shape[handleField(side)];
         if (!handle || !(mine.has(shape.id) || inLine.has(shape[side]))) continue;
-        const [x, y] = handle;
-        turned[handleField(side)] = tidySpot([cos * x - sin * y, sin * x + cos * y]);
+        next[handleField(side)] = turned(handle);
       }
-      return turned;
+      return next;
     }),
   };
 }
