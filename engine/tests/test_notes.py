@@ -2,10 +2,12 @@
 
 import json
 import math
+from dataclasses import replace
 from multiprocessing import Pipe
 from pathlib import Path
 
 import pytest
+from build123d import Plane, Rectangle, Vector
 
 import everydaycad as ecad
 from everydaycad import format
@@ -13,6 +15,7 @@ from everydaycad.api import Model, Part
 from everydaycad.changes import compare
 from everydaycad.format_types import EcadFile, Extrude, Note, NoteSpot
 from everydaycad.merge import merge
+from everydaycad.spots import _turned
 from everydaycad.worker import Build, _Desk
 
 PLATES = Path(__file__).parents[2] / "examples" / "two-plates.ecad.json"
@@ -42,8 +45,9 @@ def test_a_spot_stays_beside_what_it_was_nearest_to(model: Model, base: Part):
     whole = base.add_note("sand it", "base/l4")
     assert [hole.id, corner.id] == ["rounder-here", "sharp"]
     assert hole.data.spot.measured_from == "base/top & base-hole/o1"
-    assert hole.data.spot.offset == [-4, 0]
-    assert corner.data.spot.offset == [-1, 1]
+    assert hole.data.spot.offset == [-4, 0, 0]
+    assert hole.data.spot.facing == (0, 0, 1)
+    assert corner.data.spot.offset == [-1, 1, 0]
     assert edge.data.spot.offset == [5]
     assert whole.data.spot.offset is None
 
@@ -71,6 +75,95 @@ def test_a_side_that_turns_takes_its_spot_along():
     # 10 mm along the side from the corner that is still at its foot, and 6 up.
     along = 10 / math.hypot(10, 30)
     assert near(note.at, 30 + 10 * along, 30 * along, 6)
+
+
+def leaning_plate(tilt: float) -> tuple[Model, Part]:
+    """60 x 40 x 10 with a hole in the middle, on a plane that leans over."""
+    model = ecad.new("Leaning")
+    model.set_variable("tilt", f"{tilt} deg")
+    part = model.add_part("Plate")
+    plane = part.add_plane("Tilted", "XY", toward_x="tilt")
+    outline = part.add_sketch("Outline", on=plane)
+    outline.rectangle(60, 40, at=(0, 0))
+    part.extrude(outline, 10)
+    hole = part.add_sketch("Hole outline", on=plane)
+    hole.circle(6, at=(30, 20))
+    part.cut(hole)
+    return model, part
+
+
+def leaned(
+    place: tuple[float, float, float], tilt: float
+) -> tuple[float, float, float]:
+    """Where a point of the level plate goes when it leans."""
+    x, y, z = place
+    a = math.radians(tilt)
+    return x * math.cos(a) + z * math.sin(a), y, z * math.cos(a) - x * math.sin(a)
+
+
+@pytest.mark.parametrize("start", [5, 0, -5, 30])
+def test_a_spot_leans_along_with_its_face(start: float):
+    model, part = leaning_plate(start)
+    spots = {"plate/top": (38, 20, 10), "plate/bottom": (30, 28, 0)}
+    notes = {
+        part.add_note(name, name, leaned(at, start)): at for name, at in spots.items()
+    }
+    found = 0
+    for tilt in (30, 5, 1, 0, -1, -5, -30):
+        model.set_variable("tilt", f"{tilt} deg")
+        for note, at in notes.items():
+            # It may be lost if the turn could be meant in two ways, but never wrong.
+            if note.problem is None:
+                found += 1
+                assert near(note.at, *leaned(at, tilt)), (tilt, note.id)
+    assert found == 14
+
+
+def test_a_spot_on_a_peg_leans_along_and_keeps_its_side():
+    model = ecad.new("Peg")
+    model.set_variable("tilt", "0 deg")
+    part = model.add_part("Peg")
+    plane = part.add_plane("Tilted", "XY", toward_x="tilt")
+    outline = part.add_sketch("Outline", on=plane)
+    outline.circle(20, at=(0, 0))
+    part.extrude(outline, 30)
+    note = part.add_note("here", "peg/o1", (10, 0, 14))
+    for tilt in (30, -30):
+        model.set_variable("tilt", f"{tilt} deg")
+        assert near(note.at, *leaned((10, 0, 14), tilt))
+    model.set_variable("tilt", "80 deg")  # Its ends could have been swapped.
+    assert "turned too far" in (note.problem or "")
+
+
+def test_a_face_that_could_have_turned_two_ways_loses_its_spot():
+    top = ecad.open(PLATES).parts["base"].face("base/top")
+    slope = Vector(1, 0, 1).normalized()
+    side = Vector(0, 1, 1).normalized()
+
+    def turned(was: Vector, now: Vector) -> Vector | None:
+        plane = Plane((0, 0, 0), z_dir=now)
+        face = replace(top, exact=plane * Rectangle(10, 10).face())
+        return _turned(Vector(0, 1, 0), was, face)
+
+    assert turned(slope, side) is None
+    assert turned(Vector(0, 0, 1), Vector(0, 0, -1)) is None
+    assert turned(Vector(0, 0, 1), slope) == Vector(0, 1, 0)
+
+
+def test_a_click_just_past_a_curve_still_counts():
+    model = ecad.new("Ring")
+    part = model.add_part("Ring")
+    outline = part.add_sketch("Outline")
+    outline.rectangle(100, 100, at=(0, 0))
+    part.extrude(outline, 10)
+    hole = part.add_sketch("Hole outline")
+    hole.circle(60, at=(50, 50))
+    part.cut(hole)
+    note = part.add_note("here", "ring/top", (50, 85, 10))
+    note.data.spot.offset = [0, 29.97, 0]  # The hole is drawn with straight pieces.
+    assert near(note.at, 50, 80, 10)
+    note.data.spot.offset = [0, 29.5, 0]
+    assert note.problem
 
 
 @pytest.mark.parametrize("operation", ["resize", "split", "remove"])
@@ -158,7 +251,8 @@ def test_changing_and_removing(model: Model, base: Part, tmp_path: Path):
             "kind": "face",
             "on": "base/top",
             "measured_from": "base/top & base-hole/o1",
-            "offset": [-4, 0],
+            "offset": [-4, 0, 0],
+            "facing": [0, 0, 1],
         },
         "by": "Claude",
     }
@@ -301,10 +395,18 @@ def test_the_sentences():
 def test_what_a_hand_written_note_gets_wrong():
     file = with_note(format.read(PLATES)[0], "one")
     [note] = file.documents[0].notes or []
-    note.spot.offset = [1, 2]
-    [problem] = format.check(file)
-    assert problem.where == "documents/two-plates/notes/one/spot"
-    note.spot.offset = None
+    whole = note.spot
+    for wrong in (
+        {"offset": [1, 2, 0]},
+        {"measured_from": "base/top & base-hole/o1", "offset": [1, 2, 0]},
+        {"kind": "edge", "on": "base/l1 & base/top", "offset": [1]},
+    ):
+        note.spot = NoteSpot.model_validate(whole.model_dump() | wrong)
+        [problem] = format.check(file)
+        assert problem.where == "documents/two-plates/notes/one/spot"
+        assert Model(file).problems == [problem]
+        assert Model(file).notes["one"].problem == problem.message
+    note.spot = whole
     file.documents[0].notes = [note, note]
     [problem] = format.check(file)
     assert problem.message.startswith("More than one note has this id.")

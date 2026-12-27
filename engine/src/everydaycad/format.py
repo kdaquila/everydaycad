@@ -35,6 +35,7 @@ from everydaycad.format_types import (
     LevelConstraint,
     Line,
     Note,
+    NoteSpot,
     PairConstraint,
     Part,
     PlaneStep,
@@ -541,6 +542,26 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
                 yield Problem(f"{here}/limits", "min is more than max. Swap them.")
 
 
+def wrong_spot(spot: NoteSpot) -> str | None:
+    """What is wrong with how a spot is written down, if anything."""
+    given = [
+        name
+        for name in ("measured_from", "offset", "facing")
+        if getattr(spot, name) is not None
+    ]
+    if not given:
+        return None  # All of it is meant.
+    if spot.kind == "corner":
+        return f"A corner is a spot by itself. Leave out {', '.join(given)}."
+    needed = ["measured_from", "offset"] + ["facing"] * (spot.kind == "face")
+    if given != needed:
+        return f"On {spot.kind}s, {', '.join(needed)} only work together."
+    count = 3 if spot.kind == "face" else 1
+    if len(spot.offset or []) != count:
+        return f"On {spot.kind}s, offset takes {count} number{'s' * (count > 1)}."
+    return None
+
+
 def _check_note(document: EcadDocument, note: Note, path: str) -> Iterator[Problem]:
     """Not whether its spot is still there. That only makes it a note without a place,
     and never something that two sides have to choose about."""
@@ -549,10 +570,8 @@ def _check_note(document: EcadDocument, note: Note, path: str) -> Iterator[Probl
     for where, key, text in strings(spot.model_dump(warnings=False), here):
         if key in GEOMETRY:
             yield from _check_name(document, text, where)
-    if (spot.measured_from is None) != (spot.offset is None):
-        yield Problem(here, "measured_from and offset only work together.")
-    elif spot.offset is not None and spot.kind == "corner":
-        yield Problem(f"{here}/offset", "A corner is a spot by itself. Leave this out.")
+    if message := wrong_spot(spot):
+        yield Problem(here, message)
 
 
 def _check_name(document: EcadDocument, text: str, where: str) -> Iterator[Problem]:

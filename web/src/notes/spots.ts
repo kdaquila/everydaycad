@@ -3,7 +3,7 @@ import { Line3, Vector3 } from "three";
 import type { NoteSpot } from "@/format";
 import { fits } from "@/model/fits";
 import { isOnlyCounted, type Picked } from "@/model/selection";
-import type { Edge, Solid } from "@/server/shapes";
+import type { Edge, Face, Solid } from "@/server/shapes";
 import type { Spotted } from "@/view/pick";
 
 /*
@@ -73,7 +73,13 @@ function nearestStart({ corners, edges, faces }: Solid, thing: Edge | number, po
     .find(isSure);
 }
 
-const rounded = (value: number) => Math.round(value * 1000) / 1000 + 0;
+const rounded = (value: number, digits = 3) => Number(value.toFixed(digits)) + 0;
+
+/** What shows how a face has turned: where a flat one faces, or the axis of a cylinder. */
+function facingOf({ plane, axis }: Face) {
+  if (plane) return new Vector3(...plane.x).cross(new Vector3(...plane.y));
+  return axis && new Vector3(...axis);
+}
 
 /** A spot where something was clicked, or why there can't be one. */
 export function makeSpot({ thing, place }: Spotted, solid: Solid): NoteSpot | string {
@@ -94,14 +100,16 @@ export function makeSpot({ thing, place }: Spotted, solid: Solid): NoteSpot | st
     return { ...all, measured_from: start.name, offset: [offset] };
   }
   const index = solid.faces.findIndex((face) => face.name === name);
-  const start = index < 0 ? undefined : nearestStart(solid, index, place);
+  const facing = solid.faces[index] && facingOf(solid.faces[index]);
+  const start = facing && nearestStart(solid, index, place);
   if (!start) return all;
-  const way = place.clone().sub(start.at);
-  const { plane } = solid.faces[index]!;
-  const offset: NoteSpot["offset"] = plane
-    ? [rounded(way.dot(new Vector3(...plane.x))), rounded(way.dot(new Vector3(...plane.y)))]
-    : [rounded(way.x), rounded(way.y), rounded(way.z)];
-  return { ...all, measured_from: start.name, offset };
+  const { x, y, z } = place.clone().sub(start.at);
+  return {
+    ...all,
+    measured_from: start.name,
+    offset: [rounded(x), rounded(y), rounded(z)],
+    facing: [rounded(facing.x, 6), rounded(facing.y, 6), rounded(facing.z, 6)],
+  };
 }
 
 export const PICK_SPOT = "Click a face, edge or corner.";

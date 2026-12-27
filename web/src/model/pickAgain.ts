@@ -2,7 +2,7 @@ import { create } from "zustand";
 
 import type { Thing } from "@/server/messages";
 import { useServer } from "@/server/store";
-import { isNoting } from "@/notes/state";
+import { isNoting, useNotes } from "@/notes/state";
 import { isPlacing, usePlane } from "@/plane/state";
 import { stopPicking } from "@/sketch/mode";
 import { isSketching, useSketch } from "@/sketch/state";
@@ -152,4 +152,7 @@ useSketch.subscribe(() => {
 });
 usePlane.subscribe(() => {
   if (isPlacing()) cancelPickAgain();
+});
+useNotes.subscribe(() => {
+  if (isNoting()) cancelPickAgain();
 });

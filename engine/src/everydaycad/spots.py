@@ -2,8 +2,9 @@
 
 A spot on a face or edge is kept as its distance from what was nearest to it when it was
 pinned: a corner, or a full circle around the face. So a spot beside a hole stays beside
-it when the part gets longer. If any of those names no longer fits exactly one thing, or
-the face doesn't reach that far any more, the spot is lost. It never moves to a guess.
+it when the part gets longer. If the face turns, the spot turns along with it. If any of
+those names no longer fits exactly one thing, or the face doesn't reach that far any
+more, the spot is lost. It never moves to a guess.
 
 The page makes spots by the same rules, in `web/src/notes/spots.ts`.
 """
@@ -14,15 +15,17 @@ from typing import Any, Literal
 import build123d as cad
 from build123d import Vector
 
-from everydaycad.format import Problem
+from everydaycad.drawing import FLATNESS
+from everydaycad.format import Problem, wrong_spot
 from everydaycad.format_types import EcadDocument, NoteSpot
 from everydaycad.measure import Corner, Edge, Face, Measured, Place, triple
-from everydaycad.places import face_plane
+from everydaycad.places import cylinder_axis, face_plane
 from everydaycad.shapes import Found, NameLost
 
 type Thing = Face | Edge | Corner
 
 NEAR = 0.01  # mm that a spot may be off, as it is written down rounded
+ONE_DEGREE = 0.0175  # how far apart two directions may be and still count as one
 SQUARE = 1e-3  # how far from straight above its spot a point may be, for its height
 
 
@@ -31,21 +34,22 @@ def find_spot(spot: NoteSpot, measured: Measured) -> tuple[Thing, Place]:
     thing = _only(spot.kind, spot.on, measured)
     if isinstance(thing, Corner):
         return thing, thing.at
+    if wrong := wrong_spot(spot):
+        raise NameLost(wrong)
     if spot.measured_from is None or spot.offset is None:
         return thing, _anywhere(thing)
     start = _start(spot.measured_from, measured)
     if start is None:
         raise NameLost("The corner or circle it was measured from is gone.")
     lost = NameLost(f"The {spot.kind} it was on doesn't reach that spot any more.")
-    match thing, spot.offset:
-        case Edge(), [along]:
-            place = _along(thing, start, along)
-        case Face(), [x, y] if plane := face_plane(thing.exact):
-            place = _on(thing, start + plane.x_dir * x + plane.y_dir * y)
-        case Face(), [x, y, z] if not face_plane(thing.exact):
-            place = _on(thing, start + Vector(x, y, z))
-        case _:  # It went from flat to round, or the other way.
-            raise lost
+    if isinstance(thing, Edge):
+        place = _along(thing, start, spot.offset[0])
+    else:
+        way = _turned(Vector(spot.offset), Vector(spot.facing or (0, 0, 0)), thing)
+        if way is None:
+            message = "The face it was on has turned too far to tell where it is now."
+            raise NameLost(message)
+        place = _on(thing, start, start + way)
     if place is None:
         raise lost
     return thing, triple(place)
@@ -70,6 +74,9 @@ def make_spot(
         raise ValueError(f"{message} is {triple(nearest)}.")
     if isinstance(thing, Corner):
         return spot
+    facing = _facing(thing) if isinstance(thing, Face) else None
+    if isinstance(thing, Face) and not facing:
+        return spot
     found = _nearest_start(thing, nearest, measured)
     if found is None:
         return spot
@@ -79,11 +86,10 @@ def make_spot(
         along = thing.exact.param_at_point(nearest) * length
         from_end = (start - thing.exact @ 1).length < (start - thing.exact @ 0).length
         offset = [length - along if from_end else along]
-    elif plane := face_plane(thing.exact):
-        way = nearest - start
-        offset = [way.dot(plane.x_dir), way.dot(plane.y_dir)]
     else:
         offset = [*(nearest - start)]
+        x, y, z = (round(value, 6) + 0.0 for value in facing or Vector())
+        spot.facing = (x, y, z)
     spot.offset = [round(value, 3) + 0.0 for value in offset]
     return spot
 
@@ -249,17 +255,66 @@ def _nearest_start(
     return None
 
 
-def _on(face: Face, point: Vector) -> Vector | None:
-    """The place on a face right under a point. None if the face isn't there."""
+def _facing(face: Face) -> Vector | None:
+    """What shows how a face has turned: where a flat one faces, or the axis of a
+    cylinder. The page gets the same from `drawing.py`."""
+    if face_plane(face.exact):
+        return face.exact.normal_at()
+    axis = cylinder_axis(face.exact)
+    return axis.direction if axis else None
+
+
+def _turned(way: Vector, was: Vector, face: Face) -> Vector | None:
+    """A direction on a face that faced `was`, now that the face has turned. None if
+    there is more than one way it can have turned."""
+    now = _facing(face)
+    if now is None or was.length < 0.5:
+        return None
+    was = was.normalized()
+    if not face_plane(face.exact):
+        # An axis has no front, so after a big turn its ends could be swapped.
+        now = now if now.dot(was) > 0 else -now
+        if now.dot(was) < 0.7:
+            return None
+    if (was + now).length < 0.01:
+        return None
+
+    # The smallest turn is only sure if it is also what comes out by turning around
+    # the vertical, like a wall, or by way of level, like a lid.
+    up = Vector(0, 0, 1)
+    across = up.cross(was)
+    along = across.normalized() if across.length > 1e-6 else Vector(1, 0, 0)
+    level = up if was.Z + now.Z >= 0 else -up
+    others = [_smallest_turn(_smallest_turn(along, was, level), level, now)]
+    if across.length > 1e-6 and up.cross(now).length > 1e-6:
+        others.append(up.cross(now).normalized())
+    turned = _smallest_turn(along, was, now)
+    if all((turned - other).length > ONE_DEGREE for other in others):
+        return None
+    return _smallest_turn(way, was, now)
+
+
+def _smallest_turn(way: Vector, was: Vector, now: Vector) -> Vector:
+    """Turns a direction along, as `was` turns to `now` by the shortest way."""
+    both = was + now
+    return way - both * (way.dot(both) / (1 + was.dot(now))) + now * (2 * way.dot(was))
+
+
+def _on(face: Face, start: Vector, point: Vector) -> Vector | None:
+    """The place on a face at a point. None if the face isn't there."""
     _, _, nearest = cad.Vertex(point).distance_to_with_closest_points(face.exact)
     up = point - nearest
     if up.length <= NEAR:
         return nearest
-    # On a round face that changed size, it is right above or below.
-    if face_plane(face.exact):
-        return None
-    aside = up.cross(face.exact.normal_at(nearest)).length
-    return nearest if aside <= up.length * SQUARE + NEAR else None
+    # A cylinder that changed size is right above or below, seen from its axis.
+    axis = cylinder_axis(face.exact)
+    if axis and (start - axis.position).cross(axis.direction).length <= NEAR:
+        aside = up.cross(face.exact.normal_at(nearest)).length
+        if aside <= up.length * SQUARE + NEAR:
+            return nearest
+    # Curves are drawn with straight pieces, so a click can be just past the real edge.
+    drawn = face.exact.bounding_box().diagonal * FLATNESS
+    return nearest if up.length <= drawn else None
 
 
 def _along(edge: Edge, start: Vector, distance: float) -> Vector | None:

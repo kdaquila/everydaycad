@@ -839,6 +839,10 @@ class FaceShape(BaseModel):
     """
     Where a sketch on it would lie. Only a flat face has one.
     """
+    axis: Place | None = None
+    """
+    The direction of its axis. Only a cylinder has one.
+    """
     beside: FacePlaces
     """
     The faces next to it.

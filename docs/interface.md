@@ -73,8 +73,9 @@ Notes that are pinned to a spot are in `web/src/notes/`. `mode.ts` writes, moves
 
 - `spots.ts` follows the same rules as `spots.py`, and `spots.python.test.ts` checks that the engine finds each spot again. Where a note is comes from the engine with every build (`solids.notes`). Only a note that was just pinned is shown where it was clicked until then.
 - T pins to the thing that is selected, right where it was clicked. After a rebuild that place may be somewhere else, so then it asks for a click.
-- One panel does it all: change the words, click another spot, or both. Nothing is in the file until OK, which is one step to undo, and only what is different is changed.
-- A pin has the number that the note has in the list. Its words only show when you point at it or select it, so that a part full of notes stays readable. Behind a part it is faint, which is worked out once the view is still. Notes that are done have no pin, unless they are selected, and there are no pins while sketching.
+- One panel does it all: change the words, click another spot, or both. The words can also be changed when the spot is gone. If something else changes the note meanwhile, the panel takes that over. If both changed the words, it shows the other ones too.
+- Nothing is in the file until OK, which is one step to undo, and only what is different is changed.
+- A pin has the number that the note has in the list. Its words only show when you point at it or select it, so that a part full of notes stays readable. Behind a part it is faint, which is worked out once the view is still. Notes that are done have no pin, unless they are selected, and there are no pins while a tool needs the mouse.
 - A note that lost its spot has no pin. The list says why, with "Pin again", and the title of the panel counts them.
 
 ## Tool panels

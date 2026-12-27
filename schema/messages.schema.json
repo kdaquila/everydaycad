@@ -552,6 +552,10 @@
           "$ref": "#/$defs/SketchPlane",
           "description": "Where a sketch on it would lie. Only a flat face has one."
         },
+        "axis": {
+          "$ref": "#/$defs/Place",
+          "description": "The direction of its axis. Only a cylinder has one."
+        },
         "beside": { "$ref": "#/$defs/FacePlaces", "description": "The faces next to it." }
       }
     },

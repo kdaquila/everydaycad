@@ -376,8 +376,10 @@ class Model:
         """What is wrong with the model, if anything. A note that has lost its spot, and
         isn't done yet, is a problem too."""
         problems = self.rebuild().problems
-        if not self.notes:
+        if not any(document.notes for document in self.file.documents):
             return problems
+        builds = format.check(_without_notes(self.file))
+        written = [it for it in format.check(self.file) if it not in builds]
         from everydaycad.spots import find_notes
 
         lost = [
@@ -385,7 +387,8 @@ class Model:
             for document in self.file.documents
             for problem in find_notes(document, self._measure, problems)[1]
         ]
-        return [*problems, *lost]
+        lost = [it for it in lost if it.where not in {each.where for each in written}]
+        return [*problems, *written, *lost]
 
     def _measure(self, part: str) -> "Measured | None":
         """A part as far as it could be built, or None if there is nothing."""

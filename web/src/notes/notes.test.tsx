@@ -13,11 +13,16 @@ import { useServer } from "@/server/store";
 import { changeIds, newFile, removeNote as withoutNote } from "@/state/edits";
 import { currentDocument, openFile, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
+import { usePlane } from "@/plane/state";
+import { startPlane } from "@/plane/mode";
+import { isPickingAgain, startPickAgain } from "@/model/pickAgain";
+import { changeNote as edited } from "@/state/edits";
 import { startingWindow, useWindow } from "@/state/window";
 import { lensOf } from "@/view/lens";
 import { HOME } from "@/view/orbit";
 import { useView } from "@/view/view";
 
+import { editNote, finishNote } from "./mode";
 import { useNotes } from "./state";
 
 const user = userEvent.setup();
@@ -31,7 +36,8 @@ const note = (id: string, more: Partial<Note> = {}): Note => ({
     kind: "face",
     on: "plate/top",
     measured_from: "plate/l1 & plate/l2 & plate/top",
-    offset: [-5, 5],
+    offset: [-5, 5, 0],
+    facing: [0, 0, 1],
   },
   ...more,
 });
@@ -91,6 +97,8 @@ const field = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "No
 const listed = () => within(screen.getByRole("list")).getAllByRole("listitem");
 const pin = (name: RegExp) =>
   within(screen.getByRole("region", { name: "Notes in the view" })).queryByRole("button", { name });
+const agent = (text: string) =>
+  act(() => useServer.setState({ file: edited(openFile()!, "document-1", "a", { text }) }));
 const lookOf = (name: RegExp) => pin(name)!.parentElement!.className;
 const press = (name: string | RegExp) => user.click(screen.getByRole("button", { name }));
 const pickFrom = async (text: string, action: string) => {
@@ -131,7 +139,7 @@ test("T puts a note right where a face was clicked, and Enter keeps it", async (
   expect(made).toMatchObject({
     id: "rounder-here",
     text: "rounder here",
-    spot: { ...note("").spot, offset: [expect.closeTo(-3, 2), expect.closeTo(4, 2)] },
+    spot: { ...note("").spot, offset: [expect.closeTo(-3, 2), expect.closeTo(4, 2), 0] },
   });
   expect(made).not.toHaveProperty("by");
   // The engine hasn't built it yet, but it was clicked right there.
@@ -304,4 +312,68 @@ test("only one tool is open at a time", async () => {
   await user.keyboard("{Escape}");
   runCommand(commandOf("plane"));
   expect(commandOf("note").whyNot?.()).toBe("Finish the plane first.");
+});
+
+test("a note takes the mouse over from picking a lost face again", async () => {
+  const where = "documents/document-1/steps/s/on";
+  const choices = [{ kind: "face" as const, part: "plate", name: "plate/top" }];
+  act(() => build([], [{ where, message: "gone", choices }]));
+  act(() => startPickAgain(where));
+  await user.keyboard("t");
+  expect(isPickingAgain()).toBe(false);
+  await click(7, 4, 10);
+  expect(useNotes.getState().draft?.spot?.on).toBe("plate/top");
+});
+
+test("there are no pins in the way of the plane tool", () => {
+  open([note("a")]);
+  act(() => startPlane());
+  expect(usePlane.getState().draft).toBeDefined();
+  expect(pin(/About a/)).toBeNull();
+});
+
+test("the words can be changed before the engine is done, and when the spot is gone", async () => {
+  open([note("a"), note("b")], ["b"]);
+  act(() => build([]));
+  act(() => editNote("a"));
+  await user.type(field(), "!{Enter}");
+  open([note("a"), note("b")], ["b"]);
+  act(() => editNote("b"));
+  expect(screen.getByText(/That spot is gone/)).toBeDefined();
+  await user.type(field(), "!{Escape}");
+  expect(notesNow()).toEqual([note("a"), note("b", { text: "About b!" })]);
+  expect(useNotes.getState().draft).toBeUndefined();
+});
+
+test("a part that is missing for one rebuild doesn't lose the spot that was picked", async () => {
+  await click(5, 5, 10);
+  await user.keyboard("t");
+  await user.keyboard("hm");
+  const good = useServer.getState().solids!;
+  act(() => useServer.setState({ solids: { ...good, parts: [] } }));
+  await user.keyboard("{Enter}");
+  expect(said()).toBe("Click a face, edge or corner.");
+  act(() => useServer.setState({ solids: { ...good } }));
+  await user.keyboard("{Enter}");
+  expect(notesNow()?.[0]).toMatchObject({ text: "hm", spot: { on: "plate/top" } });
+});
+
+test("what an agent changes in an open note is taken over, unless you changed it too", async () => {
+  open([note("a")]);
+  act(() => editNote("a"));
+  agent("3 mm, not 5");
+  expect(field().value).toBe("3 mm, not 5");
+  await user.type(field(), "!");
+  agent("4 mm");
+  expect(field().value).toBe("3 mm, not 5!");
+  expect(screen.getByText(/It now says “4 mm”/)).toBeDefined();
+  await user.keyboard("{Enter}");
+  expect(notesNow()?.[0]?.text).toBe("3 mm, not 5!");
+});
+
+test("spaces around the words in a file aren't a change", () => {
+  open([note("a", { text: "hello \n" })]);
+  act(() => editNote("a"));
+  act(() => finishNote());
+  expect(notesNow()?.[0]?.text).toBe("hello \n");
 });

@@ -468,14 +468,21 @@ export interface NoteSpot {
   kind: "face" | "edge" | "corner";
   on: GeometryName;
   /**
-   * What was nearest when it was pinned: a corner of the face or edge, or a full circle around the face, which counts from its center. The spot keeps its distance to that when sizes change. Left out together with offset when all of the face or edge is meant, and for a corner.
+   * What was nearest when it was pinned: a corner of the face or edge, or a full circle around the face, which counts from its center. The spot keeps its distance to that when sizes change. Left out together with offset and facing when all of the face or edge is meant, and for a corner.
    */
   measured_from?: GeometryName;
   /**
-   * How far the spot is from measured_from. On a flat face, x and y the way a sketch on that face has them. On a round face, x, y and z in the document. On an edge, one number: how far along it.
+   * How far the spot is from measured_from. On a face, x, y and z in the document, as it was when it was pinned. On an edge, one number: how far along it.
    *
    * @minItems 1
    * @maxItems 3
    */
   offset?: [number] | [number, number] | [number, number, number];
+  /**
+   * Which way the face was facing when it was pinned, or the way the axis of a round face pointed. If the face turns, offset turns along with it. Only a face has it.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  facing?: [number, number, number];
 }

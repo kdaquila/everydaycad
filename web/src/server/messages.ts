@@ -526,6 +526,10 @@ export interface FaceShape {
    */
   plane?: SketchPlane;
   /**
+   * The direction of its axis. Only a cylinder has one.
+   */
+  axis?: Place;
+  /**
    * The faces next to it.
    */
   beside: FacePlaces;

@@ -4,7 +4,7 @@ sketches, and under `LeanPlace` for planes."""
 from dataclasses import dataclass, field
 from math import cos, radians, sin, tan
 
-from build123d import Edge, Face, GeomType, Plane, Vector
+from build123d import Axis, Edge, Face, GeomType, Plane, Vector
 from nanocct.BRepAdaptor import BRepAdaptor_Curve
 from nanocct.TopAbs import TopAbs_Orientation
 
@@ -40,6 +40,11 @@ def face_plane(face: Face) -> Plane | None:
     if across.length < 1e-9:
         across = Vector(1, 0, 0)
     return Plane(out * face.center().dot(out), across, out)
+
+
+def cylinder_axis(face: Face) -> Axis | None:
+    """The axis of a face that is part of a cylinder."""
+    return face.axis_of_rotation if face.geom_type == GeomType.CYLINDER else None
 
 
 def _spot_in(plane: Plane, at: Spot) -> Vector:

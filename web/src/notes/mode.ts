@@ -1,4 +1,4 @@
-import type { NoteSpot } from "@/format";
+import type { Note, NoteSpot } from "@/format";
 import { isSame as isSameData } from "@/isSame";
 import { shownParts } from "@/model/open";
 import { hover, isSame, select, useSelection } from "@/model/selection";
@@ -65,15 +65,8 @@ export function editNote(id: string) {
     return;
   }
   const { text, spot } = note;
-  const isLost = !placeOf(id);
-  begin({
-    id,
-    before: { text, spot },
-    documentId: document.id,
-    text,
-    spot: isLost ? undefined : spot,
-  });
-  if (!isLost) select(thingAt(spot, solidOf(spot.part)));
+  begin({ id, before: { text, spot }, documentId: document.id, text, spot });
+  if (placeOf(id)) select(thingAt(spot, solidOf(spot.part)));
 }
 
 /** Where a note is in the view, unless its spot is gone. */
@@ -103,8 +96,26 @@ export function pinOn(spotted: Spotted | null) {
   select(spotted.thing);
 }
 
-export const whyNotFinish = ({ text, spot }: Draft) =>
-  spot ? (text.trim() ? undefined : "Type what to say.") : PICK_SPOT;
+const isTyped = ({ text, before }: Draft) => text.trim() !== (before?.text ?? "").trim();
+const isMoved = ({ spot, before }: Draft) => !isSameData(spot, before?.spot);
+
+/** Whether there is nothing any more where it is pinned. */
+export function isSpotGone(draft: Draft) {
+  const { id, documentId, spot } = draft;
+  if (!spot) return false;
+  if (isMoved(draft)) return !thingAt(spot, solidOf(spot.part));
+  const where = `documents/${documentId}/notes/${id}/spot`;
+  const problems = useServer.getState().solids?.problems;
+  return Boolean(problems?.some((problem) => problem.where === where));
+}
+
+export function whyNotFinish(draft: Draft) {
+  if (!draft.spot) return PICK_SPOT;
+  if (!draft.text.trim()) return "Type what to say.";
+  // The words of a note that lost its spot can still be changed.
+  const isOnlyText = !isMoved(draft) && isTyped(draft);
+  return isSpotGone(draft) && !isOnlyText ? PICK_SPOT : undefined;
+}
 
 export function cancelNote() {
   if (!isNoting()) return;
@@ -115,7 +126,7 @@ export function cancelNote() {
 export function finishNote() {
   const { draft } = get();
   if (!draft) return;
-  const { id, before, spot, at } = draft;
+  const { id, spot, at } = draft;
   const text = draft.text.trim();
   const problem = whyNotFinish(draft);
   if (problem || !spot) {
@@ -125,8 +136,8 @@ export function finishNote() {
   cancelNote(); // First, or it would follow its own change.
   if (id) {
     files.changeNote(id, {
-      ...(text !== before?.text && { text }),
-      ...(!isSameData(spot, before?.spot) && { spot }),
+      ...(isTyped(draft) && { text }),
+      ...(isMoved(draft) && { spot }),
     });
     set({ selected: id, ...(at && { placed: { id, at } }) });
     return;
@@ -139,7 +150,7 @@ export function finishNote() {
 /** Whether something in the panel would be lost. */
 export function isNoteTyped() {
   const { draft } = get();
-  return Boolean(draft && draft.text.trim() !== (draft.before?.text ?? ""));
+  return Boolean(draft && isTyped(draft));
 }
 
 /**
@@ -150,8 +161,7 @@ export function escapeNote() {
   const { draft } = get();
   if (!draft) return false;
   say("");
-  const isMoved = draft.before && draft.spot && !isSameData(draft.spot, draft.before.spot);
-  if (isNoteTyped() || isMoved) finishNote();
+  if (isTyped(draft) || (draft.id && isMoved(draft))) finishNote();
   else cancelNote();
   return true;
 }
@@ -174,13 +184,30 @@ export function removeNote(id: string) {
 
 let followed = useServer.getState().newIds;
 
-/** Undo, another program or another document can take the note away. */
+/** Undo, another program or another document can change the note, or take it away. */
 function follow() {
   const { draft } = get();
   if (!draft || useServer.getState().newIds !== followed) return; // It gets its new ids first.
   const document = files.currentDocument();
-  const isGone = draft.id && !files.noteIn(document, draft.id);
-  if (document?.id !== draft.documentId || isGone) cancelNote();
+  const note = files.noteIn(document, draft.id);
+  if (document?.id !== draft.documentId || (draft.id && !note)) cancelNote();
+  else if (note && draft.before) takeOver(draft, draft.before, note);
+}
+
+/** Takes over what something else changed, except for what was changed here as well. */
+function takeOver(draft: Draft, before: { text: string; spot: NoteSpot }, { text, spot }: Note) {
+  if (text === before.text && isSameData(spot, before.spot)) return;
+  const isMine = isTyped(draft) && draft.text.trim() !== text.trim();
+  const isTheirs = text !== before.text;
+  set({
+    draft: {
+      ...draft,
+      before: { text, spot },
+      text: isMine ? draft.text : text,
+      theirs: isMine ? (isTheirs ? text : draft.theirs) : undefined,
+      ...(!isMoved(draft) && { spot, at: undefined }),
+    },
+  });
 }
 
 useServer.subscribe((now, before) => {
@@ -214,11 +241,8 @@ useServer.subscribe((now, before) => {
   followed = now.newIds;
   if (now.solids !== before.solids) set({ placed: undefined });
   const { draft } = get();
-  // What it was picked on may be somewhere else now, or gone.
-  if (draft?.spot && now.solids !== before.solids && now.solids) {
-    const isThere = thingAt(draft.spot, solidOf(draft.spot.part));
-    set({ draft: { ...draft, at: undefined, ...(!isThere && { spot: undefined }) } });
-  }
+  // What it was picked on may be somewhere else now.
+  if (draft?.at && now.solids !== before.solids) set({ draft: { ...draft, at: undefined } });
   follow();
 });
 files.useFile.subscribe((now, before) => {

@@ -15,9 +15,9 @@ from nanocct.TopLoc import TopLoc_Location
 from numpy.typing import NDArray
 
 from everydaycad import message_types as mt
-from everydaycad.measure import Exact, Measured, measure, volume
+from everydaycad.measure import Exact, Measured, measure, triple, volume
 from everydaycad.naming import NamedSolid
-from everydaycad.places import SketchPlace, face_plane
+from everydaycad.places import SketchPlace, cylinder_axis, face_plane
 from everydaycad.shapes import NameLost
 from everydaycad.solver import SolvedSketch
 
@@ -92,6 +92,9 @@ def draw(id: str, solid: NamedSolid) -> Drawing:
                 area=face.area,
                 radius=face.radius,
                 plane=_plane(plane) if (plane := face_plane(face.exact)) else None,
+                axis=triple(axis.direction)
+                if (axis := cylinder_axis(face.exact))
+                else None,
                 beside=found.beside,
             )
             for face, mesh, found in zip(

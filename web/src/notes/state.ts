@@ -14,7 +14,9 @@ export interface Draft {
   /** The document it goes in. */
   documentId: string;
   text: string;
-  /** Where it goes. Nothing until something is clicked, or when the old spot is gone. */
+  /** What something else made it say meanwhile, if it was changed here too. */
+  theirs?: string;
+  /** Where it goes. Nothing until something is clicked. It can be gone by now. */
   spot?: NoteSpot;
   /** Where that is in the view, if it was picked just now. */
   at?: Place;

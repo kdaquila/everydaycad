@@ -1,16 +1,18 @@
 import { useEffect, useRef } from "react";
 
 import { describe } from "@/model/names";
+import { useShownParts } from "@/model/open";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import { useCurrentDocument } from "@/state/file";
 
-import { cancelNote, finishNote, type, whyNotFinish } from "./mode";
+import { cancelNote, finishNote, isSpotGone, type, whyNotFinish } from "./mode";
 import { PICK_SPOT } from "./spots";
 import { type Draft, useNotes } from "./state";
 
 /** What the note will be pinned to. */
-function Where({ spot }: Pick<Draft, "spot">) {
+function Where({ draft }: { draft: Draft }) {
   const document = useCurrentDocument();
+  const { spot } = draft;
   if (!spot) return <p className="text-small text-muted">{PICK_SPOT}</p>;
   const { kind, part, on, offset } = spot;
   return (
@@ -20,9 +22,11 @@ function Where({ spot }: Pick<Draft, "spot">) {
         <span className="block">{on}</span>
       </p>
       <p className="mt-1.5">
-        {kind !== "corner" && !offset
-          ? `There's nothing here to measure from, so the note is about the whole ${kind}.`
-          : "Click somewhere else to move it."}
+        {isSpotGone(draft)
+          ? "That spot is gone. Click where the note belongs now."
+          : kind !== "corner" && !offset
+            ? `There's nothing here to measure from, so the note is about the whole ${kind}.`
+            : "Click somewhere else to move it."}
       </p>
     </div>
   );
@@ -57,8 +61,9 @@ function Words({ text }: { text: string }) {
 /** The panel of the note that is being written or changed. */
 export function NoteTool() {
   const draft = useNotes((state) => state.draft);
+  useShownParts(); // They say whether its spot is still there.
   if (!draft) return null;
-  const { id, text, spot } = draft;
+  const { id, text, spot, theirs } = draft;
   return (
     <ToolPanel
       key={id ?? "new"}
@@ -69,7 +74,13 @@ export function NoteTool() {
     >
       {/* Clicking in the view takes the keyboard away. A new spot brings it back, to type. */}
       <Words key={JSON.stringify(spot)} text={text} />
-      <Where spot={spot} />
+      {theirs !== undefined && (
+        <p className="text-small wrap-anywhere whitespace-pre-line text-warning">
+          Something else changed this note too. It now says “{theirs}”. OK puts your words there
+          instead.
+        </p>
+      )}
+      <Where draft={draft} />
     </ToolPanel>
   );
 }

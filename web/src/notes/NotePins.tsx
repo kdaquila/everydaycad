@@ -2,7 +2,10 @@ import { cn } from "cn";
 import { useEffect, useState } from "react";
 import { Vector3 } from "three";
 
+import { isSame as isSameData } from "@/isSame";
 import { type ShownPart, useShownParts } from "@/model/open";
+import { usePickAgain } from "@/model/pickAgain";
+import { usePlane } from "@/plane/state";
 import type { NotePlace, Place } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
@@ -111,7 +114,9 @@ function Pins({ element, notes }: { element: HTMLElement; notes: Numbered[] }) {
   const placed = useNotes((state) => state.placed);
   if (placed) places.set(placed.id, placed.at);
   const lens = lensOf(element);
-  const at = draft?.at ?? (draft?.spot && draft.id ? places.get(draft.id) : undefined);
+  const at =
+    draft?.at ??
+    (draft?.id && isSameData(draft.spot, draft.before?.spot) ? places.get(draft.id) : undefined);
   const spot = at && pixelOf(at, lens);
   return (
     <>
@@ -151,7 +156,10 @@ export function NotePins() {
     element?.addEventListener("wheel", passOn, { passive: false });
     return () => element?.removeEventListener("wheel", passOn);
   }, [element]);
-  const isSketching = useSketch((state) => state.open !== undefined);
+  // Pins would only be in the way of the mouse.
+  const isSketching = useSketch((state) => state.isPicking || state.open !== undefined);
+  const isPicking = usePickAgain((state) => state.where !== "");
+  const isPlacing = usePlane((state) => state.draft !== undefined);
   const isNoting = useNotes((state) => state.draft !== undefined);
   return (
     <section
@@ -159,7 +167,7 @@ export function NotePins() {
       aria-label="Notes in the view"
       className="pointer-events-none absolute inset-0 overflow-hidden"
     >
-      {element && !isSketching && (notes.length > 0 || isNoting) && (
+      {element && !isSketching && !isPicking && !isPlacing && (notes.length > 0 || isNoting) && (
         <Pins element={element} notes={notes} />
       )}
     </section>
