@@ -11,6 +11,8 @@ export interface Draft {
   id?: string;
   /** What it said and where it was then. Only what is different from this gets changed. */
   before?: { text: string; spot: NoteSpot };
+  /** Whether only its words are being typed, beside its pin. A click elsewhere then finishes it. */
+  isAtPin?: boolean;
   /** The document it goes in. */
   documentId: string;
   text: string;

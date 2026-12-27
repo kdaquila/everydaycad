@@ -2,17 +2,11 @@ import { cn } from "cn";
 import { useEffect, useRef } from "react";
 
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import type { EcadDocument } from "@/format";
 import { describe } from "@/model/names";
 import { useProblems } from "@/model/open";
 import { EmptyState } from "@/pieces/EmptyState";
-import { Icon } from "@/pieces/Icon";
-import { MenuAction } from "@/pieces/MenuAction";
+import { Icon, type IconName } from "@/pieces/Icon";
 import { Tip } from "@/pieces/Tip";
 import { changeNote, useCurrentDocument } from "@/state/file";
 import { isShown, useWindow } from "@/state/window";
@@ -30,6 +24,17 @@ function useLost(document: EcadDocument | undefined) {
     if (id) lost.set(id, message);
   }
   return lost;
+}
+
+function RowButton(props: { name: string; icon: IconName; text: string; onClick: () => void }) {
+  const { name, icon, text, onClick } = props;
+  return (
+    <Tip name={name} side="bottom">
+      <Button size="icon" aria-label={`${name}: ${text}`} onClick={onClick}>
+        <Icon name={icon} />
+      </Button>
+    </Tip>
+  );
 }
 
 function Row({ note, number, problem }: Numbered & { problem?: string }) {
@@ -50,11 +55,12 @@ function Row({ note, number, problem }: Numbered & { problem?: string }) {
         isSelected && "bg-selected-row hover:bg-selected-row",
       )}
     >
-      <div className="flex">
+      {/* The buttons go under the words where the panel is narrow. */}
+      <div className="flex flex-wrap">
         <button
           type="button"
           aria-current={isSelected}
-          className="flex min-w-0 flex-1 gap-2.5 rounded-control px-2 py-1.5 text-left"
+          className="flex flex-1 basis-40 gap-2.5 rounded-control px-2 py-1.5 text-left"
           onClick={() => selectNote(id)}
           onDoubleClick={() => editNote(id)}
         >
@@ -69,24 +75,16 @@ function Row({ note, number, problem }: Numbered & { problem?: string }) {
             </span>
           </span>
         </button>
-        <Tip name={done ? "Open again" : "Done"} side="bottom">
-          <Button
-            size="icon"
-            aria-label={`${done ? "Open again" : "Done"}: ${text}`}
+        <div className="ml-auto flex">
+          <RowButton name="Change or move" icon="rename" text={text} onClick={() => editNote(id)} />
+          <RowButton
+            name={done ? "Open again" : "Done"}
+            icon={done ? "undo" : "check"}
+            text={text}
             onClick={() => changeNote(id, { done: !done })}
-          >
-            <Icon name={done ? "undo" : "check"} />
-          </Button>
-        </Tip>
-        <DropdownMenu>
-          <DropdownMenuTrigger render={<Button size="icon" aria-label={`Options for ${text}`} />}>
-            <Icon name="more" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent>
-            <MenuAction icon="rename" name="Change or move" onClick={() => editNote(id)} />
-            <MenuAction icon="delete" name="Delete" onClick={() => removeNote(id)} />
-          </DropdownMenuContent>
-        </DropdownMenu>
+          />
+          <RowButton name="Delete" icon="delete" text={text} onClick={() => removeNote(id)} />
+        </div>
       </div>
       {problem && (
         <div className="pr-2 pb-1 pl-9.5 text-small">

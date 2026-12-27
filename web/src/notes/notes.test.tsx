@@ -7,7 +7,7 @@ import { App } from "@/App";
 import { cancelExtrude, startExtrude } from "@/extrude/mode";
 import { commandOf, runCommand } from "@/commands/commands";
 import type { EcadFile, Note } from "@/format";
-import { select, useSelection } from "@/model/selection";
+import { hover, select, useSelection } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
 import type { NotePlace, Place, Problem } from "@/server/messages";
 import { useServer } from "@/server/store";
@@ -18,24 +18,29 @@ import { usePlane } from "@/plane/state";
 import { startPlacing } from "@/plane/mode";
 import { isPickingAgain, startPickAgain } from "@/model/pickAgain";
 import { changeNote as edited } from "@/state/edits";
-import {
-  choosePanel,
-  isShown,
-  setPlace,
-  showPanel,
-  startingWindow,
-  startVariable,
-  useWindow,
-} from "@/state/window";
+import { isShown, showPanel, startingWindow, startVariable, useWindow } from "@/state/window";
 import { lensOf } from "@/view/lens";
-import { HOME } from "@/view/orbit";
+import { axes, HOME, turn } from "@/view/orbit";
 import { useView } from "@/view/view";
 
 import { editNote, finishNote, type } from "./mode";
+import { isInside, placeCard } from "./placeCard";
+import {
+  ASIDE,
+  type Flag,
+  GLIDE,
+  glide,
+  type Stand,
+  standAside,
+  wayInView,
+  wayOut,
+} from "./standAside";
 import { useNotes } from "./state";
 
 const user = userEvent.setup();
 const [WIDTH, HEIGHT] = [800, 600];
+
+const CORNER = "plate/l1 & plate/l2 & plate/top";
 
 const note = (id: string, more: Partial<Note> = {}): Note => ({
   id,
@@ -110,14 +115,21 @@ const agent = (text: string) =>
   act(() => useServer.setState({ file: edited(openFile()!, "document-1", "a", { text }) }));
 const lookOf = (name: RegExp) => pin(name)!.parentElement!.className;
 const press = (name: string | RegExp) => user.click(screen.getByRole("button", { name }));
-const pickFrom = async (text: string, action: string) => {
-  // Not `user.click`: without a layout, the divider between the panels takes it.
-  act(() => screen.getByRole("button", { name: `Options for ${text}` }).focus());
-  await user.keyboard("{Enter}");
-  const item = await screen.findByRole("menuitem", { name: action });
-  act(() => item.focus());
-  await user.keyboard("{Enter}");
-};
+const pinAt = (name: RegExp) => pin(name)!.parentElement!;
+/** A click with the mouse, all the way from pressing it. */
+function clickOn(element: HTMLElement) {
+  // Without a layout, the dividers between the panels are at 0, 0 and would take it there.
+  const mouse = { clientX: 400, clientY: 300 };
+  fireEvent.pointerDown(element, { ...mouse, button: 0, buttons: 1 });
+  if (fireEvent.mouseDown(element, mouse)) act(() => element.focus());
+  fireEvent.pointerUp(element, mouse);
+  fireEvent.mouseUp(element, mouse);
+  fireEvent.click(element, { ...mouse, detail: 1 });
+}
+const inView = () => within(screen.getByRole("region", { name: "Notes in the view" }));
+const card = () => inView().queryByRole("group", { name: /^Note/ });
+const onCard = (name: string) => within(card()!).getByRole("button", { name });
+const showList = () => act(() => showPanel("notes"));
 
 beforeEach(() => {
   Element.prototype.scrollIntoView = () => {};
@@ -242,7 +254,7 @@ test("changing the words leaves the rest of the note alone", async () => {
 test("a deleted note can be brought back", async () => {
   open([note("a")]);
   act(() => showPanel("notes"));
-  await pickFrom("About a", "Delete");
+  fireEvent.click(screen.getByRole("button", { name: "Delete: About a" }));
   expect(notesNow()).toBeUndefined();
   expect(said()).toBe("Deleted the note. Ctrl+Z brings it back.");
   act(() => void undo());
@@ -271,26 +283,24 @@ test("a pin behind the part is faint once the view is still", async () => {
   await vi.waitFor(() => expect(lookOf(/About a/)).toContain("opacity"));
 });
 
-test("clicking a pin shows what it says and lights up the face, and Esc lets go", async () => {
+test("clicking a pin opens the note but doesn't select what it is on, and Esc closes it", async () => {
   open([note("a")]);
   const found = pin(/^Note 1: About a/)!;
-  expect(screen.queryByText("About a", { selector: "span.absolute" })).toBeNull();
-  fireEvent.click(found);
-  expect(screen.getByText("About a", { selector: "span.absolute" })).toBeDefined();
-  expect(useSelection.getState().selected).toEqual([
-    { kind: "face", part: "plate", name: "plate/top" },
-  ]);
+  expect(card()).toBeNull();
+  clickOn(found);
+  expect(card()?.textContent).toContain("About a");
+  expect(useSelection.getState().selected).toEqual([]);
   const { distance } = useView.getState().pose;
   fireEvent.wheel(found, { deltaY: -100, clientX: 400, clientY: 300 });
   expect(useView.getState().pose.distance).toBeLessThan(distance);
   await user.keyboard("{Escape}");
-  expect(useNotes.getState().selected).toBeUndefined();
+  expect(card()).toBeNull();
 });
 
 test("a note that goes away while it is open closes the panel, and new ids don't", async () => {
   open([note("a")]);
   fireEvent.doubleClick(pin(/About a/)!);
-  await user.type(field(), "!");
+  await user.keyboard("!");
   const ids = [{ where: ["documents", "document-1", "notes", "a"], id: "a-2" }];
   act(() => useServer.setState({ file: changeIds(openFile()!, ids), newIds: ids }));
   expect(field().value).toBe("About a!");
@@ -421,22 +431,335 @@ test("spaces around the words in a file aren't a change", () => {
   expect(notesNow()?.[0]?.text).toBe("hello \n");
 });
 
-test("a click on a pin brings Notes to the front, wherever that is", async () => {
+test("pointing at a pin shows just the words, and they stay on the way to them", async () => {
+  open([note("a", { by: "Claude" })]);
+  fireEvent.pointerEnter(pinAt(/About a/));
+  expect(card()).toBeNull();
+  const words = inView().getByRole("button", { name: "Change the words" });
+  fireEvent.pointerLeave(pinAt(/About a/));
+  fireEvent.pointerEnter(pinAt(/About a/));
+  await act(() => new Promise((done) => setTimeout(done, 300)));
+  clickOn(words);
+  await user.keyboard(" again{Enter}");
+  expect(notesNow()).toEqual([note("a", { by: "Claude", text: "About a again" })]);
+  fireEvent.pointerLeave(pinAt(/About a/));
+  await act(() => new Promise((done) => setTimeout(done, 300)));
+  // It was opened, so it doesn't go with the mouse. It still says who wrote it.
+  expect(card()?.textContent).toContain("From Claude");
+});
+
+test("an open note can be marked done, opened again and deleted", () => {
+  open([note("a"), note("b")]);
+  clickOn(pin(/About a/)!);
+  clickOn(onCard("Done"));
+  expect(notesNow()?.[0]?.done).toBe(true);
+  clickOn(onCard("Open again"));
+  expect(notesNow()).toEqual([note("a"), note("b")]);
+  clickOn(onCard("Delete"));
+  expect(notesNow()).toEqual([note("b")]);
+  expect(said()).toBe("Deleted the note. Ctrl+Z brings it back.");
+  expect(card()).toBeNull();
+});
+
+test("a click anywhere else closes an open note, also on its own face", async () => {
+  open([note("a")]);
+  clickOn(pin(/About a/)!);
+  await click(8, 8, 10);
+  expect(card()).toBeNull();
+  expect(useSelection.getState().selected).toHaveLength(1);
+  clickOn(pin(/About a/)!);
+  await click(500, 500, 0);
+  expect(card()).toBeNull();
+  clickOn(pin(/About a/)!);
+  clickOn(screen.getByText("test", { selector: "span" }));
+  expect(card()).toBeNull();
+});
+
+test("a click on a row opens the note at its pin, also one that is done", () => {
+  open([note("a"), note("b", { done: true })]);
+  showList();
+  clickOn(within(listed()[1]!).getAllByRole("button")[0]!);
+  expect(card()?.textContent).toContain("About b");
+  clickOn(within(listed()[0]!).getAllByRole("button")[0]!);
+  expect(card()?.textContent).toContain("About a");
+});
+
+test("a click elsewhere keeps what was typed at the pin, and doesn't move it", async () => {
+  open([note("a")]);
+  fireEvent.doubleClick(pin(/About a/)!);
+  await user.keyboard("!");
+  await click(8, 8, 10);
+  expect(notesNow()).toEqual([note("a", { text: "About a!" })]);
+  expect(useNotes.getState()).toMatchObject({ draft: undefined, selected: undefined });
+  fireEvent.doubleClick(pin(/About a/)!);
+  await user.keyboard("?");
+  clickOn(screen.getByRole("button", { name: "Undo" }));
+  // It was kept first, so that is what Undo takes back.
+  expect(notesNow()).toEqual([note("a", { text: "About a!" })]);
+});
+
+test("a click on another pin keeps what was typed, and opens that one", async () => {
+  open([note("a"), note("b")]);
+  fireEvent.doubleClick(pin(/About a/)!);
+  await user.keyboard("!");
+  clickOn(pin(/About b/)!);
+  expect(notesNow()?.[0]?.text).toBe("About a!");
+  expect(card()?.textContent).toContain("About b");
+});
+
+test("a note without words can't be left, and Cancel brings them back", async () => {
+  open([note("a")]);
+  fireEvent.doubleClick(pin(/About a/)!);
+  await user.clear(field());
+  expect(inView().getByText("Type what to say.", { selector: "p" })).toBeDefined();
+  await click(8, 8, 10);
+  expect(field().value).toBe("");
+  clickOn(screen.getByRole("button", { name: "Cancel" }));
+  expect(notesNow()).toEqual([note("a")]);
+  expect(card()?.textContent).toContain("About a");
+});
+
+test("turning the view goes on with the words", async () => {
+  open([note("a")]);
+  fireEvent.doubleClick(pin(/About a/)!);
+  await user.keyboard("!");
+  // Not prevented, it would take the keyboard away.
+  expect(fireEvent.mouseDown(view())).toBe(false);
+  fireEvent.pointerDown(view(), { clientX: 400, clientY: 300, button: 0, buttons: 1 });
+  Element.prototype.setPointerCapture = () => {};
+  fireEvent.pointerMove(view(), { clientX: 440, clientY: 300, buttons: 1 });
+  fireEvent.pointerUp(view());
+  fireEvent.click(view(), { clientX: 440, clientY: 300 });
+  expect(useView.getState().pose).not.toEqual(HOME);
+  expect(document.activeElement).toBe(field());
+  expect(field().value).toBe("About a!");
+});
+
+test("moving goes on in the panel with what was typed", async () => {
+  open([note("a", { by: "Claude" })]);
+  clickOn(pin(/About a/)!);
+  clickOn(onCard("Change"));
+  await user.keyboard("!");
+  clickOn(screen.getByRole("button", { name: "Move" }));
+  expect(screen.getByText("Click somewhere else to move it.")).toBeDefined();
+  await click(8, 5, 10);
+  await user.keyboard("{Enter}");
+  expect(notesNow()?.[0]).toMatchObject({ text: "About a!", by: "Claude" });
+  expect(notesNow()?.[0]?.spot.offset?.[0]).toBeCloseTo(-2, 1);
+});
+
+test("the keyboard opens, changes and closes a note, and stays at its pin", async () => {
+  open([note("a")]);
+  act(() => pin(/About a/)!.focus());
+  await user.keyboard("{Enter}{Tab}");
+  expect(document.activeElement).toBe(onCard("Change"));
+  await user.keyboard("{Enter}!{Escape}");
+  expect(notesNow()?.[0]?.text).toBe("About a!");
+  expect(document.activeElement).toBe(pin(/About a/));
+  await user.keyboard("{Escape}");
+  expect(card()).toBeNull();
+  expect(document.activeElement).toBe(pin(/About a/));
+  expect(inView().queryByRole("button", { name: "Change the words" })).toBeNull();
+});
+
+test("an agent changing the words shows beside the pin too", async () => {
+  open([note("a")]);
+  fireEvent.doubleClick(pin(/About a/)!);
+  await user.keyboard("!");
+  agent("4 mm");
+  expect(inView().getByText(/It now says “4 mm”/)).toBeDefined();
+  // Only a clear choice replaces them.
+  await click(8, 8, 10);
+  expect(said()).toContain("Choose ✓ for your words");
+  expect(notesNow()?.[0]?.text).toBe("4 mm");
+  expect(field().value).toBe("About a!");
+  act(() => field().focus());
+  await user.keyboard("{Enter}");
+  expect(notesNow()?.[0]?.text).toBe("About a!");
+});
+
+test("a spot that goes away while typing at its pin leaves the words in the panel", async () => {
+  open([note("a")]);
+  fireEvent.doubleClick(pin(/About a/)!);
+  await user.keyboard("!");
+  const where = "documents/document-1/notes/a/spot";
+  act(() => build([], [{ where, message: "The face it was on is gone." }]));
+  expect(screen.getByText(/That spot is gone/)).toBeDefined();
+  await user.keyboard("?{Enter}");
+  expect(notesNow()?.[0]?.text).toBe("About a!?");
+});
+
+test("the wheel scrolls a long note, and zooms the view everywhere else", () => {
+  open([note("a")]);
+  clickOn(pin(/About a/)!);
+  const words = onCard("Change the words");
+  const { distance } = useView.getState().pose;
+  vi.spyOn(words.parentElement!, "scrollHeight", "get").mockReturnValue(500);
+  expect(fireEvent.wheel(words, { deltaY: -100 })).toBe(true);
+  expect(useView.getState().pose.distance).toBe(distance);
+  fireEvent.wheel(onCard("Done"), { deltaY: -100 });
+  expect(useView.getState().pose.distance).toBeLessThan(distance);
+});
+
+test("a card goes where there is room beside its pin", () => {
+  const size = { width: 240, height: 100 };
+  const room = { width: 800, height: 600 };
+  expect(placeCard({ left: 100, top: 100 }, size, room)).toEqual({ left: 12, top: 12 });
+  expect(placeCard({ left: 790, top: 590 }, size, room)).toEqual({ left: -252, top: -112 });
+  // Past the edge of the view, or in one that is too small, it stays inside.
+  expect(placeCard({ left: 900, top: -50 }, size, room)).toEqual({ left: -348, top: 58 });
+  expect(placeCard({ left: 150, top: 50 }, size, { width: 300, height: 120 })).toEqual({
+    left: -98,
+    top: -38,
+  });
+  expect(isInside({ left: 900, top: 50 }, room)).toBe(false);
+});
+
+test("a corner with a note can be clicked, and the two are never selected together", async () => {
+  open([note("a", { spot: { part: "plate", kind: "corner", on: CORNER } })]);
+  act(() => build([{ id: "a", at: [10, 0, 10] }]));
+  await click(10, 0, 10);
+  expect(useSelection.getState().selected).toEqual([
+    { kind: "corner", part: "plate", name: CORNER },
+  ]);
+  expect(card()).toBeNull();
+  clickOn(pin(/About a/)!);
+  expect(card()).not.toBeNull();
+  expect(useSelection.getState().selected).toEqual([]);
+  await click(10, 0, 10);
+  expect(useSelection.getState().selected).toHaveLength(1);
+  expect(card()).toBeNull();
+});
+
+test("saving puts the words in the file, and typing goes on", async () => {
+  open([note("a")]);
+  fireEvent.doubleClick(pin(/About a/)!);
+  await user.keyboard("! {Control>}s{/Control}");
+  expect(notesNow()?.[0]?.text).toBe("About a!");
+  await user.keyboard("?");
+  expect(field().value).toBe("About a! ?");
+  expect(document.activeElement).toBe(field());
+  await user.clear(field());
+  await user.keyboard("{Control>}s{/Control}");
+  expect(said()).toBe("Type what to say.");
+  expect(notesNow()?.[0]?.text).toBe("About a!");
+});
+
+test("a press beside the field leaves the keyboard with the words", () => {
+  open([note("a", { by: "Claude" })]);
+  fireEvent.doubleClick(pin(/About a/)!);
+  expect(fireEvent.mouseDown(inView().getByText("From Claude"))).toBe(false);
+  expect(fireEvent.mouseDown(pin(/^Note 1/)!)).toBe(false);
+  expect(fireEvent.mouseDown(field())).toBe(true);
+});
+
+test("after deleting with the keyboard, it is at the next pin", async () => {
+  open([note("a"), note("b")]);
+  act(() => pin(/About a/)!.focus());
+  await user.keyboard("{Enter}");
+  act(() => onCard("Delete").focus());
+  await user.keyboard("{Enter}");
+  expect(notesNow()).toEqual([note("b")]);
+  expect(document.activeElement).toBe(pin(/About b/));
+});
+
+const VIEW = { width: 800, height: 600 };
+/** A flag at a corner of the cube, or somewhere else on it. */
+const flagAt = (id: string, at: Place, pose = HOME, spot = { left: 400, top: 300 }): Flag => ({
+  id,
+  at,
+  spot,
+  way: wayInView(wayOut(at, solidForTest()), axes(pose)),
+});
+const between = (a: Flag["spot"], b: Flag["spot"]) => Math.hypot(a.left - b.left, a.top - b.top);
+
+test("a pin stands beside its spot, away from the part, and doesn't jump while it turns", () => {
+  const spot = { left: 400, top: 300 };
+  const right = standAside([flagAt("a", [10, 0, 10])], VIEW).get("a")!;
+  expect(between(right, spot)).toBeCloseTo(ASIDE);
+  // From the front, this corner is on the right, at the top.
+  const front = { ...HOME, yaw: -Math.PI / 2, pitch: 0 };
+  const pinned = standAside([flagAt("a", [10, 0, 10], front)], VIEW).get("a")!;
+  expect(pinned.left).toBeGreaterThan(spot.left + 10);
+  expect(pinned.top).toBeLessThan(spot.top - 10);
+
+  // It changes sides here, as this is the middle of a side that comes to point straight at you.
+  let stand: Stand | undefined;
+  const moves: number[] = [];
+  for (let pitch = -0.5; pitch < 0.5; pitch += 0.02) {
+    const { left, top } = standAside([flagAt("a", [5, 0, 5], { ...front, pitch })], VIEW).get("a")!;
+    const next = glide(stand, left - spot.left, top - spot.top);
+    if (stand) moves.push(Math.hypot(next.x - stand.x, next.y - stand.y));
+    stand = next;
+  }
+  expect(Math.max(...moves)).toBeCloseTo(GLIDE);
+
+  const DEGREE = Math.PI / 180;
+  let pose = HOME;
+  let before = standAside([flagAt("a", [10, 0, 10], pose)], VIEW).get("a")!;
+  for (let step = 0; step < 360; step++) {
+    pose = turn(pose, DEGREE, 0);
+    const now = standAside([flagAt("a", [10, 0, 10], pose)], VIEW).get("a")!;
+    expect(between(now, before)).toBeLessThan(3);
+    before = now;
+  }
+});
+
+test("pins of notes on the same spot or close together stay apart", () => {
+  const same = Array.from({ length: 8 }, (_, index) => flagAt(`${index}`, [10, 0, 10]));
+  const near = flagAt("near", [10, 0, 9], HOME, { left: 403, top: 304 });
+  const pins = [...standAside([...same, near], VIEW).values()];
+  const gaps = pins.flatMap((a, index) => pins.slice(index + 1).map((b) => between(a, b)));
+  // Wide enough for one with a single digit, however many there are.
+  expect(Math.min(...gaps)).toBeGreaterThan(21);
+  for (const each of pins) expect(between(each, near.spot)).toBeGreaterThan(17);
+});
+
+test.each([
+  [2, 2],
+  [798, 2],
+  [2, 598],
+  [798, 598],
+  [400, 5],
+  [795, 300],
+])("a pin at %i, %i is in the view, and not on its spot", (left, top) => {
+  const pinned = standAside([flagAt("a", [10, 0, 10], HOME, { left, top })], VIEW).get("a")!;
+  expect(pinned.left).toBeGreaterThanOrEqual(14);
+  expect(pinned.left).toBeLessThanOrEqual(786);
+  expect(pinned.top).toBeGreaterThanOrEqual(14);
+  expect(pinned.top).toBeLessThanOrEqual(586);
+  expect(between(pinned, { left, top })).toBeGreaterThan(16);
+});
+
+test("pins that are crowded together still leave every spot free", () => {
+  const flags = Array.from({ length: 12 }, (_, index) =>
+    flagAt(`${index}`, [10, 0, index / 2], HOME, {
+      left: 400 + ((index * 37) % 80),
+      top: 300 + ((index * 53) % 80),
+    }),
+  );
+  const pins = standAside(flags, VIEW);
+  for (const { id, spot } of flags) expect(between(pins.get(id)!, spot)).toBeGreaterThan(12);
+});
+
+test("Esc after Move goes back to the open note, also with the mouse on the part", async () => {
+  open([note("a")]);
+  clickOn(pin(/About a/)!);
+  clickOn(onCard("Move"));
+  act(() => hover({ kind: "face", part: "plate", name: "plate/top" }));
+  await user.keyboard("{Escape}");
+  expect(card()).not.toBeNull();
+  expect(useSelection.getState().selected).toEqual([]);
+});
+
+test("a click on a pin leaves the panels alone, as the note opens right there", () => {
   open([note("a")]);
   act(() => showPanel("history"));
-  fireEvent.click(pin(/About a/)!);
-  expect(isShown("notes")).toBe(true);
+  clickOn(pin(/About a/)!);
+  expect(card()).not.toBeNull();
+  expect(isShown("history")).toBe(true);
+  act(() => showPanel("notes"));
   expect(listed()[0]?.querySelector("[aria-current=true]")).not.toBeNull();
-
-  // It doesn't unfold anything, but it is what shows after that.
-  act(() => showPanel("history"));
-  act(() => setPlace("bottom", false));
-  fireEvent.click(pin(/About a/)!);
-  expect(useWindow.getState()).toMatchObject({ open: { bottom: false }, front: "notes" });
-
-  act(() => choosePanel("left", "notes"));
-  fireEvent.click(pin(/About a/)!);
-  expect(useWindow.getState()).toMatchObject({ shows: { left: "notes" }, front: "tools" });
 });
 
 test("the tab says that a note is lost, also while another one is in front", () => {

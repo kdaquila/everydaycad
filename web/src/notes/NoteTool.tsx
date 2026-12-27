@@ -1,13 +1,12 @@
-import { useEffect, useRef } from "react";
-
 import { describe } from "@/model/names";
 import { useShownParts } from "@/model/open";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import { useCurrentDocument } from "@/state/file";
 
-import { cancelNote, finishNote, isSpotGone, type, whyNotFinish } from "./mode";
+import { cancelNote, finishNote, isSpotGone, whyNotFinish } from "./mode";
 import { PICK_SPOT } from "./spots";
 import { type Draft, useNotes } from "./state";
+import { Theirs, WordsField } from "./WordsField";
 
 /** What the note will be pinned to. */
 function Where({ draft }: { draft: Draft }) {
@@ -32,37 +31,11 @@ function Where({ draft }: { draft: Draft }) {
   );
 }
 
-function Words({ text }: { text: string }) {
-  const field = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    field.current?.focus();
-    const end = field.current?.value.length ?? 0;
-    field.current?.setSelectionRange(end, end);
-  }, []);
-  return (
-    <textarea
-      ref={field}
-      aria-label="Note"
-      placeholder="Such as: rounder here"
-      rows={3}
-      value={text}
-      className="w-full resize-none rounded-control border border-border bg-input px-2 py-1.5 placeholder:text-unavailable"
-      onChange={(event) => type(event.target.value)}
-      onKeyDown={(event) => {
-        // Shift+Enter starts a new line.
-        if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-        event.preventDefault();
-        event.currentTarget.form?.requestSubmit();
-      }}
-    />
-  );
-}
-
-/** The panel of the note that is being written or changed. */
+/** The panel of the note that is being written or changed, unless that is done beside its pin. */
 export function NoteTool() {
   const draft = useNotes((state) => state.draft);
   useShownParts(); // They say whether its spot is still there.
-  if (!draft) return null;
+  if (!draft || draft.isAtPin) return null;
   const { id, text, spot, theirs } = draft;
   return (
     <ToolPanel
@@ -73,13 +46,8 @@ export function NoteTool() {
       onCancel={cancelNote}
     >
       {/* Clicking in the view takes the keyboard away. A new spot brings it back, to type. */}
-      <Words key={JSON.stringify(spot)} text={text} />
-      {theirs !== undefined && (
-        <p className="text-small wrap-anywhere whitespace-pre-line text-warning">
-          Something else changed this note too. It now says “{theirs}”. OK puts your words there
-          instead.
-        </p>
-      )}
+      <WordsField key={JSON.stringify(spot)} text={text} />
+      {theirs !== undefined && <Theirs theirs={theirs} />}
       <Where draft={draft} />
     </ToolPanel>
   );
