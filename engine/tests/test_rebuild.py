@@ -404,6 +404,44 @@ def test_an_add_has_to_touch_and_to_add_something():
     assert "doesn't touch the part" in problems(model)[0]
 
 
+@pytest.mark.parametrize(
+    ("operation", "low", "high", "said"),
+    [
+        ("add", -1, 0.5, None),
+        ("add", 0, 0.002, None),
+        ("add", -1, 0, "adds nothing"),
+        ("add", -2, -1, "adds nothing"),
+        ("cut", -0.5, 1, None),
+        ("cut", -0.002, 1, None),
+        ("cut", 0, 1, "misses the part"),
+        ("cut", 1, 2, "misses the part"),
+    ],
+)
+@pytest.mark.parametrize("round", [False, True])
+@pytest.mark.parametrize("size", [5, 1000, 20_000])
+def test_a_tiny_change_counts_whatever_the_size_of_the_part(
+    size: float, round: bool, operation: str, low: float, high: float, said: str | None
+):
+    """A block of 1 x 1 mm, with its ends this far above the top of the part."""
+    model = ecad.new("Test")
+    part = model.add_part("Big")
+    outline = part.add_sketch("Outline")
+    if round:
+        outline.circle(size)
+    else:
+        outline.rectangle(size, size, at=(-size / 2, -size / 2))
+    part.extrude(outline, size)
+    block = part.add_sketch("Block", on="XZ")
+    block.rectangle(1, high - low, at=(0, size + low))
+    if operation == "add":
+        part.extrude(block, 1, reverse=True)
+    else:
+        part.cut(block, 1, reverse=True)
+    found = problems(model)
+    assert len(found) == (1 if said else 0)
+    assert said is None or said in found[0]
+
+
 @pytest.mark.parametrize("reverse", [False, True])
 def test_a_cut_through_all_from_a_plane_goes_both_ways(reverse: bool):
     model = ecad.new("Test")

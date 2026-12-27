@@ -18,7 +18,13 @@ from everydaycad.format_types import (
     Step,
 )
 from everydaycad.formulas import FormulaError, Formulas
-from everydaycad.naming import NamedSolid, combine, extrude, has_loose_piece
+from everydaycad.naming import (
+    NamedSolid,
+    combine,
+    does_something,
+    extrude,
+    has_loose_piece,
+)
 from everydaycad.places import PLANES, SketchPlace, place_on
 from everydaycad.shapes import NameLost, find_face, find_shapes
 from everydaycad.solver import SketchError, SolvedSketch, solve
@@ -246,7 +252,9 @@ class _Builder:
         if step.operation == "add" and has_loose_piece(changed, part):
             message = "Some of this doesn't touch the part. Move it, or make it a part."
             raise StepError(message)
-        if _same(changed.shape.volume, part.shape.volume):
+        if _about_same(changed.shape.volume, part.shape.volume) and not does_something(
+            step.operation, part, pieces
+        ):
             if step.operation == "add":
                 raise StepError("This adds nothing. It is all inside the part.")
             message = "This cut misses the part. Check where the sketch is, and which "
@@ -311,5 +319,6 @@ def _chosen(step: Extrude, areas: list[SketchArea]) -> Iterable[SketchArea]:
     return chosen.values()
 
 
-def _same(a: float, b: float) -> bool:
-    return abs(a - b) <= 1e-9 * max(a, b)
+def _about_same(a: float, b: float) -> bool:
+    """So near that only a closer look can tell."""
+    return abs(a - b) <= 1e-6 * max(a, b)

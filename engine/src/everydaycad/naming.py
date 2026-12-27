@@ -30,6 +30,8 @@ from nanocct.gp import gp_Vec
 from nanocct.NCollection import NCollection_List
 from nanocct.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 
+THINNEST = 1e-6  # mm. Anything thinner is only rounding error.
+
 
 @dataclass(frozen=True)
 class NamedSolid:
@@ -255,6 +257,28 @@ def combine(
         {edge: names for edge, names in edge_names.items() if names},
         tuple(edge for edge in kept if edge in lines),
     )
+
+
+def does_something(
+    operation: Literal["add", "cut"], first: NamedSolid, others: Sequence[NamedSolid]
+) -> bool:
+    """Whether an add has something outside the first solid, or a cut something inside.
+
+    This looks at that piece itself. Next to a big part, a small change in volume can't
+    be told from rounding error.
+    """
+    if operation == "add":
+        work, one, other = BRepAlgoAPI_Cut(), others, [first]
+    else:
+        work, one, other = BRepAlgoAPI_Common(), [first], others
+    work.SetArguments(_shapes(one))
+    work.SetTools(_shapes(other))
+    work.Build()
+    if not work.IsDone() or work.HasErrors():
+        raise RuntimeError("the solids can't be compared")
+    pieces = Compound(TopoDS.Compound(work.Shape())).solids()
+    # Twice the volume for its surface is about how thick a thin piece is.
+    return any(2 * abs(it.volume) > THINNEST * it.area for it in pieces)
 
 
 def has_loose_piece(changed: NamedSolid, before: NamedSolid) -> bool:
