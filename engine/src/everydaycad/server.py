@@ -35,17 +35,23 @@ from everydaycad.message_types import (
     Engine,
     Failed,
     Files,
+    Grab,
+    Look,
     Measure,
     Measured,
     Open,
     Opened,
     PageMessage,
     Problem,
+    Pull,
+    Rattle,
     Removed,
     Save,
     Saved,
     ServerMessage,
+    Sway,
 )
+from everydaycad.sketch_desk import SketchDesk
 from everydaycad.worker import (
     Answer,
     Build,
@@ -90,6 +96,7 @@ class Page:
         # The contents of the file it has open, and whether it was sent their shapes.
         self.showing: Build | None = None
         self.is_drawn = False
+        self.sketching = SketchDesk()
         self._outbox = asyncio.Queue[str | bytes]()
 
     def send(self, message: ServerMessage | bytes) -> None:
@@ -231,8 +238,8 @@ class Server:
             return await self._answer(page, message)
         except FormatError as error:
             return _failed(message.id, "invalid", *error.problems)
-        except NoSuchFile:
-            problem = f'There is no file called "{message.name}" in this folder.'
+        except NoSuchFile as error:
+            problem = f'There is no file called "{error}" in this folder.'
             return _failed(message.id, "missing", format.Problem("", problem))
         except OSError as error:
             problem = f"The disk said no: {error.strerror or error}."
@@ -260,13 +267,16 @@ class Server:
                     return Measured(kind="measured", reply_to=message.id)
                 self._worker.give(Question(id(page), message, now))
                 return None
+            case Look() | Grab() | Pull() | Rattle() | Sway():
+                # Not in the worker, where a drag would wait for the solids.
+                return await asyncio.to_thread(page.sketching.answer, message)
 
     async def _open(self, page: Page, message: Open) -> Opened:
         name = message.name
         async with self._lock:
             if name not in await asyncio.to_thread(_look, self.folder):
                 page.known[name] = None
-                raise NoSuchFile
+                raise NoSuchFile(name)
             data = await asyncio.to_thread(patiently, (self.folder / name).read_bytes)
             revision = page.known[name] = _revision(data)
             file, problems = parse(data)

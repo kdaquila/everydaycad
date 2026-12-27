@@ -1,13 +1,17 @@
 """Solving sketches of lines and circles."""
 
+import math
+import random
 from typing import Any
 
 import pytest
+import sketches
 from pydantic import TypeAdapter
 
 from everydaycad.format_types import Constraint, Dimension, Shape, Sketch
 from everydaycad.formulas import Formulas
-from everydaycad.solver import SketchError, SolvedSketch, solve
+from everydaycad.relations import drawn
+from everydaycad.solver import SketchError, SolvedSketch, check, solve
 
 LINES = {f"l{n}": (f"p{n}", f"p{n % 4 + 1}") for n in range(1, 5)}
 SQUARE = [("horizontal", "l1"), ("vertical", "l2"), ("horizontal", "l3")]
@@ -160,7 +164,7 @@ def test_circles():
         (("distance", "l1", 0), "d1 has to be more than 0"),
         (("horizontal", "origin p1", -5), "d1 is -5, and can't be less than 0"),
         (("distance", "l1", "3 deg"), "d1: This needs a length"),
-        (("angle", "l1 l2", 90), "d1 can't be solved yet: angle on l1 and l2"),
+        (("angle", "l1 l2", "9 mm"), "d1: This needs an angle"),
         (("distance", "p1 plate/l1", 5), "d1 can't be solved yet"),
     ],
 )
@@ -179,3 +183,71 @@ def test_refuses_a_line_that_turned_round():
     )
     with pytest.raises(SketchError, match="l1 would turn right round"):
         solved(drawn)
+
+
+def test_solves_every_kind_from_a_rough_drawing():
+    """Everything is drawn a little off, and has to be pulled into place."""
+    for number, drawing in enumerate(sketches.every_kind()):
+        chance = random.Random(number)
+        drawing.points = {
+            id: (x + chance.uniform(-0.4, 0.4), y + chance.uniform(-0.4, 0.4))
+            for id, (x, y) in drawing.points.items()
+        }
+        rough = drawing.sketch()
+        assert sketches.worst(rough, drawn(rough)) > 0.01
+        assert sketches.worst(rough, solved(rough)) < 1e-8
+
+
+@pytest.mark.parametrize("angle", [30, 150, 210, -40])
+def test_an_angle_goes_counter_clockwise_from_the_first_line(angle: float):
+    drawing = sketches.Drawing()
+    near = math.radians(angle + 25)
+    start, far = drawing.point(0, 0), drawing.point(9, 0)
+    end = drawing.point(9 * math.cos(near), 9 * math.sin(near))
+    level = drawing.line(start, far)
+    drawing.rule("horizontal", level)
+    drawing.size("angle", angle, level, drawing.line(start, end))
+    at = solved(drawing.sketch()).points
+    (ax, ay), (bx, by) = at[start], at[end]
+    found = math.degrees(math.atan2(by - ay, bx - ax))
+    assert math.remainder(found - angle, 360) == pytest.approx(0, abs=1e-6)
+
+
+def test_says_how_much_is_loose_and_what_only_repeats():
+    found = check(rectangle(60, 40, ("distance", "l1", 80)), Formulas())
+    assert (found.freedoms, found.repeated) == (1, [])
+    twice = rectangle(60, 40, ("distance", "l1", 80), ("distance", "l3", 80))
+    found = check(twice, Formulas())
+    assert found.freedoms == 1
+    assert found.repeated in (["d1"], ["d2"])
+
+
+def test_clashing_ids_are_there_as_data():
+    drawn = rectangle(60, 40, ("distance", "l1", 80), ("distance", "l3", 70))
+    with pytest.raises(SketchError) as caught:
+        solved(drawn)
+    assert {"d1", "d2"} <= set(caught.value.clashing) <= {"c2", "c4", "d1", "d2"}
+
+
+def test_names_lengths_that_make_no_triangle():
+    """planegcs only says that it didn't work."""
+    drawing = sketches.Drawing()
+    p = [drawing.point(*at) for at in ((0, 0), (10, 0), (5, 5), (50, 50), (60, 50))]
+    for a, b, size in ((0, 1, 10), (1, 2, 10), (2, 0, 50), (3, 4, 12)):
+        drawing.size("distance", size, drawing.line(p[a], p[b]))
+    with pytest.raises(SketchError, match="no way to meet all of these: d1, d2, d3"):
+        solved(drawing.sketch())
+
+
+@pytest.mark.parametrize(
+    ("kind", "items"),
+    [("coincident", "p1 s1"), ("tangent", "l2 s1"), ("coincident", "p1 plate/l1")],
+)
+def test_refuses_what_it_cannot_solve_yet(kind: str, items: str):
+    drawing = sketches.Drawing()
+    p = [drawing.point(*at) for at in ((0, 0), (9, 0), (9, 9))]
+    drawing.curve(p[1], p[2])
+    drawing.line(p[0], p[1])
+    drawing.rule(kind, *items.split())
+    with pytest.raises(SketchError, match=f"c1 can't be solved yet: {kind} on"):
+        solved(drawing.sketch())

@@ -12,7 +12,7 @@ export type Message = PageMessage | ServerMessage;
 /**
  * From the page. Each one gets exactly one reply, which carries its id in reply_to.
  */
-export type PageMessage = Open | Save | Measure;
+export type PageMessage = Open | Save | Measure | Look | Grab | Pull | Rattle | Sway;
 /**
  * The name of a file in the server's folder, such as bracket.ecad.json.
  */
@@ -26,10 +26,40 @@ export type Content = import("../format").EcadFile;
  */
 export type Revision = string;
 /**
+ * A sketch as it is in the file, or as the page has it. Python checks it.
+ */
+export type SketchContent = import("../format").Sketch;
+/**
+ * The file's variables, for sizes that use them.
+ */
+export type Variables = import("../format").Variable[];
+/**
+ * x and y in the sketch.
+ *
+ * @minItems 2
+ * @maxItems 2
+ */
+export type Spot = [number, number];
+/**
  * From the server: replies, and news it sends by itself.
  */
 export type ServerMessage =
-  Opened | Saved | Conflict | Failed | Files | Engine | Changed | Broken | Removed | Measured | Shapes;
+  | Opened
+  | Saved
+  | Conflict
+  | Failed
+  | Files
+  | Engine
+  | Changed
+  | Broken
+  | Removed
+  | Measured
+  | Looked
+  | Grabbed
+  | Pulled
+  | Rattled
+  | Swayed
+  | Shapes;
 export type Problems = Problem[];
 /**
  * Unlike any other of its kind in the part. One that ends like (1 of 2) only counts pieces that nothing tells apart, so it means nothing after the next rebuild.
@@ -91,6 +121,60 @@ export interface Thing {
    * Empty for the part itself.
    */
   name: string;
+}
+/**
+ * Ask what is loose in a sketch, and what clashes. The reply is looked or failed.
+ */
+export interface Look {
+  kind: "look";
+  id: number;
+  sketch: SketchContent;
+  variables: Variables;
+}
+/**
+ * Take hold of something in a sketch, to drag it. The page's last drag ends. The reply is grabbed or failed.
+ */
+export interface Grab {
+  kind: "grab";
+  id: number;
+  sketch: SketchContent;
+  variables: Variables;
+  /**
+   * A point, line, circle or arc.
+   */
+  item: string;
+  /**
+   * Where to hold a line, circle or arc. The nearest place on it is used.
+   */
+  at?: Spot;
+}
+/**
+ * Bring what is held as near to a place as it can go. The first pull decides which freedom it follows until the next grab, so wait until the mouse has moved a few pixels. Send the next one after the reply. The reply is pulled or failed.
+ */
+export interface Pull {
+  kind: "pull";
+  id: number;
+  to: Spot;
+}
+/**
+ * Ask for every freedom that is left in a sketch. The reply is rattled or failed.
+ */
+export interface Rattle {
+  kind: "rattle";
+  id: number;
+  sketch: SketchContent;
+  variables: Variables;
+}
+/**
+ * Play one freedom from the last rattle. The reply is swayed or failed.
+ */
+export interface Sway {
+  kind: "sway";
+  id: number;
+  /**
+   * Its place in the list, starting at 0.
+   */
+  freedom: number;
 }
 export interface Opened {
   kind: "opened";
@@ -200,6 +284,85 @@ export interface Measured {
    * In degrees, from 0 to 90, between straight edges and flat faces.
    */
   angle?: number;
+}
+export interface Looked {
+  kind: "looked";
+  reply_to: number;
+  /**
+   * Where everything is once solved. Left out when it can't be solved.
+   */
+  place?: Place;
+  /**
+   * In how many ways it can still move. Left out when it can't be solved.
+   */
+  freedoms?: number;
+  /**
+   * The points and shapes that can still move or change size.
+   */
+  loose: string[];
+  /**
+   * The constraints and dimensions that can't all be true at once.
+   */
+  clashing: string[];
+  /**
+   * Why it can't be solved, in plain words.
+   */
+  problem?: string;
+}
+/**
+ * Where things in a sketch are, by id.
+ */
+export interface Place {
+  points: {
+    [k: string]: Spot;
+  };
+  /**
+   * Of circles and arcs.
+   */
+  radii: {
+    [k: string]: number;
+  };
+}
+export interface Grabbed {
+  kind: "grabbed";
+  reply_to: number;
+  can_move: boolean;
+  /**
+   * The place that is held.
+   */
+  at: Spot;
+}
+export interface Pulled {
+  kind: "pulled";
+  reply_to: number;
+  /**
+   * Where the held place is now.
+   */
+  at: Spot;
+  /**
+   * Everything that this drag moves. The rest is where it was.
+   */
+  place: Place;
+}
+export interface Rattled {
+  kind: "rattled";
+  reply_to: number;
+  /**
+   * The points, circles and arcs that move with each one.
+   */
+  freedoms: string[][];
+}
+export interface Swayed {
+  kind: "swayed";
+  reply_to: number;
+  /**
+   * From one end of the sway to the other. Each has just what moves.
+   */
+  frames: Place[];
+  /**
+   * The frame where everything is as it was, starting at 0.
+   */
+  rest: number;
 }
 /**
  * The solids of the open file, sent each time they have been rebuilt. This is a binary message. It starts with the length of this JSON, as 4 bytes, and the JSON itself, filled up with spaces so that the numbers after it start at a multiple of 4. The numbers follow part by part: the points and then the normals of its faces (3 floats each), the triangles (3 whole numbers each, counting points from 0 in each part), and the points along its edges (3 floats each). Every number takes 4 bytes, the lowest byte first.
