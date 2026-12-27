@@ -6,8 +6,8 @@ import { App } from "@/App";
 import type { EcadFile, Extrude, Position, Sketch } from "@/format";
 import { select, useSelection } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
-import type { SketchShape } from "@/server/messages";
-import { useServer } from "@/server/store";
+import type { Author, SketchShape } from "@/server/messages";
+import { type Notice, type OpenClash, useServer } from "@/server/store";
 import { changeSketch as withSketch, newFile } from "@/state/edits";
 import {
   addVariable,
@@ -21,7 +21,7 @@ import {
   undo,
 } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
-import { startingWindow, useWindow } from "@/state/window";
+import { say, startingWindow, useWindow } from "@/state/window";
 import { lensOf } from "@/view/lens";
 import { HOME } from "@/view/orbit";
 import { useView } from "@/view/view";
@@ -231,11 +231,13 @@ test("✗ puts a sketch back the way it was, and undo brings the changes back", 
 });
 
 /** An agent changes the open sketch, as the server would tell it. */
-function agentChanges(edit: (sketch: Sketch) => Sketch) {
+function agentChanges(
+  edit: (sketch: Sketch) => Sketch,
+  by: Author[] = [{ kind: "script", name: "Claude" }],
+) {
   act(() => {
     const before = openFile()!;
     const file = withSketch(before, sketch()!.id, edit);
-    const by = [{ kind: "script", name: "Claude" } as const];
     const news = { by, note: "", changes: [], before, after: file, earlier: 0 };
     useServer.setState({ file, notice: { ...news, kind: "news" } });
   });
@@ -272,6 +274,117 @@ test("✗ also takes back what was drawn before the agent's change, and only tha
   expect(before.documents[0]?.steps).toEqual([{ ...drawing("old"), shapes: [] }]);
   expect(after.documents[0]?.steps).toEqual([drawing("old")]);
   expect(sketch()?.note).toBe("Agent");
+});
+
+/** Your own drawing, an agent's change, and then ✗, which only the server can finish. */
+async function cancelAfterAgent() {
+  const apply = vi
+    .spyOn(useServer.getState(), "apply")
+    .mockImplementation(() => useServer.setState({ saved: false }));
+  act(() => openCube([drawing("old")]));
+  await user.dblClick(screen.getByText("old"));
+  act(() => changeSketch("old", (now) => ({ ...now, shapes: [] })));
+  agentChanges((now) => ({ ...now, note: "Agent" }));
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(apply).toHaveBeenCalledOnce();
+  expect(footer("Undoing your changes to old…")).not.toBeNull();
+}
+
+/** Their version of this sketch is another one than yours. */
+const clashWith = (by: OpenClash["by"], id = "old"): OpenClash => ({
+  mine: [],
+  theirs: [],
+  file: openFile()!,
+  base: withSketch(openFile()!, id, (now) => ({ ...now, note: "Theirs" })),
+  by,
+  isUndoable: false,
+});
+
+test("✗ says that it undid your changes once that is so", async () => {
+  await cancelAfterAgent();
+  act(() => useServer.setState({ saved: true }));
+  expect(footer("Undid your changes to old, and nothing that Claude did.")).not.toBeNull();
+});
+
+test("✗ says so when some of it clashed", async () => {
+  await cancelAfterAgent();
+  const clash = clashWith([{ kind: "script", name: "Claude" }]);
+  act(() => useServer.setState({ clashes: [clash], saved: true }));
+  expect(
+    footer(
+      "Undid your changes to old, except where Claude changed the same thing. Choose above which to keep.",
+    ),
+  ).not.toBeNull();
+});
+
+test("✗ doesn't count a clash about something else", async () => {
+  await cancelAfterAgent();
+  const clash = { ...clashWith([{ kind: "script", name: "Claude" }]), base: openFile()! };
+  act(() => useServer.setState({ clashes: [clash], saved: true }));
+  expect(footer("Undid your changes to old, and nothing that Claude did.")).not.toBeNull();
+});
+
+test("✗ still says how it went when saving works after a while", async () => {
+  await cancelAfterAgent();
+  const failed: Notice = { kind: "failed", doing: "save", name: "test", problems: [] };
+  act(() => useServer.setState({ notice: { ...failed, isRetried: true } }));
+  expect(footer("Couldn't undo all of your changes to old.")).not.toBeNull();
+  act(() => useServer.setState({ notice: null }));
+  act(() => useServer.setState({ saved: true }));
+  expect(footer("Undid your changes to old, and nothing that Claude did.")).not.toBeNull();
+});
+
+test("✗ doesn't say that it worked after it was refused for good", async () => {
+  await cancelAfterAgent();
+  const failed: Notice = { kind: "failed", doing: "save", name: "test", problems: [] };
+  act(() => useServer.setState({ notice: failed }));
+  act(() => useServer.setState({ notice: null }));
+  act(() => useServer.setState({ saved: true }));
+  expect(footer("Couldn't undo all of your changes to old.")).not.toBeNull();
+});
+
+test("✗ in a new sketch with nothing in it has nothing to say later", async () => {
+  vi.spyOn(useServer.getState(), "apply").mockImplementation(() => {});
+  act(() => useServer.setState({ saved: false }));
+  await user.keyboard("s{Enter}");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(sketch()).toBeUndefined();
+  act(() => say("Something else."));
+  act(() => useServer.setState({ clashes: [clashWith([])], saved: true }));
+  expect(footer("Something else.")).not.toBeNull();
+});
+
+test("✗ says so when it couldn't be saved, and doesn't talk over what came later", async () => {
+  const failed: Notice = { kind: "failed", doing: "save", name: "test", problems: [] };
+  await cancelAfterAgent();
+  act(() => useServer.setState({ notice: failed }));
+  expect(footer("Couldn't undo all of your changes to old.")).not.toBeNull();
+
+  act(() => say("Something else."));
+  act(() => useServer.setState({ saved: true }));
+  expect(footer("Something else.")).not.toBeNull();
+});
+
+test("✗ corrects what it said when an agent saved at that same moment", async () => {
+  act(() => openCube([drawing("old")]));
+  await user.dblClick(screen.getByText("old"));
+  act(() => changeSketch("old", (now) => ({ ...now, shapes: [] })));
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(footer("Undid the changes to old. Ctrl+Z brings them back.")).not.toBeNull();
+  act(() => useServer.setState({ clashes: [clashWith([])], saved: true }));
+  expect(
+    footer(
+      "Undid your changes to old, except where another program changed the same thing. Choose above which to keep.",
+    ),
+  ).not.toBeNull();
+});
+
+test("✗ keeps what someone did that nobody knows the name of", async () => {
+  await user.keyboard("s{Enter}");
+  agentChanges((now) => ({ ...drawing(now.id), name: now.name }), []);
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(sketch()?.points).toHaveLength(2);
+  expect(footer("Kept Sketch 1, because another program changed it too.")).not.toBeNull();
 });
 
 test("✗ doesn't bring back what an agent did and the person undid", async () => {

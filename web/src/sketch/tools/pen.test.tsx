@@ -6,7 +6,7 @@ import { useServer } from "@/server/store";
 import { linesOf } from "@/sketch/lines";
 import { useSketch } from "@/sketch/state";
 import { changeIds } from "@/state/edits";
-import { canUndo, currentDocument } from "@/state/file";
+import { canUndo, changeSketch, currentDocument } from "@/state/file";
 
 type Step = EcadDocument["steps"][number];
 
@@ -296,4 +296,174 @@ test("drawing goes on from a point that is there already", async () => {
   expect(useSketch.getState().tool).toBe("pen");
   await click([40, 40]);
   expect(shapes()).toEqual([line("l1", "p1", "p2"), line("l2", "p2", "p3")]);
+});
+
+/** A circle, a triangle that is a polygon around its center, and a point by itself. */
+const drawnBefore = () =>
+  sketchForTest(
+    { c: [-30, 0], a: [10, 10], b: [50, 10], t: [30, 44.64], m: [30, 21.55], q: [0, 50] },
+    [
+      { id: "round", kind: "circle", center: "c", radius: 5 },
+      line("ab", "a", "b"),
+      line("bt", "b", "t"),
+      line("ta", "t", "a"),
+    ],
+    {
+      constraints: [{ id: "poly", kind: "polygon", items: ["ab", "bt", "ta"], center: "m" }],
+    },
+  );
+
+async function openDrawn() {
+  cleanup();
+  vi.restoreAllMocks();
+  await openInPage(drawnBefore());
+  await user.keyboard("p");
+}
+
+test.each<[string, Position]>([
+  ["the center of a circle", [-30, 0]],
+  ["the corner of a polygon", [50, 10]],
+  ["the center of a polygon", [30, 21.55]],
+  ["a point by itself", [0, 50]],
+])("Delete keeps %s, also when the pen went there", async (_, at) => {
+  await openDrawn();
+  const before = sketchNow();
+  await click(at);
+  await user.keyboard("{Delete}");
+  expect(sketchNow()).toEqual(before);
+  expect(screen.getByText(/^Went back one point/)).toBeDefined();
+
+  await click([80, 60]);
+  await click(at);
+  expect(shapes()).toHaveLength(5);
+  await user.keyboard("{Delete}");
+  expect(shapes()).toEqual(before.shapes);
+  expect(places()).toHaveLength(7);
+  await user.keyboard("{Delete}");
+  expect(sketchNow()).toEqual(before);
+});
+
+test("Delete keeps a side that the pen only went along", async () => {
+  await openDrawn();
+  const before = sketchNow();
+  await click([10, 10]);
+  await click([50, 10]);
+  expect(sketchNow()).toEqual(before);
+  await user.keyboard("{Delete}");
+  expect(sketchNow()).toEqual(before);
+  // It goes on from the point before.
+  await click([10, -20]);
+  expect(shapes().at(-1)).toMatchObject({ start: "a" });
+});
+
+test("Delete takes back one click, also when the pen went back over its own line", async () => {
+  await click([10, 10]);
+  await click([40, 10]);
+  await click([10, 10]);
+  await user.keyboard("{Delete}");
+  expect(shapes()).toHaveLength(1);
+  await user.keyboard("{Delete}");
+  expect(shapes()).toEqual([]);
+  expect(places()).toEqual([[10, 10]]);
+});
+
+test("Delete takes back the pen's own line after it got a new id", async () => {
+  await click([10, 10]);
+  await click([40, 10]);
+  agentDraws(
+    { points: [{ id: "p2", at: [90, 90] }], shapes: [line("l1", "p1", "p2")] },
+    { p2: "p5", l1: "l5" },
+  );
+  await user.keyboard("{Delete}");
+  expect(shapes()).toEqual([line("l1", "p1", "p2")]);
+  expect(places()).toEqual([
+    [10, 10],
+    [90, 90],
+  ]);
+});
+
+/** A curve to a point in the middle, and with `isJoined` another one on from there. */
+const curvesAt = (type: "automatic" | "symmetric" | "smooth", isJoined: boolean) => {
+  const drawing = sketchForTest({ a: [-40, 0], m: [0, 0], b: [0, 40] }, [
+    { id: "x", kind: "curve", start: "a", end: "m", end_handle: [-10, 0] },
+    ...(isJoined ? [{ id: "y", kind: "curve", start: "m", end: "b" } as const] : []),
+  ]);
+  const points = drawing.points.map((point) => (point.id === "m" ? { ...point, type } : point));
+  return { ...drawing, points };
+};
+
+test.each([
+  ["automatic", true, false],
+  ["automatic", false, true],
+  ["symmetric", false, true],
+  ["smooth", false, true],
+] as const)(
+  "Delete puts back what the pen reshaped at a point that was %s",
+  async (type, isJoined, isPulled) => {
+    cleanup();
+    await openInPage(curvesAt(type, isJoined));
+    const before = sketchNow();
+    await user.keyboard("p");
+    await click([60, -30]);
+    const between = sketchNow();
+    if (isPulled) await drag([0, 0], [0, 20], [0, 25]);
+    else await click([0, 0]);
+    // It did reshape something, or this would test nothing.
+    expect([
+      sketchNow().points.slice(0, 3),
+      sketchNow().shapes.slice(0, before.shapes.length),
+    ]).not.toEqual([before.points, before.shapes]);
+
+    await user.keyboard("{Delete}");
+    expect(sketchNow()).toEqual(between);
+    await user.keyboard("{Delete}");
+    expect(sketchNow()).toEqual(before);
+  },
+);
+
+test("Delete also puts back a point that the pen started from and dragged", async () => {
+  cleanup();
+  await openInPage(curvesAt("automatic", true));
+  const before = sketchNow();
+  await user.keyboard("p");
+  await click([0, 0]);
+  await drag([0, 0], [0, 20], [0, 25]);
+  expect(sketchNow()).not.toEqual(before);
+  await user.keyboard("{Delete}");
+  expect(sketchNow()).toEqual(before);
+});
+
+test("what Delete puts back can be undone in one step", async () => {
+  cleanup();
+  await openInPage(curvesAt("symmetric", false));
+  await user.keyboard("p");
+  await click([60, -30]);
+  await drag([0, 0], [0, 20], [0, 25]);
+  const drawnTo = sketchNow();
+  await user.keyboard("{Delete}");
+  await undoOnce();
+  expect(sketchNow()).toEqual(drawnTo);
+});
+
+test("Delete leaves a curve that was changed again after the pen", async () => {
+  cleanup();
+  await openInPage(curvesAt("symmetric", false));
+  await user.keyboard("p");
+  await click([60, -30]);
+  await drag([0, 0], [0, 20], [0, 25]);
+  const theirs = {
+    id: "x",
+    kind: "curve",
+    start: "a",
+    end: "m",
+    end_handle: [-3, -4] satisfies Position,
+  } as const;
+  act(() =>
+    changeSketch(sketchNow().id, (now) => ({
+      ...now,
+      shapes: now.shapes.map((each) => (each.id === "x" ? theirs : each)),
+    })),
+  );
+  await user.keyboard("{Delete}");
+  expect(shapes()).toEqual([theirs]);
 });

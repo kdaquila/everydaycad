@@ -16,7 +16,6 @@ import { FileDialog } from "@/window/FileDialog";
 import { Footer } from "@/window/Footer";
 import { HistoryPanel } from "@/window/HistoryPanel";
 import { ModelPanel } from "@/window/ModelPanel";
-import { NoticeBar } from "@/window/NoticeBar";
 import { PickAgainTool } from "@/window/PickAgainTool";
 import { SidePanel } from "@/window/SidePanel";
 import { SidesDialog } from "@/window/SidesDialog";
@@ -49,7 +48,6 @@ export function App() {
     <TooltipProvider delay={500}>
       <div className="flex h-full flex-col">
         <TopBar />
-        <NoticeBar />
         <ResizablePanelGroup className="min-h-0 flex-1">
           <SidePanel name="tools" title="Tools" size={176} minSize={150}>
             <ToolsPanel />

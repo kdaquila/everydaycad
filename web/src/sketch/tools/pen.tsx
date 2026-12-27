@@ -6,7 +6,7 @@ import { endsAt, farSide, lengthOf, minus, plus, times } from "@/sketch/handles"
 import { linesOf } from "@/sketch/lines";
 import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
 import type { DrawingTool, Spot } from "@/sketch/tools";
-import { openFile } from "@/state/file";
+import { changeSketch, openFile } from "@/state/file";
 import { say } from "@/state/window";
 import { WideLine } from "@/view/WideLine";
 
@@ -15,6 +15,7 @@ import { HandleLines } from "./editing/HandleLines";
 import { deleteItems, ItemMenu } from "./editing/Menus";
 import {
   clickedIn,
+  clicksIn,
   closes,
   finishClick,
   forget,
@@ -23,8 +24,10 @@ import {
   isDrawing,
   type Landing,
   place,
+  putBack,
   usePen,
 } from "./editing/penPath";
+import { isUsed } from "./editing/reshape";
 
 /** Moving less than this while the button is down, in pixels, is still a click. */
 const PULL = 5;
@@ -68,22 +71,30 @@ function stop() {
   return wasDrawing || pressed !== undefined;
 }
 
-/** Takes back the last point, and goes on from the one before. What was there already stays. */
+/** Takes back what the last click drew, and goes on from the one before. All else stays. */
 function removeLast() {
   const sketch = openSketch();
-  const clicked = sketch ? clickedIn(sketch, usePen.getState()) : [];
-  const last = clicked.at(-1);
+  const clicks = sketch ? clicksIn(sketch, usePen.getState()) : [];
+  const last = clicks.at(-1);
   if (!sketch || !last) {
     say("Press Esc to put the pen away, and then click what to delete.");
     return;
   }
-  const before = clicked.at(-2);
-  const drawn = endsAt(sketch, last).findLast(
-    ({ shape, side }) => shape[farSide(side)] === before,
-  )?.shape;
+  const { id, isNew, line } = last;
+  const before = clicks.at(-2)?.id;
+  // Undo can have taken the line, and its id can be on another one by now.
+  const isThere = endsAt(sketch, id).some(
+    ({ shape, side }) => shape.id === line && shape[farSide(side)] === before,
+  );
   goBack(sketch);
-  if (drawn) deleteItems([drawn.id], false, clicked.slice(0, -1));
-  else if (!endsAt(sketch, last).length) deleteItems([last], false);
+  const kept = clicks.slice(0, isNew ? -1 : undefined).map((click) => click.id);
+  const back = (now: Sketch) => putBack(now, last);
+  if (line && isThere) deleteItems([line], false, kept, back);
+  else if (isNew && !isUsed(sketch, id)) deleteItems([id], false, [], back);
+  else {
+    changeSketch(sketch.id, back);
+    say("Went back one point. What was there already stays.");
+  }
 }
 
 function Hint() {

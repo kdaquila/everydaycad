@@ -384,6 +384,11 @@ export const pointsOf = (shape: Shape) =>
     ? [shape.center]
     : [shape.start, shape.end, ...(shape.kind === "arc" ? [shape.center] : [])];
 
+/** Whether a shape, constraint or dimension needs this point. */
+export const isUsed = (sketch: Sketch, id: string) =>
+  sketch.shapes.some((shape) => pointsOf(shape).includes(id)) ||
+  [...sketch.constraints, ...sketch.dimensions].some((rule) => refersTo(rule, new Set([id])));
+
 /** A polygon can do without its center, but every side has to be there. */
 const withoutRules = (sketch: Sketch, gone: Set<string>): Sketch => ({
   ...sketch,

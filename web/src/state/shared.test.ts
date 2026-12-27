@@ -344,6 +344,25 @@ test("taking back changes to a sketch keeps what someone else drew in it", async
   expect((await disk()).documents[0]?.steps).toEqual([{ ...before, points: [point("p2", 2)] }]);
 });
 
+const withSketch = (step: Sketch) => make({ x: 1, y: 1, z: 1 }, [doc("d", "D", [step])]);
+
+test("taking back a change that clashes names who the page knows of", async () => {
+  const before = { ...sketch("s"), points: [point("p1", 0)] };
+  const after = { ...before, points: [point("p1", 1)] };
+  await open(withSketch(before));
+  page.changeSketch("s", () => after);
+  await settled();
+  await write(withSketch({ ...before, points: [point("p1", 2)] }));
+  await until(() => expect(outline(file()).points[0]?.at).toEqual([2, 0]));
+
+  // The page has seen that change, so for the server nobody is new.
+  const claude = { kind: "script", name: "Claude" } as const;
+  page.takeBackInSketch("s", [{ before, after }], [claude]);
+  await settled();
+  expect(state().clashes.map(({ by }) => by)).toEqual([[claude]]);
+  expect(outline(await disk()).points[0]?.at).toEqual([2, 0]);
+});
+
 /** A polygon around this place, with its center, as the Polygon tool draws it. */
 function withPolygon(from: EcadFile, x: number, sides = 3) {
   const on = outline(from);

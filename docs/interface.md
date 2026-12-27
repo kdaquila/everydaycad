@@ -42,7 +42,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves a sketch, and `state.ts` holds what is open.
 
 - A new sketch is saved as soon as you pick its plane or face. So leaving never has to save, and Undo can take it away at any time, also while drawing.
-- Esc goes back one thing at a time: what is being drawn, then the tool, then the sketch if it is new and still empty. It never leaves a sketch with something in it. Enter and ✓ do. ✗ takes back what you drew since you opened it, and Undo brings that back. What an agent changed in the sketch meanwhile stays.
+- Esc goes back one thing at a time: what is being drawn, then the tool, then the sketch if it is new and still empty. It never leaves a sketch with something in it. Enter and ✓ do. ✗ takes back what you drew since you opened it, and Undo brings that back. What an agent changed in the sketch meanwhile stays. When that takes the server, it only says how it went afterwards, as it can clash.
 - Points and lines are drawn where the engine solved them (`built.ts`), except the ones that were added or moved since.
 - Your own lines are never in the colors of the origin (`origin`) or the outline of the face (`reference`).
 
@@ -59,7 +59,7 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 2. Give the tool the id of its command. It is found by itself, and the button, menu line and shortcut start working. Pen, Rectangle, Circle, Arc, Polygon, Slot and Point already have a command. The id `select` is for what the mouse does when no tool is in use. There can be only one of each.
 3. Use `spot.at` for where a point lands, as it is already snapped. If `spot.id` is there, use that point instead of adding one.
 4. When something is finished, put all of it in the file with one `changeSketch(id, (sketch, file) => ...)`. `newItemId` in `state/edits.ts` makes the ids, one at a time: put a point in the sketch before asking for the next id. A click of the Pen is something finished, so it is saved and can be undone by itself. Only what still follows the mouse stays with the tool, drawn in `Preview` with the color `moving`.
-5. `remove` gets Delete and Shift+Delete, and `usePixel` says where to put a control that goes beside a point.
+5. `remove` gets Delete and Shift+Delete. While drawing, only take back what the tool drew itself, as the pen does. A click can land on something that was there before. That stays, and looks as it did before the click. `usePixel` says where to put a control that goes beside a point.
 6. Put tests beside it. `tools/editing/mouseForTest.tsx` opens a sketch in the whole page, and presses and moves the mouse over it.
 7. A shape that takes a few clicks is one entry in `sketch/tools/shapes.ts`. `byClicks` does the clicking, dragging, preview and stopping, so the shape only has to say what it adds to the sketch. The tool stays in use after a shape, until Esc or another tool.
 
@@ -82,7 +82,7 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 - Plain and short. Sentence case. Name what you see, not how it works.
 - Buttons and menu lines start with a verb or are the tool's name. End one with "…" if it asks for a file.
 - Reasons and problems are full sentences that say what to do: "Draw a sketch first."
-- News about the open file, such as an agent changing it, goes in the bar under the menus (`NoticeBar`) and stays until it is closed. Say who did it and what changed, with an Undo. `whoMade` in `state/who.ts` has the words for who.
+- News about the open file, such as an agent changing it, goes in the middle of the top bar (`NoticeBar`) and stays until it is closed. Say who did it first, then what changed, with an Undo. It is one line, and More unfolds the rest until Esc or Less. Not being able to save comes first, then anything both sides changed, then news. It never moves the view, and only covers some of it when someone unfolds it, as they may be drawing. `whoMade` in `state/who.ts` has the words for who.
 - After deleting, say how to get it back: "Deleted wall. Ctrl+Z brings it back."
 - Write shortcuts as Ctrl+Z.
 

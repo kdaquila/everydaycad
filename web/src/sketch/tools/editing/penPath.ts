@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import type { Curve, EcadFile, Line, Position, Sketch } from "@/format";
+import { isSame } from "@/isSame";
 import { solvedIn } from "@/sketch/built";
 import { endsAt, lengthOf, NOTHING, type Places, spanOf, times, typeOf } from "@/sketch/handles";
 import { openSketch } from "@/sketch/state";
@@ -96,16 +97,68 @@ export function place(
   return { sketch: next, id: to, added: curve.id };
 }
 
+/** One click of the pen, and what it added. Without that, it landed on what was there already. */
+export interface Click {
+  /** The point it landed on. */
+  id: string;
+  isNew?: boolean;
+  /** The line or curve that it drew to there. */
+  line?: string;
+  /** What was there already and looks different since, such as a curve with another handle. */
+  changed?: Changes;
+}
+
+type Change<Item> = { was: Item; now: Item };
+interface Changes {
+  points: Change<Sketch["points"][number]>[];
+  shapes: Change<Sketch["shapes"][number]>[];
+}
+
+/** What is in both and isn't the same. */
+const compare = <Item extends { id: string }>(old: Item[], items: Item[]) =>
+  items.flatMap((now) => {
+    const was = old.find(({ id }) => id === now.id);
+    return was && !isSame(was, now) ? [{ was, now }] : [];
+  });
+
+const changesIn = (before: Sketch, after: Sketch): Changes => ({
+  points: compare(before.points, after.points),
+  shapes: compare(before.shapes, after.shapes),
+});
+
+const reverse = <Item>(items: Item[], changes: Change<Item>[]) =>
+  items.map((item) =>
+    changes.reduceRight((each, { was, now }) => (isSame(each, now) ? was : each), item),
+  );
+
+/** Puts back what a click changed, except what was changed again since. */
+export function putBack(sketch: Sketch, { changed }: Click): Sketch {
+  if (!changed) return sketch;
+  return {
+    ...sketch,
+    points: reverse(sketch.points, changed.points),
+    shapes: reverse(sketch.shapes, changed.shapes),
+  };
+}
+
+/** An item with other ids for itself and its points. */
+function withIds<Item extends object>(item: Item, follow: (id: string) => string): Item {
+  const ids = Object.entries(item).flatMap(([field, value]) =>
+    ["id", "start", "end", "center"].includes(field) ? [[field, follow(String(value))]] : [],
+  );
+  return { ...item, ...Object.fromEntries(ids) };
+}
+
 interface Pen {
-  /** The points clicked so far. Undo can take some away again, and redo bring them back. */
-  clicked: string[];
+  /** The clicks so far. Undo can take their points away again, and redo bring them back. */
+  clicks: Click[];
   /** Where the button went down, while it is held. */
   pressed?: Landing;
   /** Where the next click would land. */
   aim?: Landing;
 }
 
-export const usePen = create<Pen>(() => ({ clicked: [] }));
+export const usePen = create<Pen>(() => ({ clicks: [] }));
 const { getState: get, setState: set } = usePen;
 
 /**
@@ -121,11 +174,20 @@ function keyOf(sketch: Sketch, id: string) {
 
 /** The line goes on from your own point, also when someone else added one with the same id. */
 onNewItemIds((follow) => {
-  const { clicked, pressed, aim } = get();
+  const { clicks, pressed, aim } = get();
+  const moveAll = <Item extends object>(changes: Change<Item>[]) =>
+    changes.map(({ was, now }) => ({ was: withIds(was, follow), now: withIds(now, follow) }));
   const move = (landing: Landing) =>
     landing.id === undefined ? landing : { ...landing, id: follow(landing.id) };
   set({
-    clicked: clicked.map(follow),
+    clicks: clicks.map(({ id, line, changed, ...click }) => ({
+      ...click,
+      id: follow(id),
+      ...(line && { line: follow(line) }),
+      ...(changed && {
+        changed: { points: moveAll(changed.points), shapes: moveAll(changed.shapes) },
+      }),
+    })),
     ...(pressed && { pressed: move(pressed) }),
     ...(aim && { aim: move(aim) }),
   });
@@ -137,11 +199,13 @@ onNewItemIds((follow) => {
   }
 });
 
-/** Which of the points clicked are still there. The last one is where the next line starts. */
-export function clickedIn(sketch: Sketch, { clicked }: Pen) {
+/** The clicks whose points are still there. The last one is where the next line starts. */
+export function clicksIn(sketch: Sketch, { clicks }: Pen) {
   const there = new Set(sketch.points.map(({ id }) => id));
-  return clicked.filter((id) => there.has(id));
+  return clicks.filter(({ id }) => there.has(id));
 }
+
+export const clickedIn = (sketch: Sketch, pen: Pen) => clicksIn(sketch, pen).map(({ id }) => id);
 
 /** Where the next line starts, and the handle it starts with. */
 export function fromIn(sketch: Sketch, places: Places, pen: Pen): From | undefined {
@@ -172,13 +236,13 @@ export function closes(sketch: Sketch, pen: Pen, id: string | undefined) {
 
 export function forget() {
   waiting.clear();
-  set({ clicked: [], pressed: undefined, aim: undefined });
+  set({ clicks: [], pressed: undefined, aim: undefined });
 }
 
-export const startFrom = (id: string) => set({ clicked: [id], pressed: undefined });
+export const startFrom = (id: string) => set({ clicks: [{ id }], pressed: undefined });
 
 /** Goes on from the point before the last one. */
-export const goBack = (sketch: Sketch) => set({ clicked: clickedIn(sketch, get()).slice(0, -1) });
+export const goBack = (sketch: Sketch) => set({ clicks: clicksIn(sketch, get()).slice(0, -1) });
 
 /** Puts what was clicked in the file, as one step to undo. */
 export function finishClick(landing: Landing) {
@@ -195,24 +259,39 @@ export function finishClick(landing: Landing) {
     if (!pull && !from.out) return;
     const type = isBare && pull ? ("symmetric" as const) : ("free" as const);
     const isAutomatic = typeOf(sketch, id) === "automatic";
-    changeSketch(sketch.id, (now) =>
-      changePoint(isAutomatic ? keepHandles(now, places, id) : now, id, { type }),
-    );
+    let changed: Changes = { points: [], shapes: [] };
+    changeSketch(sketch.id, (now) => {
+      const next = changePoint(isAutomatic ? keepHandles(now, places, id) : now, id, { type });
+      changed = changesIn(now, next);
+      return next;
+    });
+    // It goes with the click that got there, so that both are taken back together.
+    const clicks = clicksIn(sketch, get());
+    const last = clicks.at(-1);
+    if (last) {
+      const both = {
+        points: [...(last.changed?.points ?? []), ...changed.points],
+        shapes: [...(last.changed?.shapes ?? []), ...changed.shapes],
+      };
+      set({ clicks: [...clicks.slice(0, -1), { ...last, changed: both }] });
+    }
   } else {
-    let landed = "";
+    let click: Click | undefined;
     changeSketch(sketch.id, (now, file) => {
       const placed = place(file, now, places, from, landing);
-      landed = placed.id;
+      const isNew = !now.points.some((point) => point.id === placed.id);
+      const changed = changesIn(now, placed.sketch);
+      click = { id: placed.id, isNew, changed, ...(placed.added && { line: placed.added }) };
       return placed.sketch;
     });
     if (isClosing) {
       forget();
       return;
     }
-    set({ clicked: [...clickedIn(sketch, get()), landed] });
+    if (click) set({ clicks: [...clicksIn(sketch, get()), click] });
   }
   const now = openSketch();
-  const last = get().clicked.at(-1);
+  const last = get().clicks.at(-1)?.id;
   if (!now || !last) return;
   if (pull) waiting.set(keyOf(now, last), pull);
   else waiting.delete(keyOf(now, last));

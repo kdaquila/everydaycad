@@ -16,6 +16,9 @@ export function whoMade(by: Author[]) {
   return [names.slice(0, -1).join(", "), names.at(-1)].filter(Boolean).join(" and ");
 }
 
+/** Who made a change, for keeping a list of them. Someone did, even if it isn't known who. */
+export const someone = (by: Author[]): Author[] => (by.length ? by : [{ kind: "other" }]);
+
 export const capital = (text: string) => `${text.slice(0, 1).toUpperCase()}${text.slice(1)}`;
 
 const SHOWN = 3;

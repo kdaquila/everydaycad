@@ -310,6 +310,7 @@ test("goes on saving after something the server couldn't read", async () => {
   const half = "\ud83d";
   state().change({ ...wide(2), documents: [{ ...empty, name: half }] });
   await until(() => expect(state().notice?.kind).toBe("failed"));
+  expect(state().notice).not.toHaveProperty("isRetried");
   expect(state().saved).toBe(false);
 
   state().change(wide(3));
@@ -331,6 +332,7 @@ test("tries again by itself when the disk refuses", async () => {
   await blockSaving();
   state().change(wide(2));
   await until(() => expect(state().notice?.kind).toBe("failed"));
+  expect(state().notice).toHaveProperty("isRetried", true);
   state().dismissNotice();
   state().open("b.ecad.json");
   expect(state()).toMatchObject({ saved: false, stuck: true, opening: "b.ecad.json" });

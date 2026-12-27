@@ -6,7 +6,7 @@ How a person in the app and agents using Python work on one `.ecad.json` file wi
 
 ## The history
 
-- It is in the hidden `.everydaycad` folder beside the file. Each version has its contents, named by their SHA-256, and a small note: who saved it, when, what it was made from, and what changed in plain sentences. The first one is the file as it was before the history started, and says no name.
+- It is in the hidden `.everydaycad` folder beside the file. Each version has its contents, named by their SHA-256, and a small note: who saved it, when, what it was made from, and what changed in plain sentences. The first one is the file as it was before the history started, and says no name. The server remembers what it showed, so that also holds when another program is the first to change the file.
 - **Who:** `you` for the app, `script` for Python with the name it gave, if any, and `other` for a change that some other program made. An agent can't pass for you, because this is a field of its own and not part of the name. A script that calls itself "you" is shown as `a script called "you"`.
 - A version that wasn't used because of a clash is kept too, marked `unused`. It is in the list, but it is never what the file came from.
 - The versions are numbered, so the order is right even if the computer's clock is not.
@@ -61,7 +61,7 @@ A note that is still marked as under way says that a save was cut off. The next 
 
 **New ids:** when something of yours gets a new id, the reply says so. The page then uses it everywhere: in what its edits are built on, in the versions to undo, in what is selected, and in the open sketch. Otherwise your next edit would land on the other side's thing.
 
-**An open sketch** stays open when an agent changes it. ✗ takes back only what you drew since you opened it. Each time an agent changes the sketch, the page starts a new stretch of your work, and ✗ takes back every stretch by itself. If that clashes with what the agent did, you are asked. A new sketch that an agent has changed too is kept.
+**An open sketch** stays open when an agent changes it. ✗ takes back only what you drew since you opened it. Each time an agent changes the sketch, the page starts a new stretch of your work, and ✗ takes back every stretch by itself. If that clashes with what the agent did, you are asked. The page waits for the server before it says how it went. A new sketch that an agent has changed too is kept.
 
 ## Clashes
 

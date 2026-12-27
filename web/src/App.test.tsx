@@ -1,10 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test } from "vite-plus/test";
+import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import type { EcadFile, Variable } from "@/format";
 import type { Author, PastVersion } from "@/server/messages";
-import { type OutsideNews, useServer } from "@/server/store";
+import { type Notice, type OutsideNews, useServer } from "@/server/store";
 import { newFile } from "@/state/edits";
 import {
   canUndo,
@@ -305,6 +305,51 @@ test("typing is kept when another program changes the file, and undo brings back
   expect(news()).toBe("");
 });
 
+test("news is a line in the top bar, and only unfolds when asked", async () => {
+  const bar = screen.getByRole("region", { name: "News" });
+  // The top bar always has the same height, so the view below it stays where it is.
+  expect(bar.closest("header")?.className).toContain("h-tool");
+  const file = openFile()!;
+  act(() => useServer.setState({ notice: newsOf(file, file) }));
+  expect(within(bar).queryByText("History")).toBeNull();
+  await user.click(within(bar).getByText("More"));
+  expect(within(bar).getByText("History")).toBeDefined();
+  await user.click(within(bar).getByRole("button", { name: "Close this message" }));
+  expect(news()).toBe("");
+
+  // What comes later is folded again.
+  act(() => useServer.setState({ notice: newsOf(file, file) }));
+  expect(within(bar).queryByText("History")).toBeNull();
+  expect(within(bar).getByText("Undo")).toBeDefined();
+});
+
+const firstNews = () => screen.getByText("All 2").previousElementSibling?.textContent;
+
+test("not being able to save comes before a clash", () => {
+  const file = openFile()!;
+  const clash = { mine: [], theirs: [], base: file, file, by: [claude], isUndoable: true };
+  const failed: Notice = { kind: "failed", doing: "save", name: "plate.ecad.json", problems: [] };
+  act(() => useServer.setState({ clashes: [clash], notice: failed }));
+  expect(firstNews()).toContain("Couldn't save plate.");
+  act(() => useServer.setState({ notice: newsOf(file, file) }));
+  expect(firstNews()).toContain("You and Claude changed the same thing");
+});
+
+test("Esc folds the news first, and leaves everything else as it is", async () => {
+  const file = openFile()!;
+  act(() => useServer.setState({ notice: newsOf(file, file) }));
+  const onKey = vi.fn<() => void>();
+  document.addEventListener("keydown", onKey);
+  await user.click(screen.getByText("More"));
+  await user.keyboard("{Escape}");
+  expect(screen.queryByText("Less")).toBeNull();
+  expect(onKey).not.toHaveBeenCalled();
+  expect(news()).toContain("Claude changed this file");
+  await user.keyboard("{Escape}");
+  expect(onKey).toHaveBeenCalled();
+  document.removeEventListener("keydown", onKey);
+});
+
 test("every kind of news is shown, and can be closed", async () => {
   const problems = [{ where: "variables/wall", message: "is missing." }];
   const name = "plate.ecad.json";
@@ -426,11 +471,13 @@ test("a clash shows both sides, and either can be used", () => {
   );
   expect(news()).toContain("You and Claude changed the same thing");
   expect(news()).toContain("Yours: Wall is 5 now. Theirs: Wall is 4 now.");
+  fireEvent.click(screen.getByText("More"));
   fireEvent.click(screen.getByText("Keep theirs"));
   expect(news()).toBe("");
   expect(applied).toEqual([]);
 
   act(() => useServer.setState({ clashes: [clash] }));
+  fireEvent.click(screen.getByText("More"));
   fireEvent.click(screen.getByText("Use mine"));
   expect(news()).toBe("");
   expect(applied).toEqual([{ before: base, after: file, note: "" }]);
@@ -603,7 +650,7 @@ test("it still says that the file isn't saved after the news is closed", async (
 
 test("says when another file has to wait", () => {
   act(() => useServer.setState({ saved: false, stuck: true, opening: "plate.ecad.json" }));
-  expect(news()).toBe("plate opens once this file is saved.");
+  expect(news()).toContain("plate opens once this file is saved.");
 
   act(() => useServer.setState({ stuck: false }));
   expect(news()).toBe("");

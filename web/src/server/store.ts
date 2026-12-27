@@ -41,7 +41,14 @@ export type Notice =
   /** The file is saved, but something about that needs attention. */
   | { kind: "warning"; text: string }
   /** Opening, saving or creating the file with this name didn't work. */
-  | { kind: "failed"; doing: "open" | "save" | "create"; name: string; problems: Problem[] };
+  | {
+      kind: "failed";
+      doing: "open" | "save" | "create";
+      name: string;
+      problems: Problem[];
+      /** Whether the page keeps trying by itself. */
+      isRetried?: true;
+    };
 
 /** Someone else changed the open file, and the page shows that now. */
 export interface OutsideNews {
@@ -114,9 +121,15 @@ export interface ServerState {
   change: (file: EcadFile, note?: string) => void;
   /**
    * Change only what is different between two versions, and leave the rest of the open file as it
-   * is by then. This is how one older change is undone, and how a clash is settled.
+   * is by then. This is how one older change is undone, and how a clash is settled. `others` are
+   * who it could clash with, for when the page has shown their changes already.
    */
-  apply: (difference: { before: EcadFile; after: EcadFile; note: string }) => void;
+  apply: (difference: {
+    before: EcadFile;
+    after: EcadFile;
+    note: string;
+    others?: Author[];
+  }) => void;
   dismissNotice: () => void;
   dismissClash: (clash: OpenClash) => void;
   /**
@@ -164,6 +177,8 @@ function serverState(url: () => string): StateCreator<ServerState> {
     let note = "";
     /** Differences that still have to be sent, once the page's own changes are saved. */
     let asides: { before: EcadFile; after: EcadFile; note: string }[] = [];
+    /** Who those could clash with, by what they send. The server only knows who is new to the page. */
+    const othersOf = new WeakMap<EcadFile, Author[]>();
     /** The request under way that makes a new file. Its name can be the same as the open one's. */
     let creating: Save | null = null;
     /**
@@ -489,7 +504,8 @@ function serverState(url: () => string): StateCreator<ServerState> {
       const more = { ...(combined && { combined }), ...(warning && { warning }) };
       const { clashes: known } = get();
       const isUndoable = !request.aside || (reply.before !== undefined && !reply.shown);
-      const found = clash && { ...clash, base: now, isUndoable, ...(combined && { combined }) };
+      const by = [...(clash?.by ?? []), ...(othersOf.get(request.file) ?? [])];
+      const found = clash && { ...clash, by, base: now, isUndoable, ...(combined && { combined }) };
       const clashes = found ? [...known, found] : known;
       if (unsent) {
         set({ clashes });
@@ -552,7 +568,8 @@ function serverState(url: () => string): StateCreator<ServerState> {
           unsent = true;
         }
         const isSaved = !unsent && !asides.length && get().file === base;
-        set({ saved: isSaved, stuck: !isSaved, notice: failed("save") });
+        const retried = reason === "disk" && ({ isRetried: true } as const);
+        set({ saved: isSaved, stuck: !isSaved, notice: { ...failed("save"), ...retried } });
         if (reason === "disk") {
           clearTimeout(saveAgain);
           saveAgain = setTimeout(next, SAVE_AGAIN_AFTER);
@@ -648,7 +665,8 @@ function serverState(url: () => string): StateCreator<ServerState> {
         next();
       },
 
-      apply(difference) {
+      apply({ others, ...difference }) {
+        if (others) othersOf.set(difference.after, others);
         asides = [...asides, difference];
         set({ saved: false });
         next();

@@ -28,8 +28,11 @@ from aiohttp import (
 )
 
 import everydaycad as ecad
+from everydaycad import message_types as mt
+from everydaycad.folder import Folder
 from everydaycad.format import parse, write
 from everydaycad.format_types import EcadFile
+from everydaycad.kept import sha256
 from everydaycad.rebuild import Rebuild
 from everydaycad.server import BIGGEST_MESSAGE, make_app
 from everydaycad.worker import PATIENCE, Build, Loaded, _Desk, work
@@ -608,6 +611,38 @@ def test_a_change_by_another_program_does_not_lose_the_first_version(tmp_path: P
         assert old["file"] == json.loads(BRACKET)
 
     run(tmp_path, test)
+
+
+def test_says_who_changed_a_file_that_has_no_history_yet(tmp_path: Path):
+    """Another program writes it, and the page saves before the server has looked."""
+
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        file = with_width(opened["file"], 99)
+        changed = BRACKET.replace('"value": 60', '"value": 61', 1)
+        in_place(browser.path, changed)
+        base = opened["file"]
+        saved = await ask(ws, kind="save", name=NAME, file=file, base=base)
+        assert saved["clash"]["by"] == [{"kind": "other"}]
+        listed = await ask(ws, kind="list_versions", name=NAME, count=9)
+        first = listed["versions"][-1]
+        assert first["by"] == []
+        old = await ask(ws, kind="get_version", name=NAME, version=first["id"])
+        assert old["file"] == json.loads(BRACKET)
+
+    run(tmp_path, test)
+
+
+def test_names_the_agent_though_what_the_page_had_was_never_kept(tmp_path: Path):
+    """Another program changed the file with the server off, and then an agent did."""
+    path = tmp_path / NAME
+    in_place(path, BRACKET.replace('"value": 60', '"value": 61', 1))
+    as_agent(path, "extra", 5)
+    known = sha256(BRACKET.encode())
+    asked = mt.Open(kind="open", id=1, name=NAME, revision=known)
+    opened, _ = Folder(tmp_path).open(asked)
+    claude = mt.Author(kind="script", name="Claude")
+    assert opened.news == mt.News(by=[claude], changes=[])
 
 
 def test_a_page_and_an_agent_working_at_the_same_moment(tmp_path: Path):

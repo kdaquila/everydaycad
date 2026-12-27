@@ -85,8 +85,16 @@ function apply(edit: (now: Sketch) => Sketch | string, before: Sketch, what: str
 
 const NAMES = { line: "line", curve: "curve", arc: "arc", circle: "circle" };
 
-/** Deletes points and shapes, and says so. `kept` are points to leave even if nothing uses them. */
-export function deleteItems(ids: string[], closeGap: boolean, kept: string[] = []) {
+/**
+ * Deletes points and shapes, and says so. `kept` are points to leave even if nothing uses them, and
+ * `also` is what else to do in the same step.
+ */
+export function deleteItems(
+  ids: string[],
+  closeGap: boolean,
+  kept: string[] = [],
+  also = (now: Sketch) => now,
+) {
   const sketch = openSketch();
   if (!sketch || !ids.length) return;
   const isPoint = sketch.points.some(({ id }) => id === ids[0]);
@@ -96,7 +104,7 @@ export function deleteItems(ids: string[], closeGap: boolean, kept: string[] = [
   const edit = (now: Sketch) =>
     closeGap && isPoint && ids.length === 1
       ? dissolve(now, solvedIn(now).points, ids[0]!)
-      : remove(now, ids, kept);
+      : also(remove(now, ids, kept));
   apply(edit, sketch, what);
 }
 

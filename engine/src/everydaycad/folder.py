@@ -177,13 +177,14 @@ class Folder:
         return changed
 
     def _news(self, now: Now, known: str) -> mt.News | None:
-        """What changed since a version. None if that isn't there to compare with."""
-        before = self._home.contents(known)
-        if before is None or now.data is None:
+        """What changed since a version, and who did it. If that version isn't there to
+        compare with, only who. None if neither is known."""
+        if now.data is None:
             return None
-        changes = saving.sentences(before, now.data)
+        before = self._home.contents(known)
+        changes = saving.sentences(before, now.data) if before is not None else []
         by, note = saving.who_since(self._home.of(now.name), known)
-        return _said(by, note, changes) if changes else None
+        return _said(by, note, changes) if by or changes else None
 
     # Saving
 
@@ -208,6 +209,7 @@ class Folder:
         try:
             if path.is_symlink():
                 raise saving.Taken
+            self._keep_held(message.name)
             saved = saving.save(request, PATIENCE)
         except saving.Gone:
             raise NoSuchFile(message.name) from None
@@ -271,6 +273,14 @@ class Folder:
         if warnings:
             reply.warning = " ".join(warnings)
         return reply, saved.data
+
+    def _keep_held(self, name: str) -> None:
+        """If another program has just changed a file without a history, start that with
+        what the file held before, so that it shows who changed it."""
+        held, data = self._held.get(name), read_if_there(self.path / name)
+        if held is not None and data is not None and held != data:
+            with suppress(OSError), self._history(name, make=True):
+                pass
 
     def _save_beside(
         self, message: mt.Save, file: EcadFile
