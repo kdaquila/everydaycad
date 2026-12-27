@@ -5,9 +5,19 @@ import { Icon, type IconName } from "./Icon";
 import { Tip, type TipText } from "./Tip";
 
 /** Joins tool buttons into one block, in a row or a column. */
-export function ToolGroup({ vertical, children }: { vertical?: boolean; children: ReactNode }) {
+export function ToolGroup({
+  label,
+  vertical,
+  children,
+}: {
+  label?: string;
+  vertical?: boolean;
+  children: ReactNode;
+}) {
   return (
     <div
+      role={label && "group"}
+      aria-label={label}
       className={cn(
         "flex overflow-hidden rounded-control bg-well",
         vertical && "flex-col divide-y divide-surface",

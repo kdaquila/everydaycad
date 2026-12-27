@@ -1,6 +1,6 @@
 import { Vector3 } from "three";
 
-import { hideAreas, showAreas } from "@/area/mode";
+import { hideAreas, isChosen, showAreas } from "@/area/mode";
 import { areasOf } from "@/area/areas";
 import { useAreas } from "@/area/state";
 import type { EcadFile, Extrude } from "@/format";
@@ -103,7 +103,13 @@ export function editExtrude(id: string | undefined) {
     return;
   }
   const where = `documents/${document.id}/steps/${step.id}/extent/face`;
-  const isLost = useServer.getState().solids?.problems.some((each) => each.where === where);
+  const trouble = useServer.getState().solids?.problems.find((each) => each.where === where);
+  const face = step.extent.kind === "face" ? step.extent.face : "";
+  // It can also be there and not work, like when it is behind the sketch.
+  const isThere =
+    trouble?.choices?.some(({ name }) => name === face) ||
+    shownParts().some(({ solid }) => solid.faces.some((each) => fits(face, each, solid.faces)));
+  const isLost = trouble && !isThere;
   const draft = draftOf(step, document.id);
   begin(isLost ? { ...draft, face: undefined, lost: draft.face, isPickingFace: true } : draft);
   showAreas(step.sketch, listed(step));
@@ -142,7 +148,7 @@ export function choose(chosen: Partial<Draft>) {
 }
 
 /** Takes another sketch, whole or only one area of it. */
-export function chooseSketch(id: string, area?: AreaShape) {
+export function chooseSketch(id: string, area?: AreaShape, isTouched = area !== undefined) {
   const { draft } = get();
   const document = files.currentDocument();
   const sketch = files.sketchIn(document, id);
@@ -151,18 +157,20 @@ export function chooseSketch(id: string, area?: AreaShape) {
   const own = made.find((part) => part.id === sketch.part);
   // A sketch that isn't on a part is most likely for the next one.
   const operation = own ? "add" : "new";
-  const isTouched = draft.isTouched || area !== undefined;
   const next = {
     ...draft,
-    isTouched,
+    isTouched: draft.isTouched || isTouched,
     sketch: id,
     operation,
     part: (own ?? made.at(-1))?.id,
     reverse: false,
     goes: draft.goes === "all" ? "distance" : draft.goes,
   } as const;
+  // The only one there is stays the whole sketch, whatever is drawn in it later.
+  const isAll = area?.is_in_whole && areasOf(id).filter((each) => each.is_in_whole).length === 1;
   set({ draft: next });
-  showAreas(id, area && !area.is_in_whole ? [area.around] : undefined);
+  showAreas(id, area && !isAll ? [area.around] : undefined);
+  turnToFace();
 }
 
 export function chooseOperation(operation: Extrude["operation"]) {
@@ -182,11 +190,20 @@ export function chooseOperation(operation: Extrude["operation"]) {
     ...(isUsual && { reverse: usualReverse(operation, sketch) }),
     ...(draft.goes === "all" && operation !== "cut" && { goes: "distance" }),
   });
+  turnToFace();
 }
 
 export function chooseGoes(goes: Goes) {
   const { draft } = get();
   if (draft) choose({ goes, isPickingFace: goes === "face" && !draft.face });
+  turnToFace();
+}
+
+/** A face is on one side only, so that says which way to go. */
+function turnToFace() {
+  const { draft } = get();
+  const side = draft?.goes === "face" && draft.face ? sideOf(draft.face) : 0;
+  if (draft && side !== 0) set({ draft: { ...draft, reverse: side < 0 } });
 }
 
 /** Whether a face is on the side that the sketch faces, or on neither. */
@@ -196,7 +213,10 @@ function sideOf(name: string) {
   const place = sketch && placeOf(sketch);
   if (!place) return 0;
   const { plane } = place;
-  const outline = areasOf(draft?.sketch)[0]?.outlines[0] ?? [[0, 0]];
+  const { picking } = useAreas.getState();
+  const areas = areasOf(draft?.sketch);
+  const taken = picking && areas.find((area) => isChosen(area, picking));
+  const outline = (taken ?? areas[0])?.outlines[0] ?? [[0, 0]];
   const from = new Vector3();
   for (const at of outline) from.addScaledVector(toSpace(plane, at), 1 / outline.length);
   for (const { solid } of shownParts()) {
@@ -313,6 +333,8 @@ function follow() {
     set({ draft: { ...draft, sketch: undefined } });
     return;
   }
+  if (draft.sketch && files.sketchIn(document, draft.sketch) && !useAreas.getState().picking)
+    showAreas(draft.sketch, step && listed(step)); // It went away for a while.
   let next = step && !isSame(step, draft.before) ? takeOver(draft, step) : draft;
   const { face, lost, part } = next;
   if (face && !isInFile({ on: face }))
@@ -325,7 +347,21 @@ function follow() {
     const operation = other ? next.operation : "new";
     if (other !== part || operation !== next.operation) next = { ...next, part: other, operation };
   }
+  if (next.goes === "all" && next.operation !== "cut")
+    next = { ...next, goes: "distance", reverse: false };
   if (next !== draft) set({ draft: next });
+}
+
+/** What the engine built can have the lost face again. */
+function findAgain() {
+  const { draft } = get();
+  const { solids, isBuilding } = useServer.getState();
+  const step = files.extrudeIn(files.currentDocument(), draft?.id);
+  if (!draft?.lost || draft.face || !solids || isBuilding || step?.extent.kind !== "face") return;
+  const at = `documents/${draft.documentId}/steps/${step.id}`;
+  const isWrong = solids.problems.some(({ where }) => `${where}/`.startsWith(`${at}/`));
+  if (step.extent.face === draft.lost && !isWrong)
+    set({ draft: { ...draft, face: draft.lost, lost: undefined, isPickingFace: false } });
 }
 
 /** Takes over what something else changed, except for what was changed here as well. */
@@ -405,6 +441,7 @@ useServer.subscribe((now, before) => {
       followNames(before.file, now.file);
       follow();
     }
+    if (now.solids !== before.solids || now.isBuilding !== before.isBuilding) findAgain();
   }
 });
 files.useFile.subscribe(follow);

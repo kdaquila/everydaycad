@@ -95,6 +95,8 @@ function ask() {
       const isOther = now?.file !== mine.file;
       if (isOther || solids === null) asked = undefined;
       if (isOther) ask();
+      // Opening the file again after a lost connection drops the question, and changes nothing here.
+      else if (solids === null) timer = setTimeout(ask, PATIENCE);
     });
 }
 

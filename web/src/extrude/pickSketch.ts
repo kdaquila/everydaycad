@@ -10,6 +10,7 @@ import { lensOf, pixelIn } from "@/view/lens";
 import { rayAt } from "@/view/pick";
 
 import { chooseSketch } from "./mode";
+import { useExtrude } from "./state";
 
 /* Picking a sketch in the 3D view, by clicking one of its areas. */
 
@@ -21,6 +22,12 @@ interface Aimed {
 
 /** The area under the mouse, of any sketch. */
 export const useAimed = create<{ aimed?: Aimed }>(() => ({}));
+
+// It can also be over, or be picked from the list, while one is lit up.
+useExtrude.subscribe(({ draft }) => {
+  if ((!draft || draft.sketch) && useAimed.getState().aimed)
+    useAimed.setState({ aimed: undefined });
+});
 
 function under(element: HTMLElement, mouse: { x: number; y: number }): Aimed | undefined {
   const { x, y } = pixelIn(element, mouse);

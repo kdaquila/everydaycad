@@ -91,7 +91,8 @@ export function whyNotReady(
   picking: Picking | undefined = useAreas.getState().picking,
 ) {
   const sketch = sketchIn(document, draft.sketch);
-  if (!sketch || !picking) return PICK_SKETCH;
+  if (!sketch && draft.id) return "Its sketch is gone. Bring that back, or delete this step.";
+  if (!sketch || picking?.sketch !== sketch.id) return PICK_SKETCH;
   const problems = problemsIn(draft);
   return (
     whyNotSketch(sketch) ??

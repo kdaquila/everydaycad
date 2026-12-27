@@ -8,11 +8,13 @@ import { commandOf, runCommand } from "@/commands/commands";
 import type { EcadFile, Extrude, Position, Sketch } from "@/format";
 import { usePreview } from "@/model/preview";
 import { select, useSelection } from "@/model/selection";
+import { solidForTest } from "@/model/solidForTest";
 import type { AreaShape, Problem } from "@/server/messages";
 import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { ORIGIN_PLANES, toPixel } from "@/sketch/plane";
 import { cancelSketch, editSketch } from "@/sketch/mode";
+import { sayWhatLost } from "@/sketch/shown";
 import { useSketch } from "@/sketch/state";
 import { changeIds, changeVariable } from "@/state/edits";
 import { changeSketch, openFile, undo } from "@/state/file";
@@ -23,7 +25,8 @@ import { HOME } from "@/view/orbit";
 import { useView } from "@/view/view";
 
 import { alongLine, arrowOf, draggedTo } from "./arrow";
-import { chooseShown } from "./mode";
+import { chooseShown, chooseSketch } from "./mode";
+import { useAimed } from "./pickSketch";
 import { type Draft, isExtruding, useExtrude } from "./state";
 
 /* A plate, a sketch on its top, and one on a plane that isn't in a part. */
@@ -520,4 +523,145 @@ test("cancelling a sketch says so when it leaves nothing to extrude", () => {
   });
   act(cancelSketch);
   expect(notice()).toContain("Push has nothing left to push in Loose.");
+});
+
+test("it goes towards the face, whatever is chosen before or after it", () => {
+  // The part goes from 0 to 10, and the sketch is at 3.
+  act(() => useServer.setState({ solids: { ...solidsWith(), parts: [solidForTest()] } }));
+  start();
+  pick("Goes", "face");
+  face("plate/bottom");
+  expect(draft().reverse).toBe(true);
+  fireEvent.click(button("Cut"));
+  fireEvent.click(button("Add"));
+  expect(draft().reverse).toBe(true);
+  pick("Sketch", "loose");
+  pick("Sketch", "boss");
+  expect(draft().reverse).toBe(true);
+  face("plate/top");
+  expect(draft().reverse).toBe(false);
+  fireEvent.click(button("Cut"));
+  expect(draft().reverse).toBe(false);
+});
+
+test("a null answer is asked for again", async () => {
+  answer = null;
+  start();
+  await settle();
+  expect(looked).toHaveLength(1);
+  answer = solidsWith();
+  await act(() => new Promise((done) => setTimeout(done, 400)));
+  expect(looked).toHaveLength(2);
+  expect(usePreview.getState().preview).toBeDefined();
+});
+
+const pixelOf = (at: Vector3) => {
+  const { camera, width, height } = lensOf(view());
+  const spot = at.clone().project(camera);
+  return { clientX: ((spot.x + 1) / 2) * width, clientY: ((1 - spot.y) / 2) * height };
+};
+const frame = () => act(() => new Promise((done) => requestAnimationFrame(() => done(null))));
+
+test("the arrow says what it does only while the mouse is on it, and a click leaves it alone", async () => {
+  start();
+  type("Distance", "12.5");
+  const { tip, start: end } = arrowOf(draft(), useView.getState().pose.distance)!;
+  const middle = pixelOf(end.clone().lerp(tip, 0.5));
+  fireEvent.pointerMove(view(), { ...middle, buttons: 0 });
+  await frame();
+  expect(useWindow.getState().hovered).toBe("Drag to change the distance");
+  fireEvent.pointerDown(view(), { ...middle, button: 0, buttons: 1 });
+  fireEvent.pointerMove(view(), { ...middle, buttons: 1 });
+  fireEvent.pointerUp(view(), { ...middle, button: 0 });
+  expect(box("Distance").value).toBe("12.5");
+  fireEvent.pointerLeave(view());
+  await frame();
+  expect(useWindow.getState().hovered).toBe("");
+});
+
+test("nothing stays lit when it is left while picking a sketch", async () => {
+  run("extrude");
+  fireEvent.pointerMove(view(), { ...pixelOf(new Vector3(42, 2, 0)), buttons: 0 });
+  await frame();
+  expect(useAimed.getState().aimed?.sketch).toBe("loose");
+  press("Escape");
+  expect(useAimed.getState().aimed).toBeUndefined();
+});
+
+test("a sketch that goes away and comes back can be used again", () => {
+  const file = withStep({ ...cut, extent: { kind: "distance", distance: 2 } });
+  open(file);
+  pickStep("cut");
+  run("editExtrude");
+  const [home] = file.documents;
+  const without = { ...home!, steps: home!.steps.filter(({ id }) => id !== "boss") };
+  act(() => useServer.setState({ file: { ...file, documents: [without] } }));
+  press("Enter");
+  expect(notice()).toBe("Its sketch is gone. Bring that back, or delete this step.");
+  act(() => useServer.setState({ file }));
+  press("Enter");
+  expect(isExtruding()).toBe(false);
+});
+
+test("a face that is there but can't be reached stays picked", () => {
+  const where = "documents/d/steps/cut/extent/face";
+  const choices = [{ kind: "face", part: "plate", name: "plate/bottom" }] as const;
+  open(withStep(cut), [{ where, message: "This never gets to that face.", choices: [...choices] }]);
+  fireEvent.click(button(/^Pick again/));
+  expect(draft()).toMatchObject({ face: "plate/bottom", isPickingFace: false });
+});
+
+test("a lost face that comes back is used again", () => {
+  const where = "documents/d/steps/cut/extent/face";
+  open(withStep(cut), [{ where, message: "There's no plate/bottom." }]);
+  fireEvent.click(button(/^Pick again/));
+  expect(draft().face).toBeUndefined();
+  act(() => useServer.setState({ solids: solidsWith() }));
+  expect(draft()).toMatchObject({ face: "plate/bottom", lost: undefined, isPickingFace: false });
+});
+
+test("a clicked area is the only one taken, unless there is only one", () => {
+  const other = { ...area, around: ["o9"] };
+  const solids = solidsWith();
+  for (const shape of solids.sketches) shape.areas = [area, other] as typeof shape.areas;
+  act(() => useServer.setState({ solids }));
+  run("extrude");
+  act(() => chooseSketch("loose", area));
+  press("Enter");
+  expect(last()).toMatchObject({ areas: [{ around: ["o1"] }] });
+});
+
+test("a sketch picked from the list counts as done, so Esc keeps it", () => {
+  run("extrude");
+  pick("Sketch", "boss");
+  press("Escape");
+  expect(steps()).toHaveLength(5);
+});
+
+test("when there is nothing left to cut, it doesn't go through all of it", () => {
+  start("loose");
+  fireEvent.click(button("Cut"));
+  pick("Goes", "all");
+  const [home] = base.documents;
+  const without = { ...home!, steps: home!.steps.filter(({ id }) => id !== "plate") };
+  act(() => useServer.setState({ file: { ...base, documents: [without] } }));
+  expect(draft()).toMatchObject({ operation: "new", goes: "distance" });
+});
+
+test("cancelling a sketch also names what was made from a point, or from what is gone", () => {
+  const home: Sketch = { ...sketch("row", "Row", "XY"), points: [], shapes: [] };
+  const now = {
+    ...base.documents[0]!,
+    steps: [home, push({ sketch: "row" }), sketch("next", "Next", "push/top")],
+  };
+  expect(sayWhatLost(sketch("row", "Row", "XY"), now)).toBe(
+    "Push has nothing left to push in Row. Next needs something that this took away. Pick it again.",
+  );
+  const kept: Sketch = { ...sketch("row", "Row", "XY") };
+  const was = { ...kept, points: [...kept.points, { id: "p2", at: [1, 1] as Position }] };
+  const tied = sketch("next", "Next", "XY");
+  tied.constraints = [{ id: "c1", kind: "coincident", items: ["p1", "push/p2"] }];
+  expect(sayWhatLost(was, { ...now, steps: [kept, push({ sketch: "row" }), tied] })).toBe(
+    "Next needs something that this took away. Pick it again.",
+  );
 });

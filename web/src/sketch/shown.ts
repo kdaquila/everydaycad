@@ -18,8 +18,10 @@ export function sayWhatLost(was: Sketch, document: EcadDocument | undefined): st
   const steps = document?.steps ?? [];
   const now = steps.find(({ id }) => id === was.id);
   const left = now?.kind === "sketch" ? now.shapes : [];
-  const kept = new Set(left.map(({ id }) => id));
-  const gone = was.shapes.map(({ id }) => id).filter((id) => !kept.has(id));
+  const points = now?.kind === "sketch" ? now.points : [];
+  const kept = new Set([...left, ...points].map(({ id }) => id));
+  // An edge between two sides is named after a point.
+  const gone = [...was.shapes, ...was.points].map(({ id }) => id).filter((id) => !kept.has(id));
   if (!gone.length) return "";
   const pushes = steps.flatMap((step) =>
     step.kind === "extrude" && step.sketch === was.id ? [step] : [],
@@ -28,7 +30,12 @@ export function sayWhatLost(was: Sketch, document: EcadDocument | undefined): st
   const emptied = pushes.filter(({ areas }) => isEmpty && !areas);
   // Lines are named after the sketch, and the faces and edges they make after the extrude.
   const homes = [was.id, ...pushes.map(({ id }) => id)];
-  const names = new RegExp(`["& ](${homes.join("|")})/(${gone.join("|")})(?![\\w-])`);
+  const lost = [
+    `(${homes.join("|")})/(${gone.join("|")})(?![\\w-])`,
+    // Nothing that these made is there any more.
+    ...emptied.map(({ id }) => `${id}/`),
+  ];
+  const names = new RegExp(`["& ](${lost.join("|")})`);
   const around = new Set(gone.flatMap((id) => [id, `-${id}`]));
   const users = steps.filter((step) => {
     if (step.id === was.id || emptied.some(({ id }) => id === step.id)) return false;

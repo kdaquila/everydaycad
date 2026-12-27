@@ -60,7 +60,7 @@ function SketchRow({ draft, document }: { draft: Draft; document: EcadDocument }
         ...(draft.sketch ? [] : [["", "Pick one"] as const]),
         ...sketches.map(({ id, name }) => [id, name] as const),
       ]}
-      onChange={(id) => id && chooseSketch(id)}
+      onChange={(id) => id && chooseSketch(id, undefined, true)}
     />
   );
 }
@@ -70,7 +70,7 @@ function Operation({ draft, document }: { draft: Draft; document: EcadDocument }
   const parts = madeBefore(document, draft.id);
   return (
     <>
-      <ToolGroup>
+      <ToolGroup label="What it does">
         {OPERATIONS.map(([operation, name]) => {
           const whyNot = whyNotOperation(operation, draft, document);
           return (
@@ -119,9 +119,13 @@ function FaceRow({ draft, document }: { draft: Draft; document: EcadDocument }) 
   return (
     <>
       <div className="grid grid-cols-[78px_minmax(0,1fr)] items-center gap-2">
-        <span className="text-muted">Face</span>
+        <span id="up-to-face" className="text-muted">
+          Face
+        </span>
         <button
           type="button"
+          id="up-to-face-button"
+          aria-labelledby="up-to-face up-to-face-button"
           aria-pressed={isPickingFace}
           className="min-h-control rounded-control bg-well px-2 py-1 text-left wrap-anywhere hover:bg-raised aria-pressed:bg-accent aria-pressed:text-on-accent"
           onClick={() => choose({ isPickingFace: !isPickingFace || !face })}
@@ -194,7 +198,9 @@ function More({ draft, document }: { draft: Draft; document: EcadDocument }) {
   const sketch = sketchIn(document, draft.sketch);
   const usual = usualReverse(operation, sketch);
   const isUsed = Boolean(back) || reverse !== usual || keepsLines;
-  const [isOpen, setIsOpen] = useState(isUsed);
+  const [wasOpened, setIsOpen] = useState(isUsed);
+  // What is wrong in it can't be hidden.
+  const isOpen = wasOpened || Boolean(problemsIn(draft).back);
   const canTurn = canTurnRound(draft, sketch);
   if (goes !== "distance" && !canTurn && operation !== "add") return null;
   return (
@@ -284,7 +290,6 @@ export function ExtrudeTool() {
   const name = document.steps.find(({ id }) => id === draft.id)?.name;
   return (
     <ToolPanel
-      key={draft.id ?? "new"}
       title={name ?? "Extrude"}
       whyNotOk={whyNotDone(draft)}
       onOk={finishExtrude}
@@ -292,7 +297,7 @@ export function ExtrudeTool() {
         say("");
         cancelExtrude();
       }}
-      keepsFocus={!draft.sketch || draft.isPickingFace}
+      keepsFocus={!draft.sketch || draft.goes === "face"}
     >
       <SketchRow draft={draft} document={document} />
       {!draft.sketch && (

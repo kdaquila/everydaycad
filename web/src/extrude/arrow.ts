@@ -13,6 +13,7 @@ import { toSize } from "@/state/edits";
 import { useWindow } from "@/state/window";
 import { lensOf, pixelIn } from "@/view/lens";
 import { type Lens, type Ray, rayAt } from "@/view/pick";
+import { SLIP } from "@/view/useMouse";
 import { useView } from "@/view/view";
 
 import { choose } from "./mode";
@@ -111,7 +112,7 @@ export function useArrowMouse(ref: RefObject<HTMLElement | null>) {
     const element = ref.current;
     if (!element) return undefined;
     /** What is being dragged: where it was, and how far along the mouse was then. */
-    let held: { arrow: Arrow; grip: number } | undefined;
+    let held: { arrow: Arrow; grip: number; x: number; y: number; isMoved: boolean } | undefined;
     const arrowNow = () => arrowOf(useExtrude.getState().draft, useView.getState().pose.distance);
 
     function look(event: PointerEvent) {
@@ -125,13 +126,16 @@ export function useArrowMouse(ref: RefObject<HTMLElement | null>) {
     }
     const set = (isAimed: boolean, isHeld: boolean) => {
       const now = useArrow.getState();
-      if (now.isAimed !== isAimed || now.isHeld !== isHeld) useArrow.setState({ isAimed, isHeld });
+      if (now.isAimed === isAimed && now.isHeld === isHeld) return;
+      if (now.isAimed && !isAimed) useWindow.setState({ hovered: "" });
+      useArrow.setState({ isAimed, isHeld });
     };
     const onDown = (event: PointerEvent) => {
       held = undefined;
       const arrow = event.button === 0 ? look(event) : undefined;
       const grip = arrow && along(arrow, event);
-      if (arrow && grip !== undefined) held = { arrow, grip };
+      if (arrow && grip !== undefined)
+        held = { arrow, grip, x: event.x, y: event.y, isMoved: false };
       set(Boolean(arrow), Boolean(held));
     };
     const onMove = (event: PointerEvent) => {
@@ -142,6 +146,8 @@ export function useArrowMouse(ref: RefObject<HTMLElement | null>) {
         if (isAimed) useWindow.setState({ hovered: "Drag to change the distance" });
         return;
       }
+      held.isMoved ||= Math.hypot(event.x - held.x, event.y - held.y) >= SLIP;
+      if (!held.isMoved) return; // Only a click.
       const now = along(held.arrow, event);
       if (now === undefined) return;
       const isSnapping = useSketch.getState().isSnapping !== event.ctrlKey;
@@ -153,12 +159,25 @@ export function useArrowMouse(ref: RefObject<HTMLElement | null>) {
       held = undefined;
       set(useArrow.getState().isAimed, false);
     };
+    const onLeave = () => {
+      if (!held) set(false, false);
+    };
     const listeners = new AbortController();
     const options = { signal: listeners.signal };
     element.addEventListener("pointerdown", onDown, options);
     element.addEventListener("pointermove", onMove, options);
     element.addEventListener("pointerup", onEnd, options);
     element.addEventListener("pointercancel", onEnd, options);
-    return () => listeners.abort();
+    element.addEventListener("pointerleave", onLeave, options);
+    // It can go away under a mouse that stays still, such as with Esc.
+    const stopDraft = useExtrude.subscribe(({ draft }) => {
+      if (draft) return;
+      held = undefined;
+      set(false, false);
+    });
+    return () => {
+      listeners.abort();
+      stopDraft();
+    };
   }, [ref]);
 }
