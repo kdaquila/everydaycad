@@ -15,7 +15,7 @@ export function AxisView() {
   const axis = draft?.target && !draft.isPickingTarget ? straightAt(draft.target) : undefined;
   return (
     <>
-      {axis && <AxisLine axis={axis} look="selected" />}
+      {axis && <AxisLine axis={axis} look="light" />}
       {aimed && <Mark pick={aimed} />}
     </>
   );

@@ -173,11 +173,12 @@ function More({ draft, document }: { draft: Draft; document: EcadDocument }) {
   const sketch = sketchIn(document, draft.sketch);
   const usual = usualReverse(draft, sketch);
   const isPushed = kind === "extrude" && goes === "distance";
-  const isUsed = Boolean(back) || reverse !== usual || keepsLines;
+  // For a revolve that is with its angle.
+  const canTurn = kind === "extrude" && canTurnRound(draft, sketch);
+  const isUsed = Boolean(back) || (canTurn && reverse !== usual) || keepsLines;
   const [wasOpened, setIsOpen] = useState(isUsed);
   // What is wrong in it can't be hidden.
   const isOpen = wasOpened || Boolean(problemsIn(draft).back);
-  const canTurn = canTurnRound(draft, sketch);
   if (!isPushed && !canTurn && operation !== "add") return null;
   return (
     <div className="flex flex-col gap-2.5">
@@ -205,7 +206,7 @@ function More({ draft, document }: { draft: Draft; document: EcadDocument }) {
           )}
           {canTurn && (
             <CheckField
-              label={kind === "revolve" ? "Turn the opposite way" : "Go the opposite way"}
+              label="Go the opposite way"
               isOn={reverse !== usual}
               onChange={() => choose({ reverse: !reverse })}
             />

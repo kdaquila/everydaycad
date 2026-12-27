@@ -278,7 +278,6 @@ test("how far it turns, with a formula, and both ways", () => {
   expect(screen.queryByRole("textbox", { name: /^Angle/ })).toBeNull();
   pick("Turns", "angle");
   type("Angle", "swing * 2");
-  fireEvent.click(button("More"));
   fireEvent.click(screen.getByRole("checkbox", { name: "Turn the opposite way" }));
   press("Enter");
   expect(last()).toMatchObject({ extent: { kind: "angle", angle: "swing * 2" }, reverse: true });

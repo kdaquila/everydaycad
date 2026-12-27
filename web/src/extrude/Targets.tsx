@@ -26,12 +26,14 @@ export function Targets({
   draft,
   document,
   label,
+  fits = () => true,
 }: {
   draft: Draft;
   document: EcadDocument;
   label: string;
+  fits?: (name: string) => boolean;
 }) {
-  const choices = useChoices(draft);
+  const choices = useChoices(draft).filter(({ name }) => fits(name));
   if (!choices.length) return null;
   return (
     <fieldset className="-mx-1.5 max-h-40 overflow-y-auto" aria-label={label}>

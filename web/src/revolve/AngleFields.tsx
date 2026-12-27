@@ -1,12 +1,12 @@
 import { problemsIn } from "@/extrude/choices";
 import { choose } from "@/extrude/mode";
 import type { Draft, Turns } from "@/extrude/state";
-import { NumberField, SelectField } from "@/pieces/fields";
+import { CheckField, NumberField, SelectField } from "@/pieces/fields";
 
 const TURNS: [Turns, string][] = [
-  ["full", "All the way round"],
-  ["angle", "By an angle"],
-  ["both", "By an angle, half each way"],
+  ["full", "A full turn"],
+  ["angle", "An angle"],
+  ["both", "Both ways"],
 ];
 
 /** How far it turns. */
@@ -24,10 +24,19 @@ export function AngleFields({ draft }: { draft: Draft }) {
       />
       {draft.turns !== "full" && (
         <NumberField
-          label="Angle"
+          // Half of it goes each way.
+          label={draft.turns === "both" ? "Angle in all" : "Angle"}
+          unit="°"
           value={draft.angle}
           problem={problemsIn(draft).angle}
           onChange={(angle) => choose({ angle })}
+        />
+      )}
+      {draft.turns === "angle" && (
+        <CheckField
+          label="Turn the opposite way"
+          isOn={draft.reverse}
+          onChange={() => choose({ reverse: !draft.reverse })}
         />
       )}
     </>
