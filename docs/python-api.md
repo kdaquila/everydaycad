@@ -223,10 +223,50 @@ sketch.remove_constraint(level)
 - `midpoint(point, line)`, `horizontal(...)` and `vertical(...)` for a line or two points, `tangent(a, b)`, `equal(a, b)`, `parallel(a, b)` and `perpendicular(a, b)`.
 - `symmetric(a, b, about)` mirrors two points, lines, circles or arcs across a line. `regular(lines, center=None)` keeps a closed shape's sides and corners equal, with the lines in order.
 - Edges from earlier steps work too, by their name in quotes: `sketch.coincident("p1", "base/l3 & base/top")`. If a straight edge crosses the sketch instead of lying along it, `coincident` uses the place where it goes through. A round edge has to lie flat in the sketch. Corners don't work yet.
-- Shapes from methods such as `rectangle` come with every size and place set, so take out a dimension first if a constraint should decide instead. A `path` has no dimensions yet.
+- Shapes from methods such as `rectangle` come with every size and place set, so take out a dimension first if a constraint should decide instead. A `path` has no dimensions until you add them.
 - One that would clash is refused, and so is one that says nothing new. The sketch then stays as it was.
 - Things move as little as possible to fit, and what you tie keeps its size if it can.
 - `sketch.constraints` has them all by id. After `remove_constraint(id)`, everything stays where it is.
+
+## Sizes
+
+`rectangle`, `circle` and the like bring their own sizes. For anything else, `dimension` adds one, and works out which kind it should be:
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Wedge")
+model.set_variable("length", 80)
+part = model.add_part("Wedge")
+sketch = part.add_sketch("Outline")
+wedge = sketch.path([(0, 0), (75, 5), (75, 40)], closed=True)
+bottom, right, slope = wedge.shapes
+sketch.coincident(wedge.points[0], "origin")
+sketch.horizontal(bottom)
+sketch.vertical(right)
+
+sketch.dimension(bottom, value="length")
+sketch.dimension(bottom, slope, value=30)  # Two lines that cross: an angle.
+solid = part.extrude(sketch, 10)
+
+hole = part.add_sketch("Hole", on=solid.top)
+pin = hole.circle(6, at=(60, 12))
+for id in list(hole.dimensions):  # Its place, to measure from the edges instead.
+    if id != pin.diameter_id:
+        hole.remove_dimension(id)
+hole.dimension(pin.circle_id, "wedge/l2 & wedge/top", value="length / 5")
+hole.dimension(pin.circle_id, "wedge/l1 & wedge/top", value=10)
+part.cut(hole)
+print(model.rebuild().problems)  # []
+```
+
+- **One thing:** the length of a line, the diameter of a circle, or the radius of an arc. **Two things:** the distance, or the angle between two lines that aren't parallel. Circles and arcs count from their centers, and `"origin"` is a point too.
+- Give a `kind` for another one: `horizontal`, `vertical`, `radius` or `diameter`. A `diameter` from something to a line is twice the distance, for parts that go around that line.
+- Without a `value` it holds the size that it has now.
+- Of the angles between two lines it takes the one inside their corner, or else the smaller one. `beside=True` takes the other.
+- Edges and faces of earlier parts work by their names. A face has to stand straight up from the sketch.
+- One that clashes is refused with a `SketchError`, and so is one that says nothing new. Then nothing changes.
+- `label=(x, y)` says where to draw it, from the middle of what it measures. Without it, the app finds a place.
 
 ## What is loose in a sketch
 

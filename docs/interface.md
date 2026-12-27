@@ -73,14 +73,22 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 **Constraints and what is loose:**
 
 - `solving.ts` asks the engine about the open sketch after every change: what is loose, what clashes and what holds a thing. Nothing in it is saved.
-- `adding.ts` is the only way to add a constraint. `tryAdding(edit)` lets the engine try it first. If it clashes, what it clashes with lights up and nothing changes. **Dimensions go in the same way** ([issue 18](https://github.com/kdaquila/everydaycad/issues/18)), with `keepRepeats` if a size that says nothing new is fine.
+- `adding.ts` is the only way to add a constraint. `tryAdding(edit)` lets the engine try it first. If it clashes, what it clashes with lights up and nothing changes. Dimensions go in the same way. `tryRules` does the same, but gives the reason back instead of saying it in the footer. `afterAdding` waits until nothing is being tried any more, as Undo and leaving the sketch do.
 - `tools/constraints.tsx` has the tools. Pick things first and then the tool, or the tool first. `tools/constraints/pairing.ts` decides what the picks mean, such as midpoint or concentric for Coincident.
 - `rules.ts` has the name and icon of every constraint, and how messages put them in words.
 - `ConstraintIcons.tsx` draws the icons, and `iconPlaces.ts` finds a free place for each. Where there is none it becomes a small dot, which grows when you hover over it or select it. Labels of dimensions can be handed to `placeIcons` as things to stay clear of.
 - `rattle.ts` plays the freedoms. It only changes what is shown, so stopping has nothing to put back in the file.
 - `SolvingRows.tsx` is the part of the sketch's panel with the ways to move, Rattle and the solver indicator. The indicator is a gray dot, and turns orange with a time beside it when solving is slow.
-- `outside.ts` finds the edges of earlier steps that a constraint can use.
+- `outside.ts` finds the edges and faces of earlier steps that a constraint or dimension can use. It works out how the sketch sees them by the same rules as `places.py`, and `outside.python.test.ts` checks that the two agree.
+- `lost.ts` says which constraints and dimensions lost what they were tied to. `pickRule.ts` and `tools/pickAgain.tsx` tie one to something else.
 - Tests that need the solver use `engineForTest.ts`, which runs the real one. Their names end in `.python.test.ts`.
+
+**Dimensions** are in `web/src/sketch/dimensions/`, and the tool is `tools/dimension.tsx`:
+
+- `geometry.ts` has no state. `draftAt` says which dimension fits what was picked and where the label is, `spanOf` what it measures, and `drawingOf` how to draw it. Labels are kept in millimeters from the middle of what they measure, so they go along when it moves.
+- `sizing.ts` holds what is being measured, the size box and a label that is being dragged. Only `keepBox` puts a size in the file, after the engine tried it. If it is refused, the box stays open and says why.
+- `DimensionLabels.tsx` draws them all, and `SizeBox.tsx` is the field. Esc keeps what was typed, like in every field, and puts the box away if it can't be used.
+- `state/workOut.ts` asks the engine what formulas come to, for the size box and the variables grid. The page never works one out itself.
 
 ## Notes
 

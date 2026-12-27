@@ -98,4 +98,4 @@ The point is to find out whether this is the right direction, before more is bui
 - Did your changes and the agent's ever get in each other's way? Was the message in the app enough to know what happened?
 - Is this how you would want to go from a model to a picture, and to something that moves?
 
-**Not there yet:** the app has no drawing tools, only sizes that are variables can be changed in it, and it doesn't show the hinge itself. To start over, delete the `hinge` folder.
+**Not there yet:** the app can draw and size sketches, but it can't turn a new one into a solid yet, and it doesn't show the hinge itself. To start over, delete the `hinge` folder.
