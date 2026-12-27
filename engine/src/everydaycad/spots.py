@@ -49,7 +49,7 @@ def find_spot(spot: NoteSpot, measured: Measured) -> tuple[Thing, Place]:
         if way is None:
             message = "The face it was on has turned too far to tell where it is now."
             raise NameLost(message)
-        place = _on(thing, start, start + way)
+        place = _on(thing, start, start + way, measured)
     if place is None:
         raise lost
     return thing, triple(place)
@@ -300,7 +300,7 @@ def _smallest_turn(way: Vector, was: Vector, now: Vector) -> Vector:
     return way - both * (way.dot(both) / (1 + was.dot(now))) + now * (2 * way.dot(was))
 
 
-def _on(face: Face, start: Vector, point: Vector) -> Vector | None:
+def _on(face: Face, start: Vector, point: Vector, measured: Measured) -> Vector | None:
     """The place on a face at a point. None if the face isn't there."""
     _, _, nearest = cad.Vertex(point).distance_to_with_closest_points(face.exact)
     up = point - nearest
@@ -313,7 +313,9 @@ def _on(face: Face, start: Vector, point: Vector) -> Vector | None:
         if aside <= up.length * SQUARE + NEAR:
             return nearest
     # Curves are drawn with straight pieces, so a click can be just past the real edge.
-    drawn = face.exact.bounding_box().diagonal * FLATNESS
+    # How far goes by the size of the whole part, also for a small rounded corner of it.
+    every = [each.exact for each in measured.faces]
+    drawn = cad.Compound(every).bounding_box().diagonal * FLATNESS
     return nearest if up.length <= drawn else None
 
 
