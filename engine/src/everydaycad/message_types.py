@@ -249,6 +249,32 @@ x and y in a sketch.
 """
 
 
+class AreaShape(BaseModel):
+    """
+    An area of a sketch.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    around: list[str]
+    """
+    Its name, ready to go in the areas of an extrude.
+    """
+    size: float
+    """
+    In square mm, without its holes.
+    """
+    outlines: list[list[Spot]]
+    """
+    Its outside, and then the holes in it. Points close together, to draw it and to find it under the mouse. The first one isn't there again at the end.
+    """
+    problem: str | None = None
+    """
+    Why it can't be used, if it can't.
+    """
+
+
 class OutlineEdge(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -798,6 +824,10 @@ class SketchShape(BaseModel):
     radii: dict[str, float]
     """
     The same for the size of each circle.
+    """
+    areas: list[AreaShape] | None = None
+    """
+    What its lines close off, to pick from. No two overlap. Left out if the sketch couldn't be solved.
     """
 
 

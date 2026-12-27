@@ -360,9 +360,7 @@ class _Desk:
             built = rebuild(parse(build.data)[0], is_outdated)
             problems += built.problems
             for id, place in built.places.items():
-                result = built.sketches.get(id)
-                solved = result.solved if result else None
-                sketches.append(draw_sketch(id, place, solved))
+                sketches.append(draw_sketch(id, place, built.sketches.get(id)))
             for id, solid in built.parts.items():
                 if is_outdated():
                     raise Outdated

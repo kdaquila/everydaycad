@@ -14,6 +14,9 @@ from everydaycad.naming import NamedSolid
 from everydaycad.shapes import Found, Shapes, find, find_shapes
 
 PRECISE = 1e-7  # how far off an answer may be, for its size
+# Open CASCADE needs this for areas and volumes. Asked for 1e-7, some with curved
+# outlines were 4e-6 off.
+STRICT = 1e-11
 
 type Place = tuple[float, float, float]
 type Exact = cad.Face | cad.Edge | cad.Vertex | cad.Solid | cad.Compound
@@ -150,16 +153,21 @@ def area(face: cad.Face) -> float:
     if _is_simple(face):
         BRepGProp.SurfaceProperties_s(face.wrapped, result)
     else:
-        BRepGProp.SurfaceProperties_s(face.wrapped, result, PRECISE)
+        BRepGProp.SurfaceProperties_s(face.wrapped, result, STRICT)
     return result.Mass()
 
 
-def volume(solid: cad.Solid | cad.Compound) -> float:
+def volume(shape: cad.Solid | cad.Compound) -> float:
+    # One piece at a time. Open CASCADE is far less exact with several at once.
+    return sum(map(_volume, shape.solids()))
+
+
+def _volume(solid: cad.Solid) -> float:
     result = GProp_GProps()
     if _is_simple(solid):
         BRepGProp.VolumeProperties_s(solid.wrapped, result)
     else:
-        BRepGProp.VolumeProperties_s(solid.wrapped, result, PRECISE)
+        BRepGProp.VolumeProperties_s(solid.wrapped, result, STRICT)
     return result.Mass()
 
 

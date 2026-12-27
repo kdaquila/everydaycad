@@ -1,11 +1,13 @@
 """Turns a file's steps into solids. Data in, solids with named faces out."""
 
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 
 from build123d import GeomType, Plane, Vector
 
-from everydaycad.areas import SketchArea, find_areas
+from everydaycad.areas import AreaLost, SketchAreas, find_areas
+from everydaycad.faces import FlatFace, make_face
 from everydaycad.format import Choice, Problem, check, steps_used
 from everydaycad.format_types import (
     DistanceExtent,
@@ -46,6 +48,12 @@ class PickAgain(StepError):
 class SketchResult:
     plane: Plane
     solved: SolvedSketch
+    source: Sketch = field(repr=False)
+
+    @cached_property
+    def areas(self) -> SketchAreas:
+        """What its lines close off. Raises `SketchError` if a line has no length."""
+        return find_areas(self.source, self.solved)
 
 
 @dataclass(frozen=True)
@@ -131,6 +139,8 @@ class _Builder:
                 where = f"{here}/{error.field}"
                 problem = Problem(where, str(error), self._flat_faces(error.name))
                 self._result.problems.append(problem)
+            except AreaLost as error:
+                self._result.problems.append(Problem(f"{here}/areas", str(error)))
             except (StepError, SketchError, FormulaError) as error:
                 self._result.problems.append(Problem(here, str(error)))
             except (
@@ -178,7 +188,7 @@ class _Builder:
                 place = self._place(step.on)
                 self._result.places[step.id] = place
                 solved = solve(step, self._formulas)
-                self._result.sketches[step.id] = SketchResult(place.plane, solved)
+                self._result.sketches[step.id] = SketchResult(place.plane, solved, step)
             case Extrude():
                 self._result.parts[step.part] = self._extrude(step)
             case _:
@@ -213,22 +223,20 @@ class _Builder:
             message = f'Part "{step.part}" wasn\'t made. Fix the step that makes it.'
             raise StepError(message)
 
-        areas, way = self._push(step, sketch, result, part)
+        faces, way = self._push(step, sketch, result, part)
         called = {shape.id: shape.name for shape in sketch.shapes if shape.name}
         pieces = [
             extrude(
                 step.id,
-                area.face,
-                area.edges,
-                area.points,
+                flat.face,
+                flat.edges,
+                flat.points,
                 way,
                 reverse=step.reverse,
                 called=called,
             )
-            for area in _chosen(step, areas)
+            for flat in faces
         ]
-        if not pieces:
-            raise StepError(f'Sketch "{step.sketch}" has no closed outline.')
         if part is None or step.operation == "new":
             new = combine("add", pieces[0], pieces[1:]) if pieces[1:] else pieces[0]
             assert new
@@ -259,8 +267,8 @@ class _Builder:
         sketch: Sketch,
         result: SketchResult,
         part: NamedSolid | None,
-    ) -> tuple[list[SketchArea], Vector]:
-        """The areas to push, and how far and which way."""
+    ) -> tuple[list[FlatFace], Vector]:
+        """What to push, and how far and which way."""
         plane = result.plane
         way = plane.z_dir * (-1 if step.reverse else 1)
         match step.extent:
@@ -289,26 +297,17 @@ class _Builder:
                 raise StepError("Going through all only works for a cut.")
             case _:
                 raise StepError(f'Going to "{step.extent.kind}" can\'t be built yet.')
-        return find_areas(sketch, result.solved, plane), way * distance
+        areas = result.areas
+        regions = areas.whole() if step.areas is None else areas.pick(_names_in(step))
+        return [make_face(areas, region, plane) for region in regions], way * distance
 
 
 def _moved(plane: Plane, by: Vector) -> Plane:
     return Plane(plane.origin + by, plane.x_dir, plane.z_dir)
 
 
-def _chosen(step: Extrude, areas: list[SketchArea]) -> Iterable[SketchArea]:
-    if step.areas is None:  # every other ring, so an outline inside another is a hole
-        return [area for area in areas if area.depth % 2 == 0]
-    by_name = {frozenset(area.around): area for area in areas}
-    chosen: dict[frozenset[str], SketchArea] = {}
-    for area in step.areas:
-        name = frozenset(area.around)
-        if name not in by_name:
-            names = "; ".join(", ".join(area.around) for area in areas)
-            message = f"No area has {', '.join(area.around)} around it. There is: "
-            raise StepError(f"{message}{names or 'none'}.")
-        chosen[name] = by_name[name]
-    return chosen.values()
+def _names_in(step: Extrude) -> list[list[str]]:
+    return [area.around for area in step.areas or []]
 
 
 def _same(a: float, b: float) -> bool:

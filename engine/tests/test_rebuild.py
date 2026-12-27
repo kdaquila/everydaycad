@@ -17,6 +17,7 @@ from everydaycad.format_types import (
     FaceExtent,
     OpenExtent,
 )
+from everydaycad.measure import volume
 from everydaycad.rebuild import rebuild
 
 EXAMPLES = Path(__file__).parents[2] / "examples"
@@ -61,15 +62,16 @@ def test_the_bracket_example_up_to_its_fillet():
     assert volume == pytest.approx(60 * 40 * 8 - pi * 3**2 * 8)
 
 
-def test_the_swing_arm_example_says_what_is_missing():
+def test_the_swing_arm_example_up_to_its_chamfer():
     file, _ = read(EXAMPLES / "swing-arm.ecad.json")
     built = rebuild(file)
-    steps = "documents/swing-arm/steps"
     assert [str(problem) for problem in built.problems] == [
-        f"{steps}/base-corner: A chamfer can't be built yet.",
-        f"{steps}/arm: a1 can't be built yet: arc.",
+        "documents/swing-arm/steps/base-corner: A chamfer can't be built yet.",
     ]
-    assert list(built.parts) == ["base"]
+    # Half a circle, a straight part, and the curve. That has its handles straight out,
+    # so it covers 3/5 of a box as deep as they are long.
+    outline = pi * 6**2 / 2 + 12 * 50 + 12 * 8 * 3 / 5
+    assert volume(built.parts["arm"].shape) == pytest.approx(outline * 4)
 
 
 @pytest.mark.parametrize(
@@ -472,7 +474,7 @@ def test_parts_with_the_same_name_keep_their_own_faces():
         assert leg.size == (10, 10, height + 5)
         [side] = [f for f in leg.faces if push.side(shape.right_line) in f.names]
         assert side.normal == (1, 0, 0)
-        with pytest.raises(ValueError, match='no line or circle "l99"'):
+        with pytest.raises(ValueError, match='curve "l99"'):
             push.side("l99")
 
 

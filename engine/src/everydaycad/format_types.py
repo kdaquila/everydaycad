@@ -268,7 +268,7 @@ class Area(BaseModel):
     )
     around: Annotated[list[AroundItem], Field(min_length=1)]
     """
-    The shapes around its outside. The area is on the left of each, going from start to end, or inside a circle. A minus sign means the other side. In order, walking round with the area on the left, starting from the shape that comes first in the sketch.
+    The shapes around its outside, whatever is inside it. The area is on the left of each, going from start to end, or inside a circle. A minus sign means the other side. In order, walking round with the area on the left, starting from the shape that comes first in the sketch. Where two shapes cross, it goes on along the other one, so a shape can be in here more than once. Of shapes that lie on top of each other, only the first one in the sketch counts.
     """
 
 
@@ -479,7 +479,7 @@ class Extrude(BaseModel):
     sketch: Id
     areas: Annotated[list[Area] | None, Field(min_length=1)] = None
     """
-    Left out, it takes the whole sketch, and an outline inside another is a hole.
+    Left out, it takes the whole sketch, and an outline inside another is a hole. That only works if nothing in the sketch crosses, touches or has a loose end. Areas side by side become one.
     """
     extent: Extent
     reverse: bool = False

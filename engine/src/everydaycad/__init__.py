@@ -1,6 +1,7 @@
 """The EverydayCAD engine and Python API. Start with `new` or `open`."""
 
 from everydaycad.api import (
+    Area,
     BuildError,
     Model,
     PathPoint,
@@ -22,6 +23,7 @@ from everydaycad.versions import (
 )
 
 __all__ = [
+    "Area",
     "BuildError",
     "ConflictError",
     "MissingVersion",

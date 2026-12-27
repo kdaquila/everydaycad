@@ -27,6 +27,7 @@ from everydaycad.merge import Side, shared_parts
 if TYPE_CHECKING:
     from build123d import Compound, Solid
 
+    from everydaycad.areas import SketchAreas
     from everydaycad.cutaway import Axis
     from everydaycad.measure import Corner, Edge, Exact, Face, Measured
     from everydaycad.motion import Motion, Sway
@@ -648,12 +649,14 @@ class Part:
         reverse: bool = False,
         keep_lines: bool = False,
         note: str | None = None,
+        areas: "Iterable[AreaName] | None" = None,
     ) -> "Extrude":
         """Push a sketch into a solid, the way the sketch faces.
 
         The first one makes the part, and is named after it. Later ones add to it.
         `back` is how far it goes the other way too. Where a later one meets the part,
-        flush faces become one, unless `keep_lines` is set.
+        flush faces become one, unless `keep_lines` is set. `areas` takes only some of
+        the sketch, such as `[sketch.area_at((5, 5))]`. It is needed where lines cross.
         """
         first = not self._has_steps()
         if first and keep_lines:
@@ -663,7 +666,14 @@ class Part:
             name = self.name if first else f"{self.name} add"
         operation = "new" if first else "add"
         return self._extrude(
-            sketch, extent, name, operation, reverse, note, keep_lines=keep_lines
+            sketch,
+            extent,
+            name,
+            operation,
+            reverse,
+            note,
+            areas,
+            keep_lines=keep_lines,
         )
 
     def cut(
@@ -675,12 +685,13 @@ class Part:
         name: str | None = None,
         reverse: bool | None = None,
         note: str | None = None,
+        areas: "Iterable[AreaName] | None" = None,
     ) -> "Extrude":
         """Cut a sketch out of the part, all the way through unless given a distance.
 
         From a face it goes into the solid. From a plane, all the way through is both
         ways, and a distance goes the way the plane faces. `reverse` turns it round, and
-        `back` is how far it goes the other way too.
+        `back` is how far it goes the other way too. `areas` is as in `extrude`.
         """
         if distance is None and back is not None:
             raise ValueError("Give the distance as well as how far to go back.")
@@ -690,7 +701,7 @@ class Part:
             else self._by_distance(distance, back)
         )
         name = f"{self.name} cut" if name is None else name
-        return self._extrude(sketch, extent, name, "cut", reverse, note)
+        return self._extrude(sketch, extent, name, "cut", reverse, note, areas)
 
     def _extrude(
         self,
@@ -700,6 +711,7 @@ class Part:
         operation: Literal["add", "cut", "new"],
         reverse: bool | None,
         note: str | None,
+        areas: "Iterable[AreaName] | None",
         *,
         keep_lines: bool = False,
     ) -> "Extrude":
@@ -723,6 +735,7 @@ class Part:
             part=self.id,
             operation=operation,
             sketch=sketch.id,
+            areas=None if areas is None else sketch._name_areas(areas),
             extent=extent,
             reverse=reverse,
             keep_lines=keep_lines,
@@ -981,9 +994,37 @@ class Extrude(Step[ft.Extrude]):
         return f"{self.id}/bottom"
 
     def side(self, shape: str) -> str:
-        """The side that a line or circle of its sketch made, by the id or name of that
-        line or circle."""
+        """The side that a line, arc, circle or curve of its sketch made, by the id or
+        name of that."""
         return f"{self.id}/{self._model.sketches[self.data.sketch].shape(shape).id}"
+
+    @property
+    def areas(self) -> list[list[str]] | None:
+        """The areas of its sketch that it takes, or None for the whole sketch."""
+        chosen = self.data.areas
+        return None if chosen is None else [[*area.around] for area in chosen]
+
+    def pick_areas(self, areas: "Iterable[AreaName] | None") -> None:
+        """Take other areas of its sketch, as in `Part.extrude`. None takes it whole."""
+        self._check_here()
+        sketch = self._model.sketches[self.data.sketch]
+        self.data.areas = None if areas is None else sketch._name_areas(areas)
+
+
+@dataclass(frozen=True)
+class Area:
+    """An area that the lines of a sketch close off."""
+
+    around: list[str]
+    """Its name: the shapes around its outside, in order. A minus sign means that the
+    area is on the right of a line, or outside a circle."""
+    size: float
+    """In square mm, without what is cut out of it by outlines inside it."""
+    problem: str | None = None
+    """Why it can't be used, if it can't."""
+
+
+type AreaName = Area | Sequence[str]
 
 
 @dataclass(frozen=True)
@@ -1118,7 +1159,7 @@ class Sketch(Step[ft.Sketch]):
         return Lookup("dimension", values, {}, "Use set_dimension to change one.")
 
     def shape(self, id: str) -> ft.Shape:
-        """The line or circle with this id, or with this name if only one has it."""
+        """The line, arc, circle or curve with this id, or the only one of this name."""
         shapes = {shape.id: shape for shape in self.data.shapes}
         if id in shapes:
             return shapes[id]
@@ -1129,7 +1170,7 @@ class Sketch(Step[ft.Sketch]):
             ids = ", ".join(shape.id for shape in named)
             message = f'Sketch "{self.id}" has more than one "{id}". Use an id: {ids}.'
             raise ValueError(message)
-        message = f'Sketch "{self.id}" has no line or circle "{id}".'
+        message = f'Sketch "{self.id}" has no line, arc, circle or curve "{id}".'
         raise ValueError(f"{message} There is: {', '.join(shapes) or 'none'}.")
 
     def name_shape(self, id: str, name: str | None) -> None:
@@ -1139,6 +1180,45 @@ class Sketch(Step[ft.Sketch]):
         if name is not None and (wrong := format.shape_name_problem(name)):
             raise ValueError(wrong)
         shape.name = name
+
+    # Its areas. These raise BuildError if the sketch can't be solved.
+
+    @property
+    def areas(self) -> list[Area]:
+        """Every area that its lines close off, for `areas` in `Part.extrude`. None of
+        them overlap: what is inside another outline is an area of its own."""
+        found = self._find_areas().areas
+        return [Area([*it.around], _tidy(it.size), it.problem) for it in found]
+
+    def area_at(self, at: tuple[Size, Size]) -> Area:
+        """The area that this place is in. It is only used to find the area. The step
+        that takes it goes by the shapes around it."""
+        return self.areas[self._find_areas().at(self._spot(at))]
+
+    def _find_areas(self) -> "SketchAreas":
+        self._check_here()
+        built = self._model.rebuild()
+        if result := built.sketches.get(self.id):
+            return result.areas
+        problems = [p for p in built.problems if _blocks(p, self._home.id, {self.id})]
+        raise BuildError(problems or built.problems)
+
+    def _name_areas(self, areas: Iterable[AreaName]) -> list[ft.Area]:
+        if isinstance(areas, Area | str):
+            raise TypeError("Give a list of areas, even for one: areas=[area].")
+        named: list[ft.Area] = []
+        for area in areas:
+            if isinstance(area, str):
+                message = "Name an area by the list of shapes around it"
+                raise TypeError(f'{message}: areas=[["l1", "l2", "o1"]].')
+            around: list[str] = []
+            for name in area.around if isinstance(area, Area) else area:
+                shape = self.shape(name.removeprefix("-")).id
+                around.append(f"-{shape}" if name.startswith("-") else shape)
+            named.append(_make(ft.Area, around=around))
+        if not named:
+            raise ValueError("The list of areas is empty.")
+        return named
 
     def set_dimension(self, id: str, value: Size, note: str | None = None) -> None:
         """Change a dimension. Leaving out the note keeps the old one."""

@@ -451,7 +451,7 @@ def test_a_sketch_says_what_clashes():
         sketch.drag("p1", (1, 1))
 
 
-def test_an_arc_is_solved_but_not_built_yet():
+def test_a_lone_arc_can_be_solved_but_closes_nothing_off():
     model = ecad.new("Arc")
     plate = model.add_part("Plate")
     sketch = plate.add_sketch("Outline")
@@ -462,7 +462,7 @@ def test_an_arc_is_solved_but_not_built_yet():
     sketch.data.shapes.append(arc)
     assert "a1" in sketch.loose
     plate.extrude(sketch, 2)
-    assert "a1 can't be built yet: arc" in str(model.problems[0])
+    assert "p2 is a loose end" in str(model.problems[0])
 
 
 def test_a_sketch_can_start_without_a_part():
