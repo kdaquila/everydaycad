@@ -1,5 +1,6 @@
 import type { Vector3 } from "three";
 
+import { turnedSketch, useExtrude } from "@/extrude/state";
 import type { Position } from "@/format";
 import { isSame } from "@/isSame";
 import { shownParts } from "@/model/open";
@@ -33,20 +34,25 @@ import { type Draft, type Taken, usePlane } from "./state";
 /* The mouse in the 3D view, while a plane, axis, point or UCS is being placed. */
 
 /** How far a point is from the piece between two others, in pixels. */
-function offLine(x: number, y: number, a: { x: number; y: number }, b: { x: number; y: number }) {
+export function offLine(
+  x: number,
+  y: number,
+  a: { x: number; y: number },
+  b: { x: number; y: number },
+) {
   const [dx, dy] = [b.x - a.x, b.y - a.y];
   const along = ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1);
   const part = Math.min(Math.max(along, 0), 1);
   return Math.hypot(a.x + dx * part - x, a.y + dy * part - y);
 }
 
-const pixelOf = (place: Vector3, { camera, width, height }: Lens) => {
+export const pixelOf = (place: Vector3, { camera, width, height }: Lens) => {
   const { x, y } = place.clone().project(camera);
   return { x: ((x + 1) / 2) * width, y: ((1 - y) / 2) * height };
 };
 
 /** The closest of these that is within reach. */
-function closest<Thing>(things: { thing: Thing; off: number }[], reach: number) {
+export function closest<Thing>(things: { thing: Thing; off: number }[], reach: number) {
   const [first] = things.toSorted((a, b) => a.off - b.off);
   return first && first.off < reach ? first.thing : undefined;
 }
@@ -55,9 +61,12 @@ function closest<Thing>(things: { thing: Thing; off: number }[], reach: number) 
 function shownSketches() {
   const document = currentDocument();
   const { selected } = useSelection.getState();
+  const turned = turnedSketch(useExtrude.getState());
   return (document?.steps ?? []).flatMap((step) => {
     const place =
-      step.kind === "sketch" && isShown(step, document!, selected) ? placeOf(step) : undefined;
+      step.kind === "sketch" && isShown(step, document!, selected, turned)
+        ? placeOf(step)
+        : undefined;
     return step.kind === "sketch" && place ? [{ sketch: step, plane: place.plane }] : [];
   });
 }
@@ -88,11 +97,21 @@ function dotUnder({ id: own, kind, picks }: Draft, lens: Lens, x: number, y: num
   );
 }
 
-/** The sketch line, circle or axis under the mouse. Those are drawn over the parts too. */
-function lineUnder({ id: own, kind }: Draft, lens: Lens, x: number, y: number) {
+/**
+ * The sketch line, circle or axis under the mouse. Those are drawn over the parts too. What doesn't fit
+ * is not in the way of what does.
+ */
+export function lineUnder(
+  { id: own, kind }: Pick<Draft, "id" | "kind">,
+  lens: Lens,
+  x: number,
+  y: number,
+  fits: (on: string) => boolean = () => true,
+) {
   const drawn = shownSketches().flatMap(({ sketch, plane }) =>
     linesOf(sketch).flatMap(({ id, points }) => {
-      const thing = pickInSketch(kind, `${sketch.id}/${id}`, sketch.part);
+      const on = `${sketch.id}/${id}`;
+      const thing = fits(on) ? pickInSketch(kind, on, sketch.part) : undefined;
       if (!thing) return [];
       const pixels = points.map((at) => pixelOf(toSpace(plane, at), lens));
       return pixels
@@ -102,7 +121,7 @@ function lineUnder({ id: own, kind }: Draft, lens: Lens, x: number, y: number) {
   );
   const { distance } = useView.getState().pose;
   const made = madeAxes()
-    .filter(({ id }) => id !== own)
+    .filter(({ id, on }) => id !== own && fits(on))
     .map(({ on, part, line }) => {
       const [a, b] = ends(line, distance).map((place) => pixelOf(place, lens));
       return { thing: pickMade(kind, on, part), off: offLine(x, y, a!, b!) };

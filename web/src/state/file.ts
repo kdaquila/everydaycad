@@ -1,15 +1,6 @@
 import { create } from "zustand";
 
-import type {
-  EcadDocument,
-  EcadFile,
-  Extrude,
-  Material,
-  Note,
-  NoteSpot,
-  Sketch,
-  Variable,
-} from "@/format";
+import type { EcadDocument, EcadFile, Material, Note, NoteSpot, Sketch, Variable } from "@/format";
 import { isSame } from "@/isSame";
 import type { Author } from "@/server/messages";
 import { type OpenClash, type OutsideNews, useServer } from "@/server/store";
@@ -336,12 +327,15 @@ export const putTrimmed = (sketch: Sketch, picks: Record<string, string[][]>) =>
 
 export const removeStep = (id: string) => change((file) => edits.removeStep(file, id));
 
-// Extrudes
+// Extrudes and revolves
 
+/** The extrude, revolve or cut with this id. */
 export const extrudeIn = (document: EcadDocument | undefined, id: string | undefined) =>
-  document?.steps.find((step): step is Extrude => step.kind === "extrude" && step.id === id);
+  document?.steps.find(
+    (step): step is edits.FromSketch => edits.isFromSketch(step) && step.id === id,
+  );
 
-/** Saves an extrude that was worked out, and shown, before. */
+/** Saves an extrude or a revolve that was worked out, and shown, before. */
 export const saveExtrude = (edit: (file: EcadFile) => EcadFile) => change(edit);
 
 // Planes, axes, points and coordinate systems

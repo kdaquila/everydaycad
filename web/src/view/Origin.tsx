@@ -9,7 +9,7 @@ import { useSketch } from "@/sketch/state";
 import { useWindow } from "@/state/window";
 
 import { themeColor } from "./themeColor";
-import { PLANE_SIZE } from "./view";
+import { AXIS_SIZE, PLANE_SIZE } from "./view";
 import { WideLine } from "./WideLine";
 
 const NEAR = PLANE_SIZE * 0.08;
@@ -31,9 +31,9 @@ const PLANES = [
 
 const outline = corners.flatMap(([x, y]) => [x, y, 0]);
 const AXES = [
-  { color: "axis-x", points: [0, 0, 0, FAR * 1.3, 0, 0] },
-  { color: "axis-y", points: [0, 0, 0, 0, FAR * 1.3, 0] },
-  { color: "axis-z", points: [0, 0, 0, 0, 0, FAR * 1.3] },
+  { color: "axis-x", points: [0, 0, 0, AXIS_SIZE, 0, 0] },
+  { color: "axis-y", points: [0, 0, 0, 0, AXIS_SIZE, 0] },
+  { color: "axis-z", points: [0, 0, 0, 0, 0, AXIS_SIZE] },
 ];
 
 function Plane({ name, rotation }: (typeof PLANES)[number]) {

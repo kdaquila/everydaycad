@@ -1,6 +1,12 @@
 import type { IconName } from "@/pieces/Icon";
-import { editExtrude, startExtrude, whyNotEditExtrude, whyNotExtrude } from "@/extrude/mode";
-import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
+import {
+  editExtrude,
+  startExtrude,
+  startRevolve,
+  whyNotEditExtrude,
+  whyNotExtrude,
+} from "@/extrude/mode";
+import { isMaking, whyNotBesideExtrude } from "@/extrude/state";
 import { isNoting } from "@/notes/state";
 import { startNote, whyNotNote } from "@/notes/mode";
 import { type Kind, usePlane } from "@/plane/state";
@@ -386,7 +392,7 @@ const list = [
     keys: ["E"],
     help: "Pushes a sketch out into a solid, or into one to cut it.",
     startsGroup: true,
-    isOn: isExtruding,
+    isOn: () => isMaking("extrude"),
     whyNot: whyNotExtrude,
     run: startExtrude,
   },
@@ -396,10 +402,28 @@ const list = [
     menu: "Create",
     icon: "extrude",
     help: "Opens the extrude or cut that is selected in the list. Double-clicking it does the same.",
-    whyNot: () => whyNotEditExtrude(selectedStep()),
+    whyNot: () => whyNotEditExtrude(selectedStep(), "extrude"),
     run: () => editExtrude(selectedStep()),
   },
-  later({ id: "revolve", name: "Revolve", menu: "Create", icon: "revolve" }),
+  {
+    id: "revolve",
+    name: "Revolve",
+    menu: "Create",
+    icon: "revolve",
+    help: "Turns a sketch around an axis into something round, or into a part to cut it.",
+    isOn: () => isMaking("revolve"),
+    whyNot: whyNotExtrude,
+    run: startRevolve,
+  },
+  {
+    id: "editRevolve",
+    name: "Edit revolve",
+    menu: "Create",
+    icon: "revolve",
+    help: "Opens the revolve that is selected in the list. Double-clicking it does the same.",
+    whyNot: () => whyNotEditExtrude(selectedStep(), "revolve"),
+    run: () => editExtrude(selectedStep()),
+  },
   later({ id: "sweep", name: "Sweep", menu: "Create", icon: "sweep" }),
   later({ id: "loft", name: "Loft", menu: "Create", icon: "loft" }),
   {

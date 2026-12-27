@@ -84,7 +84,7 @@ function Arrow({
   );
 }
 
-function AxisLine({ axis, look }: { axis: Line; look: Look }) {
+export function AxisLine({ axis, look }: { axis: Line; look: Look }) {
   const distance = useView((view) => view.pose.distance);
   const [from, to] = ends(axis, distance);
   const isStrong = look === "aimed" || look === "selected";
@@ -156,7 +156,7 @@ function Preview({ draft }: { draft: Draft }) {
 }
 
 /** What was picked, or what the mouse is over. Faces and edges are lit up by `hover` for that. */
-function Mark({ pick, isPicked = false }: { pick: Taken; isPicked?: boolean }) {
+export function Mark({ pick, isPicked = false }: { pick: Taken; isPicked?: boolean }) {
   const color = isPicked ? "selected" : "hovered";
   useBuilt();
   useServer((state) => state.solids);

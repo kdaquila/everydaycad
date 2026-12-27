@@ -3,7 +3,7 @@ import { type RefObject, useEffect } from "react";
 import { aimArea, clickArea } from "@/area/pickArea";
 import { isPickingAreas, useAreas } from "@/area/state";
 import { useArrow } from "@/extrude/arrow";
-import { chooseShown as chooseTarget } from "@/extrude/mode";
+import { chooseShown as chooseFace } from "@/extrude/mode";
 import { aimSketch, clickSketch } from "@/extrude/pickSketch";
 import { useExtrude } from "@/extrude/state";
 import { shownParts } from "@/model/open";
@@ -13,6 +13,7 @@ import { pinOn, rememberClick } from "@/notes/mode";
 import { isNoting } from "@/notes/state";
 import { aimBase, clickBase } from "@/plane/pickBase";
 import { isPlacing, usePlane } from "@/plane/state";
+import { aimAxis, clickAxis } from "@/revolve/pickAxis";
 import { useServer } from "@/server/store";
 import { isSketching, useSketch } from "@/sketch/state";
 
@@ -49,14 +50,17 @@ function faceAt(element: HTMLElement, mouse: { x: number; y: number }) {
 const aimTarget = (element: HTMLElement, mouse: { x: number; y: number } | undefined) =>
   hover(mouse ? faceAt(element, mouse) : null);
 const clickTarget = (element: HTMLElement, mouse: { x: number; y: number }) =>
-  chooseTarget(faceAt(element, mouse));
+  chooseFace(faceAt(element, mouse));
 
 /** What has the mouse instead of the selection, for tools that pick more than parts. */
 function takerOf() {
   const { draft } = useExtrude.getState();
   // The arrow is in front of everything.
   if (useArrow.getState().isAimed) return { aim: () => {}, click: () => {} };
-  if (draft?.isPickingFace) return { aim: aimTarget, click: clickTarget };
+  if (draft?.isPickingTarget)
+    return draft.kind === "revolve"
+      ? { aim: aimAxis, click: clickAxis }
+      : { aim: aimTarget, click: clickTarget };
   if (draft && !draft.sketch) return { aim: aimSketch, click: clickSketch };
   if (isPickingAreas()) return { aim: aimArea, click: clickArea };
   return isPlacing() ? { aim: aimBase, click: clickBase } : undefined;
@@ -157,7 +161,7 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
       if (now.picking !== before.picking) look();
     });
     const stopExtrude = useExtrude.subscribe((now, before) => {
-      if (now.draft?.isPickingFace !== before.draft?.isPickingFace) look();
+      if (now.draft?.isPickingTarget !== before.draft?.isPickingTarget) look();
     });
     return () => {
       listeners.abort();

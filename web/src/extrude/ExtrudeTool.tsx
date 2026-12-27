@@ -1,29 +1,35 @@
 import { cn } from "cn";
 import { useState } from "react";
 
+import { AngleFields } from "@/revolve/AngleFields";
+import { AxisRow } from "@/revolve/AxisRow";
 import { AreaList } from "@/area/AreaList";
 import { useAreasOf, useIsUpToDate } from "@/area/areas";
 import { countGone } from "@/area/mode";
 import { useAreas } from "@/area/state";
 import type { EcadDocument, Extrude } from "@/format";
 import { describe } from "@/model/names";
-import { hover } from "@/model/selection";
 import { Icon } from "@/pieces/Icon";
 import { CheckField, LabelledRow, NumberField, SelectField } from "@/pieces/fields";
 import { Tip } from "@/pieces/Tip";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
-import type { Thing } from "@/server/messages";
-import { useServer } from "@/server/store";
 import { sketchIn, useCurrentDocument } from "@/state/file";
 import { say } from "@/state/window";
 
-import { canTurnRound, madeBefore, problemsIn, usualReverse, whyNotOperation } from "./choices";
+import {
+  canTurnRound,
+  hasTarget,
+  madeBefore,
+  NAMES,
+  problemsIn,
+  usualReverse,
+  whyNotOperation,
+} from "./choices";
 import { problemNow, useLook } from "./look";
 import {
   cancelExtrude,
   choose,
-  chooseFace,
   chooseGoes,
   chooseOperation,
   chooseSketch,
@@ -31,6 +37,7 @@ import {
   whyNotDone,
 } from "./mode";
 import { type Draft, type Goes, useExtrude } from "./state";
+import { Targets } from "./Targets";
 
 const OPERATIONS: [Extrude["operation"], string][] = [
   ["add", "Add"],
@@ -99,22 +106,9 @@ function Operation({ draft, document }: { draft: Draft; document: EcadDocument }
   );
 }
 
-const NONE: Thing[] = [];
-
-/** The faces there are at this step, when the one it went up to is lost or can't be reached. */
-function useChoices({ id, documentId }: Draft) {
-  const looked = useLook(({ look }) => look?.choices ?? NONE);
-  const where = `documents/${documentId}/steps/${id}/extent/face`;
-  const known = useServer(
-    ({ solids }) => solids?.problems.find((each) => each.where === where)?.choices ?? NONE,
-  );
-  return looked.length ? looked : known;
-}
-
 /** The face it goes up to, to click in the view or to pick from a list if that is hard to do. */
 function FaceRow({ draft, document }: { draft: Draft; document: EcadDocument }) {
-  const { face, lost, isPickingFace } = draft;
-  const choices = useChoices(draft);
+  const { target, lost, isPickingTarget } = draft;
   const nameOf = (name: string) => describe({ kind: "face", part: "", name }, document);
   return (
     <>
@@ -126,41 +120,22 @@ function FaceRow({ draft, document }: { draft: Draft; document: EcadDocument }) 
           type="button"
           id="up-to-face-button"
           aria-labelledby="up-to-face up-to-face-button"
-          aria-pressed={isPickingFace}
+          aria-pressed={isPickingTarget}
           className="min-h-control rounded-control bg-well px-2 py-1 text-left wrap-anywhere hover:bg-raised aria-pressed:bg-accent aria-pressed:text-on-accent"
-          onClick={() => choose({ isPickingFace: !isPickingFace || !face })}
+          onClick={() => choose({ isPickingTarget: !isPickingTarget || !target })}
         >
-          {isPickingFace ? "Click a face in the view" : face ? nameOf(face) : "Pick a face"}
-          {face && !isPickingFace && <span className="block text-small text-muted">{face}</span>}
+          {isPickingTarget ? "Click a face in the view" : target ? nameOf(target) : "Pick a face"}
+          {target && !isPickingTarget && (
+            <span className="block text-small text-muted">{target}</span>
+          )}
         </button>
       </div>
-      {lost && !face && (
+      {lost && !target && (
         <p className="text-small wrap-anywhere text-error-text">
           It went up to {lost}, which isn't there any more. Pick what it should be now.
         </p>
       )}
-      {choices.length > 0 && (
-        <fieldset className="-mx-1.5 max-h-40 overflow-y-auto" aria-label="Faces">
-          {choices.map(({ part, name }) => (
-            <label
-              key={`${part} ${name}`}
-              className="block rounded-control px-1.5 py-1 hover:bg-raised has-checked:bg-selected-row has-focus-visible:outline-2 has-focus-visible:outline-focus"
-              onPointerEnter={() => hover({ kind: "face", part, name })}
-              onPointerLeave={() => hover(null)}
-            >
-              <input
-                type="radio"
-                name="face"
-                className="sr-only"
-                checked={name === face}
-                onChange={() => chooseFace(name)}
-              />
-              {describe({ kind: "face", part, name }, document)}
-              <span className="block text-small wrap-anywhere text-muted">{name}</span>
-            </label>
-          ))}
-        </fieldset>
-      )}
+      <Targets draft={draft} document={document} label="Faces" />
     </>
   );
 }
@@ -194,15 +169,16 @@ function Extent({ draft, document }: { draft: Draft; document: EcadDocument }) {
 
 /** What is only needed now and then. It starts open when some of it is in use. */
 function More({ draft, document }: { draft: Draft; document: EcadDocument }) {
-  const { operation, goes, back, reverse, keepsLines } = draft;
+  const { kind, operation, goes, back, reverse, keepsLines } = draft;
   const sketch = sketchIn(document, draft.sketch);
-  const usual = usualReverse(operation, sketch);
+  const usual = usualReverse(draft, sketch);
+  const isPushed = kind === "extrude" && goes === "distance";
   const isUsed = Boolean(back) || reverse !== usual || keepsLines;
   const [wasOpened, setIsOpen] = useState(isUsed);
   // What is wrong in it can't be hidden.
   const isOpen = wasOpened || Boolean(problemsIn(draft).back);
   const canTurn = canTurnRound(draft, sketch);
-  if (goes !== "distance" && !canTurn && operation !== "add") return null;
+  if (!isPushed && !canTurn && operation !== "add") return null;
   return (
     <div className="flex flex-col gap-2.5">
       <button
@@ -218,7 +194,7 @@ function More({ draft, document }: { draft: Draft; document: EcadDocument }) {
       </button>
       {isOpen && (
         <>
-          {goes === "distance" && (
+          {isPushed && (
             <NumberField
               label="Also back"
               placeholder="0"
@@ -229,7 +205,7 @@ function More({ draft, document }: { draft: Draft; document: EcadDocument }) {
           )}
           {canTurn && (
             <CheckField
-              label="Go the opposite way"
+              label={kind === "revolve" ? "Turn the opposite way" : "Go the opposite way"}
               isOn={reverse !== usual}
               onChange={() => choose({ reverse: !reverse })}
             />
@@ -278,7 +254,7 @@ function Outcome() {
   );
 }
 
-/** The panel of the extrude or cut that is being made or changed. */
+/** The panel of the extrude, revolve or cut that is being made or changed. */
 export function ExtrudeTool() {
   const draft = useExtrude((state) => state.draft);
   const document = useCurrentDocument();
@@ -290,21 +266,28 @@ export function ExtrudeTool() {
   const name = document.steps.find(({ id }) => id === draft.id)?.name;
   return (
     <ToolPanel
-      title={name ?? "Extrude"}
+      title={name ?? NAMES[draft.kind]}
       whyNotOk={whyNotDone(draft)}
       onOk={finishExtrude}
       onCancel={() => {
         say("");
         cancelExtrude();
       }}
-      keepsFocus={!draft.sketch || draft.goes === "face"}
+      keepsFocus={!draft.sketch || hasTarget(draft)}
     >
       <SketchRow draft={draft} document={document} />
       {!draft.sketch && (
         <p className="text-small text-muted">Or click an area of a sketch in the view.</p>
       )}
       <Operation draft={draft} document={document} />
-      <Extent draft={draft} document={document} />
+      {draft.kind === "revolve" ? (
+        <>
+          <AxisRow draft={draft} document={document} />
+          <AngleFields draft={draft} />
+        </>
+      ) : (
+        <Extent draft={draft} document={document} />
+      )}
       <Areas />
       <More draft={draft} document={document} />
       <Outcome />

@@ -1,4 +1,5 @@
 import { areasOf } from "@/area/areas";
+import { targetField } from "@/extrude/choices";
 import { editExtrude } from "@/extrude/mode";
 import type { EcadDocument, Sketch, Step } from "@/format";
 import { useProblems } from "@/model/open";
@@ -15,7 +16,7 @@ import { lostIn } from "@/sketch/lost";
 import { rulesOf } from "@/sketch/rules";
 import { openSketch } from "@/sketch/state";
 import { pickRuleAgain } from "@/sketch/pickRule";
-import { isMarker } from "@/state/edits";
+import { isFromSketch, isMarker } from "@/state/edits";
 import { useCurrentDocument } from "@/state/file";
 
 /** Steps that a selected face, edge or corner is named after. */
@@ -37,8 +38,8 @@ function lostField({ where }: Problem, id: string) {
 
 /** Whether something else has to be picked. Planes, axes and points can lose more than a face. */
 const canPickAgain = ({ where, choices }: Problem, step: Step) =>
-  step.kind === "extrude"
-    ? where.endsWith("/extent/face") ||
+  isFromSketch(step)
+    ? where.endsWith(`/${targetField(step.kind)}`) ||
       (where.endsWith("/areas") && areasOf(step.sketch).length > 0)
     : Boolean(choices?.length) ||
       (isMarker(step) && LOST.test(where)) ||
@@ -60,7 +61,7 @@ function openerOf(step: Step) {
   const { kind, id } = step;
   if (kind === "sketch") return () => editSketch(id);
   if (isMarker(step)) return () => editPlaced(id);
-  return kind === "extrude" ? () => editExtrude(id) : undefined;
+  return isFromSketch(step) ? () => editExtrude(id) : undefined;
 }
 
 /** Everything but the face of a sketch is asked for in a panel, as there is more to pick from. */
@@ -77,7 +78,7 @@ function pickAgain(step: Step, problems: Problem[], where: string) {
       id,
       problems.flatMap((problem) => lostField(problem, id)),
     );
-  else if (kind === "extrude") editExtrude(id);
+  else if (isFromSketch(step)) editExtrude(id);
   else startPickAgain(where);
 }
 

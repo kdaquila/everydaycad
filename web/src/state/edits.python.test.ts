@@ -263,6 +263,45 @@ apart.rename(model.file, {tuple(each["where"]): each["id"] for each in ids})`,
     `model.add_part("Part 1").extrude(
     model.sketches["base-outline"], up_to="next", reverse=True, name="Extrude 1")`,
   ],
+  "a revolve": [
+    edits.addExtrude(plates, "two-plates", {
+      name: "Revolve 1",
+      sketch: "base-outline",
+      part: "base",
+      operation: "add",
+      axis: "base-outline/l1",
+      extent: { kind: "angle", angle: "length / 2", both_ways: true },
+      keep_lines: true,
+    }),
+    `sketch = model.sketches["base-outline"]
+model.parts["base"].revolve(
+    sketch, sketch.line("l1"), "length / 2", both_ways=True, keep_lines=True, name="Revolve 1")`,
+  ],
+  "a new part by a full turn, and then less of one": [
+    edits.changeExtrude(
+      edits.extrudePart(plates, "two-plates", {
+        partName: "Part 1",
+        name: "Revolve 1",
+        sketch: "base-outline",
+        axis: "X",
+        extent: { kind: "full" },
+      }),
+      "revolve-1",
+      {
+        part: "part-1",
+        operation: "new",
+        axis: "Y",
+        extent: { kind: "angle", angle: 90 },
+        areas: edits.toAreas([["l1", "l2", "l3", "l4"]]),
+        reverse: true,
+      },
+    ),
+    `step = model.add_part("Part 1").revolve(
+    model.sketches["base-outline"], "X", name="Revolve 1", reverse=True)
+step.turn(90)
+step.turn_around("Y")
+step.pick_areas([["l1", "l2", "l3", "l4"]])`,
+  ],
   "a sketch on a plane": [
     edits.addSketch(plates, "two-plates", { name: "Sketch 1", on: "XZ" }),
     'model.add_sketch("Sketch 1", on="XZ")',

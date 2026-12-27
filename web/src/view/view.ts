@@ -36,6 +36,8 @@ export const isOrthographic = (view: View) => view.orthographic || view.facing;
 
 /** How far the origin planes reach, in millimeters. */
 export const PLANE_SIZE = 50;
+/** How far the axes of the origin are drawn. */
+export const AXIS_SIZE = PLANE_SIZE * 1.3;
 const originBox = new Box3(new Vector3(), new Vector3(PLANE_SIZE, PLANE_SIZE, PLANE_SIZE));
 
 const FLIGHT_MS = 300;

@@ -44,8 +44,13 @@ function Message() {
   if (hovered) return <ThingName thing={hovered} />;
   if (said) return <span>{said}</span>;
   if (picking) return `${askFor(picking)} ${isChanged(picking) ? "✗" : "Esc"} cancels.`;
-  if (extruding?.isPickingFace) return "Click the face that it goes up to.";
-  if (extruding && !extruding.sketch) return "Click an area of the sketch to push.";
+  const isTurned = extruding?.kind === "revolve";
+  if (extruding?.isPickingTarget)
+    return isTurned
+      ? "Click a line, an edge or an axis to turn around."
+      : "Click the face that it goes up to.";
+  if (extruding && !extruding.sketch)
+    return `Click an area of the sketch to ${isTurned ? "turn" : "push"}.`;
   if (isPickingAreas) return "Click an area to take it, or to leave it out again.";
   if (isSketching) return <SketchHint />;
   if (engine === "failed") return "The CAD engine didn't start, so parts can't be shown.";
