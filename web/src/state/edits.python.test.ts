@@ -90,8 +90,28 @@ const newIds: edits.NewId[] = (
     ["steps/arm-outline/points/p1", "p8"],
     ["steps/arm-outline/shapes/l2", "l8"],
     ["steps/base-hole-outline/shapes/o1", "o7"],
+    ["notes/rounder-here-please-by", "note-2"],
   ] as const
 ).map(([where, id]) => ({ where: ["documents", "two-plates", ...where.split("/")], id }));
+
+/** The example with two notes. */
+const noted = edits.addNote(
+  edits.addNote(plates, "two-plates", {
+    text: "Rounder here, please: by hand",
+    spot: {
+      part: "base",
+      kind: "face",
+      on: "base/top",
+      measured_from: "base/top & base-hole/o1",
+      offset: [-4, 0],
+    },
+  }),
+  "two-plates",
+  {
+    text: "Rounder here, please: again",
+    spot: { part: "base", kind: "corner", on: "base/l1 & base/l2 & base/top" },
+  },
+);
 
 /** Each change made here, and in Python. Without Python, the result only has to make sense. */
 const changes: Record<string, [EcadFile, python?: string]> = {
@@ -207,6 +227,62 @@ tilt.lean(-5)`,
       "two-plates",
     ),
   ],
+  "notes on a face and a corner": [
+    noted,
+    `
+base = model.parts["base"]
+base.add_note("Rounder here, please: by hand", "base/top", (46, 20, 4))
+base.add_note("Rounder here, please: again", "base/l1 & base/l2 & base/top")`,
+  ],
+  "a note that was changed, moved and done": [
+    edits.changeNote(
+      edits.changeNote(noted, "two-plates", "rounder-here-please-by", {
+        text: "Flatter",
+        spot: { part: "base", kind: "face", on: "base/l4" },
+      }),
+      "two-plates",
+      "rounder-here-please-again",
+      { done: true },
+    ),
+    `
+base = model.parts["base"]
+note = base.add_note("Rounder here, please: by hand", "base/top", (46, 20, 4))
+note.text = "Flatter"
+note.pin("base/l4")
+base.add_note("Rounder here, please: again", "base/l1 & base/l2 & base/top").done = True`,
+  ],
+  "a note that was opened again, and one that was deleted": [
+    edits.removeNote(
+      edits.changeNote(
+        edits.changeNote(noted, "two-plates", "rounder-here-please-by", { done: true }),
+        "two-plates",
+        "rounder-here-please-by",
+        { done: false },
+      ),
+      "two-plates",
+      "rounder-here-please-again",
+    ),
+    'model.parts["base"].add_note("Rounder here, please: by hand", "base/top", (46, 20, 4))',
+  ],
+  "no notes any more": [
+    edits.removeNote(
+      edits.removeNote(noted, "two-plates", "rounder-here-please-by"),
+      "two-plates",
+      "rounder-here-please-again",
+    ),
+    "",
+  ],
+  "new ids for a note and what it is on": [
+    edits.changeIds(noted, newIds),
+    `
+from everydaycad import apart
+base = model.parts["base"]
+base.add_note("Rounder here, please: by hand", "base/top", (46, 20, 4))
+base.add_note("Rounder here, please: again", "base/l1 & base/l2 & base/top")
+ids = ${JSON.stringify(newIds)}
+apart.rename(model.file, {tuple(each["where"]): each["id"] for each in ids})`,
+  ],
+  "a copied document with notes": [edits.duplicateDocument(noted, "two-plates")],
   "a new point in a sketch": [
     edits.changeSketch(plates, "base-outline", (sketch) => ({
       ...sketch,
@@ -295,11 +371,11 @@ results = {}
 for name, (page, python) in json.load(sys.stdin).items():
     file, problems = format.parse(json.dumps(page))
     scope = {"ecad": ecad, "format": format, "model": ecad.open(sys.argv[1])}
-    if python:
+    if python is not None:
         exec(python, scope)
     results[name] = {
         "page": format.to_text(file),
-        "python": format.to_text(scope["model"].file) if python else None,
+        "python": format.to_text(scope["model"].file) if python is not None else None,
         "problems": [str(problem) for problem in problems],
     }
 lists = {name: sorted(getattr(format, name)) for name in ("SIZES", "GEOMETRY", "UNITS", "FUNCTIONS")}

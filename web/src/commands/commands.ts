@@ -1,4 +1,6 @@
 import type { IconName } from "@/pieces/Icon";
+import { isNoting } from "@/notes/state";
+import { startNote, whyNotNote } from "@/notes/mode";
 import { isPlacing } from "@/plane/state";
 import { editPlane, startPlane, whyNotEditPlane, whyNotPlane } from "@/plane/mode";
 import { useServer } from "@/server/store";
@@ -313,6 +315,18 @@ const list = [
   later({ id: "revolve", name: "Revolve", menu: "Create", icon: "revolve" }),
   later({ id: "sweep", name: "Sweep", menu: "Create", icon: "sweep" }),
   later({ id: "loft", name: "Loft", menu: "Create", icon: "loft" }),
+  {
+    id: "note",
+    name: "Note",
+    menu: "Create",
+    icon: "note",
+    keys: ["T"],
+    help: "Pins a note to a spot on a part, for yourself or an agent.",
+    startsGroup: true,
+    isOn: isNoting,
+    whyNot: whyNotNote,
+    run: startNote,
+  },
 
   later({
     id: "hole",

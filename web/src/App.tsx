@@ -3,6 +3,10 @@ import { useEffect } from "react";
 import { finishField, hasUnusableText, onAction, onClick, onKeyDown } from "@/commands/shortcuts";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { isNoteTyped } from "@/notes/mode";
+import { NotePins } from "@/notes/NotePins";
+import { NotesPanel } from "@/notes/NotesPanel";
+import { NoteTool } from "@/notes/NoteTool";
 import { PlaneTool } from "@/plane/PlaneTool";
 import { useServer } from "@/server/store";
 import { SketchOverlay } from "@/sketch/SketchOverlay";
@@ -28,7 +32,8 @@ import { ViewBar } from "@/window/ViewBar";
 /** Leaving the page would lose work that isn't saved, so the browser asks first. */
 function askBeforeLeaving(event: BeforeUnloadEvent) {
   finishField();
-  if (hasDraft() || hasUnusableText() || !useServer.getState().saved) event.preventDefault();
+  const isTyping = hasDraft() || isNoteTyped() || hasUnusableText();
+  if (isTyping || !useServer.getState().saved) event.preventDefault();
 }
 
 export function App() {
@@ -59,6 +64,7 @@ export function App() {
               <ResizablePanel minSize={120}>
                 <main className="relative h-full overflow-hidden">
                   <Viewport />
+                  <NotePins />
                   <SketchOverlay />
                   <div className="pointer-events-none absolute top-2 right-2 flex flex-col items-end gap-2 pl-2 *:pointer-events-auto">
                     <ViewBar />
@@ -82,6 +88,8 @@ export function App() {
                 </div>
               </ResizablePanel>
               <ResizableHandle />
+              <NotesPanel />
+              <ResizableHandle />
               <SidePanel name="history" title="History" size={300} minSize={120}>
                 <HistoryPanel />
               </SidePanel>
@@ -91,6 +99,7 @@ export function App() {
       </div>
       <SketchPanel />
       <PlaneTool />
+      <NoteTool />
       <VariableTool />
       <PickAgainTool />
       <CommandSearch />

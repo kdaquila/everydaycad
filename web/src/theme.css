@@ -117,7 +117,8 @@
   body {
     @apply overflow-hidden bg-gap font-sans text-base text-text select-none;
   }
-  input {
+  input,
+  textarea {
     @apply select-text;
   }
   button {

@@ -98,7 +98,9 @@ test("Esc keeps a finished variable, and leaves an unfinished one open", async (
 test("the variables grid keeps text it can't use, and says what's wrong", async () => {
   act(() => {
     openVariables({ name: "wall", value: 3 });
-    useWindow.setState({ open: { tools: true, model: true, history: false, variables: true } });
+    useWindow.setState({
+      open: { tools: true, model: true, notes: false, history: false, variables: true },
+    });
   });
   const name = screen.getByLabelText("Name");
 
@@ -154,7 +156,9 @@ test("Esc gives the focus back to the menu's button", async () => {
 test("renaming a variable leaves the next cell ready for typing", async () => {
   act(() => {
     openVariables({ name: "wall", value: 3 });
-    useWindow.setState({ open: { tools: true, model: true, history: false, variables: true } });
+    useWindow.setState({
+      open: { tools: true, model: true, notes: false, history: false, variables: true },
+    });
   });
   await user.clear(screen.getByLabelText("Name"));
   await user.keyboard("side{Tab}");

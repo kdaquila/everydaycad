@@ -1,6 +1,15 @@
 import { create } from "zustand";
 
-import type { EcadDocument, EcadFile, LeanPlace, PlaneStep, Sketch, Variable } from "@/format";
+import type {
+  EcadDocument,
+  EcadFile,
+  LeanPlace,
+  Note,
+  NoteSpot,
+  PlaneStep,
+  Sketch,
+  Variable,
+} from "@/format";
 import { isSame } from "@/isSame";
 import { type OpenClash, type OutsideNews, useServer } from "@/server/store";
 
@@ -333,6 +342,26 @@ export function addPlane(place: LeanPlace, part?: string) {
 
 export const changePlane = (id: string, place: LeanPlace) =>
   change((file) => edits.changePlane(file, id, place));
+
+// Notes
+
+export const noteIn = (document: EcadDocument | undefined, id: string | undefined) =>
+  document?.notes?.find((note) => note.id === id);
+
+/** Adds a note to the document that is shown, and gives back its id. */
+export function addNote(text: string, spot: NoteSpot) {
+  const document = currentDocument();
+  if (!document) return undefined;
+  change((file) => edits.addNote(file, document.id, { text, spot }));
+  return currentDocument()?.notes?.at(-1)?.id;
+}
+
+/** Changes a note of the document that is shown. */
+export const changeNote = (id: string, next: Partial<Pick<Note, "text" | "spot" | "done">>) =>
+  change((file) => edits.changeNote(file, currentDocument()?.id ?? "", id, next));
+
+export const removeNote = (id: string) =>
+  change((file) => edits.removeNote(file, currentDocument()?.id ?? "", id));
 
 // Variables
 

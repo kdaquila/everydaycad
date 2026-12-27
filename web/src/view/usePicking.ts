@@ -3,24 +3,36 @@ import { type RefObject, useEffect } from "react";
 import { shownParts } from "@/model/open";
 import { chooseShown, isPickingAgain } from "@/model/pickAgain";
 import { hover, select } from "@/model/selection";
+import { pinOn, rememberClick } from "@/notes/mode";
+import { isNoting } from "@/notes/state";
 import { aimBase, clickBase } from "@/plane/pickBase";
 import { isPlacing, usePlane } from "@/plane/state";
 import { useServer } from "@/server/store";
 import { isSketching, useSketch } from "@/sketch/state";
 
 import { lensOf, pixelIn } from "./lens";
-import { pick, pickFace } from "./pick";
+import { pickFace, spot } from "./pick";
 import { SLIP } from "./useMouse";
 import { useView } from "./view";
 
-/** What is at a place in the window. */
-function pickAt(element: HTMLElement, mouse: { x: number; y: number }) {
+/** What is at a place in the window, and where on it. */
+function spotAt(element: HTMLElement, mouse: { x: number; y: number }) {
   const view = useView.getState();
   const { x, y } = pixelIn(element, mouse);
   const solids = shownParts().map(({ solid }) => solid);
-  if (isPickingAgain()) return pickFace(solids, lensOf(element), x, y);
   const seeThrough = view.xray || view.shading === "wireframe";
-  return pick(solids, lensOf(element), x, y, seeThrough);
+  return spot(solids, lensOf(element), x, y, seeThrough);
+}
+
+function pickAt(element: HTMLElement, mouse: { x: number; y: number }) {
+  if (!isPickingAgain()) return spotAt(element, mouse)?.thing ?? null;
+  const { x, y } = pixelIn(element, mouse);
+  return pickFace(
+    shownParts().map(({ solid }) => solid),
+    lensOf(element),
+    x,
+    y,
+  );
 }
 
 /**
@@ -72,12 +84,21 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
         clickBase(element, event);
         return;
       }
-      const thing = pickAt(element, event);
-      if (isPickingAgain()) chooseShown(thing);
-      else select(thing, event.shiftKey);
+      if (isPickingAgain()) {
+        chooseShown(pickAt(element, event));
+        return;
+      }
+      const spotted = spotAt(element, event);
+      if (isNoting()) {
+        pinOn(spotted);
+        return;
+      }
+      select(spotted?.thing ?? null, event.shiftKey);
+      // A note can go there next.
+      rememberClick(spotted);
     };
     const onDoubleClick = (event: MouseEvent) => {
-      const isTaken = wasDragged || isSketching() || isPickingAgain() || isPlacing();
+      const isTaken = wasDragged || isSketching() || isPickingAgain() || isPlacing() || isNoting();
       const thing = isTaken ? null : pickAt(element, event);
       if (thing) select({ kind: "part", part: thing.part, name: "" });
     };

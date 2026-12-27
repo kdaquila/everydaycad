@@ -97,6 +97,8 @@ function OtherProblems({ document, problems }: { document?: EcadDocument; proble
   const here = [
     ...(document?.steps.map(({ id }) => `documents/${document.id}/steps/${id}`) ?? []),
     ...(document?.parts.map(({ id }) => `parts/${id}`) ?? []),
+    // The list of notes shows these.
+    ...(document?.notes?.map(({ id }) => `documents/${document.id}/notes/${id}`) ?? []),
   ];
   const others = problems.filter((problem) => !here.some((where) => isAt(problem, where)));
   if (!others.length) return null;

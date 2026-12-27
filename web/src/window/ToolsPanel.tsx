@@ -7,6 +7,7 @@ const groups: { title: string; tools: CommandId[] }[] = [
   { title: "Sketch", tools: ["sketch", "plane", "pen", "rectangle", "circle", "dimension"] },
   { title: "Constraints", tools: ["coincident", "level"] },
   { title: "Solid", tools: ["extrude", "fillet", "hole"] },
+  { title: "Notes", tools: ["note"] },
 ];
 
 /** The most used tools. The rest are in the menus. */

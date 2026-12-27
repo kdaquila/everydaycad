@@ -10,6 +10,7 @@ const FOLDED = 36;
 const arrows: Record<PanelName, [open: IconName, folded: IconName]> = {
   tools: ["left", "right"],
   model: ["right", "left"],
+  notes: ["down", "up"],
   history: ["down", "up"],
   variables: ["down", "up"],
 };

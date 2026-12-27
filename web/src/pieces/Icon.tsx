@@ -186,6 +186,12 @@ const drawings = {
       <circle {...f} cx="4" cy="4" r="2" />
     </>
   ),
+  note: (
+    <>
+      <path d="M3 4h14v9H9l-4 4v-4H3z" />
+      <path {...f} d="M6.5 7.5h7M6.5 10h4" />
+    </>
+  ),
   // Plain ones, for the window itself.
   search: (
     <>

@@ -3,6 +3,8 @@ import { flushSync } from "react-dom";
 import { escapePickAgain, finishPickAgain, isPickingAgain } from "@/model/pickAgain";
 import { select } from "@/model/selection";
 import { escapePlane, finishPlane } from "@/plane/mode";
+import { escapeNote, finishNote, selectNote } from "@/notes/mode";
+import { isNoting } from "@/notes/state";
 import { isPlacing } from "@/plane/state";
 import { onEnter, onEscape } from "@/sketch/mode";
 import { escape, finishTool, say, useWindow } from "@/state/window";
@@ -74,8 +76,11 @@ export function onKeyDown(event: KeyboardEvent) {
     // One thing at a time: a tool panel first, then the selection.
     if (isPickingAgain()) {
       escapePickAgain();
-    } else if (useWindow.getState().draft || !(escapePlane() || onEscape())) {
-      if (!useWindow.getState().draft) select(null);
+    } else if (useWindow.getState().draft || !(escapeNote() || escapePlane() || onEscape())) {
+      if (!useWindow.getState().draft) {
+        select(null);
+        selectNote(undefined);
+      }
       escape();
     }
   }
@@ -83,6 +88,7 @@ export function onKeyDown(event: KeyboardEvent) {
   if (key === "Enter" && !isBusy && !isOnButton) {
     if (isPickingAgain()) finishPickAgain();
     else if (useWindow.getState().draft) finishTool();
+    else if (isNoting()) finishNote();
     else if (isPlacing()) finishPlane();
     else onEnter();
   }

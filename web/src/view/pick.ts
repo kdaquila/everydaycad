@@ -190,31 +190,39 @@ function findNear(solids: Solid[], { camera, width, height }: Lens, x: number, y
   return [corners, edges];
 }
 
+/** Whether nothing is in front of a place on the parts. */
+export function canSee(solids: Solid[], lens: Lens, place: Vector3) {
+  const { width, height } = lens;
+  const screen = place.clone().project(lens.camera);
+  const ray = rayAt(lens, ((screen.x + 1) / 2) * width, ((1 - screen.y) / 2) * height);
+  const distance = place.clone().sub(ray.from).dot(ray.way);
+  // The faces beside an edge are right there too, so allow for about two pixels.
+  const aside = rayAt(lens, ((screen.x + 1) / 2) * width + 2, ((1 - screen.y) / 2) * height);
+  const slack = aside.from.addScaledVector(aside.way, distance).distanceTo(place);
+  const hit = castRay(solids, ray);
+  return !hit || hit.distance >= distance - slack;
+}
+
+/** Something at a pixel, and where on it. */
+export interface Spotted {
+  thing: Thing;
+  place: Vector3;
+}
+
 /**
  * What is at a pixel. Corners win over edges, and edges over faces. What is hidden behind a face
  * doesn't count, unless you can see through the parts. Corners can be left out.
  */
-export function pick(
+export function spot(
   solids: Solid[],
   lens: Lens,
   x: number,
   y: number,
   seeThrough = false,
   hasCorners = true,
-) {
-  const { camera, width, height } = lens;
-  const isVisible = ({ place }: Near) => {
-    if (seeThrough) return true;
-    const screen = place.clone().project(camera);
-    const ray = rayAt(lens, ((screen.x + 1) / 2) * width, ((1 - screen.y) / 2) * height);
-    const distance = place.clone().sub(ray.from).dot(ray.way);
-    // The faces beside an edge are right there too, so allow for about two pixels.
-    const aside = rayAt(lens, ((screen.x + 1) / 2) * width + 2, ((1 - screen.y) / 2) * height);
-    const slack = aside.from.addScaledVector(aside.way, distance).distanceTo(place);
-    const hit = castRay(solids, ray);
-    return !hit || hit.distance >= distance - slack;
-  };
-  const way = camera.getWorldDirection(new Vector3());
+): Spotted | null {
+  const isVisible = ({ place }: Near) => seeThrough || canSee(solids, lens, place);
+  const way = lens.camera.getWorldDirection(new Vector3());
   const near = findNear(solids, lens, x, y);
   for (const things of hasCorners ? near : near.slice(1)) {
     const sorted = things.toSorted((a, b) => a.off - b.off);
@@ -223,10 +231,15 @@ export function pick(
     // Seen straight on, things lie exactly behind each other. The front one is the one you see.
     const same = sorted.filter((each) => Math.abs(each.off - closest.off) < SAME_PLACE);
     const front = same.toSorted((a, b) => a.place.dot(way) - b.place.dot(way)).find(isVisible);
-    return (front ?? closest).thing;
+    return front ?? closest;
   }
-  return pickFace(solids, lens, x, y);
+  const ray = rayAt(lens, x, y);
+  const hit = castRay(solids, ray);
+  return hit && { thing: hit.thing, place: ray.from.addScaledVector(ray.way, hit.distance) };
 }
+
+/** The same, for when it doesn't matter where on it. */
+export const pick = (...at: Parameters<typeof spot>) => spot(...at)?.thing ?? null;
 
 /** The face at a pixel, however close its edges are. */
 export const pickFace = (solids: Solid[], lens: Lens, x: number, y: number) =>
