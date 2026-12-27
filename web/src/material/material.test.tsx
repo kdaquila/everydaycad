@@ -5,11 +5,13 @@ import { commandOf, runCommand } from "@/commands/commands";
 import { ResizablePanelGroup } from "@/components/ui/resizable";
 import type { EcadFile, Part } from "@/format";
 import { select } from "@/model/selection";
+import { solidForTest } from "@/model/solidForTest";
 import { newFile } from "@/state/edits";
 import { openFile, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { showMaterial } from "@/state/window";
 import { isDark, lookOf, MATERIALS } from "@/view/looks";
+import { isAllOf } from "@/view/Parts";
 import { useView } from "@/view/view";
 
 import { MaterialPanel } from "./MaterialPanel";
@@ -139,4 +141,13 @@ test("a color of its own wins, and dark parts are known", () => {
     color: "#ffffff",
   });
   expect(MATERIALS.filter((material) => isDark(lookOf({ material }, 0)))).toEqual(["plastic"]);
+});
+
+test("a step that made all of a part counts as the part, so its material can be seen", () => {
+  const solid = solidForTest("plate");
+  const step = { kind: "step" as const, part: "plate", name: "plate" };
+  expect(isAllOf(step, solid)).toBe(true);
+  expect(isAllOf({ ...step, name: "other" }, solid)).toBe(false);
+  expect(isAllOf({ ...step, part: "other" }, solid)).toBe(false);
+  expect(isAllOf({ kind: "part", part: "plate", name: "" }, solid)).toBe(true);
 });

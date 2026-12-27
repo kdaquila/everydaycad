@@ -101,6 +101,14 @@ function makeMaterials(look: Look, isXray: boolean, shading: View["shading"]) {
 
 const clear = (opacity: number) => ({ transparent: true, opacity, depthWrite: false });
 
+const isMadeBy = (step: string, { names }: Face) =>
+  names.some((name) => name.startsWith(`${step}/`));
+
+/** Whether this is the whole part, or the step that made every face of it. */
+export const isAllOf = ({ kind, part, name }: Picked, { id, faces }: Solid) =>
+  part === id &&
+  (kind === "part" || (kind === "step" && faces.every((face) => isMadeBy(name, face))));
+
 function stateOf(
   face: Face,
   part: string,
@@ -108,10 +116,10 @@ function stateOf(
   hovered: Picked | null,
   step?: string,
 ) {
-  if (step && face.names.some((name) => name.startsWith(`${step}/`))) return SELECTED;
+  if (step && isMadeBy(step, face)) return SELECTED;
   const isSelected = selected.some(
     (thing) =>
-      (thing.kind === "step" && face.names.some((name) => name.startsWith(`${thing.name}/`))) ||
+      (thing.kind === "step" && isMadeBy(thing.name, face)) ||
       (thing.kind === "part" && thing.part === part) ||
       (thing.kind === "face" && thing.part === part && thing.name === face.name),
   );
@@ -156,8 +164,8 @@ const Part = memo(function Part({ solid, index, material, color: saved }: ShownP
   const isWireframe = shading === "wireframe";
   const isReal = shading === "materials";
   // In Material preview, a selected part only gets orange edges, or you couldn't see its material.
-  const isOutlined =
-    isReal && selected.some(({ kind, part }) => kind === "part" && part === solid.id);
+  // A step that made all of it, such as the one that was just added, counts as the part.
+  const isOutlined = isReal && selected.some((thing) => isAllOf(thing, solid));
   const tried = useTrying((state) => (state.parts.includes(solid.id) ? state.color : undefined));
   const color = tried ?? saved;
   const look = useMemo(() => lookOf({ material, color }, index), [material, color, index]);
@@ -176,7 +184,7 @@ const Part = memo(function Part({ solid, index, material, color: saved }: ShownP
   useEffect(() => () => materials.forEach((each) => each.dispose()), [materials]);
 
   useLayoutEffect(() => {
-    const things = isOutlined ? selected.filter(({ kind }) => kind !== "part") : selected;
+    const things = isOutlined ? selected.filter((thing) => !isAllOf(thing, solid)) : selected;
     const states = solid.faces.map((face) => stateOf(face, solid.id, things, hovered, step));
     applyStates(faces, solid.faces, states);
     invalidate();

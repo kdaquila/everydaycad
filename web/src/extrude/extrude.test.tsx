@@ -669,7 +669,7 @@ test("cancelling a sketch also names what was made from a point, or from what is
 
 test("from a coordinate system, a cut goes the way it faces, as from a plane", () => {
   const [d] = base.documents;
-  const steps = d!.steps.map((step) => (step.id === "boss" ? { ...step, on: "frame/ucs" } : step));
+  const moved = d!.steps.map((step) => (step.id === "boss" ? { ...step, on: "frame/ucs" } : step));
   const ucs: Step = {
     id: "frame",
     name: "Frame",
@@ -678,7 +678,7 @@ test("from a coordinate system, a cut goes the way it faces, as from a plane", (
   };
   open({
     ...base,
-    documents: [{ ...d!, steps: [...steps.slice(0, 2), ucs, ...steps.slice(2)] }],
+    documents: [{ ...d!, steps: [...moved.slice(0, 2), ucs, ...moved.slice(2)] }],
   });
   start();
   fireEvent.click(button("Cut"));

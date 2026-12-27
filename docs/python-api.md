@@ -331,8 +331,8 @@ A sketch on a plane measures from the document's origin. A sketch on a face meas
 `extrude` goes the way the sketch faces, and `reverse=True` turns it round. For `cut`:
 
 - From a face, it goes into the solid. `reverse=True` turns it round.
-- From a plane, with a distance or `up_to`, it goes the way the plane faces. `reverse=True` turns it round. That goes for a plane that leans too.
-- From a plane, all the way through means both ways, so `reverse` makes no difference.
+- From a plane or a coordinate system, with a distance or `up_to`, it goes the way that faces. `reverse=True` turns it round. That goes for a plane that leans too.
+- From either of those, all the way through means both ways, so `reverse` makes no difference.
 
 ## Planes that lean
 
