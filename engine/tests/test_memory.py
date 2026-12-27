@@ -13,7 +13,7 @@ import pytest
 from build123d import Vector, export_brep
 
 import everydaycad as ecad
-from everydaycad import drawing, format
+from everydaycad import drawing, format, reach
 from everydaycad import format_types as ft
 from everydaycad import rebuild as module
 from everydaycad.areas import find_areas
@@ -235,6 +235,22 @@ def place(dice: random.Random, steps: list[Data], part: str | None = None) -> st
     return face
 
 
+def until(dice: random.Random, steps: list[Data], on: str = "") -> Data:
+    """Going up to something, instead of a distance. From a face, that is often the
+    other end of the same step, as most others can't be reached."""
+    if on.endswith("/top") and dice.random() < 0.7:
+        return {"kind": "face", "face": on.replace("/top", "/bottom")}
+    faces = [
+        f"{step['id']}/{side}"
+        for step in steps
+        if step["kind"] == "extrude"
+        for side in ("top", "top", "bottom", "l1", "l3", "o1")
+    ]
+    if faces and dice.random() < 0.6:
+        return {"kind": "face", "face": dice.choice(faces)}
+    return {"kind": dice.choice(["all", "next"])}
+
+
 def new_steps(
     dice: random.Random, steps: list[Data], part: str, id: str, variables: list[Data]
 ) -> list[Data]:
@@ -291,8 +307,8 @@ def new_steps(
         extent["distance"] = dice.choice([4, "a", "6 +\nb / 2"])
     if dice.random() < 0.3:
         extent["back"] = size(dice)
-    if not is_first and dice.random() < 0.2:
-        extent = {"kind": "all"}
+    if not is_first and dice.random() < 0.4:
+        extent = until(dice, steps, on)
     sketch = {
         "id": f"{id}-s",
         "name": id,
@@ -363,10 +379,11 @@ def edit(dice: random.Random, data: Data, number: int) -> None:
             if dimensions:
                 dice.choice(dimensions)["value"] = size(dice)
         case 4 | 5:
-            dice.choice(extrudes)["extent"] = {
-                "kind": "distance",
-                "distance": size(dice),
-            }
+            distance = {"kind": "distance", "distance": size(dice)}
+            step = dice.choice(extrudes)
+            drawn = next((it for it in steps if it["id"] == step.get("sketch")), {})
+            other = until(dice, steps, drawn.get("on", ""))
+            step["extent"] = distance if dice.random() < 0.6 else other
         case 6:
             step = dice.choice(extrudes)
             step["reverse"] = not step.get("reverse", False)
@@ -480,6 +497,7 @@ def test_the_same_with_hardly_any_memory(seed: int):
             "bases",
             "candidates",
             "outside",
+            "targets",
         ):
             shelf: Shelf[Any] = getattr(memory, name)
             shelf._limit = 20 if name == "solids" else 5
@@ -497,13 +515,13 @@ class Counter:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.memory = Memory()
         self._done: list[str] = []
-        real = module.extrude
+        real = reach.extrude
 
         def counted(step: str, *args: Any, **kwargs: Any) -> object:
             self._done.append(step)
             return real(step, *args, **kwargs)
 
-        monkeypatch.setattr(module, "extrude", counted)
+        monkeypatch.setattr(reach, "extrude", counted)
 
     def build(self, model: ecad.Model) -> tuple[Rebuild, list[str]]:
         self._done.clear()
@@ -581,6 +599,44 @@ def test_the_value_of_a_formula_counts_and_not_how_it_is_written(counter: Counte
     assert counter.build(model)[1] == []
     model.set_variable("far", 9)  # two formulas away, and after a new line
     assert counter.build(model)[1] == ["lid"]
+
+
+def test_what_it_goes_up_to_counts(counter: Counter):
+    """The face can be on another part, and the next part can be any of them."""
+    model = two_parts()
+    outline = model.sketches["lid-outline"]
+    outline.put_on("XY")
+    lid = model.extrudes["lid"]
+    lid.go(up_to=model.extrudes["post"].top)
+    built, _ = counter.build(model)
+    assert built.problems == []
+    assert built.parts["lid"].shape.volume == pytest.approx(8 * 30 * 11)
+    model.set_variable("post", 8)
+    built, done = counter.build(model)
+    assert done == ["post", "pin", "lid"]
+    assert built.parts["lid"].shape.volume == pytest.approx(8 * 30 * 13)
+
+    # From above it comes down on the posts, or on the base if those are too low.
+    above = model.parts["lid"].add_sketch("High up", on="XY")
+    above.rectangle(1, 1, at=(100, 0))
+    slab = model.add_part("Slab")
+    ends = slab.add_sketch("Slab end", on="XZ")
+    ends.rectangle(60, 5, at=(0, 40))
+    slab.extrude(ends, 30, reverse=True)
+    lid.go(up_to="next")
+    outline.data.on = "base/top"
+    steps = model.file.documents[0].steps  # a new part can only stop at earlier ones
+    steps.append(steps.pop(steps.index(lid.data)))
+    built, _ = counter.build(model)
+    assert built.problems == []
+    assert built.parts["lid"].shape.volume == pytest.approx(8 * 30 * 35)
+    ends.data.points[0].at = (0, 45)
+    ends.set_dimension(ends.data.dimensions[-1].id, 45)
+    built, done = counter.build(model)
+    assert done == ["slab", "lid"]
+    assert built.parts["lid"].shape.volume == pytest.approx(8 * 30 * 40)
+    counter.build(model)
+    assert counter.build(model)[1] == []
 
 
 def test_a_side_gets_the_new_name_of_its_line(counter: Counter):

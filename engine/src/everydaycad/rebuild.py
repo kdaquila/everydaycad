@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, replace
 from build123d import Face, GeomType, Plane, Vector
 
 from everydaycad.areas import AreaLost, FlatSketch, SketchAreas
-from everydaycad.faces import FlatFace, make_face
+from everydaycad.faces import make_face
 from everydaycad.format import (
     Choice,
     Problem,
@@ -30,6 +30,7 @@ from everydaycad.format_types import (
     EcadDocument,
     EcadFile,
     Extrude,
+    FaceExtent,
     Joint,
     LeanPlace,
     Line,
@@ -53,7 +54,6 @@ from everydaycad.naming import (
     NamedSolid,
     combine,
     does_something,
-    extrude,
     has_loose_piece,
 )
 from everydaycad.outside import Fixed, Outside, with_outside
@@ -67,9 +67,21 @@ from everydaycad.places import (
     place_on,
     seen_from,
 )
+from everydaycad.reach import (
+    NotReached,
+    Push,
+    WrongFace,
+    own_copy,
+    push_through_next,
+    push_to_face,
+    push_to_next,
+)
 from everydaycad.relations import inside
 from everydaycad.shapes import NameLost, find, find_edge, find_face, find_shapes
 from everydaycad.solver import SketchError, SolvedSketch, solve
+
+TARGET = "extent/face"
+"""Where a step says which face it goes up to."""
 
 
 class Outdated(Exception):
@@ -285,6 +297,9 @@ class _Builder:
                 elif isinstance(step, PlaneStep):
                     choices = self._choices(step.place)
                     self._add_choices(choices, f"{here}/place/on")
+                elif isinstance(step, Extrude) and isinstance(step.extent, FaceExtent):
+                    choices = self._faces(step.extent.face)
+                    self._add_choices(choices, f"{here}/{TARGET}")
                 continue
             try:
                 self._carry_out(step)
@@ -292,6 +307,8 @@ class _Builder:
                 where = f"{here}/{error.field}"
                 if isinstance(step, PlaneStep) and error.field == "place/on":
                     choices = self._choices(step.place)
+                elif error.field == TARGET:
+                    choices = self._faces(error.name)
                 else:
                     choices = self._flat_faces(error.name)
                 if error.among is not None:
@@ -342,12 +359,16 @@ class _Builder:
             if candidates is None:
                 solid = self._bench.solid(made)
                 shapes = find_shapes(solid)
+                flat: list[tuple[str, list[str]]] = []
+                others: list[tuple[str, list[str]]] = []
+                for face in shapes.faces:
+                    if face.lasting:
+                        is_flat = face.shape.geom_type == GeomType.PLANE
+                        names = solid.names[face.shape]
+                        (flat if is_flat else others).append((face.name, names))
                 candidates = Candidates(
-                    [
-                        (face.name, solid.names[face.shape])
-                        for face in shapes.faces
-                        if face.lasting and face.shape.geom_type == GeomType.PLANE
-                    ],
+                    flat,
+                    others,
                     [
                         edge.name
                         for edge in shapes.edges
@@ -363,14 +384,25 @@ class _Builder:
         return [(id, parts[id]) for id in self._parts if id in parts]
 
     def _flat_faces(self, on: str) -> tuple[Choice, ...]:
-        """What a sketch can go on, as things are at this step. What is most like the
-        face it was on comes first: pieces of that, then others of the same step."""
+        """What a sketch can go on, as things are at this step."""
+        return self._like(on, [(part, it.faces) for part, it in self._candidates()])
+
+    def _faces(self, to: str) -> tuple[Choice, ...]:
+        """What an extrude can go up to, as things are at this step."""
+        every = [(part, [*it.faces, *it.others]) for part, it in self._candidates()]
+        return self._like(to, every)
+
+    def _like(
+        self, on: str, faces: list[tuple[str, list[tuple[str, list[str]]]]]
+    ) -> tuple[Choice, ...]:
+        """What is most like the face that was used before comes first: pieces of that,
+        then others of the same step."""
         lost = on.partition("[")[0]
         step = lost.partition("/")[0] + "/"
         found = [
             (Choice("face", part, name), names)
-            for part, candidates in self._candidates()
-            for name, names in candidates.faces
+            for part, names_in in faces
+            for name, names in names_in
         ]
         found.sort(
             key=lambda it: (
@@ -601,12 +633,14 @@ class _Builder:
             message = f'Part "{step.part}" wasn\'t made. Fix the step that makes it.'
             raise StepError(message)
 
-        extruding = _Extruding(step, sketch, result, self._formulas)
+        stop, stop_key = self._stop(step)
+        extruding = _Extruding(step, sketch, result, self._formulas, stop)
         key = key_of(
             self._text(step),
             self._text(sketch),
             self._bench.sketch_keys[step.sketch],
             before.key if before else None,
+            stop_key,
         )
         steps = (before.steps if before else frozenset()) | {step.id}
         made = _Made(key, before, steps, extruding.build)
@@ -620,12 +654,45 @@ class _Builder:
                 refused = None
             except (StepError, SketchError, FormulaError, AreaLost) as error:
                 _raise_if_too_deep(error)
-                refused = Refused(str(error), is_area_lost=isinstance(error, AreaLost))
+                at = "areas" if isinstance(error, AreaLost) else ""
+                refused = Refused(str(error), at)
+            except WrongFace as error:
+                refused = Refused(str(error), TARGET)
+            except NotReached as error:
+                refused = Refused(str(error))
             # Any other error is Open CASCADE's. Those are tried again every time.
             self._memory.made.put(key, refused)
+        if refused and refused.field == TARGET:
+            assert isinstance(step.extent, FaceExtent)
+            raise PickAgain(TARGET, step.extent.face, refused.why)
         if refused:
-            raise (AreaLost if refused.is_area_lost else StepError)(refused.why)
+            raise (AreaLost if refused.field == "areas" else StepError)(refused.why)
         self._bench.put(step.part, made, solid)
+
+    def _stop(self, step: Extrude) -> tuple["_Stop", Plain]:
+        """What an extrude goes up to, apart from its own part, and what that is made
+        from."""
+        if isinstance(step.extent, FaceExtent):
+            name = step.extent.face
+            target = self._look_up(
+                self._memory.targets,
+                name,
+                None,
+                lambda solids: own_copy(self._face(name, TARGET, solids)),
+            )
+            steps = set(steps_used("face", name))
+            near = [made.key for _, made in self._made() if steps & made.steps]
+            return target, tuple(near)
+        is_next = isinstance(step.extent, OpenExtent) and step.extent.kind == "next"
+        if is_next and step.operation == "new":
+            others = [made for _, made in self._made()]
+            keys = tuple(made.key for made in others)
+            return lambda: [self._bench.solid(made) for made in others], keys
+        return None, None
+
+
+type _Stop = Face | Callable[[], list[NamedSolid]] | None
+"""A face, or the other parts. Those are only fetched when they are needed."""
 
 
 @dataclass(frozen=True)
@@ -636,23 +703,11 @@ class _Extruding:
     sketch: Sketch
     result: SketchResult
     formulas: Formulas
+    stop: _Stop
 
     def build(self, part: NamedSolid | None) -> NamedSolid:
-        step, sketch = self.step, self.sketch
-        faces, way = self._push(part)
-        called = {shape.id: shape.name for shape in sketch.shapes if shape.name}
-        pieces = [
-            extrude(
-                step.id,
-                flat.face,
-                flat.edges,
-                flat.points,
-                way,
-                reverse=step.reverse,
-                called=called,
-            )
-            for flat in faces
-        ]
+        step = self.step
+        pieces = self._pieces(part)
         if part is None or step.operation == "new":
             new = combine("add", pieces[0], pieces[1:]) if pieces[1:] else pieces[0]
             assert new
@@ -679,40 +734,68 @@ class _Extruding:
             raise StepError(message + 'way the cut goes ("reverse" turns it round).')
         return changed
 
-    def _push(self, part: NamedSolid | None) -> tuple[list[FlatFace], Vector]:
-        """What to push, and how far and which way."""
-        step, sketch, result = self.step, self.sketch, self.result
-        plane = result.plane
+    def _pieces(self, part: NamedSolid | None) -> list[NamedSolid]:
+        """What to add or cut, one solid or more for each area."""
+        step, plane = self.step, self.result.plane
         way = plane.z_dir * (-1 if step.reverse else 1)
         match step.extent:
             case DistanceExtent():
                 distance = self.formulas.length(step.extent.distance)
                 if distance <= 0:
                     raise StepError("The distance has to be more than 0.")
+                back = 0.0
                 if step.extent.back is not None:
                     back = self.formulas.length(step.extent.back)
                     if back <= 0:
                         message = "The distance the other way has to be more than 0. "
                         raise StepError(message + "Leave it out to go one way.")
-                    plane = _moved(plane, way * -back)
-                    distance += back
+                return self._by_distance(way, distance, back)
             case OpenExtent(kind="all") if step.operation == "cut" and part:
                 # Just past the far side of a ball around the part.
                 box = part.raw.bounding_box()
                 size = (box.max - box.min).length
                 offset = (box.center() - plane.origin).dot(way)
                 distance = max(offset + size / 2, 0) + 1
-                if is_plane(sketch.on):  # both ways, as the part can be on either side
-                    back = max(size / 2 - offset, 0) + 1
-                    plane = _moved(plane, way * -back)
-                    distance += back
+                # From a plane both ways, as the part can be on either side.
+                both = is_plane(self.sketch.on)
+                back = max(size / 2 - offset, 0) + 1 if both else 0.0
+                return self._by_distance(way, distance, back)
             case OpenExtent(kind="all"):
                 raise StepError("Going through all only works for a cut.")
-            case _:
-                raise StepError(f'Going to "{step.extent.kind}" can\'t be built yet.')
-        areas = result.areas
+            case OpenExtent():
+                if step.operation == "cut":
+                    assert part
+                    found = [push_through_next(it, part) for it in self._pushes(way)]
+                else:
+                    parts = [part] if part and not callable(self.stop) else []
+                    if callable(self.stop):
+                        parts = self.stop()
+                    if not parts:
+                        message = "There is no other part yet to go up to. Use a "
+                        raise StepError(message + "distance.")
+                    found = [push_to_next(it, parts) for it in self._pushes(way)]
+                return [solid for solids in found for solid in solids]
+            case FaceExtent():
+                assert isinstance(self.stop, Face)
+                stop = self.stop
+                return [push_to_face(it, stop) for it in self._pushes(way)]
+
+    def _by_distance(
+        self, way: Vector, distance: float, back: float
+    ) -> list[NamedSolid]:
+        pushes = self._pushes(way, back)
+        return [push.by(distance + back) for push in pushes]
+
+    def _pushes(self, way: Vector, back: float = 0) -> list[Push]:
+        """Each area, ready to go this way, starting this far behind the sketch."""
+        step, areas = self.step, self.result.areas
+        plane = _moved(self.result.plane, way * -back) if back else self.result.plane
         regions = areas.whole() if step.areas is None else areas.pick(_names_in(step))
-        return [make_face(areas, region, plane) for region in regions], way * distance
+        called = {shape.id: shape.name for shape in self.sketch.shapes if shape.name}
+        return [
+            Push(step.id, make_face(areas, region, plane), way, step.reverse, called)
+            for region in regions
+        ]
 
 
 def _spots(fixed: Fixed) -> Plain:

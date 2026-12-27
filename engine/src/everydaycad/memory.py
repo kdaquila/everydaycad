@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, fields
 from hashlib import sha256
 
-from build123d import Plane
+from build123d import Face, Plane
 
 from everydaycad.areas import FlatSketch
 from everydaycad.naming import NamedSolid
@@ -72,8 +72,9 @@ class Refused:
     """A step or sketch that can't be built, with the reason in plain words."""
 
     why: str
-    is_area_lost: bool = False
-    """Whether another area has to be picked. The problem is listed at `areas` then."""
+    field: str = ""
+    """The one that needs something else picked, if one does, such as `areas`. The
+    problem is listed there then."""
 
 
 @dataclass(frozen=True)
@@ -82,6 +83,8 @@ class Candidates:
 
     faces: list[tuple[str, list[str]]]
     """The flat ones: the name of each, and all the names it has."""
+    others: list[tuple[str, list[str]]]
+    """The same for those that aren't flat."""
     edges: list[str]
     """The straight ones."""
 
@@ -116,11 +119,13 @@ class Memory:
     """Where sketches on faces lie."""
     bases: Shelf[Plane] = field(default_factory=lambda: Shelf(100_000))
     """What planes on faces and edges are measured from."""
+    targets: Shelf[Face] = field(default_factory=lambda: Shelf(20_000))
+    """The faces that extrudes go up to."""
     outside: Shelf[Fixed] = field(default_factory=lambda: Shelf(200_000))
     """Where edges that a sketch is tied to are in it."""
     candidates: Shelf[Candidates] = field(
         default_factory=lambda: Shelf(
-            200_000, lambda it: 1 + len(it.faces) + len(it.edges)
+            200_000, lambda it: 1 + len(it.faces) + len(it.others) + len(it.edges)
         )
     )
     names: Shelf[tuple[str, ...]] = field(default_factory=lambda: Shelf(200_000))

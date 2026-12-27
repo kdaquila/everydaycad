@@ -766,8 +766,9 @@ class Part:
     def extrude(
         self,
         sketch: "Sketch",
-        distance: Size,
+        distance: Size | None = None,
         *,
+        up_to: str | None = None,
         back: Size | None = None,
         name: str | None = None,
         reverse: bool = False,
@@ -778,14 +779,20 @@ class Part:
         """Push a sketch into a solid, the way the sketch faces.
 
         The first one makes the part, and is named after it. Later ones add to it.
-        `back` is how far it goes the other way too. Where a later one meets the part,
-        flush faces become one, unless `keep_lines` is set. `areas` takes only some of
-        the sketch, such as `[sketch.area_at((5, 5))]`. It is needed where lines cross.
+        Give a distance, or what it goes up to: a face, such as `lid.bottom`, or "next"
+        for whatever comes next. A new part stops at the other parts, and an add at its
+        own. `back` is how far it goes the other way too, with a distance.
+
+        Where a later one meets the part, flush faces become one, unless `keep_lines` is
+        set. `areas` takes only some of the sketch, such as
+        `[sketch.area_at((5, 5))]`. It is needed where lines cross.
         """
         first = not self._has_steps()
         if first and keep_lines:
             raise ValueError("There is nothing to join yet, so no lines to keep.")
-        extent = self._by_distance(distance, back)
+        extent = _extent(self._model, self._home, distance, back, up_to)
+        if extent is None:
+            raise ValueError("Give a distance, or what it goes up to, in up_to.")
         if name is None:
             name = self.name if first else f"{self.name} add"
         operation = "new" if first else "add"
@@ -805,6 +812,7 @@ class Part:
         sketch: "Sketch",
         distance: Size | None = None,
         *,
+        up_to: str | None = None,
         back: Size | None = None,
         name: str | None = None,
         reverse: bool | None = None,
@@ -813,17 +821,15 @@ class Part:
     ) -> "Extrude":
         """Cut a sketch out of the part, all the way through unless given a distance.
 
+        `up_to` is a face to stop at, or "next" to go through the first wall it meets
+        and leave the rest.
+
         From a face it goes into the solid. From a plane, all the way through is both
-        ways, and a distance goes the way the plane faces. `reverse` turns it round, and
-        `back` is how far it goes the other way too. `areas` is as in `extrude`.
+        ways, and anything else goes the way the plane faces. `reverse` turns it round,
+        and `back` is how far it goes the other way too. `areas` is as in `extrude`.
         """
-        if distance is None and back is not None:
-            raise ValueError("Give the distance as well as how far to go back.")
-        extent = (
-            ft.OpenExtent(kind="all")
-            if distance is None
-            else self._by_distance(distance, back)
-        )
+        extent = _extent(self._model, self._home, distance, back, up_to)
+        extent = extent or ft.OpenExtent(kind="all")
         name = f"{self.name} cut" if name is None else name
         return self._extrude(sketch, extent, name, "cut", reverse, note, areas)
 
@@ -866,12 +872,6 @@ class Part:
         )
         self._home.steps.append(step)
         return Extrude(self._model, step, self._home)
-
-    def _by_distance(self, distance: Size, back: Size | None) -> ft.DistanceExtent:
-        _above_zero(self._model, "The distance", distance)
-        if back is not None:
-            _above_zero(self._model, "The distance the other way", back)
-        return _make(ft.DistanceExtent, kind="distance", distance=distance, back=back)
 
     def _has_steps(self) -> bool:
         return any(
@@ -1402,6 +1402,33 @@ class Plane(Step[ft.PlaneStep]):
         )
 
 
+def _extent(
+    model: Model,
+    home: ft.EcadDocument,
+    distance: Size | None,
+    back: Size | None,
+    up_to: str | None,
+) -> ft.Extent | None:
+    """How far something goes, or None if that wasn't said."""
+    if up_to is not None:
+        if distance is not None or back is not None:
+            raise ValueError("Give a distance or what it goes up to, not both.")
+        if up_to == "next":
+            return ft.OpenExtent(kind="next")
+        face = format.with_ids(home, up_to)
+        if format.kind_of(home, face) != "face":
+            raise ValueError(f'"{up_to}" isn\'t the name of a face, or "next".')
+        return _make(ft.FaceExtent, kind="face", face=face)
+    if distance is None:
+        if back is not None:
+            raise ValueError("Give the distance as well as how far to go back.")
+        return None
+    _above_zero(model, "The distance", distance)
+    if back is not None:
+        _above_zero(model, "The distance the other way", back)
+    return _make(ft.DistanceExtent, kind="distance", distance=distance, back=back)
+
+
 class Extrude(Step[ft.Extrude]):
     """Something extruded or cut, and the names of the faces it made."""
 
@@ -1419,6 +1446,21 @@ class Extrude(Step[ft.Extrude]):
         """The side that a line, arc, circle or curve of its sketch made, by the id or
         name of that."""
         return f"{self.id}/{self._model.sketches[self.data.sketch].shape(shape).id}"
+
+    def go(
+        self,
+        distance: Size | None = None,
+        *,
+        back: Size | None = None,
+        up_to: str | None = None,
+    ) -> None:
+        """Change how far it goes: a distance, or up to a face or "next", as in
+        `Part.extrude`. With neither, a cut goes all the way through."""
+        self._check_here()
+        extent = _extent(self._model, self._home, distance, back, up_to)
+        if extent is None and self.data.operation != "cut":
+            raise ValueError("Give a distance, or what it goes up to, in up_to.")
+        self.data.extent = extent or ft.OpenExtent(kind="all")
 
     @property
     def areas(self) -> list[list[str]] | None:

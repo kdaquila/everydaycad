@@ -35,7 +35,7 @@ from nanocct.NCollection import NCollection_List
 import everydaycad as ecad
 from everydaycad import format_types as ft
 from everydaycad.api import Part, Sketch
-from everydaycad.naming import NamedSolid, _pass_on, combine, extrude
+from everydaycad.naming import NamedSolid, combine, extrude, pass_on
 from everydaycad.shapes import NameLost, find, find_shapes
 
 type Place = tuple[float, float, float]
@@ -179,7 +179,7 @@ def shell(step: str, solid: NamedSolid, open: Sequence[str], wall: float) -> Nam
     work.MakeThickSolidByJoin(solid.raw.wrapped, closing, -wall, 1e-3)
     work.Build()
     result = Solid(TopoDS.Solid(work.Shape()))
-    names = _pass_on(solid.raw_names.items(), result.faces(), work.Modified)
+    names = pass_on(solid.raw_names.items(), result.faces(), work.Modified)
     for face, old in solid.raw_names.items():
         for inside in faces(work.Generated(face.wrapped)):
             names[inside] = [f"{step}/inside({name})" for name in old]
@@ -196,7 +196,7 @@ def blend(
         work.Add(size, edge.wrapped)
     work.Build()
     [result] = Compound(TopoDS.Compound(work.Shape())).solids()
-    names = _pass_on(solid.raw_names.items(), result.faces(), work.Modified)
+    names = pass_on(solid.raw_names.items(), result.faces(), work.Modified)
     for edge in solid.raw.edges():
         for face in faces(work.Generated(edge.wrapped)):
             names[face] = [f"{step}/side"]

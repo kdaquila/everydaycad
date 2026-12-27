@@ -23,6 +23,7 @@ from nanocct.BRepAlgoAPI import (
     BRepAlgoAPI_Common,
     BRepAlgoAPI_Cut,
     BRepAlgoAPI_Fuse,
+    BRepAlgoAPI_Splitter,
 )
 from nanocct.BRepBuilderAPI import BRepBuilderAPI_Copy
 from nanocct.BRepPrimAPI import BRepPrimAPI_MakePrism
@@ -80,8 +81,8 @@ class NamedSolid:
         modified = work.History().Modified
         return (
             merged,
-            _pass_on(copy.raw_names.items(), merged.faces(), modified),
-            _pass_on(copy.raw_edges.items(), merged.edges(), modified),
+            pass_on(copy.raw_names.items(), merged.faces(), modified),
+            pass_on(copy.raw_edges.items(), merged.edges(), modified),
         )
 
     def copy(self) -> "NamedSolid":
@@ -94,7 +95,7 @@ class NamedSolid:
         return NamedSolid(
             self._like_raw(work.Shape()),
             {
-                _face(work.ModifiedShape(face.wrapped)): [*names]
+                as_face(work.ModifiedShape(face.wrapped)): [*names]
                 for face, names in self.raw_names.items()
             },
             self.steps,
@@ -192,15 +193,15 @@ def extrude(
     """
     prism = BRepPrimAPI_MakePrism(face.wrapped, gp_Vec(way.X, way.Y, way.Z))
     solid = Solid(TopoDS.Solid(prism.Shape()))
-    near, far = _face(prism.FirstShape()), _face(prism.LastShape())
+    near, far = as_face(prism.FirstShape()), as_face(prism.LastShape())
     names: dict[Face, list[str]] = {face: [] for face in solid.faces()}
     names[near if reverse else far].append(f"{step}/top")
     names[far if reverse else near].append(f"{step}/bottom")
     for id, edge in edges:
         for side in prism.Generated(edge.wrapped):
-            names[_face(side)].append(f"{step}/{id}")
+            names[as_face(side)].append(f"{step}/{id}")
             if called and id in called:
-                names[_face(side)].append(f"{step}/{called[id]}")
+                names[as_face(side)].append(f"{step}/{called[id]}")
     rising = {
         Edge(TopoDS.Edge(edge)): [f"{step}/{id}"]
         for id, point in points.items()
@@ -221,7 +222,7 @@ def combine(
     `keep_lines` keeps the lines where the others meet the first, between flush faces.
     """
     work = BRepAlgoAPI_Fuse() if operation == "add" else BRepAlgoAPI_Cut()
-    if not _carry_out(work, _shapes([first]), _shapes(others)):
+    if not carry_out(work, _shapes([first]), _shapes(others)):
         raise RuntimeError("the solids can't be combined")
 
     result = Compound(TopoDS.Compound(work.Shape()))
@@ -232,17 +233,17 @@ def combine(
     def faces(solids: Iterable[NamedSolid]) -> list[tuple[Face, list[str]]]:
         return [it for one in solids for it in one.raw_names.items() if not gone(it[0])]
 
-    names = _pass_on(faces([first]), result.faces(), work.Modified)
+    names = pass_on(faces([first]), result.faces(), work.Modified)
     before = {face for face, own in names.items() if own} if keep_lines else set[Face]()
-    added = _pass_on(faces(others), names, work.Modified, before)
+    added = pass_on(faces(others), names, work.Modified, before)
     for face, more in added.items():
         names[face] += [name for name in more if name not in names[face]]
 
     every = (first, *others)
     edges = [it for one in every for it in one.raw_edges.items() if not gone(it[0])]
-    edge_names = _pass_on(edges, result.edges(), work.Modified)
+    edge_names = pass_on(edges, result.edges(), work.Modified)
     marks = [(edge, ["kept"]) for one in every for edge in one.kept if not gone(edge)]
-    kept = _pass_on(marks, result.edges(), work.Modified)
+    kept = pass_on(marks, result.edges(), work.Modified)
     lines = {edge for edge, mark in kept.items() if mark}
     if keep_lines:
         lines |= _edges(before) & _edges(names.keys() - before)
@@ -271,7 +272,7 @@ def does_something(
         work, one, other = BRepAlgoAPI_Cut(), others, [first]
     else:
         work, one, other = BRepAlgoAPI_Common(), [first], others
-    if not _carry_out(work, _shapes(one), _shapes(other)):
+    if not carry_out(work, _shapes(one), _shapes(other)):
         raise RuntimeError("the solids can't be compared")
     pieces = Compound(TopoDS.Compound(work.Shape())).solids()
     # Twice the volume for its surface is about how thick a thin piece is.
@@ -290,7 +291,7 @@ def has_loose_piece(changed: NamedSolid, before: NamedSolid) -> bool:
 
     def share_space(piece: Solid, old: Solid) -> bool:
         work = BRepAlgoAPI_Common()
-        if not _carry_out(work, _list([piece]), _list([old])):
+        if not carry_out(work, list_of([piece]), list_of([old])):
             raise RuntimeError("the solids can't be compared")
         return Compound(TopoDS.Compound(work.Shape())).volume > 0
 
@@ -324,7 +325,7 @@ def _edges(faces: Iterable[Face]) -> set[Edge]:
     return {edge for face in faces for edge in face.edges()}
 
 
-def _pass_on[T: (Face, Edge)](
+def pass_on[T: (Face, Edge)](
     old: Iterable[tuple[T, list[str]]],
     new: Iterable[T],
     modified: Callable[[TopoDS.TopoDS_Shape], Iterable[TopoDS.TopoDS_Shape]],
@@ -343,8 +344,8 @@ def _pass_on[T: (Face, Edge)](
     return result
 
 
-def _carry_out(
-    work: BRepAlgoAPI_BooleanOperation,
+def carry_out(
+    work: BRepAlgoAPI_BooleanOperation | BRepAlgoAPI_Splitter,
     first: NCollection_List[TopoDS.TopoDS_Shape],
     others: NCollection_List[TopoDS.TopoDS_Shape],
 ) -> bool:
@@ -359,15 +360,17 @@ def _carry_out(
 
 
 def _shapes(solids: Iterable[NamedSolid]) -> NCollection_List[TopoDS.TopoDS_Shape]:
-    return _list(solid.raw for solid in solids)
+    return list_of(solid.raw for solid in solids)
 
 
-def _list(solids: Iterable[Solid | Compound]) -> NCollection_List[TopoDS.TopoDS_Shape]:
+def list_of(
+    solids: Iterable[Face | Solid | Compound],
+) -> NCollection_List[TopoDS.TopoDS_Shape]:
     shapes = NCollection_List[TopoDS.TopoDS_Shape]()
     for solid in solids:
         shapes.Append(solid.wrapped)
     return shapes
 
 
-def _face(shape: TopoDS.TopoDS_Shape) -> Face:
+def as_face(shape: TopoDS.TopoDS_Shape) -> Face:
     return Face(TopoDS.Face(shape))

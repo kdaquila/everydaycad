@@ -600,9 +600,9 @@ def test_says_what_an_extrude_cannot_do():
     step.extent = OpenExtent(kind="all")
     assert "only works for a cut" in problems(model)[0]
     step.extent = OpenExtent(kind="next")
-    assert "can't be built yet" in problems(model)[0]
+    assert "no other part yet" in problems(model)[0]
     step.extent = FaceExtent(kind="face", face="outline/top")
-    assert "can't be built yet" in problems(model)[0]
+    assert 'There is no face "outline/top"' in problems(model)[0]
 
 
 def test_a_broken_step_leaves_the_rest_standing():
