@@ -337,16 +337,19 @@ def _drawn_used(item: Item, made_from: Mapping[str, str]) -> Iterator[tuple[str,
 
 def _replace(model: BaseModel, change: Callable[[str, str], str]) -> None:
     """Change the texts in some data, in place."""
-    for name in type(model).model_fields:
-        value = getattr(model, name)
+
+    def changed(name: str, value: object) -> object:
         if isinstance(value, str):
-            if (new := change(name, value)) != value:
-                setattr(model, name, new)
-        elif isinstance(value, BaseModel):
+            return change(name, value)
+        if isinstance(value, BaseModel):
             _replace(value, change)
         elif isinstance(value, list):
-            for index, item in enumerate(value):
-                if isinstance(item, str):
-                    value[index] = change(name, item)
-                elif isinstance(item, BaseModel):
-                    _replace(item, change)
+            value[:] = [changed(name, item) for item in value]
+        elif isinstance(value, tuple):  # What always comes in twos, such as `parts`.
+            return tuple(changed(name, item) for item in value)
+        return value
+
+    for name in type(model).model_fields:
+        value = getattr(model, name)
+        if (new := changed(name, value)) != value:
+            setattr(model, name, new)

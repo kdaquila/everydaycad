@@ -571,6 +571,44 @@ def test_what_both_drew_in_one_sketch_is_all_kept():
     assert steps["s"]["on"] == f"notch/{first}"
 
 
+def test_rules_and_joints_about_two_things_follow_new_ids():
+    def tied(raw: Json) -> None:
+        rules = step(raw, "arm-outline")["constraints"]
+        rules.append({"id": "c9", "kind": "coincident", "items": ["p5", "p1"]})
+        rules.append(
+            {"id": "c8", "kind": "symmetric", "items": ["p5", "p2"], "about": "l5"}
+        )
+
+    file, conflicts = merged([draw((1, 1)), tied], [draw((8, 8))])
+    assert file and conflicts == []
+    [outline] = [s for s in file.documents[0].steps if s.id == "arm-outline"]
+    assert isinstance(outline, Sketch)
+    [mine] = [point.id for point in outline.points if point.at == (1, 1)]
+    [line] = [s.id for s in outline.shapes if isinstance(s, Line) and s.end == mine]
+    rules = {rule.id: rule for rule in outline.constraints}
+    assert (mine, rules["c9"].items) == (mine, (mine, "p1"))
+    assert rules["c8"].model_dump()["items"] == (mine, "p2")
+    assert rules["c8"].model_dump()["about"] == line
+
+    def lid(on: str) -> Edit:
+        def edit(raw: Json) -> None:
+            document = raw["documents"][0]
+            document["parts"].append({"id": "lid", "name": "Lid"})
+            add_step(sketch("lid-outline", on, part="lid"))(raw)
+            add_step(extrude("lid", "lid-outline", "lid", operation="new"))(raw)
+            turn = deepcopy(document["joints"][0])
+            document["joints"].append(
+                turn | {"id": on.lower(), "parts": ["base", "lid"]}
+            )
+
+        return edit
+
+    file, conflicts = merged([lid("XY")], [lid("XZ")])
+    assert file and conflicts == []
+    parts = {joint.id: joint.parts for joint in file.documents[0].joints}
+    assert (parts["xy"], parts["xz"]) == (("base", "lid-2"), ("base", "lid"))
+
+
 def use_nine(raw: Json) -> None:
     length = {"kind": "distance", "items": ["l5"], "value": 9}
     step(raw, "arm-outline")["dimensions"].append({"id": "d9", **length})

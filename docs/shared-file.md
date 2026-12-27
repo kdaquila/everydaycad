@@ -72,6 +72,8 @@ A note that is still marked as under way says that a save was cut off. The next 
 
 **The same goes for what is drawn in a sketch.** A script that runs for a few seconds while you use the pen picks the same ids as the pen, such as `p3` and `l2`. Both drawings stay, and the pen goes on from your own point. Two sizes for one line are a choice, as it can only have one.
 
+One case isn't noticed: a script measures a line, and while it runs you undo that line and draw another, which gets the same id. Then the size lands on the new line. The script's warning says that the line changed.
+
 Changes can also be fine alone and wrong together. So every combined version remembers both sides, and can be shown as three pictures: yours, theirs, and both together.
 
 ## Going back
