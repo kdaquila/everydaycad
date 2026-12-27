@@ -1,11 +1,12 @@
 import type { Sketch } from "@/format";
-import type { Draft } from "@/sketch/dimensions/geometry";
+import { type Draft, spanOf } from "@/sketch/dimensions/geometry";
 import { askAgain, askNew, newDraft, useSizing } from "@/sketch/dimensions/sizing";
 import { isFixed } from "@/sketch/axes";
 import { pick, whyNotMeasure } from "@/sketch/dimensions/picks";
 import { dim } from "@/sketch/solving";
 import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
 import type { DrawingTool, Spot } from "@/sketch/tools";
+import { finder } from "@/sketch/where";
 import { isSame } from "@/isSame";
 import { say } from "@/state/window";
 
@@ -80,18 +81,50 @@ function onRelease() {
   }
 }
 
+const NAMES: Record<Draft["kind"], string> = {
+  distance: "Distance",
+  horizontal: "Horizontal distance",
+  vertical: "Vertical distance",
+  angle: "Angle",
+  radius: "Radius",
+  diameter: "Diameter",
+};
+/** Lines that lean less than this, in degrees, are easily taken for parallel ones. */
+const NEARLY_PARALLEL = 5;
+
+/** What a click would make now, as a sentence. The place of the mouse can change it. */
+function nameOf(sketch: Sketch, draft: Draft) {
+  const { kind, items } = draft;
+  if (kind === "distance" && items.length === 1) return "Length.";
+  const size = kind === "angle" ? spanOf(draft, finder(sketch))?.size : undefined;
+  if (size !== undefined && Math.min(size, 180 - size) < NEARLY_PARALLEL)
+    return "Angle, as these aren't quite parallel.";
+  return `${NAMES[kind]}.`;
+}
+
 function Hint() {
   const sketch = useOpenSketch();
   const picks = useSizing((state) => state.picks);
+  const mouse = useSizing((state) => state.mouse);
+  const hovered = useEditing((state) => state.hovered);
   const isTyping = useSizing((state) => state.box !== undefined);
   const [first] = picks;
   if (isTyping) return "Type a size or a formula, such as width / 2. Enter keeps it.";
   if (first === undefined || !sketch)
     return "Click a line, circle, arc or point to measure, or a label to change it. Esc stops.";
-  if (picks.length > 1) return "Click where the label should go. Esc starts over.";
+  const draft = newDraft(sketch, { picks, mouse });
+  const name = draft ? `${nameOf(sketch, draft)} ` : "";
+  if (picks.length > 1) return `${name}Click where the label should go. Esc starts over.`;
+  // On something else, a click takes that too, instead of placing the label.
+  if (hovered !== undefined && hovered !== first && pickOf(sketch, hovered)) {
+    const both = [first, hovered];
+    const next = !whyNotMeasure(sketch, both) && newDraft(sketch, { picks: both, mouse });
+    if (next)
+      return `Click to measure the ${next.kind === "angle" ? "angle" : "distance"} to this. Esc starts over.`;
+  }
   return isPoint(sketch, first) || isFixed(first)
     ? "Now click what to measure to. Esc starts over."
-    : "Click where the label should go, or something to measure to. Esc starts over.";
+    : `${name}Click where the label should go, or something to measure to. Esc starts over.`;
 }
 
 function Preview() {

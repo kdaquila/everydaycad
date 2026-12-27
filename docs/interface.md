@@ -126,6 +126,7 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 **Dimensions** are in `web/src/sketch/dimensions/`, and the tool is `tools/dimension.tsx`:
 
 - `geometry.ts` has no state. `draftAt` says which dimension fits what was picked and where the label is, `spanOf` what it measures, and `drawingOf` how to draw it. Labels are kept in millimeters from the middle of what they measure, so they go along when it moves.
+- Before the label is placed, the hint of the tool says which dimension it would be, from the same draft as the preview. It also says so when two lines look parallel but aren't quite, as they get an angle.
 - `sizing.ts` holds what is being measured, the size box and a label that is being dragged. Only `keepBox` puts a size in the file, after the engine tried it. If it is refused, the box stays open and says why.
 - `DimensionLabels.tsx` draws them all, and `SizeBox.tsx` is the field. Esc keeps what was typed, like in every field, and puts the box away if it can't be used.
 - `state/workOut.ts` asks the engine what formulas come to, for the size box and the variables grid. The page never works one out itself.
