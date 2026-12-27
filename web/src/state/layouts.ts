@@ -2,10 +2,14 @@ import { create } from "zustand";
 
 import {
   type Arrangement,
-  PANEL_SIZES,
   PANELS,
   type PanelName,
+  type Place,
+  PLACE_SIZES,
+  PLACES,
+  type Placing,
   say,
+  SIDES,
   startingWindow,
   useWindow,
 } from "./window";
@@ -42,20 +46,62 @@ const LARGEST = 10_000;
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
+/** The panels that each had a place of their own at first, by the place that they are in now. */
+const BEFORE = { left: "tools", right: "model", under: "material", bottom: "variables" } as const;
+
+const byPlace = (old: Record<string, unknown>) =>
+  Object.fromEntries(PLACES.map((place) => [place, old[BEFORE[place]]]));
+
+/** Reads what was kept before panels could change places, when each had its own size. */
+function fromBefore(kept: Record<string, unknown>) {
+  const wasOpen = isObject(kept.open) ? kept.open : {};
+  const sizes = isObject(kept.sizes) ? kept.sizes : {};
+  // Notes and History were in the column on the right, so that had to be open to see them.
+  const isColumnOpen = wasOpen.model !== false;
+  const front = (["variables", "notes", "history"] as const).find(
+    (name) => wasOpen[name] === true && (name === "variables" || isColumnOpen),
+  );
+  return {
+    open: { ...byPlace(wasOpen), bottom: front !== undefined },
+    sizes: byPlace(sizes),
+    front,
+  };
+}
+
+/** Puts every panel in exactly one place, whatever was kept. */
+function placingFrom(kept: Record<string, unknown>): Placing {
+  const usual = startingWindow(Infinity);
+  const keptShows = isObject(kept.shows) ? kept.shows : {};
+  const keptTabs: unknown[] = Array.isArray(kept.tabs) ? kept.tabs : [];
+  let left: PanelName[] = [...PANELS];
+  const take = (wanted: unknown) => {
+    const found = left.find((name) => name === wanted);
+    left = left.filter((name) => name !== found);
+    return found;
+  };
+  const kepts = SIDES.map((side) => [side, take(keptShows[side])] as const);
+  const shows = { ...usual.shows };
+  for (const [side, found] of kepts)
+    shows[side] = found ?? take(usual.shows[side]) ?? left.shift()!;
+  const tabs = [...keptTabs, ...usual.tabs, ...PANELS].flatMap((name) => take(name) ?? []);
+  return { shows, tabs, front: tabs.find((name) => name === kept.front) ?? tabs[0]! };
+}
+
 /** Uses what it can of what was kept, which may be damaged or from another version. */
-function arrangementFrom(kept: Record<string, unknown>): Arrangement {
+function arrangementFrom(anything: Record<string, unknown>): Arrangement {
+  const kept = isObject(anything.shows) ? anything : fromBefore(anything);
   const open = { ...startingWindow(Infinity).open };
   const sizes: Arrangement["sizes"] = {};
   const keptOpen = isObject(kept.open) ? kept.open : {};
   const keptSizes = isObject(kept.sizes) ? kept.sizes : {};
-  for (const name of PANELS) {
-    const isOpen = keptOpen[name];
-    if (typeof isOpen === "boolean") open[name] = isOpen;
-    const size = keptSizes[name];
-    if (typeof size === "number" && size >= PANEL_SIZES[name].least && size <= LARGEST)
-      sizes[name] = size;
+  for (const place of PLACES) {
+    const isOpen = keptOpen[place];
+    if (typeof isOpen === "boolean") open[place] = isOpen;
+    const size = keptSizes[place];
+    if (typeof size === "number" && size >= PLACE_SIZES[place].least && size <= LARGEST)
+      sizes[place] = size;
   }
-  return { open, sizes };
+  return { ...placingFrom(kept), open, sizes };
 }
 
 const isSameName = (one: string, other: string) => one.toLowerCase() === other.toLowerCase();
@@ -99,28 +145,33 @@ export const useLayouts = create<LayoutsState>(() => ({
 }));
 const { getState: get, setState: set } = useLayouts;
 
-const arrangement = (): Arrangement => {
-  const { open, sizes } = useWindow.getState();
-  return { open, sizes };
-};
-const modelLayout = (): Layout => ({
-  name: MODEL,
-  open: startingWindow(window.innerWidth).open,
-  sizes: {},
+const only = ({ shows, tabs, front, open, sizes }: Arrangement): Arrangement => ({
+  shows,
+  tabs,
+  front,
+  open,
+  sizes,
 });
+const arrangement = () => only(useWindow.getState());
+const modelLayout = (): Layout => ({ name: MODEL, ...only(startingWindow(window.innerWidth)) });
 
 /** The layout that was picked last. Another window of the app may have deleted it since. */
 export const pickedLayout = ({ saved, picked } = get()) =>
   saved.find(isCalled(picked)) ?? modelLayout();
 
-const sizeOf = (name: PanelName, { sizes }: Arrangement) => sizes[name] ?? PANEL_SIZES[name].usual;
+const sizeOf = (place: Place, { sizes }: Arrangement) => sizes[place] ?? PLACE_SIZES[place].usual;
 
-/** Whether the panels are no longer the way the layout has them. */
+/** Whether the panels are no longer the way the layout has them. What is folded can't be seen. */
 export function isChanged(now: Arrangement, layout: Arrangement) {
-  return PANELS.some(
-    (name) =>
-      now.open[name] !== layout.open[name] ||
-      (now.open[name] && Math.abs(sizeOf(name, now) - sizeOf(name, layout)) > 1),
+  return (
+    SIDES.some((side) => now.shows[side] !== layout.shows[side]) ||
+    now.tabs.join() !== layout.tabs.join() ||
+    (now.open.bottom && now.front !== layout.front) ||
+    PLACES.some(
+      (place) =>
+        now.open[place] !== layout.open[place] ||
+        (now.open[place] && Math.abs(sizeOf(place, now) - sizeOf(place, layout)) > 1),
+    )
   );
 }
 
@@ -140,7 +191,7 @@ export function restoreLayouts() {
   isKept = true;
   const last = read(LAST);
   const isLeft = isObject(last);
-  useWindow.setState(isLeft ? arrangementFrom(last) : modelLayout());
+  useWindow.setState(isLeft ? arrangementFrom(last) : only(modelLayout()));
   set({
     saved: layoutsFrom(read(SAVED)),
     picked: isLeft && typeof last.picked === "string" ? last.picked : MODEL,
@@ -152,7 +203,8 @@ export function restoreLayouts() {
 restoreLayouts();
 
 useWindow.subscribe((now, before) => {
-  if (now.open !== before.open || now.sizes !== before.sizes) keepArrangement();
+  const parts = ["shows", "tabs", "front", "open", "sizes"] as const;
+  if (parts.some((part) => now[part] !== before[part])) keepArrangement();
 });
 
 /** For after someone dragged the edge of a panel. That can fold and open panels too. */
@@ -187,7 +239,7 @@ function pick(name: string) {
 export function showLayout(name: string) {
   const layout = get().saved.find(isCalled(name)) ?? modelLayout();
   set({ picked: layout.name, timesPicked: get().timesPicked + 1 });
-  useWindow.setState({ open: layout.open, sizes: layout.sizes });
+  useWindow.setState(only(layout));
 }
 
 export const startNaming = (naming: "save" | "rename") => set({ naming });

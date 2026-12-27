@@ -19,6 +19,7 @@ function Cell({
   value,
   check = () => undefined,
   onKeep,
+  className,
   ...props
 }: {
   label: string;
@@ -26,6 +27,7 @@ function Cell({
   check?: (typed: string) => string | undefined;
   onKeep: (typed: string) => void;
   placeholder?: string;
+  className?: string;
 }) {
   const [typed, setTyped] = useState(value);
   const [lastValue, setLastValue] = useState(value);
@@ -44,7 +46,7 @@ function Cell({
       : undefined;
 
   return (
-    <td className="border-t border-raised">
+    <td className={cn("border-t border-raised", className)}>
       <input
         aria-label={label}
         aria-invalid={Boolean(problem)}
@@ -79,6 +81,8 @@ function Cell({
   );
 }
 
+const FIRST_LINE = "@max-lg:-order-1 @max-lg:border-t-0";
+
 const usedIn = (uses: ReturnType<typeof usesOf>) =>
   uses.map(({ name, count }) => (count > 1 ? `${name} (${count})` : name)).join(", ");
 
@@ -86,14 +90,17 @@ function VariableRow({ variable, result }: { variable: Variable; result?: Quanti
   const { name, value, note } = variable;
   const uses = useServer(({ file }) => (file ? usedIn(usesOf(file, name)) : ""));
   return (
-    <tr>
+    // In a narrow panel, each variable takes three lines: what it is, what it comes to, and its note.
+    <tr className="@max-lg:grid @max-lg:grid-cols-[1fr_1fr_auto] @max-lg:border-t @max-lg:border-raised @max-lg:py-1">
       <Cell
+        className={FIRST_LINE}
         label="Name"
         value={name}
         check={(typed) => nameProblem(typed, variable)}
         onKeep={(typed) => changeVariable(variable, { name: typed })}
       />
       <Cell
+        className={FIRST_LINE}
         label={`Value of ${name}`}
         value={String(value)}
         check={valueProblem}
@@ -101,22 +108,29 @@ function VariableRow({ variable, result }: { variable: Variable; result?: Quanti
       />
       <td
         className={cn(
-          "border-t border-raised px-2 wrap-anywhere",
+          "border-t border-raised px-2 wrap-anywhere @max-lg:border-t-0 @max-lg:text-small",
           result?.problem && "text-small text-error-text",
         )}
       >
         {result && (result.problem ?? inWords(result))}
       </td>
-      <td className={cn("truncate border-t border-raised px-2", !uses && "text-muted")}>
+      <td
+        className={cn(
+          "truncate border-t border-raised px-2 @max-lg:col-span-2 @max-lg:border-t-0 @max-lg:text-small",
+          !uses && "text-muted",
+        )}
+      >
+        {uses && <span className="hidden text-muted @max-lg:inline">Used in </span>}
         {uses || "Not used"}
       </td>
       <Cell
+        className="@max-lg:col-span-3 @max-lg:border-t-0"
         label={`Note for ${name}`}
         value={note ?? ""}
         placeholder="Add a note"
         onKeep={(typed) => changeVariable(variable, { note: typed })}
       />
-      <td className="w-control border-t border-raised">
+      <td className={cn("w-control border-t border-raised", FIRST_LINE)}>
         <Button size="icon" aria-label={`Delete ${name}`} onClick={() => removeVariable(variable)}>
           <Icon name="close" />
         </Button>
@@ -134,8 +148,8 @@ export function VariablesPanel() {
   return (
     <div className="px-2.5 pb-3">
       {variables.length ? (
-        <table className="w-full min-w-160 table-fixed border-collapse text-left">
-          <thead className="sticky top-0 bg-surface text-small text-muted">
+        <table className="w-full table-fixed border-collapse text-left @max-lg:block @lg:min-w-160">
+          <thead className="sticky top-0 bg-surface text-small text-muted @max-lg:hidden">
             <tr>
               {["Name", "Value", "Result", "Used in", "Note"].map((heading) => (
                 <th key={heading} className="px-2 py-1.5 font-medium">
@@ -145,7 +159,7 @@ export function VariablesPanel() {
               <th className="w-control" aria-label="Delete" />
             </tr>
           </thead>
-          <tbody>
+          <tbody className="@max-lg:block">
             {variables.map((variable, index) => (
               <VariableRow key={rowKey(variable)} variable={variable} result={results[index]} />
             ))}

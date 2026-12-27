@@ -9,7 +9,7 @@ import { useServer } from "@/server/store";
 import { editSketch } from "@/sketch/mode";
 import { isMarker } from "@/state/edits";
 import * as files from "@/state/file";
-import { say, setPanel } from "@/state/window";
+import { say, showPanel } from "@/state/window";
 
 import { groupKey, parentsOf, partKey, type Row, rowsOf, shownRows, stepKey } from "./rows";
 import { setFolded, useList } from "./state";
@@ -135,7 +135,7 @@ export const whyNotRename = () =>
 /** Makes the name of a row ready to change, where it can be seen. */
 export function startRename(key = selectedRow()?.key) {
   if (key === undefined) return;
-  setPanel("model", true);
+  showPanel("outline");
   setFolded(parentsOf(rowsNow(), key), false);
   set({ renaming: key, cursor: key });
 }
@@ -248,7 +248,7 @@ export function nextProblem() {
   const start = at ? rows.indexOf(at) : -1;
   const next = flagged.find((row) => rows.indexOf(row) > start) ?? flagged[0];
   if (!next) return;
-  setPanel("model", true);
+  showPanel("outline");
   setFolded(parentsOf(rows, next.key), false);
   selectRow(next);
   if (flagged.length === 1 && next.key === at?.key) say("That's the only one.");

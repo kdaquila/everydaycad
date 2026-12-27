@@ -17,8 +17,8 @@ import {
 import { openForTest } from "@/state/openForTest";
 import {
   say,
-  setPanel,
-  showHistory,
+  setPlace,
+  showPanel,
   startingWindow,
   startRename,
   startVariable,
@@ -98,9 +98,7 @@ test("Esc keeps a finished variable, and leaves an unfinished one open", async (
 test("the variables grid keeps text it can't use, and says what's wrong", async () => {
   act(() => {
     openVariables({ name: "wall", value: 3 });
-    useWindow.setState({
-      open: { ...useWindow.getState().open, variables: true },
-    });
+    showPanel("variables");
   });
   const name = screen.getByLabelText("Name");
 
@@ -156,9 +154,7 @@ test("Esc gives the focus back to the menu's button", async () => {
 test("renaming a variable leaves the next cell ready for typing", async () => {
   act(() => {
     openVariables({ name: "wall", value: 3 });
-    useWindow.setState({
-      open: { ...useWindow.getState().open, variables: true },
-    });
+    showPanel("variables");
   });
   await user.clear(screen.getByLabelText("Name"));
   await user.keyboard("side{Tab}");
@@ -171,7 +167,7 @@ test("renaming a variable leaves the next cell ready for typing", async () => {
   expect(screen.getByLabelText("Value of side")).toHaveProperty("value", "3");
 });
 
-const fold = (isOpen: boolean) => act(() => setPanel("variables", isOpen));
+const fold = (isOpen: boolean) => act(() => setPlace("bottom", isOpen));
 
 test("folding a panel keeps text that couldn't be used", async () => {
   act(() => openVariables({ name: "wall", value: 3 }));
@@ -188,7 +184,7 @@ test("folding a panel keeps text that couldn't be used", async () => {
 test("a complaint goes away once it no longer holds", async () => {
   act(() => {
     openVariables({ name: "wall", value: 3 }, { name: "gap", value: 1 });
-    setPanel("variables", true);
+    showPanel("variables");
   });
   const name = screen.getAllByLabelText("Name")[0]!;
   await user.clear(name);
@@ -242,7 +238,7 @@ test("a hovered name covers a message, which lasts until the next action", async
 });
 
 test("a mouse click doesn't leave the keyboard on a button", async () => {
-  for (const name of ["Model", "Variables", "New variable"]) {
+  for (const name of ["Outline", "Fold Outline", "Unfold Variables", "New variable"]) {
     await user.click(screen.getAllByRole("button", { name })[0]!);
     expect(document.activeElement?.tagName).not.toBe("BUTTON");
   }
@@ -286,7 +282,7 @@ const news = () => screen.getByRole("region", { name: "News" }).textContent;
 test("typing is kept when another program changes the file, and undo brings back what was there", async () => {
   act(() => {
     openVariables({ name: "wall", value: 3 }, { name: "gap", value: 1 });
-    setPanel("variables", true);
+    showPanel("variables");
   });
   const value = screen.getByLabelText("Value of wall");
   await user.clear(value);
@@ -431,7 +427,7 @@ test("after the file window closes, shortcuts reach the view", async () => {
 test("the Undo in the news works while a field has the focus, and leaves what is typed", async () => {
   act(() => {
     openVariables({ name: "wall", value: 3 });
-    setPanel("variables", true);
+    showPanel("variables");
   });
   const value = screen.getByLabelText("Value of wall");
   await user.clear(value);
@@ -540,7 +536,7 @@ async function choose(version: RegExp, action: string) {
 
 test("the history says who changed what, and goes back to a version", async () => {
   const asked = withHistory();
-  act(() => showHistory());
+  act(() => showPanel("history"));
   const today = await screen.findByRole("region", { name: "Today" });
   expect(today.textContent).toContain("ClaudeOpen nowThicker.");
   expect(today.textContent).toContain("C. And 2 more changes.");
@@ -565,7 +561,7 @@ test("the history says who changed what, and goes back to a version", async () =
 
 test("a version can be given a name", async () => {
   const asked = withHistory();
-  act(() => showHistory());
+  act(() => showPanel("history"));
   await screen.findByRole("region", { name: "Today" });
   await choose(/^Options for Claude/, "Name this version");
   await screen.findByLabelText("Name of this version");
@@ -587,7 +583,7 @@ test("both sides of a combined version are shown next to the result", async () =
   useServer.setState({
     showSides: () => Promise.resolve({ kind: "pictures", reply_to: 1, sides }),
   });
-  act(() => showHistory());
+  act(() => showPanel("history"));
   await screen.findByRole("region", { name: "Today" });
   await choose(/^Options for You/, "See both versions");
 
@@ -612,7 +608,7 @@ test("leaving a document's name alone doesn't undo another program's new name", 
 test("typing stays in its row when another program renames the variable", async () => {
   act(() => {
     openVariables({ name: "wall", value: 3 });
-    setPanel("variables", true);
+    showPanel("variables");
   });
   await user.clear(screen.getByLabelText("Value of wall"));
   await user.keyboard("5");
@@ -626,7 +622,7 @@ test("typing stays in its row when another program renames the variable", async 
 test("Ctrl+S and leaving keep what is typed in a cell", async () => {
   act(() => {
     openVariables({ name: "wall", value: 3 });
-    setPanel("variables", true);
+    showPanel("variables");
   });
   const value = screen.getByLabelText("Value of wall");
   await user.clear(value);
@@ -647,7 +643,7 @@ test("Ctrl+S and leaving keep what is typed in a cell", async () => {
 test("typing the same number another way isn't a change", async () => {
   act(() => {
     openVariables({ name: "wall", value: 60 });
-    setPanel("variables", true);
+    showPanel("variables");
   });
   await user.clear(screen.getByLabelText("Value of wall"));
   await user.keyboard("60.0{Enter}");
@@ -678,7 +674,7 @@ test("deleting a variable says how many sizes still use it", async () => {
       { name: "gap", value: "wall * wall" },
       { name: "sum", value: "wall + gap" },
     );
-    setPanel("variables", true);
+    showPanel("variables");
   });
   await user.click(screen.getByRole("button", { name: "Delete sum" }));
   expect(footer()).toBe("Deleted sum. Ctrl+Z brings it back.");

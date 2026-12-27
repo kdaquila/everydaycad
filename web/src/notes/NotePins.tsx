@@ -13,6 +13,7 @@ import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
 import { lensOf } from "@/view/lens";
 import { canSee, type Lens } from "@/view/pick";
+import { bringToFront } from "@/state/window";
 import { useView } from "@/view/view";
 
 import { editNote, selectNote } from "./mode";
@@ -101,7 +102,11 @@ function Pin({ id, pixel, isHidden, label, text = "", isOn }: PinProps & { id: s
         aria-label={`Note ${label}: ${text}`}
         aria-pressed={isOn}
         className={cn(pinLook(isOn), "pointer-events-auto")}
-        onClick={() => selectNote(id)}
+        onClick={() => {
+          selectNote(id);
+          // It doesn't unfold them, as the pin would then move away before a second click.
+          bringToFront("notes");
+        }}
         onDoubleClick={() => editNote(id)}
         onPointerEnter={() => setAimed(true)}
         onPointerLeave={() => setAimed(false)}

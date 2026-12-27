@@ -47,12 +47,13 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - The app saves by itself after each change. Undo is the safety net.
 - When an agent or another program changes the open file, the app shows it, says in plain words what changed and who did it, and has an Undo that only takes back that change. Changes made at the same time are combined.
 - If both changed the same thing, nobody guesses. The file keeps what was saved first, and the one who saves second sees both values and picks. The app then has both versions, and pictures of them.
-- A History panel under the model lists every version. Going back to one is a change like any other, so it can be undone.
+- History, a tab in the panel at the bottom, lists every version. Going back to one is a change like any other, so it can be undone.
 
 ## Window
 
 - A "Model" layout plus layouts you save yourself. No separate rendering panel.
-- Parts and steps list on the right, grouped by part. Rename and group steps.
+- Tools on the left, Outline above Material on the right, and tabs for Variables, Notes and History at the bottom. The name of a side panel is a menu, as in Blender, that turns it into any other panel. Each panel is in one place, so choosing one that is somewhere else swaps the two. Layouts remember what is where.
+- Outline is the parts and steps list, grouped by part. Rename and group steps.
 - A sketch or plane is in the list once, in the part it was made in. When other parts use it, it says so there.
 - Before a delete, all that needs it is named and lights up. It goes too, unless you choose to keep it and pick something else for it. If nothing needs it, it goes right away.
 - Fusion-style view cube, Blender's number pad shortcuts, orthographic or perspective.

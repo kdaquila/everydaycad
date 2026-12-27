@@ -10,7 +10,7 @@ import { useSketch } from "@/sketch/state";
 import { isPlacing, whyNotBesidePlacing } from "@/plane/state";
 import { newIdOf, oldDocumentId, withNewIds } from "@/state/edits";
 import * as files from "@/state/file";
-import { hasDraft, say, showNotes, useWindow } from "@/state/window";
+import { hasDraft, say, showPanel, useWindow } from "@/state/window";
 import type { Spotted } from "@/view/pick";
 
 import { makeSpot, PICK_SPOT, thingAt } from "./spots";
@@ -151,7 +151,7 @@ export function finishNote() {
   }
   const added = files.addNote(text, spot);
   set({ selected: added, placed: added && at ? { id: added, at } : undefined });
-  showNotes();
+  showPanel("notes");
 }
 
 /** Whether it says something new, or is a note that goes somewhere else now. */
