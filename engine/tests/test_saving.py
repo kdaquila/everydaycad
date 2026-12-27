@@ -3,10 +3,13 @@
 Here the app is played by `app`, which saves the way the server does.
 """
 
+import ctypes
+import errno
 import json
 import multiprocessing
 import os
 import random
+import sys
 import time
 import warnings
 from collections.abc import Callable
@@ -457,6 +460,8 @@ def crash_at(place: str, monkeypatch: pytest.MonkeyPatch, after: bool) -> None:
 def test_stopping_anywhere_loses_neither_version(
     path: Path, monkeypatch: pytest.MonkeyPatch, place: str, after: bool
 ):
+    if place == "rename" and sys.platform != "win32":
+        pytest.skip("Linux swaps the files in one step.")
     app(path, variable("length", 90))
     with monkeypatch.context() as patch:
         crash_at(place, patch, after)
@@ -478,6 +483,25 @@ def test_stopping_anywhere_loses_neither_version(
     model.save()
     assert values(path) == {**now, "length": 70}
     assert not list(home.path.glob("*.saving.json"))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows doesn't need this")
+def test_a_disk_that_can_not_swap_still_saves(
+    path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    class NoSwap:
+        def renameat2(self, *_: object) -> int:
+            ctypes.set_errno(errno.EINVAL)
+            return -1
+
+    monkeypatch.setattr(disk, "_libc", NoSwap())
+    model = ecad.open(path)
+    model.set_variable("pin", 8)
+    app(path, variable("length", 90))
+    with pytest.warns(UserWarning):
+        model.save()
+    assert values(path) == {"length": 90, "pin": 8}
+    assert len(history(path)) == 3
 
 
 def test_stopping_right_after_replacing_an_unseen_write_loses_nothing(

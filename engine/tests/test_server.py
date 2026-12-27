@@ -74,9 +74,9 @@ async def hear_nothing(ws: ClientWebSocketResponse) -> None:
 
 
 async def ask(ws: ClientWebSocketResponse, **message: object) -> Message:
-    """Send a message and get its reply, skipping news about the list of files."""
+    """Send a message and get its reply, skipping news that was on its way already."""
     await ws.send_json({"id": 1, **message})
-    while (reply := await hear(ws))["kind"] == "files":
+    while "reply_to" not in (reply := await hear(ws)):
         pass
     assert reply["reply_to"] == 1
     return reply
@@ -568,12 +568,15 @@ def test_a_page_and_an_agent_working_at_the_same_moment(tmp_path: Path):
         while not working.done() or last < 100:
             last += 1
             file = with_width(base, 60 + last)
-            await ws.send_json(
-                {"kind": "save", "id": last, "name": NAME, "file": file, "base": base}
-            )
-            while (reply := await hear(ws, 30)).get("reply_to") != last:
-                pass  # The reply has everything that this news is about.
-            assert reply["kind"] == "saved"
+            save = {"kind": "save", "id": last, "name": NAME, "save_id": f"s{last}"}
+            for _ in range(5):
+                await ws.send_json({**save, "file": file, "base": base})
+                while (reply := await hear(ws, 30)).get("reply_to") != last:
+                    pass  # The reply has everything that this news is about.
+                # A virus scanner can hold a file for a while. Then the page tries again.
+                if reply.get("reason") != "disk":
+                    break
+            assert reply["kind"] == "saved", reply
             assert "clash" not in reply
             base = reply.get("file", file)
             assert values({"file": base})["width"] == 60 + last
