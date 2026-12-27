@@ -5,7 +5,7 @@ import type { Solid } from "@/server/shapes";
 
 /** How near the mouse has to be, in pixels. Edges reach less far, or thin sides couldn't be hit. */
 const CORNER_REACH = 7;
-const EDGE_REACH = 5;
+export const EDGE_REACH = 5;
 /** Closer together than this, in pixels, two things look like one. */
 const SAME_PLACE = 1;
 
@@ -192,9 +192,16 @@ function findNear(solids: Solid[], { camera, width, height }: Lens, x: number, y
 
 /**
  * What is at a pixel. Corners win over edges, and edges over faces. What is hidden behind a face
- * doesn't count, unless you can see through the parts.
+ * doesn't count, unless you can see through the parts. Corners can be left out.
  */
-export function pick(solids: Solid[], lens: Lens, x: number, y: number, seeThrough = false) {
+export function pick(
+  solids: Solid[],
+  lens: Lens,
+  x: number,
+  y: number,
+  seeThrough = false,
+  hasCorners = true,
+) {
   const { camera, width, height } = lens;
   const isVisible = ({ place }: Near) => {
     if (seeThrough) return true;
@@ -208,7 +215,8 @@ export function pick(solids: Solid[], lens: Lens, x: number, y: number, seeThrou
     return !hit || hit.distance >= distance - slack;
   };
   const way = camera.getWorldDirection(new Vector3());
-  for (const things of findNear(solids, lens, x, y)) {
+  const near = findNear(solids, lens, x, y);
+  for (const things of hasCorners ? near : near.slice(1)) {
     const sorted = things.toSorted((a, b) => a.off - b.off);
     const closest = sorted.find(isVisible);
     if (!closest) continue;

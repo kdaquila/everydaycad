@@ -73,6 +73,11 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
 - **Shapes never join because they touch or line up**, only when a step adds one to a part. Flush faces then become one. With `"keep_lines": true` on that step, they stay apart, with a line where the new shape meets the part. Where the two overlap, the face counts as the part's. A line lasts while it keeps two faces apart: a later step without `keep_lines` that lies flush with both sides, past the line's end, makes them one.
 - **Dimensions** are never negative. A horizontal or vertical one keeps its two points on the sides where they are drawn.
 - **Steps run in order**, and can only use what comes before them.
+- **A plane is a step** too, with the kind `plane`. A sketch goes on it by its name, such as `"on": "pin-plane/plane"`.
+  - `place` says where it is: `{ "kind": "lean", "on": "slab/top", "at": [40, 20], "toward_x": 5, "toward_y": 0 }`. For now `lean` is the only kind. What is 0 is left out.
+  - It is measured from `on`: XY, XZ, YZ, a flat face, another plane, a straight line of a sketch (`row/l1`), or a straight edge. An edge also needs `face`, which says which of its two faces the leans are measured from.
+  - Each lean is the angle seen from the side, so the plane faces along (tan `toward_x`, tan `toward_y`, 1) in the x, y and facing direction of what it is measured from. The rest is under `LeanPlace` in the schema.
+  - Files without planes stay as they were. A version from before planes can't open a file that has one.
 - **Areas**, when an extrude takes only some of a sketch, are named by the shapes around them.
 - **A copy can say what it came from**, in `based_on`: the name of the other file and the SHA-256 of its bytes. `based_on(path)` in `everydaycad.format` makes the entry. Older versions are never in the file itself. They are in [its history](shared-file.md).
 - **Two files can be compared and combined** without the app or the CAD libraries: `compare` in `everydaycad.changes`, and `merge` in `everydaycad.merge`.

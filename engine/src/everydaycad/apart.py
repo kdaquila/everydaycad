@@ -267,8 +267,12 @@ def _rename_drawn(document: ft.EcadDocument, renames: Mapping[Path, str]) -> Non
 
 
 def _made_from(document: ft.EcadDocument) -> dict[str, str]:
-    """The sketch of each extrude."""
-    return {s.id: s.sketch for s in document.steps if isinstance(s, ft.Extrude)}
+    """The sketch of each extrude. A sketch is there too, as row/l1 is its own line."""
+    return {
+        step.id: step.sketch if isinstance(step, ft.Extrude) else step.id
+        for step in document.steps
+        if isinstance(step, ft.Extrude | ft.Sketch)
+    }
 
 
 def _items(document: ft.EcadDocument) -> Iterator[tuple[str, Item]]:
@@ -320,7 +324,7 @@ def _different(
             is_same = mine[path] == others[path] and _steps(ours, id) == _steps(
                 theirs, id
             )
-        elif isinstance(mine[path], ft.Sketch):
+        elif isinstance(mine[path], ft.Sketch | ft.PlaneStep):
             is_same = mine[path] == others[path]
         else:
             is_same = _job(mine[path]) == _job(others[path])

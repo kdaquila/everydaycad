@@ -169,6 +169,10 @@ def _areas(result: SketchResult) -> list[mt.AreaShape] | None:
     ]
 
 
+def draw_plane(id: str, plane: Plane) -> mt.PlaneShape:
+    return mt.PlaneShape(id=id, plane=_plane(plane))
+
+
 def _plane(plane: Plane) -> mt.SketchPlane:
     at, x, y = plane.origin, plane.x_dir, plane.y_dir
     return mt.SketchPlane(at=(*at,), x=(*x,), y=(*y,))

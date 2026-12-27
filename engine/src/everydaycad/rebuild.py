@@ -4,25 +4,43 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 
-from build123d import GeomType, Plane, Vector
+from build123d import Face, GeomType, Plane, Vector
 
 from everydaycad.areas import AreaLost, SketchAreas, find_areas
 from everydaycad.faces import FlatFace, make_face
-from everydaycad.format import Choice, Problem, check, steps_used
+from everydaycad.format import (
+    Choice,
+    Problem,
+    check,
+    is_plane,
+    lean_problem,
+    steps_used,
+)
 from everydaycad.format_types import (
     DistanceExtent,
     EcadDocument,
     EcadFile,
     Extrude,
     Joint,
+    LeanPlace,
+    Line,
     OpenExtent,
+    PlaneStep,
     Sketch,
     Step,
 )
 from everydaycad.formulas import FormulaError, Formulas
 from everydaycad.naming import NamedSolid, combine, extrude, has_loose_piece
-from everydaycad.places import PLANES, SketchPlace, place_on
-from everydaycad.shapes import NameLost, find_face, find_shapes
+from everydaycad.places import (
+    PLANES,
+    SketchPlace,
+    edge_plane,
+    face_plane,
+    leaning,
+    line_plane,
+    place_on,
+)
+from everydaycad.shapes import NameLost, find, find_edge, find_face, find_shapes
 from everydaycad.solver import SketchError, SolvedSketch, solve
 
 
@@ -35,10 +53,14 @@ class StepError(ValueError):
 
 
 class PickAgain(StepError):
-    """A step that can't be built until another face is picked for one of its fields."""
+    """A step that can't be built until another face or edge is picked for a field."""
 
-    def __init__(self, field: str, name: str, message: str) -> None:
+    def __init__(
+        self, field: str, name: str, message: str, among: list[str] | None = None
+    ) -> None:
         super().__init__(message)
+        self.among = among
+        """The only names there are to pick from, if not everything will do."""
         self.field = field
         self.name = name
         """The name that can't be used."""
@@ -64,6 +86,8 @@ class Rebuild:
     """Where each sketch lies and how it was solved, by step id."""
     places: dict[str, SketchPlace] = field(default_factory=dict)
     """Where each sketch lies, by step id, even if it couldn't be solved."""
+    planes: dict[str, Plane] = field(default_factory=dict)
+    """Every plane that a step made, by step id."""
     problems: list[Problem] = field(default_factory=list)
     """What `format.check` found, and every step that couldn't be built. Such a step is
     left out, and the rest is built without it."""
@@ -131,13 +155,23 @@ class _Builder:
             # the code below never meets a missing point or sketch.
             if self._has_problem(step.id):
                 if isinstance(step, Sketch):
-                    self._add_choices(step.on, f"{here}/on")
+                    choices = self._flat_faces(step.on)
+                    self._add_choices(choices, f"{here}/on")
+                elif isinstance(step, PlaneStep):
+                    choices = self._choices(step.place)
+                    self._add_choices(choices, f"{here}/place/on")
                 continue
             try:
                 self._carry_out(step)
             except PickAgain as error:
                 where = f"{here}/{error.field}"
-                problem = Problem(where, str(error), self._flat_faces(error.name))
+                if isinstance(step, PlaneStep) and error.field == "place/on":
+                    choices = self._choices(step.place)
+                else:
+                    choices = self._flat_faces(error.name)
+                if error.among is not None:
+                    choices = tuple(it for it in choices if it.name in error.among)
+                problem = Problem(where, str(error), choices)
                 self._result.problems.append(problem)
             except AreaLost as error:
                 self._result.problems.append(Problem(f"{here}/areas", str(error)))
@@ -154,12 +188,26 @@ class _Builder:
         here = f"documents/{self._document.id}/steps/{step}/"
         return any(f"{p.where}/".startswith(here) for p in self._result.problems)
 
-    def _add_choices(self, on: str, where: str) -> None:
-        """For a sketch on a face of a step that is gone, or that comes later."""
+    def _add_choices(self, choices: tuple[Choice, ...], where: str) -> None:
+        """For what is on a face or edge of a step that is gone, or that comes later."""
         problems = self._result.problems
         for index, problem in enumerate(problems):
             if problem.where == where:
-                problems[index] = replace(problem, choices=self._flat_faces(on))
+                problems[index] = replace(problem, choices=choices)
+
+    def _choices(self, place: LeanPlace) -> tuple[Choice, ...]:
+        """What a plane can be measured from instead: a straight edge if it was one, and
+        otherwise a flat face."""
+        if place.face is None:
+            return self._flat_faces(place.on)
+        solids = self._result.parts
+        return tuple(
+            Choice("edge", part, edge.name)
+            for part in self._parts
+            if part in solids
+            for edge in find_shapes(solids[part]).edges
+            if edge.lasting and edge.shape.geom_type == GeomType.LINE
+        )
 
     def _flat_faces(self, on: str) -> tuple[Choice, ...]:
         """What a sketch can go on, as things are at this step. What is most like the
@@ -189,6 +237,8 @@ class _Builder:
                 self._result.places[step.id] = place
                 solved = solve(step, self._formulas)
                 self._result.sketches[step.id] = SketchResult(place.plane, solved, step)
+            case PlaneStep():
+                self._result.planes[step.id] = self._plane(step)
             case Extrude():
                 self._result.parts[step.part] = self._extrude(step)
             case _:
@@ -197,21 +247,83 @@ class _Builder:
     def _place(self, on: str) -> SketchPlace:
         if on in PLANES:
             return SketchPlace(PLANES[on])
-        solids = self._result.parts
-        try:
-            face = find_face(on, (solids[id] for id in self._parts if id in solids))
-        except NameLost as error:
-            # Picking another face is no help if this one comes back by itself.
-            for step in steps_used("on", on):
-                if self._has_problem(step):
-                    message = f'Step "{step}" has a problem. Fix that first.'
-                    raise StepError(message) from error
-            raise PickAgain("on", on, str(error)) from error
+        if is_plane(on):
+            id = on.partition("/")[0]
+            if id not in self._result.planes:
+                raise StepError(f'Plane "{id}" has a problem. Fix that first.')
+            return SketchPlace(self._result.planes[id])
+        face = self._face(on, "on")
         place = place_on(face)
         if place is None:
             message = f"\"{on}\" isn't flat, so it can't hold a sketch."
             raise PickAgain("on", on, message)
         return place
+
+    def _face(self, on: str, field: str) -> Face:
+        solids = self._result.parts
+        try:
+            return find_face(on, (solids[id] for id in self._parts if id in solids))
+        except NameLost as error:
+            raise self._lost(on, field, error) from error
+
+    def _lost(self, on: str, field: str, error: NameLost) -> StepError:
+        # Picking another one is no help if this one comes back by itself.
+        for step in steps_used("on", on):
+            if self._has_problem(step):
+                return StepError(f'Step "{step}" has a problem. Fix that first.')
+        return PickAgain(field, on, str(error))
+
+    def _plane(self, step: PlaneStep) -> Plane:
+        place = step.place
+        base = self._base(place.on, place.face)
+        across, up = place.at or (0, 0)
+        at = self._formulas.length(across), self._formulas.length(up)
+        leans = [self._formulas.angle(it) for it in (place.toward_x, place.toward_y)]
+        if wrong := lean_problem(*leans):
+            raise StepError(wrong)
+        return leaning(base, at, *leans)
+
+    def _base(self, on: str, side: str | None) -> Plane:
+        """What a plane is measured from, and which way its x and y go."""
+        field = "place/on"
+        id, _, item = on.partition("/")
+        source = self._steps.get(id)
+        if is_plane(on):
+            return self._place(on).plane
+        if isinstance(source, Sketch):
+            sketch = self._result.sketches.get(id)
+            if sketch is None:
+                raise StepError(f'Sketch "{id}" has a problem. Fix that first.')
+            line = next(shape for shape in source.shapes if shape.id == item)
+            assert isinstance(line, Line)  # `check` made sure
+            points = sketch.solved.points
+            plane = line_plane(sketch.plane, points[line.start], points[line.end])
+            if plane is None:
+                raise StepError(f'"{on}" has no length, so it points nowhere.')
+            return plane
+        if side is None:
+            plane = face_plane(self._face(on, field))
+            if plane is None:
+                message = f'"{on}" isn\'t flat, so no plane can lean from it.'
+                raise PickAgain(field, on, message)
+            return plane
+        solids = self._result.parts
+        try:
+            edge, faces = find_edge(on, (solids[i] for i in self._parts if i in solids))
+        except NameLost as error:
+            raise self._lost(on, field, error) from error
+        try:
+            face = faces[find("face", side, faces)].shape
+        except NameLost as error:
+            names = " and ".join(face.name for face in faces)
+            message = f'"{side}" isn\'t beside this edge. It lies between {names}.'
+            among = [face.name for face in faces]
+            raise PickAgain("place/face", side, message, among) from error
+        plane = edge_plane(edge, face)
+        if plane is None:
+            message = "A plane can only lean from a straight edge of a flat face."
+            raise PickAgain(field, on, message)
+        return plane
 
     def _extrude(self, step: Extrude) -> NamedSolid:
         sketch = self._steps[step.sketch]
@@ -289,7 +401,7 @@ class _Builder:
                 size = (box.max - box.min).length
                 offset = (box.center() - plane.origin).dot(way)
                 distance = max(offset + size / 2, 0) + 1
-                if sketch.on in PLANES:  # both ways, as the part can be on either side
+                if is_plane(sketch.on):  # both ways, as the part can be on either side
                     back = max(size / 2 - offset, 0) + 1
                     plane = _moved(plane, way * -back)
                     distance += back

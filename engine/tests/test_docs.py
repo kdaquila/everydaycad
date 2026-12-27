@@ -15,7 +15,8 @@ def test_the_python_api_examples(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):
     page = (ROOT / "docs" / "python-api.md").read_text(encoding="utf-8")
-    first, second, checking = re.findall(r"```python\n(.*?)```", page, re.DOTALL)
+    examples = re.findall(r"```python\n(.*?)```", page, re.DOTALL)
+    first, second, checking, planes = examples
     monkeypatch.chdir(tmp_path)
 
     def run(script: str) -> None:
@@ -33,6 +34,8 @@ def test_the_python_api_examples(
     ]
     run(checking)
     assert (tmp_path / "pin.png").exists()
+
+    run(planes)
 
     file, _ = read("two-plates.ecad.json")
     assert file.variables[0].value == 90

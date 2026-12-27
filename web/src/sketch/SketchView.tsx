@@ -1,91 +1,20 @@
-import { type ReactNode, useMemo } from "react";
-import { DoubleSide } from "three";
+import { useMemo } from "react";
 
-import type { Position, Sketch } from "@/format";
+import type { Sketch } from "@/format";
 import { useSelection } from "@/model/selection";
+import { useMadePlanes } from "@/plane/bases";
 import { useCurrentDocument } from "@/state/file";
 import { Dot } from "@/view/Parts";
-import { axes } from "@/view/orbit";
-import { themeColor } from "@/view/themeColor";
-import { useView } from "@/view/view";
 import { WideLine } from "@/view/WideLine";
 
 import { type Place, placeOf, solvedIn, useBuilt } from "./built";
 import { linesOf } from "./lines";
-import { planeSquares, type PlaneSquare } from "./originPlanes";
-import { type Plane, turnOnto } from "./plane";
+import type { Plane } from "./plane";
+import { AXIS_COLORS, flat, OnPlane, Planes } from "./Planes";
+import { isShown } from "./shown";
 import { useOpenSketch, useSketch } from "./state";
 import { toolCalled } from "./tools";
 import { useEditing } from "./tools/editing/editing";
-
-const AXIS_COLORS = ["axis-x", "axis-y", "axis-z"];
-
-const flat = (points: Position[]) => points.flatMap(([x, y]) => [x, y, 0]);
-
-/** Holds things drawn in a sketch's x and y. */
-function OnPlane({ plane, children }: { plane: Plane; children: ReactNode }) {
-  return (
-    <group position={plane.at} quaternion={turnOnto(plane)}>
-      {children}
-    </group>
-  );
-}
-
-// Picking a plane
-
-const cornersOf = ({ near: [a, b], far: [c, d] }: PlaneSquare): Position[] => [
-  [a, b],
-  [c, b],
-  [c, d],
-  [a, d],
-  [a, b],
-];
-
-function Square({ square, isAimed }: { square: PlaneSquare; isAimed: boolean }) {
-  const { plane, near, far } = square;
-  return (
-    <OnPlane plane={plane}>
-      <mesh position={[(near[0] + far[0]) / 2, (near[1] + far[1]) / 2, 0]} renderOrder={1}>
-        <planeGeometry args={[Math.abs(far[0] - near[0]), Math.abs(far[1] - near[1])]} />
-        <meshBasicMaterial
-          color={themeColor(isAimed ? "plane-edge" : "plane")}
-          opacity={isAimed ? 0.8 : 0.45}
-          transparent
-          depthTest={false}
-          side={DoubleSide}
-        />
-      </mesh>
-      <WideLine
-        points={flat(cornersOf(square))}
-        color={isAimed ? "light" : "plane-edge"}
-        width={isAimed ? 2.5 : 1.25}
-        onTop
-      />
-    </OnPlane>
-  );
-}
-
-/** How long the axes are beside those squares, as a part of the distance from the camera. */
-const AXIS_BESIDE = 0.19;
-
-function Planes() {
-  const pose = useView((view) => view.pose);
-  const towards = axes(pose).back.toArray();
-  const aimed = useSketch((state) => state.aimed);
-  return (
-    <>
-      {planeSquares(pose).map((square) => (
-        <Square key={square.on} square={square} isAimed={square.on === aimed} />
-      ))}
-      {towards.map((way, index) => {
-        const end = [0, 0, 0].with(index, (way < 0 ? -1 : 1) * AXIS_BESIDE * pose.distance);
-        const color = AXIS_COLORS[index]!;
-        return <WideLine key={color} points={[0, 0, 0, ...end]} color={color} width={3} onTop />;
-      })}
-      <Dot at={[0, 0, 0]} color="light" size={12} />
-    </>
-  );
-}
 
 // The sketches themselves
 
@@ -203,11 +132,10 @@ function OtherSketches() {
   const selected = useSelection((state) => state.selected);
   const openId = useSketch((state) => state.open?.id);
   if (!document) return null;
-  const used = new Set(document.steps.map((step) => step.kind === "extrude" && step.sketch));
   const chosen = new Set(selected.map(({ kind, name }) => kind === "step" && name));
   return document.steps.map((step) => {
     if (step.kind !== "sketch" || step.id === openId) return null;
-    if (used.has(step.id) && !chosen.has(step.id)) return null;
+    if (!isShown(step, document, selected)) return null;
     const place = placeOf(step, built);
     if (!place) return null;
     return (
@@ -225,12 +153,14 @@ function OtherSketches() {
 /** Everything about sketches in the 3D view. */
 export function SketchView() {
   const isPicking = useSketch((state) => state.isPicking);
+  const aimed = useSketch((state) => state.aimed);
+  const made = useMadePlanes();
   const place = useSketch((state) => state.open?.place);
   const sketch = useOpenSketch();
   return (
     <>
       <OtherSketches />
-      {isPicking && <Planes />}
+      {isPicking && <Planes aimed={aimed} made={made} />}
       {sketch && place && <OpenSketch sketch={sketch} place={place} />}
     </>
   );

@@ -483,6 +483,10 @@ export interface Shapes {
    */
   sketches: SketchShape[];
   /**
+   * Every plane that a step made. Left out if there are none.
+   */
+  planes?: PlaneShape[];
+  /**
    * Everything wrong with the file, steps that couldn't be built included. The parts are built without those steps.
    */
   problems: Problems;
@@ -628,6 +632,13 @@ export interface AreaShape {
    * Why it can't be used, if it can't.
    */
   problem?: string;
+}
+export interface PlaneShape {
+  /**
+   * The step's id.
+   */
+  id: string;
+  plane: SketchPlane;
 }
 /**
  * The file has another name now. Its contents and history are the same.

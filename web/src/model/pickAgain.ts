@@ -2,6 +2,7 @@ import { create } from "zustand";
 
 import type { Thing } from "@/server/messages";
 import { useServer } from "@/server/store";
+import { isPlacing, usePlane } from "@/plane/state";
 import { stopPicking } from "@/sketch/mode";
 import { isSketching, useSketch } from "@/sketch/state";
 import { currentDocument, putOn, useFile } from "@/state/file";
@@ -50,6 +51,10 @@ export function sketchAt(where: string) {
 export function startPickAgain(where: string) {
   if (useSketch.getState().open) {
     say("Finish the sketch first.");
+    return;
+  }
+  if (isPlacing()) {
+    say("Finish the plane first.");
     return;
   }
   if (hasDraft()) {
@@ -139,4 +144,7 @@ useWindow.subscribe(({ draft }) => {
 });
 useSketch.subscribe(() => {
   if (isSketching()) cancelPickAgain();
+});
+usePlane.subscribe(() => {
+  if (isPlacing()) cancelPickAgain();
 });

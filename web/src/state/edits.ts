@@ -1,4 +1,13 @@
-import type { EcadDocument, EcadFile, Size, Sketch, Variable } from "@/format";
+import type {
+  EcadDocument,
+  EcadFile,
+  LeanPlace,
+  PlaneStep,
+  Size,
+  Sketch,
+  Step,
+  Variable,
+} from "@/format";
 import { isSame } from "@/isSame";
 
 /*
@@ -11,7 +20,17 @@ import { isSame } from "@/isSame";
 
 // Field names and formulas. A test compares these with the schema and `format.py`.
 
-export const SIZES = new Set(["value", "distance", "back", "radius", "min", "max", "at"]);
+export const SIZES = new Set([
+  "value",
+  "distance",
+  "back",
+  "radius",
+  "min",
+  "max",
+  "at",
+  "toward_x",
+  "toward_y",
+]);
 export const PARTS = new Set(["part", "parts"]);
 export const STEPS = new Set(["sketch"]);
 /** Fields that can name a face or edge. */
@@ -280,7 +299,10 @@ export function withNewIds<Data>(data: Data, document: EcadDocument, ids: NewId[
   const part = find("parts");
   const step = find("steps");
   const sketches = new Map(
-    document.steps.flatMap((each) => (each.kind === "extrude" ? [[each.id, each.sketch]] : [])),
+    document.steps.flatMap((each) => {
+      if (each.kind === "extrude") return [[each.id, each.sketch]];
+      return each.kind === "sketch" ? [[each.id, each.id]] : []; // As in row/l1.
+    }),
   );
   return mapText(data, (text, field) => {
     if (PARTS.has(field)) return part(text);
@@ -416,6 +438,13 @@ const changeSteps = (
   }),
 });
 
+const addStep = (file: EcadFile, documentId: string, step: Step): EcadFile => ({
+  ...file,
+  documents: file.documents.map((document) =>
+    document.id === documentId ? { ...document, steps: [...document.steps, step] } : document,
+  ),
+});
+
 /** Adds an empty sketch at the end of a document's steps. */
 export function addSketch(
   file: EcadFile,
@@ -433,12 +462,7 @@ export function addSketch(
     constraints: [],
     dimensions: [],
   };
-  return {
-    ...file,
-    documents: file.documents.map((document) =>
-      document.id === documentId ? { ...document, steps: [...document.steps, added] } : document,
-    ),
-  };
+  return addStep(file, documentId, added);
 }
 
 export const changeSketch = (
@@ -460,6 +484,47 @@ export const removeStep = (file: EcadFile, id: string): EcadFile =>
   changeSteps(file, (steps) =>
     steps.some((step) => step.id === id) ? steps.filter((step) => step.id !== id) : steps,
   );
+
+// Planes
+
+/** The file leaves out what is 0, like the Python API does. */
+function tidyPlace({ kind, on, face, at, toward_x, toward_y }: LeanPlace): LeanPlace {
+  return {
+    kind,
+    on,
+    ...(face && { face }),
+    ...(at?.some((size) => size !== 0) && { at }),
+    ...(toward_x && { toward_x }),
+    ...(toward_y && { toward_y }),
+  };
+}
+
+/** Adds a plane that leans at the end of a document's steps. */
+export function addPlane(
+  file: EcadFile,
+  documentId: string,
+  { name, part, place }: Pick<PlaneStep, "name" | "part" | "place">,
+): EcadFile {
+  const id = newId(file, "step", name);
+  const step: PlaneStep = {
+    id,
+    name,
+    kind: "plane",
+    ...(part && { part }),
+    place: tidyPlace(place),
+  };
+  return addStep(file, documentId, step);
+}
+
+/** Leans a plane another way, or measures it from something else. */
+export const changePlane = (file: EcadFile, id: string, place: LeanPlace): EcadFile =>
+  changeSteps(file, (steps) => {
+    const index = steps.findIndex((step) => step.id === id);
+    const plane = steps[index];
+    return plane?.kind === "plane"
+      ? steps.with(index, { ...plane, place: tidyPlace(place) })
+      : steps;
+  });
 
 // Variables
 
@@ -510,6 +575,30 @@ export const renameInFormulas = <Data>(data: Data, old: string, name: string) =>
       : text,
   );
 
+/**
+ * The old and new names of the variables that were renamed between two versions. A change made here
+ * only has another name in the same place. Something else can have removed one and added another, so
+ * then the formulas have to show it: all that used the old name use the new one now.
+ */
+export function renamedVariables(
+  was: EcadFile,
+  now: EcadFile,
+  isMadeHere: boolean,
+): [string, string][] {
+  const [before, after] = [was.variables, now.variables];
+  if (before === after || before.length !== after.length) return [];
+  const [old, names] = [before, after].map((list) => new Set(list.map(({ name }) => name)));
+  return before.flatMap((variable, index): [string, string][] => {
+    const next = after[index]!;
+    if (variable.name === "pi" || names!.has(variable.name) || old!.has(next.name)) return [];
+    const uses = countUses(was, variable.name);
+    const isRenamed =
+      (isMadeHere && isSame({ ...variable, name: next.name }, next)) ||
+      (uses > 0 && !countUses(now, variable.name) && countUses(now, next.name) === uses);
+    return isRenamed ? [[variable.name, next.name]] : [];
+  });
+}
+
 /** Changes one variable of this file. Formulas anywhere in the file follow a new name. */
 export function changeVariable(
   file: EcadFile,
@@ -538,6 +627,11 @@ export function removeVariable(file: EcadFile, variable: Variable): EcadFile {
 /** How many sizes in the file need a variable that isn't there any more. */
 export function countMissing(file: EcadFile, name: string) {
   if (name === "pi" || file.variables.some((variable) => variable.name === name)) return 0;
+  return countUses(file, name);
+}
+
+/** How many sizes in the file use a variable. */
+function countUses(file: EcadFile, name: string) {
   let count = 0;
   mapText(file, (text, field) => {
     if (SIZES.has(field) && [...text.matchAll(FORMULA_PART)].some(([, used]) => used === name)) {

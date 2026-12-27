@@ -2,6 +2,8 @@ import { flushSync } from "react-dom";
 
 import { escapePickAgain, finishPickAgain, isPickingAgain } from "@/model/pickAgain";
 import { select } from "@/model/selection";
+import { escapePlane, finishPlane } from "@/plane/mode";
+import { isPlacing } from "@/plane/state";
 import { onEnter, onEscape } from "@/sketch/mode";
 import { escape, finishTool, say, useWindow } from "@/state/window";
 
@@ -72,7 +74,7 @@ export function onKeyDown(event: KeyboardEvent) {
     // One thing at a time: a tool panel first, then the selection.
     if (isPickingAgain()) {
       escapePickAgain();
-    } else if (useWindow.getState().draft || !onEscape()) {
+    } else if (useWindow.getState().draft || !(escapePlane() || onEscape())) {
       if (!useWindow.getState().draft) select(null);
       escape();
     }
@@ -80,7 +82,9 @@ export function onKeyDown(event: KeyboardEvent) {
   // Inside a tool panel, Enter reaches its OK button by itself.
   if (key === "Enter" && !isBusy && !isOnButton) {
     if (isPickingAgain()) finishPickAgain();
-    else if (useWindow.getState().draft || !onEnter()) finishTool();
+    else if (useWindow.getState().draft) finishTool();
+    else if (isPlacing()) finishPlane();
+    else onEnter();
   }
   const command = byKey.get(key);
   // Ctrl+S is ours even while typing, or the browser would offer to save the page.
