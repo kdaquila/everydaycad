@@ -62,6 +62,16 @@ test("names are put in plain words", () => {
     name: "D",
     parts: [{ id: "plate", name: "Base plate" }],
     steps: [
+      {
+        id: "s",
+        name: "Outline",
+        kind: "sketch",
+        on: "XY",
+        points: [],
+        shapes: [{ id: "l1", name: "felt seat", kind: "line", start: "p1", end: "p2" }],
+        constraints: [],
+        dimensions: [],
+      },
       { ...extrude, id: "plate", name: "Slab" },
       { ...extrude, id: "hole", name: "Hole", operation: "cut" },
     ],
@@ -71,6 +81,7 @@ test("names are put in plain words", () => {
   expect(words(face)).toBe("Top of Slab");
   expect(words({ ...face, name: "plate/top[near plate/l4]" })).toBe("Top of Slab");
   expect(words({ ...face, name: "hole/c1" })).toBe("Wall of Hole");
+  expect(words({ ...face, name: "plate/l1[near hole/c1]" })).toBe("felt seat of Slab");
   expect(words(edge)).toBe("Edge of Base plate");
   expect(stepsIn("hole/c1 & plate/top[near plate/l4]")).toEqual(["hole", "plate", "plate"]);
 });

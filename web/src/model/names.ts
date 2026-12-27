@@ -25,5 +25,8 @@ export function describe({ kind, part, name }: Picked, document: EcadDocument | 
       : isCut
         ? "Wall"
         : "Side";
+  const sketch = document?.steps.find(({ id }) => step?.kind === "extrude" && id === step.sketch);
+  const line = sketch?.kind === "sketch" ? sketch.shapes.find(({ id }) => id === side) : undefined;
+  if (line?.name) return `${line.name} of ${step?.name ?? partName}`;
   return `${where} of ${step?.name ?? partName}`;
 }
