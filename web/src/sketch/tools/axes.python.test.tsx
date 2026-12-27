@@ -78,27 +78,25 @@ async function takeBack() {
   await act(settled);
 }
 
-test("each constraint can be to an axis, as one step to undo", async () => {
+test.each([
+  ["coincident", [[10, 8], ON_X], { kind: "coincident", items: ["p1", "x-axis"] }],
+  ["parallel", [[25, 12], ON_X], { kind: "parallel", items: ["l1", "x-axis"] }],
+  ["perpendicular", [ON_X, [25, 12]], { kind: "perpendicular", items: ["x-axis", "l1"] }],
+  ["tangent", [[22, -14], ON_Y], { kind: "tangent", items: ["o2", "y-axis"] }],
+  [
+    "symmetric",
+    [[-30, -25], [22, -22], ON_Y],
+    { kind: "symmetric", items: ["p5", "p6"], about: "y-axis" },
+  ],
+] as const)("%s can be to an axis, as one step to undo", async (tool, places, rule) => {
   await openInPage(loose);
-  for (const [tool, places, rule] of [
-    ["coincident", [[10, 8], ON_X], { kind: "coincident", items: ["p1", "x-axis"] }],
-    ["parallel", [[25, 12], ON_X], { kind: "parallel", items: ["l1", "x-axis"] }],
-    ["perpendicular", [ON_X, [25, 12]], { kind: "perpendicular", items: ["x-axis", "l1"] }],
-    ["tangent", [[22, -14], ON_Y], { kind: "tangent", items: ["o2", "y-axis"] }],
-    [
-      "symmetric",
-      [[-30, -25], [22, -22], ON_Y],
-      { kind: "symmetric", items: ["p5", "p6"], about: "y-axis" },
-    ],
-  ] as const) {
-    await start(tool);
-    for (const [x, y] of places) await click([x, y]);
-    expect(rules()).toEqual([rule]);
-    expect(sketchNow().points).not.toEqual(loose.points);
-    await takeBack();
-    expect(sketchNow()).toEqual(loose);
-    expect(canUndo()).toBe(false);
-  }
+  await start(tool);
+  for (const [x, y] of places) await click([x, y]);
+  expect(rules()).toEqual([rule]);
+  expect(sketchNow().points).not.toEqual(loose.points);
+  await takeBack();
+  expect(sketchNow()).toEqual(loose);
+  expect(canUndo()).toBe(false);
 });
 
 test("what makes no sense with an axis is refused in words", async () => {
