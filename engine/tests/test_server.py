@@ -1397,6 +1397,48 @@ def test_an_export_that_nobody_waits_for_steps_aside(
     run(tmp_path, test, strange_engine)
 
 
+def test_another_name_stops_no_export_and_builds_nothing_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr("everydaycad.worker.EXPORT_PATIENCE", 0.3)
+
+    async def test(browser: Browser) -> None:
+        page = await Showing.open(browser)
+        known = await page.shapes()
+        stuck = with_width(page.file, STUCK)
+        ask = {"kind": "export", "format": "step", "parts": ["plate"]}
+        await page.ws.send_json({**ask, "id": 200, "file": stuck})
+        await asyncio.sleep(0.1)
+        rename = {"kind": "rename_file", "id": 201, "name": NAME, "to": LID}
+        await page.ws.send_json(rename)
+        # The engine is busy with the export, so these can't be new ones.
+        head, _ = await shapes(page.ws)
+        assert head == {**known, "name": LID}
+        while (message := await hear(page.ws))["kind"] != "files":
+            assert message["kind"] == "file_renamed"
+        await hear_nothing(page.ws)
+
+    run(tmp_path, test, strange_engine)
+
+
+def test_another_name_from_outside_stops_no_preview(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        page = await Showing.open(browser)
+        await page.shapes()
+        # The history is what finds the file again.
+        await page.widen(75)
+        await page.shapes()
+        file = with_width(page.file, SLOW)
+        message = {"kind": "preview", "id": 300, "name": page.name, "file": file}
+        await page.ws.send_json(message)
+        browser.path.rename(browser.path.with_name(LID))
+        heads = [(await shapes(page.ws))[0] for _ in range(2)]
+        assert {head.get("reply_to") for head in heads} == {None, 300}
+        assert {head["name"] for head in heads if "reply_to" not in head} == {LID}
+
+    run(tmp_path, test, strange_engine)
+
+
 def test_a_preview_never_stops_a_slow_build(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):

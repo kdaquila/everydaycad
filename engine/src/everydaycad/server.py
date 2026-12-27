@@ -389,8 +389,16 @@ class Server:
                     self._follow(page, old, to)
                     page.known[to] = known
                     if now and now.name == old != to:
+                        self._keep_shapes(old, to)
                         self._show(page, to, now.revision, now.data)
             return reply
+
+    def _keep_shapes(self, name: str, now: str) -> None:
+        """A file with another name doesn't have to be built again. That could even stop
+        an export, as those only get so long while something else waits."""
+        built = self._shapes.get(name)
+        if built and now not in self._shapes:
+            self._shapes[now] = worker.with_name(built, now)
 
     def _follow(self, page: Page, name: str, now: str) -> None:
         """Tell a page that a file it knows has another name, if it has."""
@@ -454,7 +462,9 @@ class Server:
                 can_be_shown = isinstance(news, Changed)
             is_other = is_new or now.name != name
             if is_open and is_other and can_be_shown and now.data is not None:
-                page.preview = None
+                if is_new:
+                    page.preview = None
+                self._keep_shapes(name, now.name)
                 self._show(page, now.name, now.revision or "", now.data)
 
 

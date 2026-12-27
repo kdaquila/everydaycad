@@ -70,6 +70,26 @@ test("a plane that moved along is named once the engine has built it", () => {
   expect(notice()).toBe("Deleted a point. Tilt moved.");
 });
 
+test("another name for the file changes nothing about that, but another file does", () => {
+  const renamed = { name: "lid.ecad.json" };
+  edit(1);
+  useServer.setState(renamed);
+  built(solids(5, renamed));
+  expect(notice()).toBe("Deleted a point. Tilt moved.");
+
+  useServer.setState({ name: "arm.ecad.json" });
+  say("Deleted a point.");
+  edit(2); // The solids still have the older name.
+  built(solids(9, { name: "arm.ecad.json" }));
+  expect(notice()).toBe("Deleted a point. Tilt moved.");
+
+  say("Deleted a point.");
+  edit(3);
+  useServer.setState({ name: "other.ecad.json", file: structuredClone(openFile()) });
+  built(solids(20, { name: "other.ecad.json" }));
+  expect(notice()).toBe("Deleted a point.");
+});
+
 test("nothing is said if nothing moved, or about a later change", () => {
   edit(1);
   built(solids(0, { revision: "b" }));
