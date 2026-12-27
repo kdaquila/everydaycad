@@ -152,6 +152,7 @@ let press: { x: number; y: number; from: Pixel; wasDragged: boolean } | undefine
 /** The label follows the mouse from where it was taken hold of. It is saved once it is let go. */
 function onDrag(id: string, event: ReactPointerEvent) {
   const { open, element } = useSketch.getState();
+  if (event.buttons === 0) press = undefined; // It was let go somewhere else.
   if (!press || !open || !element) return;
   const [x, y] = [event.clientX - press.x, event.clientY - press.y];
   if (!press.wasDragged && Math.hypot(x, y) < SLIP) return;
@@ -218,6 +219,8 @@ const LabelButton = memo(function LabelButton(props: {
         press = undefined;
         useSizing.setState({ moving: undefined });
       }}
+      // After letting go there is nothing left to stop.
+      onLostPointerCapture={() => useSizing.setState({ moving: undefined })}
       onClick={({ shiftKey }) => onClick(id, shiftKey)}
       onDoubleClick={() => askAgain(id)}
       onKeyDown={(event) => {

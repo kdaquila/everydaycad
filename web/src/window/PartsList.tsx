@@ -8,7 +8,7 @@ import { isIn, type Picked, select, useSelection } from "@/model/selection";
 import { EmptyState } from "@/pieces/EmptyState";
 import { ListRow } from "@/pieces/ListRow";
 import type { Problem } from "@/server/messages";
-import { editSketch } from "@/sketch/mode";
+import { editSketch, startTool } from "@/sketch/mode";
 import { editPlane } from "@/plane/mode";
 import { useBuilt } from "@/sketch/built";
 import { lostIn } from "@/sketch/lost";
@@ -56,7 +56,9 @@ function pickAgain(step: Step, where: string) {
   const rule = step.kind === "sketch" ? lostRule(where, step) : undefined;
   if (rule !== undefined) {
     if (openSketch()?.id !== id) editSketch(id);
-    if (openSketch()?.id === id) pickRuleAgain(rule);
+    if (openSketch()?.id !== id) return;
+    startTool("pickAgain"); // Puts away what is being drawn.
+    pickRuleAgain(rule);
   } else if (kind === "plane") editPlane(id, true);
   else if (kind === "extrude") editAreas(id);
   else startPickAgain(where);

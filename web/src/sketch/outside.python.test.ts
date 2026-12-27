@@ -14,7 +14,7 @@ import type { Plane } from "./plane";
 
 const root = path.resolve(import.meta.dirname, "../../..");
 const script = `
-import base64, json
+import base64, json, math
 import everydaycad as ecad
 from build123d import Plane
 from everydaycad.drawing import draw
@@ -29,6 +29,18 @@ for name in ("two-plates", "bracket", "swing-arm"):
     drawings += [draw(f"{name}-{id}", part) for id, part in parts.items()]
 
 exact = lambda each: each.exact
+
+# Round faces that stand straight up from planes that lean.
+pins = ecad.new("Pins")
+for number, (x, y) in enumerate([(30, 0), (50, 0), (20, 35)]):
+    part = pins.add_part(f"Pin {number}")
+    lean = part.add_plane(f"Lean {number}", toward_x=x, toward_y=y)
+    round = part.add_sketch(f"Round {number}", on=lean)
+    round.circle(6, at=(4, 9))
+    part.extrude(round, 10)
+    way = (math.tan(math.radians(x)), math.tan(math.radians(y)), 1)
+    planes.append(Plane((3, 1, 2), z_dir=way))
+drawings += [draw(f"pins-{id}", part) for id, part in rebuild(pins.file).parts.items()]
 
 def plain(fixed):
     return fixed and {"points": fixed.points, "radius": fixed.radius}
@@ -56,14 +68,17 @@ interface Answer {
 
 const numbersOf = (shape: OutsideShape) => [...shape.points.flat(), shape.radius ?? 0];
 
-/** The page measures on a drawing that was rounded, so it is only nearly the same. */
+/**
+ * The page measures on a drawing that was rounded, so it is only nearly the same. Least of all where
+ * a face with a round edge ends, as both only try some places along that.
+ */
 function isNear(ours: OutsideShape | undefined, theirs: OutsideShape | null) {
   if (!ours || !theirs) return !ours && !theirs;
   const others = numbersOf(theirs);
   const numbers = numbersOf(ours);
   return (
     numbers.length === others.length &&
-    numbers.every((value, index) => Math.abs(value - others[index]!) < 2e-3)
+    numbers.every((value, index) => Math.abs(value - others[index]!) < 5e-3)
   );
 }
 
@@ -99,6 +114,6 @@ test("edges and faces are seen from a sketch as the engine sees them", () => {
   }
   expect(wrong).toEqual([]);
   expect(count.faces).toBeGreaterThan(10);
-  expect(count.round).toBeGreaterThan(2);
+  expect(count.round).toBeGreaterThan(5);
   expect(count.edges).toBeGreaterThan(20);
 });

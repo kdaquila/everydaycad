@@ -10,6 +10,8 @@ from everydaycad.relations import Place, Segment, SketchError, centers, segments
 type Kind = Literal["horizontal", "vertical", "distance", "radius", "diameter", "angle"]
 
 PARALLEL = 1e-6
+TOGETHER = 1e-5
+"""How far apart two ends can be, in mm, and still make a corner."""
 
 
 @dataclass(frozen=True)
@@ -86,12 +88,16 @@ def _angle(place: Place, items: list[str], ends: list[Segment], beside: bool) ->
     """The angle inside the corner that two lines make, or else the smaller one."""
     a, b = ends
     turn = _turn(place, a, b)
-    joined = {a[0], a[1]} & {b[0], b[1]}
+    joined = [
+        i == j
+        for i, one in enumerate(a)
+        for j, other in enumerate(b)
+        if math.dist(place.points[one], place.points[other]) < TOGETHER
+    ]
     small = min(turn, math.tau - turn)
     if joined:
         # It is between the ways that both lines go from there.
-        is_same_way = (a[0] in joined) == (b[0] in joined)
-        wanted = small if is_same_way else math.pi - small
+        wanted = small if joined[0] else math.pi - small
     else:
         wanted = min(small, math.pi - small)
     if beside:

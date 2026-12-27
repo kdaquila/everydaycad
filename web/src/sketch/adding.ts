@@ -104,7 +104,7 @@ function whyNot(sketch: Sketch, others: string[], problem = "") {
   // It was wrong before this already.
   if (useSolving.getState().problem) return "This sketch has a clash already. Fix that first.";
   // The field it is about is the one that was just typed in.
-  const why = problem.replaceAll(/^dimensions\/[^/]+\/value: /gm, "");
+  const why = problem.replaceAll(/^dimensions\/[^/]+\/(?:value|items): /gm, "");
   return others.length
     ? `That would clash with ${rulesInWords(sketch, others)}. Nothing was changed.`
     : `${why || "These can't be held that way."} Nothing was changed.`;

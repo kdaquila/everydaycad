@@ -26,7 +26,7 @@ import { flyTo, heading, useView } from "@/view/view";
 
 import { afterAdding } from "./adding";
 import { type Place, placeOf, solvedIn, useBuilt } from "./built";
-import { keepBox, useSizing } from "./dimensions/sizing";
+import { escapeBox, keepBox, useSizing } from "./dimensions/sizing";
 import { linesOf } from "./lines";
 import { ORIGIN_PLANES, type Plane, planeOf, toSketch, toSpace } from "./plane";
 import { isSameSketch } from "./sameSketch";
@@ -390,6 +390,8 @@ export function onEscape() {
   const { isPicking, open, tool } = get();
   if (isPicking) {
     stopPicking();
+  } else if (open && useSizing.getState().box) {
+    escapeBox();
   } else if (open && !toolCalled(tool)?.escape?.() && !stopTool()) {
     if (tool) {
       toolCalled(tool)?.leave?.();

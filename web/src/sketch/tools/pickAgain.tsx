@@ -9,6 +9,7 @@ import { finder } from "@/sketch/where";
 import { useServer } from "@/server/store";
 import { say } from "@/state/window";
 import { currentDocument } from "@/state/file";
+import { workOut } from "@/state/workOut";
 
 import type { Kind } from "./constraints/pairing";
 import { Lit, pickUnder } from "./constraints/picking";
@@ -30,18 +31,24 @@ function onPress(spot: Spot) {
   const { rule: id } = get();
   const hit = sketch && under(sketch, spot);
   if (!sketch || !hit || id === undefined) return false;
-  const next = withInstead(sketch, id, hit.id);
+  void tieTo(sketch, id, hit.id);
+  return true;
+}
+
+async function tieTo(sketch: Sketch, id: string, name: string) {
+  const { value } = sketch.dimensions.find((each) => each.id === id) ?? {};
+  const size = typeof value === "string" ? await workOut(value) : value;
+  if (get().rule !== id) return;
+  const next = withInstead(sketch, id, name, size);
   const dimension = next.dimensions.find((each) => each.id === id);
   if (dimension && !spanOf(dimension, finder(next))) {
     say("This size can't be measured to that. Pick something else.");
-    return true;
+    return;
   }
-  void tryAdding((now) => withInstead(now, id, hit.id)).then((isDone) => {
-    if (!isDone || get().rule !== id) return;
-    leaveTool();
-    selectItems([id]);
-  });
-  return true;
+  const isDone = await tryAdding((now) => withInstead(now, id, name, size));
+  if (!isDone || get().rule !== id) return;
+  leaveTool();
+  selectItems([id]);
 }
 
 /** Goes back to having no tool. */

@@ -7,6 +7,7 @@ import { solidForTest } from "@/model/solidForTest";
 import { useServer } from "@/server/store";
 import { finishSketch } from "@/sketch/mode";
 import { settled, stopEngine, useEngine } from "@/sketch/engineForTest";
+import { useSizing } from "@/sketch/dimensions/sizing";
 import { pickRuleAgain } from "@/sketch/pickRule";
 import { useSolving } from "@/sketch/solving";
 import { useSketch } from "@/sketch/state";
@@ -215,8 +216,8 @@ test("a label is dragged, and saved once", async () => {
   const button = label("30");
   const pointer = { pointerId: 1, button: 0 };
   fireEvent.pointerDown(button, { ...pointer, clientX: 300, clientY: 300 });
-  fireEvent.pointerMove(button, { ...pointer, clientX: 320, clientY: 330 });
-  fireEvent.pointerMove(button, { ...pointer, clientX: 340, clientY: 340 });
+  fireEvent.pointerMove(button, { ...pointer, buttons: 1, clientX: 320, clientY: 330 });
+  fireEvent.pointerMove(button, { ...pointer, buttons: 1, clientX: 340, clientY: 340 });
   expect(save).not.toHaveBeenCalled();
   fireEvent.pointerUp(button, pointer);
   fireEvent.click(button);
@@ -276,7 +277,6 @@ test("clicking the view keeps what was typed and does nothing else", async () =>
   await user.clear(box());
   await user.keyboard("35");
   await click([15, 23]);
-  act(() => box().blur());
   await act(settled);
   expect(sizes()).toEqual([{ kind: "distance", items: ["l2"], value: 35 }]);
   expect(screen.queryByRole("textbox", { name: /^Size/ })).toBeNull();
@@ -442,4 +442,70 @@ test("a formula with an unknown name is explained without the inner workings", a
     "/value",
   );
   expect(sizes()).toEqual([]);
+});
+
+test("dragging a label never takes it out of the page", async () => {
+  await openInPage({
+    ...drawing,
+    dimensions: [
+      { id: "d1", kind: "distance", items: ["l2"], value: 30, label: [3, -9] },
+      { id: "d2", kind: "radius", items: ["o1"], value: 8, label: [4, 12] },
+    ],
+  });
+  const before = labels().getAllByRole("button");
+  const pointer = { pointerId: 1, button: 0, buttons: 1 };
+  fireEvent.pointerDown(before[0]!, { ...pointer, clientX: 300, clientY: 300 });
+  fireEvent.pointerMove(before[0]!, { ...pointer, clientX: 340, clientY: 340 });
+  expect(labels().getAllByRole("button")).toEqual(before);
+  fireEvent.lostPointerCapture(before[0]!, pointer);
+  expect(useSizing.getState().moving).toBeUndefined();
+});
+
+test("a size that can't be used keeps the keyboard, however often you click away", async () => {
+  await openInPage(drawing);
+  await start();
+  await measure([-25, -20], [-25, -32]);
+  await type("0");
+  for (let count = 0; count < 3; count++) {
+    await click([0, 25]);
+    expect(document.activeElement).toBe(box());
+  }
+  // Esc is for the box first.
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("textbox", { name: /^Size/ })).toBeNull();
+  expect(useSketch.getState().tool).toBe("dimension");
+});
+
+test("a new size leaves alone what someone else changed in the dimension meanwhile", async () => {
+  await openInPage({
+    ...drawing,
+    dimensions: [{ id: "d1", kind: "distance", items: ["l2"], value: 30, label: [3, -9] }],
+  });
+  await user.dblClick(label("30"));
+  act(() =>
+    changeSketch(sketchNow().id, (sketch) => ({
+      ...sketch,
+      dimensions: sketch.dimensions.map((each) => ({ ...each, label: [20, 20], note: "b" })),
+    })),
+  );
+  await type("36");
+  expect(sketchNow().dimensions).toEqual([
+    { id: "d1", kind: "distance", items: ["l2"], value: 36, label: [20, 20], note: "b" },
+  ]);
+});
+
+test("a lost dimension can go to a circle, and an angle with a formula to any line", async () => {
+  await openBesideBlock({
+    dimensions: [
+      { id: "d1", kind: "distance", items: ["p1", "plate/l9 & plate/top"], value: 50 },
+      { id: "d2", kind: "angle", items: ["l1", "plate/l9 & plate/top"], value: "15 + 15" },
+    ],
+    shapes: drawing.shapes.map((shape) => (shape.id === "l2" ? line("l2", "p4", "p3") : shape)),
+  });
+  act(() => pickRuleAgain("d1"));
+  await click([15, 23]);
+  expect(sizes()[0]?.items).toEqual(["p1", "p5"]);
+  act(() => pickRuleAgain("d2"));
+  await click([-25, at("p3")[1]]);
+  expect(sizes()[1]?.items.toSorted()).toEqual(["l1", "l2"]);
 });

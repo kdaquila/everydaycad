@@ -1663,7 +1663,8 @@ class Sketch(Step[ft.Sketch]):
 
     def _check_size(self, kind: str, what: str, value: Size) -> None:
         if kind == "angle":
-            Formulas(self._model.file.variables).angle(value)
+            if not 0 < Formulas(self._model.file.variables).angle(value) < 360:
+                raise ValueError(f"{what} has to be between 0 and 360 degrees.")
         elif kind in {"horizontal", "vertical"}:
             if self._length(value) < 0:
                 raise ValueError(f"{what} can't be less than 0.")

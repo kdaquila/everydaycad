@@ -11,7 +11,7 @@ import { castRay, rayAt } from "@/view/pick";
 import { SLIP } from "@/view/useMouse";
 import { useView } from "@/view/view";
 
-import { useSizing } from "./dimensions/sizing";
+import { keepBox, useSizing } from "./dimensions/sizing";
 import { PICK_ONE, sketchOn, startOn, startOnPlane } from "./mode";
 import { squareAt } from "./originPlanes";
 import { meet, toPixel } from "./plane";
@@ -166,8 +166,9 @@ export function useSketchMouse(ref: RefObject<HTMLElement | null>) {
       mouse = event;
       if (event.button !== 0 || isStarting(event)) return;
       if (useSizing.getState().box) {
-        // This only takes the keyboard away from the box, which then uses what was typed.
+        // This only uses what was typed in the box.
         wasTaken = true;
+        void keepBox();
         return;
       }
       const tool = toolCalled(useSketch.getState().tool);

@@ -58,7 +58,7 @@ function useSpot(saved: Sketch, box: Box) {
 }
 
 function Field({ box, saved, spot }: { box: Box; saved: Sketch; spot: Pixel }) {
-  const { draft, typed, problem, isBusy } = box;
+  const { draft, typed, problem, refusals, isBusy } = box;
   const input = useRef<HTMLInputElement>(null);
   const problemId = useId();
   const isFormula = !/^\s*[-+]?[\d.]*\s*$/.test(typed);
@@ -73,8 +73,8 @@ function Field({ box, saved, spot }: { box: Box; saved: Sketch; spot: Pixel }) {
   }, []);
   // Leaving the field is how it was used, so what was wrong can only be put right by going back.
   useEffect(() => {
-    if (problem) input.current?.focus();
-  }, [problem]);
+    if (refusals) input.current?.focus();
+  }, [refusals]);
 
   const answer = result && (result.problem ?? `= ${inWords(result)}`);
   return (

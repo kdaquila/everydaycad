@@ -84,7 +84,7 @@ export function seenAsFace(
   const index = faces.indexOf(face);
   const around = edges.filter((edge) => edge.faces.includes(index));
   if (face.axis) {
-    const isUpright = 1 - Math.abs(new Vector3(...face.axis).dot(plane.out)) <= LEVEL ** 2;
+    const isUpright = new Vector3(...face.axis).cross(plane.out).length() <= LEVEL;
     const rim = around.find(({ radius, line }) => radius !== undefined && line.length > 9);
     const points = rim && pointsAlong(rim);
     if (!isUpright || !points || face.radius === undefined) return undefined;

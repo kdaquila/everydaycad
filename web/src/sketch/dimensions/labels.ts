@@ -87,7 +87,7 @@ function labelOf(
   return { id, text, at, pixel: pixelOf(at), width, drawing: drawingOf(span, at, pixelOf) };
 }
 
-/** The labels of a sketch, and of dimensions that aren't in it yet. Those that were put somewhere come first. */
+/** The labels of a sketch, and of dimensions that aren't in it yet. Those that were put somewhere get their place first. */
 export function labelsOf(sketch: Sketch, pixelOf: PixelOf, extra: Asked[] = []): Label[] {
   const all = [
     ...sketch.dimensions
@@ -108,7 +108,9 @@ export function labelsOf(sketch: Sketch, pixelOf: PixelOf, extra: Asked[] = []):
     const label = labelOf(asked, find, shape, placed, pixelOf);
     if (label) placed.push(label);
   }
-  return placed;
+  // Always in the same order, as a label that changes places in the page lets go of the mouse.
+  const order = [...sketch.dimensions.map(({ id }) => id), ...extra.map(({ id }) => id)];
+  return placed.toSorted((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
 }
 
 /** Places on a label, for what has to stay clear of it. */

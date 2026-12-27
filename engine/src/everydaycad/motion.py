@@ -117,6 +117,12 @@ def try_new(
     # A size of one thing is there to change that. Between two, each keeps its own.
     between = [it for it in sketch.dimensions if it.id in new and len(it.items) == 2]
     about |= {item for it in between for item in it.items}
+    # An arc goes by its center when something is measured to it.
+    about |= {
+        shape.id
+        for shape in sketch.shapes
+        if isinstance(shape, Arc) and shape.center in about
+    }
     places = {point.id: point.at for point in sketch.points}
     sizes: list[Dimension] = []
     for shape in sketch.shapes:

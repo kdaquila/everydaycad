@@ -26,6 +26,10 @@ export interface Box {
   start: string;
   /** Why that can't be used. The box then stays open. */
   problem?: string;
+  /** How often it was refused, as each time the keyboard goes back to the field. */
+  refusals: number;
+  /** Whether ⌀ was pressed, so that more than the size is different. */
+  isSwitched?: boolean;
   /** Whether the engine is trying it. */
   isBusy?: boolean;
 }
@@ -68,8 +72,8 @@ export function switchedIn(sketch: Sketch, draft: Draft): Draft | undefined {
 
 // The box
 
-const open = (box: Omit<Box, "start">) =>
-  set({ picks: [], mouse: undefined, box: { ...box, start: box.typed } });
+const open = (box: Pick<Box, "id" | "draft" | "typed">) =>
+  set({ picks: [], mouse: undefined, box: { ...box, start: box.typed, refusals: 0 } });
 
 /** Asks for the size of a new dimension, starting with what it is now. */
 export function askNew(sketch: Sketch, draft: Draft) {
@@ -109,7 +113,8 @@ export function switchBox() {
   const isUntouched = box.typed === box.start && typeof size === "number";
   const typed = isUntouched ? String(short(size * by)) : box.typed;
   const start = isUntouched ? typed : box.start;
-  set({ box: { ...box, draft, typed, start, problem: undefined } });
+  const isSwitched = !box.isSwitched;
+  set({ box: { ...box, draft, typed, start, isSwitched, problem: undefined } });
 }
 
 const isTouched = ({ typed, start }: Box) => typed.trim() !== start;
@@ -124,40 +129,53 @@ function whyNotSize(kind: Draft["kind"], typed: string) {
   return size > 0 ? undefined : "This has to be more than 0.";
 }
 
-/** The sketch with this size in it. */
+/** The sketch with this size in it. In one that is there, the rest stays as it is by now. */
 export function withSize(
   sketch: Sketch,
   file: EcadFile,
-  { id, draft }: Pick<Box, "id" | "draft">,
+  { id, draft, isSwitched }: Pick<Box, "id" | "draft" | "isSwitched">,
   value: Dimension["value"],
 ): Sketch {
-  const { kind, items, reverse, label } = draft;
-  const next = { kind, items, value, ...(reverse && { reverse }), ...(label && { label }) };
   if (!id) {
-    const added = { id: newItemId(file, sketch, "d"), ...next };
+    const { kind, items, reverse, label } = draft;
+    const added = {
+      id: newItemId(file, sketch, "d"),
+      kind,
+      items,
+      value,
+      ...(reverse && { reverse }),
+      ...(label && { label }),
+    };
     return { ...sketch, dimensions: [...sketch.dimensions, added] };
   }
   return {
     ...sketch,
-    dimensions: sketch.dimensions.map(({ note, ...each }) =>
-      each.id === id ? { id, ...next, ...(note && { note }) } : { ...each, ...(note && { note }) },
+    dimensions: sketch.dimensions.map((each) =>
+      each.id === id ? { ...each, ...(isSwitched && switchedIn(sketch, each)), value } : each,
     ),
   };
 }
+
+const refused = (box: Box, problem: string): Box => ({
+  ...box,
+  problem,
+  refusals: box.refusals + 1,
+  isBusy: false,
+});
 
 /** Uses what is typed. If that can't be, the box stays, and says why. */
 export async function keepBox() {
   const { box } = get();
   if (!box || box.isBusy) return;
   const before = dimensionIn(openSketch(), box.id);
-  if (before && !isTouched(box) && before.kind === box.draft.kind) {
+  if (before && !isTouched(box) && !box.isSwitched) {
     dropBox();
     return;
   }
   const { typed, draft } = box;
   const wrong = whyNotSize(draft.kind, typed);
   if (wrong) {
-    set({ box: { ...box, problem: wrong } });
+    set({ box: refused(box, wrong) });
     return;
   }
   set({ box: { ...box, isBusy: true, problem: undefined } });
@@ -166,7 +184,7 @@ export async function keepBox() {
   if (!now?.isBusy) {
     // It was put away meanwhile.
     if (problem) say(problem);
-  } else if (problem) set({ box: { ...now, isBusy: false, problem } });
+  } else if (problem) set({ box: refused(now, problem) });
   else dropBox();
 }
 
@@ -219,7 +237,9 @@ export function switchKind(id: string) {
       ? value * (isDouble ? 2 : 0.5)
       : `(${value}) ${isDouble ? "*" : "/"} 2`;
   // It is still as big, so there is nothing to try.
-  changeSketch(sketch.id, (now, file) => withSize(now, file, { id, draft }, next));
+  changeSketch(sketch.id, (now, file) =>
+    withSize(now, file, { id, draft, isSwitched: true }, next),
+  );
 }
 
 // Keeping up with the file
@@ -227,7 +247,8 @@ export function switchKind(id: string) {
 const reset = () => set(useSizing.getInitialState(), true);
 
 useSketch.subscribe((now, before) => {
-  if (now.open?.id !== before.open?.id) reset();
+  // From one sketch straight to another is the same one with a new id.
+  if (now.open?.id !== before.open?.id && !(now.open && before.open)) reset();
 });
 
 const swap = <Items extends string[]>(items: Items, follow: (id: string) => string) =>

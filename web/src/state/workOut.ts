@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { Quantity } from "@/server/messages";
 import { useServer } from "@/server/store";
 
-import { useVariables } from "./file";
+import { openFile, useVariables } from "./file";
 
 /**
  * What these formulas come to with the variables of the open file, as the engine works them out. An
@@ -29,6 +29,14 @@ export function useWorkedOut(formulas: string[]): (Quantity | undefined)[] {
     };
   }, [asked, connection]);
   return formulas.map((_, index) => (answer?.asked === asked ? answer.results[index] : undefined));
+}
+
+/** What one formula comes to right now, or nothing if it can't be worked out. */
+export async function workOut(formula: string) {
+  const variables = (openFile()?.variables ?? []).map((each) => ({ ...each }));
+  const question = { variables, formulas: [formula] };
+  const reply = await useServer.getState().askSketch("work_out", question);
+  return typeof reply === "string" ? undefined : reply.results[0]?.value;
 }
 
 /** Such as "40 mm" or "30°". A plain number, such as 2 * 3, can be used as either, so it stays one. */

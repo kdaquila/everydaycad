@@ -236,3 +236,28 @@ def test_formulas_are_worked_out_for_the_page():
     assert (angle.value, angle.angle) == (30, 1)
     assert missing.problem == 'There is no variable called "nothing".'
     assert wrong.value is None and wrong.problem
+
+
+def test_an_arc_keeps_its_radius_when_something_is_measured_to_it():
+    sketch = blank()
+    arc = sketch.arc((8, 0), (0, 8), 8)
+    sketch.remove_dimension(arc.radius_id)
+    [wall] = lines(sketch, ((40, -30), (40, 30)))
+    sketch.dimension(arc.arc_id, wall, value=25)
+    assert sketch._motion().start.radii[arc.arc_id] == pytest.approx(8)
+
+
+def test_ends_that_only_meet_make_a_corner_too():
+    sketch = blank()
+    a, b = lines(sketch, ((0, 0), (40, 0)), ((40, 0), (70, 30)))
+    sketch.coincident("p2", "p3")
+    assert the(sketch, sketch.dimension(a, b)).value == pytest.approx(135)
+
+
+@pytest.mark.parametrize("value", [-30, 0, 360, 400])
+def test_an_angle_is_less_than_a_full_turn(value: float):
+    sketch = blank()
+    a, b = lines(sketch, ((0, 0), (40, 0)), ((0, 0), (30, 30)))
+    with pytest.raises(ValueError, match="between 0 and 360"):
+        sketch.dimension(a, b, value=value)
+    assert not sketch.dimensions
