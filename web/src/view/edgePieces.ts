@@ -5,8 +5,8 @@ import type { Solid } from "@/server/shapes";
 const LONGEST_PIECE = 1 / 100; // of the part's size
 
 /**
- * These lines along a part as separate pieces, which can all be drawn in one go. Long ones are cut up, as rounding
- * would put a line behind its faces when an end is far behind the camera.
+ * These lines along a part as separate pieces, which can all be drawn in one go. Long ones are cut
+ * up, as rounding would put a line behind its faces when an end is far behind the camera.
  */
 export function edgePieces({ positions }: Solid, lines: Float32Array[]) {
   const { min, max } = new Box3().setFromArray(positions);

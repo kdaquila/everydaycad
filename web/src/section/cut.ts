@@ -16,6 +16,9 @@ export interface Opened {
   outline: Float32Array[];
 }
 
+/** For parts that aren't cut. It is always the same one, so that they aren't drawn again. */
+export const NO_OUTLINE: Float32Array[] = [];
+
 /** The face that a cut made. The engine doesn't know it, so it has no name. */
 const MADE = "";
 export const isMadeByCut = ({ name }: Pick<Face, "name">) => name === MADE;
@@ -48,7 +51,7 @@ function heightsOf(positions: Float32Array | number[], { at, out }: Cut, far: nu
 export function cutSolid(solid: Solid, cut: Cut): Opened | null {
   const far = farthest(solid.positions);
   const heights = heightsOf(solid.positions, cut, far);
-  if (heights.every((height) => height <= 0)) return { solid, outline: [] };
+  if (heights.every((height) => height <= 0)) return { solid, outline: NO_OUTLINE };
   if (heights.every((height) => height >= 0)) return null;
 
   const { positions, normals } = solid;
@@ -218,11 +221,14 @@ class Rim {
   /** Closed rows of points. What the cut made is on their left, seen from where the rest was. */
   loops(): number[][] {
     const nexts = new Map<string, End[]>();
+    const touching = new Set<string>();
     for (const [from, to] of [...this.edges.values()].flat()) {
       // The other way round, as this is for what fills the hole.
       const known = nexts.get(to.key);
-      if (known) known.push(from);
-      else nexts.set(to.key, [from]);
+      if (known) {
+        known.push(from);
+        touching.add(to.key);
+      } else nexts.set(to.key, [from]);
     }
     const loops: number[][] = [];
     for (const [first] of nexts) {
@@ -232,6 +238,7 @@ class Rim {
         row.push(next);
         at = next.key;
         // Where two loops touch in a point, each is one of its own.
+        if (!touching.has(at)) continue;
         const again = row.findIndex(({ key }, place) => key === at && place < row.length - 1);
         if (again >= 0) {
           loops.push(row.slice(again + 1).map(({ index }) => index));

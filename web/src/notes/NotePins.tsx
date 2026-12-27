@@ -35,8 +35,9 @@ function isCutAway(at: Vector3) {
 }
 
 /**
- * The notes with a part in front of them, or on what a section view took away. On a part with many faces that takes too long to work out
- * for every picture while the view turns, so it waits until that is over.
+ * The notes with a part in front of them, or on what a section view took away. On a part with many
+ * faces that takes too long to work out for every picture while the view turns, so it waits until
+ * that is over.
  */
 function useHidden(element: HTMLElement, shown: VisiblePart[], places: NotePlace[] | undefined) {
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());

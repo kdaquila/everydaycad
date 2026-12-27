@@ -544,6 +544,25 @@ def test_a_cut_along_a_face_a_plane_or_a_name(tmp_path: Path):
     assert model.file == before
 
 
+def test_a_cut_along_a_named_face_while_another_part_is_broken(tmp_path: Path):
+    model = ecad.new("Two")
+    good, bad = model.add_part("Good"), model.add_part("Bad")
+    model.set_variable("height", 5)
+    for part, height in ((bad, "height"), (good, 10)):
+        outline = part.add_sketch(f"{part.name} outline")
+        outline.rectangle(20, 20)
+        part.extrude(outline, height, name=part.name)
+    model.set_variable("height", 0)
+
+    def look(name: str) -> None:
+        cut: ecad.api.CutWords = {"on": name, "distance": -2}
+        model.picture(tmp_path / "cut.png", "top", SIZE, cut=cut, parts=[good])
+
+    look("good/top")
+    with pytest.raises(ecad.BuildError, match="more than 0"):
+        look("bad/top")
+
+
 def test_a_cut_along_a_plane_that_can_not_be(tmp_path: Path):
     build(tmp_path / "hinge.ecad.json")
     model = ecad.open(tmp_path / "hinge.ecad.json")

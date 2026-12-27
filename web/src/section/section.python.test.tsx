@@ -5,13 +5,16 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vi
 
 import { App } from "@/App";
 import { commandOf, runCommand } from "@/commands/commands";
+import { useArrow } from "@/extrude/arrow";
 import type { EcadFile, Step } from "@/format";
 import { select, useSelection } from "@/model/selection";
 import { useServer } from "@/server/store";
 import { settled, stopEngine, useEngine } from "@/sketch/engineForTest";
 import { editSketch, finishSketch } from "@/sketch/mode";
+import { ORIGIN_PLANES } from "@/sketch/plane";
 import { useSketch } from "@/sketch/state";
-import { addVariable, openFile, newDocument } from "@/state/file";
+import { pickUnder } from "@/sketch/tools/constraints/picking";
+import { addVariable, changeVariable, openFile, newDocument } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
 import { lensOf } from "@/view/lens";
@@ -19,6 +22,7 @@ import { HOME, lookFrom } from "@/view/orbit";
 import { useView } from "@/view/view";
 
 import { sectionArrow } from "./arrow";
+import { chooseThing } from "./mode";
 import { cutNow, visibleSolids } from "./shown";
 import { boxForTest } from "./solidsForTest";
 import { useSection } from "./state";
@@ -27,6 +31,7 @@ const user = userEvent.setup();
 const [WIDTH, HEIGHT] = [800, 600];
 
 const steps: Step[] = [
+  { id: "early", name: "Early", kind: "plane", place: { kind: "lean", on: "XY" } },
   {
     id: "drawn",
     name: "Drawn",
@@ -285,4 +290,123 @@ test("another document or file starts whole", () => {
   expect(useSection.getState()).toMatchObject({ isOn: false, section: undefined });
   run("section");
   expect(said()).toBe("There's no part to cut open yet.");
+});
+
+test("a rebuild keeps what was set, also with the plane selected in the list", () => {
+  const far = { kind: "step", part: "", name: "far" } as const;
+  act(() => select(far));
+  run("section");
+  expect(section()?.on).toBe("far/plane");
+  act(() => screen.getByRole("button", { name: "XZ plane" }).click());
+  fireEvent.change(distance(), { target: { value: "-3" } });
+  act(() => useServer.setState({ solids: solidsWith() }));
+  expect(section()).toMatchObject({ on: "XZ", length: -3 });
+  // It can still be picked there again.
+  act(() => select(far));
+  expect(section()?.on).toBe("far/plane");
+});
+
+test("cancel goes back to a formula with the variables of now", async () => {
+  act(() => addVariable({ name: "deep", value: 4 }));
+  run("section");
+  fireEvent.change(distance(), { target: { value: "-deep" } });
+  await act(settled);
+  press("Enter");
+  run("editSection");
+  act(() => screen.getByRole("button", { name: "XY plane" }).click());
+  await act(async () => {
+    changeVariable({ name: "deep", value: 4 }, { name: "depth" });
+    changeVariable({ name: "depth", value: 4 }, { value: 9 });
+    await settled();
+  });
+  act(() => screen.getByRole("button", { name: "Cancel" }).click());
+  await act(settled);
+  expect(section()).toMatchObject({ distance: "-depth", length: -9, problem: undefined });
+});
+
+test("a formula that turns out wrong after Enter is said", async () => {
+  run("section");
+  fireEvent.change(distance(), { target: { value: "nonsense" } });
+  press("Enter");
+  await act(settled);
+  expect(said()).toMatch(/stays where it was.*nonsense/);
+  expect(reach(1)).toEqual([10, 20]);
+});
+
+test("a formula is asked again once the engine is back", async () => {
+  act(() => addVariable({ name: "deep", value: 4 }));
+  run("section");
+  const { askSketch } = useServer.getState();
+  act(() =>
+    useServer.setState({ connection: "lost", askSketch: () => Promise.resolve("No connection.") }),
+  );
+  fireEvent.change(distance(), { target: { value: "-deep" } });
+  await act(settled);
+  expect(section()?.problem).toBe("No connection.");
+  await act(async () => {
+    useServer.setState({ connection: "connected", askSketch });
+    await settled();
+  });
+  expect(section()).toMatchObject({ length: -4, problem: undefined });
+});
+
+test("seen from its end the arrow can't be dragged, so the mouse is for the faces", () => {
+  lookFromAbove();
+  run("section");
+  const { start } = sectionArrow(useView.getState().pose.distance)!;
+  act(() => void fireEvent(view(), new MouseEvent("pointermove", { ...pixelOf(start) })));
+  expect(useArrow.getState().isAimed).toBe(false);
+});
+
+test("a face that nothing tells apart can't be used", () => {
+  run("section");
+  act(() => chooseThing({ kind: "face", part: "box", name: "box/s5 (1 of 2)" }));
+  expect(said()).toContain("looks just like this one");
+  expect(section()?.on).toBe("XZ");
+});
+
+test("a sketch can't be tied to an edge that is cut away", () => {
+  const solids = solidsWith();
+  const lid = boxForTest("lid", [0, 0, 20], [20, 20, 24]);
+  const line = new Float32Array([0, 0, 24, 20, 0, 24]);
+  lid.edges = [
+    {
+      name: "early/s1 & early/s5",
+      names: [],
+      faces: [2, 5],
+      beside: [],
+      points: 2,
+      line,
+      length: 20,
+      closed: false,
+    },
+  ];
+  act(() => useServer.setState({ solids: { ...solids, parts: [solids.parts[0]!, lid] } }));
+  lookFromAbove();
+  act(() => editSketch("drawn"));
+  act(() => useView.setState({ pose: lookFrom(useView.getState().pose, 0, 0, 1) }));
+  const sketch = openFile()!.documents[0]!.steps.find((step) => step.kind === "sketch")!;
+  const under = () => {
+    const at = pixelOf(new Vector3(10, 0, 24));
+    const event = new MouseEvent("pointermove", at);
+    const place: [number, number] = [10, 0];
+    const spot = { at: place, exact: place, grid: place, pixel: 0.01, event };
+    return pickUnder(sketch, spot, ["line"]);
+  };
+  expect(under()?.id).toBe("early/s1 & early/s5");
+  act(() => {
+    useSection.setState({
+      isOn: true,
+      section: {
+        documentId: "d",
+        on: "XY",
+        base: ORIGIN_PLANES.XY!,
+        isGone: false,
+        distance: "10",
+        length: 10,
+        isFlipped: false,
+      },
+    });
+  });
+  expect(under()).toBeUndefined();
 });

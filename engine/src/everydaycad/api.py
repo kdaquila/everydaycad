@@ -713,12 +713,13 @@ class Model:
         from everydaycad.shapes import NameLost
 
         found: list[Face] = []
-        lost: NameLost | None = None
+        lost: NameLost | BuildError | None = None
         for part in self._these(None):
             try:
                 found.append(part.face(format.with_ids(part._home, name)))
-            except NameLost as error:
-                # The part it is named after has the most to say about it.
+            except (NameLost, BuildError) as error:
+                # Another part can be broken without this having to stop. If nothing is
+                # found, the part it is named after has the most to say about it.
                 makes = part._home.steps
                 is_own = any(
                     step.id == name.partition("/")[0] and step.part == part.id

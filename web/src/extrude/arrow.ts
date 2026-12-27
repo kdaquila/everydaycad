@@ -123,7 +123,9 @@ export function useArrowMouse(ref: RefObject<HTMLElement | null>) {
     function look(event: PointerEvent) {
       const arrow = arrowNow();
       const { x, y } = pixelIn(element!, event);
-      return arrow && offBy(arrow, lensOf(element!), x, y) < REACH ? arrow : undefined;
+      if (!arrow || offBy(arrow, lensOf(element!), x, y) >= REACH) return undefined;
+      // Seen from its end it can't be dragged, so the mouse is for what is behind it.
+      return along(arrow, event) === undefined ? undefined : arrow;
     }
     function along({ from, out }: Arrow, event: PointerEvent) {
       const { x, y } = pixelIn(element!, event);

@@ -1,11 +1,11 @@
-import { Box3, Vector3 } from "three";
+import { Vector3 } from "three";
 
 import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadFile } from "@/format";
 import { shownParts } from "@/model/open";
 import { cancelPickAgain } from "@/model/pickAgain";
 import { usePreview } from "@/model/preview";
-import { hover, type Picked, select, useSelection } from "@/model/selection";
+import { hover, isOnlyCounted, isSame, type Picked, select, useSelection } from "@/model/selection";
 import { isNoting, useNotes } from "@/notes/state";
 import { frameOf, madePlanes } from "@/plane/bases";
 import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
@@ -23,8 +23,9 @@ import {
 } from "@/state/edits";
 import * as files from "@/state/file";
 import { hasDraft, say, useWindow } from "@/state/window";
+import { quantityOf } from "@/state/workOut";
 import { axes } from "@/view/orbit";
-import { useView } from "@/view/view";
+import { boxOfParts, useView } from "@/view/view";
 
 import { isSectioning, type Section, useSection, whyNotBesideSection } from "./state";
 
@@ -33,6 +34,8 @@ import { isSectioning, type Section, useSection, whyNotBesideSection } from "./s
 const { getState: get, setState: set } = useSection;
 
 export const PICK = "Pick a plane or a flat face.";
+const TWINS =
+  "Another face looks just like this one, so a section couldn't tell them apart. Pick another.";
 
 // On and off
 
@@ -81,8 +84,10 @@ export function openSection() {
   useWindow.setState({ draft: undefined });
   useSketch.setState({ isPicking: false, aimed: undefined });
   set({ isOpen: true, isOn: true, before: { section, isOn } });
-  if (section) return;
   const picked = others.length || !selected ? undefined : nameOfFlat(selected);
+  // Now it can be picked in the list again, for the section.
+  if (selected?.kind === "step") select(null);
+  if (section) return;
   if (picked === undefined || !chooseBase(picked)) chooseBase(facingPlane());
 }
 
@@ -108,20 +113,13 @@ function facingPlane() {
 /** What the file calls a flat face, or the plane or UCS of a step. */
 function nameOfFlat({ kind, part, name }: Picked) {
   if (kind === "step") return madePlanes().find(({ id }) => id === name)?.on;
-  if (kind !== "face") return undefined;
+  if (kind !== "face" || isOnlyCounted(name)) return undefined;
   const solid = shownParts().find((shown) => shown.solid.id === part)?.solid;
   return solid?.faces.find((face) => face.name === name)?.plane && name;
 }
 
 /** The middle of all parts. */
-export function middleOfParts() {
-  const box = new Box3();
-  const point = new Vector3();
-  for (const { solid } of shownParts())
-    for (let i = 0; i < solid.positions.length; i += 3)
-      box.expandByPoint(point.fromArray(solid.positions, i));
-  return box.getCenter(new Vector3());
-}
+export const middleOfParts = () => boxOfParts().getCenter(new Vector3());
 
 /** The planes of the origin are often outside the parts, so those start halfway through them. */
 function startOf(on: string, { at, out }: Plane) {
@@ -157,6 +155,7 @@ export function chooseThing(thing: Picked | null) {
   if (!thing) return;
   const on = nameOfFlat(thing);
   if (on !== undefined) chooseBase(on);
+  else if (isOnlyCounted(thing.name)) say(TWINS);
   else say(thing.kind === "face" ? "That face is round. Pick a flat one." : PICK);
 }
 
@@ -178,26 +177,31 @@ export function typeDistance(distance: string) {
   void workOut();
 }
 
+const variablesNow = () => JSON.stringify(files.openFile()?.variables ?? []);
+
 /** Asks the engine what a formula comes to, now and whenever a variable changes. */
 async function workOut() {
   const { section } = get();
   if (!section || typeof toSize(section.distance) === "number" || !section.distance.trim()) return;
   const { distance } = section;
-  const variables = (files.openFile()?.variables ?? []).map((each) => ({ ...each }));
-  const asked = JSON.stringify(variables);
-  const reply = await useServer
-    .getState()
-    .askSketch("work_out", { variables, formulas: [distance.trim()] });
-  const isOld =
-    get().section?.distance !== distance ||
-    JSON.stringify(files.openFile()?.variables ?? []) !== asked;
-  if (isOld) return; // Something newer has been asked.
-  const found = typeof reply === "string" ? { problem: reply } : reply.results[0];
-  const { value, length = 0, angle = 0, problem } = { value: undefined, ...found };
+  const asked = variablesNow();
+  const found = await quantityOf(distance.trim());
+  if (get().section?.distance !== distance || variablesNow() !== asked) return; // That is old.
+  if (typeof found === "string") {
+    // There is no engine. It is asked again as soon as there is.
+    if (isSectioning()) change({ problem: found });
+    return;
+  }
+  const { value, length = 0, angle = 0, problem = "That isn't a length." } = found ?? {};
   // A plain number, such as 2 * 3, is fine too.
   const isLength = !angle && (length === 0 || length === 1);
-  if (value !== undefined && isLength) change({ length: value, problem: undefined });
-  else change({ problem: problem ?? "That isn't a length." });
+  if (value !== undefined && isLength) {
+    change({ length: value, problem: undefined });
+    return;
+  }
+  change({ problem });
+  // The panel can be closed before the answer is there.
+  if (!isSectioning() && get().isOn) say(`The section stays where it was. ${problem}`);
 }
 
 // Leaving the panel
@@ -223,6 +227,7 @@ export function cancelSection() {
   close();
   set({ section: before?.section, isOn: before?.isOn ?? false, before: undefined });
   refresh();
+  void workOut(); // A variable can have changed since.
 }
 
 /** Esc keeps the cut, like in every other tool. Gives back whether it was for this. */
@@ -240,12 +245,12 @@ function refresh() {
   const { section } = get();
   if (!section || !useServer.getState().solids) return;
   const base = frameOf({ as: "flat", on: section.on });
-  const isSame =
+  const isThere =
     base &&
     base.at.equals(section.base.at) &&
     base.x.equals(section.base.x) &&
     base.y.equals(section.base.y);
-  if (base && !isSame) change({ base, isGone: false });
+  if (base && !isThere) change({ base, isGone: false });
   else if (section.isGone === Boolean(base)) change({ isGone: !base });
 }
 
@@ -283,11 +288,17 @@ useServer.subscribe((now, before) => {
   if (areNew && now.newIds) followIds(before.file, now.newIds);
   if (now.file !== before.file && before.file && now.file) {
     for (const [old, name] of renamedVariables(before.file, now.file, files.isMadeHere())) {
-      const { section } = get();
-      if (section) change(renameInFormulas({ distance: section.distance }, old, name));
+      const { section, before: kept } = get();
+      const renamed = (it: Section | undefined) =>
+        it && { ...it, ...renameInFormulas({ distance: it.distance }, old, name) };
+      set({
+        section: renamed(section),
+        before: kept && { ...kept, section: renamed(kept.section) },
+      });
     }
     if (now.file.variables !== before.file.variables) void workOut();
   }
+  if (now.connection !== before.connection && now.connection !== "lost") void workOut();
   if (now.solids !== before.solids || now.file !== before.file) refresh();
 });
 usePreview.subscribe(refresh);
@@ -299,7 +310,9 @@ files.useFile.subscribe((now, before) => {
 /** A plane can also be picked in the list. */
 useSelection.subscribe(({ selected }, before) => {
   const [thing, ...others] = selected;
-  if (!isSectioning() || selected === before.selected || !thing || others.length) return;
+  if (!isSectioning() || !thing || others.length) return;
+  // After a rebuild it is a new list of the same things.
+  if (before.selected.length === 1 && isSame(thing, before.selected[0]!)) return;
   const on = thing.kind === "step" ? nameOfFlat(thing) : undefined;
   if (on === undefined) return;
   chooseBase(on);

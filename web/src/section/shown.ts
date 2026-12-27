@@ -3,7 +3,7 @@ import { useMemo } from "react";
 import { type ShownPart, shownParts, useShownParts } from "@/model/open";
 import type { Solid } from "@/server/shapes";
 
-import { type Cut, cutSolid, type Opened } from "./cut";
+import { type Cut, cutSolid, NO_OUTLINE, type Opened } from "./cut";
 import { type Section, useSection } from "./state";
 
 /** A part as far as the section leaves it. */
@@ -32,11 +32,9 @@ function open(solid: Solid, cut: Cut) {
   return opened;
 }
 
-const NONE: Float32Array[] = [];
-
 function visible(parts: ShownPart[], cut: Cut | undefined): VisiblePart[] {
   return parts.flatMap((part) => {
-    const opened = cut ? open(part.solid, cut) : { solid: part.solid, outline: NONE };
+    const opened = cut ? open(part.solid, cut) : { solid: part.solid, outline: NO_OUTLINE };
     return opened ? [{ ...part, ...opened, whole: part.solid }] : [];
   });
 }

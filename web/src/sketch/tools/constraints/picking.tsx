@@ -1,5 +1,6 @@
 import type { Position, Sketch } from "@/format";
-import { shownParts } from "@/model/open";
+import { visibleSolids } from "@/section/shown";
+import type { Solid } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { solvedIn } from "@/sketch/built";
 import { lengthOf, minus } from "@/sketch/handles";
@@ -60,20 +61,23 @@ export function pickUnder(sketch: Sketch, spot: Spot, kinds: Kind[], hasMiddles 
 }
 
 /** The parts without edges that the sketch can't be tied to. Worked out again only for new ones. */
-let known: { solids: unknown; sketch: string; parts: ReturnType<typeof partsToTie> } | undefined;
+let known:
+  | { solids: unknown; seen: Solid[]; sketch: string; parts: ReturnType<typeof partsToTie> }
+  | undefined;
 
 /** The edge under the mouse, or the face if it stands straight up from the sketch. */
 function outsideUnder(sketch: Sketch, { event }: Spot) {
   const { element } = useSketch.getState();
   const { solids } = useServer.getState();
   if (!element || !solids) return undefined;
-  if (known?.solids !== solids || known.sketch !== sketch.id) {
-    const parts = partsToTie(
-      shownParts().map(({ solid }) => solid),
-      sketch,
-    );
-    known = { solids, sketch: sketch.id, parts };
-  }
+  const seen = visibleSolids(); // A section view can be moved meanwhile.
+  const isKnown =
+    known?.solids === solids &&
+    known.sketch === sketch.id &&
+    known.seen.length === seen.length &&
+    known.seen.every((solid, index) => solid === seen[index]);
+  if (!known || !isKnown)
+    known = { solids, seen, sketch: sketch.id, parts: partsToTie(seen, sketch) };
   const { x, y } = pixelIn(element, event);
   const thing = pickThing(known.parts, lensOf(element), x, y, true, false);
   if (thing?.kind === "face" && whyNotTie(currentDocument(), sketch, thing.name)) return undefined;
