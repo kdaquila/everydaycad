@@ -37,7 +37,8 @@ const solidOf = (part: string) => shownParts().find(({ solid }) => solid.id === 
 /** Remembers where something was clicked, so that a note can go right there. */
 export function rememberClick(spotted: Spotted | null) {
   const solid = spotted ? solidOf(spotted.thing.part) : undefined;
-  set({ clicked: spotted && solid ? { spotted, solid } : undefined });
+  // An open note closes, also if the click was on the same face.
+  set({ clicked: spotted && solid ? { spotted, solid } : undefined, selected: undefined });
 }
 
 /** Starts a new note, on what was clicked last if that is still selected. */
@@ -63,7 +64,7 @@ function begin(draft: Draft) {
 }
 
 /** Opens a note, to change what it says or click another spot for it. */
-export function editNote(id: string) {
+export function editNote(id: string, isAtPin = false) {
   const document = files.currentDocument();
   const note = files.noteIn(document, id);
   const problem = whyNotNote();
@@ -72,8 +73,18 @@ export function editNote(id: string) {
     return;
   }
   const { text, spot } = note;
-  begin({ id, before: { text, spot }, documentId: document.id, text, spot });
+  begin({ id, before: { text, spot }, documentId: document.id, text, spot, isAtPin });
   if (placeOf(id)) select(thingAt(spot, solidOf(spot.part)));
+}
+
+/** Lets someone type the words right beside the pin. */
+export const typeAtPin = (id: string) => editNote(id, true);
+
+/** Asks for another spot in the panel. What was typed beside the pin comes along. */
+export function moveNote(id: string) {
+  const { draft } = get();
+  if (draft?.id === id) set({ draft: { ...draft, isAtPin: false } });
+  else editNote(id);
 }
 
 /** Where a note is in the view, unless its spot is gone. */
@@ -92,7 +103,7 @@ export function type(text: string) {
 export function pinOn(spotted: Spotted | null) {
   const { draft } = get();
   const solid = spotted ? solidOf(spotted.thing.part) : undefined;
-  if (!draft || !spotted || !solid) return;
+  if (!draft || draft.isAtPin || !spotted || !solid) return;
   const spot = makeSpot(spotted, solid);
   if (typeof spot === "string") {
     say(spot);
@@ -173,6 +184,26 @@ export function escapeNote() {
   return true;
 }
 
+/**
+ * Going on with something else keeps what was typed beside a pin, as leaving any field does. Gives
+ * back whether the mouse is free for that. It isn't with a panel, or with words that can't be used.
+ * If something else changed them too, only ✓, Enter or Esc may put these there instead.
+ */
+export function leaveNote() {
+  const { draft } = get();
+  if (draft?.isAtPin) {
+    if (!hasNewInNote()) cancelNote();
+    else if (draft.theirs === undefined) finishNote();
+    else say("Something else changed this note too. Choose ✓ for your words, or ✗ for the others.");
+  }
+  return !isNoting();
+}
+
+/** Closes the open note, but not one that is being changed. */
+export function closeNote() {
+  if (!isNoting()) set({ selected: undefined });
+}
+
 // The list
 
 /** Lights up a note, and what it is on. */
@@ -226,7 +257,10 @@ useServer.subscribe((now, before) => {
   }
   if (now.newIds && now.newIds !== before.newIds) {
     const ids = now.newIds;
-    const { draft, selected, placed } = get();
+    const { draft, selected } = get();
+    // The engine still has it under its old id, and the pin that is typed beside has to stay.
+    const typedAt = draft?.isAtPin && draft.id ? placeOf(draft.id) : undefined;
+    const placed = draft?.id && typedAt ? { id: draft.id, at: typedAt } : get().placed;
     const old = draft?.documentId ?? oldDocumentId(ids, files.useFile.getState().currentId);
     const home = before.file?.documents.find(({ id }) => id === old);
     const noteId = (id: string | undefined) => id && newIdOf(ids, "documents", old, "notes", id);

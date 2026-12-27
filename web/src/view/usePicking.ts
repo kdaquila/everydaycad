@@ -8,7 +8,7 @@ import { aimSketch, clickSketch } from "@/extrude/pickSketch";
 import { useExtrude } from "@/extrude/state";
 import { chooseShown, isPickingAgain } from "@/model/pickAgain";
 import { hover, select } from "@/model/selection";
-import { pinOn, rememberClick } from "@/notes/mode";
+import { leaveNote, pinOn, rememberClick } from "@/notes/mode";
 import { isNoting } from "@/notes/state";
 import { aimBase, clickBase } from "@/plane/pickBase";
 import { isPlacing, usePlane } from "@/plane/state";
@@ -115,7 +115,7 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
         return;
       }
       const spotted = spotAt(element, event);
-      if (isNoting()) {
+      if (!leaveNote()) {
         pinOn(spotted);
         return;
       }
