@@ -15,7 +15,8 @@ def test_the_python_api_examples(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):
     page = (ROOT / "docs" / "python-api.md").read_text(encoding="utf-8")
-    first, second, checking, planes = re.findall(r"```python\n(.*?)```", page, re.DOTALL)
+    examples = re.findall(r"```python\n(.*?)```", page, re.DOTALL)
+    first, second, checking, planes = examples
     monkeypatch.chdir(tmp_path)
 
     def run(script: str) -> None:
