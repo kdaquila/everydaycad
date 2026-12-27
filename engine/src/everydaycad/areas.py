@@ -57,6 +57,8 @@ def find_areas(sketch: Sketch, solved: SolvedSketch, plane: Plane) -> list[Sketc
             made = BRepBuilderAPI_MakeEdge(start.wrapped, end.wrapped)
             edges[shape.id] = Edge(made.Edge())
             lines[shape.id] = shape
+        else:
+            raise SketchError(f"{shape.id} can't be built yet: {shape.kind}.")
     _refuse_crossings(edges, lines, vertices)
 
     circles = [[id] for id in edges if id not in lines]

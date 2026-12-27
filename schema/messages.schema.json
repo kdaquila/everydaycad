@@ -9,7 +9,12 @@
       "oneOf": [
         { "$ref": "#/$defs/Open" },
         { "$ref": "#/$defs/Save" },
-        { "$ref": "#/$defs/Measure" }
+        { "$ref": "#/$defs/Measure" },
+        { "$ref": "#/$defs/Look" },
+        { "$ref": "#/$defs/Grab" },
+        { "$ref": "#/$defs/Pull" },
+        { "$ref": "#/$defs/Rattle" },
+        { "$ref": "#/$defs/Sway" }
       ]
     },
     "ServerMessage": {
@@ -25,6 +30,11 @@
         { "$ref": "#/$defs/Broken" },
         { "$ref": "#/$defs/Removed" },
         { "$ref": "#/$defs/Measured" },
+        { "$ref": "#/$defs/Looked" },
+        { "$ref": "#/$defs/Grabbed" },
+        { "$ref": "#/$defs/Pulled" },
+        { "$ref": "#/$defs/Rattled" },
+        { "$ref": "#/$defs/Swayed" },
         { "$ref": "#/$defs/Shapes" }
       ]
     },
@@ -431,6 +441,272 @@
       "type": "array",
       "items": { "type": "integer" },
       "description": "Places in the part's list of faces, starting at 0."
+    },
+    "SketchContent": {
+      "type": "object",
+      "description": "A sketch as it is in the file, or as the page has it. Python checks it.",
+      "additionalProperties": {},
+      "tsType": "import(\"../format\").Sketch"
+    },
+    "Variables": {
+      "type": "array",
+      "description": "The file's variables, for sizes that use them.",
+      "items": {
+        "type": "object",
+        "additionalProperties": {}
+      },
+      "tsType": "import(\"../format\").Variable[]"
+    },
+    "SketchPlace": {
+      "type": "object",
+      "description": "Where things in a sketch are, by id.",
+      "additionalProperties": false,
+      "required": ["points", "radii"],
+      "properties": {
+        "points": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Spot"
+          }
+        },
+        "radii": {
+          "type": "object",
+          "description": "Of circles and arcs.",
+          "additionalProperties": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "Look": {
+      "type": "object",
+      "description": "Ask what is loose in a sketch, and what clashes. The reply is looked or failed.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "sketch", "variables"],
+      "properties": {
+        "kind": {
+          "const": "look"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "sketch": {
+          "$ref": "#/$defs/SketchContent"
+        },
+        "variables": {
+          "$ref": "#/$defs/Variables"
+        }
+      }
+    },
+    "Looked": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to", "loose", "clashing"],
+      "properties": {
+        "kind": {
+          "const": "looked"
+        },
+        "reply_to": {
+          "type": "integer"
+        },
+        "place": {
+          "$ref": "#/$defs/SketchPlace",
+          "description": "Where everything is once solved. Left out when it can't be solved."
+        },
+        "freedoms": {
+          "type": "integer",
+          "description": "In how many ways it can still move. Left out when it can't be solved."
+        },
+        "loose": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The points and shapes that can still move or change size."
+        },
+        "clashing": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The constraints and dimensions that can't all be true at once."
+        },
+        "problem": {
+          "type": "string",
+          "description": "Why it can't be solved, in plain words."
+        }
+      }
+    },
+    "Grab": {
+      "type": "object",
+      "description": "Take hold of something in a sketch, to drag it. The page's last drag ends. The reply is grabbed or failed.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "sketch", "variables", "item"],
+      "properties": {
+        "kind": {
+          "const": "grab"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "sketch": {
+          "$ref": "#/$defs/SketchContent"
+        },
+        "variables": {
+          "$ref": "#/$defs/Variables"
+        },
+        "item": {
+          "type": "string",
+          "description": "A point, line, circle or arc."
+        },
+        "at": {
+          "$ref": "#/$defs/Spot",
+          "description": "Where to hold a line, circle or arc. The nearest place on it is used."
+        }
+      }
+    },
+    "Grabbed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to", "can_move", "at"],
+      "properties": {
+        "kind": {
+          "const": "grabbed"
+        },
+        "reply_to": {
+          "type": "integer"
+        },
+        "can_move": {
+          "type": "boolean"
+        },
+        "at": {
+          "$ref": "#/$defs/Spot",
+          "description": "The place that is held."
+        }
+      }
+    },
+    "Pull": {
+      "type": "object",
+      "description": "Bring what is held as near to a place as it can go. The first pull decides which freedom it follows until the next grab, so wait until the mouse has moved a few pixels. Send the next one after the reply. The reply is pulled or failed.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "to"],
+      "properties": {
+        "kind": {
+          "const": "pull"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "to": {
+          "$ref": "#/$defs/Spot"
+        }
+      }
+    },
+    "Pulled": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to", "at", "place"],
+      "properties": {
+        "kind": {
+          "const": "pulled"
+        },
+        "reply_to": {
+          "type": "integer"
+        },
+        "at": {
+          "$ref": "#/$defs/Spot",
+          "description": "Where the held place is now."
+        },
+        "place": {
+          "$ref": "#/$defs/SketchPlace",
+          "description": "Everything that this drag moves. The rest is where it was."
+        }
+      }
+    },
+    "Rattle": {
+      "type": "object",
+      "description": "Ask for every freedom that is left in a sketch. The reply is rattled or failed.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "sketch", "variables"],
+      "properties": {
+        "kind": {
+          "const": "rattle"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "sketch": {
+          "$ref": "#/$defs/SketchContent"
+        },
+        "variables": {
+          "$ref": "#/$defs/Variables"
+        }
+      }
+    },
+    "Rattled": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to", "freedoms"],
+      "properties": {
+        "kind": {
+          "const": "rattled"
+        },
+        "reply_to": {
+          "type": "integer"
+        },
+        "freedoms": {
+          "type": "array",
+          "description": "The points, circles and arcs that move with each one.",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "Sway": {
+      "type": "object",
+      "description": "Play one freedom from the last rattle. The reply is swayed or failed.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "freedom"],
+      "properties": {
+        "kind": {
+          "const": "sway"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "freedom": {
+          "type": "integer",
+          "description": "Its place in the list, starting at 0."
+        }
+      }
+    },
+    "Swayed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to", "frames", "rest"],
+      "properties": {
+        "kind": {
+          "const": "swayed"
+        },
+        "reply_to": {
+          "type": "integer"
+        },
+        "frames": {
+          "type": "array",
+          "description": "From one end of the sway to the other. Each has just what moves.",
+          "items": {
+            "$ref": "#/$defs/SketchPlace"
+          }
+        },
+        "rest": {
+          "type": "integer",
+          "description": "The frame where everything is as it was, starting at 0."
+        }
+      }
     }
   }
 }
