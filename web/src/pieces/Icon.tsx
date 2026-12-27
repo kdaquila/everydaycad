@@ -155,6 +155,7 @@ const drawings = {
       <path d="M10 10V3M10 10l6 4M10 10l-6 4" />
     </>
   ),
+  group: <path d="M3 5h5l2 2.5h7V16H3z" />,
   part: <path d={`${box}M3 7l7 4 7-4M10 11v7`} />,
   undo: <path d="M7 5L3 9l4 4M3 9h9a4 4 0 010 8H9" />,
   redo: <path d="M13 5l4 4-4 4M17 9H8a4 4 0 000 8h3" />,
@@ -175,6 +176,13 @@ const drawings = {
     <>
       <path d="M3 3h10v10H3z" strokeDasharray="2 2" />
       <path d="M7 7h10v10H7z" />
+    </>
+  ),
+  section: (
+    <>
+      <path d="M3 7l7-4 7 4v7l-7 4-7-4z" strokeDasharray="2 2" />
+      <path {...f} d="M3 7l7 4v7l-7-4z" />
+      <path d="M10 11l7-4" />
     </>
   ),
   wireframe: <path d={`${box}M3 7l7 4 7-4M10 11v7`} />,
@@ -257,6 +265,7 @@ const drawings = {
       <path d="M13 13l4 4" />
     </>
   ),
+  layout: <path d="M3 4h14v12H3zM7.5 4v12M7.5 12H17" />,
   check: <path d="M4 10.5l4 4 8-9" />,
   close: <path d="M5 5l10 10M15 5L5 15" />,
   plus: <path d="M10 4v12M4 10h12" />,

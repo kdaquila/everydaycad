@@ -16,6 +16,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 | A button for something else on a toolbar | `ToolButton` |
 | A line in a menu | `MenuAction` |
 | A thing in a list, in a group or not, with its problem | `ListRow` |
+| Another name for a thing in a list | `RenameField` |
 | A list with nothing in it | `EmptyState` |
 
 - Every tool is a command in `commands/commands.ts`. Menus, toolbars, search and shortcuts read from there, so add it once.
@@ -24,6 +25,18 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - Every change to the file is a function in `state/edits.ts`, from one file to the next. Call it through `state/file.ts`, which saves the result and makes it something to undo. Do that when an action is finished, never during a drag or while typing. If the Python API can make the same change, add it to `edits.python.test.ts`.
 - Sketch lines are `held`, `loose` or `moving`. Things you picked are `selected`. A constraint's icon is on `rule`, `rule-hovered`, `rule-selected` or `rule-wrong`.
 - Controls from shadcn/ui are in `components/ui/`. After adding one, swap its colors and sizes for ours and drop the parts you don't use.
+
+## Panels and layouts
+
+- The window has four places for panels: `left`, `right`, `under` (below `right`, in the same column) and `bottom`. A side is a `SidePanel` with one panel, and its name is the menu for another one. The bottom is `BottomPanel`, with a tab for each of its panels. All of them go in a `PanelGroup`.
+- `useWindow` says which panel is where: `shows` for the sides, `tabs` for the bottom, and `front` for the tab in front. Every panel is in exactly one place, and `choosePanel` swaps two of them. Sizes and folding belong to the place, not to the panel.
+- To show a panel, call `showPanel(name)`. It finds the panel, unfolds its place and brings its tab to the front. `isShown(name)` says whether it can be seen. Never count on a panel being in a certain place.
+- To add a panel, put its name in `PANELS` and in `tabs` in `state/window.ts`, and its title, icon and content in `window/panels.tsx`. In a layout that was saved before it existed, it is the last tab.
+- What is in a panel is drawn once, in an element that moves along with it, so half-typed text survives a swap. That element is a container: use `@md:` and `@max-lg:` for how wide the panel is. Every panel has to be usable from 150 px wide to the full width of the window.
+- `useWindow` also has which places someone wants `open`, and the `sizes` that they dragged them to, in pixels. `PanelGroup` arranges the panels by that, again whenever the window changes size. If there isn't enough room, `fitPanels.ts` makes them smaller, and then folds some. That never changes `open` or `sizes`, so they come back when there is room.
+- `state/layouts.ts` saves, picks and changes layouts. "Model" isn't saved anywhere, so it can't change. The menu is `LayoutMenu.tsx`.
+- The browser keeps the layouts, and how the panels were left, in `localStorage`. Nothing of it goes in a file or to the server. Whatever is kept there may be damaged or from another version, so only what makes sense is used. What was kept before panels could change places is carried over by `fromBefore`.
+- The panel of a tool always opens in the same place.
 
 ## Parts and picking
 
@@ -45,8 +58,27 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - A part the engine sends again unchanged has the same `key`, and stays the same object (`server/shapes.ts`). So `Parts.tsx` only draws the parts that changed. Never change a solid in place.
 - `view/looks.ts` says how a part looks, from its material, its color and its place in the list. The numbers for materials and lights are in the engine's `looks.json`, which `looks.py` reads as well, so pictures from Python look the same. To add a material, put it there and in the schema.
 - **Material preview** is one of the ways to show the parts (`shading` in `view/view.ts`). `view/realMaterial.ts` has its materials and lights. They do their own exposure, so the grid, lines, dots and pins keep their colors in every light. A selected part keeps its look and gets a wide outline, so you can see what you pick for it. Everywhere else, a part is one plain color, with edges in `edge`, or in `edge-on-dark` if the part is dark.
+- **Section view** cuts what is drawn, in `web/src/section/`. It is part of the view, like the light: never in the file, and it builds nothing.
+  - `cut.ts` cuts the triangles, and the result is a solid like any other. So shadows, outlines, picking and Material preview need nothing extra. What it was cut through is one more face, without a name, as the engine doesn't know it. A click there picks the part, and it has the same stripes as in pictures from Python (`view/stripes.ts`).
+  - Draw and pick from `visibleParts()` or `useVisibleParts()` in `section/shown.ts`, which are cut. `shownParts()` in `model/open.ts` are whole, for looking up a name or where something is.
+  - Only its panel needs the mouse, so other tools wait for that with `whyNotBesideSection()`. The cut itself stays on in every tool, also in a sketch, as you may have picked a face inside. In a sketch it can be switched and flipped, but not moved.
 - The Material panel is in `web/src/material/`. A color that is still being picked is in `trying.ts` and only the view shows it. The file gets it once, at the end.
 - Every measurement comes from the engine. Never measure the triangles, as those are only close.
+
+## The list of parts and steps
+
+`window/PartsList.tsx` draws it. What is in it and what can be done with it is in `web/src/list/`.
+
+- `rows.ts` turns the document into rows, and has no state. `state.ts` holds what is folded, which row is being renamed and which one the keyboard is at. Only the page knows that, never the file. `actions.ts` is what the mouse, the keys and the commands share.
+- Selecting goes through `model/selection.ts`, like everywhere else. A group isn't a thing of its own there: clicking it selects its steps.
+- It has to stay quick with 200 parts. Every row is remembered (`memo`), so give it things that stay the same object while nothing about it changes, and never look through all steps or problems for each row.
+- To let a new kind of step be opened from the list, add it to `openerOf`.
+
+**Deleting** is in `web/src/deleting/`, and `state/removing.ts` works out what goes along, by the same rules as `removing.py`.
+
+- `startDeleting` also lets the engine try it, because some things only show then, such as an extrude that goes up to whatever comes next. If nothing else is affected, it is deleted right away. If something is, or the engine can't say, `DeleteTool` names it first.
+- What is in `doomed` lights up in the list and in the view. Anything new that a step can draw in the view should look at that too.
+- `model/effects.ts` compares two builds: what moved, what changed shape and what is broken. `sketch/afterwards.ts` uses it once a change is built, to say what else it moved. Call `watchOthers` right before a change that can do that, to the lines of a sketch for example. Deleting does it when someone doesn't wait for the engine.
 
 ## Sketch mode
 
@@ -83,7 +115,7 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 - `editing.ts` holds what is selected in the open sketch, what is being dragged, and what a delete choice would take with it (`doomed`). Dimensions and constraints that go too are in there by id, so whatever draws them can light them up. It is a store of its own, because a change in `state.ts` makes the page look at the mouse again.
 - `move.ts` works out where things go in a drag. `startDrag` takes hold in the engine, and `follow` sends the newest place of the mouse once the last answer is there. The file only changes when you let go. If someone else changes the sketch meanwhile, theirs stays, the drag goes back, and a message says so. A change elsewhere in the file doesn't stop the drag.
 - `reshape.ts` changes a sketch without the mouse: point types, handles, adding a point, deleting, and closing the gap. Lines that a constraint or dimension holds stay straight. Polygon is the exception: splitting, bending or deleting a side takes the constraint away, because what is left isn't a polygon. Deleting its center only drops the center.
-- `penPath.ts` is what one click of the pen adds. `Sketch.path` in Python makes the same lines and curves, and `edits.python.test.ts` checks that they agree. It can only go on from corners that are there already, and Python has no functions yet to move, split or delete whole lines: that takes `sketch.data`.
+- `penPath.ts` is what one click of the pen adds. `Sketch.path` in Python makes the same lines and curves, and `edits.python.test.ts` checks that they agree. It can only go on from corners that are there already.
 - `piece.ts` is the second click: a piece of a line between the nearest crossings. It only counts on a line that is already the one thing selected. The engine (`trim.py`) finds the piece and sends the sketch without it, so the page works nothing out. Delete saves that. If the file changes meanwhile, the page asks again, and Delete waits for the answer. That piece then goes whatever is selected by that time. Until the answer nobody knows what the piece is, and it must never take the whole line instead. So if a piece can't be found any more, nothing stays selected. Moving its line lets go of it. `PieceView.tsx` draws the piece, and has the hint.
 
 **Moving, turning and copying** are in `sketch/moving/`. There is no tool for it, so `tools/select.tsx` calls it:
@@ -133,6 +165,11 @@ Notes that are pinned to a spot are in `web/src/notes/`. `mode.ts` writes, moves
 2. OK (✓) and Cancel (✗) are always in the title bar, in that order. Never add them at the bottom.
 3. A problem is shown under its own field, once something has been typed there. Until the panel is complete, OK is grey, and hovering over it or pressing Enter says what is missing.
 4. The title is the name of the tool or step.
+5. Going to another document or file never loses what is in a panel. If something was chosen or typed, a small window asks: finish it first, throw it away, or stay here. A panel as it started just closes, as does a new note without any words, and an open sketch closes like with ✓, as all of it is saved already. Undo and Redo wait instead, if they would go to another document. If something is started while another file is still on its way, that file waits for the answer.
+
+That question is in `web/src/leaving/`. `leaving.ts` knows what each panel would lose, so a new kind of panel needs a few lines in `unfinished`. `moves.ts` has every way to another document or file. Call those, and never `openDocument` or `openAnother` by themselves.
+
+**The Export panel** is in `web/src/export/`. It makes the same files as `model.export` in Python, by sending the open file to the engine, which answers with the new file or with everything that is in the way. Nothing goes in the user's folder: the browser keeps it with its downloads, under a new name if there is one like it already. It only has what is in the open file, so it waits until other tools are done. Nothing is lost when it closes, so any other tool can take over. The next export starts with the same format. To add a format, put it in `KINDS` in `exporting.py`, in the schema, and in `FORMATS` in `ExportTool.tsx`.
 
 ## Words
 

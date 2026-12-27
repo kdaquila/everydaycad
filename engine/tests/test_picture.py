@@ -12,7 +12,7 @@ from build123d import Plane, Solid
 from test_pipeline import build
 
 import everydaycad as ecad
-from everydaycad.cutaway import Axis
+from everydaycad.cutaway import Along, Axis, cut_away
 from everydaycad.picture import BACKGROUND, CLASH, EDGE, PART_COLORS, View, draw
 
 SIZE = (160, 120)
@@ -486,3 +486,104 @@ def test_a_cut_that_says_too_little(tmp_path: Path):
         model.picture(path, close_up=other)
     # Very close still works.
     model.picture(path, "top", SIZE, close_up=(53, 20, 10), across=0.0001)
+
+
+def test_a_cut_along_a_plane_is_the_same_as_one_across_an_axis():
+    box = Solid.make_box(20, 20, 20).cut(Solid.make_box(16, 16, 16, Plane((2, 2, 2))))
+    cases: list[tuple[View, Plane, float, dict[Axis, float]]] = [
+        ("front", Plane.XZ, -10, {"y": 10}),
+        ("back", Plane.XZ, -10, {"y": 10}),
+        ("corner", Plane((3, 3, 3)), 4, {"z": 7}),
+    ]
+    for view, plane, distance, cut in cases:
+        one = pixels(draw([box], view, SIZE, cut=Along(plane, distance)))
+        other = pixels(draw([box], view, SIZE, cut=cut))
+        assert (one == other).all()
+
+
+def test_a_slanted_cut_has_a_solid_rim():
+    box = Solid.make_box(20, 20, 20).cut(Solid.make_box(16, 16, 16, Plane((2, 2, 2))))
+    slant = Plane((10, 10, 10), z_dir=(1, -1, 1))
+    [opened] = cut_away([box], Along(slant), (1, -1, 1))
+    # A hexagon through the middle of a cube, with a smaller one taken out of it.
+    share = 3 * math.sqrt(3) / 4
+    assert sum(face.area for face in opened.made) == pytest.approx(
+        share * (20**2 - 16**2)
+    )
+    assert opened.shape.volume == pytest.approx((20**3 - 16**3) / 2)
+    image = pixels(draw([box], (1, -1, 1), SIZE, across=40, cut=Along(slant)))
+    assert striped(image, 0).any()
+
+
+def test_a_cut_along_a_face_a_plane_or_a_name(tmp_path: Path):
+    model = ecad.new("Box")
+    part = model.add_part("Box")
+    outline = part.add_sketch("Outline")
+    outline.rectangle(40, 30)
+    box = part.extrude(outline, 20, name="Box")
+    inner = part.add_sketch("Inner", on="XY")
+    inner.rectangle(30, 20, at=(5, 5))
+    part.cut(inner, 15, name="Hollow")
+    middle = part.add_plane("Middle", "XZ", offset=-15)
+    model.set_variable("deep", 5)
+    before = model.file.model_copy(deep=True)
+
+    def look(name: str, view: View, cut: object) -> list[int]:
+        path = tmp_path / f"{name}.png"
+        model.picture(path, view, SIZE, cut=cast(dict[Axis, float], cut))
+        return pixels(path.read_bytes()).ravel().tolist()
+
+    top = part.face(box.top)
+    above = look("z", "top", {"z": 15.5})
+    for on in (top, box.top, "box/top"):
+        assert look("on", "top", {"on": on, "distance": -4.5}) == above
+    assert look("on", "top", {"on": top, "distance": "0.5 - deep"}) == above
+    front = look("y", "front", {"y": 15})
+    for cut in ({"on": middle}, {"on": middle.plane}, {"on": "XZ", "distance": -15}):
+        assert look("on", "front", cut) == front
+    assert model.file == before
+
+
+def test_a_cut_along_a_named_face_while_another_part_is_broken(tmp_path: Path):
+    model = ecad.new("Two")
+    good, bad = model.add_part("Good"), model.add_part("Bad")
+    model.set_variable("height", 5)
+    for part, height in ((bad, "height"), (good, 10)):
+        outline = part.add_sketch(f"{part.name} outline")
+        outline.rectangle(20, 20)
+        part.extrude(outline, height, name=part.name)
+    model.set_variable("height", 0)
+
+    def look(name: str) -> None:
+        cut: ecad.api.CutWords = {"on": name, "distance": -2}
+        model.picture(tmp_path / "cut.png", "top", SIZE, cut=cut, parts=[good])
+
+    look("good/top")
+    with pytest.raises(ecad.BuildError, match="more than 0"):
+        look("bad/top")
+
+
+def test_a_cut_along_a_plane_that_can_not_be(tmp_path: Path):
+    build(tmp_path / "hinge.ecad.json")
+    model = ecad.open(tmp_path / "hinge.ecad.json")
+
+    def look(cut: object, view: View = "top") -> None:
+        path = tmp_path / "cut.png"
+        model.picture(path, view, SIZE, cut=cast(dict[Axis, float], cut))
+
+    with pytest.raises(ValueError, match=r"99 misses\. The parts go from 0 to"):
+        look({"on": "XY", "distance": 99})
+    with pytest.raises(ValueError, match=r"only seen from its edge\. Pick another"):
+        look({"on": "XZ", "distance": -10})
+    with pytest.raises(ValueError, match='only has "on" and "distance", not "x"'):
+        look({"on": "XY", "x": 10})
+    with pytest.raises(ValueError, match="nothing/top"):
+        look({"on": "nothing/top"})
+    with pytest.raises(TypeError, match="not int"):
+        look({"on": 4})
+    round = next(f for part in model.parts.values() for f in part.faces if f.radius)
+    with pytest.raises(ValueError, match="isn't flat"):
+        look({"on": round})
+    plane = ecad.new("Other").add_plane("Else", "XY")
+    with pytest.raises(ValueError, match="isn't in this model"):
+        look({"on": plane})

@@ -270,6 +270,56 @@ class Previewed(BaseModel):
     """
 
 
+class Export(BaseModel):
+    """
+    Make a file for other programs of some parts. Nothing is written to disk: the reply is that file, as exported, or not_exported with the reasons. It may come after replies to later messages. Only the newest one of a page counts.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["export"]
+    id: int
+    file: Content
+    format: Literal["step", "stl", "glb"]
+    parts: Annotated[list[str], Field(min_length=1)]
+    """
+    Their ids.
+    """
+    fineness: Literal["coarse", "normal", "fine"] | None = None
+    """
+    Only for stl. Normal if left out.
+    """
+
+
+class StopExport(BaseModel):
+    """
+    Nobody waits for the last export any more, so other work doesn't have to either. That export still gets its reply.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["stop_export"]
+    id: int
+
+
+class Exported(BaseModel):
+    """
+    The file that was asked for. This is a binary message, which starts in the same way as shapes. After the JSON comes the file itself.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["exported"]
+    reply_to: int
+    triangles: int | None = None
+    """
+    Only for stl.
+    """
+
+
 type Place = tuple[float, float, float]
 
 
@@ -1134,6 +1184,23 @@ class Measure(BaseModel):
     items: tuple[Thing, Thing]
 
 
+class NotExported(BaseModel):
+    """
+    There is no file, not even of the parts that are fine.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["not_exported"]
+    reply_to: int
+    about: str
+    """
+    What went wrong in one sentence. Empty when it was no longer needed.
+    """
+    problems: list[Problem]
+
+
 class NotePlace(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -1360,6 +1427,8 @@ type PageMessage = (
     | Save
     | Measure
     | Preview
+    | Export
+    | StopExport
     | ListVersions
     | GetVersion
     | NameVersion
@@ -1491,6 +1560,8 @@ type ServerMessage = (
     | Measured
     | Shapes
     | Previewed
+    | Exported
+    | NotExported
     | Renamed
     | Versions
     | VersionContents

@@ -31,12 +31,18 @@ export function useWorkedOut(formulas: string[]): (Quantity | undefined)[] {
   return formulas.map((_, index) => (answer?.asked === asked ? answer.results[index] : undefined));
 }
 
-/** What one formula comes to right now, or nothing if it can't be worked out. */
-export async function workOut(formula: string) {
+/** What one formula comes to right now, or why nobody can tell. */
+export async function quantityOf(formula: string): Promise<Quantity | string | undefined> {
   const variables = (openFile()?.variables ?? []).map((each) => ({ ...each }));
   const question = { variables, formulas: [formula] };
   const reply = await useServer.getState().askSketch("work_out", question);
-  return typeof reply === "string" ? undefined : reply.results[0]?.value;
+  return typeof reply === "string" ? reply : reply.results[0];
+}
+
+/** Only the number, or nothing if it can't be worked out. */
+export async function workOut(formula: string) {
+  const found = await quantityOf(formula);
+  return typeof found === "string" ? undefined : found?.value;
 }
 
 /** Such as "40 mm" or "30°". A plain number, such as 2 * 3, can be used as either, so it stays one. */

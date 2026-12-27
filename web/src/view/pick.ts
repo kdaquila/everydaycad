@@ -1,6 +1,7 @@
 import { type Camera, OrthographicCamera, PerspectiveCamera, Vector3 } from "three";
 
 import type { Thing } from "@/server/messages";
+import { isMadeByCut } from "@/section/cut";
 import type { Solid } from "@/server/shapes";
 
 /** How near the mouse has to be, in pixels. Edges reach less far, or thin sides couldn't be hit. */
@@ -82,6 +83,7 @@ function meetsBox(box: Float32Array, at: number, from: number[], way: number[], 
 /**
  * The nearest face along a ray. Looking at the box of each face first leaves only a few faces whose
  * triangles have to be tried. Plain numbers instead of vectors, as this runs for every mouse move.
+ * Where a section view cut the part open, there is no face, so that gives the part.
  */
 export function castRay(solids: Solid[], { from, way }: Ray): Hit | null {
   const [origin, step] = [from.toArray(), way.toArray()];
@@ -118,7 +120,8 @@ export function castRay(solids: Solid[], { from, way }: Ray): Hit | null {
         if (v < -1e-6 || u + v > 1 + 1e-6) continue;
         const distance = (vx * qx + vy * qy + vz * qz) / size;
         if (distance > 0 && distance < (hit?.distance ?? Infinity)) {
-          hit = { thing: { kind: "face", part: solid.id, name: face.name }, distance };
+          const kind = isMadeByCut(face) ? "part" : "face";
+          hit = { thing: { kind, part: solid.id, name: face.name }, distance };
         }
       }
     }
@@ -242,5 +245,7 @@ export function spot(
 export const pick = (...at: Parameters<typeof spot>) => spot(...at)?.thing ?? null;
 
 /** The face at a pixel, however close its edges are. */
-export const pickFace = (solids: Solid[], lens: Lens, x: number, y: number) =>
-  castRay(solids, rayAt(lens, x, y))?.thing ?? null;
+export function pickFace(solids: Solid[], lens: Lens, x: number, y: number) {
+  const thing = castRay(solids, rayAt(lens, x, y))?.thing;
+  return thing?.kind === "face" ? thing : null;
+}

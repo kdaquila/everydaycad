@@ -591,7 +591,7 @@ export function split(
   places: Places,
   id: string,
   t: number,
-): { sketch: Sketch; point: string } | undefined {
+): { sketch: Sketch; point: string; second: string } | undefined {
   const shape = sketch.shapes.find((each) => each.id === id);
   if (!shape || shape.kind === "circle" || whyNotSplit(sketch, id)) return undefined;
   const [start, end] = [places.get(shape.start), places.get(shape.end)];
@@ -610,7 +610,7 @@ export function split(
     const next = aboutEnds(withoutPolygon(add(between(start, end, t)), id), shape);
     const second: Line = { ...shape, id: newItemId(file, next, "l"), start: point };
     delete second.name;
-    return { sketch: halve(next, { ...shape, end: point }, second), point };
+    return { sketch: halve(next, { ...shape, end: point }, second), point, second: second.id };
   }
   if (shape.kind === "arc") {
     const center = places.get(shape.center);
@@ -622,7 +622,7 @@ export function split(
     const next = add([center[0] + radius * Math.cos(angle), center[1] + radius * Math.sin(angle)]);
     const second = { ...shape, id: newItemId(file, next, "a"), start: point };
     delete second.name;
-    return { sketch: halve(next, { ...shape, end: point }, second), point };
+    return { sketch: halve(next, { ...shape, end: point }, second), point, second: second.id };
   }
 
   // De Casteljau: the two halves lie exactly on the whole.
@@ -642,7 +642,8 @@ export function split(
   const next = add(at, areAutomatic ? "automatic" : "smooth");
   const second: Curve = { ...shape, id: newItemId(file, next, "s"), start: point };
   delete second.name;
-  if (areAutomatic) return { sketch: halve(next, { ...shape, end: point }, second), point };
+  if (areAutomatic)
+    return { sketch: halve(next, { ...shape, end: point }, second), point, second: second.id };
   const halves = halve(
     next,
     withHandle(withHandle({ ...shape, end: point }, "start", times(out, t)), "end", minus(d, at)),
@@ -652,7 +653,28 @@ export function split(
   let kept = halves;
   for (const each of [shape.start, shape.end])
     if (typeOf(halves, each) === "automatic") kept = ownHandles(kept, sketch, places, each, id);
-  return { sketch: evenOut(kept, places, [shape.start, shape.end]), point };
+  return { sketch: evenOut(kept, places, [shape.start, shape.end]), point, second: second.id };
+}
+
+/**
+ * What an area is called once the two lines at a point are one, which has the id of the first of them.
+ * `aroundSplit.ts` is for the other way round, and `reshape.py` does both.
+ */
+export function aroundJoined(sketch: Sketch, point: string) {
+  const [a, b] = endsAt(sketch, point);
+  return (around: string[]) => {
+    if (!a || !b) return around;
+    const [kept, gone] = [a.shape.id, b.shape.id];
+    const [same, other] = a.side === b.side ? [`-${kept}`, kept] : [kept, `-${kept}`];
+    const names = around.map((name) => (name === gone ? same : name === `-${gone}` ? other : name));
+    // They were beside each other, so now it is there twice.
+    return names.filter(
+      (name, index) =>
+        name !== names.at(index - 1) ||
+        names.length === 1 ||
+        around[index] === around.at(index - 1),
+    );
+  };
 }
 
 /** Makes an automatic point smooth, with the handles it has now, so that new lines don't change it. */

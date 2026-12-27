@@ -19,6 +19,10 @@ export type Id = string;
 export type Material = "steel" | "cast iron" | "brass" | "aluminum" | "wood" | "felt" | "plastic" | "acrylic";
 export type Step = Sketch | PlaneStep | AxisStep | PointStep | UcsStep | Extrude | Fillet | Chamfer;
 /**
+ * What the list of steps shows this one under, with the others of its part that have the same text here. It only keeps the list tidy, and changes no shape. The steps still run in the order they are in.
+ */
+export type StepGroup = string;
+/**
  * A face or edge: the id of the step that made it, a slash, then the step's own name for it, such as plate/top or plate/top[near plate/left]. A slash only ever follows a step id.
  */
 export type GeometryName = string;
@@ -141,6 +145,7 @@ export interface Sketch {
   kind: "sketch";
   note?: string;
   part?: Id;
+  group?: StepGroup;
   /**
    * The plane the sketch lies in. XY faces +Z, with x along +X and y along +Y. XZ faces -Y, with x along +X and y along +Z. YZ faces +X, with x along +Y and y along +Z. Their 0, 0 is the document's origin. On a flat face, the sketch faces out of the solid. Its x direction is world Z crossed with the facing direction, or +X when the face points straight up or down. Its y direction is the facing direction crossed with x. Its 0, 0 is the document's origin moved straight onto the plane of the face. A plane that a step made is that step's id and /plane, such as pin-plane/plane. PlanePlace says which way that one faces. A coordinate system is its id and /ucs, such as mount/ucs. A sketch on that has its 0, 0, x and y.
    */
@@ -305,6 +310,7 @@ export interface PlaneStep {
   kind: "plane";
   note?: string;
   part?: Id;
+  group?: StepGroup;
   place: PlanePlace;
 }
 /**
@@ -407,6 +413,7 @@ export interface AxisStep {
   kind: "axis";
   note?: string;
   part?: Id;
+  group?: StepGroup;
   place: AxisPlace;
 }
 /**
@@ -475,6 +482,7 @@ export interface PointStep {
   kind: "point";
   note?: string;
   part?: Id;
+  group?: StepGroup;
   place: PointPlace;
 }
 /**
@@ -515,6 +523,7 @@ export interface UcsStep {
   kind: "ucs";
   note?: string;
   part?: Id;
+  group?: StepGroup;
   place: UcsPlace;
 }
 /**
@@ -555,6 +564,7 @@ export interface Extrude {
   kind: "extrude";
   note?: string;
   part: Id;
+  group?: StepGroup;
   /**
    * "new" makes the part. "add" and "cut" change it.
    */
@@ -620,6 +630,7 @@ export interface Fillet {
   kind: "fillet";
   note?: string;
   part: Id;
+  group?: StepGroup;
   /**
    * @minItems 1
    */
@@ -644,6 +655,7 @@ export interface Chamfer {
   kind: "chamfer";
   note?: string;
   part: Id;
+  group?: StepGroup;
   /**
    * @minItems 1
    */

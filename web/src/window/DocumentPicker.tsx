@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -11,49 +11,16 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { commandOf, runCommand } from "@/commands/commands";
 import { useServer } from "@/server/store";
 import type { EcadDocument } from "@/format";
+import { copyDocument, dropDocument, showDocument } from "@/leaving/moves";
 import { Icon } from "@/pieces/Icon";
 import { ListRow } from "@/pieces/ListRow";
 import { MenuAction } from "@/pieces/MenuAction";
-import {
-  duplicateDocument,
-  openDocument,
-  renameDocument,
-  useCurrentDocument,
-  whyNotDeleteDocument,
-} from "@/state/file";
-import { removeDocument, startRename, useWindow } from "@/state/window";
+import { RenameField } from "@/pieces/RenameField";
+import { renameDocument, useCurrentDocument, whyNotDeleteDocument } from "@/state/file";
+import { startRename, useWindow } from "@/state/window";
 
 const setChoosing = (choosingDocument: boolean) =>
   useWindow.setState({ choosingDocument, renamingId: undefined });
-
-function RenameField({ document }: { document: EcadDocument }) {
-  // Another program can rename it meanwhile. Only typing something else overrules that.
-  const [start] = useState(document.name);
-  const keep = (typed: string) => {
-    if (typed !== start) renameDocument(document.id, typed);
-    useWindow.setState({ renamingId: undefined });
-  };
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    input.current?.focus();
-    input.current?.select();
-  }, []);
-  return (
-    <Input
-      ref={input}
-      aria-label={`New name for ${document.name}`}
-      defaultValue={start}
-      onBlur={(event) => keep(event.target.value)}
-      onKeyDown={(event) => {
-        if (event.key !== "Enter" && event.key !== "Escape") return;
-        // Esc keeps the new name too, and leaves the list open.
-        event.stopPropagation();
-        event.preventDefault();
-        event.currentTarget.blur();
-      }}
-    />
-  );
-}
 
 function RowMenu({ document: { id, name } }: { document: EcadDocument }) {
   return (
@@ -63,12 +30,12 @@ function RowMenu({ document: { id, name } }: { document: EcadDocument }) {
       </DropdownMenuTrigger>
       <DropdownMenuContent>
         <MenuAction icon="rename" name="Rename" onClick={() => startRename(id)} />
-        <MenuAction icon="copy" name="Duplicate" onClick={() => duplicateDocument(id)} />
+        <MenuAction icon="copy" name="Duplicate" onClick={() => copyDocument(id)} />
         <MenuAction
           icon="delete"
           name="Delete"
           whyNot={whyNotDeleteDocument()}
-          onClick={() => removeDocument(id)}
+          onClick={() => dropDocument(id)}
         />
       </DropdownMenuContent>
     </DropdownMenu>
@@ -76,8 +43,8 @@ function RowMenu({ document: { id, name } }: { document: EcadDocument }) {
 }
 
 function choose(document: EcadDocument) {
-  openDocument(document.id);
   setChoosing(false);
+  showDocument(document);
 }
 
 function DocumentList() {
@@ -101,7 +68,12 @@ function DocumentList() {
       />
       {found.map((document) =>
         document.id === renamingId ? (
-          <RenameField key={document.id} document={document} />
+          <RenameField
+            key={document.id}
+            name={document.name}
+            onKeep={(name) => renameDocument(document.id, name)}
+            onClose={() => useWindow.setState({ renamingId: undefined })}
+          />
         ) : (
           <ListRow
             key={document.id}

@@ -1,3 +1,4 @@
+import { whyNotBesideDeleting } from "@/deleting/state";
 import { Box2, MathUtils, Vector2, Vector3 } from "three";
 
 import { whyNotBesideBlend } from "@/blend/state";
@@ -8,6 +9,7 @@ import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model
 import { madePlanes } from "@/plane/bases";
 import { isNoting } from "@/notes/state";
 import { whyNotBesidePlacing } from "@/plane/state";
+import { whyNotBesideSection } from "@/section/state";
 import type { Solid } from "@/server/shapes";
 import { type OpenClash, type ServerState, useServer } from "@/server/store";
 import type { EcadFile, Position, Sketch, Variable } from "@/format";
@@ -86,7 +88,9 @@ export const whyNotStart = () =>
   whyNotBesidePlacing() ??
   (isNoting() ? "Finish the note first." : undefined) ??
   whyNotBesideExtrude() ??
-  whyNotBesideBlend();
+  whyNotBesideBlend() ??
+  whyNotBesideDeleting() ??
+  whyNotBesideSection();
 
 /** Starts on the plane or face that is selected, or else asks for one. */
 export function startSketch(tool?: string) {

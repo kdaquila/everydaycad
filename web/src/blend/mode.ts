@@ -1,4 +1,5 @@
 import { useAreas } from "@/area/state";
+import { whyNotBesideDeleting } from "@/deleting/state";
 import { holdPreview } from "@/extrude/look";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { Chamfer, EcadFile, Fillet } from "@/format";
@@ -8,6 +9,7 @@ import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model/selection";
 import { isNoting, useNotes } from "@/notes/state";
 import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
+import { whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
 import { isSketching, useSketch } from "@/sketch/state";
 import { type NewId, newIdOf, renamedVariables, renameInFormulas, withNewIds } from "@/state/edits";
@@ -40,7 +42,7 @@ function whyNotNow() {
   if (isNoting()) return "Finish the note first.";
   if (hasDraft()) return "Finish the new variable first.";
   if (isExtruding()) return whyNotBesideExtrude();
-  return whyNotBesideBlend();
+  return whyNotBesideBlend() ?? whyNotBesideDeleting() ?? whyNotBesideSection();
 }
 
 export const whyNotBlend = () =>

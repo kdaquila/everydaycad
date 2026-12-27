@@ -1,15 +1,27 @@
+import { whyNotBesideDeleting } from "@/deleting/state";
 import { create } from "zustand";
 
-import { isBlending, whyNotBesideBlend } from "@/blend/state";
-import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
+import { whyNotBesideBlend } from "@/blend/state";
+import { whyNotBesideExtrude } from "@/extrude/state";
 
 import type { Variable } from "@/format";
+import { whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
 
 import { toSize, valueProblem } from "./edits";
 import { addVariable, deleteDocument, deleteVariable, nameProblem, openFile } from "./file";
 
-export type PanelName = "tools" | "model" | "material" | "notes" | "history" | "variables";
+/** What a panel can show. Each of these is in exactly one place. */
+export const PANELS = ["tools", "outline", "material", "variables", "notes", "history"] as const;
+export type PanelName = (typeof PANELS)[number];
+
+/** Places that show one panel. "under" is in the same column as "right", below it. */
+export const SIDES = ["left", "right", "under"] as const;
+export type Side = (typeof SIDES)[number];
+
+/** Every place for panels. The one at the bottom has a tab for each of its panels. */
+export const PLACES = [...SIDES, "bottom"] as const;
+export type Place = (typeof PLACES)[number];
 
 /** What has been typed into the New variable panel so far. */
 export interface VariableDraft {
@@ -18,8 +30,35 @@ export interface VariableDraft {
   note: string;
 }
 
-interface WindowState {
-  open: Record<PanelName, boolean>;
+/** In pixels: how large each place is when it opens for the first time, and at least. */
+export const PLACE_SIZES: Record<Place, { usual: number; least: number }> = {
+  left: { usual: 176, least: 150 },
+  right: { usual: 250, least: 180 },
+  under: { usual: 410, least: 120 },
+  bottom: { usual: 230, least: 120 },
+};
+
+/** Which panel is where. */
+export interface Placing {
+  shows: Record<Side, PanelName>;
+  /** The panels at the bottom, in order. */
+  tabs: PanelName[];
+  /** The tab that is in front. */
+  front: PanelName;
+}
+
+/** What a layout is made of. Only places that someone resized have a size. */
+export interface Arrangement extends Placing {
+  /** The ones that someone wants open. In a small window, some of those can still be folded. */
+  open: Record<Place, boolean>;
+  sizes: Partial<Record<Place, number>>;
+}
+
+interface WindowState extends Arrangement {
+  /** The place that was opened last. If there isn't room for all of them, others fold first. */
+  opened: Place | undefined;
+  /** The ones that are folded for lack of room, though someone wants them open. */
+  squeezed: Partial<Record<Place, boolean>>;
   searching: boolean;
   choosingDocument: boolean;
   /** Which of the windows about files is showing. */
@@ -37,14 +76,13 @@ interface WindowState {
 }
 
 const start: WindowState = {
-  open: {
-    tools: true,
-    model: true,
-    material: false,
-    notes: false,
-    history: false,
-    variables: false,
-  },
+  shows: { left: "tools", right: "outline", under: "material" },
+  tabs: ["variables", "notes", "history"],
+  front: "variables",
+  open: { left: true, right: true, under: false, bottom: false },
+  sizes: {},
+  opened: undefined,
+  squeezed: {},
   searching: false,
   choosingDocument: false,
   fileDialog: undefined,
@@ -60,7 +98,7 @@ const start: WindowState = {
 /** Small windows start with the side panels folded, so there is room for the view. */
 export const startingWindow = (width: number): WindowState => ({
   ...start,
-  open: { ...start.open, tools: width >= 620, model: width >= 860 },
+  open: { ...start.open, left: width >= 620, right: width >= 860 },
 });
 
 export const useWindow = create<WindowState>(() => startingWindow(window.innerWidth));
@@ -75,24 +113,60 @@ useServer.subscribe((now, before) => {
 
 export const say = (notice: string) => set({ notice });
 
-export const setPanel = (name: PanelName, open: boolean) =>
-  set({ open: { ...get().open, [name]: open } });
+export const setPlace = (place: Place, open: boolean) =>
+  set({ open: { ...get().open, [place]: open }, ...(open && { opened: place }) });
 
-export const resetPanels = () => set({ open: startingWindow(window.innerWidth).open });
+/** Where a panel is right now. */
+export const placeOf = (name: PanelName, { shows } = get()): Place =>
+  SIDES.find((side) => shows[side] === name) ?? "bottom";
 
-/** They are under the model, in the same column. */
-export const showMaterial = () => set({ open: { ...get().open, model: true, material: true } });
+/** Brings a panel to the front if it is behind another tab. That doesn't unfold anything. */
+export function bringToFront(name: PanelName) {
+  if (get().tabs.includes(name)) set({ front: name });
+}
 
-export const showHistory = () => set({ open: { ...get().open, model: true, history: true } });
+/** Opens a panel wherever it is. */
+export function showPanel(name: PanelName) {
+  const place = placeOf(name);
+  bringToFront(name);
+  if (place === "under") setPlace("right", true); // They are in the same column.
+  setPlace(place, true);
+}
 
-export const showNotes = () => set({ open: { ...get().open, model: true, notes: true } });
+/** Folds the place that a panel is in. */
+export const hidePanel = (name: PanelName) => setPlace(placeOf(name), false);
 
-export const isMaterialShown = () => get().open.model && get().open.material;
-export const isHistoryShown = () => get().open.model && get().open.history;
+/** Whether a panel can be seen: its place is open, there is room for it, and it is in front. */
+export function isShown(name: PanelName, state: WindowState = get()) {
+  const place = placeOf(name, state);
+  const isOpen = (each: Place) => state.open[each] && !state.squeezed[each];
+  if (place === "under" && !isOpen("right")) return false;
+  return isOpen(place) && (place !== "bottom" || state.front === name);
+}
+
+/** Shows a panel at a side. What was there goes to where that panel came from, so nothing is lost. */
+export function choosePanel(side: Side, name: PanelName) {
+  const { shows, tabs, front } = get();
+  const old = shows[side];
+  const swap = (each: PanelName) => (each === name ? old : each === old ? name : each);
+  set({
+    shows: { left: swap(shows.left), right: swap(shows.right), under: swap(shows.under) },
+    tabs: tabs.map(swap),
+    front: swap(front),
+  });
+  showPanel(name);
+}
+
+/** Keeps whether there was room for a place. */
+export function noteSqueezed(place: Place, isSqueezed: boolean) {
+  const { squeezed } = get();
+  if (Boolean(squeezed[place]) !== isSqueezed)
+    set({ squeezed: { ...squeezed, [place]: isSqueezed } });
+}
 
 /** Opens the list of documents, with the name of this one ready to change. */
 export function startRename(id: string) {
-  setPanel("model", true);
+  showPanel("outline");
   set({ choosingDocument: true, renamingId: id });
 }
 
@@ -103,12 +177,10 @@ export function removeDocument(id: string) {
 }
 
 export function startVariable() {
-  if (isExtruding()) {
-    say(whyNotBesideExtrude() ?? "");
-    return;
-  }
-  if (isBlending()) {
-    say(whyNotBesideBlend() ?? "");
+  const problem =
+    whyNotBesideExtrude() ?? whyNotBesideBlend() ?? whyNotBesideDeleting() ?? whyNotBesideSection();
+  if (problem) {
+    say(problem);
     return;
   }
   set({ draft: get().draft ?? { name: "", value: "", note: "" } });
@@ -135,7 +207,7 @@ export function finishTool() {
   }
   addVariable({ name: draft.name.trim(), value: toSize(draft.value), note: draft.note.trim() });
   set({ draft: undefined, notice: "" });
-  setPanel("variables", true);
+  showPanel("variables");
 }
 
 /** Esc keeps what has been done. It only closes a tool panel that is finished or still empty. */

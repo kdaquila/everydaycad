@@ -48,11 +48,11 @@ npm start $HOME\hinge
 
 Your browser opens the app. Pick `hinge` from the list.
 
-**You should see** the base and the arm, with their steps listed on the right. Drag to turn the view, and scroll to zoom. Click the long edge at the front of the base: the bottom right says it is 60 mm long.
+**You should see** the base and the arm, with their steps in the Outline panel on the right. Drag to turn the view, and scroll to zoom. Click the long edge at the front of the base: the bottom right says it is 60 mm long.
 
 ## 3. You change it
 
-Click Variables at the bottom to unfold them. Click the value of `length`, change it to `90` and press Enter.
+Click the Variables tab at the bottom to unfold it. Click the value of `length`, change it to `90` and press Enter.
 
 **You should see** the base get longer, and the pin and arm move along with its end. Ctrl+Z takes it back, and Ctrl+Y does it again. Leave it at 90. The app saves by itself.
 
@@ -64,7 +64,7 @@ I changed hinge.ecad.json in the app. Tell me what I changed. Then make the arm 
 
 **You should see** the agent say that `length` went from 60 to 90 mm. A moment later the arm gets longer in the app, by itself. A line in the top bar says who did that and what changed, with an Undo button. More shows all of it. Leave it as it is.
 
-There is still one file. Unfold History at the bottom right to see every version of it, who made it and what changed. The three dots beside a version let you go back to it or give it a name.
+There is still one file. Click the History tab at the bottom to see every version of it, who made it and what changed. The three dots beside a version let you go back to it or give it a name.
 
 ## 5. Once more, the other way
 

@@ -8,13 +8,15 @@ import { useArrow } from "@/extrude/arrow";
 import { chooseShown as chooseTarget } from "@/extrude/mode";
 import { aimSketch, clickSketch } from "@/extrude/pickSketch";
 import { useExtrude } from "@/extrude/state";
-import { shownParts } from "@/model/open";
 import { chooseShown, isPickingAgain } from "@/model/pickAgain";
 import { hover, select } from "@/model/selection";
 import { pinOn, rememberClick } from "@/notes/mode";
 import { isNoting } from "@/notes/state";
 import { aimBase, clickBase } from "@/plane/pickBase";
 import { isPlacing, usePlane } from "@/plane/state";
+import { aimSection, clickSection } from "@/section/pickBase";
+import { visibleSolids } from "@/section/shown";
+import { isSectioning, useSection } from "@/section/state";
 import { useServer } from "@/server/store";
 import { isSketching, useSketch } from "@/sketch/state";
 
@@ -27,9 +29,8 @@ import { useView } from "./view";
 function spotAt(element: HTMLElement, mouse: { x: number; y: number }) {
   const view = useView.getState();
   const { x, y } = pixelIn(element, mouse);
-  const solids = shownParts().map(({ solid }) => solid);
   const seeThrough = view.xray || view.shading === "wireframe";
-  return spot(solids, lensOf(element), x, y, seeThrough);
+  return spot(visibleSolids(), lensOf(element), x, y, seeThrough);
 }
 
 function pickAt(element: HTMLElement, mouse: { x: number; y: number }) {
@@ -39,12 +40,7 @@ function pickAt(element: HTMLElement, mouse: { x: number; y: number }) {
 /** The face at a place, also where an edge or a corner is near. */
 function faceAt(element: HTMLElement, mouse: { x: number; y: number }) {
   const { x, y } = pixelIn(element, mouse);
-  return pickFace(
-    shownParts().map(({ solid }) => solid),
-    lensOf(element),
-    x,
-    y,
-  );
+  return pickFace(visibleSolids(), lensOf(element), x, y);
 }
 
 /* The face that an extrude goes up to. */
@@ -58,6 +54,7 @@ function takerOf() {
   const { draft } = useExtrude.getState();
   // The arrow is in front of everything.
   if (useArrow.getState().isAimed) return { aim: () => {}, click: () => {} };
+  if (isSectioning()) return { aim: aimSection, click: clickSection };
   if (draft?.isPickingFace) return { aim: aimTarget, click: clickTarget };
   if (draft && !draft.sketch) return { aim: aimSketch, click: clickSketch };
   if (isBlending()) return { aim: aimEdge, click: clickEdge };
@@ -165,9 +162,11 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     const stopBlend = useBlend.subscribe((now, before) => {
       if (!now.draft !== !before.draft) look();
     });
+    const stopSection = useSection.subscribe(look);
     return () => {
       listeners.abort();
       stopBlend();
+      stopSection();
       stopExtrude();
       stopAreas();
       stopPlane();

@@ -123,27 +123,37 @@ export function Gallery() {
         <State name="In a group">
           <ListRow isHeading icon="part" name="Plate" onClick={nothing} />
           <ListRow
-            isInside
+            depth={1}
             isRelated
             icon="sketch"
             name="Made what is selected"
             onClick={nothing}
           />
           <ListRow
-            isInside
+            depth={1}
             icon="extrude"
             name="Extrude 1"
             problems={["Draw a closed outline first."]}
             onClick={nothing}
           />
           <ListRow
-            isInside
+            depth={1}
             icon="sketch"
             name="Sketch 2"
+            detail="Also used by Lid"
             problems={["Its face is gone."]}
             fix={{ name: "Pick again", run: nothing }}
             onClick={nothing}
           />
+          <ListRow
+            depth={1}
+            icon="group"
+            name="Holes"
+            flags={2}
+            fold={{ isFolded: true, onFold: nothing }}
+            onClick={nothing}
+          />
+          <ListRow depth={1} isDoomed icon="hole" name="About to be deleted" onClick={nothing} />
         </State>
       </Piece>
       <Piece name="Button">

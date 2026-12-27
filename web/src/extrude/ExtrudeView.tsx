@@ -10,29 +10,30 @@ import { themeColor } from "@/view/themeColor";
 import { useView } from "@/view/view";
 import { WideLine } from "@/view/WideLine";
 
-import { arrowOf, useArrow } from "./arrow";
+import { type Arrow, arrowOf, useArrow } from "./arrow";
 import { useAimed } from "./pickSketch";
 import { useExtrude } from "./state";
 
 const UP = new Vector3(0, 1, 0);
 
-/** The arrow to drag, over everything else. */
+/** The one of the extrude that is open. */
 function DistanceArrow() {
   const draft = useExtrude((state) => state.draft);
   const far = useView((view) => view.pose.distance);
-  const isLit = useArrow(({ isAimed, isHeld }) => isAimed || isHeld);
   useAreas();
   useBuilt();
   const arrow = arrowOf(draft, far);
+  return arrow && <DragArrow arrow={arrow} />;
+}
+
+/** An arrow to drag, over everything else. `useArrowMouse` does the dragging. */
+export function DragArrow({ arrow }: { arrow: Arrow }) {
+  const far = useView((view) => view.pose.distance);
+  const isLit = useArrow(({ isAimed, isHeld }) => isAimed || isHeld);
   const turned = useMemo(
-    () =>
-      new Quaternion().setFromUnitVectors(
-        UP,
-        arrow ? arrow.tip.clone().sub(arrow.start).normalize() : UP,
-      ),
+    () => new Quaternion().setFromUnitVectors(UP, arrow.tip.clone().sub(arrow.start).normalize()),
     [arrow],
   );
-  if (!arrow) return null;
   const color = isLit ? "hovered" : "selected";
   const size = far * 0.028;
   return (

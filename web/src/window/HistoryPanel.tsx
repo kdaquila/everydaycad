@@ -8,6 +8,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { showVersion } from "@/leaving/moves";
 import { EmptyState } from "@/pieces/EmptyState";
 import { Icon } from "@/pieces/Icon";
 import { MenuAction } from "@/pieces/MenuAction";
@@ -15,7 +16,7 @@ import type { PastVersion, Versions } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { goBackTo } from "@/state/file";
 import { capital, sumUp, whoMade } from "@/state/who";
-import { say, useWindow } from "@/state/window";
+import { isShown, say, useWindow } from "@/state/window";
 
 const AT_ONCE = 50;
 
@@ -44,9 +45,14 @@ async function goBack({ id, time, called }: PastVersion) {
   // The date and not "Today", as the history shows this on other days as well.
   const date = new Date(time).toLocaleDateString([], { day: "numeric", month: "long" });
   const which = called ? `“${called}”` : `the version of ${date}, ${timeOf(time)}`;
-  if (!file) say("This version can't be read, so nothing has changed.");
-  else if (goBackTo(file, `Went back to ${which}.`)) say(`This is ${which}. Ctrl+Z undoes that.`);
-  else say(`This is the same as ${which}.`);
+  if (!file) {
+    say("This version can't be read, so nothing has changed.");
+    return;
+  }
+  showVersion(file, () => {
+    const isOther = goBackTo(file, `Went back to ${which}.`);
+    say(isOther ? `This is ${which}. Ctrl+Z undoes that.` : `This is the same as ${which}.`);
+  });
 }
 
 function NameField({ version, onDone }: { version: PastVersion; onDone: () => void }) {
@@ -168,7 +174,7 @@ function VersionRow({ version, onNamed }: { version: PastVersion; onNamed: () =>
 
 /** The newest versions, asked for again whenever the file changes. */
 function useVersions(count: number) {
-  const isShown = useWindow(({ open }) => open.history && open.model);
+  const isSeen = useWindow((state) => isShown("history", state));
   const name = useServer((server) => server.name);
   const revision = useServer((server) => server.revision);
   const connection = useServer((server) => server.connection);
@@ -177,14 +183,14 @@ function useVersions(count: number) {
   // A new version on disk, or a new name for one, is a reason to ask again.
   const question = JSON.stringify([name, revision, count, again]);
   useEffect(() => {
-    if (!isShown || !name || connection !== "connected") return undefined;
+    if (!isSeen || !name || connection !== "connected") return undefined;
     let isWanted = true;
     const { listVersions } = useServer.getState();
     void listVersions(count).then((found) => isWanted && setAnswer({ to: question, found }));
     return () => {
       isWanted = false;
     };
-  }, [isShown, name, connection, count, question]);
+  }, [isSeen, name, connection, count, question]);
   // Until the answer about another file is here, there is none.
   const found = answer?.found;
   return {

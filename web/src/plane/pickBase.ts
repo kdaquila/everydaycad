@@ -2,8 +2,8 @@ import type { Vector3 } from "three";
 
 import type { Position } from "@/format";
 import { isSame } from "@/isSame";
-import { shownParts } from "@/model/open";
 import { hover, type Picked, useSelection } from "@/model/selection";
+import { visibleSolids } from "@/section/shown";
 import { useWindow } from "@/state/window";
 import { placeOf, solvedIn } from "@/sketch/built";
 import { linesOf } from "@/sketch/lines";
@@ -80,7 +80,7 @@ function dotUnder({ id: own, kind, picks }: Draft, lens: Lens, x: number, y: num
   const origin = pickOrigin(kind, "origin");
   const middle = frameOf({ as: "flat", on: "XY" })!.at;
   // The squares of the origin have a dot over everything. Later it can be behind a part.
-  const solids = shownParts().map(({ solid }) => solid);
+  const solids = visibleSolids();
   const isOriginShown = !picks.some(Boolean) || canSee(solids, lens, middle);
   return closest(
     [...made, ...drawn, ...(isOriginShown ? [{ thing: origin, off: off(middle) }] : [])],
@@ -119,7 +119,7 @@ function under(element: HTMLElement, mouse: { x: number; y: number }): Taken | P
   const drawn = dotUnder(draft, lens, x, y) ?? lineUnder(draft, lens, x, y);
   if (drawn) return drawn;
   const { pose, xray, shading } = useView.getState();
-  const solids = shownParts().map(({ solid }) => solid);
+  const solids = visibleSolids();
   const thing = pick(solids, lens, x, y, xray || shading === "wireframe");
   if (thing && thing.kind !== "face") return thing;
   const planes = madePlanes().filter(({ id }) => id !== draft.id);
@@ -158,7 +158,7 @@ export function clickBase(element: HTMLElement, mouse: { x: number; y: number })
   const frame = taken.as === "flat" ? frameOf(taken) : undefined;
   const at: Position | undefined = frame && meet(frame, rayAt(lens, x, y))?.at;
   // An edge has two sides, and the one the mouse is on is the likely one.
-  const solids = shownParts().map(({ solid }) => solid);
+  const solids = visibleSolids();
   const side = taken.faces && pickFace(solids, lens, x, y)?.name;
   choose(
     side && taken.faces?.includes(side) ? { ...taken, face: side } : taken,

@@ -5,16 +5,21 @@ import { App } from "@/App";
 import { useAreas } from "@/area/state";
 import { editBlend } from "@/blend/mode";
 import { useBlend } from "@/blend/state";
-import { commandOf, runCommand } from "@/commands/commands";
+import { commandOf, commands, runCommand } from "@/commands/commands";
+import { finishDeleting, startDeleting } from "@/deleting/mode";
+import { useDeleting } from "@/deleting/state";
+import { useExport } from "@/export/state";
 import { editExtrude } from "@/extrude/mode";
 import { useExtrude } from "@/extrude/state";
 import type { EcadFile, Note, Sketch } from "@/format";
-import { startPickAgain } from "@/model/pickAgain";
+import { startPickAgain, usePickAgain } from "@/model/pickAgain";
 import { solidForTest } from "@/model/solidForTest";
 import { editNote, type } from "@/notes/mode";
 import { useNotes } from "@/notes/state";
 import { editPlaced } from "@/plane/mode";
 import { usePlane } from "@/plane/state";
+import { finishSection, openSection } from "@/section/mode";
+import { useSection } from "@/section/state";
 import type { SketchPlane } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { editSketch } from "@/sketch/mode";
@@ -64,7 +69,7 @@ const file: EcadFile = {
           name: "Soft",
           kind: "fillet",
           part: "plate",
-          groups: [{ edges: ["plate/l1 & plate/top"], radius: 1 }],
+          groups: [{ edges: ["plate/l1+plate/top"], radius: 1 }],
         },
         { id: "far", name: "Far", kind: "plane", place: { kind: "lean", on: "XY", offset: 5 } },
         { id: "frame", name: "Frame", kind: "ucs", place: { at: { kind: "point", on: "origin" } } },
@@ -82,6 +87,9 @@ beforeEach(() => {
   useSketch.setState(useSketch.getInitialState(), true);
   useExtrude.setState(useExtrude.getInitialState(), true);
   useBlend.setState(useBlend.getInitialState(), true);
+  useSection.setState(useSection.getInitialState(), true);
+  useDeleting.setState(useDeleting.getInitialState(), true);
+  useExport.setState(useExport.getInitialState(), true);
   useWindow.setState(startingWindow(1366));
   openForTest(file);
   const plane: SketchPlane = { at: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0] };
@@ -117,6 +125,8 @@ const starts = {
   "a chamfer": run("chamfer"),
   "a note": run("note"),
   "a variable": run("newVariable"),
+  "a section": run("section"),
+  "an export": run("export"),
   "changing a sketch": () => editSketch("drawn"),
   "changing an extrude": () => editExtrude("plate"),
   "changing a fillet": () => editBlend("soft"),
@@ -124,6 +134,7 @@ const starts = {
   "changing a UCS": () => editPlaced("frame"),
   "changing a note": () => editNote("n"),
   "picking a lost face again": () => startPickAgain(LOST),
+  "deleting a step": () => startDeleting([{ kind: "step", part: "", name: "drawn" }]),
 };
 const open = {
   "a plane": starts["changing a plane"],
@@ -133,18 +144,23 @@ const open = {
   "a new chamfer": starts["a chamfer"],
   "a fillet": starts["changing a fillet"],
   "a sketch": starts["changing a sketch"],
+  "a section": openSection,
   "a note": () => {
     editNote("n");
     type("Not saved yet");
   },
+  "deleting a step": starts["deleting a step"],
 };
 const now = () => ({
   plane: usePlane.getState().draft,
   extrude: useExtrude.getState().draft,
   blend: useBlend.getState().draft,
+  export: useExport.getState().draft,
   areas: useAreas.getState().picking,
   note: useNotes.getState().draft,
   sketch: useSketch.getState().open?.id,
+  section: useSection.getState().isOpen,
+  deleting: useDeleting.getState().deletion?.asked,
 });
 const isOpen = () => Object.entries(now()).filter(([name, it]) => it && name !== "areas").length;
 
@@ -154,6 +170,8 @@ test.each(Object.entries(open))("nothing takes over from %s", (_, begin) => {
   expect(isOpen()).toBe(1);
   for (const [name, start] of Object.entries(starts)) {
     // While sketching, the pen, the rectangle and the dimension are tools of the sketch.
+    // The button of a section turns it off again, which takes nothing over.
+    if (before.section && name === "a section") continue;
     if (before.sketch && ["the pen", "a rectangle", "a dimension"].includes(name)) continue;
     act(start);
     expect({ name, ...now() }).toEqual({ name, ...before });
@@ -167,4 +185,38 @@ test.each(Object.entries(open))("a material can be picked beside %s", (_, begin)
   act(() => setMaterial(["plate"], "brass"));
   expect(now()).toEqual(before);
   expect(openFile()?.documents[0]?.parts[0]?.material).toBe("brass");
+});
+
+test.each(["a section", "deleting a step"] as const)("%s closes an export", (name) => {
+  act(starts["an export"]);
+  expect(useExport.getState().draft).toBeDefined();
+  act(starts[name]);
+  expect(useExport.getState().draft).toBeUndefined();
+  expect(isOpen()).toBe(1);
+});
+
+test("a step can be deleted and parts exported while the view is cut open", () => {
+  act(starts["a section"]);
+  act(finishSection);
+  act(starts["an export"]);
+  expect(isOpen()).toBe(1);
+  act(starts["deleting a step"]);
+  expect(isOpen()).toBe(1);
+  act(finishDeleting);
+  expect(openFile()?.documents[0]?.steps.some(({ id }) => id === "drawn")).toBe(false);
+  expect(useSection.getState()).toMatchObject({ isOn: true, isOpen: false });
+});
+
+test("every key does one thing", () => {
+  const keys = commands.flatMap((command) => command.keys ?? []);
+  expect(keys.filter((key, index) => keys.indexOf(key) !== index)).toEqual([]);
+});
+
+test("deleting doesn't throw away a face that was picked again", () => {
+  act(starts["picking a lost face again"]);
+  const chosen = { kind: "face", part: "plate", name: "plate/top" } as const;
+  act(() => usePickAgain.setState({ chosen }));
+  act(starts["deleting a step"]);
+  expect(isOpen()).toBe(0);
+  expect(usePickAgain.getState().chosen).toEqual(chosen);
 });

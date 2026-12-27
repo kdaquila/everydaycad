@@ -5,14 +5,16 @@ import { Vector3 } from "three";
 import { useBlend } from "@/blend/state";
 import { useExtrude } from "@/extrude/state";
 import { isSame as isSameData } from "@/isSame";
-import { type ShownPart, useShownParts } from "@/model/open";
 import { usePickAgain } from "@/model/pickAgain";
 import { usePlane } from "@/plane/state";
+import { cutNow, useVisibleParts, type VisiblePart } from "@/section/shown";
+import { useSection } from "@/section/state";
 import type { NotePlace, Place } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
 import { lensOf } from "@/view/lens";
 import { canSee, type Lens } from "@/view/pick";
+import { bringToFront } from "@/state/window";
 import { useView } from "@/view/view";
 
 import { editNote, selectNote } from "./mode";
@@ -28,18 +30,28 @@ function pixelOf(at: Place, { camera, width, height }: Lens) {
 
 const STILL = 100; // milliseconds without the view moving
 
+/** Whether a section view took away what is there. */
+function isCutAway(at: Vector3) {
+  const cut = cutNow();
+  return cut !== undefined && at.clone().sub(cut.at).dot(cut.out) > 1e-3;
+}
+
 /**
- * The notes with a part in front of them. On a part with many faces that takes too long to work out
- * for every picture while the view turns, so it waits until that is over.
+ * The notes with a part in front of them, or on what a section view took away. On a part with many
+ * faces that takes too long to work out for every picture while the view turns, so it waits until
+ * that is over.
  */
-function useHidden(element: HTMLElement, shown: ShownPart[], places: NotePlace[] | undefined) {
+function useHidden(element: HTMLElement, shown: VisiblePart[], places: NotePlace[] | undefined) {
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const look = () => {
       const solids = shown.map(({ solid }) => solid);
       const lens = lensOf(element);
-      const behind = places?.filter(({ at }) => !canSee(solids, lens, new Vector3(...at))) ?? [];
+      const behind = (places ?? []).filter((place) => {
+        const at = new Vector3(...place.at);
+        return isCutAway(at) || !canSee(solids, lens, at);
+      });
       setHidden(new Set(behind.map(({ id }) => id)));
     };
     const wait = () => {
@@ -91,7 +103,11 @@ function Pin({ id, pixel, isHidden, label, text = "", isOn }: PinProps & { id: s
         aria-label={`Note ${label}: ${text}`}
         aria-pressed={isOn}
         className={cn(pinLook(isOn), "pointer-events-auto")}
-        onClick={() => selectNote(id)}
+        onClick={() => {
+          selectNote(id);
+          // It doesn't unfold them, as the pin would then move away before a second click.
+          bringToFront("notes");
+        }}
         onDoubleClick={() => editNote(id)}
         onPointerEnter={() => setAimed(true)}
         onPointerLeave={() => setAimed(false)}
@@ -109,7 +125,7 @@ function Pins({ element, notes }: { element: HTMLElement; notes: Numbered[] }) {
   // The view moving is what moves them.
   useView();
   const found = useServer((state) => state.solids?.notes);
-  const hidden = useHidden(element, useShownParts(), found);
+  const hidden = useHidden(element, useVisibleParts(), found);
   const places = new Map(found?.map(({ id, at }) => [id, at] as const));
   const draft = useNotes((state) => state.draft);
   const selected = useNotes((state) => state.selected);
@@ -164,8 +180,10 @@ export function NotePins() {
   const isPlacing = usePlane((state) => state.draft !== undefined);
   const isExtruding = useExtrude((state) => state.draft !== undefined);
   const isBlending = useBlend((state) => state.draft !== undefined);
+  const isSectioning = useSection((state) => state.isOpen);
   const isNoting = useNotes((state) => state.draft !== undefined);
-  const isInTheWay = isSketching || isPicking || isPlacing || isExtruding || isBlending;
+  const isInTheWay =
+    isSketching || isPicking || isPlacing || isExtruding || isBlending || isSectioning;
   return (
     <section
       ref={setElement}

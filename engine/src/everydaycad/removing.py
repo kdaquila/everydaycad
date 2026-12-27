@@ -1,0 +1,105 @@
+"""What goes when steps or parts are taken out of a document, and what needs them.
+
+`web/src/state/removing.ts` works it out in the same way, for the list in the app.
+Keep this free of the CAD libraries.
+"""
+
+from collections.abc import Collection, Iterable
+from dataclasses import dataclass
+
+from everydaycad import format
+from everydaycad.format_types import EcadDocument, Extrude, Sketch
+
+
+@dataclass(frozen=True)
+class Removal:
+    """Ids, in the order of the document."""
+
+    parts: list[str]
+    steps: list[str]
+    """What was asked to go: steps, and all that is in the parts."""
+    dependents: list[str]
+    """The other steps that need any of those, straight away or by way of another."""
+    freed: list[str]
+    """Sketches, planes and so on in the parts that go, which other parts use. They
+    stay, and aren't in a part any more."""
+    joints: list[str]
+    """Those of the parts that go. They go too."""
+    notes: list[str]
+    """Those on the parts that go. They go too."""
+
+
+def needing(document: EcadDocument, gone: Iterable[str]) -> set[str]:
+    """These steps, and every step that can't be there without them: those that use what
+    one of them made, and those that change a part that nothing makes any more."""
+    found = set(gone)
+    makes = {
+        step.part: step.id
+        for step in reversed(document.steps)
+        if isinstance(step, Extrude) and step.operation == "new"
+    }
+    uses = {step.id: format.uses(step) for step in document.steps}
+    before = -1
+    while before != len(found):  # Once is enough if they are in a working order.
+        before = len(found)
+        for step in document.steps:
+            made_by = makes.get(step.part or "") if format.builds(step) else None
+            if made_by in found or uses[step.id] & found:
+                found.add(step.id)
+    return found
+
+
+def plan(
+    document: EcadDocument, steps: Collection[str] = (), parts: Collection[str] = ()
+) -> Removal:
+    """What goes when these steps and parts are taken out."""
+    inside = {step.id: step for step in document.steps if step.part in parts}
+    first = {id for id, step in inside.items() if format.builds(step)}
+    going = needing(document, {*steps, *first})
+    # What is left in those parts goes too, unless something that stays needs it.
+    idle = inside.keys() - going
+    freed: set[str] = set()
+    for step in reversed(document.steps):
+        if step.id not in going and (step.id not in idle or step.id in freed):
+            freed |= format.uses(step) & idle
+    asked = {*steps, *inside} - freed
+
+    def those(ids: set[str]) -> list[str]:
+        return [step.id for step in document.steps if step.id in ids]
+
+    return Removal(
+        parts=[part.id for part in document.parts if part.id in parts],
+        steps=those(asked),
+        dependents=those(going - asked),
+        freed=those(freed),
+        joints=[it.id for it in document.joints if set(it.parts) & set(parts)],
+        notes=[it.id for it in document.notes or [] if it.spot.part in parts],
+    )
+
+
+def carry_out(
+    document: EcadDocument, removal: Removal, *, with_dependents: bool
+) -> None:
+    """Take it all out. Without the dependents, those stay, with a problem to fix."""
+    gone = {*removal.steps, *(removal.dependents if with_dependents else ())}
+    for step in document.steps:
+        if step.id in removal.freed and isinstance(step, (Sketch, *format.MARKERS)):
+            step.part = None
+    document.steps[:] = [step for step in document.steps if step.id not in gone]
+    parts, joints = set(removal.parts), set(removal.joints)
+    document.parts[:] = [part for part in document.parts if part.id not in parts]
+    document.joints[:] = [joint for joint in document.joints if joint.id not in joints]
+    if document.notes:
+        notes = set(removal.notes)
+        document.notes = [it for it in document.notes if it.id not in notes] or None
+
+
+def named(document: EcadDocument, removal: Removal) -> list[str]:
+    """What else is affected, for a message, such as `step "hole"`."""
+    joints = [it for it in document.joints if it.id in removal.joints]
+    notes = [it for it in document.notes or [] if it.id in removal.notes]
+    return [
+        *(f'step "{id}"' for id in removal.dependents),
+        *(f'joint "{joint.id}"' for joint in joints),
+        *(f'note "{note.id}"' for note in notes),
+    ]

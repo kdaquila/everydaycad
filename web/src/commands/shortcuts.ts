@@ -2,15 +2,24 @@ import { flushSync } from "react-dom";
 
 import { escapeBlend, finishBlend } from "@/blend/mode";
 import { isBlending } from "@/blend/state";
+import { cancelDeleting, finishDeleting } from "@/deleting/mode";
+import { isDeleting } from "@/deleting/state";
+import { cancelExport, finishExport } from "@/export/mode";
+import { isExporting } from "@/export/state";
 import { escapeExtrude, finishExtrude } from "@/extrude/mode";
 import { isExtruding } from "@/extrude/state";
 import { escapePickAgain, finishPickAgain, isPickingAgain } from "@/model/pickAgain";
+import { editSelected, onListKey } from "@/list/actions";
 import { select } from "@/model/selection";
 import { escapePlacing, finishPlacing } from "@/plane/mode";
 import { escapeNote, finishNote, selectNote } from "@/notes/mode";
 import { isNoting } from "@/notes/state";
+import { useLeaving } from "@/leaving/leaving";
 import { isPlacing } from "@/plane/state";
+import { escapeSection, finishSection } from "@/section/mode";
+import { isSectioning } from "@/section/state";
 import { onEnter, onEscape } from "@/sketch/mode";
+import { useSketch } from "@/sketch/state";
 import { escape, finishTool, say, useWindow } from "@/state/window";
 
 import { commands, runCommand } from "./commands";
@@ -50,7 +59,8 @@ const POPUPS = "[role=menu], [role=dialog]";
 /** After a mouse click on a button the view gets the keyboard back, so Space won't press it again. */
 export function onClick(event: MouseEvent) {
   const button = document.activeElement?.closest<HTMLElement>("button:not([aria-haspopup])");
-  if (event.detail > 0) button?.blur();
+  // A dialog keeps it, or keys would work behind that.
+  if (event.detail > 0 && !button?.closest("[role=dialog]")) button?.blur();
 }
 
 /** Keeps what is typed in the current field, as leaving it would, and goes on typing there. */
@@ -68,21 +78,34 @@ export const hasUnusableText = () => Boolean(document.querySelector("input[aria-
 export const onAction = () => say("");
 
 export function onKeyDown(event: KeyboardEvent) {
-  if (event.defaultPrevented) return;
+  if (event.defaultPrevented || useLeaving.getState().asking) return;
   const key = keyOf(event);
   const target = event.target instanceof Element ? event.target : null;
   const isInPopup = Boolean(target?.closest(POPUPS));
   const isBusy = isInPopup || Boolean(target?.closest(FIELDS));
 
-  const isOnButton = Boolean(target?.closest("button"));
+  // Enter opens a row of the list, and Space is for searching there too.
+  const isOnRow = Boolean(target?.closest("[data-row]"));
+  const isOnButton = !isOnRow && Boolean(target?.closest("button"));
 
   if (key === "Escape" && !isInPopup) {
     // One thing at a time: a tool panel first, then the selection.
     if (isPickingAgain()) {
       escapePickAgain();
+    } else if (cancelDeleting()) {
+      say("");
+    } else if (isExporting()) {
+      cancelExport();
     } else if (
       useWindow.getState().draft ||
-      !(escapeExtrude() || escapeBlend() || escapeNote() || escapePlacing() || onEscape())
+      !(
+        escapeExtrude() ||
+        escapeBlend() ||
+        escapeNote() ||
+        escapePlacing() ||
+        escapeSection() ||
+        onEscape()
+      )
     ) {
       if (!useWindow.getState().draft) {
         select(null);
@@ -91,15 +114,35 @@ export function onKeyDown(event: KeyboardEvent) {
       escape();
     }
   }
+  const isBesideTool =
+    isDeleting() ||
+    isExtruding() ||
+    isBlending() ||
+    isPlacing() ||
+    isNoting() ||
+    isSectioning() ||
+    isPickingAgain();
   // Inside a tool panel, Enter reaches its OK button by itself.
   if (key === "Enter" && !isBusy && !isOnButton) {
-    if (isPickingAgain()) finishPickAgain();
+    // Or the row that has the focus would be clicked too.
+    if (isBesideTool || isExporting() || useWindow.getState().draft) event.preventDefault();
+    if (isDeleting()) finishDeleting();
+    else if (isPickingAgain()) finishPickAgain();
+    else if (isExporting()) void finishExport();
     else if (useWindow.getState().draft) finishTool();
     else if (isExtruding()) finishExtrude();
     else if (isBlending()) finishBlend();
     else if (isNoting()) finishNote();
     else if (isPlacing()) finishPlacing();
-    else onEnter();
+    else if (isSectioning()) finishSection();
+    else if (!onEnter() && editSelected()) event.preventDefault();
+  }
+  // A click on nothing in a tab gives the focus to the whole panel.
+  const isInView = !target || target === document.body || target.matches("[role=tabpanel]");
+  const canMoveInList = isOnRow ? !isDeleting() : isInView && !isBesideTool;
+  if (canMoveInList && !isBusy && !useSketch.getState().open && onListKey(key, isOnRow)) {
+    event.preventDefault();
+    return;
   }
   const command = byKey.get(key);
   // Ctrl+S is ours even while typing, or the browser would offer to save the page.

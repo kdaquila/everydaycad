@@ -1,0 +1,259 @@
+import { editBlend } from "@/blend/mode";
+import { isDeleting } from "@/deleting/state";
+import { editExtrude } from "@/extrude/mode";
+import type { EcadDocument, Step } from "@/format";
+import { stepOf } from "@/model/effects";
+import { isIn, type Picked, select, useSelection } from "@/model/selection";
+import { editPlaced } from "@/plane/mode";
+import type { Problem } from "@/server/messages";
+import { useServer } from "@/server/store";
+import { editSketch } from "@/sketch/mode";
+import { isMarker } from "@/state/edits";
+import * as files from "@/state/file";
+import { say, showPanel } from "@/state/window";
+
+import { groupKey, parentsOf, partKey, type Row, rowsOf, shownRows, stepKey } from "./rows";
+import { setFolded, useList } from "./state";
+
+/* What can be done with the rows of the list, by mouse, by keyboard and from the menus. */
+
+const { getState: get, setState: set } = useList;
+const rowsNow = () => {
+  const document = files.currentDocument();
+  return document ? rowsOf(document) : [];
+};
+const selectedNow = () => useSelection.getState().selected;
+const isListed = ({ kind }: Picked) => kind === "step" || kind === "part";
+
+/** Whether the row and all that is in it is selected. */
+export const isWhole = (things: Picked[], selected: Picked[]) =>
+  things.length > 0 && things.every((thing) => isIn(selected, thing));
+
+/** The row that the keyboard is at: the one used last, or else the last one that is selected. */
+export function cursorIn(rows: Row[], selected: Picked[], cursor: string | undefined) {
+  const last = rows.find(({ key }) => key === cursor);
+  if (last && isWhole(last.things, selected)) return last;
+  const thing = selected.findLast(isListed);
+  return thing && rows.find(({ things }) => things.length === 1 && isIn(things, thing));
+}
+
+/** Selects a row. A group stands for all of its steps. */
+export function selectRow({ key, things }: Pick<Row, "key" | "things">, isAdding = false) {
+  if (!isAdding) useSelection.setState({ selected: things });
+  else {
+    const { selected } = useSelection.getState();
+    if (things.length === 1) select(things[0]!, true);
+    else if (isWhole(things, selected))
+      useSelection.setState({ selected: selected.filter((thing) => !isIn(things, thing)) });
+    else
+      useSelection.setState({
+        selected: [...selected, ...things.filter((thing) => !isIn(selected, thing))],
+      });
+  }
+  set({ cursor: key });
+}
+
+const KEYS = new Set(["ArrowUp", "ArrowDown", "Shift+ArrowUp", "Shift+ArrowDown"]);
+
+/**
+ * Moves through the list with the arrow keys. `isInList` is whether the list has the keyboard. If
+ * not, they only work while something in it is selected. Gives back whether the key was for this.
+ */
+export function onListKey(key: string, isInList: boolean) {
+  const rows = rowsNow();
+  const { folded, cursor } = get();
+  const at = cursorIn(rows, selectedNow(), cursor);
+  if (!at && !isInList) return false;
+  const shown = shownRows(rows, folded);
+  const index = shown.findIndex((row) => row.key === at?.key);
+  const go = (row: Row | undefined, isAdding = false) => {
+    if (row && (!isAdding || !isWhole(row.things, selectedNow()))) selectRow(row, isAdding);
+    else if (row) set({ cursor: row.key });
+  };
+  if (KEYS.has(key)) {
+    const isUp = key.endsWith("Up");
+    const next = index < 0 ? (isUp ? shown.length - 1 : 0) : index + (isUp ? -1 : 1);
+    go(shown[next], key.startsWith("Shift+"));
+    return true;
+  }
+  if (isInList && (key === "Home" || key === "End")) {
+    go(shown.at(key === "Home" ? 0 : -1));
+    return true;
+  }
+  if (key === "ArrowLeft" && at) {
+    if (at.canFold && !folded.has(at.key)) setFolded([at.key], true);
+    else go(rows.find((row) => row.key === at.parent));
+    return true;
+  }
+  if (key === "ArrowRight" && at) {
+    if (at.canFold && folded.has(at.key)) setFolded([at.key], false);
+    else if (at.canFold) go(shown[index + 1]);
+    return true;
+  }
+  return false;
+}
+
+// Editing
+
+export const isRounds = ({ kind }: Step) => kind === "fillet" || kind === "chamfer";
+
+/** Opens a step to change it, if it has a panel for that. */
+export function openerOf(step: Step) {
+  const { kind, id } = step;
+  if (kind === "sketch") return () => editSketch(id);
+  if (isMarker(step)) return () => editPlaced(id);
+  if (isRounds(step)) return () => editBlend(id);
+  return kind === "extrude" ? () => editExtrude(id) : undefined;
+}
+
+/** The one step that is selected. */
+function selectedStep() {
+  const [thing, ...others] = selectedNow();
+  if (thing?.kind !== "step" || others.length) return undefined;
+  return files.currentDocument()?.steps.find(({ id }) => id === thing.name);
+}
+
+/** Opens the step that is selected. Gives back whether there is one. */
+export function editSelected() {
+  const step = selectedStep();
+  const open = step && openerOf(step);
+  open?.();
+  return open !== undefined;
+}
+
+// Names
+
+const whyNotNow = () =>
+  files.whyNoDocument() ?? (isDeleting() ? "Finish deleting first." : undefined);
+
+/** The one row that is selected. */
+function selectedRow() {
+  const selected = selectedNow();
+  const row = cursorIn(rowsNow(), selected, get().cursor);
+  return row && row.things.length === selected.length ? row : undefined;
+}
+
+export const whyNotRename = () =>
+  whyNotNow() ?? (selectedRow() ? undefined : "Select one step, group or part in the list first.");
+
+/** Makes the name of a row ready to change, where it can be seen. */
+export function startRename(key = selectedRow()?.key) {
+  if (key === undefined) return;
+  showPanel("outline");
+  setFolded(parentsOf(rowsNow(), key), false);
+  set({ renaming: key, cursor: key });
+}
+
+export const stopRename = () => set({ renaming: undefined });
+
+/** Keeps a group folded, and what the keyboard is at, under its new name. */
+export function renameGroup(part: string, name: string, steps: Step[], typed: string) {
+  const next = typed.trim();
+  if (!next) return;
+  const [old, key] = [groupKey(part, name), groupKey(part, next)];
+  const isThere = next !== name && rowsNow().some((row) => row.key === key);
+  files.groupSteps(
+    steps.map(({ id }) => id),
+    next,
+  );
+  const { folded, cursor } = get();
+  if (folded.has(old)) setFolded([key], true);
+  setFolded([old], false);
+  if (cursor === old) set({ cursor: key });
+  if (isThere) say(`There was a group ${next} already, so these are in it now.`);
+}
+
+// Groups
+
+function selectedSteps() {
+  const ids = new Set(selectedNow().flatMap(({ kind, name }) => (kind === "step" ? [name] : [])));
+  return files.currentDocument()?.steps.filter(({ id }) => ids.has(id)) ?? [];
+}
+
+const homeOf = ({ part }: Step, document: EcadDocument) =>
+  document.parts.some(({ id }) => id === part) ? part! : "";
+
+export function whyNotGroup() {
+  const steps = selectedSteps();
+  const document = files.currentDocument();
+  if (whyNotNow()) return whyNotNow();
+  if (!document || !steps.length) return "Select steps in the list first. Shift+click adds more.";
+  const homes = new Set(steps.map((step) => homeOf(step, document)));
+  if (homes.size > 1) return "A group holds steps of one part.";
+  const [first] = steps;
+  return first?.group !== undefined && steps.every(({ group }) => group === first.group)
+    ? "These are in a group already."
+    : undefined;
+}
+
+/** Puts the selected steps in a group. If one of them is in a group already, the others join that. */
+export function groupSelected() {
+  const document = files.currentDocument();
+  const steps = selectedSteps();
+  if (!document || !steps[0] || whyNotGroup()) return;
+  const part = homeOf(steps[0], document);
+  const groups = new Set(steps.flatMap(({ group }) => group ?? []));
+  const [there] = groups;
+  const taken = new Set(
+    document.steps.flatMap((step) => (homeOf(step, document) === part ? (step.group ?? []) : [])),
+  );
+  let number = 1;
+  while (taken.has(`Group ${number}`)) number++;
+  const name = there !== undefined && groups.size === 1 ? there : `Group ${number}`;
+  files.groupSteps(
+    steps.map(({ id }) => id),
+    name,
+  );
+  if (name === there) set({ cursor: groupKey(part, name) });
+  else startRename(groupKey(part, name));
+}
+
+export const whyNotUngroup = () =>
+  whyNotNow() ??
+  (selectedSteps().some(({ group }) => group !== undefined)
+    ? undefined
+    : "Select a group in the list first.");
+
+export function ungroupSelected() {
+  files.groupSteps(
+    selectedSteps().map(({ id }) => id),
+    undefined,
+  );
+}
+
+// Problems
+
+const partOf = ({ where }: Problem) => /^parts\/([^/]+)/.exec(where)?.[1];
+
+/** The rows that something is wrong with, from the top. */
+export function flaggedRows(rows: Row[], problems: Problem[]) {
+  const wrong = new Set(
+    problems.flatMap((problem) => {
+      const [step, part] = [stepOf(problem), partOf(problem)];
+      return step !== undefined ? [stepKey(step)] : part !== undefined ? [partKey(part)] : [];
+    }),
+  );
+  return rows.filter(({ key }) => wrong.has(key));
+}
+
+const flaggedNow = (rows = rowsNow()) => {
+  const { solids, problems } = useServer.getState();
+  return flaggedRows(rows, solids?.problems ?? problems);
+};
+
+export const whyNotNextProblem = () =>
+  whyNotNow() ?? (flaggedNow().length ? undefined : "Nothing in the list has a problem.");
+
+/** Selects the next step that something is wrong with, and unfolds what it is in. */
+export function nextProblem() {
+  const rows = rowsNow();
+  const flagged = flaggedNow(rows);
+  const at = cursorIn(rows, selectedNow(), get().cursor);
+  const start = at ? rows.indexOf(at) : -1;
+  const next = flagged.find((row) => rows.indexOf(row) > start) ?? flagged[0];
+  if (!next) return;
+  showPanel("outline");
+  setFolded(parentsOf(rows, next.key), false);
+  selectRow(next);
+  if (flagged.length === 1 && next.key === at?.key) say("That's the only one.");
+}

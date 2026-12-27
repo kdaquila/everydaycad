@@ -198,9 +198,18 @@ print(bracket.volume)  # 6400.0
 - `set_variable` and `set_dimension` take a `note`, and so do `add_part`, `add_sketch`, `add_revolute`, `extrude` and `cut`. `part.note` reads or changes the one on a part.
 - `part.material = "brass"` says what a part is made of, and `part.color = "#c0392b"` gives it a color of its own. `None` takes either away, and `add_part` takes both too. See [Materials](#materials).
 - `sketch.name_shape(id, "felt seat")` names a line, arc, circle or curve, and `None` takes the name away. `sketch.shape("felt seat")` finds it again, by name or id.
+- `sketch.add_point("l1", at=(20, 0))` makes two lines of one, or two arcs. `sketch.close_gap("p2")` takes out a point between two lines and makes one of them. `sketch.remove_items("l1", "d2")` deletes lines, points, constraints and dimensions, with what can't be there without them.
+  - Each gives back `lost`, `moved`, `reshaped` and `broken`: what went too, what is somewhere else now, which other parts changed shape, and which steps have a problem now. A plane that leans from a line moves when that line does, for example.
+  - Areas that extrudes take are followed through `add_point` and `close_gap`.
 - `sketch.remove_dimension(id)` takes a size out. The shape stays as big as it is now.
 - `sketch.put_on(plate.top)` moves a sketch to another face, plane or UCS.
-- Steps and parts have `rename(name)` and `remove()`. Renaming keeps the id. Removing something that is still used is refused, and says what uses it.
+- Steps and parts have `rename(name)`, which keeps the id. `step.group = "Bolts"` puts a step in a group in the list of the app, and `None` takes it out. Neither builds any shape again.
+- `step.dependents` lists the steps that can't be there without this one, straight away or by way of another. `part.dependents` lists those in other parts.
+- `remove()` takes out a step or part. If another step would break it is refused, and says what. A note that loses its spot doesn't stop it, but is in `broken`. To go on anyway:
+  - `remove(dependents="remove")` takes out all that needs it too. That is what the app picks first.
+  - `remove(dependents="keep")` leaves those steps, with a problem each, for you to point at something else.
+  - A part goes with its steps and joints, and the notes on it. Its sketches, planes and so on that other parts use stay, in no part, and are listed in `freed`.
+  - It gives back what went in `steps`, `parts`, `joints` and `notes`, and what that did to the rest in `moved`, `reshaped` and `broken`.
 - For anything else, `step.data` is the step as it is in the file, and changing a field changes the model: `model.extrudes["base"].data.reverse = True`. The [schema](../schema/ecad.schema.json) lists the fields. `model.file` is the whole file, as a Pydantic model.
 
 In a formula, a length is always worked out in mm, so `round(2.5 in)` is 64 mm (63.5 rounded), not 3 inches.
@@ -589,6 +598,7 @@ An `extrude` that adds nothing or doesn't touch the part, and a `cut` that misse
 | `close_up=arm.face("arm-hole/o1")` | Puts a part, face, edge, corner or point in the middle, up close. It never shows less than 1/8 of the model, so for a small hole, give `across` too. |
 | `across=20` | How many mm the picture shows from left to right. |
 | `cut={"y": 20}` | Cuts everything open at y = 20, and takes away the side you look from. |
+| `cut={"on": plate.top, "distance": -2}` | Cuts along anything flat, here 2 mm below the top of the plate. |
 | `parts=[arm]` | Draws only these. Each keeps its color. |
 | `light="studio"` | Shows what the parts are made of, in a light: "studio", "workshop" or "outdoors". |
 | `size=(1200, 900)` | The picture's size in pixels. |
@@ -597,8 +607,9 @@ An `extrude` that adds nothing or doesn't touch the part, and a `cut` that misse
 - Without a `light`, every color is plain and nothing is see-through, which is best for checking shapes. With one, metal reflects and acrylic is clear, as in the app's Material preview, but there are no shadows. It can take a second or two longer.
 - On dark parts the edges are light instead of dark.
 - Faces that a cut made have stripes, and everything else is plain. `cut={"x": 50, "y": 20}` takes out only the corner between the two.
+- `"on"` can be a flat face, a plane, a coordinate system (then it is its XY plane), or a name, such as `"XZ"` or `"plate/top"`. `"distance"` goes the way that faces, and is 0 if you leave it out. XZ faces -Y, as in a sketch. Either way the side you look from goes, so there is nothing to flip. It is the same cut as Section view in the app, and neither changes the model.
 - Where two parts overlap, a cut through both is solid red there.
-- From the front or back, cut in y. From the left or right, x. From the top or bottom, z. From a corner, any of them.
+- From the front or back, cut in y. From the left or right, x. From the top or bottom, z. From a corner, any of them. Along a face or plane, look from anywhere but its edge.
 - A close-up doesn't move other things out of the way. If something is in front, pick another view, cut it away, or leave it out with `parts`.
 - There is no perspective, so with `across` you can measure in the picture: at 1200 pixels wide, `across=20` is 60 pixels for each mm. That only holds for what you look at straight on.
 
@@ -621,6 +632,39 @@ An `extrude` that adds nothing or doesn't touch the part, and a `cut` that misse
 - An export has the material's name and look, for Blender, Godot, or your own program: `{part.id: part.material for part in model.parts.values()}` lists them too.
 - It is only a name and a look. For calculations, look up stiffness, density and the like by the name.
 
-## Blender and Godot
+## Exporting to other programs
 
-`model.export("plates.glb")` replaces that file if it is there, and returns its path. It has every part, with its hinges, for renders and animation. [Blender and Godot](blender-and-godot.md) says how to use it.
+How the name ends says what kind of file it is:
+
+```python
+import everydaycad as ecad
+
+model = ecad.open("two-plates.ecad.json")
+model.export("plates.step")  # every part
+model.export("arm.stl", [model.parts["arm"]], fineness="fine")
+```
+
+| | What is in it | For |
+|---|---|---|
+| `.step` | Exact solids in mm, with the names, colors and materials of the parts | FEA, other CAD programs |
+| `.stl` | Triangles in mm, and nothing else | Programs that can't read STEP |
+| `.glb` | Triangles with names, colors, materials and hinges | [Blender and Godot](blender-and-godot.md) |
+
+- It replaces that file if it is there, and returns its path. Without a list of parts it takes every part that has a solid, of every document in the file.
+- If a part has a problem, nothing is written, not even the parts that are fine. The `BuildError` names every such part. Give a list without them to export the rest.
+- The file only says EverydayCAD made it, and when. Your name and folders aren't in it.
+
+**STEP** keeps round faces round, so it is the one for calculations. Several parts become one assembly, with each part where it is in the model. The material is only its name, such as `steel`, without a density or stiffness, as those aren't in the model either. A part in several loose pieces stays one product with several solids. Programs that use Open CASCADE, such as FreeCAD, may not show the material of such a part, though it is in the file.
+
+**STL** is as fine as you ask for. A hole of 6 mm gets 24 sides with coarse, 48 with normal and 144 with fine:
+
+| `fineness` | At most this far off | At most this much turn between triangles |
+|---|---|---|
+| `"coarse"` | 0.5 mm | 30° |
+| `"normal"`, if you don't say | 0.1 mm | 15° |
+| `"fine"` | 0.01 mm | 5° |
+| A number, such as `0.05` | That many mm | 15° |
+
+- Curves smaller than about 0.2 mm can turn more than that, as triangles don't get any smaller.
+- An STL file can't say what its units are. If another program asks, it is mm.
+- Every mesh is checked before it is written, and has no gaps. Several parts are separate meshes in one file, and most programs show them as one thing. Export them one at a time to keep them apart.

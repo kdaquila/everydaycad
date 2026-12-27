@@ -1,4 +1,4 @@
-import type { EdgeShape, FaceShape, PartShape, Shapes } from "./messages";
+import type { EdgeShape, Exported, FaceShape, PartShape, Shapes } from "./messages";
 
 export interface Face extends FaceShape {
   /** Where its triangles start in the part's list. */
@@ -24,18 +24,26 @@ export interface Solids extends Omit<Shapes, "kind" | "parts"> {
   parts: Solid[];
 }
 
+/** The JSON that every binary message starts with, and where the rest of it begins. */
+export function readHead(data: ArrayBuffer) {
+  const length = new DataView(data).getUint32(0, true);
+  const head: Shapes | Exported = JSON.parse(
+    new TextDecoder().decode(new Uint8Array(data, 4, length)),
+  );
+  return { head, next: 4 + length };
+}
+
 /**
  * Reads the binary message. The schema says how it is laid out, under `Shapes`. A part that is the
  * same in every way as one of `before` is that same object, so nothing about it is worked out again.
  */
-export function readShapes(data: ArrayBuffer, before: Solid[] = []): Solids {
-  const length = new DataView(data).getUint32(0, true);
-  const {
-    parts,
-    kind: _kind,
-    ...rest
-  }: Shapes = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, length)));
-  let next = 4 + length;
+export function readShapes(
+  data: ArrayBuffer,
+  before: Solid[] = [],
+  { head, next } = readHead(data),
+): Solids {
+  if (head.kind !== "shapes") throw new Error("These aren't shapes.");
+  const { parts, kind: _kind, ...rest } = head;
   const known = new Map(before.map((solid) => [solid.key, solid]));
 
   return {

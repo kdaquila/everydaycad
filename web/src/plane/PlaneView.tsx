@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { DoubleSide, Quaternion, Vector3 } from "three";
 
+import { useDeleting } from "@/deleting/state";
 import type { EcadDocument, Position } from "@/format";
 import { usePreview } from "@/model/preview";
 import { useSelection } from "@/model/selection";
@@ -49,6 +50,7 @@ const COLORS = {
   aimed: "hovered",
   faint: "plane-edge",
   selected: "selected",
+  doomed: "error",
 } as const;
 type Look = keyof typeof COLORS;
 
@@ -87,7 +89,7 @@ function Arrow({
 function AxisLine({ axis, look }: { axis: Line; look: Look }) {
   const distance = useView((view) => view.pose.distance);
   const [from, to] = ends(axis, distance);
-  const isStrong = look === "aimed" || look === "selected";
+  const isStrong = look === "aimed" || look === "selected" || look === "doomed";
   return <Arrow from={from!} to={to!} color={COLORS[look]} width={isStrong ? 4 : 2} />;
 }
 
@@ -221,11 +223,13 @@ function Made() {
   const aimed = usePlane((state) => state.aimed);
   const isSketching = useSketch((state) => state.isPicking || state.open !== undefined);
   const selected = useSelection((state) => state.selected);
+  const doomed = useDeleting((state) => state.doomed);
   const distance = useView((view) => view.pose.distance);
   if (isSketching) return null;
   /** How it is drawn, or nothing if it isn't. */
   const lookOf = ({ id, on }: { id: string; on: string }): Look | undefined => {
     if (id === draft?.id) return undefined;
+    if (doomed.has(id)) return "doomed";
     if (draft) return aimed?.on === on ? "aimed" : "plain";
     if (selected.some(({ kind, name }) => kind === "step" && name === id)) return "selected";
     return isUsed(id, on, document) ? undefined : "faint";

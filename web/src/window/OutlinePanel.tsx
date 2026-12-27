@@ -30,7 +30,7 @@ function NoFile() {
 }
 
 /** The open document, with its parts and their steps. */
-export function ModelPanel() {
+export function OutlinePanel() {
   const isOpen = useServer(({ file }) => file !== null);
   if (!isOpen) return <NoFile />;
   return (

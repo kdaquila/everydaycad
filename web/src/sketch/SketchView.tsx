@@ -1,5 +1,6 @@
 import { memo, useMemo } from "react";
 
+import { useDeleting } from "@/deleting/state";
 import type { Sketch } from "@/format";
 import { isSame } from "@/isSame";
 import { useSelection } from "@/model/selection";
@@ -169,11 +170,12 @@ function OtherSketches() {
   const built = useShownBuilt();
   const selected = useSelection((state) => state.selected);
   const openId = useSketch((state) => state.open?.id);
+  const doomed = useDeleting((state) => state.doomed);
   if (!document) return null;
   const chosen = new Set(selected.map(({ kind, name }) => kind === "step" && name));
   return document.steps.map((step) => {
     if (step.kind !== "sketch" || step.id === openId) return null;
-    if (!isShown(step, document, selected)) return null;
+    if (!doomed.has(step.id) && !isShown(step, document, selected)) return null;
     const place = placeOf(step, built);
     if (!place) return null;
     return (
@@ -181,7 +183,9 @@ function OtherSketches() {
         <Lines
           sketch={step}
           built={built}
-          colorOf={() => (chosen.has(step.id) ? "selected" : "held")}
+          colorOf={() =>
+            doomed.has(step.id) ? "error" : chosen.has(step.id) ? "selected" : "held"
+          }
           width={2}
         />
       </OnPlane>

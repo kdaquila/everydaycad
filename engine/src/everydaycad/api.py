@@ -8,7 +8,7 @@ CAD libraries, which take seconds. The first measurement does.
 import math
 import re
 import warnings
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence, Set
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from itertools import pairwise
@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import (
     TYPE_CHECKING,
     Literal,
+    Required,
     TypedDict,
     Unpack,
     cast,
@@ -25,7 +26,7 @@ from typing import (
 
 from pydantic import BaseModel, ValidationError
 
-from everydaycad import apart, format, saving
+from everydaycad import apart, format, removing, reshape, saving
 from everydaycad import format_types as ft
 from everydaycad.format import FormatError, Problem
 from everydaycad.format_types import Size
@@ -40,6 +41,8 @@ if TYPE_CHECKING:
 
     from everydaycad.areas import SketchAreas
     from everydaycad.cutaway import Axis as CutAxis
+    from everydaycad.cutaway import Cut
+    from everydaycad.effects import Effects
     from everydaycad.looks import Light
     from everydaycad.measure import Corner, Edge, Exact, Face, Measured
     from everydaycad.measure import Place as Spot
@@ -51,6 +54,10 @@ if TYPE_CHECKING:
     from everydaycad.rebuild import Rebuild
     from everydaycad.relations import Place
     from everydaycad.sizes import Kind
+    from everydaycad.stl import Fineness
+
+type Dependents = Literal["refuse", "remove", "keep"]
+"""What to do with the steps that need one that is taken out."""
 
 MOST_PULLS = 200  # for one drag, which takes a second or two at worst
 CORNERS = ((0, 0), (1, 0), (1, 1), (0, 1))
@@ -59,8 +66,9 @@ CORNERS = ((0, 0), (1, 0), (1, 1), (0, 1))
 class BuildError(ValueError):
     """The model can't be built as it stands. `problems` says what to fix, and where."""
 
-    def __init__(self, problems: list[Problem]) -> None:
-        super().__init__("\n".join(map(str, problems)))
+    def __init__(self, problems: list[Problem], about: str = "") -> None:
+        super().__init__("\n".join([*filter(None, [about]), *map(str, problems)]))
+        self.about = about
         self.problems = problems
 
 
@@ -192,10 +200,22 @@ class UcsWords(TypedDict, total=False):
     offset: tuple[Size, Size, Size]
 
 
+class CutWords(TypedDict, total=False):
+    """A cut along something flat, for `Model.picture`."""
+
+    on: Required[Flat]
+    distance: Size
+
+
 class Model:
     """A file's data. `file` holds all of it, and can be edited directly too."""
 
-    def __init__(self, file: ft.EcadFile, seen: Seen | None = None) -> None:
+    def __init__(
+        self,
+        file: ft.EcadFile,
+        seen: Seen | None = None,
+        memory: "Memory | None" = None,
+    ) -> None:
         self.file = file
         self.path = seen.path if seen else None
         """The file this was opened from, or last saved as."""
@@ -209,7 +229,7 @@ class Model:
         if seen:
             self._remember(seen)
         self._built: tuple[str, Rebuild] | None = None
-        self._memory: Memory | None = None
+        self._memory = memory
         self._measured: dict[str, Measured] = {}
 
     # What is in it. Each of these finds things by id, or by name.
@@ -568,7 +588,12 @@ class Model:
         try:
             text = format.to_text(self.file)
             parts = [part for home in self.file.documents for part in home.parts]
-            if self.notes or any(part.material or part.color for part in parts):
+            grouped = any(step.data.group for step in self.steps.values())
+            if (
+                grouped
+                or self.notes
+                or any(part.material or part.color for part in parts)
+            ):
                 # They build nothing, so what is built can stay.
                 text = format.to_text(_only_shapes(self.file))
         except FormatError as error:
@@ -612,6 +637,72 @@ class Model:
         lost = [it for it in lost if it.where not in {each.where for each in written}]
         return [*problems, *written, *lost]
 
+    def _with_notes(self) -> "Rebuild":
+        """How it is built, with what is wrong with notes among the problems."""
+        return replace(self.rebuild(), problems=self.problems)
+
+    def _effects(
+        self,
+        before: "Rebuild",
+        home: ft.EcadDocument,
+        parts: Set[str],
+        sketch: str | None = None,
+    ) -> "Effects":
+        from everydaycad.effects import compare_builds
+
+        return compare_builds(before, self._with_notes(), home, parts, sketch)
+
+    def _remove(
+        self,
+        what: str,
+        home: ft.EcadDocument,
+        dependents: Dependents,
+        *,
+        steps: Set[str] = frozenset(),
+        parts: Set[str] = frozenset(),
+    ) -> "Removed":
+        if dependents not in {"refuse", "remove", "keep"}:
+            message = 'dependents has to be "refuse", "remove" or "keep"'
+            raise ValueError(f'{message}, not "{dependents}".')
+        removal = removing.plan(home, steps, parts)
+        if dependents == "refuse":
+            inside = [f'step "{s.id}"' for s in home.steps if s.part in parts]
+            others = [it for it in removing.named(home, removal) if it not in inside]
+            _refuse_if_used(what, [*inside, *others])
+        before = self._with_notes()
+        old = home.model_copy(
+            update={
+                "parts": [*home.parts],
+                "steps": [*home.steps],
+                "joints": [*home.joints],
+            }
+        )
+        in_parts = {step.id: step.part for step in home.steps}
+        is_all = dependents != "keep"
+        removing.carry_out(home, removal, with_dependents=is_all)
+        gone = {*removal.steps, *(removal.dependents if is_all else ())}
+        changed = {part for id, part in in_parts.items() if id in gone and part}
+        effects = self._effects(before, home, changed)
+        # A note that loses its spot is told about, but is no reason to stop.
+        steps_broken = [it for it in effects.broken if "/steps/" in it.where]
+        if dependents == "refuse" and steps_broken:
+            home.parts[:], home.steps[:] = old.parts, old.steps
+            home.joints[:], home.notes = old.joints, old.notes
+            said = "\n".join(map(str, steps_broken))
+            raise ValueError(
+                f"{what} can't go without breaking something else.\n{said}"
+            )
+        return Removed(
+            steps=[step.id for step in old.steps if step.id in gone],
+            parts=removal.parts,
+            joints=removal.joints,
+            notes=removal.notes,
+            freed=removal.freed,
+            moved=effects.moved,
+            reshaped=effects.reshaped,
+            broken=effects.broken,
+        )
+
     def _measure(self, part: str) -> "Measured | None":
         """A part as far as it could be built, or None if there is nothing."""
         from everydaycad.measure import measure
@@ -629,7 +720,7 @@ class Model:
         *,
         close_up: "Measurable | tuple[Size, Size, Size] | None" = None,
         across: Size | None = None,
-        cut: "Mapping[CutAxis, Size] | None" = None,
+        cut: "Mapping[CutAxis, Size] | CutWords | None" = None,
         parts: Iterable["Part"] | None = None,
         light: "Light | None" = None,
     ) -> Path:
@@ -638,8 +729,10 @@ class Model:
         `view` is a side to look from, or the direction from the model to the viewer.
         `close_up` puts a part, face, edge, corner, note or point in the middle, and
         `across` is how many mm the picture shows from left to right. `cut={"y": 20}`
-        takes away what is in front of y = 20. `parts` draws only those. `light` is
-        "studio", "workshop" or "outdoors", to see what the materials look like.
+        takes away what is in front of y = 20, and `cut={"on": face, "distance": -2}`
+        what is in front of a flat face, plane or UCS, moved the way that faces. `parts`
+        draws only those. `light` is "studio", "workshop" or "outdoors", to see what the
+        materials look like.
         """
         from everydaycad.looks import look_of
         from everydaycad.picture import draw
@@ -662,12 +755,83 @@ class Model:
             size,
             close_up=None if close_up is None else _exact(close_up, length),
             across=None if across is None else length(across),
-            cut={axis: length(at) for axis, at in cut.items()} if cut else None,
+            cut=self._cut(cut, length) if cut else None,
             looks=[look_of(part._part, order.index(part.id)) for part in shown],
             light=light,
         )
         path.write_bytes(picture)
         return path
+
+    def _cut(
+        self,
+        cut: "Mapping[CutAxis, Size] | CutWords",
+        length: Callable[[Size], float],
+    ) -> "Cut":
+        """Where a picture is cut open, in numbers."""
+        from everydaycad.cutaway import Along
+
+        if "on" not in cut:
+            return {axis: length(at) for axis, at in cut.items()}
+        words = dict(cut)
+        on, distance = words.pop("on"), words.pop("distance", 0)
+        if words:
+            message = 'A cut along something flat only has "on" and "distance"'
+            raise ValueError(f'{message}, not "{next(iter(words))}".')
+        return Along(self._flat(cast("Flat", on)), length(cast("Size", distance)))
+
+    def _flat(self, on: Flat) -> "ExactPlane":
+        """Where something flat lies."""
+        from everydaycad.measure import Face
+        from everydaycad.places import PLANES, face_plane
+
+        match on:
+            case Plane() | Ucs():
+                if on._model is not self:
+                    raise ValueError(f'"{on.id}" isn\'t in this model.')
+                return on.exact
+            case Face():
+                plane = face_plane(on.exact)
+                if plane is None:
+                    raise ValueError(f'"{on.name}" isn\'t flat. Pick a flat face.')
+                return plane
+            case str():
+                pass
+            case _:  # a script can pass anything
+                message = "Cut along a flat face, a plane, a UCS or a name"
+                raise TypeError(f"{message}, not {type(on).__name__}.")
+        if on in PLANES:
+            return PLANES[on]
+        id, _, item = on.partition("/")
+        if item == "plane" and id in self.planes:
+            return self.planes[id].exact
+        if item == "ucs" and id in self.ucs:
+            return self.ucs[id].exact
+        return self._flat(self._face_called(on))
+
+    def _face_called(self, name: str) -> "Face":
+        """The one face of any part with this name, such as `plate/top`."""
+        from everydaycad.shapes import NameLost
+
+        found: list[Face] = []
+        lost: NameLost | BuildError | None = None
+        for part in self._these(None):
+            try:
+                found.append(part.face(format.with_ids(part._home, name)))
+            except (NameLost, BuildError) as error:
+                # Another part can be broken without this having to stop. If nothing is
+                # found, the part it is named after has the most to say about it.
+                makes = part._home.steps
+                is_own = any(
+                    step.id == name.partition("/")[0] and step.part == part.id
+                    for step in makes
+                )
+                lost = error if is_own or lost is None else lost
+        if len(found) == 1:
+            return found[0]
+        if found:
+            message = f'More than one part has a face "{name}". Pass the face itself'
+            raise ValueError(f'{message}, such as part.face("{name}").')
+        raise lost or ValueError(f'There is no face "{name}".')
 
     def overlaps(self, parts: Iterable["Part"] | None = None) -> list["Overlap"]:
         """Every place where two parts take up the same space, biggest first.
@@ -698,22 +862,38 @@ class Model:
             raise ValueError("The list of parts is empty.")
         return list({part.id: part for part in asked}.values())
 
-    def export(self, path: str | Path) -> Path:
-        """Save every part and joint as a `.glb` for Blender and Godot, replacing any
-        older one of that name. See `docs/blender-and-godot.md`."""
-        from everydaycad.gltf import to_glb
+    def export(
+        self,
+        path: str | Path,
+        parts: Iterable["Part"] | None = None,
+        *,
+        fineness: "Fineness | float | None" = None,
+    ) -> Path:
+        """Save every part for other programs, replacing any older file of that name.
+
+        How the name ends says what it is. `.step` has exact solids, with names, colors
+        and materials. `.stl` has only triangles, in mm. `.glb` is for Blender and Godot
+        and has the joints too: see `docs/blender-and-godot.md`.
+
+        `parts` exports only those. `fineness` is for STL: "coarse", "normal", "fine",
+        or how many mm the triangles may stray. If a part has a problem, this raises
+        `BuildError` and writes nothing.
+        """
+        from everydaycad.exporting import KINDS, export
 
         path = Path(path)
-        if path.suffix.lower() != ".glb":
-            raise ValueError("The name of an export has to end in .glb.")
-        made = [part.solid for part in self.parts.values() if part._has_steps()]
-        if not made:
-            raise ValueError("There is nothing to export yet.")
-        built = self.rebuild()
-        joints = [p for p in built.problems if "/joints/" in p.where]
-        if joints:
-            raise BuildError(joints)
-        format.write_bytes(to_glb(self.file, built.parts), path)
+        kind = KINDS.get(path.suffix.lower())
+        if kind is None:
+            raise ValueError("The name of an export has to end in .step, .stl or .glb.")
+        exported = export(
+            self,
+            kind,
+            self._these(parts),
+            fineness=fineness,
+            name=path.stem,
+            is_all=parts is None,
+        )
+        format.write_bytes(exported.data, path)
         return path
 
     # Saving it
@@ -943,13 +1123,24 @@ class Part:
         made = _make(ft.Part, id=self.id, name=self.name, color=color)
         self._part.color = made.color
 
-    def remove(self) -> None:
-        """Take out a part that no step or joint uses."""
+    @property
+    def dependents(self) -> list[str]:
+        """The ids of the steps in other parts that can't be there without this one."""
         self._check_here()
-        users = [f'step "{s.id}"' for s in self._home.steps if s.part == self.id]
-        users += [f'joint "{j.id}"' for j in self._home.joints if self.id in j.parts]
-        _refuse_if_used(f'Part "{self.id}"', users)
-        self._home.parts[:] = [p for p in self._home.parts if p is not self._part]
+        return removing.plan(self._home, parts={self.id}).dependents
+
+    def remove(self, dependents: Dependents = "refuse") -> "Removed":
+        """Take out a part.
+
+        While it has steps, or something else needs it, this is refused, and says what
+        that is. With `dependents="remove"` all of that goes too. Only sketches, planes
+        and so on that other parts use stay, and aren't in a part any more. With
+        `dependents="keep"`, the steps of other parts stay as well, with a problem each.
+        Gives back what went and what it did to the rest.
+        """
+        self._check_here()
+        what = f'Part "{self.id}"'
+        return self._model._remove(what, self._home, dependents, parts={self.id})
 
     def _is_here(self) -> bool:
         return self._home in self._model.file.documents and any(
@@ -1491,6 +1682,8 @@ def _only_shapes(file: ft.EcadFile) -> ft.EcadFile:
         it.model_copy(update={"parts": [plain(part) for part in it.parts]})
         for it in file.documents
     ]
+    for home in documents:
+        home.steps = [step.model_copy(update={"group": None}) for step in home.steps]
     return _without_notes(file.model_copy(update={"documents": documents}))
 
 
@@ -1621,22 +1814,36 @@ class Step[T: ft.Step]:
         _make(ft.Part, id=self.id, name=name)
         self.data.name = name
 
-    def remove(self) -> None:
-        """Take out a step that no other step needs."""
+    @property
+    def group(self) -> str | None:
+        """The name of the group it is shown in, in the list of the app, or None. Steps
+        of one part with the same group are together. It changes no shape."""
+        return self.data.group
+
+    @group.setter
+    def group(self, group: str | None) -> None:
         self._check_here()
-        step = self.data
-        first = isinstance(step, ft.Extrude) and step.operation == "new"
-        users = [
-            f'step "{other.id}"'
-            for other in self._home.steps
-            if other is not step
-            and (
-                self.id in format.uses(other)
-                or (first and other.part == step.part and format.builds(other))
-            )
-        ]
-        _refuse_if_used(f'Step "{self.id}"', users)
-        self._home.steps[:] = [s for s in self._home.steps if s is not step]
+        fields = {**self.data.model_dump(warnings=False), "group": group}
+        self.data.group = _make(type(self.data), **fields).group
+
+    @property
+    def dependents(self) -> list[str]:
+        """The ids of the steps that can't be there without this one, straight away or
+        by way of another."""
+        self._check_here()
+        return removing.plan(self._home, {self.id}).dependents
+
+    def remove(self, dependents: Dependents = "refuse") -> "Removed":
+        """Take out a step.
+
+        If something else would break, this is refused, and says what that is. With
+        `dependents="remove"` the steps that need it go too. With `dependents="keep"`
+        they stay, with a problem each, so that you can point them at something else.
+        Gives back what went and what it did to the rest.
+        """
+        self._check_here()
+        what = f'Step "{self.id}"'
+        return self._model._remove(what, self._home, dependents, steps={self.id})
 
     def _is_here(self) -> bool:
         return self._home in self._model.file.documents and any(
@@ -2483,6 +2690,47 @@ class Trimmed:
     that went with the piece has lost its place, and is in `model.problems`."""
 
 
+@dataclass(frozen=True)
+class Removed:
+    """The ids of what went, and what that did to the rest."""
+
+    steps: list[str]
+    parts: list[str]
+    joints: list[str]
+    notes: list[str]
+    freed: list[str]
+    """Sketches, planes and so on that were in a part that went. Other parts use them,
+    so they stayed, and aren't in a part any more."""
+    moved: list[str]
+    """Sketches, planes, axes, points and UCSs that are somewhere else now."""
+    reshaped: list[str]
+    """Other parts that have another shape now, such as one with an extrude that goes
+    up to a face that moved."""
+    broken: list[Problem]
+    """What is wrong now and wasn't before. It is in `model.problems` too."""
+
+
+@dataclass(frozen=True)
+class Edited:
+    """What a change to the lines of a sketch left, and what it did to the rest."""
+
+    shapes: list[str]
+    """The ids of what the line or arc is now. Empty after `remove_items`."""
+    point: str | None
+    """The id of the point that `add_point` added."""
+    lost: list[str]
+    """The constraints and dimensions that went too, as they aren't true any more."""
+    moved: list[str]
+    """Sketches, planes, axes, points and UCSs that are somewhere else now, such as a
+    plane at the middle of a line that is shorter now."""
+    reshaped: list[str]
+    """Other parts that have another shape now, such as one with an extrude that goes
+    up to a face that moved."""
+    broken: list[Problem]
+    """What is wrong now and wasn't before, such as a plane on a line that is gone. It
+    is in `model.problems` too."""
+
+
 type Drawn = str | Rectangle | Circle | Arc | Polygon | Slot | DrawnPath
 """What can be moved: an id, or what a method such as `rectangle` gave back."""
 
@@ -2699,6 +2947,95 @@ class Sketch(Step[ft.Sketch]):
         moving = halfway if has_start else halfway | leaning
         moved = [step.id for step in home if step.id in moving]
         return Trimmed(found.shapes, [*found.ends], found.constraints, lost, moved)
+
+    def add_point(self, shape: str, at: tuple[Size, Size]) -> Edited:
+        """Add a point to a line or arc, where it is nearest to `at`, which makes two of
+        it. The first half keeps the id. An extrude that takes areas beside it goes on
+        taking them. Raises `SketchError` if a constraint needs it in one piece. Then
+        nothing changes."""
+        place = self._motion().start
+        id, spot = self.shape(shape).id, self._spot(at)
+        new, point, second = reshape.split(
+            self.data, place.points, id, spot, self._new_id_in
+        )
+        from everydaycad.areas import find_areas
+        from everydaycad.relations import Place, SketchError
+
+        now = Place(
+            {**place.points, point: new.points[-1].at},
+            {**place.radii, second: place.radii.get(id, 0)},
+        )
+        try:
+            areas = find_areas(self.data, place), find_areas(new, now)
+        except SketchError:
+            areas = None  # The build says what is wrong.
+        return self._edit(
+            new,
+            place,
+            [id, second],
+            point,
+            lambda around: reshape.around_split(around, id, second, areas),
+        )
+
+    def close_gap(self, point: str) -> Edited:
+        """Take out a point between two lines, and make one line of them, straight
+        across. The first of the two keeps its id. An extrude that takes areas beside it
+        goes on taking them. Raises `SketchError` if it can't be done. Then nothing
+        changes."""
+        _ = self.point_name(point)  # says so if it isn't there
+        place = self._motion().start
+        lines = {it.id: it for it in self.data.shapes if isinstance(it, ft.Line)}
+        new, kept, gone = reshape.close_gap(self.data, point)
+        same_way = (lines[kept].end == point) != (lines[gone].end == point)
+        return self._edit(
+            new,
+            place,
+            [kept],
+            None,
+            lambda around: reshape.around_joined(around, kept, gone, same_way=same_way),
+        )
+
+    def remove_items(self, *ids: str) -> Edited:
+        """Take out points, lines, arcs, circles, curves, constraints and dimensions,
+        and what can't be there without them: the lines at a point, points that nothing
+        uses any more, and constraints and dimensions. The rest stays where it is."""
+        lists = self.data.points, self.data.constraints, self.data.dimensions
+        there = {it.id for each in lists for it in each}
+        gone = [id if id in there else self.shape(id).id for id in ids]
+        built = self._model.rebuild().sketches.get(self.id)
+        place = built.solved if built else None
+        return self._edit(reshape.remove(self.data, gone), place, [], None)
+
+    def _edit(
+        self,
+        new: ft.Sketch,
+        place: "Place | None",
+        shapes: list[str],
+        point: str | None,
+        follow: Callable[[Sequence[str]], list[str]] = list,
+    ) -> Edited:
+        """Take over the points and lines of `new`. `place` is where everything was."""
+        self._check_here()
+        before = self._model._with_notes()
+        left = {rule.id for rule in (*new.constraints, *new.dimensions)}
+        rules = (*self.data.constraints, *self.data.dimensions)
+        lost = [rule.id for rule in rules if rule.id not in left]
+        self.data.points = new.points
+        self.data.shapes = new.shapes
+        self.data.constraints = new.constraints
+        self.data.dimensions = new.dimensions
+        if place:
+            self._put(place)
+        made: set[str] = set()
+        for step in self._home.steps:
+            if isinstance(step, ft.Extrude) and step.sketch == self.id:
+                made.add(step.part)
+                for area in step.areas or []:
+                    area.around = follow(area.around)
+        effects = self._model._effects(before, self._home, made, self.id)
+        return Edited(
+            shapes, point, lost, effects.moved, effects.reshaped, effects.broken
+        )
 
     def set_dimension(self, id: str, value: Size, note: str | None = None) -> None:
         """Change a dimension. Leaving out the note keeps the old one."""
@@ -3130,7 +3467,7 @@ class Sketch(Step[ft.Sketch]):
     def _put(self, place: "Place") -> None:
         """Write down where everything is. What didn't move stays as it was written."""
         for point in self.data.points:
-            x, y = place.points[point.id]
+            x, y = place.points.get(point.id, point.at)  # one that is new is right
             if math.dist(point.at, (x, y)) > 1e-6:
                 point.at = (_tidy(x), _tidy(y))
         for shape in self.data.shapes:
@@ -3418,7 +3755,10 @@ class Sketch(Step[ft.Sketch]):
         return Formulas(self._model.file.variables).length(size)
 
     def _new_id(self, prefix: str) -> str:
-        return format.new_item_id(self._model.file, self.data, prefix)
+        return self._new_id_in(self.data, prefix)
+
+    def _new_id_in(self, sketch: ft.Sketch, prefix: str) -> str:
+        return format.new_item_id(self._model.file, sketch, prefix)
 
     def _point(self, x: float, y: float) -> str:
         # Without rounding error, as in the app.

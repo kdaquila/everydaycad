@@ -1,9 +1,11 @@
 import { isBlending, whyNotBesideBlend } from "@/blend/state";
+import { isDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadFile, Position, Size } from "@/format";
 import { isSame } from "@/isSame";
 import { hover, type Picked, select, useSelection } from "@/model/selection";
 import { isNoting } from "@/notes/state";
+import { whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
 import type { Plane } from "@/sketch/plane";
 import { useSketch } from "@/sketch/state";
@@ -72,7 +74,8 @@ export function whyNotPlace() {
   if (hasDraft()) return "Finish the new variable first.";
   if (isExtruding()) return whyNotBesideExtrude();
   if (isBlending()) return whyNotBesideBlend();
-  return useSketch.getState().open ? "Finish the sketch first." : undefined;
+  if (isDeleting()) return whyNotBesideDeleting();
+  return useSketch.getState().open ? "Finish the sketch first." : whyNotBesideSection();
 }
 
 /** What was selected by itself after it was made or changed here. */

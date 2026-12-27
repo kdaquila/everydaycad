@@ -2,12 +2,13 @@ import { Fragment } from "react";
 
 import { DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { Menubar, MenubarContent, MenubarMenu, MenubarTrigger } from "@/components/ui/menubar";
-import { commands, MENUS, commandOf, runCommand } from "@/commands/commands";
+import { commands, MENUS } from "@/commands/commands";
 import { useServer } from "@/server/store";
 import { shortName } from "@/state/file";
 
 import { CommandButton } from "./CommandButton";
 import { CommandMenuItem } from "./CommandMenuItem";
+import { LayoutMenu } from "./LayoutMenu";
 import { NoticeBar } from "./NoticeBar";
 
 function Menus() {
@@ -39,9 +40,9 @@ export function TopBar() {
     ({ saved, stuck, connection }) => !saved && (stuck || connection !== "connected"),
   );
   return (
-    <header className="flex h-tool shrink-0 items-center gap-3 bg-bar px-2">
+    <header className="flex h-tool shrink-0 items-center gap-3 bg-bar px-2 max-sm:gap-1">
       <Menus />
-      <p className="flex flex-1 justify-center gap-1 whitespace-nowrap font-medium max-sm:invisible">
+      <p className="flex min-w-0 flex-1 justify-center gap-1 whitespace-nowrap font-medium max-sm:invisible">
         <span className="min-w-0 truncate">{name ? shortName(name) : "No file open"}</span>
         {isStuck && <span className="shrink-0 font-normal text-muted">(not saved)</span>}
       </p>
@@ -51,17 +52,11 @@ export function TopBar() {
         <CommandButton id="redo" compact />
         <CommandButton id="search" compact />
       </div>
-      <div className="flex items-center max-sm:hidden">
-        {/* The only layout, until you can save your own. */}
-        <button
-          type="button"
-          aria-pressed
-          className="h-tool rounded-control bg-raised px-2.5"
-          onClick={() => runCommand(commandOf("modelLayout"))}
-        >
-          Model
-        </button>
-        <CommandButton id="saveLayout" compact />
+      <div className="flex items-center">
+        <LayoutMenu />
+        <span className="contents max-sm:hidden">
+          <CommandButton id="saveLayout" compact />
+        </span>
       </div>
     </header>
   );

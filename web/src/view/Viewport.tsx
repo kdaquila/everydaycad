@@ -11,6 +11,8 @@ import { useAimed } from "@/extrude/pickSketch";
 import { useSelection } from "@/model/selection";
 import { PlaneView } from "@/plane/PlaneView";
 import { usePlane } from "@/plane/state";
+import { SectionView } from "@/section/SectionView";
+import { useSection } from "@/section/state";
 import { SketchView } from "@/sketch/SketchView";
 import { useSketch } from "@/sketch/state";
 import { isPressTaken, useSketchMouse } from "@/sketch/useSketchMouse";
@@ -41,6 +43,7 @@ export function Viewport() {
   const isOverPart = useSelection((state) => state.hovered !== null);
   const isOverStart = useSketch((state) => state.aimed !== undefined);
   const isOverBase = usePlane((state) => state.aimed !== undefined);
+  const isOverPlane = useSection((state) => state.aimed !== undefined);
   const isOverArea = useAreas((state) => state.aimed !== undefined);
   const isOverSketch = useAimed((state) => state.aimed !== undefined);
   const isOverArrow = useArrow((state) => state.isAimed || state.isHeld);
@@ -52,7 +55,8 @@ export function Viewport() {
       aria-label="3D view"
       className={cn(
         "absolute inset-0 touch-none bg-view",
-        (isOverPart || isOverStart || isOverBase || isOverArea || isOverSketch) && "cursor-pointer",
+        (isOverPart || isOverStart || isOverBase || isOverPlane || isOverArea || isOverSketch) &&
+          "cursor-pointer",
         isDrawing && "cursor-crosshair",
         isOverArrow && "cursor-grab",
       )}
@@ -69,6 +73,7 @@ export function Viewport() {
           <AreaView />
           <ExtrudeView />
           <BlendView />
+          <SectionView />
         </Canvas>
       ) : (
         <p className="flex h-full items-center justify-center p-8 text-center text-muted">

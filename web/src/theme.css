@@ -41,6 +41,7 @@
   --color-selected: #ff9142;
   --color-chosen: #1a3a61;
   --color-selected-row: #4a3524;
+  --color-doomed-row: #54292a;
   --color-ok: #2f9e57;
   --color-warning: #e0a03a;
   --color-error: #d9534f;
@@ -84,6 +85,8 @@
   --color-hovered: #ffd0a8;
   --color-selected-face: #ff9d57;
   --color-selected-glow: #6b3208;
+  --color-doomed-face: #e0605c;
+  --color-doomed-glow: #6b1512;
   --color-light: #ffffff;
   --color-light-below: #59626b;
 
