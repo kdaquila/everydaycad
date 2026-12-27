@@ -32,7 +32,7 @@ from everydaycad.format import parse, write
 from everydaycad.format_types import EcadFile
 from everydaycad.rebuild import Rebuild
 from everydaycad.server import BIGGEST_MESSAGE, make_app
-from everydaycad.worker import PATIENCE, Build, Loaded, work
+from everydaycad.worker import PATIENCE, Build, Loaded, _Desk, work
 
 ROOT = Path(__file__).parents[2]
 BRACKET = (ROOT / "examples" / "bracket.ecad.json").read_text(encoding="utf-8")
@@ -841,6 +841,13 @@ def strange_engine() -> None:
     module.rebuild = strange  # pyrefly: ignore[bad-assignment]
 
 
+class NoPipe:
+    def send(self, obj: object, /) -> None: ...
+    def recv(self) -> None: ...
+    def poll(self, timeout: float, /) -> bool:
+        return False
+
+
 async def shapes(ws: ClientWebSocketResponse) -> tuple[Message, bytes]:
     """The next shapes, skipping other news."""
     while (message := await ws.receive(timeout=60)).type is not WSMsgType.BINARY:
@@ -1030,6 +1037,25 @@ def test_a_crash_is_blamed_on_what_was_being_built(tmp_path: Path):
         await page.widen(74)
         assert longest(await page.shapes()) == 74
         assert await page.distance() == 74
+
+    run(tmp_path, test, strange_engine)
+
+
+def test_after_a_crash_everything_is_as_built_from_scratch(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        page = await Showing.open(browser)
+        await page.shapes()
+        for width in (71, CRASHES, 71, 72):  # What was remembered of 71 is gone.
+            await page.widen(width)
+            await asyncio.sleep(0.2)  # so that it is under way
+            head = await page.shapes()
+            data = (tmp_path / NAME).read_bytes()
+            if width != CRASHES:
+                message = _Desk(NoPipe())._build(Build(NAME, "", data)).message
+                [length] = struct.unpack_from("<I", message)
+                scratch = json.loads(message[4 : 4 + length])
+                assert head == {**scratch, "revision": page.revision}
+                assert longest(head) == width
 
     run(tmp_path, test, strange_engine)
 
