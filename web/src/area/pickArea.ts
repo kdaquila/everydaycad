@@ -1,3 +1,4 @@
+import type { AreaShape } from "@/server/messages";
 import { useBuilt } from "@/sketch/built";
 import { meet, planeOf } from "@/sketch/plane";
 import { lensOf, pixelIn } from "@/view/lens";
@@ -17,8 +18,14 @@ function under(element: HTMLElement, mouse: { x: number; y: number }) {
   return spot && areaAt(areasOf(sketch), spot.at);
 }
 
-export const aimArea = (element: HTMLElement, mouse: { x: number; y: number } | undefined) =>
-  aimAt(mouse && under(element, mouse));
+/** What the mouse was on here. The list lights areas up as well. */
+let last: AreaShape | undefined;
+
+export function aimArea(element: HTMLElement, mouse: { x: number; y: number } | undefined) {
+  if (!mouse && useAreas.getState().aimed !== last) return; // It is on the list by now.
+  last = mouse && under(element, mouse);
+  aimAt(last);
+}
 
 export function clickArea(element: HTMLElement, mouse: { x: number; y: number }) {
   const area = under(element, mouse);

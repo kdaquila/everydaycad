@@ -25,7 +25,7 @@ const LOOKS = {
 } as const;
 
 type Look = keyof typeof LOOKS;
-/** Later ones are drawn over earlier ones, as neighbors share lines. */
+/** Later ones go over earlier ones, as neighbors share lines. */
 const ORDER: Look[] = ["blocked", "plain", "chosen", "aimed", "chosenAimed"];
 
 const corners = (outline: Position[]) => outline.map(([x, y]) => new Vector2(x, y));
@@ -33,15 +33,16 @@ const corners = (outline: Position[]) => outline.map(([x, y]) => new Vector2(x, 
 function Area({ area, look }: { area: AreaShape; look: Look }) {
   const { shape, lines } = useMemo(() => {
     const [outside = [], ...holes] = area.outlines;
-    const shape = new Shape(corners(outside));
-    shape.holes.push(...holes.map((hole) => new Path(corners(hole))));
-    const lines = area.outlines.map((outline) => flat([...outline, ...outline.slice(0, 1)]));
-    return { shape, lines };
+    const filled = new Shape(corners(outside));
+    filled.holes.push(...holes.map((hole) => new Path(corners(hole))));
+    const around = area.outlines.map((outline) => flat([...outline, ...outline.slice(0, 1)]));
+    return { shape: filled, lines: around };
   }, [area]);
   const [color, opacity, edge, width] = LOOKS[look];
+  const order = 1 + ORDER.indexOf(look);
   return (
     <>
-      <mesh renderOrder={1}>
+      <mesh renderOrder={order}>
         <shapeGeometry args={[shape]} />
         <meshBasicMaterial
           color={themeColor(color)}
@@ -52,7 +53,14 @@ function Area({ area, look }: { area: AreaShape; look: Look }) {
         />
       </mesh>
       {lines.map((points) => (
-        <WideLine key={points.join()} points={points} color={edge} width={width} onTop />
+        <WideLine
+          key={points.join()}
+          points={points}
+          color={edge}
+          width={width}
+          order={order}
+          onTop
+        />
       ))}
     </>
   );
@@ -69,14 +77,11 @@ export function AreaView() {
     if (isChosen(area, picking)) return area === aimed ? "chosenAimed" : "chosen";
     return area === aimed ? "aimed" : "plain";
   };
-  const drawn = areas.map((area, index) => ({ area, index, look: lookOf(area) }));
   return (
     <OnPlane plane={planeOf(place)}>
-      {drawn
-        .toSorted((a, b) => ORDER.indexOf(a.look) - ORDER.indexOf(b.look))
-        .map(({ area, index, look }) => (
-          <Area key={index} area={area} look={look} />
-        ))}
+      {areas.map((area, index) => (
+        <Area key={index} area={area} look={lookOf(area)} />
+      ))}
     </OnPlane>
   );
 }

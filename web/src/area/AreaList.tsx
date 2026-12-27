@@ -1,6 +1,6 @@
 import { sketchIn, useCurrentDocument } from "@/state/file";
 
-import { describeAround, describeSize, useAreasOf } from "./areas";
+import { describeAround, describeSize, useAreasOf, useIsUpToDate } from "./areas";
 import { aimAt, countGone, isChosen, toggleArea } from "./mode";
 import { useAreas } from "./state";
 
@@ -8,9 +8,10 @@ import { useAreas } from "./state";
 export function AreaList() {
   const { picking, aimed } = useAreas();
   const areas = useAreasOf(picking?.sketch);
+  const isNew = useIsUpToDate();
   const sketch = sketchIn(useCurrentDocument(), picking?.sketch);
   if (!picking) return null;
-  const gone = countGone(picking, areas);
+  const gone = countGone(picking, areas, isNew);
   return (
     <>
       {gone > 0 && (
@@ -33,6 +34,8 @@ export function AreaList() {
               className="sr-only"
               checked={!area.problem && isChosen(area, picking)}
               aria-disabled={Boolean(area.problem)}
+              onFocus={() => aimAt(area)}
+              onBlur={() => aimAt(undefined)}
               onChange={() => toggleArea(area)}
             />
             <span className={area.problem && "text-unavailable"}>{describeSize(area)}</span>

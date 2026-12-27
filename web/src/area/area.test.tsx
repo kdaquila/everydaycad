@@ -4,11 +4,10 @@ import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import { App } from "@/App";
 import { commandOf, runCommand } from "@/commands/commands";
 import type { EcadFile, Extrude, Position, Sketch } from "@/format";
+import { isPickingAgain, startPickAgain } from "@/model/pickAgain";
 import { select, useSelection } from "@/model/selection";
-import { startPlane } from "@/plane/mode";
 import type { AreaShape, Problem } from "@/server/messages";
 import { useServer } from "@/server/store";
-import { startSketch } from "@/sketch/mode";
 import { ORIGIN_PLANES, toPixel } from "@/sketch/plane";
 import { useSketch } from "@/sketch/state";
 import { changeIds } from "@/state/edits";
@@ -121,6 +120,7 @@ function build(areas: AreaShape[] | undefined, problems: Problem[] = []) {
 
 const stepNow = () => openFile()?.documents[0]?.steps.find((step) => step.kind === "extrude");
 const areasNow = () => stepNow()?.areas?.map(({ around }) => around);
+const picked = () => chosenIn(useAreas.getState().picking!);
 const notice = () => useWindow.getState().notice;
 const view = () => screen.getByRole("region", { name: "3D view" });
 const over = (at: Position) => {
@@ -135,7 +135,7 @@ async function move(at: Position) {
 }
 const press = (key: string) => fireEvent.keyDown(document.body, { key });
 const checkbox = (name: RegExp) => screen.getByRole("checkbox", { name });
-const isOn = (name: RegExp) => (checkbox(name) as HTMLInputElement).checked;
+const isOn = (name: RegExp) => checkbox(name).matches(":checked");
 
 function open(file = fileWith(), areas = [left, right, middle, blocked]) {
   act(() => {
@@ -149,6 +149,9 @@ function begin() {
     runCommand(commandOf("pickAreas"));
   });
 }
+
+const rebuild = () => build([left, right, middle, blocked]);
+const whole = (area: AreaShape) => ({ ...area, is_in_whole: true });
 
 beforeEach(() => {
   useSketch.setState(useSketch.getInitialState(), true);
@@ -220,7 +223,7 @@ test("an area that can't be told apart says so, and isn't picked", () => {
   begin();
   click([70, 10]);
   expect(notice()).toBe(blocked.problem);
-  expect(useAreas.getState().picking?.chosen).toEqual([]);
+  expect(picked()).toEqual([]);
 });
 
 test("without named areas it starts with the whole sketch, and leaves that alone", () => {
@@ -284,10 +287,12 @@ test("a rebuild that takes an area away doesn't save it, and one that brings it 
 
 test("a change from outside is taken over, unless something was picked here", () => {
   begin();
-  act(() => useServer.setState({ file: fileWith([{ around: [...right.around] as [string] }]) }));
+  act(() => useServer.setState({ file: fileWith([{ around: ["l1", "l2", "l3", "-l5"] }]) }));
+  act(rebuild);
   expect(isOn(/400/)).toBe(true);
   click([2, 2]);
   act(() => useServer.setState({ file: fileWith([{ around: ["o1"] }]) }));
+  act(rebuild);
   expect(isOn(/^16/)).toBe(false);
   expect(isOn(/384/)).toBe(true);
 });
@@ -309,27 +314,110 @@ test("it goes on under the new ids, when something else took the old ones", () =
   });
 });
 
-test("it ends when the step goes away, or another tool starts", () => {
+test("it ends when the step goes away", () => {
   begin();
   const [first] = fileWith().documents;
   const without = { ...fileWith(), documents: [{ ...first!, steps: [sketch] }] };
   act(() => useServer.setState({ file: without }));
   expect(isPickingAreas()).toBe(false);
-  for (const start of [startPlane, startSketch]) {
-    open();
+});
+
+test.each(["sketch", "plane", "newVariable", "pickAreas"] as const)(
+  "%s has to wait, so nothing that was picked is lost",
+  (id) => {
     begin();
-    expect(isPickingAreas()).toBe(true);
-    act(() => start());
-    expect(isPickingAreas()).toBe(false);
-    press("Escape");
-  }
+    click([2, 2]);
+    act(() => select({ kind: "step", part: "plate", name: "plate" }));
+    act(() => runCommand(commandOf(id)));
+    expect(notice()).toBe("Finish picking areas first.");
+    expect(picked()).toEqual([left.around]);
+  },
+);
+
+test("it ends picking a face, as only one of them can have the mouse", () => {
+  act(() => startPickAgain("documents/d/steps/outline/on"));
+  expect(isPickingAgain()).toBe(true);
+  begin();
+  expect(isPickingAgain()).toBe(false);
+  expect(isPickingAreas()).toBe(true);
+});
+
+test("while a change is still being built, it waits and calls nothing gone", () => {
+  open(fileWith([{ around: ["l1", "l5", "l3", "l4"] }]));
+  begin();
+  const changed = fileWith([{ around: ["l1", "l5", "l3", "l4"] }, { around: ["o9"] }]);
+  act(() => useServer.setState({ file: changed, isBuilding: true }));
+  expect(screen.queryByText(/not there any more/)).toBeNull();
+  click([30, 10]);
+  press("Enter");
+  expect(notice()).toContain("Still building");
+  expect(areasNow()).toHaveLength(2);
+  expect(isPickingAreas()).toBe(true);
+  const added: AreaShape = { ...middle, around: ["o9"] };
+  act(() => {
+    build([left, right, added]);
+    useServer.setState({ isBuilding: false });
+  });
+  expect(picked()).toEqual([left.around, added.around]);
+  press("Enter");
+  expect(openFile()).toBe(changed);
+});
+
+test("the whole sketch stays the whole sketch when it gets other areas", () => {
+  open(fileWith(), [whole(left)]);
+  begin();
+  act(() => build([whole(left), whole(right)]));
+  expect(isOn(/400/)).toBe(true);
+  act(() => build([whole(right), middle]));
+  expect(screen.queryByText(/not there any more/)).toBeNull();
+  press("Enter");
+  expect(stepNow()?.areas).toBeUndefined();
+});
+
+test("an area that the file lists twice isn't gone, and picking the same again changes nothing", () => {
+  const twice = fileWith([
+    { around: ["l1", "l5", "l3", "l4"] },
+    { around: ["l3", "l4", "l1", "l5"] },
+  ]);
+  open(twice);
+  begin();
+  expect(screen.queryByText(/not there any more/)).toBeNull();
+  click([30, 10]);
+  click([30, 10]);
+  press("Enter");
+  expect(openFile()).toBe(twice);
+});
+
+test("why there is nothing to pick from", () => {
+  act(() => build(undefined));
+  begin();
+  expect(notice()).toBe("Outline has a problem. Fix that first.");
+  act(() => useServer.setState({ file: fileWith([{ around: ["o1"] }]), isBuilding: true }));
+  begin();
+  expect(notice()).toContain("Still building");
+});
+
+test("the list keeps an area lit when the mouse leaves the view for it, and after a rebuild", async () => {
+  begin();
+  await move([30, 10]);
+  const row = checkbox(/384/).closest("label")!;
+  fireEvent.pointerEnter(row);
+  fireEvent.pointerLeave(view());
+  await nextFrame();
+  expect(useAreas.getState().aimed).toBe(left);
+  const next = { ...left };
+  act(() => build([right, next]));
+  expect(useAreas.getState().aimed).toBe(next);
+  act(() => build([right]));
+  expect(useAreas.getState().aimed).toBeUndefined();
+  expect(useWindow.getState().hovered).toBe("");
 });
 
 test("another panel can use it for a sketch that nothing is made from yet", () => {
   act(() => showAreas("outline"));
   expect(screen.queryByRole("form", { name: "Pick areas" })).toBeNull();
   click([30, 10]);
-  expect(chosenIn(useAreas.getState().picking!)).toEqual([right.around]);
+  expect(picked()).toEqual([right.around]);
   act(hideAreas);
   expect(useAreas.getState()).toEqual({});
 });

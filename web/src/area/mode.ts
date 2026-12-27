@@ -1,16 +1,17 @@
 import { isSame } from "@/isSame";
-import { usePickAgain } from "@/model/pickAgain";
+import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { hover, select } from "@/model/selection";
 import { isPlacing, usePlane } from "@/plane/state";
 import type { AreaShape } from "@/server/messages";
 import { useServer } from "@/server/store";
+import { useBuilt } from "@/sketch/built";
 import { isSketching, useSketch } from "@/sketch/state";
 import { type NewId, newIdOf, newItemIdOf, oldDocumentId } from "@/state/edits";
 import * as files from "@/state/file";
 import { hasDraft, say, useWindow } from "@/state/window";
 
-import { areasOf, describeAround, describeSize, keyOf } from "./areas";
-import { isPickingAreas, type Picking, useAreas } from "./state";
+import { areasOf, describeAround, describeSize, isUpToDate, keyOf } from "./areas";
+import { isPickingAreas, type Picking, useAreas, whyNotBesideAreas } from "./state";
 
 /*
  * Picking areas of a sketch. `showAreas` and `hideAreas` are for any panel that needs some. Below
@@ -20,22 +21,20 @@ import { isPickingAreas, type Picking, useAreas } from "./state";
 const { getState: get, setState: set } = useAreas;
 
 const PICK_ONE = "Pick an area.";
+const WAIT = "Still building the last change. Try again in a moment.";
 
-/** Shows the areas of a sketch to pick from. Without any to start with, the whole sketch is picked. */
+/** Shows the areas of a sketch to pick from. Without any to start with, that is the whole sketch. */
 export function showAreas(sketch: string, chosen?: string[][]) {
   begin({
     documentId: files.currentDocument()?.id ?? "",
     sketch,
-    chosen: chosen ?? wholeOf(sketch),
+    chosen,
     isChanged: false,
   });
 }
 
-/** What an extrude takes that names no areas. */
-const wholeOf = (sketch: string) =>
-  areasOf(sketch).flatMap(({ around, is_in_whole: isIn }) => (isIn ? [around] : []));
-
 function begin(picking: Picking) {
+  cancelPickAgain();
   hover(null);
   // Only one thing at a time can be picked for.
   useSketch.setState({ isPicking: false, aimed: undefined });
@@ -48,8 +47,11 @@ export function hideAreas() {
   useWindow.setState({ hovered: "" });
 }
 
-export const isChosen = ({ around }: AreaShape, picking: Picking | undefined) =>
-  picking?.chosen.some((each) => keyOf(each) === keyOf(around)) ?? false;
+const isIn = (names: string[][], { around }: AreaShape) =>
+  names.some((each) => keyOf(each) === keyOf(around));
+
+export const isChosen = (area: AreaShape, { chosen }: Picking) =>
+  chosen ? isIn(chosen, area) : area.is_in_whole;
 
 /** Picks an area, or leaves it out again. */
 export function toggleArea(area: AreaShape) {
@@ -59,9 +61,14 @@ export function toggleArea(area: AreaShape) {
     say(area.problem);
     return;
   }
-  const chosen = isChosen(area, picking)
-    ? picking.chosen.filter((each) => keyOf(each) !== keyOf(area.around))
-    : [...picking.chosen, area.around];
+  if (!isUpToDate()) {
+    say(WAIT);
+    return;
+  }
+  const names = picking.chosen ?? chosenIn(picking);
+  const chosen = isIn(names, area)
+    ? names.filter((each) => keyOf(each) !== keyOf(area.around))
+    : [...names, area.around];
   set({ picking: { ...picking, chosen, isChanged: true } });
 }
 
@@ -79,12 +86,21 @@ export function aimAt(area: AreaShape | undefined) {
 export const chosenIn = (picking: Picking, areas = areasOf(picking.sketch)) =>
   areas.filter((area) => !area.problem && isChosen(area, picking)).map(({ around }) => around);
 
-/** How many of those that were picked can't be found any more. The engine never guesses, nor does this. */
-export const countGone = (picking: Picking, areas = areasOf(picking.sketch)) =>
-  picking.chosen.length - chosenIn(picking, areas).length;
+/** How many of those that were picked can't be found any more. Until it is built, nobody knows. */
+export function countGone(picking: Picking, areas = areasOf(picking.sketch), isNew = isUpToDate()) {
+  const { chosen } = picking;
+  if (!chosen || !isNew) return 0;
+  return new Set(chosen.map(keyOf)).size - new Set(chosenIn(picking, areas).map(keyOf)).size;
+}
 
-export const whyNotAreas = (picking: Picking, areas = areasOf(picking.sketch)) =>
-  chosenIn(picking, areas).length ? undefined : PICK_ONE;
+export function whyNotAreas(
+  picking: Picking,
+  areas = areasOf(picking.sketch),
+  isNew = isUpToDate(),
+) {
+  if (!isNew) return WAIT;
+  return chosenIn(picking, areas).length ? undefined : PICK_ONE;
+}
 
 // Changing the areas of an extrude
 
@@ -101,11 +117,14 @@ export function whyNotEditAreas(id: string | undefined) {
   if (useSketch.getState().open) return "Finish the sketch first.";
   if (isPlacing()) return "Finish the plane first.";
   if (hasDraft()) return "Finish the new variable first.";
+  if (isPickingAreas()) return whyNotBesideAreas();
   const step = extrudeAt(id);
   if (step?.kind !== "extrude") return "Select an extrude or a cut in the list first.";
-  if (areasOf(step.sketch).length) return undefined;
-  const sketch = files.sketchIn(files.currentDocument(), step.sketch);
-  return `${sketch?.name ?? "Its sketch"} has no closed areas.`;
+  if (!isUpToDate()) return WAIT;
+  const areas = useBuilt.getState().sketches.get(step.sketch)?.areas;
+  if (areas?.length) return undefined;
+  const name = files.sketchIn(files.currentDocument(), step.sketch)?.name ?? "Its sketch";
+  return areas ? `${name} has no closed areas.` : `${name} has a problem. Fix that first.`;
 }
 
 /** Asks which areas of its sketch an extrude takes. */
@@ -122,7 +141,7 @@ export function editAreas(id: string | undefined) {
   begin({
     documentId: files.currentDocument()?.id ?? "",
     sketch: step.sketch,
-    chosen: before ?? wholeOf(step.sketch),
+    chosen: before,
     step: step.id,
     before,
     isChanged: false,
@@ -137,12 +156,12 @@ export function finishAreas() {
     say(problem);
     return;
   }
-  const { step: id, before, isChanged } = picking;
+  const { step: id, before } = picking;
   const chosen = chosenIn(picking);
-  const isKept = !isChanged && !countGone(picking);
-  const isWhole = !before && isSame(chosen, wholeOf(picking.sketch));
+  const was = before?.map(keyOf) ?? chosenIn({ ...picking, chosen: undefined }).map(keyOf);
+  const isKept = isSame([...new Set(was)].toSorted(), chosen.map(keyOf).toSorted());
   hideAreas(); // First, or it would follow its own change.
-  if (!isKept && !isWhole) files.pickAreas(id, chosen);
+  if (!isKept) files.pickAreas(id, chosen);
   const step = extrudeAt(id);
   if (step) select({ kind: "step", part: step.part ?? "", name: step.id });
 }
@@ -176,7 +195,7 @@ function follow() {
   const now = listedIn(id);
   if (id === undefined || isSame(now, before)) return;
   // What was picked here stays, and otherwise the panel shows what is in the file by now.
-  const chosen = picking.isChanged ? picking.chosen : (now ?? wholeOf(picking.sketch));
+  const chosen = picking.isChanged ? picking.chosen : now;
   set({ picking: { ...picking, before: now, chosen } });
 }
 
@@ -200,7 +219,7 @@ function followIds(ids: NewId[]) {
       documentId: newIdOf(ids, "documents", documentId),
       sketch: stepId(sketch),
       step: step && stepId(step),
-      chosen: change(chosen),
+      chosen: chosen && change(chosen),
       before: before && change(before),
     },
   });
@@ -217,7 +236,17 @@ useServer.subscribe((now, before) => {
 });
 files.useFile.subscribe(follow);
 
-// One tool at a time
+/** Every build has its areas anew. The one under the mouse may be gone, or in another place. */
+useBuilt.subscribe(() => {
+  const { picking, aimed } = get();
+  if (!aimed) return;
+  const [same, ...others] = areasOf(picking?.sketch).filter(
+    ({ around }) => keyOf(around) === keyOf(aimed.around),
+  );
+  aimAt(others.length ? undefined : same);
+});
+
+// One tool at a time. They ask first, but nothing may be left half open.
 useWindow.subscribe(({ draft }) => {
   if (draft) hideAreas();
 });

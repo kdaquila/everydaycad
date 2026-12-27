@@ -1,11 +1,20 @@
 import type { Position, Sketch } from "@/format";
 import { asArea } from "@/model/readout";
 import type { AreaShape } from "@/server/messages";
+import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
 
 /* What the engine says about the areas of a sketch. It finds them, and the page only shows them. */
 
 const NONE: AreaShape[] = [];
+
+/** Whether the areas are those of the file as it is now, and not of the version before it. */
+export const isUpToDate = () => useBuilt.getState().file === useServer.getState().file;
+
+export function useIsUpToDate() {
+  const { file } = useBuilt();
+  return useServer((state) => state.file === file);
+}
 
 export const areasOf = (sketch: string | undefined, { sketches } = useBuilt.getState()) =>
   (sketch !== undefined && sketches.get(sketch)?.areas) || NONE;

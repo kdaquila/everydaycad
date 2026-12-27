@@ -2,7 +2,7 @@ import { ToolPanel } from "@/pieces/ToolPanel";
 import { sketchIn, useCurrentDocument } from "@/state/file";
 
 import { AreaList } from "./AreaList";
-import { useAreasOf } from "./areas";
+import { useAreasOf, useIsUpToDate } from "./areas";
 import { finishAreas, hideAreas, whyNotAreas } from "./mode";
 import { useAreas } from "./state";
 
@@ -10,13 +10,14 @@ import { useAreas } from "./state";
 export function AreaTool() {
   const picking = useAreas((state) => state.picking);
   const areas = useAreasOf(picking?.sketch);
+  const isNew = useIsUpToDate();
   const document = useCurrentDocument();
   const step = document?.steps.find(({ id }) => id === picking?.step);
   if (!picking || !step) return null;
   return (
     <ToolPanel
       title="Pick areas"
-      whyNotOk={whyNotAreas(picking, areas)}
+      whyNotOk={whyNotAreas(picking, areas, isNew)}
       onOk={finishAreas}
       onCancel={hideAreas}
     >

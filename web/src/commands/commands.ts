@@ -1,6 +1,6 @@
 import type { IconName } from "@/pieces/Icon";
 import { editAreas, whyNotEditAreas } from "@/area/mode";
-import { isPickingAreas } from "@/area/state";
+import { isPickingAreas, whyNotBesideAreas } from "@/area/state";
 import { isPlacing } from "@/plane/state";
 import { editPlane, startPlane, whyNotEditPlane, whyNotPlane } from "@/plane/mode";
 import { useServer } from "@/server/store";
@@ -375,7 +375,7 @@ const list = [
     icon: "dimension",
     help: "Gives a size a name you can use anywhere in the file.",
     startsGroup: true,
-    whyNot: whyNoFile,
+    whyNot: () => whyNoFile() ?? whyNotBesideAreas(),
     isOn: () => Boolean(useWindow.getState().draft),
     run: startVariable,
   },

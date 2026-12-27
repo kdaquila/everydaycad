@@ -1,5 +1,7 @@
 import { create } from "zustand";
 
+import { isPickingAreas, whyNotBesideAreas } from "@/area/state";
+
 import type { Variable } from "@/format";
 import { useServer } from "@/server/store";
 
@@ -88,6 +90,10 @@ export function removeDocument(id: string) {
 }
 
 export function startVariable() {
+  if (isPickingAreas()) {
+    say(whyNotBesideAreas() ?? "");
+    return;
+  }
   set({ draft: get().draft ?? { name: "", value: "", note: "" } });
 }
 

@@ -15,6 +15,8 @@ interface Props {
   width: number;
   /** Draws it over everything, even what is in front of it. */
   onTop?: boolean;
+  /** Of things that are drawn over everything, a higher one goes over a lower one. */
+  order?: number;
   isDashed?: boolean;
 }
 
@@ -22,7 +24,8 @@ interface Props {
 const DASH = { dashSize: 7, gapSize: 4 };
 
 /** A line with a width in pixels, which plain WebGL lines can't have. */
-export function WideLine({ points, color, width, onTop = false, isDashed = false }: Props) {
+export function WideLine(props: Props) {
+  const { points, color, width, onTop = false, order = 1, isDashed = false } = props;
   const line = useMemo(() => {
     const geometry = new LineGeometry().setPositions(points);
     const material = new LineMaterial({
@@ -47,8 +50,8 @@ export function WideLine({ points, color, width, onTop = false, isDashed = false
         material.dashScale = height / (2 * halfHeight(useView.getState().pose));
       };
     }
-    return Object.assign(made, { renderOrder: onTop ? 1 : 0 });
-  }, [points, color, width, onTop, isDashed]);
+    return Object.assign(made, { renderOrder: onTop ? order : 0 });
+  }, [points, color, width, onTop, order, isDashed]);
   useEffect(
     () => () => {
       line.geometry.dispose();
