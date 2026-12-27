@@ -2,6 +2,7 @@ import { create } from "zustand";
 
 import type { EcadFile, Position, Sketch } from "@/format";
 import { tryRules } from "@/sketch/adding";
+import { isAxis } from "@/sketch/axes";
 import { minus, plus } from "@/sketch/handles";
 import { lostIn } from "@/sketch/lost";
 import { useSolving } from "@/sketch/solving";
@@ -57,10 +58,11 @@ export function newDraft(sketch: Sketch, { picks, mouse, box }: Sizing): Draft |
 
 /**
  * This as a diameter, or not any more, with its label where it was. Two things only have a diameter
- * if one of them is a construction line, which it goes around.
+ * if one of them is a construction line or an axis, which it goes around.
  */
 export function switchedIn(sketch: Sketch, draft: Draft): Draft | undefined {
   const isGuide = (id: string) =>
+    isAxis(id) ||
     sketch.shapes.some((each) => each.id === id && each.kind === "line" && each.construction);
   const next = switched(draft, isGuide);
   if (!next?.label) return next;

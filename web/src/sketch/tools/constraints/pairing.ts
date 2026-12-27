@@ -1,4 +1,5 @@
 import type { EcadFile, Position, Sketch } from "@/format";
+import { BOTH_FIXED, isAxis, isFixed, whyNotAxis } from "@/sketch/axes";
 import { solvedIn } from "@/sketch/built";
 import { edgeCalled, isOutside } from "@/sketch/outside";
 import type { Constraint } from "@/sketch/rules";
@@ -35,6 +36,7 @@ export type Outcome = { rules: NewRule[] } | { problem: string } | undefined;
 /** What an id is to a constraint. Curves can't be held by one yet. */
 export function kindOf(sketch: Sketch, id: string): Kind | undefined {
   if (id === "origin" || sketch.points.some((point) => point.id === id)) return "point";
+  if (isAxis(id)) return "line";
   if (isOutside(id)) {
     const shape = edgeCalled(sketch, id);
     if (!shape) return undefined;
@@ -187,10 +189,24 @@ export function wanted(tool: ToolId, picks: Pick[]): Kind[] {
   }
 }
 
+/** What the tools that can't take just any line would make. */
+const PICKY: Partial<Record<ToolId, Constraint["kind"]>> = {
+  level: "horizontal",
+  regular: "polygon",
+  symmetric: "symmetric",
+  equal: "equal",
+};
+
+/** Why this tool can't take one more pick, if that is an axis. */
+export function whyNotPick(tool: ToolId, picks: Pick[], { id }: Pick) {
+  if (tool === "symmetric" && picks.length > 1) return undefined;
+  const kind = PICKY[tool];
+  return kind ? whyNotAxis({ kind, items: [id] }) : undefined;
+}
+
 /** The constraints that these picks make. */
 export function outcomeOf(tool: ToolId, sketch: Sketch, picks: Pick[]): Outcome {
-  if (picks.length > 1 && picks.every(({ id }) => id === "origin" || isOutside(id)))
-    return { problem: "Nothing can move either of these. Pick something in the sketch too." };
+  if (picks.length > 1 && picks.every(({ id }) => isFixed(id))) return { problem: BOTH_FIXED };
   switch (tool) {
     case "coincident":
       return coincident(sketch, picks);

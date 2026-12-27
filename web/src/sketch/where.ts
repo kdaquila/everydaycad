@@ -1,5 +1,6 @@
 import type { Position, Sketch } from "@/format";
 
+import { AXES, isAxis } from "./axes";
 import { solvedIn } from "./built";
 import { edgeCalled, isOutside } from "./outside";
 
@@ -8,6 +9,8 @@ export interface Where {
   at: Position;
   /** For something straight. */
   ends?: [Position, Position];
+  /** Whether it goes on forever, as an axis does. Then `ends` are just two places on it. */
+  isEndless?: boolean;
   radius?: number;
   /** The id of the point it is around, if that has one. */
   center?: string;
@@ -26,6 +29,7 @@ export function finder(sketch: Sketch): Find {
   const { points, radii } = solvedIn(sketch);
   return (id) => {
     if (id === "origin") return { at: [0, 0] };
+    if (isAxis(id)) return { at: [0, 0], ends: [[0, 0], AXES[id].way], isEndless: true };
     if (isOutside(id)) {
       const edge = edgeCalled(sketch, id);
       const [a, b] = edge?.points ?? [];

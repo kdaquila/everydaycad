@@ -1,7 +1,8 @@
 import type { Sketch } from "@/format";
 import type { Draft } from "@/sketch/dimensions/geometry";
 import { askAgain, askNew, newDraft, useSizing } from "@/sketch/dimensions/sizing";
-import { isFixed, pick, whyNotMeasure } from "@/sketch/dimensions/picks";
+import { isFixed } from "@/sketch/axes";
+import { pick, whyNotMeasure } from "@/sketch/dimensions/picks";
 import { dim } from "@/sketch/solving";
 import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
 import type { DrawingTool, Spot } from "@/sketch/tools";

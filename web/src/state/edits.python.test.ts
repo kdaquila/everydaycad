@@ -616,6 +616,26 @@ model.file = format.parse(text)[0]`,
     ),
     'model.sketches["base-outline"].copy(["l1", "l2", "l3", "l4"], by=(70.25, -5))',
   ],
+  "a copy of a shape, without its ties to the axes": [
+    edits.changeSketch(plates, "base-outline", (sketch) => {
+      const tied: Sketch = {
+        ...sketch,
+        constraints: [
+          { id: "c1", kind: "parallel", items: ["l1", "x-axis"] },
+          { id: "c2", kind: "perpendicular", items: ["l1", "l2"] },
+        ],
+      };
+      return withCopy(plates, tied, outline, [70.25, -5]).sketch;
+    }),
+    `from everydaycad import format_types as ft
+sketch = model.sketches["base-outline"]
+ties = [
+    {"id": "c1", "kind": "parallel", "items": ["l1", "x-axis"]},
+    {"id": "c2", "kind": "perpendicular", "items": ["l1", "l2"]},
+]
+sketch.data.constraints[:] = [ft.PairConstraint.model_validate(tie) for tie in ties]
+sketch.copy(["l1", "l2", "l3", "l4"], by=(70.25, -5))`,
+  ],
   "a copy of curves": [
     edits.changeSketch(
       leaf,

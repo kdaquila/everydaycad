@@ -13,6 +13,8 @@ export type Dimension = Sketch["dimensions"][number];
 export type Draft = Pick<Dimension, "kind" | "items" | "reverse" | "label">;
 
 type Segment = [Position, Position];
+/** Something straight, or nothing for an axis. That is wherever a dimension ends on it. */
+type Side = Segment | undefined;
 
 /** What a dimension measures, as it is now. A label goes by its `middle`. */
 export type Span = { middle: Position; size: number } & (
@@ -21,8 +23,8 @@ export type Span = { middle: Position; size: number } & (
       /** The way it measures, one millimeter long. */
       way: Position;
       ends: Segment;
-      /** What each end is on. For a point, that point twice. */
-      sides: [Segment, Segment];
+      /** What each end is on, for as far as that goes. For a point, that point twice. */
+      sides: [Side, Side];
     }
   | { kind: "round"; isDiameter: boolean }
   | {
@@ -30,7 +32,7 @@ export type Span = { middle: Position; size: number } & (
       /** Where it starts and how far it goes, counter-clockwise, in radians. */
       from: number;
       sweep: number;
-      lines: [Segment, Segment];
+      lines: [Side, Side];
     }
 );
 
@@ -81,7 +83,12 @@ function between(kind: Draft["kind"], a: Position, b: Position): Span | undefine
   };
 }
 
-function toLine(kind: Draft["kind"], thing: Where, line: Segment): Span | undefined {
+function toLine(
+  kind: Draft["kind"],
+  thing: Where,
+  line: Segment,
+  isEndless = false,
+): Span | undefined {
   if (kind !== "distance" && kind !== "diameter") return undefined;
   const foot = footOn(line, thing.at);
   const out = minus(thing.at, foot);
@@ -95,7 +102,7 @@ function toLine(kind: Draft["kind"], thing: Where, line: Segment): Span | undefi
       size: far,
       way,
       ends: [foot, thing.at],
-      sides: [line, side],
+      sides: [isEndless ? undefined : line, side],
     };
   const mirrored = (at: Position) => minus(at, times(way, 2 * dot(minus(at, foot), way)));
   return {
@@ -115,7 +122,7 @@ function corner(a: Segment, b: Segment): Position | undefined {
   return plus(a[0], times(u, cross(minus(b[0], a[0]), v) / lean));
 }
 
-function turnedBy(a: Segment, b: Segment): Span | undefined {
+function turnedBy(a: Segment, b: Segment, sides: [Side, Side]): Span | undefined {
   const at = corner(a, b);
   if (!at) return undefined;
   const from = angleOf(pointingAlong(a));
@@ -126,7 +133,7 @@ function turnedBy(a: Segment, b: Segment): Span | undefined {
     size: (sweep * 360) / TURN,
     from,
     sweep,
-    lines: [a, b],
+    lines: sides,
   };
 }
 
@@ -143,9 +150,16 @@ export function spanOf({ kind, items, reverse }: Draft, find: Find): Span | unde
   }
   const b = find(second);
   if (!b) return undefined;
-  if (kind === "angle")
-    return a.ends && b.ends && turnedBy(a.ends, reverse ? [b.ends[1], b.ends[0]] : b.ends);
-  if (b.ends) return toLine(kind, a, b.ends);
+  if (kind === "angle") {
+    const sides: [Side, Side] = [
+      a.isEndless ? undefined : a.ends,
+      b.isEndless ? undefined : b.ends,
+    ];
+    return a.ends && b.ends && turnedBy(a.ends, reverse ? [b.ends[1], b.ends[0]] : b.ends, sides);
+  }
+  // An axis has no middle to measure from, so it is always what the other one is measured to.
+  if (a.ends && a.isEndless) return toLine(kind, b, a.ends, true);
+  if (b.ends) return toLine(kind, a, b.ends, b.isEndless);
   return a.ends ? toLine(kind, b, a.ends) : between(kind, a.at, b.at);
 }
 
@@ -192,6 +206,7 @@ export function draftAt(picked: string[], find: Find, at: Position): Draft | und
     return span && { ...draft, label: tidy(minus(at, span.middle)) };
   };
   if (second === undefined) {
+    if (a.isEndless) return undefined;
     if (a.ends) return withLabel({ kind: kindBetween(...a.ends, at), items: [first] });
     if (a.radius === undefined) return undefined;
     return withLabel({ kind: a.isArc ? "radius" : "diameter", items: [first] });
@@ -201,7 +216,8 @@ export function draftAt(picked: string[], find: Find, at: Position): Draft | und
   const items: [string, string] = [a.center ?? first, b.center ?? second];
   if (a.ends && b.ends && Math.abs(cross(pointingAlong(a.ends), pointingAlong(b.ends))) > PARALLEL)
     return withLabel(angleAt(items, find, at));
-  if (a.ends || b.ends) return withLabel({ kind: "distance", items });
+  if (a.ends || b.ends)
+    return withLabel({ kind: "distance", items: a.isEndless ? [items[1], items[0]] : items });
   return withLabel({ kind: kindBetween(a.at, b.at, at), items });
 }
 
@@ -252,7 +268,8 @@ export function placeLabel(
     const side = dot(minus(span.middle, shape), out);
     // Below or to the right, if neither side is outside.
     way = side > NOTHING || (Math.abs(side) <= NOTHING && out[1] < -NOTHING) ? out : times(out, -1);
-    start += Math.max(...span.sides.flat().map((at) => dot(minus(at, span.middle), way)));
+    const reached = [...span.ends, ...span.sides.flatMap((ends) => ends ?? [])];
+    start += Math.max(...reached.map((at) => dot(minus(at, span.middle), way)));
   } else if (span.kind === "round") {
     way = toward(Math.PI / 4);
     start += span.isDiameter ? span.size / 2 : span.size;
@@ -306,6 +323,7 @@ function straight(
   const crossings = ends.map((end) => plus(label, times(way, dot(minus(end, label), way))));
   const [a, b] = [pixelOf(crossings[0]!), pixelOf(crossings[1]!)];
   const leaders = sides.flatMap((side, index) => {
+    if (!side) return [];
     const at = crossings[index]!;
     return leader(pixelOf(nearestOn(side, at)), index ? b : a);
   });
@@ -370,6 +388,7 @@ function arc(
   return {
     lines: [
       ...lines.flatMap((line, index) => {
+        if (!line) return [];
         const at = plus(center, toward(start + index * sweep, radius));
         return leader(pixelOf(nearestOn(line, at)), ends[index]!);
       }),

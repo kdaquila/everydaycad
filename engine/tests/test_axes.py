@@ -1,4 +1,4 @@
-"""Constraints and dimensions on a sketch's own axes, which have no ends and never move."""
+"""Constraints and dimensions on the axes of a sketch, which have no ends."""
 
 import math
 from typing import Literal

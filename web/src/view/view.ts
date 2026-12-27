@@ -34,9 +34,9 @@ const { getState: get, setState: set } = useView;
 
 export const isOrthographic = (view: View) => view.orthographic || view.facing;
 
-/** How far the origin planes reach, in millimeters. */
-export const PLANE_SIZE = 50;
-const originBox = new Box3(new Vector3(), new Vector3(PLANE_SIZE, PLANE_SIZE, PLANE_SIZE));
+/** How long the axes are, in millimeters. */
+export const AXIS_SIZE = 65;
+const originBox = new Box3(new Vector3(), new Vector3(AXIS_SIZE, AXIS_SIZE, AXIS_SIZE));
 
 const FLIGHT_MS = 300;
 /** The move that is under way, and where it ends. */

@@ -76,3 +76,32 @@ test("a label shows a formula with what it comes to", () => {
   expect(labelText("radius", 12.34567, undefined)).toBe("R 12.346");
   expect(labelText("distance", "gone", undefined)).toBe("gone = ?");
 });
+
+test("a line has an angle to an axis on each side, and no line leads to the axis", () => {
+  for (const [place, degrees] of [
+    [[20, 8], 45],
+    [[-4, 20], 135],
+    [[-20, -8], 45],
+    [[4, -20], 135],
+  ] as const) {
+    const found = draftAt(["up", "x-axis"], find, [...place]);
+    expect(found?.kind).toBe("angle");
+    const span = found && spanOf(found, find);
+    expect(span?.size).toBeCloseTo(degrees, 9);
+    expect(span?.kind === "angle" && span.lines.filter(Boolean)).toHaveLength(1);
+  }
+});
+
+test("a distance to an axis is measured from the other one, whichever is picked first", () => {
+  for (const picked of [
+    ["m", "x-axis"],
+    ["x-axis", "m"],
+  ]) {
+    const found = draftAt(picked, find, [60, 5]);
+    expect(found).toMatchObject({ kind: "distance", items: ["m", "x-axis"] });
+    expect(found && size(found)).toBe(10);
+  }
+  expect(size({ kind: "distance", items: ["y-axis", "m"] })).toBe(50);
+  expect(size({ kind: "diameter", items: ["m", "y-axis"] })).toBe(100);
+  expect(draftAt(["x-axis"], find, [20, 20])).toBeUndefined();
+});

@@ -1,6 +1,7 @@
 import type { Position, Sketch } from "@/format";
 import { shownParts } from "@/model/open";
 import { useServer } from "@/server/store";
+import { axisNear } from "@/sketch/axes";
 import { solvedIn } from "@/sketch/built";
 import { lengthOf, minus } from "@/sketch/handles";
 import { edgeCalled, isOutside, partsToTie, whyNotTie } from "@/sketch/outside";
@@ -13,7 +14,7 @@ import { Dot } from "@/view/Parts";
 import { pick as pickThing } from "@/view/pick";
 import { WideLine } from "@/view/WideLine";
 
-import { itemUnder } from "../editing/editing";
+import { itemUnder, LINE_REACH } from "../editing/editing";
 import { type Kind, type Pick, pickOf } from "./pairing";
 
 /* Finding and showing what is picked for a constraint or dimension. */
@@ -35,7 +36,8 @@ function middleOf(sketch: Sketch, id: string): Position | undefined {
 }
 
 /**
- * What the mouse is on, of these kinds. Those of the sketch win over edges of parts. With
+ * What the mouse is on, of these kinds. Those of the sketch win over edges of parts, and those over
+ * the axes, which can be clicked somewhere else too. Faces come last, as they are big. With
  * `hasMiddles`, the middle of a line is something else than the line.
  */
 export function pickUnder(sketch: Sketch, spot: Spot, kinds: Kind[], hasMiddles = false) {
@@ -54,9 +56,13 @@ export function pickUnder(sketch: Sketch, spot: Spot, kinds: Kind[], hasMiddles 
     return { id: "origin", kind: "point" } satisfies Pick;
   const inside = hit && pickOf(sketch, hit.id);
   if (inside && fits(inside)) return withMiddle(inside);
-  const name = outsideUnder(sketch, spot);
-  const outside = name === undefined ? undefined : pickOf(sketch, name);
-  return outside && fits(outside) ? withMiddle(outside) : undefined;
+  const thing = outsideUnder(sketch, spot);
+  const outside = thing && pickOf(sketch, thing.name);
+  const found = outside && fits(outside) ? withMiddle(outside) : undefined;
+  const axis = axisNear(spot.exact, LINE_REACH * spot.pixel);
+  if (axis && kinds.includes("line") && (!found || thing?.kind === "face"))
+    return { id: axis, kind: "line" } satisfies Pick;
+  return found;
 }
 
 /** The parts without edges that the sketch can't be tied to. Worked out again only for new ones. */
@@ -77,10 +83,10 @@ function outsideUnder(sketch: Sketch, { event }: Spot) {
   const { x, y } = pixelIn(element, event);
   const thing = pickThing(known.parts, lensOf(element), x, y, true, false);
   if (thing?.kind === "face" && whyNotTie(currentDocument(), sketch, thing.name)) return undefined;
-  return thing?.name;
+  return thing;
 }
 
-/** What is outside the sketch isn't drawn with it, so this lights it up, and middles too. */
+/** What is outside the sketch isn't drawn with it, so this lights it up, and middles too. The axes are. */
 export function Lit({ picks, hovered }: { picks: Pick[]; hovered?: Pick }) {
   const sketch = useOpenSketch();
   if (!sketch) return null;
