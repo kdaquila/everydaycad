@@ -16,7 +16,9 @@ def test_the_python_api_examples(
 ):
     page = (ROOT / "docs" / "python-api.md").read_text(encoding="utf-8")
     examples = re.findall(r"```python\n(.*?)```", page, re.DOTALL)
-    first, second, areas, holding, sizes, moving, checking, planes, markers = examples
+    first, second, areas, turned, holding, sizes, moving, checking, planes, markers = (
+        examples
+    )
     monkeypatch.chdir(tmp_path)
 
     def run(script: str) -> None:
@@ -36,6 +38,7 @@ def test_the_python_api_examples(
     assert (tmp_path / "pin.png").exists()
 
     run(areas)
+    run(turned)
     run(planes)
     run(markers)
     run(holding)

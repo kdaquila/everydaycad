@@ -11,6 +11,7 @@ import everydaycad as ecad
 from everydaycad import format
 from everydaycad import format_types as ft
 from everydaycad.api import Part, PathPoint, Revolve, Sketch
+from everydaycad.changes import compare
 from everydaycad.format import parse, to_text
 from everydaycad.measure import volume
 from everydaycad.rebuild import rebuild
@@ -577,3 +578,43 @@ def test_a_sketch_on_a_leaning_side():
     sketch.rectangle(2, 3, at=(1, 5))
     roller.revolve(sketch, f"{sketch.id}/l1")
     assert size(roller) == near(pi * 9 * 2)
+
+
+def test_what_changed_is_said_in_words():
+    model, _part, _side, step = ring(90)
+    built = model.file.model_copy(deep=True)
+    step.turn(60, both_ways=True)
+    both = model.file.model_copy(deep=True)
+    step.turn()
+    step.turn_around("X")
+
+    def said(old: ft.EcadFile, new: ft.EcadFile) -> set[str]:
+        return {change.text for change in compare(old, new)}
+
+    assert said(built, both) == {
+        'Extent of revolve "Vase" changed from 90 degrees to 60 degrees, half each way.'
+    }
+    assert said(both, model.file) == {
+        'Axis of revolve "Vase" changed from Z to X.',
+        'Extent of revolve "Vase" changed from 60 degrees, half each way to all the '
+        "way round.",
+    }
+
+
+def test_trimming_follows_the_areas_and_the_axis():
+    _, part, side, step = turned((0, 0), (10, 0), (10, 5), (0, 5))
+    side.path([(3, 0), (3, 9)])
+    step.pick_areas([side.area_at((1, 1))])
+    step.turn_around(side.line("l4"))
+    inside = size(part)
+    assert inside == near(9 * pi * 5)
+    side.trim("l5", at=(3, 8))  # What sticks out at the top.
+    assert size(part) == near(inside)
+
+    # The axis can lose a piece too, and what is left is still where it was.
+    axis = center_line(side, (0, -9), (0, 9))
+    side.path([(-2, 8), (2, 8)])
+    step.turn_around(axis)
+    side.trim(axis.removeprefix("side/"), at=(0, 8.5))
+    assert step.axis == axis
+    assert size(part) == near(inside)

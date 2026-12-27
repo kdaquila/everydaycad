@@ -189,13 +189,42 @@ print(bracket.volume)  # 6400.0
 - After a change that leaves no area with that name, the step is a problem at `areas`. It never takes another one instead. Look at what was meant, and call `pick_areas`.
 - `area.problem` says why one can't be used, if it can't.
 
+## Turning a sketch around an axis
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Pulley")
+pulley = model.add_part("Pulley")
+side = pulley.add_sketch("Pulley side", on="XZ")
+side.path([(4, 0), (25, 0), (18, 8), (25, 16), (4, 16)], closed=True)
+wheel = pulley.revolve(side, "Z", name="Wheel")
+print(pulley.volume)  # 22636.222267
+
+# A slot in the top, a quarter of the way around.
+slot = pulley.add_sketch("Slot side", on="XZ")
+slot.rectangle(3, 4, at=(10, 14))
+cut = pulley.revolve(slot, "Z", 90, cut=True, name="Slot")
+print(pulley.volume)  # 22527.83732
+
+cut.turn(120, both_ways=True)
+print(pulley.volume)  # 22491.709005
+```
+
+- `revolve(sketch, around)` goes all the way round, and `revolve(sketch, around, 90)` by an angle. That can be a formula too. The first one makes the part, and later ones add to it, or cut it with `cut=True`.
+- `around` is anything straight in the plane of the sketch: `sketch.line("l1")`, an edge, an axis, or `"X"`, `"Y"` or `"Z"`. The sketch can touch it, but not cross it. `model.problems` says so if it does.
+- It turns by the right-hand rule: with your right thumb along the axis, it goes the way your fingers curl. `reverse=True` turns it the opposite way, and `both_ways=True` half of the angle each way.
+- `areas`, `keep_lines`, `name` and `note` are as in `extrude`.
+- `wheel.side(line)` is the side that a line made. After less than a full turn, `cut.start` is the end where the sketch is and `cut.end` the other one.
+- `cut.turn(120)` changes how far it goes, `cut.turn()` makes it a full turn, and `cut.turn_around("X")` changes the axis. `model.revolves` finds them.
+
 ## Finding and changing things
 
-- `model.parts`, `model.steps`, `model.sketches`, `model.planes`, `model.axes`, `model.points`, `model.ucs` and `model.extrudes` find things by id, or by name if only one has it: `model.sketches["Base outline"]`. If nothing fits, the error lists the ids there are. `model.variables` works by name. A loop over any of them gives ids or names, so use `.values()` for the things themselves.
+- `model.parts`, `model.steps`, `model.sketches`, `model.planes`, `model.axes`, `model.points`, `model.ucs`, `model.extrudes` and `model.revolves` find things by id, or by name if only one has it: `model.sketches["Base outline"]`. If nothing fits, the error lists the ids there are. `model.variables` works by name. A loop over any of them gives ids or names, so use `.values()` for the things themselves.
 - `model.set_variable("length", 80)` and `sketch.set_dimension(id, 80)` change a size. Both refuse a formula that doesn't work out, and leave the model as it was.
 - `sketch.rectangle(...)` gives back `width_id` and `height_id`, and `sketch.circle(...)` gives back `diameter_id`, for `set_dimension`. `sketch.dimensions` lists them all.
 - `sketch.arc(...)` gives back `arc_id`, `start`, `end`, `center` and `radius_id`. `sketch.polygon(...)` gives back `lines`, `center` and `size_id`, and `sketch.slot(...)` gives back `right_line`, `left_line`, `start_arc`, `end_arc` and `width_id`.
-- `set_variable` and `set_dimension` take a `note`, and so do `add_part`, `add_sketch`, `add_revolute`, `extrude` and `cut`. `part.note` reads or changes the one on a part.
+- `set_variable` and `set_dimension` take a `note`, and so do `add_part`, `add_sketch`, `add_revolute`, `extrude`, `cut` and `revolve`. `part.note` reads or changes the one on a part.
 - `part.material = "brass"` says what a part is made of, and `part.color = "#c0392b"` gives it a color of its own. `None` takes either away, and `add_part` takes both too. See [Materials](#materials).
 - `sketch.name_shape(id, "felt seat")` names a line, arc, circle or curve, and `None` takes the name away. `sketch.shape("felt seat")` finds it again, by name or id.
 - `sketch.remove_dimension(id)` takes a size out. The shape stays as big as it is now.
@@ -331,7 +360,7 @@ Everything between points, lines, arcs and circles can be solved. A distance bet
 
 ## Faces
 
-`extrude` and `cut` give back the step they made, which names its faces for you:
+`extrude` and `cut` give back the step they made, which names its faces for you. For `revolve`, see [above](#turning-a-sketch-around-an-axis).
 
 - `plate.top` is the end on the side its sketch faces, and `plate.bottom` is the other end. For a pocket cut into a face, `bottom` is its floor.
 - `plate.side(shape.right_line)` is the side that one line, arc, circle or curve made. `rectangle` gives back `bottom_line`, `right_line`, `top_line` and `left_line`, and `circle` gives back `circle_id`.
@@ -538,7 +567,7 @@ Measuring a part raises `BuildError`, which says what to fix, if a step that par
 
 After a change, only the steps it affects are built again, so asking for measurements between changes is quick.
 
-An `extrude` that adds nothing or doesn't touch the part, and a `cut` that misses it, are problems too.
+An `extrude` or `revolve` that adds nothing or doesn't touch the part, and a cut that misses it, are problems too.
 
 **Can't be built yet:** fillets and chamfers. Joints are checked and saved, but nothing moves. New steps always go at the end. A file that uses these still opens and saves.
 

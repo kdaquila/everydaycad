@@ -245,7 +245,7 @@ Built for [issue 64](https://github.com/kdaquila/everydaycad/issues/64), with bu
 How it works, in [memory.py](../engine/src/everydaycad/memory.py):
 
 - **Nothing is ever marked as out of date.** Each result is stored under a key made from everything it was worked out from: the text of the step, what its variables come to, where its sketch lies, and the key of the part before it. If any of that changes, the key does too, and nothing is found under it. So a result can be missing, but never old.
-- **A sketch tied to an edge of an earlier step** has where that edge lies in its key, and whether it was found. An extrude has the areas it takes in its key, with the rest of its text.
+- **A sketch tied to an edge of an earlier step** has where that edge lies in its key, and whether it was found. An extrude has the areas it takes in its key, with the rest of its text. A revolve also has where its axis lies, and which way it points.
 - **Notes aren't part of any key.** Where they are is worked out from the finished parts on every build, so changing one builds and draws nothing.
 - **Checks, the order of steps and problems aren't remembered.** They are worked out every time, so a message is never about an earlier file.
 - **Only refusals of our own are remembered.** After an error from Open CASCADE, the step is tried again each time.
