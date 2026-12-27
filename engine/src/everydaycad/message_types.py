@@ -23,24 +23,6 @@ A whole EverydayCAD file. Python checks it with everydaycad.format.
 """
 
 
-class Problem(BaseModel):
-    """
-    Something to fix, in plain words.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    where: str
-    """
-    A path of ids and field names in the file, or empty.
-    """
-    message: str
-
-
-type Problems = list[Problem]
-
-
 class Open(BaseModel):
     """
     Open a file. The reply is opened or failed. News about the file follows from then on.
@@ -70,6 +52,115 @@ class Save(BaseModel):
     """
     What the page last knew to be on disk. Left out for a new file.
     """
+
+
+class Files(BaseModel):
+    """
+    The files in the folder. Sent on connecting, and whenever the list changes.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["files"]
+    names: list[FileName]
+
+
+class Engine(BaseModel):
+    """
+    Whether the CAD libraries are loaded. Sent on connecting, and when it changes.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["engine"]
+    status: Literal["loading", "ready", "failed"]
+    message: str | None = None
+    """
+    What went wrong, if it failed.
+    """
+
+
+class Removed(BaseModel):
+    """
+    The file was deleted or renamed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["removed"]
+    name: FileName
+
+
+class Thing(BaseModel):
+    """
+    A part, or a face, edge or corner of one.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["part", "face", "edge", "corner"]
+    part: str
+    """
+    The part's id.
+    """
+    name: str
+    """
+    Empty for the part itself.
+    """
+
+
+class Measured(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["measured"]
+    reply_to: int
+    distance: float | None = None
+    """
+    The shortest way between them. Left out when it couldn't be measured, such as when the file has changed since.
+    """
+    angle: float | None = None
+    """
+    In degrees, from 0 to 90, between straight edges and flat faces.
+    """
+
+
+type ShapeName = str
+"""
+Unlike any other of its kind in the part. One that ends like (1 of 2) only counts pieces that nothing tells apart, so it means nothing after the next rebuild.
+"""
+
+
+type FacePlaces = list[int]
+"""
+Places in the part's list of faces, starting at 0.
+"""
+
+
+class Problem(BaseModel):
+    """
+    Something to fix, in plain words.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    where: str
+    """
+    A path of ids and field names in the file, or empty.
+    """
+    message: str
+    choices: list[Thing] | None = None
+    """
+    When the name of a face or edge is lost, what there is to pick from at that step. A name goes in the field that where leads to.
+    """
+
+
+type Problems = list[Problem]
 
 
 class Opened(BaseModel):
@@ -134,34 +225,6 @@ class Failed(BaseModel):
     problems: Problems
 
 
-class Files(BaseModel):
-    """
-    The files in the folder. Sent on connecting, and whenever the list changes.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    kind: Literal["files"]
-    names: list[FileName]
-
-
-class Engine(BaseModel):
-    """
-    Whether the CAD libraries are loaded. Sent on connecting, and when it changes.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    kind: Literal["engine"]
-    status: Literal["loading", "ready", "failed"]
-    message: str | None = None
-    """
-    What went wrong, if it failed.
-    """
-
-
 class Changed(BaseModel):
     """
     Something else changed the file on disk. This is what it holds now.
@@ -188,65 +251,6 @@ class Broken(BaseModel):
     kind: Literal["broken"]
     name: FileName
     problems: Problems
-
-
-class Removed(BaseModel):
-    """
-    The file was deleted or renamed.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    kind: Literal["removed"]
-    name: FileName
-
-
-class Thing(BaseModel):
-    """
-    A part, or a face, edge or corner of one.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    kind: Literal["part", "face", "edge", "corner"]
-    part: str
-    """
-    The part's id.
-    """
-    name: str
-    """
-    Empty for the part itself.
-    """
-
-
-class Measured(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    kind: Literal["measured"]
-    reply_to: int
-    distance: float | None = None
-    """
-    The shortest way between them. Left out when it couldn't be measured, such as when the file has changed since.
-    """
-    angle: float | None = None
-    """
-    In degrees, from 0 to 90, between straight edges and flat faces.
-    """
-
-
-type ShapeName = str
-"""
-Unlike any other of its kind in the part. One that ends like (1 of 2) only counts pieces that nothing tells apart, so it means nothing after the next rebuild.
-"""
-
-
-type FacePlaces = list[int]
-"""
-Places in the part's list of faces, starting at 0.
-"""
 
 
 class Measure(BaseModel):

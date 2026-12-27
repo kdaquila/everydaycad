@@ -204,6 +204,11 @@ export function deleteDocument(id: string) {
   change((file) => edits.removeDocument(file, id), isShown ? neighbour?.id : undefined);
 }
 
+// Sketches
+
+export const putOn = (sketch: string, on: string) =>
+  change((file) => edits.putOn(file, sketch, on));
+
 // Variables
 
 const NONE: Variable[] = [];

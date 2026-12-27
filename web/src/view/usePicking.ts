@@ -2,11 +2,12 @@ import { type RefObject, useEffect } from "react";
 import { OrthographicCamera, PerspectiveCamera } from "three";
 
 import { shownParts } from "@/model/open";
+import { chooseShown, isPickingAgain } from "@/model/pickAgain";
 import { hover, select } from "@/model/selection";
 import { useServer } from "@/server/store";
 
 import { place } from "./Camera";
-import { pick } from "./pick";
+import { pick, pickFace } from "./pick";
 import { SLIP } from "./useMouse";
 import { isOrthographic, useView } from "./view";
 
@@ -20,8 +21,10 @@ function pickAt(element: HTMLElement, { x, y }: { x: number; y: number }) {
   const camera = isOrthographic(view) ? orthographic : perspective;
   place(camera, view.pose, width / height);
   const solids = shownParts().map(({ solid }) => solid);
+  const lens = { camera, width, height };
+  if (isPickingAgain()) return pickFace(solids, lens, x - left, y - top);
   const seeThrough = view.xray || view.shading === "wireframe";
-  return pick(solids, { camera, width, height }, x - left, y - top, seeThrough);
+  return pick(solids, lens, x - left, y - top, seeThrough);
 }
 
 /**
@@ -65,10 +68,12 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     const onClick = (event: MouseEvent) => {
       // The second click of a double click is for the whole part.
       if (wasDragged || event.detail > 1) return;
-      select(pickAt(element, event), event.shiftKey);
+      const thing = pickAt(element, event);
+      if (isPickingAgain()) chooseShown(thing);
+      else select(thing, event.shiftKey);
     };
     const onDoubleClick = (event: MouseEvent) => {
-      const thing = wasDragged ? null : pickAt(element, event);
+      const thing = wasDragged || isPickingAgain() ? null : pickAt(element, event);
       if (thing) select({ kind: "part", part: thing.part, name: "" });
     };
 

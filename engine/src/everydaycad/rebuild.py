@@ -1,12 +1,12 @@
 """Turns a file's steps into solids. Data in, solids with named faces out."""
 
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from build123d import GeomType, Plane, Vector
 
 from everydaycad.areas import SketchArea, find_areas
-from everydaycad.format import Problem, check
+from everydaycad.format import Choice, Problem, check, steps_used
 from everydaycad.format_types import (
     DistanceExtent,
     EcadDocument,
@@ -19,7 +19,7 @@ from everydaycad.format_types import (
 )
 from everydaycad.formulas import FormulaError, Formulas
 from everydaycad.naming import NamedSolid, combine, extrude
-from everydaycad.shapes import NameLost, find_face
+from everydaycad.shapes import NameLost, find_face, find_shapes
 from everydaycad.solver import SketchError, SolvedSketch, solve
 
 PLANES = {"XY": Plane.XY, "XZ": Plane.XZ, "YZ": Plane.YZ}
@@ -31,6 +31,14 @@ class Outdated(Exception):
 
 class StepError(ValueError):
     """A step that can't be built, with the reason in plain words."""
+
+
+class PickAgain(StepError):
+    """A step that can't be built until another face is picked for one of its fields."""
+
+    def __init__(self, field: str, message: str) -> None:
+        super().__init__(message)
+        self.field = field
 
 
 @dataclass(frozen=True)
@@ -110,11 +118,17 @@ class _Builder:
             here = f"documents/{self._document.id}/steps/{step.id}"
             # A step that `check` found fault with is already listed. Skipping it means
             # the code below never meets a missing point or sketch.
-            if any(f"{p.where}/".startswith(f"{here}/") for p in self._result.problems):
+            if self._has_problem(step.id):
+                if isinstance(step, Sketch):
+                    self._add_choices(step, f"{here}/on")
                 continue
             try:
                 self._carry_out(step)
-            except (StepError, SketchError, FormulaError, NameLost) as error:
+            except PickAgain as error:
+                where = f"{here}/{error.field}"
+                problem = Problem(where, str(error), self._flat_faces(step))
+                self._result.problems.append(problem)
+            except (StepError, SketchError, FormulaError) as error:
                 self._result.problems.append(Problem(here, str(error)))
             except (
                 RuntimeError,
@@ -122,6 +136,38 @@ class _Builder:
             ) as error:  # Open CASCADE's, and build123d's
                 message = f"Open CASCADE couldn't build this: {error}."
                 self._result.problems.append(Problem(here, message))
+
+    def _has_problem(self, step: str) -> bool:
+        here = f"documents/{self._document.id}/steps/{step}/"
+        return any(f"{p.where}/".startswith(here) for p in self._result.problems)
+
+    def _add_choices(self, step: Sketch, where: str) -> None:
+        """For a sketch on a face of a step that is gone, or that comes later."""
+        problems = self._result.problems
+        for index, problem in enumerate(problems):
+            if problem.where == where:
+                problems[index] = replace(problem, choices=self._flat_faces(step))
+
+    def _flat_faces(self, sketch: Sketch) -> tuple[Choice, ...]:
+        """What a sketch can go on, as things are at this step. What is most like the
+        face it was on comes first: pieces of that, then others of the same step."""
+        lost = sketch.on.partition("[")[0]
+        step = lost.partition("/")[0] + "/"
+        solids = self._result.parts
+        found = [
+            (Choice("face", part, face.name), solids[part].names[face.shape])
+            for part in self._parts
+            if part in solids
+            for face in find_shapes(solids[part]).faces
+            if face.lasting and face.shape.geom_type == GeomType.PLANE
+        ]
+        found.sort(
+            key=lambda it: (
+                lost not in it[1],
+                not any(name.startswith(step) for name in it[1]),
+            )
+        )
+        return tuple(choice for choice, _ in found)
 
     def _carry_out(self, step: Step) -> None:
         match step:
@@ -139,9 +185,17 @@ class _Builder:
         if on in PLANES:
             return PLANES[on]
         solids = self._result.parts
-        face = find_face(on, (solids[id] for id in self._parts if id in solids))
+        try:
+            face = find_face(on, (solids[id] for id in self._parts if id in solids))
+        except NameLost as error:
+            # Picking another face is no help if this one comes back by itself.
+            for step in steps_used("on", on):
+                if self._has_problem(step):
+                    message = f'Step "{step}" has a problem. Fix that first.'
+                    raise StepError(message) from error
+            raise PickAgain("on", str(error)) from error
         if face.geom_type != GeomType.PLANE:
-            raise StepError(f"\"{on}\" isn't flat, so it can't hold a sketch.")
+            raise PickAgain("on", f"\"{on}\" isn't flat, so it can't hold a sketch.")
         out = face.normal_at()
         across = Vector(0, 0, 1).cross(out)
         if across.length < 1e-9:

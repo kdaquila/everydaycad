@@ -770,6 +770,11 @@ class Sketch(Step[ft.Sketch]):
     def on(self) -> str:
         return self.data.on
 
+    def put_on(self, on: str) -> None:
+        """Move the sketch to another plane or face, such as `plate.top`. If its face is
+        lost, the problem's `choices` are the names there are to pick from."""
+        self.data.on = _make(ft.Sketch, **{**self.data.model_dump(), "on": on}).on
+
     @property
     def dimensions(self) -> Lookup[Size]:
         values = {dimension.id: dimension.value for dimension in self.data.dimensions}

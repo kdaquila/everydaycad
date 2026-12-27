@@ -179,6 +179,19 @@ export function duplicateDocument(file: EcadFile, id: string): EcadFile {
   return { ...file, documents: file.documents.toSpliced(index + 1, 0, copy) };
 }
 
+// Sketches
+
+/** Moves a sketch to another plane or face. */
+export const putOn = (file: EcadFile, sketch: string, on: string): EcadFile => ({
+  ...file,
+  documents: file.documents.map((document) => ({
+    ...document,
+    steps: document.steps.map((step) =>
+      step.id === sketch && step.kind === "sketch" ? { ...step, on } : step,
+    ),
+  })),
+});
+
 // Variables
 
 /** Plain numbers are kept as numbers, and anything else as a formula. */

@@ -48,11 +48,23 @@ UPGRADES: list[Callable[[Json], Json]] = []
 
 
 @dataclass(frozen=True)
+class Choice:
+    """A face or edge that a step can use."""
+
+    kind: Literal["face", "edge"]
+    part: str
+    name: str
+
+
+@dataclass(frozen=True)
 class Problem:
     """Something to fix. `where` is a path of ids and field names."""
 
     where: str
     message: str
+    choices: tuple[Choice, ...] = ()
+    """When the name of a face or edge is lost, what there is to pick from at that step.
+    `where` is then the field to put the new name in."""
 
     def __str__(self) -> str:
         return f"{self.where}: {self.message}" if self.where else self.message

@@ -48,6 +48,10 @@ const changes: Record<string, [EcadFile, python?: string]> = {
       [twice(name), twiceInPython(name)],
     ]),
   ),
+  "a sketch on another face": [
+    edits.putOn(plates, "arm-outline", "base/bottom"),
+    'model.sketches["arm-outline"].put_on("base/bottom")',
+  ],
   "a renamed variable": [edits.changeVariable(plates, length, { name: "long" })],
   "a copied document": [
     edits.duplicateDocument(edits.duplicateDocument(plates, "two-plates"), "two-plates"),

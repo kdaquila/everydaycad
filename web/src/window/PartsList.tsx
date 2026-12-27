@@ -1,6 +1,7 @@
 import type { EcadDocument, Step } from "@/format";
 import { useProblems } from "@/model/open";
 import { stepsIn } from "@/model/names";
+import { startPickAgain } from "@/model/pickAgain";
 import { isIn, type Picked, select, useSelection } from "@/model/selection";
 import { EmptyState } from "@/pieces/EmptyState";
 import { ListRow } from "@/pieces/ListRow";
@@ -25,6 +26,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
   const row = (step: Step) => {
     const thing: Picked = { kind: "step", part: step.part ?? "", name: step.id };
     const where = `documents/${document.id}/steps/${step.id}`;
+    const lost = problems.find((problem) => problem.choices?.length && isAt(problem, where));
     return (
       <ListRow
         key={step.id}
@@ -34,6 +36,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
         isSelected={isIn(selected, thing)}
         isRelated={makers.has(step.id)}
         problems={messagesAt(problems, where)}
+        fix={lost && { name: "Pick again", run: () => startPickAgain(lost.where) }}
         onClick={(event) => select(thing, event.shiftKey)}
       />
     );

@@ -109,6 +109,10 @@ export interface Problem {
    */
   where: string;
   message: string;
+  /**
+   * When the name of a face or edge is lost, what there is to pick from at that step. A name goes in the field that where leads to.
+   */
+  choices?: Thing[];
 }
 export interface Saved {
   kind: "saved";
