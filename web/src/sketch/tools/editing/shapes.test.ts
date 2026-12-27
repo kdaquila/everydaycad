@@ -136,6 +136,19 @@ test("something else that holds a side of a polygon still stands in the way", ()
   expect(split(fileWith(held), held, placesOf(held), "l1", 0.5)).toBeUndefined();
 });
 
+test("a constraint with no lines left doesn't stand in the way of anything", () => {
+  const sketch: Sketch = {
+    ...sketchForTest({ p1: [0, 0], p2: [10, 0], p3: [5, 5] }, [line("l1", "p1", "p2")]),
+    constraints: [{ id: "c1", kind: "polygon", items: ["l7", "l8", "l9"], center: "p3" }],
+  };
+  const moved = dragged(sketch, items("l1"), [0, 7]);
+  expect(moved?.points.map(({ at }) => at)).toEqual([
+    [0, 7],
+    [10, 7],
+    [5, 5],
+  ]);
+});
+
 test("deleting a piece of a slot takes along what tied it to the rest", () => {
   expect(kinds(remove(slot, ["l1"]))).toEqual(["tangent", "tangent", "equal"]);
   expect(kinds(remove(slot, ["a1"]))).toEqual(["tangent", "tangent"]);

@@ -98,7 +98,8 @@ export function movingPoints(sketch: Sketch, ids: string[]) {
       const sides = new Set<string>(rule.items);
       const corners = sketch.shapes.filter(({ id }) => sides.has(id)).flatMap(pointsOf);
       const { center } = rule;
-      if ((center && moving.has(center)) || corners.every((point) => moving.has(point)))
+      const isWhole = corners.length > 0 && corners.every((point) => moving.has(point));
+      if ((center && moving.has(center)) || isWhole)
         for (const point of center ? [center, ...corners] : corners) moving.add(point);
     }
   }

@@ -77,6 +77,28 @@ export const itemsOf = (rule: Rule): string[] => [
 ];
 const refersTo = (rule: Rule, ids: Set<string>) => itemsOf(rule).some((item) => ids.has(item));
 
+/**
+ * The sketch with everything written down where it is shown. Without this, what a constraint held
+ * in place jumps back to where it was drawn once the constraint is gone.
+ */
+export function whereShown(
+  sketch: Sketch,
+  { points, radii }: { points: Places; radii: ReadonlyMap<string, number> },
+): Sketch {
+  return {
+    ...sketch,
+    points: sketch.points.map((point) => {
+      const at = tidySpot(points.get(point.id) ?? point.at);
+      return lengthOf(minus(at, point.at)) > 1e-5 ? { ...point, at } : point;
+    }),
+    shapes: sketch.shapes.map((shape) => {
+      if (shape.kind !== "circle") return shape;
+      const radius = tidy(radii.get(shape.id) ?? shape.radius);
+      return Math.abs(radius - shape.radius) > 1e-5 ? { ...shape, radius } : shape;
+    }),
+  };
+}
+
 /** Whether a constraint or dimension is tied to one of these. */
 export function isTied(sketch: Sketch, ...ids: string[]) {
   const those = new Set(ids);
