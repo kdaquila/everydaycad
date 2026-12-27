@@ -8,7 +8,7 @@ import everydaycad as ecad
 ecad.open("examples/two-plates.ecad.json").export("plates.glb")
 ```
 
-Exporting again replaces the file. Neither program changes it, and neither is needed for the rest of EverydayCAD. Both scripts below are tried with Blender 5.3 and Godot 4.8.
+Exporting again replaces the file. In the app it is in the File menu: Export, then glTF. Neither program changes it, and neither is needed for the rest of EverydayCAD. Both scripts below are tried with Blender 5.3 and Godot 4.8.
 
 ## A picture from Blender
 

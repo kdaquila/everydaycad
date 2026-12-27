@@ -2,14 +2,13 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { beforeEach, afterEach, expect, test } from "vite-plus/test";
 
 import { commandOf, runCommand } from "@/commands/commands";
-import { ResizablePanelGroup } from "@/components/ui/resizable";
 import type { EcadFile, Part } from "@/format";
 import { select } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
 import { newFile } from "@/state/edits";
 import { openFile, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
-import { showMaterial } from "@/state/window";
+import { showPanel } from "@/state/window";
 import { isDark, lookOf, MATERIALS } from "@/view/looks";
 import { isAllOf } from "@/view/Parts";
 import { useView } from "@/view/view";
@@ -24,12 +23,7 @@ const withParts = (...parts: Part[]): EcadFile => {
 const base: Part = { id: "base", name: "Base" };
 const arm: Part = { id: "arm", name: "Arm", note: "Thin", material: "steel", color: "#112233" };
 
-const renderPanel = () =>
-  render(
-    <ResizablePanelGroup orientation="vertical">
-      <MaterialPanel />
-    </ResizablePanelGroup>,
-  );
+const renderPanel = () => render(<MaterialPanel />);
 const parts = () => openFile()?.documents[0]?.parts;
 const swatch = (name: string) => screen.getByRole("button", { name });
 const pick = (part: string, add = false) =>
@@ -38,7 +32,7 @@ const pick = (part: string, add = false) =>
 beforeEach(() => {
   openForTest(withParts(base, arm));
   select(null);
-  showMaterial();
+  showPanel("material");
   useView.setState({ shading: "edges", light: "studio" });
 });
 afterEach(cleanup);

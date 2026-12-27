@@ -28,11 +28,15 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 
 ## Panels and layouts
 
-- A panel at the edge of the window is a `SidePanel` in a `PanelGroup` (both in `window/`). To add one, put its name and sizes in `state/window.ts`. Layouts then hold it too. In a layout that was saved before it existed, it is the way it is in Model.
-- `useWindow` has which panels someone wants `open`, and the `sizes` that they dragged them to, in pixels. `PanelGroup` arranges the panels by that, again whenever the window changes size. If there isn't enough room, `fitPanels.ts` makes them smaller, and then folds some. That never changes `open` or `sizes`, so they come back when there is room.
+- The window has four places for panels: `left`, `right`, `under` (below `right`, in the same column) and `bottom`. A side is a `SidePanel` with one panel, and its name is the menu for another one. The bottom is `BottomPanel`, with a tab for each of its panels. All of them go in a `PanelGroup`.
+- `useWindow` says which panel is where: `shows` for the sides, `tabs` for the bottom, and `front` for the tab in front. Every panel is in exactly one place, and `choosePanel` swaps two of them. Sizes and folding belong to the place, not to the panel.
+- To show a panel, call `showPanel(name)`. It finds the panel, unfolds its place and brings its tab to the front. `isShown(name)` says whether it can be seen. Never count on a panel being in a certain place.
+- To add a panel, put its name in `PANELS` and in `tabs` in `state/window.ts`, and its title, icon and content in `window/panels.tsx`. In a layout that was saved before it existed, it is the last tab.
+- What is in a panel is drawn once, in an element that moves along with it, so half-typed text survives a swap. That element is a container: use `@md:` and `@max-lg:` for how wide the panel is. Every panel has to be usable from 150 px wide to the full width of the window.
+- `useWindow` also has which places someone wants `open`, and the `sizes` that they dragged them to, in pixels. `PanelGroup` arranges the panels by that, again whenever the window changes size. If there isn't enough room, `fitPanels.ts` makes them smaller, and then folds some. That never changes `open` or `sizes`, so they come back when there is room.
 - `state/layouts.ts` saves, picks and changes layouts. "Model" isn't saved anywhere, so it can't change. The menu is `LayoutMenu.tsx`.
-- The browser keeps the layouts, and how the panels were left, in `localStorage`. Nothing of it goes in a file or to the server. Whatever is kept there may be damaged or from another version, so only what makes sense is used.
-- Panels can't be moved to another side yet, and the panel of a tool always opens in the same place.
+- The browser keeps the layouts, and how the panels were left, in `localStorage`. Nothing of it goes in a file or to the server. Whatever is kept there may be damaged or from another version, so only what makes sense is used. What was kept before panels could change places is carried over by `fromBefore`.
+- The panel of a tool always opens in the same place.
 
 ## The top bar
 
@@ -60,6 +64,10 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - A part the engine sends again unchanged has the same `key`, and stays the same object (`server/shapes.ts`). So `Parts.tsx` only draws the parts that changed. Never change a solid in place.
 - `view/looks.ts` says how a part looks, from its material, its color and its place in the list. The numbers for materials and lights are in the engine's `looks.json`, which `looks.py` reads as well, so pictures from Python look the same. To add a material, put it there and in the schema.
 - **Material preview** is one of the ways to show the parts (`shading` in `view/view.ts`). `view/realMaterial.ts` has its materials and lights. They do their own exposure, so the grid, lines, dots and pins keep their colors in every light. A selected part keeps its look and gets a wide outline, so you can see what you pick for it. Everywhere else, a part is one plain color, with edges in `edge`, or in `edge-on-dark` if the part is dark.
+- **Section view** cuts what is drawn, in `web/src/section/`. It is part of the view, like the light: never in the file, and it builds nothing.
+  - `cut.ts` cuts the triangles, and the result is a solid like any other. So shadows, outlines, picking and Material preview need nothing extra. What it was cut through is one more face, without a name, as the engine doesn't know it. A click there picks the part, and it has the same stripes as in pictures from Python (`view/stripes.ts`).
+  - Draw and pick from `visibleParts()` or `useVisibleParts()` in `section/shown.ts`, which are cut. `shownParts()` in `model/open.ts` are whole, for looking up a name or where something is.
+  - Only its panel needs the mouse, so other tools wait for that with `whyNotBesideSection()`. The cut itself stays on in every tool, also in a sketch, as you may have picked a face inside. In a sketch it can be switched and flipped, but not moved.
 - The Material panel is in `web/src/material/`. A color that is still being picked is in `trying.ts` and only the view shows it. The file gets it once, at the end.
 - Every measurement comes from the engine. Never measure the triangles, as those are only close.
 
@@ -163,6 +171,11 @@ Notes that are pinned to a spot are in `web/src/notes/`. `mode.ts` writes, moves
 2. OK (✓) and Cancel (✗) are always in the title bar, in that order. Never add them at the bottom.
 3. A problem is shown under its own field, once something has been typed there. Until the panel is complete, OK is grey, and hovering over it or pressing Enter says what is missing.
 4. The title is the name of the tool or step.
+5. Going to another document or file never loses what is in a panel. If something was chosen or typed, a small window asks: finish it first, throw it away, or stay here. A panel as it started just closes, as does a new note without any words, and an open sketch closes like with ✓, as all of it is saved already. Undo and Redo wait instead, if they would go to another document. If something is started while another file is still on its way, that file waits for the answer.
+
+That question is in `web/src/leaving/`. `leaving.ts` knows what each panel would lose, so a new kind of panel needs a few lines in `unfinished`. `moves.ts` has every way to another document or file. Call those, and never `openDocument` or `openAnother` by themselves.
+
+**The Export panel** is in `web/src/export/`. It makes the same files as `model.export` in Python, by sending the open file to the engine, which answers with the new file or with everything that is in the way. Nothing goes in the user's folder: the browser keeps it with its downloads, under a new name if there is one like it already. It only has what is in the open file, so it waits until other tools are done. Nothing is lost when it closes, so any other tool can take over. The next export starts with the same format. To add a format, put it in `KINDS` in `exporting.py`, in the schema, and in `FORMATS` in `ExportTool.tsx`.
 
 ## Words
 

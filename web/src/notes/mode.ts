@@ -4,12 +4,13 @@ import type { Note, NoteSpot } from "@/format";
 import { isSame as isSameData } from "@/isSame";
 import { shownParts } from "@/model/open";
 import { hover, isSame, select, useSelection } from "@/model/selection";
+import { whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
 import { isPlacing, whyNotBesidePlacing } from "@/plane/state";
 import { newIdOf, oldDocumentId, withNewIds } from "@/state/edits";
 import * as files from "@/state/file";
-import { hasDraft, say, showNotes, useWindow } from "@/state/window";
+import { hasDraft, say, showPanel, useWindow } from "@/state/window";
 import type { Spotted } from "@/view/pick";
 
 import { makeSpot, PICK_SPOT, thingAt } from "./spots";
@@ -24,6 +25,7 @@ export function whyNotNote() {
   if (isNoting()) return "Finish the note first.";
   if (isPlacing()) return whyNotBesidePlacing();
   if (isExtruding()) return whyNotBesideExtrude();
+  if (whyNotBesideSection()) return whyNotBesideSection();
   if (isDeleting()) return whyNotBesideDeleting();
   if (hasDraft()) return "Finish the new variable first.";
   if (useSketch.getState().open) return "Finish the sketch first.";
@@ -149,13 +151,13 @@ export function finishNote() {
   }
   const added = files.addNote(text, spot);
   set({ selected: added, placed: added && at ? { id: added, at } : undefined });
-  showNotes();
+  showPanel("notes");
 }
 
-/** Whether something in the panel would be lost. */
-export function isNoteTyped() {
+/** Whether it says something new, or is a note that goes somewhere else now. */
+export function hasNewInNote() {
   const { draft } = get();
-  return Boolean(draft && isTyped(draft));
+  return Boolean(draft && (isTyped(draft) || (draft.id && isMoved(draft))));
 }
 
 /**
@@ -166,7 +168,7 @@ export function escapeNote() {
   const { draft } = get();
   if (!draft) return false;
   say("");
-  if (isTyped(draft) || (draft.id && isMoved(draft))) finishNote();
+  if (hasNewInNote()) finishNote();
   else cancelNote();
   return true;
 }

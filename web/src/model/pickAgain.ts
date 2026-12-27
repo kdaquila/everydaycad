@@ -6,6 +6,7 @@ import type { Thing } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { isNoting, useNotes } from "@/notes/state";
 import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
+import { whyNotBesideSection } from "@/section/state";
 import { stopPicking } from "@/sketch/mode";
 import { isSketching, useSketch } from "@/sketch/state";
 import { currentDocument, putOn, useFile } from "@/state/file";
@@ -70,6 +71,11 @@ export function startPickAgain(where: string) {
   }
   if (isNoting()) {
     say("Finish the note first.");
+    return;
+  }
+  const besideSection = whyNotBesideSection();
+  if (besideSection) {
+    say(besideSection);
     return;
   }
   if (hasDraft()) {

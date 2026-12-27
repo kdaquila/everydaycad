@@ -178,6 +178,13 @@ const drawings = {
       <path d="M7 7h10v10H7z" />
     </>
   ),
+  section: (
+    <>
+      <path d="M3 7l7-4 7 4v7l-7 4-7-4z" strokeDasharray="2 2" />
+      <path {...f} d="M3 7l7 4v7l-7-4z" />
+      <path d="M10 11l7-4" />
+    </>
+  ),
   wireframe: <path d={`${box}M3 7l7 4 7-4M10 11v7`} />,
   shaded: <path {...f} d={box} />,
   edges: (

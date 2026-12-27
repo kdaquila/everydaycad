@@ -9,10 +9,11 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
+import { makeFile, showFile } from "@/leaving/moves";
 import { Icon } from "@/pieces/Icon";
 import { TextField } from "@/pieces/fields";
 import { useServer } from "@/server/store";
-import { createFile, fileNameProblem, openAnother, renameFile, shortName } from "@/state/file";
+import { fileNameProblem, renameFile, shortName } from "@/state/file";
 import { say, useWindow } from "@/state/window";
 
 const close = () => useWindow.setState({ fileDialog: undefined });
@@ -35,8 +36,8 @@ function FileList() {
             key={name}
             value={name}
             onSelect={() => {
-              openAnother(name);
               close();
+              showFile(name);
             }}
           >
             <Icon name="file" />
@@ -119,7 +120,8 @@ function RenameForm() {
 }
 
 const makeNew = (name: string) => {
-  createFile(name);
+  close(); // It can ask about something unfinished first.
+  makeFile(name);
   return undefined;
 };
 

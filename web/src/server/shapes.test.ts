@@ -3,7 +3,7 @@ import { expect, test } from "vite-plus/test";
 import { messageForTest, solidForTest } from "@/model/solidForTest";
 
 import type { SketchPlane } from "./messages";
-import { readShapes } from "./shapes";
+import { readHead, readShapes } from "./shapes";
 
 test("the binary message gives every face its triangles and every edge its points", () => {
   const solid = solidForTest();
@@ -37,4 +37,13 @@ test("a part with the same key stays the same object, and another one is new", (
   expect(second[0]?.positions.buffer.byteLength).toBeLessThan(
     messageForTest(changed).byteLength / 2,
   );
+});
+
+test("an exported file comes after a head of its own", () => {
+  const text = new TextEncoder().encode('{"kind":"exported","reply_to":7} ');
+  const data = new Uint8Array([text.length, 0, 0, 0, ...text, 1, 2, 3]).buffer;
+  const { head, next } = readHead(data);
+  expect(head).toEqual({ kind: "exported", reply_to: 7 });
+  expect([...new Uint8Array(data, next)]).toEqual([1, 2, 3]);
+  expect(() => readShapes(data)).toThrow("aren't shapes");
 });

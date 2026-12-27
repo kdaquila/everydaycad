@@ -30,3 +30,29 @@ export function WideDialog({
     </DialogPrimitive.Root>
   );
 }
+
+/** A small window with a question. Esc and a click beside it leave everything as it was. */
+export function AskDialog({
+  title,
+  children,
+  ...props
+}: Omit<DialogPrimitive.Root.Props, "children"> & { title: string; children: React.ReactNode }) {
+  return (
+    <DialogPrimitive.Root {...props}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Backdrop className="fixed inset-0 z-40" />
+        <DialogPrimitive.Popup
+          finalFocus={false}
+          className="fixed top-1/3 left-1/2 z-50 w-90 max-w-[calc(100vw-2rem)] -translate-1/2 overflow-hidden rounded-float bg-float shadow-float outline-none"
+        >
+          <header className="flex h-tool items-center bg-input px-3">
+            <DialogPrimitive.Title className="truncate font-semibold">
+              {title}
+            </DialogPrimitive.Title>
+          </header>
+          <div className="p-3 wrap-anywhere">{children}</div>
+        </DialogPrimitive.Popup>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
+  );
+}

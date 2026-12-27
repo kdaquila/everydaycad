@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
 import { LAST, restoreLayouts, saveLayout, showLayout } from "@/state/layouts";
-import { setPanel, useWindow } from "@/state/window";
+import { setPlace, useWindow } from "@/state/window";
 
 import { PanelGroup, VIEW_WIDTH } from "./PanelGroup";
 import { SidePanel } from "./SidePanel";
@@ -31,15 +31,11 @@ function widthOf(element: HTMLElement) {
 function Page() {
   return (
     <PanelGroup>
-      <SidePanel name="tools" title="Tools">
-        tools
-      </SidePanel>
+      <SidePanel side="left">tools</SidePanel>
       <ResizableHandle />
       <ResizablePanel minSize={VIEW_WIDTH}>view</ResizablePanel>
       <ResizableHandle />
-      <SidePanel name="model" title="Model">
-        model
-      </SidePanel>
+      <SidePanel side="right">model</SidePanel>
     </PanelGroup>
   );
 }
@@ -89,28 +85,28 @@ afterEach(() => {
 });
 
 const widths = () =>
-  ["tools-panel", "model-panel"].map((id) => document.getElementById(id)!.offsetWidth);
+  ["left-panel", "right-panel"].map((id) => document.getElementById(id)!.offsetWidth);
 
 test("panels take the sizes of the layout, and fold and unfold to them", () => {
   render(<Page />);
   expect(widths()).toEqual([176, 250]);
 
-  act(() => useWindow.setState({ sizes: { tools: 200, model: 400 } }));
+  act(() => useWindow.setState({ sizes: { left: 200, right: 400 } }));
   act(() => saveLayout("Wide"));
   act(() => showLayout("Model"));
   expect(widths()).toEqual([176, 250]);
   act(() => showLayout("Wide"));
   expect(widths()).toEqual([200, 400]);
 
-  act(() => setPanel("model", false));
+  act(() => setPlace("right", false));
   expect(widths()).toEqual([200, 36]);
-  act(() => setPanel("model", true));
+  act(() => setPlace("right", true));
   expect(widths()).toEqual([200, 400]);
 });
 
 test("the page opens with the sizes that were left", () => {
-  useWindow.setState({ sizes: { model: 420 } });
-  setPanel("tools", false);
+  useWindow.setState({ sizes: { right: 420 } });
+  setPlace("left", false);
   restoreLayouts();
   render(<Page />);
 
@@ -118,7 +114,7 @@ test("the page opens with the sizes that were left", () => {
 });
 
 test("a small window gets smaller panels, but what is kept stays the same", () => {
-  useWindow.setState({ sizes: { tools: 200, model: 500 } });
+  useWindow.setState({ sizes: { left: 200, right: 500 } });
   const kept = localStorage.getItem(LAST);
   room = 700;
   render(<Page />);
@@ -138,12 +134,12 @@ test("resizing with the keyboard is kept, up to the last key press", () => {
   fireEvent.keyDown(edge, { key: "ArrowRight" });
 
   expect(widths()[0]).toBeGreaterThan(200);
-  expect(useWindow.getState().sizes.tools).toBe(widths()[0]);
-  expect(localStorage.getItem(LAST)).toContain(`"tools":${widths()[0]}`);
+  expect(useWindow.getState().sizes.left).toBe(widths()[0]);
+  expect(localStorage.getItem(LAST)).toContain(`"left":${widths()[0]}`);
 });
 
 test("panels that got smaller or folded for lack of room come back, and are kept as they were", () => {
-  useWindow.setState({ sizes: { tools: 300, model: 500 } });
+  useWindow.setState({ sizes: { left: 300, right: 500 } });
   render(<Page />);
   expect(widths()).toEqual([300, 500]);
 
@@ -152,8 +148,8 @@ test("panels that got smaller or folded for lack of room come back, and are kept
   resizeTo(500);
   expect(widths()[0]).toBe(36);
 
-  act(() => setPanel("variables", true));
-  expect(localStorage.getItem(LAST)).toContain('"tools":true');
+  act(() => setPlace("bottom", true));
+  expect(localStorage.getItem(LAST)).toContain('"left":true');
   resizeTo(1200);
   expect(widths()).toEqual([300, 500]);
 });
@@ -163,27 +159,37 @@ test("the panel that someone opens stays, and the other one folds", () => {
   render(<Page />);
   expect(widths()[0]).toBe(36);
 
-  act(() => setPanel("tools", true));
+  act(() => setPlace("left", true));
   expect(widths()[0]).toBeGreaterThanOrEqual(150);
   expect(widths()[1]).toBe(36);
 });
 
 test("resizing one panel in a small window leaves what was asked of the other", () => {
-  useWindow.setState({ sizes: { tools: 300, model: 500 } });
+  useWindow.setState({ sizes: { left: 300, right: 500 } });
   room = 800;
   render(<Page />);
   const edge = screen.getAllByRole("separator")[0]!;
   fireEvent.focus(edge);
   fireEvent.keyDown(edge, { key: "ArrowRight" });
 
-  expect(useWindow.getState().sizes.tools).toBe(widths()[0]);
-  expect(useWindow.getState().sizes.model).toBe(500);
+  expect(useWindow.getState().sizes.left).toBe(widths()[0]);
+  expect(useWindow.getState().sizes.right).toBe(500);
 });
 
 test("panels get their sizes back after the column that they are in was folded away", () => {
-  useWindow.setState({ sizes: { tools: 300, model: 400 } });
+  useWindow.setState({ sizes: { left: 300, right: 400 } });
   render(<Page />);
   resizeTo(0);
   resizeTo(1200);
   expect(widths()).toEqual([300, 400]);
+});
+
+test("a panel that folds for lack of room is known to be out of sight", () => {
+  render(<Page />);
+  resizeTo(400);
+  const { open, squeezed } = useWindow.getState();
+  expect(open).toMatchObject({ left: true, right: true });
+  expect([squeezed.left, squeezed.right]).toContain(true);
+  resizeTo(1200);
+  expect(Object.values(useWindow.getState().squeezed)).not.toContain(true);
 });

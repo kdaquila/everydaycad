@@ -1,14 +1,16 @@
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadDocument, EcadFile } from "@/format";
 import { compareBuilds, stepOf } from "@/model/effects";
-import { cancelPickAgain } from "@/model/pickAgain";
+import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { hover, type Picked, select, useSelection } from "@/model/selection";
 import { isNoting } from "@/notes/state";
 import { isPlacing, whyNotBesidePlacing } from "@/plane/state";
+import { whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
 import { watchOthers } from "@/sketch/afterwards";
 import { useBuilt } from "@/sketch/built";
 import { useSketch } from "@/sketch/state";
+import { type NewId, newIdOf } from "@/state/edits";
 import * as files from "@/state/file";
 import { carryOut, planRemoval } from "@/state/removing";
 import { hasDraft, say, useWindow } from "@/state/window";
@@ -38,7 +40,9 @@ export function whyNotDelete(things = useSelection.getState().selected) {
   if (isPlacing()) return whyNotBesidePlacing();
   if (isExtruding()) return whyNotBesideExtrude();
   if (isNoting()) return "Finish the note first.";
+  if (whyNotBesideSection()) return whyNotBesideSection();
   if (hasDraft()) return "Finish the new variable first.";
+  if (usePickAgain.getState().chosen) return "Finish picking the face first.";
   const { steps, parts } = asked(things);
   return steps.length || parts.length ? undefined : "Select a step or part in the list first.";
 }
@@ -188,9 +192,31 @@ function keepUp() {
   });
   void tryOut();
 }
+
+/** Something else can have used the same ids meanwhile. Then the ones from here get other ids. */
+function followIds(ids: NewId[]) {
+  const { deletion } = get();
+  if (!deletion) return;
+  const { documentId: old, asked: things } = deletion;
+  set({
+    deletion: {
+      ...deletion,
+      documentId: newIdOf(ids, "documents", old),
+      asked: {
+        steps: things.steps.map((id) => newIdOf(ids, "documents", old, "steps", id)),
+        parts: things.parts.map((id) => newIdOf(ids, "documents", old, "parts", id)),
+      },
+    },
+  });
+}
+
+let followed = useServer.getState().newIds;
+
 useServer.subscribe((now, was) => {
+  if (now.newIds && now.newIds !== followed) followIds(now.newIds);
+  followed = now.newIds;
   // The ids can be the same in another file, such as a copy.
-  if (now.name !== was.name) cancelDeleting();
+  if (now.name !== was.name && now.file !== was.file) cancelDeleting();
   else if (now.file !== was.file) keepUp();
   else if (now.connection !== was.connection || now.engine !== was.engine) {
     const { deletion } = get();
@@ -199,7 +225,8 @@ useServer.subscribe((now, was) => {
   }
 });
 files.useFile.subscribe((now, was) => {
-  if (now.currentId !== was.currentId) keepUp();
+  // With new ids, it gets those first.
+  if (now.currentId !== was.currentId && useServer.getState().newIds === followed) keepUp();
 });
 useBuilt.subscribe(() => void tryOut());
 

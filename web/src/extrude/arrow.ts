@@ -6,6 +6,8 @@ import { areasOf } from "@/area/areas";
 import { isChosen } from "@/area/mode";
 import { useAreas } from "@/area/state";
 import type { AreaShape } from "@/server/messages";
+import { dragSection, sectionArrow } from "@/section/arrow";
+import { isSectioning, useSection } from "@/section/state";
 import { useBuilt } from "@/sketch/built";
 import { planeOf, toSpace } from "@/sketch/plane";
 import { useSketch } from "@/sketch/state";
@@ -19,7 +21,7 @@ import { useView } from "@/view/view";
 import { choose } from "./mode";
 import { type Draft, useExtrude } from "./state";
 
-/* The arrow at the end of an extrude. Dragging it changes the distance. */
+/* The arrow at the end of an extrude or on a section. Dragging it changes the distance. */
 
 /** How long it is, as a part of the distance from the camera. */
 const LENGTH = 0.085;
@@ -113,12 +115,17 @@ export function useArrowMouse(ref: RefObject<HTMLElement | null>) {
     if (!element) return undefined;
     /** What is being dragged: where it was, and how far along the mouse was then. */
     let held: { arrow: Arrow; grip: number; x: number; y: number; isMoved: boolean } | undefined;
-    const arrowNow = () => arrowOf(useExtrude.getState().draft, useView.getState().pose.distance);
+    const arrowNow = () => {
+      const far = useView.getState().pose.distance;
+      return isSectioning() ? sectionArrow(far) : arrowOf(useExtrude.getState().draft, far);
+    };
 
     function look(event: PointerEvent) {
       const arrow = arrowNow();
       const { x, y } = pixelIn(element!, event);
-      return arrow && offBy(arrow, lensOf(element!), x, y) < REACH ? arrow : undefined;
+      if (!arrow || offBy(arrow, lensOf(element!), x, y) >= REACH) return undefined;
+      // Seen from its end it can't be dragged, so the mouse is for what is behind it.
+      return along(arrow, event) === undefined ? undefined : arrow;
     }
     function along({ from, out }: Arrow, event: PointerEvent) {
       const { x, y } = pixelIn(element!, event);
@@ -152,6 +159,10 @@ export function useArrowMouse(ref: RefObject<HTMLElement | null>) {
       if (now === undefined) return;
       const isSnapping = useSketch.getState().isSnapping !== event.ctrlKey;
       const distance = draggedTo(held.arrow.distance + now - held.grip, isSnapping);
+      if (isSectioning()) {
+        dragSection(distance);
+        return;
+      }
       // Through the sketch it goes on at the other side. It can't be nothing at all.
       if (distance !== 0) choose({ distance: String(Math.abs(distance)), reverse: distance < 0 });
     };
@@ -170,14 +181,20 @@ export function useArrowMouse(ref: RefObject<HTMLElement | null>) {
     element.addEventListener("pointercancel", onEnd, options);
     element.addEventListener("pointerleave", onLeave, options);
     // It can go away under a mouse that stays still, such as with Esc.
-    const stopDraft = useExtrude.subscribe(({ draft }) => {
-      if (draft) return;
+    const letGo = () => {
       held = undefined;
       set(false, false);
+    };
+    const stopDraft = useExtrude.subscribe(({ draft }) => {
+      if (!draft && !isSectioning()) letGo();
+    });
+    const stopSection = useSection.subscribe(({ isOpen }, before) => {
+      if (!isOpen && before.isOpen) letGo();
     });
     return () => {
       listeners.abort();
       stopDraft();
+      stopSection();
     };
   }, [ref]);
 }

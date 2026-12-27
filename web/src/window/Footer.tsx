@@ -5,6 +5,7 @@ import { useExtrude } from "@/extrude/state";
 import { useSelection } from "@/model/selection";
 import { askFor, isChanged } from "@/plane/mode";
 import { usePlane } from "@/plane/state";
+import { useSection } from "@/section/state";
 import { useServer } from "@/server/store";
 import { SketchHint } from "@/sketch/SketchHint";
 import { useSketch } from "@/sketch/state";
@@ -39,6 +40,7 @@ function Message() {
   const picking = usePlane(({ draft }) => (draft && askFor(draft) ? draft : undefined));
   const isPickingAreas = useAreas((state) => state.picking !== undefined);
   const extruding = useExtrude((state) => state.draft);
+  const isSectioning = useSection((state) => state.isOpen);
   const isSketching = useSketch((state) => state.isPicking || state.open !== undefined);
 
   if (hovered) return <ThingName thing={hovered} />;
@@ -47,6 +49,7 @@ function Message() {
   if (extruding?.isPickingFace) return "Click the face that it goes up to.";
   if (extruding && !extruding.sketch) return "Click an area of the sketch to push.";
   if (isPickingAreas) return "Click an area to take it, or to leave it out again.";
+  if (isSectioning) return "Click a plane or a flat face to cut along.";
   if (isSketching) return <SketchHint />;
   if (engine === "failed") return "The CAD engine didn't start, so parts can't be shown.";
   if (isFirst) return engine === "loading" ? "Starting the CAD engine…" : "Building the parts…";

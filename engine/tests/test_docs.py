@@ -16,7 +16,10 @@ def test_the_python_api_examples(
 ):
     page = (ROOT / "docs" / "python-api.md").read_text(encoding="utf-8")
     examples = re.findall(r"```python\n(.*?)```", page, re.DOTALL)
-    first, second, areas, holding, sizes, moving, checking, planes, markers = examples
+    first, second, areas, holding, sizes, moving, checking, planes, markers, *rest = (
+        examples
+    )
+    [exporting] = rest
     monkeypatch.chdir(tmp_path)
 
     def run(script: str) -> None:
@@ -41,6 +44,9 @@ def test_the_python_api_examples(
     run(holding)
     run(sizes)
     run(moving)
+    run(exporting)
+    assert (tmp_path / "plates.step").exists()
+    assert (tmp_path / "arm.stl").exists()
 
     file, _ = read("two-plates.ecad.json")
     assert file.variables[0].value == 90

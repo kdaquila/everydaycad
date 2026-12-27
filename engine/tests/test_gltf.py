@@ -231,13 +231,34 @@ def test_joints_that_cannot_be_exported(tmp_path: Path):
         model.export(tmp_path / "two.glb")
 
 
+def test_some_parts_keep_the_joints_between_them(tmp_path: Path):
+    model, [a, b, c] = plates("A", "B", "C")
+    hinge(model, a, b, (0, 0, 0))
+    hinge(model, b, c, (20, 0, 0))
+    everything = Glb(model.export(tmp_path / "all.glb"))
+    some = Glb(model.export(tmp_path / "some.glb", [b, c]))
+    assert list(some.parts) == some.roots + some.children("b") == ["b", "c"]
+    assert "hinge" not in some.parts["b"]["extras"]
+    assert some.parts["c"]["extras"]["hinge"]["fixed"] == "b"
+
+    # Each part keeps its color, and stays where it is.
+    def color(glb: Glb, part: str) -> object:
+        mesh = glb.json["meshes"][glb.parts[part]["mesh"]]
+        material = glb.json["materials"][mesh["primitives"][0]["material"]]
+        return material["pbrMetallicRoughness"]["baseColorFactor"]
+
+    assert color(some, "b") == color(everything, "b") != color(everything, "a")
+    alone = Glb(model.export(tmp_path / "c.glb", [c]))
+    assert alone.box("c") == ([40, 0, -10], [50, 2, 0])
+
+
 def test_a_broken_model_is_not_exported(tmp_path: Path):
     path = tmp_path / "plates.glb"
     with pytest.raises(ValueError, match="nothing to export"):
         ecad.new("Empty").export(path)
     model = ecad.open(EXAMPLE)
-    with pytest.raises(ValueError, match=r"end in \.glb"):
-        model.export(tmp_path / "plates.stl")
+    with pytest.raises(ValueError, match=r"end in \.step, \.stl or \.glb"):
+        model.export(tmp_path / "plates.obj")
 
     model.file.documents[0].joints[0].at = ("lenght", 0, 0)
     with pytest.raises(ecad.BuildError, match="lenght"):

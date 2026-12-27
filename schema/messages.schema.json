@@ -12,6 +12,8 @@
         { "$ref": "#/$defs/RenameFile" },
         { "$ref": "#/$defs/Measure" },
         { "$ref": "#/$defs/Preview" },
+        { "$ref": "#/$defs/Export" },
+        { "$ref": "#/$defs/StopExport" },
         { "$ref": "#/$defs/ListVersions" },
         { "$ref": "#/$defs/GetVersion" },
         { "$ref": "#/$defs/NameVersion" },
@@ -43,6 +45,8 @@
         { "$ref": "#/$defs/Measured" },
         { "$ref": "#/$defs/Shapes" },
         { "$ref": "#/$defs/Previewed" },
+        { "$ref": "#/$defs/Exported" },
+        { "$ref": "#/$defs/NotExported" },
         { "$ref": "#/$defs/Renamed" },
         { "$ref": "#/$defs/FileRenamed" },
         { "$ref": "#/$defs/Versions" },
@@ -445,6 +449,64 @@
           "type": "string",
           "description": "What went wrong. Left out when it was no longer needed."
         }
+      }
+    },
+    "Export": {
+      "type": "object",
+      "description": "Make a file for other programs of some parts. Nothing is written to disk: the reply is that file, as exported, or not_exported with the reasons. It may come after replies to later messages. Only the newest one of a page counts.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "file", "format", "parts"],
+      "properties": {
+        "kind": { "const": "export" },
+        "id": { "type": "integer" },
+        "file": { "$ref": "#/$defs/Content" },
+        "format": { "enum": ["step", "stl", "glb"] },
+        "parts": {
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1,
+          "description": "Their ids."
+        },
+        "fineness": {
+          "enum": ["coarse", "normal", "fine"],
+          "description": "Only for stl. Normal if left out."
+        }
+      }
+    },
+    "StopExport": {
+      "type": "object",
+      "description": "Nobody waits for the last export any more, so other work doesn't have to either. That export still gets its reply.",
+      "additionalProperties": false,
+      "required": ["kind", "id"],
+      "properties": {
+        "kind": { "const": "stop_export" },
+        "id": { "type": "integer" }
+      }
+    },
+    "Exported": {
+      "type": "object",
+      "description": "The file that was asked for. This is a binary message, which starts in the same way as shapes. After the JSON comes the file itself.",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to"],
+      "properties": {
+        "kind": { "const": "exported" },
+        "reply_to": { "type": "integer" },
+        "triangles": { "type": "integer", "description": "Only for stl." }
+      }
+    },
+    "NotExported": {
+      "type": "object",
+      "description": "There is no file, not even of the parts that are fine.",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to", "about", "problems"],
+      "properties": {
+        "kind": { "const": "not_exported" },
+        "reply_to": { "type": "integer" },
+        "about": {
+          "type": "string",
+          "description": "What went wrong in one sentence. Empty when it was no longer needed."
+        },
+        "problems": { "type": "array", "items": { "$ref": "#/$defs/Problem" } }
       }
     },
     "Shapes": {

@@ -1,9 +1,13 @@
 import { useAreas } from "@/area/state";
 import type { Command } from "@/commands/commands";
+import { useDeleting } from "@/deleting/state";
+import { useExport } from "@/export/state";
 import { useExtrude } from "@/extrude/state";
+import { usePickAgain } from "@/model/pickAgain";
 import { useSelection } from "@/model/selection";
 import { useNotes } from "@/notes/state";
 import { usePlane } from "@/plane/state";
+import { useSection } from "@/section/state";
 import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
 import { useRattle } from "@/sketch/rattle";
@@ -13,7 +17,7 @@ import { useWindow } from "@/state/window";
 import { useView } from "@/view/view";
 
 /** Asks again whenever a store changes, but only draws again when the answer is different. */
-function useAnswer<Answer>(ask?: () => Answer) {
+export function useAnswer<Answer>(ask?: () => Answer) {
   const answer = () => ask?.();
   useFile(answer);
   useServer(answer);
@@ -25,7 +29,11 @@ function useAnswer<Answer>(ask?: () => Answer) {
   usePlane(answer);
   useAreas(answer);
   useExtrude(answer);
+  useDeleting(answer);
+  usePickAgain(answer);
+  useExport(answer);
   useNotes(answer);
+  useSection(answer);
   return useView(answer);
 }
 

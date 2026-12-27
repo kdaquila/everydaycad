@@ -97,7 +97,7 @@ class _Writer:
         }
         origin = np.zeros(3)
         nodes: dict[str, int] = {}
-        for part in home.parts:
+        for place, part in enumerate(home.parts):
             if part.id not in self._solids:
                 continue
             pivot = pivots.get(part.id, origin)
@@ -112,7 +112,7 @@ class _Writer:
             self._nodes.append(
                 {
                     "name": part.name,
-                    "mesh": self._mesh(part, pivot),
+                    "mesh": self._mesh(part, place, pivot),
                     "translation": _meters(pivot - above).tolist(),
                     "extras": extras,
                 }
@@ -137,8 +137,9 @@ class _Writer:
             hinge["max"] = self._formulas.angle(joint.limits.max)
         return hinge
 
-    def _mesh(self, part: Part, pivot: Array) -> int:
-        """One mesh for the part, and which of its triangles belong to which face."""
+    def _mesh(self, part: Part, place: int, pivot: Array) -> int:
+        """One mesh for the part, and which of its triangles belong to which face.
+        `place` is the part's in its document, for a color as in the app."""
         solid = self._solids[part.id]
         shape = solid.shape
         # Drop any mesh that a picture left, so the same file always gives the same one.
@@ -176,7 +177,7 @@ class _Writer:
                 "NORMAL": self._add(facing, "VEC3", FLOATS, CORNERS),
             },
             "indices": self._add(order, "SCALAR", WHOLE_NUMBERS, TRIANGLES),
-            "material": self._material(part, index),
+            "material": self._material(part, place),
         }
         self._meshes.append(
             {"name": part.name, "primitives": [piece], "extras": {"faces": faces}}

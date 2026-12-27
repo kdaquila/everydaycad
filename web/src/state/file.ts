@@ -140,6 +140,10 @@ function change(edit: (file: EcadFile) => EcadFile, currentId = get().currentId,
 export const canUndo = () => get().past.length > 0;
 export const canRedo = () => get().future.length > 0;
 
+/** The document that is shown after an undo or a redo. */
+export const undoShows = () => get().past.at(-1)?.from;
+export const redoShows = () => get().future[0]?.to;
+
 /** Gives back what to say about it, which is only something if it was someone else's change. */
 export function undo(): string {
   const file = openFile();
@@ -170,10 +174,13 @@ export function redo() {
   show(step.file, { currentId: step.to, past: [...past, { ...step, file }], future: rest });
 }
 
+/** Whether nothing was changed after it, so that undoing it is a plain undo. */
+export const isLastChange = (news: OutsideNews) => news.after === openFile() && canUndo();
+
 /** Takes back what someone else changed, and only that, whatever has been done since. */
 export function undoNews(news: OutsideNews): string {
   const { apply, dismissNotice } = useServer.getState();
-  if (news.after === openFile() && canUndo()) return undo();
+  if (isLastChange(news)) return undo();
   const who = whoMade(news.by);
   apply({ before: news.after, after: news.before, note: `Undid what ${who} changed.` });
   dismissNotice();

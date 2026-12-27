@@ -40,6 +40,7 @@ import { RenameField } from "@/pieces/RenameField";
 import { iconOf } from "@/pieces/stepIcon";
 import { editPlaced } from "@/plane/mode";
 import type { Problem } from "@/server/messages";
+import { chooseListed } from "@/section/mode";
 import { useBuilt } from "@/sketch/built";
 import { lostIn } from "@/sketch/lost";
 import { editSketch, startTool } from "@/sketch/mode";
@@ -48,6 +49,7 @@ import { rulesOf } from "@/sketch/rules";
 import { openSketch } from "@/sketch/state";
 import { isMarker } from "@/state/edits";
 import { renamePart, renameStep, useCurrentDocument } from "@/state/file";
+import { isShown, useWindow } from "@/state/window";
 
 /** Steps that a selected face, edge or corner is named after. */
 const madeBy = (selected: Picked[]) =>
@@ -215,7 +217,10 @@ function PlainRow({
       name={step.name}
       problems={problems}
       fix={fix}
-      onClick={(event) => selectRow({ key, things }, event.shiftKey)}
+      onClick={(event) => {
+        if (event.shiftKey || !chooseListed(stepThing(step)))
+          selectRow({ key, things }, event.shiftKey);
+      }}
       onDoubleClick={open}
       onContextMenu={(event) => openMenu(event, key, things)}
       actions={<RowActions name={step.name} things={things} rowKey={key} onEdit={open} />}
@@ -316,6 +321,8 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
   const selected = useSelection((state) => state.selected);
   const { folded, renaming, cursor } = useList();
   const doomed = useDeleting((state) => state.doomed);
+  // What was selected out of sight is scrolled to once the list shows.
+  const isSeen = useWindow((state) => isShown("outline", state));
   const doomedParts = useDeleting((state) => state.deletion?.removal.parts);
   const { sections, rows, users, parts } = useMemo(
     () => ({
@@ -342,7 +349,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
 
   const stateOf = (key: string) => ({
     isCurrent: key === current,
-    isAt: key === at,
+    isAt: isSeen && key === at,
     isRenaming: key === renaming,
   });
   const flagsIn = (steps: Step[]) => steps.filter(({ id }) => wrong.has(stepKey(id))).length;

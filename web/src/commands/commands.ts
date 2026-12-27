@@ -1,6 +1,8 @@
 import { startDeleting, whyNotDelete } from "@/deleting/mode";
 import { whyNotBesideDeleting } from "@/deleting/state";
 import type { IconName } from "@/pieces/Icon";
+import { startExport, whyNotExport } from "@/export/mode";
+import { isExporting } from "@/export/state";
 import { editExtrude, startExtrude, whyNotEditExtrude, whyNotExtrude } from "@/extrude/mode";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import {
@@ -17,6 +19,22 @@ import { isNoting } from "@/notes/state";
 import { startNote, whyNotNote } from "@/notes/mode";
 import { type Kind, usePlane } from "@/plane/state";
 import { editPlaced, startPlacing, whyNotEditPlaced, whyNotPlace } from "@/plane/mode";
+import {
+  copyDocument,
+  dropDocument,
+  makeDocument,
+  whyNotRedoYet,
+  whyNotUndoYet,
+} from "@/leaving/moves";
+import {
+  flipSection,
+  openSection,
+  switchSection,
+  whyNotEditSection,
+  whyNotFlip,
+  whyNotSection,
+} from "@/section/mode";
+import { useSection, whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
 import {
   backToSketch,
@@ -38,8 +56,6 @@ import {
   canRedo,
   canUndo,
   currentDocument,
-  duplicateDocument,
-  newDocument,
   redo,
   undo,
   whyNoDocument,
@@ -50,13 +66,10 @@ import {
 import { afterAdding, isAdding } from "@/sketch/adding";
 import { startDimension } from "@/sketch/dimensions/start";
 import {
-  isHistoryShown,
-  isMaterialShown,
-  removeDocument,
+  hidePanel,
+  isShown,
   say,
-  setPanel,
-  showHistory,
-  showMaterial,
+  showPanel,
   startRename,
   startVariable,
   useWindow,
@@ -185,7 +198,7 @@ const list = [
     menu: "File",
     icon: "file",
     whyNot: whyNoFile,
-    run: newDocument,
+    run: makeDocument,
   },
   {
     id: "renameDocument",
@@ -201,7 +214,7 @@ const list = [
     menu: "File",
     icon: "copy",
     whyNot: whyNoDocument,
-    run: () => duplicateDocument(currentId()),
+    run: () => copyDocument(currentId()),
   },
   {
     id: "deleteDocument",
@@ -209,7 +222,7 @@ const list = [
     menu: "File",
     icon: "delete",
     whyNot: whyNotDeleteDocument,
-    run: () => removeDocument(currentId()),
+    run: () => dropDocument(currentId()),
   },
   {
     id: "newFile",
@@ -247,7 +260,16 @@ const list = [
     },
   },
   later({ id: "import", name: "Import…", menu: "File", icon: "part", startsGroup: true }),
-  later({ id: "export", name: "Export…", menu: "File", icon: "file" }),
+  {
+    id: "export",
+    name: "Export…",
+    menu: "File",
+    icon: "file",
+    help: "Makes a STEP, STL or glTF file of the parts, for other programs.",
+    isOn: isExporting,
+    whyNot: whyNotExport,
+    run: startExport,
+  },
 
   {
     id: "undo",
@@ -255,7 +277,7 @@ const list = [
     menu: "Edit",
     icon: "undo",
     keys: ["Ctrl+Z"],
-    whyNot: () => (canUndo() || isAdding() ? undefined : "There's nothing to undo."),
+    whyNot: () => (canUndo() || isAdding() ? whyNotUndoYet() : "There's nothing to undo."),
     run: () => {
       settleTool();
       // What was only just asked for is what this takes back.
@@ -268,7 +290,7 @@ const list = [
     menu: "Edit",
     icon: "redo",
     keys: ["Ctrl+Y", "Ctrl+Shift+Z"],
-    whyNot: () => (canRedo() ? undefined : "There's nothing to redo."),
+    whyNot: () => (canRedo() ? whyNotRedoYet() : "There's nothing to redo."),
     run: redo,
   },
   {
@@ -573,8 +595,8 @@ const list = [
     icon: "materials",
     help: "Says what a part is made of, and gives it a color.",
     startsGroup: true,
-    isOn: isMaterialShown,
-    run: () => (isMaterialShown() ? setPanel("material", false) : showMaterial()),
+    isOn: () => isShown("material"),
+    run: () => (isShown("material") ? hidePanel("material") : showPanel("material")),
   },
   {
     id: "newVariable",
@@ -582,7 +604,8 @@ const list = [
     menu: "Modify",
     icon: "dimension",
     help: "Gives a size a name you can use anywhere in the file.",
-    whyNot: () => whyNoFile() ?? whyNotBesideExtrude() ?? whyNotBesideDeleting(),
+    whyNot: () =>
+      whyNoFile() ?? whyNotBesideExtrude() ?? whyNotBesideDeleting() ?? whyNotBesideSection(),
     isOn: () => Boolean(useWindow.getState().draft),
     run: startVariable,
   },
@@ -764,6 +787,34 @@ const list = [
     run: () => useView.setState(({ xray }) => ({ xray: !xray })),
   },
   {
+    id: "section",
+    name: "Section view",
+    menu: "View",
+    icon: "section",
+    help: "Cuts the view open to look inside. The parts stay as they are.",
+    isOn: () => useSection.getState().isOn,
+    whyNot: whyNotSection,
+    run: switchSection,
+  },
+  {
+    id: "editSection",
+    name: "Move section",
+    menu: "View",
+    icon: "section",
+    help: "Picks another plane or face to cut along, or another distance.",
+    whyNot: whyNotEditSection,
+    run: openSection,
+  },
+  {
+    id: "flipSection",
+    name: "Flip section",
+    menu: "View",
+    icon: "mirror",
+    help: "Shows the other side of the cut.",
+    whyNot: whyNotFlip,
+    run: flipSection,
+  },
+  {
     id: "wireframe",
     name: "Wireframe",
     menu: "View",
@@ -814,8 +865,8 @@ const list = [
     icon: "history",
     help: "Lists every version of the file, who made it and what changed. You can go back to any of them.",
     startsGroup: true,
-    isOn: isHistoryShown,
-    run: () => (isHistoryShown() ? setPanel("history", false) : showHistory()),
+    isOn: () => isShown("history"),
+    run: () => (isShown("history") ? hidePanel("history") : showPanel("history")),
   },
   {
     id: "modelLayout",

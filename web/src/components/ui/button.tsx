@@ -9,6 +9,8 @@ const buttonVariants = cva(
       variant: {
         ghost: "text-muted hover:bg-raised hover:text-text aria-expanded:bg-raised",
         link: "text-link hover:underline",
+        /** The likeliest answer to a question. */
+        main: "bg-accent text-on-accent hover:brightness-110 aria-disabled:bg-raised aria-disabled:text-unavailable",
       },
       size: {
         default: "h-control gap-2 px-2.5",

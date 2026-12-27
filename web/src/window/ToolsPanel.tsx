@@ -26,7 +26,7 @@ const groups: { title: string; tools: CommandId[] }[] = [
 /** The most used tools. The rest are in the menus. */
 export function ToolsPanel() {
   return (
-    <div className="px-2 pb-3">
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,10rem),1fr))] gap-x-3 px-2 pb-3">
       {groups.map(({ title, tools }) => (
         <section key={title}>
           <h3 className="px-0.5 pt-2.5 pb-1.5 text-small font-medium text-muted">{title}</h3>

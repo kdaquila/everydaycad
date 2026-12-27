@@ -5,14 +5,26 @@ from dataclasses import dataclass
 from itertools import combinations
 from typing import Literal
 
-from build123d import Compound, Edge, Face, GeomType, Plane, Solid
+from build123d import Compound, Edge, Face, GeomType, Plane, Solid, Vector
 from nanocct import TopoDS
 from nanocct.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut
 
 from everydaycad.overlaps import TOO_SMALL, meet, run
 
 type Axis = Literal["x", "y", "z"]
-type Cut = Mapping[Axis, float]
+
+
+@dataclass(frozen=True)
+class Along:
+    """A cut along any plane, this far from it."""
+
+    plane: Plane
+    distance: float = 0
+
+
+type Cut = Mapping[Axis, float] | Along
+type Slice = tuple[Vector, Vector]
+"""A point that a cut goes through, and the way to the viewer square to it."""
 
 AXES: tuple[Axis, ...] = ("x", "y", "z")
 
@@ -38,8 +50,55 @@ def cut_away(
 
     A cut across x at 10 takes away what is on the viewer's side of x = 10, so that you
     look straight into the part. `toward` points to the viewer. With more than one cut,
-    only the corner that is on the viewer's side of all of them goes.
+    only the corner that is on the viewer's side of all of them goes. A cut along a
+    plane takes away what is on the viewer's side of that.
     """
+    space, slices = (
+        _beside_plane(parts, cut, Vector(*toward))
+        if isinstance(cut, Along)
+        else _corner(parts, cut, toward)
+    )
+    return [_cut(part, space, slices) for part in parts]
+
+
+def _beside_plane(
+    parts: Sequence[Solid | Compound], cut: Along, toward: Vector
+) -> tuple[Solid, list[Slice]]:
+    """The space to take away, seen from the viewer, and where that ends."""
+    plane = cut.plane
+    slope = toward.dot(plane.z_dir)
+    if abs(slope) < 1e-9:
+        message = "From this view, that cut is only seen from its edge."
+        raise ValueError(f"{message} Pick another view.")
+    boxes = [part.moved(plane.location.inverse()).bounding_box() for part in parts]
+    low = [min(tuple(box.min)[i] for box in boxes) for i in range(3)]
+    high = [max(tuple(box.max)[i] for box in boxes) for i in range(3)]
+    if not low[2] + 1e-6 < cut.distance < high[2] - 1e-6:
+        reach = f"The parts go from {_tidy(low[2])} to {_tidy(high[2])} from there."
+        raise ValueError(f"The cut at distance {cut.distance:g} misses. {reach}")
+    size = max(end - start for start, end in zip(low, high, strict=True))
+    low, high = [at - size for at in low], [at + size for at in high]
+    (low if slope > 0 else high)[2] = cut.distance
+    at = plane.origin
+    for way, along in zip((plane.x_dir, plane.y_dir, plane.z_dir), low, strict=True):
+        at += way * along
+    length, width, height = (end - start for start, end in zip(low, high, strict=True))
+    space = Solid.make_box(length, width, height, Plane(at, plane.x_dir, plane.z_dir))
+    out = plane.z_dir if slope > 0 else -plane.z_dir
+    return space, [(plane.origin + plane.z_dir * cut.distance, out)]
+
+
+def _tidy(value: float) -> str:
+    return f"{round(value, 3) + 0:g}"
+
+
+def _corner(
+    parts: Sequence[Solid | Compound],
+    cut: Mapping[Axis, float],
+    toward: Sequence[float],
+) -> tuple[Solid, list[Slice]]:
+    """The same, for one or more cuts across an axis."""
+    slices: list[Slice] = []
     boxes = [part.bounding_box() for part in parts]
     size = max(max(box.max - box.min) for box in boxes)
     # The space to take away. It reaches past everything, except where it is cut.
@@ -62,15 +121,15 @@ def cut_away(
             message = f"From this view, a cut across {axis} is only seen from its edge."
             raise ValueError(f"{message} Cut across {others}, or pick another view.")
         (low if toward[i] > 0 else high)[i] = at
+        way = [0.0, 0.0, 0.0]
+        way[i] = 1 if toward[i] > 0 else -1
+        slices.append((Vector(*(at * abs(each) for each in way)), Vector(*way)))
     length, width, height = (end - start for start, end in zip(low, high, strict=True))
     corner = Plane((low[0], low[1], low[2]))
-    space = Solid.make_box(length, width, height, corner)
-    return [_cut(part, space, cut, toward) for part in parts]
+    return Solid.make_box(length, width, height, corner), slices
 
 
-def _cut(
-    part: Solid | Compound, space: Solid, cut: Cut, toward: Sequence[float]
-) -> Opened:
+def _cut(part: Solid | Compound, space: Solid, slices: Sequence[Slice]) -> Opened:
     work = BRepAlgoAPI_Cut()
     left = run(work, part, space)
     if left is None:
@@ -84,11 +143,12 @@ def _cut(
     faces = left.faces()
     # Where the cut runs along a face that was there already, it made nothing.
     made = frozenset(face for face in faces if face not in came_from)
-    level = {face for face in faces if _is_level(face, cut, toward)}
+    level = {face for face in faces if _is_level(face, slices)}
     # The cut can also touch the side of a hole, which splits what it made along a line.
     sides: dict[int, Face] = {}
     for face in made:
-        out = [abs(each) for each in face.normal_at()]
+        normal = face.normal_at()
+        out = [abs(normal.dot(way)) for _, way in slices]
         came_from[face] = sides.setdefault(out.index(max(out)), face)
     beside: dict[Edge, list[Face]] = {}
     for face in faces:
@@ -98,13 +158,13 @@ def _cut(
     return Opened(left, made, made | level, frozenset(split))
 
 
-def _is_level(face: Face, cut: Cut, toward: Sequence[float]) -> bool:
+def _is_level(face: Face, slices: Sequence[Slice]) -> bool:
     if face.geom_type != GeomType.PLANE:
         return False
-    center, out = tuple(face.center()), tuple(face.normal_at())
+    center, out = face.center(), face.normal_at()
     return any(
-        abs(center[i] - at) < 1e-6 and out[i] * toward[i] > 0 and abs(out[i]) > 1 - 1e-9
-        for i, at in ((AXES.index(axis), at) for axis, at in cut.items())
+        abs((center - at).dot(way)) < 1e-6 and out.dot(way) > 1 - 1e-9
+        for at, way in slices
     )
 
 

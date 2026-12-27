@@ -505,6 +505,27 @@ test("gives up on a server that dies right away", async () => {
   await expect(gaveUp).rejects.toThrow("keeps stopping");
 });
 
+test("another file waits while it is held, and opens when asked again", async () => {
+  await write(wide(100), "b.ecad.json");
+  const isHeld = vi.fn<(name: string) => boolean>(() => true);
+  store.setState({ isHeld });
+  state().open("b.ecad.json");
+  await until(() => expect(isHeld).toHaveBeenCalledWith("b.ecad.json"));
+  expect(state()).toMatchObject({ name: "a.ecad.json", opening: null });
+  state().change(wide(2));
+  await isSaved();
+  expect(await onDisk()).toBe(2);
+
+  state().create("new.ecad.json", wide(5));
+  await until(() => expect(isHeld).toHaveBeenCalledWith("new.ecad.json"));
+  expect(state()).toMatchObject({ name: "a.ecad.json", opening: null });
+  expect(await onDisk("new.ecad.json")).toBe(5);
+
+  isHeld.mockReturnValue(false);
+  state().open("b.ecad.json");
+  await until(() => expect(state()).toMatchObject({ name: "b.ecad.json", opening: null }));
+});
+
 test("saves the current file before making a new one, which is then open", async () => {
   state().change(wide(2));
   state().create("new.ecad.json", wide(5));

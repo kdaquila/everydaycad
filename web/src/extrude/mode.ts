@@ -13,6 +13,7 @@ import { hover, isOnlyCounted, type Picked, select } from "@/model/selection";
 import { isNoting, useNotes } from "@/notes/state";
 import { isAfter, isInFile } from "@/plane/bases";
 import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
+import { whyNotBesideSection } from "@/section/state";
 import type { AreaShape } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { placeOf } from "@/sketch/built";
@@ -49,7 +50,7 @@ function whyNotNow() {
   if (isPlacing()) return whyNotBesidePlacing();
   if (isNoting()) return "Finish the note first.";
   if (hasDraft()) return "Finish the new variable first.";
-  return whyNotBesideExtrude() ?? whyNotBesideDeleting();
+  return whyNotBesideExtrude() ?? whyNotBesideDeleting() ?? whyNotBesideSection();
 }
 
 const sketches = () =>

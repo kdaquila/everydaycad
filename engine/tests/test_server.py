@@ -926,6 +926,9 @@ def test_says_when_the_engine_does_not_load(tmp_path: Path):
         opened = await ask(ws, kind="open", name=NAME)
         reply = await ask(ws, kind="preview", name=NAME, file=opened["file"])
         assert reply["kind"] == "previewed"
+        what = {"format": "step", "parts": ["plate"]}
+        reply = await ask(ws, kind="export", file=opened["file"], **what)
+        assert reply["about"] == "The CAD engine isn't running."
 
     run(tmp_path, test, broken)
 
@@ -962,7 +965,10 @@ def strange_engine() -> None:
     real = module.rebuild
 
     def strange(
-        file: EcadFile, is_outdated: Callable[[], bool], *others: Any
+        file: EcadFile,
+        is_outdated: Callable[[], bool] = lambda: False,
+        *others: Any,
+        **more: Any,
     ) -> Rebuild:
         width = file.variables[0].value
         if width in (CRASHES, CRASHES + 1):
@@ -976,9 +982,9 @@ def strange_engine() -> None:
             if is_outdated():
                 raise module.Outdated
             sum(range(100_000))  # busy, as Open CASCADE would be
-        return real(file, is_outdated, *others)
+        return real(file, is_outdated, *others, **more)
 
-    module.rebuild = strange  # pyrefly: ignore[bad-assignment]
+    module.rebuild = strange
 
 
 class NoPipe:
@@ -1305,6 +1311,88 @@ def test_shows_a_version_that_is_not_saved(tmp_path: Path):
         await preview(205, 78)
         head, _ = await shapes(page.ws)
         assert longest(head) == 78
+
+    run(tmp_path, test, strange_engine)
+
+
+def test_exports_what_the_page_has(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr("everydaycad.worker.EXPORT_PATIENCE", 0.5)
+
+    async def test(browser: Browser) -> None:
+        browser.path.write_bytes(TWO_PLATES.read_bytes())
+        page = await Showing.open(browser)
+        await page.shapes()
+
+        async def send(id: int, file: Message, **more: object) -> None:
+            message = {"kind": "export", "id": id, "file": file, **more}
+            await page.ws.send_json(message)
+
+        async def answer(id: int) -> Message:
+            page.last_id = id
+            return await page.reply()
+
+        both = {"parts": ["base", "arm"]}
+        await send(200, with_width(page.file, 75), format="step", **both)
+        head, data = await shapes(page.ws)
+        assert head == {"kind": "exported", "reply_to": 200}
+        assert data.startswith(b"ISO-10303-21;")
+        assert data.count(b"MANIFOLD_SOLID_BREP") == 2
+
+        await send(201, page.file, format="stl", parts=["arm"], fineness="fine")
+        head, data = await shapes(page.ws)
+        assert (head["kind"], head["reply_to"]) == ("exported", 201)
+        assert len(data) == 84 + 50 * head["triangles"]
+        assert [each.name for each in tmp_path.iterdir() if each.is_file()] == [NAME]
+
+        # A part that can't be built is named, with where it goes wrong.
+        broken = json.loads(json.dumps(page.file))
+        steps = broken["documents"][0]["steps"]
+        next(it for it in steps if it["kind"] == "extrude")["areas"] = [
+            {"around": ["l999"]}
+        ]
+        await send(202, broken, format="step", **both)
+        reply = await answer(202)
+        assert reply["kind"] == "not_exported"
+        name = page.file["documents"][0]["parts"][0]["name"]
+        assert reply["about"].startswith(f'Nothing was exported, because "{name}"')
+        assert reply["problems"]
+
+        # A stuck one doesn't hold up the rest forever.
+        await send(203, with_width(page.file, STUCK), format="step", **both)
+        await asyncio.sleep(0.1)
+        await send(204, page.file, format="glb", **both)
+        assert (await answer(203))["about"] == "Exporting this takes too long."
+        head, data = await shapes(page.ws)
+        assert (head["reply_to"], data[:4]) == (204, b"glTF")
+
+        await send(205, with_width(page.file, CRASHES), format="step", **both)
+        reply = await answer(205)
+        assert reply["about"] == "Exporting this crashes the CAD engine."
+
+        await send(206, page.file, format="step", parts=["gone"])
+        assert (await answer(206))["kind"] == "not_exported"
+
+    run(tmp_path, test, strange_engine)
+
+
+def test_an_export_that_nobody_waits_for_steps_aside(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr("everydaycad.worker.PATIENCE", 0.5)
+
+    async def test(browser: Browser) -> None:
+        browser.path.write_bytes(TWO_PLATES.read_bytes())
+        page = await Showing.open(browser)
+        await page.shapes()
+        ask = {"kind": "export", "format": "step", "parts": ["base"]}
+        stuck = with_width(page.file, STUCK)
+        await page.ws.send_json({**ask, "id": 200, "file": stuck})
+        await asyncio.sleep(0.1)
+        await page.ws.send_json({"kind": "stop_export", "id": 201})
+        await page.ws.send_json({**ask, "id": 202, "file": page.file})
+        # Otherwise this would take a minute, and `shapes` doesn't wait that long.
+        head, _ = await shapes(page.ws)
+        assert head == {"kind": "exported", "reply_to": 202}
 
     run(tmp_path, test, strange_engine)
 

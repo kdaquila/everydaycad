@@ -9,10 +9,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { commandOf } from "@/commands/commands";
+import { showFile } from "@/leaving/moves";
 import { Icon } from "@/pieces/Icon";
 import { MenuAction } from "@/pieces/MenuAction";
 import { useServer } from "@/server/store";
-import { openAnother, shortName } from "@/state/file";
+import { shortName } from "@/state/file";
 import { recentFiles } from "@/state/recent";
 
 import { CommandMenuItem } from "./CommandMenuItem";
@@ -30,7 +31,7 @@ function RecentFiles() {
             key={name}
             icon="file"
             name={shortName(name)}
-            onClick={() => openAnother(name)}
+            onClick={() => showFile(name)}
           />
         ))}
       </DropdownMenuGroup>
