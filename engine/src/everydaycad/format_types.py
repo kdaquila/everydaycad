@@ -99,17 +99,12 @@ class NoteSpot(BaseModel):
     """
 
 
-class Part(BaseModel):
-    """
-    One solid thing. Steps build it.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    id: Id
-    name: Annotated[str, Field(min_length=1)]
-    note: str | None = None
+type Material = Literal[
+    "steel", "cast iron", "brass", "aluminum", "wood", "felt", "plastic", "acrylic"
+]
+"""
+What a part is made of. It says how the part looks, and other programs can read it. It changes no shape.
+"""
 
 
 class LeanPlace(BaseModel):
@@ -454,6 +449,24 @@ class Note(BaseModel):
     """
     It has been dealt with. It is kept until someone deletes it, and nobody minds any more if its spot is gone.
     """
+
+
+class Part(BaseModel):
+    """
+    One solid thing. Steps build it.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Id
+    name: Annotated[str, Field(min_length=1)]
+    material: Material | None = None
+    color: Annotated[str | None, Field(pattern="^#[0-9a-f]{6}$")] = None
+    """
+    Its own color, instead of the one its material has. Red, green and blue, as written for a screen, such as #c0392b.
+    """
+    note: str | None = None
 
 
 type PlanePlace = LeanPlace

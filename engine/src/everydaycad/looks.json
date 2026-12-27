@@ -1,0 +1,46 @@
+{
+  "paint": { "roughness": 0.45, "metalness": 0, "opacity": 1 },
+  "materials": {
+    "steel": { "color": "#a9adb2", "roughness": 0.32, "metalness": 1, "opacity": 1 },
+    "cast iron": { "color": "#54575b", "roughness": 0.5, "metalness": 0.75, "opacity": 1 },
+    "brass": { "color": "#d6a24a", "roughness": 0.22, "metalness": 1, "opacity": 1 },
+    "aluminum": { "color": "#d3d6d9", "roughness": 0.4, "metalness": 1, "opacity": 1 },
+    "wood": { "color": "#d9a566", "roughness": 0.52, "metalness": 0, "opacity": 1 },
+    "felt": { "color": "#e6e1d3", "roughness": 1, "metalness": 0, "opacity": 1 },
+    "plastic": { "color": "#17181a", "roughness": 0.38, "metalness": 0, "opacity": 1 },
+    "acrylic": { "color": "#dfeef2", "roughness": 0.06, "metalness": 0, "opacity": 0.25 }
+  },
+  "exposure": 0.85,
+  "lights": {
+    "studio": {
+      "around": [0.42, 0.43, 0.46],
+      "sun": { "color": "#ffffff", "strength": 0.55, "from": [-130, -120, 240] },
+      "panels": [
+        { "size": [9, 9], "at": [0, 0, 8], "glow": [2.2, 2.2, 2.2] },
+        { "size": [6, 9], "at": [-8, -4, 3], "glow": [2.6, 2.6, 2.6] },
+        { "size": [3, 8], "at": [8, -3, 2], "glow": [1.6, 1.6, 1.6] },
+        { "size": [18, 7], "at": [0, 9, 5], "glow": [1.5, 1.5, 1.5] }
+      ]
+    },
+    "workshop": {
+      "around": [0.52, 0.43, 0.34],
+      "sun": { "color": "#ffd9a0", "strength": 0.6, "from": [110, -150, 230] },
+      "panels": [
+        { "size": [1.4, 14], "at": [-3, 0, 7], "glow": [6, 5.7, 5.2] },
+        { "size": [1.4, 14], "at": [3, 0, 7], "glow": [6, 5.7, 5.2] },
+        { "size": [7, 5], "at": [-9, 2, 3], "glow": [1.8, 2.2, 2.8] },
+        { "size": [18, 5], "at": [0, 9, 4], "glow": [1.1, 0.85, 0.6] },
+        { "size": [18, 18], "at": [0, 0, -6], "glow": [0.4, 0.28, 0.18] }
+      ]
+    },
+    "outdoors": {
+      "around": [0.5, 0.66, 0.92],
+      "sun": { "color": "#fff0d2", "strength": 1, "from": [-190, -90, 190] },
+      "panels": [
+        { "size": [60, 60], "at": [0, 0, -5], "glow": [0.4, 0.38, 0.3] },
+        { "size": [3, 3], "at": [-7, -3.4, 7], "glow": [14, 12.5, 10] },
+        { "size": [30, 5], "at": [0, 14, 2], "glow": [1.1, 1.15, 1.2] }
+      ]
+    }
+  }
+}

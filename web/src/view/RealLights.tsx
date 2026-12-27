@@ -1,0 +1,88 @@
+import { useThree } from "@react-three/fiber";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { Box3, type DirectionalLight, Object3D, Sphere, Vector3 } from "three";
+
+import type { ShownPart } from "@/model/open";
+
+import { makeRoom, sunOf } from "./realMaterial";
+import { useView } from "./view";
+
+const SHADOW_PIXELS = 2048;
+
+/** The ball around all parts, and how low they go. */
+function measure(parts: ShownPart[]) {
+  const box = new Box3();
+  const point = new Vector3();
+  for (const { solid } of parts)
+    for (let i = 0; i < solid.positions.length; i += 3)
+      box.expandByPoint(point.fromArray(solid.positions, i));
+  if (box.isEmpty()) return undefined;
+  const { center, radius } = box.getBoundingSphere(new Sphere());
+  return { center, radius: Math.max(radius, 1e-3), floor: box.min.z };
+}
+
+/** The light of Material preview: something to reflect, a sun, and shadows on the ground. */
+export function RealLights({ parts }: { parts: ShownPart[] }) {
+  const light = useView((view) => view.light);
+  const get = useThree((state) => state.get);
+  const invalidate = useThree((state) => state.invalidate);
+  const sun = useRef<DirectionalLight>(null);
+  const target = useMemo(() => new Object3D(), []);
+
+  useEffect(() => {
+    const { gl, scene } = get();
+    const room = makeRoom(gl, light);
+    scene.environment = room.texture;
+    invalidate();
+    return () => {
+      scene.environment = null;
+      room.dispose();
+    };
+  }, [get, light, invalidate]);
+
+  const around = useMemo(() => measure(parts), [parts]);
+  const { toward, color, intensity } = useMemo(() => sunOf(light), [light]);
+  // Wide enough for the long shadow of a low sun.
+  const reach = (around?.radius ?? 1) * 3;
+
+  // Three.js doesn't see by itself that the edges of the shadow have moved.
+  useLayoutEffect(() => {
+    sun.current?.shadow.camera.updateProjectionMatrix();
+    invalidate();
+  });
+
+  const center = around?.center ?? new Vector3();
+  return (
+    <>
+      <primitive object={target} position={center} />
+      <directionalLight
+        ref={sun}
+        target={target}
+        color={color}
+        intensity={intensity}
+        position={center.clone().addScaledVector(toward, reach * 2)}
+        castShadow={Boolean(around)}
+        shadow-mapSize={[SHADOW_PIXELS, SHADOW_PIXELS]}
+        shadow-camera-left={-reach}
+        shadow-camera-right={reach}
+        shadow-camera-top={reach}
+        shadow-camera-bottom={-reach}
+        shadow-camera-near={reach * 0.1}
+        shadow-camera-far={reach * 4}
+        shadow-bias={-0.0005}
+        shadow-normalBias={(reach * 8) / SHADOW_PIXELS}
+        shadow-radius={3}
+      />
+      {around && (
+        <mesh
+          receiveShadow
+          position={[center.x, center.y, around.floor - around.radius * 0.002]}
+          scale={around.radius * 20}
+        >
+          <planeGeometry />
+          <shadowMaterial opacity={0.34} />
+        </mesh>
+      )}
+    </>
+  );
+}

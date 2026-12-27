@@ -336,6 +336,11 @@ class _Words:
         if field == "name":
             was = self.thing(path, self.old.things[path])
             return f'{_capital(was)} renamed to "{b}".'
+        if field == "material":
+            if b is None:
+                return f"{_capital(thing)} is no longer made of {a}."
+            instead = f" instead of {a}" if a else ""
+            return f"{_capital(thing)} is now made of {b}{instead}."
         if field == "text":
             was = self.thing(path, self.old.things[path])
             return f"{_capital(was)} now says {self._show('note', b)}."

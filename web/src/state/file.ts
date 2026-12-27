@@ -4,6 +4,7 @@ import type {
   EcadDocument,
   EcadFile,
   LeanPlace,
+  Material,
   Note,
   NoteSpot,
   PlaneStep,
@@ -372,6 +373,15 @@ export const changeNote = (id: string, next: Partial<Pick<Note, "text" | "spot" 
 
 export const removeNote = (id: string) =>
   change((file) => edits.removeNote(file, currentDocument()?.id ?? "", id));
+
+// Materials
+
+/** A material brings its own color, so one that was picked before goes away. */
+export const setMaterial = (parts: string[], material: Material | undefined) =>
+  change((file) => edits.changeLook(file, parts, { material, color: undefined }));
+
+export const setColor = (parts: string[], color: string | undefined) =>
+  change((file) => edits.changeLook(file, parts, { color }));
 
 // Variables
 

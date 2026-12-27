@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 
-import type { EcadDocument } from "@/format";
+import type { EcadDocument, Part } from "@/format";
 import type { Problem } from "@/server/messages";
 import type { Solid, Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
@@ -8,18 +8,20 @@ import { currentDocument, useCurrentDocument } from "@/state/file";
 
 /* What the window shows of the open document: its solids, and what is wrong with it. */
 
-/** A part that can be drawn, with its place in the list, which decides its color. */
+/** A part that can be drawn. Its place in the list decides its color if it has none of its own. */
 export interface ShownPart {
   solid: Solid;
   index: number;
+  material: Part["material"];
+  color: Part["color"];
 }
 
 function show(document: EcadDocument | undefined, solids: Solids | null): ShownPart[] {
   if (!document || !solids) return [];
   const byId = new Map(solids.parts.map((solid) => [solid.id, solid]));
-  return document.parts.flatMap(({ id }, index) => {
+  return document.parts.flatMap(({ id, material, color }, index) => {
     const solid = byId.get(id);
-    return solid ? [{ solid, index }] : [];
+    return solid ? [{ solid, index, material, color }] : [];
   });
 }
 

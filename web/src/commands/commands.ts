@@ -36,15 +36,18 @@ import {
 } from "@/state/file";
 import {
   isHistoryShown,
+  isMaterialShown,
   removeDocument,
   resetPanels,
   say,
   setPanel,
   showHistory,
+  showMaterial,
   startRename,
   startVariable,
   useWindow,
 } from "@/state/window";
+import type { Light } from "@/view/looks";
 import {
   face,
   goHome,
@@ -100,6 +103,17 @@ const drawing = <const Id extends string>(
       : `${command.name} isn't built yet.`,
   isOn: () => useSketch.getState().tool === command.id,
   run: () => startTool(command.id),
+});
+
+/** A light for Material preview. Picking one shows it right away. */
+const lighting = <const Id extends Light>(
+  command: Omit<Command, "id" | "menu" | "icon" | "run" | "isOn"> & { id: Id },
+): Command & { id: Id } => ({
+  ...command,
+  menu: "View",
+  icon: "light",
+  isOn: () => useView.getState().light === command.id,
+  run: () => useView.setState({ light: command.id, shading: "materials" }),
 });
 
 const whyNotSketching = () => (useSketch.getState().open ? undefined : "Open a sketch first.");
@@ -459,12 +473,21 @@ const list = [
     },
   },
   {
+    id: "material",
+    name: "Material",
+    menu: "Modify",
+    icon: "materials",
+    help: "Says what a part is made of, and gives it a color.",
+    startsGroup: true,
+    isOn: isMaterialShown,
+    run: () => (isMaterialShown() ? setPanel("material", false) : showMaterial()),
+  },
+  {
     id: "newVariable",
     name: "New variable",
     menu: "Modify",
     icon: "dimension",
     help: "Gives a size a name you can use anywhere in the file.",
-    startsGroup: true,
     whyNot: () => whyNoFile() ?? whyNotBesideAreas(),
     isOn: () => Boolean(useWindow.getState().draft),
     run: startVariable,
@@ -673,7 +696,23 @@ const list = [
     isOn: () => useView.getState().shading === "edges",
     run: () => useView.setState({ shading: "edges" }),
   },
-  later({ id: "materials", name: "Material preview", menu: "View", icon: "materials" }),
+  {
+    id: "materials",
+    name: "Material preview",
+    menu: "View",
+    icon: "materials",
+    help: "Shows what the parts are made of, with reflections and shadows.",
+    isOn: () => useView.getState().shading === "materials",
+    run: () => useView.setState({ shading: "materials" }),
+  },
+  lighting({
+    id: "studio",
+    name: "Studio light",
+    help: "Soft and even, from big lamps.",
+    startsGroup: true,
+  }),
+  lighting({ id: "workshop", name: "Workshop light", help: "Warm, under two long tubes." }),
+  lighting({ id: "outdoors", name: "Outdoor light", help: "Low sun and a blue sky." }),
   {
     id: "history",
     name: "History",

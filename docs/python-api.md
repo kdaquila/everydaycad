@@ -186,6 +186,7 @@ print(bracket.volume)  # 6400.0
 - `sketch.rectangle(...)` gives back `width_id` and `height_id`, and `sketch.circle(...)` gives back `diameter_id`, for `set_dimension`. `sketch.dimensions` lists them all.
 - `sketch.arc(...)` gives back `arc_id`, `start`, `end`, `center` and `radius_id`. `sketch.polygon(...)` gives back `lines`, `center` and `size_id`, and `sketch.slot(...)` gives back `right_line`, `left_line`, `start_arc`, `end_arc` and `width_id`.
 - `set_variable` and `set_dimension` take a `note`, and so do `add_part`, `add_sketch`, `add_revolute`, `extrude` and `cut`. `part.note` reads or changes the one on a part.
+- `part.material = "brass"` says what a part is made of, and `part.color = "#c0392b"` gives it a color of its own. `None` takes either away, and `add_part` takes both too. See [Materials](#materials).
 - `sketch.name_shape(id, "felt seat")` names a line, arc, circle or curve, and `None` takes the name away. `sketch.shape("felt seat")` finds it again, by name or id.
 - `sketch.remove_dimension(id)` takes a size out. The shape stays as big as it is now.
 - `sketch.put_on(plate.top)` moves a sketch to another face or plane.
@@ -409,14 +410,36 @@ An `extrude` that adds nothing or doesn't touch the part, and a `cut` that misse
 | `across=20` | How many mm the picture shows from left to right. |
 | `cut={"y": 20}` | Cuts everything open at y = 20, and takes away the side you look from. |
 | `parts=[arm]` | Draws only these. Each keeps its color. |
+| `light="studio"` | Shows what the parts are made of, in a light: "studio", "workshop" or "outdoors". |
 | `size=(1200, 900)` | The picture's size in pixels. |
 
-- The colors go by the order of the parts: blue, tan, green, purple, olive, and then blue again.
+- A part has its own `color`, or else the one of its material. The colors of the others go by the order of the parts: blue, tan, green, purple, olive, and then blue again.
+- Without a `light`, every color is plain and nothing is see-through, which is best for checking shapes. With one, metal reflects and acrylic is clear, as in the app's Material preview, but there are no shadows. It takes a second or two longer.
+- On dark parts the edges are light instead of dark.
 - Faces that a cut made have stripes, and everything else is plain. `cut={"x": 50, "y": 20}` takes out only the corner between the two.
 - Where two parts overlap, a cut through both is solid red there.
 - From the front or back, cut in y. From the left or right, x. From the top or bottom, z. From a corner, any of them.
 - A close-up doesn't move other things out of the way. If something is in front, pick another view, cut it away, or leave it out with `parts`.
 - There is no perspective, so with `across` you can measure in the picture: at 1200 pixels wide, `across=20` is 60 pixels for each mm. That only holds for what you look at straight on.
+
+## Materials
+
+| `part.material` | What it looks like |
+| --- | --- |
+| `"steel"` | Gray metal, a bit brushed |
+| `"cast iron"` | Dark and dull |
+| `"brass"` | Shiny yellow metal |
+| `"aluminum"` | Light, satin metal |
+| `"wood"` | Warm and light brown, without a grain |
+| `"felt"` | Off-white, with no shine |
+| `"plastic"` | Black |
+| `"acrylic"` | Clear |
+| `None` | Painted |
+
+- `part.color` only replaces the color, so red plastic is `"plastic"` with `"#c0392b"`. In the app, picking another material takes the color away. In Python it stays until you set it to `None`.
+- Neither changes a shape, so nothing is built again.
+- An export has the material's name and look, for Blender, Godot, or your own program: `{part.id: part.material for part in model.parts.values()}` lists them too.
+- It is only a name and a look. For calculations, look up stiffness, density and the like by the name.
 
 ## Blender and Godot
 

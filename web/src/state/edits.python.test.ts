@@ -277,6 +277,25 @@ base.add_note("Rounder here, please: again", "base/l1 & base/l2 & base/top").don
     ),
     "",
   ],
+  "a material and a color": [
+    edits.changeLook(
+      edits.changeLook(plates, ["base", "arm"], { material: "cast iron", color: undefined }),
+      ["arm"],
+      { color: "#c0392b" },
+    ),
+    `
+for part in model.parts.values():
+    part.material = "cast iron"
+model.parts["arm"].color = "#c0392b"`,
+  ],
+  "a material and a color that are taken off": [
+    edits.changeLook(
+      edits.changeLook(plates, ["base"], { material: "wood", color: "#c0392b" }),
+      ["base"],
+      { material: undefined, color: undefined },
+    ),
+    "",
+  ],
   "new ids for a note and what it is on": [
     edits.changeIds(noted, newIds),
     `

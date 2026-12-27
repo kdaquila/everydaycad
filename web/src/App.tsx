@@ -4,6 +4,7 @@ import { AreaTool } from "@/area/AreaTool";
 import { finishField, hasUnusableText, onAction, onClick, onKeyDown } from "@/commands/shortcuts";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { MaterialPanel } from "@/material/MaterialPanel";
 import { isNoteTyped } from "@/notes/mode";
 import { NotePins } from "@/notes/NotePins";
 import { NotesPanel } from "@/notes/NotesPanel";
@@ -86,6 +87,8 @@ export function App() {
                   <ModelPanel />
                 </div>
               </ResizablePanel>
+              <ResizableHandle />
+              <MaterialPanel />
               <ResizableHandle />
               <NotesPanel />
               <ResizableHandle />

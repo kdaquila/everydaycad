@@ -430,18 +430,22 @@ class _Desk:
         return Answer(question.asker, measured)
 
     def _draw(self, job: Draw) -> Answer:
+        from everydaycad.looks import look_of
         from everydaycad.picture import draw
         from everydaycad.rebuild import Outdated
 
         reply = without_pictures(job)
         for look, side in zip(job.looks, reply.sides, strict=True):
             try:
-                _, built = self._rebuild(look.data)
+                file, built = self._rebuild(look.data)
                 side.problems = [
                     mt.Problem(where=p.where, message=p.message) for p in built.problems
                 ]
                 if solids := [part.shape for part in built.parts.values()]:
-                    picture = draw(solids, size=PICTURE_SIZE)
+                    homes = file.documents
+                    parts = {part.id: part for home in homes for part in home.parts}
+                    looks = [look_of(parts[id], i) for i, id in enumerate(built.parts)]
+                    picture = draw(solids, size=PICTURE_SIZE, looks=looks)
                     text = b64encode(picture).decode()
                     side.picture = f"data:image/png;base64,{text}"
             except Outdated:

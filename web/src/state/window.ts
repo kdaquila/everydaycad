@@ -8,7 +8,7 @@ import { useServer } from "@/server/store";
 import { toSize, valueProblem } from "./edits";
 import { addVariable, deleteDocument, deleteVariable, nameProblem, openFile } from "./file";
 
-export type PanelName = "tools" | "model" | "notes" | "history" | "variables";
+export type PanelName = "tools" | "model" | "material" | "notes" | "history" | "variables";
 
 /** What has been typed into the New variable panel so far. */
 export interface VariableDraft {
@@ -36,7 +36,14 @@ interface WindowState {
 }
 
 const start: WindowState = {
-  open: { tools: true, model: true, notes: false, history: false, variables: false },
+  open: {
+    tools: true,
+    model: true,
+    material: false,
+    notes: false,
+    history: false,
+    variables: false,
+  },
   searching: false,
   choosingDocument: false,
   fileDialog: undefined,
@@ -72,12 +79,14 @@ export const setPanel = (name: PanelName, open: boolean) =>
 
 export const resetPanels = () => set({ open: startingWindow(window.innerWidth).open });
 
-/** It is under the model, in the same column. */
+/** They are under the model, in the same column. */
+export const showMaterial = () => set({ open: { ...get().open, model: true, material: true } });
+
 export const showHistory = () => set({ open: { ...get().open, model: true, history: true } });
 
-/** In the same column as well. */
 export const showNotes = () => set({ open: { ...get().open, model: true, notes: true } });
 
+export const isMaterialShown = () => get().open.model && get().open.material;
 export const isHistoryShown = () => get().open.model && get().open.history;
 
 /** Opens the list of documents, with the name of this one ready to change. */

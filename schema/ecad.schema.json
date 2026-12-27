@@ -217,10 +217,22 @@
           "type": "string",
           "minLength": 1
         },
+        "material": {
+          "$ref": "#/$defs/Material"
+        },
+        "color": {
+          "type": "string",
+          "description": "Its own color, instead of the one its material has. Red, green and blue, as written for a screen, such as #c0392b.",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
         "note": {
           "type": "string"
         }
       }
+    },
+    "Material": {
+      "description": "What a part is made of. It says how the part looks, and other programs can read it. It changes no shape.",
+      "enum": ["steel", "cast iron", "brass", "aluminum", "wood", "felt", "plastic", "acrylic"]
     },
     "Step": {
       "oneOf": [
