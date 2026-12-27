@@ -81,6 +81,8 @@ class Snapshot:
                 order.append(id)
                 for group in item.get("groups", []):
                     group["edges"] = Unordered(group["edges"])
+                if extent := item.get("extent"):  # what is left out stays out
+                    item["extent"] = {k: v for k, v in extent.items() if v is not None}
                 self.things[here] = {}
                 self._add(item, here, name)
         if path:
@@ -184,7 +186,8 @@ class _Words:
             case "points":
                 return f"point {id}"
             case "shapes":
-                return f"{kind} {id}"
+                name = fields.get("name")
+                return f'{kind} {id} "{name}"' if name else f"{kind} {id}"
             case "constraints":
                 return f"{kind} constraint {id}"
             case "dimensions":
@@ -210,6 +213,9 @@ class _Words:
                 return "the whole sketch"
             case "areas", _:
                 return " and ".join(f"({', '.join(a['around'])})" for a in value)
+            case "extent", {"kind": "distance", "distance": there, "back": back}:
+                far = self._show("distance", there, " mm")
+                return f"{far} and {self._show('back', back, ' mm')} the other way"
             case "extent", {"kind": "distance"}:
                 return self._show("distance", value["distance"], " mm")
             case "extent", {"kind": "face"}:
@@ -283,7 +289,10 @@ class _Words:
             a, b = before.get(field), after.get(field)
             if a != b and field != "kind" and (a or b or None not in (a, b)):
                 kind = "renamed" if field == "name" else "changed"
-                text = self._field(path, thing, field, a, b)
+                subject = thing
+                if field == "name" and path[-2] == "shapes":  # only by its id
+                    subject = self.thing(path, {**after, "name": None}) + inside
+                text = self._field(path, subject, field, a, b)
                 yield Change(kind, ("/".join((*path, field)),), text, a, b)
 
     def _field(self, path: Key, thing: str, field: str, a: Any, b: Any) -> str:
@@ -291,6 +300,11 @@ class _Words:
         old_unit = unit
         if path[-2] == "dimensions":  # an angle can become a distance
             old_unit = _unit(path, field, self.old.things[path])
+        if field == "name" and path[-2] == "shapes":
+            if b is None:
+                return f'{_capital(thing)} is no longer called "{a}".'
+            instead = f' instead of "{a}"' if a else ""
+            return f'{_capital(thing)} is now called "{b}"{instead}.'
         if field == "name":
             was = self.thing(path, self.old.things[path])
             return f'{_capital(was)} renamed to "{b}".'
@@ -299,7 +313,11 @@ class _Words:
         if field == "construction":
             now = "is now" if b else "is no longer"
             return f"{_capital(thing)} {now} a construction line."
-        if field == "extent" and a["kind"] == b["kind"] == "distance":
+        if field == "keep_lines":
+            now = "now keeps" if b else "no longer keeps"
+            return f"{_capital(thing)} {now} the lines where it meets the part."
+        by_distance = field == "extent" and a["kind"] == b["kind"] == "distance"
+        if by_distance and a.get("back") == b.get("back"):
             field, a, b, unit = "distance", a["distance"], b["distance"], " mm"
         what = CALLED.get(field, field.replace("_", " "))
         if field == "radius" and path[-2] == "shapes":

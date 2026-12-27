@@ -15,6 +15,29 @@ const plates: EcadFile = JSON.parse(readFileSync(example, "utf8"));
 const [length, pin] = plates.variables;
 if (!length || !pin) throw new Error("The example has changed.");
 
+/** The example with everything that a file can leave out and the page has no controls for. */
+function withExtras(): EcadFile {
+  const file = structuredClone(plates);
+  const [document] = file.documents;
+  const [sketch, extrude] = document?.steps ?? [];
+  if (!document?.parts[0] || sketch?.kind !== "sketch" || extrude?.kind !== "extrude")
+    throw new Error("The example has changed.");
+  document.parts[0].note = "Birch, along the length";
+  if (sketch.shapes[0]) sketch.shapes[0].name = "length";
+  if (sketch.dimensions[0]) sketch.dimensions[0].note = "The length of the tray";
+  extrude.extent = { kind: "distance", distance: 4, back: "length / 30" };
+  extrude.keep_lines = true;
+  return file;
+}
+const extrasInPython = `
+base = model.parts["base"]
+base.note = "Birch, along the length"
+sketch = model.sketches["base-outline"]
+sketch.name_shape("l1", "length")
+sketch.set_dimension("d1", "length", note="The length of the tray")
+model.extrudes["base"].data.extent.back = "length / 30"
+model.extrudes["base"].data.keep_lines = True`;
+
 /** A file with a document of this name, twice. The second one needs another id. */
 const twice = (name: string) => edits.addDocument(edits.newFile(name), name);
 const twiceInPython = (name: string) => `
@@ -63,6 +86,20 @@ const changes: Record<string, [EcadFile, python?: string]> = {
     })),
     'model.sketches["base-outline"]._point(1, 2)',
   ],
+  "a change beside what the page has no controls for": [
+    edits.changeVariable(withExtras(), pin, { value: 7 }),
+    `${extrasInPython}\nmodel.set_variable("pin", 7)`,
+  ],
+  "a renamed variable that an extrude uses both ways": [
+    edits.changeVariable(withExtras(), length, { name: "long" }),
+    `${extrasInPython}
+import json
+text = format.to_text(model.file).replace('"name": "length", "value"', '"name": "long", "value"')
+for old, new in (('"length"', '"long"'), ('"length ', '"long '), ('"name": "long", "kind"', '"name": "length", "kind"')):
+    text = text.replace(old, new)
+model.file = format.parse(text)[0]`,
+  ],
+  "a copied document that keeps its extras": [edits.duplicateDocument(withExtras(), "two-plates")],
   "a renamed variable": [edits.changeVariable(plates, length, { name: "long" })],
   "a copied document": [
     edits.duplicateDocument(edits.duplicateDocument(plates, "two-plates"), "two-plates"),

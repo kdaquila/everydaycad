@@ -282,7 +282,7 @@ def _plain(detail: ErrorDetails) -> str:
 # Checking the meaning, and making ids. Both go by field name, so a new kind of step
 # that uses the same names is covered.
 
-SIZES = {"value", "distance", "radius", "min", "max", "at"}
+SIZES = {"value", "distance", "back", "radius", "min", "max", "at"}
 GEOMETRY = {"on", "face", "edges", "items", "about"}
 
 UNITS = {"mm", "cm", "m", "in", "deg"}
@@ -292,6 +292,8 @@ RESERVED = UNITS | FUNCTIONS | {"pi"}
 # In a face or edge name, whatever stands right before a slash is a step id.
 STEP_IN_NAME = re.compile(r"(?<![a-z0-9/-])([a-z0-9-]+)/")
 ITEM_IN_NAME = re.compile(r"(?<![a-z0-9])[a-z]+[0-9]+(?![a-z0-9])")
+# In a face or edge name, a step and what it calls the thing.
+NAME_PART = re.compile(r"(?<![a-z0-9/-])([a-z0-9-]+)/([^/&,\[\]]*[^/&,\[\]\s])")
 # A number with its unit is matched first, so that the unit isn't taken for a variable.
 FORMULA_PART = re.compile(
     r"(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?"
@@ -384,6 +386,15 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
     for step in document.steps:
         here = f"{path}/steps/{step.id}"
         for where, key, text in strings(step.model_dump(warnings=False), here):
+            if key in GEOMETRY:
+                try:
+                    by_id = with_ids(document, text)
+                except ValueError as error:
+                    yield Problem(where, str(error))
+                else:
+                    if by_id != text:
+                        message = f'write "{by_id}" instead of "{text}".'
+                        yield Problem(where, f"Names can change, so {message}")
             for id in steps_used(key, text):
                 if id not in steps:
                     yield Problem(where, f'There is no step "{id}". Pick another.')
@@ -448,6 +459,40 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
                 yield Problem(f"{here}/limits", "min is more than max. Swap them.")
 
 
+def shape_name_problem(name: str) -> str | None:
+    """Why a line, arc, circle or curve can't have this name, if it can't."""
+    if not name or name != " ".join(name.split()):
+        return "A name needs some text, with single spaces and only between words."
+    if re.search(r"[/&,\[\]]", name):
+        return (
+            f'"{name}" can\'t be a name, because / & , [ and ] mean something in one.'
+        )
+    if name.casefold() in {"top", "bottom"}:
+        return f'"{name}" is what the ends of an extrude are called. Pick another.'
+    if re.fullmatch("[a-z]+[0-9]+", name):
+        return f'"{name}" looks like an id. Put a space in it, or pick another.'
+    return None
+
+
+def with_ids(document: EcadDocument, text: str) -> str:
+    """A face or edge name with ids in place of the names of lines, as the file has it:
+    `plate/felt seat` becomes `plate/l1`. A name that several share is refused."""
+    steps = {step.id: step for step in document.steps}
+
+    def swap(part: re.Match[str]) -> str:
+        step = steps.get(part[1])
+        sketch = steps.get(step.sketch) if isinstance(step, Extrude) else None
+        if not isinstance(sketch, Sketch) or shape_name_problem(part[2]):
+            return part[0]
+        ids = [shape.id for shape in sketch.shapes if shape.name == part[2]]
+        if len(ids) > 1:
+            message = f'Sketch "{sketch.id}" has more than one "{part[2]}". '
+            raise ValueError(f"{message}Use an id: {', '.join(ids)}.")
+        return f"{part[1]}/{ids[0]}" if ids else part[0]
+
+    return NAME_PART.sub(swap, text)
+
+
 def _above_zero(size: float | str, where: str) -> Iterator[Problem]:
     if not isinstance(size, str) and size <= 0:
         yield Problem(where, "This has to be more than 0.")
@@ -469,6 +514,8 @@ def _check_sketch(sketch: Sketch, path: str) -> Iterator[Problem]:
 
     for shape in sketch.shapes:
         here = f"{path}/shapes/{shape.id}"
+        if shape.name is not None and (wrong := shape_name_problem(shape.name)):
+            yield Problem(f"{here}/name", wrong)
         if isinstance(shape, Line) and shape.start == shape.end:
             yield Problem(here, "This line starts and ends at the same point.")
         elif shape.kind == "circle":
