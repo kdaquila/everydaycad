@@ -400,7 +400,9 @@ class _Desk:
             for document in file.documents:
                 found, lost = find_notes(document, drawn.get, problems)
                 notes += [mt.NotePlace(id=id, at=at) for id, at in found.items()]
-                problems += lost
+                # A note that is written wrong says so already.
+                known = {problem.where for problem in problems}
+                problems += [it for it in lost if it.where not in known]
         except Outdated:
             raise
         except Exception as error:

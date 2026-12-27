@@ -472,7 +472,15 @@ def test_random_edits_give_the_same_as_from_scratch(seed: int):
 def test_the_same_with_hardly_any_memory(seed: int):
     def tiny() -> Memory:
         memory = Memory()
-        for name in ("solids", "made", "flat", "places", "bases", "candidates"):
+        for name in (
+            "solids",
+            "made",
+            "flat",
+            "places",
+            "bases",
+            "candidates",
+            "outside",
+        ):
             shelf: Shelf[Any] = getattr(memory, name)
             shelf._limit = 20 if name == "solids" else 5
         return memory
@@ -696,6 +704,57 @@ def test_a_note_builds_and_draws_nothing(
     assert [it["where"] for it in lost["problems"]] == [
         f"documents/test/notes/{note.id}/spot"
     ]
+
+
+def test_a_sketch_has_its_new_name(counter: Counter):
+    model = two_parts()
+    counter.build(model)
+    sketch = next(iter(model.sketches.values()))
+    sketch.data.name = "Other"
+    built, done = counter.build(model)
+    assert (built.sketches[sketch.id].source.name, done) == ("Other", [])
+
+
+def test_sorting_what_a_part_has_mixes_up_no_names():
+    base = two_parts().parts["base"]
+    before = [base.face(face.name).area for face in base.faces]
+    names = [face.name for face in base.faces]
+    base.faces.sort(key=lambda face: -face.area)
+    base.edges.reverse()
+    base.corners.clear()
+    assert [base.face(name).area for name in names] == before
+    assert base.edges and base.corners
+
+
+def test_clearing_the_problems_hides_nothing():
+    model = two_parts()
+    model.extrudes["post"].data.sketch = "gone"
+    model.problems.clear()
+    assert model.problems
+
+
+def test_a_badly_written_note_is_one_problem():
+    model = two_parts()
+    base = model.parts["base"]
+    base.add_note("Rounder", base.face("post/top")).data.spot.offset = [1.0]
+    message = sent(_Desk(NoPipe()), format.to_text(model.file).encode())
+    told = json.loads(message[4 : 4 + int.from_bytes(message[:4], "little")])
+    assert len(told["problems"]) == len(model.problems) == 1
+
+
+def test_a_tied_sketch_whose_face_is_gone_still_answers():
+    model = ecad.new("Test")
+    part = model.add_part("Plate")
+    outline = part.add_sketch("Outline")
+    outline.rectangle(20, 16)
+    base = part.extrude(outline, 5, name="Base")
+    top = part.add_sketch("On top", on=base.top)
+    start = top._point(3, 3)
+    top._line(start, top._point(6, 8))
+    top.coincident(start, "base/l1 & base/l2")
+    assert start not in top.loose
+    base.data.sketch = "gone"
+    assert start in top.loose  # What it was tied to is gone with the face.
 
 
 def test_an_error_of_open_cascade_is_not_remembered(

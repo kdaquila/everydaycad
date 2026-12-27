@@ -102,14 +102,11 @@ class _Astray(Exception):
 class SketchResult:
     plane: Plane
     flat: FlatSketch
+    source: Sketch = field(repr=False)
 
     @property
     def solved(self) -> SolvedSketch:
         return self.flat.solved
-
-    @property
-    def source(self) -> Sketch:
-        return self.flat.source
 
     @property
     def areas(self) -> SketchAreas:
@@ -395,7 +392,7 @@ class _Builder:
                 tied = [(it, _spots(fixed)) for it, fixed in outside.items()]
                 key = key_of(self._text(step), *tied)
                 flat = self._solve(step, outside, key)
-                self._result.sketches[step.id] = SketchResult(place.plane, flat)
+                self._result.sketches[step.id] = SketchResult(place.plane, flat, step)
                 self._bench.sketch_keys[step.id] = key_of(key, plane_key(place.plane))
             case PlaneStep():
                 self._result.planes[step.id] = self._plane(step)
@@ -729,7 +726,7 @@ def _raise_if_too_deep(error: Exception) -> None:
     while cause:
         if isinstance(cause, RecursionError):
             raise error
-        cause = cause.__cause__
+        cause = cause.__cause__ or cause.__context__  # `from None` leaves it there.
 
 
 def _moved(plane: Plane, by: Vector) -> Plane:

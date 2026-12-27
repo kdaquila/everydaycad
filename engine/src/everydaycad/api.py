@@ -35,7 +35,7 @@ if TYPE_CHECKING:
     from everydaycad.measure import Place as Spot
     from everydaycad.memory import Memory
     from everydaycad.motion import Motion, Sway
-    from everydaycad.outside import Fixed, Outside
+    from everydaycad.outside import Outside
     from everydaycad.overlaps import Overlap
     from everydaycad.picture import View
     from everydaycad.rebuild import Rebuild
@@ -395,7 +395,7 @@ class Model:
         isn't done yet, is a problem too."""
         problems = self.rebuild().problems
         if not any(document.notes for document in self.file.documents):
-            return problems
+            return list(problems)
         builds = format.check(_without_notes(self.file))
         written = [it for it in format.check(self.file) if it not in builds]
         from everydaycad.spots import find_notes
@@ -936,17 +936,17 @@ class Part:
 
     @property
     def faces(self) -> list["Face"]:
-        return self._measured().faces
+        return list(self._measured().faces)
 
     @property
     def edges(self) -> list["Edge"]:
         """Where two faces meet."""
-        return self._measured().edges
+        return list(self._measured().edges)
 
     @property
     def corners(self) -> list["Corner"]:
         """Where edges end."""
-        return self._measured().corners
+        return list(self._measured().corners)
 
     def face(self, name: str) -> "Face":
         """The one face with this name, such as `plate/top`. Raises an error that says
@@ -1865,7 +1865,7 @@ class Sketch(Step[ft.Sketch]):
         if not any(map(format.goes_outside, rules)):
             return {}
         place = self._model.rebuild().places.get(self.id)
-        return place.outside if place else dict[str, Fixed]()
+        return place.outside if place else {}
 
     def _put(self, place: "Place") -> None:
         """Write down where everything is. What didn't move stays as it was written."""
