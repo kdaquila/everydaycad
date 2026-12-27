@@ -14,6 +14,7 @@ import os
 import signal
 import time
 from asyncio import FIRST_COMPLETED
+from base64 import b64encode
 from collections.abc import Callable, Iterable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
@@ -23,12 +24,13 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from everydaycad import message_types as mt
 from everydaycad.format import Problem, parse
-from everydaycad.message_types import Measure, Measured, Shapes
+from everydaycad.message_types import Measure, Measured, Pictures, Shapes
 
 if TYPE_CHECKING:
     from everydaycad.drawing import Drawing
 
 KEPT = 4  # builds whose solids stay ready for measuring
+PICTURE_SIZE = (640, 480)
 PATIENCE = 5  # seconds that other work waits for a job that doesn't end
 
 log = logging.getLogger(__name__)
@@ -57,6 +59,24 @@ class Question:
 
 
 @dataclass(frozen=True)
+class Look:
+    """What to draw of one version."""
+
+    title: str
+    changes: tuple[str, ...]
+    data: bytes
+
+
+@dataclass(frozen=True)
+class Draw:
+    """Pictures of versions, to compare them."""
+
+    asker: int
+    id: int
+    looks: tuple[Look, ...]
+
+
+@dataclass(frozen=True)
 class Drop:
     """The job under way isn't needed any more."""
 
@@ -69,7 +89,7 @@ class Dropped:
 @dataclass(frozen=True)
 class Answer:
     asker: int
-    measured: Measured
+    reply: Measured | Pictures
 
 
 @dataclass(frozen=True)
@@ -79,9 +99,11 @@ class Loaded:
     error: str | None = None
 
 
-type Job = Build | Question
+type Job = Build | Question | Draw
 type News = Built | Answer | Loaded
 type Reply = Built | Answer | Dropped
+
+ORDER = (Question, Build, Draw)
 
 
 class Pipe(Protocol):
@@ -142,18 +164,18 @@ class Worker:
                 process.kill()
 
     async def _next(self) -> Job:
-        """Questions first, as those are quick."""
+        """Questions first, as those are quick, and pictures last."""
         while True:
             self._forget_unwanted()
             if self._waiting:
-                self._waiting.sort(key=lambda it: isinstance(it[1], Build))
+                self._waiting.sort(key=lambda it: ORDER.index(type(it[1])))
                 return self._waiting.pop(0)[1]
             self._wake.clear()
             await self._wake.wait()
 
     def _forget_unwanted(self) -> None:
         for _, job in self._waiting:
-            if isinstance(job, Question) and not self._is_wanted(job):
+            if not isinstance(job, Build) and not self._is_wanted(job):
                 self._hear(_no_answer(job))
         self._waiting = [it for it in self._waiting if self._is_wanted(it[1])]
 
@@ -187,7 +209,7 @@ class Worker:
         reply: Reply | None = receiving.result()
         if isinstance(reply, Built | Answer):
             self._hear(reply)
-        elif isinstance(job, Question):
+        elif not isinstance(job, Build):
             self._hear(_no_answer(job))
         elif reply is None:
             self._hear(_failed(job, "crashed the CAD engine. Undo the last change."))
@@ -195,7 +217,7 @@ class Worker:
 
     def _give_up(self, job: Job) -> None:
         log.error("The CAD engine takes too long, and other work waits.")
-        if isinstance(job, Question):
+        if not isinstance(job, Build):
             self._hear(_no_answer(job))
         elif job == self._stopped:
             self._hear(_failed(job, "took too long. Undo the last change."))
@@ -213,9 +235,18 @@ class Worker:
         return None
 
 
-def _no_answer(question: Question) -> Answer:
-    measured = Measured(kind="measured", reply_to=question.measure.id)
-    return Answer(question.asker, measured)
+def _no_answer(job: Question | Draw) -> Answer:
+    if isinstance(job, Draw):
+        return Answer(job.asker, without_pictures(job))
+    return Answer(job.asker, Measured(kind="measured", reply_to=job.measure.id))
+
+
+def without_pictures(job: Draw) -> Pictures:
+    sides = [
+        mt.Side(title=look.title, changes=[*look.changes], problems=[])
+        for look in job.looks
+    ]
+    return Pictures(kind="pictures", reply_to=job.id, sides=sides)
 
 
 def _failed(build: Build, what: str) -> Built:
@@ -278,6 +309,8 @@ class _Desk:
         try:
             if isinstance(job, Build):
                 return self._build(job)
+            if isinstance(job, Draw):
+                return self._draw(job)
             if job.build not in self._ready:
                 self._build(job.build)
             return self._measure(job)
@@ -329,12 +362,35 @@ class _Desk:
     def _measure(self, question: Question) -> Answer:
         from everydaycad.measure import angle, distance
 
-        answer = _no_answer(question)
+        measured = Measured(kind="measured", reply_to=question.measure.id)
         drawings = self._ready[question.build]
         try:
             a, b = (drawings[it.part].find(it) for it in question.measure.items)
-            answer.measured.distance = distance(a, b)
-            answer.measured.angle = angle(a, b)
+            measured.distance = distance(a, b)
+            measured.angle = angle(a, b)
         except Exception:
             log.exception("Something went wrong while measuring.")
-        return answer
+        return Answer(question.asker, measured)
+
+    def _draw(self, job: Draw) -> Answer:
+        from everydaycad.picture import draw
+        from everydaycad.rebuild import Outdated, rebuild
+
+        reply = without_pictures(job)
+        for look, side in zip(job.looks, reply.sides, strict=True):
+            try:
+                built = rebuild(parse(look.data)[0], lambda: self._is_dropped)
+                side.problems = [
+                    mt.Problem(where=p.where, message=p.message) for p in built.problems
+                ]
+                if solids := [part.shape for part in built.parts.values()]:
+                    picture = draw(solids, size=PICTURE_SIZE)
+                    text = b64encode(picture).decode()
+                    side.picture = f"data:image/png;base64,{text}"
+            except Outdated:
+                raise
+            except Exception as error:
+                log.exception("Something went wrong while drawing a version.")
+                message = f"This version can't be drawn: {error}"
+                side.problems = [mt.Problem(where="", message=message)]
+        return Answer(job.asker, reply)

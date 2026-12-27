@@ -12,24 +12,43 @@ export type Message = PageMessage | ServerMessage;
 /**
  * From the page. Each one gets exactly one reply, which carries its id in reply_to.
  */
-export type PageMessage = Open | Save | Measure;
+export type PageMessage = Open | Save | Measure | ListVersions | GetVersion | NameVersion | ShowVersion;
 /**
  * The name of a file in the server's folder, such as bracket.ecad.json.
  */
 export type FileName = string;
 /**
- * A whole EverydayCAD file. Python checks it with everydaycad.format.
- */
-export type Content = import("../format").EcadFile;
-/**
  * Which contents of a file is meant: the SHA-256 of its bytes.
  */
 export type Revision = string;
 /**
+ * A whole EverydayCAD file. Python checks it with everydaycad.format.
+ */
+export type Content = import("../format").EcadFile;
+/**
+ * One version in the history of a file.
+ */
+export type VersionId = string;
+/**
  * From the server: replies, and news it sends by itself.
  */
 export type ServerMessage =
-  Opened | Saved | Conflict | Failed | Files | Engine | Changed | Broken | Removed | Measured | Shapes;
+  | Opened
+  | Saved
+  | Conflict
+  | Failed
+  | Files
+  | Engine
+  | Changed
+  | Broken
+  | Removed
+  | Measured
+  | Shapes
+  | Renamed
+  | Versions
+  | VersionContents
+  | VersionNamed
+  | Pictures;
 export type Problems = Problem[];
 /**
  * Unlike any other of its kind in the part. One that ends like (1 of 2) only counts pieces that nothing tells apart, so it means nothing after the next rebuild.
@@ -47,9 +66,13 @@ export interface Open {
   kind: "open";
   id: number;
   name: FileName;
+  /**
+   * What the page last knew to be on disk, if it had the file open. Then the reply can say what changed since.
+   */
+  revision?: Revision;
 }
 /**
- * Save a file. The reply is saved, conflict or failed.
+ * Save a file. If someone else has changed it meanwhile, both changes are combined. The reply is saved, conflict or failed.
  */
 export interface Save {
   kind: "save";
@@ -57,9 +80,25 @@ export interface Save {
   name: FileName;
   file: Content;
   /**
-   * What the page last knew to be on disk. Left out for a new file.
+   * The contents that the page's changes were made to. Left out for a new file.
    */
-  revision?: Revision;
+  base?: Content;
+  /**
+   * Its own for every save. Sending the same save again has no further effect.
+   */
+  save_id?: string;
+  /**
+   * The newest contents of the file that the page has shown. Only used to tell who made the changes that are new to it.
+   */
+  seen?: Revision;
+  /**
+   * What to say about it in the history, if the changes themselves don't.
+   */
+  note?: string;
+  /**
+   * Make the file again if it was deleted. Otherwise the reply is failed, with missing.
+   */
+  make?: boolean;
 }
 /**
  * Measure between two things that the page was sent. The reply is measured or failed, and may come after replies to later messages.
@@ -92,6 +131,49 @@ export interface Thing {
    */
   name: string;
 }
+/**
+ * Ask for a file's history. The reply is versions or failed.
+ */
+export interface ListVersions {
+  kind: "list_versions";
+  id: number;
+  name: FileName;
+  /**
+   * How many of the newest ones.
+   */
+  count: number;
+}
+/**
+ * Ask for the contents of an old version. The reply is version_contents or failed.
+ */
+export interface GetVersion {
+  kind: "get_version";
+  id: number;
+  name: FileName;
+  version: VersionId;
+}
+/**
+ * Give a version a name, or take it away. One with a name is never cleaned up. The reply is version_named or failed.
+ */
+export interface NameVersion {
+  kind: "name_version";
+  id: number;
+  name: FileName;
+  version: VersionId;
+  /**
+   * Empty for no name.
+   */
+  called: string;
+}
+/**
+ * Ask for pictures of a combined version and its two sides. The reply is pictures or failed, and may come after replies to later messages.
+ */
+export interface ShowVersion {
+  kind: "show_version";
+  id: number;
+  name: FileName;
+  version: VersionId;
+}
 export interface Opened {
   kind: "opened";
   reply_to: number;
@@ -99,6 +181,10 @@ export interface Opened {
   revision: Revision;
   file: Content;
   problems: Problems;
+  /**
+   * What changed since the revision that the page sent.
+   */
+  news?: News;
 }
 /**
  * Something to fix, in plain words.
@@ -110,15 +196,79 @@ export interface Problem {
   where: string;
   message: string;
 }
+/**
+ * What someone else changed.
+ */
+export interface News {
+  /**
+   * Everyone who made some of it.
+   */
+  by: Author[];
+  /**
+   * What they say they did, if it was one save.
+   */
+  note?: string;
+  /**
+   * Plain sentences.
+   */
+  changes: string[];
+}
+/**
+ * Who made a version.
+ */
+export interface Author {
+  /**
+   * you: in the app. script: with the Python API, so an agent too. other: a program that isn't part of EverydayCAD.
+   */
+  kind: "you" | "script" | "other";
+  /**
+   * What a script calls itself, if it says.
+   */
+  name?: string;
+}
 export interface Saved {
   kind: "saved";
   reply_to: number;
   name: FileName;
   revision: Revision;
   problems: Problems;
+  /**
+   * What the file holds now, if that isn't what was sent, because of changes that someone else made.
+   */
+  file?: Content;
+  /**
+   * What else is in it now.
+   */
+  news?: News;
+  clash?: Clash;
+  /**
+   * Given when both sides had changes, for show_version.
+   */
+  combined?: VersionId;
+  /**
+   * Something that needs attention, though the file is saved.
+   */
+  warning?: string;
 }
 /**
- * Something else had changed the file, so it was left alone and the page's version was saved beside it.
+ * Both sides changed the same things. The file has what was there, and the page's own version is in the history.
+ */
+export interface Clash {
+  /**
+   * What the page's side changed, in plain sentences.
+   */
+  mine: string[];
+  /**
+   * What the other side changed instead.
+   */
+  theirs: string[];
+  /**
+   * What was saved, but with the page's side of every clash.
+   */
+  file: Content;
+}
+/**
+ * The page's version was saved beside the file, which was left alone. That happens when a new file's name is taken, when the file can't be read any more, or when both sides changed the same thing and there is no history to keep one of them in.
  */
 export interface Conflict {
   kind: "conflict";
@@ -151,6 +301,10 @@ export interface Failed {
  */
 export interface Files {
   kind: "files";
+  /**
+   * Tells one folder from another, without saying where it is. The server can be started again for another one while a page is open.
+   */
+  folder: string;
   names: FileName[];
 }
 /**
@@ -173,6 +327,10 @@ export interface Changed {
   revision: Revision;
   file: Content;
   problems: Problems;
+  /**
+   * What is different from what the page last knew.
+   */
+  news?: News;
 }
 /**
  * Something else changed the file on disk, and it can't be opened any more.
@@ -285,4 +443,92 @@ export interface CornerShape {
    * The others at the far ends of its edges.
    */
   beside: FacePlaces;
+}
+/**
+ * The file has another name now. Its contents and history are the same.
+ */
+export interface Renamed {
+  kind: "renamed";
+  name: FileName;
+  to: FileName;
+}
+export interface Versions {
+  kind: "versions";
+  reply_to: number;
+  name: FileName;
+  /**
+   * Newest first.
+   */
+  versions: PastVersion[];
+  /**
+   * Whether there are older ones.
+   */
+  more: boolean;
+}
+export interface PastVersion {
+  id: VersionId;
+  /**
+   * In milliseconds since 1970.
+   */
+  time: number;
+  /**
+   * Several when older versions were cleaned up.
+   */
+  by: Author[];
+  /**
+   * What they say they did.
+   */
+  note?: string;
+  /**
+   * The name you gave it.
+   */
+  called?: string;
+  /**
+   * What changed since the version before it, in plain sentences.
+   */
+  changes: string[];
+  /**
+   * Whether the file holds this one.
+   */
+  now?: boolean;
+  /**
+   * It clashed with other changes, so the file never held it.
+   */
+  unused?: boolean;
+  /**
+   * It has the changes of two sides, for show_version.
+   */
+  combined?: boolean;
+}
+export interface VersionContents {
+  kind: "version_contents";
+  reply_to: number;
+  file: Content;
+}
+export interface VersionNamed {
+  kind: "version_named";
+  reply_to: number;
+}
+export interface Pictures {
+  kind: "pictures";
+  reply_to: number;
+  /**
+   * One side, the other side, and both together.
+   */
+  sides: Side[];
+}
+export interface Side {
+  /**
+   * Whose version it is.
+   */
+  title: string;
+  /**
+   * What that side changed.
+   */
+  changes: string[];
+  /**
+   * A PNG as a data URL. Left out when it can't be drawn.
+   */
+  picture?: string;
+  problems: Problems;
 }

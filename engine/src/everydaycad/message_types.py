@@ -41,6 +41,74 @@ class Problem(BaseModel):
 type Problems = list[Problem]
 
 
+class Author(BaseModel):
+    """
+    Who made a version.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["you", "script", "other"]
+    """
+    you: in the app. script: with the Python API, so an agent too. other: a program that isn't part of EverydayCAD.
+    """
+    name: str | None = None
+    """
+    What a script calls itself, if it says.
+    """
+
+
+type VersionId = str
+"""
+One version in the history of a file.
+"""
+
+
+class News(BaseModel):
+    """
+    What someone else changed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    by: list[Author]
+    """
+    Everyone who made some of it.
+    """
+    note: str | None = None
+    """
+    What they say they did, if it was one save.
+    """
+    changes: list[str]
+    """
+    Plain sentences.
+    """
+
+
+class Clash(BaseModel):
+    """
+    Both sides changed the same things. The file has what was there, and the page's own version is in the history.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    mine: list[str]
+    """
+    What the page's side changed, in plain sentences.
+    """
+    theirs: list[str]
+    """
+    What the other side changed instead.
+    """
+    file: Content
+    """
+    What was saved, but with the page's side of every clash.
+    """
+
+
 class Open(BaseModel):
     """
     Open a file. The reply is opened or failed. News about the file follows from then on.
@@ -52,11 +120,15 @@ class Open(BaseModel):
     kind: Literal["open"]
     id: int
     name: FileName
+    revision: Revision | None = None
+    """
+    What the page last knew to be on disk, if it had the file open. Then the reply can say what changed since.
+    """
 
 
 class Save(BaseModel):
     """
-    Save a file. The reply is saved, conflict or failed.
+    Save a file. If someone else has changed it meanwhile, both changes are combined. The reply is saved, conflict or failed.
     """
 
     model_config = ConfigDict(
@@ -66,9 +138,25 @@ class Save(BaseModel):
     id: int
     name: FileName
     file: Content
-    revision: Revision | None = None
+    base: Content | None = None
     """
-    What the page last knew to be on disk. Left out for a new file.
+    The contents that the page's changes were made to. Left out for a new file.
+    """
+    save_id: str | None = None
+    """
+    Its own for every save. Sending the same save again has no further effect.
+    """
+    seen: Revision | None = None
+    """
+    The newest contents of the file that the page has shown. Only used to tell who made the changes that are new to it.
+    """
+    note: str | None = None
+    """
+    What to say about it in the history, if the changes themselves don't.
+    """
+    make: bool | None = None
+    """
+    Make the file again if it was deleted. Otherwise the reply is failed, with missing.
     """
 
 
@@ -82,6 +170,10 @@ class Opened(BaseModel):
     revision: Revision
     file: Content
     problems: Problems
+    news: News | None = None
+    """
+    What changed since the revision that the page sent.
+    """
 
 
 class Saved(BaseModel):
@@ -93,11 +185,28 @@ class Saved(BaseModel):
     name: FileName
     revision: Revision
     problems: Problems
+    file: Content | None = None
+    """
+    What the file holds now, if that isn't what was sent, because of changes that someone else made.
+    """
+    news: News | None = None
+    """
+    What else is in it now.
+    """
+    clash: Clash | None = None
+    combined: VersionId | None = None
+    """
+    Given when both sides had changes, for show_version.
+    """
+    warning: str | None = None
+    """
+    Something that needs attention, though the file is saved.
+    """
 
 
 class Conflict(BaseModel):
     """
-    Something else had changed the file, so it was left alone and the page's version was saved beside it.
+    The page's version was saved beside the file, which was left alone. That happens when a new file's name is taken, when the file can't be read any more, or when both sides changed the same thing and there is no history to keep one of them in.
     """
 
     model_config = ConfigDict(
@@ -143,6 +252,10 @@ class Files(BaseModel):
         extra="forbid",
     )
     kind: Literal["files"]
+    folder: str
+    """
+    Tells one folder from another, without saying where it is. The server can be started again for another one while a page is open.
+    """
     names: list[FileName]
 
 
@@ -175,6 +288,10 @@ class Changed(BaseModel):
     revision: Revision
     file: Content
     problems: Problems
+    news: News | None = None
+    """
+    What is different from what the page last knew.
+    """
 
 
 class Broken(BaseModel):
@@ -247,6 +364,157 @@ type FacePlaces = list[int]
 """
 Places in the part's list of faces, starting at 0.
 """
+
+
+class Renamed(BaseModel):
+    """
+    The file has another name now. Its contents and history are the same.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["renamed"]
+    name: FileName
+    to: FileName
+
+
+class ListVersions(BaseModel):
+    """
+    Ask for a file's history. The reply is versions or failed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["list_versions"]
+    id: int
+    name: FileName
+    count: Annotated[int, Field(ge=1)]
+    """
+    How many of the newest ones.
+    """
+
+
+class PastVersion(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: VersionId
+    time: int
+    """
+    In milliseconds since 1970.
+    """
+    by: list[Author]
+    """
+    Several when older versions were cleaned up.
+    """
+    note: str | None = None
+    """
+    What they say they did.
+    """
+    called: str | None = None
+    """
+    The name you gave it.
+    """
+    changes: list[str]
+    """
+    What changed since the version before it, in plain sentences.
+    """
+    now: bool | None = None
+    """
+    Whether the file holds this one.
+    """
+    unused: bool | None = None
+    """
+    It clashed with other changes, so the file never held it.
+    """
+    combined: bool | None = None
+    """
+    It has the changes of two sides, for show_version.
+    """
+
+
+class GetVersion(BaseModel):
+    """
+    Ask for the contents of an old version. The reply is version_contents or failed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["get_version"]
+    id: int
+    name: FileName
+    version: VersionId
+
+
+class VersionContents(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["version_contents"]
+    reply_to: int
+    file: Content
+
+
+class NameVersion(BaseModel):
+    """
+    Give a version a name, or take it away. One with a name is never cleaned up. The reply is version_named or failed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["name_version"]
+    id: int
+    name: FileName
+    version: VersionId
+    called: str
+    """
+    Empty for no name.
+    """
+
+
+class VersionNamed(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["version_named"]
+    reply_to: int
+
+
+class ShowVersion(BaseModel):
+    """
+    Ask for pictures of a combined version and its two sides. The reply is pictures or failed, and may come after replies to later messages.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["show_version"]
+    id: int
+    name: FileName
+    version: VersionId
+
+
+class Side(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    title: str
+    """
+    Whose version it is.
+    """
+    changes: list[str]
+    """
+    What that side changed.
+    """
+    picture: str | None = None
+    """
+    A PNG as a data URL. Left out when it can't be drawn.
+    """
+    problems: Problems
 
 
 class Measure(BaseModel):
@@ -333,7 +601,38 @@ class CornerShape(BaseModel):
     """
 
 
-type PageMessage = Open | Save | Measure
+class Versions(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["versions"]
+    reply_to: int
+    name: FileName
+    versions: list[PastVersion]
+    """
+    Newest first.
+    """
+    more: bool
+    """
+    Whether there are older ones.
+    """
+
+
+class Pictures(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["pictures"]
+    reply_to: int
+    sides: list[Side]
+    """
+    One side, the other side, and both together.
+    """
+
+
+type PageMessage = (
+    Open | Save | Measure | ListVersions | GetVersion | NameVersion | ShowVersion
+)
 """
 From the page. Each one gets exactly one reply, which carries its id in reply_to.
 """
@@ -387,6 +686,11 @@ type ServerMessage = (
     | Removed
     | Measured
     | Shapes
+    | Renamed
+    | Versions
+    | VersionContents
+    | VersionNamed
+    | Pictures
 )
 """
 From the server: replies, and news it sends by itself.

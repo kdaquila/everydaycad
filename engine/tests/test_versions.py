@@ -15,9 +15,9 @@ import pytest
 import everydaycad as ecad
 from everydaycad import format, kept
 from everydaycad.changes import Change, compare
+from everydaycad.folder import Folder
 from everydaycad.format_types import EcadFile
 from everydaycad.merge import Conflict, Side, merge
-from everydaycad.server import _look
 
 EXAMPLES = Path(__file__).parents[2] / "examples"
 
@@ -648,7 +648,10 @@ def test_a_damaged_kept_version_does_not_look_like_a_broken_file(hinge: Path):
 
 
 def test_kept_versions_stay_out_of_sight(hinge: Path):
-    assert sorted(_look(hinge.parent)) == ["hinge-2.ecad.json", "hinge.ecad.json"]
+    assert sorted(Folder(hinge.parent).look()) == [
+        "hinge-2.ecad.json",
+        "hinge.ecad.json",
+    ]
     home = hinge.with_name(kept.FOLDER)
     if os.name == "nt":
         assert home.stat().st_file_attributes & 2

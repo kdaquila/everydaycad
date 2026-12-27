@@ -1,13 +1,10 @@
-"""Keeps earlier versions of files, and which version each was made from.
+"""The history of files: every version, who made it, and what it was made from.
 
-The app saves over the file it has open, so by the time someone asks what changed, the
-version a copy came from is gone. `Model.save` keeps it in a hidden folder called
-`.everydaycad` beside the file it is a version of, and never in another file's folder.
-Beside the contents is a small note for each version, with the versions it was made
-from. After combining there are two, and `based_on` in the file only has room for one.
+It is in a hidden folder called `.everydaycad` beside the files, and never in another
+file's folder. Each version has its contents, named by their hash, and a small note.
+docs/shared-file.md says how it is used. `saving.py` writes it.
 
-Deleting the folder is safe: the files still open, but can't be compared with what they
-once were.
+Deleting the folder is safe: the files still open, but nothing older can come back.
 """
 
 import ctypes
@@ -16,18 +13,22 @@ import os
 import re
 import sys
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import AbstractContextManager, suppress
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal, override
 from uuid import uuid4
 
 from pydantic import BaseModel, ValidationError
 
-from everydaycad import format
+from everydaycad import disk, format
 
 SUFFIX = ".ecad.json"
 FOLDER = ".everydaycad"
 NOTE = ".version.json"
+UNDER_WAY = ".saving.json"
+DAY = 24 * 60 * 60 * 10**9  # nanoseconds
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,21 @@ class Seen:
     """In nanoseconds, by the clock. Files' own times change when they are copied."""
 
 
+class Author(BaseModel, frozen=True):
+    """Who made a version. The kind can't be chosen by a script, but its name can."""
+
+    kind: Literal["you", "script", "other"]
+    name: str = ""
+
+    @override
+    def __str__(self) -> str:
+        words = {"you": "you", "script": "a script", "other": "another program"}
+        return self.name or words[self.kind]
+
+
+OUTSIDE = Author(kind="other")
+
+
 class Source(BaseModel, frozen=True):
     """Names a version. Without an id, by the contents alone."""
 
@@ -48,54 +64,156 @@ class Source(BaseModel, frozen=True):
     id: str = ""
 
 
+class Sides(BaseModel, frozen=True):
+    """The contents that were combined, by their hash."""
+
+    base: str
+    ours: str
+    theirs: str
+
+
 class Version(Source, frozen=True):
     """A file at one moment. The same contents can come back later as a new version."""
 
     time: int
+    """By the clock, which can be wrong. The order comes from `number`."""
+    number: int = 0
     made_from: tuple[Source, ...] | None = None
-    """None if something else than Python wrote it. Then it follows the version that
-    the file had before."""
+    """None if something else than EverydayCAD wrote it. Then it follows the version
+    that the file had before."""
+    by: tuple[Author, ...] = ()
+    """Several after cleaning up. None for what was there before the history."""
+    note: str = ""
+    """What they say they did."""
+    called: str = ""
+    """The name that someone gave it."""
+    changes: tuple[str, ...] = ()
+    """What changed since the version before it."""
+    unused: bool = False
+    """Kept because it clashed or was cut off. The file never held it for long."""
+    sides: Sides | None = None
+    asked: dict[str, str] = {}
+    """The clashes that a script still has to choose about, and what it was shown."""
+    save_ids: tuple[str, ...] = ()
+    sent: str = ""
+    """The hash of what was to be saved, before anything was combined."""
+    replaces: str = ""
+    """The hash of what the file held right before."""
+    file_id: int = 0
+    """What the disk calls the file. It stays when the file gets a new name."""
+    was_called: str = ""
+    """The name the file had before it got a new one."""
+
+    @property
+    def place(self) -> tuple[int, int]:
+        return self.number, self.time
 
 
 def look(path: Path) -> Seen:
-    data = format.patiently(path.read_bytes)
+    data = disk.read(path)
     return Seen(path.absolute(), data, time.time_ns())
+
+
+def new_id() -> str:
+    return uuid4().hex[:16]
 
 
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def keep(seen: Seen, made_from: Iterable[Source] | None = None) -> Source:
-    """Keep a version beside its file. `made_from` is for one that Python wrote."""
-    home = seen.path.parent / FOLDER
-    if not home.exists():
-        home.mkdir(exist_ok=True)
-        (home / ".gitignore").write_text("*\n")
-        if sys.platform == "win32":  # elsewhere, the dot is enough
-            hidden = 2
-            ctypes.windll.kernel32.SetFileAttributesW(str(home), hidden)
-    version = Version(
-        id=uuid4().hex[:16],
-        file=seen.path.name,
-        sha256=sha256(seen.data),
-        time=seen.time,
-        made_from=None if made_from is None else tuple(made_from),
-    )
-    contents = home / _contents_name(version)
-    if not _holds(contents, version.sha256):
-        _write(contents, seen.data)
-    if made_from is None:
-        before = [v for v in _notes(home, seen.path.name) if v.time <= seen.time]
-        if before and before[-1].sha256 == version.sha256:
-            return before[-1]
-    note = home / f"{_stem(version.file)}.{version.id}{NOTE}"
-    _write(note, version.model_dump_json(exclude_none=True).encode())
-    return version
+class Home:
+    """The hidden folder. Change anything in it only while holding `locked`."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder.absolute()
+        self.path = self.folder / FOLDER
+
+    def make(self) -> bool:
+        """Whether there is a history folder now."""
+        if not self.path.is_dir():
+            try:
+                self.path.mkdir(exist_ok=True)
+                (self.path / ".gitignore").write_text("*\n")
+            except OSError:
+                return False
+            if sys.platform == "win32":  # elsewhere, the dot is enough
+                hidden = 2
+                ctypes.windll.kernel32.SetFileAttributesW(str(self.path), hidden)
+        return os.access(self.path, os.W_OK)
+
+    def locked(
+        self, patience: float = disk.LOCK_PATIENCE
+    ) -> AbstractContextManager[None]:
+        return disk.locked(self.path / "lock", patience)
+
+    def versions(self, name: str = "") -> list[Version]:
+        """The versions of all files in the folder, or of one, in order."""
+        return _notes(self.path, name)
+
+    def of(self, name: str) -> list[Version]:
+        """The versions that a file has held, in order."""
+        return [version for version in self.versions(name) if not version.unused]
+
+    def note(self, version: Version, ending: str = NOTE) -> Path:
+        return self.path / f"{_stem(version.file)}.{version.id}{ending}"
+
+    def slot(self, version: Version) -> Path:
+        """Where the file goes that this version replaces."""
+        return self.path / f"{version.id}.swap"
+
+    def keep_contents(self, name: str, data: bytes) -> str:
+        """Returns their hash. They are on the disk after this."""
+        found = sha256(data)
+        path = self.path / _contents_name(name, found)
+        if not _holds(path, found):
+            disk.replace(path, data)
+        return found
+
+    def contents(self, sha: str) -> bytes | None:
+        """None if they are gone or damaged."""
+        for path in self.path.glob(f"*.{sha[:16]}{SUFFIX}"):
+            if _holds(path, sha):
+                return disk.read(path)
+        return None
+
+    def write(self, version: Version, ending: str = NOTE) -> Version:
+        """Add a note, or change it."""
+        text = version.model_dump_json(exclude_defaults=True)
+        disk.replace(self.note(version, ending), text.encode())
+        return version
+
+    def next_number(self, name: str) -> int:
+        return max((v.number for v in self.versions(name)), default=0) + 1
+
+    def add(self, name: str, data: bytes, **more: object) -> Version:
+        """Keep a version. See `Version` for what else can be said about it."""
+        fields = {
+            "id": new_id(),
+            "file": name,
+            "sha256": self.keep_contents(name, data),
+            "time": time.time_ns(),
+            "number": self.next_number(name),
+            **more,
+        }
+        return self.write(Version.model_validate(fields))
+
+    def add_seen(self, seen: Seen) -> Version:
+        """Keep what a file held at some moment, if that isn't kept yet."""
+        found = sha256(seen.data)
+        name = seen.path.name
+        same = [v for v in self.of(name) if v.sha256 == found]
+        if same:
+            return same[-1]
+        # Another version may have come after it by now.
+        before = [v for v in self.of(name) if v.time <= seen.time]
+        number = before[-1].number if before else 0
+        by = (OUTSIDE,) if before else ()
+        return self.add(name, seen.data, time=seen.time, number=number, by=by)
 
 
 class History:
-    """The kept versions of the files in some folders."""
+    """The kept versions of the files in some folders. For reading."""
 
     def __init__(self, *folders: Path) -> None:
         self._folders = list(dict.fromkeys(folder.absolute() for folder in folders))
@@ -104,7 +222,8 @@ class History:
         self._contents: dict[str, bytes] = {}
         for folder in self._folders:
             for version in _notes(folder / FOLDER):
-                self._add(version, folder)
+                if not version.unused:
+                    self._add(version, folder)
 
     def _add(self, version: Version, folder: Path) -> Version:
         self._versions[version.id] = version
@@ -123,7 +242,7 @@ class History:
             for version in self._versions.values()
             if self._homes[version.id] == path.parent and _same(version.file, path.name)
         ]
-        return sorted(found, key=lambda version: version.time)
+        return sorted(found, key=lambda version: version.place)
 
     def now(self, seen: Seen) -> Version:
         """What a file holds now, as a version."""
@@ -138,7 +257,14 @@ class History:
             return max(same, key=lambda version: version.time)
         # An unkept version goes by its contents, unless they have been there before.
         id = f"now {seen.path}" if kept else found
-        version = Version(id=id, file=seen.path.name, sha256=found, time=time.time_ns())
+        number = kept[-1].number + 1 if kept else 0
+        version = Version(
+            id=id,
+            file=seen.path.name,
+            sha256=found,
+            time=time.time_ns(),
+            number=number,
+        )
         return self._add(version, seen.path.parent)
 
     def contents(self, version: Version) -> bytes | None:
@@ -155,7 +281,7 @@ class History:
         """What a version was made from. For a combined one, ours comes first."""
         found = list(version.made_from or ())
         if version.made_from is None:
-            before = [v for v in self.of(self.path(version)) if v.time < version.time]
+            before = [v for v in self.of(self.path(version)) if v.place < version.place]
             found += before[-1:]
         if not version.made_from and (data := self.contents(version)):
             based_on = format.parse(data)[0].based_on
@@ -188,24 +314,57 @@ class History:
             for source in self.sources(waiting.pop()):
                 older = self.find(source)
                 if older is None:
-                    lost.add(source)
+                    lost.add(
+                        Source(**source.model_dump(include={*Source.model_fields}))
+                    )
                 elif older.id not in found:
                     found[older.id] = older
                     waiting.append(older)
         return found, lost
 
 
+# Notes never change much, and there can be thousands. So each is only read once.
+_read: dict[str, tuple[tuple[int, int], Version | None]] = {}
+
+
 def _notes(home: Path, name: str = "") -> list[Version]:
-    """The versions in a folder, or of one file in it, oldest first."""
+    """The versions in a folder, or of one file in it, in order."""
     found: list[Version] = []
-    for path in home.glob(f"*{NOTE}"):
-        if name and not _same(path.name[: -len(NOTE) - 17], _stem(name)):
-            continue
-        try:
-            found.append(Version.model_validate_json(format.patiently(path.read_bytes)))
-        except (ValidationError, FileNotFoundError):
-            continue  # damaged, or just deleted
-    return sorted(found, key=lambda version: version.time)
+    with suppress(FileNotFoundError, NotADirectoryError):
+        for entry in os.scandir(home):
+            if not entry.name.endswith(NOTE):
+                continue
+            if name and not _same(entry.name[: -len(NOTE) - 17], _stem(name)):
+                continue
+            with suppress(FileNotFoundError):  # just deleted
+                stat = entry.stat()
+                stamp = (stat.st_mtime_ns, stat.st_size)
+                version = _read_note(entry.path, stamp)
+                if version:
+                    found.append(version)
+    return sorted(found, key=lambda version: version.place)
+
+
+def _read_note(path: str, stamp: tuple[int, int]) -> Version | None:
+    """None if it is damaged."""
+    known = _read.get(path)
+    if known and known[0] == stamp:
+        return known[1]
+    try:
+        version = Version.model_validate_json(disk.patiently(Path(path).read_bytes))
+    except ValidationError:
+        version = None
+    if len(_read) > 20_000:
+        _read.clear()
+    _read[path] = (stamp, version)
+    return version
+
+
+def under_way(home: Path) -> Iterator[Version]:
+    """The versions whose saving was cut off."""
+    for path in home.glob(f"*{UNDER_WAY}"):
+        with suppress(ValidationError, FileNotFoundError):
+            yield Version.model_validate_json(disk.patiently(path.read_bytes))
 
 
 def _same(a: str, b: str) -> bool:
@@ -216,21 +375,17 @@ def _stem(name: str) -> str:
     return re.sub(rf"{re.escape(SUFFIX)}$", "", name)
 
 
-def _contents_name(version: Version) -> str:
-    return f"{_stem(version.file)}.{version.sha256[:16]}{SUFFIX}"
+def _contents_name(name: str, sha: str) -> str:
+    return f"{_stem(name)}.{sha[:16]}{SUFFIX}"
 
 
 def _holds(path: Path, wanted: str) -> bool:
     try:
-        return sha256(format.patiently(path.read_bytes)) == wanted
+        return sha256(disk.patiently(path.read_bytes)) == wanted
     except (FileNotFoundError, NotADirectoryError):
         return False
 
 
-def _write(target: Path, data: bytes) -> None:
-    partial = target.with_name(f"{uuid4().hex}.partial")
-    try:
-        partial.write_bytes(data)
-        format.patiently(lambda: os.replace(partial, target))
-    finally:
-        partial.unlink(missing_ok=True)
+def authors(versions: Iterable[Version]) -> tuple[Author, ...]:
+    """Everyone who made some of these, once each."""
+    return tuple(dict.fromkeys(author for v in versions for author in v.by))

@@ -10,6 +10,7 @@ import struct
 import subprocess
 import sys
 import time
+import warnings
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from pathlib import Path
@@ -26,6 +27,7 @@ from aiohttp import (
     web,
 )
 
+import everydaycad as ecad
 from everydaycad.format import parse, write
 from everydaycad.format_types import EcadFile
 from everydaycad.rebuild import Rebuild
@@ -120,22 +122,16 @@ def test_opens_and_saves(tmp_path: Path):
         assert opened["problems"] == []
 
         # Saving what was opened changes nothing in the file.
-        same = await ask(
-            ws,
-            kind="save",
-            name=NAME,
-            file=opened["file"],
-            revision=opened["revision"],
-        )
+        file = opened["file"]
+        same = await ask(ws, kind="save", name=NAME, file=file, base=file)
         assert same["revision"] == opened["revision"]
         assert browser.path.read_text(encoding="utf-8") == BRACKET
 
-        revision = opened["revision"]
         for size in range(100, 120):
-            file = with_width(opened["file"], size)
-            saved = await ask(ws, kind="save", name=NAME, file=file, revision=revision)
+            base, file = file, with_width(file, size)
+            saved = await ask(ws, kind="save", name=NAME, file=file, base=base)
             assert saved["kind"] == "saved"
-            revision = saved["revision"]
+            assert saved.keys().isdisjoint({"file", "news", "clash", "warning"})
         assert width(browser.path) == 119
         await hear_nothing(ws)  # The server's own saves aren't news.
 
@@ -145,19 +141,16 @@ def test_opens_and_saves(tmp_path: Path):
 def test_says_what_does_not_make_sense(tmp_path: Path):
     async def test(browser: Browser) -> None:
         ws, opened = await browser.open()
-        file = opened["file"]
+        base = opened["file"]
+        file = with_width(base, 60)
         file["documents"][0]["parts"] = []
-        saved = await ask(
-            ws, kind="save", name=NAME, file=file, revision=opened["revision"]
-        )
+        saved = await ask(ws, kind="save", name=NAME, file=file, base=base)
         assert saved["kind"] == "saved"
         assert saved["problems"][0].keys() == {"where", "message"}
 
         before = browser.path.read_bytes()
-        file["variables"] = "none"
-        failed = await ask(
-            ws, kind="save", name=NAME, file=file, revision=saved["revision"]
-        )
+        bad = {**file, "variables": "none"}
+        failed = await ask(ws, kind="save", name=NAME, file=bad, base=file)
         assert failed["kind"] == "failed"
         assert failed["problems"][0]["where"] == "variables"
         assert browser.path.read_bytes() == before
@@ -205,10 +198,10 @@ def test_a_file_that_breaks_goes_away_and_comes_back(tmp_path: Path):
         in_place(browser.path, "{")
         assert (await hear(ws))["kind"] == "broken"
         browser.path.unlink()
-        assert (await hear(ws)) == {"kind": "files", "names": []}
+        assert (await hear(ws))["names"] == []
         assert (await hear(ws)) == {"kind": "removed", "name": NAME}
         in_place(browser.path, BRACKET)
-        assert (await hear(ws)) == {"kind": "files", "names": [NAME]}
+        assert (await hear(ws))["names"] == [NAME]
         assert (await hear(ws))["kind"] == "changed"
 
     run(tmp_path, test)
@@ -225,7 +218,7 @@ def test_never_saves_over_a_change_made_by_something_else(tmp_path: Path):
                 kind="save",
                 name=NAME,
                 file=with_width(opened["file"], size),
-                revision=opened["revision"],
+                base=opened["file"],
             )
             assert reply["kind"] == "conflict"
             assert reply["kept_as"] == f"{copy}.ecad.json"
@@ -256,7 +249,7 @@ def test_a_change_during_the_save_itself_is_noticed(
             kind="save",
             name=NAME,
             file=with_width(opened["file"], 99),
-            revision=opened["revision"],
+            base=opened["file"],
         )
         assert reply["kind"] == "conflict"
         assert browser.path.read_text() == "someone else's"
@@ -273,7 +266,8 @@ def test_saving_the_same_again_is_not_a_conflict(tmp_path: Path):
             "kind": "save",
             "name": NAME,
             "file": with_width(opened["file"], 99),
-            "revision": opened["revision"],
+            "base": opened["file"],
+            "save_id": "a",
         }
         first = await ask(ws, **message)
         await ws.close()
@@ -291,7 +285,8 @@ def test_sending_a_conflict_again_does_not_make_another_copy(tmp_path: Path):
             "kind": "save",
             "name": NAME,
             "file": with_width(opened["file"], 99),
-            "revision": opened["revision"],
+            "base": opened["file"],
+            "save_id": "a",
         }
         first = await ask(ws, **message)
         await ws.close()
@@ -315,9 +310,9 @@ def test_says_what_kind_of_failure_it_was(
         assert missing["reason"] == "missing"
         invalid = await ask(ws, kind="save", name=NAME, file={})
         assert invalid["reason"] == "invalid"
-        monkeypatch.setattr(os, "replace", full)
-        revision = opened["revision"]
-        disk = await ask(ws, kind="save", name=NAME, file=file, revision=revision)
+        monkeypatch.setattr(os, "fsync", full)
+        new = with_width(file, 99)
+        disk = await ask(ws, kind="save", name=NAME, file=new, base=file)
         assert disk["reason"] == "disk"
         assert "No space left" in disk["problems"][0]["message"]
 
@@ -346,13 +341,253 @@ def test_two_pages_hear_about_each_other(tmp_path: Path):
             kind="save",
             name=NAME,
             file=with_width(opened["file"], 99),
-            revision=opened["revision"],
+            base=opened["file"],
         )
         news = await hear(two)
         assert (news["kind"], news["revision"]) == ("changed", saved["revision"])
         await hear_nothing(one)
 
     run(tmp_path, test)
+
+
+def values(message: Message) -> dict[str, object]:
+    return {v["name"]: v["value"] for v in message["file"]["variables"]}
+
+
+async def news(ws: ClientWebSocketResponse) -> Message:
+    """The next message, skipping news about the list of files."""
+    while (message := await hear(ws))["kind"] == "files":
+        pass
+    return message
+
+
+def as_agent(path: Path, name: str, value: float, note: str = "") -> None:
+    model = ecad.open(path)
+    model.set_variable(name, value)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        model.save(by="Claude", note=note)
+
+
+def test_says_what_an_agent_changed(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        ws, _ = await browser.open()
+        await asyncio.to_thread(as_agent, browser.path, "width", 99, "Wider.")
+        changed = await news(ws)
+        assert changed["kind"] == "changed"
+        assert changed["news"] == {
+            "by": [{"kind": "script", "name": "Claude"}],
+            "note": "Wider.",
+            "changes": ["Variable width changed from 60 to 99 mm."],
+        }
+        await hear_nothing(ws)
+
+    run(tmp_path, test)
+
+
+def test_combines_with_what_an_agent_changed(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        base = opened["file"]
+        as_agent(browser.path, "extra", 5)
+        file = with_width(base, 99)
+        save = {"kind": "save", "name": NAME, "base": base, "save_id": "a"}
+        save |= {"file": file, "seen": opened["revision"]}
+        saved = await ask(ws, **save)
+        assert values(saved) == {**values(opened), "width": 99, "extra": 5}
+        assert saved["news"]["changes"] == ["Added variable extra, 5."]
+        assert saved["news"]["by"] == [{"kind": "script", "name": "Claude"}]
+        assert "clash" not in saved
+        again = await ask(ws, **save)
+        assert again["revision"] == saved["revision"]
+
+        reply = await ask(ws, kind="show_version", name=NAME, version=saved["combined"])
+        assert [(side["title"], side["changes"]) for side in reply["sides"]] == [
+            ("Yours", ["Variable width changed from 60 to 99 mm."]),
+            ("Claude's", ["Added variable extra, 5."]),
+            ("Both together", []),
+        ]
+
+        # Now both change the same thing. The page hears both values.
+        as_agent(browser.path, "width", 70)
+        file, base = with_width(saved["file"], 80), saved["file"]
+        clashed = await ask(ws, kind="save", name=NAME, file=file, base=base)
+        assert width(browser.path) == 70
+        clash = clashed["clash"]
+        assert clash["mine"] == ["Variable width changed from 99 to 80 mm."]
+        assert clash["theirs"] == ["Variable width changed from 99 to 70 mm."]
+        file, base = clash["file"], clashed.get("file")
+        await ask(ws, kind="save", name=NAME, file=file, base=base)
+        assert width(browser.path) == 80
+
+    run(tmp_path, test)
+
+
+def test_lists_names_and_brings_back_versions(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        listed = await ask(ws, kind="list_versions", name=NAME, count=9)
+        assert (listed["versions"], listed["more"]) == ([], False)
+        assert not list(browser.folder.glob(".everydaycad"))  # Looking changes nothing.
+
+        file = with_width(opened["file"], 99)
+        await ask(ws, kind="save", name=NAME, file=file, base=opened["file"])
+        as_agent(browser.path, "extra", 5)
+        listed = await ask(ws, kind="list_versions", name=NAME, count=2)
+        assert listed["more"]
+        agent, mine = listed["versions"]
+        assert (agent["by"][0]["name"], agent["now"]) == ("Claude", True)
+        assert mine["by"] == [{"kind": "you"}]
+        assert mine["changes"] == ["Variable width changed from 60 to 99 mm."]
+        assert abs(mine["time"] / 1000 - time.time()) < 60
+
+        version = {"name": NAME, "version": mine["id"]}
+        reply = await ask(ws, kind="name_version", called=" Fits ", **version)
+        assert reply["kind"] == "version_named"
+        listed = await ask(ws, kind="list_versions", name=NAME, count=9)
+        assert [v.get("called") for v in listed["versions"]] == [None, "Fits", None]
+        old = await ask(ws, kind="get_version", **version)
+        assert old["file"] == file
+        failed = await ask(ws, kind="get_version", name=NAME, version="none")
+        assert failed["kind"] == "failed"
+
+    run(tmp_path, test)
+
+
+def test_follows_a_new_name(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        file = with_width(opened["file"], 99)
+        first = await ask(ws, kind="save", name=NAME, file=file, base=opened["file"])
+        lid = browser.path.rename(browser.folder / "lid.ecad.json")
+        assert await news(ws) == {"kind": "renamed", "name": NAME, "to": lid.name}
+        await hear_nothing(ws)
+
+        # A page that was away hears it when it comes back.
+        again = await browser.connect()
+        await again.send_json(
+            {"kind": "open", "id": 1, "name": NAME, "revision": first["revision"]}
+        )
+        assert (await news(again))["kind"] == "renamed"
+        assert (await news(again))["name"] == lid.name
+
+        # And a save on its way to the old name goes to the new one.
+        third = await browser.connect()
+        new = with_width(file, 98)
+        await third.send_json(
+            {"kind": "save", "id": 1, "name": NAME, "file": new, "base": file}
+        )
+        assert (await news(third))["kind"] == "renamed"
+        assert (await news(third))["name"] == lid.name
+        assert not browser.path.exists()
+        assert width(lid) == 98
+
+    run(tmp_path, test)
+
+
+def test_only_makes_a_deleted_file_again_when_asked(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        browser.path.unlink()
+        assert (await news(ws))["kind"] == "removed"
+        save = {"kind": "save", "name": NAME, "file": opened["file"]}
+        save["base"] = opened["file"]
+        assert (await ask(ws, **save))["reason"] == "missing"
+        assert not browser.path.exists()
+        assert (await ask(ws, **save, make=True))["kind"] == "saved"
+        assert browser.path.exists()
+
+    run(tmp_path, test)
+
+
+def test_says_what_changed_while_the_page_was_away(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        file = with_width(opened["file"], 99)
+        saved = await ask(ws, kind="save", name=NAME, file=file, base=opened["file"])
+        await ws.close()
+        as_agent(browser.path, "extra", 5)
+        revision = saved["revision"]
+        ws = await browser.connect()
+        again = await ask(ws, kind="open", name=NAME, revision=revision)
+        assert again["news"]["changes"] == ["Added variable extra, 5."]
+
+    run(tmp_path, test)
+
+
+def test_a_change_by_another_program_does_not_lose_the_first_version(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        ws, _ = await browser.open()
+        in_place(browser.path, BRACKET.replace('"value": 60', '"value": 61', 1))
+        changed = await news(ws)
+        assert changed["news"]["by"] == [{"kind": "other"}]
+        listed = await ask(ws, kind="list_versions", name=NAME, count=9)
+        first = listed["versions"][-1]
+        assert first["by"] == []
+        old = await ask(ws, kind="get_version", name=NAME, version=first["id"])
+        assert old["file"] == json.loads(BRACKET)
+
+    run(tmp_path, test)
+
+
+def test_a_page_and_an_agent_working_at_the_same_moment(tmp_path: Path):
+    """Neither waits for the other, and everything both did is there in the end."""
+
+    def agent() -> None:
+        for i in range(1, 16):
+            as_agent(tmp_path / NAME, "extra", i)
+
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        working = asyncio.create_task(asyncio.to_thread(agent))
+        base, last = opened["file"], 0
+        while not working.done() or last < 100:
+            last += 1
+            file = with_width(base, 60 + last)
+            await ws.send_json(
+                {"kind": "save", "id": last, "name": NAME, "file": file, "base": base}
+            )
+            while (reply := await hear(ws, 30)).get("reply_to") != last:
+                pass  # The reply has everything that this news is about.
+            assert reply["kind"] == "saved"
+            assert "clash" not in reply
+            base = reply.get("file", file)
+            assert values({"file": base})["width"] == 60 + last
+        await working
+        now = values({"file": json.loads(browser.path.read_text(encoding="utf-8"))})
+        assert (now["width"], now["extra"]) == (60 + last, 15)
+
+    run(tmp_path, test)
+
+
+def test_draws_both_sides_and_the_two_together(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        browser.path.write_bytes(TWO_PLATES.read_bytes())
+        ws, opened = await browser.open()
+        await shapes(ws)
+        as_agent(browser.path, "pin", 8)
+        base = opened["file"]
+        save = {"kind": "save", "name": NAME, "file": with_width(base, 90)}
+        await ws.send_json({**save, "id": 2, "base": base})
+        while (reply := await text(ws)).get("reply_to") != 2:
+            pass
+        version = {"name": NAME, "version": reply["combined"]}
+        await ws.send_json({"kind": "show_version", "id": 3, **version})
+        while (reply := await text(ws)).get("reply_to") != 3:
+            pass
+        assert len(reply["sides"]) == 3
+        for side in reply["sides"]:
+            assert side["picture"].startswith("data:image/png;base64,iVBOR")
+            assert side["problems"] == []
+
+    run(tmp_path, test, strange_engine)
+
+
+async def text(ws: ClientWebSocketResponse) -> Message:
+    """The next message that isn't shapes."""
+    while (message := await ws.receive(timeout=60)).type is WSMsgType.BINARY:
+        pass
+    return json.loads(message.data)
 
 
 def test_lists_new_files(tmp_path: Path):
@@ -362,7 +597,7 @@ def test_lists_new_files(tmp_path: Path):
         (browser.folder / "folder.ecad.json").mkdir()
         in_place(browser.folder / "bracket-2.ecad.json", BRACKET)
         names = ["bracket-2.ecad.json", NAME]
-        assert await hear(ws) == {"kind": "files", "names": names}
+        assert (await hear(ws))["names"] == names
 
     run(tmp_path, test)
 
@@ -608,9 +843,10 @@ class Showing:
         await self.ws.send_json(
             {
                 **{"kind": "save", "id": self.last_id, "name": self.name},
-                **{"file": file, "revision": self.revision},
+                **{"file": file, "base": self.file},
             }
         )
+        self.file = file
         self.revision = (await self.reply())["revision"]
         return time.perf_counter() - start
 
