@@ -114,15 +114,10 @@ The folder holds full old versions, including anything you have since taken out.
 ## Building parts
 
 - `rectangle(width, height, at=...)` starts at its lower left corner. `circle(diameter, at=...)` is placed by its center.
-- `path(points)` draws lines and curves from point to point, like the pen in the app. `(x, y)` is a corner, and `PathPoint` bends the line through it. `closed=True` goes on to the first point again:
-
-  ```python
-  leaf = sketch.path(
-      [(0, 0), ecad.PathPoint(30, 20, ahead=(0, 10)), (0, 40)], closed=True
-  )
-  ```
-
-  `ahead` is the handle of the curve that leaves the point, measured from the point, and `behind` the one of the curve that arrives. With the type `"symmetric"`, which is the default, one is enough. The other types are `"smooth"` (in line, each with its own length), `"free"`, and `"automatic"`, which works the handles out by itself. An id from an earlier path, such as `leaf.points[0]`, goes on from that corner. `construction=True` makes guide lines. Curves can't be extruded yet.
+- `path(points)` draws lines and curves from point to point, like the pen in the app: `leaf = sketch.path([(0, 0), ecad.PathPoint(30, 20, ahead=(0, 10)), (0, 40)], closed=True)`. `(x, y)` is a corner, and `PathPoint` bends the line through it. `closed=True` goes on to the first point again. `construction=True` makes guide lines. Curves can't be extruded yet.
+  - `ahead` is the handle of the curve that leaves the point, measured from the point, and `behind` the one of the curve that arrives. With the type `"symmetric"`, which is the default, `ahead` is enough.
+  - The other types are `"smooth"` (in line, each with its own length), `"free"`, and `"automatic"`, which works the handles out by itself.
+  - The id of a corner that is already there works as a point too, such as `leaf.points[0]`.
 - The first `extrude` makes the part. Later ones add to it, so a pin on a plate is a circle on `plate.top`, extruded. They have to touch the part.
 - `model.add_sketch(name, on="XY")` starts a sketch that isn't in a part yet, for someone to go on with in the app. `on` is "XY", "XZ", "YZ" or a face. To build something from it yourself, use `part.add_sketch` instead.
 - `extrude(sketch, 5, back=5)` goes both ways from the sketch, here 5 mm each way. `cut` takes `back` too.
