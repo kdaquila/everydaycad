@@ -85,14 +85,16 @@ export function PanelGroup({ orientation = "horizontal", ...props }: GroupProps)
       groupRef={group}
       elementRef={element}
       orientation={orientation}
-      onLayoutChanged={(_, { isUserInteraction }) => {
+      onLayoutChanged={(layout, { isUserInteraction }) => {
         if (!isUserInteraction) return;
         const nowOpen: Partial<Arrangement["open"]> = {};
         const sizes: Arrangement["sizes"] = {};
-        const now = measure();
+        // The panels themselves can still have the sizes from before the last key press.
+        const room = [...measure().values()].reduce((sum, size) => sum + size, 0);
         for (const name of PANELS) {
-          const size = now.get(idOf(name));
-          if (!size) continue;
+          const share = layout[idOf(name)];
+          if (share === undefined) continue;
+          const size = Math.round((share / 100) * room);
           nowOpen[name] = isUnfolded(size);
           if (nowOpen[name]) sizes[name] = size;
         }

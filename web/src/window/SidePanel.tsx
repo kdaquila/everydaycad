@@ -39,7 +39,8 @@ export function SidePanel({
       panelRef={panel}
       collapsible
       collapsedSize={FOLDED}
-      defaultSize={isOpen ? PANEL_SIZES[name].usual : FOLDED}
+      // Always the same, as changing it would end a drag. `PanelGroup` folds it before it shows.
+      defaultSize={PANEL_SIZES[name].usual}
       minSize={PANEL_SIZES[name].least}
       groupResizeBehavior="preserve-pixel-size"
       className="flex flex-col bg-surface"
