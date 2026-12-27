@@ -8,7 +8,7 @@ CAD libraries, which take seconds. The first measurement does.
 import re
 import time
 import warnings
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
@@ -26,7 +26,9 @@ from everydaycad.kept import SUFFIX, Seen, Source, keep, look, sha256
 if TYPE_CHECKING:
     from build123d import Compound, Solid
 
+    from everydaycad.cutaway import Axis
     from everydaycad.measure import Corner, Edge, Exact, Face, Measured
+    from everydaycad.overlaps import Overlap
     from everydaycad.picture import View
     from everydaycad.rebuild import Rebuild
 
@@ -270,20 +272,71 @@ class Model:
     def picture(
         self,
         path: str | Path,
-        view: "View" = "corner",
+        view: "View | tuple[float, float, float]" = "corner",
         size: tuple[int, int] = (1200, 900),
+        *,
+        close_up: "Measurable | tuple[Size, Size, Size] | None" = None,
+        across: Size | None = None,
+        cut: "Mapping[Axis, Size] | None" = None,
+        parts: Iterable["Part"] | None = None,
     ) -> Path:
-        """Save a PNG of every part, replacing any older picture of that name."""
+        """Save a PNG of every part, replacing any older picture of that name.
+
+        `view` is a side to look from, or the direction from the model to the viewer.
+        `close_up` puts a part, face, edge, corner or point in the middle, and `across`
+        is how many mm the picture shows from left to right. `cut={"y": 20}` takes away
+        what is in front of y = 20. `parts` draws only those.
+        """
         from everydaycad.picture import draw
 
         path = Path(path)
         if path.suffix.lower() != ".png":
             raise ValueError("A picture's name has to end in .png.")
-        solids = [part.solid for part in self.parts.values() if part._has_steps()]
-        if not solids:
+        shown = self._these(parts)
+        if not shown:
             raise ValueError("There is nothing to draw yet.")
-        path.write_bytes(draw(solids, view, size))
+        length = Formulas(self.file.variables).length
+        order = [id for id, part in self.parts.items() if part._has_steps()]
+        picture = draw(
+            [part.solid for part in shown],
+            view,
+            size,
+            close_up=None if close_up is None else _exact(close_up, length),
+            across=None if across is None else length(across),
+            cut={axis: length(at) for axis, at in cut.items()} if cut else None,
+            colors=[order.index(part.id) for part in shown],
+        )
+        path.write_bytes(picture)
         return path
+
+    def overlaps(self, parts: Iterable["Part"] | None = None) -> list["Overlap"]:
+        """Every place where two parts take up the same space, biggest first.
+
+        Parts that only touch don't overlap. This can take a while with many parts, so
+        it is only worked out when you ask. `parts` compares only those.
+        """
+        from everydaycad.overlaps import find_overlaps
+
+        solids: dict[str, dict[str, Solid | Compound]] = {}
+        for part in self._these(parts):
+            solids.setdefault(part._home.id, {})[part.id] = part.solid
+        return [each for one in solids.values() for each in find_overlaps(one)]
+
+    def _these(self, parts: Iterable["Part"] | None) -> list["Part"]:
+        """The parts asked for, or every part that has something in it."""
+        if parts is None:
+            return [part for part in self.parts.values() if part._has_steps()]
+        if isinstance(parts, Part | str):
+            raise TypeError("Give a list of parts, even for one: parts=[arm].")
+        asked = list(parts)
+        for part in asked:
+            if not isinstance(part, Part):  # a script may pass an id
+                raise TypeError('Pass the parts themselves, as in model.parts["arm"].')
+            if part._model is not self or not part._is_here():
+                raise ValueError(f'Part "{part.id}" isn\'t in this model.')
+        if not asked:
+            raise ValueError("The list of parts is empty.")
+        return list({part.id: part for part in asked}.values())
 
     def export(self, path: str | Path) -> Path:
         """Save every part and joint as a `.glb` for Blender and Godot, replacing any
@@ -625,13 +678,22 @@ class Part:
 
 
 type Measurable = "Part | Face | Edge | Corner"
+type Point = tuple[float, float, float]
 
 
-def distance(a: Measurable, b: Measurable) -> float:
-    """The shortest way between two parts, faces, edges or corners. 0 if they touch."""
+def distance(a: Measurable | Point, b: Measurable | Point) -> float:
+    """The shortest way between two parts, faces, edges, corners or points, in mm. 0 if
+    they touch or overlap."""
     from everydaycad import measure
 
-    return measure.distance(_exact(a), _exact(b))
+    return measure.distance(_shape(a), _shape(b))
+
+
+def closest_points(a: Measurable | Point, b: Measurable | Point) -> tuple[Point, Point]:
+    """Where that shortest way starts and ends. If several are as short, one of them."""
+    from everydaycad import measure
+
+    return measure.closest_points(_shape(a), _shape(b))
 
 
 def angle(a: Measurable, b: Measurable) -> float | None:
@@ -639,11 +701,33 @@ def angle(a: Measurable, b: Measurable) -> float | None:
     anything else."""
     from everydaycad import measure
 
-    return measure.angle(_exact(a), _exact(b))
+    return measure.angle(_shape(a), _shape(b))
 
 
-def _exact(thing: Measurable) -> "Exact":
-    return thing.solid if isinstance(thing, Part) else thing.exact
+def _shape(thing: Measurable | Point) -> "Exact":
+    from build123d import Vertex
+
+    exact = _exact(thing, float)
+    return Vertex(*exact) if isinstance(exact, tuple) else exact
+
+
+def _exact(
+    thing: "Measurable | tuple[Size, Size, Size]", length: Callable[[Size], float]
+) -> "Exact | Point":
+    """The exact shape of something, or the point. `length` reads each of its sizes."""
+    from everydaycad.measure import Corner, Edge, Face
+
+    match thing:
+        case Part():
+            return thing.solid
+        case Face() | Edge() | Corner():
+            return thing.exact
+        case (x, y, z):
+            return length(x), length(y), length(z)
+        case _:  # a script may pass a name
+            message = "Pass a part, face, edge or corner itself, or a point (x, y, z)"
+            example = 'model.parts["arm"].face("arm/top")'
+            raise TypeError(f"{message}. For a name, use {example}.")
 
 
 def _tidy(value: float) -> float:

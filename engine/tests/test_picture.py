@@ -8,9 +8,11 @@ from typing import cast
 import numpy as np
 import pytest
 from build123d import Plane, Solid
+from test_pipeline import build
 
 import everydaycad as ecad
-from everydaycad.picture import BACKGROUND, EDGE, View, draw
+from everydaycad.cutaway import Axis
+from everydaycad.picture import BACKGROUND, EDGE, PART_COLORS, View, draw
 
 SIZE = (160, 120)
 
@@ -107,3 +109,196 @@ def test_lines_behind_a_thin_sheet_do_not_show():
 def test_an_unknown_view():
     with pytest.raises(ValueError, match=r'no view "iso"\. Pick one of corner, front'):
         draw([Solid.make_box(1, 1, 1)], cast(View, "iso"))
+
+
+def test_a_direction_and_a_named_side_show_the_same():
+    box = Solid.make_box(40, 30, 20)
+    assert draw([box], (0, -2, 0), SIZE) == draw([box], "front", SIZE)
+    assert draw([box], (1, -1.4, 1.1), SIZE) == draw([box], "corner", SIZE)
+    # Any other direction shows the sides that face it: here the left, back and bottom.
+    seen = pixels(draw([box], (-1, 1, -1), SIZE)).reshape(-1, 3)
+    corner = pixels(draw([box], "corner", SIZE)).reshape(-1, 3)
+    assert {tuple(p) for p in seen if is_blue(p)} != {
+        tuple(p) for p in corner if is_blue(p)
+    }
+
+
+@pytest.mark.parametrize("view", [(0, 0, 0), (1, 2), (1, float("nan"), 0)])
+def test_a_direction_that_makes_no_sense(view: tuple[float, float, float]):
+    with pytest.raises(ValueError, match="direction is x, y and z"):
+        draw([Solid.make_box(1, 1, 1)], view)
+
+
+def darkness(row: np.ndarray) -> np.ndarray:
+    """Where in a row of pixels there is a line, one place for each."""
+    dark = np.flatnonzero(row.sum(axis=1) < sum(rgb(EDGE)) + 60)
+    return dark[np.flatnonzero(np.diff(dark, prepend=-9) > 1)]
+
+
+def test_a_close_up_has_the_scale_you_ask_for():
+    # 32 mm across 160 pixels is 5 for each mm. The box ends 4 mm right of the middle.
+    box = Solid.make_box(100, 100, 100)
+    image = pixels(draw([box], "front", SIZE, close_up=(96, 0, 50), across=32))
+    assert is_blue(image[60, 0]) and is_blue(image[0, 90])
+    assert image[60, 110].tolist() == rgb(BACKGROUND)
+    [line] = darkness(image[60])
+    assert abs(line - 100) <= 1
+
+
+def test_a_close_up_fits_what_it_is_of():
+    # The top, 40 x 30, takes up half the picture: 80 x 60 pixels.
+    box = Solid.make_box(40, 30, 20)
+    top = box.faces().sort_by()[-1]
+    image = pixels(draw([box], "top", SIZE, close_up=top))
+    left, right = darkness(image[60])
+    assert abs(left - 40) <= 1 and abs(right - 120) <= 1
+    # Without anything to look at, `across` keeps the middle of the model there.
+    assert draw([box], "top", SIZE, across=80) == draw([box], "top", SIZE, close_up=top)
+
+
+def test_a_close_up_is_not_too_close():
+    # A corner has no size, so this shows an eighth of the box, not a single point.
+    box = Solid.make_box(80, 80, 80)
+    corner = box.vertices()[0]
+    image = pixels(draw([box], "front", SIZE, close_up=corner))
+    share = is_shown(image).mean()
+    assert share == pytest.approx(0.25, abs=0.03)
+
+
+def is_shown(image: np.ndarray) -> np.ndarray:
+    return (image != rgb(BACKGROUND)).any(axis=2)
+
+
+def test_a_close_up_of_nothing():
+    with pytest.raises(ValueError, match="nothing to see there"):
+        draw([Solid.make_box(1, 1, 1)], "front", SIZE, close_up=(50, 0, 0), across=1)
+    with pytest.raises(ValueError, match="across has to be more than 0"):
+        draw([Solid.make_box(1, 1, 1)], across=0)
+
+
+def test_a_far_off_line_does_not_wrap_round_the_picture():
+    # Up close, everything reaches the border. Nothing from one side shows on the other.
+    box = Solid.make_box(100, 100, 100)
+    image = pixels(draw([box], "front", SIZE, close_up=(50, 0, 50), across=10))
+    assert (image == image[60, 80]).all()
+
+
+def striped(image: np.ndarray, color: int) -> np.ndarray:
+    """Where one part's color is darkened to 0.55, as the stripes on a cut are."""
+    light = image / np.array(rgb(PART_COLORS[color]))
+    same = np.ptp(light, axis=2) < 0.12
+    return same & (light.mean(axis=2) < 0.45) & (light.mean(axis=2) > 0.2)
+
+
+def test_a_cut_shows_what_is_inside():
+    # A 20 mm box with a 10 mm hollow. 40 mm across 160 pixels is 4 for each mm.
+    hollow = Solid.make_box(10, 10, 10, Plane((5, 5, 5)))
+    box = Solid.make_box(20, 20, 20).cut(hollow)
+    assert isinstance(box, Solid)
+
+    def look(cut: dict[Axis, float] | None) -> np.ndarray:
+        return pixels(draw([box], "front", SIZE, across=40, cut=cut))
+
+    assert len(darkness(look(None)[60])) == 2
+    # Cut at 2 there are stripes, and no hollow yet. Cut at 10 there is one.
+    before, through = look({"y": 2}), look({"y": 10})
+    assert striped(before, 0)[45:75, 65:95].any()
+    assert not striped(through, 0)[42:78, 62:98].any()
+    assert striped(through, 0)[22:38, 45:115].any()
+    # Along the middle, the box's outline is 80 pixels apart and the hollow's is 40.
+    row = through[60]
+    walls = [
+        np.flatnonzero(row[a:b].sum(axis=1) < 90) + a for a, b in ((55, 65), (95, 105))
+    ]
+    assert [len(wall) > 0 for wall in walls] == [True, True]
+
+
+@pytest.mark.parametrize(
+    ("view", "gone"), [("front", "near"), ("back", "far"), ("corner", "near")]
+)
+def test_a_cut_takes_away_the_side_of_the_viewer(view: View, gone: str):
+    near = Solid.make_box(10, 10, 10)
+    far = Solid.make_box(10, 10, 10, Plane((0, 20, 0)))
+    image = pixels(draw([near, far], view, SIZE, cut={"y": 15}))
+    assert image[is_shown(image)][:, 2].size
+    blue = is_blue(np.median(image[is_shown(image)], axis=0))
+    assert blue == (gone == "far")
+
+
+def test_two_cuts_take_out_the_corner_between_them():
+    box = Solid.make_box(20, 20, 20)
+    view = (1, -1, 0)
+    half = pixels(draw([box], view, SIZE, across=60, cut={"y": 10}))
+    quarter = pixels(draw([box], view, SIZE, across=60, cut={"x": 10, "y": 10}))
+    assert is_shown(quarter).sum() > is_shown(half).sum()
+    assert striped(quarter, 0)[:, :80].any() and striped(quarter, 0)[:, 80:].any()
+
+
+def test_a_cut_that_shows_nothing_new():
+    box = [Solid.make_box(20, 20, 20)]
+    with pytest.raises(
+        ValueError, match=r"y = 30 misses\. The parts go from y = 0 to 20"
+    ):
+        draw(box, "front", cut={"y": 30})
+    with pytest.raises(ValueError, match=r"y = 0 misses"):
+        draw(box, "front", cut={"y": 0})
+    with pytest.raises(ValueError, match=r"seen from its edge\. Cut across y, or pick"):
+        draw(box, "front", cut={"x": 10})
+    with pytest.raises(ValueError, match=r'across x, y or z, not "w"'):
+        draw(box, cut={cast(Axis, "w"): 10})
+
+
+def test_a_cut_shows_the_gap_around_the_pin(tmp_path: Path):
+    """The hinge, cut along y = 20: a 6 mm pin at x = 50 in a 6.4 mm hole."""
+    build(tmp_path / "hinge.ecad.json")
+    model = ecad.open(tmp_path / "hinge.ecad.json")
+    path = model.picture(
+        tmp_path / "gap.png",
+        "front",
+        (600, 450),
+        close_up=("length - 10", 20, "thickness * 1.5"),
+        across="pin * 1.25",
+        cut={"y": 20},
+    )
+    # 7.5 mm across 600 pixels is 80 for each mm. The pin is 47 to 53, the hole 46.8 to
+    # 53.2, so there are lines 3 and 3.2 mm to each side of the middle.
+    image = pixels(path.read_bytes())
+    lines = np.flatnonzero(np.median(image, axis=0).sum(axis=1) < sum(rgb(EDGE)) + 60)
+    for place in (300 - 256, 300 - 240, 300 + 240, 300 + 256):
+        assert np.abs(lines - place).min() <= 1
+    assert len(lines) <= 12
+    middle = image[200:250]
+    assert striped(middle, 0)[:, 100:500].any() and striped(middle, 1)[:, :40].any()
+
+
+def test_a_picture_of_some_parts_keeps_their_colors(tmp_path: Path):
+    build(tmp_path / "hinge.ecad.json")
+    model = ecad.open(tmp_path / "hinge.ecad.json")
+    base, arm = model.parts["base"], model.parts["arm"]
+    path = tmp_path / "some.png"
+    both = pixels(model.picture(path, "top", SIZE).read_bytes())
+    only = pixels(model.picture(path, "top", SIZE, parts=[arm]).read_bytes())
+    assert any(is_blue(p) for p in both.reshape(-1, 3))
+    # The background is a little blue too, so only look at the part.
+    assert not is_blue(np.median(only[is_shown(only)], axis=0))
+
+    # A face of the part says which way to look at it.
+    top = arm.face("arm/top")
+    assert model.picture(path, top.normal, SIZE, parts=[arm]).read_bytes() == (
+        model.picture(path, "top", SIZE, parts=[arm]).read_bytes()
+    )
+
+    path.unlink()
+    with pytest.raises(TypeError, match=r"even for one: parts=\[arm\]"):
+        model.picture(path, parts=cast(list[ecad.api.Part], base))
+    with pytest.raises(TypeError, match="Pass the parts themselves"):
+        model.picture(path, parts=cast(list[ecad.api.Part], ["base"]))
+    with pytest.raises(ValueError, match="list of parts is empty"):
+        model.picture(path, parts=[])
+    with pytest.raises(ValueError, match="isn't in this model"):
+        model.picture(path, parts=[ecad.new("Other").add_part("Base")])
+    with pytest.raises(TypeError, match=r'use model\.parts\["arm"\]\.face'):
+        model.picture(path, close_up=cast(ecad.api.Part, "arm/top"))
+    with pytest.raises(ValueError, match="no variable"):
+        model.picture(path, cut={"y": "depth"})
+    assert not path.exists()

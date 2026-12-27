@@ -1,0 +1,185 @@
+"""Distances and overlaps, checked against sizes worked out by hand."""
+
+import math
+from pathlib import Path
+from typing import cast
+
+import pytest
+from build123d import Plane, Solid
+from test_pipeline import build
+
+import everydaycad as ecad
+from everydaycad import format_types as ft
+from everydaycad.api import Model, Part
+from everydaycad.overlaps import find_overlaps
+
+close = pytest.approx
+
+
+@pytest.fixture
+def hinge(tmp_path: Path) -> Model:
+    build(tmp_path / "hinge.ecad.json")
+    return ecad.open(tmp_path / "hinge.ecad.json")
+
+
+def plate_with_holes(model: Model) -> Part:
+    """80 x 40 x 6, with holes of 8 at (15, 20) and 10 at (55, 20), and a 4 mm deep
+    pocket of 6 at (35, 10)."""
+    part = model.add_part("Plate")
+    outline = part.add_sketch("Outline")
+    outline.rectangle(80, 40)
+    plate = part.extrude(outline, 6)
+    for name, size, at, depth in (
+        ("Left", 8, (15, 20), None),
+        ("Right", 10, (55, 20), None),
+        ("Pocket", 6, (35, 10), 4),
+    ):
+        hole = part.add_sketch(f"{name} outline", on=plate.top)
+        hole.circle(size, at=at)
+        part.cut(hole, depth, name=name)
+    return part
+
+
+def test_distances_on_the_hinge(hinge: Model):
+    base, arm = hinge.parts["base"], hinge.parts["arm"]
+    # A pin of 6 in a hole of 6.4 leaves 0.2 all round, and the head sits 0.4 above.
+    hole, pin = arm.face("arm-hole/o1"), base.face("pin/o1")
+    assert ecad.distance(hole, pin) == 0.2
+    assert ecad.distance(arm.face("arm/top"), base.face("head/bottom")) == 0.4
+    assert ecad.distance(arm, base) == 0  # one lies on the other
+    # From the middle of the head, 10 up, to the end of the base: 60 - 50 across, and 6
+    # down to where that end stops.
+    middle = base.edge("head/o1 & head/top").center
+    assert middle == (50, 20, 10)
+    assert ecad.distance(middle, base.face("base/l2")) == close(math.hypot(10, 6))
+
+    start, end = ecad.closest_points(hole, pin)
+    assert math.dist(start, end) == close(0.2)
+    assert math.dist(start[:2], (50, 20)) == close(3.2)
+    assert math.dist(end[:2], (50, 20)) == close(3)
+
+
+def test_distances_on_a_plate_with_holes():
+    model = ecad.new("Test")
+    part = plate_with_holes(model)
+    left, right = part.face("left/o1"), part.face("right/o1")
+    pocket = part.face("pocket/bottom")
+    # Centers 40 apart, less both radii.
+    assert ecad.distance(left, right) == 40 - 4 - 5
+    assert ecad.closest_points(left, right)[0][:2] == (19, 20)
+    assert ecad.closest_points(left, right)[1][:2] == (50, 20)
+    rims = [part.edge(f"plate/top & {name}/o1").center for name in ("left", "right")]
+    assert rims[0] and rims[1]
+    assert ecad.distance(rims[0], rims[1]) == 40
+    # What is left under the pocket, and between it and the edge of the plate.
+    assert ecad.distance(pocket, part.face("plate/bottom")) == 2
+    assert ecad.distance(part.face("pocket/o1"), part.face("plate/l1")) == 7
+    assert ecad.distance((0, 0, 9), part) == 3
+    assert ecad.distance((0, 0, 0), (3, 4, 12)) == 13
+    assert part.volume == close(80 * 40 * 6 - math.pi * (16 + 25) * 6 - math.pi * 9 * 4)
+
+
+def test_a_point_or_a_part_inside_another_is_no_distance_away():
+    model = ecad.new("Test")
+    part = plate_with_holes(model)
+    assert ecad.distance((5, 5, 3), part) == 0
+    assert ecad.closest_points((5, 5, 3), part) == ((5, 5, 3), (5, 5, 3))
+    assert ecad.distance((15, 20, 3), part) == 4  # in the middle of the left hole
+
+
+def test_measuring_a_name_says_what_to_pass(hinge: Model):
+    with pytest.raises(TypeError, match=r'use model\.parts\["arm"\]\.face\("arm/top'):
+        ecad.distance(cast(Part, "arm/top"), hinge.parts["base"])
+    with pytest.raises(ValueError, match=r'no face "arm/up" at this point\. There is'):
+        hinge.parts["arm"].face("arm/up")
+
+
+def test_a_hinge_that_fits_has_no_overlaps(hinge: Model):
+    assert hinge.overlaps() == []
+    # Nor with a hole that is exactly as big as the pin. They only touch.
+    hinge.sketches["arm-hole-outline"].set_dimension("d1", "pin")
+    assert hinge.overlaps() == []
+
+
+def test_a_hole_that_is_too_small(hinge: Model):
+    hinge.sketches["arm-hole-outline"].set_dimension("d1", "pin - 1")
+    [found] = hinge.overlaps()
+    # A ring from 5 to 6 across, as thick as the arm.
+    assert found.parts == ("base", "arm")
+    assert found.volume == close(math.pi * (9 - 6.25) * 4)
+    assert found.center == close((50, 20, 6))
+    assert found.size == close((6, 6, 4))
+    assert str(found) == (
+        "base and arm overlap by 34.5575 cubic mm, 6 x 6 x 4 mm, around (50, 20, 6)."
+    )
+    assert found.exact.volume == close(found.volume)
+
+
+def test_every_place_is_listed_on_its_own():
+    model = ecad.new("Test")
+    plate_with_holes(model)
+    for name, size, height in (("Snug", 8, 10), ("Wide", 12, 10), ("Post", 6, 5)):
+        x = {"Snug": 15, "Wide": 55, "Post": 35}[name]
+        part = model.add_part(name)
+        outline = part.add_sketch(f"{name} outline")
+        outline.circle(size, at=(x, 10 if name == "Post" else 20))
+        part.extrude(outline, height)
+    wide, post = model.overlaps()
+    # A 12 mm rod in the 10 mm hole, and a post that fills the 2 mm under the pocket.
+    assert (wide.parts, post.parts) == (("plate", "wide"), ("plate", "post"))
+    assert wide.volume == close(math.pi * (36 - 25) * 6)
+    assert post.volume == close(math.pi * 9 * 2)
+    assert post.center == close((35, 10, 1))
+
+    parts = model.parts
+    assert model.overlaps([parts["plate"], parts["snug"]]) == []
+    assert model.overlaps([parts["post"], parts["plate"]]) == [
+        type(post)(("post", "plate"), post.volume, post.center, post.size, post.exact)
+    ]
+    assert model.overlaps([parts["plate"]]) == []
+
+
+def test_two_overlaps_between_the_same_parts():
+    fork = Solid.make_box(30, 10, 10)
+    comb = Solid.make_box(5, 10, 10, Plane((0, 0, 8))).fuse(
+        Solid.make_box(5, 10, 10, Plane((20, 0, 9))),
+        Solid.make_box(30, 10, 5, Plane((0, 0, 15))),
+    )
+    assert isinstance(comb, Solid)
+    found = find_overlaps({"fork": fork, "comb": comb})
+    assert [each.volume for each in found] == close([100, 50])
+    assert [each.center for each in found] == [(2.5, 5, 9), (22.5, 5, 9.5)]
+
+
+def test_one_part_inside_another():
+    outer, inner = Solid.make_box(9, 9, 9), Solid.make_box(2, 2, 2, Plane((1, 1, 1)))
+    [found] = find_overlaps({"outer": outer, "inner": inner})
+    assert (found.volume, found.size) == (8, (2, 2, 2))
+    assert [each.volume for each in find_overlaps({"a": outer, "b": outer})] == [729]
+
+
+def test_a_part_that_cannot_be_built(hinge: Model):
+    plate = hinge.extrudes["arm"].data
+    assert plate.extent.kind == "distance"
+    plate.extent.distance = -1
+    with pytest.raises(ecad.BuildError, match="more than 0"):
+        hinge.overlaps()
+    assert hinge.overlaps([hinge.parts["base"]]) == []
+
+
+def test_parts_in_other_documents_are_not_compared():
+    model = ecad.new("One")
+    plate_with_holes(model)
+    other = model.file.documents[0].model_copy(deep=True, update={"id": "two"})
+    other.parts[0].id = "twin"
+    for step in other.steps:
+        step.id += "-twin"
+        step.part = "twin"
+        if isinstance(step, ft.Sketch):
+            step.on = step.on.replace("plate/", "plate-twin/")
+        elif isinstance(step, ft.Extrude):
+            step.sketch += "-twin"
+    model.file.documents.append(other)
+    assert model.problems == []
+    assert list(model.parts) == ["plate", "twin"]
+    assert model.overlaps() == []

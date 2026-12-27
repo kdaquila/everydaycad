@@ -153,8 +153,45 @@ In a file you opened, `model.extrudes["base"].top` does the same. Faces that end
 - A name holds as long as what it says is true for exactly one thing, even if that goes by another name now. So after a big change, `plate/top[near groove/l4]` is whichever piece touches that side.
 - A name that no longer fits exactly one thing raises an error that lists what there is instead. It never picks one for you.
 - If nothing tells two pieces apart, they are only counted, such as `(1 of 2)`. These have `lasting=False` and can't be looked up.
-- `ecad.distance(a, b)` is the shortest way between two parts, faces, edges or corners. `ecad.angle(a, b)` is between straight edges or flat faces, from 0 to 90 degrees, and None for anything else.
+- `ecad.angle(a, b)` is between straight edges or flat faces, from 0 to 90 degrees, and None for anything else.
 - For anything else, use build123d. `exact` on a face, edge or corner is its build123d shape, and `solid` on a part is the whole part.
+
+## Checking distances and overlaps
+
+This checks the plates from the first example, before anything was changed:
+
+```python
+import everydaycad as ecad
+
+model = ecad.open("two-plates.ecad.json")
+base, arm = model.parts["base"], model.parts["arm"]
+hole = arm.face("arm-hole/o1")
+
+print(ecad.distance(hole, arm.face("arm/l1")))  # 17.0
+print(ecad.distance(base, arm))  # 0.0
+print(model.overlaps())  # []
+
+# Now put a pin through both holes that is too big for them.
+pin = model.add_part("Pin")
+outline = pin.add_sketch("Pin outline")
+outline.circle(7, at=("length - 10", 20))
+pin.extrude(outline, 8)
+for overlap in model.overlaps():
+    print(overlap)
+# base and pin overlap by 40.8407 cubic mm, 7 x 7 x 4 mm, around (50, 20, 2).
+# arm and pin overlap by 40.8407 cubic mm, 7 x 7 x 4 mm, around (50, 20, 6).
+
+# Look at it from the front, cut open through the middle of the pin.
+model.picture("pin.png", "front", cut={"y": 20}, close_up=overlap.center, across=20)
+```
+
+- `ecad.distance(a, b)` is the shortest way between two parts, faces, edges, corners or points, in mm. Pass the thing itself, as in `model.parts["arm"].face("arm/top")`, not only its name. A point is `(x, y, z)`, so for two holes, `ecad.distance(rim.center, other_rim.center)` is from middle to middle, where each rim is an edge.
+- It is 0 when they touch, and also when one is in the other. To tell those apart, use `overlaps`.
+- `ecad.closest_points(a, b)` gives the two points where that shortest way starts and ends. If several ways are as short, as all round a pin, you get one of them.
+- `model.overlaps()` lists every place where two parts take up the same space, biggest first. Each has `parts` (their ids), `volume` in cubic mm, `center` and `size` of its box, and `exact`, a build123d solid. Parts that only touch don't overlap.
+- With many parts, `overlaps` can take a while, so it only runs when you call it. `model.overlaps(parts=[base, arm])` only compares those. Parts in different documents are never compared.
+- Everything is measured where the parts are built. Hinges don't turn yet, so an overlap that only happens partway round isn't found.
+- A face, edge or corner is a measurement of the model at that moment. After a change, ask the part for it again.
 
 ## Which way a sketch points
 
@@ -185,7 +222,23 @@ An `extrude` that adds nothing or doesn't touch the part, and a `cut` that misse
 
 ## Pictures
 
-`model.picture(path, view)` takes "corner" (the default), "front", "back", "left", "right", "top" or "bottom". It needs no window or graphics card.
+`model.picture("plates.png")` saves a PNG and returns its path. It needs no window or graphics card. These all go together, and every size can be a formula:
+
+| | |
+| --- | --- |
+| `view="front"` | From the "corner" (the default), "front", "back", "left", "right", "top" or "bottom". |
+| `view=(-1, -2, 0.8)` | From any direction. It points from the model to you, so this is from the left, the front and a little above. For straight at a flat face, use its `normal`. |
+| `close_up=arm.face("arm-hole/o1")` | Puts a part, face, edge, corner or point in the middle, up close. |
+| `across=20` | How many mm the picture shows from left to right. |
+| `cut={"y": 20}` | Cuts everything open at y = 20, and takes away the side you look from. |
+| `parts=[arm]` | Draws only these. Each keeps its color. |
+| `size=(1200, 900)` | The picture's size in pixels. |
+
+- The colors go by the order of the parts: blue, tan, green, purple, olive, and then blue again.
+- Faces that a cut made have stripes, and everything else is plain. `cut={"x": 50, "y": 20}` takes out only the corner between the two.
+- A cut goes across the way you look. From the front that is y, from the left x, and from the top z. From a corner it can be any of them.
+- A close-up doesn't move other things out of the way. If something is in front, pick another view, cut it away, or leave it out with `parts`.
+- There is no perspective, so with `across` you can measure in the picture: at 1200 pixels wide, `across=20` is 60 pixels for each mm. That only holds for what you look at straight on.
 
 ## Blender and Godot
 
