@@ -10,7 +10,13 @@ import pytest
 import everydaycad as ecad
 from everydaycad.api import Part, Sketch
 from everydaycad.format import parse, read, to_text
-from everydaycad.format_types import Area, DistanceExtent, FaceExtent, OpenExtent
+from everydaycad.format_types import (
+    Area,
+    Dimension,
+    DistanceExtent,
+    FaceExtent,
+    OpenExtent,
+)
 from everydaycad.rebuild import rebuild
 
 EXAMPLES = Path(__file__).parents[2] / "examples"
@@ -61,8 +67,7 @@ def test_the_swing_arm_example_says_what_is_missing():
     steps = "documents/swing-arm/steps"
     assert [str(problem) for problem in built.problems] == [
         f"{steps}/base-corner: A chamfer can't be built yet.",
-        f'{steps}/arm-outline: "a1" can\'t be built yet: arc.',
-        f'{steps}/arm: Sketch "arm-outline" has a problem. Fix that first.',
+        f"{steps}/arm: a1 can't be built yet: arc.",
     ]
     assert list(built.parts) == ["base"]
 
@@ -632,6 +637,11 @@ def test_a_sketch_on_a_face_comes_with_its_outline():
 
 def test_a_sketch_that_cannot_be_solved_still_has_a_place():
     file, _ = read(EXAMPLES / "swing-arm.ecad.json")
+    steps = file.documents[0].steps
+    arm = next(step for step in steps if step.id == "arm-outline")
+    assert arm.kind == "sketch"
+    for id, size in (("d98", 5), ("d99", 7)):
+        arm.dimensions.append(Dimension(id=id, kind="radius", items=["a1"], value=size))
     built = rebuild(file)
     assert "arm-outline" not in built.sketches
     assert built.places["arm-outline"].plane is not None

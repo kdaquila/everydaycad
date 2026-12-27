@@ -1,0 +1,443 @@
+"""Turns a sketch's constraints and dimensions into a few basic relations.
+
+planegcs and our own equations both work from these, so they can't disagree about what a
+constraint means. Whatever isn't covered is refused by name, never skipped, because a
+part built from a half-solved sketch looks right and isn't.
+"""
+
+import math
+from collections.abc import Iterator
+from dataclasses import dataclass
+from typing import Literal
+
+from everydaycad.format_types import (
+    Arc,
+    Circle,
+    Constraint,
+    Dimension,
+    Line,
+    Sketch,
+    SymmetryConstraint,
+)
+from everydaycad.formulas import FormulaError, Formulas
+
+type Spot = tuple[float, float]
+type Segment = tuple[str, str]
+"""Two points."""
+
+ORIGIN = "origin"
+
+
+class SketchError(ValueError):
+    """A sketch that can't be solved, with the reason in plain words."""
+
+    def __init__(self, message: str, clashing: list[str] | None = None) -> None:
+        super().__init__(message)
+        self.clashing = clashing or []
+        """The constraints and dimensions that can't all be true at once."""
+
+
+@dataclass(frozen=True)
+class Gap:
+    """How much further along x (0) or y (1) the second point is than the first."""
+
+    axis: Literal[0, 1]
+    a: str
+    b: str
+    size: float
+
+
+@dataclass(frozen=True)
+class Apart:
+    a: str
+    b: str
+    size: float
+
+
+@dataclass(frozen=True)
+class Beside:
+    """How far a point is from a line: more than 0 on its left, less on its right."""
+
+    point: str
+    line: Segment
+    size: float
+
+
+@dataclass(frozen=True)
+class OnCircle:
+    point: str
+    circle: str
+
+
+@dataclass(frozen=True)
+class Middle:
+    point: str
+    line: Segment
+
+
+@dataclass(frozen=True)
+class SameLength:
+    a: Segment
+    b: Segment
+
+
+@dataclass(frozen=True)
+class Turned:
+    """The angle from one line to another, in radians, counter-clockwise."""
+
+    a: Segment
+    b: Segment
+    angle: float
+    either_way: bool = False
+    """Whether the second line may just as well point the other way."""
+
+
+@dataclass(frozen=True)
+class Mirrored:
+    a: str
+    b: str
+    line: Segment
+
+
+@dataclass(frozen=True)
+class Radius:
+    circle: str
+    size: float
+
+
+@dataclass(frozen=True)
+class SameRadius:
+    a: str
+    b: str
+
+
+@dataclass(frozen=True)
+class LineTouches:
+    circle: str
+    line: Segment
+    side: Literal[-1, 1]
+    """1 if the center is on the line's left."""
+
+
+@dataclass(frozen=True)
+class CirclesTouch:
+    a: str
+    b: str
+    signs: tuple[Literal[-1, 1], Literal[-1, 1]]
+    """The centers are this many times each radius apart: 1, 1 when side by side."""
+
+
+type Relation = (
+    Gap
+    | Apart
+    | Beside
+    | OnCircle
+    | Middle
+    | SameLength
+    | Turned
+    | Mirrored
+    | Radius
+    | SameRadius
+    | LineTouches
+    | CirclesTouch
+)
+
+
+@dataclass(frozen=True)
+class Place:
+    """Where everything in a sketch is."""
+
+    points: dict[str, Spot]
+    radii: dict[str, float]
+
+
+def drawn(sketch: Sketch) -> Place:
+    """The places written in the file, which is where solving starts from."""
+    points = {ORIGIN: (0.0, 0.0)} | {point.id: point.at for point in sketch.points}
+    radii: dict[str, float] = {}
+    for shape in sketch.shapes:
+        if isinstance(shape, Circle):
+            radii[shape.id] = shape.radius
+        elif isinstance(shape, Arc):
+            center = points[shape.center]
+            ends = (math.dist(center, points[id]) for id in (shape.start, shape.end))
+            radii[shape.id] = sum(ends) / 2
+    return Place(points, radii)
+
+
+def centers(sketch: Sketch) -> dict[str, str]:
+    """The center point of each circle and arc."""
+    round = (shape for shape in sketch.shapes if isinstance(shape, Circle | Arc))
+    return {shape.id: shape.center for shape in round}
+
+
+def segments(sketch: Sketch) -> dict[str, Segment]:
+    lines = (shape for shape in sketch.shapes if isinstance(shape, Line))
+    return {line.id: (line.start, line.end) for line in lines}
+
+
+def relations(
+    sketch: Sketch, formulas: Formulas, place: Place
+) -> list[tuple[str, Relation]]:
+    """Every relation, with the id of the constraint, dimension or arc it comes from.
+
+    `place` decides which side things are on, wherever a constraint leaves that open.
+    """
+    return list(_Reader(sketch, formulas, place).read())
+
+
+class _Reader:
+    def __init__(self, sketch: Sketch, formulas: Formulas, place: Place) -> None:
+        self._sketch = sketch
+        self._formulas = formulas
+        self._place = place
+        self._lines = segments(sketch)
+        self._centers = centers(sketch)
+        self._level: dict[frozenset[str], Literal[0, 1]] = {}
+        self._same = {id: id for id in place.points}
+        for rule in sketch.constraints:
+            if rule.kind == "coincident" and all(i in place.points for i in rule.items):
+                a, b = (self._first(id) for id in rule.items)
+                self._same[a] = b
+        self._on = self._points_on_shapes()
+
+    def _first(self, point: str) -> str:
+        """The same answer for all points that are held together."""
+        while self._same[point] != point:
+            point = self._same[point]
+        return point
+
+    def _points_on_shapes(self) -> dict[str, dict[str, str]]:
+        on: dict[str, dict[str, str]] = {}
+
+        def add(shape: str, point: str) -> None:
+            on.setdefault(shape, {})[self._first(point)] = point
+
+        for shape in self._sketch.shapes:
+            if isinstance(shape, Line | Arc):
+                add(shape.id, shape.start)
+                add(shape.id, shape.end)
+        for rule in self._sketch.constraints:
+            if rule.kind in {"coincident", "midpoint"}:
+                for point, shape in (rule.items[:2], rule.items[1::-1]):
+                    if point in self._place.points and shape not in self._place.points:
+                        add(shape, point)
+        return on
+
+    def read(self) -> Iterator[tuple[str, Relation]]:
+        for shape in self._sketch.shapes:
+            if isinstance(shape, Arc):
+                yield shape.id, OnCircle(shape.start, shape.id)
+                yield shape.id, OnCircle(shape.end, shape.id)
+        for constraint in self._sketch.constraints:
+            for relation in self._constraint(constraint):
+                yield constraint.id, relation
+        for dimension in self._sketch.dimensions:
+            try:
+                for relation in self._dimension(dimension):
+                    yield dimension.id, relation
+            except FormulaError as error:
+                raise SketchError(f"{dimension.id}: {error}") from error
+
+    def _pair(self, items: list[str]) -> Segment | None:
+        """The two points of a line, or two points."""
+        if len(items) == 1 and items[0] in self._lines:
+            return self._lines[items[0]]
+        if len(items) == 2 and all(item in self._place.points for item in items):
+            return items[0], items[1]
+        return None
+
+    def _sorted(
+        self, items: list[str]
+    ) -> tuple[list[str], list[str], list[Segment], list[str]]:
+        """Points, lines, the ends of those lines, and circles or arcs."""
+        points = [id for id in items if id in self._place.points]
+        lines = [id for id in items if id in self._lines]
+        rounds = [id for id in items if id in self._centers]
+        return points, lines, [self._lines[id] for id in lines], rounds
+
+    # Constraints
+
+    def _constraint(self, rule: Constraint) -> Iterator[Relation]:
+        items = list(rule.items)
+        if rule.kind in {"horizontal", "vertical"} and (pair := self._pair(items)):
+            along: Literal[0, 1] = 0 if rule.kind == "horizontal" else 1
+            self._level[frozenset(pair)] = along
+            yield Gap(1 if along == 0 else 0, *pair, 0)
+            return
+        points, lines, ends, rounds = self._sorted(items)
+        if len(points) + len(lines) + len(rounds) < len(items):
+            raise _not_yet(rule)
+        if isinstance(rule, SymmetryConstraint):
+            if rule.about not in self._lines:
+                raise _not_yet(rule)
+            yield from self._mirror(points, ends, rounds, self._lines[rule.about])
+            return
+        match rule.kind, points, ends, rounds:
+            case "coincident", [a, b], [], []:
+                yield from _together(a, b)
+            case "coincident", [a], [line], []:
+                yield Beside(a, line, 0)
+            case "coincident", [a], [], [circle]:
+                yield OnCircle(a, circle)
+            case "coincident", [], [a, b], []:
+                yield from (Beside(point, a, 0) for point in b)
+            case "midpoint", [a], [line], []:
+                yield Middle(a, line)
+            case "equal", [], [a, b], []:
+                yield SameLength(a, b)
+            case "equal", [], [], [a, b]:
+                yield SameRadius(a, b)
+            case "parallel", [], [a, b], []:
+                yield Turned(a, b, 0, either_way=True)
+            case "perpendicular", [], [a, b], []:
+                yield Turned(a, b, math.pi / 2, either_way=True)
+            case "tangent", [], [line], [circle]:
+                yield self._line_touches(lines[0], line, circle)
+            case "tangent", [], [], [a, b]:
+                yield self._circles_touch(a, b)
+            case _:
+                raise _not_yet(rule)
+
+    def _mirror(
+        self, points: list[str], ends: list[Segment], rounds: list[str], line: Segment
+    ) -> Iterator[Relation]:
+        match points, ends, rounds:
+            case [a, b], [], []:
+                yield Mirrored(a, b, line)
+            case [], [a, b], []:
+                # Whichever end is drawn nearer to where the mirror puts it.
+                mirrored = self._reflect(a[0], line)
+                at = self._place.points
+                if math.dist(mirrored, at[b[1]]) < math.dist(mirrored, at[b[0]]):
+                    b = b[1], b[0]
+                yield Mirrored(a[0], b[0], line)
+                yield Mirrored(a[1], b[1], line)
+            case [], [], [a, b]:
+                yield Mirrored(self._centers[a], self._centers[b], line)
+                yield SameRadius(a, b)
+                arcs = {s.id: s for s in self._sketch.shapes if isinstance(s, Arc)}
+                if a in arcs and b in arcs:  # A mirrored arc runs the other way.
+                    yield Mirrored(arcs[a].start, arcs[b].end, line)
+                    yield Mirrored(arcs[a].end, arcs[b].start, line)
+
+    def _reflect(self, point: str, line: Segment) -> Spot:
+        (x, y), (ax, ay), (bx, by) = (
+            self._place.points[id] for id in (point, line[0], line[1])
+        )
+        dx, dy = bx - ax, by - ay
+        across = (dx * (y - ay) - dy * (x - ax)) / ((dx * dx + dy * dy) or 1)
+        return x + 2 * across * dy, y - 2 * across * dx
+
+    def _meeting(self, a: str, b: str) -> str | None:
+        """A point that lies on both shapes, by constraint or because they share it."""
+        shared = self._on.get(a, {}).keys() & self._on.get(b, {}).keys()
+        return self._on[a][min(shared)] if shared else None
+
+    def _line_touches(self, id: str, line: Segment, circle: str) -> Relation:
+        center = self._centers[circle]
+        if point := self._meeting(id, circle):
+            # Where they meet, the line is square to the radius. Asking for the right
+            # distance instead says nothing about small moves, so solving gets stuck.
+            radius = center, point
+            across, _ = self._cross_and_dot(radius, line)
+            return Turned(radius, line, math.pi / 2 if across >= 0 else -math.pi / 2)
+        (cx, cy), (ax, ay), (bx, by) = (
+            self._place.points[id] for id in (center, line[0], line[1])
+        )
+        left = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax) >= 0
+        return LineTouches(circle, line, 1 if left else -1)
+
+    def _circles_touch(self, a: str, b: str) -> Relation:
+        ca, cb = self._centers[a], self._centers[b]
+        if point := self._meeting(a, b):
+            _, along = self._cross_and_dot((ca, point), (cb, point))
+            return Turned((ca, point), (cb, point), 0 if along >= 0 else math.pi)
+        ra, rb = self._place.radii[a], self._place.radii[b]
+        apart = math.dist(self._place.points[ca], self._place.points[cb])
+        if abs(apart - (ra + rb)) <= abs(apart - abs(ra - rb)):
+            return CirclesTouch(a, b, (1, 1))
+        return CirclesTouch(a, b, (1, -1) if ra >= rb else (-1, 1))
+
+    def _cross_and_dot(self, a: Segment, b: Segment) -> Spot:
+        """Which way b points, next to a: to its left if the first is more than 0, and
+        forward if the second is."""
+        (ax, ay), (bx, by), (cx, cy), (dx, dy) = (
+            self._place.points[id] for id in (*a, *b)
+        )
+        ux, uy, vx, vy = bx - ax, by - ay, dx - cx, dy - cy
+        return ux * vy - uy * vx, ux * vx + uy * vy
+
+    # Dimensions
+
+    def _dimension(self, dimension: Dimension) -> Iterator[Relation]:
+        kind, items = dimension.kind, dimension.items
+        pair = self._pair(items)
+        points, _, ends, rounds = self._sorted(items)
+        if len(points) + len(ends) + len(rounds) < len(items):
+            raise _not_yet(dimension)
+        if kind in {"horizontal", "vertical"} and pair:
+            size = self._formulas.length(dimension.value)
+            if size < 0:
+                message = (
+                    f"{dimension.id} is {size:g}, and can't be less than 0. For the "
+                    "other side, move the point's `at` there, and use a plus size."
+                )
+                raise SketchError(message)
+            yield self._along(0 if kind == "horizontal" else 1, pair, size)
+            return
+        if kind == "angle" and len(ends) == 2:
+            angle = self._formulas.angle(dimension.value)
+            yield Turned(ends[0], ends[1], math.radians(angle))
+            return
+        if kind == "distance" and pair:
+            size = self._above_zero(dimension)
+            # On a level line this also says which way it goes, so it can't flip over.
+            axis = self._level.get(frozenset(pair))
+            yield (
+                Apart(*pair, size) if axis is None else self._along(axis, pair, size)
+            )
+            return
+        if kind in {"radius", "diameter"} and len(rounds) == 1:
+            size = self._above_zero(dimension)
+            yield Radius(rounds[0], size if kind == "radius" else size / 2)
+            return
+        if kind in {"distance", "diameter"} and ends:
+            # A diameter given to a line is twice the way there.
+            size = self._above_zero(dimension) / (1 if kind == "distance" else 2)
+            line = ends[0]
+            if len(ends) == 2:  # The distance between lines needs them to be parallel.
+                yield Turned(line, ends[1], 0, either_way=True)
+            point = points[0] if points else ends[1][0]
+            yield Beside(point, line, size * self._side(point, line))
+            return
+        raise _not_yet(dimension)
+
+    def _side(self, point: str, line: Segment) -> Literal[-1, 1]:
+        (x, y), (ax, ay), (bx, by) = (
+            self._place.points[id] for id in (point, line[0], line[1])
+        )
+        return 1 if (bx - ax) * (y - ay) - (by - ay) * (x - ax) >= 0 else -1
+
+    def _along(self, axis: Literal[0, 1], pair: Segment, size: float) -> Gap:
+        """Hold two points apart along x or y, on the sides where they are drawn."""
+        a, b = pair
+        if self._place.points[b][axis] < self._place.points[a][axis]:
+            a, b = b, a
+        return Gap(axis, a, b, size)
+
+    def _above_zero(self, dimension: Dimension) -> float:
+        size = self._formulas.length(dimension.value)
+        if size <= 0:
+            raise SketchError(f"{dimension.id} has to be more than 0.")
+        return size
+
+
+def _together(a: str, b: str) -> Iterator[Gap]:
+    yield Gap(0, a, b, 0)
+    yield Gap(1, a, b, 0)
+
+
+def _not_yet(rule: Constraint | Dimension) -> SketchError:
+    what = f"{rule.kind} on {' and '.join(rule.items)}"
+    return SketchError(f"{rule.id} can't be solved yet: {what}.")

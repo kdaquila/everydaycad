@@ -10,6 +10,7 @@ import pytest
 
 import everydaycad as ecad
 from everydaycad import format
+from everydaycad import format_types as ft
 from everydaycad.api import Sketch
 from everydaycad.format import FormatError, to_text
 from everydaycad.format_types import Curve, Revolute
@@ -463,6 +464,63 @@ def test_a_change_right_before_replacing_is_noticed(
     with pytest.raises(ValueError, match="changed by something else"):
         model.save(path, overwrite=True)
     assert path.read_text() == "someone else's work"
+
+
+def test_what_is_loose_can_be_dragged():
+    model = ecad.new("Loose")
+    model.set_variable("wide", 60)
+    plate = model.add_part("Plate")
+    sketch = plate.add_sketch("Outline")
+    made = sketch.rectangle("wide", 40)
+    plate.extrude(sketch, 2)
+    assert sketch.freedoms == []
+    assert sketch.loose == []
+    assert sketch.drag("p3", (70, 70)) == (60, 40)
+
+    sketch.remove_dimension(made.height_id)
+    assert sketch.freedoms == [["p3", "p4"]]
+    assert sketch.loose == ["p3", "p4", "l2", "l3", "l4"]
+    before = model.file.model_dump()
+    assert len(sketch.sway(0).frames) == 21
+    assert model.file.model_dump() == before
+
+    # It stays where it was left, and the solid follows.
+    assert sketch.drag("l3", (200, 55)) == (30, 55)
+    assert [point.at for point in sketch.data.points][:2] == [(0, 0), (60, 0)]
+    assert plate.size == (60, 55, 2)
+    model.set_variable("wide", 80)
+    assert plate.size == (80, 55, 2)
+
+
+def test_a_sketch_says_what_clashes():
+    model = ecad.new("Clash")
+    sketch = model.add_part("Plate").add_sketch("Outline")
+    made = sketch.rectangle(60, 40)
+    top = ft.Dimension(id="d9", kind="distance", items=[made.top_line], value=50)
+    sketch.data.dimensions.append(top)
+    with pytest.raises(ecad.SketchError) as caught:
+        _ = sketch.loose
+    assert {"d9", made.width_id} <= set(caught.value.clashing)
+    sketch.data.constraints.clear()
+    sketch.data.dimensions[:] = [
+        ft.Dimension(id="d1", kind="distance", items=["p1", "p77"], value=5)
+    ]
+    with pytest.raises(ecad.SketchError, match="no point or shape"):
+        sketch.drag("p1", (1, 1))
+
+
+def test_an_arc_is_solved_but_not_built_yet():
+    model = ecad.new("Arc")
+    plate = model.add_part("Plate")
+    sketch = plate.add_sketch("Outline")
+    sketch.data.points = [
+        ft.Point(id=f"p{n}", at=at) for n, at in enumerate([(0, 0), (9, 0), (0, 9)], 1)
+    ]
+    arc = ft.Arc(id="a1", kind="arc", center="p1", start="p2", end="p3")
+    sketch.data.shapes.append(arc)
+    assert "a1" in sketch.loose
+    plate.extrude(sketch, 2)
+    assert "a1 can't be built yet: arc" in str(model.problems[0])
 
 
 def test_a_sketch_can_start_without_a_part():
