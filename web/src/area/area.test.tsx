@@ -322,7 +322,7 @@ test("it ends when the step goes away", () => {
   expect(isPickingAreas()).toBe(false);
 });
 
-test.each(["sketch", "plane", "newVariable", "pickAreas"] as const)(
+test.each(["sketch", "plane", "pen", "rectangle", "circle", "newVariable", "pickAreas"] as const)(
   "%s has to wait, so nothing that was picked is lost",
   (id) => {
     begin();

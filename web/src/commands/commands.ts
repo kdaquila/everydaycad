@@ -87,7 +87,9 @@ const drawing = <const Id extends string>(
   ...command,
   menu: "Create",
   whyNot: () =>
-    drawingTools.has(command.id) ? whyNoDocument() : `${command.name} isn't built yet.`,
+    drawingTools.has(command.id)
+      ? (whyNoDocument() ?? whyNotBesideAreas())
+      : `${command.name} isn't built yet.`,
   isOn: () => useSketch.getState().tool === command.id,
   run: () => startTool(command.id),
 });
