@@ -4,6 +4,7 @@ The page sends the sketch along, so none of this touches the file or waits for a
 The page saves the places it was sent when a drag ends.
 """
 
+import math
 from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
@@ -120,6 +121,16 @@ def _read(
         variables = [ft.Variable.model_validate(it) for it in message.variables]
     except ValidationError as error:
         raise SketchError(format.explain(error)) from error
+    for name, shape in (message.outside or {}).items():
+        numbers = [shape.radius or 0, *(n for at in shape.points for n in at)]
+        count = {1, 2} if shape.radius is None else {1}
+        if (
+            "/" not in name
+            or len(shape.points) not in count
+            or not all(map(math.isfinite, numbers))
+            or (shape.radius is not None and shape.radius <= 0)
+        ):
+            raise SketchError(f'"{name}" is not something outside that can be used.')
     outside = {
         name: Fixed(shape.points, shape.radius)
         for name, shape in (message.outside or {}).items()

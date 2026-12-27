@@ -76,8 +76,8 @@ function coincident(sketch: Sketch, picks: Pick[]): Outcome {
   }
   if (a.kind === "round" && b.kind === "round") {
     const centers = [centerOf(sketch, a.id), centerOf(sketch, b.id)];
-    if (!centers[0] || !centers[1])
-      return { problem: "Only circles and arcs of this sketch can share a center." };
+    // The engine knows the centers of round edges, but they have no name.
+    if (!centers[0] || !centers[1]) return { rules: [pair("coincident", a.id, b.id)] };
     if (centers[0] === centers[1]) return { problem: "These share a center already." };
     return { rules: [pair("coincident", centers[0], centers[1])] };
   }

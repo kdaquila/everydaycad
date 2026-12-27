@@ -49,7 +49,11 @@ export function seenFrom(plane: Plane, { line, radius }: Edge): OutsideShape | u
     const [low, high] = [height(first), height(last)];
     if (Math.abs(high - low) <= LEVEL * first.distanceTo(last))
       return { points: [spot(first), spot(last)] };
-    return { points: [spot(first.clone().lerp(last, low / (low - high)))] };
+    const part = low / (low - high);
+    // It may end before it gets there.
+    return part < -LEVEL || part > 1 + LEVEL
+      ? undefined
+      : { points: [spot(first.clone().lerp(last, part))] };
   }
   if (radius === undefined) return undefined;
   if (points.some((at) => Math.abs(height(at) - height(first)) > LEVEL * (radius + 1)))

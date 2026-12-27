@@ -280,8 +280,12 @@ class _Builder:
             raise StepError(f"{message}tie it to something else.") from error
         fixed = seen_from(plane, edge)
         if fixed is None:
-            message = "A sketch can be tied to a straight edge, or to a round one that "
-            raise StepError(f"{message}lies flat in it. This is neither.")
+            message = (
+                "A sketch can be tied to a straight edge that lies along it or goes "
+            )
+            raise StepError(
+                f"{message}through it, or a round one that lies flat in it."
+            )
         return fixed
 
     def _place(self, on: str) -> SketchPlace:

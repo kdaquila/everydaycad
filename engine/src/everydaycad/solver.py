@@ -105,31 +105,49 @@ def _find_chain(rules: Rules, clashing: Sequence[str]) -> list[str]:
     """What settles the way that a line points, if one of these wants another way: such
     as a level line, an upright one, and a constraint that they are parallel."""
     level = frozenset[str]()  # stands for the sketch's own directions
-    links: list[tuple[str, frozenset[str], frozenset[str]]] = []
+    links: list[tuple[str, frozenset[str], frozenset[str], float]] = []
+    # Points held together are level and upright at once, and point nowhere.
+    gaps = [
+        (id, rule.axis, rule.a, rule.b)
+        for id, rule in rules
+        if isinstance(rule, Gap) and rule.size == 0
+    ]
+    together = {
+        frozenset((a, b)) for id, axis, a, b in gaps if (id, 1 - axis, a, b) in gaps
+    }
     for id, rule in rules:
         match rule:
-            case Turned(a, b):
-                links.append((id, frozenset(a), frozenset(b)))
-            case Gap(_, a, b, 0):
-                links.append((id, frozenset((a, b)), level))
+            case Turned(a, b, angle):
+                links.append((id, frozenset(a), frozenset(b), angle))
+            case Gap(axis, a, b, 0) if frozenset((a, b)) not in together:
+                upright = math.pi / 2 if axis == 0 else 0
+                links.append((id, level, frozenset((a, b)), upright))
             case _:
                 pass
-    for wrong, first, last in links:
+    for wrong, first, last, angle in links:
         if wrong not in clashing:
             continue
-        reached = {first: [wrong]}
-        queue = [first]
-        for line in queue:  # It grows on the way, so this finds the shortest chain.
-            for id, a, b in links:
+        reached: dict[frozenset[str], list[float]] = {first: [0]}
+        queue = [(first, 0.0, [wrong])]
+        # It grows on the way, so this finds the shortest chain.
+        for line, turned, chain in queue:
+            if line == last and not _is_same_way(turned, angle):
+                return sorted(set(chain), key=lambda id: (len(id), id))
+            for id, a, b, more in links:
                 if id == wrong or line not in (a, b):
                     continue
-                other = b if line == a else a
-                if other not in reached:
-                    reached[other] = [*reached[line], id]
-                    queue.append(other)
-        if last in reached:
-            return sorted(set(reached[last]), key=lambda id: (len(id), id))
+                other, way = (b, turned + more) if line == a else (a, turned - more)
+                ways = reached.setdefault(other, [])
+                # One way that agrees and one that doesn't are all there is to find.
+                if len(ways) < 2 and not any(_is_same_way(way, it) for it in ways):
+                    ways.append(way)
+                    queue.append((other, way, [*chain, id]))
     return []
+
+
+def _is_same_way(a: float, b: float) -> bool:
+    """Whether lines turned by these angles are parallel."""
+    return abs(math.sin(a - b)) < CLOSE_ENOUGH
 
 
 def _turn(rules: Rules, start: Place, clashing: Sequence[str]) -> Place | None:
@@ -161,7 +179,14 @@ def _solve_from(sketch: Sketch, formulas: Formulas, start: Place) -> SolvedSketc
     if solved := _touch_up(sketch, rules, start):
         return solved
     flipped: SketchError | None = None
-    found = _Checker(sketch, rules, start).solve()
+    clash: SketchError | None = None
+    try:
+        found = _Checker(sketch, rules, start).solve()
+    except SketchError as error:
+        # It also says so of points that meet on the line they are mirrored in.
+        if not any(isinstance(rule, Mirrored) for _, rule in rules):
+            raise
+        found, clash = None, error
     if found:
         # planegcs stops a little early. This makes it exact, and checks it.
         solved = _touch_up(sketch, rules, found)
@@ -196,7 +221,7 @@ def _solve_from(sketch: Sketch, formulas: Formulas, start: Place) -> SolvedSketc
             and not _find_flips(sketch, start, solved)
         ):
             return solved
-    raise flipped or wrong or SketchError("This sketch can't be solved.")
+    raise clash or flipped or wrong or SketchError("This sketch can't be solved.")
 
 
 def _pass(sketch: Sketch, rule: Relation, start: Place, found: Place) -> Relation:
@@ -272,7 +297,7 @@ def _find_shrunk(sketch: Sketch, start: Place, solved: Place) -> list[Segment]:
 
 def _find_flips(sketch: Sketch, start: Place, solved: Place) -> SketchError | None:
     """What is wrong with an answer, even if it meets every constraint."""
-    nearer = "Change the `at` of its points in the file to nearer where they should be."
+    nearer = "Move its points nearer to where they should be first."
     for id, (a, b) in segments(sketch).items():
         (ax, ay), (bx, by) = _ends(start, a, b)
         (cx, cy), (dx, dy) = _ends(solved, a, b)

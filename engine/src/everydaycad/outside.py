@@ -19,6 +19,10 @@ class Fixed:
     points: Sequence[Spot]
     radius: float | None = None
 
+    @property
+    def is_point(self) -> bool:
+        return self.radius is None and len(self.points) == 1
+
 
 type Outside = Mapping[str, Fixed]
 """By the name that the sketch's constraints and dimensions use."""

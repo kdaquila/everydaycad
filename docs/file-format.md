@@ -72,7 +72,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
 - **An extrude can go both ways** from its sketch. `distance` is how far it goes forward, and `back` how far the other way: `{ "kind": "distance", "distance": 5, "back": 5 }`.
 - **Shapes never join because they touch or line up**, only when a step adds one to a part. Flush faces then become one. With `"keep_lines": true` on that step, they stay apart, with a line where the new shape meets the part. Where the two overlap, the face counts as the part's. A line lasts while it keeps two faces apart: a later step without `keep_lines` that lies flush with both sides, past the line's end, makes them one.
 - **Dimensions** are never negative. A horizontal or vertical one keeps its two points on the sides where they are drawn.
-- **A constraint can go outside its sketch**, to a straight edge or line of an earlier step: `{ "id": "c5", "kind": "tangent", "items": ["o1", "plate/l4 & plate/top"] }`. It is seen straight onto the sketch, and it never moves. If it can't be found, that is a problem, and the shapes stay where they are.
+- **A constraint can go outside its sketch**, to an edge that an earlier step made: `{ "id": "c5", "kind": "tangent", "items": ["o1", "plate/l4 & plate/top"] }`. It is seen straight onto the sketch, and it never moves. If it can't be found, that is a problem, and the shapes stay where they are.
 - **Steps run in order**, and can only use what comes before them.
 - **A plane is a step** too, with the kind `plane`. A sketch goes on it by its name, such as `"on": "pin-plane/plane"`.
   - `place` says where it is: `{ "kind": "lean", "on": "slab/top", "at": [40, 20], "toward_x": 5, "toward_y": 0 }`. For now `lean` is the only kind. What is 0 is left out.

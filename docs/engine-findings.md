@@ -189,6 +189,8 @@ What trying it turned up in the solver:
 
 - **A line that is exactly level couldn't become upright**, and two lines at exactly 90° couldn't become parallel. Exactly in between, neither way to turn is better, so the solver stood still and said it was impossible. Now it turns the lines a quarter and tries again.
 - **Clashes over a direction** only named the new constraint. Now they name every one in the chain, such as Horizontal, Perpendicular and Parallel.
+- **planegcs calls it a clash when two mirrored points meet on the mirror line**, as in a roof. So for sketches with Symmetry, our own solver gets a try before anything is refused.
+- **Joining the far end of a free line to something** was refused in 28 of 150 random tries, as the line would have to turn round. Now the line slides there instead. Midpoint, and an end that goes on a line, can still be refused for that.
 - **A new Tangent made a circle three times as big**, because that was the least movement. Now what you tie keeps its size if it can.
 
 ### If planegcs is ever used for dragging

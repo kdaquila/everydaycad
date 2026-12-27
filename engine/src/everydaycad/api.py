@@ -1469,7 +1469,9 @@ class Sketch(Step[ft.Sketch]):
             if format.goes_outside(rule) - outside.keys():
                 where = f"steps/{self.id}/constraints/{rule.id}"
                 found = [p.message for p in self._model.problems if where in p.where]
-                raise SketchError(" ".join(found) or "That can't be found.")
+                raise SketchError(
+                    " ".join(dict.fromkeys(found)) or "That can't be found."
+                )
             try:
                 place = try_new(
                     self.data, [rule.id], self._model.file.variables, outside

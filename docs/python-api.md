@@ -180,7 +180,7 @@ sketch.remove_constraint(level)
 - `coincident(a, b)` holds two points together, a point on a line or circle, or two lines in line. With two circles or arcs it is their centers.
 - `midpoint(point, line)`, `horizontal(...)` and `vertical(...)` for a line or two points, `tangent(a, b)`, `equal(a, b)`, `parallel(a, b)` and `perpendicular(a, b)`.
 - `symmetric(a, b, about)` mirrors two points, lines, circles or arcs across a line. `regular(lines, center=None)` keeps a closed shape's sides and corners equal, with the lines in order.
-- Straight edges from earlier steps work too, by their name in quotes: `sketch.coincident("p1", "base/l3 & base/top")`. If the edge crosses the sketch instead of lying along it, `coincident` uses the place where it goes through. Corners and round edges don't work yet.
+- Edges from earlier steps work too, by their name in quotes: `sketch.coincident("p1", "base/l3 & base/top")`. If a straight edge crosses the sketch instead of lying along it, `coincident` uses the place where it goes through. A round edge has to lie flat in the sketch. Corners don't work yet.
 - Shapes from methods such as `rectangle` come with every size and place set, so take out a dimension first if a constraint should decide instead. A `path` has no dimensions yet.
 - One that would clash is refused, and so is one that says nothing new. The sketch then stays as it was.
 - Things move as little as possible to fit, and what you tie keeps its size if it can.
@@ -199,7 +199,7 @@ A sketch with nothing loose keeps its shape when a size changes. These say what 
 
 If constraints or dimensions can't all be true at once, these raise `SketchError`. Its message names them, and its `clashing` has the ids.
 
-Everything between points, lines, arcs and circles can be solved. A distance between two lines also makes them parallel. So can ties to straight edges and lines outside the sketch, which never move themselves. Constraints on curves can't be solved yet.
+Everything between points, lines, arcs and circles can be solved. A distance between two lines also makes them parallel. So can ties to edges outside the sketch, which never move themselves. Constraints on curves can't be solved yet.
 
 ## Faces
 

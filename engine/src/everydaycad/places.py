@@ -113,7 +113,7 @@ def _seen_in(plane: Plane, edge: Edge) -> OutlineEdge:
 
 def seen_from(plane: Plane, edge: Edge) -> Fixed | None:
     """What an edge is to a sketch on this plane. A straight one is a line if it runs
-    along the plane, and otherwise the point where it goes through it. A circle, or part
+    along the plane, or the point where it goes through it. A circle, or part
     of one, is a circle if it lies flat. None for anything else."""
 
     def there(point: Vector) -> tuple[float, float, float]:
@@ -125,6 +125,8 @@ def seen_from(plane: Plane, edge: Edge) -> Fixed | None:
         if abs(bz - az) <= LEVEL * edge.length:
             return Fixed([(_tidy(ax), _tidy(ay)), (_tidy(bx), _tidy(by))])
         t = az / (az - bz)
+        if not -LEVEL <= t <= 1 + LEVEL:
+            return None  # It ends before it gets there.
         return Fixed([(_tidy(ax + t * (bx - ax)), _tidy(ay + t * (by - ay)))])
     if edge.geom_type == GeomType.CIRCLE:
         x, y, height = there(edge.arc_center)

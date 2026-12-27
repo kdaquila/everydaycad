@@ -5,7 +5,7 @@ constraints hold, and nothing turns over: a line can't be pulled through its own
 """
 
 import math
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -21,6 +21,7 @@ from everydaycad.format import check, outside_fields
 from everydaycad.format_types import (
     Arc,
     Circle,
+    Constraint,
     Dimension,
     EcadDocument,
     EcadFile,
@@ -139,7 +140,54 @@ def try_new(
             pass  # They can't, as with two circles that have to be equal.
         else:
             sketch = _written_down(sketch, inside(kept.start))
-    return look_at(sketch, variables, outside)
+    try:
+        return look_at(sketch, variables, outside)
+    except SketchError as error:
+        if error.clashing:
+            raise
+        # A line whose end goes to its other side would turn right round. Whatever hangs
+        # together with that end can go there as it is.
+        for rule in added:
+            for slid in _slide(sketch, rule, outside or {}):
+                try:
+                    return look_at(slid, variables, outside)
+                except SketchError:
+                    pass
+        raise
+
+
+def _slide(sketch: Sketch, rule: Constraint, outside: Outside) -> Iterator[Sketch]:
+    """The sketch with one of two points put on the other, along with every shape
+    that is joined to it."""
+    if rule.kind != "coincident":
+        return
+    at = {point.id: point.at for point in sketch.points}
+    fixed = {"origin": (0.0, 0.0)}
+    fixed |= {
+        name: thing.points[0] for name, thing in outside.items() if thing.is_point
+    }
+    for point, target in (rule.items, rule.items[::-1]):
+        if point not in at or target not in at | fixed:
+            continue
+        joined = {point}
+        shapes = [set(_points(shape)) for shape in sketch.shapes]
+        while more := [it for it in shapes if it & joined and not it <= joined]:
+            joined = joined.union(*more)
+        if target in joined:
+            continue
+        x, y = (
+            to - was for to, was in zip((at | fixed)[target], at[point], strict=True)
+        )
+        yield sketch.model_copy(
+            update={
+                "points": [
+                    it.model_copy(update={"at": (it.at[0] + x, it.at[1] + y)})
+                    if it.id in joined
+                    else it
+                    for it in sketch.points
+                ]
+            }
+        )
 
 
 def _written_down(sketch: Sketch, place: Place) -> Sketch:
@@ -345,6 +393,8 @@ class Motion:
         """
         rules = relations(sketch, self._formulas, self.start)
         more = [rule for id, rule in rules if id in new]
+        if not more:
+            return False  # What they are tied to isn't there.
         plain, _ = make(more, self.layout, self.start, share=False)
 
         def are_met(coordinates: Numbers) -> bool:

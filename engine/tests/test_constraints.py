@@ -328,3 +328,94 @@ def test_what_is_tied_keeps_its_size_if_it_can():
     )
     sketch.horizontal(slanted)
     assert abs(way(sketch, slanted)[0]) == pytest.approx(math.hypot(30, 30))
+
+
+def test_mirrors_a_roof_that_meets_on_the_mirror_line():
+    sketch = blank()
+    low, high, left, right = (
+        sketch._point(*at) for at in [(0, 0), (1, 40), (-20, 30), (23, 28)]
+    )
+    mirror = sketch._line(low, high)
+    sides = sketch._line(low, left), sketch._line(low, right)
+    sketch.symmetric(*sides, about=mirror)
+    assert way_is_mirrored(sketch, left, right, mirror)
+
+
+def way_is_mirrored(sketch: Sketch, a: str, b: str, mirror: str) -> bool:
+    dx, dy = way(sketch, mirror)
+    (ax, ay), (bx, by) = spot(sketch, a), spot(sketch, b)
+    x, y = spot(sketch, start(sketch, mirror))
+    middle = (ax + bx) / 2 - x, (ay + by) / 2 - y
+    square = (bx - ax) * dx + (by - ay) * dy
+    return abs(square) < 1e-4 and abs(middle[0] * dy - middle[1] * dx) < 1e-4
+
+
+def test_ends_that_a_mirror_puts_together_leave_the_rest_alone():
+    sketch = blank()
+    low, high, left, right, apart = (
+        sketch._point(*at) for at in [(0, 0), (1, 40), (-20, 30), (23, 28), (2, 1)]
+    )
+    mirror = sketch._line(low, high)
+    sides = sketch._line(low, left), sketch._line(apart, right)
+    sketch.symmetric(*sides, about=mirror)
+    assert spot(sketch, apart) == pytest.approx(spot(sketch, low), abs=1e-5)
+    # planegcs calls that a clash as soon as anything else has to be solved.
+    far = sketch._point(100, 0), sketch._point(120, 7)
+    sketch.horizontal(*far)
+    assert spot(sketch, far[0])[1] == pytest.approx(spot(sketch, far[1])[1])
+
+
+def test_mirrored_lines_that_share_a_point_keep_it_on_the_mirror():
+    sketch = blank()
+    low, high, top, left, right = (
+        sketch._point(*at) for at in [(0, -20), (0, 40), (30, 10), (-20, 30), (23, 28)]
+    )
+    mirror = sketch._line(low, high)
+    sides = sketch._line(top, left), sketch._line(top, right)
+    sketch.symmetric(*sides, about=mirror)
+    x, y = way(sketch, mirror)
+    (ax, ay), (bx, by) = spot(sketch, low), spot(sketch, top)
+    assert (bx - ax) * y - (by - ay) * x == pytest.approx(0, abs=1e-4)
+    assert math.dist(spot(sketch, left), spot(sketch, right)) > 1
+
+
+def test_a_free_line_slides_instead_of_turning_round():
+    sketch = blank()
+    (line,) = lines(sketch, ((10, 0), (20, 0)))
+    sketch.coincident("p2", "origin")
+    assert way(sketch, line) == pytest.approx((10, 0))
+    assert spot(sketch, "p2") == pytest.approx((0, 0))
+
+
+def test_a_harmless_loop_of_directions_is_not_the_clash():
+    sketch = blank()
+    made = sketch.rectangle(40, 20)
+    sketch.remove_dimension(made.height_id)
+    lines_apart = [made.bottom_line, made.top_line]
+    apart = ft.Dimension(id="d9", kind="distance", items=lines_apart, value=20)
+    sketch.data.dimensions.append(apart)
+    with pytest.raises(SketchError) as caught:
+        sketch.equal(made.bottom_line, made.right_line)
+    assert {made.width_id, "d9"} <= set(caught.value.clashing)
+
+
+def test_shares_its_center_with_a_round_edge():
+    model, sketch = plate_with_sketch()
+    hole = round_edge(next(iter(model.parts.values())))
+    ring = circle(sketch, 12, at=(20, 20))
+    sketch.coincident(ring, hole)
+    round = model.rebuild().places[sketch.id].outside[hole]
+    assert center(sketch, ring) == pytest.approx(round.points[0])
+
+
+def test_an_edge_that_ends_before_the_sketch_does_not_go_through_it():
+    model = ecad.new("Test")
+    part = model.add_part("Plate")
+    base = part.add_sketch("Base")
+    base.rectangle(40, 20)
+    plate = part.extrude(base, 5)
+    leaning = part.add_plane("Leaning", plate.top, toward_x=5, at=(60, 0))
+    sketch = part.add_sketch("More", on=leaning)
+    point = sketch._point(5, 5)
+    with pytest.raises(SketchError, match="goes through it"):
+        sketch.coincident(point, f"{plate.id}/l1 & {plate.id}/top")
