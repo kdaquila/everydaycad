@@ -222,9 +222,10 @@ def place(dice: random.Random, steps: list[Data], part: str | None = None) -> st
     every = [step for step in steps if step["kind"] == "extrude"]
     own = [step for step in every if part in (None, step["part"])]
     extrudes = [step["id"] for step in (own if dice.random() < 0.8 else every)]
-    planes = [step["id"] for step in steps if step["kind"] == "plane"]
+    planes = [step for step in steps if step["kind"] in {"plane", "ucs"}]
     if planes and dice.random() < 0.15:
-        return f"{dice.choice(planes)}/plane"
+        plane = dice.choice(planes)
+        return f"{plane['id']}/{plane['kind']}"
     if not extrudes or dice.random() < 0.15:
         return dice.choice(["XY", "XY", "XZ", "YZ"])
     face = (
@@ -235,9 +236,117 @@ def place(dice: random.Random, steps: list[Data], part: str | None = None) -> st
     return face
 
 
+def marker(dice: random.Random, steps: list[Data], part: str, id: str) -> Data:
+    """A plane, axis, point or UCS, placed in any way there is."""
+    drawn = [it for it in steps if it["kind"] == "sketch"]
+    shapes = {it["id"]: [shape["id"] for shape in it["shapes"]] for it in drawn}
+    # Each extrude, with the sides it has.
+    sides = {
+        it["id"]: shapes[it["sketch"]]
+        for it in steps
+        if it["kind"] == "extrude" and it["sketch"] in shapes
+    } or {"none": ["l1"]}
+
+    def extrude(*having: str) -> str:
+        """One with such a side, if there is any."""
+        fitting = [id for id, all in sides.items() if {*having} & {*all}]
+        return dice.choice(fitting or [*sides])
+
+    def made(*kinds: str) -> list[str]:
+        return [f"{it['id']}/{it['kind']}" for it in steps if it["kind"] in kinds]
+
+    def item(kinds: set[str]) -> list[str]:
+        """Something in a sketch."""
+        return [
+            f"{sketch['id']}/{it['id']}"
+            for sketch in drawn[-3:]
+            for it in sketch["shapes"]
+            if it["kind"] in kinds
+        ]
+
+    def edge() -> str:
+        step = extrude()
+        side = dice.choice(sides[step])
+        return f"{step}/{side} & {step}/{dice.choice(['top', 'top', 'bottom', 'l2'])}"
+
+    def flat() -> str:
+        there = made("plane", "ucs")
+        return (
+            dice.choice(there) if there and dice.random() < 0.3 else place(dice, steps)
+        )
+
+    def rod() -> str:
+        return f"{extrude('o1', 'a1')}/{dice.choice(['o1', 'o1', 'a1', 'l1'])}"
+
+    def straight() -> str:
+        lines = [*made("axis", "ucs"), *item({"line", "arc", "circle"})]
+        return dice.choice(
+            [dice.choice([*lines, "X", "Y", "Z"]), edge(), edge(), rod()]
+        )
+
+    def point() -> Data:
+        step, side = extrude("l4"), dice.randint(1, 3)
+        corner = f"{step}/l{side} & {step}/l{side + 1} & {step}/top"
+        spots = [f"{it['id']}/{at['id']}" for it in drawn[-2:] for at in it["points"]]
+        kind, on = dice.choice(
+            [
+                ("point", dice.choice(["origin", *spots])),
+                ("point", dice.choice(["origin", *made("plane", "point", "ucs")])),
+                ("corner", corner),
+                ("corner", corner),
+                ("middle", dice.choice([edge(), *item({"line"})])),
+                ("center", dice.choice([edge(), rod(), f"{step}/bottom"])),
+                ("center", dice.choice([f"{step}/top", *item({"arc", "circle"})])),
+            ]
+        )
+        return {"kind": kind, "on": on}
+
+    def either() -> str:
+        return dice.choice([flat, straight])()
+
+    kind = dice.choice(["plane", "axis", "point", "ucs"])
+    ways: dict[str, list[Callable[[], Data]]] = {
+        "plane": [
+            lambda: {"kind": "lean", "on": flat(), "offset": size(dice)},
+            lambda: {"kind": "middle", "between": [flat(), flat()]},
+            lambda: {"kind": "through", "through": [point(), point(), point()]},
+            lambda: {"kind": "square", "on": straight(), "through": point()},
+            lambda: {
+                "kind": "touching",
+                "on": rod(),
+                "angle": dice.choice([0, "tilt"]),
+            },
+        ],
+        "axis": [
+            lambda: {"kind": "along", "on": straight(), "reverse": dice.random() < 0.3},
+            lambda: {"kind": "through", "through": [point(), point()]},
+            lambda: {"kind": "square", "on": flat(), "through": point()},
+            lambda: {"kind": "meeting", "between": [flat(), flat()]},
+        ],
+        "point": [
+            point,
+            lambda: {"kind": "measured", "on": flat(), "at": [size(dice), 1]},
+            lambda: {"kind": "meeting", "on": straight(), "through": either()},
+        ],
+        "ucs": [
+            lambda: {"at": point()},
+            lambda: {"at": point(), "z": either(), "turn": dice.choice([0, "tilt"])},
+            lambda: {
+                **{"at": point(), "z": either(), "x": either()},
+                **{"reverse": dice.random() < 0.5, "offset": [1, size(dice), 0]},
+            },
+        ],
+    }
+    where = dice.choice(ways[kind])()
+    step = {"id": f"{id}-{kind}", "name": id, "kind": kind, "place": where}
+    return {**step, "part": dice.choice([part, None])}
+
+
 def new_steps(
     dice: random.Random, steps: list[Data], part: str, id: str, variables: list[Data]
 ) -> list[Data]:
+    if dice.random() < 0.25:
+        return [marker(dice, steps, part, id)]
     if dice.random() < 0.15:
         on = place(dice, steps)
         side = None
@@ -354,7 +463,7 @@ def edit(dice: random.Random, data: Data, number: int) -> None:
     sketches = [step for step in steps if step["kind"] == "sketch"] or [step]
     extrudes = [step for step in steps if step["kind"] == "extrude"] or [step]
     # What breaks the most, less often.
-    match dice.choice([*range(9), *range(15), 15, 15, 16, 16, 17, 17, 17]):
+    match dice.choice([*range(9), *range(15), 15, 15, 16, 16, 17, 17, 17, 18, 18]):
         case 0 | 1:
             variable = dice.choice(data["variables"][:3])
             variable["value"] = dice.choice([size(dice), 3, 5, 9])
@@ -409,6 +518,14 @@ def edit(dice: random.Random, data: Data, number: int) -> None:
                     tie(dice, steps[: steps.index(sketch)], sketch, 30 + number)
         case 17:
             pin(dice, data, document, number)
+        case 18:
+            made = [it for it in steps if "place" in it]
+            if made:
+                step = dice.choice(made)
+                fresh: Data = {}
+                while fresh.get("kind") != step["kind"]:
+                    fresh = marker(dice, steps[: steps.index(step)], "", "x")
+                step["place"] = fresh["place"]
         case _:
             document["parts"].reverse()
             step = dice.choice(extrudes)
@@ -466,6 +583,48 @@ def session(seed: int, edits: int, make: Callable[[], Memory] = Memory) -> int:
 @pytest.mark.parametrize("seed", range(12))
 def test_random_edits_give_the_same_as_from_scratch(seed: int):
     session(seed, 8)
+
+
+def test_all_that_is_measured_from_a_part_follows_it():
+    """The random files seldom have a round part to measure from, so here is one."""
+    model = ecad.new("Test")
+    for name, value in (("wide", 40), ("high", 10), ("across", 8)):
+        model.set_variable(name, value)
+    part = model.add_part("Part")
+    base = part.add_sketch("Base")
+    base.rectangle("wide", 30)
+    slab = part.extrude(base, "high", name="Slab")
+    spot = part.add_sketch("Spot", on=slab.top)
+    spot.circle("across", at=(15, 15))
+    rod = part.extrude(spot, "high", name="Rod")
+    side, rim = "rod/o1", part.edge("rod/o1 & rod/top")
+    corner = part.corner("slab/l2 & slab/l3 & slab/top")
+    plane = model.add_plane("Touch", touching=side, angle=30)
+    model.add_plane("Out", slab.top, offset="high")
+    model.add_plane("Middle", between=("slab/l2", rod.top))
+    model.add_plane("Slope", through=(corner, rim, "origin"))
+    model.add_plane("Cross", square_to=rim, through=rim)
+    along = model.add_axis("Along", side)
+    model.add_axis("Rim", rim, reverse=True)
+    model.add_axis("Edge", "slab/l2 & slab/top")
+    model.add_axis("Up", square_to="slab/l3", through=part.edge("slab/l2 & slab/top"))
+    model.add_axis("Meet", where=("slab/l2", rod.top))
+    model.add_point("Center", part.face(side))
+    model.add_point("Spot point", on="slab/l2", at=(1, 2), offset="across")
+    model.add_point("Hit", where=(along, slab.bottom))
+    ucs = model.add_ucs("Frame", corner, z=plane, x="slab/l2 & slab/l3")
+    peg = part.add_sketch("Peg", on=ucs)
+    peg.circle(2)
+    desk = _Desk(NoPipe())
+    for name, value in (
+        *(("wide", 40), ("wide", 50), ("high", 12), ("across", 6)),
+        *(("wide", 40), ("across", 60), ("across", 8), ("high", 10)),
+    ):
+        model.set_variable(name, value)
+        text = format.to_text(model.file).encode()
+        assert sent(desk, text) == sent(_Desk(NoPipe()), text), (name, value)
+        if value != 60:
+            assert model.problems == []
 
 
 @pytest.mark.parametrize("seed", range(100, 106))
@@ -815,8 +974,19 @@ def test_changing_a_result_in_a_script_changes_nothing_else():
         for each in built.parts["base"].raw_names.values():
             each.append("base/other")
 
-    for spoil in (points, radius, plane, outline, raw, names):
+    def placed(built: Rebuild) -> None:
+        built.points["tip"].X = 9
+        built.ucs["frame"].origin = Vector(9, 9, 9)
+        built.axes["hinge"].position = Vector(9, 9, 9)
+
+    for spoil in (points, radius, plane, outline, raw, names, placed):
         model, other = two_parts(), two_parts()
+        for each in (model, other):
+            on = each.parts["base"]
+            corner = on.corners[0].name
+            each.add_point("Tip", corner)
+            each.add_axis("Hinge", on.corners[0].name.rpartition(" & ")[0])
+            each.add_ucs("Frame", corner, z="Y")
         spoil(model.rebuild())
         for name in ("unused", "post", "thick"):
             model.set_variable(name, 7)
@@ -825,6 +995,9 @@ def test_changing_a_result_in_a_script_changes_nothing_else():
             built, scratch = model.rebuild(), other.rebuild()
             assert exact(built) == exact(scratch), spoil.__name__
             assert repr(built.sketches) == repr(scratch.sketches), spoil.__name__
+            for each in ("axes", "points", "ucs"):
+                assert repr(getattr(built, each)) == repr(getattr(scratch, each))
+            assert len(built.axes) == len(built.points) == len(built.ucs) == 1
             assert built.places["post-spot"].outline == (
                 scratch.places["post-spot"].outline
             )

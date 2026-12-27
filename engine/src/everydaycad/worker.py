@@ -280,6 +280,9 @@ def pack(
     sketches: Sequence[mt.SketchShape] = (),
     planes: Sequence[mt.PlaneShape] = (),
     notes: Sequence[mt.NotePlace] = (),
+    axes: Sequence[mt.AxisShape] = (),
+    points: Sequence[mt.PointShape] = (),
+    ucs: Sequence[mt.PlaneShape] = (),
 ) -> bytes:
     """The binary `Shapes` message. The schema says how it is laid out."""
     shapes = Shapes(
@@ -289,6 +292,9 @@ def pack(
         parts=[drawing.part for drawing in drawings],
         sketches=list(sketches),
         planes=list(planes) or None,
+        axes=list(axes) or None,
+        points=list(points) or None,
+        ucs=list(ucs) or None,
         notes=list(notes) or None,
         problems=to_messages(problems),
     )
@@ -372,19 +378,31 @@ class _Desk:
         return None
 
     def _build(self, build: Build) -> Built:
-        from everydaycad.drawing import draw, draw_plane, draw_sketch
+        from everydaycad.drawing import (
+            draw,
+            draw_axis,
+            draw_plane,
+            draw_point,
+            draw_sketch,
+        )
         from everydaycad.rebuild import Outdated
         from everydaycad.spots import find_notes
 
         drawings: dict[str, Drawing] = {}
         sketches: list[mt.SketchShape] = []
         planes: list[mt.PlaneShape] = []
+        axes: list[mt.AxisShape] = []
+        points: list[mt.PointShape] = []
+        ucs: list[mt.PlaneShape] = []
         notes: list[mt.NotePlace] = []
         problems: list[Problem] = []
         try:
             file, built = self._rebuild(build.data)
             problems += built.problems
             planes += [draw_plane(id, plane) for id, plane in built.planes.items()]
+            axes += [draw_axis(id, axis) for id, axis in built.axes.items()]
+            points += [draw_point(id, at) for id, at in built.points.items()]
+            ucs += [draw_plane(id, plane) for id, plane in built.ucs.items()]
             for id, place in built.places.items():
                 sketches.append(draw_sketch(id, place, built.sketches.get(id)))
             for id, solid in built.parts.items():
@@ -412,7 +430,15 @@ class _Desk:
         if len(self._ready) > KEPT:
             del self._ready[next(iter(self._ready))]
         message = pack(
-            build, list(drawings.values()), problems, sketches, planes, notes
+            build,
+            list(drawings.values()),
+            problems,
+            sketches,
+            planes,
+            notes,
+            axes,
+            points,
+            ucs,
         )
         return Built(build.name, build.revision, message)
 

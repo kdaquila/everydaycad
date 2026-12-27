@@ -427,6 +427,21 @@
           "items": { "$ref": "#/$defs/PlaneShape" },
           "description": "Every plane that a step made. Left out if there are none."
         },
+        "axes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/AxisShape" },
+          "description": "The same for axes."
+        },
+        "points": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/PointShape" },
+          "description": "The same for points."
+        },
+        "ucs": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/PlaneShape" },
+          "description": "The same for coordinate systems. Each is where a sketch on it lies."
+        },
         "notes": {
           "type": "array",
           "items": { "$ref": "#/$defs/NotePlace" },
@@ -495,6 +510,25 @@
       "properties": {
         "id": { "type": "string", "description": "The step's id." },
         "plane": { "$ref": "#/$defs/SketchPlane" }
+      }
+    },
+    "AxisShape": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "at", "way"],
+      "properties": {
+        "id": { "type": "string", "description": "The step's id." },
+        "at": { "$ref": "#/$defs/Place", "description": "A place on it, near what it goes by." },
+        "way": { "$ref": "#/$defs/Place", "description": "Its direction, with length 1." }
+      }
+    },
+    "PointShape": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "at"],
+      "properties": {
+        "id": { "type": "string", "description": "The step's id." },
+        "at": { "$ref": "#/$defs/Place" }
       }
     },
     "SketchShape": {
@@ -605,6 +639,10 @@
         "axis": {
           "$ref": "#/$defs/Place",
           "description": "The direction of its axis. Only a cylinder has one."
+        },
+        "center": {
+          "$ref": "#/$defs/Place",
+          "description": "The middle of a flat face. For a cylinder, halfway along its axis."
         },
         "beside": { "$ref": "#/$defs/FacePlaces", "description": "The faces next to it." }
       }

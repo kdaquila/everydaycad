@@ -9,9 +9,9 @@ import pytest
 
 import everydaycad as ecad
 from everydaycad import format
-from everydaycad.api import Extrude, Part, Rectangle
+from everydaycad.api import Extrude, Part, Plane, Rectangle
 from everydaycad.drawing import draw_plane
-from everydaycad.format_types import DistanceExtent
+from everydaycad.format_types import DistanceExtent, LeanPlace
 from everydaycad.merge import merge
 from everydaycad.worker import Build, pack
 
@@ -27,6 +27,11 @@ def block() -> tuple[ecad.Model, Part, Extrude, Rectangle]:
 
 def near(*values: float) -> object:
     return pytest.approx(values, abs=1e-6)
+
+
+def leaning(plane: Plane) -> LeanPlace:
+    assert isinstance(plane.data.place, LeanPlace)
+    return plane.data.place
 
 
 def problems(model: ecad.Model) -> list[str]:
@@ -152,7 +157,7 @@ def test_leaning_from_a_line_of_a_sketch():
     row.name_shape(shape.right_line, "pin row")
     plane = model.add_plane("Plane", row.line("pin row"), toward_y=90)
     # That line goes up from (45, 0, 2), and the sketch faces -Y. Left of it is -X.
-    assert plane.data.place.on == "row/l2"
+    assert leaning(plane).on == "row/l2"
     assert plane.origin == (45, 0, 2)
     assert tuple(plane.exact.x_dir) == near(0, 0, 1)
     assert plane.facing == near(-1, 0, 0)
@@ -165,7 +170,7 @@ def test_a_plane_can_lean_from_another():
     model = ecad.new("Test")
     first = model.add_plane("First", toward_x=20, at=(10, 0))
     second = model.add_plane("Second", first, toward_x=25, at=(10, 0))
-    assert second.data.place.on == "first/plane"
+    assert leaning(second).on == "first/plane"
     assert second.facing == near(sin(radians(45)), 0, cos(radians(45)))
     assert second.origin == near(10 + 10 * cos(radians(20)), 0, -10 * sin(radians(20)))
     first.lean(toward_x=65)
@@ -224,7 +229,7 @@ def test_a_lost_edge_is_flagged_with_straight_edges():
     model, _, base, shape = block()
     edge = f"{base.side(shape.right_line)} & {base.top}"
     plane = model.add_plane("Plane", edge, face=base.top)
-    plane.data.place.on = "block/l2 & block/l4"
+    leaning(plane).on = "block/l2 & block/l4"
     [lost] = model.problems
     assert lost.where.endswith("plane/place/on")
     assert {choice.kind for choice in lost.choices} == {"edge"}
@@ -259,7 +264,7 @@ def test_a_line_that_is_gone_is_flagged():
     [problem] = [p for p in model.problems if "/plane/" in p.where]
     assert problem.where == "documents/test/steps/plane/place/on"
     assert 'no straight line "l3". There is: l1, l2, l4.' in problem.message
-    assert plane.data.place.on == "row/l3"
+    assert leaning(plane).on == "row/l3"
 
 
 def test_what_uses_a_plane_keeps_it():
@@ -393,7 +398,7 @@ def test_combining_planes():
     both, conflicts = merge(base.file, ours.file, theirs.file)
     assert not conflicts
     assert both
-    assert ecad.Model(both).planes["pin"].data.place.toward_y == 3
+    assert leaning(ecad.Model(both).planes["pin"]).toward_y == 3
     assert ecad.Model(both).planes["other"].facing == near(0, 0.034899, 0.999391)
 
     # One takes the line away while the other leans a plane from it.

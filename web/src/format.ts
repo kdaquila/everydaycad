@@ -13,7 +13,7 @@ export type Size = number | string;
  * A permanent id, made from the name when the thing is created. Renaming never changes it. No two documents, parts, steps or joints in the file share one, but a part and a step can.
  */
 export type Id = string;
-export type Step = Sketch | PlaneStep | Extrude | Fillet | Chamfer;
+export type Step = Sketch | PlaneStep | AxisStep | PointStep | UcsStep | Extrude | Fillet | Chamfer;
 /**
  * A face or edge: the id of the step that made it, a slash, then the step's own name for it, such as plate/top or plate/top[near plate/left]. A slash only ever follows a step id.
  */
@@ -39,6 +39,30 @@ export type Constraint = LevelConstraint | PairConstraint | SymmetryConstraint |
  * What a constraint or dimension is tied to: an item in the same sketch, the document's origin, or a face or edge outside the sketch.
  */
 export type SketchReference = string;
+/**
+ * Where a plane lies.
+ */
+export type PlanePlace = LeanPlace | MiddlePlace | ThroughPlace | SquarePlace | TouchingPlace;
+/**
+ * XY, XZ, YZ, a flat face, a plane or a coordinate system. Each has the 0, 0, x and y that a sketch on it has, and faces the same way.
+ */
+export type FlatName = "XY" | "XZ" | "YZ" | GeometryName;
+/**
+ * Something with a direction. X, Y and Z are the document's own axes. A line of a sketch, such as row/l1, points from its start to its end. A circle or arc of a sketch stands for the line through its center, the way its sketch faces. An axis has its own direction, and a coordinate system goes by its z. An edge or a round face has no start, so it points up, or if it is level toward +X, or else toward +Y. If either is round, it stands for the line through its center.
+ */
+export type StraightName = "X" | "Y" | "Z" | GeometryName;
+/**
+ * Where an axis is.
+ */
+export type AxisPlace = AlongAxis | ThroughAxis | SquareAxis | MeetingAxis;
+/**
+ * Where a point is.
+ */
+export type PointPlace = PointRef | MeasuredPoint | MeetingPoint;
+/**
+ * Anything flat, which stands for the way it faces, or anything straight.
+ */
+export type DirectionName = "XY" | "XZ" | "YZ" | "X" | "Y" | "Z" | GeometryName;
 /**
  * How far an extrude goes.
  */
@@ -109,7 +133,7 @@ export interface Sketch {
   note?: string;
   part?: Id;
   /**
-   * The plane the sketch lies in. XY faces +Z, with x along +X and y along +Y. XZ faces -Y, with x along +X and y along +Z. YZ faces +X, with x along +Y and y along +Z. Their 0, 0 is the document's origin. On a flat face, the sketch faces out of the solid. Its x direction is world Z crossed with the facing direction, or +X when the face points straight up or down. Its y direction is the facing direction crossed with x. Its 0, 0 is the document's origin moved straight onto the plane of the face. A plane that a step made is that step's id and /plane, such as pin-plane/plane. LeanPlace says which way that one faces.
+   * The plane the sketch lies in. XY faces +Z, with x along +X and y along +Y. XZ faces -Y, with x along +X and y along +Z. YZ faces +X, with x along +Y and y along +Z. Their 0, 0 is the document's origin. On a flat face, the sketch faces out of the solid. Its x direction is world Z crossed with the facing direction, or +X when the face points straight up or down. Its y direction is the facing direction crossed with x. Its 0, 0 is the document's origin moved straight onto the plane of the face. A plane that a step made is that step's id and /plane, such as pin-plane/plane. PlanePlace says which way that one faces. A coordinate system is its id and /ucs, such as mount/ucs. A sketch on that has its 0, 0, x and y.
    */
   on: "XY" | "XZ" | "YZ" | GeometryName;
   points: Point[];
@@ -264,7 +288,7 @@ export interface PlaneStep {
   kind: "plane";
   note?: string;
   part?: Id;
-  place: LeanPlace;
+  place: PlanePlace;
 }
 /**
  * Leans away from something flat, in one direction or two. Each lean is the angle you see from the side: toward_x when looking along the y direction of what it is measured from, and toward_y when looking along x. So the order of the two makes no difference: the plane faces along (tan toward_x, tan toward_y, 1), in the x, y and facing direction of what it is measured from. Its own x direction is that x, tipped down by toward_x, and its y direction is the facing direction crossed with x.
@@ -272,7 +296,7 @@ export interface PlaneStep {
 export interface LeanPlace {
   kind: "lean";
   /**
-   * What it is measured from. XY, XZ, YZ, a flat face or another plane have the 0, 0 and directions that a sketch on them has. A straight line in a sketch, such as row/l1, has its 0, 0 at the start of the line, x along it, and y to its left in the sketch. A straight edge goes with one of its two faces, in face. Its x goes along the edge with that face on the left, its 0, 0 is where the edge starts that way, and y goes into the face.
+   * What it is measured from. XY, XZ, YZ, a flat face, another plane or a coordinate system have the 0, 0 and directions that a sketch on them has. A straight line in a sketch, such as row/l1, has its 0, 0 at the start of the line, x along it, and y to its left in the sketch. A straight edge goes with one of its two faces, in face. Its x goes along the edge with that face on the left, its 0, 0 is where the edge starts that way, and y goes into the face.
    */
   on: "XY" | "XZ" | "YZ" | GeometryName;
   /**
@@ -287,6 +311,10 @@ export interface LeanPlace {
    */
   at?: [Size, Size];
   /**
+   * How far out that point is, the way it faces that this is measured from. Negative goes the other way.
+   */
+  offset?: Size;
+  /**
    * How far the way it faces leans toward x, in degrees. From -180 to 180, or between -90 and 90 if it leans both ways.
    */
   toward_x?: Size;
@@ -294,6 +322,212 @@ export interface LeanPlace {
    * The same toward y.
    */
   toward_y?: Size;
+}
+/**
+ * Halfway between two flat things. It faces the way the first one does. If they aren't parallel, it goes through the line where they meet, halfway in the smaller angle between them. At a right angle, that is through the solid corner between two faces. Its 0, 0 is that of the first one, moved straight onto it, and its x is the first one's x, laid onto it.
+ */
+export interface MiddlePlace {
+  kind: "middle";
+  /**
+   * The two.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  between: [FlatName, FlatName];
+}
+/**
+ * Through three points. Its 0, 0 is the first, its x points to the second, and it faces you when the three go round counter-clockwise.
+ */
+export interface ThroughPlace {
+  kind: "through";
+  /**
+   * The three.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  through: [PointRef, PointRef, PointRef];
+}
+/**
+ * A point that is there already.
+ */
+export interface PointRef {
+  /**
+   * point is the document's origin, a point of a sketch such as row/p1, a point that a step made such as tip/point, or the 0, 0 of a plane or coordinate system. corner is a corner of a part, named by the faces that meet there. middle is halfway along a straight edge or a line of a sketch. center is that of a round edge, a circle or arc of a sketch, or a flat face, and for a round face it is halfway along its axis.
+   */
+  kind: "point" | "corner" | "middle" | "center";
+  on: "origin" | GeometryName;
+}
+/**
+ * Square to something straight, at a point. It faces the way that points. Its 0, 0 is the point, and its x and y go as on a flat face that faces the same way.
+ */
+export interface SquarePlace {
+  kind: "square";
+  on: StraightName;
+  through: PointRef;
+}
+/**
+ * Touches a round face along a line, and faces away from its axis. Its 0, 0 is on that line, halfway along the face. Its y goes along the axis, the way StraightName says.
+ */
+export interface TouchingPlace {
+  kind: "touching";
+  /**
+   * The round face. It has to be part of a cylinder.
+   */
+  on: GeometryName;
+  /**
+   * Where around the axis it touches, in degrees, by the right-hand rule. 0 is the side toward world Z crossed with the axis, or toward +X when the axis points straight up.
+   */
+  angle?: Size;
+}
+/**
+ * A straight line with a direction, to turn, repeat or measure around. Its name is its id and /axis, such as hinge/axis.
+ */
+export interface AxisStep {
+  id: Id;
+  name: string;
+  kind: "axis";
+  note?: string;
+  part?: Id;
+  place: AxisPlace;
+}
+/**
+ * Along something straight, or through the middle of something round.
+ */
+export interface AlongAxis {
+  kind: "along";
+  on: StraightName;
+  /**
+   * True to point the opposite way.
+   */
+  reverse?: boolean;
+}
+/**
+ * From one point to another.
+ */
+export interface ThroughAxis {
+  kind: "through";
+  /**
+   * It points from the first to the second.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  through: [PointRef, PointRef];
+  /**
+   * True to point the opposite way.
+   */
+  reverse?: boolean;
+}
+/**
+ * Straight out of something flat, at a point.
+ */
+export interface SquareAxis {
+  kind: "square";
+  on: FlatName;
+  through: PointRef;
+  /**
+   * True to point the opposite way.
+   */
+  reverse?: boolean;
+}
+/**
+ * Where two flat things meet. It points along the way the first faces crossed with the way the second does.
+ */
+export interface MeetingAxis {
+  kind: "meeting";
+  /**
+   * The two.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  between: [FlatName, FlatName];
+  /**
+   * True to point the opposite way.
+   */
+  reverse?: boolean;
+}
+/**
+ * A point in space. Its name is its id and /point, such as tip/point.
+ */
+export interface PointStep {
+  id: Id;
+  name: string;
+  kind: "point";
+  note?: string;
+  part?: Id;
+  place: PointPlace;
+}
+/**
+ * At a distance from the 0, 0 of something flat.
+ */
+export interface MeasuredPoint {
+  kind: "measured";
+  on: FlatName;
+  /**
+   * How far along its x and y. Left out, it is 0, 0.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  at?: [Size, Size];
+  /**
+   * How far out, the way it faces.
+   */
+  offset?: Size;
+}
+/**
+ * Where something straight goes through something else.
+ */
+export interface MeetingPoint {
+  kind: "meeting";
+  on: StraightName;
+  /**
+   * Something flat, or something else that is straight. Two straight things have to really meet. Both go on past their ends.
+   */
+  through: DirectionName;
+}
+/**
+ * A coordinate system of your own (a UCS): a point with its own x, y and z. Its name is its id and /ucs, such as mount/ucs. Sketches can go on it, and everything that takes a plane, a point or a straight line takes it too, as its x and y, its 0, 0 or its z.
+ */
+export interface UcsStep {
+  id: Id;
+  name: string;
+  kind: "ucs";
+  note?: string;
+  part?: Id;
+  place: UcsPlace;
+}
+/**
+ * A point, and which way x, y and z go from there. y follows from the other two. First z and x are found, then reverse, turn and offset change them, in that order.
+ */
+export interface UcsPlace {
+  at: PointRef;
+  /**
+   * What z goes by. Left out, it is the document's Z.
+   */
+  z?: DirectionName;
+  /**
+   * What x goes by, laid square to z. Left out, it is the x that a sketch has on what z goes by. If that is straight, x goes as on a flat face that faces the same way.
+   */
+  x?: DirectionName;
+  /**
+   * True to turn it over: x stays, and y and z point the opposite way.
+   */
+  reverse?: boolean;
+  /**
+   * How far x and y are turned around z, in degrees, by the right-hand rule.
+   */
+  turn?: Size;
+  /**
+   * How far it is moved from the point, along its own x, y and z. Left out, it stays there.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  offset?: [Size, Size, Size];
 }
 /**
  * Pushes areas of a sketch into a solid, along the way the sketch faces.

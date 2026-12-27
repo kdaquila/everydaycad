@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, fields
 from hashlib import sha256
 
-from build123d import Plane
+from build123d import Axis, Plane, Vector
 
 from everydaycad.areas import FlatSketch
 from everydaycad.naming import NamedSolid
@@ -84,6 +84,13 @@ class Candidates:
     """The flat ones: the name of each, and all the names it has."""
     edges: list[str]
     """The straight ones."""
+    round_faces: list[tuple[str, list[str]]]
+    """Those that are part of a cylinder, in the same way."""
+    round_edges: list[str]
+    corners: list[str]
+
+    def __len__(self) -> int:
+        return 1 + sum(len(getattr(self, each.name)) for each in fields(self))
 
 
 def _count(place: SketchPlace) -> int:
@@ -116,13 +123,16 @@ class Memory:
     """Where sketches on faces lie."""
     bases: Shelf[Plane] = field(default_factory=lambda: Shelf(100_000))
     """What planes on faces and edges are measured from."""
+    ways: Shelf[tuple[Plane | Axis, float]] = field(
+        default_factory=lambda: Shelf(100_000)
+    )
+    """What a face or edge is to the steps that measure from it: a plane if it is flat,
+    or else a line, with the radius around it."""
+    spots: Shelf[Vector] = field(default_factory=lambda: Shelf(100_000))
+    """Where corners, middles and centers are."""
     outside: Shelf[Fixed] = field(default_factory=lambda: Shelf(200_000))
     """Where edges that a sketch is tied to are in it."""
-    candidates: Shelf[Candidates] = field(
-        default_factory=lambda: Shelf(
-            200_000, lambda it: 1 + len(it.faces) + len(it.edges)
-        )
-    )
+    candidates: Shelf[Candidates] = field(default_factory=lambda: Shelf(400_000, len))
     names: Shelf[tuple[str, ...]] = field(default_factory=lambda: Shelf(200_000))
     """Every name in the texts of a step, which can be a variable."""
     last: dict[Key, NamedSolid] = field(default_factory=dict)

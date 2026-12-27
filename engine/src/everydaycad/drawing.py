@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 
 import numpy as np
-from build123d import Compound, Face, Plane, Solid
+from build123d import Axis, Compound, Face, Plane, Solid, Vector
 from nanocct.BRep import BRep_Tool
 from nanocct.BRepLib import BRepLib_ToolTriangulatedShape
 from nanocct.BRepMesh import BRepMesh_IncrementalMesh
@@ -19,7 +19,7 @@ from numpy.typing import NDArray
 from everydaycad import message_types as mt
 from everydaycad.measure import Exact, Measured, measure, tidy, triple, volume
 from everydaycad.naming import NamedSolid
-from everydaycad.places import SketchPlace, cylinder_axis, face_plane
+from everydaycad.places import SketchPlace, cylinder_axis, face_center, face_plane
 from everydaycad.rebuild import SketchResult
 from everydaycad.shapes import NameLost
 from everydaycad.solver import SketchError
@@ -101,6 +101,7 @@ def draw(id: str, solid: NamedSolid) -> Drawing:
                 axis=triple(axis.direction)
                 if (axis := cylinder_axis(face.exact))
                 else None,
+                center=triple(center) if (center := face_center(face.exact)) else None,
                 beside=found.beside,
             )
             for face, mesh, found in zip(
@@ -188,6 +189,14 @@ def _areas(result: SketchResult) -> list[mt.AreaShape] | None:
 
 def draw_plane(id: str, plane: Plane) -> mt.PlaneShape:
     return mt.PlaneShape(id=id, plane=_plane(plane))
+
+
+def draw_axis(id: str, axis: Axis) -> mt.AxisShape:
+    return mt.AxisShape(id=id, at=(*axis.position,), way=(*axis.direction,))
+
+
+def draw_point(id: str, at: Vector) -> mt.PointShape:
+    return mt.PointShape(id=id, at=(*at,))
 
 
 def _plane(plane: Plane) -> mt.SketchPlane:

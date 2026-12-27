@@ -249,6 +249,35 @@ x and y in a sketch.
 """
 
 
+class AxisShape(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: str
+    """
+    The step's id.
+    """
+    at: Place
+    """
+    A place on it, near what it goes by.
+    """
+    way: Place
+    """
+    Its direction, with length 1.
+    """
+
+
+class PointShape(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: str
+    """
+    The step's id.
+    """
+    at: Place
+
+
 class AreaShape(BaseModel):
     """
     An area of a sketch.
@@ -918,6 +947,10 @@ class FaceShape(BaseModel):
     """
     The direction of its axis. Only a cylinder has one.
     """
+    center: Place | None = None
+    """
+    The middle of a flat face. For a cylinder, halfway along its axis.
+    """
     beside: FacePlaces
     """
     The faces next to it.
@@ -1081,6 +1114,18 @@ class Shapes(BaseModel):
     planes: list[PlaneShape] | None = None
     """
     Every plane that a step made. Left out if there are none.
+    """
+    axes: list[AxisShape] | None = None
+    """
+    The same for axes.
+    """
+    points: list[PointShape] | None = None
+    """
+    The same for points.
+    """
+    ucs: list[PlaneShape] | None = None
+    """
+    The same for coordinate systems. Each is where a sketch on it lies.
     """
     notes: list[NotePlace] | None = None
     """

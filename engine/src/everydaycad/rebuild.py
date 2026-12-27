@@ -9,23 +9,33 @@ time. `tests/test_memory.py` compares this with building from scratch.
 
 from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass, field, replace
+from typing import Literal
 
-from build123d import Face, GeomType, Plane, Vector
+from build123d import Axis, Face, GeomType, Plane, Vector
+from pydantic import BaseModel
 
 from everydaycad.areas import AreaLost, FlatSketch, SketchAreas
 from everydaycad.faces import FlatFace, make_face
 from everydaycad.format import (
+    CALLED,
+    GEOMETRY,
+    MARKERS,
     Choice,
     Problem,
     check,
     goes_outside,
     is_plane,
+    kind_of,
     lean_problem,
     outside_fields,
     steps_used,
     strings,
 )
 from everydaycad.format_types import (
+    AlongAxis,
+    Arc,
+    AxisStep,
+    Circle,
     DistanceExtent,
     EcadDocument,
     EcadFile,
@@ -33,10 +43,22 @@ from everydaycad.format_types import (
     Joint,
     LeanPlace,
     Line,
+    MeasuredPoint,
+    MeetingAxis,
+    MeetingPoint,
+    MiddlePlace,
     OpenExtent,
     PlaneStep,
+    PointRef,
+    PointStep,
     Sketch,
+    SquareAxis,
+    SquarePlace,
     Step,
+    ThroughAxis,
+    ThroughPlace,
+    TouchingPlace,
+    UcsStep,
 )
 from everydaycad.formulas import TOKEN, FormulaError, Formulas
 from everydaycad.memory import (
@@ -58,17 +80,40 @@ from everydaycad.naming import (
 )
 from everydaycad.outside import Fixed, Outside, with_outside
 from everydaycad.places import (
+    AXES,
     PLANES,
+    NoPlace,
     SketchPlace,
+    axis_through,
+    coordinate_system,
+    crossing,
+    edge_axis,
+    edge_center,
+    edge_middle,
     edge_plane,
+    face_center,
     face_plane,
     leaning,
+    lifted,
     line_plane,
+    meeting,
+    middle_plane,
     place_on,
+    plane_through,
+    round_axis,
     seen_from,
+    square_plane,
+    touching_plane,
 )
 from everydaycad.relations import inside
-from everydaycad.shapes import NameLost, find, find_edge, find_face, find_shapes
+from everydaycad.shapes import (
+    NameLost,
+    find,
+    find_corner,
+    find_edge,
+    find_face,
+    find_shapes,
+)
 from everydaycad.solver import SketchError, SolvedSketch, solve
 
 
@@ -81,7 +126,7 @@ class StepError(ValueError):
 
 
 class PickAgain(StepError):
-    """A step that can't be built until another face or edge is picked for a field."""
+    """A step that can't be built until something else is picked for a field."""
 
     def __init__(
         self, field: str, name: str, message: str, among: list[str] | None = None
@@ -124,6 +169,10 @@ class Rebuild:
     """Where each sketch lies, by step id, even if it couldn't be solved."""
     planes: dict[str, Plane] = field(default_factory=dict)
     """Every plane that a step made, by step id."""
+    axes: dict[str, Axis] = field(default_factory=dict)
+    points: dict[str, Vector] = field(default_factory=dict)
+    ucs: dict[str, Plane] = field(default_factory=dict)
+    """Every coordinate system, as the plane of its x and y."""
     problems: list[Problem] = field(default_factory=list)
     """What `format.check` found, and every step that couldn't be built. Such a step is
     left out, and the rest is built without it."""
@@ -252,6 +301,9 @@ class _Bench:
         return self._held.get(made.key) or self.memory.solid(made.key)
 
 
+type Wanted = Literal["flat", "round", "straight", "circle", "corner"]
+
+
 class _Builder:
     """Carries out one document's steps, in order."""
 
@@ -280,27 +332,25 @@ class _Builder:
             fine = outside_fields(step, here) if isinstance(step, Sketch) else set()
             if self._has_problem(step.id, fine):
                 if isinstance(step, Sketch):
-                    choices = self._flat_faces(step.on)
-                    self._add_choices(choices, f"{here}/on")
-                elif isinstance(step, PlaneStep):
-                    choices = self._choices(step.place)
-                    self._add_choices(choices, f"{here}/place/on")
+                    self._add_choices(step, here, "on", step.on)
+                elif isinstance(step, MARKERS):
+                    place = step.place.model_dump(warnings=False)
+                    for where, key, text in strings(place, "place"):
+                        if key in GEOMETRY:
+                            self._add_choices(step, here, where, text)
                 continue
             try:
                 self._carry_out(step)
             except PickAgain as error:
                 where = f"{here}/{error.field}"
-                if isinstance(step, PlaneStep) and error.field == "place/on":
-                    choices = self._choices(step.place)
-                else:
-                    choices = self._flat_faces(error.name)
+                choices = self._choices(step, error.field, error.name)
                 if error.among is not None:
                     choices = tuple(it for it in choices if it.name in error.among)
                 problem = Problem(where, str(error), choices)
                 self._result.problems.append(problem)
             except AreaLost as error:
                 self._result.problems.append(Problem(f"{here}/areas", str(error)))
-            except (StepError, SketchError, FormulaError) as error:
+            except (StepError, NoPlace, SketchError, FormulaError) as error:
                 self._result.problems.append(Problem(here, str(error)))
             except (
                 RuntimeError,
@@ -317,43 +367,80 @@ class _Builder:
             for p in self._result.problems
         )
 
-    def _add_choices(self, choices: tuple[Choice, ...], where: str) -> None:
-        """For what is on a face or edge of a step that is gone, or that comes later."""
+    def _add_choices(self, step: Step, here: str, field: str, name: str) -> None:
+        """For what is on something of a step that is gone, or that comes later."""
         problems = self._result.problems
         for index, problem in enumerate(problems):
-            if problem.where == where:
+            if problem.where == f"{here}/{field}":
+                choices = self._choices(step, field, name)
                 problems[index] = replace(problem, choices=choices)
 
-    def _choices(self, place: LeanPlace) -> tuple[Choice, ...]:
-        """What a plane can be measured from instead: a straight edge if it was one, and
-        otherwise a flat face."""
-        if place.face is None:
-            return self._flat_faces(place.on)
-        return tuple(
-            Choice("edge", part, name)
-            for part, candidates in self._candidates()
-            for name in candidates.edges
+    def _choices(self, step: Step, field: str, lost: str) -> tuple[Choice, ...]:
+        """What fits in this field instead of a lost name, as things are at this step.
+        What is most like it comes first: pieces of it, then others of the same step."""
+        wanted = self._wanted(step, field, lost)
+        base = lost.partition("[")[0]
+        maker = base.partition("/")[0] + "/"
+        found: list[tuple[Choice, list[str]]] = []
+        for part, there in self._candidates():
+            for what in wanted:
+                match what:
+                    case "flat" | "round":
+                        faces = there.faces if what == "flat" else there.round_faces
+                        found += [(Choice("face", part, it), all) for it, all in faces]
+                    case "straight" | "circle":
+                        edges = there.edges if what == "straight" else there.round_edges
+                        found += [(Choice("edge", part, it), [it]) for it in edges]
+                    case "corner":
+                        found += [
+                            (Choice("corner", part, it), [it]) for it in there.corners
+                        ]
+        found.sort(
+            key=lambda it: (
+                base not in it[1],
+                not any(name.startswith(maker) for name in it[1]),
+            )
         )
+        return tuple(choice for choice, _ in found)
+
+    def _wanted(self, step: Step, field: str, lost: str) -> tuple[Wanted, ...]:
+        """What kinds of things fit in a field, and are most like what was in it."""
+        if not isinstance(step, MARKERS):
+            return ("flat",)
+        place, spot = step.place, field.split("/")[1]
+        kind = kind_of(self._document, lost)
+        edges: tuple[Wanted, ...] = () if kind == "face" else ("straight", "circle")
+        if isinstance(place, LeanPlace):
+            is_edge = place.face is not None and spot == "on"
+            return ("straight",) if is_edge else ("flat",)
+        if isinstance(place, TouchingPlace):
+            return ("round",)
+        if spot == "between" or (
+            spot == "on" and isinstance(place, SquareAxis | MeasuredPoint)
+        ):
+            return ("flat",)
+        if ref := _point_in(place, field):
+            match ref.kind:
+                case "corner":
+                    return ("corner",)
+                case "middle":
+                    return ("straight",)
+                case "center":
+                    faces = () if kind == "edge" else ("flat", "round")
+                    return faces + edges[1:]
+                case "point":  # Those aren't on a part.
+                    return ()
+        if kind == "edge":
+            return edges
+        only_straight = spot == "on"
+        return (("round",) if only_straight else ("flat", "round")) + edges
 
     def _candidates(self) -> Iterator[tuple[str, Candidates]]:
         """What there is to pick from on each part, as things are at this step."""
         for part, made in self._made():
             candidates = self._memory.candidates.get(made.key)
             if candidates is None:
-                solid = self._bench.solid(made)
-                shapes = find_shapes(solid)
-                candidates = Candidates(
-                    [
-                        (face.name, solid.names[face.shape])
-                        for face in shapes.faces
-                        if face.lasting and face.shape.geom_type == GeomType.PLANE
-                    ],
-                    [
-                        edge.name
-                        for edge in shapes.edges
-                        if edge.lasting and edge.shape.geom_type == GeomType.LINE
-                    ],
-                )
+                candidates = _find_candidates(self._bench.solid(made))
                 self._memory.candidates.put(made.key, candidates)
             yield part, candidates
 
@@ -361,24 +448,6 @@ class _Builder:
         """This document's parts, as things are at this step."""
         parts = self._bench.parts
         return [(id, parts[id]) for id in self._parts if id in parts]
-
-    def _flat_faces(self, on: str) -> tuple[Choice, ...]:
-        """What a sketch can go on, as things are at this step. What is most like the
-        face it was on comes first: pieces of that, then others of the same step."""
-        lost = on.partition("[")[0]
-        step = lost.partition("/")[0] + "/"
-        found = [
-            (Choice("face", part, name), names)
-            for part, candidates in self._candidates()
-            for name, names in candidates.faces
-        ]
-        found.sort(
-            key=lambda it: (
-                lost not in it[1],
-                not any(name.startswith(step) for name in it[1]),
-            )
-        )
-        return tuple(choice for choice, _ in found)
 
     def _carry_out(self, step: Step) -> None:
         match step:
@@ -396,6 +465,12 @@ class _Builder:
                 self._bench.sketch_keys[step.id] = key_of(key, plane_key(place.plane))
             case PlaneStep():
                 self._result.planes[step.id] = self._plane(step)
+            case AxisStep():
+                self._result.axes[step.id] = self._axis(step)
+            case PointStep():
+                self._result.points[step.id] = self._point_step(step)
+            case UcsStep():
+                self._result.ucs[step.id] = self._ucs(step)
             case Extrude():
                 self._extrude(step)
             case _:
@@ -504,10 +579,8 @@ class _Builder:
         if on in PLANES:
             return SketchPlace(PLANES[on])
         if is_plane(on):
-            id = on.partition("/")[0]
-            if id not in self._result.planes:
-                raise StepError(f'Plane "{id}" has a problem. Fix that first.')
-            return SketchPlace(self._result.planes[id])
+            made = self._result.ucs if on.endswith("/ucs") else self._result.planes
+            return SketchPlace(self._made_by(on, made))
 
         def find(solids: list[NamedSolid]) -> SketchPlace:
             place = place_on(self._face(on, "on", solids))
@@ -531,26 +604,216 @@ class _Builder:
                 return StepError(f'Step "{step}" has a problem. Fix that first.')
         return PickAgain(field, on, str(error))
 
+    def _made_by[T](self, on: str, made: dict[str, T]) -> T:
+        """What an earlier step made to build on."""
+        id = on.partition("/")[0]
+        if id not in made:
+            called = CALLED[self._steps[id].kind]
+            called = called[0].upper() + called[1:]
+            raise StepError(f'{called} "{id}" has a problem. Fix that first.')
+        return made[id]
+
     def _plane(self, step: PlaneStep) -> Plane:
+        match place := step.place:
+            case LeanPlace():
+                base = self._base(place.on, place.face)
+                leans = [
+                    self._formulas.angle(it) for it in (place.toward_x, place.toward_y)
+                ]
+                if wrong := lean_problem(*leans):
+                    raise StepError(wrong)
+                offset = self._formulas.length(place.offset)
+                return leaning(base, self._at(place.at), leans[0], leans[1], offset)
+            case MiddlePlace():
+                return middle_plane(*self._between(place))
+            case ThroughPlace():
+                a, b, c = self._points(place)
+                return plane_through(a, b, c)
+            case SquarePlace():
+                axis = self._straight(place.on, "place/on")
+                return square_plane(axis, self._point(place.through, "place/through"))
+            case TouchingPlace():
+                way, radius = self._way(place.on, "place/on")
+                if isinstance(way, Plane):
+                    message = f"\"{place.on}\" isn't round, so this can't touch it."
+                    raise PickAgain("place/on", place.on, message)
+                return touching_plane(way, radius, self._formulas.angle(place.angle))
+
+    def _axis(self, step: AxisStep) -> Axis:
+        match place := step.place:
+            case AlongAxis():
+                axis = self._straight(place.on, "place/on")
+            case ThroughAxis():
+                a, b = self._points(place)
+                axis = axis_through(a, b)
+            case SquareAxis():
+                at = self._point(place.through, "place/through")
+                axis = Axis(at, self._flat(place.on, "place/on").z_dir)
+            case MeetingAxis():
+                axis = meeting(*self._between(place))
+        if place.reverse:
+            axis = Axis(axis.position, axis.direction * -1)
+        return axis
+
+    def _point_step(self, step: PointStep) -> Vector:
+        match place := step.place:
+            case PointRef():
+                return self._point(place, "place")
+            case MeasuredPoint():
+                flat = self._flat(place.on, "place/on")
+                offset = self._formulas.length(place.offset)
+                return lifted(flat, self._at(place.at), offset)
+            case MeetingPoint():
+                axis = self._straight(place.on, "place/on")
+                return crossing(axis, self._way(place.through, "place/through")[0])
+
+    def _ucs(self, step: UcsStep) -> Plane:
         place = step.place
-        base = self._base(place.on, place.face)
-        across, up = place.at or (0, 0)
-        at = self._formulas.length(across), self._formulas.length(up)
-        leans = [self._formulas.angle(it) for it in (place.toward_x, place.toward_y)]
-        if wrong := lean_problem(*leans):
-            raise StepError(wrong)
-        return leaning(base, at, *leans)
+        x, y, z = (self._formulas.length(it) for it in place.offset or (0, 0, 0))
+        return coordinate_system(
+            self._point(place.at, "place/at"),
+            self._way(place.z, "place/z")[0] if place.z else None,
+            self._way(place.x, "place/x")[0] if place.x else None,
+            place.reverse,
+            self._formulas.angle(place.turn),
+            (x, y, z),
+        )
+
+    def _at(self, at: tuple[float | str, float | str] | None) -> tuple[float, float]:
+        across, up = at or (0, 0)
+        return self._formulas.length(across), self._formulas.length(up)
+
+    def _between(self, place: MiddlePlace | MeetingAxis) -> tuple[Plane, Plane]:
+        a, b = place.between
+        return (
+            self._flat(a, "place/between/item 1"),
+            self._flat(b, "place/between/item 2"),
+        )
+
+    def _points(self, place: ThroughPlace | ThroughAxis) -> list[Vector]:
+        return [
+            self._point(ref, f"place/through/item {index}")
+            for index, ref in enumerate(place.through, 1)
+        ]
+
+    def _flat(self, on: str, field: str) -> Plane:
+        way, _ = self._way(on, field)
+        if isinstance(way, Axis):
+            raise PickAgain(field, on, f'"{on}" isn\'t flat. Pick a flat face.')
+        return way
+
+    def _straight(self, on: str, field: str) -> Axis:
+        if on.endswith("/ucs"):  # Its z, though anywhere else it counts as flat.
+            plane = self._way(on, field)[0]
+            assert isinstance(plane, Plane)
+            return Axis(plane.origin, plane.z_dir)
+        way, _ = self._way(on, field)
+        if isinstance(way, Plane):
+            message = f'"{on}" is flat, so it gives no line. Pick an edge or a round'
+            raise PickAgain(field, on, f"{message} face.")
+        return way
+
+    def _way(self, on: str, field: str) -> tuple[Plane | Axis, float]:
+        """Anything with a direction: a plane if it is flat, or else a line, and the
+        radius if it is round."""
+        id, _, item = on.partition("/")
+        source = self._steps.get(id)
+        if on in AXES:
+            return AXES[on], 0
+        if is_plane(on):
+            return self._place(on).plane, 0
+        if isinstance(source, AxisStep):
+            return self._made_by(on, self._result.axes), 0
+        if isinstance(source, Sketch):
+            sketch = self._solved(id)
+            shape = next(shape for shape in source.shapes if shape.id == item)
+            if isinstance(shape, Arc | Circle):
+                at = lifted(sketch.plane, sketch.solved.points[shape.center], 0)
+                return Axis(at, sketch.plane.z_dir), 0
+            start, end = self._ends(source, sketch, item)
+            if (end - start).length <= 1e-9:
+                raise StepError(f'"{on}" has no length, so it points nowhere.')
+            return Axis((start + end) * 0.5, end - start), 0
+
+        def find(solids: list[NamedSolid]) -> tuple[Plane | Axis, float]:
+            if kind_of(self._document, on) == "edge":
+                try:
+                    edge, _ = find_edge(on, solids)
+                except NameLost as error:
+                    raise self._lost(on, field, error) from error
+                if axis := edge_axis(edge):
+                    return axis, 0
+                message = f'"{on}" is neither straight nor round. Pick another.'
+                raise PickAgain(field, on, message)
+            face = self._face(on, field, solids)
+            if way := face_plane(face) or round_axis(face):
+                return way, face.radius or 0
+            message = f'"{on}" is neither flat nor part of a cylinder. Pick another.'
+            raise PickAgain(field, on, message)
+
+        return self._look_up(self._memory.ways, on, None, find)
+
+    def _point(self, ref: PointRef, field: str) -> Vector:
+        on, field = ref.on, f"{field}/on"
+        id, _, item = on.partition("/")
+        source = self._steps.get(id)
+        if on == "origin":
+            return Vector(0, 0, 0)
+        if is_plane(on):
+            return self._place(on).plane.origin
+        if isinstance(source, PointStep):
+            return self._made_by(on, self._result.points)
+        if isinstance(source, Sketch):
+            sketch = self._solved(id)
+            if ref.kind == "point":
+                return lifted(sketch.plane, sketch.solved.points[item], 0)
+            if ref.kind == "center":
+                axis = self._way(on, field)[0]
+                assert isinstance(axis, Axis)
+                return axis.position
+            start, end = self._ends(source, sketch, item)
+            return (start + end) * 0.5
+
+        def find(solids: list[NamedSolid]) -> Vector:
+            try:
+                if ref.kind == "corner":
+                    return Vector(find_corner(on, solids))
+                if kind_of(self._document, on) == "edge":
+                    edge, _ = find_edge(on, solids)
+                    found = (edge_middle if ref.kind == "middle" else edge_center)(edge)
+                else:
+                    found = face_center(find_face(on, solids))
+            except NameLost as error:
+                raise self._lost(on, field, error) from error
+            if found is None:
+                raise PickAgain(field, on, f'"{on}" has no {ref.kind}. Pick another.')
+            return found
+
+        return self._look_up(self._memory.spots, on, ref.kind, find)
+
+    def _solved(self, id: str) -> SketchResult:
+        sketch = self._result.sketches.get(id)
+        if sketch is None:
+            raise StepError(f'Sketch "{id}" has a problem. Fix that first.')
+        return sketch
+
+    def _ends(
+        self, source: Sketch, sketch: SketchResult, item: str
+    ) -> tuple[Vector, Vector]:
+        line = next(shape for shape in source.shapes if shape.id == item)
+        assert isinstance(line, Line)  # `check` made sure
+        points = sketch.solved.points
+        start, end = points[line.start], points[line.end]
+        return lifted(sketch.plane, start, 0), lifted(sketch.plane, end, 0)
 
     def _base(self, on: str, side: str | None) -> Plane:
-        """What a plane is measured from, and which way its x and y go."""
+        """What a leaning plane is measured from, and which way its x and y go."""
         id, _, item = on.partition("/")
         source = self._steps.get(id)
         if is_plane(on):
             return self._place(on).plane
         if isinstance(source, Sketch):
-            sketch = self._result.sketches.get(id)
-            if sketch is None:
-                raise StepError(f'Sketch "{id}" has a problem. Fix that first.')
+            sketch = self._solved(id)
             line = next(shape for shape in source.shapes if shape.id == item)
             assert isinstance(line, Line)  # `check` made sure
             points = sketch.solved.points
@@ -740,3 +1003,41 @@ def _names_in(step: Extrude) -> list[list[str]]:
 def _about_same(a: float, b: float) -> bool:
     """So near that only a closer look can tell."""
     return abs(a - b) <= 1e-6 * max(a, b)
+
+
+def _point_in(place: BaseModel, field: str) -> PointRef | None:
+    """The point that this field of a place belongs to, such as `place/at/on` or
+    `place/through/item 2/on`."""
+    at: object = place
+    for name in field.split("/")[1:-1]:
+        if name.startswith("item ") and isinstance(at, (tuple, list)):
+            at = at[int(name.removeprefix("item ")) - 1]
+        else:
+            at = getattr(at, name, None)
+    return at if isinstance(at, PointRef) else None
+
+
+def _find_candidates(solid: NamedSolid) -> Candidates:
+    shapes = find_shapes(solid)
+
+    def faces(kind: GeomType) -> list[tuple[str, list[str]]]:
+        return [
+            (face.name, solid.names[face.shape])
+            for face in shapes.faces
+            if face.lasting and face.shape.geom_type == kind
+        ]
+
+    def edges(kind: GeomType) -> list[str]:
+        return [
+            edge.name
+            for edge in shapes.edges
+            if edge.lasting and edge.shape.geom_type == kind
+        ]
+
+    return Candidates(
+        faces=faces(GeomType.PLANE),
+        edges=edges(GeomType.LINE),
+        round_faces=faces(GeomType.CYLINDER),
+        round_edges=edges(GeomType.CIRCLE),
+        corners=[corner.name for corner in shapes.corners if corner.lasting],
+    )
