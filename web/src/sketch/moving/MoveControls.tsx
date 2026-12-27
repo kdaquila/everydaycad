@@ -38,12 +38,13 @@ import {
 
 /* Beside what is selected: the round handle that turns it, and exact amounts to type. */
 
-const ASIDE = 18; // pixels between the shape and the box
-const STEM = 30; // pixels from the shape to the round handle
+// With room between them and the shape for the icons of its constraints, in pixels.
+const ASIDE = 34; // from the shape to the box
+const STEM = 44; // from the shape to the round handle
 const EDGE = 16; // pixels to stay clear of the edge of the view
 /** About as big as the box gets. */
 const [WIDTH, HEIGHT] = [268, 40];
-const OFFER_WIDTH = 272;
+const [OFFER_WIDTH, OFFER_HEIGHT] = [272, 150];
 const STEP = 15; // degrees that the round handle snaps to
 
 const NOTHING: Typed = { x: "", y: "", turn: "" };
@@ -95,6 +96,7 @@ export function MoveControls({ sketch, items }: { sketch: Sketch; items: string[
   const moving = useEditing((state) => state.moving);
   const turning = useMoving((state) => state.turning);
   const held = useMoving((state) => state.held);
+  const copied = useMoving((state) => state.copied);
   const isSwaying = useRattle((state) => state.freedoms !== undefined);
   const hasTurn = canShowTurn(sketch, items);
   const key = items.join();
@@ -109,10 +111,9 @@ export function MoveControls({ sketch, items }: { sketch: Sketch; items: string[
   const lens = lensOf(element);
   const pixel = (at: Position) => toPixel(place.plane, at, lens);
   const isDragged = moving !== undefined && !turning;
-  const by = isDragged ? movedBy(sketch, moving, items) : undefined;
+  const by = isDragged ? (copied ?? movedBy(sketch, moving, items)) : undefined;
   if (isDragged && !by) return null;
-  // The box stays where it is while something turns above it.
-  const bounds = boundsOf(isDragged ? moving : sketch, items, pixel);
+  const bounds = boundsOf(moving ?? sketch, items, pixel);
   if (!isSeen(bounds, lens)) return null;
   const now = by
     ? { x: inShort(by[0]), y: inShort(by[1]), turn: "" }
@@ -120,7 +121,10 @@ export function MoveControls({ sketch, items }: { sketch: Sketch; items: string[
   return (
     <>
       <MoveBox {...{ sketch, items, hasTurn, now }} key={key} place={boxPlace(bounds, lens)} />
-      {hasTurn && held && !isDragged && <TurnHandle {...{ held, bounds, element }} />}
+      {hasTurn && held && !isDragged && (
+        // It goes round from where it was before the turn.
+        <TurnHandle {...{ held, element }} bounds={boundsOf(sketch, items, pixel)} />
+      )}
     </>
   );
 }
@@ -136,12 +140,20 @@ function MoveBox(props: {
   const { sketch, items, hasTurn, place, now } = props;
   const [typed, setTyped] = useState(NOTHING);
   const shown = now ?? typed;
+  const form = useRef<HTMLFormElement>(null);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     const clean = { x: typed.x.trim(), y: typed.y.trim(), turn: typed.turn.trim() };
     if (!clean.x && !clean.y && !clean.turn) return;
-    if (await shiftBy(sketch, items, clean)) setTyped(NOTHING);
+    if (!(await shiftBy(sketch, items, clean))) return;
+    setTyped(NOTHING);
+    // So that Ctrl+Z takes back the move, and not what was typed.
+    if (
+      document.activeElement instanceof HTMLElement &&
+      form.current?.contains(document.activeElement)
+    )
+      document.activeElement.blur();
   }
 
   const field = (name: keyof Typed, label: string) => (
@@ -157,6 +169,7 @@ function MoveBox(props: {
   );
   return (
     <form
+      ref={form}
       aria-label="Move by"
       className={cn(
         "absolute z-10 flex h-10 items-center gap-1.5 rounded-control bg-float px-2 whitespace-nowrap text-muted shadow-float",
@@ -280,7 +293,7 @@ function TurnHandle({
             ? "Drag it round. It stops every 15°, unless you hold Ctrl."
             : `${offerWords(held).why} Click to see what helps.`
         }
-        side="bottom"
+        side="right"
       >
         <button
           type="button"
@@ -309,13 +322,19 @@ function TurnHandle({
           <Icon name="turn" />
         </button>
       </Tip>
-      {isOffering && !canTurn && heldBy && <Offer held={held} at={at} lens={lens} />}
+      {isOffering && !canTurn && heldBy && <Offer {...{ held, bounds, lens }} />}
     </>
   );
 }
 
-/** What holds something that can't turn, and a button for what helps. */
-function Offer({ held, at, lens }: { held: Held; at: Pixel; lens: Lens }) {
+/**
+ * What holds something that can't turn, and a button for what helps. It goes beside the shape, as the
+ * icons of what holds it light up.
+ */
+function Offer({ held, bounds, lens }: { held: Held; bounds: Bounds; lens: Lens }) {
+  const right = bounds.right + ASIDE;
+  const left = bounds.left - ASIDE - OFFER_WIDTH;
+  const fits = right + OFFER_WIDTH + EDGE < lens.width || left < EDGE;
   const { why, help } = offerWords(held);
   return (
     <section
@@ -323,8 +342,9 @@ function Offer({ held, at, lens }: { held: Held; at: Pixel; lens: Lens }) {
       className="absolute z-20 flex flex-col items-start gap-2 rounded-float bg-float p-3 shadow-float"
       style={{
         width: OFFER_WIDTH,
-        left: clamp(at.x + ASIDE, EDGE, lens.width - OFFER_WIDTH - EDGE),
-        top: clamp(at.y - ASIDE, EDGE, lens.height - 150),
+        left: clamp(fits ? right : left, EDGE, lens.width - OFFER_WIDTH - EDGE),
+        // Clear of the box, which is under the shape.
+        top: clamp(bounds.bottom + EDGE - OFFER_HEIGHT, EDGE, lens.height - OFFER_HEIGHT - EDGE),
       }}
     >
       <p>

@@ -51,6 +51,8 @@ interface Press {
   onClick?: string[];
   /** Whether a copy goes along, and what is there stays. */
   isCopy?: boolean;
+  /** Whether it is held by its middle. Nothing special is there, so that only goes by the grid. */
+  isByMiddle?: boolean;
   /** What was said about why it doesn't move, to say it only once. */
   refused?: string;
 }
@@ -111,7 +113,7 @@ function onPress(spot: Spot) {
 }
 
 /** The filled middle of a shape is all of it. What else is selected with it comes along. */
-function pressMiddle(sketch: Sketch, { exact, at, event }: Spot, selected: string[]) {
+function pressMiddle(sketch: Sketch, { exact, grid, event }: Spot, selected: string[]) {
   const items = middleAt(sketch, exact);
   if (!items) return false;
   const isSelected = items.every((id) => selected.includes(id));
@@ -123,16 +125,17 @@ function pressMiddle(sketch: Sketch, { exact, at, event }: Spot, selected: strin
   }
   const now = isSelected ? movable(sketch, selected) : items;
   if (!isSelected) selectItems(items);
-  if (event.altKey) return pressCopy(sketch, { exact, onClick: items }, now, at);
+  const about = { exact, onClick: items, isByMiddle: true };
+  if (event.altKey) return pressCopy(sketch, about, now, grid);
   const along = touching(sketch, new Set(now.flatMap((each) => allOf(sketch, each))));
-  press = start({ sketch, exact, along, onClick: items }, { kind: "middle", items: now }, at);
+  press = start({ ...about, sketch, along }, { kind: "middle", items: now }, grid);
   return true;
 }
 
 /** With Alt, a copy is dragged away. */
 function pressCopy(
   sketch: Sketch,
-  now: Pick<Press, "exact" | "onClick">,
+  now: Pick<Press, "exact" | "onClick" | "isByMiddle">,
   selected: string[],
   from: Position,
 ) {
@@ -187,14 +190,14 @@ function refuse(now: Press, why: Refusal) {
   now.refused = reason;
 }
 
-function onDrag({ at, exact, name, pixel }: Spot) {
+function onDrag({ at, exact, grid, name, pixel }: Spot) {
   if (!press?.drag) return;
   if (!press.isDragging) {
     if (lengthOf(minus(exact, press.exact)) < SLIP * pixel) return;
     press.isDragging = true;
     cursor("grabbing");
   }
-  press.drag.pull({ at, exact, name });
+  press.drag.pull(press.isByMiddle ? { at: grid, exact } : { at, exact, name });
 }
 
 /** Forgets the drag, and shows the sketch as it is saved. */
@@ -354,6 +357,9 @@ export const tools: DrawingTool[] = [
       aimAtMiddle(undefined);
       clearEditing();
     },
-    ignored: () => (press?.isDragging ? press.along : []),
+    ignored: () => {
+      if (!press?.isDragging) return [];
+      return press.isByMiddle ? "everything" : press.along;
+    },
   },
 ];

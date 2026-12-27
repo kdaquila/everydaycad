@@ -1,7 +1,4 @@
-import { create } from "zustand";
-
 import type { Position, Sketch } from "@/format";
-import type { TurnHeld } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { solvedIn } from "@/sketch/built";
 import { stopRattle } from "@/sketch/rattle";
@@ -15,32 +12,12 @@ import { changeSketch } from "@/state/file";
 import { say } from "@/state/window";
 
 import { turnHandles, withFix, withPoints } from "./pieces";
+import { type Held, useMoving } from "./store";
+
+export { type Held, useMoving } from "./store";
 
 /* Moving and turning what is selected by an exact amount, and turning it with the round handle. */
 
-/** What is selected, and what the engine says about turning it. */
-export interface Held {
-  sketch: Sketch;
-  items: string[];
-  answer: TurnHeld;
-}
-
-interface Turning {
-  held: Held;
-  /** How far it is turned now, in degrees. */
-  angle: number;
-}
-
-interface Moving {
-  /** The middle that the mouse is on, by the lines around it. */
-  aimed?: string[];
-  held?: Held;
-  turning?: Turning;
-  /** Whether it shows what can be done about something that can't turn. */
-  isOffering: boolean;
-}
-
-export const useMoving = create<Moving>(() => ({ isOffering: false }));
 const { getState: get, setState: set } = useMoving;
 
 export function aimAtMiddle(aimed: string[] | undefined) {

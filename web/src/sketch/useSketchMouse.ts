@@ -1,3 +1,4 @@
+import type { Position } from "@/format";
 import { type RefObject, useEffect } from "react";
 
 import { shownParts } from "@/model/open";
@@ -80,12 +81,17 @@ function spotAt(element: HTMLElement, event: Mouse): Spot | undefined {
   const hit = meet(plane, rayAt(lens, x, y));
   if (!hit) return undefined;
   const { pose } = useView.getState();
-  const landed = snap(hit.at, targetsOf(sketch, open.place, toolCalled(tool)?.ignored?.()), {
+  const how = {
     isOn: isSnapping !== event.ctrlKey,
     step: { size: gridStep(pose.distance), shows: useWindow.getState().showGrid },
-    toPixel: (spot) => toPixel(plane, spot, lens),
-  });
-  return { ...landed, exact: hit.at, pixel: (2 * halfHeight(pose)) / lens.height, event };
+    toPixel: (spot: Position) => toPixel(plane, spot, lens),
+  };
+  const grid = snap(hit.at, { points: [], lines: [] }, how);
+  const ignored = toolCalled(tool)?.ignored?.();
+  const landed =
+    ignored === "everything" ? grid : snap(hit.at, targetsOf(sketch, open.place, ignored), how);
+  const pixel = (2 * halfHeight(pose)) / lens.height;
+  return { ...landed, exact: hit.at, grid: grid.at, pixel, event };
 }
 
 /** Shows where the next point would land. */

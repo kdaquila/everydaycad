@@ -4,6 +4,7 @@ import type { Drag } from "@/sketch/tools/editing/move";
 import { openFile } from "@/state/file";
 
 import { withCopy } from "./pieces";
+import { useMoving } from "./store";
 
 /**
  * Drags a copy of these away. It has no ties to anything that was there, so nothing can hold it, and
@@ -19,7 +20,9 @@ export function startCopy(
     pull({ at }) {
       const file = openFile();
       if (!file) return;
-      const copy = withCopy(file, sketch, items, minus(at, from));
+      const copied = minus(at, from);
+      useMoving.setState({ copied });
+      const copy = withCopy(file, sketch, items, copied);
       const drawn = new Set([...copy.sketch.points, ...copy.sketch.shapes].map(({ id }) => id));
       show(
         copy.sketch,
@@ -27,6 +30,6 @@ export function startCopy(
       );
     },
     finish: () => undefined,
-    stop: () => {},
+    stop: () => useMoving.setState({ copied: undefined }),
   };
 }
