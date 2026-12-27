@@ -500,10 +500,11 @@ class _Builder:
 
     def _text(self, step: Step) -> Key:
         """Stands for all that a step says, and what each variable in it comes to."""
-        # What people call a step, and their notes about it, change nothing.
-        # Where the label of a dimension is doesn't either.
-        left_out: dict[str, Any] = {"name": True, "note": True}
+        # What people call a step, their notes about it and how the list shows it change
+        # nothing. Where the label of a dimension is doesn't either.
+        left_out: dict[str, Any] = {"name": True, "note": True, "group": True}
         if isinstance(step, Sketch):
+            left_out["part"] = True
             left_out["dimensions"] = {"__all__": {"label", "note"}}
         text = step.model_dump_json(exclude=left_out, warnings=False).encode()
         names = self._memory.names.get(key_of(text))

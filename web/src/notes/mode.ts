@@ -1,3 +1,4 @@
+import { isDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { Note, NoteSpot } from "@/format";
 import { isSame as isSameData } from "@/isSame";
@@ -25,6 +26,7 @@ export function whyNotNote() {
   if (isPlacing()) return whyNotBesidePlacing();
   if (isExtruding()) return whyNotBesideExtrude();
   if (whyNotBesideSection()) return whyNotBesideSection();
+  if (isDeleting()) return whyNotBesideDeleting();
   if (hasDraft()) return "Finish the new variable first.";
   if (useSketch.getState().open) return "Finish the sketch first.";
   return shownParts().length ? undefined : "There's no part to pin a note to yet.";

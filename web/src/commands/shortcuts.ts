@@ -1,8 +1,11 @@
 import { flushSync } from "react-dom";
 
+import { cancelDeleting, finishDeleting } from "@/deleting/mode";
+import { isDeleting } from "@/deleting/state";
 import { escapeExtrude, finishExtrude } from "@/extrude/mode";
 import { isExtruding } from "@/extrude/state";
 import { escapePickAgain, finishPickAgain, isPickingAgain } from "@/model/pickAgain";
+import { editSelected, onListKey } from "@/list/actions";
 import { select } from "@/model/selection";
 import { escapePlacing, finishPlacing } from "@/plane/mode";
 import { escapeNote, finishNote, selectNote } from "@/notes/mode";
@@ -11,6 +14,7 @@ import { isPlacing } from "@/plane/state";
 import { escapeSection, finishSection } from "@/section/mode";
 import { isSectioning } from "@/section/state";
 import { onEnter, onEscape } from "@/sketch/mode";
+import { useSketch } from "@/sketch/state";
 import { escape, finishTool, say, useWindow } from "@/state/window";
 
 import { commands, runCommand } from "./commands";
@@ -74,12 +78,16 @@ export function onKeyDown(event: KeyboardEvent) {
   const isInPopup = Boolean(target?.closest(POPUPS));
   const isBusy = isInPopup || Boolean(target?.closest(FIELDS));
 
-  const isOnButton = Boolean(target?.closest("button"));
+  // Enter opens a row of the list, and Space is for searching there too.
+  const isOnRow = Boolean(target?.closest("[data-row]"));
+  const isOnButton = !isOnRow && Boolean(target?.closest("button"));
 
   if (key === "Escape" && !isInPopup) {
     // One thing at a time: a tool panel first, then the selection.
     if (isPickingAgain()) {
       escapePickAgain();
+    } else if (cancelDeleting()) {
+      say("");
     } else if (
       useWindow.getState().draft ||
       !(escapeExtrude() || escapeNote() || escapePlacing() || escapeSection() || onEscape())
@@ -93,13 +101,29 @@ export function onKeyDown(event: KeyboardEvent) {
   }
   // Inside a tool panel, Enter reaches its OK button by itself.
   if (key === "Enter" && !isBusy && !isOnButton) {
-    if (isPickingAgain()) finishPickAgain();
+    if (isDeleting()) {
+      event.preventDefault(); // Or the row that has the focus would be clicked too.
+      finishDeleting();
+    } else if (isPickingAgain()) finishPickAgain();
     else if (useWindow.getState().draft) finishTool();
     else if (isExtruding()) finishExtrude();
     else if (isNoting()) finishNote();
     else if (isPlacing()) finishPlacing();
     else if (isSectioning()) finishSection();
-    else onEnter();
+    else if (!onEnter() && editSelected()) event.preventDefault();
+  }
+  const isInView = !target || target === document.body;
+  const isBesideTool =
+    isDeleting() ||
+    isExtruding() ||
+    isPlacing() ||
+    isNoting() ||
+    isSectioning() ||
+    isPickingAgain();
+  const canMoveInList = isOnRow ? !isDeleting() : isInView && !isBesideTool;
+  if (canMoveInList && !isBusy && !useSketch.getState().open && onListKey(key, isOnRow)) {
+    event.preventDefault();
+    return;
   }
   const command = byKey.get(key);
   // Ctrl+S is ours even while typing, or the browser would offer to save the page.

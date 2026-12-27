@@ -604,6 +604,52 @@ export const putTrimmed = (
   return next;
 };
 
+/** Changes the names of the areas that extrudes take of a sketch, after its lines were changed. */
+export const followAreas = (
+  file: EcadFile,
+  sketch: string,
+  follow: (around: string[]) => string[],
+): EcadFile =>
+  changeSteps(file, (steps) =>
+    steps.some((step) => step.kind === "extrude" && step.sketch === sketch && step.areas)
+      ? steps.map((step) => {
+          if (step.kind !== "extrude" || step.sketch !== sketch || !step.areas) return step;
+          const areas = toAreas(step.areas.map(({ around }) => follow(around)));
+          return areas ? { ...step, areas } : step;
+        })
+      : steps,
+  );
+
+/** Changes some steps. What isn't different afterwards stays the same object. */
+const changeSome = (file: EcadFile, ids: string[], change: (step: Step) => Step): EcadFile =>
+  changeSteps(file, (steps) =>
+    steps.some(({ id }) => ids.includes(id))
+      ? steps.map((step) => (ids.includes(step.id) ? change(step) : step))
+      : steps,
+  );
+
+export const renameStep = (file: EcadFile, id: string, name: string): EcadFile =>
+  changeSome(file, [id], (step) => ({ ...step, name }));
+
+export const renamePart = (file: EcadFile, id: string, name: string): EcadFile => ({
+  ...file,
+  documents: file.documents.map((document) =>
+    document.parts.some((part) => part.id === id)
+      ? {
+          ...document,
+          parts: document.parts.map((part) => (part.id === id ? { ...part, name } : part)),
+        }
+      : document,
+  ),
+});
+
+/** Puts steps in the group of this name, or takes them out of theirs. */
+export const groupSteps = (file: EcadFile, ids: string[], group: string | undefined): EcadFile =>
+  changeSome(file, ids, (step) => {
+    const { group: _, ...rest } = step;
+    return group === undefined ? rest : { ...rest, group };
+  });
+
 export const removeStep = (file: EcadFile, id: string): EcadFile =>
   changeSteps(file, (steps) =>
     steps.some((step) => step.id === id) ? steps.filter((step) => step.id !== id) : steps,
@@ -671,15 +717,22 @@ export const changeMarker = (file: EcadFile, id: string, place: Marker["place"])
     return steps.with(index, { ...step, place: tidyPlace(place) } as Marker);
   });
 
-/** The names of all that something is measured from. */
-export function namesIn(data: object) {
-  const names: string[] = [];
+/** Every text in some data, with the field it is in. */
+export function textsIn(data: object) {
+  const texts: { text: string; field: string }[] = [];
   mapText(data, (text, field) => {
-    if (GEOMETRY.has(field)) names.push(text);
+    texts.push({ text, field });
     return text;
   });
-  return names;
+  return texts;
 }
+
+/** The names of all that something is measured from. */
+export const namesIn = (data: object) =>
+  textsIn(data).flatMap(({ text, field }) => (GEOMETRY.has(field) ? [text] : []));
+
+/** The ids of the steps in the name of a face, edge or line. */
+export const stepsNamedIn = (name: string) => [...name.matchAll(STEP_IN_NAME)].map(([id]) => id);
 
 // Notes
 

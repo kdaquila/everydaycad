@@ -1,6 +1,18 @@
+import { startDeleting, whyNotDelete } from "@/deleting/mode";
+import { whyNotBesideDeleting } from "@/deleting/state";
 import type { IconName } from "@/pieces/Icon";
 import { editExtrude, startExtrude, whyNotEditExtrude, whyNotExtrude } from "@/extrude/mode";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
+import {
+  groupSelected,
+  nextProblem,
+  startRename as startRenaming,
+  ungroupSelected,
+  whyNotGroup,
+  whyNotNextProblem,
+  whyNotRename,
+  whyNotUngroup,
+} from "@/list/actions";
 import { isNoting } from "@/notes/state";
 import { startNote, whyNotNote } from "@/notes/mode";
 import { type Kind, usePlane } from "@/plane/state";
@@ -160,22 +172,7 @@ function remover() {
   return open && toolCalled(tool)?.remove;
 }
 
-/** So far only for what a drawing tool can delete in the open sketch. */
-const deleting = <const Id extends string>(
-  command: Omit<Command, "id" | "menu" | "run" | "whyNot"> & { id: Id },
-  closeGap: boolean,
-): Command & { id: Id } => {
-  return {
-    ...command,
-    menu: "Edit",
-    whyNot: () => {
-      if (remover()) return undefined;
-      const isBusy = useSketch.getState().tool !== undefined;
-      return isBusy ? "Put the tool away with Esc first." : "Delete isn't built yet.";
-    },
-    run: () => remover()?.(closeGap),
-  };
-};
+const whyNotRemove = () => (remover() ? undefined : "Put the tool away with Esc first.");
 
 const currentId = () => currentDocument()?.id ?? "";
 const STEP = Math.PI / 12;
@@ -274,11 +271,65 @@ const list = [
     whyNot: () => (canRedo() ? undefined : "There's nothing to redo."),
     run: redo,
   },
-  deleting({ id: "delete", name: "Delete", icon: "delete", keys: ["Delete"] }, false),
-  deleting(
-    { id: "dissolve", name: "Delete and close the gap", icon: "delete", keys: ["Shift+Delete"] },
-    true,
-  ),
+  {
+    id: "delete",
+    name: "Delete",
+    menu: "Edit",
+    icon: "delete",
+    keys: ["Delete"],
+    startsGroup: true,
+    whyNot: () => (useSketch.getState().open ? whyNotRemove() : whyNotDelete()),
+    run: () => (useSketch.getState().open ? remover()?.(false) : startDeleting()),
+  },
+  {
+    id: "dissolve",
+    name: "Delete and close the gap",
+    menu: "Edit",
+    icon: "delete",
+    keys: ["Shift+Delete"],
+    help: "Takes a point out of a sketch, and joins the lines on both sides.",
+    whyNot: () => whyNotSketching() ?? whyNotRemove(),
+    run: () => remover()?.(true),
+  },
+  {
+    id: "rename",
+    name: "Rename",
+    menu: "Edit",
+    icon: "rename",
+    keys: ["F2"],
+    help: "Gives the step, group or part that is selected in the list another name.",
+    whyNot: whyNotRename,
+    run: () => startRenaming(),
+  },
+  {
+    id: "group",
+    name: "Group",
+    menu: "Edit",
+    icon: "group",
+    keys: ["Ctrl+G"],
+    help: "Puts the steps that are selected in the list together, under one name. If one of them is in a group already, the others join it.",
+    whyNot: whyNotGroup,
+    run: groupSelected,
+  },
+  {
+    id: "ungroup",
+    name: "Ungroup",
+    menu: "Edit",
+    icon: "group",
+    keys: ["Ctrl+Shift+G"],
+    help: "Takes the steps that are selected out of their group. They stay in the part.",
+    whyNot: whyNotUngroup,
+    run: ungroupSelected,
+  },
+  {
+    id: "nextProblem",
+    name: "Go to the next problem",
+    menu: "Edit",
+    icon: "next",
+    help: "Selects the next step in the list that needs a look.",
+    whyNot: whyNotNextProblem,
+    run: nextProblem,
+  },
   {
     id: "search",
     name: "Search actions",
@@ -531,7 +582,8 @@ const list = [
     menu: "Modify",
     icon: "dimension",
     help: "Gives a size a name you can use anywhere in the file.",
-    whyNot: () => whyNoFile() ?? whyNotBesideExtrude() ?? whyNotBesideSection(),
+    whyNot: () =>
+      whyNoFile() ?? whyNotBesideExtrude() ?? whyNotBesideDeleting() ?? whyNotBesideSection(),
     isOn: () => Boolean(useWindow.getState().draft),
     run: startVariable,
   },

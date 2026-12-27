@@ -155,6 +155,7 @@ const drawings = {
       <path d="M10 10V3M10 10l6 4M10 10l-6 4" />
     </>
   ),
+  group: <path d="M3 5h5l2 2.5h7V16H3z" />,
   part: <path d={`${box}M3 7l7 4 7-4M10 11v7`} />,
   undo: <path d="M7 5L3 9l4 4M3 9h9a4 4 0 010 8H9" />,
   redo: <path d="M13 5l4 4-4 4M17 9H8a4 4 0 000 8h3" />,

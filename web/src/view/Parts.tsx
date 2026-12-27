@@ -7,8 +7,10 @@ import {
   Color,
   DoubleSide,
   MeshLambertMaterial,
+  type MeshLambertMaterialParameters,
 } from "three";
 
+import { useDeleting } from "@/deleting/state";
 import { useShownParts } from "@/model/open";
 import { usePreview } from "@/model/preview";
 import { isIn, type Picked, useSelection } from "@/model/selection";
@@ -48,13 +50,15 @@ function PlainLights() {
 const PLAIN = 0;
 const HOVERED = 1;
 const SELECTED = 2;
-/** What a section view made: as it is, and with the part or step selected. */
-const CUT = 3;
-const CUT_SELECTED = 4;
+const DOOMED = 3;
+/** What a section view made: as it is, with the part or step selected, and with all of it going. */
+const CUT = 4;
+const CUT_SELECTED = 5;
+const CUT_DOOMED = 6;
 
 /** Changes only the color, as new materials would have to be compiled for each step of a drag. */
 function paint(materials: { color: Color }[], look: Look, shading: View["shading"]) {
-  const [plain, lighter, , cut] = materials;
+  const [plain, lighter, , , cut] = materials;
   const read = shading === "materials" ? linear : (text: string) => new Color(text);
   const color = read(look.color);
   plain?.color.copy(color);
@@ -69,8 +73,8 @@ function makeCutMaterials(
   shading: View["shading"],
   leansBack: boolean,
 ) {
-  const [plain, , selected] = makeMaterials(look, isXray, shading);
-  return [plain!, selected!].map((each) => {
+  const [plain, , selected, doomed] = makeMaterials(look, isXray, shading);
+  return [plain!, selected!, doomed!].map((each) => {
     each.visible = shading !== "wireframe";
     return striped(each, leansBack);
   });
@@ -103,6 +107,7 @@ function makeMaterials(look: Look, isXray: boolean, shading: View["shading"]) {
         color: orange.clone().multiplyScalar(0.2),
         emissive: orange.clone().multiplyScalar(0.75),
       }),
+      doomedMaterial(options, isXray),
     ];
   }
   return [
@@ -118,13 +123,26 @@ function makeMaterials(look: Look, isXray: boolean, shading: View["shading"]) {
       color: themeColor("selected-face"),
       emissive: themeColor("selected-glow"),
     }),
+    doomedMaterial(options, isXray),
   ];
 }
+
+/** For what is about to be deleted, in every way of shading. */
+const doomedMaterial = (options: MeshLambertMaterialParameters, isXray: boolean) =>
+  new MeshLambertMaterial({
+    ...options,
+    opacity: isXray ? 0.8 : 1,
+    color: themeColor("doomed-face"),
+    emissive: themeColor("doomed-glow"),
+  });
 
 const clear = (opacity: number) => ({ transparent: true, opacity, depthWrite: false });
 
 const isMadeBy = (step: string, { names }: Face) =>
   names.some((name) => name.startsWith(`${step}/`));
+
+const isDoomed = ({ names }: Face, doomed: ReadonlySet<string>) =>
+  doomed.size > 0 && names.some((name) => doomed.has(name.split("/", 1)[0]!));
 
 /** Whether this is the whole part, or the step that made every face of it. */
 export const isAllOf = ({ kind, part, name }: Picked, { id, faces }: Solid) =>
@@ -136,9 +154,11 @@ function stateOf(
   part: string,
   selected: Picked[],
   hovered: Picked | null,
+  doomed: ReadonlySet<string>,
   step?: string,
 ) {
   if (isMadeByCut(face)) return CUT;
+  if (isDoomed(face, doomed)) return DOOMED;
   if (step && isMadeBy(step, face)) return SELECTED;
   const isSelected = selected.some(
     (thing) =>
@@ -178,6 +198,7 @@ const Part = memo(function Part(part: VisiblePart) {
   const selected = useSelection((state) => state.selected);
   const hovered = useSelection((state) => state.hovered);
   const step = usePreview((state) => state.preview?.step);
+  const doomed = useDeleting((state) => state.doomed);
   const invalidate = useThree((state) => state.invalidate);
 
   const faces = useMemo(() => makeFaces(solid), [solid]);
@@ -216,13 +237,15 @@ const Part = memo(function Part(part: VisiblePart) {
 
   useLayoutEffect(() => {
     const things = isOutlined ? selected.filter((thing) => !isAllOf(thing, whole)) : selected;
+    const isGoing = whole.faces.every((face) => isDoomed(face, doomed));
+    const cut = isGoing ? CUT_DOOMED : isWhole && !isOutlined ? CUT_SELECTED : CUT;
     const states = solid.faces.map((face) => {
-      const state = stateOf(face, solid.id, things, hovered, step);
-      return state === CUT && isWhole && !isOutlined ? CUT_SELECTED : state;
+      const state = stateOf(face, solid.id, things, hovered, doomed, step);
+      return state === CUT ? cut : state;
     });
     applyStates(faces, solid.faces, states);
     invalidate();
-  }, [solid, whole, faces, selected, hovered, isWhole, isOutlined, step, invalidate]);
+  }, [solid, whole, faces, selected, hovered, isWhole, isOutlined, doomed, step, invalidate]);
 
   return (
     <>

@@ -1,0 +1,133 @@
+import type { EcadDocument, EcadFile, Step } from "@/format";
+
+import { GEOMETRY, isMarker, STEPS, stepsNamedIn, textsIn } from "./edits";
+
+/*
+ * What goes when steps or parts are taken out, and what needs them. `removing.py` works it out in
+ * the same way for the Python API, and `edits.python.test.ts` compares the two.
+ */
+
+/** Ids, in the order of the document. */
+export interface Removal {
+  parts: string[];
+  /** What was asked to go: steps, and all that is in the parts. */
+  steps: string[];
+  /** The other steps that need any of those, straight away or by way of another. */
+  dependents: string[];
+  /** Sketches, planes and so on in those parts that other parts use. They stay, in no part. */
+  freed: string[];
+  /** Those of the parts. They go too. */
+  joints: string[];
+  notes: string[];
+}
+
+/** Whether a step changes a solid. */
+export const builds = (step: Step) => step.kind !== "sketch" && !isMarker(step);
+
+/** Steps are never changed in place, so this is only worked out once for each. */
+const known = new WeakMap<Step, ReadonlySet<string>>();
+
+/** The ids of the steps that this one mentions: its sketch, and those in names. */
+export function usesOfStep(step: Step): ReadonlySet<string> {
+  const found = known.get(step);
+  if (found) return found;
+  const uses = new Set(
+    textsIn(step).flatMap(({ text, field }) =>
+      STEPS.has(field) ? [text] : GEOMETRY.has(field) ? stepsNamedIn(text) : [],
+    ),
+  );
+  known.set(step, uses);
+  return uses;
+}
+
+/** These steps, and every step that can't be there without them. */
+export function needing({ steps }: EcadDocument, gone: Iterable<string>): Set<string> {
+  const found = new Set(gone);
+  const makes = new Map(
+    steps
+      .toReversed()
+      .flatMap((step) =>
+        step.kind === "extrude" && step.operation === "new" ? [[step.part, step.id]] : [],
+      ),
+  );
+  // Once is enough if they are in a working order.
+  for (let before = -1; before !== found.size;) {
+    before = found.size;
+    for (const step of steps) {
+      const madeBy = builds(step) ? makes.get(step.part ?? "") : undefined;
+      if ((madeBy && found.has(madeBy)) || [...usesOfStep(step)].some((id) => found.has(id)))
+        found.add(step.id);
+    }
+  }
+  return found;
+}
+
+/** What goes when these steps and parts are taken out. */
+export function planRemoval(
+  document: EcadDocument,
+  asked: { steps?: string[]; parts?: string[] },
+): Removal {
+  const parts = new Set(asked.parts);
+  const inside = document.steps.filter(({ part }) => part !== undefined && parts.has(part));
+  const going = needing(document, [
+    ...(asked.steps ?? []),
+    ...inside.filter(builds).map(({ id }) => id),
+  ]);
+  // What is left in those parts goes too, unless something that stays needs it.
+  const idle = new Set(inside.map(({ id }) => id).filter((id) => !going.has(id)));
+  const freed = new Set<string>();
+  for (const step of document.steps.toReversed()) {
+    if (going.has(step.id) || (idle.has(step.id) && !freed.has(step.id))) continue;
+    for (const id of usesOfStep(step)) if (idle.has(id)) freed.add(id);
+  }
+  const wanted = new Set(
+    [...(asked.steps ?? []), ...inside.map(({ id }) => id)].filter((id) => !freed.has(id)),
+  );
+  const those = (isIt: (id: string) => boolean) => document.steps.map(({ id }) => id).filter(isIt);
+  return {
+    parts: document.parts.map(({ id }) => id).filter((id) => parts.has(id)),
+    steps: those((id) => wanted.has(id)),
+    dependents: those((id) => going.has(id) && !wanted.has(id)),
+    freed: those((id) => freed.has(id)),
+    joints: document.joints.filter((it) => it.parts.some((id) => parts.has(id))).map(idOf),
+    notes: (document.notes ?? []).filter(({ spot }) => parts.has(spot.part)).map(idOf),
+  };
+}
+
+const idOf = ({ id }: { id: string }) => id;
+
+const without = <Thing extends { id: string }>(things: Thing[], ids: string[]) =>
+  ids.length ? things.filter(({ id }) => !ids.includes(id)) : things;
+
+/** Takes it all out. Without the dependents, those stay, with a problem to fix. */
+export function carryOut(
+  file: EcadFile,
+  documentId: string,
+  removal: Removal,
+  withDependents: boolean,
+): EcadFile {
+  const gone = new Set([...removal.steps, ...(withDependents ? removal.dependents : [])]);
+  return {
+    ...file,
+    documents: file.documents.map((document) => {
+      if (document.id !== documentId) return document;
+      const { notes: before, ...rest } = document;
+      const notes = before && without(before, removal.notes);
+      return {
+        ...rest,
+        parts: without(document.parts, removal.parts),
+        steps: document.steps
+          .filter(({ id }) => !gone.has(id))
+          .map((step) => (removal.freed.includes(step.id) ? withoutPart(step) : step)),
+        joints: without(document.joints, removal.joints),
+        ...(notes?.length && { notes }),
+      };
+    }),
+  };
+}
+
+function withoutPart(step: Step): Step {
+  if (step.kind !== "sketch" && !isMarker(step)) return step;
+  const { part: _, ...rest } = step;
+  return rest;
+}

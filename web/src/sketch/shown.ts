@@ -15,8 +15,15 @@ export const holdsOthers = (id: string, document: EcadDocument | undefined) =>
 const listed = (steps: Step[]) => steps.map(({ name }) => name).join(" and ");
 const need = (steps: Step[]) => (steps.length > 1 ? "need" : "needs");
 
-/** What can't work any more without the shapes that a sketch had, and hasn't in this document. */
-export function sayWhatLost(was: Sketch, document: EcadDocument | undefined): string {
+interface Lost {
+  placed: Step[];
+  emptied: Step[];
+  others: Step[];
+}
+const NONE: Lost = { placed: [], emptied: [], others: [] };
+
+/** The steps that can't work any more without the shapes that a sketch had. */
+function withoutShapes(was: Sketch, document: EcadDocument | undefined): Lost {
   const steps = document?.steps ?? [];
   const now = steps.find(({ id }) => id === was.id);
   const left = now?.kind === "sketch" ? now.shapes : [];
@@ -24,7 +31,7 @@ export function sayWhatLost(was: Sketch, document: EcadDocument | undefined): st
   const kept = new Set([...left, ...points].map(({ id }) => id));
   // An edge between two sides is named after a point.
   const gone = [...was.shapes, ...was.points].map(({ id }) => id).filter((id) => !kept.has(id));
-  if (!gone.length) return "";
+  if (!gone.length) return NONE;
   const pushes = steps.flatMap((step) =>
     step.kind === "extrude" && step.sketch === was.id ? [step] : [],
   );
@@ -46,7 +53,18 @@ export function sayWhatLost(was: Sketch, document: EcadDocument | undefined): st
     return names.test(JSON.stringify({ ...step, name: "", note: "" }));
   });
   const placed = users.filter((step) => isMarker(step));
-  const others = users.filter((step) => !isMarker(step));
+  return { placed, emptied, others: users.filter((step) => !isMarker(step)) };
+}
+
+/** Their ids. */
+export const whoLost = (was: Sketch, document: EcadDocument | undefined) => {
+  const { placed, emptied, others } = withoutShapes(was, document);
+  return [...placed, ...emptied, ...others].map(({ id }) => id);
+};
+
+/** What can't work any more without the shapes that a sketch had, and hasn't in this document. */
+export function sayWhatLost(was: Sketch, document: EcadDocument | undefined): string {
+  const { placed, emptied, others } = withoutShapes(was, document);
   return [
     placed.length && `${listed(placed)} ${need(placed)} something else to be measured from now.`,
     emptied.length &&
@@ -57,6 +75,17 @@ export function sayWhatLost(was: Sketch, document: EcadDocument | undefined): st
     .filter(Boolean)
     .join(" ");
 }
+
+/** The document as it would be with this in place of the sketch. */
+export const whatIf = (after: Sketch, document: EcadDocument | undefined) =>
+  document && {
+    ...document,
+    steps: document.steps.map((step) => (step.id === after.id ? after : step)),
+  };
+
+/** The same, about a change that isn't made yet. */
+export const whatLostBy = (after: Sketch, was: Sketch, document: EcadDocument | undefined) =>
+  document ? sayWhatLost(was, whatIf(after, document)) : "";
 
 /** Whether a sketch that isn't open is in the view: nothing was made from it yet, or it is selected. */
 export const isShown = ({ id }: Sketch, document: EcadDocument, selected: Picked[]) =>

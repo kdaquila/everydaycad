@@ -1,5 +1,8 @@
 import { cn } from "cn";
 
+import { areasOf } from "@/area/areas";
+import { linesOf } from "@/sketch/lines";
+
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -9,6 +12,7 @@ import {
 import type { Sketch } from "@/format";
 import { Icon } from "@/pieces/Icon";
 import { MenuAction } from "@/pieces/MenuAction";
+import { watchOthers } from "@/sketch/afterwards";
 import { solvedIn } from "@/sketch/built";
 import { type PointType, typeOf } from "@/sketch/handles";
 import { toPixel } from "@/sketch/plane";
@@ -18,13 +22,16 @@ import { pickRuleAgain } from "@/sketch/pickRule";
 import { KINDS, type Rule, rulesOf } from "@/sketch/rules";
 import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
 import { usePixel } from "@/sketch/usePixel";
-import { changeSketch } from "@/state/file";
+import { sayWhatLost, whatIf, whatLostBy, whoLost } from "@/sketch/shown";
+import { changeLines, currentDocument, useCurrentDocument } from "@/state/file";
 import { say } from "@/state/window";
 import { lensOf } from "@/view/lens";
 
+import { aroundSplit } from "./aroundSplit";
 import { closeMenu, handlesShown, type MenuAt, selectItems, useEditing } from "./editing";
 import { forget, startFrom } from "./penPath";
 import {
+  aroundJoined,
   bendOrStraighten,
   dissolve,
   hasType,
@@ -73,11 +80,16 @@ function keepingPlaces(now: Sketch, edit: (now: Sketch) => Sketch) {
   return lost.length ? edit(whereShown(now, solvedIn(now), lost)) : next;
 }
 
+/** What the areas that extrudes take are called afterwards. */
+type Follow = (around: string[]) => string[];
+const asIs: Follow = (around) => around;
+
 function apply(
   edit: (now: Sketch) => Sketch | string,
   before: Sketch,
   what: string,
   asked: string[] = [],
+  follow: Follow = asIs,
 ) {
   const next = edit(before);
   if (typeof next === "string") {
@@ -85,13 +97,20 @@ function apply(
     return;
   }
   const lost = lostWords(before, next, asked);
-  changeSketch(before.id, () =>
-    keepingPlaces(before, (now) => {
-      const edited = edit(now);
-      return typeof edited === "string" ? next : edited;
-    }),
+  const document = currentDocument();
+  watchOthers({ sketch: before.id, told: whoLost(before, whatIf(next, document)) });
+  changeLines(
+    before.id,
+    () =>
+      keepingPlaces(before, (now) => {
+        const edited = edit(now);
+        return typeof edited === "string" ? next : edited;
+      }),
+    follow,
   );
-  say(`Deleted ${what}${lost ? `, with ${lost}` : ""}. Ctrl+Z brings it back.`);
+  const needs = sayWhatLost(before, currentDocument());
+  const said = `Deleted ${what}${lost ? `, with ${lost}` : ""}. Ctrl+Z brings it back.`;
+  say([said, needs].filter(Boolean).join(" "));
 }
 
 const ruleWords = (rule: Rule) =>
@@ -124,18 +143,18 @@ export function deleteItems(
         : isPoint || !kind
           ? "the point"
           : `the ${NAMES[kind]}`;
+  const isJoining = closeGap && isPoint && ids.length === 1;
   const edit = (now: Sketch) =>
-    closeGap && isPoint && ids.length === 1
-      ? dissolve(now, solvedIn(now).points, ids[0]!)
-      : also(remove(now, ids, kept));
-  apply(edit, sketch, what, ids);
+    isJoining ? dissolve(now, solvedIn(now).points, ids[0]!) : also(remove(now, ids, kept));
+  apply(edit, sketch, what, ids, isJoining ? aroundJoined(sketch, ids[0]!) : asIs);
 }
 
 /** Changes the open sketch, and says so if a constraint can't stay. */
-function change(edit: Parameters<typeof changeSketch>[1]) {
+function change(edit: Parameters<typeof changeLines>[1], follow: Follow = asIs) {
   const before = openSketch();
   if (!before) return;
-  changeSketch(before.id, (sketch, file) => keepingPlaces(sketch, (now) => edit(now, file)));
+  watchOthers({ sketch: before.id });
+  changeLines(before.id, (sketch, file) => keepingPlaces(sketch, (now) => edit(now, file)), follow);
   const after = openSketch();
   const lost = after && lostWords(before, after);
   if (lost) say(`That took ${lost} with it. Ctrl+Z brings it back.`);
@@ -240,6 +259,9 @@ function DeleteAction({
 }) {
   const isPossible = typeof next !== "string";
   const lost = isPossible ? lostWords(sketch, next, asked) : "";
+  const document = useCurrentDocument();
+  const needs = isPossible ? whatLostBy(next, sketch, document) : "";
+  const helps = [help, lost && `Takes ${lost} with it.`, needs].filter(Boolean).join(" ");
   const show = () => useEditing.setState({ doomed: isPossible ? goingIn(sketch, next) : [] });
   return (
     <div
@@ -253,7 +275,7 @@ function DeleteAction({
         icon="delete"
         name={name}
         shortcut={shortcut}
-        help={lost ? `${help} Takes ${lost} with it.` : help}
+        help={helps}
         whyNot={isPossible ? undefined : next}
         onClick={onClick}
       />
@@ -297,13 +319,16 @@ function ShapeMenu({ sketch, menu: { id, along } }: { sketch: Sketch; menu: Menu
   const shape = sketch.shapes.find((each) => each.id === id);
   if (!shape) return null;
   function addPoint() {
-    let added: string | undefined;
-    change((now, file) => {
-      const halves = split(file, now, solvedIn(now).points, id, along);
-      added = halves?.point;
-      return halves?.sketch ?? now;
-    });
-    if (added) selectItems([added]);
+    const [areas, lines] = [areasOf(sketch.id), linesOf(sketch)];
+    let halves: ReturnType<typeof split>;
+    change(
+      (now, file) => {
+        halves = split(file, now, solvedIn(now).points, id, along);
+        return halves?.sketch ?? now;
+      },
+      (around) => (halves ? aroundSplit(id, halves.second, along, areas, lines)(around) : around),
+    );
+    if (halves) selectItems([halves.point]);
   }
   return (
     <>

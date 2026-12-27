@@ -86,6 +86,8 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - A `diameter` between something and a line is twice the distance, as if it went all the way around that line. The line comes last.
 - **A constraint or dimension can go outside its sketch**, to an edge that an earlier step made, or a face that stands straight up from the sketch: `{ "id": "c5", "kind": "tangent", "items": ["o1", "plate/l4 & plate/top"] }`. It is seen straight onto the sketch, and it never moves. If it can't be found, that is a problem, and the shapes stay where they are.
 - **Steps run in order**, and can only use what comes before them.
+- **Steps can be in a group**, with `"group": "Bolts"` on each of them. Steps of one part with the same group are shown together in the list, where the first of them is. It changes no shape and not the order they run in, and a group is gone once nothing is in it.
+  - A version from before groups can't open a file that has one. Files without them stay as they were.
 - **A plane is a step** too, with the kind `plane`. A sketch goes on it by its name, such as `"on": "pin-plane/plane"`.
   - `place` says where it is: `{ "kind": "lean", "on": "slab/top", "at": [40, 20], "toward_x": 5, "toward_y": 0 }`. What is 0 is left out. The other kinds are below.
   - It is measured from `on`: XY, XZ, YZ, a flat face, another plane, a coordinate system, a straight line of a sketch (`row/l1`), or a straight edge. An edge also needs `face`, which says which of its two faces the leans are measured from.

@@ -1,3 +1,4 @@
+import { whyNotBesideDeleting } from "@/deleting/state";
 import { create } from "zustand";
 
 import { whyNotBesideExtrude } from "@/extrude/state";
@@ -103,7 +104,7 @@ export function removeDocument(id: string) {
 }
 
 export function startVariable() {
-  const problem = whyNotBesideExtrude() ?? whyNotBesideSection();
+  const problem = whyNotBesideExtrude() ?? whyNotBesideDeleting() ?? whyNotBesideSection();
   if (problem) {
     say(problem);
     return;

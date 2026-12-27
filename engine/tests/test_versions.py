@@ -312,6 +312,21 @@ def test_each_change_is_one_plain_sentence(edit: Edit, sentences: list[str]):
             'Part "Base" is no longer made of wood.',
         ),
         (
+            field("arm", "name", "Arm"),
+            field("arm", "group", "Lever"),
+            'Extrude "Arm" is now in group "Lever".',
+        ),
+        (
+            field("arm", "group", "Lever"),
+            field("arm", "group", "Handle"),
+            'Extrude "Arm" is now in group "Handle" instead of "Lever".',
+        ),
+        (
+            field("arm", "group", "Lever"),
+            field("arm", "name", "Arm"),
+            'Extrude "Arm" is no longer in group "Lever".',
+        ),
+        (
             both_extent(4, 2),
             both_extent(5, 2),
             'Distance of extrude "Base" changed from 4 to 5 mm.',

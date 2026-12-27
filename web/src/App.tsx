@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { finishField, hasUnusableText, onAction, onClick, onKeyDown } from "@/commands/shortcuts";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { DeleteTool } from "@/deleting/DeleteTool";
 import { ExtrudeTool } from "@/extrude/ExtrudeTool";
 import { MaterialPanel } from "@/material/MaterialPanel";
 import { isNoteTyped } from "@/notes/mode";
@@ -111,6 +112,7 @@ export function App() {
       <PickAgainTool />
       <ExtrudeTool />
       <SectionTool />
+      <DeleteTool />
       <CommandSearch />
       <FileDialog />
       <SidesDialog />

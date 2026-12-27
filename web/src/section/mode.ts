@@ -1,5 +1,6 @@
 import { Vector3 } from "three";
 
+import { isDeleting, useDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadFile } from "@/format";
 import { shownParts } from "@/model/open";
@@ -46,6 +47,7 @@ function whyNotOpen() {
   if (isSectioning()) return whyNotBesideSection();
   if (useSketch.getState().open) return "Finish the sketch first.";
   if (isPlacing()) return whyNotBesidePlacing();
+  if (isDeleting()) return whyNotBesideDeleting();
   if (isNoting()) return "Finish the note first.";
   if (hasDraft()) return "Finish the new variable first.";
   return whyNotBesideExtrude();
@@ -330,3 +332,4 @@ useSketch.subscribe(closeFor(isSketching));
 usePlane.subscribe(closeFor(isPlacing));
 useNotes.subscribe(closeFor(isNoting));
 useExtrude.subscribe(closeFor(isExtruding));
+useDeleting.subscribe(closeFor(isDeleting));

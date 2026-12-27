@@ -4,6 +4,8 @@ import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 import { App } from "@/App";
 import { useAreas } from "@/area/state";
 import { commandOf, runCommand } from "@/commands/commands";
+import { startDeleting } from "@/deleting/mode";
+import { useDeleting } from "@/deleting/state";
 import { editExtrude } from "@/extrude/mode";
 import { useExtrude } from "@/extrude/state";
 import type { EcadFile, Note, Sketch } from "@/format";
@@ -75,6 +77,7 @@ beforeEach(() => {
   useSketch.setState(useSketch.getInitialState(), true);
   useExtrude.setState(useExtrude.getInitialState(), true);
   useSection.setState(useSection.getInitialState(), true);
+  useDeleting.setState(useDeleting.getInitialState(), true);
   useWindow.setState(startingWindow(1366));
   openForTest(file);
   const plane: SketchPlane = { at: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0] };
@@ -115,6 +118,7 @@ const starts = {
   "changing a UCS": () => editPlaced("frame"),
   "changing a note": () => editNote("n"),
   "picking a lost face again": () => startPickAgain(LOST),
+  "deleting a step": () => startDeleting([{ kind: "step", part: "", name: "drawn" }]),
 };
 const open = {
   "a plane": starts["changing a plane"],
@@ -127,6 +131,7 @@ const open = {
     editNote("n");
     type("Not saved yet");
   },
+  "deleting a step": starts["deleting a step"],
 };
 const now = () => ({
   plane: usePlane.getState().draft,
@@ -135,6 +140,7 @@ const now = () => ({
   note: useNotes.getState().draft,
   sketch: useSketch.getState().open?.id,
   section: useSection.getState().isOpen,
+  deleting: useDeleting.getState().deletion?.asked,
 });
 const isOpen = () => Object.entries(now()).filter(([name, it]) => it && name !== "areas").length;
 

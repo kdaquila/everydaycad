@@ -1,3 +1,4 @@
+import { whyNotBesideDeleting } from "@/deleting/state";
 import { Box2, MathUtils, Vector2, Vector3 } from "three";
 
 import { whyNotBesideExtrude } from "@/extrude/state";
@@ -86,6 +87,7 @@ export const whyNotStart = () =>
   whyNotBesidePlacing() ??
   (isNoting() ? "Finish the note first." : undefined) ??
   whyNotBesideExtrude() ??
+  whyNotBesideDeleting() ??
   whyNotBesideSection();
 
 /** Starts on the plane or face that is selected, or else asks for one. */

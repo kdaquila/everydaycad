@@ -1,3 +1,4 @@
+import { isDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { create } from "zustand";
 
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
@@ -62,6 +63,10 @@ export function startPickAgain(where: string) {
   }
   if (isExtruding()) {
     say(whyNotBesideExtrude() ?? "");
+    return;
+  }
+  if (isDeleting()) {
+    say(whyNotBesideDeleting() ?? "");
     return;
   }
   if (isNoting()) {

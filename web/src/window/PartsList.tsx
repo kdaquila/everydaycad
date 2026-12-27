@@ -1,30 +1,57 @@
+import { memo, type MouseEvent, useMemo } from "react";
+
 import { areasOf } from "@/area/areas";
+import { Button } from "@/components/ui/button";
+import { useDeleting } from "@/deleting/state";
 import { editExtrude } from "@/extrude/mode";
-import type { EcadDocument, Sketch, Step } from "@/format";
-import { useProblems } from "@/model/open";
+import type { EcadDocument, Part, Sketch, Step } from "@/format";
+import {
+  cursorIn,
+  flaggedRows,
+  isWhole,
+  nextProblem,
+  openerOf,
+  renameGroup,
+  selectRow,
+  stopRename,
+} from "@/list/actions";
+import { RowMenu } from "@/list/RowMenu";
+import {
+  alsoUsedBy,
+  type Group,
+  partKey,
+  partThing,
+  rowsOf,
+  sectionsOf,
+  stepKey,
+  stepThing,
+  usersIn,
+} from "@/list/rows";
+import { setFolded, useList } from "@/list/state";
+import { stepOf } from "@/model/effects";
 import { stepsIn } from "@/model/names";
+import { useProblems } from "@/model/open";
 import { startPickAgain } from "@/model/pickAgain";
-import { isIn, type Picked, select, useSelection } from "@/model/selection";
+import { type Picked, useSelection } from "@/model/selection";
 import { EmptyState } from "@/pieces/EmptyState";
+import { Icon } from "@/pieces/Icon";
 import { ListRow } from "@/pieces/ListRow";
-import type { Problem } from "@/server/messages";
-import { editSketch, startTool } from "@/sketch/mode";
+import { RenameField } from "@/pieces/RenameField";
+import { iconOf } from "@/pieces/stepIcon";
 import { editPlaced } from "@/plane/mode";
+import type { Problem } from "@/server/messages";
 import { useBuilt } from "@/sketch/built";
 import { lostIn } from "@/sketch/lost";
+import { editSketch, startTool } from "@/sketch/mode";
+import { pickRuleAgain } from "@/sketch/pickRule";
 import { rulesOf } from "@/sketch/rules";
 import { openSketch } from "@/sketch/state";
-import { pickRuleAgain } from "@/sketch/pickRule";
 import { isMarker } from "@/state/edits";
-import { useCurrentDocument } from "@/state/file";
+import { renamePart, renameStep, useCurrentDocument } from "@/state/file";
 
 /** Steps that a selected face, edge or corner is named after. */
 const madeBy = (selected: Picked[]) =>
-  new Set(
-    selected.flatMap(({ kind, name }) => (kind === "step" || kind === "part" ? [] : stepsIn(name))),
-  );
-
-const isAt = (problem: Problem, where: string) => `${problem.where}/`.startsWith(`${where}/`);
+  selected.flatMap(({ kind, name }) => (kind === "step" || kind === "part" ? [] : stepsIn(name)));
 
 /** A field that names what a plane, axis, point or UCS is measured from. */
 const LOST = /\/place\/(?:(?:.+\/)?(?:on|face|item \d+)|through|z|x)$/;
@@ -51,17 +78,7 @@ function lostRule(where: string, sketch: Sketch) {
   return rule && lostIn(sketch, rule) !== undefined ? rule.id : undefined;
 }
 
-const messagesAt = (problems: Problem[], where: string) => [
-  ...new Set(problems.filter((problem) => isAt(problem, where)).map(({ message }) => message)),
-];
-
-/** Opens a step to change it, if it has a panel for that. */
-function openerOf(step: Step) {
-  const { kind, id } = step;
-  if (kind === "sketch") return () => editSketch(id);
-  if (isMarker(step)) return () => editPlaced(id);
-  return kind === "extrude" ? () => editExtrude(id) : undefined;
-}
+const messagesOf = (problems: Problem[]) => [...new Set(problems.map(({ message }) => message))];
 
 /** Everything but the face of a sketch is asked for in a panel, as there is more to pick from. */
 function pickAgain(step: Step, problems: Problem[], where: string) {
@@ -81,72 +98,353 @@ function pickAgain(step: Step, problems: Problem[], where: string) {
   else startPickAgain(where);
 }
 
+const NONE: Problem[] = [];
+
+/** Things by the step or part that they are about, so that no row has to look through all of them. */
+function byOwner(problems: Problem[]) {
+  const found = new Map<string, Problem[]>();
+  for (const problem of problems) {
+    const step = stepOf(problem);
+    const part = /^parts\/([^/]+)/.exec(problem.where)?.[1];
+    const key = step !== undefined ? stepKey(step) : part !== undefined && partKey(part);
+    if (key) found.set(key, [...(found.get(key) ?? []), problem]);
+  }
+  return found;
+}
+
+/** Selects the row, unless it is selected with others already, and shows its menu. */
+function openMenu(event: MouseEvent, key: string, things: Picked[]) {
+  event.preventDefault();
+  if (!isWhole(things, useSelection.getState().selected)) selectRow({ key, things });
+  else useList.setState({ cursor: key });
+  // The menu key and the button have no place of their own.
+  const box = event.currentTarget.getBoundingClientRect();
+  const isAtMouse = event.type === "contextmenu" && event.clientX + event.clientY > 0;
+  const [x, y] = isAtMouse ? [event.clientX, event.clientY] : [box.left, box.bottom];
+  useList.setState({ menu: { key, x, y } });
+}
+
+/** They only show up under the mouse and on the selected row, as in the mockup. */
+function RowActions({
+  name,
+  things,
+  rowKey,
+  onEdit,
+}: {
+  name: string;
+  things: Picked[];
+  rowKey: string;
+  onEdit?: () => void;
+}) {
+  return (
+    <span className="hidden shrink-0 group-hover/row:flex has-focus-visible:flex">
+      {onEdit && (
+        <Button
+          variant="link"
+          tabIndex={-1}
+          className="px-1"
+          aria-label={`Edit ${name}`}
+          onClick={onEdit}
+        >
+          Edit
+        </Button>
+      )}
+      <Button
+        size="icon"
+        tabIndex={-1}
+        aria-haspopup="menu"
+        aria-label={`Options for ${name}`}
+        onClick={(event) => openMenu(event, rowKey, things)}
+      >
+        <Icon name="more" />
+      </Button>
+    </span>
+  );
+}
+
+interface RowState {
+  isSelected: boolean;
+  isRelated: boolean;
+  isDoomed: boolean;
+  isCurrent: boolean;
+  isAt: boolean;
+  isRenaming: boolean;
+}
+
+/** Everything it is given stays the same object while nothing about this step changes. */
+const StepRow = memo(function StepRow({
+  step,
+  depth,
+  problems,
+  detail,
+  isRenaming,
+  ...state
+}: RowState & { step: Step; depth: 0 | 1 | 2; problems: Problem[]; detail?: string }) {
+  if (problems.length)
+    return <FlaggedRow {...{ step, depth, problems, detail, isRenaming, ...state }} />;
+  return <PlainRow {...{ step, depth, detail, isRenaming, ...state }} />;
+});
+
+function PlainRow({
+  step,
+  isRenaming,
+  problems,
+  fix,
+  ...rest
+}: RowState & {
+  step: Step;
+  depth: 0 | 1 | 2;
+  detail?: string;
+  problems?: string[];
+  fix?: { name: string; run: () => void };
+}) {
+  const [key, things] = [stepKey(step.id), [stepThing(step)]];
+  if (isRenaming)
+    return (
+      <RenameField
+        name={step.name}
+        onKeep={(typed) => renameStep(step.id, typed)}
+        onClose={stopRename}
+      />
+    );
+  const open = openerOf(step);
+  return (
+    <ListRow
+      {...rest}
+      icon={iconOf(step)}
+      name={step.name}
+      problems={problems}
+      fix={fix}
+      onClick={(event) => selectRow({ key, things }, event.shiftKey)}
+      onDoubleClick={open}
+      onContextMenu={(event) => openMenu(event, key, things)}
+      actions={<RowActions name={step.name} things={things} rowKey={key} onEdit={open} />}
+    />
+  );
+}
+
+/** Only these have to know which areas there are to pick from. */
+function FlaggedRow({
+  step,
+  problems,
+  ...rest
+}: RowState & { step: Step; depth: 0 | 1 | 2; problems: Problem[]; detail?: string }) {
+  useBuilt();
+  const lost = problems.find((problem) => canPickAgain(problem, step));
+  return (
+    <PlainRow
+      {...rest}
+      step={step}
+      problems={messagesOf(problems)}
+      fix={lost && { name: "Pick again", run: () => pickAgain(step, problems, lost.where) }}
+    />
+  );
+}
+
+/** A part, or a group of steps in it. As with the steps, it only gets things that stay the same. */
+const HeadingRow = memo(function HeadingRow({
+  of,
+  depth,
+  problems = NONE,
+  flags,
+  isFolded,
+  isRenaming,
+  ...state
+}: RowState & {
+  of: Part | Group;
+  depth: 0 | 1;
+  problems?: Problem[];
+  /** How many steps in it have a problem. */
+  flags: number;
+  /** Nothing if it has nothing in it. */
+  isFolded?: boolean;
+}) {
+  const { name } = of;
+  const group = "steps" in of ? of : undefined;
+  const [key, things] = group
+    ? [group.key, group.steps.map(stepThing)]
+    : [partKey("id" in of ? of.id : ""), "id" in of ? [partThing(of.id)] : []];
+  const rename = (typed: string) => {
+    if (group) renameGroup(group.part, name, group.steps, typed);
+    else if ("id" in of) renamePart(of.id, typed);
+  };
+  if (isRenaming) return <RenameField name={name} onKeep={rename} onClose={stopRename} />;
+  return (
+    <ListRow
+      {...state}
+      icon={group ? "group" : "part"}
+      name={name}
+      isHeading={!group}
+      depth={depth}
+      problems={messagesOf(problems)}
+      flags={isFolded ? flags : 0}
+      fold={
+        isFolded === undefined ? undefined : { isFolded, onFold: () => setFolded([key], !isFolded) }
+      }
+      onClick={(event) => selectRow({ key, things }, event.shiftKey)}
+      onDoubleClick={() => useList.setState({ renaming: key })}
+      onContextMenu={(event) => openMenu(event, key, things)}
+      actions={<RowActions name={name} things={things} rowKey={key} />}
+    />
+  );
+});
+
+/**
+ * Goes from one step with a problem to the next, as they can be anywhere in a long list. It stays in
+ * sight at the bottom, where it doesn't push the rows away when it comes and goes.
+ */
+function Flagged({ count }: { count: number }) {
+  if (!count) return null;
+  return (
+    <Button
+      variant="link"
+      className="sticky -bottom-2 z-10 flex h-auto min-h-tool w-full rounded-none bg-surface justify-start gap-2.5 px-2 text-left"
+      onClick={nextProblem}
+    >
+      <span
+        aria-hidden="true"
+        className="flex size-4.5 shrink-0 items-center justify-center rounded-full bg-warning text-small leading-none font-bold text-on-tip"
+      >
+        !
+      </span>
+      {count === 1 ? "1 step needs a look" : `${count} steps need a look`}
+    </Button>
+  );
+}
+
 function Rows({ document, problems }: { document: EcadDocument; problems: Problem[] }) {
   const selected = useSelection((state) => state.selected);
-  useBuilt(); // For the areas there are.
-  const makers = madeBy(selected);
-  const row = (step: Step) => {
-    const thing: Picked = { kind: "step", part: step.part ?? "", name: step.id };
-    const where = `documents/${document.id}/steps/${step.id}`;
-    const lost = problems.find((problem) => canPickAgain(problem, step) && isAt(problem, where));
+  const { folded, renaming, cursor } = useList();
+  const doomed = useDeleting((state) => state.doomed);
+  const doomedParts = useDeleting((state) => state.deletion?.removal.parts);
+  const { sections, rows, users, parts } = useMemo(
+    () => ({
+      sections: sectionsOf(document),
+      rows: rowsOf(document),
+      users: usersIn(document),
+      parts: new Map(document.parts.map(({ id, name }) => [id, name])),
+    }),
+    [document],
+  );
+  const wrong = useMemo(() => byOwner(problems), [problems]);
+  const chosen = new Set(selected.flatMap(({ kind, name }) => (kind === "step" ? [name] : [])));
+  const chosenParts = new Set(
+    selected.flatMap(({ kind, part }) => (kind === "part" ? [part] : [])),
+  );
+  const related = new Set([
+    ...madeBy(selected),
+    // Where a sketch or plane is used, wherever that is.
+    ...[...chosen].flatMap((id) => users.get(id)?.map((step) => step.id) ?? []),
+  ]);
+  const at = cursorIn(rows, selected, cursor)?.key;
+  // Without one, Tab goes back to where you were.
+  const current = at ?? (rows.find(({ key }) => key === cursor) ?? rows[0])?.key;
+
+  const stateOf = (key: string) => ({
+    isCurrent: key === current,
+    isAt: key === at,
+    isRenaming: key === renaming,
+  });
+  const flagsIn = (steps: Step[]) => steps.filter(({ id }) => wrong.has(stepKey(id))).length;
+  const stepRow = (step: Step, depth: 0 | 1 | 2) => {
+    const homes = alsoUsedBy(step, users.get(step.id), parts);
     return (
-      <ListRow
+      <StepRow
         key={step.id}
-        icon={step.kind === "extrude" && step.operation === "cut" ? "hole" : step.kind}
-        name={step.name}
-        isInside
-        isSelected={isIn(selected, thing)}
-        isRelated={makers.has(step.id)}
-        problems={messagesAt(problems, where)}
-        fix={lost && { name: "Pick again", run: () => pickAgain(step, problems, lost.where) }}
-        onClick={(event) => select(thing, event.shiftKey)}
-        onDoubleClick={openerOf(step)}
+        step={step}
+        depth={depth}
+        problems={wrong.get(stepKey(step.id)) ?? NONE}
+        detail={
+          homes.length ? `${step.part ? "Also used" : "Used"} by ${homes.join(", ")}` : undefined
+        }
+        isSelected={chosen.has(step.id)}
+        isRelated={related.has(step.id)}
+        isDoomed={doomed.has(step.id)}
+        {...stateOf(stepKey(step.id))}
       />
     );
   };
+  const heading = (steps: Step[], isFolded: boolean) => ({
+    flags: flagsIn(steps),
+    // What stands out inside it can't be seen then.
+    isRelated: isFolded && steps.some(({ id }) => related.has(id) || chosen.has(id)),
+  });
+  const groupRows = (group: Group, depth: 0 | 1) => {
+    const { key, name, steps } = group;
+    const isFolded = folded.has(key);
+    return (
+      <fieldset key={key} aria-label={name} className="min-w-0">
+        <HeadingRow
+          of={group}
+          depth={depth}
+          isFolded={isFolded}
+          isSelected={steps.every(({ id }) => chosen.has(id))}
+          isDoomed={steps.every(({ id }) => doomed.has(id))}
+          {...heading(steps, isFolded)}
+          {...stateOf(key)}
+        />
+        {!isFolded && steps.map((step) => stepRow(step, depth === 0 ? 1 : 2))}
+      </fieldset>
+    );
+  };
 
-  const loose = document.steps.filter(
-    (step) => !document.parts.some((part) => part.id === step.part),
-  );
   return (
     <>
-      {document.parts.map((part) => {
-        const thing: Picked = { kind: "part", part: part.id, name: "" };
-        const steps = document.steps.filter((step) => step.part === part.id);
+      {sections.map(({ part, items }) => {
+        const content = (depth: 0 | 1) =>
+          items.map((item) =>
+            item.kind === "group" ? groupRows(item, depth) : stepRow(item, depth),
+          );
+        if (!part)
+          return (
+            <section key="" aria-label="Not in a part">
+              <h3 className="px-2 py-1.5 text-small text-muted">Not in a part</h3>
+              {content(0)}
+            </section>
+          );
+        const key = partKey(part.id);
+        const isFolded = folded.has(key);
+        const steps = items.flatMap((item) => (item.kind === "group" ? item.steps : [item]));
         return (
-          <section key={part.id} aria-label={part.name} className="mb-2">
-            <ListRow
-              icon="part"
-              name={part.name}
-              isHeading
-              isSelected={isIn(selected, thing)}
-              problems={messagesAt(problems, `parts/${part.id}`)}
-              onClick={(event) => select(thing, event.shiftKey)}
+          <section
+            key={part.id}
+            aria-label={part.name}
+            // The browser skips what is scrolled out of sight, which counts with 200 parts.
+            className="mb-2 [contain-intrinsic-height:auto_100px] [content-visibility:auto]"
+          >
+            <HeadingRow
+              of={part}
+              depth={0}
+              problems={wrong.get(key) ?? NONE}
+              isFolded={items.length ? isFolded : undefined}
+              isSelected={chosenParts.has(part.id)}
+              isDoomed={doomedParts?.includes(part.id) ?? false}
+              {...heading(steps, isFolded)}
+              {...stateOf(key)}
             />
-            {steps.map(row)}
+            {!isFolded && content(1)}
             {!steps.length && <p className="px-9 py-1 text-small text-muted">No steps yet</p>}
           </section>
         );
       })}
-      {loose.length > 0 && (
-        <section aria-label="Not in a part">
-          <h3 className="px-2 py-1.5 text-small text-muted">Not in a part</h3>
-          {loose.map(row)}
-        </section>
-      )}
+      <Flagged count={flaggedRows(rows, problems).length} />
+      <RowMenu />
     </>
   );
 }
 
 /** Problems that no row in the list can show, with where they are. */
 function OtherProblems({ document, problems }: { document?: EcadDocument; problems: Problem[] }) {
-  const here = [
+  const here = new Set([
     ...(document?.steps.map(({ id }) => `documents/${document.id}/steps/${id}`) ?? []),
     ...(document?.parts.map(({ id }) => `parts/${id}`) ?? []),
     // The list of notes shows these.
     ...(document?.notes?.map(({ id }) => `documents/${document.id}/notes/${id}`) ?? []),
-  ];
-  const others = problems.filter((problem) => !here.some((where) => isAt(problem, where)));
+  ]);
+  const others = problems.filter(({ where }) => {
+    const [first, second, ...more] = where.split("/");
+    return !here.has([first, second, ...(first === "parts" ? [] : more.slice(0, 2))].join("/"));
+  });
   if (!others.length) return null;
   return (
     <section aria-label="Other problems" className="px-2 py-1.5 text-small">
