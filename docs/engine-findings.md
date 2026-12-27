@@ -7,7 +7,7 @@ Results of [issue 7, "Prove the engine"](https://github.com/kdaquila/everydaycad
 | Choice | Verdict |
 |---|---|
 | build123d for solids | **Confirmed**, with direct Open CASCADE calls (`nanocct`) for the steps that change a shape |
-| Lasting names from the kernel's history | **Confirmed** for extrude, cut, join and fillet. Other steps not tested |
+| Lasting names from the kernel's history | **Confirmed** for extrude, cut, join, fillet, chamfer, shell, revolve, sweep, loft, pattern and mirror, with two gaps [filled or noted below](#names-for-the-tools-still-to-build) |
 | planegcs for constraints | **Confirmed for checking a sketch, not for dragging**: too slow on big slanted sketches |
 | Our own small solver for dragging | **Built**, for every constraint between points, lines, arcs and circles |
 | Dragging one freedom at a time, plus Rattle | **Confirmed by hand**: the user tried the test page and loved both |
@@ -40,11 +40,38 @@ This is the topological naming problem (TNP): after an edit, a reference to a fa
 
 - build123d keeps this history for booleans, fillets and chamfers, but in a private attribute (`_history`). Its extrude drops the link between a sketch line and the side it makes.
 - Calling `nanocct` directly for these steps gives the same results without the private attribute, and fills the extrude gap.
-- **Split faces:** each piece is named by what it touches, such as "the top, near the left side". If a name no longer fits exactly one face, the app flags the step that uses it and asks which face was meant. It never guesses. The test code reports these cases; the asking is still to build.
+- **Split faces:** each piece is named by what it touches, such as "the top, near the left side". If a name no longer fits exactly one face, the app flags the step that uses it and asks which face was meant. It never guesses.
 - An early version of that rule did pick a wrong face, when the piece it wanted had been cut away. The fix: a lone remaining piece only counts if it still touches something the name mentions.
 - **Random IDs (UUIDs) don't replace this.** Every rebuild makes new faces, so something still has to work out which new face gets which ID. They could work for steps and sketch lines, which are saved in the file.
 
-**Not tested:** revolve, sweep, loft, shell, chamfer, pattern, mirror, and adding or removing sketch lines.
+### Names for the tools still to build
+
+Tested later, for [issue 22](https://github.com/kdaquila/everydaycad/issues/22). These tools don't exist yet, so [test_naming_trials.py](../engine/tests/test_naming_trials.py) calls Open CASCADE directly, builds 93 versions of simple shapes in different sizes, and checks 941 names against where each face has to be. All were right. Each tool can start from its function there.
+
+| Step | What Open CASCADE reports | Names in the trial |
+|---|---|---|
+| Revolve | The side each line makes. **After a full turn, flat faces are missing**, but they can be found for certain by the circles their ends make | `ring/l1`, `ring/start`, `ring/end` |
+| Sweep | The side for each pair of outline line and path line. Rounded turns come from the path's points | `pipe/l1(l12)`, `pipe/start` |
+| Loft | The sides each line touches. **Outlines with different numbers of lines** get cut up, so some lines make several sides | `vase/l1(s0)`, `vase/start` |
+| Shell | The inside of each face. What is left of an opened face keeps its name | `hollow/inside(plate/l1)` |
+| Fillet, chamfer | The face each edge or corner makes | `soft/side[near plate/l1, plate/top]`, `soft/corner` |
+| Pattern, mirror | Every face of a copy | `row/3(peg/top)`, `flip/copy(plate/l2)` |
+
+- **The names in the table are a suggestion.** They fit the file format and the way names are looked up. Each tool settles its own when it is built.
+- **Fillet, chamfer and shell have to work on `raw`,** where flush faces are still apart, like every other step. On the joined shape, a name would spread over the whole face and stay there after its own piece is cut away.
+- **Sweeping round a sharp turn** needs the "right corner" or "round corner" setting. The kernel's default made a broken solid.
+- **A loft between a square and a triangle** can't name every side by one line. A name that fits several sides is refused, as always.
+- **Corners rounded on all sides** may touch only other rounded faces, so nothing tells them apart. They are counted, and can't be used by a later step.
+- **Sketch lines can be added and removed today**, and this was tested on real extrudes. Sides keep the names of their lines, whatever order those are in. The side of a deleted line is lost and flagged, and its id isn't used again while something in the file mentions it. A script that keeps names of its own can't count on that. If a line is split in two, the old name stays with the half that keeps the old id.
+- **A sketch point keeps its name too.** If a new line cuts a corner off, `plate/p2` is the edge above wherever p2 is now, next to the new side.
+
+Another agent then attacked the names of the steps that exist today, with about 3,400 random builds. Of 35,500 lookups of a face by a name from another version, none found the wrong one. What it did find:
+
+- **Round faces that just touch can break a solid, and Open CASCADE says nothing.** Some adds came out wrong, and those steps are now flagged. More often the solid was right, and joining its flush faces broke it. That now works on a copy, and the faces stay apart if the joined shape is broken.
+- **A round face can stay in two halves** where something touches it exactly. Its name is then refused, although it looks like one face.
+- **After later steps join two pieces again,** a click in the view can pick the name of the other piece. Both lie in the same plane, and the panel shows the name before you confirm.
+
+**Not tested:** edge names after a shell, fillet, chamfer or copy, a helix, a sweep that isn't flat, curved outlines, fillets that swallow a whole face, shells with uneven walls, circular patterns, and real parts with many of these steps in a row.
 
 ## Dragging a constrained sketch
 

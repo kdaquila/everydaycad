@@ -1,6 +1,8 @@
 import { cn } from "cn";
 import type { MouseEventHandler, ReactNode } from "react";
 
+import { Button } from "@/components/ui/button";
+
 import { Icon, type IconName } from "./Icon";
 
 /** One thing in a list. Its actions, such as a menu, sit at the end. */
@@ -12,6 +14,7 @@ export function ListRow({
   isSelected,
   isRelated,
   problems = [],
+  fix,
   onClick,
   onDoubleClick,
   actions,
@@ -27,6 +30,8 @@ export function ListRow({
   isRelated?: boolean;
   /** What is wrong with it. */
   problems?: string[];
+  /** What can be done about that. */
+  fix?: { name: string; run: () => void };
   onClick: MouseEventHandler;
   onDoubleClick?: MouseEventHandler;
   actions?: ReactNode;
@@ -39,27 +44,39 @@ export function ListRow({
         isSelected && "bg-selected-row hover:bg-selected-row",
       )}
     >
-      <button
-        type="button"
-        aria-current={isSelected}
-        className={cn(
-          "min-w-0 flex-1 rounded-control px-2 text-left",
-          isInside && "pl-6",
-          isHeading && "font-semibold",
-        )}
-        onClick={onClick}
-        onDoubleClick={onDoubleClick}
-      >
-        <span className="flex h-control items-center gap-2.5">
-          <Icon name={icon} />
-          <span className="truncate">{name}</span>
-        </span>
-        {problems.map((problem) => (
-          <span key={problem} className="block pb-1.5 pl-7.5 text-small text-error-text">
-            {problem}
+      <div className="min-w-0 flex-1">
+        <button
+          type="button"
+          aria-current={isSelected}
+          className={cn(
+            "w-full rounded-control px-2 text-left",
+            isInside && "pl-6",
+            isHeading && "font-semibold",
+          )}
+          onClick={onClick}
+          onDoubleClick={onDoubleClick}
+        >
+          <span className="flex h-control items-center gap-2.5">
+            <Icon name={icon} />
+            <span className="truncate">{name}</span>
           </span>
-        ))}
-      </button>
+          {problems.map((problem) => (
+            <span key={problem} className="block pb-1.5 pl-7.5 text-small text-error-text">
+              {problem}
+            </span>
+          ))}
+        </button>
+        {fix && (
+          <Button
+            variant="link"
+            className={cn("mb-1 ml-7", isInside && "ml-11")}
+            aria-label={`${fix.name}: ${name}`}
+            onClick={fix.run}
+          >
+            {fix.name}
+          </Button>
+        )}
+      </div>
       {actions}
     </div>
   );

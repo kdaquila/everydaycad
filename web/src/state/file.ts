@@ -224,6 +224,9 @@ export function addSketch(on: string, part?: string) {
 export const changeSketch = (id: string, edit: (sketch: Sketch, file: EcadFile) => Sketch) =>
   change((file) => edits.changeSketch(file, id, (sketch) => edit(sketch, file)));
 
+export const putOn = (sketch: string, on: string) =>
+  change((file) => edits.putOn(file, sketch, on));
+
 export const removeStep = (id: string) => change((file) => edits.removeStep(file, id));
 
 // Variables
