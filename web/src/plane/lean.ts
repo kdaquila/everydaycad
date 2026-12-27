@@ -77,7 +77,13 @@ export function leanProblem(towardX: number, towardY: number) {
 }
 
 /** A plane that leans away from another one by these angles, about this point. */
-export function leaning(base: Plane, at: Position, towardX: number, towardY: number): Plane {
+export function leaning(
+  base: Plane,
+  at: Position,
+  towardX: number,
+  towardY: number,
+  offset = 0,
+): Plane {
   const [a, b] = [MathUtils.degToRad(towardX), MathUtils.degToRad(towardY)];
   // If one of them is 0, the other can be a right angle or more.
   const out =
@@ -89,5 +95,6 @@ export function leaning(base: Plane, at: Position, towardX: number, towardY: num
       .addScaledVector(base.x, x)
       .addScaledVector(base.y, y)
       .addScaledVector(base.out, z);
-  return facing(toSpace(base, at), turned(new Vector3(Math.cos(a), 0, -Math.sin(a))), turned(out));
+  const middle = toSpace(base, at).addScaledVector(base.out, offset);
+  return facing(middle, turned(new Vector3(Math.cos(a), 0, -Math.sin(a))), turned(out));
 }

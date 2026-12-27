@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { App } from "@/App";
 import { commandOf, runCommand } from "@/commands/commands";
-import type { EcadFile, PlaneStep, Sketch, Step } from "@/format";
+import type { EcadFile, LeanPlace, PlaneStep, Sketch, Step } from "@/format";
 import { select, useSelection } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
 import type { PlaneShape, Problem } from "@/server/messages";
@@ -14,7 +14,7 @@ import { ORIGIN_PLANES, toPixel } from "@/sketch/plane";
 import { useSketch } from "@/sketch/state";
 import { changeIds, newFile } from "@/state/edits";
 import {
-  addPlane,
+  addMarker,
   addVariable,
   changeSketch,
   changeVariable,
@@ -30,7 +30,7 @@ import { lensOf } from "@/view/lens";
 import { axes, HOME } from "@/view/orbit";
 import { heading, useView } from "@/view/view";
 
-import { editPlane } from "./mode";
+import { editPlaced, isLost } from "./mode";
 import { usePlane } from "./state";
 
 const user = userEvent.setup();
@@ -50,7 +50,9 @@ const row: Sketch = {
   constraints: [],
   dimensions: [],
 };
-const pinPlane: PlaneStep = {
+/** One that leans, as most of these do. */
+type Leaning = PlaneStep & { place: LeanPlace };
+const pinPlane: Leaning = {
   id: "pin-plane",
   name: "Pin plane",
   kind: "plane",
@@ -61,6 +63,17 @@ const [c, s] = [Math.cos(Math.PI / 36), Math.sin(Math.PI / 36)];
 const built: PlaneShape = {
   id: "pin-plane",
   plane: { at: [0, 0, 0], x: [c, 0, -s], y: [0, 1, 0] },
+};
+
+/** What made the cube, so that its faces are measured from a step that is there. */
+const cube: Step = {
+  id: "plate",
+  name: "Plate",
+  kind: "extrude",
+  part: "plate",
+  sketch: "outline",
+  operation: "add",
+  extent: { kind: "distance", distance: 10 },
 };
 
 /** A cube with a flat top, in a file with these steps, as the engine built them. */
@@ -105,7 +118,12 @@ afterEach(() => {
 
 const view = () => screen.getByRole("region", { name: "3D view" });
 const steps = () => currentDocument()?.steps ?? [];
-const plane = () => steps().find((step): step is PlaneStep => step.kind === "plane");
+const plane = () => steps().find((step): step is Leaning => step.kind === "plane");
+/** What it is measured from, unless that is gone. */
+const base = () => {
+  const pick = usePlane.getState().draft?.picks[0];
+  return pick && !isLost(pick) ? pick : undefined;
+};
 const start = () => act(() => runCommand(commandOf("plane")));
 const press = (key: string) => act(() => void fireEvent.keyDown(document.body, { key }));
 const said = () => useWindow.getState().notice;
@@ -150,21 +168,21 @@ test("a plane that leans two ways is saved once, and can be undone", async () =>
 });
 
 test("a click in the view measures from a face, an edge or a line", async () => {
-  open([row]);
+  open([row, cube]);
   start();
 
   click(3, 0, 10);
-  expect(usePlane.getState().draft?.base).toMatchObject({
+  expect(base()).toMatchObject({
     on: "plate/l1 & plate/top",
     face: "plate/top",
   });
 
   // The planes of the origin are only in front of the faces until something is picked.
   click(5, 5, 10);
-  expect(usePlane.getState().draft?.base).toEqual({ on: "plate/top", part: "plate" });
+  expect(base()).toEqual({ as: "flat", on: "plate/top", part: "plate" });
 
   click(20, -30);
-  expect(usePlane.getState().draft?.base).toEqual({ on: "row/l1", part: "plate" });
+  expect(base()).toEqual({ as: "line", on: "row/l1", part: "plate" });
   expect(screen.getByText("Line of Row")).toBeTruthy();
   await type("Lean to x", "5");
   await user.click(screen.getByRole("button", { name: "OK" }));
@@ -173,9 +191,10 @@ test("a click in the view measures from a face, an edge or a line", async () => 
 });
 
 test("what is selected is where it starts from", () => {
+  open([row, cube]);
   act(() => select({ kind: "face", part: "plate", name: "plate/top" }));
   start();
-  expect(usePlane.getState().draft?.base?.on).toBe("plate/top");
+  expect(base()?.on).toBe("plate/top");
 });
 
 test("a problem is shown under its field, and nothing is saved with it", async () => {
@@ -224,16 +243,16 @@ test("a plane can't be measured from what comes after it", () => {
   act(() => runCommand(commandOf("editPlane")));
   act(() => usePlane.setState({ aimed: undefined }));
   click(20, -30);
-  expect(usePlane.getState().draft?.base?.on).toBe("XY");
+  expect(base()?.on).toBe("XY");
 });
 
 test("a lost line can be picked again", async () => {
-  const lost: PlaneStep = { ...pinPlane, place: { ...pinPlane.place, on: "row/l9" } };
+  const lost: Leaning = { ...pinPlane, place: { ...pinPlane.place, on: "row/l9" } };
   const where = "documents/document-1/steps/pin-plane/place/on";
   open([row, lost], [], [{ where, message: "There is no line l9 in Row." }]);
 
   await user.click(screen.getByRole("button", { name: /^Pick again/ }));
-  expect(usePlane.getState().draft?.base).toBeUndefined();
+  expect(base()).toBeUndefined();
   click(20, -30);
   press("Enter");
   expect(plane()?.place).toEqual({ kind: "lean", on: "row/l1", toward_x: 5 });
@@ -280,7 +299,7 @@ test("another file closes the panel", () => {
 });
 
 /** Another program saves the file with this plane changed. */
-const outside = (step: PlaneStep) =>
+const outside = (step: Leaning) =>
   act(() => {
     const file = openFile()!;
     const [document] = file.documents;
@@ -316,7 +335,7 @@ test("a formula follows a variable that gets another name", async () => {
 
 test("Esc closes the panel while there is nothing to measure from", () => {
   open([pinPlane], [built]);
-  act(() => editPlane("pin-plane", true));
+  act(() => editPlaced("pin-plane", ["on"]));
   press("Escape");
   expect(usePlane.getState().draft).toBeUndefined();
   expect(plane()).toEqual(pinPlane);
@@ -327,7 +346,7 @@ test("a base or document that goes away isn't saved", () => {
   start();
   click(20, -30);
   act(() => removeStep("row"));
-  expect(usePlane.getState().draft?.base).toBeUndefined();
+  expect(base()).toBeUndefined();
 
   act(() => useServer.setState({ file: newFile("Other") }));
   expect(usePlane.getState().draft).toBeUndefined();
@@ -337,7 +356,7 @@ test("cancelling a new sketch keeps it if a plane leans from its line", () => {
   open();
   act(() => startOnPlane("XY"));
   const id = steps()[0]!.id;
-  act(() => void addPlane({ kind: "lean", on: `${id}/l1` }));
+  act(() => void addMarker({ kind: "plane", place: { kind: "lean", on: `${id}/l1` } }, "Plane"));
   act(cancelSketch);
   expect(steps()).toHaveLength(2);
   expect(said()).toMatch(/^Kept Sketch 1/);
@@ -421,8 +440,9 @@ test("a base that comes back is taken up again, with what was typed", async () =
   const before = openFile()!;
   act(() => changeSketch("row", (sketch) => ({ ...sketch, shapes: [] })));
   press("Escape");
-  expect(usePlane.getState().draft).toMatchObject({ base: undefined, towardX: "30" });
-  expect(said()).toMatch(/^Pick what to measure from/);
+  expect(usePlane.getState().draft).toMatchObject({ towardX: "30" });
+  expect(base()).toBeUndefined();
+  expect(said()).toBe("Pick again what is gone.");
 
   outsideFile(before);
   press("Escape");
@@ -431,9 +451,9 @@ test("a base that comes back is taken up again, with what was typed", async () =
 
 test("while picking again, what something else picked is taken over", () => {
   open([row, { ...pinPlane, place: { ...pinPlane.place, on: "row/l9" } }]);
-  act(() => editPlane("pin-plane", true));
+  act(() => editPlaced("pin-plane", ["on"]));
   outside({ ...pinPlane, place: { ...pinPlane.place, on: "row/l1" } });
-  expect(usePlane.getState().draft?.base?.on).toBe("row/l1");
+  expect(base()?.on).toBe("row/l1");
 });
 
 test("Esc changes nothing if nothing was changed", async () => {
@@ -451,7 +471,7 @@ test("cancelling a sketch says which plane it took the line from", () => {
   act(() => editSketch("row"));
   const extra = { id: "l2", kind: "line", start: "p2", end: "p1" } as const;
   act(() => changeSketch("row", (it) => ({ ...it, shapes: [...it.shapes, extra] })));
-  act(() => void addPlane({ kind: "lean", on: "row/l2" }));
+  act(() => void addMarker({ kind: "plane", place: { kind: "lean", on: "row/l2" } }, "Plane"));
   act(cancelSketch);
-  expect(said()).toMatch(/Plane 1 needs another line to lean from now\.$/);
+  expect(said()).toMatch(/Plane 1 needs something else to be measured from now\.$/);
 });

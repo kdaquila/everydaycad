@@ -3,8 +3,8 @@ import { editAreas, whyNotEditAreas } from "@/area/mode";
 import { isPickingAreas, whyNotBesideAreas } from "@/area/state";
 import { isNoting } from "@/notes/state";
 import { startNote, whyNotNote } from "@/notes/mode";
-import { isPlacing } from "@/plane/state";
-import { editPlane, startPlane, whyNotEditPlane, whyNotPlane } from "@/plane/mode";
+import { type Kind, usePlane } from "@/plane/state";
+import { editPlaced, startPlacing, whyNotEditPlaced, whyNotPlace } from "@/plane/mode";
 import { useServer } from "@/server/store";
 import {
   backToSketch,
@@ -100,6 +100,18 @@ const drawing = <const Id extends string>(
       : `${command.name} isn't built yet.`,
   isOn: () => useSketch.getState().tool === command.id,
   run: () => startTool(command.id),
+});
+
+/** A tool that makes something to build on or measure from. */
+const placing = <const Id extends string>(
+  kind: Kind,
+  command: Omit<Command, "id" | "menu" | "run" | "whyNot" | "isOn"> & { id: Id },
+): Command & { id: Id } => ({
+  ...command,
+  menu: "Create",
+  whyNot: whyNotPlace,
+  isOn: () => usePlane.getState().draft?.kind === kind,
+  run: () => startPlacing(kind),
 });
 
 const whyNotSketching = () => (useSketch.getState().open ? undefined : "Open a sketch first.");
@@ -271,24 +283,38 @@ const list = [
     whyNot: () => whyNotOpen(selectedStep()),
     run: () => editSketch(selectedStep()),
   },
-  {
+  placing("plane", {
     id: "plane",
     name: "Plane",
-    menu: "Create",
     icon: "plane",
-    help: "Makes a plane that leans, to sketch on. It can lean in one direction or two.",
-    isOn: isPlacing,
-    whyNot: whyNotPlane,
-    run: startPlane,
-  },
+    help: "Makes a plane to sketch on. It can lean, lie halfway between two faces, go through three points or touch something round.",
+  }),
+  placing("axis", {
+    id: "axis",
+    name: "Axis",
+    icon: "axis",
+    help: "Makes an axis along an edge, through a hole, through two points or where two faces meet.",
+  }),
+  placing("point", {
+    id: "placePoint",
+    name: "Point in space",
+    icon: "point",
+    help: "Makes a point at a corner, a center or the middle of an edge, on a face, or where a line goes through something.",
+  }),
+  placing("ucs", {
+    id: "ucs",
+    name: "UCS",
+    icon: "ucs",
+    help: "Makes a point with its own x, y and z. You can sketch on it and measure from it.",
+  }),
   {
     id: "editPlane",
-    name: "Edit plane",
+    name: "Edit plane, axis, point or UCS",
     menu: "Create",
     icon: "plane",
-    help: "Opens the plane that is selected in the list. Double-clicking it does the same.",
-    whyNot: () => whyNotEditPlane(selectedStep()),
-    run: () => editPlane(selectedStep()),
+    help: "Opens the one that is selected in the list. Double-clicking it does the same.",
+    whyNot: () => whyNotEditPlaced(selectedStep()),
+    run: () => editPlaced(selectedStep()),
   },
   drawing({
     id: "pen",

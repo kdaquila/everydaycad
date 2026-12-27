@@ -4,7 +4,7 @@ import type { Thing } from "@/server/messages";
 import type { Solid } from "@/server/shapes";
 
 /** How near the mouse has to be, in pixels. Edges reach less far, or thin sides couldn't be hit. */
-const CORNER_REACH = 7;
+export const CORNER_REACH = 7;
 export const EDGE_REACH = 5;
 /** Closer together than this, in pixels, two things look like one. */
 const SAME_PLACE = 1;

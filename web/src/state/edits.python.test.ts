@@ -80,6 +80,17 @@ function drawn(clicks: Landing[]): EcadFile {
   );
 }
 
+/** The example with one of a kind for each of these places. */
+const each = (kind: edits.Marker["kind"], places: edits.Marker["place"][]) =>
+  places.reduce(
+    (file, where) =>
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- All are of this kind.
+      edits.addMarker(file, "two-plates", { name: "M", kind, place: where } as edits.Placing & {
+        name: string;
+      }),
+    plates,
+  );
+
 /** New ids for a bit of everything, as when someone else had the same ones. */
 const newIds: edits.NewId[] = (
   [
@@ -126,7 +137,8 @@ apart.rename(model.file, {tuple(each["where"]): each["id"] for each in ids})`,
   ],
   "new ids for the line and sketch that a plane is on": [
     edits.changeIds(
-      edits.addPlane(plates, "two-plates", {
+      edits.addMarker(plates, "two-plates", {
+        kind: "plane",
         name: "Tilt",
         place: { kind: "lean", on: "arm-outline/l2", toward_x: 5 },
       }),
@@ -177,14 +189,16 @@ apart.rename(model.file, {tuple(each["where"]): each["id"] for each in ids})`,
     'model.parts["arm"].add_sketch("Arm", on=model.extrudes["arm"].top)',
   ],
   "a plane that leans one way": [
-    edits.addPlane(plates, "two-plates", {
+    edits.addMarker(plates, "two-plates", {
+      kind: "plane",
       name: "Tilt",
       place: { kind: "lean", on: "XY", at: [0, 0], toward_x: 5, toward_y: 0 },
     }),
     'model.add_plane("Tilt", toward_x=5)',
   ],
   "a plane that leans both ways from an edge": [
-    edits.addPlane(plates, "two-plates", {
+    edits.addMarker(plates, "two-plates", {
+      kind: "plane",
       name: "Tilt",
       part: "base",
       place: {
@@ -201,9 +215,10 @@ apart.rename(model.file, {tuple(each["where"]): each["id"] for each in ids})`,
 )`,
   ],
   "a plane that was moved, with a sketch on it": [
-    edits.changePlane(
+    edits.changeMarker(
       edits.addSketch(
-        edits.addPlane(plates, "two-plates", {
+        edits.addMarker(plates, "two-plates", {
+          kind: "plane",
           name: "Tilt",
           place: { kind: "lean", on: "XY", toward_x: 5 },
         }),
@@ -219,10 +234,90 @@ model.add_sketch("Pin", on=tilt)
 tilt.put_on("base/top")
 tilt.lean(-5)`,
   ],
+  "each way to place a plane": [
+    each("plane", [
+      { kind: "lean", on: "base/top", at: [3, 0], offset: "pin", toward_y: 5 },
+      { kind: "middle", between: ["base/top", "arm/top"] },
+      {
+        kind: "through",
+        through: [
+          { kind: "point", on: "origin" },
+          { kind: "point", on: "base-outline/p2" },
+          { kind: "corner", on: "arm/l1 & arm/l2 & arm/top" },
+        ],
+      },
+      { kind: "square", on: "base-outline/l1", through: { kind: "center", on: "arm/top" } },
+      { kind: "touching", on: "base-hole/o1", angle: "pin * 3" },
+    ]),
+    `
+base, arm = model.extrudes["base"], model.extrudes["arm"]
+outline, corner = model.sketches["base-outline"], "arm/l1 & arm/l2 & arm/top"
+model.add_plane("M", base.top, at=(3, 0), offset="pin", toward_y=5)
+model.add_plane("M", between=(base.top, arm.top))
+model.add_plane("M", through=("origin", outline.point_name("p2"), corner))
+model.add_plane("M", square_to=outline.line("l1"), through=arm.top)
+model.add_plane("M", touching="base-hole/o1", angle="pin * 3")`,
+  ],
+  "each way to place an axis": [
+    each("axis", [
+      { kind: "along", on: "Z", reverse: true },
+      { kind: "along", on: "base/l1 & base/top", reverse: false },
+      {
+        kind: "through",
+        through: [
+          { kind: "point", on: "base-outline/p1" },
+          { kind: "point", on: "base-outline/p2" },
+        ],
+      },
+      { kind: "square", on: "arm/top", through: { kind: "point", on: "origin" } },
+      { kind: "meeting", between: ["XY", "base/l1"], reverse: true },
+    ]),
+    `
+outline = model.sketches["base-outline"]
+model.add_axis("M", "Z", reverse=True)
+model.add_axis("M", "base/l1 & base/top")
+model.add_axis("M", through=(outline.point_name("p1"), outline.point_name("p2")))
+model.add_axis("M", square_to="arm/top", through="origin")
+model.add_axis("M", where=("XY", "base/l1"), reverse=True)`,
+  ],
+  "each way to place a point": [
+    each("point", [
+      { kind: "corner", on: "arm/l1 & arm/l2 & arm/top" },
+      { kind: "measured", on: "base/top", at: ["length / 2", 0], offset: 4 },
+      { kind: "measured", on: "XY", at: [0, 0], offset: 0 },
+      { kind: "meeting", on: "Z", through: "arm/top" },
+    ]),
+    `
+model.add_point("M", "arm/l1 & arm/l2 & arm/top")
+model.add_point("M", on="base/top", at=("length / 2", 0), offset=4)
+model.add_point("M", on="XY")
+model.add_point("M", where=("Z", "arm/top"))`,
+  ],
+  "a UCS, plain and with everything": [
+    each("ucs", [
+      { at: { kind: "point", on: "origin" }, reverse: false, turn: 0, offset: [0, 0, 0] },
+      {
+        at: { kind: "center", on: "base/top" },
+        z: "base/top",
+        x: "base-outline/l1",
+        reverse: true,
+        turn: "pin",
+        offset: [0, 0, "length / 2"],
+      },
+    ]),
+    `
+base = model.extrudes["base"]
+model.add_ucs("M", "origin")
+model.add_ucs(
+    "M", base.top, z=base.top, x=model.sketches["base-outline"].line("l1"),
+    reverse=True, turn="pin", offset=(0, 0, "length / 2"),
+)`,
+  ],
   "a copied document with a plane": [
     edits.duplicateDocument(
       edits.addSketch(
-        edits.addPlane(plates, "two-plates", {
+        edits.addMarker(plates, "two-plates", {
+          kind: "plane",
           name: "Tilt",
           place: { kind: "lean", on: "base/top", toward_x: "length / 12" },
         }),
@@ -440,5 +535,6 @@ test("every field in the schema that holds a size or refers to something is know
   // Otherwise a copy could still refer to the original.
   expect(fieldsWith("Size")).toEqual(sorted(edits.SIZES));
   expect(fieldsWith("Id")).toEqual(sorted(["id", ...edits.PARTS, ...edits.STEPS]));
-  expect(fieldsWith("GeometryName", "SketchReference")).toEqual(sorted(edits.GEOMETRY));
+  const names = ["GeometryName", "FlatName", "StraightName", "DirectionName", "SketchReference"];
+  expect(fieldsWith(...names)).toEqual(sorted(edits.GEOMETRY));
 });

@@ -1,88 +1,167 @@
+import type { Vector3 } from "three";
+
+import type { Position } from "@/format";
+import { isSame } from "@/isSame";
 import { shownParts } from "@/model/open";
 import { hover, type Picked, useSelection } from "@/model/selection";
-import { placeOf } from "@/sketch/built";
+import { useWindow } from "@/state/window";
+import { placeOf, solvedIn } from "@/sketch/built";
 import { linesOf } from "@/sketch/lines";
 import { squareAt } from "@/sketch/originPlanes";
-import { toPixel } from "@/sketch/plane";
+import { meet, toSpace } from "@/sketch/plane";
 import { isShown } from "@/sketch/shown";
 import { currentDocument } from "@/state/file";
-import { useWindow } from "@/state/window";
 import { lensOf, pixelIn } from "@/view/lens";
-import { EDGE_REACH, type Lens, pick, pickFace, rayAt } from "@/view/pick";
+import { canSee, CORNER_REACH, EDGE_REACH, type Lens, pick, pickFace, rayAt } from "@/view/pick";
 import { useView } from "@/view/view";
 
-import { baseOf, madePlanes, nameOf } from "./bases";
-import { chooseBase } from "./mode";
-import { type Base, usePlane } from "./state";
+import {
+  frameOf,
+  madeAxes,
+  madePlanes,
+  madePoints,
+  nameOf,
+  pickInSketch,
+  pickMade,
+  pickOf,
+  pickOrigin,
+} from "./bases";
+import { ends } from "./looks";
+import { choose } from "./mode";
+import { type Draft, type Taken, usePlane } from "./state";
 
-/* The mouse in the 3D view, while a plane is being placed. */
+/* The mouse in the 3D view, while a plane, axis, point or UCS is being placed. */
 
 /** How far a point is from the piece between two others, in pixels. */
-function off(x: number, y: number, a: { x: number; y: number }, b: { x: number; y: number }) {
+function offLine(x: number, y: number, a: { x: number; y: number }, b: { x: number; y: number }) {
   const [dx, dy] = [b.x - a.x, b.y - a.y];
   const along = ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1);
   const part = Math.min(Math.max(along, 0), 1);
   return Math.hypot(a.x + dx * part - x, a.y + dy * part - y);
 }
 
-/** The straight sketch line under the mouse. Those are drawn over the parts. */
-function lineUnder(lens: Lens, x: number, y: number): Base | undefined {
-  const document = currentDocument();
-  const { selected } = useSelection.getState();
-  const found = (document?.steps ?? []).flatMap((step) => {
-    const place =
-      step.kind === "sketch" && isShown(step, document!, selected) ? placeOf(step) : undefined;
-    if (step.kind !== "sketch" || !place) return [];
-    const straight = new Set(step.shapes.flatMap(({ id, kind }) => (kind === "line" ? [id] : [])));
-    return linesOf(step).flatMap(({ id, points: [start, end] }) => {
-      if (!straight.has(id) || !start || !end) return [];
-      const [a, b] = [toPixel(place.plane, start, lens), toPixel(place.plane, end, lens)];
-      return [{ base: { on: `${step.id}/${id}`, part: step.part }, off: off(x, y, a, b) }];
-    });
-  });
-  const [closest] = found.toSorted((a, b) => a.off - b.off);
-  return closest && closest.off < EDGE_REACH ? closest.base : undefined;
+const pixelOf = (place: Vector3, { camera, width, height }: Lens) => {
+  const { x, y } = place.clone().project(camera);
+  return { x: ((x + 1) / 2) * width, y: ((1 - y) / 2) * height };
+};
+
+/** The closest of these that is within reach. */
+function closest<Thing>(things: { thing: Thing; off: number }[], reach: number) {
+  const [first] = things.toSorted((a, b) => a.off - b.off);
+  return first && first.off < reach ? first.thing : undefined;
 }
 
-/** What is under the mouse: something flat or straight by its name, or part of a solid. */
-function under(element: HTMLElement, mouse: { x: number; y: number }): Base | Picked | null {
+/** The sketches in the view, with where they lie. */
+function shownSketches() {
+  const document = currentDocument();
+  const { selected } = useSelection.getState();
+  return (document?.steps ?? []).flatMap((step) => {
+    const place =
+      step.kind === "sketch" && isShown(step, document!, selected) ? placeOf(step) : undefined;
+    return step.kind === "sketch" && place ? [{ sketch: step, plane: place.plane }] : [];
+  });
+}
+
+/** The point under the mouse that isn't the corner of a part. Those are drawn over the parts. */
+function dotUnder({ id: own, kind, picks }: Draft, lens: Lens, x: number, y: number) {
+  const off = (place: Vector3) => {
+    const pixel = pixelOf(place, lens);
+    return Math.hypot(pixel.x - x, pixel.y - y);
+  };
+  const made = madePoints()
+    .filter(({ id }) => id !== own)
+    .map(({ on, part, at }) => ({ thing: pickMade(kind, on, part), off: off(at) }));
+  const drawn = shownSketches().flatMap(({ sketch, plane }) =>
+    [...solvedIn(sketch).points].flatMap(([id, at]) => {
+      const thing = pickInSketch(kind, `${sketch.id}/${id}`, sketch.part);
+      return thing ? [{ thing, off: off(toSpace(plane, at)) }] : [];
+    }),
+  );
+  const origin = pickOrigin(kind, "origin");
+  const middle = frameOf({ as: "flat", on: "XY" })!.at;
+  // The squares of the origin have a dot over everything. Later it can be behind a part.
+  const solids = shownParts().map(({ solid }) => solid);
+  const isOriginShown = !picks.some(Boolean) || canSee(solids, lens, middle);
+  return closest(
+    [...made, ...drawn, ...(isOriginShown ? [{ thing: origin, off: off(middle) }] : [])],
+    CORNER_REACH,
+  );
+}
+
+/** The sketch line, circle or axis under the mouse. Those are drawn over the parts too. */
+function lineUnder({ id: own, kind }: Draft, lens: Lens, x: number, y: number) {
+  const drawn = shownSketches().flatMap(({ sketch, plane }) =>
+    linesOf(sketch).flatMap(({ id, points }) => {
+      const thing = pickInSketch(kind, `${sketch.id}/${id}`, sketch.part);
+      if (!thing) return [];
+      const pixels = points.map((at) => pixelOf(toSpace(plane, at), lens));
+      return pixels
+        .slice(1)
+        .map((pixel, index) => ({ thing, off: offLine(x, y, pixels[index]!, pixel) }));
+    }),
+  );
+  const { distance } = useView.getState().pose;
+  const made = madeAxes()
+    .filter(({ id }) => id !== own)
+    .map(({ on, part, line }) => {
+      const [a, b] = ends(line, distance).map((place) => pixelOf(place, lens));
+      return { thing: pickMade(kind, on, part), off: offLine(x, y, a!, b!) };
+    });
+  return closest([...drawn, ...made], EDGE_REACH);
+}
+
+/** What is under the mouse: something to pick, or part of a solid. */
+function under(element: HTMLElement, mouse: { x: number; y: number }): Taken | Picked | null {
+  const { draft } = usePlane.getState();
+  if (!draft) return null;
   const { x, y } = pixelIn(element, mouse);
   const lens = lensOf(element);
-  const line = lineUnder(lens, x, y);
-  if (line) return line;
+  const drawn = dotUnder(draft, lens, x, y) ?? lineUnder(draft, lens, x, y);
+  if (drawn) return drawn;
   const { pose, xray, shading } = useView.getState();
   const solids = shownParts().map(({ solid }) => solid);
-  const seeThrough = xray || shading === "wireframe";
-  const thing = pick(solids, lens, x, y, seeThrough, false);
-  if (thing?.kind === "edge") return thing;
-  const { draft } = usePlane.getState();
-  const planes = madePlanes().filter(({ id }) => id !== draft?.id);
-  const on = squareAt(pose, rayAt(lens, x, y), planes, !draft?.base);
-  return on ? { on, part: planes.find((each) => each.on === on)?.part } : thing;
+  const thing = pick(solids, lens, x, y, xray || shading === "wireframe");
+  if (thing && thing.kind !== "face") return thing;
+  const planes = madePlanes().filter(({ id }) => id !== draft.id);
+  const on = squareAt(pose, rayAt(lens, x, y), planes, !draft.picks.some(Boolean));
+  if (!on) return thing;
+  const made = planes.find((each) => each.on === on);
+  return made ? pickMade(draft.kind, on, made.part) : pickOrigin(draft.kind, on);
 }
 
 /** Lights up what a click would measure from. */
 export function aimBase(element: HTMLElement, mouse: { x: number; y: number } | undefined) {
+  const { draft, aimed } = usePlane.getState();
   const found = mouse ? under(element, mouse) : null;
   const isThing = found && "kind" in found;
-  const aimed = found && !isThing ? found : undefined;
-  // Without a mouse here, the keyboard may be on a button in the panel.
-  if (usePlane.getState().aimed !== aimed?.on) usePlane.setState({ aimed: aimed?.on });
-  useWindow.setState({ hovered: aimed ? nameOf(aimed, currentDocument()) : "" });
-  hover(isThing && typeof baseOf(found) === "object" ? found : null);
+  const taken = draft && isThing ? pickOf(draft.kind, found) : found;
+  const next = taken && typeof taken === "object" && "as" in taken ? taken : undefined;
+  if (!isSame(aimed, next)) usePlane.setState({ aimed: next });
+  useWindow.setState({ hovered: next && !isThing ? nameOf(next, currentDocument()) : "" });
+  hover(isThing && next ? found : null);
 }
 
+/** A tenth of a millimeter is as well as a mouse can place anything. */
+const rounded = (size: number) => Math.round(size * 10) / 10 || 0;
+
 export function clickBase(element: HTMLElement, mouse: { x: number; y: number }) {
+  const { draft } = usePlane.getState();
   const found = under(element, mouse);
-  if (!found) return;
-  const base = "kind" in found ? baseOf(found) : found;
-  if (typeof base === "string" || !base.faces) {
-    chooseBase(base);
+  if (!found || !draft) return;
+  const taken = "kind" in found ? pickOf(draft.kind, found) : found;
+  if (typeof taken === "string") {
+    choose(taken);
     return;
   }
-  // An edge has two sides, and the one the mouse is on is the likely one.
   const { x, y } = pixelIn(element, mouse);
+  const lens = lensOf(element);
+  const frame = taken.as === "flat" ? frameOf(taken) : undefined;
+  const at: Position | undefined = frame && meet(frame, rayAt(lens, x, y))?.at;
+  // An edge has two sides, and the one the mouse is on is the likely one.
   const solids = shownParts().map(({ solid }) => solid);
-  const side = pickFace(solids, lensOf(element), x, y)?.name;
-  chooseBase(side && base.faces.includes(side) ? { ...base, face: side } : base);
+  const side = taken.faces && pickFace(solids, lens, x, y)?.name;
+  choose(
+    side && taken.faces?.includes(side) ? { ...taken, face: side } : taken,
+    at && [rounded(at[0]), rounded(at[1])],
+  );
 }

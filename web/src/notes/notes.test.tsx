@@ -15,7 +15,7 @@ import { changeIds, newFile, removeNote as withoutNote } from "@/state/edits";
 import { currentDocument, openFile, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { usePlane } from "@/plane/state";
-import { startPlane } from "@/plane/mode";
+import { startPlacing } from "@/plane/mode";
 import { isPickingAgain, startPickAgain } from "@/model/pickAgain";
 import { changeNote as edited } from "@/state/edits";
 import { startingWindow, startVariable, useWindow } from "@/state/window";
@@ -339,7 +339,7 @@ test.each(["pen", "rectangle", "circle"] as const)("the %s doesn't throw a note 
 
 test("the pen doesn't leave a plane open behind it", () => {
   open();
-  act(() => startPlane());
+  act(() => startPlacing("plane"));
   expect(commandOf("pen").whyNot?.()).toBe("Finish the plane first.");
 });
 
@@ -365,7 +365,7 @@ test("there are no pins in the way of picking areas", () => {
 
 test("there are no pins in the way of the plane tool", () => {
   open([note("a")]);
-  act(() => startPlane());
+  act(() => startPlacing("plane"));
   expect(usePlane.getState().draft).toBeDefined();
   expect(pin(/About a/)).toBeNull();
 });

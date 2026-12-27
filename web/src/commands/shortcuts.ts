@@ -4,7 +4,7 @@ import { escapeAreas, finishAreas } from "@/area/mode";
 import { isPickingAreas } from "@/area/state";
 import { escapePickAgain, finishPickAgain, isPickingAgain } from "@/model/pickAgain";
 import { select } from "@/model/selection";
-import { escapePlane, finishPlane } from "@/plane/mode";
+import { escapePlacing, finishPlacing } from "@/plane/mode";
 import { escapeNote, finishNote, selectNote } from "@/notes/mode";
 import { isNoting } from "@/notes/state";
 import { isPlacing } from "@/plane/state";
@@ -80,7 +80,7 @@ export function onKeyDown(event: KeyboardEvent) {
       escapePickAgain();
     } else if (
       useWindow.getState().draft ||
-      !(escapeAreas() || escapeNote() || escapePlane() || onEscape())
+      !(escapeAreas() || escapeNote() || escapePlacing() || onEscape())
     ) {
       if (!useWindow.getState().draft) {
         select(null);
@@ -95,7 +95,7 @@ export function onKeyDown(event: KeyboardEvent) {
     else if (useWindow.getState().draft) finishTool();
     else if (isPickingAreas()) finishAreas();
     else if (isNoting()) finishNote();
-    else if (isPlacing()) finishPlane();
+    else if (isPlacing()) finishPlacing();
     else onEnter();
   }
   const command = byKey.get(key);

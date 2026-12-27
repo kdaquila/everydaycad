@@ -1,4 +1,5 @@
 import type { EcadDocument } from "@/format";
+import { isMarker } from "@/state/edits";
 
 import type { Picked } from "./selection";
 
@@ -14,7 +15,7 @@ export function describe({ kind, part, name }: Picked, document: EcadDocument | 
   if (kind === "corner") return `Corner of ${partName}`;
   const [stepId, side] = name.replace(/\[.*| \(\d+ of \d+\)$/, "").split("/");
   const step = document?.steps.find(({ id }) => id === stepId);
-  if (kind === "step" || step?.kind === "plane") return step?.name ?? name;
+  if (kind === "step" || isMarker(step)) return step?.name ?? name;
   const isCut = step?.kind === "extrude" && step.operation === "cut";
   const where = side?.startsWith("top")
     ? "Top"

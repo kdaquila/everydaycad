@@ -1,14 +1,16 @@
 import type {
   Area,
+  AxisStep,
   EcadDocument,
   EcadFile,
-  LeanPlace,
   Note,
   NoteSpot,
   PlaneStep,
+  PointStep,
   Size,
   Sketch,
   Step,
+  UcsStep,
   Variable,
 } from "@/format";
 import { isSame } from "@/isSame";
@@ -31,13 +33,27 @@ export const SIZES = new Set([
   "min",
   "max",
   "at",
+  "offset",
   "toward_x",
   "toward_y",
+  "angle",
+  "turn",
 ]);
 export const PARTS = new Set(["part", "parts"]);
 export const STEPS = new Set(["sketch"]);
-/** Fields that can name a face or edge. */
-export const GEOMETRY = new Set(["on", "face", "edges", "items", "about", "measured_from"]);
+/** Fields that can name a face or edge, or what another step made. */
+export const GEOMETRY = new Set([
+  "on",
+  "face",
+  "edges",
+  "items",
+  "about",
+  "measured_from",
+  "between",
+  "through",
+  "x",
+  "z",
+]);
 
 export const UNITS = ["mm", "cm", "m", "in", "deg"];
 export const FUNCTIONS = [
@@ -514,44 +530,61 @@ export const removeStep = (file: EcadFile, id: string): EcadFile =>
 
 // Planes
 
-/** The file leaves out what is 0, like the Python API does. */
-function tidyPlace({ kind, on, face, at, toward_x, toward_y }: LeanPlace): LeanPlace {
-  return {
-    kind,
-    on,
-    ...(face && { face }),
-    ...(at?.some((size) => size !== 0) && { at }),
-    ...(toward_x && { toward_x }),
-    ...(toward_y && { toward_y }),
-  };
+/** A step that makes something to build on or measure from, and nothing solid. */
+export type Marker = PlaneStep | AxisStep | PointStep | UcsStep;
+
+export const isMarker = (step: Step | undefined): step is Marker =>
+  step !== undefined && "place" in step;
+
+/** The file leaves out what is 0, off or not there, like the Python API does. */
+export function tidyPlace<Place extends object>(place: Place): Place {
+  const fields = Object.entries(place).filter(([, value]) =>
+    Array.isArray(value)
+      ? value.some((each) => each !== 0)
+      : value !== undefined && value !== 0 && value !== false,
+  );
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Those can all be left out.
+  return Object.fromEntries(fields) as Place;
 }
 
-/** Adds a plane that leans at the end of a document's steps. */
-export function addPlane(
+/** Adds a plane, axis, point or UCS at the end of a document's steps. */
+export function addMarker(
   file: EcadFile,
   documentId: string,
-  { name, part, place }: Pick<PlaneStep, "name" | "part" | "place">,
+  { name, part, kind, place }: Placing & { name: string; part?: string },
 ): EcadFile {
   const id = newId(file, "step", name);
-  const step: PlaneStep = {
-    id,
-    name,
-    kind: "plane",
-    ...(part && { part }),
-    place: tidyPlace(place),
-  };
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Its kind goes with its place.
+  const step = { id, name, kind, ...(part && { part }), place: tidyPlace(place) } as Marker;
   return addStep(file, documentId, step);
 }
 
-/** Leans a plane another way, or measures it from something else. */
-export const changePlane = (file: EcadFile, id: string, place: LeanPlace): EcadFile =>
+/** What is made, and where it goes. */
+export type Placing = Marker extends infer Each
+  ? Each extends Marker
+    ? Pick<Each, "kind" | "place">
+    : never
+  : never;
+
+/** Puts one somewhere else. */
+export const changeMarker = (file: EcadFile, id: string, place: Marker["place"]): EcadFile =>
   changeSteps(file, (steps) => {
     const index = steps.findIndex((step) => step.id === id);
-    const plane = steps[index];
-    return plane?.kind === "plane"
-      ? steps.with(index, { ...plane, place: tidyPlace(place) })
-      : steps;
+    const step = steps[index];
+    if (!isMarker(step)) return steps;
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The place is for this kind.
+    return steps.with(index, { ...step, place: tidyPlace(place) } as Marker);
   });
+
+/** The names of all that something is measured from. */
+export function namesIn(data: object) {
+  const names: string[] = [];
+  mapText(data, (text, field) => {
+    if (GEOMETRY.has(field)) names.push(text);
+    return text;
+  });
+  return names;
+}
 
 // Notes
 
