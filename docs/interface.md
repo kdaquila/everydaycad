@@ -45,7 +45,7 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 
 **Planes that lean** are in `web/src/plane/`. `mode.ts` makes and changes one, `bases.ts` says what it can be measured from and where that is, and `pickBase.ts` is the mouse. Nothing is in the file until OK, which is one step to undo.
 
-- If something else changes the plane while its panel is open, the panel takes that over, except in the fields that were changed there too.
+- If something else changes the plane while its panel is open, the panel takes that over, except in the fields that were changed there too. It also follows new ids, like an open sketch does.
 - `lean.ts` works out where a plane would lie for the preview, by the same rules as `places.py`. Once it is saved, the engine's answer is what counts. Formulas have no preview, as only the engine works those out.
 - Sketch lines and edges win over the squares of the planes, and those win over faces. The squares of XY, XZ and YZ are only there until something is picked.
 - A sketch on such a plane rolls the view (`roll` in `view/orbit.ts`), so that its x points right. The first turn levels it again.
