@@ -17,9 +17,9 @@ const found = (typed: string) => searchCommands(typed).map((command) => command.
 const names = () => openFile()?.documents.map((document) => document.name);
 
 test("a tool that isn't built yet says so instead of running", () => {
-  runCommand(commandOf("extrude"));
+  runCommand(commandOf("fillet"));
 
-  expect(useWindow.getState().notice).toBe("Extrude isn't built yet.");
+  expect(useWindow.getState().notice).toBe("Fillet isn't built yet.");
 });
 
 test("undo and redo are only available when there is something to undo or redo", () => {

@@ -133,6 +133,10 @@ The same as data: `both.files`, `both.started_from`, `both.ours`, `both.theirs`,
 - The first `extrude` makes the part. Later ones add to it, so a pin on a plate is a circle on `plate.top`, extruded. They have to touch the part.
 - `model.add_sketch(name, on="XY")` starts a sketch that isn't in a part yet, for someone to go on with in the app. `on` is "XY", "XZ", "YZ" or a face. To build something from it yourself, use `part.add_sketch` instead.
 - `extrude(sketch, 5, back=5)` goes both ways from the sketch, here 5 mm each way. `cut` takes `back` too.
+- `extrude(sketch, up_to=lid.bottom)` goes up to a face, and `up_to="next"` up to whatever comes next. `cut` has `up_to` too.
+  - The face can lean or be round, and can be of any part made before. A flat face stops it as if it went on for ever, and a round one as a whole cylinder. Any other face has to be in the way of all of it.
+  - For `"next"`, a new part stops at the other parts, and an add at its own part. A cut goes through the first wall it meets, and leaves the rest.
+  - It goes the way the sketch faces, or the opposite way with `reverse=True`. If the face isn't that way, `model.problems` says so.
 - Shapes never join because they touch or line up, only when you extrude into the same part. Flush faces then become one. `extrude(sketch, 8, keep_lines=True)` keeps the line where the new shape meets the part, and so a face on each side of it. A later add that is flush with both sides, past the end of the line, joins them, unless it has `keep_lines` too.
 - Where lines cross, or for only some of a sketch, say which [areas](#areas-of-a-sketch) to take: `extrude(sketch, 5, areas=[sketch.area_at((5, 5))])`. `cut` has `areas` too.
 - Every distance can be a formula, such as `"thickness + 0.4"`. `extrude` and `cut` take a `name` for the step.
@@ -325,7 +329,7 @@ A sketch on a plane measures from the document's origin. A sketch on a face meas
 `extrude` goes the way the sketch faces, and `reverse=True` turns it round. For `cut`:
 
 - From a face, it goes into the solid. `reverse=True` turns it round.
-- From a plane, with a distance, it goes the way the plane faces. `reverse=True` turns it round. That goes for a plane that leans too.
+- From a plane, with a distance or `up_to`, it goes the way the plane faces. `reverse=True` turns it round. That goes for a plane that leans too.
 - From a plane, all the way through means both ways, so `reverse` makes no difference.
 
 ## Planes that lean
@@ -395,7 +399,7 @@ After a change, only the steps it affects are built again, so asking for measure
 
 An `extrude` that adds nothing or doesn't touch the part, and a `cut` that misses it, are problems too.
 
-**Can't be built yet:** fillets, chamfers, and extruding up to a face. Joints are checked and saved, but nothing moves. New steps always go at the end. A file that uses these still opens and saves.
+**Can't be built yet:** fillets and chamfers. Joints are checked and saved, but nothing moves. New steps always go at the end. A file that uses these still opens and saves.
 
 ## Pictures
 

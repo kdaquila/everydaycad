@@ -28,7 +28,7 @@ import { type Place, placeOf, solvedIn, useBuilt } from "./built";
 import { linesOf } from "./lines";
 import { ORIGIN_PLANES, type Plane, planeOf, toSketch, toSpace } from "./plane";
 import { isSameSketch } from "./sameSketch";
-import { holdsPlane, isUsed, planesWithoutLine } from "./shown";
+import { holdsPlane, isUsed, sayWhatLost } from "./shown";
 import { type Open, openSketch, type Start, useSketch } from "./state";
 import { toolCalled } from "./tools";
 
@@ -330,12 +330,8 @@ export function cancelSketch() {
     const undid = others.length
       ? `Undid your changes to ${sketch.name}, and nothing that ${who} did.`
       : `Undid the changes to ${sketch.name}. Ctrl+Z brings them back.`;
-    const withPlanes = (text: string) => {
-      const lost = planesWithoutLine(sketch, files.currentDocument());
-      const names = lost.map(({ name }) => name).join(" and ");
-      const need = lost.length > 1 ? "need" : "needs";
-      return lost.length ? `${text} ${names} ${need} another line to lean from now.` : text;
-    };
+    const withLost = (text: string) =>
+      [text, sayWhatLost(sketch, files.currentDocument())].filter(Boolean).join(" ");
     // Only the server can take back what was drawn before someone else's change.
     const waits = earlier.length > 0 && {
       meanwhile: `Undoing your changes to ${sketch.name}…`,
@@ -343,10 +339,10 @@ export function cancelSketch() {
     };
     sayWhenSaved({
       sketch: sketch.id,
-      meanwhile: withPlanes(undid),
-      done: () => withPlanes(undid),
+      meanwhile: withLost(undid),
+      done: () => withLost(undid),
       clashed: (them) =>
-        withPlanes(
+        withLost(
           `Undid your changes to ${sketch.name}, except where ${them} changed the same thing. Choose above which to keep.`,
         ),
       ...waits,

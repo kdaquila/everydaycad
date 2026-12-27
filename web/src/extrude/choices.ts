@@ -102,6 +102,8 @@ export function whyNotReady(
   );
 }
 
+const names = (areas: string[][]) => [...new Set(areas.map(keyOf))].toSorted();
+
 /** The areas for the file. Left out, that is the whole sketch. */
 function areasFor(picking: Picking, before: Extrude | undefined): string[][] | undefined {
   const was = before?.areas?.map(({ around }) => around);
@@ -109,7 +111,6 @@ function areasFor(picking: Picking, before: Extrude | undefined): string[][] | u
   if (!picking.isChanged) return before ? was : picking.chosen;
   const now = chosenIn(picking);
   const from = was ?? chosenIn({ ...picking, chosen: undefined });
-  const names = (areas: string[][]) => [...new Set(areas.map(keyOf))].toSorted();
   return isSame(names(from), names(now)) ? was : now;
 }
 

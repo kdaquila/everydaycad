@@ -66,6 +66,7 @@ export function messageForTest(
   solid: Solid,
   problems: Problem[] = [],
   planes?: PlaneShape[],
+  replyTo?: number,
 ): ArrayBuffer {
   const { id, key, volume, positions, normals, triangles, faces, edges, corners } = solid;
   const shapes: Shapes = {
@@ -75,6 +76,7 @@ export function messageForTest(
     problems,
     sketches: [],
     ...(planes && { planes }),
+    ...(replyTo !== undefined && { reply_to: replyTo }),
     parts: [
       {
         id,

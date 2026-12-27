@@ -70,6 +70,10 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - If the point isn't shared by exactly two lines, it has no length. Construction lines and other lines don't count for each other.
 - **A `note`** can go on variables, parts, dimensions, steps and joints.
 - **An extrude can go both ways** from its sketch. `distance` is how far it goes forward, and `back` how far the other way: `{ "kind": "distance", "distance": 5, "back": 5 }`.
+- **An extrude can stop at something** instead of after a distance: `{ "kind": "face", "face": "lid/bottom" }` goes up to a face that an earlier step made, of any part, and `{ "kind": "next" }` up to whatever comes next. `{ "kind": "all" }` goes through everything, which only a cut can.
+  - A flat face stops it as if it went on for ever, and a round one as a whole cylinder. Any other face has to be in the way of all of it.
+  - For `next`, a new part stops at the other parts, an add at its own part, and a cut goes through the first wall it meets.
+  - Its end is still its `top`, or its `bottom` when it goes the opposite way, whatever shape stopped it. If the face is lost, the step is a problem at `extent/face`, and isn't built.
 - **Shapes never join because they touch or line up**, only when a step adds one to a part. Flush faces then become one. With `"keep_lines": true` on that step, they stay apart, with a line where the new shape meets the part. Where the two overlap, the face counts as the part's. A line lasts while it keeps two faces apart: a later step without `keep_lines` that lies flush with both sides, past the line's end, makes them one.
 - **Dimensions** are never negative. A horizontal or vertical one keeps its two points on the sides where they are drawn.
 - **A constraint can go outside its sketch**, to an edge that an earlier step made: `{ "id": "c5", "kind": "tangent", "items": ["o1", "plate/l4 & plate/top"] }`. It is seen straight onto the sketch, and it never moves. If it can't be found, that is a problem, and the shapes stay where they are.

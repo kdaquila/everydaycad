@@ -1,15 +1,63 @@
+import { useMemo } from "react";
+import { Quaternion, Vector3 } from "three";
+
 import { Area } from "@/area/AreaView";
+import { useAreas } from "@/area/state";
+import { useBuilt } from "@/sketch/built";
 import { planeOf } from "@/sketch/plane";
 import { OnPlane } from "@/sketch/Planes";
+import { themeColor } from "@/view/themeColor";
+import { useView } from "@/view/view";
+import { WideLine } from "@/view/WideLine";
 
+import { arrowOf, useArrow } from "./arrow";
 import { useAimed } from "./pickSketch";
 import { useExtrude } from "./state";
+
+const UP = new Vector3(0, 1, 0);
+
+/** The arrow to drag, over everything else. */
+function DistanceArrow() {
+  const draft = useExtrude((state) => state.draft);
+  const far = useView((view) => view.pose.distance);
+  const isLit = useArrow(({ isAimed, isHeld }) => isAimed || isHeld);
+  useAreas();
+  useBuilt();
+  const arrow = arrowOf(draft, far);
+  const turned = useMemo(
+    () =>
+      new Quaternion().setFromUnitVectors(
+        UP,
+        arrow ? arrow.tip.clone().sub(arrow.start).normalize() : UP,
+      ),
+    [arrow],
+  );
+  if (!arrow) return null;
+  const color = isLit ? "hovered" : "selected";
+  const size = far * 0.028;
+  return (
+    <>
+      <WideLine
+        points={[...arrow.start.toArray(), ...arrow.tip.toArray()]}
+        color={color}
+        width={5}
+        order={7}
+        onTop
+      />
+      <mesh position={arrow.tip} quaternion={turned} renderOrder={7}>
+        <coneGeometry args={[size * 0.4, size, 20]} />
+        <meshBasicMaterial color={themeColor(color)} depthTest={false} transparent />
+      </mesh>
+    </>
+  );
+}
 
 /** What an extrude adds to the 3D view. The areas it takes are in `AreaView`. */
 export function ExtrudeView() {
   const isPicking = useExtrude(({ draft }) => draft && !draft.sketch);
   const aimed = useAimed((state) => state.aimed);
-  if (!isPicking || !aimed) return null;
+  if (!isPicking) return <DistanceArrow />;
+  if (!aimed) return null;
   return (
     <OnPlane plane={planeOf(aimed.plane)}>
       <Area area={aimed.area} look="aimed" />

@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 
 import { AreaView } from "@/area/AreaView";
 import { useAreas } from "@/area/state";
+import { isArrowHeld, useArrow, useArrowMouse } from "@/extrude/arrow";
 import { ExtrudeView } from "@/extrude/ExtrudeView";
 import { useAimed } from "@/extrude/pickSketch";
 import { useSelection } from "@/model/selection";
@@ -23,6 +24,9 @@ import { usePicking } from "./usePicking";
 
 const hasWebGL = () => Boolean(document.createElement("canvas").getContext("webgl2"));
 
+/** Whether the drag under way is for a tool, instead of turning the view. */
+const isTaken = () => isPressTaken() || isArrowHeld();
+
 /** The 3D view. It draws a new picture only when something in it changes. */
 export function Viewport() {
   const ref = useRef<HTMLElement>(null);
@@ -30,13 +34,15 @@ export function Viewport() {
   const showOrigin = useWindow((state) => state.showOrigin);
   const [canDraw] = useState(hasWebGL);
   useSketchMouse(ref);
-  useMouse(ref, isPressTaken);
+  useArrowMouse(ref);
+  useMouse(ref, isTaken);
   usePicking(ref);
   const isOverPart = useSelection((state) => state.hovered !== null);
   const isOverStart = useSketch((state) => state.aimed !== undefined);
   const isOverBase = usePlane((state) => state.aimed !== undefined);
   const isOverArea = useAreas((state) => state.aimed !== undefined);
   const isOverSketch = useAimed((state) => state.aimed !== undefined);
+  const isOverArrow = useArrow((state) => state.isAimed || state.isHeld);
   const isDrawing = useSketch((state) => state.tool !== undefined);
 
   return (
@@ -47,6 +53,7 @@ export function Viewport() {
         "absolute inset-0 touch-none bg-view",
         (isOverPart || isOverStart || isOverBase || isOverArea || isOverSketch) && "cursor-pointer",
         isDrawing && "cursor-crosshair",
+        isOverArrow && "cursor-grab",
       )}
     >
       {canDraw ? (

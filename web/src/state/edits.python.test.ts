@@ -18,6 +18,9 @@ const plates: EcadFile = JSON.parse(readFileSync(example, "utf8"));
 const [length, pin] = plates.variables;
 if (!length || !pin) throw new Error("The example has changed.");
 
+const plateBase = plates.documents[0]?.steps.find((step) => step.id === "base");
+if (plateBase?.kind !== "extrude") throw new Error("The example has changed.");
+
 /** The example with everything that a file can leave out and the page has no controls for. */
 function withExtras(): EcadFile {
   const file = structuredClone(plates);
@@ -165,8 +168,47 @@ apart.rename(model.file, {tuple(each["where"]): each["id"] for each in ids})`,
     'model.sketches["arm-outline"].put_on("base/bottom")',
   ],
   "other areas of a sketch": [
-    edits.pickAreas(plates, "base", [["l1", "l2", "l3", "l4"], ["-l1"]]),
+    edits.changeExtrude(plates, "base", {
+      ...plateBase,
+      areas: edits.toAreas([["l1", "l2", "l3", "l4"], ["-l1"]]),
+    }),
     'model.extrudes["base"].pick_areas([["l1", "l2", "l3", "l4"], ["-l1"]])',
+  ],
+  "a cut up to a face": [
+    edits.addExtrude(plates, "two-plates", {
+      name: "Cut 1",
+      sketch: "arm-outline",
+      part: "base",
+      operation: "cut",
+      extent: { kind: "face", face: "base/top" },
+      reverse: true,
+      keep_lines: true, // Only means something when it adds.
+    }),
+    `model.parts["base"].cut(
+    model.sketches["arm-outline"], up_to="base/top", reverse=True, name="Cut 1")`,
+  ],
+  "more of a part, both ways": [
+    edits.addExtrude(plates, "two-plates", {
+      name: "Extrude 1",
+      sketch: "base-outline",
+      part: "base",
+      operation: "add",
+      extent: { kind: "distance", distance: "length / 2", back: 3 },
+      keep_lines: true,
+    }),
+    `model.parts["base"].extrude(
+    model.sketches["base-outline"], "length / 2", back=3, keep_lines=True, name="Extrude 1")`,
+  ],
+  "a new part up to the next face": [
+    edits.extrudePart(plates, "two-plates", {
+      partName: "Part 1",
+      name: "Extrude 1",
+      sketch: "base-outline",
+      extent: { kind: "next" },
+      reverse: true,
+    }),
+    `model.add_part("Part 1").extrude(
+    model.sketches["base-outline"], up_to="next", reverse=True, name="Extrude 1")`,
   ],
   "a sketch on a plane": [
     edits.addSketch(plates, "two-plates", { name: "Sketch 1", on: "XZ" }),

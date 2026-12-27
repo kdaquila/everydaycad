@@ -147,7 +147,7 @@ function open(file = fileWith(), areas = [left, right, middle, blocked]) {
 function begin() {
   act(() => {
     select({ kind: "step", part: "plate", name: "plate" });
-    runCommand(commandOf("pickAreas"));
+    runCommand(commandOf("editExtrude"));
   });
 }
 
@@ -259,7 +259,8 @@ test("there is nothing to pick again in a sketch without areas", () => {
   act(() => build([], [lost]));
   expect(screen.queryByRole("button", { name: /^Pick again/ })).toBeNull();
   begin();
-  expect(isPickingAreas()).toBe(false);
+  press("Enter");
+  expect(isPickingAreas()).toBe(true);
   expect(notice()).toBe("Outline has no closed areas.");
 });
 
@@ -309,9 +310,7 @@ test("it goes on under the new ids, when something else took the old ones", () =
   act(() => useServer.setState({ file: changeIds(openFile()!, ids), newIds: ids }));
   expect(useAreas.getState().picking).toMatchObject({
     sketch: "outline-2",
-    step: "plate-2",
     chosen: [["l1", "l2", "l3", "-l9"]],
-    before: [["l1", "l2", "l3", "-l9"]],
   });
 });
 
@@ -323,14 +322,14 @@ test("it ends when the step goes away", () => {
   expect(isPickingAreas()).toBe(false);
 });
 
-test.each(["sketch", "plane", "pen", "rectangle", "circle", "newVariable", "pickAreas"] as const)(
+test.each(["sketch", "plane", "pen", "rectangle", "circle", "newVariable", "extrude"] as const)(
   "%s has to wait, so nothing that was picked is lost",
   (id) => {
     begin();
     click([2, 2]);
     act(() => select({ kind: "step", part: "plate", name: "plate" }));
     act(() => runCommand(commandOf(id)));
-    expect(notice()).toBe("Finish picking areas first.");
+    expect(notice()).toBe("Finish the extrude first.");
     expect(picked()).toEqual([left.around]);
   },
 );
@@ -392,9 +391,10 @@ test("an area that the file lists twice isn't gone, and picking the same again c
 test("why there is nothing to pick from", () => {
   act(() => build(undefined));
   begin();
+  press("Enter");
   expect(notice()).toBe("Outline has a problem. Fix that first.");
   act(() => useServer.setState({ file: fileWith([{ around: ["o1"] }]), isBuilding: true }));
-  begin();
+  press("Enter");
   expect(notice()).toContain("Still building");
 });
 
@@ -416,7 +416,7 @@ test("the list keeps an area lit when the mouse leaves the view for it, and afte
 
 test("another panel can use it for a sketch that nothing is made from yet", () => {
   act(() => showAreas("outline"));
-  expect(screen.queryByRole("form", { name: "Pick areas" })).toBeNull();
+  expect(screen.queryByRole("form", { name: "Extrude" })).toBeNull();
   click([30, 10]);
   expect(picked()).toEqual([right.around]);
   act(hideAreas);

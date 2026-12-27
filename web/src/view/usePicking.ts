@@ -2,6 +2,7 @@ import { type RefObject, useEffect } from "react";
 
 import { aimArea, clickArea } from "@/area/pickArea";
 import { isPickingAreas, useAreas } from "@/area/state";
+import { useArrow } from "@/extrude/arrow";
 import { chooseShown as chooseTarget } from "@/extrude/mode";
 import { aimSketch, clickSketch } from "@/extrude/pickSketch";
 import { useExtrude } from "@/extrude/state";
@@ -53,6 +54,8 @@ const clickTarget = (element: HTMLElement, mouse: { x: number; y: number }) =>
 /** What has the mouse instead of the selection, for tools that pick more than parts. */
 function takerOf() {
   const { draft } = useExtrude.getState();
+  // The arrow is in front of everything.
+  if (useArrow.getState().isAimed) return { aim: () => {}, click: () => {} };
   if (draft?.isPickingFace) return { aim: aimTarget, click: clickTarget };
   if (draft && !draft.sketch) return { aim: aimSketch, click: clickSketch };
   if (isPickingAreas()) return { aim: aimArea, click: clickArea };

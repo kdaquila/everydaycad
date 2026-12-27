@@ -1,4 +1,4 @@
-import type { EcadDocument, Sketch } from "@/format";
+import type { EcadDocument, Sketch, Step } from "@/format";
 import type { Picked } from "@/model/selection";
 
 /** Whether another step was made from a sketch. */
@@ -10,14 +10,43 @@ export const holdsPlane = (id: string, document: EcadDocument | undefined) =>
   document?.steps.some((step) => step.kind === "plane" && step.place.on.startsWith(`${id}/`)) ??
   false;
 
-/** The planes that are measured from a line that this sketch had, and hasn't in this document. */
-export function planesWithoutLine(was: Sketch, document: EcadDocument | undefined) {
-  const now = document?.steps.find((step) => step.id === was.id);
-  const left = new Set(now?.kind === "sketch" ? now.shapes.map(({ id }) => id) : []);
-  const gone = new Set(
-    was.shapes.filter(({ id }) => !left.has(id)).map(({ id }) => `${was.id}/${id}`),
+const listed = (steps: Step[]) => steps.map(({ name }) => name).join(" and ");
+const need = (steps: Step[]) => (steps.length > 1 ? "need" : "needs");
+
+/** What can't work any more without the shapes that a sketch had, and hasn't in this document. */
+export function sayWhatLost(was: Sketch, document: EcadDocument | undefined): string {
+  const steps = document?.steps ?? [];
+  const now = steps.find(({ id }) => id === was.id);
+  const left = now?.kind === "sketch" ? now.shapes : [];
+  const kept = new Set(left.map(({ id }) => id));
+  const gone = was.shapes.map(({ id }) => id).filter((id) => !kept.has(id));
+  if (!gone.length) return "";
+  const pushes = steps.flatMap((step) =>
+    step.kind === "extrude" && step.sketch === was.id ? [step] : [],
   );
-  return (document?.steps ?? []).filter((step) => step.kind === "plane" && gone.has(step.place.on));
+  const isEmpty = !left.some((shape) => !shape.construction);
+  const emptied = pushes.filter(({ areas }) => isEmpty && !areas);
+  // Lines are named after the sketch, and the faces and edges they make after the extrude.
+  const homes = [was.id, ...pushes.map(({ id }) => id)];
+  const names = new RegExp(`["& ](${homes.join("|")})/(${gone.join("|")})(?![\\w-])`);
+  const around = new Set(gone.flatMap((id) => [id, `-${id}`]));
+  const users = steps.filter((step) => {
+    if (step.id === was.id || emptied.some(({ id }) => id === step.id)) return false;
+    if (step.kind === "extrude" && step.sketch === was.id)
+      if (step.areas?.some((area) => area.around.some((id) => around.has(id)))) return true;
+    return names.test(JSON.stringify({ ...step, name: "", note: "" }));
+  });
+  const planes = users.filter(({ kind }) => kind === "plane");
+  const others = users.filter(({ kind }) => kind !== "plane");
+  return [
+    planes.length && `${listed(planes)} ${need(planes)} another line to lean from now.`,
+    emptied.length &&
+      `${listed(emptied)} ${emptied.length > 1 ? "have" : "has"} nothing left to push in ${was.name}.`,
+    others.length &&
+      `${listed(others)} ${need(others)} something that this took away. Pick it again.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 /** Whether a sketch that isn't open is in the view: nothing was made from it yet, or it is selected. */

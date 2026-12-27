@@ -4,7 +4,7 @@ import { Vector3 } from "three";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { App } from "@/App";
-import { useAreas } from "@/area/state";
+import { cancelExtrude, startExtrude } from "@/extrude/mode";
 import { commandOf, runCommand } from "@/commands/commands";
 import type { EcadFile, Note } from "@/format";
 import { select, useSelection } from "@/model/selection";
@@ -351,16 +351,13 @@ test("a note takes the place of a new variable that is still empty", () => {
   expect(field()).toBeDefined();
 });
 
-test("there are no pins in the way of picking areas", () => {
+test("there are no pins in the way of the Extrude panel", () => {
   open([note("a")]);
   expect(pin(/About a/)).not.toBeNull();
-  act(() =>
-    useAreas.setState({
-      picking: { documentId: "document-1", sketch: "outline", isChanged: false },
-    }),
-  );
+  act(startExtrude);
   expect(pin(/About a/)).toBeNull();
-  act(() => useAreas.setState({ picking: undefined }));
+  act(cancelExtrude);
+  expect(pin(/About a/)).not.toBeNull();
 });
 
 test("there are no pins in the way of the plane tool", () => {

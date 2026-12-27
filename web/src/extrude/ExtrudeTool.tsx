@@ -205,8 +205,8 @@ function More({ draft, document }: { draft: Draft; document: EcadDocument }) {
         className="-mx-1 flex items-center gap-1 self-start rounded-control px-1 text-muted hover:text-text"
         onClick={() => setIsOpen(!isOpen)}
       >
-        <span className={cn("[&_svg]:size-3.5", isOpen && "rotate-90")}>
-          <Icon name="right" />
+        <span className={cn("[&_svg]:size-3.5", !isOpen && "-rotate-90")}>
+          <Icon name="down" />
         </span>
         More
       </button>

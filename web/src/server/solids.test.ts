@@ -68,6 +68,25 @@ test("solids are shown until another file is opened, and late ones are ignored",
   expect(store.getState().solids).toBeNull();
 });
 
+test("a version that isn't saved goes to whoever asked, and never to what is saved", async () => {
+  socket().hear(messageForTest(solidForTest()));
+  const saved = store.getState().solids;
+  const first = store.getState().showPreview({ ...file, variables: [], documents: [] });
+  expect(socket().sent.at(-1)).toMatchObject({ kind: "preview", name: "a.ecad.json" });
+  socket().hear(messageForTest(solidForTest(), [], undefined, lastId()));
+  const solids = await first;
+  expect(solids).toMatchObject({ parts: [{ id: "plate" }] });
+  expect(store.getState().solids).toBe(saved);
+
+  const second = store.getState().showPreview({ ...file, variables: [], documents: [] });
+  socket().hear({ kind: "previewed", reply_to: lastId(), problem: "It crashed." });
+  expect(await second).toBe("It crashed.");
+  const third = store.getState().showPreview({ ...file, variables: [], documents: [] });
+  socket().close();
+  expect(await third).toBeNull();
+  expect(await store.getState().showPreview({ ...file, variables: [], documents: [] })).toBeNull();
+});
+
 test("a measurement goes to whoever asked for it, and is given up when the connection is lost", async () => {
   socket().hear(messageForTest(solidForTest()));
   const first = store.getState().measure(things);

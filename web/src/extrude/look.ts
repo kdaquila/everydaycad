@@ -7,6 +7,7 @@ import { usePreview } from "@/model/preview";
 import type { Problem, Thing } from "@/server/messages";
 import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
+import { useBuilt } from "@/sketch/built";
 import { currentDocument, openFile, useFile } from "@/state/file";
 
 import { fileWith } from "./choices";
@@ -173,6 +174,7 @@ useAreas.subscribe((now, was) => {
   if (now.picking !== was.picking) keepUp();
 });
 useFile.subscribe(keepUp);
+useBuilt.subscribe(keepUp); // The save can come after the solids.
 useServer.subscribe((now, was) => {
   if (now.connection !== was.connection) {
     asked = undefined; // An answer that was on its way is lost.
