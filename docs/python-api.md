@@ -2,6 +2,14 @@
 
 For scripts and AI agents. It edits the same `.ecad.json` file as the app, and uses the same engine to build it.
 
+Write a script, and run it from this repo's folder with uv, which fetches everything it needs:
+
+```
+uv run --project engine python path/to/script.py
+```
+
+Your files can be anywhere. Paths in a script start from the folder you run it in.
+
 This makes two plates that turn on a pin, measures them, then opens the file again and makes one longer:
 
 ```python
@@ -65,8 +73,8 @@ print(both.model.variables)  # {'length': 90.0, 'pin': 8.0}
 print(both.model.save())  # two-plates-3.ecad.json
 ```
 
-- `changes_in(path)` lists what changed in a file since Python last saved it, or saved a copy of it. If they changed your copy instead, use it on that one, then `open` it and carry on.
-- `compare(before, after)` does the same for any two files or models. Each change is a sentence, with `kind`, `where`, `before` and `after` as data. Things are matched by id, so a new name is a rename. The order of steps counts, and any other order doesn't. Variables have no id: a new name reads as a rename if a formula uses the variable, and otherwise as one removed and one added.
+- `changes_in(path)` lists what changed in a file since Python last saved it, or saved a copy of it. So read the changes first, and save after. If they changed your copy instead, use it on that one, then `open` it and carry on. A change to a variable is one sentence, and everything whose formula uses it follows.
+- `compare(before, after)` does the same for any two files or models. To find out what someone else did, use `changes_in`: comparing with an older file also lists your own changes. Each change is a sentence, with `kind`, `where`, `before` and `after` as data. Things are matched by id, so a new name is a rename. The order of steps counts, and any other order doesn't. Variables have no id: a new name reads as a rename if a formula uses the variable, and otherwise as one removed and one added.
 - `combine(ours, theirs)` takes a copy and another file, and finds the newest version both came from. Without `theirs`, it takes the file that was last combined into the copy, or else the one it was copied from. Neither file is changed.
 
 You can keep going like this, round after round. Combine your newest copy, and only what they changed since the last time comes in, including what they undid.
@@ -103,14 +111,21 @@ Look at `both.warnings` before you rely on the result. It says when:
 
 The folder holds full old versions, including anything you have since taken out. **Leave it out when you share a folder.** You can also delete it, but `changes_in` and `combine` then raise `MissingVersion` for the files that are there now. `combine` still works if you pass the old version as `base`. If the folder can't be written, `save()` still saves, and warns.
 
+## Building parts
+
+- `rectangle(width, height, at=...)` starts at its lower left corner. `circle(diameter, at=...)` is placed by its center.
+- The first `extrude` makes the part. Later ones add to it, so a pin on a plate is a circle on `plate.top`, extruded. They have to touch the part.
+- Every distance can be a formula, such as `"thickness + 0.4"`. `extrude` and `cut` take a `name` for the step.
+- A hinge's `limits` are in degrees, counted from where the part is built. `direction` is the way its axis points, and positive angles turn by the right-hand rule.
+
 ## Finding and changing things
 
-- `model.parts`, `model.steps`, `model.sketches` and `model.extrudes` find things by id, or by name if only one has it: `model.sketches["Base outline"]`. If nothing fits, the error lists the ids there are. `model.variables` works by name.
+- `model.parts`, `model.steps`, `model.sketches` and `model.extrudes` find things by id, or by name if only one has it: `model.sketches["Base outline"]`. If nothing fits, the error lists the ids there are. `model.variables` works by name. A loop over any of them gives ids or names, so use `.values()` for the things themselves.
 - `model.set_variable("length", 80)` and `sketch.set_dimension(id, 80)` change a size. Both refuse a formula that doesn't work out, and leave the model as it was.
 - `sketch.rectangle(...)` gives back `width_id` and `height_id`, and `sketch.circle(...)` gives back `diameter_id`, for `set_dimension`. `sketch.dimensions` lists them all.
 - `sketch.remove_dimension(id)` takes a size out. The shape stays as big as it is now.
 - Steps and parts have `rename(name)` and `remove()`. Renaming keeps the id. Removing something that is still used is refused, and says what uses it.
-- For anything else, `step.data` is the step as it is in the file, and changing a field changes the model: `model.extrudes["base"].data.reverse = True`. The [schema](../schema/ecad.schema.json) lists the fields. `model.file` is the whole file.
+- For anything else, `step.data` is the step as it is in the file, and changing a field changes the model: `model.extrudes["base"].data.reverse = True`. The [schema](../schema/ecad.schema.json) lists the fields. `model.file` is the whole file, as a Pydantic model.
 
 In a formula, a length is always worked out in mm, so `round(2.5 in)` is 64 mm (63.5 rounded), not 3 inches.
 
@@ -139,7 +154,7 @@ In a file you opened, `model.extrudes["base"].top` does the same. Faces that end
 - A name that no longer fits exactly one thing raises an error that lists what there is instead. It never picks one for you.
 - If nothing tells two pieces apart, they are only counted, such as `(1 of 2)`. These have `lasting=False` and can't be looked up.
 - `ecad.distance(a, b)` is the shortest way between two parts, faces, edges or corners. `ecad.angle(a, b)` is between straight edges or flat faces, from 0 to 90 degrees, and None for anything else.
-- `exact` is the build123d shape, for anything else.
+- For anything else, use build123d. `exact` on a face, edge or corner is its build123d shape, and `solid` on a part is the whole part.
 
 ## Which way a sketch points
 
@@ -174,4 +189,4 @@ An `extrude` that adds nothing or doesn't touch the part, and a `cut` that misse
 
 ## Blender and Godot
 
-`model.export("plates.glb")` saves every part, with its hinges, for renders and animation. [Blender and Godot](blender-and-godot.md) says how to use it.
+`model.export("plates.glb")` replaces that file if it is there, and returns its path. It has every part, with its hinges, for renders and animation. [Blender and Godot](blender-and-godot.md) says how to use it.

@@ -148,6 +148,9 @@ func _add_light() -> void:
 		sun.light_energy = lamp[1]
 		sun.shadow_enabled = lamp[2]
 		sun.directional_shadow_max_distance = 12
+		# Lower than usual, or thin parts lose their shadow.
+		sun.shadow_bias = 0.02
+		sun.shadow_normal_bias = 0.5
 		add_child(sun)
 	var look := Environment.new()
 	look.background_mode = Environment.BG_COLOR

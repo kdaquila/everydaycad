@@ -2,7 +2,7 @@
 
 A free, lightweight CAD app for hobbyists, with a modern interface and a Python API that AI agents can use too.
 
-**Status: just getting started.** There's nothing to install yet. The design is settled, and the work is planned in the [issues](https://github.com/kdaquila/everydaycad/issues).
+**Status: just getting started.** There's nothing to install yet, but you can [try it](docs/try-it.md) from a copy of this repo. The design is settled, and the work is planned in the [issues](https://github.com/kdaquila/everydaycad/issues).
 
 ## The idea
 
@@ -18,6 +18,12 @@ A free, lightweight CAD app for hobbyists, with a modern interface and a Python 
 | App | React and TypeScript, with Vite+ for building, testing and checking |
 | Engine and API | Python, with build123d (on Open CASCADE) for solids and planegcs for constraints |
 | Install | npm, with uv fetching Python |
+
+## Trying it
+
+There are no drawing tools yet, but an AI agent can build parts, and you can open and change them. [Try it](docs/try-it.md) walks you through that in about 15 minutes, up to a picture in Blender and a hinge that swings in Godot.
+
+`npm start C:\my\folder` opens the app on the files in a folder.
 
 ## Working on it
 
@@ -35,6 +41,7 @@ npm run dev
 
 ## Read more
 
+- [Try it](docs/try-it.md), a first walk through all of it
 - [Design decisions](docs/decisions.md)
 - [Interface](docs/interface.md), how to build a panel that fits in
 - [File format](docs/file-format.md), with an example

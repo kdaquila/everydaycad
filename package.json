@@ -7,6 +7,7 @@
   ],
   "type": "module",
   "scripts": {
+    "start": "node web/start.ts",
     "dev": "vp -C web dev",
     "check": "vp run --log grouped check:all",
     "generate": "json2ts schema/ecad.schema.json web/src/format.ts && json2ts schema/messages.schema.json web/src/server/messages.ts && uv run --directory engine datamodel-codegen && uv run --directory engine datamodel-codegen --profile messages",

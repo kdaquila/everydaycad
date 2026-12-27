@@ -58,6 +58,8 @@ output = "src/everydaycad/message_types.py"
 [tool.pyrefly]
 preset = "strict"
 project-includes = ["src", "tests"]
+# Some tests use helpers from others.
+search-path = ["src", "tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

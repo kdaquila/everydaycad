@@ -15,7 +15,7 @@ from pathlib import Path
 import bpy
 from mathutils import Matrix, Vector
 
-LOOKING = Vector((-0.55, 1.0, -0.72))  # which way the camera faces
+LOOKING = Vector((-0.55, 1.0, -0.85))  # which way the camera faces
 BACKDROP = (0.62, 0.60, 0.57)
 
 
@@ -51,7 +51,7 @@ def read_options() -> argparse.Namespace:
         help="turn every hinge this far from where it was built, within its limits",
     )
     parser.add_argument("--width", type=int, default=1600)
-    parser.add_argument("--height", type=int, default=1200)
+    parser.add_argument("--height", type=int, default=1067)
     start = sys.argv.index("--") + 1 if "--" in sys.argv else len(sys.argv)
     options = parser.parse_args(sys.argv[start:])
     if not options.model.is_file():
@@ -98,18 +98,15 @@ def finish(material: bpy.types.Material) -> None:
     shader = next(node for node in nodes if node.type == "BSDF_PRINCIPLED")
     color = shader.inputs["Base Color"]
     hue, strength, value = colorsys.rgb_to_hsv(*color.default_value[:3])
-    deeper = colorsys.hsv_to_rgb(hue, min(strength * 1.7, 0.92), value * 0.8)
+    deeper = colorsys.hsv_to_rgb(hue, min(strength * 2.3, 0.92), value * 0.78)
     color.default_value = (*deeper, 1)
-    shader.inputs["Roughness"].default_value = 0.32
-    shader.inputs["Coat Weight"].default_value = 0.25
-    shader.inputs["Coat Roughness"].default_value = 0.15
+    shader.inputs["Roughness"].default_value = 0.38
     # Real edges are never perfectly sharp. This rounds how they shade, not their
     # shape, and only in the finished picture, as the draft's renderer can't do it.
     bevel = nodes.new("ShaderNodeBevel")
     bevel.samples = 8
-    bevel.inputs["Radius"].default_value = 0.004
+    bevel.inputs["Radius"].default_value = 0.006
     links.new(bevel.outputs["Normal"], shader.inputs["Normal"])
-    links.new(bevel.outputs["Normal"], shader.inputs["Coat Normal"])
 
 
 def add_backdrop(floor: float) -> None:
@@ -138,11 +135,11 @@ def add_backdrop(floor: float) -> None:
 
 def add_lights() -> None:
     """A strong lamp from the left, a wide weak one to fill in, and a soft one behind
-    that gives flat tops a sheen."""
+    that gives flat tops a little sheen. More of it turns their colors milky."""
     for name, place, width, power, color in (
-        ("Key", (-2.6, 0.1, 1.9), 0.8, 105, (1.0, 0.95, 0.88)),
-        ("Fill", (2.4, -2.0, 1.2), 2.6, 30, (0.86, 0.93, 1.0)),
-        ("Back", (-0.9, 2.6, 1.5), 1.5, 9, (1.0, 1.0, 1.0)),
+        ("Key", (-2.6, 0.1, 1.9), 0.7, 125, (1.0, 0.95, 0.88)),
+        ("Fill", (2.4, -2.0, 1.2), 2.6, 28, (0.86, 0.93, 1.0)),
+        ("Back", (-0.9, 2.6, 1.5), 1.5, 4, (1.0, 1.0, 1.0)),
     ):
         lamp = bpy.data.lights.new(name, "AREA")
         lamp.size, lamp.energy, lamp.color = width, power, color
@@ -171,7 +168,8 @@ def add_camera(corners: list[Vector], width: int, height: int) -> None:
     place, _ = camera.camera_fit_coords(
         bpy.context.evaluated_depsgraph_get(), [c for corner in corners for c in corner]
     )
-    camera.location = place * 1.22  # some room around it
+    # Straight back a little, for some room around it and its shadow.
+    camera.location = place - LOOKING.normalized() * place.length * 0.22
 
 
 def render(picture: Path, draft: bool) -> None:
@@ -205,7 +203,9 @@ def use_graphics_card() -> None:
             for device in settings.devices:
                 device.use = device.type == kind
             bpy.context.scene.cycles.device = "GPU"
+            print("Rendering on the graphics card.", flush=True)
             return
+    print("Rendering on the processor, which can take minutes.", flush=True)
 
 
 main()

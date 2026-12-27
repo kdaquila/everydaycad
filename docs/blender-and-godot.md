@@ -22,9 +22,9 @@ That is where Blender's installer puts it. For another version, change the numbe
 
 - `--swing 40` turns every hinge 40° from where it was built, within its limits. Leave it out to see the parts as built.
 - `--draft` makes a rougher picture at half the size, in seconds.
-- `--width` and `--height` set the size, 1600 by 1200 if you leave them out.
+- `--width` and `--height` set the size, 1600 by 1067 if you leave them out.
 
-The finished picture uses the graphics card if Blender can. Without one it can take a few minutes.
+The finished picture uses the graphics card if Blender can. Without one it can take a few minutes. It says which one it uses. Warnings that CUEW or HIPEW failed only mean that there is no NVIDIA or AMD card.
 
 The script lights the model, puts it on a plain backdrop and fits it in the picture, whatever its size. It deepens the file's colors and softens how sharp edges catch the light. The shapes stay exactly as exported.
 
