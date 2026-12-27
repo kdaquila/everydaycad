@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { App } from "@/App";
 import type { Position, Sketch } from "@/format";
-import { currentDocument, undo } from "@/state/file";
+import { changeSketch, currentDocument, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
 import { lensOf } from "@/view/lens";
@@ -137,10 +137,38 @@ test("the preview is right when a click is on a point of the sketch, whatever it
     [15, 10],
     [10, 10],
   ]);
-  expect(lines[2]?.points).toEqual([
-    [15, 10],
-    [10, 10],
+  expect(lines).toEqual([
+    [
+      [10, -10],
+      [15, -10],
+      [15, 10],
+      [10, 10],
+      [10, -10],
+    ],
   ]);
+});
+
+test("a double click without snapping is one point", async () => {
+  act(() => useSketch.setState({ isSnapping: false }));
+  pick("point");
+  await click([21.5, 10], [21.5, 10]);
+  expect(sketch().points).toHaveLength(1);
+});
+
+test("a point that moves while a shape is drawn from it takes the shape along", async () => {
+  pick("point");
+  await click([20, 10]);
+  pick("circle");
+  await click([20, 10]);
+  const [point] = sketch().points;
+  act(() =>
+    changeSketch(useSketch.getState().open!.id, (now) => ({
+      ...now,
+      points: [{ ...point!, at: [50, 10] }],
+    })),
+  );
+  await click([30, 10]);
+  expect(sketch().shapes).toEqual([{ id: "o1", kind: "circle", center: "p1", radius: 20 }]);
 });
 
 test("a rectangle with no height isn't drawn, and says why", async () => {
@@ -218,16 +246,10 @@ test("a polygon has the number of sides in the panel, and stays regular", async 
   await click([0, 0], [10, 0]);
 
   expect(sketch().points).toHaveLength(6);
-  expect(sketch().shapes.filter(({ kind }) => kind === "line")).toHaveLength(5);
-  expect(sketch().shapes.at(-1)).toEqual({
-    id: "o1",
-    kind: "circle",
-    center: "p1",
-    radius: 10,
-    construction: true,
-  });
-  expect(ties().filter((tie) => tie.startsWith("coincident"))).toHaveLength(5);
-  expect(ties().filter((tie) => tie.startsWith("equal l1 "))).toHaveLength(4);
+  expect(sketch().shapes.map(({ kind }) => kind)).toEqual(Array(5).fill("line"));
+  expect(sketch().constraints).toEqual([
+    { id: "c1", kind: "polygon", items: ["l1", "l2", "l3", "l4", "l5"], center: "p1" },
+  ]);
 });
 
 test("a slot goes from center to center, as wide as the third click says", async () => {

@@ -510,6 +510,17 @@ def bend_a_side(raw: Json) -> None:
     outline["dimensions"].pop(1)
 
 
+def keep_regular(raw: Json) -> None:
+    rule = {"id": "c6", "kind": "polygon", "items": ["l1", "l2", "l3", "l4"]}
+    step(raw, "arm-outline")["constraints"].append(rule)
+
+
+def open_a_side(raw: Json) -> None:
+    outline = step(raw, "arm-outline")
+    outline["shapes"].pop(3)
+    outline["constraints"].pop(3)
+
+
 def make_parallel(raw: Json) -> None:
     rule = {"id": "c6", "kind": "parallel", "items": ["l2", "l4"]}
     step(raw, "arm-outline")["constraints"].append(rule)
@@ -560,12 +571,37 @@ def make_parallel(raw: Json) -> None:
             [bend_a_side],
             [make_parallel],
         ),
+        ([bend_a_side], [keep_regular]),
+        ([open_a_side], [keep_regular]),
         ([variable("length", "pin * 10")], [variable("pin", "length / 10")]),
     ],
 )
 def test_what_clashes_by_meaning_is_one_choice(ours: list[Edit], theirs: list[Edit]):
     both_ways(ours, theirs)
     both_ways(theirs, ours)
+
+
+def test_a_polygon_reads_well_and_combines_with_other_changes():
+    def with_center(raw: Json) -> None:
+        keep_regular(raw)
+        outline = step(raw, "arm-outline")
+        outline["points"].append({"id": "p5", "at": [50, 35]})
+        outline["constraints"][-1]["center"] = "p5"
+
+    assert says(keep_regular) == [
+        'Added polygon constraint c6 to sketch "Arm outline".'
+    ]
+    old, new = edited(keep_regular), edited(with_center)
+    assert [str(change) for change in compare(old, new)] == [
+        'Added point p5 to sketch "Arm outline".',
+        'Added center p5 to polygon constraint c6 in sketch "Arm outline".',
+    ]
+    file, conflicts = merge(
+        edited(), edited(keep_regular), edited(variable("length", 80))
+    )
+    assert not conflicts
+    assert file
+    assert compare(file, edited(keep_regular, variable("length", 80))) == []
 
 
 def test_a_side_line_that_the_other_removed_is_a_conflict():

@@ -94,7 +94,7 @@ export function addPolygon(draft: Draft, [center, first]: [Corner, Corner], side
     return draft.point({ at: [x + radius * Math.cos(turned), y + radius * Math.sin(turned)] });
   });
   const lines = corners.map((corner, index) => draft.line(corner, corners[(index + 1) % sides]!));
-  keepRegular(draft, { middle, corners, lines, radius });
+  draft.regular(lines, middle);
   return true;
 }
 
@@ -116,26 +116,9 @@ export function addSlot(draft: Draft, [a, b, side]: [Corner, Corner, Corner]) {
   return true;
 }
 
-// What keeps a shape that isn't just lines in shape, while it is dragged or given a size
-
-interface Polygon {
-  middle: string;
-  corners: string[];
-  lines: string[];
-  radius: number;
-}
-
-/** It can still move, turn and change size. */
-function keepRegular(draft: Draft, { middle, corners, lines, radius }: Polygon) {
-  const circle = draft.circle(middle, radius, true);
-  for (const corner of corners) draft.tie("coincident", corner, circle);
-  const [first, ...rest] = lines;
-  for (const line of rest) draft.tie("equal", first!, line);
-}
-
 type Two = readonly [string, string];
 
-/** It can still move, turn, and change length and width. */
+/** Keeps its ends round. It can still move, turn, and change length and width. */
 function keepSlot(draft: Draft, lines: Two, ends: Two) {
   for (const line of lines) for (const end of ends) draft.tie("tangent", line, end);
   draft.tie("equal", ...ends);

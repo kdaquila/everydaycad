@@ -129,7 +129,7 @@ const changes: Record<string, [EcadFile, python?: string]> = {
   ],
   "a polygon": [
     withShape((draft) => shapes.addPolygon(draft, [at(5, 6), at(-5, 6 - 10 * Math.sqrt(3))], 6)),
-    shapeInPython("polygon(6, 40, at=(5, 6))", 11),
+    shapeInPython("polygon(6, side=20, at=(5, 6))", 1),
   ],
   "a slot": [
     withShape((draft) => shapes.addSlot(draft, [at(1, 2), at(31, 42), at(1, 12)])),

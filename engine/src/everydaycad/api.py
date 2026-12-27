@@ -826,9 +826,9 @@ class Polygon:
 
     lines: list[str]
     """Its sides, counter-clockwise from the bottom one."""
-    circle_id: str
-    """The construction circle around it."""
-    diameter_id: str
+    center: str
+    size_id: str
+    """The dimension that holds `side` or `across`."""
 
 
 @dataclass(frozen=True)
@@ -989,16 +989,31 @@ class Sketch(Step[ft.Sketch]):
         return Arc(id, first, last, center, radius_id)
 
     def polygon(
-        self, sides: int, diameter: Size, at: tuple[Size, Size] = (0, 0)
+        self,
+        sides: int,
+        *,
+        side: Size | None = None,
+        across: Size | None = None,
+        at: tuple[Size, Size] = (0, 0),
     ) -> Polygon:
         """Add a shape with equal sides, with its center at `at` and its bottom level.
 
-        The diameter is of the circle through its corners.
+        Give either `side`, how long each one is, or `across`, the distance between
+        opposite sides. Only an even number of sides has those.
         """
         if isinstance(sides, bool) or not isinstance(sides, int) or sides < 3:
             raise ValueError("A polygon needs a whole number of sides, at least 3.")
+        if side is not None and across is None:
+            size, half = side, math.sin(math.pi / sides)
+        elif across is not None and side is None:
+            if sides % 2:
+                message = f"With {sides} sides, none are opposite each other."
+                raise ValueError(f"{message} Use `side` for the size.")
+            size, half = across, math.cos(math.pi / sides)
+        else:
+            raise ValueError("Give a polygon either `side` or `across`.")
         x, y = self._spot(at)
-        radius = _above_zero(self._model, "The diameter", diameter) / 2
+        radius = _above_zero(self._model, "The size", size) / 2 / half
         center = self._point(x, y)
         first = -math.pi / 2 - math.pi / sides
         turns = [first + math.tau * i / sides for i in range(sides)]
@@ -1007,11 +1022,12 @@ class Sketch(Step[ft.Sketch]):
             for turn in turns
         ]
         lines = [self._line(a, b) for a, b in pairwise([*corners, corners[0]])]
-        circle = self._keep_regular(center, corners, lines, radius)
-        diameter_id = self._dimension("diameter", [circle], diameter)
+        self._keep_regular(lines, center)
+        ends = [lines[0]] if across is None else [lines[0], lines[sides // 2]]
+        size_id = self._dimension("distance", ends, size)
         self._level("horizontal", [lines[0]])
         self._place(center, at)
-        return Polygon(lines, circle, diameter_id)
+        return Polygon(lines, center, size_id)
 
     def slot(
         self, start: tuple[Size, Size], end: tuple[Size, Size], width: Size
@@ -1041,23 +1057,12 @@ class Sketch(Step[ft.Sketch]):
 
     # What keeps a shape that isn't just lines in shape, as in the app's `shapes.ts`
 
-    def _keep_regular(
-        self, center: str, corners: list[str], lines: list[str], radius: float
-    ) -> str:
+    def _keep_regular(self, lines: list[str], center: str) -> None:
         """It can still move, turn and change size."""
-        circle = ft.Circle(
-            id=self._new_id("o"),
-            kind="circle",
-            center=center,
-            radius=round(radius, 6),
-            construction=True,
+        rule = ft.PolygonConstraint(
+            id=self._new_id("c"), kind="polygon", items=lines, center=center
         )
-        self.data.shapes.append(circle)
-        for corner in corners:
-            self._tie("coincident", corner, circle.id)
-        for line in lines[1:]:
-            self._tie("equal", lines[0], line)
-        return circle.id
+        self.data.constraints.append(rule)
 
     def _keep_slot(self, lines: tuple[str, str], ends: tuple[str, str]) -> None:
         """It can still move, turn, and change length and width."""
@@ -1079,9 +1084,7 @@ class Sketch(Step[ft.Sketch]):
         self.data.shapes.append(arc)
         return id
 
-    def _tie(
-        self, kind: Literal["coincident", "tangent", "equal"], a: str, b: str
-    ) -> None:
+    def _tie(self, kind: Literal["tangent", "equal"], a: str, b: str) -> None:
         rule = ft.PairConstraint(id=self._new_id("c"), kind=kind, items=(a, b))
         self.data.constraints.append(rule)
 

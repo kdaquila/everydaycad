@@ -116,7 +116,7 @@ The folder holds full old versions, including anything you have since taken out.
 - `rectangle(width, height, at=...)` starts at its lower left corner. `circle(diameter, at=...)` is placed by its center.
 - The other shapes from the app work the same way, with sizes added so that nothing is loose:
   - `arc(start, end, radius)` goes counter-clockwise, so swap the ends to bend it the other way. `long=True` goes the long way round.
-  - `polygon(sides, diameter, at=...)` is placed by its center, with its bottom level. The diameter is of the circle through its corners. For a hexagon that is 13 mm from flat to flat, it is `"13 / cos(30 deg)"`.
+  - `polygon(sides, side=..., at=...)` or `polygon(sides, across=..., at=...)` is placed by its center, with its bottom level. `side` is how long each side is. `across` is the distance between opposite sides, so it needs an even number of them: a hexagon for a 13 mm wrench is `polygon(6, across=13)`.
   - `slot(start, end, width)` goes from the center of one round end to the center of the other.
   - `point(at)` is a point to build on, and gives back its id.
 - The first `extrude` makes the part. Later ones add to it, so a pin on a plate is a circle on `plate.top`, extruded. They have to touch the part.
@@ -131,7 +131,7 @@ The folder holds full old versions, including anything you have since taken out.
 - `model.parts`, `model.steps`, `model.sketches` and `model.extrudes` find things by id, or by name if only one has it: `model.sketches["Base outline"]`. If nothing fits, the error lists the ids there are. `model.variables` works by name. A loop over any of them gives ids or names, so use `.values()` for the things themselves.
 - `model.set_variable("length", 80)` and `sketch.set_dimension(id, 80)` change a size. Both refuse a formula that doesn't work out, and leave the model as it was.
 - `sketch.rectangle(...)` gives back `width_id` and `height_id`, and `sketch.circle(...)` gives back `diameter_id`, for `set_dimension`. `sketch.dimensions` lists them all.
-- `sketch.arc(...)` gives back `arc_id`, `start`, `end`, `center` and `radius_id`. `sketch.polygon(...)` gives back `lines`, `circle_id` and `diameter_id`, and `sketch.slot(...)` gives back `right_line`, `left_line`, `start_arc`, `end_arc` and `width_id`.
+- `sketch.arc(...)` gives back `arc_id`, `start`, `end`, `center` and `radius_id`. `sketch.polygon(...)` gives back `lines`, `center` and `size_id`, and `sketch.slot(...)` gives back `right_line`, `left_line`, `start_arc`, `end_arc` and `width_id`.
 - `set_variable` and `set_dimension` take a `note`, and so do `add_part`, `add_sketch`, `add_revolute`, `extrude` and `cut`. `part.note` reads or changes the one on a part.
 - `sketch.name_shape(id, "felt seat")` names a line or circle, and `None` takes the name away. `sketch.shape("felt seat")` finds it again, by name or id.
 - `sketch.remove_dimension(id)` takes a size out. The shape stays as big as it is now.

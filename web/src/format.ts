@@ -34,7 +34,7 @@ export type Shape = Line | Arc | Circle | Curve;
  * What people call a line, arc, circle or curve, such as felt seat. The side it makes has this name too. The file always refers to it by id, as names can change and two shapes can share one. It can't be top or bottom, look like an id, or have / & , [ or ] in it.
  */
 export type ShapeName = string;
-export type Constraint = LevelConstraint | PairConstraint | SymmetryConstraint;
+export type Constraint = LevelConstraint | PairConstraint | SymmetryConstraint | PolygonConstraint;
 /**
  * What a constraint or dimension is tied to: an item in the same sketch, the document's origin, or a face or edge outside the sketch.
  */
@@ -219,6 +219,23 @@ export interface SymmetryConstraint {
    */
   items: [SketchReference, SketchReference];
   about: SketchReference;
+}
+/**
+ * Keeps a closed shape regular: its sides equally long, and its corners equal.
+ */
+export interface PolygonConstraint {
+  id: ItemId;
+  kind: "polygon";
+  /**
+   * Its sides, in order around it. Each shares a point with the next.
+   *
+   * @minItems 3
+   */
+  items: [ItemId, ItemId, ItemId, ...ItemId[]];
+  /**
+   * A point to keep in the middle.
+   */
+  center?: ItemId;
 }
 /**
  * A size given to one thing, or between two. An angle goes counter-clockwise from the first line to the second, each pointing from its start to its end.

@@ -51,14 +51,8 @@ export class Draft {
     return this.#add({ id: this.#newId("a"), kind: "arc", center, start, end });
   }
 
-  circle(center: string, radius: number, isConstruction = false) {
-    return this.#add({
-      id: this.#newId("o"),
-      kind: "circle",
-      center,
-      radius: tidy(radius),
-      ...(isConstruction && { construction: true }),
-    });
+  circle(center: string, radius: number) {
+    return this.#add({ id: this.#newId("o"), kind: "circle", center, radius: tidy(radius) });
   }
 
   /** Keeps a line level or upright. */
@@ -68,6 +62,21 @@ export class Draft {
 
   tie(kind: PairConstraint["kind"], a: string, b: string) {
     this.#sketch.constraints.push({ id: this.#newId("c"), kind, items: [a, b] });
+  }
+
+  /**
+   * Keeps three or more lines a polygon with equal sides and corners. They have to go around it in
+   * order, each sharing a point with the next. It can still move, turn and change size.
+   */
+  regular(lines: readonly string[], center?: string) {
+    const [a, b, c, ...rest] = lines;
+    if (!a || !b || !c) return;
+    this.#sketch.constraints.push({
+      id: this.#newId("c"),
+      kind: "polygon",
+      items: [a, b, c, ...rest],
+      ...(center && { center }),
+    });
   }
 
   #add(shape: Shape) {

@@ -73,6 +73,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 ### Other shapes
 
 - Rectangle, circle, arc, polygon, slot, point and conic curve, with one way to draw each. Constraints do the rest.
+- A shape tool adds only the constraints that keep its own shape. It never adds dimensions, or ties to other things.
 - Construction lines only, with no separate centerline. Dimensioning to one offers the diameter.
 - Mirror, copy and paste, project outside edges, and trace a picture.
 
@@ -93,7 +94,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 ### Constraints
 
 - Coincident covers midpoint, concentric, collinear and pierce, decided by what you click.
-- Also Horizontal / Vertical, Tangent, Equal, Parallel, Perpendicular and Symmetry.
+- Also Horizontal / Vertical, Tangent, Equal, Parallel, Perpendicular, Symmetry and Polygon. Polygon keeps a closed shape's sides equally long and its corners equal.
 - One Dimension tool works out horizontal, vertical or direct distance, radius, diameter and angle.
 - Every constraint has an icon you can click, and every dimension is drawn in full.
 

@@ -15,7 +15,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
-from itertools import count
+from itertools import count, pairwise
 from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
@@ -26,15 +26,17 @@ from pydantic_core import ErrorDetails
 from everydaycad.format_types import (
     BasedOn,
     Chamfer,
-    Constraint,
     Dimension,
     EcadDocument,
     EcadFile,
     Extrude,
     Fillet,
     Joint,
+    LevelConstraint,
     Line,
+    PairConstraint,
     Part,
+    PolygonConstraint,
     Sketch,
     Step,
     SymmetryConstraint,
@@ -533,7 +535,10 @@ def _check_sketch(sketch: Sketch, path: str) -> Iterator[Problem]:
         elif shape.kind == "circle":
             yield from _above_zero(shape.radius, f"{here}/radius")
     for constraint in sketch.constraints:
-        yield from _check_items(constraint, kinds, f"{path}/constraints")
+        if isinstance(constraint, PolygonConstraint):
+            yield from _check_polygon(constraint, sketch, f"{path}/constraints")
+        else:
+            yield from _check_items(constraint, kinds, f"{path}/constraints")
     for dimension in sketch.dimensions:
         yield from _check_items(dimension, kinds, f"{path}/dimensions")
         if dimension.kind in {"radius", "diameter"}:
@@ -541,8 +546,31 @@ def _check_sketch(sketch: Sketch, path: str) -> Iterator[Problem]:
             yield from _above_zero(dimension.value, where)
 
 
+def _check_polygon(
+    rule: PolygonConstraint, sketch: Sketch, path: str
+) -> Iterator[Problem]:
+    """Its sides have to be lines that go around once. A lost one is said already."""
+    here = f"{path}/{rule.id}"
+    shapes = {shape.id: shape for shape in sketch.shapes}
+    found = [shapes[id] for id in rule.items if id in shapes]
+    sides = [{side.start, side.end} for side in found if isinstance(side, Line)]
+    points = {point.id for point in sketch.points}
+    if len(sides) < len(found) or points & set(rule.items):
+        yield Problem(f"{here}/items", '"polygon" needs lines.')
+    elif len(sides) == len(rule.items):
+        corners = [a & b for a, b in pairwise([*sides, sides[0]])]
+        once = all(len(corner) == 1 for corner in corners)
+        if not once or len(set[str]().union(*corners)) < len(sides):
+            message = "These lines have to go around a closed shape, in order."
+            yield Problem(f"{here}/items", message)
+    if rule.center and any(rule.center in side for side in sides):
+        yield Problem(f"{here}/center", "A corner can't be the center.")
+
+
 def _check_items(
-    rule: Constraint | Dimension, kinds: dict[str, str], path: str
+    rule: LevelConstraint | PairConstraint | SymmetryConstraint | Dimension,
+    kinds: dict[str, str],
+    path: str,
 ) -> Iterator[Problem]:
     """Something outside the sketch, or missing from it, is taken to fit."""
     here = f"{path}/{rule.id}"

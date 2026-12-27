@@ -9,8 +9,9 @@ import { Dot } from "@/view/Parts";
 import { SLIP } from "@/view/useMouse";
 import { WideLine } from "@/view/WideLine";
 
+import { solvedIn } from "../../built";
 import { linesOf } from "../../lines";
-import { useSketch } from "../../state";
+import { openSketch, useOpenSketch, useSketch } from "../../state";
 import type { DrawingTool, Spot } from "../../tools";
 import { type Corner, Draft } from "./draft";
 
@@ -58,6 +59,33 @@ function drawnAlone<Places extends Corner[]>({ add }: ByClicks<Places>, places: 
 }
 
 const flat = (points: Position[]) => points.flatMap(([x, y]) => [x, y, 0]);
+const isSame = (a: Position, b: Position) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6;
+
+/**
+ * The places as they are now. A point can have moved since it was clicked. And a click right on a
+ * point uses it even without snapping, so that a double click doesn't leave two.
+ */
+function placesIn(sketch: Sketch, places: Corner[]): Corner[] {
+  const { points } = solvedIn(sketch);
+  return places.map((place) => {
+    const at = place.id && points.get(place.id);
+    if (at) return { ...place, at };
+    const [id] = [...points].find(([, point]) => isSame(point, place.at)) ?? [];
+    return { at: place.at, id };
+  });
+}
+
+/** Lines that go on from each other as one, which is quicker to draw. */
+function joined(lines: { points: Position[] }[]) {
+  const paths: Position[][] = [];
+  for (const { points } of lines) {
+    const last = paths.at(-1);
+    const [end, start] = [last?.at(-1), points[0]];
+    if (last && end && start && isSame(end, start)) last.push(...points.slice(1));
+    else paths.push([...points]);
+  }
+  return paths;
+}
 
 /** The shape as it would be with a click right here, or else a line through the places so far. */
 export function previewOf<Places extends Corner[]>(shape: ByClicks<Places>, places: Corner[]) {
@@ -65,11 +93,11 @@ export function previewOf<Places extends Corner[]>(shape: ByClicks<Places>, plac
   const sketch = isComplete(places) ? drawnAlone(shape, places) : undefined;
   if (!sketch) {
     const points = places.slice(0, 2).map(({ at }) => at);
-    const line = { id: "l1", points, isConstruction: false };
-    return { points, lines: points.length > 1 ? [line] : [] };
+    return { points, lines: points.length > 1 ? [points] : [] };
   }
   const points = new Map(sketch.points.map(({ id, at }) => [id, at]));
-  return { points: [...points.values()], lines: linesOf(sketch, { points, radii: new Map() }) };
+  const lines = joined(linesOf(sketch, { points, radii: new Map() }));
+  return { points: [...points.values()], lines };
 }
 
 /** Makes the tool that draws a shape. Clicking each place works, and so does dragging to the second. */
@@ -82,16 +110,17 @@ export function byClicks<Places extends Corner[]>(shape: ByClicks<Places>): Draw
   let start: { x: number; y: number } | undefined;
 
   function place({ at, id: on }: Spot) {
-    const places = [...useDrawing.getState().placed, { at, id: on }];
+    const { open } = useSketch.getState();
+    const drawnOn = openSketch();
+    if (!open || !drawnOn) return;
+    const places = placesIn(drawnOn, [...useDrawing.getState().placed, { at, id: on }]);
     if (!isComplete(places)) {
       const [last, now] = places.slice(-2);
       // Twice in the same place, such as a double click, is once.
-      if (now && last && Math.hypot(now.at[0] - last.at[0], now.at[1] - last.at[1]) < 1e-6) return;
+      if (now && last && isSame(now.at, last.at)) return;
       useDrawing.setState({ placed: places, next: undefined });
       return;
     }
-    const { open } = useSketch.getState();
-    if (!open) return;
     if (!drawnAlone(shape, places)) {
       if (tooSmall) say(tooSmall);
       return;
@@ -120,19 +149,14 @@ export function byClicks<Places extends Corner[]>(shape: ByClicks<Places>): Draw
     },
     Preview: () => {
       const { placed, next } = useDrawing();
-      if (!placed.length) return null;
-      const { points, lines } = previewOf(shape, next ? [...placed, next] : placed);
+      const sketch = useOpenSketch();
+      if (!placed.length || !sketch) return null;
+      const places = placesIn(sketch, next ? [...placed, next] : placed);
+      const { points, lines } = previewOf(shape, places);
       return (
         <>
-          {lines.map(({ id: line, points: along, isConstruction }) => (
-            <WideLine
-              key={line}
-              points={flat(along)}
-              color="moving"
-              width={isConstruction ? 1.25 : 3}
-              isDashed={isConstruction}
-              onTop
-            />
+          {lines.map((line, index) => (
+            <WideLine key={index} points={flat(line)} color="moving" width={3} onTop />
           ))}
           {points.map(([x, y], index) => (
             <Dot key={index} at={[x, y, 0]} color="moving" size={12} />

@@ -415,6 +415,9 @@
         },
         {
           "$ref": "#/$defs/SymmetryConstraint"
+        },
+        {
+          "$ref": "#/$defs/PolygonConstraint"
         }
       ],
       "discriminator": {
@@ -490,6 +493,33 @@
         },
         "about": {
           "$ref": "#/$defs/SketchReference"
+        }
+      }
+    },
+    "PolygonConstraint": {
+      "type": "object",
+      "description": "Keeps a closed shape regular: its sides equally long, and its corners equal.",
+      "additionalProperties": false,
+      "required": ["id", "kind", "items"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ItemId"
+        },
+        "kind": {
+          "type": "string",
+          "const": "polygon"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ItemId"
+          },
+          "minItems": 3,
+          "description": "Its sides, in order around it. Each shares a point with the next."
+        },
+        "center": {
+          "$ref": "#/$defs/ItemId",
+          "description": "A point to keep in the middle."
         }
       }
     },

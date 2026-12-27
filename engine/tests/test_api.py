@@ -515,10 +515,18 @@ def test_half_a_circle_follows_its_size():
     assert points[arc.center] == pytest.approx((15, 0), abs=1e-3)
 
 
-@pytest.mark.parametrize("sides", [3, 4, 5, 6, 12])
-def test_a_polygon_stays_regular_and_level(sides: int):
+@pytest.mark.parametrize(
+    ("sides", "way"),
+    [(3, "side"), (4, "across"), (5, "side"), (6, "across"), (6, "side"), (12, "side")],
+)
+def test_a_polygon_stays_regular_and_level(sides: int, way: str):
     model, sketch = sized_sketch()
-    shape = sketch.polygon(sides, "size", at=(5, "size"))
+    if way == "side":
+        shape = sketch.polygon(sides, side="size", at=(5, "size"))
+        radius = 15 / math.sin(math.pi / sides)
+    else:
+        shape = sketch.polygon(sides, across="size", at=(5, "size"))
+        radius = 15 / math.cos(math.pi / sides)
     model.set_variable("size", 30)
     points = solved(sketch)
     corners = [
@@ -527,7 +535,7 @@ def test_a_polygon_stays_regular_and_level(sides: int):
         if isinstance(line, Line)
     ]
     assert len(corners) == sides
-    assert [math.dist(at, (5, 30)) for at in corners] == pytest.approx([15] * sides)
+    assert [math.dist(at, (5, 30)) for at in corners] == pytest.approx([radius] * sides)
     assert corners[0][1] == pytest.approx(corners[1][1]) == min(y for _, y in corners)
     lengths = [math.dist(a, b) for a, b in pairwise([*corners, corners[0]])]
     assert lengths == pytest.approx([lengths[0]] * sides)
@@ -549,7 +557,7 @@ def test_a_polygon_can_be_built():
     model = ecad.new("Nut")
     part = model.add_part("Nut")
     sketch = part.add_sketch("Outline")
-    shape = sketch.polygon(6, 20)
+    shape = sketch.polygon(6, side=10)
     sketch.point((3, 0))
     nut = part.extrude(sketch, 5)
     assert part.volume == pytest.approx(5 * 1.5 * 3**0.5 * 100)
@@ -562,8 +570,11 @@ def test_shapes_that_cannot_be_are_refused():
     refused: list[tuple[Callable[[], object], str]] = [
         (lambda: sketch.arc((0, 0), (0, 0), 5), "can't end where it starts"),
         (lambda: sketch.arc((0, 0), (20, 0), 5), "at least 10 mm"),
-        (lambda: sketch.polygon(2, 5), "at least 3"),
-        (lambda: sketch.polygon(6, 0), "more than 0"),
+        (lambda: sketch.polygon(2, side=5), "at least 3"),
+        (lambda: sketch.polygon(6, side=0), "more than 0"),
+        (lambda: sketch.polygon(6), "either `side` or `across`"),
+        (lambda: sketch.polygon(6, side=5, across=9), "either `side` or `across`"),
+        (lambda: sketch.polygon(5, across=9), "none are opposite"),
         (lambda: sketch.slot((1, 1), (1, 1), 5), "Use a circle"),
         (lambda: sketch.slot((0, 0), (9, 0), -5), "more than 0"),
     ]
