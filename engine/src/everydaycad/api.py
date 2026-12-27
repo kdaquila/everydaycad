@@ -29,7 +29,8 @@ if TYPE_CHECKING:
     from build123d import Plane as ExactPlane
 
     from everydaycad.cutaway import Axis
-    from everydaycad.measure import Corner, Edge, Exact, Face, Measured, Place
+    from everydaycad.measure import Corner, Edge, Exact, Face, Measured
+    from everydaycad.measure import Place as Spot
     from everydaycad.motion import Motion, Sway
     from everydaycad.overlaps import Overlap
     from everydaycad.picture import View
@@ -989,14 +990,14 @@ class Plane(Step[ft.PlaneStep]):
         return f"{self.id}/plane"
 
     @property
-    def origin(self) -> "Place":
+    def origin(self) -> "Spot":
         """Where its 0, 0 is."""
         from everydaycad.measure import triple
 
         return triple(self.exact.origin)
 
     @property
-    def facing(self) -> "Place":
+    def facing(self) -> "Spot":
         """The way it faces, and so the way a pin that stands on it points."""
         from everydaycad.measure import triple
 
