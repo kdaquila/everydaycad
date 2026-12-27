@@ -584,3 +584,13 @@ def test_a_circle_that_becomes_an_arc_keeps_its_diameter_and_place():
     assert result.lost == []
     assert {**sketch.dimensions} == sizes
     assert not model.rebuild().problems
+
+
+def test_a_label_stays_in_its_place_when_the_middle_of_its_line_moves():
+    _, _, sketch = drawing()
+    sketch.path([(0, 0), (40, 0)])
+    sketch.path([(0, 20), (40, 20)])
+    sketch.path([(30, -10), (30, 10)])
+    sketch.dimension("l1", "l2", label=(10, 3))  # at (30, 13)
+    sketch.trim("l1", (38, 0))
+    assert sketch.data.dimensions[0].label == (15, 3)

@@ -40,6 +40,21 @@ export function inLine<Result>(work: () => Promise<Result>): Promise<Result> {
   return mine;
 }
 
+/** Undo and ✓ wait for this too, and so does what is asked for next. It doesn't wait itself. */
+export function waitFor(work: Promise<unknown>) {
+  waiting++;
+  line = Promise.allSettled([line, work]).then(() => waiting--);
+}
+
+/** Remembers which ids there are now, to tell later whether they may mean something else by then. */
+export function watchIds() {
+  const { newIds, name } = useServer.getState();
+  return () => {
+    const now = useServer.getState();
+    return now.newIds !== newIds || now.name !== name;
+  };
+}
+
 /** Why it wasn't done, or nothing if it was. Empty if there was nothing to do. */
 type Refusal = string | undefined;
 
@@ -56,11 +71,7 @@ export async function tryAdding(edit: Edit, options?: { keepRepeats?: boolean })
  * unless `keepRepeats` is on. Gives back why not. One at a time, in the order they were asked for.
  */
 export function tryRules(edit: Edit, { keepRepeats = false } = {}): Promise<Refusal> {
-  const { newIds, name } = useServer.getState();
-  const isStale = () => {
-    const now = useServer.getState();
-    return now.newIds !== newIds || now.name !== name;
-  };
+  const isStale = watchIds();
   return inLine(() => tryNow(edit, keepRepeats, isStale));
 }
 

@@ -40,6 +40,8 @@ class Resized:
     id: str
     items: list[str]
     kind: Literal["distance"] = "distance"
+    label: tuple[float, float] = (0, 0)
+    """What to add to where its label is, as that counts from another middle now."""
 
 
 @dataclass
@@ -234,6 +236,13 @@ class _Mine:
         if math.fabs(off) < ALIGNED:
             fix.change.append(Resized(size.id, items))
         elif found := self._beside(pair, level, across):
-            fix.change.append(Resized(size.id, list(found)))
+            # The middle is level with the point now, instead of halfway to the other.
+            x, y = self._place.points[found[0]]
+            shift = (
+                (0, (ay + by) / 2 - y)
+                if size.kind == "horizontal"
+                else ((ax + bx) / 2 - x, 0)
+            )
+            fix.change.append(Resized(size.id, list(found), label=shift))
         else:
             fix.remove.append(size.id)

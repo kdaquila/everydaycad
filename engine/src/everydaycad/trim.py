@@ -131,7 +131,15 @@ def trim(
     if is_whole:
         before = before or replace(cuts[-1], t=cuts[-1].t - 1)
         after = after or replace(cuts[0], t=cuts[0].t + 1)
-    work = _Trimmer(sketch, solved, shape, flat, before, after, new_ids, picks or {})
+    lines = {it.id for it in sketch.shapes if isinstance(it, Line)}
+    lines |= {
+        name
+        for name, it in outside.items()
+        if it.radius is None and len(it.points) == 2
+    }
+    work = _Trimmer(
+        sketch, solved, shape, flat, before, after, new_ids, picks or {}, lines
+    )
     result = work.trim(keep_start)
     # Never hand over what can't be solved, or what jumps when it is.
     there = look_at(result.sketch, variables, outside).start
@@ -212,6 +220,8 @@ class _Trimmer:
     after: _Cut | None
     new_ids: NewIds
     picks: Picks
+    lines: set[str]
+    """Everything straight, also outside the sketch."""
 
     def trim(self, keep_start: bool) -> Trimmed:
         result = self._cut([self.shape.id, self.new_ids.shape])
@@ -256,7 +266,7 @@ class _Trimmer:
         dimensions = [
             kept
             for rule in old.dimensions
-            if (kept := self._dimension_after(rule, is_split))
+            if (kept := self._dimension_after(rule, mine, is_split))
         ]
         used = {point for shape in shapes for point in _points_of(shape)}
         used |= {
@@ -477,7 +487,9 @@ class _Trimmer:
             case _:
                 return rule
 
-    def _dimension_after(self, rule: Dimension, is_split: bool) -> Dimension | None:
+    def _dimension_after(
+        self, rule: Dimension, mine: Shape, is_split: bool
+    ) -> Dimension | None:
         if self.shape.id not in rule.items:
             return rule
         if isinstance(self.shape, Curve):
@@ -485,7 +497,29 @@ class _Trimmer:
         if isinstance(self.shape, Line) and len(rule.items) == 1:
             # Its length, which is still the one from far end to far end.
             return self._about_far_ends(rule) if is_split else None
+        if rule.label and rule.kind in {"distance", "diameter"}:
+            return self._with_label_kept(rule, mine)
         return rule
+
+    def _with_label_kept(self, rule: Dimension, mine: Shape) -> Dimension:
+        """Its label counts from the middle of the first of two lines, which moved."""
+        old = self.shape
+        if not (rule.label and isinstance(old, Line) and isinstance(mine, Line)):
+            return rule
+        if rule.items[0] != old.id or rule.items[-1] not in self.lines:
+            return rule
+        cuts = [cut for cut in (self.before, self.after) if cut]
+        ends = dict(zip(self.new_ids.points, cuts, strict=False))
+
+        def middle(line: Line) -> complex:
+            a, b = (
+                ends[id].place if id in ends else complex(*self.solved.points[id])
+                for id in (line.start, line.end)
+            )
+            return (a + b) / 2
+
+        label = complex(*rule.label) + middle(old) - middle(mine)
+        return rule.model_copy(update={"label": _spot(label)})
 
     def _about_far_ends[T: (LevelConstraint, Dimension)](self, rule: T) -> T:
         assert isinstance(self.shape, Line)

@@ -1,4 +1,5 @@
 import type { Position, Sketch } from "@/format";
+import { afterAdding, waitFor } from "@/sketch/adding";
 import { isSame } from "@/isSame";
 import { useServer } from "@/server/store";
 import { solvedIn } from "@/sketch/built";
@@ -7,7 +8,7 @@ import { middleAt } from "@/sketch/moving/closed";
 import { Middles } from "@/sketch/moving/Middles";
 import { MoveControls } from "@/sketch/moving/MoveControls";
 import { copyable, movable } from "@/sketch/moving/pieces";
-import { aimAtMiddle, landTurn } from "@/sketch/moving/state";
+import { aimAtMiddle, isTurnLanding, landTurn } from "@/sketch/moving/state";
 import { stopRattle } from "@/sketch/rattle";
 import { rulesInWords, rulesOf } from "@/sketch/rules";
 import { isSameSketch } from "@/sketch/sameSketch";
@@ -86,7 +87,9 @@ function holdOn(sketch: Sketch, id: string, selected: string[]): Hold {
 
 function onPress(spot: Spot) {
   stopRattle();
-  land();
+  settle();
+  // For a moment, the engine is still busy with the last drag, and that mustn't get lost.
+  if (isLanding()) return true;
   dim();
   const sketch = openSketch();
   if (!sketch) return false;
@@ -121,6 +124,8 @@ function onPress(spot: Spot) {
 function pressMiddle(sketch: Sketch, { exact, grid, event }: Spot, selected: string[]) {
   const items = middleAt(sketch, exact);
   if (!items) return false;
+  // The middle is all of it, also of a circle that a piece was picked of.
+  dropPiece();
   const isSelected = items.every((id) => selected.includes(id));
   if (event.shiftKey) {
     const others = selected.filter((id) => !items.includes(id));
@@ -221,10 +226,32 @@ function land() {
   const { moving, moves } = useEditing.getState();
   letGo();
   const now = openSketch();
+  dropPiece();
   if (moving && moving !== sketch && now && isSameSketch(now, sketch))
     changeSketch(sketch.id, () => withAllPlaces(moving, moves));
   // The copy is what someone goes on with.
-  if (isCopy && moving) selectItems(copyable(moving, moves));
+  if (isCopy && moving && now) selectItems(copyable(moving, moves));
+}
+
+/** Whether something that was let go of isn't saved yet, as nothing is shown of it either. */
+const isLanding = () => landing !== undefined || isTurnLanding();
+
+/** Saves what was let go of right away, as far as the engine has got. */
+function settle() {
+  if (landing && useEditing.getState().moving) land();
+  landTurn();
+}
+
+function remove(closeGap: boolean) {
+  settle();
+  if (isLanding()) {
+    afterAdding(() => remove(closeGap));
+    return;
+  }
+  if (deletePiece()) return;
+  const { selected } = useEditing.getState();
+  if (selected.length) deleteItems(selected, closeGap);
+  else say("Click what to delete first.");
 }
 
 function onRelease(spot?: Spot) {
@@ -243,9 +270,11 @@ function onRelease(spot?: Spot) {
   const now = landing;
   const last = drag?.finish();
   if (last)
-    void last.then(() => {
-      if (landing === now) land();
-    });
+    waitFor(
+      last.then(() => {
+        if (landing === now) land();
+      }),
+    );
   else land();
   return true;
 }
@@ -354,21 +383,14 @@ export const tools: DrawingTool[] = [
       selectItems([]);
       return hasAny;
     },
-    remove(closeGap) {
-      if (deletePiece()) return;
-      const { selected } = useEditing.getState();
-      if (selected.length) deleteItems(selected, closeGap);
-      else say("Click what to delete first.");
-    },
-    settle() {
-      land();
-      landTurn();
-    },
+    remove,
+    settle,
     leave() {
       stopRattle();
-      land();
-      landTurn();
-      letGo();
+      settle();
+      // What isn't shown yet is still saved once it is.
+      if (landing) press = undefined;
+      else letGo();
       aimAtMiddle(undefined);
       clearEditing();
     },

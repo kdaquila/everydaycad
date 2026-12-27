@@ -7,7 +7,7 @@ import pytest
 import everydaycad as ecad
 from everydaycad import format_types as ft
 from everydaycad import message_types as mt
-from everydaycad.api import Sketch
+from everydaycad.api import Drawn, Sketch
 from everydaycad.format import FormatError, check
 from everydaycad.motion import look_at
 from everydaycad.relations import SketchError
@@ -432,7 +432,7 @@ def test_typing_a_0_beside_a_turn_holds_nothing_in_place(sketch: Sketch):
 # With dimensions
 
 
-def sized() -> tuple[ecad.Model, Sketch, list[object]]:
+def sized() -> tuple[ecad.Model, Sketch, list[Drawn]]:
     """A closed shape and a circle beside a guide line, with every kind of size."""
     model = ecad.new("Sized")
     model.set_variable("wide", 40)
@@ -490,3 +490,20 @@ def test_a_label_stays_when_its_size_is_to_something_else(sketch: Sketch):
     sketch.turn(line, 30, about=(0, 0))
     assert sketch.data.dimensions[0].id == size
     assert sketch.data.dimensions[0].label == (3, 4)
+
+
+def test_a_label_stays_when_its_size_is_measured_another_way(sketch: Sketch):
+    shape = sketch.path([(0, 0), (40, 0), (40, 30), (0, 30)], closed=True)
+    sketch.horizontal(shape.shapes[0])
+    sketch.vertical(shape.shapes[1])
+    sketch.horizontal(shape.shapes[2])
+    sketch.vertical(shape.shapes[3])
+    first, _, third, _ = shape.points
+    sketch.dimension(first, third, kind="horizontal", label=(0, 25))  # at (20, 40)
+    sketch.let_turn(shape)
+    [size] = sketch.data.dimensions
+    assert size.kind == "distance"
+    at = {point.id: point.at for point in sketch.data.points}[size.items[0]]
+    assert size.label
+    # Its middle is as high as the point.
+    assert near((20 + size.label[0], at[1] + size.label[1]), (20, 40))

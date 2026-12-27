@@ -7,7 +7,7 @@ import { inLine } from "@/sketch/adding";
 import { useBuilt } from "@/sketch/built";
 import { isOutside, outsideOf } from "@/sketch/outside";
 import { aboutSketch } from "@/sketch/solving";
-import { openSketch } from "@/sketch/state";
+import { openSketch, useSketch } from "@/sketch/state";
 import { itemIds } from "@/state/edits";
 import { currentDocument, openFile, putTrimmed } from "@/state/file";
 import { say } from "@/state/window";
@@ -37,10 +37,8 @@ const now = () => usePiece.getState().piece;
 /** Every click has its own `at`, while the line can get another id. */
 const isOf = (piece: Piece) => now()?.at === piece.at;
 
-/** What came of a question. With "whole", nothing crosses the line. */
-type Outcome = "piece" | "whole" | "nothing";
-/** The question under way, or the last one. */
-let asking: Promise<Outcome> = Promise.resolve("nothing");
+/** The pieces that Delete was pressed for, while the engine still has to say what they are. */
+const leaving = new Set<Piece>();
 
 /** Goes back to the whole line. Says whether there was a piece. */
 export function dropPiece() {
@@ -61,7 +59,7 @@ export function pickPiece(id: string, at: Position) {
   dropPiece();
   const piece = { id, at };
   usePiece.setState({ piece });
-  asking = ask(piece);
+  void ask(piece);
 }
 
 const shapeIn = (sketch: Sketch, id: string) => sketch.shapes.find((shape) => shape.id === id);
@@ -86,44 +84,60 @@ const startOf = (sketch: Sketch, id: string) => {
   return shape?.kind === "line" ? shape.start : undefined;
 };
 
-/** Asks what the piece is, again and again if the file changes meanwhile. */
-async function ask(piece: Piece): Promise<Outcome> {
-  const file = openFile();
-  const sketch = openSketch();
-  const shape = sketch && shapeIn(sketch, piece.id);
-  if (!file || !shape) return "nothing";
-  const planes = planesOn(sketch, piece.id);
-  const newId = itemIds(file, sketch);
-  const reply = await useServer.getState().askSketch("trim", {
-    ...aboutSketch(sketch),
-    item: piece.id,
-    at: piece.at,
-    new_ids: {
-      points: [newId("p"), newId("p")],
-      shape: newId({ line: "l", arc: "a", circle: "a", curve: "s" }[shape.kind]),
-      constraints: [newId("c"), newId("c")],
-    },
-    picks: picksOf(sketch),
-    keep_start: planes.length > 0,
-  });
+type Found = Pick<Piece, "cut" | "file" | "moves"> | { why: string; isWhole?: boolean };
+
+/**
+ * Asks what the piece is, again and again if the file changes meanwhile. `current` is the piece with
+ * the id that its line has by then, or nothing if nobody wants to know any more.
+ */
+async function find(current: () => Piece | undefined): Promise<Found | undefined> {
+  for (;;) {
+    const piece = current();
+    const file = openFile();
+    const sketch = openSketch();
+    const shape = piece && sketch && shapeIn(sketch, piece.id);
+    if (!file || !shape) return undefined;
+    const planes = planesOn(sketch, piece.id);
+    const newId = itemIds(file, sketch);
+    // oxlint-disable-next-line no-await-in-loop -- Every try needs the file as it is by then.
+    const reply = await useServer.getState().askSketch("trim", {
+      ...aboutSketch(sketch),
+      item: piece.id,
+      at: piece.at,
+      new_ids: {
+        points: [newId("p"), newId("p")],
+        shape: newId({ line: "l", arc: "a", circle: "a", curve: "s" }[shape.kind]),
+        constraints: [newId("c"), newId("c")],
+      },
+      picks: picksOf(sketch),
+      keep_start: planes.length > 0,
+    });
+    if (!current()) return undefined;
+    if (openFile() !== file) continue;
+    if (typeof reply === "string") return { why: reply };
+    if (!reply.cut)
+      return {
+        why: `Nothing crosses this ${NAMES[shape.kind]}, so it's all one piece.`,
+        isWhole: true,
+      };
+    const hasMoved = startOf(sketch, piece.id) !== startOf(reply.cut.sketch, piece.id);
+    return { cut: reply.cut, file, moves: hasMoved ? planes.map(({ name }) => name) : [] };
+  }
+}
+
+/** Finds out what the piece is, and shows it. */
+async function ask(piece: Piece) {
+  const found = await find(() => (isOf(piece) ? now() : undefined));
   const still = now();
-  if (!still || !isOf(piece)) return "nothing";
-  if (openFile() !== file) return ask(still);
-  if (typeof reply === "string") {
+  if (!found || !still) return;
+  if ("why" in found) {
     losePiece(piece);
-    say(reply);
-    return "nothing";
+    say(found.why);
+    return;
   }
-  if (!reply.cut) {
-    losePiece(piece);
-    say(`Nothing crosses this ${NAMES[shape.kind]}, so it's all one piece.`);
-    return "whole";
-  }
-  const hasMoved = startOf(sketch, piece.id) !== startOf(reply.cut.sketch, piece.id);
-  const moves = hasMoved ? planes.map(({ name }) => name) : [];
-  usePiece.setState({ piece: { ...piece, cut: reply.cut, file, moves } });
-  useEditing.setState({ doomed: goingIn(sketch, reply.cut.sketch) });
-  return "piece";
+  usePiece.setState({ piece: { ...still, ...found } });
+  const sketch = openSketch();
+  if (sketch && found.cut) useEditing.setState({ doomed: goingIn(sketch, found.cut.sketch) });
 }
 
 const isSelected = (id: string) => {
@@ -138,12 +152,13 @@ useEditing.subscribe((state, before) => {
 aheadOfSelection.push((follow) => {
   const piece = now();
   if (piece) usePiece.setState({ piece: { ...piece, id: follow(piece.id) } });
+  for (const each of leaving) each.id = follow(each.id);
 });
 
 /** The piece stays picked when something changes, but it may not be the same any more. */
 function askAgain() {
   const piece = now();
-  if (piece) asking = ask(piece);
+  if (piece) void ask(piece);
 }
 useServer.subscribe((state, before) => {
   if (state.file !== before.file) askAgain();
@@ -158,31 +173,39 @@ useBuilt.subscribe((state, before) => {
 export function deletePiece() {
   const piece = now();
   if (!piece) return false;
-  if (piece.file === openFile()) put(piece);
-  else void inLine(() => finish(piece));
+  if (piece.file === openFile()) {
+    put(piece);
+    return true;
+  }
+  // From here on it doesn't matter what is selected, and another Delete isn't about this.
+  const mine = { ...piece };
+  leaving.add(mine);
+  selectItems([]);
+  void inLine(() => finish(mine));
   return true;
 }
 
 async function finish(piece: Piece) {
-  let outcome: Outcome = "nothing";
-  // Another question can have been asked while waiting for this one.
-  for (let last; last !== asking;) {
-    last = asking;
-    outcome = await last;
-  }
-  const found = now();
-  if (found && isOf(piece)) put(found);
+  const found = await find(() => (leaving.has(piece) ? piece : undefined));
+  leaving.delete(piece);
+  if (!found) return;
+  if (!("why" in found)) put({ ...piece, ...found });
   // Someone who was quick meant all of it. But not once they have seen a piece.
-  else if (outcome === "whole" && !piece.cut && isSelected(piece.id))
-    deleteItems([piece.id], false);
+  else if (found.isWhole && !piece.cut) deleteItems([piece.id], false);
+  else say(found.why);
 }
+
+/** In another sketch, the same id is something else. */
+useSketch.subscribe((state) => {
+  if (!state.open) leaving.clear();
+});
 
 function put({ id, cut, moves }: Piece) {
   const sketch = openSketch();
   const shape = sketch && shapeIn(sketch, id);
   if (!cut || !shape) return;
   const lost = lostWords(sketch, cut.sketch);
-  selectItems([]);
+  if (isSelected(id)) selectItems([]);
   putTrimmed(cut.sketch, cut.picks);
   const what = `a piece of the ${NAMES[shape.kind]}${lost ? `, with ${lost}` : ""}`;
   const free = cut.not_held

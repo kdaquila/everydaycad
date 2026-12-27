@@ -1,13 +1,14 @@
 import type { Position, Sketch } from "@/format";
 import { useServer } from "@/server/store";
 import { solvedIn } from "@/sketch/built";
-import { inLine } from "@/sketch/adding";
+import { inLine, waitFor, watchIds } from "@/sketch/adding";
 import { stopRattle } from "@/sketch/rattle";
 import { isSameSketch } from "@/sketch/sameSketch";
 import { aboutSketch, dim, useSolving } from "@/sketch/solving";
 import { openSketch } from "@/sketch/state";
 import { useEditing } from "@/sketch/tools/editing/editing";
 import { withAllPlaces, withPlaces } from "@/sketch/tools/editing/move";
+import { dropPiece } from "@/sketch/tools/editing/piece";
 import { rulesInWords, rulesOf } from "@/sketch/rules";
 import { changeSketch } from "@/state/file";
 import { say } from "@/state/window";
@@ -37,6 +38,9 @@ let asked = 0;
 export async function askToTurn(sketch: Sketch, items: string[]) {
   const mine = ++asked;
   set({ held: undefined });
+  // The engine only knows one thing to turn, and may not be done with the last one.
+  if (landing) await work;
+  if (mine !== asked) return;
   const answer = await useServer
     .getState()
     .askSketch("hold_turn", { ...aboutSketch(sketch), items });
@@ -46,7 +50,7 @@ export async function askToTurn(sketch: Sketch, items: string[]) {
 export function forgetTurn() {
   asked++;
   landTurn();
-  stopTurning();
+  if (!landing) stopTurning();
   stopOffering();
   if (get().held) set({ held: undefined });
 }
@@ -73,12 +77,18 @@ export interface Typed {
 /** Moves and turns these by what was typed, as one step to undo. Says whether it did. */
 export function shiftBy({ id }: Sketch, items: string[], typed: Typed) {
   stopRattle();
+  const isStale = watchIds();
   return inLine(async () => {
     // Something else that was asked for just before this can have changed it.
     const sketch = openSketch();
-    return sketch?.id === id && shiftNow(sketch, items, typed);
+    if (!sketch) return false;
+    if (sketch.id === id && !isStale()) return shiftNow(sketch, items, typed);
+    say(CHANGED);
+    return false;
   });
 }
+
+const CHANGED = "The sketch was changed meanwhile. Try that again.";
 
 async function shiftNow(sketch: Sketch, items: string[], { x, y, turn }: Typed) {
   const isMoved = Boolean(x || y);
@@ -88,12 +98,13 @@ async function shiftNow(sketch: Sketch, items: string[], { x, y, turn }: Typed) 
     ...(isMoved && { by: [x || 0, y || 0] as [string | number, string | number] }),
     ...(turn && { turn }),
   });
+  if (!openSketch()) return false;
   if (typeof shifted === "string") {
     say(shifted);
     return false;
   }
   if (!isStill(sketch)) {
-    say("The sketch was changed meanwhile. Try that again.");
+    say(CHANGED);
     return false;
   }
   if (!shifted.place) {
@@ -108,6 +119,7 @@ async function shiftNow(sketch: Sketch, items: string[], { x, y, turn }: Typed) 
   const { points, radii } = shifted.place;
   const next = withPlaces(turnAlong(sketch, items, shifted.angle ?? 0), shifted.place);
   const moves = [...Object.keys(points), ...Object.keys(radii)];
+  dropPiece();
   if (moves.length) changeSketch(sketch.id, () => withAllPlaces(next, moves));
   return true;
 }
@@ -161,20 +173,31 @@ export function turnTo(angle: number) {
 let landing: Held | undefined;
 
 /** Saves it as it is turned now, once the engine has caught up. */
-export async function letGoOfTurn() {
+export function letGoOfTurn() {
   const held = get().turning?.held;
   landing = held;
-  await work;
-  if (landing === held) landTurn();
+  const landed = work.then(() => {
+    if (landing === held) saveTurn();
+  });
+  waitFor(landed);
+  return landed;
 }
 
-/** Saves what was let go of right away, as it is shown. */
+/** Whether something that was let go of isn't saved yet. */
+export const isTurnLanding = () => landing !== undefined;
+
+/** Saves what was let go of right away, as it is shown. If nothing is yet, it is saved once it is. */
 export function landTurn() {
+  if (useEditing.getState().moving) saveTurn();
+}
+
+function saveTurn() {
   const held = landing;
   landing = undefined;
   if (!held || get().turning?.held !== held) return;
   const { moving, moves } = useEditing.getState();
   stopTurning();
+  dropPiece();
   if (moving && moves.length && isStill(held.sketch))
     changeSketch(held.sketch.id, () => withAllPlaces(moving, moves));
 }

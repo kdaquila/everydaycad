@@ -1,7 +1,9 @@
 import type { EcadFile, Position, Sketch } from "@/format";
 import type { TurnFix } from "@/server/messages";
 import { solvedIn } from "@/sketch/built";
-import { handleField, plus } from "@/sketch/handles";
+import { spanOf } from "@/sketch/dimensions/geometry";
+import { handleField, minus, plus } from "@/sketch/handles";
+import { finder } from "@/sketch/where";
 import { itemsOf, pointsOf, tidySpot, tiedTo, writeDown } from "@/sketch/tools/editing/reshape";
 import { itemIds } from "@/state/edits";
 
@@ -132,6 +134,14 @@ export function turnAlong(sketch: Sketch, items: string[], degrees: number): Ske
 /** Makes the changes that let something turn, with everything where it is shown now. */
 export function withFix(file: EcadFile, sketch: Sketch, fix: TurnFix): Sketch {
   const newId = itemIds(file, sketch);
+  const find = finder(sketch);
+  /** Its label stays where it is, though that counts from another middle. */
+  const remeasured = (size: Dimension, now: Pick<Dimension, "kind" | "items">): Dimension => {
+    const next = { ...size, ...now };
+    const [was, is] = [spanOf(size, find), spanOf(next, find)];
+    if (!size.label || !was || !is) return next;
+    return { ...next, label: tidySpot(plus(size.label, minus(was.middle, is.middle))) };
+  };
   const gone = new Set(fix.remove);
   const changed = new Map(fix.change.map((size) => [size.id, size]));
   const rules = [...sketch.constraints, ...sketch.dimensions];
@@ -147,7 +157,7 @@ export function withFix(file: EcadFile, sketch: Sketch, fix: TurnFix): Sketch {
         .filter(({ id }) => !gone.has(id))
         .map((size) => {
           const now = changed.get(size.id);
-          return now ? { ...size, kind: now.kind, items: now.items } : size;
+          return now ? remeasured(size, { kind: now.kind, items: now.items }) : size;
         }),
     },
     solvedIn(sketch),

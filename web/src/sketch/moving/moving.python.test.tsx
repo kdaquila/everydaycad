@@ -248,7 +248,7 @@ test("a turn is kept when the sketch is finished right after letting go", async 
     finishSketch();
   });
   await act(settled);
-  expect(offFrom(60)).toBeLessThan(1e-4);
+  expect(offFrom(61)).toBeLessThan(1e-4);
   act(() => void undo());
   expect(canUndo()).toBe(false);
 });
