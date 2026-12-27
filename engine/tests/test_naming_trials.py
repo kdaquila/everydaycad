@@ -1,9 +1,11 @@
-"""Do names last through the steps that can't be built yet?
+"""Do names last through the steps that couldn't be built when this was written?
 
-These are trials, not the tools. Each one calls Open CASCADE directly, names the faces
-from what it reports, and checks every name against a place where that face has to be.
-The results are under "Lasting names" in `docs/engine-findings.md`. Whoever builds one
-of these tools can start from its function here.
+These are trials, not the tools. Fillet and chamfer are real by now, with names of
+their own, and `test_blend_names.py` tests those. Each trial calls Open CASCADE
+directly, names the faces from what it reports, and checks every name against a place
+where that face has to be. The results are under "Lasting names" in
+`docs/engine-findings.md`. Whoever builds one of these tools can start from its
+function here.
 
 A name says in brackets what else a face was made from, if it takes more than one thing
 to tell: `hollow/inside(plate/l1)`, or `pipe/l1(l12)` along the path's line l12.

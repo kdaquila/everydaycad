@@ -1,4 +1,5 @@
 import { cn } from "cn";
+import { useEffect, useRef } from "react";
 
 import type { EcadDocument } from "@/format";
 import { describeEdge } from "@/model/names";
@@ -39,8 +40,12 @@ function EdgeRow({ draft, document, name, group, place, trouble }: EdgeProps) {
   const isReplacing = draft.replacing?.group === group && draft.replacing.edge === place;
   const part = draft.part ?? "";
   const isLost = Boolean(trouble?.choices.length);
+  const row = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (isReplacing) row.current?.scrollIntoView?.({ block: "nearest" });
+  }, [isReplacing]);
   return (
-    <li className="flex flex-col gap-1">
+    <li ref={row} className="flex flex-col gap-1">
       <div
         className={cn(
           "flex rounded-control bg-chosen py-1 pr-1 pl-2",
@@ -121,7 +126,7 @@ function GroupRows({ draft, document, group, at, troubles }: GroupProps) {
         <span className="pt-1 text-muted">Edges</span>
         <div className="flex flex-col gap-1">
           {edges.length > 0 && (
-            <ul className="flex max-h-60 flex-col gap-1 overflow-y-auto">
+            <ul className="flex flex-col gap-1">
               {edges.map((name, place) => (
                 <EdgeRow
                   key={name}
@@ -203,6 +208,7 @@ export function BlendTool() {
         say("");
         cancelBlend();
       }}
+      scrolls
       keepsFocus={!usedGroups(draft).length || draft.replacing !== undefined}
     >
       {draft.groups.map((group, at) => (

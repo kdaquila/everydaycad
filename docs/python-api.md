@@ -395,6 +395,42 @@ model.picture("pin.png", "front", cut={"y": 20}, close_up=overlap.center, across
 - Everything is measured where the parts are built. Hinges don't turn yet, so an overlap that only happens partway round isn't found.
 - A face, edge or corner is a measurement of the model at that moment. After a change, ask the part for it again, or you get the old answer.
 
+## Rounding and bevelling edges
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Block")
+model.set_variable("soft", 2)
+block = model.add_part("Block")
+outline = block.add_sketch("Outline")
+outline.rectangle(60, 40)
+slab = block.extrude(outline, 12, name="Slab")
+
+# Two corners by 6 mm, and the top edge between them and the back by 2 mm.
+corners = block.fillet(["slab/p1", "slab/p2"], 6, name="Corners")
+corners.add(f"{slab.side('l3')} & {slab.top}", "soft")
+print(block.face(corners.side("slab/p1")).radius)  # 6.0
+
+# This edge runs on into the rounded corners, so the bevel goes along.
+foot = block.chamfer(f"{slab.side('l1')} & {slab.bottom}", 1, name="Foot")
+print(len([face for face in block.faces if face.name.startswith("foot/")]))  # 5
+
+corners.resize(30, "slab/p1")
+print(model.problems[0].message)
+# "slab/p2" can't be rounded by 30 mm together with the edges before it in this step, though it works alone. Try another size, or a step of its own.
+corners.resize(5, "slab/p1")
+print(corners.sizes)  # [(5, ['slab/p1', 'slab/p2']), ('soft', ['slab/l3 & slab/top'])]
+```
+
+- Pass one edge or a list, as names or as what `part.edge` and `part.edges` give. Sizes can be formulas.
+- Put edges that meet in a corner in one step, also when their sizes differ. In steps of their own, the second one has to work around the first.
+- An edge that runs on smoothly into others takes them along, all the way round. Leave those out of the list.
+- `take_out(edges)` leaves edges as they were, `sizes` lists what there is, and `model.fillets` and `model.chamfers` find a step again.
+- `side(edge)` is the name of the new face where that edge was, for a sketch or a measurement.
+- An edge that can't be done is a problem in `model.problems`, with the edge, its size and, if it finds one, a size that works. The part stays without that step, never with a broken solid. If an edge is lost, `choices` has the ones to pick from.
+- Finding out which edge is to blame takes up to a few seconds. So try a big list of edges with a small size first.
+
 ## Which way a sketch points
 
 A sketch on a plane measures from the document's origin. A sketch on a face measures from the origin moved straight onto that face, not from the face's corner.
@@ -540,7 +576,7 @@ After a change, only the steps it affects are built again, so asking for measure
 
 An `extrude` that adds nothing or doesn't touch the part, and a `cut` that misses it, are problems too.
 
-**Can't be built yet:** fillets and chamfers. Joints are checked and saved, but nothing moves. New steps always go at the end. A file that uses these still opens and saves.
+**Can't be built yet:** joints. They are checked and saved, but nothing moves. New steps always go at the end. A file that uses these still opens and saves.
 
 ## Pictures
 

@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 
@@ -16,6 +17,8 @@ interface Props {
   keepsFocus?: boolean;
   /** Starts lower, clear of a panel that is already there. */
   isSecond?: boolean;
+  /** Scrolls what doesn't fit in the window, for a panel that can get long. */
+  scrolls?: boolean;
   children: ReactNode;
 }
 
@@ -41,7 +44,7 @@ function measure(element: HTMLElement | null) {
 
 /** The floating panel for the current tool. Drag it by its title bar, or double-click that to put it back. */
 export function ToolPanel(props: Props) {
-  const { title, whyNotOk, onOk, onCancel, keepsFocus, isSecond, children } = props;
+  const { title, whyNotOk, onOk, onCancel, keepsFocus, isSecond, scrolls, children } = props;
   const [place, setPlace] = useState(() => startingPlace(isSecond));
   const grip = useRef({ x: 0, y: 0 });
   const form = useRef<HTMLFormElement>(null);
@@ -132,7 +135,13 @@ export function ToolPanel(props: Props) {
           </button>
         </Tip>
       </header>
-      <div className="flex flex-col gap-2.5 px-3 py-3">{children}</div>
+      <div
+        className={cn("flex flex-col gap-2.5 px-3 py-3", scrolls && "overflow-y-auto")}
+        // Below the title bar, but never too low to use when the panel is near the bottom.
+        style={scrolls ? { maxHeight: `max(160px, 100vh - ${place.y + 48}px)` } : undefined}
+      >
+        {children}
+      </div>
     </form>
   );
 }

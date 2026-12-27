@@ -165,6 +165,8 @@ class WrongFields(StepError):
     def __init__(self, wrong: Iterable[Wrong]) -> None:
         super().__init__("")
         self.wrong = tuple(wrong)
+        self.ran_out_of_time = False
+        """Then it may work when the computer is less busy."""
 
 
 class _Astray(Exception):
@@ -977,6 +979,7 @@ class _Builder:
         steps = (before.steps if before else frozenset()) | {step.id}
         made = _Made(key, before, steps, build)
         solid = None
+        has_run_out = False
         if key in self._memory.made:
             refused = self._memory.made.get(key)
         else:
@@ -986,6 +989,7 @@ class _Builder:
                 refused = None
             except WrongFields as error:
                 refused = Refused("", wrong=error.wrong)
+                has_run_out = error.ran_out_of_time
             except (StepError, SketchError, FormulaError, AreaLost) as error:
                 _raise_if_too_deep(error)
                 at = "areas" if isinstance(error, AreaLost) else ""
@@ -995,7 +999,8 @@ class _Builder:
             except NotReached as error:
                 refused = Refused(str(error))
             # Any other error is Open CASCADE's. Those are tried again every time.
-            self._memory.made.put(key, refused)
+            if not has_run_out:
+                self._memory.made.put(key, refused)
         if not refused:
             self._bench.put(step.part, made, solid)
         return refused
@@ -1164,9 +1169,9 @@ class _Blending:
         try:
             return blend(self.step.id, self.step.kind, part, groups)
         except NotBlended as error:
-            raise WrongFields(
-                [self._explain(error, groups[error.group].size)]
-            ) from error
+            refusal = WrongFields([self._explain(error, groups[error.group].size)])
+            refusal.ran_out_of_time = error.why == "slow" or error.is_unsure
+            raise refusal from error
 
     def _groups(self) -> Iterator[tuple[str, float | str, list[str]]]:
         for group in self.step.groups:

@@ -54,14 +54,14 @@ Tested later, for [issue 22](https://github.com/kdaquila/everydaycad/issues/22).
 | Sweep | The side for each pair of outline line and path line. Rounded turns come from the path's points | `pipe/l1(l12)`, `pipe/start` |
 | Loft | The sides each line touches. **Outlines with different numbers of lines** get cut up, so some lines make several sides | `vase/l1(s0)`, `vase/start` |
 | Shell | The inside of each face. What is left of an opened face keeps its name | `hollow/inside(plate/l1)` |
-| Fillet, chamfer | The face each edge or corner makes | `soft/side[near plate/l1, plate/top]`, `soft/corner` |
+| Fillet, chamfer ([built since](#fillets-and-chamfers), with other names) | The face each edge or corner makes | `soft/side[near plate/l1, plate/top]`, `soft/corner` |
 | Pattern, mirror | Every face of a copy | `row/3(peg/top)`, `flip/copy(plate/l2)` |
 
 - **The names in the table are a suggestion.** They fit the file format and the way names are looked up. Each tool settles its own when it is built.
 - **Fillet, chamfer and shell have to work on `raw`,** where flush faces are still apart, like every other step. On the joined shape, a name would spread over the whole face and stay there after its own piece is cut away.
 - **Sweeping round a sharp turn** needs the "right corner" or "round corner" setting. The kernel's default made a broken solid.
 - **A loft between a square and a triangle** can't name every side by one line. A name that fits several sides is refused, as always.
-- **Corners rounded on all sides** may touch only other rounded faces, so nothing tells them apart. They are counted, and can't be used by a later step.
+- **Corners rounded on all sides** may touch only other rounded faces, so nothing told them apart in the trial. Since fillets are built, a corner is named after the faces that met there.
 - **Sketch lines can be added and removed today**, and this was tested on real extrudes. Sides keep the names of their lines, whatever order those are in. The side of a deleted line is lost and flagged, and its id isn't used again while something in the file mentions it. A script that keeps names of its own can't count on that. If a line is split in two, the old name stays with the half that keeps the old id.
 - **A sketch point keeps its name too.** If a new line cuts a corner off, `plate/p2` is the edge above wherever p2 is now, next to the new side.
 
@@ -71,7 +71,46 @@ Another agent then attacked the names of the steps that exist today, with about 
 - **A round face can stay in two halves** where something touches it exactly. Its name is then refused, although it looks like one face.
 - **After later steps join two pieces again,** a click in the view can pick the name of the other piece. Both lie in the same plane, and the panel shows the name before you confirm.
 
-**Not tested:** edge names after a shell, fillet, chamfer or copy, a helix, a sweep that isn't flat, fillets that swallow a whole face, shells with uneven walls, circular patterns, and real parts with many of these steps in a row.
+**Not tested:** edge names after a shell or copy, a helix, a sweep that isn't flat, fillets that swallow a whole face, shells with uneven walls, circular patterns, and real parts with many of these steps in a row.
+
+## Fillets and chamfers
+
+Built for [issue 27](https://github.com/kdaquila/everydaycad/issues/27), in [blend.py](../engine/src/everydaycad/blend.py) and [blending.py](../engine/src/everydaycad/blending.py), with build123d 0.15.0 and nanocct 8.0.2.2 on the same PC.
+
+### What Open CASCADE does wrong
+
+- **It can crash.** A 60 x 40 x 15 mm plate with a boss of radius 3 on its edge took the whole process down when the edge beside the boss was rounded by 3 mm.
+- **It can go on for ever**, where two walls only just touch, such as a rod that touches a wall. We refuse those before asking.
+- **It can say "valid" about a solid with gaps.** Out of the random ones, 98.6% had gaps below 0.0001 mm, and the rest up to 0.42 mm. Those gaps are still there after saving and opening it.
+- **It says that faces it never touched were deleted**, or not, so that answer isn't used for names.
+- **It fails about 2 to 3% more often on `raw`**, where flush faces are apart. Then we try the joined shape, and put the lines between flush faces back afterwards. If that doesn't work out either, the step is refused.
+
+So it runs in a process of its own, which is started again after a crash, and is stopped after 3 seconds, or a bit more for many edges. If that happens, the step is a problem, and everything else goes on.
+
+### What is checked, and what it costs
+
+Each result has to pass all of these, or the step is refused:
+
+| Check | Small part | 458 faces |
+|---|---|---|
+| Open CASCADE's own check | about 4 ms | not timed alone |
+| No gap wider than 0.001 mm at any edge or corner | 2–9 ms | 29 ms |
+| The faces that changed are saved as STEP, opened again, and have the same size | 24–29 ms | 344 ms if it were the whole part, so it isn't |
+
+- Saving and opening the whole part instead gave the same verdict on all 342 random ones that were compared.
+- A fillet on a small part takes about 55 ms in all, and 60–95 ms if it needs the joined shape. The very first one waits about half a second for the other process, which the app starts ahead of time.
+- When something is refused, finding the edge and a size that works takes 0.4 to 2 seconds, and at most about 4 more than one try.
+- **After a change to a part with four rounded corners**, the page waits about 70 ms longer (one of 88 parts with 24 steps). For a part of 162 steps with 44 rounded edges at the end, a change near the end takes 1.9 s instead of 0.9 s. Undo takes 0.2 s, as rounded parts are remembered like any other step. `rebuild_speed.py` measures both.
+
+### Names of edges
+
+Random parts of boxes and rods were filleted and chamfered, changed, and blended again. Every name of an edge or a face from one version was then looked up in another, and compared with where it has to be: about 1,100 versions, 31,000 edges and 13,000 faces found, and none on the wrong line or surface. `uv run python tests/test_blend_names.py 0 1000`, from the `engine` folder, does it again, and a small part of it runs with the tests.
+
+- **Another piece of the same line** was found 5 times out of 31,000. If an edge was cut in two and the piece you picked is cut away later, `plate/l1 & plate/top` can fit what is left. That was so before there were fillets, and what the name says is still true.
+- **An old face can grow a little** when a corner standing on it is rounded, as that uncovers some of it. It keeps its name.
+- **A new face that nothing can name** didn't come up. If two would share a name, they say what they touch, or are counted, like any other.
+
+**Not tested:** real parts with hundreds of rounded edges, fillets that swallow a whole face on purpose, and curves drawn with handles beyond a few shapes.
 
 ## Areas and curved outlines
 
@@ -248,7 +287,7 @@ How it works, in [memory.py](../engine/src/everydaycad/memory.py):
 - **A sketch tied to an edge of an earlier step** has where that edge lies in its key, and whether it was found. An extrude has the areas it takes in its key, with the rest of its text.
 - **Notes aren't part of any key.** Where they are is worked out from the finished parts on every build, so changing one builds and draws nothing.
 - **Checks, the order of steps and problems aren't remembered.** They are worked out every time, so a message is never about an earlier file.
-- **Only refusals of our own are remembered.** After an error from Open CASCADE, the step is tried again each time.
+- **Only refusals of our own are remembered.** After an error from Open CASCADE, the step is tried again each time. So is a fillet or chamfer that ran out of time, as the PC may just have been busy.
 - **Memory has a limit.** The solids of all steps can have 60,000 faces together, and the ones not used for the longest go first. Changing the long part 21 times levelled off at about 310 MB for the whole process.
 - **It is all in the CAD worker.** If that crashes or is stopped, the next one starts with nothing and builds everything.
 - **A new kind of step** has to put everything it depends on in its key. The random edits in [test_memory.py](../engine/tests/test_memory.py) compare each rebuild with one from scratch, so add the new step there.

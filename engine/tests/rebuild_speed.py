@@ -46,23 +46,51 @@ def long_part(studs: int) -> bytes:
     return _join([_studs("Long", studs, 0, "height")])
 
 
-def _studs(name: str, studs: int, y: float, size: str) -> ecad.Model:
+def rounded_notes(count: int) -> bytes:
+    """The same parts, each with its four corners rounded at the end."""
+    return _join(
+        _studs(f"Note {n}", 11, 40 * n, f"height_{n}", corners=True)
+        for n in range(count)
+    )
+
+
+def rounded_long_part(studs: int) -> bytes:
+    """The same part, with its corners and the tops of all its studs rounded."""
+    return _join([_studs("Long", studs, 0, "height", corners=True, tops=True)])
+
+
+def _studs(
+    name: str,
+    studs: int,
+    y: float,
+    size: str,
+    *,
+    corners: bool = False,
+    tops: bool = False,
+) -> ecad.Model:
     """A bar with studs and holes along it, each in a step of its own."""
     model = ecad.new("Studs")
     model.set_variable(size, 5)
     part = model.add_part(name)
     bar = part.add_sketch(f"{name} bar")
     bar.rectangle(10 * studs + 10, 30, at=(0, y))
-    top = part.extrude(bar, 5, name=f"{name} body").top
+    body = part.extrude(bar, 5, name=f"{name} body")
+    top = body.top
+    rims: list[str] = []
     for number in range(studs):
         spot = part.add_sketch(f"{name} spot {number}", on=top if number % 2 else "XY")
         spot.circle(6, at=(10 * number + 10, y + (8 if number % 2 else 22)))
         if number % 2:
             part.cut(spot, name=f"{name} hole {number}")
         else:
-            part.extrude(
+            stud = part.extrude(
                 spot, f"{size} + {number % 5 + 1}", name=f"{name} stud {number}"
             )
+            rims.append(f"{stud.side('o1')} & {stud.top}")
+    if corners:
+        part.fillet([f"{body.id}/p{n}" for n in range(1, 5)], 3, name=f"{name} corners")
+    if tops:
+        part.fillet(rims, 1, name=f"{name} tops")
     return model
 
 
@@ -153,6 +181,14 @@ def main() -> None:
         "one part of 162 steps, near the start": (
             long_part(80),
             (change_step, 1, 8),
+        ),
+        "88 rounded notes, one changed": (
+            rounded_notes(88),
+            (change, "height_44", 5),
+        ),
+        "one rounded part of 164 steps, near the end": (
+            rounded_long_part(80),
+            (change_step, -2, 8),
         ),
     }
     for title, (data, (edit, which, start)) in files.items():

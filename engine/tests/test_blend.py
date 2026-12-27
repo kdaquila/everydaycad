@@ -258,11 +258,17 @@ def test_taking_forever_ends(monkeypatch: pytest.MonkeyPatch):
 
 def test_finding_the_edge_takes_no_longer_than_it_may(monkeypatch: pytest.MonkeyPatch):
     model, part, _ = plate()
-    part.fillet([f"plate/p{at}" for at in range(1, 5)], 25, name="Corners")
+    names = [f"plate/p{at}" for at in range(1, 5)]
+    corners = part.fillet(names, 25, name="Corners")
     monkeypatch.setattr("everydaycad.blend.BUDGET", 0)
     where, message = problem(model)
     assert where == "corners/groups/item 1/edges/item 4"
     assert "or an edge before it" in message
+    # The computer may have been busy, so it isn't remembered.
+    monkeypatch.undo()
+    for size in (24, 25):
+        corners.resize(size)
+        assert f"can't be rounded by {size} mm" in problem(model)[1]
 
 
 def test_an_edge_where_two_walls_only_just_touch():

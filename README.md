@@ -21,7 +21,7 @@ A free, lightweight CAD app for hobbyists, with a modern interface and a Python 
 
 ## Trying it
 
-There are no drawing tools yet, but an AI agent can build parts, and you can open and change them. [Try it](docs/try-it.md) walks you through that in about 15 minutes, up to a picture in Blender and a hinge that swings in Godot.
+You can draw sketches, extrude them, and round or bevel the edges. An AI agent can build parts too, and you can open and change them. [Try it](docs/try-it.md) walks you through that in about 15 minutes, up to a picture in Blender and a hinge that swings in Godot.
 
 `npm start C:\my\folder` opens the app on the files in a folder.
 
@@ -48,7 +48,7 @@ npm install
 npm run dev
 ```
 
-- `npm run dev` starts the page and the [local server](engine/src/everydaycad/server.py) that opens and saves files. The page opens files, draws, constrains and sizes sketches, changes documents and variables, and saves by itself, with undo and redo. It can't make a new solid yet. The server uses the files in `examples/`, or in the folder named by `EVERYDAYCAD_FOLDER`. Add `/gallery.html` to the page's address to see every shared piece of the interface.
+- `npm run dev` starts the page and the [local server](engine/src/everydaycad/server.py) that opens and saves files. The page opens files, draws, constrains and sizes sketches, changes documents and variables, and saves by itself, with undo and redo. It makes solids with Extrude, Fillet and Chamfer. The server uses the files in `examples/`, or in the folder named by `EVERYDAYCAD_FOLDER`. Add `/gallery.html` to the page's address to see every shared piece of the interface.
 - `npm run check` runs every check on the page (`web/`) and the engine (`engine/`). GitHub runs the same command on Windows and Linux. The first run downloads the CAD libraries, about 240 MB.
 - `npm run check:package` packs the app, then installs and starts that copy in a temporary folder, cuts an install off to see that it recovers, and checks that stopping leaves nothing running. It takes about a minute, and GitHub runs it too.
 - `npm run fix` fixes formatting and the simpler lint problems.

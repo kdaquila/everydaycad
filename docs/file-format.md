@@ -59,6 +59,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - An extrude's `top` is the end on the side its sketch faces, even when it goes the opposite way. The other end is `bottom`, and each side is named after the line, arc, circle or curve that made it, such as `plate/l1`. If that made several sides, each says what it touches, like a piece of a face that was split.
   - A piece of a face that was split says what it touches, such as `plate/top[near plate/l4]`.
   - An edge is named after the two faces that meet there, such as `plate/l1 & plate/top`. An edge between two sides of the same extrude is named after the sketch point it starts from, such as `plate/p2`, and keeps that name when other steps change the faces beside it. Where two lines cross without a point, it goes by the two sides: `plate/l1 & plate/o1`.
+  - If an edge is cut in two, each piece says what it touches: `plate/l1 & plate/top[near plate/l2]`. What a name says can come to fit another piece of the same line, if the first one is cut away.
   - A step whose name no longer fits exactly one face is a problem to fix, and isn't built. It never moves to another face by itself.
 - **A line, arc, circle or curve can have a name** too, such as `"name": "felt seat"`, and the side it makes shares it. Going by names is only for looking things up: the file itself always uses the id.
   - So `plate/l1` stays right when the name changes, and `"on": "plate/felt seat"` is a problem that says to write `plate/l1`.
@@ -79,6 +80,11 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - A flat face stops it as if it went on for ever, and a round one as a whole cylinder. Any other face has to be in the way of all of it.
   - For `next`, a new part stops at the other parts, an add at its own part, and a cut goes through the first wall it meets.
   - Its end is still its `top`, or its `bottom` when it goes the opposite way, whatever shape stopped it. If the face is lost, the step is a problem at `extent/face`, and isn't built.
+- **A fillet rounds edges and a chamfer bevels them**, inside corners as well as outside ones. Each has `groups`, one for every size: `{ "id": "soft", "name": "Soft edges", "kind": "fillet", "part": "plate", "groups": [{ "edges": ["plate/p1", "plate/p2"], "radius": 5 }, { "edges": ["plate/l1 & plate/top"], "radius": "edge / 2" }] }`. A chamfer has a `distance` instead of a `radius`, the same on both sides.
+  - An edge that runs on smoothly into others takes those along, all the way. They aren't in `edges`. Two sizes in one such row is a problem.
+  - The new faces are named after what was there: `soft/side(plate/p1)`, `soft/side(plate/l1+plate/top)` for an edge between two faces, with the older face first, and `soft/corner(plate/l1+plate/l2+plate/top)` where rounded edges meet in a corner. Inside the brackets, only ids work, not the names you gave to lines.
+  - The faces beside them keep their names, and so do the edges that are left. The edge that was rounded is gone, and a step that uses it later is a problem.
+  - If an edge can't be done, the whole step is a problem at that edge or its size, and isn't built. The part stays as it was before the step.
 - **Shapes never join because they touch or line up**, only when a step adds one to a part. Flush faces then become one. With `"keep_lines": true` on that step, they stay apart, with a line where the new shape meets the part. Where the two overlap, the face counts as the part's. A line lasts while it keeps two faces apart: a later step without `keep_lines` that lies flush with both sides, past the line's end, makes them one.
 - **Dimensions** are never negative. A horizontal or vertical one keeps its two points on the sides where they are drawn.
   - `label` is where the label was put, from the middle of what it measures. It only says how to draw it, so moving one never rebuilds anything.
