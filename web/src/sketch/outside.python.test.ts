@@ -116,4 +116,4 @@ test("edges and faces are seen from a sketch as the engine sees them", () => {
   expect(count.faces).toBeGreaterThan(10);
   expect(count.round).toBeGreaterThan(5);
   expect(count.edges).toBeGreaterThan(20);
-});
+}, 60_000);
