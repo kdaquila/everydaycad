@@ -4,7 +4,7 @@ import { isDeleting, useDeleting, whyNotBesideDeleting } from "@/deleting/state"
 import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadFile } from "@/format";
 import { shownParts } from "@/model/open";
-import { cancelPickAgain } from "@/model/pickAgain";
+import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { usePreview } from "@/model/preview";
 import { hover, isOnlyCounted, isSame, type Picked, select, useSelection } from "@/model/selection";
 import { isNoting, useNotes } from "@/notes/state";
@@ -50,6 +50,7 @@ function whyNotOpen() {
   if (isDeleting()) return whyNotBesideDeleting();
   if (isNoting()) return "Finish the note first.";
   if (hasDraft()) return "Finish the new variable first.";
+  if (usePickAgain.getState().chosen) return "Finish picking the face first.";
   return whyNotBesideExtrude();
 }
 

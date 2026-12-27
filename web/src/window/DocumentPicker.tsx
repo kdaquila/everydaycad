@@ -11,18 +11,13 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { commandOf, runCommand } from "@/commands/commands";
 import { useServer } from "@/server/store";
 import type { EcadDocument } from "@/format";
+import { copyDocument, dropDocument, showDocument } from "@/leaving/moves";
 import { Icon } from "@/pieces/Icon";
 import { ListRow } from "@/pieces/ListRow";
 import { MenuAction } from "@/pieces/MenuAction";
 import { RenameField } from "@/pieces/RenameField";
-import {
-  duplicateDocument,
-  openDocument,
-  renameDocument,
-  useCurrentDocument,
-  whyNotDeleteDocument,
-} from "@/state/file";
-import { removeDocument, startRename, useWindow } from "@/state/window";
+import { renameDocument, useCurrentDocument, whyNotDeleteDocument } from "@/state/file";
+import { startRename, useWindow } from "@/state/window";
 
 const setChoosing = (choosingDocument: boolean) =>
   useWindow.setState({ choosingDocument, renamingId: undefined });
@@ -35,12 +30,12 @@ function RowMenu({ document: { id, name } }: { document: EcadDocument }) {
       </DropdownMenuTrigger>
       <DropdownMenuContent>
         <MenuAction icon="rename" name="Rename" onClick={() => startRename(id)} />
-        <MenuAction icon="copy" name="Duplicate" onClick={() => duplicateDocument(id)} />
+        <MenuAction icon="copy" name="Duplicate" onClick={() => copyDocument(id)} />
         <MenuAction
           icon="delete"
           name="Delete"
           whyNot={whyNotDeleteDocument()}
-          onClick={() => removeDocument(id)}
+          onClick={() => dropDocument(id)}
         />
       </DropdownMenuContent>
     </DropdownMenu>
@@ -48,8 +43,8 @@ function RowMenu({ document: { id, name } }: { document: EcadDocument }) {
 }
 
 function choose(document: EcadDocument) {
-  openDocument(document.id);
   setChoosing(false);
+  showDocument(document);
 }
 
 function DocumentList() {

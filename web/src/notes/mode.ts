@@ -154,10 +154,10 @@ export function finishNote() {
   showNotes();
 }
 
-/** Whether something in the panel would be lost. */
-export function isNoteTyped() {
+/** Whether it says something new, or is a note that goes somewhere else now. */
+export function hasNewInNote() {
   const { draft } = get();
-  return Boolean(draft && isTyped(draft));
+  return Boolean(draft && (isTyped(draft) || (draft.id && isMoved(draft))));
 }
 
 /**
@@ -168,7 +168,7 @@ export function escapeNote() {
   const { draft } = get();
   if (!draft) return false;
   say("");
-  if (isTyped(draft) || (draft.id && isMoved(draft))) finishNote();
+  if (hasNewInNote()) finishNote();
   else cancelNote();
   return true;
 }

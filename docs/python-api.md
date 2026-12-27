@@ -596,6 +596,39 @@ An `extrude` that adds nothing or doesn't touch the part, and a `cut` that misse
 - An export has the material's name and look, for Blender, Godot, or your own program: `{part.id: part.material for part in model.parts.values()}` lists them too.
 - It is only a name and a look. For calculations, look up stiffness, density and the like by the name.
 
-## Blender and Godot
+## Exporting to other programs
 
-`model.export("plates.glb")` replaces that file if it is there, and returns its path. It has every part, with its hinges, for renders and animation. [Blender and Godot](blender-and-godot.md) says how to use it.
+How the name ends says what kind of file it is:
+
+```python
+import everydaycad as ecad
+
+model = ecad.open("two-plates.ecad.json")
+model.export("plates.step")  # every part
+model.export("arm.stl", [model.parts["arm"]], fineness="fine")
+```
+
+| | What is in it | For |
+|---|---|---|
+| `.step` | Exact solids in mm, with the names, colors and materials of the parts | FEA, other CAD programs |
+| `.stl` | Triangles in mm, and nothing else | Programs that can't read STEP |
+| `.glb` | Triangles with names, colors, materials and hinges | [Blender and Godot](blender-and-godot.md) |
+
+- It replaces that file if it is there, and returns its path. Without a list of parts it takes every part that has a solid, of every document in the file.
+- If a part has a problem, nothing is written, not even the parts that are fine. The `BuildError` names every such part. Give a list without them to export the rest.
+- The file only says EverydayCAD made it, and when. Your name and folders aren't in it.
+
+**STEP** keeps round faces round, so it is the one for calculations. Several parts become one assembly, with each part where it is in the model. The material is only its name, such as `steel`, without a density or stiffness, as those aren't in the model either. A part in several loose pieces stays one product with several solids. Programs that use Open CASCADE, such as FreeCAD, may not show the material of such a part, though it is in the file.
+
+**STL** is as fine as you ask for. A hole of 6 mm gets 24 sides with coarse, 48 with normal and 144 with fine:
+
+| `fineness` | At most this far off | At most this much turn between triangles |
+|---|---|---|
+| `"coarse"` | 0.5 mm | 30° |
+| `"normal"`, if you don't say | 0.1 mm | 15° |
+| `"fine"` | 0.01 mm | 5° |
+| A number, such as `0.05` | That many mm | 15° |
+
+- Curves smaller than about 0.2 mm can turn more than that, as triangles don't get any smaller.
+- An STL file can't say what its units are. If another program asks, it is mm.
+- Every mesh is checked before it is written, and has no gaps. Several parts are separate meshes in one file, and most programs show them as one thing. Export them one at a time to keep them apart.

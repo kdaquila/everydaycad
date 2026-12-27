@@ -2,6 +2,8 @@ import { flushSync } from "react-dom";
 
 import { cancelDeleting, finishDeleting } from "@/deleting/mode";
 import { isDeleting } from "@/deleting/state";
+import { cancelExport, finishExport } from "@/export/mode";
+import { isExporting } from "@/export/state";
 import { escapeExtrude, finishExtrude } from "@/extrude/mode";
 import { isExtruding } from "@/extrude/state";
 import { escapePickAgain, finishPickAgain, isPickingAgain } from "@/model/pickAgain";
@@ -10,6 +12,7 @@ import { select } from "@/model/selection";
 import { escapePlacing, finishPlacing } from "@/plane/mode";
 import { escapeNote, finishNote, selectNote } from "@/notes/mode";
 import { isNoting } from "@/notes/state";
+import { useLeaving } from "@/leaving/leaving";
 import { isPlacing } from "@/plane/state";
 import { escapeSection, finishSection } from "@/section/mode";
 import { isSectioning } from "@/section/state";
@@ -54,7 +57,8 @@ const POPUPS = "[role=menu], [role=dialog]";
 /** After a mouse click on a button the view gets the keyboard back, so Space won't press it again. */
 export function onClick(event: MouseEvent) {
   const button = document.activeElement?.closest<HTMLElement>("button:not([aria-haspopup])");
-  if (event.detail > 0) button?.blur();
+  // A dialog keeps it, or keys would work behind that.
+  if (event.detail > 0 && !button?.closest("[role=dialog]")) button?.blur();
 }
 
 /** Keeps what is typed in the current field, as leaving it would, and goes on typing there. */
@@ -72,7 +76,7 @@ export const hasUnusableText = () => Boolean(document.querySelector("input[aria-
 export const onAction = () => say("");
 
 export function onKeyDown(event: KeyboardEvent) {
-  if (event.defaultPrevented) return;
+  if (event.defaultPrevented || useLeaving.getState().asking) return;
   const key = keyOf(event);
   const target = event.target instanceof Element ? event.target : null;
   const isInPopup = Boolean(target?.closest(POPUPS));
@@ -88,6 +92,8 @@ export function onKeyDown(event: KeyboardEvent) {
       escapePickAgain();
     } else if (cancelDeleting()) {
       say("");
+    } else if (isExporting()) {
+      cancelExport();
     } else if (
       useWindow.getState().draft ||
       !(escapeExtrude() || escapeNote() || escapePlacing() || escapeSection() || onEscape())
@@ -105,6 +111,7 @@ export function onKeyDown(event: KeyboardEvent) {
       event.preventDefault(); // Or the row that has the focus would be clicked too.
       finishDeleting();
     } else if (isPickingAgain()) finishPickAgain();
+    else if (isExporting()) void finishExport();
     else if (useWindow.getState().draft) finishTool();
     else if (isExtruding()) finishExtrude();
     else if (isNoting()) finishNote();

@@ -1,6 +1,8 @@
 import { startDeleting, whyNotDelete } from "@/deleting/mode";
 import { whyNotBesideDeleting } from "@/deleting/state";
 import type { IconName } from "@/pieces/Icon";
+import { startExport, whyNotExport } from "@/export/mode";
+import { isExporting } from "@/export/state";
 import { editExtrude, startExtrude, whyNotEditExtrude, whyNotExtrude } from "@/extrude/mode";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import {
@@ -17,6 +19,13 @@ import { isNoting } from "@/notes/state";
 import { startNote, whyNotNote } from "@/notes/mode";
 import { type Kind, usePlane } from "@/plane/state";
 import { editPlaced, startPlacing, whyNotEditPlaced, whyNotPlace } from "@/plane/mode";
+import {
+  copyDocument,
+  dropDocument,
+  makeDocument,
+  whyNotRedoYet,
+  whyNotUndoYet,
+} from "@/leaving/moves";
 import {
   flipSection,
   openSection,
@@ -47,8 +56,6 @@ import {
   canRedo,
   canUndo,
   currentDocument,
-  duplicateDocument,
-  newDocument,
   redo,
   undo,
   whyNoDocument,
@@ -60,7 +67,6 @@ import { startDimension } from "@/sketch/dimensions/start";
 import {
   isHistoryShown,
   isMaterialShown,
-  removeDocument,
   say,
   setPanel,
   showHistory,
@@ -193,7 +199,7 @@ const list = [
     menu: "File",
     icon: "file",
     whyNot: whyNoFile,
-    run: newDocument,
+    run: makeDocument,
   },
   {
     id: "renameDocument",
@@ -209,7 +215,7 @@ const list = [
     menu: "File",
     icon: "copy",
     whyNot: whyNoDocument,
-    run: () => duplicateDocument(currentId()),
+    run: () => copyDocument(currentId()),
   },
   {
     id: "deleteDocument",
@@ -217,7 +223,7 @@ const list = [
     menu: "File",
     icon: "delete",
     whyNot: whyNotDeleteDocument,
-    run: () => removeDocument(currentId()),
+    run: () => dropDocument(currentId()),
   },
   {
     id: "newFile",
@@ -247,7 +253,16 @@ const list = [
     },
   },
   later({ id: "import", name: "Import…", menu: "File", icon: "part", startsGroup: true }),
-  later({ id: "export", name: "Export…", menu: "File", icon: "file" }),
+  {
+    id: "export",
+    name: "Export…",
+    menu: "File",
+    icon: "file",
+    help: "Makes a STEP, STL or glTF file of the parts, for other programs.",
+    isOn: isExporting,
+    whyNot: whyNotExport,
+    run: startExport,
+  },
 
   {
     id: "undo",
@@ -255,7 +270,7 @@ const list = [
     menu: "Edit",
     icon: "undo",
     keys: ["Ctrl+Z"],
-    whyNot: () => (canUndo() || isAdding() ? undefined : "There's nothing to undo."),
+    whyNot: () => (canUndo() || isAdding() ? whyNotUndoYet() : "There's nothing to undo."),
     run: () => {
       settleTool();
       // What was only just asked for is what this takes back.
@@ -268,7 +283,7 @@ const list = [
     menu: "Edit",
     icon: "redo",
     keys: ["Ctrl+Y", "Ctrl+Shift+Z"],
-    whyNot: () => (canRedo() ? undefined : "There's nothing to redo."),
+    whyNot: () => (canRedo() ? whyNotRedoYet() : "There's nothing to redo."),
     run: redo,
   },
   {

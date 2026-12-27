@@ -9,10 +9,11 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
+import { makeFile, showFile } from "@/leaving/moves";
 import { Icon } from "@/pieces/Icon";
 import { TextField } from "@/pieces/fields";
 import { useServer } from "@/server/store";
-import { createFile, fileNameProblem, openAnother, shortName } from "@/state/file";
+import { fileNameProblem, shortName } from "@/state/file";
 import { say, useWindow } from "@/state/window";
 
 const close = () => useWindow.setState({ fileDialog: undefined });
@@ -35,8 +36,8 @@ function FileList() {
             key={name}
             value={name}
             onSelect={() => {
-              openAnother(name);
               close();
+              showFile(name);
             }}
           >
             <Icon name="file" />
@@ -72,8 +73,8 @@ function NewFile() {
           say(problem);
           return;
         }
-        createFile(name);
         close();
+        makeFile(name);
       }}
     >
       <TextField

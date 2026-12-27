@@ -17,6 +17,8 @@ export type PageMessage =
   | Save
   | Measure
   | Preview
+  | Export
+  | StopExport
   | ListVersions
   | GetVersion
   | NameVersion
@@ -78,6 +80,8 @@ export type ServerMessage =
   | Measured
   | Shapes
   | Previewed
+  | Exported
+  | NotExported
   | Renamed
   | Versions
   | VersionContents
@@ -192,6 +196,32 @@ export interface Preview {
   id: number;
   name: FileName;
   file: Content;
+}
+/**
+ * Make a file for other programs of some parts. Nothing is written to disk: the reply is that file, as exported, or not_exported with the reasons. It may come after replies to later messages. Only the newest one of a page counts.
+ */
+export interface Export {
+  kind: "export";
+  id: number;
+  file: Content;
+  format: "step" | "stl" | "glb";
+  /**
+   * Their ids.
+   *
+   * @minItems 1
+   */
+  parts: [string, ...string[]];
+  /**
+   * Only for stl. Normal if left out.
+   */
+  fineness?: "coarse" | "normal" | "fine";
+}
+/**
+ * Nobody waits for the last export any more, so other work doesn't have to either. That export still gets its reply.
+ */
+export interface StopExport {
+  kind: "stop_export";
+  id: number;
 }
 /**
  * Ask for a file's history. The reply is versions or failed.
@@ -886,6 +916,29 @@ export interface Previewed {
    * What went wrong. Left out when it was no longer needed.
    */
   problem?: string;
+}
+/**
+ * The file that was asked for. This is a binary message, which starts in the same way as shapes. After the JSON comes the file itself.
+ */
+export interface Exported {
+  kind: "exported";
+  reply_to: number;
+  /**
+   * Only for stl.
+   */
+  triangles?: number;
+}
+/**
+ * There is no file, not even of the parts that are fine.
+ */
+export interface NotExported {
+  kind: "not_exported";
+  reply_to: number;
+  /**
+   * What went wrong in one sentence. Empty when it was no longer needed.
+   */
+  about: string;
+  problems: Problem[];
 }
 /**
  * The file has another name now. Its contents and history are the same.

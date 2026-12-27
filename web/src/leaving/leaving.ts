@@ -1,0 +1,136 @@
+import { create } from "zustand";
+
+import { useAreas } from "@/area/state";
+import { cancelExtrude, finishExtrude, whyNotDone } from "@/extrude/mode";
+import { useExtrude } from "@/extrude/state";
+import { cancelPickAgain, finishPickAgain, usePickAgain, whyNotPickAgain } from "@/model/pickAgain";
+import { cancelNote, finishNote, hasNewInNote, whyNotFinish as whyNotNoted } from "@/notes/mode";
+import { useNotes } from "@/notes/state";
+import { cancelPlacing, finishPlacing, isChanged, whyNotPlaced } from "@/plane/mode";
+import { CALLED, usePlane } from "@/plane/state";
+import { afterAdding } from "@/sketch/adding";
+import { finishSketch } from "@/sketch/mode";
+import { useSketch } from "@/sketch/state";
+import { cancelTool, finishTool, hasDraft, say, useWindow, whyNotFinish } from "@/state/window";
+
+/*
+ * Going to another document or file closes the panel of the current tool. If something was chosen or
+ * typed in it, this asks first what to do with that. A panel as it started just closes.
+ */
+
+/** Something in a panel that isn't in the file yet. */
+export interface Unfinished {
+  /** What to call it, such as "extrude". */
+  what: string;
+  /** Why it can't be finished as it is. */
+  whyNot?: string;
+  finish: () => void;
+  drop: () => void;
+}
+
+/** What would be lost by going to another document. */
+export function unfinished(): Unfinished | undefined {
+  const { draft: extrude } = useExtrude.getState();
+  if (extrude && (extrude.isTouched || useAreas.getState().picking?.isChanged))
+    return {
+      what: "extrude",
+      whyNot: whyNotDone(extrude),
+      finish: finishExtrude,
+      drop: cancelExtrude,
+    };
+  const { draft: placed } = usePlane.getState();
+  if (placed && isChanged(placed))
+    return {
+      what: CALLED[placed.kind].word,
+      whyNot: whyNotPlaced(placed),
+      finish: finishPlacing,
+      drop: cancelPlacing,
+    };
+  const { draft: note } = useNotes.getState();
+  if (note && hasNewInNote())
+    return { what: "note", whyNot: whyNotNoted(note), finish: finishNote, drop: cancelNote };
+  const picking = usePickAgain.getState();
+  if (picking.chosen)
+    return {
+      what: "new face",
+      whyNot: whyNotPickAgain(picking),
+      finish: finishPickAgain,
+      drop: cancelPickAgain,
+    };
+  return undefined;
+}
+
+/** What would be lost by going to another file. A new variable is for every document of the file. */
+export function unfinishedInFile(): Unfinished | undefined {
+  const { draft } = useWindow.getState();
+  const variable = draft &&
+    hasDraft() && {
+      what: "new variable",
+      whyNot: whyNotFinish(draft),
+      finish: finishTool,
+      drop: cancelTool,
+    };
+  return unfinished() ?? (variable || undefined);
+}
+
+export interface Move {
+  /** What someone is about to do, such as "Opening Lid". */
+  doing: string;
+  go: () => void;
+  /** Puts back what already looks as if they went there. */
+  stay?: () => void;
+  /** Whether it goes to another file. */
+  isOtherFile?: boolean;
+}
+
+/** The move that waits for an answer, and what it would lose. */
+export const useLeaving = create<{ asking?: Move & { what: string } }>(() => ({}));
+const { getState: get, setState: set } = useLeaving;
+
+export const lostBy = ({ isOtherFile }: Move) => (isOtherFile ? unfinishedInFile() : unfinished());
+
+/** Goes there once nothing is lost by it. */
+export function whenFinished(move: Move) {
+  const lost = lostBy(move);
+  if (lost) set({ asking: { ...move, what: lost.what } });
+  else move.go();
+}
+
+/** The same, for when the open sketch closes too. All of that is saved already, so it is like ✓. */
+export function leaveFor(move: Move) {
+  if (!useSketch.getState().open) {
+    whenFinished(move);
+    return;
+  }
+  finishSketch();
+  afterAdding(() => {
+    if (useSketch.getState().open) {
+      say("The size you typed can't be used yet. Change it, or press Esc.");
+      move.stay?.();
+    } else whenFinished(move);
+  });
+}
+
+/** Stays where it is, with everything as it was. */
+export function stay() {
+  const { asking } = get();
+  set({ asking: undefined });
+  asking?.stay?.();
+}
+
+/** Throws it away, or finishes it first, and goes on. */
+export function goOn(isKept: boolean) {
+  const { asking } = get();
+  const lost = asking && lostBy(asking);
+  if (!asking) return;
+  if (isKept && lost?.whyNot) {
+    say(lost.whyNot);
+    return;
+  }
+  set({ asking: undefined });
+  if (isKept) lost?.finish();
+  else lost?.drop();
+  const left = lostBy(asking);
+  if (left && left.what === lost?.what) asking.stay?.(); // It couldn't be finished, and said why.
+  else whenFinished(asking); // There can be a new variable as well.
+}

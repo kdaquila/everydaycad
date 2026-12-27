@@ -5,8 +5,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vi
 
 import { App } from "@/App";
 import { commandOf, runCommand } from "@/commands/commands";
+import { finishDeleting, startDeleting } from "@/deleting/mode";
 import { useArrow } from "@/extrude/arrow";
 import type { EcadFile, Step } from "@/format";
+import { usePickAgain } from "@/model/pickAgain";
 import { select, useSelection } from "@/model/selection";
 import { useServer } from "@/server/store";
 import { settled, stopEngine, useEngine } from "@/sketch/engineForTest";
@@ -409,4 +411,29 @@ test("a sketch can't be tied to an edge that is cut away", () => {
     });
   });
   expect(under()).toBeUndefined();
+});
+
+test("deleting the plane it is on leaves the cut where it is, and undo brings the plane back", () => {
+  act(() => select({ kind: "step", part: "", name: "far" }));
+  run("section");
+  press("Enter");
+  expect(reach(2)).toEqual([0, 15]);
+  act(() => startDeleting([{ kind: "step", part: "", name: "far" }]));
+  act(() => finishDeleting());
+  act(() => useServer.setState({ solids: { ...solidsWith(), planes: [] } }));
+  expect(section()?.isGone).toBe(true);
+  expect(reach(2)).toEqual([0, 15]);
+  run("undo");
+  act(() => useServer.setState({ solids: solidsWith() }));
+  expect(section()?.isGone).toBe(false);
+});
+
+test("a face that is half picked again isn't lost to a section", () => {
+  act(() =>
+    usePickAgain.setState({ where: "x", chosen: { kind: "face", part: "box", name: "box/s5" } }),
+  );
+  run("section");
+  expect(section()).toBeUndefined();
+  expect(said()).toBe("Finish picking the face first.");
+  act(() => usePickAgain.setState(usePickAgain.getInitialState(), true));
 });

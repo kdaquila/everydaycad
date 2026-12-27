@@ -31,6 +31,7 @@ from everydaycad.message_types import (
     Changed,
     Conflict,
     Engine,
+    Export,
     Failed,
     Files,
     GetVersion,
@@ -52,6 +53,7 @@ from everydaycad.message_types import (
     ServerMessage,
     Shift,
     ShowVersion,
+    StopExport,
     Sway,
     Trim,
     Turn,
@@ -68,6 +70,7 @@ from everydaycad.worker import (
     News,
     Question,
     Worker,
+    not_exported,
     without_pictures,
 )
 
@@ -97,6 +100,8 @@ class Page:
         self.pictures: Draw | None = None
         # What it wants to look at before saving. Only the last one counts.
         self.preview: worker.Preview | None = None
+        # The export it waits for. Only the last one counts here too.
+        self.export: worker.Export | None = None
         self.sketching = SketchDesk()
         self._outbox = asyncio.Queue[str | bytes]()
 
@@ -172,6 +177,8 @@ class Server:
             return any(page.pictures == job for page in self.pages)
         if isinstance(job, worker.Preview):
             return any(page.preview == job for page in self.pages)
+        if isinstance(job, worker.Export):
+            return any(page.export is job for page in self.pages)
         return any(
             id(page) == job.asker and page.showing == job.build for page in self.pages
         )
@@ -194,6 +201,9 @@ class Server:
                     if page.preview:
                         page.send(Previewed(kind="previewed", reply_to=page.preview.id))
                         page.preview = None
+                    if page.export:
+                        page.send(not_exported(page.export.ask.id, message))
+                        page.export = None
             case Built():
                 showing = {page.showing.name for page in self.pages if page.showing}
                 self._shapes[news.name] = news
@@ -298,6 +308,18 @@ class Server:
                 build = Build(message.name, "", data)
                 page.preview = worker.Preview(id(page), message.id, build)
                 self._worker.give(page.preview)
+                return None
+            case Export():
+                if not self._worker or self.engine.status == "failed":
+                    return not_exported(message.id, "The CAD engine isn't running.")
+                data = json.dumps(message.file).encode()
+                page.export = worker.Export(id(page), message, data)
+                self._worker.give(page.export)
+                return None
+            case StopExport():
+                page.export = None
+                if self._worker:
+                    self._worker.look_again()
                 return None
             case ListVersions():
                 return await self._in_folder(self.folder.versions, message)

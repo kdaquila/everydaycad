@@ -8,6 +8,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { showVersion } from "@/leaving/moves";
 import { EmptyState } from "@/pieces/EmptyState";
 import { Icon } from "@/pieces/Icon";
 import { MenuAction } from "@/pieces/MenuAction";
@@ -44,9 +45,14 @@ async function goBack({ id, time, called }: PastVersion) {
   // The date and not "Today", as the history shows this on other days as well.
   const date = new Date(time).toLocaleDateString([], { day: "numeric", month: "long" });
   const which = called ? `“${called}”` : `the version of ${date}, ${timeOf(time)}`;
-  if (!file) say("This version can't be read, so nothing has changed.");
-  else if (goBackTo(file, `Went back to ${which}.`)) say(`This is ${which}. Ctrl+Z undoes that.`);
-  else say(`This is the same as ${which}.`);
+  if (!file) {
+    say("This version can't be read, so nothing has changed.");
+    return;
+  }
+  showVersion(file, () => {
+    const isOther = goBackTo(file, `Went back to ${which}.`);
+    say(isOther ? `This is ${which}. Ctrl+Z undoes that.` : `This is the same as ${which}.`);
+  });
 }
 
 function NameField({ version, onDone }: { version: PastVersion; onDone: () => void }) {

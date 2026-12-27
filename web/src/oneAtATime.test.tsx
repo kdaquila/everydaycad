@@ -3,9 +3,10 @@ import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
 import { App } from "@/App";
 import { useAreas } from "@/area/state";
-import { commandOf, runCommand } from "@/commands/commands";
-import { startDeleting } from "@/deleting/mode";
+import { commandOf, commands, runCommand } from "@/commands/commands";
+import { finishDeleting, startDeleting } from "@/deleting/mode";
 import { useDeleting } from "@/deleting/state";
+import { useExport } from "@/export/state";
 import { editExtrude } from "@/extrude/mode";
 import { useExtrude } from "@/extrude/state";
 import type { EcadFile, Note, Sketch } from "@/format";
@@ -15,7 +16,7 @@ import { editNote, type } from "@/notes/mode";
 import { useNotes } from "@/notes/state";
 import { editPlaced } from "@/plane/mode";
 import { usePlane } from "@/plane/state";
-import { openSection } from "@/section/mode";
+import { finishSection, openSection } from "@/section/mode";
 import { useSection } from "@/section/state";
 import type { SketchPlane } from "@/server/messages";
 import { useServer } from "@/server/store";
@@ -78,6 +79,7 @@ beforeEach(() => {
   useExtrude.setState(useExtrude.getInitialState(), true);
   useSection.setState(useSection.getInitialState(), true);
   useDeleting.setState(useDeleting.getInitialState(), true);
+  useExport.setState(useExport.getInitialState(), true);
   useWindow.setState(startingWindow(1366));
   openForTest(file);
   const plane: SketchPlane = { at: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0] };
@@ -112,6 +114,7 @@ const starts = {
   "a note": run("note"),
   "a variable": run("newVariable"),
   "a section": run("section"),
+  "an export": run("export"),
   "changing a sketch": () => editSketch("drawn"),
   "changing an extrude": () => editExtrude("plate"),
   "changing a plane": () => editPlaced("far"),
@@ -136,6 +139,7 @@ const open = {
 const now = () => ({
   plane: usePlane.getState().draft,
   extrude: useExtrude.getState().draft,
+  export: useExport.getState().draft,
   areas: useAreas.getState().picking,
   note: useNotes.getState().draft,
   sketch: useSketch.getState().open?.id,
@@ -165,4 +169,29 @@ test.each(Object.entries(open))("a material can be picked beside %s", (_, begin)
   act(() => setMaterial(["plate"], "brass"));
   expect(now()).toEqual(before);
   expect(openFile()?.documents[0]?.parts[0]?.material).toBe("brass");
+});
+
+test.each(["a section", "deleting a step"] as const)("%s closes an export", (name) => {
+  act(starts["an export"]);
+  expect(useExport.getState().draft).toBeDefined();
+  act(starts[name]);
+  expect(useExport.getState().draft).toBeUndefined();
+  expect(isOpen()).toBe(1);
+});
+
+test("a step can be deleted and parts exported while the view is cut open", () => {
+  act(starts["a section"]);
+  act(finishSection);
+  act(starts["an export"]);
+  expect(isOpen()).toBe(1);
+  act(starts["deleting a step"]);
+  expect(isOpen()).toBe(1);
+  act(finishDeleting);
+  expect(openFile()?.documents[0]?.steps.some(({ id }) => id === "drawn")).toBe(false);
+  expect(useSection.getState()).toMatchObject({ isOn: true, isOpen: false });
+});
+
+test("every key does one thing", () => {
+  const keys = commands.flatMap((command) => command.keys ?? []);
+  expect(keys.filter((key, index) => keys.indexOf(key) !== index)).toEqual([]);
 });

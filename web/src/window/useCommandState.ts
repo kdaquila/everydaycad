@@ -1,5 +1,6 @@
 import { useAreas } from "@/area/state";
 import type { Command } from "@/commands/commands";
+import { useExport } from "@/export/state";
 import { useExtrude } from "@/extrude/state";
 import { useSelection } from "@/model/selection";
 import { useNotes } from "@/notes/state";
@@ -14,7 +15,7 @@ import { useWindow } from "@/state/window";
 import { useView } from "@/view/view";
 
 /** Asks again whenever a store changes, but only draws again when the answer is different. */
-function useAnswer<Answer>(ask?: () => Answer) {
+export function useAnswer<Answer>(ask?: () => Answer) {
   const answer = () => ask?.();
   useFile(answer);
   useServer(answer);
@@ -26,6 +27,7 @@ function useAnswer<Answer>(ask?: () => Answer) {
   usePlane(answer);
   useAreas(answer);
   useExtrude(answer);
+  useExport(answer);
   useNotes(answer);
   useSection(answer);
   return useView(answer);
