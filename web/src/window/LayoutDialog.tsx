@@ -14,8 +14,10 @@ import {
 import { say } from "@/state/window";
 
 function NameForm({ isNew }: { isNew: boolean }) {
-  const [name, setName] = useState(() => (isNew ? "" : pickedLayout().name));
-  const problem = layoutNameProblem(name);
+  // Another window can delete it meanwhile, so this remembers which one it is about.
+  const [old] = useState(() => (isNew ? undefined : pickedLayout().name));
+  const [name, setName] = useState(old ?? "");
+  const problem = layoutNameProblem(name, old);
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => form.current?.querySelector("input")?.select(), []);
   return (
@@ -28,8 +30,8 @@ function NameForm({ isNew }: { isNew: boolean }) {
           say(problem);
           return;
         }
-        if (isNew) saveLayout(name);
-        else renameLayout(name);
+        if (old) renameLayout(old, name);
+        else saveLayout(name);
         stopNaming();
       }}
     >

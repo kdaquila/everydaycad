@@ -30,11 +30,14 @@ export const PANEL_SIZES: Record<PanelName, { usual: number; least: number }> = 
 
 /** What a layout is made of. Only panels that someone resized have a size. */
 export interface Arrangement {
+  /** The ones that someone wants open. In a small window, some of those can still be folded. */
   open: Record<PanelName, boolean>;
   sizes: Partial<Record<PanelName, number>>;
 }
 
 interface WindowState extends Arrangement {
+  /** The panel that was opened last. If there isn't room for all of them, others fold first. */
+  opened: PanelName | undefined;
   searching: boolean;
   choosingDocument: boolean;
   /** Which of the windows about files is showing. */
@@ -61,6 +64,7 @@ const start: WindowState = {
     variables: false,
   },
   sizes: {},
+  opened: undefined,
   searching: false,
   choosingDocument: false,
   fileDialog: undefined,
@@ -92,14 +96,17 @@ useServer.subscribe((now, before) => {
 export const say = (notice: string) => set({ notice });
 
 export const setPanel = (name: PanelName, open: boolean) =>
-  set({ open: { ...get().open, [name]: open } });
+  set({ open: { ...get().open, [name]: open }, ...(open && { opened: name }) });
 
 /** They are under the model, in the same column. */
-export const showMaterial = () => set({ open: { ...get().open, model: true, material: true } });
+export const showMaterial = () =>
+  set({ open: { ...get().open, model: true, material: true }, opened: "material" });
 
-export const showHistory = () => set({ open: { ...get().open, model: true, history: true } });
+export const showHistory = () =>
+  set({ open: { ...get().open, model: true, history: true }, opened: "history" });
 
-export const showNotes = () => set({ open: { ...get().open, model: true, notes: true } });
+export const showNotes = () =>
+  set({ open: { ...get().open, model: true, notes: true }, opened: "notes" });
 
 export const isMaterialShown = () => get().open.model && get().open.material;
 export const isHistoryShown = () => get().open.model && get().open.history;

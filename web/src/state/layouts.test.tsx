@@ -7,11 +7,13 @@ import { useServer } from "@/server/store";
 
 import { canUndo } from "./file";
 import {
-  followPanel,
+  canBringBack,
+  deleteLayout,
   isChanged,
   keepDragged,
   LAST,
   pickedLayout,
+  renameLayout,
   restoreLayouts,
   SAVED,
   saveLayout,
@@ -137,13 +139,25 @@ test("an untouched Model follows the size of the window", () => {
   expect(hasChanged()).toBe(false);
 });
 
-test("what folds because there is no room isn't kept", () => {
-  rearrange();
-  followPanel("model", false);
-  expect(now().open.model).toBe(false);
+test("a panel that is dragged back to its usual size isn't a change", () => {
+  keepDragged({ open: { tools: true }, sizes: { tools: 240 } });
+  expect(hasChanged()).toBe(true);
 
-  restoreLayouts();
-  expect(now().open.model).toBe(true);
+  keepDragged({ open: { tools: true }, sizes: { tools: 176 } });
+  expect(hasChanged()).toBe(false);
+});
+
+test("a layout that another window deleted can't be renamed, and a taken name isn't brought back", () => {
+  saveLayout("Mine");
+  deleteLayout();
+  expect(canBringBack(useLayouts.getState())).toBe(true);
+  saveLayout("Mine");
+  expect(canBringBack(useLayouts.getState())).toBe(false);
+
+  localStorage.setItem(SAVED, "[]");
+  renameLayout("Mine", "Yours");
+  expect(names()).toEqual([]);
+  expect(now().notice).toBe("Mine was deleted in another window.");
 });
 
 test("a damaged or older layout is used as far as it goes", () => {

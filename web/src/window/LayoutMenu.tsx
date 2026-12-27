@@ -9,6 +9,7 @@ import { Icon } from "@/pieces/Icon";
 import { MenuAction } from "@/pieces/MenuAction";
 import {
   bringBackLayout,
+  canBringBack,
   deleteLayout,
   isChanged,
   MODEL,
@@ -80,7 +81,7 @@ export function LayoutMenu() {
           whyNot={whyNot}
           onClick={deleteLayout}
         />
-        {layouts.deleted && (
+        {layouts.deleted && canBringBack(layouts) && (
           <MenuAction
             icon="undo"
             name={`Bring back ${layouts.deleted.name}`}

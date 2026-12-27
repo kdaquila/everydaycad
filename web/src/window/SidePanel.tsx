@@ -1,13 +1,13 @@
 import { cn } from "cn";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { usePanelRef } from "react-resizable-panels";
 
 import { ResizablePanel } from "@/components/ui/resizable";
 import { Icon, type IconName } from "@/pieces/Icon";
-import { followPanel } from "@/state/layouts";
 import { PANEL_SIZES, type PanelName, setPanel, useWindow } from "@/state/window";
 
-import { FOLDED, idOf } from "./PanelGroup";
+import { FOLDED } from "./fitPanels";
+import { idOf } from "./PanelGroup";
 
 const arrows: Record<PanelName, [open: IconName, folded: IconName]> = {
   tools: ["left", "right"],
@@ -28,7 +28,10 @@ export function SidePanel({
   title: string;
   children: ReactNode;
 }) {
-  const isOpen = useWindow((state) => state.open[name]);
+  const wanted = useWindow((state) => state.open[name]);
+  // It can also fold because there is no room, or halfway a drag. Nothing else has to know.
+  const [seen, setSeen] = useState({ wanted, isOpen: wanted });
+  const isOpen = seen.wanted === wanted ? seen.isOpen : wanted;
   const panel = usePanelRef();
   const isSideways = !isOpen && (name === "tools" || name === "model");
 
@@ -42,12 +45,13 @@ export function SidePanel({
       // Always the same, as changing it would end a drag. `PanelGroup` folds it before it shows.
       defaultSize={PANEL_SIZES[name].usual}
       minSize={PANEL_SIZES[name].least}
-      groupResizeBehavior="preserve-pixel-size"
       className="flex flex-col bg-surface"
       onResize={({ inPixels }) => {
         if (!inPixels) return; // The column that it is in was folded. That says nothing about this one.
-        const nowOpen = !panel.current?.isCollapsed();
-        if (nowOpen !== useWindow.getState().open[name]) followPanel(name, nowOpen);
+        setSeen({
+          wanted: useWindow.getState().open[name],
+          isOpen: !panel.current?.isCollapsed(),
+        });
       }}
     >
       <h2 className="shrink-0 bg-tabs">

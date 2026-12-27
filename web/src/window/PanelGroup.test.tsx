@@ -9,9 +9,17 @@ import { PanelGroup, VIEW_WIDTH } from "./PanelGroup";
 import { SidePanel } from "./SidePanel";
 
 let room = 1200;
+let observers: (() => void)[] = [];
+/** What the browser does when someone makes the window larger or smaller. */
+const resizeTo = (width: number) =>
+  act(() => {
+    room = width;
+    for (const observer of observers) observer();
+  });
 
 /** Lays panels out the way a browser does: each gets its share of the room. */
 function widthOf(element: HTMLElement) {
+  if (element.matches("[data-group]")) return room;
   if (!element.matches("[data-panel]")) return 0;
   const shares = [...element.parentElement!.children].map((each) =>
     each instanceof HTMLElement && each.matches("[data-panel]") ? Number(each.style.flexGrow) : 0,
@@ -38,6 +46,19 @@ function Page() {
 
 beforeEach(() => {
   room = 1200;
+  observers = [];
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(onResize: () => void) {
+        // The library has observers too, which want to know what changed.
+        if (onResize.length === 0) observers.push(onResize);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   vi.stubGlobal("innerWidth", 1200);
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function width(
     this: HTMLElement,
@@ -52,6 +73,11 @@ beforeEach(() => {
     for (let each = this.previousElementSibling; each; each = each.previousElementSibling)
       if (each instanceof HTMLElement) sum += widthOf(each) + 1;
     return sum;
+  });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function box(
+    this: HTMLElement,
+  ) {
+    return new DOMRect(this.offsetLeft, 0, widthOf(this), 600);
   });
   localStorage.clear();
   restoreLayouts();
@@ -114,4 +140,50 @@ test("resizing with the keyboard is kept, up to the last key press", () => {
   expect(widths()[0]).toBeGreaterThan(200);
   expect(useWindow.getState().sizes.tools).toBe(widths()[0]);
   expect(localStorage.getItem(LAST)).toContain(`"tools":${widths()[0]}`);
+});
+
+test("panels that got smaller or folded for lack of room come back, and are kept as they were", () => {
+  useWindow.setState({ sizes: { tools: 300, model: 500 } });
+  render(<Page />);
+  expect(widths()).toEqual([300, 500]);
+
+  resizeTo(700);
+  expect(widths()[1]).toBeLessThan(300);
+  resizeTo(500);
+  expect(widths()[0]).toBe(36);
+
+  act(() => setPanel("variables", true));
+  expect(localStorage.getItem(LAST)).toContain('"tools":true');
+  resizeTo(1200);
+  expect(widths()).toEqual([300, 500]);
+});
+
+test("the panel that someone opens stays, and the other one folds", () => {
+  room = 500;
+  render(<Page />);
+  expect(widths()[0]).toBe(36);
+
+  act(() => setPanel("tools", true));
+  expect(widths()[0]).toBeGreaterThanOrEqual(150);
+  expect(widths()[1]).toBe(36);
+});
+
+test("resizing one panel in a small window leaves what was asked of the other", () => {
+  useWindow.setState({ sizes: { tools: 300, model: 500 } });
+  room = 800;
+  render(<Page />);
+  const edge = screen.getAllByRole("separator")[0]!;
+  fireEvent.focus(edge);
+  fireEvent.keyDown(edge, { key: "ArrowRight" });
+
+  expect(useWindow.getState().sizes.tools).toBe(widths()[0]);
+  expect(useWindow.getState().sizes.model).toBe(500);
+});
+
+test("panels get their sizes back after the column that they are in was folded away", () => {
+  useWindow.setState({ sizes: { tools: 300, model: 400 } });
+  render(<Page />);
+  resizeTo(0);
+  resizeTo(1200);
+  expect(widths()).toEqual([300, 400]);
 });

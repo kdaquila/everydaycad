@@ -6,7 +6,6 @@ import {
   PANELS,
   type PanelName,
   say,
-  setPanel,
   startingWindow,
   useWindow,
 } from "./window";
@@ -114,12 +113,14 @@ const modelLayout = (): Layout => ({
 export const pickedLayout = ({ saved, picked } = get()) =>
   saved.find(isCalled(picked)) ?? modelLayout();
 
+const sizeOf = (name: PanelName, { sizes }: Arrangement) => sizes[name] ?? PANEL_SIZES[name].usual;
+
 /** Whether the panels are no longer the way the layout has them. */
 export function isChanged(now: Arrangement, layout: Arrangement) {
   return PANELS.some(
     (name) =>
       now.open[name] !== layout.open[name] ||
-      (now.open[name] && now.sizes[name] !== layout.sizes[name]),
+      (now.open[name] && Math.abs(sizeOf(name, now) - sizeOf(name, layout)) > 1),
   );
 }
 
@@ -150,17 +151,9 @@ export function restoreLayouts() {
 }
 restoreLayouts();
 
-let isByItself = false;
 useWindow.subscribe((now, before) => {
-  if (!isByItself && (now.open !== before.open || now.sizes !== before.sizes)) keepArrangement();
+  if (now.open !== before.open || now.sizes !== before.sizes) keepArrangement();
 });
-
-/** For a panel that folds or opens because of the room there is. Nobody asked for that, so it isn't kept. */
-export function followPanel(name: PanelName, open: boolean) {
-  isByItself = true;
-  setPanel(name, open);
-  isByItself = false;
-}
 
 /** For after someone dragged the edge of a panel. That can fold and open panels too. */
 export const keepDragged = (dragged: {
@@ -174,15 +167,15 @@ export const keepDragged = (dragged: {
 
 // Layouts that were saved in another window of the app show up here too.
 window.addEventListener("storage", ({ key }) => {
-  if (key === SAVED) set({ saved: layoutsFrom(read(SAVED)) });
+  if (key === SAVED && isKept) set({ saved: layoutsFrom(read(SAVED)) });
 });
 
 /** Starts from what is kept, as another window may have changed that. */
-function changeSaved(change: (saved: Layout[]) => Layout[]) {
+function changeSaved(change: (saved: Layout[]) => Layout[], otherwise: string) {
   const saved = change(isKept ? layoutsFrom(read(SAVED)) : get().saved);
   set({ saved });
   isKept = write(SAVED, saved);
-  if (!isKept) say("The browser didn't keep that. This layout is gone when you close the page.");
+  if (!isKept) say(`The browser didn't keep that. ${otherwise} when you close the page.`);
   return isKept;
 }
 
@@ -200,38 +193,44 @@ export function showLayout(name: string) {
 export const startNaming = (naming: "save" | "rename") => set({ naming });
 export const stopNaming = () => set({ naming: undefined });
 
-export function layoutNameProblem(typed: string) {
+/** The old name is for a layout that gets another one. */
+export function layoutNameProblem(typed: string, old?: string) {
   const name = typed.trim();
-  const { saved, naming } = get();
+  const { saved } = get();
   if (!name) return "Type a name.";
   if (isSameName(name, MODEL)) return "Model is always there. Use another name.";
-  if (naming === "rename" && isSameName(name, pickedLayout().name)) return undefined;
+  if (old && isSameName(name, old)) return undefined;
   return saved.some(isCalled(name)) ? `There's already a layout called ${name}.` : undefined;
 }
 
 export function saveLayout(typed: string) {
   const name = typed.trim();
-  const wasKept = changeSaved((saved) => [
-    ...saved.filter((each) => !isCalled(name)(each)),
-    { name, ...arrangement() },
-  ]);
+  const wasKept = changeSaved(
+    (saved) => [...saved.filter((each) => !isCalled(name)(each)), { name, ...arrangement() }],
+    "This layout is gone",
+  );
   pick(name);
   if (wasKept) say(`Saved ${name}. Pick it from the layouts at the top right.`);
 }
 
-export function renameLayout(typed: string) {
+export function renameLayout(old: string, typed: string) {
   const name = typed.trim();
-  const old = pickedLayout();
-  changeSaved((saved) =>
-    saved.map((each) => (isCalled(old.name)(each) ? { ...each, name } : each)),
+  changeSaved(
+    (saved) => saved.map((each) => (isCalled(old)(each) ? { ...each, name } : each)),
+    "It gets its old name back",
   );
+  if (!get().saved.some(isCalled(name))) {
+    say(`${old} was deleted in another window.`);
+    return;
+  }
   pick(name);
 }
 
 export function updateLayout() {
   const { name } = pickedLayout();
-  const wasKept = changeSaved((saved) =>
-    saved.map((each) => (isCalled(name)(each) ? { name, ...arrangement() } : each)),
+  const wasKept = changeSaved(
+    (saved) => saved.map((each) => (isCalled(name)(each) ? { name, ...arrangement() } : each)),
+    "It goes back to how it was",
   );
   if (wasKept) say(`${name} is now the way the panels are.`);
 }
@@ -239,7 +238,10 @@ export function updateLayout() {
 /** The panels stay as they are. */
 export function deleteLayout() {
   const deleted = pickedLayout();
-  const wasKept = changeSaved((saved) => saved.filter((each) => !isCalled(deleted.name)(each)));
+  const wasKept = changeSaved(
+    (saved) => saved.filter((each) => !isCalled(deleted.name)(each)),
+    "It comes back",
+  );
   set({ deleted });
   pick(MODEL);
   if (wasKept) say(`Deleted ${deleted.name}. The list of layouts can bring it back.`);
@@ -248,10 +250,17 @@ export function deleteLayout() {
 export function bringBackLayout() {
   const { deleted } = get();
   if (!deleted) return;
-  changeSaved((saved) => (saved.some(isCalled(deleted.name)) ? saved : [...saved, deleted]));
+  changeSaved(
+    (saved) => (saved.some(isCalled(deleted.name)) ? saved : [...saved, deleted]),
+    "It is gone again",
+  );
   set({ deleted: undefined });
   showLayout(deleted.name);
 }
+
+/** Unless its name was used again since. */
+export const canBringBack = ({ saved, deleted }: LayoutsState) =>
+  Boolean(deleted && !saved.some(isCalled(deleted.name)));
 
 export const whyNotChangeLayout = () =>
   pickedLayout().name === MODEL

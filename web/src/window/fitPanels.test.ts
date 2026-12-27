@@ -2,8 +2,8 @@ import { expect, test } from "vite-plus/test";
 
 import { fitPanels } from "./fitPanels";
 
-const tools = { size: 200, least: 150 };
-const model = { size: 500, least: 180 };
+const tools = { isOpen: true, size: 200, least: 150 };
+const model = { isOpen: true, size: 500, least: 180 };
 const view = { least: 200, comfortable: 360 };
 
 test("panels get the sizes they had if there is room", () => {
@@ -19,7 +19,9 @@ test("in a smaller window they give up some, and the view stays comfortable", ()
   expect(right).toBeGreaterThan(180);
 });
 
-test("none gets less than its least, however small the window is", () => {
-  expect(fitPanels([tools, model], 100, view)).toEqual([150, 180]);
-  expect(fitPanels([{ size: 36, least: 36 }], 10, view)).toEqual([36]);
+test("they fold when even their least is too much, and what was just opened folds last", () => {
+  expect(fitPanels([tools, model], 535, view)).toEqual([150, 180]);
+  expect(fitPanels([tools, model], 500, view)).toEqual([36, 180]);
+  expect(fitPanels([{ ...tools, isFavorite: true }, model], 500, view)).toEqual([200, 36]);
+  expect(fitPanels([tools, model], 100, view)).toEqual([36, 36]);
 });
