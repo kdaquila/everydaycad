@@ -16,6 +16,8 @@ import { ORIGIN_PLANES, toPixel } from "../plane";
 import { useSketch } from "../state";
 import { startTool } from "../mode";
 import { drawingTools } from "../tools";
+import { previewOf } from "./shapes/byClicks";
+import { addRectangle } from "./shapes/shapes";
 
 const user = userEvent.setup();
 const [WIDTH, HEIGHT] = [800, 600];
@@ -121,6 +123,24 @@ test("a corner that lands on a point of the sketch uses it, and undoing that poi
   await click([40, 30]);
   expect(places()).toContainEqual([20, 10]);
   expect(sketch().points).toHaveLength(4);
+});
+
+test("the preview is right when a click is on a point of the sketch, whatever its id", () => {
+  const hints: [string, string] = ["", ""];
+  const { points, lines } = previewOf({ id: "rectangle", hints, add: addRectangle }, [
+    { at: [10, 10], id: "p3" },
+    { at: [15, -10] },
+  ]);
+  expect(points).toEqual([
+    [10, -10],
+    [15, -10],
+    [15, 10],
+    [10, 10],
+  ]);
+  expect(lines[2]?.points).toEqual([
+    [15, 10],
+    [10, 10],
+  ]);
 });
 
 test("a rectangle with no height isn't drawn, and says why", async () => {

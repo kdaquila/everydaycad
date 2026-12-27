@@ -13,9 +13,15 @@ export class Draft {
   readonly #sketch: Sketch;
   readonly #newId: (prefix: string) => string;
 
-  /** `newId` gives an id that isn't used yet, such as p1 for "p". */
-  constructor(sketch: Sketch, newId: (prefix: string) => string) {
+  readonly #usesPoints: boolean;
+
+  /**
+   * `newId` gives an id that isn't used yet, such as p1 for "p". `usesPoints` says whether a click on
+   * a point uses that one.
+   */
+  constructor(sketch: Sketch, newId: (prefix: string) => string, usesPoints = true) {
     this.#newId = newId;
+    this.#usesPoints = usesPoints;
     this.#sketch = {
       ...sketch,
       points: [...sketch.points],
@@ -30,7 +36,7 @@ export class Draft {
 
   /** The point that was clicked, or a new one. Undo may have taken away the one that was there. */
   point({ at, id }: Corner) {
-    if (id && this.#sketch.points.some((point) => point.id === id)) return id;
+    if (this.#usesPoints && id && this.#sketch.points.some((point) => point.id === id)) return id;
     const made = this.#newId("p");
     this.#sketch.points.push({ id: made, at: tidySpot(at) });
     return made;

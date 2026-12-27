@@ -52,14 +52,15 @@ const EMPTY: Sketch = {
 /** The whole shape, drawn on its own. */
 function drawnAlone<Places extends Corner[]>({ add }: ByClicks<Places>, places: Places) {
   let count = 0;
-  const draft = new Draft(EMPTY, (prefix) => `${prefix}${++count}`);
+  // The points of the open sketch aren't here, and could have the same ids as those of the shape.
+  const draft = new Draft(EMPTY, (prefix) => `${prefix}${++count}`, false);
   return add(draft, places) ? draft.sketch : undefined;
 }
 
 const flat = (points: Position[]) => points.flatMap(([x, y]) => [x, y, 0]);
 
 /** The shape as it would be with a click right here, or else a line through the places so far. */
-function previewOf<Places extends Corner[]>(shape: ByClicks<Places>, places: Corner[]) {
+export function previewOf<Places extends Corner[]>(shape: ByClicks<Places>, places: Corner[]) {
   const isComplete = (each: Corner[]): each is Places => each.length === shape.hints.length;
   const sketch = isComplete(places) ? drawnAlone(shape, places) : undefined;
   if (!sketch) {
