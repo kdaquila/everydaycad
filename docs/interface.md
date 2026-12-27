@@ -30,6 +30,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - `model/open.ts` says what is shown: the open document, its solids and its problems. Read them from there, so nothing else depends on where they come from.
 - `model/selection.ts` holds what is selected and what the mouse is over, by the engine's names. Call `select` and `hover`; never keep a face's number, as the next rebuild changes it. The selection stays through a rebuild while its name is still true, by the rule in `model/fits.ts`, which is the same as in `shapes.py`.
 - `model/pickAgain.ts` asks for another face when a step's own is lost. The engine's problem lists the `choices`, as the faces at that step can differ from those in the view. A click only counts if it can be just one of them. For now only sketches use it. When fillets, chamfers and "up to a face" are built, they can too. It can't start while a sketch is open, and starting or opening a sketch ends it, as both need the mouse.
+- A plane that lost what it is measured from has "Pick again" too, but that opens its own panel, as a plane can also be on an edge, a line or another plane.
 - `view/pick.ts` finds what is at a pixel. Corners win over edges, and edges over faces.
 - Every measurement comes from the engine. Never measure the triangles, as those are only close.
 
@@ -41,6 +42,12 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 - Esc goes back one thing at a time: what is being drawn, then the tool, then the sketch if it is new and still empty. It never leaves a sketch with something in it. Enter and ✓ do. ✗ puts the sketch back the way it was when you opened it, and Undo brings the changes back.
 - Points and lines are drawn where the engine solved them (`built.ts`), except the ones that were added or moved since.
 - Your own lines are never in the colors of the origin (`origin`) or the outline of the face (`reference`).
+
+**Planes that lean** are in `web/src/plane/`. `mode.ts` makes and changes one, `bases.ts` says what it can be measured from and where that is, and `pickBase.ts` is the mouse. Nothing is in the file until OK, which is one step to undo.
+
+- `lean.ts` works out where a plane would lie for the preview, by the same rules as `places.py`. Once it is saved, the engine's answer is what counts. Formulas have no preview, as only the engine works those out.
+- Sketch lines and edges win over the squares of the planes, and those win over faces. The squares of XY, XZ and YZ are only there until something is picked.
+- A sketch on such a plane rolls the view (`roll` in `view/orbit.ts`), so that its x points right. The first turn levels it again.
 
 **A drawing tool** is a file of its own in `web/src/sketch/tools/`, so two people can each build one without touching the same files:
 
