@@ -84,6 +84,7 @@ const SKETCH_REPLIES = {
   pull: "pulled",
   rattle: "rattled",
   sway: "swayed",
+  trim: "trimmed",
 } as const;
 type SketchReply<Kind extends keyof typeof SKETCH_REPLIES> = Extract<
   Answer,

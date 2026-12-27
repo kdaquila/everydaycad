@@ -334,6 +334,10 @@ export const putOn = (sketch: string, on: string) =>
 export const pickAreas = (extrude: string, areas: string[][]) =>
   change((file) => edits.pickAreas(file, extrude, areas));
 
+/** Takes a piece out of a line, as one step to undo. The engine says what is left. */
+export const putTrimmed = (sketch: Sketch, picks: Record<string, string[][]>) =>
+  change((file) => edits.putTrimmed(file, sketch, picks));
+
 export const removeStep = (id: string) => change((file) => edits.removeStep(file, id));
 
 // Planes

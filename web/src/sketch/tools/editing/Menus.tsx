@@ -42,7 +42,7 @@ import {
 const count = (many: number, one: string) => `${many} ${one}${many === 1 ? "" : "s"}`;
 
 /** What has to go along with something, in words. `asked` is what was picked to go. */
-function lostWords(before: Sketch, after: Sketch, asked: string[] = []) {
+export function lostWords(before: Sketch, after: Sketch, asked: string[] = []) {
   const lost = rulesLost(before, after);
   const constraints = lost.constraints.filter((id) => !asked.includes(id));
   const dimensions = lost.dimensions.filter((id) => !asked.includes(id));
@@ -55,7 +55,7 @@ function lostWords(before: Sketch, after: Sketch, asked: string[] = []) {
 }
 
 /** Everything that wouldn't be there any more, to light it up. */
-function goingIn(before: Sketch, after: Sketch) {
+export function goingIn(before: Sketch, after: Sketch) {
   const left = new Set([...after.points, ...after.shapes].map(({ id }) => id));
   const things = [...before.points, ...before.shapes].map(({ id }) => id);
   const { constraints, dimensions } = rulesLost(before, after);
@@ -96,7 +96,7 @@ const ruleWords = (rule: Rule) =>
     ? `the dimension ${rule.value}`
     : `the ${KINDS[rule.kind].name.toLowerCase()} constraint`;
 
-const NAMES = { line: "line", curve: "curve", arc: "arc", circle: "circle" };
+export const NAMES = { line: "line", curve: "curve", arc: "arc", circle: "circle" };
 
 /**
  * Deletes points and shapes, and says so. `kept` are points to leave even if nothing uses them, and

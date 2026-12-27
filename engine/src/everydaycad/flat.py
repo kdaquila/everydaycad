@@ -193,15 +193,17 @@ def _within(t: float) -> float:
 # From a sketch
 
 
-def read_shapes(sketch: Sketch, solved: Place) -> dict[str, Flat]:
-    """Every shape that isn't a construction line, by id, where solving put it.
+def read_shapes(
+    sketch: Sketch, solved: Place, *, guides: bool = False
+) -> dict[str, Flat]:
+    """Every shape by id, where solving put it. Construction lines only with `guides`.
 
     Raises `SketchError` for one that has no length, or folds back on itself.
     """
     places = {id: complex(*at) for id, at in solved.points.items()}
     found: dict[str, Flat] = {}
     for shape in sketch.shapes:
-        if shape.construction:
+        if shape.construction and not guides:
             continue
         match shape:
             case Circle():
@@ -234,8 +236,8 @@ _SIDES: tuple[_Side, _Side] = ("start", "end")
 
 def _bend(sketch: Sketch, curve: Curve, places: Mapping[str, complex]) -> Flat:
     a, d = places[curve.start], places[curve.end]
-    b = a + _handle(sketch, places, (curve, "start"))
-    c = d + _handle(sketch, places, (curve, "end"))
+    b = a + handle_of(sketch, places, (curve, "start"))
+    c = d + handle_of(sketch, places, (curve, "end"))
     if max(abs(b - a), abs(c - a), abs(d - a)) < TOUCH:
         raise SketchError(f"Curve {curve.id} has no length.")
     # One without any bend is a straight line, and makes a flat side.
@@ -257,7 +259,8 @@ def _bend(sketch: Sketch, curve: Curve, places: Mapping[str, complex]) -> Flat:
 # The same rules as in the page's `handles.ts`, and `docs/file-format.md`.
 
 
-def _handle(sketch: Sketch, places: Mapping[str, complex], end: _End) -> complex:
+def handle_of(sketch: Sketch, places: Mapping[str, complex], end: _End) -> complex:
+    """Where the handle at one end of a curve is, from that end."""
     curve, side = end
     assert isinstance(curve, Curve)
     own = curve.start_handle if side == "start" else curve.end_handle

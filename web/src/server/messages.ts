@@ -13,7 +13,19 @@ export type Message = PageMessage | ServerMessage;
  * From the page. Each one gets exactly one reply, which carries its id in reply_to.
  */
 export type PageMessage =
-  Open | Save | Measure | ListVersions | GetVersion | NameVersion | ShowVersion | Look | Grab | Pull | Rattle | Sway;
+  | Open
+  | Save
+  | Measure
+  | ListVersions
+  | GetVersion
+  | NameVersion
+  | ShowVersion
+  | Look
+  | Grab
+  | Pull
+  | Rattle
+  | Sway
+  | Trim;
 /**
  * The name of a file in the server's folder, such as bracket.ecad.json.
  */
@@ -69,7 +81,8 @@ export type ServerMessage =
   | Grabbed
   | Pulled
   | Rattled
-  | Swayed;
+  | Swayed
+  | Trimmed;
 export type Problems = Problem[];
 /**
  * Unlike any other of its kind in the part. One that ends like (1 of 2) only counts pieces that nothing tells apart, so it means nothing after the next rebuild.
@@ -288,6 +301,48 @@ export interface Sway {
    * Its place in the list, starting at 0.
    */
   freedom: number;
+}
+/**
+ * Ask for the piece of a line, arc, circle or curve between the nearest crossings, and what the sketch is without it. Nothing changes until the page saves that. The reply is trimmed or failed.
+ */
+export interface Trim {
+  kind: "trim";
+  id: number;
+  sketch: SketchContent;
+  variables: Variables;
+  outside?: Outside;
+  /**
+   * The line, arc, circle or curve.
+   */
+  item: string;
+  /**
+   * Which piece. The nearest one is used.
+   */
+  at: Spot;
+  new_ids: NewItemIds;
+  picks?: AreaPicks;
+}
+/**
+ * Ids that nothing in the file has or mentions, for what a trim adds. Not all of them are always used.
+ */
+export interface NewItemIds {
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  points: [string, string];
+  shape: string;
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  constraints: [string, string];
+}
+/**
+ * The areas of a sketch that each extrude takes, by the id of that step. An area goes by the shapes around it.
+ */
+export interface AreaPicks {
+  [k: string]: string[][];
 }
 export interface Opened {
   kind: "opened";
@@ -870,4 +925,30 @@ export interface Swayed {
    * The frame where everything is as it was, starting at 0.
    */
   rest: number;
+}
+export interface Trimmed {
+  kind: "trimmed";
+  reply_to: number;
+  /**
+   * Left out when nothing crosses it, as it is all one piece then.
+   */
+  cut?: TrimCut;
+}
+export interface TrimCut {
+  /**
+   * The piece, as points close together to draw it.
+   */
+  piece: Spot[];
+  /**
+   * The sketch without the piece.
+   */
+  sketch: SketchContent;
+  /**
+   * The extrudes whose areas go by other names then, with all the areas they take.
+   */
+  picks: AreaPicks;
+  /**
+   * How many of the new ends aren't held to what they were cut against, as that is a curve.
+   */
+  not_held: number;
 }
