@@ -9,6 +9,7 @@ import math
 import re
 import warnings
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass, replace
 from itertools import pairwise
 from pathlib import Path
@@ -363,10 +364,16 @@ class Model:
             self._memory = self._memory or Memory()
             file, found = format.parse(text)
             built = rebuild(file, memory=self._memory, found=found)
-            # Scripts get the build123d solids, and can change those. A copy of each
-            # part joins its faces in shapes of its own, so what is kept stays as it is.
-            parts = {id: replace(solid) for id, solid in built.parts.items()}
-            self._built = (text, replace(built, parts=parts))
+            # A script can change anything it gets, so it gets copies. Otherwise its
+            # changes would be in what is remembered, and in every later rebuild.
+            copies = replace(
+                built,
+                parts={id: solid.copy() for id, solid in built.parts.items()},
+                sketches=deepcopy(built.sketches),
+                places=deepcopy(built.places),
+                planes=deepcopy(built.planes),
+            )
+            self._built = (text, copies)
             self._measured = {}
         return self._built[1]
 

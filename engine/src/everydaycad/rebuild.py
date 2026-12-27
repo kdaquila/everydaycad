@@ -392,6 +392,7 @@ class _Builder:
             try:
                 solved = solve(sketch, self._formulas)
             except (SketchError, FormulaError) as error:
+                _raise_if_too_deep(error)
                 solved = Refused(str(error))
             self._memory.solved.put(text, solved)
         if isinstance(solved, Refused):
@@ -541,6 +542,7 @@ class _Builder:
                 solid = extruding.build(solid_before)
                 refused = None
             except (StepError, SketchError, FormulaError) as error:
+                _raise_if_too_deep(error)
                 refused = Refused(str(error))
             # Any other error is Open CASCADE's. Those are tried again every time.
             self._memory.made.put(key, refused)
@@ -634,6 +636,16 @@ class _Extruding:
             case _:
                 raise StepError(f'Going to "{step.extent.kind}" can\'t be built yet.')
         return find_areas(sketch, result.solved, plane), way * distance
+
+
+def _raise_if_too_deep(error: Exception) -> None:
+    """How deeply a formula can be nested depends on what called this, and that isn't in
+    any key. So this refusal can't be remembered."""
+    cause: BaseException | None = error
+    while cause:
+        if isinstance(cause, RecursionError):
+            raise error
+        cause = cause.__cause__
 
 
 def _moved(plane: Plane, by: Vector) -> Plane:

@@ -70,11 +70,11 @@ class NamedSolid:
     def _merge(
         self, *, faces_too: bool
     ) -> tuple[Solid | Compound, dict[Face, list[str]], dict[Edge, list[str]]]:
-        copy = self._copy()
+        copy = self.copy()  # Joining can also break the solid that it is given.
         work = _unify(copy.raw, faces_too=faces_too)
         if self.kept and (kept := copy._separating(work.History())):
             places = [copy.kept.index(edge) for edge in kept]
-            copy = self._copy()
+            copy = self.copy()
             work = _unify(copy.raw, [copy.kept[it] for it in places], faces_too)
         merged = self._like_raw(work.Shape())
         modified = work.History().Modified
@@ -84,8 +84,8 @@ class NamedSolid:
             _pass_on(copy.raw_edges.items(), merged.edges(), modified),
         )
 
-    def _copy(self) -> "NamedSolid":
-        """For joining faces, which can also break the solid that it is given."""
+    def copy(self) -> "NamedSolid":
+        """One that shares nothing with this, so changing it leaves this as it is."""
         work = BRepBuilderAPI_Copy(self.raw.wrapped)
 
         def edge(old: Edge) -> Edge:
@@ -94,11 +94,11 @@ class NamedSolid:
         return NamedSolid(
             self._like_raw(work.Shape()),
             {
-                _face(work.ModifiedShape(face.wrapped)): names
+                _face(work.ModifiedShape(face.wrapped)): [*names]
                 for face, names in self.raw_names.items()
             },
             self.steps,
-            {edge(old): names for old, names in self.raw_edges.items()},
+            {edge(old): [*names] for old, names in self.raw_edges.items()},
             tuple(map(edge, self.kept)),
         )
 

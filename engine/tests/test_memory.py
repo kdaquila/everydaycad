@@ -2,13 +2,14 @@
 
 import random
 import re
+import sys
 from collections.abc import Callable
 from contextlib import suppress
 from io import BytesIO
 from typing import Any
 
 import pytest
-from build123d import export_brep
+from build123d import Vector, export_brep
 
 import everydaycad as ecad
 from everydaycad import format
@@ -36,7 +37,7 @@ def sent(desk: _Desk, data: bytes) -> bytes:
 
 def exact(built: Rebuild) -> dict[str, tuple[bytes, list[list[str]], tuple[str, ...]]]:
     """Each solid as Open CASCADE writes it to a file, and all its names. The solid the
-    next step would work on is in it too.
+    next step would work on is in it too, with the lines it has to keep.
 
     Left out is Open CASCADE's note of whether a shape was ever put in another one. That
     is the first of the seven flags after each shape, and says nothing about its form.
@@ -49,7 +50,7 @@ def exact(built: Rebuild) -> dict[str, tuple[bytes, list[list[str]], tuple[str, 
 
     return {
         id: (
-            text(part.raw),
+            b"".join(map(text, (part.raw, *part.kept))),
             [*part.raw_names.values(), *part.raw_edges.values()],
             part.steps,
         )
@@ -488,6 +489,59 @@ def test_changing_a_solid_in_a_script_changes_nothing_else():
     base.solid.position = (100, 0, 0)
     model.set_variable("lid", 5)
     assert base.solid.bounding_box().min == box.min
+
+
+def test_changing_a_result_in_a_script_changes_nothing_else():
+    def points(built: Rebuild) -> None:
+        built.sketches["outline"].solved.points["p1"] = (9, 9)
+
+    def radius(built: Rebuild) -> None:
+        radii = built.sketches["post-spot"].solved.radii
+        radii.update(dict.fromkeys(radii, 9))
+
+    def plane(built: Rebuild) -> None:
+        built.sketches["post-spot"].plane.origin = Vector(0, 0, 50)
+
+    def outline(built: Rebuild) -> None:
+        built.places["post-spot"].outline[0].points.clear()
+
+    def raw(built: Rebuild) -> None:
+        built.parts["base"].raw.position = (100, 0, 0)
+
+    def names(built: Rebuild) -> None:
+        for each in built.parts["base"].raw_names.values():
+            each.append("base/other")
+
+    for spoil in (points, radius, plane, outline, raw, names):
+        model, other = two_parts(), two_parts()
+        spoil(model.rebuild())
+        for name in ("unused", "post", "thick"):
+            model.set_variable(name, 7)
+            other.set_variable(name, 7)
+            other._memory = None  # so this one is built from scratch
+            built, scratch = model.rebuild(), other.rebuild()
+            assert exact(built) == exact(scratch), spoil.__name__
+            assert repr(built.sketches) == repr(scratch.sketches), spoil.__name__
+            assert built.places["post-spot"].outline == (
+                scratch.places["post-spot"].outline
+            )
+
+
+def test_how_deep_a_script_is_when_it_builds_is_not_remembered():
+    model = two_parts()
+    file, _ = format.parse(format.to_text(model.file))
+    [lid] = [step for step in file.documents[0].steps if step.id == "lid"]
+    assert isinstance(lid, ft.Extrude)
+    lid.extent = ft.DistanceExtent(
+        kind="distance", distance="(" * 100 + "3" + ")" * 100
+    )
+    memory = Memory()
+
+    def deep(calls: int) -> Rebuild:
+        return deep(calls - 1) if calls else rebuild(file, memory=memory)
+
+    assert "lid" not in deep(sys.getrecursionlimit() - 500).parts
+    assert "lid" in rebuild(file, memory=memory).parts
 
 
 def test_a_shelf_forgets_what_was_not_used_for_the_longest():
