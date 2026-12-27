@@ -208,7 +208,7 @@ test("a loose sketch makes a part, and goes along with it", () => {
 
 test("a cut from a face goes into the part, and through everything only when it cuts", () => {
   start();
-  expect(screen.queryByRole("option", { name: "Through everything" })).toBeNull();
+  expect(screen.queryByRole("option", { name: "Through all" })).toBeNull();
   fireEvent.click(button("Cut"));
   pick("Goes", "all");
   press("Enter");

@@ -68,6 +68,7 @@ from everydaycad.places import (
     seen_from,
 )
 from everydaycad.reach import (
+    MISSES,
     NotReached,
     Push,
     WrongFace,
@@ -730,8 +731,7 @@ class _Extruding:
         ):
             if step.operation == "add":
                 raise StepError("This adds nothing. It is all inside the part.")
-            message = "This cut misses the part. Check where the sketch is, and which "
-            raise StepError(message + 'way the cut goes ("reverse" turns it round).')
+            raise StepError(MISSES)
         return changed
 
     def _pieces(self, part: NamedSolid | None) -> list[NamedSolid]:

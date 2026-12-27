@@ -38,6 +38,10 @@ from everydaycad.naming import (
 )
 
 FARTHEST = 100_000
+MISSES = (
+    "This cut misses the part. Check where the sketch is, "
+    'or make the cut go the opposite way ("reverse").'
+)
 """In mm. A face that is only met farther away than this counts as never met."""
 LEVEL = (
     1e-6  # how much a way may rise from a face, for its length, and still lie along it
@@ -153,8 +157,7 @@ def push_through_next(push: Push, part: NamedSolid) -> list[NamedSolid]:
     _do(work, [long.raw], [part.raw])
     pieces = list(_pieces(work, push, long, _faces_of([part])))
     if not pieces:
-        message = "This cut misses the part. Check where the sketch is, and which way "
-        raise NotReached(message + 'the cut goes ("reverse" turns it round).')
+        raise NotReached(MISSES)
 
     def is_behind(piece: _Piece, other: _Piece) -> bool:
         """Whether some of this comes after the other one."""

@@ -41,7 +41,7 @@ const GOES: [Goes, string][] = [
   ["distance", "A distance"],
   ["face", "Up to a face"],
   ["next", "Up to the next face"],
-  ["all", "Through everything"],
+  ["all", "Through all"],
 ];
 
 function SketchRow({ draft, document }: { draft: Draft; document: EcadDocument }) {
