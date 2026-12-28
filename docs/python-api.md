@@ -132,15 +132,17 @@ The same as data: `both.files`, `both.started_from`, `both.ours`, `both.theirs`,
   - `arc(start, end, radius)` goes counter-clockwise, so swap the ends to bend it the other way. `long=True` goes the long way round.
   - `polygon(sides, side=..., at=...)` or `polygon(sides, across=..., at=...)` is placed by its center, with its bottom level. `side` is how long each side is. `across` is the distance between opposite sides, so it needs an even number of them: a hexagon for a 13 mm wrench is `polygon(6, across=13)`.
   - `slot(start, end, width)` goes from the center of one round end to the center of the other.
+  - `conic(start, end, corner, rho)` is part of an ellipse, parabola or hyperbola. It leaves both ends towards the corner, so it goes on smoothly from lines that point there. `rho` says how far it goes towards the corner, from 0.01 to 0.99: less than 0.5 is an ellipse, 0.5 a parabola and more a hyperbola. With a corner of 90 degrees, as far from both ends, `math.sqrt(2) - 1` is a quarter of a circle. It is a plain number, not a formula.
   - `point(at)` is a point to build on, and gives back its id.
 - `path(points)` draws lines and curves from point to point, like the pen in the app: `leaf = sketch.path([(0, 0), ecad.PathPoint(30, 20, ahead=(0, 10)), (0, 40)], closed=True)`. `(x, y)` is a corner, and `PathPoint` bends the line through it. `closed=True` goes on to the first point again. `construction=True` makes guide lines.
   - `ahead` is the handle of the curve that leaves the point, measured from the point, and `behind` the one of the curve that arrives. With the type `"symmetric"`, which is the default, `ahead` is enough.
   - The other types are `"smooth"` (in line, each with its own length), `"free"`, and `"automatic"`, which works the handles out by itself.
   - The id of a corner that is already there works as a point too, such as `leaf.points[0]`.
   - A point with a formula in it is held there by dimensions, and follows. One with only numbers is loose, until you add constraints and sizes.
-- `trim("l1", at=(38, 0))` deletes the piece of a line, arc, circle or curve that is nearest to `at`, between the places where something crosses or touches it. It's what a second click and Delete do in the app.
+- `trim("l1", at=(38, 0))` deletes the piece of a line, arc, circle, curve or conic that is nearest to `at`, between the places where something crosses or touches it. It's what a second click and Delete do in the app.
   - Each new end stays on what it was cut against, and nothing else moves. An end that was cut against a curve is left loose, as nothing can be held to a curve yet.
   - What is left keeps its id, and a circle becomes an arc. A piece out of the middle leaves two, and the second one gets a new id. If solids are only built on that one, it keeps the id instead, unless a plane leans from the line.
+  - What is left of a projected edge stays on its line or circle, and follows that. Its ends don't follow the ends of the edge any more.
   - It gives back what is left in `shapes`, the new `ends`, the `constraints` that hold them, and `lost`: the constraints and dimensions that aren't true any more, such as the length. A plane that leans from the line counts from its start. If that goes, the plane moves to the new start with all that is on it, and is listed in `moved`. So is anything that goes by the middle of the line, such as a point or a UCS, as the middle is somewhere else now. What used an end point that went with the piece has lost its place, and is in `model.problems`.
   - Areas that extrudes take are followed. If one grew because its edge is gone, the step is a problem at `areas`, unless all that it is made of was taken before. In the rare case that a bigger area would have the same name, `trim` raises `SketchError` and changes nothing.
 - The first `extrude` makes the part. Later ones add to it, so a pin on a plate is a circle on `plate.top`, extruded. They have to touch the part.
@@ -243,13 +245,13 @@ print(pulley.volume)  # 22491.709005
 - `model.work_out("length / 2")` gives the number that a formula comes to now, in mm or degrees. `model.variables` has the formulas themselves.
 - `model.set_variable("length", 80)` and `sketch.set_dimension(id, 80)` change a size. Both refuse a formula that doesn't work out, and leave the model as it was.
 - `sketch.rectangle(...)` gives back `width_id` and `height_id`, and `sketch.circle(...)` gives back `diameter_id`, for `set_dimension`. `sketch.dimensions` lists them all.
-- `sketch.arc(...)` gives back `arc_id`, `start`, `end`, `center` and `radius_id`. `sketch.polygon(...)` gives back `lines`, `center` and `size_id`, and `sketch.slot(...)` gives back `right_line`, `left_line`, `start_arc`, `end_arc` and `width_id`.
+- `sketch.arc(...)` gives back `arc_id`, `start`, `end`, `center` and `radius_id`. `sketch.polygon(...)` gives back `lines`, `center` and `size_id`, and `sketch.slot(...)` gives back `right_line`, `left_line`, `start_arc`, `end_arc` and `width_id`. `sketch.conic(...)` gives back `conic_id`, `start`, `end` and `corner`, and `sketch.set_rho(conic_id, 0.6)` changes how far it goes.
 - Everything you add takes a `note`, and so do `set_variable` and `set_dimension`, where `note=""` takes it away. `note` on a part, a step or a joint reads or changes it, and `model.variable_notes` has those of the variables.
 - `model.rename_variable("length", "width")` changes every formula that uses it too. `model.remove_variable("length")` is refused while something uses it, and says what.
 - `part.steps` has what a part is made of, in order, and `step.part` is the part a step is in.
 - `part.material = "brass"` says what a part is made of, and `part.color = "#c0392b"` gives it a color of its own. `None` takes either away, and `add_part` takes both too. See [Materials](#materials).
 - `sketch.rename_shape(id, "felt seat")` names a line, arc, circle or curve, and `None` takes the name away. `sketch.shape("felt seat")` finds it again, by name or id.
-- `sketch.split("l1", at=(20, 0))` makes two lines of one, or two arcs or curves. `sketch.close_gap("p2")` takes out a point between two lines or curves, and makes one of them. `sketch.remove_items("l1", "d2")` deletes lines, points, constraints and dimensions, with what can't be there without them.
+- `sketch.split("l1", at=(20, 0))` makes two lines of one, or two arcs, curves or conics. `sketch.close_gap("p2")` takes out a point between two lines or curves, and makes one of them. `sketch.remove_items("l1", "d2")` deletes lines, points, constraints and dimensions, with what can't be there without them.
   - Each gives back `lost`, `moved`, `reshaped` and `broken`: what went too, what is somewhere else now, which other parts changed shape, and which steps have a problem now. A plane that leans from a line moves when that line does, for example.
   - Areas that extrudes take are followed through `split` and `close_gap`.
 - `sketch.bend("l1")` makes a curve of a line, and `sketch.straighten("l1")` makes it a line again. Then pull at its handles: `sketch.set_handle("l1", "start", (0, 10))`. That is how far it reaches out from the point at that end, as `ahead` and `behind` in a `path`.
@@ -462,6 +464,39 @@ sketch.drag(half.points[1], (50, 5))  # The other side goes along.
 - Points on the line are in both halves, so an open outline that ends there gets closed. What is its own mirror image stays as it is, and so does what has its image there already.
 - `symmetric` constraints hold the image. Drag either side and the other one follows, handles of curves and types of points too. Dimensions aren't copied, as the image has the same sizes already.
 - Only what moves goes along. Bending a line, or adding a point to one, is only on that side, and so is trimming or removing something. A mirrored curve that is trimmed stops following, and it has to be in one piece to be mirrored, so take its constraint out before you add a point to it. Take the constraints out and the image is a shape by itself.
+
+`project` brings edges of earlier parts into a sketch:
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Lid")
+part = model.add_part("Box")
+outline = part.add_sketch("Outline")
+box = outline.rectangle(60, 40)
+sides = [box.bottom_line, box.right_line, box.top_line, box.left_line]
+body = part.extrude(outline, 20, name="Body")
+
+lid = model.add_part("Lid").add_sketch("Lid outline", on=body.top)
+lines = lid.project([f"{body.id}/{line} & {body.top}" for line in sides])
+print(lines)  # ['l1', 'l2', 'l3', 'l4']
+print(len(lid.areas))  # 1
+outline.set_dimension(box.width_id, 80)  # The lid gets as wide.
+```
+
+- It takes the name of an edge, or a list of them, and gives back the id of the new shape or a list. Edges from `Part.edges` and the like work too.
+- A straight edge becomes a line, a round one that lies flat a circle or an arc, and one along a curve of a sketch a curve. For anything else it raises `SketchError`, and then nothing changes. So it does for an edge that is made after the sketch, as that would go round in a circle.
+- A `projected` constraint holds each shape to its edge, so it can't be moved or bent. Take the constraint out with `remove_constraint` and it is a shape by itself.
+- Edges next to each other each get their own ends, at the same place. That still makes an area.
+
+`trace` puts a picture behind a sketch, to draw over in the app:
+
+- `sketch.trace("side.png", 120, at=(0, 0), turn=0, fade=0.5)` makes it 120 mm wide, with its middle at `at`. A sketch has one picture at most, so another one takes its place, and keeps what you leave out.
+- `save` copies it into a folder called `pictures` beside the file, under a name of its own. It can be a PNG, JPEG or WebP, of 20 MB at most.
+- `sketch.scale_picture((10, 5), (90, 5), 200)` gives it its real size: those two places on it are 200 mm apart. The first one stays where it is.
+- `sketch.place_picture(at=..., width=..., turn=..., fade=...)` changes only what you give it, and `sketch.picture` has what it is now.
+- `sketch.remove_picture()` takes it away, and leaves the file in `pictures`, as older versions may need it.
+- `sketch.picture_is_missing` says whether it isn't in that folder. Everything else still works then, and `trace` puts one there again.
 
 ## What is loose in a sketch
 

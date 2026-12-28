@@ -1,6 +1,7 @@
 import type { Position, Sketch } from "@/format";
 
 import { solvedIn } from "./built";
+import { conicAt, endsOf } from "./conic";
 import { handleAt } from "./handles";
 import { keepMirrored } from "./mirroring";
 
@@ -64,6 +65,14 @@ export function linesOf(saved: Sketch, solved = solvedIn(saved)): DrawnLine[] {
         handleAt(sketch, points, { shape, side }),
       );
       return [{ ...line, points: bend(start, end, out!, back!) }];
+    }
+    if (shape.kind === "conic") {
+      const ends = endsOf(points, shape);
+      if (!ends) return [];
+      const along = Array.from({ length: PIECES + 1 }, (_, index) =>
+        conicAt(ends, shape.rho, index / PIECES),
+      );
+      return [{ ...line, points: along }];
     }
     const center = points.get(shape.center);
     if (!center) return [];

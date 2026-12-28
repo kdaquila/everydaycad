@@ -20,6 +20,8 @@ import { capital, whoMade } from "@/state/who";
 import { say, useWindow } from "@/state/window";
 
 import {
+  bulgesShown,
+  bulgeUnder,
   clearEditing,
   handlesShown,
   handleUnder,
@@ -31,7 +33,7 @@ import {
   useEditing,
   wholeShape,
 } from "./editing/editing";
-import { HandleLines } from "./editing/HandleLines";
+import { BulgeLines, HandleLines } from "./editing/HandleLines";
 import { deleteItems, ItemMenu, TypeList } from "./editing/Menus";
 import { type Drag, type Hold, type Refusal, startDrag, withAllPlaces } from "./editing/move";
 import { deletePiece, dropPiece, pickPiece } from "./editing/piece";
@@ -81,7 +83,8 @@ function holdOn(sketch: Sketch, id: string, selected: string[]): Hold {
   const rules = new Set(rulesOf(sketch).map((rule) => rule.id));
   const others = selected.filter((each) => each !== id && !rules.has(each));
   // The engine only knows the ends of a curve. So it moves by one of them, and all of it comes along.
-  if (shape?.kind === "curve") return { kind: "item", id: shape.start, others: [id, ...others] };
+  if (shape?.kind === "curve" || shape?.kind === "conic")
+    return { kind: "item", id: shape.start, others: [id, ...others] };
   return { kind: "item", id, others };
 }
 
@@ -99,6 +102,12 @@ function onPress(spot: Spot) {
   if (handle) {
     const hold = { kind: "handle", curve: handle.shape.id, side: handle.side } as const;
     press = start({ sketch, exact, along: [handle.shape.id] }, hold, exact);
+    return true;
+  }
+  const bulge = bulgeUnder(sketch, selected, spot);
+  if (bulge) {
+    const about = { sketch, exact, along: [bulge.shape.id], onClick: [bulge.shape.id] };
+    press = start(about, { kind: "bulge", conic: bulge.shape.id }, exact);
     return true;
   }
   const hit = itemUnder(sketch, spot);
@@ -316,6 +325,7 @@ function Preview() {
       <>
         <Middles sketch={sketch} isMoving={moving !== undefined} />
         <HandleLines handles={handlesShown(sketch, selected)} />
+        <BulgeLines bulges={bulgesShown(sketch, selected)} />
         {!moving && <PieceLine />}
       </>
     )
@@ -352,7 +362,8 @@ export const tools: DrawingTool[] = [
       const sketch = openSketch();
       if (landing) return;
       if (!sketch || useEditing.getState().menu) return;
-      const handle = handleUnder(sketch, useEditing.getState().selected, spot);
+      const { selected } = useEditing.getState();
+      const handle = handleUnder(sketch, selected, spot) ?? bulgeUnder(sketch, selected, spot);
       const hit = handle ? undefined : itemUnder(sketch, spot);
       hoverItem(hit?.id);
       const middle = handle || hit ? undefined : middleAt(sketch, spot.exact);

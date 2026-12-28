@@ -5,11 +5,13 @@ import { useServer } from "@/server/store";
 import { axisNear } from "@/sketch/axes";
 import { solvedIn } from "@/sketch/built";
 import { lengthOf, minus } from "@/sketch/handles";
-import { edgeCalled, isOutside, partsToTie, whyNotTie } from "@/sketch/outside";
+import { linesOf } from "@/sketch/lines";
+import { edgeCalled, isOutside, partsToTie, whyNotTie, WHOLE } from "@/sketch/outside";
 import { flat } from "@/sketch/Planes";
+import { withProjected } from "@/sketch/projecting";
 import { useOpenSketch, useSketch } from "@/sketch/state";
 import type { Spot } from "@/sketch/tools";
-import { currentDocument } from "@/state/file";
+import { currentDocument, openFile } from "@/state/file";
 import { lensOf, pixelIn } from "@/view/lens";
 import { Dot } from "@/view/Parts";
 import { pick as pickThing } from "@/view/pick";
@@ -66,6 +68,21 @@ export function pickUnder(sketch: Sketch, spot: Spot, kinds: Kind[], hasMiddles 
   return found;
 }
 
+/** The edge under the mouse, and why this sketch can't have it if that is so. */
+export function edgeUnder(
+  sketch: Sketch,
+  spot: Spot,
+): { name: string; problem?: string } | undefined {
+  const { element } = useSketch.getState();
+  if (!element) return undefined;
+  const thing = outsideUnder(sketch, spot);
+  if (thing?.kind === "edge") return { name: thing.name };
+  const { x, y } = pixelIn(element, spot.event);
+  const other = pickThing(visibleSolids(), lensOf(element), x, y, true, false);
+  const problem = other?.kind === "edge" && whyNotTie(currentDocument(), sketch, other.name);
+  return other && problem ? { name: other.name, problem } : undefined;
+}
+
 /** The parts without edges that the sketch can't be tied to. Worked out again only for new ones. */
 let known:
   | { solids: unknown; seen: Solid[]; sketch: string; parts: ReturnType<typeof partsToTie> }
@@ -116,6 +133,21 @@ export function Lit({ picks, hovered }: { picks: Pick[]; hovered?: Pick }) {
       </group>
     );
   });
+}
+
+/** The same for all of an edge, as it would be projected. */
+export function LitEdge({ name }: { name: string }) {
+  const sketch = useOpenSketch();
+  const seen = sketch && edgeCalled(sketch, name + WHOLE);
+  const file = openFile();
+  if (!seen || !file) return null;
+  const empty = { ...sketch, points: [], shapes: [], constraints: [], dimensions: [] };
+  const { points, shapes } = withProjected(file, empty, name, seen).sketch;
+  const places = new Map(points.map(({ id, at }) => [id, at]));
+  const drawn = linesOf({ ...empty, points, shapes }, { points: places, radii: new Map() });
+  return drawn.map((line) => (
+    <WideLine key={line.id} points={flat(line.points)} color="hovered" width={3} onTop />
+  ));
 }
 
 const circle = ([x, y]: Position, radius: number) =>

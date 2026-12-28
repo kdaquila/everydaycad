@@ -6,6 +6,8 @@ import { tidy, tidySpot } from "../../snap";
 export interface Corner {
   at: Position;
   id?: string;
+  /** Where the mouse really was, for what doesn't go by the grid. */
+  exact?: Position;
 }
 
 /** A sketch that a shape is being added to. Nothing in the sketch it starts from changes. */
@@ -49,6 +51,10 @@ export class Draft {
   /** Counter-clockwise from start to end. */
   arc(center: string, start: string, end: string) {
     return this.#add({ id: this.#newId("a"), kind: "arc", center, start, end });
+  }
+
+  conic(start: string, end: string, corner: string, rho: number) {
+    return this.#add({ id: this.#newId("k"), kind: "conic", start, end, corner, rho });
   }
 
   circle(center: string, radius: number) {

@@ -292,22 +292,22 @@ export interface Look {
   new?: string[];
 }
 /**
- * What the sketch is tied to outside it, by the names that its constraints and dimensions use. One that is tied to anything else out there is left out.
+ * What the sketch is tied to outside it, by the names that its constraints and dimensions use. An edge that is projected has |whole after its name. One that is tied to anything else out there is left out.
  */
 export interface Outside {
   [k: string]: OutsideShape;
 }
 /**
- * Something outside a sketch that it is tied to, as seen in the sketch: a point, a line between two points, or a circle around one point. Nothing can move it.
+ * Something outside a sketch that it is tied to, as seen in the sketch: a point, a line between two points, or a circle around one point. Of a projected edge, it is all of it: the ends of a line, the ends of a curve with its two handles in between, or for part of a circle its center, start and end, going counter-clockwise. Nothing can move it.
  */
 export interface OutsideShape {
   /**
    * @minItems 1
-   * @maxItems 2
+   * @maxItems 4
    */
-  points: [Spot] | [Spot, Spot];
+  points: [Spot] | [Spot, Spot] | [Spot, Spot, Spot] | [Spot, Spot, Spot, Spot];
   /**
-   * Of a circle.
+   * Of a circle, or part of one.
    */
   radius?: number;
 }
@@ -448,20 +448,20 @@ export interface Trim {
   keep_start?: boolean;
 }
 /**
- * Ids that nothing in the file has or mentions, for what a trim adds. Not all of them are always used.
+ * Ids that nothing in the file has or mentions, for what a trim adds. Of the points, the last two are corners of conic curves. Not all of them are always used.
  */
 export interface NewItemIds {
   /**
-   * @minItems 2
-   * @maxItems 2
+   * @minItems 4
+   * @maxItems 4
    */
-  points: [string, string];
+  points: [string, string, string, string];
   shape: string;
   /**
-   * @minItems 2
-   * @maxItems 2
+   * @minItems 4
+   * @maxItems 4
    */
-  constraints: [string, string];
+  constraints: [string, string, string, string];
 }
 /**
  * The areas of a sketch that each extrude or revolve takes, by the id of that step. An area goes by the shapes around it.
@@ -797,6 +797,13 @@ export interface EdgeShape {
    * Of a circle, or part of one.
    */
   center?: Place;
+  /**
+   * Of a curve that a sketch could draw as one: its ends, with its handles in between.
+   *
+   * @minItems 4
+   * @maxItems 4
+   */
+  poles?: [Place, Place, Place, Place];
   /**
    * Whether it goes all the way round.
    */

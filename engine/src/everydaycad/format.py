@@ -312,6 +312,11 @@ def _plain(detail: ErrorDetails) -> str:
             return "should be a file name with no folder, or a SHA-256 in small letters"
         case "string_pattern_mismatch" if detail["loc"][-1] == "color":
             return 'should be a # and six digits or small letters, such as "#c0392b"'
+        case "string_pattern_mismatch" if detail["loc"][-2:] == ("picture", "file"):
+            return (
+                "should be the name of a PNG, JPEG or WebP file in the folder called "
+                "pictures, without any folder in it"
+            )
         case "string_pattern_mismatch":
             return (
                 f'"{detail["input"]}" isn\'t written the right way. Ids look like '
@@ -365,7 +370,10 @@ FORMULA_PART = re.compile(
 
 # What a constraint or dimension can hold, by the first letters below. Order only
 # matters for a midpoint.
-LETTERS = {"point": "p", "line": "l", "arc": "a", "circle": "c", "curve": "s"}
+LETTERS = {
+    **{"point": "p", "line": "l", "arc": "a"},
+    **{"circle": "c", "curve": "s", "conic": "k"},
+}
 NAMES = {letter: f"a {name}" for name, letter in LETTERS.items()} | {"a": "an arc"}
 FITS = {
     "horizontal": "l pp",
@@ -376,7 +384,7 @@ FITS = {
     "equal": "ll aa ac cc",
     "parallel": "ll",
     "perpendicular": "ll",
-    "symmetric": "pp ll aa cc ss",
+    "symmetric": "pp ll aa cc ss kk",
     "distance": "l pp pl ll",
     "radius": "a c",
     "diameter": "a c pl ll",
@@ -469,8 +477,15 @@ def goes_by_middle(step: Step, line: str) -> bool:
     return any(it.kind == "middle" and it.on == line for it in points)
 
 
+WHOLE = "|whole"
+"""After the name of an edge, all of it. No name in a file has a |."""
+
+
 def goes_outside(rule: Constraint | Dimension) -> set[str]:
-    """The names of what a constraint or dimension is tied to outside its sketch."""
+    """The names of what a constraint or dimension is tied to outside its sketch. What
+    is projected is all of an edge, and not just the line it is on."""
+    if rule.kind == "projected":
+        return {f"{item}{WHOLE}" for item in rule.items if "/" in item}
     items: set[str] = set(rule.items)
     if isinstance(rule, SymmetryConstraint):
         items.add(rule.about)
@@ -1095,7 +1110,7 @@ def _check_sketch(
         message = "This id is used more than once in the sketch. Give each its own."
         yield Problem(f"{path}/{id}", message)
     for where, key, text in strings(sketch.model_dump(warnings=False), path):
-        if key in {"start", "end", "center"} and text not in points:
+        if key in {"start", "end", "center", "corner"} and text not in points:
             yield Problem(where, f'There is no point "{text}" in this sketch.')
         elif key in {"items", "about"} and "/" not in text and text not in kinds:
             yield Problem(where, f'There is no point or shape "{text}" in this sketch.')
@@ -1110,7 +1125,12 @@ def _check_sketch(
             yield Problem(here, "This line starts and ends at the same point.")
         elif shape.kind == "circle":
             yield from _above_zero(shape.radius, f"{here}/radius")
+    projected = (it.items[0] for it in sketch.constraints if it.kind == "projected")
+    twice = set(_repeated(projected))
     for constraint in sketch.constraints:
+        if constraint.kind == "projected" and constraint.items[0] in twice:
+            message = f"{constraint.items[0]} is projected twice. Keep one."
+            yield Problem(f"{path}/constraints/{constraint.id}", message)
         if isinstance(constraint, PolygonConstraint):
             yield from _check_polygon(constraint, sketch, f"{path}/constraints")
         else:
@@ -1151,6 +1171,15 @@ def _check_items(
     """Something outside the sketch, or missing from it, is taken to fit."""
     here = f"{path}/{rule.id}"
     found = [kinds.get(item, "") for item in rule.items]
+    if rule.kind == "projected":
+        shape, edge = rule.items
+        if kinds.get(shape, "l") == "p" or shape in SKETCH_AXES or "/" in shape:
+            message = '"projected" needs a line, arc, circle or curve of the sketch.'
+            yield Problem(f"{here}/items", message)
+        elif "/" not in edge:
+            message = '"projected" needs an edge that an earlier step made.'
+            yield Problem(f"{here}/items", message)
+        return
     options = FITS[rule.kind].split()
     orders = [found] if rule.kind == "midpoint" else [found, found[::-1]]
     if not any(_fits(order, option) for order in orders for option in options):

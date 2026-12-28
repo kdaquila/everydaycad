@@ -63,9 +63,12 @@ export const COMMANDS: Record<CommandId, InPython> = {
   rectangle: ["Sketch.rectangle"],
   circle: ["Sketch.circle"],
   arc: ["Sketch.arc"],
+  conic: ["Sketch.conic"],
   polygon: ["Sketch.polygon"],
   slot: ["Sketch.slot"],
   point: ["Sketch.point"],
+  project: ["Sketch.project"],
+  trace: ["Sketch.trace", "Sketch.place_picture", "Sketch.scale_picture", "Sketch.remove_picture"],
   extrude: ["Part.extrude", "Part.extrude(widths)", "Part.cut", "Part.cut(taper)"],
   editExtrude: [
     "Extrude.resize",
@@ -233,6 +236,7 @@ export const SKETCH_EDITS: Record<Making<typeof reshape, Reshaped>, InPython> = 
   remove: ["Sketch.remove_items"],
   dissolve: ["Sketch.close_gap", "Sketch.remove_items"],
   split: ["Sketch.split"],
+  setRho: ["Sketch.set_rho"],
 };
 
 /** What the app has in a panel, a menu or on the drawing, and not as a command. */

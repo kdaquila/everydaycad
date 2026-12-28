@@ -2,7 +2,8 @@ import type { Sketch } from "@/format";
 import { useServer } from "@/server/store";
 import { useCurrentDocument } from "@/state/file";
 
-import { edgeCalled, isOutside } from "./outside";
+import { edgeCalled, isOutside, WHOLE } from "./outside";
+import { fitsEdge } from "./projecting";
 import type { Rule } from "./rules";
 
 /* Constraints and dimensions that are tied to something outside that isn't there any more. */
@@ -22,8 +23,15 @@ export function useLost(sketch: Sketch | undefined) {
   );
 }
 
-/** The name of what this is tied to and can't be found. */
-export const lostIn = (sketch: Sketch, rule: Rule): string | undefined =>
-  [...rule.items, ...("about" in rule ? [rule.about] : [])].find(
+/** The name of what this is tied to and can't be found, or can't be what was projected any more. */
+export function lostIn(sketch: Sketch, rule: Rule): string | undefined {
+  if (rule.kind === "projected") {
+    const [id, edge] = rule.items;
+    const shape = sketch.shapes.find((each) => each.id === id);
+    const seen = edgeCalled(sketch, edge + WHOLE);
+    return shape && seen && fitsEdge(shape, seen) ? undefined : edge;
+  }
+  return [...rule.items, ...("about" in rule ? [rule.about] : [])].find(
     (name) => isOutside(name) && !edgeCalled(sketch, name),
   );
+}

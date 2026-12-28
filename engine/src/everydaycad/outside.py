@@ -7,14 +7,18 @@ sketch as ordinary points, lines and circles, except that nothing can move them.
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from everydaycad.format import goes_outside
+from everydaycad.format import WHOLE, goes_outside
 from everydaycad.format_types import Circle, Line, Point, Sketch
 from everydaycad.relations import Spot
 
 
 @dataclass(frozen=True)
 class Fixed:
-    """A point, or a line between two points, or a circle around one."""
+    """A point, or a line between two points, or a circle around one.
+
+    With `WHOLE` after its name it is all of an edge: the ends of a line, the four poles
+    of a cubic curve, or the center, start and end of an arc, going counter-clockwise.
+    """
 
     points: Sequence[Spot]
     radius: float | None = None
@@ -50,6 +54,8 @@ def with_outside(sketch: Sketch, outside: Outside) -> Sketch:
             Point.model_construct(id=id, at=at)
             for id, at in zip(ids, fixed.points, strict=True)
         ]
+        if name.endswith(WHOLE) and fixed.radius is None:
+            continue  # Only its points are used.
         shapes.append(
             Line.model_construct(id=name, kind="line", start=ids[0], end=ids[1])
             if fixed.radius is None

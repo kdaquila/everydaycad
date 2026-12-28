@@ -89,10 +89,16 @@ class Snapshot:
                 for field in ("extent", "place", "spot"):  # what is left out stays out
                     if value := item.get(field):
                         item[field] = {k: v for k, v in value.items() if v is not None}
+                if places := item.get("places"):  # those of a joint
+                    item["places"] = [
+                        {k: v for k, v in place.items() if v is not None}
+                        for place in places
+                    ]
                 place = item.get("place") or {}
-                for field in ("at", "offset"):
-                    if place.get(field) in ([0, 0], [0, 0, 0]):
-                        del place[field]  # the same as leaving it out
+                for each in (place, *(item.get("places") or [])):
+                    for field in ("at", "offset"):
+                        if each.get(field) in ([0, 0], [0, 0, 0]):
+                            del each[field]  # the same as leaving it out
                 if name == "parts" and place:
                     item["place"] = _tidy_place(place)
                 self.things[here] = {}
@@ -272,6 +278,13 @@ class _Words:
                 return " and ".join(map(self._width, value))
             case "places", list():
                 return " and ".join(map(self._place, value))
+            case "picture", _:
+                size = self._show("size", value["size"], " mm")
+                at = self._show("at", value["at"], " mm")
+                turned = f", turned {_number(value['turn'])} degrees"
+                fade = f"{_number(round(value['fade'] * 100, 1))}% faded"
+                where = f"{size} around {at}{turned if value['turn'] else ''}"
+                return f"{value['file']}, {where}, {fade}"
             case "limits", {"min": low, "max": high}:
                 return self._show("value", [low, high], unit)
             case _, list():
@@ -519,6 +532,8 @@ class _Words:
                     return f"{said} from {was} to {now}."
                 return f"Lean of {thing} changed from {lean} to {new_lean}."
         what = CALLED.get(field, field.replace("_", " "))
+        if field == "rho":
+            unit = old_unit = ""
         if field == "radius" and path[-2] == "shapes":
             what = "drawn radius"  # a dimension may say otherwise
         if a is None and field != "areas":

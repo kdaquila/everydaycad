@@ -1,11 +1,21 @@
 import type { DrawingTool } from "../tools";
 import { byClicks } from "./shapes/byClicks";
 import type { Corner } from "./shapes/draft";
-import { addArc, addCircle, addPoint, addPolygon, addRectangle, addSlot } from "./shapes/shapes";
+import {
+  addArc,
+  addConic,
+  whyNotCorner,
+  addCircle,
+  addPoint,
+  addPolygon,
+  addRectangle,
+  addSlot,
+} from "./shapes/shapes";
 import { SidesField, sidesNow } from "./shapes/sides";
 
 type Two = [Corner, Corner];
 type Three = [Corner, Corner, Corner];
+type Four = [Corner, Corner, Corner, Corner];
 
 export const tools: DrawingTool[] = [
   byClicks<Two>({
@@ -25,6 +35,18 @@ export const tools: DrawingTool[] = [
     hints: ["Click one end.", "Click the other end.", "Click a place the arc goes through."],
     tooSmall: "Click further away from the line between the ends, so that the arc bends.",
     add: addArc,
+  }),
+  byClicks<Four>({
+    id: "conic",
+    hints: [
+      "Click one end.",
+      "Click the other end.",
+      "Click the corner that both ends point to.",
+      "Click a place the curve goes through.",
+    ],
+    whyNot: whyNotCorner,
+    guides: ([a, b, corner]) => (a && b && corner ? [[a.at, corner.at, b.at]] : []),
+    add: addConic,
   }),
   byClicks<Two>({
     id: "polygon",

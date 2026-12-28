@@ -144,7 +144,9 @@ export function putBack(sketch: Sketch, { changed }: Click): Sketch {
 /** An item with other ids for itself and its points. */
 function withIds<Item extends object>(item: Item, follow: (id: string) => string): Item {
   const ids = Object.entries(item).flatMap(([field, value]) =>
-    ["id", "start", "end", "center"].includes(field) ? [[field, follow(String(value))]] : [],
+    ["id", "start", "end", "center", "corner"].includes(field)
+      ? [[field, follow(String(value))]]
+      : [],
   );
   return { ...item, ...Object.fromEntries(ids) };
 }

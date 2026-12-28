@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from everydaycad.body import Body
+from everydaycad.copying import points_of
 from everydaycad.equations import (
     Layout,
     Numbers,
@@ -27,7 +28,6 @@ from everydaycad.format_types import (
     EcadDocument,
     EcadFile,
     Line,
-    Shape,
     Sketch,
     Variable,
 )
@@ -183,7 +183,7 @@ def _slide(sketch: Sketch, rule: Constraint, outside: Outside) -> Iterator[Sketc
         if point not in at or target not in at | fixed:
             continue
         joined = {point}
-        shapes = [set(_points(shape)) for shape in sketch.shapes]
+        shapes = [set(points_of(shape)) for shape in sketch.shapes]
         while more := [it for it in shapes if it & joined and not it <= joined]:
             joined = joined.union(*more)
         if target in joined:
@@ -333,7 +333,7 @@ class Motion:
         return [id for id in self.items if id in self.layout.points and moving[id]] + [
             id
             for id, shape in self._shapes.items()
-            if moving.get(id) or any(moving[point] for point in _points(shape))
+            if moving.get(id) or any(moving[point] for point in points_of(shape))
         ]
 
     def moved(self, ways: Numbers) -> list[str]:
@@ -586,7 +586,7 @@ class Motion:
         for item in items:
             shape = self._shapes.get(item)
             points |= dict.fromkeys(
-                self.layout.points[id] for id in (_points(shape) if shape else [item])
+                self.layout.points[id] for id in (points_of(shape) if shape else [item])
             )
         radii = self.layout.radii
         return list(points), [radii[item] for item in items if item in radii]
@@ -841,13 +841,3 @@ def effort(part: Numbers, pull: Numbers) -> float:
     """How much moves in all, to get the held place 1 mm along the pull."""
     needed = np.linalg.pinv(part, rcond=REACH) @ pull
     return float(needed @ needed) / max(float(pull @ part @ needed), TINY) ** 2
-
-
-def _points(shape: Shape) -> list[str]:
-    match shape:
-        case Arc():
-            return [shape.start, shape.end, shape.center]
-        case Circle():
-            return [shape.center]
-        case _:
-            return [shape.start, shape.end]

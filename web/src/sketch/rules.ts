@@ -24,6 +24,7 @@ export const KINDS: Record<Constraint["kind"], { name: string; icon: IconName }>
   perpendicular: { name: "Perpendicular", icon: "perpendicular" },
   symmetric: { name: "Symmetry", icon: "mirror" },
   polygon: { name: "Polygon", icon: "polygon" },
+  projected: { name: "Projected", icon: "project" },
 };
 
 /** A size as someone would write it: formulas as they are, and numbers without a long tail. */

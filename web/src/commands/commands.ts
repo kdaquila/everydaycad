@@ -490,6 +490,12 @@ const list = [
     help: "Draws an arc from one end to the other, bent as far as you like.",
   }),
   drawing({
+    id: "conic",
+    name: "Conic curve",
+    icon: "conic",
+    help: "Draws part of an ellipse, parabola or hyperbola that leaves both ends towards a corner.",
+  }),
+  drawing({
     id: "polygon",
     name: "Polygon",
     icon: "polygon",
@@ -506,6 +512,18 @@ const list = [
     name: "Point",
     icon: "point",
     help: "Adds a point to build on.",
+  }),
+  drawing({
+    id: "project",
+    name: "Project edges",
+    icon: "project",
+    help: "Brings edges of earlier parts into the sketch, as lines, arcs and curves that follow the part.",
+  }),
+  drawing({
+    id: "trace",
+    name: "Trace a picture",
+    icon: "picture",
+    help: "Puts a picture behind the sketch to draw over. Place it, give it its real size, and fade it.",
   }),
   {
     id: "extrude",

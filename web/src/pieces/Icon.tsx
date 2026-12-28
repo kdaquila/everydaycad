@@ -43,6 +43,13 @@ const drawings = {
     </>
   ),
   arc: <path d="M4 15a11 11 0 0112-11" />,
+  conic: (
+    <>
+      <path d="M3 16C6 7 14 7 17 16" />
+      <path d="M3 16L10 3l7 13" strokeDasharray="1.5 1.8" />
+      <circle {...f} cx="10" cy="3" r="1.5" />
+    </>
+  ),
   move: (
     <path d="M10 2.5v15M2.5 10h15M8 4.5l2-2 2 2M8 15.5l2 2 2-2M4.5 8l-2 2 2 2M15.5 8l2 2-2 2" />
   ),
@@ -53,6 +60,20 @@ const drawings = {
       <path d="M6.5 6h7a4 4 0 010 8h-7a4 4 0 010-8z" />
       <circle {...f} cx="6.5" cy="10" r="1.4" />
       <circle {...f} cx="13.5" cy="10" r="1.4" />
+    </>
+  ),
+  picture: (
+    <>
+      <path d="M3 4.5h14v11H3z" />
+      <path d="M3 13.5l4-4 3.5 3.5 2.5-2.5 4 4" />
+      <circle {...f} cx="13" cy="7.8" r="1.3" />
+    </>
+  ),
+  project: (
+    <>
+      <path {...f} d="M6 3h11l-3 5H3z" />
+      <path d="M3 17h11l3-5" />
+      <path d="M3 10.5v4M14 10.5v4" strokeDasharray="1.5 1.5" />
     </>
   ),
   point: (

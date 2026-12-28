@@ -70,6 +70,7 @@ export function withCopy(
       const id = follow(shape.id);
       if (rest.kind === "circle") return { ...rest, id, center: now(rest.center) };
       const ends = { id, start: now(rest.start), end: now(rest.end) };
+      if (rest.kind === "conic") return { ...rest, ...ends, corner: now(rest.corner) };
       return rest.kind === "arc"
         ? { ...rest, ...ends, center: now(rest.center) }
         : { ...rest, ...ends };

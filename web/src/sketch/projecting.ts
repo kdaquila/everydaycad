@@ -1,0 +1,120 @@
+import type { Curve, EcadFile, Position, Sketch } from "@/format";
+import type { OutsideShape } from "@/server/messages";
+import { itemIds } from "@/state/edits";
+
+import { minus } from "./handles";
+import { edgeCalled, WHOLE } from "./outside";
+import { tidySpot } from "./tools/editing/reshape";
+
+/*
+ * Edges of earlier parts that are projected into a sketch as shapes of their own. A constraint holds
+ * the points of such a shape where those of the edge are. Nothing solves the handles of a curve, so
+ * `keepProjected` sets those. `projecting.py` does the same in Python, and `edits.python.test.ts`
+ * compares them.
+ */
+
+type Shape = Sketch["shapes"][number];
+
+/** How far a handle can be from where it should be and stay as it is, in millimeters. */
+const OFF = 1e-6;
+
+/** The edges that shapes of this sketch are projected from, by the id of the shape. */
+export const projectedIn = (sketch: Sketch) =>
+  new Map(
+    sketch.constraints.flatMap((rule) =>
+      rule.kind === "projected" ? [[rule.items[0], rule.items[1]] as const] : [],
+    ),
+  );
+
+export const IS_THERE = "That edge is in the sketch already.";
+
+const facesOf = (edge: string) => edge.split(" & ").toSorted().join(" & ");
+
+/** Whether a shape of this sketch, other than `but`, is projected from this edge. */
+export const isProjected = (sketch: Sketch, edge: string, but?: string) =>
+  [...projectedIn(sketch)].some(([id, each]) => id !== but && facesOf(each) === facesOf(edge));
+
+/** Whether a shape can be this edge. `seen` is all of the edge. */
+export function fitsEdge({ kind }: Shape, { points, radius }: OutsideShape) {
+  if (kind === "conic") return false;
+  const count = { circle: 1, line: 2, arc: 3, curve: 4 }[kind];
+  const isRound = kind === "circle" || kind === "arc";
+  return points.length === count && (radius !== undefined) === isRound;
+}
+
+const handle = (from: Position, to: Position) => {
+  const way = tidySpot(minus(to, from));
+  return way[0] || way[1] ? way : undefined;
+};
+
+const isOff = (now: Position = [0, 0], wanted: Position = [0, 0]) =>
+  Math.hypot(...minus(now, wanted)) > OFF;
+
+function withHandles(curve: Curve, start?: Position, end?: Position): Curve {
+  if (!isOff(curve.start_handle, start) && !isOff(curve.end_handle, end)) return curve;
+  const { start_handle: _, end_handle: __, ...rest } = curve;
+  return { ...rest, ...(start && { start_handle: start }), ...(end && { end_handle: end }) };
+}
+
+/** Gives every projected curve the handles of its edge, for as far as that is there. */
+export function keepProjected(sketch: Sketch, places: ReadonlyMap<string, Position>): Sketch {
+  const edges = projectedIn(sketch);
+  if (!edges.size) return sketch;
+  let isSame = true;
+  const shapes = sketch.shapes.map((shape) => {
+    const edge = shape.kind === "curve" && edges.get(shape.id);
+    const seen = edge && edgeCalled(sketch, edge + WHOLE)?.points;
+    if (!seen || shape.kind !== "curve" || seen.length !== 4) return shape;
+    const [from, to] = [places.get(shape.start), places.get(shape.end)];
+    if (!from || !to) return shape;
+    const [way, along] = [minus(to, from), minus(seen[3], seen[0])];
+    // It keeps the way that it is drawn, whichever way the edge goes.
+    const isTurned = way[0] * along[0] + way[1] * along[1] < 0;
+    const [a, b, c, d] = isTurned ? seen.toReversed() : seen;
+    const next = withHandles(shape, handle(a!, b!), handle(d!, c!));
+    isSame &&= next === shape;
+    return next;
+  });
+  return isSame ? sketch : { ...sketch, shapes };
+}
+
+/** Adds an edge as a shape, and holds it there. `seen` is all of the edge. Gives back its id too. */
+export function withProjected(
+  file: EcadFile,
+  sketch: Sketch,
+  edge: string,
+  seen: OutsideShape,
+): { sketch: Sketch; id: string } {
+  const newId = itemIds(file, sketch);
+  const isCurve = seen.points.length === 4;
+  const points: Sketch["points"] = [];
+  const point = (at: Position | undefined) => {
+    const id = newId("p");
+    points.push({ id, at: tidySpot(at ?? [0, 0]), ...(isCurve && { type: "free" as const }) });
+    return id;
+  };
+  const [a, b, c, d] = seen.points;
+  let shape: Shape;
+  if (seen.radius === undefined) {
+    const [start, end] = [point(a), point(isCurve ? d : b)];
+    shape = isCurve
+      ? withHandles({ id: newId("s"), kind: "curve", start, end }, handle(a, b!), handle(d!, c!))
+      : { id: newId("l"), kind: "line", start, end };
+  } else {
+    const center = point(a);
+    shape =
+      b && c
+        ? { id: newId("a"), kind: "arc", center, start: point(b), end: point(c) }
+        : { id: newId("o"), kind: "circle", center, radius: seen.radius };
+  }
+  const next: Sketch = {
+    ...sketch,
+    points: [...sketch.points, ...points],
+    shapes: [...sketch.shapes, shape],
+    constraints: [
+      ...sketch.constraints,
+      { id: newId("c"), kind: "projected", items: [shape.id, edge] },
+    ],
+  };
+  return { sketch: next, id: shape.id };
+}

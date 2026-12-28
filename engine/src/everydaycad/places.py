@@ -2,10 +2,13 @@
 sketches, and under `PlanePlace`, `AxisPlace`, `PointPlace` and `UcsPlace`."""
 
 from dataclasses import dataclass, field
-from math import cos, radians, sin, tan
+from math import atan2, cos, dist, hypot, radians, sin, tan, tau
 
 from build123d import Axis, Edge, Face, GeomType, Plane, Vector
+from nanocct.BRep import BRep_Tool
 from nanocct.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
+from nanocct.Geom import Geom_TrimmedCurve
+from nanocct.GeomConvert import GeomConvert
 from nanocct.TopAbs import TopAbs_Orientation
 
 from everydaycad.outside import Fixed
@@ -14,6 +17,7 @@ PLANES = {"XY": Plane.XY, "XZ": Plane.XZ, "YZ": Plane.YZ}
 AXES = {"X": Axis.X, "Y": Axis.Y, "Z": Axis.Z}
 
 LEVEL = 1e-6  # how much an edge may rise, for its size, and still lie flat
+SEEN_LEAST = 1e-4  # mm. An edge that looks shorter stands up from the sketch.
 PIECES = 64  # in a round edge of an outline
 
 type Spot = tuple[float, float]
@@ -147,6 +151,60 @@ def seen_from(plane: Plane, edge: Edge) -> Fixed | None:
         if all(abs(end - height) <= LEVEL * edge.radius for end in ends):
             return Fixed([(_tidy(x), _tidy(y))], _tidy(edge.radius))
     return None
+
+
+def cubic(edge: Edge) -> list[Vector] | None:
+    """The ends of an edge with its handles in between, if it is a curve that a sketch
+    could have."""
+    if edge.geom_type not in {GeomType.BEZIER, GeomType.BSPLINE} or edge.is_closed:
+        return None
+    curve, first, last = BRep_Tool.Curve_s(edge.wrapped)
+    try:
+        spline = GeomConvert.CurveToBSplineCurve_s(
+            Geom_TrimmedCurve(curve, first, last)
+        )
+        if spline.NbKnots() != 2 or spline.IsRational() or spline.Degree() > 3:
+            return None
+        spline.IncreaseDegree(3)
+    except RuntimeError:  # Open CASCADE's
+        return None
+    poles = [spline.Pole(number) for number in range(1, 5)]
+    found = [Vector(pole.X(), pole.Y(), pole.Z()) for pole in poles]
+    return found
+
+
+def all_of(plane: Plane, edge: Edge) -> Fixed | str:
+    """All of an edge, as it is seen from straight above this plane, or why a sketch
+    can't have it."""
+
+    def spot(point: Vector) -> Spot:
+        way = point - plane.origin
+        return _tidy(way.dot(plane.x_dir)), _tidy(way.dot(plane.y_dir))
+
+    if edge.geom_type == GeomType.CIRCLE:
+        flat = seen_from(plane, edge)
+        if flat is None:
+            return "Seen from this sketch, that round edge isn't round."
+        if edge.is_closed:
+            return flat
+        ((x, y),) = flat.points
+        start, middle, end = (spot(edge @ at) for at in (0, 0.5, 1))
+        turns = [atan2(b - y, a - x) for a, b in (start, middle, end)]
+        to_middle, to_end = ((turn - turns[0]) % tau for turn in turns[1:])
+        if to_middle > to_end:  # The other way round.
+            start, end = end, start
+        return Fixed([(x, y), start, end], flat.radius)
+    along = [spot(edge @ (part / 8)) for part in range(9)]
+    size = max(dist(along[0], at) for at in along)
+    if size < SEEN_LEAST:
+        return "That edge stands straight up from this sketch, so it is only a point."
+    across, up = along[-1][0] - along[0][0], along[-1][1] - along[0][1]
+    off = [abs(across * (y - along[0][1]) - up * (x - along[0][0])) for x, y in along]
+    if hypot(across, up) > SEEN_LEAST and max(off) <= LEVEL * hypot(across, up) * size:
+        return _pointing(along[0], along[-1])
+    if poles := cubic(edge):
+        return Fixed([spot(pole) for pole in poles])
+    return "That edge is a kind of curve that a sketch can't have."
 
 
 def seen_as_face(plane: Plane, face: Face) -> Fixed | None:

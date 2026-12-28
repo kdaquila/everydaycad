@@ -358,6 +358,9 @@
             }
           ]
         },
+        "picture": {
+          "$ref": "#/$defs/Picture"
+        },
         "points": {
           "type": "array",
           "items": {
@@ -381,6 +384,46 @@
           "items": {
             "$ref": "#/$defs/Dimension"
           }
+        }
+      }
+    },
+    "Picture": {
+      "type": "object",
+      "description": "A picture behind a sketch, to draw over. It is never part of a solid.",
+      "additionalProperties": false,
+      "required": ["file", "at", "size"],
+      "properties": {
+        "file": {
+          "type": "string",
+          "maxLength": 120,
+          "pattern": "^[^/\\\\:*?\"<>|\\x00-\\x1f.][^/\\\\:*?\"<>|\\x00-\\x1f]*\\.(png|jpg|jpeg|webp)$",
+          "description": "Its name in the folder called pictures, beside this file. It can't be anywhere else. If it isn't there, everything else still works."
+        },
+        "at": {
+          "$ref": "#/$defs/Position",
+          "description": "Where its middle is."
+        },
+        "size": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "How wide and how high it is, in mm, before it is turned."
+        },
+        "turn": {
+          "type": "number",
+          "default": 0,
+          "description": "In degrees, counter-clockwise."
+        },
+        "fade": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.5,
+          "description": "How much shows through it, from 0 for nothing to 1 for all."
         }
       }
     },
@@ -984,6 +1027,9 @@
         },
         {
           "$ref": "#/$defs/Curve"
+        },
+        {
+          "$ref": "#/$defs/Conic"
         }
       ],
       "discriminator": {
@@ -1120,6 +1166,44 @@
         }
       }
     },
+    "Conic": {
+      "type": "object",
+      "description": "Part of an ellipse, parabola or hyperbola between two points. It leaves both of them towards its corner, which is a point too.",
+      "additionalProperties": false,
+      "required": ["id", "kind", "start", "end", "corner", "rho"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ItemId"
+        },
+        "name": {
+          "$ref": "#/$defs/ShapeName"
+        },
+        "kind": {
+          "type": "string",
+          "const": "conic"
+        },
+        "start": {
+          "$ref": "#/$defs/ItemId"
+        },
+        "end": {
+          "$ref": "#/$defs/ItemId"
+        },
+        "corner": {
+          "$ref": "#/$defs/ItemId"
+        },
+        "rho": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 0.99,
+          "description": "How far it goes towards its corner, from halfway between its ends. Less than 0.5 is an ellipse, 0.5 a parabola and more a hyperbola."
+        },
+        "construction": {
+          "type": "boolean",
+          "default": false,
+          "description": "True for a construction line, which only guides other shapes."
+        }
+      }
+    },
     "Constraint": {
       "oneOf": [
         {
@@ -1164,7 +1248,7 @@
     },
     "PairConstraint": {
       "type": "object",
-      "description": "Ties two things together. Coincident also covers a point on a line, and two lines in line. Midpoint takes the point first, then the line.",
+      "description": "Ties two things together. Coincident also covers a point on a line, and two lines in line. Midpoint takes the point first, then the line. Projected takes a line, arc, circle or curve first, then an edge that an earlier step made. The shape is where that edge is, seen straight from above the sketch, ends and all. A line or curve goes the way it is drawn.",
       "additionalProperties": false,
       "required": ["id", "kind", "items"],
       "properties": {
@@ -1173,7 +1257,15 @@
         },
         "kind": {
           "type": "string",
-          "enum": ["coincident", "midpoint", "tangent", "equal", "parallel", "perpendicular"]
+          "enum": [
+            "coincident",
+            "midpoint",
+            "tangent",
+            "equal",
+            "parallel",
+            "perpendicular",
+            "projected"
+          ]
         },
         "items": {
           "type": "array",

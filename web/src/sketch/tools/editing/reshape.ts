@@ -1,4 +1,5 @@
-import type { Curve, EcadFile, Line, Point, Position, Sketch } from "@/format";
+import type { Conic, Curve, EcadFile, Line, Point, Position, Sketch } from "@/format";
+import { conicAt, endsOf, partOf } from "@/sketch/conic";
 import {
   automaticHandle,
   type End,
@@ -396,7 +397,12 @@ export function switchConstruction(sketch: Sketch, ids: string[]): Sketch {
 export const pointsOf = (shape: Shape) =>
   shape.kind === "circle"
     ? [shape.center]
-    : [shape.start, shape.end, ...(shape.kind === "arc" ? [shape.center] : [])];
+    : [
+        shape.start,
+        shape.end,
+        ...(shape.kind === "arc" ? [shape.center] : []),
+        ...(shape.kind === "conic" ? [shape.corner] : []),
+      ];
 
 /** Whether a shape, constraint or dimension needs this point. */
 export const isUsed = (sketch: Sketch, id: string) =>
@@ -558,7 +564,9 @@ const FITS_HALF = new Set<string>([
 export function whyNotSplit(sketch: Sketch, id: string) {
   const those = new Set([id]);
   // Half of a line lies on the same endless line, but half of a curve is something else.
-  const isCurve = sketch.shapes.some((shape) => shape.id === id && shape.kind === "curve");
+  const isCurve = sketch.shapes.some(
+    (shape) => shape.id === id && (shape.kind === "curve" || shape.kind === "conic"),
+  );
   return (isCurve && isTied(sketch, id)) ||
     withoutPolygon(sketch, id).constraints.some(
       (rule) => !FITS_HALF.has(rule.kind) && refersTo(rule, those),
@@ -588,7 +596,48 @@ const between = (a: Position, b: Position, t: number): Position => [
 ];
 
 /**
- * Adds a point to a line, arc or curve, `t` of the way along, without changing how it looks. Only
+ * Both halves get a corner and rho that keep them on the whole. What held the corner that it had goes
+ * with that, unless something else uses it.
+ */
+function splitConic(file: EcadFile, sketch: Sketch, places: Places, shape: Conic, t: number) {
+  const ends = endsOf(places, shape);
+  if (!ends) return undefined;
+  const point = newItemId(file, sketch, "p");
+  const [one, other] = [partOf(ends, shape.rho, 0, t), partOf(ends, shape.rho, t, 1)];
+  const { name: _, ...rest } = shape;
+  let next: Sketch = {
+    ...sketch,
+    points: [...sketch.points, { id: point, at: tidySpot(conicAt(ends, shape.rho, t)) }],
+  };
+  const second = newItemId(file, next, "k");
+  const corner = (at: Position) => {
+    const id = newItemId(file, next, "p");
+    next = { ...next, points: [...next.points, { id, at: tidySpot(at) }] };
+    return id;
+  };
+  const halves: Conic[] = [
+    { ...shape, end: point, rho: one.rho, corner: corner(one.corner) },
+    { ...rest, id: second, start: point, rho: other.rho, corner: corner(other.corner) },
+  ];
+  next = {
+    ...next,
+    shapes: next.shapes.flatMap((each) => (each.id === shape.id ? halves : [each])),
+  };
+  if (!next.shapes.some((each) => pointsOf(each).includes(shape.corner))) {
+    const points = next.points.filter(({ id }) => id !== shape.corner);
+    next = withoutRules({ ...next, points }, new Set([shape.corner]));
+  }
+  return { sketch: next, point, second };
+}
+
+/** Makes a conic go further towards its corner, or less far. */
+export function setRho(sketch: Sketch, id: string, rho: number): Sketch {
+  const shape = sketch.shapes.find((each) => each.id === id);
+  return shape?.kind === "conic" ? replaceShape(sketch, { ...shape, rho }) : sketch;
+}
+
+/**
+ * Adds a point to a line, arc, curve or conic, `t` of the way along, without changing how it looks. Only
  * between two automatic points the new one is automatic too, and that moves the curve a little. The
  * first half keeps the id. Gives back the new point's id too.
  */
@@ -631,6 +680,8 @@ export function split(
     delete second.name;
     return { sketch: halve(next, { ...shape, end: point }, second), point, second: second.id };
   }
+
+  if (shape.kind === "conic") return splitConic(file, sketch, places, shape, t);
 
   // De Casteljau: the two halves lie exactly on the whole.
   const out = handleAt(sketch, places, { shape, side: "start" });
