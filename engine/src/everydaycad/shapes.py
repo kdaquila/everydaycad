@@ -109,7 +109,10 @@ def find_shapes(solid: NamedSolid) -> Shapes:
         )
         own = set(ordered)
         apart = [(piece, beside - own) for piece, beside in pieces]
-        return _Unnamed(shape, ordered, apart, points, on_seam)
+        is_shared = len(apart) == 1 or all(
+            points[:1] == solid.edge_names.get(piece, [])[:1] for piece, _ in apart
+        )
+        return _Unnamed(shape, ordered, apart, points, on_seam, is_shared)
 
     def at_ends(edge: Edge) -> set[Face]:
         return {face for vertex in ends[edge] for face in around.get(vertex, ())}
@@ -165,6 +168,8 @@ class _Unnamed[T: (Face, Edge, Vertex)]:
     pieces: list[tuple[T, Set[Face]]]
     points: list[str]
     on_seam: bool
+    is_shared: bool
+    """Whether all its pieces have the first of `points`."""
 
 
 class _Namer:
@@ -193,30 +198,27 @@ class _Namer:
         for index, thing in enumerate(things):
             # The oldest name of each face is the one to go by.
             oldest = [next(iter(self._names[face]), "?") for face in thing.faces]
-            base = thing.points[0] if thing.points else AND.join(oldest)
-            # Everything the name would fit, whatever that itself is called.
-            alike = set.intersection(
-                *(having.get(name, set()) for name in base.split(AND))
-            )
-            group = sorted(i for i in alike if self._fits(things[i], base)) or [index]
-            others = [
-                beside
-                for i in group
-                if i != index
-                for beside in self._beside(things[i])
-            ]
-            ways = [
-                way
-                for beside in self._beside(thing)
-                if (way := _tell_apart(sorted(beside, key=self._age), others))
-                is not None
-            ]
-            near = min(ways, key=len, default=None)
-            lasting = near is not None and "?" not in oldest
-            if not lasting:
-                name = f"{base} ({group.index(index) + 1} of {len(group)})"
-            else:
-                name = f"{base}[near {', '.join(near)}]" if near else base
+            meeting = AND.join(oldest)
+            bases = [*thing.points[:1], meeting][:1]
+            if not thing.is_shared:  # What one piece was called doesn't say it all.
+                bases = [meeting, *thing.points[:1]]
+            ways: list[tuple[str, bool]] = []
+            for base in bases:
+                # Everything the name would fit, whatever that itself is called.
+                alike = set.intersection(
+                    *(having.get(name, set()) for name in base.split(AND))
+                )
+                group = sorted(i for i in alike if self._fits(things[i], base))
+                group = group or [index]
+                others = [things[i] for i in group if i != index]
+                near = self._near(thing, others)
+                if near is not None and "?" not in oldest:
+                    told = f"{base}[near {', '.join(near)}]" if near else base
+                    ways.append((told, True))
+                else:
+                    count = f"({group.index(index) + 1} of {len(group)})"
+                    ways.append((f"{base} {count}", False))
+            name, lasting = next((way for way in ways if way[1]), ways[0])
             found.append(
                 Found(
                     thing.shape,
@@ -231,6 +233,17 @@ class _Namer:
                 )
             )
         return found
+
+    def _near(
+        self, thing: _Unnamed[Any], others: list[_Unnamed[Any]]
+    ) -> list[str] | None:
+        """What one of its pieces touches, and no piece of the others does."""
+        beside = [near for other in others for near in self._beside(other)]
+        ways = [
+            _tell_apart(sorted(near, key=self._age), beside)
+            for near in self._beside(thing)
+        ]
+        return min((way for way in ways if way is not None), key=len, default=None)
 
     def _at(self, faces: Iterable[Face]) -> list[int]:
         return sorted(self._places[face] for face in faces)
@@ -359,7 +372,10 @@ def find_edge(
             every += shapes.edges
             faces += [[shapes.faces[at] for at in e.faces] for e in shapes.edges]
     index = find("edge", name, every)
-    return every[index].shape, faces[index]
+    found, fitting = every[index], every[index].fitting(name)
+    # In files from before, what was built on one piece has to stay as it was.
+    edge = found.pieces[fitting[0]][0] if len(fitting) == 1 else found.shape
+    return edge, faces[index]
 
 
 def find_corner(name: str, solids: Iterable[NamedSolid]) -> Vertex:

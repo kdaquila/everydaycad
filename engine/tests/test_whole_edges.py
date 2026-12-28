@@ -2,16 +2,18 @@
 before that still mean the same."""
 
 from math import cos, pi, sin
+from pathlib import Path
 
 import numpy as np
 import pytest
+from build123d import export_step
 
 import everydaycad as ecad
 from everydaycad.api import Part
 from everydaycad.drawing import draw
 from everydaycad.format import parse, to_text
 from everydaycad.format_types import NoteSpot
-from everydaycad.shapes import NameLost, find_corner, find_shapes
+from everydaycad.shapes import NameLost, find_corner, find_edge, find_shapes
 from everydaycad.spots import find_spot, make_spot
 
 RIM = "house/l4 & hole/o1"
@@ -120,6 +122,15 @@ def test_names_of_the_pieces_in_older_files_mean_the_whole_edge():
     assert sizes == [sizes[0]] * 3
 
 
+def test_what_older_files_built_on_one_piece_stays_as_it_was():
+    model, part = slotted(0)
+    solids = [*model.rebuild().parts.values()]
+    whole, _ = find_edge(FLOOR, solids)
+    piece, faces = find_edge(f"{FLOOR}[near slot/l1]", solids)
+    assert piece.length == pytest.approx(whole.length / 2)
+    assert [face.name for face in faces] == ["disc/o1", "slot/bottom"]
+
+
 def test_an_edge_like_it_keeps_the_name_it_had():
     # The seam splits the right end of the slot. What it touches there is the same as
     # on the left, but no piece of it touches both sides.
@@ -169,6 +180,47 @@ def test_notes_in_older_files_stay_where_they_were():
     assert new.on == FLOOR
     assert new.measured_from == f"{FLOOR} & slot/l3"
     assert find_spot(new, measured)[1] == pytest.approx(place(0.1), abs=2e-3)
+
+
+def test_the_rim_of_a_hole_in_an_imported_part(holed: str, tmp_path: Path):
+    _, part = opened(holed)
+    export_step(part.solid, str(tmp_path / "house.step"))
+    model = ecad.new("Test")
+    [house] = model.import_file(tmp_path / "house.step")
+    [rim] = [edge for edge in house.edges if edge.length == pytest.approx(15.047, 1e-3)]
+    assert (rim.lasting, rim.name.count(" & "), "edge at" in rim.name) == (
+        True,
+        1,
+        False,
+    )
+    # Files from before can have what one of its pieces was called.
+    [found] = find_shapes(model.rebuild().parts[house.id]).edges[
+        house.edges.index(rim) :
+    ][:1]
+    older = [name for name in found.points if "edge at" in name]
+    assert len(older) == 2
+    for name in older:
+        assert house.edge(name) is rim
+    house.fillet(older, 0.5)
+    assert model.problems == []
+
+
+def test_a_circle_between_two_round_faces_with_seams_in_other_places():
+    model = ecad.new("Test")
+    part = model.add_part("Disc")
+    outline = part.add_sketch("Outline")
+    outline.circle(20)
+    part.extrude(outline, 5, name="Disc")
+    section = part.add_sketch("Section", on="YZ")
+    section.rectangle(6, 5, at=(0, 5))
+    part.revolve(section, "Z", name="Knob")
+    top = part.add_sketch("Top section", on="YZ")
+    top.rectangle(10, 5, at=(0, 5))
+    part.revolve(top, "Z", name="Wide")
+    [solid] = model.rebuild().parts.values()
+    [circle] = [it for it in find_shapes(solid).edges if len(it.pieces) > 1]
+    edge = part.edge(circle.name)
+    assert (edge.kind, edge.radius, edge.ends) == ("circle", 10, [])
 
 
 def test_a_rim_that_goes_all_the_way_round_a_rod():
