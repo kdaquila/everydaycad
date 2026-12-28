@@ -88,17 +88,20 @@ export function wholeShift(
 
 const inShort = (value: number) => String(Math.round(value * 100) / 100 + 0);
 
-/** How far a part is from where it was drawn, such as "by 5, 0, 2.5 mm, 30° around Z". */
+/**
+ * How far a part is from where it was drawn, such as "by 5, 0, 2.5 mm, 30° around Z". Nothing if that
+ * is too little to say.
+ */
 export function howFar(drawn: Solid, place: PartPlace): string {
   const middle = middleOf(drawn);
   const by = pointIn(placingOf(place), middle).sub(middle).toArray().map(inShort);
   const { angle = 0, around = [0, 0, 1] } = place.turned ?? {};
   const [name] = Object.entries(WAYS).find(([, way]) =>
-    way.every((each, i) => each === around[i]),
+    way.every((each, i) => Math.abs(each - around[i]!) < 1e-6),
   ) ?? ["a slanted line"];
   return [
     by.some((each) => each !== "0") && `by ${by.join(", ")} mm`,
-    place.turned && `${inShort(angle)}° around ${name}`,
+    inShort(angle) !== "0" && `${inShort(angle)}° around ${name}`,
   ]
     .filter(Boolean)
     .join(", ");

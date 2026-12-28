@@ -207,13 +207,21 @@ export const isLoose = (part: string) => isJoined(part) && !isGrounded(part);
 export const dragUnder = ({ from, way }: { from: Vector3; way: Vector3 }) =>
   pullTo({ ray: { from: from.toArray(), way: way.toArray() } });
 
+/** The longest that parts go on after the mouse let go, in milliseconds. */
+const LAST_BIT = 300;
+
 export function letGo() {
   const { drag, moving } = get();
   if (drag?.joined) {
     if (drag.joined.isEnding) return;
     set({ drag: { ...drag, joined: { ...drag.joined, isEnding: true } } });
-    // It may still be on its way. If something else takes over, that keeps or drops it.
-    void arrived().then((reached) => reached && keepEnding());
+    // It may still be on its way, but nobody waits long for that. If something else takes over
+    // before, that keeps or drops it.
+    const { from } = drag.joined;
+    const late = new Promise((resolve) => setTimeout(resolve, LAST_BIT));
+    void Promise.race([arrived(), late]).then(() => {
+      if (get().drag?.joined?.from === from) keepEnding();
+    });
     return;
   }
   // First, or it would notice its own change. The part stays there until the file has it there.

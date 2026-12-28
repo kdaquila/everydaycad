@@ -284,25 +284,44 @@ class Server:
         page.send(self._files())
         page.send(self.engine)
         self.pages.add(page)
+        # What is asked about joints has a line of its own. So a drag never waits for
+        # anything else, such as a save.
+        questions = asyncio.Queue[PageMessage | None]()
+        about_joints = asyncio.Queue[PageMessage | None]()
         delivery = asyncio.create_task(page.deliver())
+        answering = asyncio.create_task(self._reply_to_all(page, questions))
+        dragging = asyncio.create_task(self._reply_to_all(page, about_joints))
         try:
             async for message in socket:
-                if message.type is WSMsgType.TEXT:
-                    reply = await self._reply(page, message.data)
-                    if reply:
-                        page.send(reply)
+                if message.type is not WSMsgType.TEXT:
+                    continue
+                try:
+                    asked = READ_MESSAGE.validate_json(message.data, strict=True)
+                except ValidationError:
+                    log.exception("The page sent something the server can't read.")
+                    problem = "The server couldn't read what the page sent."
+                    page.send(_failed(None, "invalid", format.Problem("", problem)))
+                    continue
+                is_drag = isinstance(asked, LookJoints | HoldPart | PullPart)
+                (about_joints if is_drag else questions).put_nowait(asked)
+            # Whatever it sent before it went, such as its last save, still counts.
+            questions.put_nowait(None)
+            await answering
         finally:
             self.pages.discard(page)
-            delivery.cancel()
+            for task in (delivery, answering, dragging):
+                task.cancel()
         return socket
 
-    async def _reply(self, page: Page, text: str) -> ServerMessage | None:
-        try:
-            message = READ_MESSAGE.validate_json(text, strict=True)
-        except ValidationError:
-            log.exception("The page sent something the server can't read.")
-            problem = "The server couldn't read what the page sent."
-            return _failed(None, "invalid", format.Problem("", problem))
+    async def _reply_to_all(
+        self, page: Page, asked: asyncio.Queue[PageMessage | None]
+    ) -> None:
+        """One after the other, until there are no more."""
+        while message := await asked.get():
+            if reply := await self._reply(page, message):
+                page.send(reply)
+
+    async def _reply(self, page: Page, message: PageMessage) -> ServerMessage | None:
         try:
             return await self._answer(page, message)
         except FormatError as error:

@@ -9,6 +9,7 @@ import socket
 import struct
 import subprocess
 import sys
+import threading
 import time
 import warnings
 from collections.abc import Awaitable, Callable
@@ -269,6 +270,34 @@ def test_a_change_during_the_save_itself_is_noticed(
         )
         assert reply["kind"] == "conflict"
         assert browser.path.read_text() == "someone else's"
+
+    run(tmp_path, test)
+
+
+def test_a_drag_does_not_wait_for_a_save(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        is_free = threading.Event()
+
+        def busy_disk(_: int) -> None:
+            is_free.wait(5)
+
+        monkeypatch.setattr(os, "fsync", busy_disk)
+        file = with_width(opened["file"], 99)
+        save = {"kind": "save", "name": NAME, "file": file, "base": opened["file"]}
+        await ws.send_json({"id": 1, **save})
+        # One that can't be answered says why, and doesn't end the others.
+        await ws.send_json({"id": 2, "kind": "pull_part", "shift": {"x": 1}})
+        about = {"document": file["documents"][0], "seats": list[object]()}
+        await ws.send_json({"id": 3, "kind": "look_joints", **about})
+        assert [(await hear(ws))["kind"] for _ in range(2)] == [
+            "failed",
+            "joints_looked",
+        ]
+        is_free.set()
+        assert (await hear(ws))["kind"] == "saved"
 
     run(tmp_path, test)
 
