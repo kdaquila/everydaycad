@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterable
 
 from pydantic import BaseModel
 
-from everydaycad import format
+from everydaycad import format, removing
 from everydaycad.format_types import EcadDocument, EcadFile, Variable
 
 type Change = Callable[[str, str], str]
@@ -68,7 +68,9 @@ def uses_of(file: EcadFile, variable: str) -> list[str]:
     found = [f'variable "{it.name}"' for it in file.variables if is_used(it)]
     for document in file.documents:
         found += [f'step "{step.id}"' for step in document.steps if is_used(step)]
-        found += [f'joint "{it.id}"' for it in document.joints if is_used(it)]
+        found += [
+            f'{removing.word(it)} "{it.id}"' for it in document.joints if is_used(it)
+        ]
         found += [f'link "{it.id}"' for it in document.links or [] if is_used(it)]
     return found
 

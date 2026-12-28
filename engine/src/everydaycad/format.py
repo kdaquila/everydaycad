@@ -60,6 +60,8 @@ from everydaycad.format_types import (
     PointRef,
     PointStep,
     PolygonConstraint,
+    Relationship,
+    RelationshipSide,
     Revolute,
     Revolve,
     Sketch,
@@ -351,7 +353,8 @@ def in_words(file: object, problems: Iterable[Problem]) -> list[Problem]:
             places[where] = f"{before}{of}step {_called(step)}"
         for joint in _list(document, "joints"):
             where = ("documents", home, "joints", str(_get(joint, "id")))
-            places[where] = f"{before}joint {_called(joint)}"
+            kind = "relationship" if _get(joint, "kind") in RELATED else "joint"
+            places[where] = f"{before}{kind} {_called(joint)}"
         for link in _list(document, "links"):
             where = ("documents", home, "links", str(_get(link, "id")))
             places[where] = f"{before}link {_called(link)}"
@@ -401,6 +404,8 @@ TURNS = {"revolute", "cylindrical", "pin-slot", "planar"}
 """The kinds of joint with one angle, which can have `limits`."""
 SLIDES = {"slider", "cylindrical", "pin-slot"}
 """Those with one distance, which can have `slide_limits`."""
+RELATED = {"align", "angle", "center", "tangent"}
+"""The kinds of joint that are a relationship."""
 VALUES: dict[Literal["turn", "slide"], Literal["angle", "distance"]] = {
     "turn": "angle",
     "slide": "distance",
@@ -953,6 +958,16 @@ class _Checker:
             if on is not None:
                 yield from self.direction(on, f"{here}/{name}")
 
+    def side(self, side: RelationshipSide, here: str) -> Iterator[Problem]:
+        if side.on is not None:
+            yield from self.direction(side.on, f"{here}/on")
+        if side.at is not None:
+            yield from self.point(side.at, f"{here}/at")
+        for index, on in enumerate(side.between or (), 1):
+            yield from self.flat(on, f"{here}/between/item {index}")
+        if side.between and side.between[0] == side.between[1]:
+            yield Problem(f"{here}/between", "This needs two different ones.")
+
     def _lean(self, place: LeanPlace, here: str) -> Iterator[Problem]:
         yield from self._wrong_kind(place.on, f"{here}/on", "plane", "ucs")
         yield from self._drawn(place.on, f"{here}/on", Line)
@@ -1217,12 +1232,15 @@ def _check_joint(
             message = f'There is no part "{part}". {_no_part(part, document)}'
             yield Problem(f"{here}/parts", message)
     if joint.parts[0] == joint.parts[1]:
-        yield Problem(f"{here}/parts", "A joint needs two different parts.")
+        message = f"{'This' if isinstance(joint, Relationship) else 'A joint'} needs"
+        yield Problem(f"{here}/parts", f"{message} two different parts.")
 
     steps = {step.id: step for step in document.steps}
-    places = joint.places or []
+    is_related = isinstance(joint, Relationship)
+    places = (joint.sides if is_related else joint.places) or []
+    called = "relationship" if is_related else "joint"
     for number, place in enumerate(places, 1):
-        there = f"{here}/places/item {number}"
+        there = f"{here}/{'sides' if is_related else 'places'}/item {number}"
         own = joint.parts if len(places) == 1 else (joint.parts[number - 1],)
         for where, key, text in strings(place.model_dump(warnings=False), there):
             if key not in GEOMETRY:
@@ -1236,9 +1254,15 @@ def _check_joint(
                 elif builds(step) and step.part not in own:
                     message = f'"{text}" is on part "{step.part}". This side of the'
                     names = '" or "'.join(own)
-                    message += f' joint is part "{names}". Pick something on that.'
+                    message += f' {called} is part "{names}". Pick something on that.'
                     yield Problem(where, message)
-        yield from checker.ucs(place, there)
+        if isinstance(place, RelationshipSide):
+            yield from checker.side(place, there)
+        else:
+            yield from checker.ucs(place, there)
+    if is_related:
+        yield from _check_relationship(joint, here)
+        return
 
     yield from _check_limits(joint, here)
     if not isinstance(joint, Revolute):
@@ -1254,6 +1278,25 @@ def _check_joint(
     if joint.direction is not None and not any(joint.direction):
         message = "This points nowhere. At least one number can't be 0."
         yield Problem(f"{here}/direction", message)
+
+
+def _check_relationship(joint: Relationship, here: str) -> Iterator[Problem]:
+    """What shows without looking at the parts. `relating.py` says the rest."""
+    for number, side in enumerate(joint.sides, 1):
+        where = f"{here}/sides/item {number}"
+        if [side.on, side.at, side.between].count(None) != 2:
+            yield Problem(where, "Say what this is with one of on, at or between.")
+        elif side.between is not None and joint.kind != "center":
+            yield Problem(f"{where}/between", "Only center has something in between.")
+        elif side.at is not None and joint.kind in {"angle", "tangent"}:
+            message = "A point has no direction, and is never round. Use on."
+            yield Problem(f"{where}/at", message)
+    if joint.kind == "angle" and joint.angle is None:
+        yield Problem(here, "Say how big the angle is, with angle.")
+    if joint.kind != "angle" and joint.angle is not None:
+        yield Problem(f"{here}/angle", "Only a relationship of kind angle has one.")
+    if joint.kind in {"angle", "center"} and joint.offset != 0:
+        yield Problem(f"{here}/offset", "Only align and tangent have an offset.")
 
 
 def _check_link(
@@ -1282,6 +1325,8 @@ def _check_link(
 
 def limits_of(joint: Joint) -> dict[str, Limits]:
     """What the file says about where it stops, by the name of the field."""
+    if isinstance(joint, Relationship):
+        return {}
     slides = None if isinstance(joint, Revolute) else joint.slide_limits
     both = {"limits": joint.limits, "slide_limits": slides}
     return {field: limits for field, limits in both.items() if limits is not None}

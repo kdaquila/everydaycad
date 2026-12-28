@@ -1,6 +1,6 @@
 import { useDeleting } from "@/deleting/state";
 import { useLinking } from "@/linking/state";
-import { placedPlane } from "@/plane/bases";
+import { isLine, placedPlane } from "@/plane/bases";
 import { usePlaces } from "@/model/open";
 import { useSelection } from "@/model/selection";
 import { previewOf } from "@/plane/mode";
@@ -10,6 +10,8 @@ import { useServer } from "@/server/store";
 import { planeOf } from "@/sketch/plane";
 import { useCurrentDocument } from "@/state/file";
 
+import { choiceOf } from "./choice";
+import { isRelated, isRelationship } from "./relating";
 import { useJoint } from "./state";
 import type { Draft, Side } from "./state";
 
@@ -52,12 +54,26 @@ function DraftLines({ draft }: { draft: Draft }) {
   return plane && <Directions plane={plane} reach={REACH} />;
 }
 
+/** What each side of a joint was picked on. */
+function PickedMarks({ sides }: Pick<Draft, "sides">) {
+  return sides.flatMap((side, index) =>
+    [side?.z?.on === side?.at?.on ? (side?.z ?? side?.at) : side?.at, side?.x, side?.other].map(
+      (pick, which) =>
+        pick && <Mark key={`${index} ${which} ${pick.on} ${pick.at}`} pick={pick} isPicked />,
+    ),
+  );
+}
+
 /** The lines of joints that are there, where their first part is now. */
 function MadeLines({ ids }: { ids: ReadonlySet<string> }) {
   const document = useCurrentDocument();
   const seats = useServer((state) => state.solids?.joints);
   const partAt = usePlaces();
-  return document?.joints.map(({ id, parts }) => {
+  return document?.joints.map((joint) => {
+    const { id, parts } = joint;
+    // A relationship has no directions of its own, so what it is on is lit up instead.
+    if (isRelationship(joint))
+      return ids.has(id) && <PickedMarks key={id} sides={choiceOf(joint, isLine).sides} />;
     const seat = ids.has(id) ? seats?.find((each) => each.id === id) : undefined;
     if (!seat) return null;
     const plane = placedPlane(planeOf(seat.on[0]), partAt(parts[0]));
@@ -84,13 +100,8 @@ export function JointView() {
   return (
     <>
       {aimed && <Mark pick={aimed} />}
-      {draft.sides.flatMap((side, index) =>
-        [side?.z?.on === side?.at?.on ? (side?.z ?? side?.at) : side?.at, side?.x].map(
-          (pick, which) =>
-            pick && <Mark key={`${index} ${which} ${pick.on} ${pick.at}`} pick={pick} isPicked />,
-        ),
-      )}
-      <DraftLines draft={draft} />
+      <PickedMarks sides={draft.sides} />
+      {!isRelated(draft.kind) && <DraftLines draft={draft} />}
     </>
   );
 }

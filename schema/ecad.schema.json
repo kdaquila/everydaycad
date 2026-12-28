@@ -1878,6 +1878,9 @@
         },
         {
           "$ref": "#/$defs/OtherJoint"
+        },
+        {
+          "$ref": "#/$defs/Relationship"
         }
       ],
       "discriminator": {
@@ -1986,6 +1989,83 @@
         "limits": {
           "$ref": "#/$defs/Limits",
           "description": "How far it can turn, in degrees."
+        }
+      }
+    },
+    "Relationship": {
+      "type": "object",
+      "description": "Says one thing about how two parts are to each other, and leaves them free to move in every other way. A few of them can do what one joint does. align puts two things on one another: flat ones in one plane, straight or round ones on one line, points in one spot, or a line or a point on something flat. angle keeps an angle between two directions. center puts something halfway between two flat things, or two round things on one line. tangent lets a round face touch a flat or another round one.",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "parts", "sides"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["align", "angle", "center", "tangent"]
+        },
+        "note": {
+          "type": "string"
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "sides": {
+          "type": "array",
+          "description": "What it is about, one on each part, in the order of parts. Each is found on its part as that was drawn, and goes along with it from there.",
+          "items": {
+            "$ref": "#/$defs/RelationshipSide"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "reverse": {
+          "type": "boolean",
+          "default": false,
+          "description": "Left out, the two face or point the same way, and true lets them face opposite ways, as two faces do that lie against each other. An angle is then measured to the opposite direction. A tangent touches from the other side: inside instead of outside, or behind the flat thing."
+        },
+        "offset": {
+          "$ref": "#/$defs/Size",
+          "default": 0,
+          "description": "Only for align with something flat, and for tangent. For align, how far the other thing is from the flat one, the way that it faces. With two flat ones, it is measured from the first. For tangent, the gap that is left between the two."
+        },
+        "angle": {
+          "$ref": "#/$defs/Size",
+          "description": "Only for angle, which needs it. In degrees, from 0 to 180: how far the directions are apart, where something flat has the direction that it faces. Between something flat and a line it is from -90 to 90: 0 lies along it, and 90 points straight out."
+        }
+      }
+    },
+    "RelationshipSide": {
+      "type": "object",
+      "description": "One side of a relationship. It has one of the three: on, at or between.",
+      "additionalProperties": false,
+      "properties": {
+        "on": {
+          "$ref": "#/$defs/DirectionName",
+          "description": "All of something flat, straight or round. A round face or edge stands for the line through its middle, and for tangent it is the round face itself."
+        },
+        "at": {
+          "$ref": "#/$defs/PointRef",
+          "description": "Only a point of it."
+        },
+        "between": {
+          "type": "array",
+          "description": "Only for center: halfway between two flat things. It faces the way the first one does.",
+          "items": {
+            "$ref": "#/$defs/FlatName"
+          },
+          "minItems": 2,
+          "maxItems": 2
         }
       }
     },

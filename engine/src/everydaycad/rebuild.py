@@ -82,6 +82,8 @@ from everydaycad.format_types import (
     PlaneStep,
     PointRef,
     PointStep,
+    Relationship,
+    RelationshipSide,
     Revolute,
     Revolve,
     Sketch,
@@ -96,7 +98,7 @@ from everydaycad.format_types import (
 from everydaycad.formulas import TOKEN, FormulaError, Formulas
 from everydaycad.importing import READER
 from everydaycad.imports import ImportFiles, NotImported
-from everydaycad.joints import Ranges, Value
+from everydaycad.joints import Ranges, Tie, Value
 from everydaycad.memory import (
     Candidates,
     Key,
@@ -133,6 +135,7 @@ from everydaycad.places import (
     edge_plane,
     face_center,
     face_plane,
+    is_hollow,
     leaning,
     lifted,
     line_plane,
@@ -162,6 +165,7 @@ from everydaycad.reach import (
     push_to_face,
     push_to_next,
 )
+from everydaycad.relating import NO_MIDDLE, Side, aligned, angled, touching
 from everydaycad.relations import inside
 from everydaycad.revolve import (
     ALMOST,
@@ -270,6 +274,8 @@ class Rebuild:
     parts as they were drawn. One that has a problem isn't here, and holds nothing."""
     limits: dict[str, Ranges] = field(default_factory=dict)
     """Where joints stop, by joint id, in degrees and mm. Only those with limits."""
+    ties: MutableMapping[str, Tie] = field(default_factory=dict)
+    """What each relationship among those joints holds, by its id."""
     rates: dict[str, float] = field(default_factory=dict)
     """The ratio of each Motion Link, by its id, below 0 if it goes the other way. One
     that has a problem isn't here, and does nothing."""
@@ -547,8 +553,115 @@ class _Builder:
                 message = f"Open CASCADE couldn't build this: {error}."
                 self._result.problems.append(Problem(here, message))
 
+    def relate(self, joint: Relationship, here: str) -> None:
+        """Find what a relationship is on, and what it holds, or what is wrong."""
+        problems = self._result.problems
+        before = len(problems)
+        own = [it for it in problems if f"{it.where}/".startswith(f"{here}/")]
+        for problem in own:  # `check` found that something is gone.
+            for number, own_field, name in _names_on(joint):
+                if problem.where == f"{here}/{own_field}":
+                    choices = self._on_side(joint, number, name)
+                    problems[problems.index(problem)] = replace(
+                        problem, choices=choices
+                    )
+        if own:
+            return
+        sides: list[Side] = []
+        for number, side in enumerate(joint.sides, 1):
+            field = f"sides/item {number}"
+            try:
+                sides.append(self._side(joint, side, field))
+            except PickAgain as error:
+                choices = self._on_side(joint, number, error.name)
+                where = f"{here}/{error.field}"
+                problems.append(Problem(where, str(error), choices))
+            except (StepError, NoPlace, SketchError, FormulaError) as error:
+                problems.append(Problem(f"{here}/{field}", str(error)))
+            except (RuntimeError, ValueError) as error:  # As in `build`.
+                message = f"Open CASCADE couldn't find this: {error}."
+                problems.append(Problem(f"{here}/{field}", message))
+        size = "angle" if joint.kind == "angle" else "offset"
+        value = 0.0
+        try:
+            if joint.angle is not None:
+                value = self._formulas.angle(joint.angle)
+            else:
+                value = self._formulas.length(joint.offset)
+        except FormulaError as error:
+            problems.append(Problem(f"{here}/{size}", str(error)))
+        if len(problems) > before:
+            return
+        both = sides[0], sides[1]
+        is_flat = any(isinstance(side.thing, Plane) for side in both)
+        has_middle = any(side.between for side in joint.sides)
+        try:
+            match joint.kind:
+                case "center" if is_flat and not has_middle:
+                    raise NoPlace(NO_MIDDLE)
+                case "angle":
+                    tied = angled(both, joint.reverse, value)
+                case "tangent":
+                    tied = touching(both, joint.reverse, value)
+                case _:
+                    tied = aligned(both, joint.reverse, value)
+        except NoPlace as error:
+            problems.append(Problem(here, str(error)))
+            return
+        self._result.joints[joint.id] = tied.on
+        self._result.ties[joint.id] = tied.tie
+
+    def _side(self, joint: Relationship, side: RelationshipSide, field: str) -> Side:
+        if side.at is not None:
+            return Side(self._point(side.at, f"{field}/at"))
+        if side.between is not None:
+            a, b = (
+                self._flat(on, f"{field}/between/item {index}")
+                for index, on in enumerate(side.between, 1)
+            )
+            return Side(middle_plane(a, b))
+        assert side.on is not None  # `check` made sure
+        way, radius = self._way(side.on, f"{field}/on")
+        if joint.kind == "tangent" and isinstance(way, Axis):
+            if not radius:
+                message = f'"{side.on}" isn\'t a round face, so nothing can touch it.'
+                raise PickAgain(f"{field}/on", side.on, f"{message} Pick another.")
+            if self._is_hole(side.on, f"{field}/on"):
+                radius = -radius
+        return Side(way, radius)
+
+    def _is_hole(self, on: str, field: str) -> bool:
+        """Whether a round face has its material around it."""
+
+        def find(solids: list[NamedSolid]) -> Vector:
+            return Vector(1 if is_hollow(self._face(on, field, solids)) else 0, 0, 0)
+
+        return self._look_up(self._memory.spots, on, "hollow", find).X > 0
+
+    def _on_side(
+        self, joint: Relationship, number: int, name: str
+    ) -> tuple[Choice, ...]:
+        """What could be there instead of something that is gone."""
+        side, part = joint.sides[number - 1], joint.parts[number - 1]
+        wanted: tuple[Wanted, ...] = ("flat", "round", "straight", "circle")
+        if side.at is not None:
+            points: dict[str, tuple[Wanted, ...]] = {
+                "corner": ("corner",),
+                "middle": ("straight",),
+                "center": ("circle", "flat", "round"),
+            }
+            wanted = points.get(side.at.kind, ())
+        elif side.between is not None:
+            wanted = ("flat",)
+        elif joint.kind == "tangent":
+            wanted = ("round", "flat")
+        return tuple(it for it in self._fitting(wanted, name) if it.part == part)
+
     def seat(self, joint: Joint, here: str) -> None:
         """Find where a joint sits on its parts, or say what is wrong with that."""
+        if isinstance(joint, Relationship):
+            self.relate(joint, here)
+            return
         before = len(self._result.problems)
         # `check` can have found something already. Limits don't matter here.
         fields = tuple(f"{here}/{it}" for it in ("parts", "places", "at", "direction"))
@@ -634,12 +747,18 @@ class _Builder:
     def _choices(self, step: Step, field: str, lost: str) -> tuple[Choice, ...]:
         """What fits in this field instead of a lost name, as things are at this step.
         What is most like it comes first: pieces of it, then others of the same step."""
-        wanted = self._wanted(step, field, lost)
+        only = step.part if isinstance(step, (Fillet, Chamfer)) else None
+        return self._fitting(self._wanted(step, field, lost), lost, only)
+
+    def _fitting(
+        self, wanted: tuple[Wanted, ...], lost: str, only: str | None = None
+    ) -> tuple[Choice, ...]:
+        """All things of these kinds, on one part or on any."""
         base = lost.partition("[")[0]
         maker = base.partition("/")[0] + "/"
         found: list[tuple[Choice, list[str]]] = []
         for part, there in self._candidates():
-            if isinstance(step, (Fillet, Chamfer)) and part != step.part:
+            if only is not None and part != only:
                 continue
             for what in wanted:
                 match what:
@@ -1845,6 +1964,15 @@ def _names_in(step: FromSketch) -> list[list[str]]:
 def _about_same(a: float, b: float) -> bool:
     """So near that only a closer look can tell."""
     return abs(a - b) <= 1e-6 * max(a, b)
+
+
+def _names_on(joint: Relationship) -> Iterator[tuple[int, str, str]]:
+    """What a relationship names: which side, the field, and the name."""
+    for number, side in enumerate(joint.sides, 1):
+        there = f"sides/item {number}"
+        for where, key, text in strings(side.model_dump(warnings=False), there):
+            if key in GEOMETRY:
+                yield number, where, text
 
 
 def _point_in(place: BaseModel, field: str) -> PointRef | None:

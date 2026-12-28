@@ -202,6 +202,7 @@ const drawings = {
       <path d="M10 10V3M10 10l6 4M10 10l-6 4" />
     </>
   ),
+  relationship: <path d="M3 2.5v15M6 4h6v4.5H6zM6 11.5h11V16H6z" />,
   link: (
     <>
       <circle cx="6.5" cy="12.5" r="4.5" />
