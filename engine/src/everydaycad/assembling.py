@@ -240,7 +240,7 @@ class Assembly:
         links: list[Link] = []
         for joint in joints:
             a, b = (number[id] for id in joint.parts)
-            on_a, on_b = map(_frame, seats[joint.id])
+            on_a, on_b = map(frame_of, seats[joint.id])
             limits = _in_radians(self._limits.get(joint.id, {}), joint.kind)
             links.append(Link(joint.id, joint.kind, a, b, on_a, on_b, limits))
         place = {joint.id: at for at, joint in enumerate(joints)}
@@ -679,39 +679,60 @@ def sharing(
     first, second = parts
     if first.then(second.undone).is_drawn:
         return [own]
-    on_a, on_b = map(_frame, seats)
+    on_a, on_b = map(frame_of, seats)
     there = shared(on_a, parts)
-    at, ways = there.at, there.ways
-    bases = [(it, on_b) for it in others]
-    for number, z in enumerate("XYZ"):
-        x = (number + 1) % 3
-        place = UcsPlace(at=PointRef(kind="point", on="origin"), z=z, x="XYZ"[x])
-        frame = np.eye(3)[:, [x, (number + 2) % 3, number]]
-        bases.append((place, Frame(np.zeros(3), frame)))
+    at = there.at
+    bases = [*((it, on_b) for it in others), *_from_origin()]
     if joint.kind == "ball":  # It only holds a point, so no way has to be the same.
         place, base = bases[0]
         offset = [round(float(it), 10) + 0 for it in (at - base.at) @ base.ways]
         apart = tuple(offset) if any(offset) else None
         return [own, place.model_copy(update={"offset": apart})]
     for place, base in bases:
-        x, y, z = base.ways.T
-        if np.linalg.norm(cross(z, ways[:, 2])) > SQUARE:
-            continue
-        if turns_over := bool(z @ ways[:, 2] < 0):
-            y = -y  # x stays, and z goes the other way too.
-        turn = math.degrees(math.atan2(ways[:, 0] @ y, ways[:, 0] @ x))
-        offset = [round(float(it), 10) + 0 for it in (at - base.at) @ ways]
-        return [
-            own,
-            place.model_copy(
-                update={
-                    "reverse": place.reverse != turns_over,
-                    "turn": round(turn, 9) + 0,
-                    "offset": tuple(offset) if any(offset) else None,
-                }
-            ),
-        ]
+        if found := _measured(place, base, there):
+            return [own, found]
     return None
+
+
+def _measured(place: UcsPlace, base: Frame, there: Frame) -> UcsPlace | None:
+    """A place that is over there, measured from one that is at `base`. None if its z
+    doesn't run the same way."""
+    ways = there.ways
+    x, y, z = base.ways.T
+    if np.linalg.norm(cross(z, ways[:, 2])) > SQUARE:
+        return None
+    if turns_over := bool(z @ ways[:, 2] < 0):
+        y = -y  # x stays, and z goes the other way too.
+    turn = math.degrees(math.atan2(ways[:, 0] @ y, ways[:, 0] @ x))
+    offset = [round(float(it), 10) + 0 for it in (there.at - base.at) @ ways]
+    return place.model_copy(
+        update={
+            "reverse": place.reverse != turns_over,
+            "turn": round(turn, 9) + 0,
+            "offset": tuple(offset) if any(offset) else None,
+        }
+    )
+
+
+def _from_origin() -> list[tuple[UcsPlace, Frame]]:
+    """Places at the origin, with z along X, Y and Z."""
+    bases: list[tuple[UcsPlace, Frame]] = []
+    for number, z in enumerate("XYZ"):
+        x = (number + 1) % 3
+        place = UcsPlace(at=PointRef(kind="point", on="origin"), z=z, x="XYZ"[x])
+        frame = np.eye(3)[:, [x, (number + 2) % 3, number]]
+        bases.append((place, Frame(np.zeros(3), frame)))
+    return bases
+
+
+def measured_from_origin(there: "Plane | Frame", kind: str) -> UcsPlace | None:
+    """This spot for a joint of this kind, without anything on a part. None if its z
+    leans, as only X, Y and Z are there to go by."""
+    frame = frame_of(there)
+    if kind == "ball":  # Only the point matters.
+        frame = Frame(frame.at, np.eye(3))
+    found = (_measured(place, base, frame) for place, base in _from_origin())
+    return next((it for it in found if it), None)
 
 
 CANT_STAY = (
@@ -987,7 +1008,7 @@ def _ons(link: Link) -> tuple[Frame, Frame]:
     return link.on_a, link.on_b
 
 
-def _frame(plane: "Plane | Frame") -> Frame:
+def frame_of(plane: "Plane | Frame") -> Frame:
     if isinstance(plane, Frame):
         return plane
     at, x, y, z = (

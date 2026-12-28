@@ -1,0 +1,420 @@
+"""Copies of some parts of a document, together with the joints between them.
+
+A part that is itself a copy of one in another document becomes one more copy of that
+one. Any other part gets steps of its own. So nothing here follows a part of the same
+document.
+
+The same as `web/src/state/duplicating.ts`, which `edits.python.test.ts` checks.
+"""
+
+import re
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Literal
+
+from everydaycad import format
+from everydaycad.apart import change_texts
+from everydaycad.format_types import (
+    EcadDocument,
+    EcadFile,
+    Import,
+    Insert,
+    Joint,
+    MotionLink,
+    Part,
+    PartPlace,
+    Size,
+    Sketch,
+    Step,
+    UcsPlace,
+)
+from everydaycad.placing import Placing, Triple
+
+if TYPE_CHECKING:
+    from build123d import Plane
+
+    from everydaycad.joints import Frame
+
+type Seat = Sequence[Plane | Frame]
+"""Where a joint sits on its two parts, as those were drawn."""
+
+LEANS = (
+    "It sits on a slanted line that only one of its two parts has, so nothing says"
+    " where it would be on the other one. Give it a place on each part first."
+)
+LOST = "It has a problem. Fix that first."
+
+NUMBERED = re.compile(r"(.*[^ ]) +([0-9]{1,6})", re.DOTALL)
+
+
+class CantFollow(ValueError):
+    """A joint to a part that stays, which can't be made again at the new place."""
+
+    def __init__(self, joint: Joint, why: str) -> None:
+        super().__init__(why)
+        self.joint = joint
+
+
+@dataclass(frozen=True)
+class Copies:
+    """What each thing that was copied became, by its id."""
+
+    parts: dict[str, str] = field(default_factory=dict)
+    steps: dict[str, str] = field(default_factory=dict)
+    joints: dict[str, str] = field(default_factory=dict)
+    links: dict[str, str] = field(default_factory=dict)
+
+
+def outside_joints(document: EcadDocument, parts: Collection[str]) -> list[Joint]:
+    """The joints that hold one of these parts to another one."""
+    return [it for it in document.joints if parts_in(it, parts) == 1]
+
+
+def held_by_ground(document: EcadDocument, parts: Collection[str]) -> list[Joint]:
+    """Those of them by which these parts hang on what is grounded, in the end. What
+    only hangs on these parts would hang on two of them, if the copies had it too."""
+    reached = [it for it in format.grounded(document) if it not in parts]
+    for id in reached:  # It gets longer on the way.
+        for joint in document.joints:
+            if id in joint.parts and not parts_in(joint, parts):
+                reached += [it for it in joint.parts if it not in reached]
+    return [
+        joint
+        for joint in outside_joints(document, parts)
+        if any(it in reached for it in joint.parts)
+    ]
+
+
+def duplicate(
+    file: EcadFile,
+    document: EcadDocument,
+    parts: Collection[str],
+    by: Triple,
+    outside: Collection[str],
+    seats: Mapping[str, Seat],
+) -> Copies:
+    """Add copies of these parts, so far from the originals. All joints between them
+    come along, and of those to other parts the ones in `outside`. The places in the
+    file have to be where the parts are. Raises `CantFollow` before anything changes."""
+    originals = [part for part in document.parts if part.id in parts]
+    joints = [
+        joint
+        for joint in document.joints
+        if parts_in(joint, parts) == 2
+        or (parts_in(joint, parts) == 1 and joint.id in outside)
+    ]
+    own = {joint.id for joint in joints}
+    links = [link for link in document.links or [] if own.issuperset(link.joints)]
+    owners = _steps_to_copy(document, parts, joints)
+    steps = [step for step in document.steps if step.id in owners]
+
+    names = _new_names(document, originals, joints, links)
+    copies = _new_ids(file, names, originals, steps, joints, links)
+    places = {
+        joint.id: _places_there(document, joint, parts, by, seats.get(joint.id))
+        for joint in joints
+        if parts_in(joint, parts) == 1 and any(by)
+    }
+
+    follow = _follower(copies)
+    held = {id for joint in joints if parts_in(joint, parts) == 2 for id in joint.parts}
+    tied = {id for joint in joints if parts_in(joint, parts) == 1 for id in joint.parts}
+    grounded = {id for id in format.grounded(document) if id in held - tied}
+    new_parts: list[Part] = []
+    for part in originals:
+        copy = part.model_copy(deep=True)
+        copy.id, copy.name = copies.parts[part.id], names["part"][part.id]
+        copy.place = _moved(part.place, by)
+        copy.grounded = part.id in grounded or None
+        new_parts.append(copy)
+    new_steps: list[Step] = []
+    for step in steps:
+        copy = step.model_copy(deep=True)
+        change_texts(copy, follow)
+        copy.id = copies.steps[step.id]
+        if isinstance(step, (Insert, Import)):
+            was = next((it.name for it in originals if it.id == step.part), None)
+            if step.name == was:  # It goes by the name of its part.
+                copy.name = names["part"][step.part]
+        elif step.part is not None and step.part not in parts:
+            copy.part = copies.parts[owners[step.id]]
+        new_steps.append(copy)
+    new_joints: list[Joint] = []
+    for joint in joints:
+        copy = joint.model_copy(deep=True)
+        if joint.id in places:
+            copy.places = places[joint.id]
+            if copy.kind == "revolute":
+                copy.at = copy.direction = None
+        for number, place in enumerate(copy.places or ()):
+            on = joint.parts[number] if len(copy.places or ()) == 2 else None
+            if on is None or on in parts:
+                change_texts(place, follow)
+        first, second = (copies.parts.get(id, id) for id in joint.parts)
+        copy.parts = first, second
+        copy.id, copy.name = copies.joints[joint.id], names["joint"][joint.id]
+        new_joints.append(copy)
+    new_links: list[MotionLink] = []
+    for link in links:
+        copy = link.model_copy(deep=True)
+        change_texts(copy, follow)
+        copy.id, copy.name = copies.links[link.id], names["link"][link.id]
+        new_links.append(copy)
+
+    if grounded and not any(part.grounded for part in document.parts):
+        # The first part only is without saying so while no other part is.
+        document.parts[0].grounded = True
+    document.parts += new_parts
+    document.steps += new_steps
+    document.joints += new_joints
+    if new_links:
+        document.links = [*(document.links or []), *new_links]
+    _sort_names(file, document, [*new_steps, *new_joints])
+    return copies
+
+
+def parts_in(joint: Joint, parts: Collection[str]) -> int:
+    return sum(part in parts for part in joint.parts)
+
+
+def _steps_to_copy(
+    document: EcadDocument, parts: Collection[str], joints: Iterable[Joint]
+) -> dict[str, str]:
+    """The steps of these parts, and the sketches, planes and so on that they or their
+    joints use, whatever part those are in. Each with the part that it is for."""
+    steps = {step.id: step for step in document.steps}
+    found: dict[str, str] = {}
+    waiting = [(it.id, it.part) for it in document.steps if it.part in parts]
+    for joint in joints:
+        places = joint.places or ()
+        for number, place in enumerate(places):
+            on = joint.parts[number] if len(places) == 2 else None
+            for part in [on] if on else joint.parts:
+                if part in parts:
+                    waiting += [(id, part) for id in _steps_in(place)]
+    while waiting:
+        id, part = waiting.pop(0)
+        step = steps.get(id)
+        if step is None or part is None or id in found:
+            continue
+        # A face of a part that stays is still that face.
+        if step.part not in parts and not isinstance(step, (Sketch, *format.MARKERS)):
+            continue
+        found[id] = part
+        waiting += [(it, part) for it in _steps_in(step)]
+    return found
+
+
+def _steps_in(thing: Step | UcsPlace) -> Iterator[str]:
+    """The steps that this one names, in the order in which they are in it."""
+    for _, key, text in format.strings(thing.model_dump(warnings=False)):
+        yield from format.steps_used(key, text)
+
+
+# Names and ids
+
+type Named = Literal["part", "joint", "link"]
+type Names = dict[Named, dict[str, str]]
+
+
+def _new_names(
+    document: EcadDocument,
+    parts: Iterable[Part],
+    joints: Iterable[Joint],
+    links: Iterable[MotionLink],
+) -> Names:
+    """What the copies are called. All get the same number, so that Hammer 2 is on
+    Shank 2, also if there was a Hammer 2 already. Those whose names only differ in
+    their number, such as Pin 1 and Pin 2, each get the next free one."""
+    taken: dict[Named, set[str]] = {
+        "part": {it.name for it in document.parts},
+        "joint": {it.name for it in document.joints},
+        "link": {it.name for it in document.links or []},
+    }
+    copied: list[tuple[Named, Iterable[Part | Joint | MotionLink]]] = [
+        *(("part", parts), ("joint", joints), ("link", links))
+    ]
+    split = [
+        (kind, thing.id, *_split(thing.name))
+        for kind, things in copied
+        for thing in things
+    ]
+    alike = [(kind, base) for kind, _, base, _ in split]
+    alone = [it for it in split if alike.count((it[0], it[2])) == 1]
+    number = max((it[3] for it in alone), default=1) + 1
+    while any(f"{base} {number}" in taken[kind] for kind, _, base, _ in alone):
+        number += 1
+    names: Names = {"part": {}, "joint": {}, "link": {}}
+    for kind, id, base, _ in alone:
+        names[kind][id] = f"{base} {number}"
+        taken[kind].add(names[kind][id])
+    for kind, id, base, own in split:
+        if id in names[kind]:
+            continue
+        free = own + 1
+        while f"{base} {free}" in taken[kind]:
+            free += 1
+        names[kind][id] = f"{base} {free}"
+        taken[kind].add(names[kind][id])
+    return names
+
+
+def _split(name: str) -> tuple[str, int]:
+    found = NUMBERED.fullmatch(name)
+    return (found[1], int(found[2])) if found else (name, 1)
+
+
+def _new_ids(
+    file: EcadFile,
+    names: Names,
+    parts: Iterable[Part],
+    steps: Sequence[Step],
+    joints: Iterable[Joint],
+    links: Iterable[MotionLink],
+) -> Copies:
+    copies = Copies()
+    inserted = {step.part for step in steps if isinstance(step, Insert)}
+    next_part, next_step = format.new_ids(file, "part"), format.new_ids(file, "step")
+    both = format.new_copy_ids(file)
+    # Its faces are named after it, so the part and its step have the same one.
+    shared = {it.id: both(names["part"][it.id]) for it in parts if it.id in inserted}
+    # What has an id of its own can't have one of those.
+    used = {*shared.values()}
+    for part in parts:
+        name = names["part"][part.id]
+        copies.parts[part.id] = shared.get(part.id) or _unused(next_part, name, used)
+    for step in steps:
+        id = shared.get(step.part or "") if isinstance(step, Insert) else None
+        copies.steps[step.id] = id or _unused(next_step, step.name, used)
+    next_joint, next_link = format.new_ids(file, "joint"), format.new_ids(file, "link")
+    copies.joints.update({it.id: next_joint(names["joint"][it.id]) for it in joints})
+    copies.links.update({it.id: next_link(names["link"][it.id]) for it in links})
+    return copies
+
+
+def _unused(next_id: Callable[[str], str], name: str, used: Collection[str]) -> str:
+    while (id := next_id(name)) in used:
+        pass
+    return id
+
+
+def _follower(copies: Copies) -> Callable[[str, str], str]:
+    """Lets what names something that was copied name the copy."""
+
+    def change(key: str, text: str) -> str:
+        if key in {"part", "parts"}:
+            return copies.parts.get(text, text)
+        if key == "joints":
+            return copies.joints.get(text, text)
+        if key == "sketch":
+            return copies.steps.get(text, text)
+        if key in format.GEOMETRY:
+            return format.STEP_IN_NAME.sub(
+                lambda found: f"{copies.steps.get(found[1], found[1])}/", text
+            )
+        return text
+
+    return change
+
+
+def _sort_names(
+    file: EcadFile, document: EcadDocument, things: Iterable[Step | Joint]
+) -> None:
+    """Names such as `side(a+b)` go from old to new, and the copies are the newest."""
+    order = format.all_steps(document, format.homes_of(file))
+
+    def change(key: str, text: str) -> str:
+        return format.in_order(text, order) if key in format.GEOMETRY else text
+
+    for thing in things:
+        change_texts(thing, change)
+
+
+# Places
+
+
+def _moved(place: PartPlace | None, by: Triple) -> PartPlace | None:
+    x, y, z = place.moved if place and place.moved else (0, 0, 0)
+    a, b, c = by
+    moved = round(x + a, 10) + 0, round(y + b, 10) + 0, round(z + c, 10) + 0
+    turned = place.turned if place else None
+    if turned is None and not any(moved):
+        return None
+    return PartPlace(moved=moved if any(moved) else None, turned=turned)
+
+
+def _places_there(
+    document: EcadDocument,
+    joint: Joint,
+    parts: Collection[str],
+    by: Triple,
+    seat: Seat | None,
+) -> list[UcsPlace]:
+    """The places of a joint between a copy that is so far away and a part that stays.
+    On the copy, it sits where it did on the original. On the other part, it is as much
+    farther as the copy is, so the joint is where it was seen from the copy. Its limits
+    and its angle then mean the same."""
+    from everydaycad.assembling import frame_of, measured_from_origin
+    from everydaycad.joints import Frame
+
+    if seat is None:
+        raise CantFollow(joint, LOST)
+    stays = 0 if joint.parts[1] in parts else 1
+    part = next(it for it in document.parts if it.id == joint.parts[stays])
+    way = Placing.of(part.place).undone.way(by)
+    on = [frame_of(each) for each in seat]
+    apart = [float(it) for it in way @ on[stays].ways]
+    found: list[UcsPlace] = []
+    for number in (0, 1):
+        place = _own_place(document, joint, parts, number)
+        frame = on[number]
+        if place is None:
+            if number == stays:
+                frame = Frame(frame.at + way, frame.ways)
+            place = measured_from_origin(frame, joint.kind)
+        elif number == stays:
+            place = place.model_copy(
+                update={"offset": _farther(place.offset or (0, 0, 0), apart)}
+            )
+        if place is None:
+            raise CantFollow(joint, LEANS)
+        found.append(place.model_copy(deep=True))
+    return found
+
+
+def _own_place(
+    document: EcadDocument, joint: Joint, parts: Collection[str], number: int
+) -> UcsPlace | None:
+    """What the joint says about where it sits on one of its parts. None if that goes by
+    something on the other one, or if it is a line in plain numbers."""
+    places = joint.places
+    if not places:
+        return None
+    if len(places) == 2:
+        return places[number]
+    is_copied = joint.parts[number] in parts
+    solid = {
+        step.id: step.part
+        for step in document.steps
+        if not isinstance(step, (Sketch, *format.MARKERS))
+    }
+    on = [solid[id] for id in _steps_in(places[0]) if id in solid]
+    is_own = all((part in parts) == is_copied for part in on)
+    return places[0] if is_own else None
+
+
+def _farther(
+    offset: tuple[Size, Size, Size], by: Sequence[float]
+) -> tuple[Size, Size, Size] | None:
+    x, y, z = (_plus(size, more) for size, more in zip(offset, by, strict=True))
+    return (x, y, z) if any((x, y, z)) else None
+
+
+def _plus(size: Size, more: float) -> Size:
+    """The sum. A formula goes on being one."""
+    if not isinstance(size, str):
+        return round(size + more, 10) + 0
+    number = f"{abs(more):.10f}".rstrip("0").rstrip(".")
+    if number == "0":
+        return size
+    return f"{size} {'-' if more < 0 else '+'} {number}"

@@ -40,6 +40,7 @@ from pydantic import BaseModel, ValidationError
 from everydaycad import (
     apart,
     bending,
+    duplicating,
     format,
     imports,
     pictures,
@@ -2116,6 +2117,79 @@ class Document:
             _make(ft.Part, id=self.id, name=name)
         copy = renaming.duplicate(self._model.file, self.data, name)
         return Document(self._model, copy)
+
+    def duplicate_parts(
+        self,
+        parts: "Iterable[Part | str]",
+        moved: tuple[Size, Size, Size],
+        *,
+        outside: "bool | Iterable[Joint | str] | None" = None,
+    ) -> "Duplicated":
+        """Copy parts together with the joints and Motion Links between them, such as
+        one more key of a piano. `moved` is how far from the originals the copies are.
+
+        A part that is a copy from another document (see `Model.insert_part`) becomes
+        one more copy of the same original, and follows that. Any other part gets steps
+        of its own, so nothing that you change in the original changes the copy. The
+        sketches and planes that those steps use come along, whatever part they are in.
+
+        A joint to a part that isn't copied is made again for the copy if it leads to
+        what is grounded, such as a frame. It sits as much farther along that part, so
+        its limits and its angle mean the same. What only hangs on these parts stays
+        with the originals. `outside` says it another way: True for every joint to a
+        part that isn't copied, False for none, or the joints to take along. One that
+        can't be made there raises `ValueError`, and nothing is added.
+
+        Materials, limits and notes on parts, steps and joints come along. Notes that
+        are pinned to a spot stay with the original, and so does a Motion Link to a
+        joint that isn't copied. What stays where it is among these parts does so among
+        the copies too, unless they hang on something that isn't copied.
+        """
+        self._check_here()
+        model, home = self._model, self.data
+        chosen = [self.parts[it] if isinstance(it, str) else it for it in parts]
+        if not chosen:
+            raise ValueError("Say which parts to copy.")
+        for part in chosen:
+            if part._model is not model or part._home is not home:
+                raise ValueError(f'Part "{part.id}" isn\'t in this document.')
+            part._check_here()
+        ids = {part.id for part in chosen}
+        by = chosen[0]._lengths(moved)
+        there = [it.id for it in duplicating.outside_joints(home, ids)]
+        if outside is None:
+            kept = [it.id for it in duplicating.held_by_ground(home, ids)]
+        elif isinstance(outside, bool):
+            kept = there if outside else []
+        else:
+            kept = [it if isinstance(it, str) else it.id for it in outside]
+            for id in kept:
+                if self.joints[id].id not in there:
+                    message = f'Joint "{id}" doesn\'t hold one of these parts to one'
+                    message += f" that stays. Those that do: {there}."
+                    raise ValueError(message)
+        seats = model.rebuild().joints if kept and any(by) else {}
+        model._keep_places(home)
+        try:
+            made = duplicating.duplicate(model.file, home, ids, by, kept, seats)
+        except duplicating.CantFollow as error:
+            message = f'Joint "{error.joint.id}" can\'t come along. {error} Or leave it'
+            message += " out with outside=. Nothing was added."
+            raise ValueError(message) from None
+
+        def copied[T: Part | AnyStep | Joint | MotionLink](
+            what: str, there: Lookup[T], ids: Mapping[str, str]
+        ) -> Lookup[T]:
+            names = {old: there[old].name for old in ids}
+            found = {old: there[id] for old, id in ids.items()}
+            return Lookup(f"copied {what}", found, names)
+
+        return Duplicated(
+            parts=copied("part", self.parts, made.parts),
+            steps=copied("step", self.steps, made.steps),
+            joints=copied("joint", self.joints, made.joints),
+            links=copied("link", self.links, made.links),
+        )
 
     def remove(self, dependents: Dependents = "refuse") -> "Removed":
         """Take out the document, with all that is in it. A file needs at least one.
@@ -5063,6 +5137,17 @@ class Trimmed:
     plane that leans from this line counts from its start, so it goes to the new one.
     What goes by the middle of the line goes to the new middle. What used an end point
     that went with the piece has lost its place, and is in `model.problems`."""
+
+
+@dataclass(frozen=True)
+class Duplicated:
+    """What `Document.duplicate_parts` made. Each copy goes by the id or the name of its
+    original: `copies.parts["hammer"]`."""
+
+    parts: Lookup[Part]
+    steps: "Lookup[AnyStep]"
+    joints: Lookup[Joint]
+    links: Lookup[MotionLink]
 
 
 @dataclass(frozen=True)
