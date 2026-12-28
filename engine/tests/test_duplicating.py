@@ -220,6 +220,50 @@ def test_a_hinge_in_plain_numbers():
     assert alone.joints == {}
 
 
+def test_the_copy_does_not_hang_on_the_original():
+    """Its joint was on a coordinate system of the original."""
+    model = ecad.new("Rail")
+    frame, arm = (bar(model, name, "rail") for name in ("Frame", "Arm"))
+    pivot = arm.add_ucs("Pivot", arm.add_point("Tip", on="arm-plate/top", at=(5, 5)))
+    model.add_revolute("One", frame, arm, pivot)
+    model.add_revolute("Two", frame, arm, (pivot, pivot))
+    made = action_of(model).duplicate_parts([arm], (0, 0, 30))
+    was = spot(made.parts["arm"])
+    model.extrudes["arm-plate"].resize(9)
+    assert spot(made.parts["arm"]) == close(was)
+    arm.remove("remove")
+    assert model.problems == []
+    assert spot(made.parts["arm"]) == close(was)
+
+
+@pytest.mark.parametrize("on", ["frame", "arm", "numbers", "down"])
+def test_the_copy_follows_a_variable_like_the_original(on: str):
+    model = ecad.new("Rail")
+    model.set_variable("reach", 5)
+    frame, arm = (bar(model, name, "rail") for name in ("Frame", "Arm"))
+    for part in (frame, arm):
+        slot = part.add_sketch(f"{part.name} slot", on=f"{part.id}-plate/top")
+        slot.circle(2, at=("reach + 10", 5))
+        part.cut(slot, name=f"{part.name} slot")
+    if on in {"frame", "arm"}:
+        [edge] = [
+            edge.name
+            for edge in model.parts[on].edges
+            if f"{on}-slot" in edge.name and f"{on}-plate/top" in edge.name
+        ]
+        model.add_revolute("Pin", frame, arm, edge)
+    else:
+        way = (0, 0, 1) if on == "numbers" else (0, -1, 0)
+        model.add_revolute("Pin", frame, arm, at=("reach", 5, "reach"), direction=way)
+    made = action_of(model).duplicate_parts([arm], (1, 2, 12))
+    model.set_variable("reach", 12)
+    assert model.problems == []
+    assert apart(arm, made.parts["arm"]) == close((1, 2, 12), abs=1e-6)
+    for joint in (model.joints["pin"], made.joints["pin"]):
+        joint.drive(angle=90)
+    assert apart(arm, made.parts["arm"]) == close((1, 2, 12), abs=1e-6)
+
+
 def test_joints_to_other_parts_can_stay_behind(model: ecad.Model):
     home = action(model)
     made = home.duplicate_parts(["hammer", "jack"], (0, 0, 25), outside=False)
@@ -254,6 +298,15 @@ def test_what_hangs_on_the_ground_itself_stays_with_the_original(model: ecad.Mod
     made = action(model).duplicate_parts(["frame"], (0, 90, 0))
     assert list(made.joints) == []
     assert not made.parts["frame"].grounded
+
+
+def test_what_says_that_it_stays_does_so_in_the_copy():
+    model = ecad.new("Rail")
+    frame, arm, post = (bar(model, it, "rail") for it in ("Frame", "Arm", "Post"))
+    frame.grounded = post.grounded = True
+    model.add_revolute("Pin", frame, arm, at=(5, 5, 0), direction=(0, 0, 1))
+    made = action_of(model).duplicate_parts([frame, arm, post], (0, 0, 30))
+    assert [it.grounded for it in made.parts.values()] == [True, False, True]
 
 
 def test_names_get_the_same_number(model: ecad.Model):

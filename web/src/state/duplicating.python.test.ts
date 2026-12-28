@@ -96,6 +96,18 @@ sketch.rectangle(8, 6)
 arm = model.add_part("Arm")
 arm.extrude(sketch, 4, name="Arm")
 compare("a sketch on another part", ["arm"], (0, 0, 20))
+
+model = ecad.new("Rail")
+model.set_variable("reach", 5)
+frame, arm, post = bar(model, "Frame"), bar(model, "Arm"), bar(model, "Post", 40)
+frame.grounded = post.grounded = True
+pivot = arm.add_ucs("Pivot", arm.add_point("Tip", on="arm-plate/top", at=(5, 5)))
+lean = frame.add_plane("Lean", on="arm-plate/top", offset=2)
+model.add_revolute("One", frame, arm, pivot)
+model.add_rigid("Two", frame, arm, (JointPlace(lean), JointPlace(lean)))
+model.add_revolute("Down", arm, post, at=("reach", "reach - 1", 0), direction=(0, 0, -1))
+compare("places on the copied part", ["arm"], (3, 0, 30), outside=True)
+compare("grounded ones", ["frame", "post"], (0, 0, 60), outside=False)
 print(json.dumps(cases))
 `;
 
@@ -125,7 +137,7 @@ test("the page and the Python API make the same copies", () => {
     encoding: "utf8",
   });
   const cases: Case[] = JSON.parse(output);
-  expect(cases.length).toBe(14);
+  expect(cases.length).toBe(16);
   for (const { name, before, after, seats, parts, by, outside } of cases) {
     const [document] = before.documents;
     const chosen = new Set(parts);

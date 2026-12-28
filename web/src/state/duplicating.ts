@@ -12,7 +12,7 @@ import type {
   UcsPlace,
 } from "@/format";
 import { placingOf, undone, wayIn } from "@/move/placing";
-import type { JointSeat, SketchPlane } from "@/server/messages";
+import type { JointSeat } from "@/server/messages";
 
 import { allSteps, homesOf } from "./copies";
 import {
@@ -40,8 +40,8 @@ import {
 type Triple = [number, number, number];
 
 const LEANS =
-  "It sits on a slanted line that only one of its two parts has, so nothing says where it would be " +
-  "on the other one. Give it a place on each part first.";
+  "It turns around a slanted line in plain numbers, which can't be moved along with the copy. " +
+  "Give it a place on each part first.";
 const LOST = "It has a problem. Fix that first.";
 
 const countIn = ({ parts }: Joint, chosen: Set<string>) =>
@@ -83,6 +83,18 @@ const stepsIn = (thing: object) =>
 /** Whether a step makes nothing solid. */
 const isToBuildOn = (step: Step) => step.kind === "sketch" || isMarker(step);
 
+/** The steps of these parts, and the sketches, planes and so on of other parts that go by one of them. */
+function leaningOn({ steps }: EcadDocument, parts: Set<string>) {
+  const found = new Set<string>();
+  for (const step of steps)
+    if (
+      parts.has(step.part ?? "") ||
+      (isToBuildOn(step) && stepsIn(step).some((id) => found.has(id)))
+    )
+      found.add(step.id);
+  return found;
+}
+
 /**
  * The steps of these parts, and the sketches, planes and so on that they or their joints use,
  * whatever part those are in. Each with the part that it is for.
@@ -92,10 +104,14 @@ function stepsToCopy(document: EcadDocument, parts: Set<string>, joints: Joint[]
   const waiting = document.steps.flatMap(({ id, part }) =>
     part !== undefined && parts.has(part) ? [{ id, part }] : [],
   );
+  const leaning = leaningOn(document, parts);
   for (const { places = [], parts: both } of joints)
     places.forEach((place, number) => {
-      for (const part of places.length === 2 ? [both[number]!] : both)
-        if (parts.has(part)) waiting.push(...stepsIn(place).map((id) => ({ id, part })));
+      const isOwn = places.length === 1 || parts.has(both[number]!);
+      const part = places.length === 2 && isOwn ? both[number]! : both.find((it) => parts.has(it))!;
+      // The part that stays can have its place on something of a copied one.
+      const used = stepsIn(place).filter((id) => isOwn || leaning.has(id));
+      waiting.push(...used.map((id) => ({ id, part })));
     });
   const found = new Map<string, string>();
   for (let next = waiting.shift(); next; next = waiting.shift()) {
@@ -162,9 +178,12 @@ function newNames({ parts, joints, links = [] }: EcadDocument, copied: Copied): 
   return names;
 }
 
-type Ids = Record<Kind | "step", Map<string, string>>;
+/** `spot` has the coordinate systems that are added, by the joint whose copy needs them. */
+type Ids = Record<Kind | "step" | "spot", Map<string, string>>;
 
-function newIds(file: EcadFile, names: Names, copied: Copied, steps: Step[]): Ids {
+const spotName = (names: Names, joint: Joint) => `${names.joint.get(joint.id)} spot`;
+
+function newIds(file: EcadFile, names: Names, copied: Copied, steps: Step[], spots: Joint[]): Ids {
   const taken = {
     part: takenIds(file, "part"),
     step: takenIds(file, "step"),
@@ -186,7 +205,7 @@ function newIds(file: EcadFile, names: Names, copied: Copied, steps: Step[]): Id
     taken.part.add(made);
     taken.step.add(made);
   }
-  const give = (kind: keyof Ids, name: string) => {
+  const give = (kind: Kind | "step", name: string) => {
     const made = pickId(taken[kind], name);
     taken[kind].add(made);
     return made;
@@ -206,6 +225,7 @@ function newIds(file: EcadFile, names: Names, copied: Copied, steps: Step[]): Id
         return [step.id, made ?? give("step", step.name)];
       }),
     ),
+    spot: new Map(spots.map((joint) => [joint.id, give("step", spotName(names, joint))])),
     joint: named("joint"),
     link: named("link"),
   };
@@ -232,90 +252,84 @@ function plus(size: Size, more: number): Size {
   return number === "0" ? size : `${size} ${more < 0 ? "-" : "+"} ${number}`;
 }
 
-/** Where a joint sits on a part, as that was drawn. */
-interface Seat {
-  at: Vector3;
-  ways: [Vector3, Vector3, Vector3];
-}
-
-function seatOf({ at, x, y }: SketchPlane): Seat {
-  const [one, two] = [new Vector3(...x), new Vector3(...y)];
-  return { at: new Vector3(...at), ways: [one, two, one.clone().cross(two)] };
-}
-
 const AXES = ["X", "Y", "Z"] as const;
-const WAYS: Seat["ways"] = [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)];
+const opposite = (size: Size) => (typeof size === "number" ? -size + 0 : `-(${size})`);
 
 /**
- * This spot without anything on a part, like `measured_from_origin` in Python. Nothing if its z leans,
- * as only X, Y and Z are there to go by.
+ * The line of a hinge in plain numbers, so much farther, as a place. Nothing if it is slanted, as only
+ * X, Y and Z are there to go by.
  */
-function fromOrigin({ at, ways }: Seat, kind: Joint["kind"]): UcsPlace | undefined {
-  // Only the point of a ball matters.
-  const [x, y, z] = kind === "ball" ? WAYS : ways;
-  for (const [number, own] of WAYS.entries()) {
-    if (own.clone().cross(z).length() > 1e-6) continue;
-    const [one, two] = [WAYS[(number + 1) % 3]!, WAYS[(number + 2) % 3]!];
-    const isOver = own.dot(z) < 0;
-    const turn = Math.atan2(x.dot(two) * (isOver ? -1 : 1), x.dot(one));
+function inNumbers(joint: Joint, way: Triple): UcsPlace | undefined {
+  if (joint.kind !== "revolute" || !joint.at || !joint.direction) return undefined;
+  const { at, direction } = joint;
+  for (const number of [0, 1, 2] as const) {
+    const [one, two] = [(number + 1) % 3, (number + 2) % 3];
+    const aside = Math.hypot(direction[one]!, direction[two]!);
+    if (aside > 1e-6 * Math.hypot(...direction)) continue;
+    const isOver = direction[number] < 0;
+    const far = (it: number) => plus(at[it]!, way[it]!);
+    // Turned over, x stays, and y and z point the opposite way.
+    const turned = (it: number) => (isOver ? opposite(far(it)) : far(it));
     return tidyPlace<UcsPlace>({
       at: { kind: "point", on: "origin" },
       z: AXES[number],
-      x: AXES[(number + 1) % 3],
+      x: AXES[one],
       reverse: isOver,
-      turn: rounded((turn * 180) / Math.PI, 9),
-      offset: [rounded(at.dot(x)), rounded(at.dot(y)), rounded(at.dot(z))],
+      offset: [far(one), turned(two), turned(number)],
     });
   }
   return undefined;
 }
 
-/** What a joint says about where it sits on one of its parts. Nothing if that goes by something on
- * the other one, or if it is a line in plain numbers. */
-function ownPlace(document: EcadDocument, joint: Joint, parts: Set<string>, number: 0 | 1) {
-  const { places } = joint;
-  if (!places || places.length === 2) return places?.[number];
-  const isCopied = parts.has(joint.parts[number]);
-  const on = stepsIn(places[0]).flatMap((id) => {
-    const step = document.steps.find((it) => it.id === id);
-    return step && !isToBuildOn(step) ? [step.part ?? ""] : [];
-  });
-  return on.every((part) => parts.has(part) === isCopied) ? places[0] : undefined;
+/**
+ * Whether the one place of a joint is on something solid. That is on only one of its parts, so a copy
+ * that is elsewhere can't have the same place on both.
+ */
+function needsSpot({ steps }: EcadDocument, { places }: Joint) {
+  if (places?.length !== 1) return false;
+  const named = new Set(stepsIn(places[0]));
+  return steps.some((step) => named.has(step.id) && !isToBuildOn(step));
 }
 
 /**
  * The places of a joint between a copy that is so far away and a part that stays, or why there are
  * none. On the copy, it sits where it did on the original. On the other part, it is as much farther as
  * the copy is, so the joint is where it was seen from the copy. Its limits and its angle then mean the
- * same.
+ * same. `spot` is the coordinate system for a place that only one of the two can name.
  */
 export function placesThere(
   document: EcadDocument,
   joint: Joint,
   parts: Set<string>,
   { by, seats }: Pick<Wanted, "by" | "seats">,
+  spot?: string,
 ): [UcsPlace, UcsPlace] | string {
   const seat = seats.find(({ id }) => id === joint.id);
   if (!seat) return LOST;
   const stays = parts.has(joint.parts[1]) ? 0 : 1;
   const place = document.parts.find(({ id }) => id === joint.parts[stays])?.place;
   const way = wayIn(undone(placingOf(place)), new Vector3(...by));
-  const there = (number: 0 | 1) => {
-    const own = ownPlace(document, joint, parts, number);
-    const { at, ways } = seatOf(seat.on[number]);
-    if (!own)
-      return fromOrigin({ at: number === stays ? at.clone().add(way) : at, ways }, joint.kind);
-    if (number !== stays) return own;
-    const [x, y, z] = own.offset ?? [0, 0, 0];
+  if (!joint.places) {
+    const far = (number: 0 | 1) => inNumbers(joint, number === stays ? way.toArray() : [0, 0, 0]);
+    const [first, second] = [far(0), far(1)];
+    return first && second ? [first, second] : LEANS;
+  }
+  const own: UcsPlace[] = spot
+    ? [{ at: { kind: "point", on: `${spot}/ucs` }, z: `${spot}/ucs` }]
+    : joint.places;
+  const { x, y } = seat.on[stays];
+  const [one, two] = [new Vector3(...x), new Vector3(...y)];
+  const there = (each: UcsPlace, number: 0 | 1): UcsPlace => {
+    if (number !== stays) return each;
+    const [a, b, c] = each.offset ?? [0, 0, 0];
     const offset: [Size, Size, Size] = [
-      plus(x, way.dot(ways[0])),
-      plus(y, way.dot(ways[1])),
-      plus(z, way.dot(ways[2])),
+      plus(a, way.dot(one)),
+      plus(b, way.dot(two)),
+      plus(c, way.dot(one.clone().cross(two))),
     ];
-    return tidyPlace({ ...own, offset });
+    return tidyPlace({ ...each, offset });
   };
-  const [first, second] = [there(0), there(1)];
-  return first && second ? [first, second] : LEANS;
+  return [there(own[0]!, 0), there(own.at(-1)!, 1)];
 }
 
 // All of it
@@ -340,16 +354,14 @@ export function duplicateParts(file: EcadFile, documentId: string, wanted: Wante
   if (!document) return undefined;
   const { parts, by } = wanted;
   const isMoving = by.some(Boolean);
-  const places = new Map<string, [UcsPlace, UcsPlace]>();
   const joints = document.joints.filter((joint) => {
     const count = countIn(joint, parts);
     if (count !== 1) return count === 2;
     if (!wanted.outside.includes(joint.id)) return false;
-    if (!isMoving) return true;
-    const there = placesThere(document, joint, parts, wanted);
-    if (typeof there !== "string") places.set(joint.id, there);
-    return typeof there !== "string";
+    return !isMoving || typeof placesThere(document, joint, parts, wanted) !== "string";
   });
+  const away = joints.filter((joint) => isMoving && countIn(joint, parts) === 1);
+  const spots = away.filter((joint) => needsSpot(document, joint));
   const own = new Set(joints.map(({ id }) => id));
   const copied: Copied = {
     part: document.parts.filter(({ id }) => parts.has(id)),
@@ -359,8 +371,21 @@ export function duplicateParts(file: EcadFile, documentId: string, wanted: Wante
   const owners = stepsToCopy(document, parts, joints);
   const steps = document.steps.filter(({ id }) => owners.has(id));
   const names = newNames(document, copied);
-  const ids = newIds(file, names, copied, steps);
+  const ids = newIds(file, names, copied, steps, spots);
+  const places = new Map<string, UcsPlace[]>();
+  for (const joint of away) {
+    const there = placesThere(document, joint, parts, wanted, ids.spot.get(joint.id));
+    if (typeof there !== "string") places.set(joint.id, there);
+  }
   const get = (kind: keyof Ids, id: string) => ids[kind].get(id) ?? id;
+  const leaning = leaningOn(document, parts);
+  /** For the part that stays: only what is on a copied part is another one there. */
+  const followLeaning = (place: UcsPlace) =>
+    mapText(place, (text, field) =>
+      GEOMETRY.has(field)
+        ? text.replace(STEP_IN_NAME, (id) => (leaning.has(id) ? get("step", id) : id))
+        : text,
+    );
   const follow = <Data>(data: Data) =>
     mapText(data, (text, field) => {
       if (PARTS.has(field)) return get("part", text);
@@ -371,7 +396,10 @@ export function duplicateParts(file: EcadFile, documentId: string, wanted: Wante
 
   const held = new Set(joints.flatMap((it) => (countIn(it, parts) === 2 ? it.parts : [])));
   const tied = new Set(joints.flatMap((it) => (countIn(it, parts) === 1 ? it.parts : [])));
-  const still = new Set(grounded(document).filter((id) => held.has(id) && !tied.has(id)));
+  const said = new Set(copied.part.filter((part) => part.grounded).map(({ id }) => id));
+  const still = new Set(
+    grounded(document).filter((id) => (held.has(id) || said.has(id)) && !tied.has(id)),
+  );
   const newParts = copied.part.map((part): Part => {
     const { grounded: _grounded, place, ...rest } = part;
     const there = movedPlace(place, by);
@@ -393,12 +421,23 @@ export function duplicateParts(file: EcadFile, documentId: string, wanted: Wante
       next.name = names.part.get(step.part) ?? step.name;
     return next;
   });
+  for (const joint of spots)
+    newSteps.push({
+      id: ids.spot.get(joint.id)!,
+      name: spotName(names, joint),
+      kind: "ucs",
+      part: get(
+        "part",
+        joint.parts.find((id) => parts.has(id))!,
+      ),
+      place: follow(joint.places![0]),
+    });
   const newJoints = joints.map((joint): Joint => {
     const { at, direction, ...rest } = { at: undefined, direction: undefined, ...joint };
     const there = places.get(joint.id);
     const line = there ? {} : { ...(at && { at }), ...(direction && { direction }) };
     const now = (there ?? joint.places)?.map((place, number, all) =>
-      all.length === 1 || parts.has(joint.parts[number]!) ? follow(place) : place,
+      all.length === 1 || parts.has(joint.parts[number]!) ? follow(place) : followLeaning(place),
     );
     const [first, second] = joint.parts;
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- It is still of the same kind.

@@ -222,7 +222,7 @@ test("the distance can be a formula, of which the file keeps the number", async 
 });
 
 test("a joint that can't be made there is off, with the reason", async () => {
-  // It is a slanted line in plain numbers, so nothing says where on the frame it would be.
+  // It is a slanted line in plain numbers, which no place can say.
   const slanted: SketchPlane = { at: [0, 0, 0], x: [0, 0, 1], y: [0.6, 0.8, 0] };
   const [, lift] = file.documents[0]!.joints;
   const line: Joint = {
@@ -246,7 +246,7 @@ test("a joint that can't be made there is off, with the reason", async () => {
   choose("hammer");
   await start();
   expect(box(/Swing to Frame/).disabled).toBe(true);
-  expect(panel()?.textContent).toContain("It sits on a slanted line");
+  expect(panel()?.textContent).toContain("It turns around a slanted line");
   await press("OK");
   expect(action().joints).toHaveLength(2);
   expect(action().parts).toHaveLength(4);

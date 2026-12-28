@@ -2143,7 +2143,11 @@ class Document:
         Materials, limits and notes on parts, steps and joints come along. Notes that
         are pinned to a spot stay with the original, and so does a Motion Link to a
         joint that isn't copied. What stays where it is among these parts does so among
-        the copies too, unless they hang on something that isn't copied.
+        the copies too, unless they hang on something that isn't copied. The first part,
+        which stays without saying so, needs a joint to another copied part for that.
+
+        A joint can have a single place, on a face or edge of one of its parts. If only
+        one of them is copied, the copy gets a coordinate system there for its joint.
         """
         self._check_here()
         model, home = self._model, self.data
