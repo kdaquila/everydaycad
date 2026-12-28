@@ -869,7 +869,7 @@ class Model:
             case Plane() | Ucs():
                 if on._model is not self:
                     raise ValueError(f'"{on.id}" isn\'t in this model.')
-                return on.exact
+                return self._in_place(on)
             case Face():
                 plane = face_plane(on.exact)
                 if plane is None:
@@ -884,10 +884,19 @@ class Model:
             return PLANES[on]
         id, _, item = on.partition("/")
         if item == "plane" and id in self.planes:
-            return self.planes[id].exact
+            return self._in_place(self.planes[id])
         if item == "ucs" and id in self.ucs:
-            return self.ucs[id].exact
+            return self._in_place(self.ucs[id])
         return self._flat(self._face_called(on))
+
+    def _in_place(self, flat: "Plane | Ucs") -> "ExactPlane":
+        """Where a plane goes with its part, if that was moved."""
+        exact, part = flat.exact, flat.data.part
+        placing = self.parts[part]._placing if part else DRAWN
+        if placing.is_drawn:
+            return exact
+        x, z = (placing.way(_triple(way)) for way in (exact.x_dir, exact.z_dir))
+        return type(exact)(placing.point(_triple(exact.origin)), x, z)
 
     def _face_called(self, name: str) -> "Face":
         """The one face of any part with this name, such as `plate/top`."""

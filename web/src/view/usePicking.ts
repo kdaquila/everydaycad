@@ -10,6 +10,7 @@ import { aimSketch, clickSketch } from "@/extrude/pickSketch";
 import { useExtrude } from "@/extrude/state";
 import { chooseShown, isPickingAgain } from "@/model/pickAgain";
 import { hover, select } from "@/model/selection";
+import { isMoving, useMove } from "@/move/state";
 import { leaveNote, pinOn, rememberClick } from "@/notes/mode";
 import { isNoting } from "@/notes/state";
 import { aimBase, clickBase } from "@/plane/pickBase";
@@ -22,7 +23,7 @@ import { useServer } from "@/server/store";
 import { isSketching, useSketch } from "@/sketch/state";
 
 import { lensOf, pixelIn } from "./lens";
-import { pickFace, spot } from "./pick";
+import { castRay, pickFace, rayAt, spot } from "./pick";
 import { SLIP } from "./useMouse";
 import { useView } from "./view";
 
@@ -50,6 +51,17 @@ const aimTarget = (element: HTMLElement, mouse: { x: number; y: number } | undef
 const clickTarget = (element: HTMLElement, mouse: { x: number; y: number }) =>
   chooseFace(faceAt(element, mouse));
 
+/* The part to move. Dragging it is in `usePartMouse`. */
+function partAt(element: HTMLElement, mouse: { x: number; y: number }) {
+  const { x, y } = pixelIn(element, mouse);
+  const part = castRay(visibleSolids(), rayAt(lensOf(element), x, y))?.thing.part;
+  return part === undefined ? null : ({ kind: "part", part, name: "" } as const);
+}
+const aimPart = (element: HTMLElement, mouse: { x: number; y: number } | undefined) =>
+  hover(mouse ? partAt(element, mouse) : null);
+const clickPart = (element: HTMLElement, mouse: { x: number; y: number }) =>
+  select(partAt(element, mouse));
+
 /** What has the mouse instead of the selection, for tools that pick more than parts. */
 function takerOf() {
   const { draft } = useExtrude.getState();
@@ -62,6 +74,7 @@ function takerOf() {
       : { aim: aimTarget, click: clickTarget };
   if (draft && !draft.sketch) return { aim: aimSketch, click: clickSketch };
   if (isBlending()) return { aim: aimEdge, click: clickEdge };
+  if (isMoving()) return { aim: aimPart, click: clickPart };
   if (isPickingAreas()) return { aim: aimArea, click: clickArea };
   return isPlacing() ? { aim: aimBase, click: clickBase } : undefined;
 }
@@ -167,10 +180,12 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
       if (!now.draft !== !before.draft) look();
     });
     const stopSection = useSection.subscribe(look);
+    const stopMove = useMove.subscribe(look);
     return () => {
       listeners.abort();
       stopBlend();
       stopSection();
+      stopMove();
       stopExtrude();
       stopAreas();
       stopPlane();

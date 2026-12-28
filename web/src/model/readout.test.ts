@@ -8,7 +8,7 @@ import type { Picked } from "./selection";
 import { solidForTest } from "./solidForTest";
 
 const solid = solidForTest();
-const solids = { name: "a.ecad.json", revision: "r1", sketches: [], problems: [], parts: [solid] };
+const solids = [solid];
 const face: Picked = { kind: "face", part: "plate", name: "plate/top" };
 const bottom: Picked = { ...face, name: "plate/bottom" };
 const edge: Picked = { kind: "edge", part: "plate", name: "plate/l1 & plate/top" };
@@ -27,7 +27,7 @@ test("one thing says what it measures", () => {
 
 const round = (closed: boolean) => {
   const edges = [{ ...solid.edges[0]!, radius: 3, closed }];
-  return factsOf([edge], { ...solids, parts: [{ ...solid, edges }] })[0];
+  return factsOf([edge], [{ ...solid, edges }])[0];
 };
 
 test("a whole circle has a diameter, and part of one a radius", () => {

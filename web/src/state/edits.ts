@@ -19,6 +19,7 @@ import type {
   Variable,
 } from "@/format";
 import { isSame } from "@/isSame";
+import type { Places } from "@/move/state";
 
 /*
  * Every change the page makes to a file, as a function from one file to the next. Whatever
@@ -893,6 +894,21 @@ export const changeLook = (
       return { ...rest, ...(material && { material }), ...(color && { color }) };
     });
     return { ...document, parts: changed };
+  }),
+});
+
+/** Puts parts in other places, all in one go. One without a place goes where it was drawn. */
+export const placeParts = (file: EcadFile, places: Places): EcadFile => ({
+  ...file,
+  documents: file.documents.map((document) => {
+    if (!document.parts.some(({ id }) => id in places)) return document;
+    const parts = document.parts.map((part) => {
+      if (!(part.id in places)) return part;
+      const { place: _place, ...rest } = part;
+      const place = places[part.id];
+      return place ? { ...rest, place } : rest;
+    });
+    return { ...document, parts };
   }),
 });
 

@@ -6,7 +6,7 @@ import { whyNotBesideExtrude } from "@/extrude/state";
 import { shownParts } from "@/model/open";
 import { isSame } from "@/isSame";
 import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model/selection";
-import { madePlanes } from "@/plane/bases";
+import { drawnPlanes, madePlanes } from "@/plane/bases";
 import { isNoting } from "@/notes/state";
 import { whyNotBesidePlacing } from "@/plane/state";
 import { whyNotBesideSection } from "@/section/state";
@@ -65,9 +65,9 @@ function drawnOutline({ edges }: Solid, face: number, plane: Plane) {
     }));
 }
 
-/** The face as something to start on, or why it can't be. */
+/** The face as something to start on, or why it can't be. A sketch goes where the part was drawn. */
 export function startOn(thing: Picked): Start | string {
-  const solid = shownParts().find((part) => part.solid.id === thing.part)?.solid;
+  const solid = shownParts().find((part) => part.drawn.id === thing.part)?.drawn;
   const index = solid?.faces.findIndex(({ name }) => name === thing.name) ?? -1;
   const face = solid?.faces[index];
   if (thing.kind !== "face" || !solid || !face) return PICK_ONE;
@@ -119,7 +119,7 @@ export function stopPicking() {
 
 /** Starts on a plane of the origin, or one that a step made. */
 export const startOnPlane = (on: string) => {
-  const made = madePlanes().find((each) => each.on === on);
+  const made = drawnPlanes().find((each) => each.on === on);
   const plane = ORIGIN_PLANES[on] ?? made?.plane;
   if (plane) sketchOn({ on, part: made?.part, place: { plane, outline: [] } });
 };

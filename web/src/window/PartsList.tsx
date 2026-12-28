@@ -286,6 +286,11 @@ const HeadingRow = memo(function HeadingRow({
       icon={group ? "group" : "part"}
       name={name}
       isHeading={!group}
+      mark={
+        "place" in of && of.place
+          ? { icon: "move", name: "Moved from where it was drawn" }
+          : undefined
+      }
       depth={depth}
       problems={messagesOf(problems)}
       flags={isFolded ? flags : 0}

@@ -99,19 +99,19 @@ class Placing:
         w, *axis = self.turn
         long = math.hypot(*axis)
         angle = math.degrees(2 * math.atan2(long, w))
-        angle = round(angle - 360 if angle > 180 else angle, 12)
+        angle = round(angle - 360 if angle > 180 else angle, 11)
         if not angle or not long:
             return None
         most = max(map(abs, axis))
         if next(each for each in axis if abs(each) > most - 1e-9) < 0:
             angle, long = -angle, -long
-        x, y, z = _rounded((each / long for each in axis), 15)
+        x, y, z = _rounded((each / long for each in axis), 14)
         return 180 if angle == -180 else angle, (x, y, z)
 
     def written(self) -> PartPlace | None:
-        """As the file has it, exact to far less than a millionth of a mm. None for
-        where it was drawn."""
-        moved, turned = _rounded(self.moved, 12), self.turned
+        """As the file has it, without the last digits, where rounding errors add up. A
+        part of a meter stays exact to a billionth of a mm. None for where it was drawn."""
+        moved, turned = _rounded(self.moved, 10), self.turned
         if turned is None and not any(moved):
             return None
         return PartPlace(

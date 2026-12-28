@@ -25,6 +25,8 @@ import {
 } from "@/list/actions";
 import { isNoting } from "@/notes/state";
 import { startNote, whyNotNote } from "@/notes/mode";
+import { putBack, switchMove, whyNotMove, whyNotPutBack } from "@/move/mode";
+import { isMoving } from "@/move/state";
 import { type Kind, usePlane } from "@/plane/state";
 import { editPlaced, startPlacing, whyNotEditPlaced, whyNotPlace } from "@/plane/mode";
 import {
@@ -665,8 +667,29 @@ const list = [
     run: startVariable,
   },
 
+  {
+    id: "movePart",
+    name: "Move part",
+    menu: "Assemble",
+    icon: "move",
+    keys: ["M"],
+    help: "Moves and turns a whole part. What it's made of stays the same.",
+    isOn: isMoving,
+    whyNot: whyNotMove,
+    run: switchMove,
+  },
+  {
+    id: "putBack",
+    name: "Put part back",
+    menu: "Assemble",
+    icon: "undo",
+    help: "Puts the selected part back where its steps drew it.",
+    whyNot: whyNotPutBack,
+    run: putBack,
+  },
   later({
     id: "joint",
+    startsGroup: true,
     name: "Joint",
     menu: "Assemble",
     icon: "joint",

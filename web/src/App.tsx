@@ -9,6 +9,7 @@ import { ExportTool } from "@/export/ExportTool";
 import { ExtrudeTool } from "@/extrude/ExtrudeTool";
 import { unfinishedInFile } from "@/leaving/leaving";
 import { LeavingDialog } from "@/leaving/LeavingDialog";
+import { MoveControls } from "@/move/MoveControls";
 import { NotePins } from "@/notes/NotePins";
 import { NoteTool } from "@/notes/NoteTool";
 import { PlaneTool } from "@/plane/PlaneTool";
@@ -75,6 +76,7 @@ export function App() {
                   <Viewport />
                   <NotePins />
                   <SketchOverlay />
+                  <MoveControls />
                   <div className="pointer-events-none absolute top-2 right-2 flex flex-col items-end gap-2 pl-2 *:pointer-events-auto">
                     <ViewBar />
                     <ViewCube />

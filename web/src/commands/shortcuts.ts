@@ -15,6 +15,8 @@ import { escapePlacing, finishPlacing } from "@/plane/mode";
 import { escapeNote, finishNote, saveWords, selectNote } from "@/notes/mode";
 import { isNoting } from "@/notes/state";
 import { useLeaving } from "@/leaving/leaving";
+import { escapeMove } from "@/move/mode";
+import { isMoving } from "@/move/state";
 import { isPlacing } from "@/plane/state";
 import { escapeSection, finishSection } from "@/section/mode";
 import { isSectioning } from "@/section/state";
@@ -104,6 +106,7 @@ export function onKeyDown(event: KeyboardEvent) {
         escapeNote() ||
         escapePlacing() ||
         escapeSection() ||
+        escapeMove() ||
         onEscape()
       )
     ) {
@@ -135,6 +138,7 @@ export function onKeyDown(event: KeyboardEvent) {
     else if (isNoting()) finishNote();
     else if (isPlacing()) finishPlacing();
     else if (isSectioning()) finishSection();
+    else if (isMoving()) escapeMove();
     else if (!onEnter() && editSelected()) event.preventDefault();
   }
   // A click on nothing in a tab gives the focus to the whole panel.

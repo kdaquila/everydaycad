@@ -6,11 +6,16 @@ import { PICK_EDGES } from "@/blend/choices";
 import { useExtrude } from "@/extrude/state";
 import { useSelection } from "@/model/selection";
 import { askFor, isChanged } from "@/plane/mode";
+import { Icon } from "@/pieces/Icon";
 import { usePlane } from "@/plane/state";
 import { useSection } from "@/section/state";
+import { useAsDrawn } from "@/model/open";
+import { PartHint } from "@/move/PartHint";
+import { useMove } from "@/move/state";
 import { useServer } from "@/server/store";
 import { SketchHint } from "@/sketch/SketchHint";
 import { useSketch } from "@/sketch/state";
+import { useCurrentDocument } from "@/state/file";
 import { useWindow } from "@/state/window";
 
 import { Readout } from "./Readout";
@@ -44,6 +49,7 @@ function Message() {
   const extruding = useExtrude((state) => state.draft);
   const blending = useBlend((state) => state.draft);
   const isSectioning = useSection((state) => state.isOpen);
+  const isMoving = useMove((state) => state.isOn);
   const isSketching = useSketch((state) => state.isPicking || state.open !== undefined);
 
   if (hovered) return <ThingName thing={hovered} />;
@@ -59,10 +65,29 @@ function Message() {
   if (blending) return PICK_EDGES[blending.kind];
   if (isPickingAreas) return "Click an area to take it, or to leave it out again.";
   if (isSectioning) return "Click a plane or a flat face to cut along.";
+  if (isMoving) return <PartHint />;
   if (isSketching) return <SketchHint />;
   if (engine === "failed") return "The CAD engine didn't start, so parts can't be shown.";
   if (isFirst) return engine === "loading" ? "Starting the CAD engine…" : "Building the parts…";
   return isSlow ? "Still building the last change…" : null;
+}
+
+/** Says why moved parts are somewhere else for now, so that nobody thinks that they jumped. */
+function AsDrawn() {
+  const document = useCurrentDocument();
+  const moved = document?.parts.filter(({ place }) => place) ?? [];
+  if (!useAsDrawn() || !moved[0]) return null;
+  const isOne = moved.length === 1;
+  return (
+    <p className="mb-1.5 flex w-fit max-w-full items-center gap-2 rounded-control border border-link bg-bar px-2.5 py-1.5">
+      <Icon name="move" />
+      <span>
+        {isOne ? `${moved[0].name} is` : "Moved parts are"} shown where{" "}
+        {isOne ? "it was" : "they were"} drawn. {isOne ? "It goes" : "They go"} back to{" "}
+        {isOne ? "its place" : "their places"}, the thin outline, when you're done here.
+      </span>
+    </p>
+  );
 }
 
 /** Along the bottom of the view: what is going on at the left, and measurements at the right. */
@@ -70,9 +95,12 @@ export function Footer() {
   return (
     <div className="pointer-events-none absolute inset-x-2.5 bottom-2.5 flex flex-wrap-reverse items-end justify-between gap-2">
       {/* Always here, because screen readers only notice changes to something that already was. */}
-      <output className="max-w-full rounded-control bg-bar/90 px-2.5 py-1.5 empty:hidden">
-        <Message />
-      </output>
+      <div className="max-w-full">
+        <AsDrawn />
+        <output className="block w-fit max-w-full rounded-control bg-bar/90 px-2.5 py-1.5 empty:hidden">
+          <Message />
+        </output>
+      </div>
       <Readout />
     </div>
   );

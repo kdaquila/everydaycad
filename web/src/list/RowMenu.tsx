@@ -8,7 +8,7 @@ import { MenuAction } from "@/pieces/MenuAction";
 import { useCurrentDocument } from "@/state/file";
 
 import { openerOf } from "./actions";
-import { rowsOf } from "./rows";
+import { partKey, rowsOf } from "./rows";
 import { setFolded, useList } from "./state";
 
 /** Commands work on what is selected, and opening the menu selects its row. */
@@ -38,6 +38,7 @@ export function RowMenu() {
   const step = kind === "step" && document.steps.find(({ id }) => key === `step ${id}`);
   const open = step ? openerOf(step) : undefined;
   const anchor = { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) };
+  const isMoved = document.parts.some(({ id, place }) => place && key === partKey(id));
   const isFolded = folded.has(key);
   return (
     <DropdownMenu
@@ -66,6 +67,8 @@ export function RowMenu() {
           />
         )}
         {kind === "part" && <CommandAction id="material" />}
+        {kind === "part" && <CommandAction id="movePart" />}
+        {isMoved && <CommandAction id="putBack" />}
         <DropdownMenuSeparator />
         <CommandAction id="delete" />
       </DropdownMenuContent>

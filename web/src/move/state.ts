@@ -1,0 +1,44 @@
+import { create } from "zustand";
+
+import type { PartPlace } from "@/format";
+
+/** Where parts go, by their ids. Nothing for one that goes back to where it was drawn. */
+export type Places = Readonly<Record<string, PartPlace | undefined>>;
+
+export type Axis = "X" | "Y" | "Z";
+export const AXES: Axis[] = ["X", "Y", "Z"];
+
+/** Moves a part along the document's axes, and turns it around a line through its middle. */
+export interface Shift {
+  /** In mm, along X, Y and Z. */
+  by: [number, number, number];
+  /** In degrees. */
+  angle: number;
+  around: Axis;
+}
+
+/** What a drag has hold of: an arrow, a ring, or the part itself. */
+export type Handle = { kind: "move" | "turn"; axis: Axis } | { kind: "part" };
+
+/** What is being dragged. */
+interface Drag {
+  part: string;
+  /** Where the part was before it. */
+  before?: PartPlace;
+  handle: Handle;
+  shift: Shift;
+}
+
+interface MoveState {
+  /** Whether the tool is on. Then the mouse moves the part that is selected. */
+  isOn: boolean;
+  /** The axis that a typed angle goes around. */
+  around: Axis;
+  drag?: Drag;
+  /** Where parts are during a drag, which the file only gets to know at the end. */
+  moving?: Places;
+}
+
+export const useMove = create<MoveState>(() => ({ isOn: false, around: "Z" }));
+
+export const isMoving = () => useMove.getState().isOn;

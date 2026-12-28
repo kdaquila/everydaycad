@@ -6,6 +6,7 @@ import { useExport } from "@/export/state";
 import { useExtrude } from "@/extrude/state";
 import { usePickAgain } from "@/model/pickAgain";
 import { useSelection } from "@/model/selection";
+import { useMove } from "@/move/state";
 import { useNotes } from "@/notes/state";
 import { usePlane } from "@/plane/state";
 import { useSection } from "@/section/state";
@@ -36,6 +37,7 @@ export function useAnswer<Answer>(ask?: () => Answer) {
   useExport(answer);
   useNotes(answer);
   useSection(answer);
+  useMove(answer);
   return useView(answer);
 }
 
