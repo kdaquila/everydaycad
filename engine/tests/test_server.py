@@ -1295,7 +1295,8 @@ def test_after_a_crash_everything_is_as_built_from_scratch(tmp_path: Path):
         # Files open before the engine has loaded.
         ws, opened = await browser.open()
         assert opened["kind"] == "opened"
-        assert await hear(ws, wait=60) == {"kind": "engine", "status": "ready"}
+        # Its shapes can come before this.
+        assert await text(ws) == {"kind": "engine", "status": "ready"}
         page = await Showing.open(browser)
         await page.shapes()
         for width in (71, CRASHES, 71, 72):  # What was remembered of 71 is gone.
