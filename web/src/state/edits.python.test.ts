@@ -217,6 +217,24 @@ base.widths = [ecad.Width(1, out="pin / 8"), ecad.Width("length / 100", out=-1, 
 model.sketches["arm-outline"].put_on(base.ledge("w1"))
 `;
 
+const drilled = {
+  on: "base/top",
+  part: "base",
+  spots: [
+    [10, 20],
+    [30, 20.5],
+  ] satisfies [number, number][],
+  diameter: 5,
+  radius: 2.5,
+  sketchName: "Bolts outline",
+  cutName: "Bolts",
+};
+/** Python also gives them a place. A click leaves them loose. */
+const holeInPython = (given: string) => `
+model.parts["base"].hole(${given})
+sketch = model.sketches["bolts-outline"].data
+sketch.dimensions = [it for it in sketch.dimensions if it.kind == "diameter"]`;
+
 /** The outline of the base, with an area picked beside its lines, and a change to those lines. */
 const picked = edits.changeExtrude(plates, "base", {
   ...plateBase,
@@ -461,6 +479,32 @@ apart.rename(model.file, {tuple(each["where"]): each["id"] for each in ids})`,
     }),
     `${steppedInPython}base.widths = []
 base.widths = [ecad.Width(2, out=1)]`,
+  ],
+  "a hole": [
+    edits.addHoles(plates, "two-plates", {
+      ...drilled,
+      spots: [[10, 20]],
+      extent: { kind: "all" },
+    }),
+    holeInPython(`"base/top", (10, 20), 5, name="Bolts"`),
+  ],
+  "holes with a counterbore": [
+    edits.addHoles(plates, "two-plates", {
+      ...drilled,
+      extent: { kind: "distance", distance: 3 },
+      widths: [{ id: "w1", depth: "pin / 5", diameter: 9 }],
+    }),
+    holeInPython(
+      `"base/top", [(10, 20), (30, 20.5)], 5, 3, counterbore=(9, "pin / 5"), name="Bolts"`,
+    ),
+  ],
+  "holes with a countersink": [
+    edits.addHoles(plates, "two-plates", {
+      ...drilled,
+      extent: { kind: "all" },
+      widths: [{ id: "w1", diameter: 9, taper: 41 }],
+    }),
+    holeInPython(`"base/top", [(10, 20), (30, 20.5)], 5, countersink=9, angle=82, name="Bolts"`),
   ],
   "a fillet with two sizes, on a chamfer": [
     edits.addRounds(

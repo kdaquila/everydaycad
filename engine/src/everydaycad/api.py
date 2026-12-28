@@ -1650,6 +1650,66 @@ class Part:
         if not self._is_here():
             raise ValueError(f'Part "{self.id}" isn\'t in this model.')
 
+    def hole(
+        self,
+        on: "Flat",
+        at: "tuple[Size, Size] | Iterable[tuple[Size, Size]]",
+        diameter: Size,
+        depth: Size | None = None,
+        *,
+        counterbore: tuple[Size, Size] | None = None,
+        countersink: Size | None = None,
+        angle: Size | None = None,
+        name: str | None = None,
+        note: str | None = None,
+    ) -> "Extrude":
+        """Make a hole in a flat face, or several with the same size.
+
+        `at` is where the center is, or a list of places, as in a sketch on that face.
+        It goes all the way through unless given a depth. For the sizes that a screw
+        needs, see `everydaycad.screw`.
+
+        `counterbore` is a diameter and a depth, such as `(11, 6.4)`. `countersink` is
+        the diameter at the face, and `angle` how wide its cone is, 90 degrees unless
+        given.
+
+        This is a quick way to a sketch with circles and a cut, and nothing more. It
+        gives back the cut, and `model.sketches[cut.data.sketch]` is the sketch. The
+        first circle has the diameter, and the others are kept equal to it.
+        """
+        self._check_here()
+        places = _places(at)
+        if counterbore is not None and countersink is not None:
+            raise ValueError("Give a counterbore or a countersink, but not both.")
+        if angle is not None and countersink is None:
+            raise ValueError("The angle is for a countersink. Give its diameter too.")
+        widths: list[Width] = []
+        if counterbore is not None:
+            wide, deep = counterbore
+            widths = [Width(deep, diameter=wide)]
+        elif countersink is not None:
+            widths = [Width(diameter=countersink, taper=_half(angle))]
+        _widths(self._model, self._home, widths)  # before anything is added
+        across = _above_zero(self._model, "The diameter", diameter)
+        for wide in (width.diameter for width in widths):
+            if wide is not None and _above_zero(self._model, "It", wide) <= across:
+                what = "counterbore" if countersink is None else "countersink"
+                raise ValueError(f"The {what} has to be wider than the hole.")
+        if depth is not None:
+            _above_zero(self._model, "The depth", depth)
+        lengths = Formulas(self._model.file.variables)
+        for place in places:
+            for value in place:
+                lengths.length(value)
+
+        name = f"{self.name} cut" if name is None else name
+        sketch = self.add_sketch(f"{name} outline", on)
+        first, *others = places
+        made = sketch.circle(diameter, first)
+        for place in others:
+            sketch._same_circle(made.circle_id, place)
+        return self.cut(sketch, depth, name=name, note=note, widths=widths)
+
     def _extrude(
         self,
         sketch: "Sketch",
@@ -2828,6 +2888,30 @@ def _widths(
     if len({width.id for width in found}) < len(found):
         raise ValueError("Two of these widths have the same id.")
     return found
+
+
+def _places(
+    at: tuple[Size, Size] | Iterable[tuple[Size, Size]],
+) -> list[tuple[Size, Size]]:
+    """One place, or several, as a list."""
+    given = list(at)
+    if len(given) == 2 and all(isinstance(value, int | float | str) for value in given):
+        given = [cast("tuple[Size, Size]", (given[0], given[1]))]
+    places: list[tuple[Size, Size]] = []
+    for place in given:
+        if isinstance(place, int | float | str) or len(place) != 2:
+            raise ValueError("Give each place as (x, y).")
+        places.append((place[0], place[1]))
+    if not places:
+        raise ValueError("Say where the hole goes, such as (10, 20).")
+    return places
+
+
+def _half(angle: Size | None) -> Size:
+    """How far the sides of a cone lean, which is half of its angle."""
+    if angle is None:
+        return 45
+    return f"({angle}) / 2" if isinstance(angle, str) else angle / 2
 
 
 def _check_taper(model: Model, taper: Size | None) -> None:
@@ -4323,6 +4407,20 @@ class Sketch(Step[ft.Sketch]):
         diameter_id = self._dimension("diameter", [id], diameter)
         self._place(center, at)
         return Circle(id, diameter_id, center)
+
+    def _same_circle(self, other: str, at: tuple[Size, Size]) -> None:
+        """Add a circle that stays as big as another one."""
+        [radius] = [
+            shape.radius
+            for shape in self.data.shapes
+            if isinstance(shape, ft.Circle) and shape.id == other
+        ]
+        center = self._point(*self._spot(at))
+        id = self._new_id("o")
+        shape = ft.Circle(id=id, kind="circle", center=center, radius=radius)
+        self.data.shapes.append(shape)
+        self._tie("equal", other, id)
+        self._place(center, at)
 
     def point(self, at: tuple[Size, Size]) -> str:
         """Add a point to build on, and give back its id."""

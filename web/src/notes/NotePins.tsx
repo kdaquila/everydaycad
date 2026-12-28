@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Vector3 } from "three";
 
 import { useBlend } from "@/blend/state";
+import { useHole } from "@/hole/state";
 import { useExtrude } from "@/extrude/state";
 import { isSame as isSameData } from "@/isSame";
 import { useShownParts } from "@/model/open";
@@ -397,10 +398,17 @@ export function NotePins() {
   const isPlacing = usePlane((state) => state.draft !== undefined);
   const isExtruding = useExtrude((state) => state.draft !== undefined);
   const isBlending = useBlend((state) => state.draft !== undefined);
+  const isDrilling = useHole((state) => state.draft !== undefined);
   const isSectioning = useSection((state) => state.isOpen);
   const isNoting = useNotes((state) => state.draft !== undefined);
   const isInTheWay =
-    isSketching || isPicking || isPlacing || isExtruding || isBlending || isSectioning;
+    isSketching ||
+    isPicking ||
+    isPlacing ||
+    isExtruding ||
+    isBlending ||
+    isDrilling ||
+    isSectioning;
   return (
     <section
       ref={setElement}

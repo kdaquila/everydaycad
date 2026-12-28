@@ -3,6 +3,7 @@ import { whyNotBesideDeleting } from "@/deleting/state";
 import { holdPreview } from "@/extrude/look";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { Chamfer, EcadFile, Fillet } from "@/format";
+import { isDrilling, whyNotBesideHole } from "@/hole/state";
 import { isSame } from "@/isSame";
 import { shownParts } from "@/model/open";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
@@ -42,6 +43,7 @@ function whyNotNow() {
   if (isNoting()) return "Finish the note first.";
   if (hasDraft()) return "Finish the new variable first.";
   if (isExtruding()) return whyNotBesideExtrude();
+  if (isDrilling()) return whyNotBesideHole();
   return whyNotBesideBlend() ?? whyNotBesideDeleting() ?? whyNotBesideSection();
 }
 

@@ -16,7 +16,7 @@ export interface DrawnLine {
 }
 
 /** From one angle to another, both in radians. */
-function around([x, y]: Position, radius: number, from: number, to: number): Position[] {
+export function around([x, y]: Position, radius: number, from: number, to: number): Position[] {
   const count = Math.max(2, Math.ceil((Math.abs(to - from) / (2 * Math.PI)) * PIECES));
   return Array.from({ length: count + 1 }, (_, index) => {
     const angle = from + ((to - from) * index) / count;

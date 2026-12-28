@@ -8,6 +8,8 @@ import { cancelExport, finishExport } from "@/export/mode";
 import { isExporting } from "@/export/state";
 import { escapeExtrude, finishExtrude } from "@/extrude/mode";
 import { isExtruding } from "@/extrude/state";
+import { escapeHole, finishHole } from "@/hole/mode";
+import { isDrilling } from "@/hole/state";
 import { escapePickAgain, finishPickAgain, isPickingAgain } from "@/model/pickAgain";
 import { editSelected, onListKey } from "@/list/actions";
 import { select } from "@/model/selection";
@@ -101,6 +103,7 @@ export function onKeyDown(event: KeyboardEvent) {
       !(
         escapeExtrude() ||
         escapeBlend() ||
+        escapeHole() ||
         escapeNote() ||
         escapePlacing() ||
         escapeSection() ||
@@ -118,6 +121,7 @@ export function onKeyDown(event: KeyboardEvent) {
     isDeleting() ||
     isExtruding() ||
     isBlending() ||
+    isDrilling() ||
     isPlacing() ||
     isNoting() ||
     isSectioning() ||
@@ -132,6 +136,7 @@ export function onKeyDown(event: KeyboardEvent) {
     else if (useWindow.getState().draft) finishTool();
     else if (isExtruding()) finishExtrude();
     else if (isBlending()) finishBlend();
+    else if (isDrilling()) finishHole();
     else if (isNoting()) finishNote();
     else if (isPlacing()) finishPlacing();
     else if (isSectioning()) finishSection();

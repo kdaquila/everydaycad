@@ -7,6 +7,7 @@ import { BlendTool } from "@/blend/BlendTool";
 import { DeleteTool } from "@/deleting/DeleteTool";
 import { ExportTool } from "@/export/ExportTool";
 import { ExtrudeTool } from "@/extrude/ExtrudeTool";
+import { HoleTool } from "@/hole/HoleTool";
 import { unfinishedInFile } from "@/leaving/leaving";
 import { LeavingDialog } from "@/leaving/LeavingDialog";
 import { NotePins } from "@/notes/NotePins";
@@ -109,6 +110,7 @@ export function App() {
       <PickAgainTool />
       <ExtrudeTool />
       <BlendTool />
+      <HoleTool />
       <SectionTool />
       <DeleteTool />
       <ExportTool />

@@ -4,6 +4,7 @@ import { isBlending, useBlend, whyNotBesideBlend } from "@/blend/state";
 import { isDeleting, useDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadFile } from "@/format";
+import { isDrilling, useHole, whyNotBesideHole } from "@/hole/state";
 import { shownParts } from "@/model/open";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { usePreview } from "@/model/preview";
@@ -52,7 +53,7 @@ function whyNotOpen() {
   if (isNoting()) return "Finish the note first.";
   if (hasDraft()) return "Finish the new variable first.";
   if (usePickAgain.getState().chosen) return "Finish picking the face first.";
-  return whyNotBesideExtrude() ?? whyNotBesideBlend();
+  return whyNotBesideExtrude() ?? whyNotBesideBlend() ?? whyNotBesideHole();
 }
 
 /** Turning it off is always possible, and so is going back to the last one. */
@@ -332,4 +333,5 @@ usePlane.subscribe(closeFor(isPlacing));
 useNotes.subscribe(closeFor(isNoting));
 useExtrude.subscribe(closeFor(isExtruding));
 useBlend.subscribe(closeFor(isBlending));
+useHole.subscribe(closeFor(isDrilling));
 useDeleting.subscribe(closeFor(isDeleting));

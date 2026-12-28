@@ -2,6 +2,7 @@ import { isBlending, useBlend, whyNotBesideBlend } from "@/blend/state";
 import { isDeleting, useDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadDocument, Part } from "@/format";
+import { isDrilling, useHole, whyNotBesideHole } from "@/hole/state";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { type Picked, useSelection } from "@/model/selection";
 import { isNoting, useNotes } from "@/notes/state";
@@ -45,6 +46,7 @@ export function whyNotExport() {
   if (isPlacing()) return whyNotBesidePlacing();
   if (isExtruding()) return whyNotBesideExtrude();
   if (isBlending()) return whyNotBesideBlend();
+  if (isDrilling()) return whyNotBesideHole();
   if (isNoting()) return "Finish the note first.";
   if (isDeleting()) return whyNotBesideDeleting();
   if (isSectioning()) return whyNotBesideSection();
@@ -190,6 +192,9 @@ useExtrude.subscribe(() => {
 });
 useBlend.subscribe(() => {
   if (isBlending()) cancelExport();
+});
+useHole.subscribe(() => {
+  if (isDrilling()) cancelExport();
 });
 useDeleting.subscribe(() => {
   if (isDeleting()) cancelExport();

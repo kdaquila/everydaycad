@@ -2,6 +2,7 @@ import { isBlending, whyNotBesideBlend } from "@/blend/state";
 import { isDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { Note, NoteSpot } from "@/format";
+import { isDrilling, whyNotBesideHole } from "@/hole/state";
 import { isSame as isSameData } from "@/isSame";
 import { shownParts } from "@/model/open";
 import { hover, isSame, select, useSelection } from "@/model/selection";
@@ -27,6 +28,7 @@ export function whyNotNote() {
   if (isPlacing()) return whyNotBesidePlacing();
   if (isExtruding()) return whyNotBesideExtrude();
   if (isBlending()) return whyNotBesideBlend();
+  if (isDrilling()) return whyNotBesideHole();
   if (whyNotBesideSection()) return whyNotBesideSection();
   if (isDeleting()) return whyNotBesideDeleting();
   if (hasDraft()) return "Finish the new variable first.";
