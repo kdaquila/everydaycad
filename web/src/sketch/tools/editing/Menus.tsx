@@ -78,7 +78,9 @@ function keepingPlaces(now: Sketch, edit: (now: Sketch) => Sketch) {
   const next = edit(now);
   const { constraints, dimensions } = rulesLost(now, next);
   const lost = [...constraints, ...dimensions];
-  return lost.length ? edit(whereShown(now, solvedIn(now), lost)) : next;
+  if (!lost.length) return next;
+  const solved = solvedIn(now);
+  return edit(keepMirrored(whereShown(now, solved, lost), solved.points));
 }
 
 /** What the areas that extrudes take are called afterwards. */

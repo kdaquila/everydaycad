@@ -327,7 +327,7 @@ sketch.remove_constraint(level)
 
 - `coincident(a, b)` holds two points together, a point on a line or circle, or two lines in line. With two circles or arcs it is their centers.
 - `midpoint(point, line)`, `horizontal(...)` and `vertical(...)` for a line or two points, `tangent(a, b)`, `equal(a, b)`, `parallel(a, b)` and `perpendicular(a, b)`.
-- `symmetric(a, b, about)` mirrors two points, lines, circles or arcs across a line. `regular(lines, center=None)` keeps a closed shape's sides and corners equal, with the lines in order.
+- `symmetric(a, b, about)` mirrors two points, lines, circles, arcs or curves across a line. To make the second one too, use `mirror`, below. `regular(lines, center=None)` keeps a closed shape's sides and corners equal, with the lines in order.
 - Edges from earlier steps work too, by their name in quotes: `sketch.coincident("p1", "base/l3 & base/top")`. If a straight edge crosses the sketch instead of lying along it, `coincident` uses the place where it goes through. A round edge has to lie flat in the sketch. Corners don't work yet.
 - `"x-axis"` and `"y-axis"` are the sketch's own axes, as lines without ends: `sketch.parallel("l1", "x-axis")`, `sketch.symmetric("o1", "o2", about="y-axis")`. They never move, so at least one of the other things has to be in the sketch.
 - Shapes from methods such as `rectangle` come with every size and place set, so take out a dimension first if a constraint should decide instead. A `path` has no dimensions until you add them.
@@ -408,7 +408,27 @@ print(len(sketch.constraints))  # 6
 - `move(things, by=(x, y))` and `turn(things, angle)` do exactly that much, or raise `SketchError` with what holds them, and then nothing has changed. What hangs together with them follows as little as possible. Sizes can be formulas.
 - `turn` goes counter-clockwise, in degrees, about the middle of the things. If they are tied down in one place, it goes about that place. `about=(x, y)` is another one.
 - `let_turn(things)` changes what keeps them from turning. Level and upright lines become parallel or square to one of their own lines, so the shape stays the same. An angle to an axis is measured from one of its own lines along that axis, if there is one. A tie to something else is only taken out if they can't turn with it. It gives back the ids that are gone.
-- `copy(things, by=(x, y))` gives back the same as it was given, with the new ids. Constraints and dimensions inside the things come along, with new ids. Ties to anything else don't, not even to the origin or the axes, so the copy is loose. Names of lines stay with the original.
+- `copy(things, by=(x, y))` gives back the same as it was given, with the new ids. Constraints and dimensions inside the things come along, with new ids. Ties to anything else don't, not even to the origin or the axes, so the copy is loose. Names of lines stay with the original. With `to=other_sketch` the copy goes into another sketch of the same model, at the same x and y plus `by`.
+
+`mirror` makes the other half of something, and keeps the two alike:
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Vase")
+sketch = model.add_part("Vase").add_sketch("Outline")
+half = sketch.path([(0, 0), (30, 0), (20, 40), (0, 40)])
+image = sketch.mirror(half, "y-axis")
+print(image.shapes)  # ['l4', 'l5', 'l6']
+print(len(sketch.areas))  # 1
+
+sketch.drag(half.points[1], (50, 5))  # The other side goes along.
+```
+
+- `mirror(things, about)` takes a line of the sketch, `"x-axis"`, `"y-axis"` or the name of a straight edge of an earlier part. It gives back the same as it was given, with the ids of the image.
+- Points on the line are in both halves, so an open outline that ends there gets closed. What is its own mirror image stays as it is.
+- `symmetric` constraints hold the image. Drag either side and the other one follows, handles of curves and types of points too. Dimensions aren't copied, as the image has the same sizes already.
+- Only what moves goes along. Bending a line, adding a point, trimming or removing something is only on that side. Take the constraints out and the image is a shape by itself.
 
 ## What is loose in a sketch
 

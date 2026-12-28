@@ -4170,30 +4170,45 @@ class Sketch(Step[ft.Sketch]):
         return fix.remove
 
     @overload
-    def copy[T: Drawn](self, things: T, by: tuple[Size, Size] = (0, 0)) -> T: ...
+    def copy[T: Drawn](
+        self, things: T, by: tuple[Size, Size] = (0, 0), *, to: "Sketch | None" = None
+    ) -> T: ...
     @overload
     def copy[T: Drawn](
-        self, things: Iterable[T], by: tuple[Size, Size] = (0, 0)
+        self,
+        things: Iterable[T],
+        by: tuple[Size, Size] = (0, 0),
+        *,
+        to: "Sketch | None" = None,
     ) -> list[T]: ...
     def copy(
-        self, things: Drawn | Iterable[Drawn], by: tuple[Size, Size] = (0, 0)
+        self,
+        things: Drawn | Iterable[Drawn],
+        by: tuple[Size, Size] = (0, 0),
+        *,
+        to: "Sketch | None" = None,
     ) -> Drawn | list[Drawn]:
         """Add a copy of them, this much further along x and y. Gives back the same as
         `things`, with the new ids.
 
         The constraints and dimensions inside them come along. Ties to anything else
-        don't, not even to the origin, so the copy can move.
+        don't, not even to the origin, so the copy can move. It can go `to` another
+        sketch of the same model, where it has the same x and y.
         """
         from everydaycad.copying import add_copy
 
         self._check_here()
+        target = to or self
+        target._check_here()
+        if target._model is not self._model:
+            raise ValueError("That sketch is in another model, not in this one.")
         x, y = self._spot(by)
         these, is_one = _each(things)
         motion = self._motion()
         items = _all_ids(these)
         motion.body(items)  # This says so if one of them isn't there.
         self._put(motion.start)
-        ids = add_copy(self.data, items, (x, y), self._new_id)
+        ids = add_copy(self.data, items, (x, y), target._new_id, target.data)
         copies = [_with_ids(thing, ids) for thing in these]
         return copies[0] if is_one else copies
 

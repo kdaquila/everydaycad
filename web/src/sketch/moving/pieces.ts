@@ -3,6 +3,7 @@ import type { TurnFix } from "@/server/messages";
 import { solvedIn } from "@/sketch/built";
 import { spanOf } from "@/sketch/dimensions/geometry";
 import { handleField, minus, plus } from "@/sketch/handles";
+import { keepMirrored } from "@/sketch/mirroring";
 import { finder } from "@/sketch/where";
 import { itemsOf, pointsOf, tidySpot, tiedTo, writeDown } from "@/sketch/tools/editing/reshape";
 import { itemIds } from "@/state/edits";
@@ -32,21 +33,25 @@ export const copyable = (sketch: Sketch, ids: string[]) => {
 
 /**
  * Adds a copy of these, moved by this much. Constraints and dimensions that are all about them come
- * along. Ties to anything else don't, and neither do names. Gives back the new id for each old one.
+ * along. Ties to anything else don't, and neither do names. It can go into another sketch of the same
+ * file. Gives back that one, and the new id for each old one.
  */
 export function withCopy(
   file: EcadFile,
   before: Sketch,
   items: string[],
   by: Position,
+  into?: Sketch,
 ): { sketch: Sketch; ids: ReadonlyMap<string, string> } {
   // Constraints can hold the original somewhere else than where it was written down.
-  const sketch = writeDown(before, solvedIn(before), tiedTo(before, items));
+  const solved = solvedIn(before);
+  const sketch = keepMirrored(writeDown(before, solved, tiedTo(before, items)), solved.points);
+  const target = into ?? sketch;
   const mine = withPoints(sketch, items);
   for (const rule of sketch.constraints)
     if (rule.kind === "polygon" && rule.center && rule.items.every((id) => mine.has(id)))
       mine.add(rule.center);
-  const newId = itemIds(file, sketch);
+  const newId = itemIds(file, target);
   const ids = new Map<string, string>();
   const follow = (old: string) => {
     const id = newId(old.replace(/\d+$/, ""));
@@ -87,11 +92,11 @@ export function withCopy(
   const dimensions = sketch.dimensions.filter(({ items: ends }) => isAll(ends)).map(followed);
   return {
     sketch: {
-      ...sketch,
-      points: [...sketch.points, ...points],
-      shapes: [...sketch.shapes, ...shapes],
-      constraints: [...sketch.constraints, ...constraints],
-      dimensions: [...sketch.dimensions, ...dimensions],
+      ...target,
+      points: [...target.points, ...points],
+      shapes: [...target.shapes, ...shapes],
+      constraints: [...target.constraints, ...constraints],
+      dimensions: [...target.dimensions, ...dimensions],
     },
     ids,
   };

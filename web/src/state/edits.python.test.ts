@@ -969,6 +969,15 @@ ties = [
 sketch.data.constraints[:] = [ft.PairConstraint.model_validate(tie) for tie in ties]
 sketch.copy(["l1", "l2", "l3", "l4"], by=(70.25, -5))`,
   ],
+  "a copy of a shape in another sketch, with what is inside it": [
+    edits.changeSketch(plates, "arm-outline", (sketch) => {
+      const source = plates.documents[0]?.steps.find(({ id }) => id === "base-outline");
+      if (source?.kind !== "sketch") throw new Error("The example has changed.");
+      return withCopy(plates, source, outline, [5, 0], sketch).sketch;
+    }),
+    `sketches = model.sketches
+sketches["base-outline"].copy(["l1", "l2", "l3", "l4"], by=(5, 0), to=sketches["arm-outline"])`,
+  ],
   "a copy of curves": [
     edits.changeSketch(
       leaf,

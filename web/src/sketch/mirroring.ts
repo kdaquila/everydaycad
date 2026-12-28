@@ -165,12 +165,8 @@ export function withMirrored(
   return { sketch: keepMirrored(freeWhereBent(next, all, mirror, shared), all), ids };
 }
 
-function imageOf(
-  { name: _, ...shape }: Shape,
-  id: string,
-  twin: (id: string) => string,
-  mirror: Mirror,
-): Shape {
+function imageOf(original: Shape, id: string, twin: (id: string) => string, mirror: Mirror): Shape {
+  const { name: _, ...shape } = original;
   if (shape.kind === "circle") return { ...shape, id, center: twin(shape.center) };
   const [start, end] = [twin(shape.start), twin(shape.end)];
   // Arcs go counter-clockwise, so in the mirror they start at the other end.

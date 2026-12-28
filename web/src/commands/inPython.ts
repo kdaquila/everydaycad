@@ -36,6 +36,8 @@ export const COMMANDS: Record<CommandId, InPython> = {
   export: ["Model.export"],
   undo: ["history", "PastVersion.open"],
   redo: ["history", "PastVersion.open"],
+  copy: ["Sketch.copy"],
+  paste: ["Sketch.copy", "Sketch.copy(to)"],
   delete: ["Step.remove", "Part.remove", "Joint.remove", "Note.remove", "Sketch.remove_items"],
   dissolve: ["Sketch.close_gap", "Sketch.remove_items"],
   rename: ["Step.rename", "Part.rename", "Joint.rename"],

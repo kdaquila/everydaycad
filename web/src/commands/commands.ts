@@ -56,6 +56,7 @@ import {
   settleTool,
 } from "@/sketch/mode";
 import { startRattle, stopRattle, useRattle } from "@/sketch/rattle";
+import { copySelected, paste, whyNotCopy, whyNotPaste } from "@/sketch/moving/clipboard";
 import { useSketch } from "@/sketch/state";
 import { constrainSelected } from "@/sketch/tools/constraints";
 import { startMirror } from "@/sketch/tools/mirror";
@@ -313,6 +314,27 @@ const list = [
     keys: ["Ctrl+Y", "Ctrl+Shift+Z"],
     whyNot: () => (canRedo() ? whyNotRedoYet() : "There's nothing to redo."),
     run: redo,
+  },
+  {
+    id: "copy",
+    name: "Copy",
+    menu: "Edit",
+    icon: "copy",
+    keys: ["Ctrl+C"],
+    help: "Copies what is selected in a sketch, with the constraints and dimensions inside it.",
+    startsGroup: true,
+    whyNot: whyNotCopy,
+    run: copySelected,
+  },
+  {
+    id: "paste",
+    name: "Paste",
+    menu: "Edit",
+    icon: "paste",
+    keys: ["Ctrl+V"],
+    help: "Puts what you copied in the open sketch. That can be another one than it came from.",
+    whyNot: whyNotPaste,
+    run: () => void paste(),
   },
   {
     id: "delete",

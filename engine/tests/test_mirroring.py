@@ -1,6 +1,7 @@
 """The mirror image of shapes in a sketch, which goes on following them."""
 
 import math
+from collections.abc import Callable
 
 import pytest
 
@@ -9,6 +10,7 @@ from everydaycad import format_types as ft
 from everydaycad.api import Sketch
 from everydaycad.flat import Bent, Straight, read_shapes
 from everydaycad.format import check, parse, to_text
+from everydaycad.merge import merge
 from everydaycad.relations import SketchError
 
 type Spot = tuple[float, float]
@@ -281,3 +283,35 @@ def test_without_its_constraints_it_is_a_shape_by_itself(sketch: Sketch):
     before = curve(sketch, image[0]).end_handle
     sketch.set_handle(own[0], "end", (3, -9))
     assert curve(sketch, image[0]).end_handle == before
+
+
+def test_two_versions_of_a_mirrored_curve_are_combined(sketch: Sketch):
+    path = [ecad.PathPoint(10, 0, ahead=(8, -4)), ecad.PathPoint(40, 20, ahead=(0, 9))]
+    first = sketch.path(path)
+    image = sketch.mirror(first, "y-axis")
+    base = to_text(sketch._model.file)
+
+    def version(change: Callable[[Sketch], object]) -> ft.EcadFile:
+        model = ecad.new("Mirror")
+        model.file, _ = parse(base)
+        change(model.sketches[sketch.id])
+        return model.file
+
+    # One bends the original, and the other one moves the image and mirrors something.
+    ours = version(lambda it: it.set_handle(first.shapes[0], "start", (12, 6)))
+
+    def move(it: Sketch):
+        it.drag(image.points[1], (-50, 25))
+        it.mirror(it.circle(4, at=(20, 40)).circle_id, "y-axis")
+
+    file, conflicts = merge(parse(base)[0], ours, version(move))
+    assert file and conflicts == []
+    assert check(file) == []
+    model = ecad.new("Mirror")
+    model.file = file
+    both = model.sketches[sketch.id]
+    assert both._model.problems == []
+    assert are_alike(both, first.shapes[0], image.shapes[0])
+    assert spot(both, first.points[1]) == near((50, 25))
+    assert curve(both, first.shapes[0]).start_handle == near((12, 6))
+    assert len(both.data.shapes) == 4
