@@ -247,6 +247,7 @@ print(pulley.volume)  # 22491.709005
 - `model.work_out("length / 2")` gives the number that a formula comes to now, in mm or degrees. `model.variables` has the formulas themselves.
 - `model.set_variable("length", 80)` and `sketch.set_dimension(id, 80)` change a size. Both refuse a formula that doesn't work out, and leave the model as it was.
 - `sketch.rectangle(...)` gives back `width_id` and `height_id`, and `sketch.circle(...)` gives back `diameter_id`, for `set_dimension`. `sketch.dimensions` lists them all.
+- `sketch.places` says where each point is now, by its id. `sketch.data.points` only has where they were when the sketch was last drawn or moved.
 - `sketch.arc(...)` gives back `arc_id`, `start`, `end`, `center` and `radius_id`. `sketch.polygon(...)` gives back `lines`, `center` and `size_id`, and `sketch.slot(...)` gives back `right_line`, `left_line`, `start_arc`, `end_arc` and `width_id`. `sketch.conic(...)` gives back `conic_id`, `start`, `end` and `corner`, and `sketch.set_rho(conic_id, 0.6)` changes how far it goes.
 - Everything you add takes a `note`, and so do `set_variable` and `set_dimension`, where `note=""` takes it away. `note` on a part, a step or a joint reads or changes it, and `model.variable_notes` has those of the variables.
 - `model.rename_variable("length", "width")` changes every formula that uses it too. `model.remove_variable("length")` is refused while something uses it, and says what.
@@ -256,7 +257,7 @@ print(pulley.volume)  # 22491.709005
 - `sketch.split("l1", at=(20, 0))` makes two lines of one, or two arcs, curves or conics. `sketch.close_gap("p2")` takes out a point between two lines or curves, and makes one of them. `sketch.remove_items("l1", "d2")` deletes lines, points, constraints and dimensions, with what can't be there without them.
   - Each gives back `lost`, `moved`, `reshaped` and `broken`: what went too, what is somewhere else now, which other parts changed shape, and which steps have a problem now. A plane that leans from a line moves when that line does, for example.
   - Areas that extrudes take are followed through `split` and `close_gap`.
-- `sketch.bend("l1")` makes a curve of a line, and `sketch.straighten("l1")` makes it a line again. Then pull at its handles: `sketch.set_handle("l1", "start", (0, 10))`. That is how far it reaches out from the point at that end, as `ahead` and `behind` in a `path`.
+- `sketch.bend("l1")` makes a curve of a line, and `sketch.straighten("l1")` makes it a line again. Then pull at its handles: `sketch.set_handle("l1", "start", (0, 10))`. That is how far it reaches out from the point at that end, as `ahead` and `behind` in a `path`. A formula is worked out once, and the handle doesn't follow when a variable changes. The points of a `conic` do.
 - `sketch.set_point_type("p2", "automatic")` says how the lines and curves at a point meet, with the types of a `path` or `"corner"`. It bends lines if it has to. These give back the same as `split`. A line that a constraint or dimension holds can't bend, and the error says which one it is.
 - `sketch.set_construction("l1", "l2")` makes them guide lines, which are in no solid. With `construction=False` they count again.
 - `sketch.remove_dimension(id)` takes a size out. The shape stays as big as it is now. `sketch.set_label(id, (0, -8))` puts its label somewhere else, and `None` leaves that to the app.
@@ -356,7 +357,7 @@ print(lever.moved[2])  # 23.0
 - **Where a joint sits** is a pair with something on each part: a face, an edge, a corner, a point, a plane or a UCS. A round edge or a round face has its middle and its axis, and a flat face its middle and the way it faces. A point or a corner has no direction, so there z is up.
 - For anything else there is `JointPlace`, which works as `add_ucs` does: `ecad.JointPlace(at, z=..., x=..., reverse=True, turn=30, offset=(0, 0, 2))`. A slot needs one, to say which way it goes: `ecad.JointPlace("slide/top", z="slide/top", x="slide/l1 & slide/top")`.
 - Two flat faces meet face to face. `flip=False` leaves them facing the same way, and `flip=True` turns the second part over for anything else.
-- One thing instead of a pair, such as a UCS, is a place that both parts share as they were drawn. That suits parts that were drawn where they belong. `add_revolute` also takes `at` and `direction` in numbers, for the same.
+- One thing instead of a pair, such as a UCS or `"origin"`, is a place that both parts share as they were drawn. That suits parts that were drawn where they belong. `add_revolute` also takes `at` and `direction` in numbers, for the same.
 - Joints go by the names of faces and edges, so they follow when sizes change. The parts are put together again each time, starting from where the file has them, so that never drifts. `document.settle()` writes the new places in the file. Nothing needs that but other programs that read `place` from it.
 - **What stays** is the first part of the document, until you set `part.grounded = True` on others. If you move a grounded part, what hangs on it comes along.
 - `move`, `turn`, `place`, `put_back` and `drive` go where the joints let them, with all that hangs together. Otherwise they raise `Stuck` and nothing moves.
@@ -427,7 +428,7 @@ sketch.remove_constraint(level)
 
 - `coincident(a, b)` holds two points together, a point on a line or circle, or two lines in line. With two circles or arcs it is their centers.
 - `midpoint(point, line)`, `horizontal(...)` and `vertical(...)` for a line or two points, `tangent(a, b)`, `equal(a, b)`, `parallel(a, b)` and `perpendicular(a, b)`.
-- `symmetric(a, b, about)` mirrors two points, lines, circles, arcs or curves across a line. To make the second one too, use `mirror`, below. `regular(lines, center=None)` keeps a closed shape's sides and corners equal, with the lines in order.
+- `symmetric(a, b, about)` mirrors two points, lines, circles, arcs, curves or conics across a line. The second of two curves gets the shape of the first, and after that each follows the other. To make the second one too, use `mirror`, below. `regular(lines, center=None)` keeps a closed shape's sides and corners equal, with the lines in order.
 - Edges from earlier steps work too, by their name in quotes: `sketch.coincident("p1", "base/l3 & base/top")`. If a straight edge crosses the sketch instead of lying along it, `coincident` uses the place where it goes through. A round edge has to lie flat in the sketch. Corners don't work yet.
 - `"x-axis"` and `"y-axis"` are the sketch's own axes, as lines without ends: `sketch.parallel("l1", "x-axis")`, `sketch.symmetric("o1", "o2", about="y-axis")`. They never move, so at least one of the other things has to be in the sketch.
 - Shapes from methods such as `rectangle` come with every size and place set, so take out a dimension first if a constraint should decide instead. A `path` has no dimensions until you add them.
@@ -527,7 +528,7 @@ sketch.drag(half.points[1], (50, 5))  # The other side goes along.
 
 - `mirror(things, about)` takes a line of the sketch, `"x-axis"`, `"y-axis"` or the name of a straight edge of an earlier part. It gives back the same as it was given, with the ids of the image.
 - Points on the line are in both halves, so an open outline that ends there gets closed. What is its own mirror image stays as it is, and so does what has its image there already.
-- `symmetric` constraints hold the image. Drag either side and the other one follows, handles of curves and types of points too. Dimensions aren't copied, as the image has the same sizes already.
+- `symmetric` constraints hold the image. Drag either side and the other one follows, handles of curves, the `rho` of conics and types of points too. Dimensions aren't copied, as the image has the same sizes already.
 - Only what moves goes along. Bending a line, or adding a point to one, is only on that side, and so is trimming or removing something. A mirrored curve that is trimmed stops following, and it has to be in one piece to be mirrored, so take its constraint out before you add a point to it. Take the constraints out and the image is a shape by itself.
 
 `project` brings edges of earlier parts into a sketch:
@@ -576,7 +577,7 @@ A sketch with nothing loose keeps its shape when a size changes. These say what 
 
 If constraints or dimensions can't all be true at once, these raise `SketchError`. Its message names them, and its `clashing` has the ids.
 
-Everything between points, lines, arcs and circles can be solved. A distance between two lines also makes them parallel. So can ties to edges outside the sketch, which never move themselves. Constraints on curves can't be solved yet.
+Everything between points, lines, arcs and circles can be solved. A distance between two lines also makes them parallel. So can ties to edges outside the sketch, which never move themselves. A curve or conic can only be held by its points, or mirror another one.
 
 ## Faces
 
