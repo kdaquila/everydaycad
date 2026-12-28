@@ -360,7 +360,10 @@ FORMULA_PART = re.compile(
 
 # What a constraint or dimension can hold, by the first letters below. Order only
 # matters for a midpoint.
-LETTERS = {"point": "p", "line": "l", "arc": "a", "circle": "c", "curve": "s"}
+LETTERS = {
+    **{"point": "p", "line": "l", "arc": "a"},
+    **{"circle": "c", "curve": "s", "conic": "k"},
+}
 NAMES = {letter: f"a {name}" for name, letter in LETTERS.items()} | {"a": "an arc"}
 FITS = {
     "horizontal": "l pp",
@@ -371,7 +374,7 @@ FITS = {
     "equal": "ll aa ac cc",
     "parallel": "ll",
     "perpendicular": "ll",
-    "symmetric": "pp ll aa cc ss",
+    "symmetric": "pp ll aa cc ss kk",
     "distance": "l pp pl ll",
     "radius": "a c",
     "diameter": "a c pl ll",
@@ -1036,7 +1039,7 @@ def _check_sketch(
         message = "This id is used more than once in the sketch. Give each its own."
         yield Problem(f"{path}/{id}", message)
     for where, key, text in strings(sketch.model_dump(warnings=False), path):
-        if key in {"start", "end", "center"} and text not in points:
+        if key in {"start", "end", "center", "corner"} and text not in points:
             yield Problem(where, f'There is no point "{text}" in this sketch.')
         elif key in {"items", "about"} and "/" not in text and text not in kinds:
             yield Problem(where, f'There is no point or shape "{text}" in this sketch.')

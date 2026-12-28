@@ -477,6 +477,8 @@ class _Words:
                     return f"{said} from {was} to {now}."
                 return f"Lean of {thing} changed from {lean} to {new_lean}."
         what = CALLED.get(field, field.replace("_", " "))
+        if field == "rho":
+            unit = old_unit = ""
         if field == "radius" and path[-2] == "shapes":
             what = "drawn radius"  # a dimension may say otherwise
         if a is None and field != "areas":

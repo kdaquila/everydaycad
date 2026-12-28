@@ -26,7 +26,7 @@ from everydaycad.changes import (
     overlaps,
     rename_variables,
 )
-from everydaycad.format_types import Circle, Curve, EcadFile, Point, Sketch
+from everydaycad.format_types import Circle, Conic, Curve, EcadFile, Point, Sketch
 from everydaycad.formulas import Formulas
 
 type Side = Literal["ours", "theirs"]
@@ -109,6 +109,8 @@ def _with_one_image(
                 if isinstance(item, Curve) and isinstance(own, Curve):
                     item.start_handle = own.start_handle
                     item.end_handle = own.end_handle
+                elif isinstance(item, Conic) and isinstance(own, Conic):
+                    item.rho = own.rho
                 elif isinstance(item, Point) and isinstance(own, Point):
                     item.type = own.type
         found.append(file)
@@ -123,7 +125,7 @@ def _sketches(file: EcadFile) -> Iterator[Sketch]:
 def _images(file: EcadFile) -> Iterator[tuple[str, str]]:
     """The curves that mirror another one, and the points that only those have."""
     for sketch in _sketches(file):
-        curves = {it.id: it for it in sketch.shapes if isinstance(it, Curve)}
+        curves = {it.id: it for it in sketch.shapes if isinstance(it, Curve | Conic)}
         images = {
             rule.items[1]
             for rule in sketch.constraints

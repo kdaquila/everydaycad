@@ -15,6 +15,7 @@ from everydaycad.flat import SIDES, Side, handle_of, partner_of, point_of, unit
 from everydaycad.format_types import (
     Arc,
     Circle,
+    Conic,
     Curve,
     Line,
     PairConstraint,
@@ -156,6 +157,8 @@ def _image(shape: Shape, id: str, twins: Mapping[str, str], mirror: Mirror) -> S
     update: dict[str, object] = {"id": id, "name": None}
     if isinstance(shape, Circle | Arc):
         update["center"] = twins[shape.center]
+    if isinstance(shape, Conic):
+        update["corner"] = twins[shape.corner]
     if not isinstance(shape, Circle):
         ends = twins[shape.start], twins[shape.end]
         # Arcs go counter-clockwise, so in the mirror they start at the other end.
@@ -208,6 +211,15 @@ def _is_image(
                         continue
                 return dict(pairs)
             return None
+        case Conic(), Conic():
+            if abs(shape.rho - other.rho) > 1e-6:
+                return None
+            for ends in ((other.start, other.end), (other.end, other.start)):
+                points = shape.start, shape.end, shape.corner
+                there = dict(zip(points, (*ends, other.corner), strict=True))
+                if all(is_same(*pair) for pair in there.items()):
+                    return there
+            return None
         case _:
             return None
 
@@ -247,7 +259,7 @@ def keep_mirrored(sketch: Sketch, places: Places, lead: Collection[str] = ()) ->
     across anything else keeps the handles that it has. The handles of what is projected
     come from its edge, and that leads too.
     """
-    sketch = keep_projected(sketch, places)
+    sketch = _keep_conics(keep_projected(sketch, places), lead)
     projected = [it.items[0] for it in sketch.constraints if it.kind == "projected"]
     curves = {shape.id for shape in sketch.shapes if isinstance(shape, Curve)}
     waiting = [
@@ -272,6 +284,33 @@ def keep_mirrored(sketch: Sketch, places: Places, lead: Collection[str] = ()) ->
     # A line beside the original can hold a handle that was pulled on the other side.
     # The next time nothing leads, and that shouldn't change anything.
     return keep_mirrored(bending.settle(sketch, places), places)
+
+
+def _keep_conics(sketch: Sketch, lead: Collection[str]) -> Sketch:
+    """Give every conic that mirrors another one its rho, in the same way."""
+    rho = {it.id: it.rho for it in sketch.shapes if isinstance(it, Conic)}
+    waiting = [
+        rule.items
+        for rule in sketch.constraints
+        if isinstance(rule, SymmetryConstraint) and rho.keys() >= {*rule.items}
+    ]
+    if not waiting:
+        return sketch
+    now, done = dict(rho), set(lead)
+    while waiting:
+        a, b = next((it for it in waiting if done & {*it}), waiting[0])
+        waiting.remove((a, b))
+        if b in done and a not in done:
+            a, b = b, a
+        done |= {a, b}
+        now[b] = now[a]
+    if now == rho:
+        return sketch
+    shapes = [
+        it.model_copy(update={"rho": now[it.id]}) if isinstance(it, Conic) else it
+        for it in sketch.shapes
+    ]
+    return sketch.model_copy(update={"shapes": shapes})
 
 
 def leading(sketch: Sketch, id: str, side: Side) -> list[str]:

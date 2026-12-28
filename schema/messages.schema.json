@@ -1545,15 +1545,15 @@
     },
     "NewItemIds": {
       "type": "object",
-      "description": "Ids that nothing in the file has or mentions, for what a trim adds. Not all of them are always used.",
+      "description": "Ids that nothing in the file has or mentions, for what a trim adds. Of the points, the last two are corners of conic curves. Not all of them are always used.",
       "additionalProperties": false,
       "required": ["points", "shape", "constraints"],
       "properties": {
         "points": {
           "type": "array",
           "items": { "type": "string" },
-          "minItems": 2,
-          "maxItems": 2
+          "minItems": 4,
+          "maxItems": 4
         },
         "shape": {
           "type": "string"

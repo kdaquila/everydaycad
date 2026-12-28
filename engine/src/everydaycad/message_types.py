@@ -979,13 +979,13 @@ class Quantity(BaseModel):
 
 class NewItemIds(BaseModel):
     """
-    Ids that nothing in the file has or mentions, for what a trim adds. Not all of them are always used.
+    Ids that nothing in the file has or mentions, for what a trim adds. Of the points, the last two are corners of conic curves. Not all of them are always used.
     """
 
     model_config = ConfigDict(
         extra="forbid",
     )
-    points: tuple[str, str]
+    points: tuple[str, str, str, str]
     shape: str
     constraints: tuple[str, str, str]
 

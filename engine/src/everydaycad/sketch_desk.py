@@ -196,8 +196,9 @@ def _trim(message: mt.Trim) -> mt.Trimmed:
 
     sketch, variables, outside = _read(message)
     new = message.new_ids
-    (start, end), (first, second, third) = new.points, new.constraints
-    ids = NewIds((start, end), new.shape, (first, second, third))
+    a, b, c, d = new.points
+    first, second, third = new.constraints
+    ids = NewIds((a, b, c, d), new.shape, (first, second, third))
     x, y = message.at
     found = trim(
         sketch,

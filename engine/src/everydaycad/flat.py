@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from itertools import pairwise, product
 from typing import Literal
 
-from everydaycad.format_types import Arc, Circle, Curve, Line, Sketch
+from everydaycad.format_types import Arc, Circle, Conic, Curve, Line, Sketch
 from everydaycad.relations import Place, SketchError
 
 TOUCH = 5e-6  # mm
@@ -179,7 +179,114 @@ class Bent:
         return _within(low), _within(high)
 
 
-type Flat = Straight | Round | Bent
+@dataclass(frozen=True)
+class Bow:
+    """A conic curve: part of an ellipse, parabola or hyperbola. It is a quadratic curve
+    whose corner has another weight than its two ends, which have 1."""
+
+    start: complex
+    corner: complex
+    end: complex
+    weight: float
+
+    def _blend(self, s: float, t: float) -> tuple[complex, float]:
+        """A place times its weight, and that weight. With twice the same it is one on
+        the curve, and otherwise the corner of the stretch between the two."""
+        a, b, c = (1 - s) * (1 - t), (s + t - 2 * s * t) * self.weight, s * t
+        return a * self.start + b * self.corner + c * self.end, a + b + c
+
+    def at(self, t: float) -> complex:
+        place, weight = self._blend(t, t)
+        return place / weight
+
+    def _slopes(self, t: float) -> tuple[complex, float, complex, float]:
+        """How fast both of those change, and how fast that does."""
+        way = self.weight * self.corner
+        turn = self.start - 2 * way + self.end
+        turn_weight = 2 - 2 * self.weight
+        return (
+            2 * (way - self.start + turn * t),
+            2 * (self.weight - 1) + 2 * turn_weight * t,
+            2 * turn,
+            2 * turn_weight,
+        )
+
+    def way(self, t: float) -> complex:
+        first, first_weight, _, _ = self._slopes(t)
+        return (first - self.at(t) * first_weight) / self._blend(t, t)[1]
+
+    def bend(self, t: float) -> complex:
+        """How fast the way changes."""
+        _, first, second, second_weight = self._slopes(t)
+        whole = second - 2 * self.way(t) * first - self.at(t) * second_weight
+        return whole / self._blend(t, t)[1]
+
+    def hull(self, t0: float, t1: float) -> list[complex]:
+        place, weight = self._blend(t0, t1)
+        return [self.at(t0), place / weight, self.at(t1)]
+
+    def part(self, t0: float, t1: float) -> "Bow":
+        """The same stretch, as a curve of its own."""
+        weights = [self._blend(*pair)[1] for pair in ((t0, t0), (t0, t1), (t1, t1))]
+        weight = weights[1] / math.sqrt(weights[0] * weights[2])
+        start, corner, end = self.hull(t0, t1)
+        return Bow(start, corner, end, weight)
+
+    def off_straight(self, t0: float, t1: float) -> float:
+        start, corner, end = self.hull(t0, t1)
+        return abs(corner - (start + end) / 2)
+
+    def swept(self, t0: float, t1: float) -> float:
+        part = self.part(t0, t1)
+        side = part.end - part.start
+        beside = cross(part.corner - part.start, side) * _filled(part.weight)
+        return (cross(part.start, part.end) + beside) / 2
+
+    def nearest(self, place: complex) -> float:
+        import numpy as np  # which scripts that measure nothing don't need to load
+
+        # Seen from there, the curve and the way it goes are square to each other.
+        a = self.start - place
+        b, c = (self.corner - place) * self.weight, self.end - place
+        gap = np.array([a - 2 * b + c, 2 * (b - a), a])
+        weight = np.array([2 - 2 * self.weight, 2 * self.weight - 2, 1.0])
+        way = np.polysub(
+            np.polymul(np.polyder(gap), weight), np.polymul(gap, np.polyder(weight))
+        )
+        slope = np.polymul(gap.real, way.real)
+        slope = np.polyadd(slope, np.polymul(gap.imag, way.imag))
+        found = [_within(t) for t in np.roots(slope).real.tolist()]
+        return min((0.0, 1.0, *found), key=lambda t: abs(self.at(t) - place))
+
+    def turns(self, along: complex) -> list[float]:
+        """Where it runs this way, whether it is in between its ends or not."""
+        import numpy as np
+
+        a, b, c = (cross(along, it) for it in (self.start, self.corner, self.end))
+        b *= self.weight
+        # As in `nearest`, with what is t³ in both halves gone.
+        gap = (a - 2 * b + c, 2 * (b - a), a)
+        weight = (2 - 2 * self.weight, 2 * self.weight - 2, 1.0)
+        slope = [
+            gap[0] * weight[1] - gap[1] * weight[0],
+            2 * (gap[0] * weight[2] - gap[2] * weight[0]),
+            gap[1] * weight[2] - gap[2] * weight[1],
+        ]
+        return [root.real for root in np.roots(slope) if abs(root.imag) < 1e-9]
+
+
+def _filled(weight: float) -> float:
+    """How much of the triangle between its ends and its corner lies inside a conic."""
+    if abs(weight - 1) < 1e-4:
+        return 2 / 3 + 4 / 15 * (weight - 1)
+    if weight < 1:  # like part of a circle, which is this many radians half
+        half, side = math.acos(weight), math.sqrt(1 - weight**2)
+        return weight * (half - side * weight) / side**3
+    side = math.sqrt(weight**2 - 1)
+    return weight * (weight * side - math.acosh(weight)) / side**3
+
+
+type Flat = Straight | Round | Bent | Bow
 
 
 class TooClose(Exception):
@@ -226,11 +333,27 @@ def read_shapes(
                 found[shape.id] = Straight(start, end)
             case Curve():
                 found[shape.id] = _bend(sketch, shape, places)
+            case Conic():
+                found[shape.id] = _bow(shape, places)
     return found
 
 
+def _bow(conic: Conic, places: Mapping[str, complex]) -> Flat:
+    start, corner, end = (places[id] for id in (conic.start, conic.corner, conic.end))
+    way = end - start
+    if abs(way) < TOUCH:
+        message = f"Conic {conic.id} ends where it starts, so it has no shape."
+        raise SketchError(f"{message} Move one of its ends.")
+    if abs(cross(corner - start, way)) < 1e-9 * abs(way) ** 2:
+        if not -1e-9 <= dot(corner - start, way) / abs(way) ** 2 <= 1 + 1e-9:
+            message = f"Conic {conic.id} folds back on itself. Move its corner."
+            raise SketchError(message)
+        return Straight(start, end)
+    return Bow(start, corner, end, conic.rho / (1 - conic.rho))
+
+
 type Side = Literal["start", "end"]
-type End = tuple[Line | Arc | Curve, Side]
+type End = tuple[Line | Arc | Curve | Conic, Side]
 SIDES: tuple[Side, Side] = ("start", "end")
 
 
@@ -293,8 +416,8 @@ def partner_of(sketch: Sketch, end: End) -> End | None:
 
 
 def line_up_handles(sketch: Sketch, solved: Place) -> None:
-    """Turn handles back in line with the straight line or arc that they go on from,
-    after that moved, at points that say so. The page's `settle` does the same."""
+    """Turn handles back in line with the line, arc or conic that they go on from, after
+    that moved, at points that say so. The page's `settle` does the same."""
     places = {id: complex(*at) for id, at in solved.points.items()}
     kept = {p.id for p in sketch.points if p.type in {"symmetric", "smooth"}}
     for curve in sketch.shapes:
@@ -323,12 +446,16 @@ def point_of(end: End) -> str:
 
 
 def way_out(places: Mapping[str, complex], end: End) -> complex:
-    """Which way a line or arc leaves its end, with a length of 1."""
+    """Which way a line, arc or conic leaves its end, with a length of 1."""
     shape, side = end
     here = places[point_of(end)]
     if isinstance(shape, Arc):
         out = unit(here - places[shape.center])
         return out * 1j if side == "start" else out * -1j
+    if isinstance(shape, Conic):
+        # Its corner can be right on an end.
+        far = places[shape.end if side == "start" else shape.start]
+        return unit(places[shape.corner] - here) or unit(far - here)
     return unit(places[shape.end if side == "start" else shape.start] - here)
 
 

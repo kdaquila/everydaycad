@@ -448,14 +448,14 @@ export interface Trim {
   keep_start?: boolean;
 }
 /**
- * Ids that nothing in the file has or mentions, for what a trim adds. Not all of them are always used.
+ * Ids that nothing in the file has or mentions, for what a trim adds. Of the points, the last two are corners of conic curves. Not all of them are always used.
  */
 export interface NewItemIds {
   /**
-   * @minItems 2
-   * @maxItems 2
+   * @minItems 4
+   * @maxItems 4
    */
-  points: [string, string];
+  points: [string, string, string, string];
   shape: string;
   /**
    * @minItems 3

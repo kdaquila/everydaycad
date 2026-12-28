@@ -473,6 +473,30 @@ class Curve(BaseModel):
     """
 
 
+class Conic(BaseModel):
+    """
+    Part of an ellipse, parabola or hyperbola between two points. It leaves both of them towards its corner, which is a point too.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: ItemId
+    name: ShapeName | None = None
+    kind: Literal["conic"]
+    start: ItemId
+    end: ItemId
+    corner: ItemId
+    rho: Annotated[float, Field(ge=0.01, le=0.99)]
+    """
+    How far it goes towards its corner, from halfway between its ends. Less than 0.5 is an ellipse, 0.5 a parabola and more a hyperbola.
+    """
+    construction: bool = False
+    """
+    True for a construction line, which only guides other shapes.
+    """
+
+
 class LevelConstraint(BaseModel):
     """
     Keeps one line, or two points, level or upright.
@@ -847,7 +871,7 @@ class Point(BaseModel):
     """
 
 
-type Shape = Annotated[Line | Arc | Circle | Curve, Field(discriminator="kind")]
+type Shape = Annotated[Line | Arc | Circle | Curve | Conic, Field(discriminator="kind")]
 
 
 type Constraint = Annotated[

@@ -18,6 +18,7 @@ from everydaycad.areas import Outline, Region, Run
 from everydaycad.flat import (
     TOUCH,
     Bent,
+    Bow,
     Flat,
     Round,
     Straight,
@@ -84,7 +85,7 @@ class Stretch:
                 return 1
             case Round():
                 return 1 + by * self.side / shape.radius
-            case Bent():
+            case Bent() | Bow():
                 way = shape.way(t)
                 if abs(way) < STILL:
                     return 0
@@ -102,7 +103,7 @@ class Stretch:
                 turn = math.tau if self.is_whole else shape.turn * (t1 - t0)
                 angle = shape.angle + shape.turn * t0
                 yield Round(shape.center, shape.radius + by * self.side, angle, turn)
-            case Bent():
+            case Bent() | Bow():
                 step = (t1 - t0) / PIECES
                 for number in range(PIECES):
                     low = t0 + step * number
@@ -134,14 +135,16 @@ class Stretch:
             case Round():
                 radius = shape.radius + by * self.side
                 return radius > LEAST and radius * shape.turn * (t1 - t0) > LEAST
-            case Bent():
+            case Bent() | Bow():
                 places = [t0 + (t1 - t0) * n / 128 for n in range(129)]
                 if min(self.grows(t, by) for t in places) < 1e-3:
                     return False
                 return abs(shape.way((t0 + t1) / 2)) * (t1 - t0) > LEAST
 
 
-def _bend(shape: Bent, t: float) -> complex:
+def _bend(shape: Bent | Bow, t: float) -> complex:
+    if isinstance(shape, Bow):
+        return shape.bend(t)
     a, b, c, d = shape.poles
     return 6 * ((1 - t) * (c - 2 * b + a) + t * (d - 2 * c + b))
 

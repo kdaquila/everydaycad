@@ -19,7 +19,7 @@ from nanocct.gp import gp_Ax1, gp_Dir, gp_Pnt
 
 from everydaycad.areas import Outline, Region, Run
 from everydaycad.faces import FlatFace
-from everydaycad.flat import TOUCH, Bent, Flat, Round, Straight
+from everydaycad.flat import TOUCH, Bent, Bow, Flat, Round, Straight
 from everydaycad.naming import NamedSolid, as_face
 
 FULL = 360
@@ -84,7 +84,7 @@ class FlatAxis:
             if abs(slope) < TOUCH:  # It only just touches, and goes along the axis.
                 return t
             found -= self.off(shape.at(found)) / slope
-        if isinstance(shape, Bent):  # There is no more of it than this.
+        if isinstance(shape, Bent | Bow):  # There is no more of it than this.
             found = min(max(found, 0.0), 1.0)
         return found if abs(shape.at(found) - shape.at(t)) < 4 * TOUCH else t
 
@@ -160,6 +160,8 @@ def _offs(shape: Flat, t0: float, t1: float, axis: FlatAxis) -> Iterator[float]:
             a, b, c, d = (axis.off(pole) for pole in shape.poles)
             slope = [d - a + 3 * (b - c), 2 * (c - 2 * b + a), b - a]
             places = [root.real for root in np.roots(slope) if abs(root.imag) < 1e-9]
+        case Bow():
+            places = shape.turns(axis.way)
     yield from (axis.off(shape.at(t)) for t in places if t0 < t < t1)
 
 

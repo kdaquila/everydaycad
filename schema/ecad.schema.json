@@ -937,6 +937,9 @@
         },
         {
           "$ref": "#/$defs/Curve"
+        },
+        {
+          "$ref": "#/$defs/Conic"
         }
       ],
       "discriminator": {
@@ -1065,6 +1068,44 @@
         },
         "end_handle": {
           "$ref": "#/$defs/Position"
+        },
+        "construction": {
+          "type": "boolean",
+          "default": false,
+          "description": "True for a construction line, which only guides other shapes."
+        }
+      }
+    },
+    "Conic": {
+      "type": "object",
+      "description": "Part of an ellipse, parabola or hyperbola between two points. It leaves both of them towards its corner, which is a point too.",
+      "additionalProperties": false,
+      "required": ["id", "kind", "start", "end", "corner", "rho"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ItemId"
+        },
+        "name": {
+          "$ref": "#/$defs/ShapeName"
+        },
+        "kind": {
+          "type": "string",
+          "const": "conic"
+        },
+        "start": {
+          "$ref": "#/$defs/ItemId"
+        },
+        "end": {
+          "$ref": "#/$defs/ItemId"
+        },
+        "corner": {
+          "$ref": "#/$defs/ItemId"
+        },
+        "rho": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 0.99,
+          "description": "How far it goes towards its corner, from halfway between its ends. Less than 0.5 is an ellipse, 0.5 a parabola and more a hyperbola."
         },
         "construction": {
           "type": "boolean",

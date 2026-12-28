@@ -37,7 +37,7 @@ export type ItemId = string;
  * @maxItems 2
  */
 export type Position = [number, number];
-export type Shape = Line | Arc | Circle | Curve;
+export type Shape = Line | Arc | Circle | Curve | Conic;
 /**
  * What people call a line, arc, circle or curve, such as felt seat. The side it makes has this name too. The file always refers to it by id, as names can change and two shapes can share one. It can't be top, bottom, start or end, look like an id, or have / & , [ or ] in it.
  */
@@ -224,6 +224,25 @@ export interface Curve {
   end: ItemId;
   start_handle?: Position;
   end_handle?: Position;
+  /**
+   * True for a construction line, which only guides other shapes.
+   */
+  construction?: boolean;
+}
+/**
+ * Part of an ellipse, parabola or hyperbola between two points. It leaves both of them towards its corner, which is a point too.
+ */
+export interface Conic {
+  id: ItemId;
+  name?: ShapeName;
+  kind: "conic";
+  start: ItemId;
+  end: ItemId;
+  corner: ItemId;
+  /**
+   * How far it goes towards its corner, from halfway between its ends. Less than 0.5 is an ellipse, 0.5 a parabola and more a hyperbola.
+   */
+  rho: number;
   /**
    * True for a construction line, which only guides other shapes.
    */

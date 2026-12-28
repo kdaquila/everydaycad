@@ -15,6 +15,7 @@ from everydaycad.format import SKETCH_AXES, WHOLE
 from everydaycad.format_types import (
     Arc,
     Circle,
+    Conic,
     Constraint,
     Curve,
     Dimension,
@@ -228,6 +229,7 @@ class _Reader:
         self._centers = centers(sketch)
         curves = (shape for shape in sketch.shapes if isinstance(shape, Curve))
         self._curves = {curve.id: (curve.start, curve.end) for curve in curves}
+        self._conics = {it.id: it for it in sketch.shapes if isinstance(it, Conic)}
         self._level: dict[frozenset[str], Literal[0, 1]] = {}
         self._same = {id: id for id in place.points}
         for rule in sketch.constraints:
@@ -309,6 +311,15 @@ class _Reader:
                 raise _not_yet(rule)
             ends = [self._curves[id] for id in items]
             yield from self._mirror([], ends, [], self._lines[rule.about])
+            return
+        if isinstance(rule, SymmetryConstraint) and self._conics.keys() >= {*items}:
+            if rule.about not in self._lines:
+                raise _not_yet(rule)
+            line = self._lines[rule.about]
+            a, b = (self._conics[id] for id in items)
+            pairs = [(a.start, a.end), (b.start, b.end)]
+            yield from self._mirror([], pairs, [], line)
+            yield from self._mirror([a.corner, b.corner], [], [], line)
             return
         if rule.kind in {"horizontal", "vertical"} and (pair := self._pair(items)):
             along: Literal[0, 1] = 0 if rule.kind == "horizontal" else 1

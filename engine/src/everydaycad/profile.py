@@ -48,7 +48,7 @@ from nanocct.TopAbs import TopAbs_Orientation
 from nanocct.TopLoc import TopLoc_Location
 
 from everydaycad.areas import SketchAreas
-from everydaycad.flat import Bent, Round, Straight
+from everydaycad.flat import Bent, Bow, Round, Straight
 from everydaycad.format import LEDGE, tagged
 from everydaycad.moved import Moving, MovingLoop, Stretch
 from everydaycad.naming import NamedSolid
@@ -275,7 +275,7 @@ class _Loop:
         self._knots = {
             index: self._spread(index, outs)
             for index, stretch in enumerate(moving.stretches)
-            if isinstance(stretch.run.shape, Bent)
+            if isinstance(stretch.run.shape, Bent | Bow)
         }
 
     def place(self, at: complex, height: float) -> Vector:
@@ -290,7 +290,7 @@ class _Loop:
                 return abs(shape.end - shape.start) * t
             case Round():
                 return shape.angle + shape.turn * t
-            case Bent():
+            case Bent() | Bow():
                 return t
 
     def around(self, height: float, out: float) -> _Way:
@@ -329,7 +329,7 @@ class _Loop:
                 axes = _axes(self._plane, shape.center, height).Ax2()
                 radius = shape.radius + out * stretch.side
                 return Geom_Circle(gp_Circ(axes, radius))
-            case Bent():
+            case Bent() | Bow():
                 lift = self._plane.z_dir * height
                 curve = Geom_BSplineCurve(self._spline(index, out))
                 curve.Translate(gp_Vec(*lift))
@@ -349,7 +349,9 @@ class _Loop:
                 at = sum(places) / len(places)
                 vertex = TopoDS.TopoDS_Vertex()
                 reach = max(abs(place - at) for place in places) * 1.01 + EXACT
-                if any(isinstance(it.run.shape, Bent) for it in self._beside(index)):
+                if any(
+                    isinstance(it.run.shape, Bent | Bow) for it in self._beside(index)
+                ):
                     reach += FINE
                 self._builder.MakeVertex(vertex, _point(self.place(at, height)), reach)
                 found.append(vertex)
@@ -488,7 +490,7 @@ class _Loop:
                     return Geom_CylindricalSurface(axes, radius)
                 angle = math.atan2(spread * stretch.side, rise)
                 return Geom_ConicalSurface(axes, angle, radius)
-            case Bent():
+            case Bent() | Bow():
                 return self._ruled(
                     self._curve(index, section.low, section.out_low),
                     self._curve(index, section.high, section.out_high),

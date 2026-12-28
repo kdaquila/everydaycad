@@ -142,7 +142,7 @@ def test_takes_out_a_piece(tmp_path: Path):
         drawing.line(drawing.point(0, 0), drawing.point(60, 0))
         drawing.line(drawing.point(40, -20), drawing.point(40, 20))
         ids = {
-            "points": ["p8", "p9"],
+            "points": ["p8", "p9", "p10", "p11"],
             "shape": "l9",
             "constraints": ["c8", "c9", "c10"],
         }

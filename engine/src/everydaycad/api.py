@@ -3264,6 +3264,17 @@ class Arc:
 
 
 @dataclass(frozen=True)
+class Conic:
+    """The ids of what a conic curve added."""
+
+    conic_id: str
+    start: str
+    end: str
+    corner: str
+    """The point that it leaves both of its ends towards."""
+
+
+@dataclass(frozen=True)
 class Polygon:
     """The ids of what a polygon added."""
 
@@ -3406,7 +3417,7 @@ class Edited:
     is in `model.problems` too."""
 
 
-type Drawn = str | Rectangle | Circle | Arc | Polygon | Slot | DrawnPath
+type Drawn = str | Rectangle | Circle | Arc | Conic | Polygon | Slot | DrawnPath
 """What can be moved: an id, or what a method such as `rectangle` gave back."""
 
 
@@ -3429,6 +3440,8 @@ def _ids_in(drawn: Drawn) -> list[str]:
             return [drawn.circle_id]
         case Arc():
             return [drawn.arc_id]
+        case Conic():
+            return [drawn.conic_id]
         case Polygon():
             return [*drawn.lines, drawn.center]
         case Slot():
@@ -3445,7 +3458,9 @@ def _ids_in(drawn: Drawn) -> list[str]:
 def _each(things: Drawn | Iterable[Drawn]) -> tuple[list[Drawn], bool]:
     """These as a list, and whether it was just one."""
     match things:
-        case str() | Rectangle() | Circle() | Arc() | Polygon() | Slot() | DrawnPath():
+        case str() | Rectangle() | Circle() | Arc() | Conic():
+            return [things], True
+        case Polygon() | Slot() | DrawnPath():
             return [things], True
         case _:
             return list(things), False
@@ -3466,6 +3481,11 @@ def _with_ids[T: Drawn](drawn: T, ids: Mapping[str, str]) -> T:
         for name, value in vars(drawn).items()
     }
     return replace(drawn, **fields)
+
+
+def _check_rho(rho: float) -> None:
+    if not 0.01 <= rho <= 0.99:
+        raise ValueError(f"rho has to be from 0.01 to 0.99, not {rho}.")
 
 
 def _many_ids[**P, R](draw: Callable[P, R]) -> Callable[P, R]:
@@ -3603,10 +3623,11 @@ class Sketch(Step[ft.Sketch]):
         self._check_here()
         old = self.shape(shape)
 
-        letter = {"line": "l", "arc": "a", "circle": "a", "curve": "s"}[old.kind]
+        letters = {"line": "l", "arc": "a", "circle": "a", "curve": "s", "conic": "k"}
+        letter = letters[old.kind]
         new_id = format.item_ids(self._model.file, self.data)
         ids = NewIds(
-            (new_id("p"), new_id("p")),
+            (new_id("p"), new_id("p"), new_id("p"), new_id("p")),
             new_id(letter),
             (new_id("c"), new_id("c"), new_id("c")),
         )
@@ -3666,7 +3687,7 @@ class Sketch(Step[ft.Sketch]):
         from everydaycad.relations import Place, SketchError
 
         now = Place(
-            {**place.points, point: new.points[-1].at},
+            {it.id: it.at for it in new.points} | {**place.points},
             {**place.radii, second: place.radii.get(id, 0)},
         )
         try:
@@ -3757,6 +3778,17 @@ class Sketch(Step[ft.Sketch]):
         if edge := edge_of(self.data, id):
             message = f"{id} is projected from {edge}, so it has the shape of that."
             raise SketchError(f"{message} Take out that constraint first.")
+
+    def set_rho(self, conic: str, rho: float) -> Edited:
+        """Make a conic curve go further towards its corner, or less far. `rho` is from
+        0.01 to 0.99, as in `conic`."""
+        shape, place = self.shape(conic), self._motion().start
+        if not isinstance(shape, ft.Conic):
+            raise ValueError(f"{shape.id} isn't a conic curve, so it has no rho.")
+        _check_rho(rho)
+        new = bending.with_shape(self.data, shape.model_copy(update={"rho": rho}))
+        new = keep_mirrored(new, _complex(place), [shape.id])
+        return self._edit(new, place, [shape.id], None)
 
     def set_construction(self, *shapes: str, construction: bool = True) -> Edited:
         """Make these lines, arcs, circles and curves only guide others, or not any more
@@ -4513,6 +4545,39 @@ class Sketch(Step[ft.Sketch]):
         self._place(first, start)
         self._place(last, end)
         return Arc(id, first, last, center, radius_id)
+
+    @_many_ids
+    def conic(
+        self,
+        start: tuple[Size, Size],
+        end: tuple[Size, Size],
+        corner: tuple[Size, Size],
+        rho: float = 0.5,
+    ) -> Conic:
+        """Add part of an ellipse, parabola or hyperbola from `start` to `end`.
+
+        It leaves both of them towards `corner`, so it goes on smoothly from a line that
+        points there. `rho` is how far it goes towards the corner, from 0.01 to 0.99,
+        measured from halfway between the ends: less than 0.5 is an ellipse, 0.5 a
+        parabola and more a hyperbola.
+        """
+        places = [self._spot(it) for it in (start, end, corner)]
+        (ax, ay), (bx, by), (cx, cy) = places
+        long = math.dist(*places[:2])
+        if long < 1e-5:
+            raise ValueError("A conic can't end where it starts.")
+        if abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) < 1e-9 * long**2:
+            message = "The corner is in line with both ends, so there is no curve."
+            raise ValueError(f"{message} Move it to one side.")
+        _check_rho(rho)
+        ids = [self._point(*place) for place in places]
+        id = self._new_id("k")
+        ends = dict(zip(("start", "end", "corner"), ids, strict=True))
+        conic = _make(ft.Conic, id=id, kind="conic", **ends, rho=rho)
+        self.data.shapes.append(conic)
+        for point, at in zip(ids, (start, end, corner), strict=True):
+            self._place(point, at)
+        return Conic(id, *ids)
 
     @_many_ids
     def polygon(

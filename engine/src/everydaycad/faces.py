@@ -27,7 +27,7 @@ from nanocct.NCollection import NCollection_Array1
 from nanocct.TopAbs import TopAbs_Orientation
 
 from everydaycad.areas import AreaLost, Outline, Region, Run, SketchAreas
-from everydaycad.flat import Bent, Flat, Round, Straight
+from everydaycad.flat import Bent, Bow, Flat, Round, Straight
 
 EXACT = 1e-7  # mm, what Open CASCADE takes to be the same place
 
@@ -164,6 +164,19 @@ class _Maker:
                     placed.SetValue(number, _point(self._place(pole)))
                 made = BRepBuilderAPI_MakeEdge(
                     Geom_BezierCurve(placed), start, end, t0, t1
+                )
+            case Bow():
+                placed = NCollection_Array1[gp_Pnt](1, 3)
+                weights = NCollection_Array1[float](1, 3)
+                pulls = (1.0, shape.weight, 1.0)
+                poles = shape.start, shape.corner, shape.end
+                for number, (pole, pull) in enumerate(
+                    zip(poles, pulls, strict=True), 1
+                ):
+                    placed.SetValue(number, _point(self._place(pole)))
+                    weights.SetValue(number, pull)
+                made = BRepBuilderAPI_MakeEdge(
+                    Geom_BezierCurve(placed, weights), start, end, t0, t1
                 )
         if not made.IsDone():
             raise RuntimeError(f"{run.ids[0]} makes no edge")

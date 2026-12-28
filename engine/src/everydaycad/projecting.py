@@ -12,6 +12,7 @@ from everydaycad.format import WHOLE
 from everydaycad.format_types import (
     Arc,
     Circle,
+    Conic,
     Curve,
     Line,
     PairConstraint,
@@ -69,6 +70,8 @@ def fits(shape: Shape, seen: "Fixed") -> bool:
             return seen.radius is None and count == 2
         case Curve():
             return seen.radius is None and count == 4
+        case Conic():
+            return False
 
 
 def goes_back(
