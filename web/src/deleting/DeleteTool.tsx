@@ -5,6 +5,7 @@ import { stepOf } from "@/model/effects";
 import { Icon } from "@/pieces/Icon";
 import { iconOf } from "@/pieces/stepIcon";
 import { ToolPanel } from "@/pieces/ToolPanel";
+import { useServer } from "@/server/store";
 import { useCurrentDocument } from "@/state/file";
 
 import { cancelDeleting, finishDeleting, setWithDependents } from "./mode";
@@ -21,8 +22,21 @@ function Things({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** A step, with the part it is in if that says something. */
-function StepLine({ step, document, why }: { step: Step; document: EcadDocument; why?: string }) {
-  const part = document.parts.find(({ id }) => id === step.part)?.name;
+function StepLine({
+  step,
+  document,
+  why,
+  isElsewhere,
+}: {
+  step: Step;
+  document: EcadDocument;
+  why?: string;
+  /** In another document, that says more than the part. */
+  isElsewhere?: boolean;
+}) {
+  const part = isElsewhere
+    ? document.name
+    : document.parts.find(({ id }) => id === step.part)?.name;
   return (
     <li className="flex gap-2 py-0.5">
       <Icon name={iconOf(step)} />
@@ -55,10 +69,40 @@ function Choice({
   );
 }
 
+/** The copies in other documents, with what else goes along there. */
+function Copies({ copies, documents }: Pick<Deletion, "copies"> & { documents: EcadDocument[] }) {
+  const lines = copies.flatMap(({ documentId, removal }) => {
+    const home = documents.find(({ id }) => id === documentId);
+    const parts = home?.parts.filter(({ id }) => removal.parts.includes(id)) ?? [];
+    const joints = home?.joints.filter(({ id }) => removal.joints.includes(id)) ?? [];
+    const steps = home?.steps.filter(({ id }) => removal.dependents.includes(id)) ?? [];
+    return [
+      ...parts.map(({ id, name }) => ({ id, name, icon: "part" as const, home })),
+      ...steps.map((step) => ({ id: step.id, name: step.name, icon: iconOf(step), home })),
+      ...joints.map(({ id, name }) => ({ id, name, icon: "joint" as const, home })),
+    ];
+  });
+  if (!lines.length) return null;
+  return (
+    <Things title="Copies in other documents">
+      {lines.map(({ id, name, icon, home }) => (
+        <li key={`${icon} ${id}`} className="flex gap-2 py-0.5">
+          <Icon name={icon} />
+          <span className="min-w-0 wrap-anywhere">
+            {name}
+            <span className="text-small text-muted"> in {home?.name}</span>
+          </span>
+        </li>
+      ))}
+    </Things>
+  );
+}
+
 function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocument }) {
-  const { asked, removal, withDependents, effects, unknown } = deletion;
+  const { asked, removal, copies, withDependents, effects, unknown } = deletion;
+  const documents = useServer((state) => state.file?.documents) ?? [];
   const body = useRef<HTMLDivElement>(null);
-  const isChoice = removal.dependents.length > 0;
+  const isChoice = removal.dependents.length > 0 || copies.length > 0;
   useEffect(() => {
     // Enter is for the panel now, and not for the row in the list that had the focus.
     if (!isChoice) body.current?.focus();
@@ -72,7 +116,15 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
   const isOne = asked.steps.length + asked.parts.length === 1;
   const [it, needs] = isOne ? ["it", "Built on it"] : ["them", "Built on them"];
   // Those that stay have a problem by themselves, and are named already.
-  const named = new Set(removal.dependents);
+  const named = new Set([
+    ...removal.dependents,
+    ...documents.flatMap(({ id, steps: there }) => {
+      const gone = copies.find(({ documentId }) => documentId === id)?.removal.parts ?? [];
+      return there.flatMap((step) =>
+        step.kind === "insert" && gone.includes(step.part) ? [step.id] : [],
+      );
+    }),
+  ]);
   const broken = effects?.broken.filter((problem) => !named.has(stepOf(problem) ?? "")) ?? [];
   const joints = document.joints.filter(({ id }) => removal.joints.includes(id));
   const notes = document.notes?.filter(({ id }) => removal.notes.includes(id)) ?? [];
@@ -85,8 +137,11 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
     >
       {isChoice && (
         <>
-          <Things title={needs}>{lines(removal.dependents)}</Things>
-          <fieldset aria-label={`What to do with what is built on ${it}`} className="-mx-2">
+          {removal.dependents.length > 0 && (
+            <Things title={needs}>{lines(removal.dependents)}</Things>
+          )}
+          <Copies copies={copies} documents={documents} />
+          <fieldset aria-label={`What to do with what needs ${it}`} className="-mx-2">
             <Choice
               isOn={withDependents}
               name="Delete all of it"
@@ -95,8 +150,12 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
             />
             <Choice
               isOn={!withDependents}
-              name="Keep what is built on it"
-              help="Each of these will ask for something else to be on."
+              name={removal.dependents.length ? "Keep what is built on it" : "Keep the copies"}
+              help={
+                copies.length
+                  ? "Each of these gets a mark in the list until you pick something else for it."
+                  : "Each of these will ask for something else to be on."
+              }
               onPick={() => setWithDependents(false)}
             />
           </fieldset>
@@ -105,10 +164,17 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
       {broken.length > 0 && (
         <Things title="Won't work any more">
           {broken.map((problem) => {
-            const step = steps.get(stepOf(problem) ?? "");
             const { where, message } = problem;
+            const home = documents.find(({ id }) => id === where.split("/")[1]) ?? document;
+            const step = home.steps.find(({ id }) => id === stepOf(problem));
             return step ? (
-              <StepLine key={where} step={step} document={document} why={message} />
+              <StepLine
+                key={where}
+                step={step}
+                document={home}
+                why={message}
+                isElsewhere={home.id !== document.id}
+              />
             ) : (
               <li key={where} className="text-small text-error-text">
                 {message}

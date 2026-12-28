@@ -17,7 +17,8 @@ export type Id = string;
  * What a part is made of. It says how the part looks, and other programs can read it. It changes no shape.
  */
 export type Material = "steel" | "cast iron" | "brass" | "aluminum" | "wood" | "felt" | "plastic" | "acrylic";
-export type Step = Sketch | PlaneStep | AxisStep | PointStep | UcsStep | Extrude | Revolve | Fillet | Chamfer | Import;
+export type Step =
+  Sketch | PlaneStep | AxisStep | PointStep | UcsStep | Extrude | Revolve | Fillet | Chamfer | Import | Insert;
 /**
  * What the list of steps shows this one under, with the others of its part that have the same text here. It only keeps the list tidy, and changes no shape. The steps still run in the order they are in.
  */
@@ -882,6 +883,21 @@ export interface Import {
    * What the solid is called in the STEP file. If several there have the same name, its middle comes after that, as in Screw at 10 20 5.
    */
   solid: string;
+}
+/**
+ * Makes a part that is a copy of one in another document of this file. It has the shape that the original has after all its steps, and follows it when that changes. It starts where the original was drawn, and has a place of its own. Its faces and edges have the names of the original, with this step in front: crank-2/crank-bar/top, and crank-2/crank-bar/l1 & crank-2/crank-bar/top.
+ */
+export interface Insert {
+  id: Id;
+  name: string;
+  kind: "insert";
+  note?: string;
+  part: Id;
+  group?: StepGroup;
+  /**
+   * The part it is a copy of. That is in another document, which can't have a copy of anything in this one, straight away or by way of others.
+   */
+  original: Id;
 }
 /**
  * A hinge. The second part turns around a line fixed to the first. It has either places, or a line in plain numbers: at and direction.

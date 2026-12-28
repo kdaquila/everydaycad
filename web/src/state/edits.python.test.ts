@@ -245,6 +245,8 @@ base.widths = [ecad.Width(1, out="pin / 8"), ecad.Width("length / 100", out=-1, 
 model.sketches["arm-outline"].put_on(base.ledge("w1"))
 `;
 
+const widthAfter = (file: EcadFile) => edits.newWidthId(file, file.documents[0]!, []);
+
 const drilled = {
   on: "base/top",
   part: "base",
@@ -695,7 +697,7 @@ apart.rename(model.file, {tuple(each["where"]): each["id"] for each in ids})`,
       ...plateBase,
       widths: [
         {
-          id: edits.newWidthId(edits.changeExtrude(stepped, "base", plateBase).documents[0]!, []),
+          id: widthAfter(edits.changeExtrude(stepped, "base", plateBase)),
           depth: 2,
           out: 1,
         },

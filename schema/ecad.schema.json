@@ -317,6 +317,9 @@
         },
         {
           "$ref": "#/$defs/Import"
+        },
+        {
+          "$ref": "#/$defs/Insert"
         }
       ],
       "discriminator": {
@@ -1818,6 +1821,38 @@
           "type": "string",
           "minLength": 1,
           "description": "What the solid is called in the STEP file. If several there have the same name, its middle comes after that, as in Screw at 10 20 5."
+        }
+      }
+    },
+    "Insert": {
+      "type": "object",
+      "description": "Makes a part that is a copy of one in another document of this file. It has the shape that the original has after all its steps, and follows it when that changes. It starts where the original was drawn, and has a place of its own. Its faces and edges have the names of the original, with this step in front: crank-2/crank-bar/top, and crank-2/crank-bar/l1 & crank-2/crank-bar/top.",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "part", "original"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "insert"
+        },
+        "note": {
+          "type": "string"
+        },
+        "part": {
+          "$ref": "#/$defs/Id"
+        },
+        "group": {
+          "$ref": "#/$defs/StepGroup"
+        },
+        "original": {
+          "$ref": "#/$defs/Id",
+          "description": "The part it is a copy of. That is in another document, which can't have a copy of anything in this one, straight away or by way of others."
         }
       }
     },

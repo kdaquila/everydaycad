@@ -4,7 +4,7 @@ import { isMoved } from "@/move/placing";
 import { isSame } from "@/isSame";
 import { isBlending, useBlend } from "@/blend/state";
 import { isExtruding, useExtrude } from "@/extrude/state";
-import type { EcadDocument, Part, PartPlace } from "@/format";
+import type { EcadDocument, EcadFile, Part, PartPlace } from "@/format";
 import { isDrilling, useHole } from "@/hole/state";
 import { placedSolid } from "@/move/placedSolid";
 import { type Places, useMove } from "@/move/state";
@@ -13,6 +13,7 @@ import type { Problem } from "@/server/messages";
 import type { Solid, Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
+import { dressed } from "@/state/copies";
 import { currentDocument, useCurrentDocument } from "@/state/file";
 
 import { usePreview } from "./preview";
@@ -120,13 +121,16 @@ export const places = (): PlaceOf =>
 // What there is to see
 
 function show(
+  file: EcadFile | null,
   document: EcadDocument | undefined,
   solids: Solids | null,
   placeOf: PlaceOf,
 ): ShownPart[] {
   if (!document || !solids) return [];
   const byId = new Map(solids.parts.map((solid) => [solid.id, solid]));
-  return document.parts.flatMap(({ id, material, color }, index) => {
+  return document.parts.flatMap((part, index) => {
+    const { id } = part;
+    const { material, color } = dressed(file, document, part);
     const drawn = byId.get(id);
     const place = placeOf(id);
     return drawn
@@ -140,38 +144,50 @@ type Preview = NonNullable<ReturnType<typeof usePreview.getState>["preview"]>;
 /** Materials, colors and places are those of the open file, as they can change under a preview. */
 function showPreview(
   { file, solids }: Preview,
+  open: EcadFile | null,
   document: EcadDocument | undefined,
   placeOf: PlaceOf,
 ): ShownPart[] {
   const looks = new Map(document?.parts.map((part) => [part.id, part]));
-  const parts = show(
-    file.documents.find(({ id }) => id === document?.id),
-    solids,
-    placeOf,
+  const home = file.documents.find(({ id }) => id === document?.id);
+  // A part that isn't in the open file yet, such as a copy, is where the preview has it.
+  const news = new Map(home?.parts.flatMap((it) => (looks.has(it.id) ? [] : [[it.id, it]])));
+  const parts = show(file, home, solids, (id = "") =>
+    news.has(id) ? news.get(id)?.place : placeOf(id),
   );
   return parts.map((shown) => {
-    const { material, color } = looks.get(shown.solid.id) ?? shown;
-    return { ...shown, material, color };
+    const part = looks.get(shown.solid.id);
+    return document && part ? { ...shown, ...dressed(open, document, part) } : shown;
   });
 }
 
 /** What the view shows: the parts as they are, or as they would be after what is being done. */
 export function useShownParts() {
   const document = useCurrentDocument();
+  const file = useServer((state) => state.file);
   const solids = useServer((state) => state.solids);
   const preview = usePreview((state) => state.preview);
   const placeOf = usePlaces();
   return useMemo(
-    () => (preview ? showPreview(preview, document, placeOf) : show(document, solids, placeOf)),
-    [document, solids, preview, placeOf],
+    () =>
+      preview
+        ? showPreview(preview, file, document, placeOf)
+        : show(file, document, solids, placeOf),
+    [file, document, solids, preview, placeOf],
   );
 }
 
 export function shownParts() {
   const { preview } = usePreview.getState();
-  const document = currentDocument();
-  const { solids } = useServer.getState();
-  return preview ? showPreview(preview, document, places()) : show(document, solids, places());
+  return preview
+    ? showPreview(preview, useServer.getState().file, currentDocument(), places())
+    : shownNow();
+}
+
+/** The parts as they are saved, without what a preview adds. */
+export function shownNow() {
+  const { file, solids } = useServer.getState();
+  return show(file, currentDocument(), solids, places());
 }
 
 /** The saved solids, where the view has them. For what doesn't go by a preview. */

@@ -824,6 +824,26 @@ class Import(BaseModel):
     """
 
 
+class Insert(BaseModel):
+    """
+    Makes a part that is a copy of one in another document of this file. It has the shape that the original has after all its steps, and follows it when that changes. It starts where the original was drawn, and has a place of its own. Its faces and edges have the names of the original, with this step in front: crank-2/crank-bar/top, and crank-2/crank-bar/l1 & crank-2/crank-bar/top.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Id
+    name: Annotated[str, Field(min_length=1)]
+    kind: Literal["insert"]
+    note: str | None = None
+    part: Id
+    group: StepGroup | None = None
+    original: Id
+    """
+    The part it is a copy of. That is in another document, which can't have a copy of anything in this one, straight away or by way of others.
+    """
+
+
 type JointPlaces = Annotated[list[UcsPlace], Field(max_length=2, min_length=1)]
 """
 Where the joint sits. Two places are one on each part, in the order of parts, and the joint brings them together. One place is shared by both parts, as they were drawn. Each is found on the parts as they were drawn, and goes along with its part from there. A face, edge or corner has to be on the part itself. z is the line that a joint turns around and slides along, except that a pin-slot slides along the x of the first place. Angles count from x to x.
@@ -1228,7 +1248,8 @@ type Step = Annotated[
     | Revolve
     | Fillet
     | Chamfer
-    | Import,
+    | Import
+    | Insert,
     Field(discriminator="kind"),
 ]
 

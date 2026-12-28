@@ -13,7 +13,8 @@ from typing import Any, Literal
 import numpy as np
 from numpy.typing import NDArray
 
-from everydaycad.format_types import Part
+from everydaycad.format import inserts_in
+from everydaycad.format_types import EcadFile, Part
 
 type Array = NDArray[np.float64]
 type Light = Literal["studio", "workshop", "outdoors"]
@@ -44,6 +45,25 @@ def look_of(part: Part, place: int) -> Look:
     if part.material:
         look = Look(**_NUMBERS["materials"][part.material])
     return replace(look, color=part.color) if part.color else look
+
+
+def dressed(file: EcadFile) -> dict[str, Part]:
+    """Every part of the file by its id, with the material and color to show it in. An
+    inserted part looks like its original, as far as it has nothing of its own."""
+    parts = {part.id: part for home in file.documents for part in home.parts}
+    originals = {step.part: step.original for _, step in inserts_in(file)}
+
+    def dress(id: str, seen: frozenset[str] = frozenset()) -> Part:
+        part = parts[id]
+        original = originals.get(id)
+        # With a material of its own, the color of the original would be a wrong one.
+        if part.material or original not in parts or original in seen:
+            return part
+        like = dress(original, seen | {id})
+        look = {"material": like.material, "color": part.color or like.color}
+        return part.model_copy(update=look)
+
+    return {id: dress(id) if id in originals else part for id, part in parts.items()}
 
 
 def screen_color(text: str) -> Array:

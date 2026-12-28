@@ -1,0 +1,100 @@
+import type { Part } from "@/format";
+import { TextField } from "@/pieces/fields";
+import { Icon } from "@/pieces/Icon";
+import { ToolPanel } from "@/pieces/ToolPanel";
+import { useServer } from "@/server/store";
+import { useCurrentDocument } from "@/state/file";
+
+import { manyProblem, type Source, sourcesFor } from "./choices";
+import { problemNow, useLook } from "./look";
+import { cancelInsert, choose, finishInsert, isLosing, whyNotReady } from "./mode";
+import { type Draft, useInsert } from "./state";
+
+function Choice({ part, isOn, isOff }: { part: Part; isOn: boolean; isOff: boolean }) {
+  return (
+    <label className="flex items-center gap-2 rounded-control px-2 py-1 hover:bg-raised has-checked:bg-selected-row has-disabled:text-muted has-disabled:opacity-60 has-disabled:hover:bg-transparent has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-focus">
+      <input
+        type="radio"
+        name="original"
+        className="sr-only"
+        checked={isOn}
+        disabled={isOff}
+        onChange={() => choose({ original: part.id })}
+      />
+      <Icon name="part" />
+      <span className="min-w-0 wrap-anywhere">{part.name}</span>
+    </label>
+  );
+}
+
+/** The parts of one document, or why there can't be a copy of them here. */
+function PartsOf({ source, draft }: { source: Source; draft: Draft }) {
+  const { document, parts, whyNot } = source;
+  return (
+    <fieldset aria-label={`Parts of ${document.name}`} className="-mx-2">
+      <h3 className="mb-0.5 px-2 text-small text-muted">{document.name}</h3>
+      {parts.map((part) => (
+        <Choice
+          key={part.id}
+          part={part}
+          isOn={part.id === draft.original}
+          isOff={whyNot !== undefined}
+        />
+      ))}
+      {whyNot && <p className="px-2 text-small text-muted">{whyNot}</p>}
+    </fieldset>
+  );
+}
+
+function Panel({ draft, sources }: { draft: Draft; sources: Source[] }) {
+  const look = useLook();
+  const problem = problemNow(look);
+  return (
+    <>
+      <div className="-mx-2 flex max-h-[40vh] flex-col gap-2 overflow-y-auto px-2">
+        {sources.map((source) => (
+          <PartsOf key={source.document.id} source={source} draft={draft} />
+        ))}
+      </div>
+      {draft.step === undefined && (
+        <TextField
+          label="How many"
+          inputMode="numeric"
+          value={draft.many}
+          problem={manyProblem(draft)}
+          onChange={(many) => choose({ many })}
+        />
+      )}
+      {isLosing(draft) && (
+        <p className="text-small text-muted">
+          What you built on this copy goes by the faces of the old one. What has no face any more gets
+          a mark in the list.
+        </p>
+      )}
+      <output className="text-small text-error-text empty:hidden">{problem}</output>
+      <p className="text-small text-muted">
+        {draft.step === undefined ? "Copies follow the original" : "It follows the original"} when
+        that changes.
+      </p>
+    </>
+  );
+}
+
+/** The panel that puts copies of a part from another document into this one. */
+export function InsertTool() {
+  const { draft } = useInsert();
+  const file = useServer((state) => state.file);
+  const document = useCurrentDocument();
+  useLook(); // What the engine says can keep OK from working.
+  if (!draft || !file || !document) return null;
+  return (
+    <ToolPanel
+      title={draft.step === undefined ? "Insert part" : "Copy of"}
+      whyNotOk={whyNotReady(draft)}
+      onOk={finishInsert}
+      onCancel={cancelInsert}
+    >
+      <Panel draft={draft} sources={sourcesFor(file, document)} />
+    </ToolPanel>
+  );
+}

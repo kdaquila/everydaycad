@@ -77,11 +77,13 @@ function inWords(
   { before, isExact, sketches, parts, told, near }: Waiting,
   after: Solids,
   document: EcadDocument,
+  documents: EcadDocument[],
 ) {
   const { moved, reshaped, broken } = compareBuilds(before, after, document, parts);
   const isNews = (id: string) => !told.has(id) && (isExact || near.has(id));
   const names = (ids: string[]) => namesOf(ids, [...document.parts, ...document.steps]);
-  const lost = names([...new Set(broken.flatMap((it) => stepOf(it) ?? []))].filter(isNews));
+  const everywhere = documents.flatMap(({ steps }) => steps);
+  const lost = namesOf([...new Set(broken.flatMap((it) => stepOf(it) ?? []))].filter(isNews), everywhere);
   const away = names(moved.filter((id) => !sketches.has(id) && isNews(id)));
   const other = names(reshaped);
   const notes = broken.filter(({ where }) => where.includes("/notes/")).length;
@@ -112,7 +114,7 @@ useBuilt.subscribe(({ file }) => {
   const done = waiting;
   waiting = undefined;
   const document = file.documents.find(({ id }) => id === home);
-  const news = document && inWords(done, solids, document);
+  const news = document && inWords(done, solids, document, file.documents);
   // The message about the change itself may be gone by now. This still has to be told.
   if (news) say([useWindow.getState().notice, news].filter(Boolean).join(" "));
 });

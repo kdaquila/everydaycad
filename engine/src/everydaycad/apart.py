@@ -27,7 +27,7 @@ ITEM_NAME = re.compile(r"(?<![a-z0-9/-])([a-z0-9-]+)/([a-z]+[0-9]+)(?![a-z0-9])"
 # In a sketch, these fields hold the ids of points and lines. A size can look like one.
 DRAWN_ON = {"start", "end", "center", "corner", "items", "about"}
 # With the same of these, two steps do the same job, and one of them is a choice.
-JOB = {"part", "parts", "sketch", "around", "edges"}
+JOB = {"part", "parts", "original", "sketch", "around", "edges"}
 
 
 def set_apart(
@@ -74,7 +74,8 @@ def set_apart(
 
 def rename(file: ft.EcadFile, renames: Mapping[Path, str]) -> None:
     """Give things in a file other ids, everywhere they are used."""
-    for document in file.documents:
+    ordered = _rename_on_copies(file, renames)
+    for document, steps_there in zip(file.documents, ordered, strict=True):
         here = ("documents", document.id)
         parts, steps = (
             {
@@ -85,7 +86,9 @@ def rename(file: ft.EcadFile, renames: Mapping[Path, str]) -> None:
             for kind in ("parts", "steps")
         )
         _rename_drawn(
-            document, {path[2:]: new for path, new in renames.items() if len(path) == 6}
+            document,
+            {path[2:]: new for path, new in renames.items() if len(path) == 6},
+            steps_there,
         )
         other_name = _renamer(parts, steps)
         for kind, item in _items(document):
@@ -93,6 +96,72 @@ def rename(file: ft.EcadFile, renames: Mapping[Path, str]) -> None:
                 change_texts(item, other_name)
             item.id = renames.get((*here, kind, item.id), item.id)
         document.id = renames.get(here, document.id)
+
+
+def _rename_on_copies(
+    file: ft.EcadFile, renames: Mapping[Path, str]
+) -> list[list[str]]:
+    """Let copies of parts follow what gets another id in the document of the original.
+    The steps of the copy's own document are still called what they were after this.
+
+    Gives back all steps of each document, in order and as they are called now."""
+    inserts = format.inserts_in(file)
+    if not inserts:
+        return [[step.id for step in document.steps] for document in file.documents]
+    homes = format.homes_of(file)
+    copies = {(home.id, step.id): step.original for home, step in inserts}
+    made_from = {home.id: _made_from(home) for home in file.documents}
+    drawn = {
+        ("documents", *path[1:4], path[5]): new
+        for path, new in renames.items()
+        if len(path) == 6 and path[4] != "drawings"
+    }
+
+    def renamed(home: ft.EcadDocument, name: re.Match[str]) -> str:
+        first, *others = name[1][:-1].split("/")
+        said, step = [first], first
+        for other in others:
+            original = homes.get(copies.get((home.id, step), ""))
+            if original is None:
+                return name[0]
+            home, step = original, other
+            said.append(renames.get(("documents", home.id, "steps", step), step))
+        if not others:  # It is about something of this document itself.
+            return name[0]
+        sketch = made_from[home.id].get(step, "")
+        item = drawn.get(("documents", home.id, "steps", sketch, name[2]), name[2])
+        return f"{'/'.join(said)}/{item}"
+
+    ordered = [
+        [
+            format.NAMED.sub(lambda found, at=home: renamed(at, found), f"{step}/")[:-1]
+            for step in format.all_steps(home, homes)
+        ]
+        for home in file.documents
+    ]
+
+    def change(home: ft.EcadDocument, steps: list[str]) -> Callable[[str, str], str]:
+        def other_name(key: str, text: str) -> str:
+            if key not in format.GEOMETRY or not format.is_on_copy(text):
+                return text
+            now = format.NAMED.sub(lambda found: renamed(home, found), text)
+            return format.in_order(now, steps)
+
+        return other_name
+
+    changes = [
+        (item, change(document, steps))
+        for document, steps in zip(file.documents, ordered, strict=True)
+        if any(home is document for home, _ in inserts)
+        for _, item in _items(document)
+    ]
+    for item, other_name in changes:
+        change_texts(item, other_name)
+    for _, step in inserts:
+        if home := homes.get(step.original):
+            path = ("documents", home.id, "parts", step.original)
+            step.original = renames.get(path, step.original)
+    return ordered
 
 
 def _renamer(
@@ -278,7 +347,9 @@ def _drawn_on(item: InSketch) -> set[str]:
     return {text for _, key, text in texts if key in DRAWN_ON}
 
 
-def _rename_drawn(document: ft.EcadDocument, renames: Mapping[Path, str]) -> None:
+def _rename_drawn(
+    document: ft.EcadDocument, renames: Mapping[Path, str], steps: Sequence[str]
+) -> None:
     ids: dict[str, dict[str, str]] = {}
     drawings: dict[str, dict[str, str]] = {}
     for (_, sketch, kind, item), new in renames.items():
@@ -293,7 +364,6 @@ def _rename_drawn(document: ft.EcadDocument, renames: Mapping[Path, str]) -> Non
     if not ids:
         return
     made_from = _made_from(document)
-    steps = [step.id for step in document.steps]
 
     def in_name(found: re.Match[str]) -> str:
         there = ids.get(made_from.get(found[1], ""), {})

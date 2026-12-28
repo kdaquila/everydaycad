@@ -10,6 +10,7 @@ from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from functools import cached_property
 from typing import Any, Literal, override
 
 from everydaycad import format
@@ -64,6 +65,19 @@ class Snapshot:
         self.orders: dict[Key, list[str]] = {}
         same, _ = format.parse(format.to_text(file))
         self._add(same.model_dump(mode="json"), (), "")
+
+    @cached_property
+    def _parts(self) -> dict[str, list[Key]]:
+        found: dict[str, list[Key]] = {}
+        for path in self.things:
+            if len(path) == 4 and path[2] == "parts":
+                found.setdefault(path[3], []).append(path)
+        return found
+
+    def parts_called(self, id: str) -> list[Key]:
+        """Where the part with this id is, in whatever document. There is only one,
+        unless something is wrong with the file."""
+        return self._parts.get(id, [])
 
     def _add(self, fields: Fields, path: Key, kind: str) -> None:
         for name in LISTS.get(kind, []):
@@ -226,7 +240,8 @@ class _Words:
             case _:
                 what = list_name.removesuffix("s")
                 if list_name == "steps":
-                    what = format.CALLED.get(kind, kind)
+                    called = {**format.CALLED, "insert": "inserted part"}
+                    what = called.get(kind, kind)
                 name = f'{what} "{fields["name"]}"'
                 if self._names[path[:-1], fields["name"]] > 1:
                     name += f" ({id})"
@@ -417,6 +432,9 @@ class _Words:
             case "steps" if fields["kind"] == "import":
                 part, file = fields["part"], fields["file"]
                 return f', which makes part {part} of "{fields["solid"]}" in {file}'
+            case "steps" if fields["kind"] == "insert":
+                part, original = fields["part"], fields["original"]
+                return f", which makes part {part}, a copy of part {original}"
             case "steps":
                 return f", {self._show('groups', fields['groups'])}"
             case "parts" if fields.get("place"):
