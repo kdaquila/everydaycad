@@ -36,6 +36,7 @@ export type PageMessage =
   | Trim
   | LookJoints
   | MeetJoint
+  | DriveJoint
   | HoldPart
   | PullPart;
 /**
@@ -114,6 +115,7 @@ export type ServerMessage =
   | Trimmed
   | JointsLooked
   | JointMet
+  | JointDriven
   | PartHeld
   | PartPulled;
 export type Problems = Problem[];
@@ -503,6 +505,14 @@ export interface JointSeat {
    * @maxItems 2
    */
   on: [SketchPlane, SketchPlane];
+  /**
+   * How far it can turn, in degrees. Left out without limits.
+   */
+  turns?: JointRange;
+  /**
+   * The same for sliding, in mm.
+   */
+  slides?: JointRange;
 }
 /**
  * Where a sketch lies: its 0, 0 and the directions of its x and y, all in the document.
@@ -511,6 +521,13 @@ export interface SketchPlane {
   at: Place;
   x: Place;
   y: Place;
+}
+/**
+ * The limits of a joint, with its formulas worked out. One that is left out doesn't stop it.
+ */
+export interface JointRange {
+  min?: number;
+  max?: number;
 }
 /**
  * Ask where the parts go with a joint that was just made or changed. The document has that joint already, and its parts where the view has them. The reply is joint_met or failed.
@@ -532,6 +549,32 @@ export interface MeetJoint {
    * @maxItems 2
    */
   was?: [SketchPlane, SketchPlane];
+  /**
+   * Where its slider was put since. It goes there after that, or as far as it can.
+   */
+  to?: JointValues;
+}
+/**
+ * How far a joint is turned, in degrees, and slid, in mm. Only what its kind can do.
+ */
+export interface JointValues {
+  angle?: number;
+  distance?: number;
+}
+/**
+ * Turn or slide the joint of the last meet_joint, as far as its limits and the other joints let it. Send the next one after the reply. The reply is joint_driven or failed.
+ */
+export interface DriveJoint {
+  kind: "drive_joint";
+  id: number;
+  /**
+   * Without limits, an angle can go on past a full turn. What is left out stays.
+   */
+  to: JointValues;
+  /**
+   * Only to look at. The first one that isn't goes on from where the joint was before.
+   */
+  is_play?: boolean;
 }
 /**
  * Take hold of a part that has joints, to drag it. The page's last drag of a part ends. Sent again during a drag if something else changed the document, with the parts where the drag has them. The reply is part_held or failed.
@@ -1450,7 +1493,7 @@ export interface JointMet {
   kind: "joint_met";
   reply_to: number;
   /**
-   * All parts that hang together with this joint. Empty if they stay.
+   * All parts that hang together with this joint. They only move with a joint that stays if its slider or its limits move them.
    */
   parts: PartAt[];
   /**
@@ -1458,9 +1501,13 @@ export interface JointMet {
    */
   places?: JointPlace[];
   /**
-   * Joints that can't all be met.
+   * Joints that can't all be met, or that are held outside their limits.
    */
   problems: Problems;
+  /**
+   * Where the joint is now. Left out if it holds nothing, as it can't be met.
+   */
+  at?: JointValues;
 }
 export interface PartAt {
   id: string;
@@ -1468,6 +1515,22 @@ export interface PartAt {
    * Left out if that is where it was drawn.
    */
   place?: PartPlace;
+}
+export interface JointDriven {
+  kind: "joint_driven";
+  reply_to: number;
+  /**
+   * All parts that hang together with this joint.
+   */
+  parts: PartAt[];
+  /**
+   * How far it got.
+   */
+  at: JointValues;
+  /**
+   * Whether it got there. If not, something stops it.
+   */
+  is_there: boolean;
 }
 export interface PartHeld {
   kind: "part_held";

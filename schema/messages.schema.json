@@ -30,6 +30,7 @@
         { "$ref": "#/$defs/Trim" },
         { "$ref": "#/$defs/LookJoints" },
         { "$ref": "#/$defs/MeetJoint" },
+        { "$ref": "#/$defs/DriveJoint" },
         { "$ref": "#/$defs/HoldPart" },
         { "$ref": "#/$defs/PullPart" }
       ]
@@ -69,6 +70,7 @@
         { "$ref": "#/$defs/Trimmed" },
         { "$ref": "#/$defs/JointsLooked" },
         { "$ref": "#/$defs/JointMet" },
+        { "$ref": "#/$defs/JointDriven" },
         { "$ref": "#/$defs/PartHeld" },
         { "$ref": "#/$defs/PartPulled" }
       ]
@@ -609,7 +611,33 @@
           "minItems": 2,
           "maxItems": 2,
           "description": "Its place on the first and on the second part, as those were drawn."
+        },
+        "turns": {
+          "$ref": "#/$defs/JointRange",
+          "description": "How far it can turn, in degrees. Left out without limits."
+        },
+        "slides": {
+          "$ref": "#/$defs/JointRange",
+          "description": "The same for sliding, in mm."
         }
+      }
+    },
+    "JointRange": {
+      "type": "object",
+      "description": "The limits of a joint, with its formulas worked out. One that is left out doesn't stop it.",
+      "additionalProperties": false,
+      "properties": {
+        "min": { "type": "number" },
+        "max": { "type": "number" }
+      }
+    },
+    "JointValues": {
+      "type": "object",
+      "description": "How far a joint is turned, in degrees, and slid, in mm. Only what its kind can do.",
+      "additionalProperties": false,
+      "properties": {
+        "angle": { "type": "number" },
+        "distance": { "type": "number" }
       }
     },
     "PartPlace": {
@@ -1801,6 +1829,10 @@
           "minItems": 2,
           "maxItems": 2,
           "description": "Where the joint sat on both parts before it was changed. The parts then stay as far slid and turned as they were. Left out for a new joint, and for one that sits somewhere else now: its places meet."
+        },
+        "to": {
+          "$ref": "#/$defs/JointValues",
+          "description": "Where its slider was put since. It goes there after that, or as far as it can."
         }
       }
     },
@@ -1814,7 +1846,7 @@
         "parts": {
           "type": "array",
           "items": { "$ref": "#/$defs/PartAt" },
-          "description": "All parts that hang together with this joint. Empty if they stay."
+          "description": "All parts that hang together with this joint. They only move with a joint that stays if its slider or its limits move them."
         },
         "places": {
           "type": "array",
@@ -1823,7 +1855,48 @@
         },
         "problems": {
           "$ref": "#/$defs/Problems",
-          "description": "Joints that can't all be met."
+          "description": "Joints that can't all be met, or that are held outside their limits."
+        },
+        "at": {
+          "$ref": "#/$defs/JointValues",
+          "description": "Where the joint is now. Left out if it holds nothing, as it can't be met."
+        }
+      }
+    },
+    "DriveJoint": {
+      "type": "object",
+      "description": "Turn or slide the joint of the last meet_joint, as far as its limits and the other joints let it. Send the next one after the reply. The reply is joint_driven or failed.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "to"],
+      "properties": {
+        "kind": { "const": "drive_joint" },
+        "id": { "type": "integer" },
+        "to": {
+          "$ref": "#/$defs/JointValues",
+          "description": "Without limits, an angle can go on past a full turn. What is left out stays."
+        },
+        "is_play": {
+          "type": "boolean",
+          "description": "Only to look at. The first one that isn't goes on from where the joint was before."
+        }
+      }
+    },
+    "JointDriven": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to", "parts", "at", "is_there"],
+      "properties": {
+        "kind": { "const": "joint_driven" },
+        "reply_to": { "type": "integer" },
+        "parts": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/PartAt" },
+          "description": "All parts that hang together with this joint."
+        },
+        "at": { "$ref": "#/$defs/JointValues", "description": "How far it got." },
+        "is_there": {
+          "type": "boolean",
+          "description": "Whether it got there. If not, something stops it."
         }
       }
     },

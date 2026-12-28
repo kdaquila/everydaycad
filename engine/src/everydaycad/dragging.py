@@ -12,6 +12,9 @@ Two things need more than that:
   it came by is left open there.
 - **A dead point.** With a crank and its rod in one line, pulling the piston turns the
   crank neither way. It goes on the way that it was turning.
+
+Where a joint is at its limit, the step goes along that instead of into it. Each step
+looks anew at which stops the pull presses against, so the next one can leave them.
 """
 
 import time
@@ -31,6 +34,7 @@ from everydaycad.joints import (
     Array,
     Mechanism,
     Pose,
+    Stops,
     cross,
     least_square,
     matrix,
@@ -292,8 +296,9 @@ class Drag:
                 break
         return False
 
-    def _step(self) -> bool:
-        """Whether that brought it closer."""
+    def _step(self, against: Sequence[int] | None = None) -> bool:
+        """Whether that brought it closer. `against` are the stops that it goes along,
+        if that is known already."""
         left = self._left(self.pose)
         far = float(np.linalg.norm(left))
         if far < self.goal.nearly:
@@ -309,6 +314,13 @@ class Drag:
         ways = self.goal.ways(
             self.pose.at[self.part], self.pose.turn[self.part], self.mechanism.size
         )
+        stops = self.mechanism.stops(self.pose)
+        if against is None:
+            wanted = np.zeros(rows.shape[1])
+            wanted[self._own] = left @ ways
+            against = stops.against(rows, wanted)
+        if against:
+            rows = np.concatenate([rows, stops.rows[list(against)]])
         # What is left of the pull after taking off what the joints hold.
         square = least_square(rows)
         square[np.diag_indices(len(rows))] += LOOSE**2
@@ -318,9 +330,9 @@ class Drag:
         helps = float(np.linalg.norm(left @ pull)) / far
         stiff: Array | None = None
         if helps < WEAK or far > BENDS * self.mechanism.size:
-            stiff = self._stiffness(left, held @ left)
+            stiff = self._stiffness(left, held @ left, against)
         if helps < DEAD:
-            return stiff is not None and self._over(stiff, far)
+            return stiff is not None and self._over(stiff, far, stops)
 
         grip = pull @ pull.T
         size = max(float(np.trace(grip)), 1e-18)
@@ -332,23 +344,25 @@ class Drag:
             else:
                 give = self._damping * size
                 step = self._stiff_step(rows, ways, left, bends, give)
+            if more := stops.ahead(step, against):
+                return self._step([*against, *more])
             if helps < WEAK and stiff is not None and self._going is not None:
                 # Only when it would turn back, and going on is just as good.
                 turns_back = float(step @ self._going) < 0
-                if turns_back and self._over(stiff, far):
+                if turns_back and self._over(stiff, far, stops):
                     return True
             most = np.abs(step.reshape(-1, 6)[:, 3:]).max() / self.mechanism.size
             step *= min(1.0, TURN / max(most, 1e-12))
             if np.linalg.norm(step) < self.goal.nearly:
                 break
-            if self._take(step, far):
+            if self._take(step, far, stops, against):
                 self._damping = max(self._damping / 10, 1e-6)
                 return True
             self._damping = max(self._damping * 10, 1e-2)
         self._damping = 1e-6
         return False
 
-    def _stiffness(self, left: Array, tension: Array) -> Array:
+    def _stiffness(self, left: Array, tension: Array, against: Sequence[int]) -> Array:
         """How much each part resists turning because of what pulls on it, as a taut
         rope does: 3 x 3 for each. Below 0 it gives way instead, as a rod
         that is pushed.
@@ -357,7 +371,7 @@ class Drag:
         side past the nearest place, and only gets there slowly."""
         mechanism = self.mechanism
         turn = self.pose.turn[self.part]
-        parts, forces, arms = mechanism.pulls(self.pose, tension)
+        parts, forces, arms = mechanism.pulls(self.pose, tension, against)
         force, arm = self.goal.force(left, turn)
         parts = np.append(parts, self.part)
         forces, arms = np.vstack([forces, force]), np.vstack([arms, arm])
@@ -400,7 +414,7 @@ class Drag:
         step[:, 3:] = np.einsum("pj,pij->pi", step[:, 3:], turns)
         return step.ravel()
 
-    def _over(self, stiff: Array, far: float) -> bool:
+    def _over(self, stiff: Array, far: float, stops: Stops) -> bool:
         """At a dead point, go on the way it was going. Whether that helped."""
         ways: list[Array] = []
         if self._going is not None:
@@ -415,15 +429,23 @@ class Drag:
                 continue  # This is as near as it gets.
             most = np.abs(turned).max() / self.mechanism.size
             step = way * (TURN / 4 / max(most, 1e-12))
+            if stops.ahead(step, ()):
+                continue
             # Not further than what is wanted, or it would swing past that.
-            if any(self._take(share * step, far) for share in (1.0, 0.25, 0.05)):
+            shares = (1.0, 0.25, 0.05)
+            if any(self._take(share * step, far, stops) for share in shares):
                 return True
         return False
 
-    def _take(self, step: Array, far: float) -> bool:
-        """Take a step if it brings it closer, and the joints hardly bend it."""
+    def _take(
+        self, step: Array, far: float, stops: Stops, against: Sequence[int] = ()
+    ) -> bool:
+        """Take a step if it brings it closer, and the joints hardly bend it. It ends at
+        the first stop on its way."""
+        share, hit = stops.reach(step)
+        step = share * step
         guess = self.mechanism.moved(self.pose, step)
-        there = self.mechanism.settle(guess)
+        there = self.mechanism.within(guess, self.pose, touching=[*against, *hit])
         if there is None or self.left(there) >= far:
             return False
         bent = np.linalg.norm(self.mechanism.between(guess, there))
@@ -469,7 +491,7 @@ class Carry:
         until = time.perf_counter() + budget
         while self._share > 1e-3:
             guess, is_all = self._towards(at, turn, self._share)
-            there = self.mechanism.settle(guess)
+            there = self.mechanism.within(guess, self.pose)
             if there is not None and self.mechanism.gap(there) <= self._widest:
                 self.pose = there
                 if is_all:

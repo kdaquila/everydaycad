@@ -320,6 +320,30 @@ class Exported(BaseModel):
     """
 
 
+class JointRange(BaseModel):
+    """
+    The limits of a joint, with its formulas worked out. One that is left out doesn't stop it.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    min: float | None = None
+    max: float | None = None
+
+
+class JointValues(BaseModel):
+    """
+    How far a joint is turned, in degrees, and slid, in mm. Only what its kind can do.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    angle: float | None = None
+    distance: float | None = None
+
+
 type Place = tuple[float, float, float]
 
 
@@ -1079,6 +1103,26 @@ Where a joint sits on a part, as the file has it: a UcsPlace.
 """
 
 
+class DriveJoint(BaseModel):
+    """
+    Turn or slide the joint of the last meet_joint, as far as its limits and the other joints let it. Send the next one after the reply. The reply is joint_driven or failed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["drive_joint"]
+    id: int
+    to: JointValues
+    """
+    Without limits, an angle can go on past a full turn. What is left out stays.
+    """
+    is_play: bool | None = None
+    """
+    Only to look at. The first one that isn't goes on from where the joint was before.
+    """
+
+
 class PartHeld(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -1608,6 +1652,14 @@ class JointSeat(BaseModel):
     """
     Its place on the first and on the second part, as those were drawn.
     """
+    turns: JointRange | None = None
+    """
+    How far it can turn, in degrees. Left out without limits.
+    """
+    slides: JointRange | None = None
+    """
+    The same for sliding, in mm.
+    """
 
 
 class PartShape(BaseModel):
@@ -1701,6 +1753,10 @@ class MeetJoint(BaseModel):
     """
     Where the joint sat on both parts before it was changed. The parts then stay as far slid and turned as they were. Left out for a new joint, and for one that sits somewhere else now: its places meet.
     """
+    to: JointValues | None = None
+    """
+    Where its slider was put since. It goes there after that, or as far as it can.
+    """
 
 
 class JointMet(BaseModel):
@@ -1711,7 +1767,7 @@ class JointMet(BaseModel):
     reply_to: int
     parts: list[PartAt]
     """
-    All parts that hang together with this joint. Empty if they stay.
+    All parts that hang together with this joint. They only move with a joint that stays if its slider or its limits move them.
     """
     places: list[JointPlace] | None = None
     """
@@ -1719,7 +1775,31 @@ class JointMet(BaseModel):
     """
     problems: Problems
     """
-    Joints that can't all be met.
+    Joints that can't all be met, or that are held outside their limits.
+    """
+    at: JointValues | None = None
+    """
+    Where the joint is now. Left out if it holds nothing, as it can't be met.
+    """
+
+
+class JointDriven(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["joint_driven"]
+    reply_to: int
+    parts: list[PartAt]
+    """
+    All parts that hang together with this joint.
+    """
+    at: JointValues
+    """
+    How far it got.
+    """
+    is_there: bool
+    """
+    Whether it got there. If not, something stops it.
     """
 
 
@@ -1790,6 +1870,7 @@ type PageMessage = (
     | Trim
     | LookJoints
     | MeetJoint
+    | DriveJoint
     | HoldPart
     | PullPart
 )
@@ -1885,6 +1966,7 @@ type ServerMessage = (
     | Trimmed
     | JointsLooked
     | JointMet
+    | JointDriven
     | PartHeld
     | PartPulled
 )

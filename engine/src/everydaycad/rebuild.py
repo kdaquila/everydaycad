@@ -18,7 +18,7 @@ from collections.abc import (
 )
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
-from math import floor, log10
+from math import floor, inf, isfinite, log10
 from typing import Any, Literal, override
 
 from build123d import Axis, Edge, Face, GeomType, Plane, Vector
@@ -33,6 +33,9 @@ from everydaycad.format import (
     FROM_SKETCH,
     GEOMETRY,
     MARKERS,
+    SLIDES,
+    TURNED_ROUND,
+    TURNS,
     WHOLE,
     Choice,
     FromSketch,
@@ -44,6 +47,7 @@ from everydaycad.format import (
     is_plane,
     kind_of,
     lean_problem,
+    limits_of,
     needs,
     outside_fields,
     steps_used,
@@ -90,6 +94,7 @@ from everydaycad.format_types import (
 from everydaycad.formulas import TOKEN, FormulaError, Formulas
 from everydaycad.importing import READER
 from everydaycad.imports import ImportFiles, NotImported
+from everydaycad.joints import Ranges, Value
 from everydaycad.memory import (
     Candidates,
     Key,
@@ -251,6 +256,8 @@ class Rebuild:
     joints: MutableMapping[str, tuple[Plane, Plane]] = field(default_factory=dict)
     """Where each joint sits on its first and its second part, by joint id, with the
     parts as they were drawn. One that has a problem isn't here, and holds nothing."""
+    limits: dict[str, Ranges] = field(default_factory=dict)
+    """Where joints stop, by joint id, in degrees and mm. Only those with limits."""
     problems: list[Problem] = field(default_factory=list)
     """What `format.check` found, and every step that couldn't be built. Such a step is
     left out, and the rest is built without it."""
@@ -304,8 +311,10 @@ def _rebuild(
         for joint in document.joints:
             here = f"documents/{document.id}/joints/{joint.id}"
             builder.seat(joint, here)
-            problems = _check_limits(joint, formulas, here)
+            limits, problems = _limits_of(joint, formulas, here)
             result.problems.extend(p for p in problems if p not in result.problems)
+            if limits:
+                result.limits[joint.id] = limits
     for id, made in bench.parts.items():
         if is_outdated():
             raise Outdated
@@ -339,18 +348,32 @@ def _in_order(file: EcadFile) -> list[EcadDocument]:
     return [*ordered.values(), *others]
 
 
-def _check_limits(joint: Joint, formulas: Formulas, here: str) -> Iterator[Problem]:
-    """Nothing keeps to them yet, but the sizes still have to make sense."""
-    if not isinstance(joint, Revolute) or not joint.limits:
-        return
-    angles: list[float] = []
-    for name, size in (("min", joint.limits.min), ("max", joint.limits.max)):
-        try:
-            angles.append(formulas.angle(size))
-        except FormulaError as error:
-            yield Problem(f"{here}/limits/{name}", str(error))
-    if len(angles) == 2 and angles[0] > angles[1]:
-        yield Problem(f"{here}/limits", "min is more than max. Swap them.")
+def _limits_of(
+    joint: Joint, formulas: Formulas, here: str
+) -> tuple[dict[Value, tuple[float, float]], list[Problem]]:
+    """Where a joint stops, in degrees and mm. Limits that are wrong don't count."""
+    found: dict[Value, tuple[float, float]] = {}
+    problems: list[Problem] = []
+    for name, limits in limits_of(joint).items():
+        is_turn = name == "limits"
+        if joint.kind not in (TURNS if is_turn else SLIDES):
+            continue  # `check` said so.
+        work_out = formulas.angle if is_turn else formulas.length
+        ends = [-inf, inf]
+        before = len(problems)
+        for at, (end, size) in enumerate((("min", limits.min), ("max", limits.max))):
+            if size is None:
+                continue
+            try:
+                ends[at] = work_out(size)
+            except FormulaError as error:
+                problems.append(Problem(f"{here}/{name}/{end}", str(error)))
+        low, high = ends
+        if low > high:
+            problems.append(Problem(f"{here}/{name}", TURNED_ROUND))
+        elif len(problems) == before and (not is_turn or isfinite(high - low)):
+            found["angle" if is_turn else "distance"] = low, high
+    return found, problems
 
 
 @dataclass(frozen=True)

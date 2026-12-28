@@ -1908,6 +1908,14 @@
         },
         "places": {
           "$ref": "#/$defs/JointPlaces"
+        },
+        "limits": {
+          "$ref": "#/$defs/Limits",
+          "description": "How far it can turn, in degrees. Only for a kind that turns around z: cylindrical, pin-slot and planar."
+        },
+        "slide_limits": {
+          "$ref": "#/$defs/Limits",
+          "description": "How far it can slide, in mm. Only for a kind that slides one way: slider, cylindrical and pin-slot."
         }
       }
     },
@@ -1961,15 +1969,15 @@
           "description": "Which way the line points, with the parts as they were drawn. Its length doesn't matter, but it can't be zero."
         },
         "limits": {
-          "$ref": "#/$defs/Limits"
+          "$ref": "#/$defs/Limits",
+          "description": "How far it can turn, in degrees."
         }
       }
     },
     "Limits": {
       "type": "object",
-      "description": "How far a hinge can turn, from where the x of both places line up. For a hinge in plain numbers, that is how the parts were drawn.",
+      "description": "Where a joint stops. It counts from where the two places meet with x and z lined up. For a hinge in plain numbers, that is how the parts were drawn. A slide can have only one of the two. A turn needs both, as it would come round to the other side. From one to the other a full turn or more, it never stops.",
       "additionalProperties": false,
-      "required": ["min", "max"],
       "properties": {
         "min": {
           "$ref": "#/$defs/Size"

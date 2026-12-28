@@ -257,7 +257,7 @@ def assembly(
     ]
     document = EcadDocument(id="d", name="D", parts=parts, steps=[], joints=joints)
     seats = {f"{a}-{b}": (frame(x, y), frame(x, y)) for a, b, x, y in pins}
-    return Assembly(document, seats)
+    return Assembly(document, seats, {})
 
 
 @pytest.mark.parametrize("is_arm_first", [False, True])

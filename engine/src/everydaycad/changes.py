@@ -304,8 +304,16 @@ class _Words:
                 fade = f"{_number(round(value['fade'] * 100, 1))}% faded"
                 where = f"{size} around {at}{turned if value['turn'] else ''}"
                 return f"{value['file']}, {where}, {fade}"
-            case "limits", {"min": low, "max": high}:
-                return self._show("value", [low, high], unit)
+            case "limits" | "slide_limits", _:
+                low, high = (
+                    None
+                    if value.get(end) is None
+                    else self._show("value", value[end], unit)
+                    for end in ("min", "max")
+                )
+                if low is None or high is None:
+                    return f"at most {high}" if low is None else f"{low} or more"
+                return self._show("value", [value["min"], value["max"]], unit)
             case _, list():
                 return f"({', '.join(self._show(field, v) for v in value)}){unit}"
             case _, bool():
@@ -689,7 +697,7 @@ def _unit(path: Key, field: str, fields: Fields) -> str:
         return " degrees"
     if field == "taper":
         return " degrees"
-    return " mm" if field in {"value", "radius", "at"} else ""
+    return " mm" if field in {"value", "radius", "at", "slide_limits"} else ""
 
 
 def _variable_units(file: Snapshot) -> dict[str, str]:

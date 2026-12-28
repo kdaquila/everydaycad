@@ -14,7 +14,7 @@ the middle of its part. So all of them are in mm, and can be compared.
 import math
 from collections import deque
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Literal
 
@@ -22,6 +22,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from everydaycad.equations import one_thread
+from everydaycad.format import TURNS
 from everydaycad.placing import Placing
 
 type Array = NDArray[np.float64]
@@ -29,6 +30,10 @@ type Kind = Literal[
     "rigid", "revolute", "slider", "cylindrical", "pin-slot", "planar", "ball"
 ]
 type Value = Literal["angle", "distance"]
+type Ranges = Mapping[Value, tuple[float, float]]
+"""From where to where a joint can go. One that is left out doesn't stop."""
+type Held = Mapping[tuple[int, Value], float]
+"""Joints that are held at an angle or a distance."""
 
 TOGETHER = 1e-10
 """mm. How well joints are met after solving, if the sizes fit exactly."""
@@ -47,6 +52,8 @@ TIGHT = 1e-7
 SOFT = 1e-2
 """How much a pull gives way to the joints."""
 TURN = 0.2  # radians, how far a part turns at most in one step on its way
+TOUCH = 1e-6
+"""mm. A stop that is this close is touched."""
 
 X, Y, Z = 0, 1, 2
 AXIS = ((X, Z), (Y, Z))
@@ -66,9 +73,8 @@ stay together, and the pairs of directions, first and second part, that stay squ
 BASE = -1
 """Stands for all parts that stay, as those are like one."""
 
-ANGLE: Collection[Kind] = {"revolute", "cylindrical", "pin-slot", "planar"}
 SLIDE: dict[Kind, int] = {"slider": Z, "cylindrical": Z, "pin-slot": X}
-"""The joints with one angle or one distance, and which way that distance goes."""
+"""The joints with one distance, and which way that goes."""
 
 
 @dataclass(frozen=True)
@@ -90,6 +96,8 @@ class Link:
     b: int
     on_a: Frame
     on_b: Frame
+    limits: Ranges = field(default_factory=dict)
+    """In radians and mm. Only solving `within` them, and what uses that, minds them."""
 
 
 @dataclass(frozen=True)
@@ -119,6 +127,52 @@ class _Seen:
     a: Array  # joints x 3 x 4
     b: Array
     apart: Array  # joints x 3, from its spot on the first part to that on the second
+
+
+@dataclass(frozen=True)
+class Stops:
+    """What parts can run into from where they are, such as the limits of joints. Each
+    stop pushes back, and never holds on to anything. Whoever moves parts only goes by
+    this, and doesn't have to know what kinds of stops there are."""
+
+    room: Array
+    """How far it is to each of them, in mm. Below 0 it is past it already."""
+    rows: Array
+    """How that grows as the parts move, as in `Mechanism.rows`."""
+
+    @cached_property
+    def near(self) -> list[int]:
+        """Those that are touched."""
+        return np.flatnonzero(self.room <= TOUCH).tolist()
+
+    def against(self, rows: Array, pull: Array) -> list[int]:
+        """Which of the near ones a pull presses against, for parts that `rows` hold.
+        The pull leaves the others, or goes along them."""
+        if not self.near:
+            return []
+        own = self.rows[self.near]
+        both = least_square(rows)
+        both[np.diag_indices(len(rows))] += LOOSE**2
+        # What the joints leave of the pull, and of the ways to each stop.
+        free = np.vstack([own, pull])
+        free = free - np.linalg.solve(both, rows @ free.T).T @ rows
+        return [self.near[it] for it in _pressed(free[:-1], free[-1])]
+
+    def ahead(self, step: Array, besides: Collection[int]) -> list[int]:
+        """The other near ones that a step would go into."""
+        least = -1e-9 * float(np.linalg.norm(step))
+        others = [it for it in self.near if it not in besides]
+        return [it for it in others if self.rows[it] @ step < least]
+
+    def reach(self, step: Array) -> tuple[float, list[int]]:
+        """How much of a step there is room for, and what it runs into then."""
+        by = self.rows @ step
+        hit = np.flatnonzero((self.room > TOUCH) & (self.room + by < 0))
+        if not len(hit):
+            return 1.0, []
+        shares = self.room[hit] / -by[hit]
+        first = int(np.argmin(shares))
+        return float(shares[first]), [int(hit[first])]
 
 
 class Mechanism:
@@ -179,6 +233,20 @@ class Mechanism:
         self._columns = np.repeat(moving, 6)
         self.moving = np.flatnonzero(moving)
         """The parts that aren't in `still`, in the order of the columns of `rows`."""
+        self._ranges = {
+            (number, what): (low, high)
+            for number, link in enumerate(links)
+            for what, (low, high) in link.limits.items()
+            # All the way round is no limit, as nothing counts full turns.
+            if what == "distance" or high - low < math.tau - 1e-9
+        }
+        self._ends = [
+            (key, end, sign)
+            for key, ends in self._ranges.items()
+            for end, sign in zip(ends, (1, -1), strict=True)
+            if math.isfinite(end)
+        ]
+        """The stops: which joint, where, and which way is in."""
 
     # Between places in the file and here
 
@@ -238,22 +306,28 @@ class Mechanism:
         rows[r, self._b[j], 3:] = -across
         return rows.reshape(first + second, -1)[:, self._columns]
 
-    def pulls(self, pose: Pose, tension: Array) -> tuple[Array, Array, Array]:
+    def pulls(
+        self, pose: Pose, tension: Array, stops: Sequence[int] = ()
+    ) -> tuple[Array, Array, Array]:
         """What the joints pull on the parts with, for how much each equation holds: the
-        parts, the pulls, and where on the part, from its middle."""
+        parts, the pulls, and where on the part, from its middle. The last ones are how
+        much these stops hold."""
         seen = self._see(pose)
         i, u = self._along
         each = np.zeros((len(self.links), 3))
         np.add.at(each, i, tension[: len(i), None] * seen.a[i, :, u])
+        for stop, push in zip(stops, tension[len(tension) - len(stops) :], strict=True):
+            (number, what), _, sign = self._ends[stop]
+            if what == "distance":
+                way = seen.a[number, :, SLIDE[self.links[number].kind]]
+                each[number] += sign * push * way
         return (
             np.concatenate([self._a, self._b]),
             np.concatenate([each, -each]),
             np.concatenate([seen.a[:, :, 3], seen.b[:, :, 3]]),
         )
 
-    def _held(
-        self, seen: _Seen, held: Mapping[tuple[int, Value], float]
-    ) -> tuple[Array, Array]:
+    def _held(self, seen: _Seen, held: Held) -> tuple[Array, Array]:
         """The same, for joints that are held at an angle or a distance."""
         off = np.zeros(len(held))
         rows = np.zeros((len(held), self.count, 6))
@@ -280,11 +354,103 @@ class Mechanism:
             return float(way @ seen.apart[number])
         x = seen.b[number, :, X]
         up, along = seen.a[number, :, Y] @ x, seen.a[number, :, X] @ x
-        return math.atan2(up, along)
+        angle = math.atan2(up, along)
+        if (number, what) in self._ranges:
+            middle = sum(self._ranges[number, what]) / 2
+            return middle + math.remainder(angle - middle, math.tau)
+        return angle
 
     def value(self, pose: Pose, number: int, what: Value) -> float:
-        """The angle of a joint in radians, from -pi to pi, or its distance in mm."""
+        """The angle of a joint in radians, or its distance in mm. The angle is from -pi
+        to pi, or with limits, no more than pi from the middle of those."""
         return self._value(self._see(pose), number, what)
+
+    # Stops
+
+    def stops(self, pose: Pose) -> Stops:
+        """What the parts can run into from here. Something else that stops them, such
+        as two parts that touch, can be added here and in `_touching`."""
+        seen = self._see(pose)
+        rows = np.zeros((len(self._ends), 6 * len(self.moving)))
+        for row, (key, end, sign) in enumerate(self._ends):
+            rows[row] = sign * self._held(seen, {key: end})[1][0]
+        return Stops(self._room(seen), rows)
+
+    def _room(self, seen: _Seen, before: _Seen | None = None) -> Array:
+        """How far it is to each stop, in mm. If it came from `before`, what went past
+        one end and round to the other side still counts as past the first."""
+        room = np.zeros(len(self._ends))
+        for row, ((number, what), end, sign) in enumerate(self._ends):
+            value = self._value(seen, number, what)
+            if what == "angle" and before is not None:
+                last = self._value(before, number, what)
+                value = last + math.remainder(value - last, math.tau)
+            room[row] = sign * (value - end) * (self.size if what == "angle" else 1)
+        return room
+
+    def _touching(self, seen: _Seen, stops: Collection[int], least: Array) -> Held:
+        """What holds the parts at these stops. Past one, they stay as they are."""
+        return {
+            self._ends[it][0]: self._ends[it][1]
+            if least[it] == 0
+            else self._value(seen, *self._ends[it][0])
+            for it in stops
+        }
+
+    @one_thread
+    def within(
+        self,
+        pose: Pose,
+        start: Pose,
+        held: Held | None = None,
+        touching: Collection[int] = (),
+    ) -> Pose | None:
+        """As `settle`, for a step from `start` that doesn't go past any stop. What was
+        past one already goes no further. `touching` are the stops that it has to end
+        at. None if that doesn't work from here."""
+        if not self._ends:
+            return self.settle(pose, held)
+        before = self._see(start)
+        least = self._room(before)
+        least = np.where(least < -SAME, least, 0.0)
+        stopped = list(touching)
+        for _ in range(4):
+            both = {**self._touching(before, stopped, least), **(held or {})}
+            there = self.settle(pose, both)
+            if there is None:
+                return None
+            past = np.flatnonzero(self._room(self._see(there), before) < least - SAME)
+            more = [it for it in past.tolist() if it not in stopped]
+            if not len(past):
+                return there
+            if not more:
+                return None
+            stopped += more
+        return None
+
+    def past(self, pose: Pose, by: float = SAME) -> dict[tuple[int, Value], float]:
+        """The joints that are past a limit by more than so many mm, and that limit."""
+        if not self._ends:
+            return {}
+        room = self._room(self._see(pose))
+        ends = zip(self._ends, room, strict=True)
+        return {key: end for (key, end, _), left in ends if left < -by}
+
+    @one_thread
+    def inside(self, pose: Pose) -> Pose:
+        """Bring joints that are past a limit back to it, and leave the others as they
+        are. If something holds them, they come as near as they can."""
+        if not self._ends:
+            return pose
+        # What only fits up to a rounding would creep.
+        by = SAME if self.gap(pose) <= SAME else FITS
+        for _ in range(3):
+            past = self.past(pose, by)
+            for (number, what), end in past.items():
+                pose, _ = self.reach(pose, number, {what: end})
+            if not past:
+                break
+        return pose
 
     def gap(self, pose: Pose) -> float:
         """The most that any joint is off, in mm."""
@@ -331,17 +497,14 @@ class Mechanism:
     # Solving
 
     @one_thread
-    def settle(
-        self, pose: Pose, held: Mapping[tuple[int, Value], float] | None = None
-    ) -> Pose | None:
+    def settle(self, pose: Pose, held: Held | None = None) -> Pose | None:
         """Close gaps by moving as little as possible. For parts that are nearly
-        together, as in a drag. None if that doesn't work from here."""
+        together, as in a drag. None if that doesn't work from here. This doesn't mind
+        any limits."""
         there = self._settle(pose, held or {})
         return None if there is None or self._is_reversed(self._see(there)) else there
 
-    def _settle(
-        self, pose: Pose, held: Mapping[tuple[int, Value], float]
-    ) -> Pose | None:
+    def _settle(self, pose: Pose, held: Held) -> Pose | None:
         there, gap = self._close(pose, held, LOOSE, 40)
         if gap <= TOGETHER:
             return there
@@ -356,7 +519,7 @@ class Mechanism:
     def _close(
         self,
         pose: Pose,
-        held: Mapping[tuple[int, Value], float],
+        held: Held,
         least: float,
         tries: int,
         near: float = math.inf,
@@ -391,7 +554,8 @@ class Mechanism:
 
     @one_thread
     def together(self, pose: Pose) -> Pose | None:
-        """Put all parts together, from wherever they are. None if the joints clash."""
+        """Put all parts together, from wherever they are. None if the joints clash.
+        Limits come after that, with `inside`."""
         gap = self.gap(pose)
         if gap <= SAME:
             return pose
@@ -491,18 +655,30 @@ class Mechanism:
             if far <= TOGETHER:
                 break
             seen = self._see(pose)
-            rows = self._rows(seen)
+            rows, off = self._rows(seen), -self._off(seen)
             pull = np.zeros((6, rows.shape[1]))
             pull[:, own : own + 6] = np.eye(6)
-            step = _least(
-                np.concatenate([rows, pull]),
-                np.concatenate([-self._off(seen), to_go * min(1, reach / far)]),
-                np.array([LOOSE**2] * len(rows) + [SOFT**2] * 6),
-            )
-            long = float(np.linalg.norm(step))
+            stops = self.stops(pose)
+            touching = stops.against(rows, to_go @ pull)
+            while True:
+                held = len(rows) + len(touching)
+                step = _least(
+                    np.concatenate([rows, stops.rows[touching], pull]),
+                    np.concatenate(
+                        [off, np.zeros(len(touching)), to_go * min(1, reach / far)]
+                    ),
+                    np.array([LOOSE**2] * held + [SOFT**2] * 6),
+                )
+                if not (more := stops.ahead(step, touching)):
+                    break
+                touching += more
             turned = np.abs(step.reshape(-1, 6)[:, 3:]).max() / self.size
-            guess = self.moved(pose, step * min(1, TURN / max(turned, 1e-12)))
-            there = self.settle(guess)
+            step = step * min(1, TURN / max(turned, 1e-12))
+            share, hit = stops.reach(step)
+            step = step * share
+            long = float(np.linalg.norm(step))
+            guess = self.moved(pose, step)
+            there = self.within(guess, pose, touching=[*touching, *hit])
             closer = 0.0 if there is None else far - float(np.linalg.norm(left(there)))
             bent = there and float(np.linalg.norm(self.between(guess, there)))
             if there is None or closer <= 0 or (bent or 0) > 0.5 * long:
@@ -521,7 +697,21 @@ class Mechanism:
     ) -> Pose | None:
         """Bring a joint to an angle, in radians, or a distance. All that hangs on it
         comes along as one piece, so other joints stay as they are. Only those in a loop
-        with it have to move too. None if it can't get there."""
+        with it have to move too, and those keep to their limits. Its own ones are up to
+        whoever calls this. None if it can't get there."""
+        there, share = self.reach(pose, number, wanted)
+        return there if share == 1 else None
+
+    @one_thread
+    def reach(
+        self,
+        pose: Pose,
+        number: int,
+        wanted: Mapping[Value, float],
+        now: Mapping[Value, float] | None = None,
+    ) -> tuple[Pose, float]:
+        """The same, as far as it goes, and which share of the way that is. `now` is
+        where the joint is, for someone who counts its turns."""
         rides, base = self._riding(number)
         link = self.links[number]
         a, b = (BASE if part in self.still else part for part in (link.a, link.b))
@@ -534,6 +724,7 @@ class Mechanism:
         ]
         if a != b and loop == [number]:
             there = self._swing(pose, number, wanted, link.a if base == b else link.b)
+            share = 1.0
         else:
             inside = {part for it in loop for part in (self._a[it], self._b[it])}
             still = {p for p in range(self.count) if p not in inside or p == base}
@@ -541,9 +732,9 @@ class Mechanism:
             inner = Mechanism(self.count, links, still | self.still)
             inner._keep_middles(self)
             if number not in loop:  # Between two parts that both stay.
-                return None
-            there = inner._go(pose, loop.index(number), wanted)
-        return None if there is None else self._carried(pose, there, rides)
+                return pose, 0.0
+            there, share = inner._go(pose, loop.index(number), wanted, now)
+        return self._carried(pose, there, rides), share
 
     def _riding(self, number: int) -> tuple[list[int], int]:
         """What each part moves along with when a joint is driven: itself if it is in a
@@ -619,10 +810,14 @@ class Mechanism:
         return Pose(at, turn)
 
     def _go(
-        self, pose: Pose, number: int, wanted: Mapping[Value, float]
-    ) -> Pose | None:
+        self,
+        pose: Pose,
+        number: int,
+        wanted: Mapping[Value, float],
+        now: Mapping[Value, float] | None,
+    ) -> tuple[Pose, float]:
         """Bit by bit, so that everything keeps to its side."""
-        now = {what: self.value(pose, number, what) for what in wanted}
+        now = now or {what: self.value(pose, number, what) for what in wanted}
         whole = {what: value - now[what] for what, value in wanted.items()}
         if "angle" in whole:  # More than once around ends in the same place.
             whole["angle"] = math.fmod(whole["angle"], math.tau)
@@ -638,15 +833,15 @@ class Mechanism:
             guess = pose
             if last is not None:  # Carry on the way it was going.
                 guess = self.moved(pose, last[0] * ((to - done) / last[1]))
-            there = self.settle(guess, held)
+            there = self.within(guess, pose, held)
             if there is None:
                 share /= 2
                 if share * max(most, 1) < 1e-3:
-                    return None
+                    return pose, done
                 continue
             last = self.between(pose, there), to - done
             pose, done = there, to
-        return pose
+        return pose, 1.0
 
     # Saying what is free, and what is wrong
 
@@ -841,6 +1036,43 @@ def _least(rows: Array, wanted: Array, give: Array) -> Array:
     both = rows.T @ scaled
     both[np.diag_indices(width)] += 1
     return np.linalg.solve(both, scaled.T @ wanted)
+
+
+def values_of(kind: str) -> list[Value]:
+    """What can be measured and driven on a kind of joint."""
+    there: list[tuple[Value, bool]] = [
+        ("angle", kind in TURNS),
+        ("distance", kind in SLIDE),
+    ]
+    return [what for what, is_there in there if is_there]
+
+
+def _pressed(ways: Array, pull: Array) -> list[int]:
+    """Which walls have to push back so that a pull goes into none of them. `ways` are
+    the ways out of each wall. That is the least push that does it (Lawson and Hanson's
+    way to find that)."""
+    both, needed = ways @ ways.T, -(ways @ pull)
+    push = np.zeros(len(ways))
+    pushing = np.zeros(len(ways), dtype=bool)
+    small = 1e-9 * float(np.linalg.norm(pull)) * np.sqrt(np.diag(both).max(initial=0))
+    for _ in range(3 * len(ways)):
+        short = np.where(pushing, -np.inf, needed - both @ push)
+        if short.max(initial=-np.inf) <= max(small, 1e-15):
+            break
+        pushing[int(np.argmax(short))] = True
+        while pushing.any():
+            own = np.flatnonzero(pushing)
+            square = both[own[:, None], own] + 1e-12 * np.eye(len(own))
+            wanted = np.zeros(len(ways))
+            wanted[own] = np.linalg.solve(square, needed[own])
+            wrong = own[wanted[own] <= 0]
+            if not len(wrong):
+                push = wanted
+                break
+            share = (push[wrong] / (push[wrong] - wanted[wrong] + 1e-300)).min()
+            push = push + share * (wanted - push)
+            pushing &= push > 1e-15
+    return np.flatnonzero(pushing).tolist()
 
 
 def least_square(rows: Array) -> Array:

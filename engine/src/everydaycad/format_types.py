@@ -850,32 +850,16 @@ Where the joint sits. Two places are one on each part, in the order of parts, an
 """
 
 
-class OtherJoint(BaseModel):
-    """
-    Holds two parts together, apart from the ways that its kind leaves free. rigid leaves none. slider slides along z. cylindrical slides along z and turns around it. pin-slot turns around z and slides along the x of the first place. planar slides along x and y, and turns around z. ball turns every way around one point.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    id: Id
-    name: Annotated[str, Field(min_length=1)]
-    kind: Literal["rigid", "slider", "cylindrical", "pin-slot", "planar", "ball"]
-    note: str | None = None
-    parts: tuple[Id, Id]
-    places: JointPlaces
-
-
 class Limits(BaseModel):
     """
-    How far a hinge can turn, from where the x of both places line up. For a hinge in plain numbers, that is how the parts were drawn.
+    Where a joint stops. It counts from where the two places meet with x and z lined up. For a hinge in plain numbers, that is how the parts were drawn. Without min or max, it goes on that way for ever.
     """
 
     model_config = ConfigDict(
         extra="forbid",
     )
-    min: Size
-    max: Size
+    min: Size | None = None
+    max: Size | None = None
 
 
 class Note(BaseModel):
@@ -1031,6 +1015,30 @@ How far an extrude goes.
 """
 
 
+class OtherJoint(BaseModel):
+    """
+    Holds two parts together, apart from the ways that its kind leaves free. rigid leaves none. slider slides along z. cylindrical slides along z and turns around it. pin-slot turns around z and slides along the x of the first place. planar slides along x and y, and turns around z. ball turns every way around one point.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Id
+    name: Annotated[str, Field(min_length=1)]
+    kind: Literal["rigid", "slider", "cylindrical", "pin-slot", "planar", "ball"]
+    note: str | None = None
+    parts: tuple[Id, Id]
+    places: JointPlaces
+    limits: Limits | None = None
+    """
+    How far it can turn, in degrees. Only for a kind that turns around z: cylindrical, pin-slot and planar.
+    """
+    slide_limits: Limits | None = None
+    """
+    How far it can slide, in mm. Only for a kind that slides one way: slider, cylindrical and pin-slot.
+    """
+
+
 class Revolute(BaseModel):
     """
     A hinge. The second part turns around a line fixed to the first. It has either places, or a line in plain numbers: at and direction.
@@ -1054,6 +1062,9 @@ class Revolute(BaseModel):
     Which way the line points, with the parts as they were drawn. Its length doesn't matter, but it can't be zero.
     """
     limits: Limits | None = None
+    """
+    How far it can turn, in degrees.
+    """
 
 
 class Part(BaseModel):

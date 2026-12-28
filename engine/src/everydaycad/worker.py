@@ -9,6 +9,7 @@ Work that nobody waits for any more is dropped, even halfway.
 
 import asyncio
 import logging
+import math
 import multiprocessing
 import os
 import signal
@@ -467,6 +468,13 @@ def pack(
     return _binary(shapes, *(drawing.numbers for drawing in drawings))
 
 
+def _range(ends: tuple[float, float] | None) -> mt.JointRange | None:
+    if ends is None:
+        return None
+    low, high = (end if math.isfinite(end) else None for end in ends)
+    return mt.JointRange(min=low, max=high)
+
+
 def _placed(part: "Part", now: "Placing") -> mt.PlacedPart:
     def told(place: "PartPlace | None") -> mt.PartPlace | None:
         return mt.PartPlace.model_validate(place.model_dump()) if place else None
@@ -667,8 +675,13 @@ class _Desk:
             placings = {it.id: Placing.of(it.place) for at in homes for it in at.parts}
             for id, on in built.joints.items():
                 a, b = (draw_plane(id, plane).plane for plane in on)
-                joints.append(mt.JointSeat(id=id, on=(a, b)))
-            assembled = assemblies(file, built.joints, self._memory)
+                limits = built.limits.get(id, {})
+                turns, slides = limits.get("angle"), limits.get("distance")
+                seat = mt.JointSeat(
+                    id=id, on=(a, b), turns=_range(turns), slides=_range(slides)
+                )
+                joints.append(seat)
+            assembled = assemblies(file, built.joints, built.limits, self._memory)
             for home in homes:
                 assembly = assembled[home.id]
                 problems += assembly.problems
@@ -779,7 +792,9 @@ class _Desk:
         for look, side in zip(job.looks, reply.sides, strict=True):
             try:
                 file, built = self._rebuild(look.data)
-                assembled = assemblies(file, built.joints, self._memory).values()
+                assembled = assemblies(
+                    file, built.joints, built.limits, self._memory
+                ).values()
                 more = [problem for it in assembled for problem in it.problems]
                 side.problems = to_messages([*built.problems, *in_words(file, more)])
                 if built.parts:

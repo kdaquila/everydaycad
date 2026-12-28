@@ -309,6 +309,8 @@ class JointPlace:
     offset: tuple[Size, Size, Size] = (0, 0, 0)
 
 
+type Span = tuple[Size | None, Size | None]
+"""From where to where something goes. None if it doesn't stop on that side."""
 type Seated = "JointPlace | Spotted"
 """Where a joint sits: a face, an edge, a corner, a point, a plane, a UCS, or a
 `JointPlace` made of those."""
@@ -941,8 +943,9 @@ class Model:
         With `stay=True` the parts stay where they are now, and the joint sits on the
         first place. The second one says which way to measure on its part.
 
-        `limits` are in degrees, from where the x of both places line up. They go in the
-        file and in exports, but nothing here keeps to them yet.
+        `limits` are the lowest and the highest angle in degrees, from where the x of
+        both places line up, such as `(-90, 90)`. The parts never go past them, and a
+        hinge that starts outside goes to the nearest one.
 
         `at` and `direction` say where the hinge is in plain numbers, in place of `on`.
         Those are for the parts as they were drawn, so they are refused once one of the
@@ -957,8 +960,6 @@ class Model:
         formulas = Formulas(self.file.variables)
         for size in at or ():
             formulas.length(size)
-        for size in limits or ():
-            formulas.angle(size)
         if at and not (fixed._placing.is_drawn and turning._placing.is_drawn):
             message = (
                 "at and direction are for the parts as they were drawn, and one of"
@@ -976,7 +977,7 @@ class Model:
             stay,
             at=at,
             direction=direction,
-            limits=_make(ft.Limits, min=limits[0], max=limits[1]) if limits else None,
+            limits=self._limits(limits, "angle"),
         )
 
     def add_rigid(
@@ -1003,11 +1004,18 @@ class Model:
         *,
         flip: bool | None = None,
         stay: bool = False,
+        slide_limits: "Span | None" = None,
         note: str | None = None,
     ) -> "Joint":
         """Let two parts slide along the z of the places it sits on, without turning.
-        `on`, `flip` and `stay` are as in `add_revolute`."""
-        return self._add_other("slider", name, (first, second), on, flip, note, stay)
+        `on`, `flip` and `stay` are as in `add_revolute`.
+
+        `slide_limits` are the lowest and the highest distance in mm, from where the two
+        places meet. None for one of them doesn't stop it that way: `(0, None)`."""
+        more = {"slide_limits": self._limits(slide_limits, "distance")}
+        return self._add_other(
+            "slider", name, (first, second), on, flip, note, stay, **more
+        )
 
     def add_cylindrical(
         self,
@@ -1018,12 +1026,19 @@ class Model:
         *,
         flip: bool | None = None,
         stay: bool = False,
+        limits: tuple[Size, Size] | None = None,
+        slide_limits: "Span | None" = None,
         note: str | None = None,
     ) -> "Joint":
         """Let two parts slide along z and turn around it, as a rod in a sleeve does.
-        `on`, `flip` and `stay` are as in `add_revolute`."""
+        `on`, `flip`, `stay` and `limits` are as in `add_revolute`, and `slide_limits`
+        as in `add_slider`."""
+        more = {
+            "limits": self._limits(limits, "angle"),
+            "slide_limits": self._limits(slide_limits, "distance"),
+        }
         return self._add_other(
-            "cylindrical", name, (first, second), on, flip, note, stay
+            "cylindrical", name, (first, second), on, flip, note, stay, **more
         )
 
     def add_pin_slot(
@@ -1035,13 +1050,20 @@ class Model:
         *,
         flip: bool | None = None,
         stay: bool = False,
+        limits: tuple[Size, Size] | None = None,
+        slide_limits: "Span | None" = None,
         note: str | None = None,
     ) -> "Joint":
         """Let a pin turn around z, and slide along the x of the first place, which is
-        the one with the slot. `on`, `flip` and `stay` are as in `add_revolute`. To say
-        which way the slot goes, use `JointPlace(at, z=face, x=edge)`."""
+        the one with the slot. `on`, `flip`, `stay` and `limits` are as in
+        `add_revolute`, and `slide_limits` as in `add_slider`. To say which way the slot
+        goes, use `JointPlace(at, z=face, x=edge)`."""
+        more = {
+            "limits": self._limits(limits, "angle"),
+            "slide_limits": self._limits(slide_limits, "distance"),
+        }
         return self._add_other(
-            "pin-slot", name, (slotted, pinned), on, flip, note, stay
+            "pin-slot", name, (slotted, pinned), on, flip, note, stay, **more
         )
 
     def add_planar(
@@ -1053,11 +1075,15 @@ class Model:
         *,
         flip: bool | None = None,
         stay: bool = False,
+        limits: tuple[Size, Size] | None = None,
         note: str | None = None,
     ) -> "Joint":
         """Let two parts slide over each other every way, and turn around z, as a book
-        on a table does. `on`, `flip` and `stay` are as in `add_revolute`."""
-        return self._add_other("planar", name, (first, second), on, flip, note, stay)
+        on a table does. `on`, `flip`, `stay` and `limits` are as in `add_revolute`."""
+        more = {"limits": self._limits(limits, "angle")}
+        return self._add_other(
+            "planar", name, (first, second), on, flip, note, stay, **more
+        )
 
     def add_ball(
         self,
@@ -1082,9 +1108,28 @@ class Model:
         flip: bool | None,
         note: str | None,
         stay: bool,
+        **more: object,
     ) -> "Joint":
         self._check_joined(*parts)
-        return self._add_joint(ft.OtherJoint, kind, name, parts, on, flip, note, stay)
+        return self._add_joint(
+            ft.OtherJoint, kind, name, parts, on, flip, note, stay, **more
+        )
+
+    def _limits(self, limits: "Span | None", what: "Value") -> ft.Limits | None:
+        """As the file has them. Raises for sizes that can't be used."""
+        if limits is None:
+            return None
+        if len(limits) != 2:
+            raise ValueError("Give the lowest and the highest, such as (-90, 90).")
+        formulas = Formulas(self.file.variables)
+        work_out = formulas.angle if what == "angle" else formulas.length
+        low, high = (None if size is None else work_out(size) for size in limits)
+        if low is None and high is None:
+            raise ValueError("Give at least one of the two, or None for no limits.")
+        if what == "angle" and (low is None or high is None):
+            message = "Give both. A turn that only stops one way would come round to"
+            raise ValueError(f"{message} the other side.")
+        return _make(ft.Limits, min=limits[0], max=limits[1])
 
     def _check_joined(self, first: "Part", second: "Part") -> None:
         for part in (first, second):
@@ -1175,7 +1220,7 @@ class Model:
         key = (self._built[0], places, hold)
         known = self._assembled.get(home.id)
         if known is None or known[0] != key:
-            known = key, Assembly(home, built.joints, self._memory, hold)
+            known = key, Assembly(home, built.joints, built.limits, self._memory, hold)
             self._assembled[home.id] = known
         return known[1]
 
@@ -3042,26 +3087,38 @@ class Joint:
 
     @property
     def limits(self) -> tuple[Size, Size] | None:
-        """How far a hinge can turn, in degrees. Nothing here keeps to them yet."""
-        limits = self.data.limits if isinstance(self.data, ft.Revolute) else None
-        return (limits.min, limits.max) if limits else None
+        """The lowest and the highest angle in degrees, or None if it turns freely. If
+        the joint is outside new limits, it goes to the nearest one."""
+        limits = self.data.limits
+        if limits is None or limits.min is None or limits.max is None:
+            return None
+        return limits.min, limits.max
 
     @limits.setter
     def limits(self, limits: tuple[Size, Size] | None) -> None:
         self._check_here()
-        if not isinstance(self.data, ft.Revolute):
-            raise ValueError("Only a hinge has limits yet.")
-        if limits is None:
-            self.data.limits = None
-            return
-        for size in limits:
-            Formulas(self._model.file.variables).angle(size)
-        self.data.limits = _make(ft.Limits, min=limits[0], max=limits[1])
+        if self.data.kind not in format.TURNS:
+            raise ValueError(f"A {self.kind} joint doesn't turn around one line.")
+        self.data.limits = self._model._limits(limits, "angle")
+
+    @property
+    def slide_limits(self) -> "Span | None":
+        """The same for how far it slides, in mm. None in place of one of the two if it
+        only stops the other way."""
+        limits = None if isinstance(self.data, ft.Revolute) else self.data.slide_limits
+        return (limits.min, limits.max) if limits else None
+
+    @slide_limits.setter
+    def slide_limits(self, limits: "Span | None") -> None:
+        self._check_here()
+        if isinstance(self.data, ft.Revolute) or self.kind not in format.SLIDES:
+            raise ValueError(f"A {self.kind} joint doesn't slide one way.")
+        self.data.slide_limits = self._model._limits(limits, "distance")
 
     @property
     def angle(self) -> float | None:
-        """How far the second part is turned from the first, from -180 to 180 degrees.
-        None for a joint without one angle, or with a problem."""
+        """How far the second part is turned from the first, from -180 to 180 degrees,
+        or within its limits. None for a joint without one angle, or with a problem."""
         return self._value("angle")
 
     @property
@@ -3071,13 +3128,9 @@ class Joint:
         return self._value("distance")
 
     def _values(self) -> "list[Value]":
-        from everydaycad.joints import ANGLE, SLIDE
+        from everydaycad.joints import values_of
 
-        there: list[tuple[Value, bool]] = [
-            ("angle", self.data.kind in ANGLE),
-            ("distance", self.data.kind in SLIDE),
-        ]
-        return [what for what, is_there in there if is_there]
+        return values_of(self.data.kind)
 
     def _value(self, what: "Value") -> float | None:
         if what not in self._values():
@@ -3089,7 +3142,8 @@ class Joint:
         """Turn or slide the joint to this angle in degrees, or distance in mm. All that
         hangs together comes along, and stays there.
 
-        If other joints don't let it get there, this raises and nothing moves.
+        If its limits or other joints don't let it get there, this raises and nothing
+        moves.
         """
         self._check_here()
         formulas = Formulas(self._model.file.variables)
@@ -3121,9 +3175,11 @@ class Joint:
 
 def _joins_as_drawn(home: ft.EcadDocument) -> bool:
     """Whether every joint plainly fits, without looking at any solid: all parts are
-    where they were drawn, and each joint is one place that both parts share there."""
+    where they were drawn, and each joint is one place that both parts share there, with
+    no limits that 0 could be outside of."""
     return not home.joints or not (
         any(part.place for part in home.parts)
+        or any(format.limits_of(joint) for joint in home.joints)
         or any(len(joint.places or ()) == 2 for joint in home.joints)
     )
 

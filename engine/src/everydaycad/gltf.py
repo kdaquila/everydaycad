@@ -28,10 +28,9 @@ from nanocct.TopLoc import TopLoc_Location
 from numpy.typing import NDArray
 
 from everydaycad.api import BuildError
-from everydaycad.assembling import Assembly, Seats
+from everydaycad.assembling import Assembly, Limits, Seats
 from everydaycad.format import Problem, in_words
-from everydaycad.format_types import EcadDocument, EcadFile, Joint, Part, Revolute
-from everydaycad.formulas import Formulas
+from everydaycad.format_types import EcadDocument, EcadFile, Joint, Part
 from everydaycad.looks import Look, dressed, linear_color, look_of
 from everydaycad.naming import NamedSolid
 from everydaycad.placing import ORIGIN, Placing, moving
@@ -53,6 +52,7 @@ def to_glb(
     file: EcadFile,
     solids: Mapping[str, NamedSolid],
     seats: Seats,
+    limits: Limits,
     assemblies: Mapping[str, Assembly],
 ) -> bytes:
     """The whole file, with the solid of each part by the part's id.
@@ -61,7 +61,7 @@ def to_glb(
     every joint has to hold. `assemblies` are by the document's id, and can have joints
     that the file leaves out.
     """
-    return _Writer(Formulas(file.variables), solids, seats, assemblies).write(file)
+    return _Writer(solids, seats, limits, assemblies).write(file)
 
 
 @dataclass(frozen=True)
@@ -78,14 +78,14 @@ class _Hang:
 class _Writer:
     def __init__(
         self,
-        formulas: Formulas,
         solids: Mapping[str, NamedSolid],
         seats: Seats,
+        limits: Limits,
         assemblies: Mapping[str, Assembly],
     ) -> None:
-        self._formulas = formulas
         self._solids = solids
         self._seats = seats
+        self._limits = limits
         self._assemblies = assemblies
         self._data = bytearray()
         self._views: list[Json] = []
@@ -184,10 +184,9 @@ class _Writer:
             "moving": part,
             "axis": _y_up(axis).tolist(),
         }
-        if isinstance(joint, Revolute) and joint.limits:
+        if limits := self._limits.get(joint.id, {}).get("angle"):
             # A node turns on from where the part is now.
-            least = self._formulas.angle(joint.limits.min)
-            most = self._formulas.angle(joint.limits.max)
+            least, most = limits
             now = round(assembly.value(joint.id, "angle") or 0, 9)
             turns = (now, now + 360, now - 360)
             now = next((it for it in turns if least <= it <= most), now)

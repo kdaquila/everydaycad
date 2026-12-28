@@ -927,14 +927,17 @@ export interface Revolute {
    * @maxItems 3
    */
   direction?: [number, number, number];
+  /**
+   * How far it can turn, in degrees.
+   */
   limits?: Limits;
 }
 /**
- * How far a hinge can turn, from where the x of both places line up. For a hinge in plain numbers, that is how the parts were drawn.
+ * Where a joint stops. It counts from where the two places meet with x and z lined up. For a hinge in plain numbers, that is how the parts were drawn. Without min or max, it goes on that way for ever.
  */
 export interface Limits {
-  min: Size;
-  max: Size;
+  min?: Size;
+  max?: Size;
 }
 /**
  * Holds two parts together, apart from the ways that its kind leaves free. rigid leaves none. slider slides along z. cylindrical slides along z and turns around it. pin-slot turns around z and slides along the x of the first place. planar slides along x and y, and turns around z. ball turns every way around one point.
@@ -950,6 +953,14 @@ export interface OtherJoint {
    */
   parts: [Id, Id];
   places: JointPlaces;
+  /**
+   * How far it can turn, in degrees. Only for a kind that turns around z: cylindrical, pin-slot and planar.
+   */
+  limits?: Limits;
+  /**
+   * How far it can slide, in mm. Only for a kind that slides one way: slider, cylindrical and pin-slot.
+   */
+  slide_limits?: Limits;
 }
 /**
  * Something to say about one spot, such as "rounder here".

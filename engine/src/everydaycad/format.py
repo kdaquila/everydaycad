@@ -45,6 +45,7 @@ from everydaycad.format_types import (
     Joint,
     LeanPlace,
     LevelConstraint,
+    Limits,
     Line,
     MeasuredPoint,
     MeetingAxis,
@@ -392,6 +393,11 @@ def _called(thing: object) -> object:
 # that uses the same names is covered.
 
 LEANS = {"toward_x", "toward_y"}
+TURNS = {"revolute", "cylindrical", "pin-slot", "planar"}
+"""The kinds of joint with one angle, which can have `limits`."""
+SLIDES = {"slider", "cylindrical", "pin-slot"}
+"""Those with one distance, which can have `slide_limits`."""
+TURNED_ROUND = "min is more than max. Swap them."
 ANGLES = {*LEANS, "angle", "turn", "taper"}
 WIDE = {"depth", "out", "diameter"}
 SIZES = {
@@ -1211,6 +1217,7 @@ def _check_joint(
                     yield Problem(where, message)
         yield from checker.ucs(place, there)
 
+    yield from _check_limits(joint, here)
     if not isinstance(joint, Revolute):
         return
     is_plain = joint.at is not None and joint.direction is not None
@@ -1224,10 +1231,31 @@ def _check_joint(
     if joint.direction is not None and not any(joint.direction):
         message = "This points nowhere. At least one number can't be 0."
         yield Problem(f"{here}/direction", message)
-    if joint.limits:
-        low, high = joint.limits.min, joint.limits.max
-        if not isinstance(low, str) and not isinstance(high, str) and low > high:
-            yield Problem(f"{here}/limits", "min is more than max. Swap them.")
+
+
+def limits_of(joint: Joint) -> dict[str, Limits]:
+    """What the file says about where it stops, by the name of the field."""
+    slides = None if isinstance(joint, Revolute) else joint.slide_limits
+    both = {"limits": joint.limits, "slide_limits": slides}
+    return {field: limits for field, limits in both.items() if limits is not None}
+
+
+def _check_limits(joint: Joint, here: str) -> Iterator[Problem]:
+    for name, limits in limits_of(joint).items():
+        where, low, high = f"{here}/{name}", limits.min, limits.max
+        if joint.kind not in (TURNS if name == "limits" else SLIDES):
+            does = "turn around one line" if name == "limits" else "slide one way"
+            message = f"A {joint.kind} joint doesn't {does}, so it can't have these."
+            yield Problem(where, message)
+        elif low is None and high is None:
+            yield Problem(where, "Say where it stops, with min and max.")
+        elif name == "limits" and (low is None or high is None):
+            message = "Give both min and max. A turn that only stops one way would"
+            yield Problem(where, f"{message} come round to the other side.")
+        elif not (isinstance(low, str) or isinstance(high, str)) and (
+            low is not None and high is not None and low > high
+        ):
+            yield Problem(where, TURNED_ROUND)
 
 
 def grounded(document: EcadDocument) -> list[str]:

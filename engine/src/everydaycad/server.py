@@ -35,6 +35,7 @@ from everydaycad.kept import same_name
 from everydaycad.message_types import (
     Changed,
     Conflict,
+    DriveJoint,
     Engine,
     Export,
     Failed,
@@ -304,7 +305,7 @@ class Server:
                     page.send(_failed(None, "invalid", format.Problem("", problem)))
                     continue
                 is_drag = isinstance(
-                    asked, LookJoints | MeetJoint | HoldPart | PullPart
+                    asked, LookJoints | MeetJoint | DriveJoint | HoldPart | PullPart
                 )
                 (about_joints if is_drag else questions).put_nowait(asked)
             # Whatever it sent before it went, such as its last save, still counts.
@@ -417,7 +418,7 @@ class Server:
             ):
                 # Not in the worker, where a drag would wait for the solids.
                 return await asyncio.to_thread(page.sketching.answer, message)
-            case LookJoints() | MeetJoint() | HoldPart() | PullPart():
+            case LookJoints() | MeetJoint() | DriveJoint() | HoldPart() | PullPart():
                 return await asyncio.to_thread(page.moving.answer, message)
 
     async def _in_folder[M, R](self, action: Callable[[M], R], message: M) -> R:
