@@ -323,6 +323,8 @@ class Model:
         if seen:
             self._remember(seen)
         self._built: tuple[str, Rebuild] | None = None
+        self._built_from: str | None = None
+        """What `file` held when it was last built, to see that nothing changed."""
         self._memory = memory
         self._measured: dict[str, Measured] = {}
         self._pictures: dict[str, bytes] = {}
@@ -874,8 +876,9 @@ class Model:
         """Where the joints of a document put its parts."""
         from everydaycad.assembling import Assembly
 
-        seats = self.rebuild().joints
-        assert self._built
+        built = self.rebuild()
+        if not self._built or built is not self._built[1]:
+            raise BuildError(built.problems)  # The file itself isn't right.
         places = [
             (part.id, part.grounded, part.place and part.place.model_dump_json())
             for part in home.parts
@@ -883,7 +886,7 @@ class Model:
         key = (self._built[0], places, hold)
         known = self._assembled.get(home.id)
         if known is None or known[0] != key:
-            known = key, Assembly(home, seats, self._memory, hold)
+            known = key, Assembly(home, built.joints, self._memory, hold)
             self._assembled[home.id] = known
         return known[1]
 
@@ -895,9 +898,12 @@ class Model:
     def _write_places(
         self, home: ft.EcadDocument, placings: Mapping[str, Placing]
     ) -> None:
+        is_built = self._built_from == self._contents()
         for part in home.parts:
             if part.id in placings:
                 part.place = placings[part.id].written()
+        if is_built:  # Moving parts builds nothing again.
+            self._built_from = self._contents()
 
     def _document(self, document: "Document | str | None") -> ft.EcadDocument:
         if document is None:
@@ -919,6 +925,9 @@ class Model:
         from everydaycad.memory import Memory
         from everydaycad.rebuild import Rebuild, rebuild
 
+        now = self._contents()
+        if self._built and self._built_from == now:
+            return self._built[1]
         try:
             text = format.to_text(self.file)
             parts = [part for home in self.file.documents for part in home.parts]
@@ -958,13 +967,19 @@ class Model:
             self._built = (text, copies)
             self._measured = {}
             self._in_place = {}
+        self._built_from = now
         return self._built[1]
+
+    def _contents(self) -> str:
+        """All that is in the file, for comparing. Much quicker than its text."""
+        return repr(self.file.model_dump(warnings=False))
 
     @property
     def problems(self) -> list[Problem]:
         """What is wrong with the model, if anything. A note that has lost its spot, and
         isn't done yet, is a problem too."""
-        problems = self.rebuild().problems
+        built = self.rebuild()
+        problems = built.problems
         homes = self.file.documents
         if not any(
             home.notes or home.joints or any(it.place for it in home.parts)
@@ -976,7 +991,7 @@ class Model:
         unmet = [
             problem
             for home in homes
-            if not _joins_as_drawn(home)
+            if self._built and built is self._built[1] and not _joins_as_drawn(home)
             for problem in self._assembly(home).problems
         ]
         from everydaycad.spots import find_notes
@@ -2673,9 +2688,9 @@ def _joint_places(
             return thing
         match format.kind_of(part._home, format.with_ids(part._home, thing)):
             case "face":
-                return part.face(thing)
+                return part._drawn().face(thing)
             case "edge" if thing.partition("[")[0].count(" & ") < 2:
-                return part.edge(thing)
+                return part._drawn().edge(thing)
             case _:
                 return thing
 
