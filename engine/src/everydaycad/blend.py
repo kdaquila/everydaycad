@@ -15,10 +15,11 @@ the joined shape, and the lines are put back afterwards.
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from io import BytesIO
+from itertools import product
 from time import monotonic
 from typing import Literal
 
-from build123d import Compound, Edge, Face, Solid, Vertex
+from build123d import Compound, Edge, Face, Solid, Vector, Vertex
 from nanocct import TopoDS
 from nanocct.BinTools import BinTools
 from nanocct.BOPTools import BOPTools_AlgoTools3D
@@ -56,6 +57,7 @@ CERTAIN = {"smooth", "clash", "twice", "touching"}
 """Those are about one edge, whatever else is in the step."""
 
 SAME = 1e-5  # mm
+SMOOTH, SLIGHT = 0.01, 15  # degrees
 BUDGET = 4  # seconds to find out which edge it is
 PATIENCE = 3
 """Seconds that one may take, and a bit more for a large part. Nearly all take a few
@@ -109,6 +111,39 @@ def blend(
     except NotBlended as error:
         error.ran_out_of_time = error.is_unsure or work.was_slow
         raise
+
+
+def bend_after(edge: Edge, others: Iterable[tuple[str, Edge]]) -> str:
+    """What to say if this edge goes on into another one with a small bend. That is
+    easily missed, and leaves hardly any room for a fillet."""
+    if edge.is_closed:
+        return ""
+    ends = [(edge.position_at(at), edge.tangent_at(at)) for at in (0, 1)]
+    for name, other in others:
+        if other.is_same(edge) or other.is_closed:
+            continue
+        for (place, way), at in product(ends, (0, 1)):
+            if (other.position_at(at) - place).length > SAME:
+                continue
+            bend = way.get_angle(other.tangent_at(at))
+            bend = min(bend, 180 - bend) if _goes_on(edge, other, place) else 90
+            if SMOOTH < bend < SLIGHT:
+                return (
+                    f' It goes on into "{name}" with a small bend, of {bend:.2g} '
+                    "degrees. Where the two meet smoothly, a larger size may work."
+                )
+    return ""
+
+
+def _goes_on(edge: Edge, other: Edge, place: Vector) -> bool:
+    """Whether they leave this place in opposite ways, and not side by side."""
+    ways = [
+        it.tangent_at(0)
+        if (it.position_at(0) - place).length <= SAME
+        else -it.tangent_at(1)
+        for it in (edge, other)
+    ]
+    return ways[0].dot(ways[1]) < 0
 
 
 @dataclass(frozen=True)
