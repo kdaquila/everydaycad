@@ -13,6 +13,8 @@ from everydaycad.format import read, write
 ROOT = Path(__file__).parents[2]
 EXAMPLE = ROOT / "examples" / "two-plates.ecad.json"
 
+pytestmark = pytest.mark.usefixtures("small_pictures")
+
 
 def test_the_python_api_examples(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

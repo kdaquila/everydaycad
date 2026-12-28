@@ -33,7 +33,10 @@ export type PageMessage =
   | Rattle
   | Sway
   | WorkOut
-  | Trim;
+  | Trim
+  | LookJoints
+  | HoldPart
+  | PullPart;
 /**
  * The name of a file in the server's folder, such as bracket.ecad.json.
  */
@@ -65,6 +68,15 @@ export type Variables = import("../format").Variable[];
  * @maxItems 2
  */
 export type Spot = [number, number];
+/**
+ * A document as the page has it, with its parts where the view has them. Its steps can be left empty. Python checks it.
+ */
+export type JointedDocument = import("../format").EcadDocument;
+/**
+ * @minItems 3
+ * @maxItems 3
+ */
+export type Place = [number, number, number];
 /**
  * From the server: replies, and news it sends by itself.
  */
@@ -98,13 +110,11 @@ export type ServerMessage =
   | Rattled
   | Swayed
   | WorkedOut
-  | Trimmed;
+  | Trimmed
+  | JointsLooked
+  | PartHeld
+  | PartPulled;
 export type Problems = Problem[];
-/**
- * @minItems 3
- * @maxItems 3
- */
-export type Place = [number, number, number];
 /**
  * Unlike any other of its kind in the part. One that ends like (1 of 2) only counts pieces that nothing tells apart, so it means nothing after the next rebuild.
  */
@@ -469,6 +479,95 @@ export interface NewItemIds {
 export interface AreaPicks {
   [k: string]: string[][];
 }
+/**
+ * Ask what the joints of a document leave free. The reply is joints_looked or failed.
+ */
+export interface LookJoints {
+  kind: "look_joints";
+  id: number;
+  document: JointedDocument;
+  seats: JointSeat[];
+}
+export interface JointSeat {
+  id: string;
+  /**
+   * Its place on the first and on the second part, as those were drawn.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  on: [SketchPlane, SketchPlane];
+}
+/**
+ * Where a sketch lies: its 0, 0 and the directions of its x and y, all in the document.
+ */
+export interface SketchPlane {
+  at: Place;
+  x: Place;
+  y: Place;
+}
+/**
+ * Take hold of a part that has joints, to drag it. The page's last drag of a part ends. Sent again during a drag if something else changed the document, with the parts where the drag has them. The reply is part_held or failed.
+ */
+export interface HoldPart {
+  kind: "hold_part";
+  id: number;
+  document: JointedDocument;
+  seats: JointSeat[];
+  part: string;
+  /**
+   * What is held, on the part as it was drawn: the spot under the mouse, or the middle that it turns around.
+   */
+  at: Place;
+  /**
+   * Where the part was before the drag, as amounts count from there. Left out if that is where it was drawn.
+   */
+  start?: PartPlace;
+}
+/**
+ * The same as in the file: first turned around a line through 0, 0, 0, then moved.
+ */
+export interface PartPlace {
+  moved?: Place;
+  turned?: {
+    /**
+     * In degrees.
+     */
+    angle: number;
+    around: Place;
+  };
+}
+/**
+ * Bring the part that is held as near to where it should go as its joints allow, by either of the two. Send the next one after the reply. The reply is part_pulled or failed.
+ */
+export interface PullPart {
+  kind: "pull_part";
+  id: number;
+  /**
+   * The line into the picture under the mouse. The held spot goes as near to it as it can.
+   */
+  ray?: {
+    from: Place;
+    way: Place;
+  };
+  shift?: PartShift;
+}
+/**
+ * How far the held spot goes from where it was before the drag, in mm, and how far the part turns. What is left out goes wherever the joints take it.
+ */
+export interface PartShift {
+  x?: number;
+  y?: number;
+  z?: number;
+  /**
+   * The way that it turns around.
+   */
+  around?: Place;
+  /**
+   * In degrees.
+   */
+  angle?: number;
+}
 export interface Opened {
   kind: "opened";
   reply_to: number;
@@ -726,6 +825,10 @@ export interface Shapes {
    */
   placed?: PlacedPart[];
   /**
+   * Where every joint sits whose places were found. The others hold nothing. Left out if there are none.
+   */
+  joints?: JointSeat[];
+  /**
    * Everything wrong with the file, steps that couldn't be built included. The parts are built without those steps.
    */
   problems: Problems;
@@ -780,14 +883,6 @@ export interface FaceShape {
    * The faces next to it.
    */
   beside: FacePlaces;
-}
-/**
- * Where a sketch lies: its 0, 0 and the directions of its x and y, all in the document.
- */
-export interface SketchPlane {
-  at: Place;
-  x: Place;
-  y: Place;
 }
 export interface EdgeShape {
   name: ShapeName;
@@ -946,19 +1041,6 @@ export interface PlacedPart {
    * Where it is. Left out if that is where it was drawn.
    */
   place?: PartPlace;
-}
-/**
- * The same as in the file: first turned around a line through 0, 0, 0, then moved.
- */
-export interface PartPlace {
-  moved?: Place;
-  turned?: {
-    /**
-     * In degrees.
-     */
-    angle: number;
-    around: Place;
-  };
 }
 /**
  * There are no shapes to show.
@@ -1320,4 +1402,47 @@ export interface TrimCut {
    * How many of the new ends aren't held to what they were cut against, as that is a curve.
    */
   not_held: number;
+}
+export interface JointsLooked {
+  kind: "joints_looked";
+  reply_to: number;
+  /**
+   * In how many ways the parts with joints can move, each apart from the others.
+   */
+  freedoms: number;
+  /**
+   * The parts with joints that can move.
+   */
+  loose: string[];
+  /**
+   * The parts that stay when joints move the others.
+   */
+  grounded: string[];
+}
+export interface PartHeld {
+  kind: "part_held";
+  reply_to: number;
+}
+export interface PartPulled {
+  kind: "part_pulled";
+  reply_to: number;
+  /**
+   * All parts that hang together with the held one. They belong together, so write all of them down at the end.
+   */
+  places: PartAt[];
+  /**
+   * How far it still is from where it should go, in mm.
+   */
+  off: number;
+  /**
+   * Whether it is as near as it gets. If not, the same pull again brings it closer.
+   */
+  is_there: boolean;
+}
+export interface PartAt {
+  id: string;
+  /**
+   * Left out if that is where it was drawn.
+   */
+  place?: PartPlace;
 }

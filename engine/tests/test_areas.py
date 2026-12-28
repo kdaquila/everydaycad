@@ -6,6 +6,7 @@ from math import acos, asin, pi, sqrt
 from typing import Any, cast
 
 import pytest
+from dormant import only_awake
 
 import everydaycad as ecad
 from everydaycad.api import Part, Sketch
@@ -383,7 +384,7 @@ def inside(outline: list[complex], place: complex) -> bool:
     return count % 2 == 1
 
 
-@pytest.mark.parametrize("seed", range(12))
+@pytest.mark.parametrize("seed", only_awake(range(4), range(12)))
 def test_random_sketches(seed: int):
     rng, model, part, sketch = random_sketch(seed)
     built = model.rebuild().sketches["outline"]

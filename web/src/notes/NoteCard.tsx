@@ -53,23 +53,26 @@ export function Beside({
 
 const words = "px-2 py-1.5 text-left text-small whitespace-pre-line wrap-anywhere";
 
+/** Not on the card, as that has the width of the view as its limit. */
+const narrow = "max-w-60";
+
 /** Only what the note says. A click on it goes on typing there. */
 export function Words({ text, id, ...spot }: Spot & { text: string; id?: string }) {
   const shown = <span className="line-clamp-6">{text}</span>;
   return (
-    <Beside {...spot} className="w-max max-w-60">
+    <Beside {...spot} className="w-max">
       {id ? (
         <button
           type="button"
           tabIndex={-1}
           aria-label="Change the words"
-          className={cn(words, "pointer-events-auto block cursor-text")}
+          className={cn(words, narrow, "pointer-events-auto block cursor-text")}
           onClick={() => typeAtPin(id)}
         >
           {shown}
         </button>
       ) : (
-        <div className={words}>{shown}</div>
+        <div className={cn(words, narrow)}>{shown}</div>
       )}
     </Beside>
   );

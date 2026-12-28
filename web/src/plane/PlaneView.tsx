@@ -208,9 +208,13 @@ export function Mark({ pick, isPicked = false }: { pick: Taken; isPicked?: boole
   );
 }
 
-/** Whether another step is on it, or measured from it, already. */
-const isUsed = (id: string, on: string, document: EcadDocument | undefined) =>
-  document?.steps.some((step) => step.id !== id && namesIn(step).includes(on));
+/** By its name, the steps that something is in, such as those that are on a plane or measured from it. */
+function usersIn(document: EcadDocument | undefined) {
+  const users = new Map<string, Set<string>>();
+  for (const step of document?.steps ?? [])
+    for (const name of namesIn(step)) users.set(name, (users.get(name) ?? new Set()).add(step.id));
+  return users;
+}
 
 /** Planes, axes, points and coordinate systems that nothing uses yet, and those that are selected. */
 function Made() {
@@ -227,6 +231,8 @@ function Made() {
     ],
     [document, solids, partAt],
   );
+  // Looked up only once, as this is drawn again for every bit that a part moves.
+  const users = useMemo(() => usersIn(document), [document]);
   const draft = usePlane((state) => state.draft);
   const aimed = usePlane((state) => state.aimed);
   const isSketching = useSketch((state) => state.isPicking || state.open !== undefined);
@@ -240,7 +246,8 @@ function Made() {
     if (doomed.has(id)) return "doomed";
     if (draft) return aimed?.on === on ? "aimed" : "plain";
     if (selected.some(({ kind, name }) => kind === "step" && name === id)) return "selected";
-    return isUsed(id, on, document) ? undefined : "faint";
+    const isUsed = [...(users.get(on) ?? [])].some((user) => user !== id);
+    return isUsed ? undefined : "faint";
   };
   return (
     <>

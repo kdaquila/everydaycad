@@ -9,5 +9,7 @@ __pycache__/
 .godot/
 *.glb
 *.glb.import
-.claude/worktrees/
+# Only the skills of this folder are shared. The rest is private.
+.claude/*
+!.claude/skills/
 *.tgz

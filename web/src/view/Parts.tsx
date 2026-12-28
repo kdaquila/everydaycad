@@ -12,6 +12,7 @@ import {
 import { useDeleting } from "@/deleting/state";
 import type { PartPlace } from "@/format";
 import { useAsDrawn, useShownParts } from "@/model/open";
+import { useHoldLook } from "@/move/joined";
 import { matrixOf, placingOf } from "@/move/placing";
 import { usePreview } from "@/model/preview";
 import { isIn, type Picked, useSelection } from "@/model/selection";
@@ -198,11 +199,29 @@ function makeFaces({ positions, normals, triangles }: Solid) {
 
 /** In a big file most parts stay the same after a change, and those are left alone. */
 const Part = memo(function Part(part: VisiblePart) {
-  const { whole, drawn, place, outline, index, material, color: saved } = part;
+  const { whole, drawn, place, outline, index, material, color } = part;
   // One that is moved doesn't have to be made again, unless a section view cuts through it.
   const isCut = part.solid !== whole;
   const solid = isCut ? part.solid : drawn;
   const matrix = useMemo(() => matrixOf(placingOf(isCut ? undefined : place)), [isCut, place]);
+  return (
+    <group matrix={matrix} matrixAutoUpdate={false}>
+      <Body {...{ solid, drawn, outline, index, material, color }} />
+    </group>
+  );
+});
+
+interface BodyProps extends Pick<
+  VisiblePart,
+  "drawn" | "outline" | "index" | "material" | "color"
+> {
+  /** What there is to see of it, where the group around it doesn't have to move it any more. */
+  solid: Solid;
+}
+
+/** By itself, as nothing in it changes while a part only moves. */
+const Body = memo(function Body(part: BodyProps) {
+  const { solid, drawn, outline, index, material, color: saved } = part;
   const shading = useView((view) => view.shading);
   const isXray = useView((view) => view.xray);
   const selected = useSelection((state) => state.selected);
@@ -223,7 +242,7 @@ const Part = memo(function Part(part: VisiblePart) {
   const isReal = shading === "materials";
   // In Material preview, a selected part only gets orange edges, or you couldn't see its material.
   // A step that made all of it, such as the one that was just added, counts as the part.
-  const isWhole = selected.some((thing) => isAllOf(thing, whole));
+  const isWhole = selected.some((thing) => isAllOf(thing, drawn));
   const isOutlined = isReal && isWhole;
   const tried = useTrying((state) => (state.parts.includes(solid.id) ? state.color : undefined));
   const color = tried ?? saved;
@@ -240,14 +259,15 @@ const Part = memo(function Part(part: VisiblePart) {
     paint(materials, look, shading);
     invalidate();
   }, [materials, look, shading, invalidate]);
+  const holdLook = useHoldLook(solid.id);
   const edgeColor = isWireframe ? "edge-alone" : isDark(look) ? "edge-on-dark" : "edge";
   useEffect(() => () => faces.dispose(), [faces]);
   useEffect(() => () => edges.dispose(), [edges]);
   useEffect(() => () => materials.forEach((each) => each.dispose()), [materials]);
 
   useLayoutEffect(() => {
-    const things = isOutlined ? selected.filter((thing) => !isAllOf(thing, whole)) : selected;
-    const isGoing = whole.faces.every((face) => isDoomed(face, doomed));
+    const things = isOutlined ? selected.filter((thing) => !isAllOf(thing, drawn)) : selected;
+    const isGoing = drawn.faces.every((face) => isDoomed(face, doomed));
     const cut = isGoing ? CUT_DOOMED : isWhole && !isOutlined ? CUT_SELECTED : CUT;
     const states = solid.faces.map((face) => {
       const state = stateOf(face, solid.id, things, hovered, doomed, step);
@@ -255,23 +275,27 @@ const Part = memo(function Part(part: VisiblePart) {
     });
     applyStates(faces, solid.faces, states);
     invalidate();
-  }, [solid, whole, faces, selected, hovered, isWhole, isOutlined, doomed, step, invalidate]);
+  }, [solid, drawn, faces, selected, hovered, isWhole, isOutlined, doomed, step, invalidate]);
 
   return (
-    <group matrix={matrix} matrixAutoUpdate={false}>
+    <>
       <mesh
         geometry={faces}
         material={materials}
         castShadow={isReal && look.opacity === 1}
         receiveShadow={isReal}
       />
-      {isOutlined && <Outline edges={edges} />}
+      {isOutlined ? (
+        <Outline edges={edges} />
+      ) : (
+        holdLook && <Outline edges={edges} color={holdLook} width={2} />
+      )}
       {(shading === "edges" || isWireframe) && (
         <lineSegments geometry={edges}>
           <lineBasicMaterial color={themeColor(edgeColor)} />
         </lineSegments>
       )}
-    </group>
+    </>
   );
 });
 

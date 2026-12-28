@@ -30,6 +30,7 @@ from everydaycad import format, imports, pictures, worker
 from everydaycad.disk import Busy
 from everydaycad.folder import Folder, NoSuchFile, NotNow, Stamp, is_allowed, plain
 from everydaycad.format import FormatError
+from everydaycad.joint_desk import JointDesk
 from everydaycad.kept import same_name
 from everydaycad.message_types import (
     Changed,
@@ -40,9 +41,11 @@ from everydaycad.message_types import (
     Files,
     GetVersion,
     Grab,
+    HoldPart,
     HoldTurn,
     ListVersions,
     Look,
+    LookJoints,
     Measure,
     Measured,
     NameVersion,
@@ -51,6 +54,7 @@ from everydaycad.message_types import (
     Preview,
     Previewed,
     Pull,
+    PullPart,
     Rattle,
     Renamed,
     RenameFile,
@@ -110,6 +114,7 @@ class Page:
         # The export it waits for. Only the last one counts here too.
         self.export: worker.Export | None = None
         self.sketching = SketchDesk()
+        self.moving = JointDesk()
         self._outbox = asyncio.Queue[str | bytes]()
 
     def send(self, message: ServerMessage | bytes) -> None:
@@ -279,25 +284,44 @@ class Server:
         page.send(self._files())
         page.send(self.engine)
         self.pages.add(page)
+        # What is asked about joints has a line of its own. So a drag never waits for
+        # anything else, such as a save.
+        questions = asyncio.Queue[PageMessage | None]()
+        about_joints = asyncio.Queue[PageMessage | None]()
         delivery = asyncio.create_task(page.deliver())
+        answering = asyncio.create_task(self._reply_to_all(page, questions))
+        dragging = asyncio.create_task(self._reply_to_all(page, about_joints))
         try:
             async for message in socket:
-                if message.type is WSMsgType.TEXT:
-                    reply = await self._reply(page, message.data)
-                    if reply:
-                        page.send(reply)
+                if message.type is not WSMsgType.TEXT:
+                    continue
+                try:
+                    asked = READ_MESSAGE.validate_json(message.data, strict=True)
+                except ValidationError:
+                    log.exception("The page sent something the server can't read.")
+                    problem = "The server couldn't read what the page sent."
+                    page.send(_failed(None, "invalid", format.Problem("", problem)))
+                    continue
+                is_drag = isinstance(asked, LookJoints | HoldPart | PullPart)
+                (about_joints if is_drag else questions).put_nowait(asked)
+            # Whatever it sent before it went, such as its last save, still counts.
+            questions.put_nowait(None)
+            await answering
         finally:
             self.pages.discard(page)
-            delivery.cancel()
+            for task in (delivery, answering, dragging):
+                task.cancel()
         return socket
 
-    async def _reply(self, page: Page, text: str) -> ServerMessage | None:
-        try:
-            message = READ_MESSAGE.validate_json(text, strict=True)
-        except ValidationError:
-            log.exception("The page sent something the server can't read.")
-            problem = "The server couldn't read what the page sent."
-            return _failed(None, "invalid", format.Problem("", problem))
+    async def _reply_to_all(
+        self, page: Page, asked: asyncio.Queue[PageMessage | None]
+    ) -> None:
+        """One after the other, until there are no more."""
+        while message := await asked.get():
+            if reply := await self._reply(page, message):
+                page.send(reply)
+
+    async def _reply(self, page: Page, message: PageMessage) -> ServerMessage | None:
         try:
             return await self._answer(page, message)
         except FormatError as error:
@@ -390,6 +414,8 @@ class Server:
             ):
                 # Not in the worker, where a drag would wait for the solids.
                 return await asyncio.to_thread(page.sketching.answer, message)
+            case LookJoints() | HoldPart() | PullPart():
+                return await asyncio.to_thread(page.moving.answer, message)
 
     async def _in_folder[M, R](self, action: Callable[[M], R], message: M) -> R:
         async with self._lock:

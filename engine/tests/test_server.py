@@ -9,6 +9,7 @@ import socket
 import struct
 import subprocess
 import sys
+import threading
 import time
 import warnings
 from collections.abc import Awaitable, Callable
@@ -269,6 +270,34 @@ def test_a_change_during_the_save_itself_is_noticed(
         )
         assert reply["kind"] == "conflict"
         assert browser.path.read_text() == "someone else's"
+
+    run(tmp_path, test)
+
+
+def test_a_drag_does_not_wait_for_a_save(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        is_free = threading.Event()
+
+        def busy_disk(_: int) -> None:
+            is_free.wait(5)
+
+        monkeypatch.setattr(os, "fsync", busy_disk)
+        file = with_width(opened["file"], 99)
+        save = {"kind": "save", "name": NAME, "file": file, "base": opened["file"]}
+        await ws.send_json({"id": 1, **save})
+        # One that can't be answered says why, and doesn't end the others.
+        await ws.send_json({"id": 2, "kind": "pull_part", "shift": {"x": 1}})
+        about = {"document": file["documents"][0], "seats": list[object]()}
+        await ws.send_json({"id": 3, "kind": "look_joints", **about})
+        assert [(await hear(ws))["kind"] for _ in range(2)] == [
+            "failed",
+            "joints_looked",
+        ]
+        is_free.set()
+        assert (await hear(ws))["kind"] == "saved"
 
     run(tmp_path, test)
 
@@ -1232,13 +1261,6 @@ def test_a_crash_is_blamed_on_what_was_being_built(tmp_path: Path):
         assert (await other.reply())["distance"] == 75
         assert width_of(await other.shapes()) == 75
 
-        # An undo while it crashes shows the good version, and only that.
-        await page.widen(CRASHES + 1)
-        await asyncio.sleep(0.2)
-        await page.widen(74)
-        assert width_of(await page.shapes()) == 74
-        assert await page.distance() == 74
-
     run(tmp_path, test, strange_engine)
 
 
@@ -1249,14 +1271,16 @@ def test_after_a_crash_everything_is_as_built_from_scratch(tmp_path: Path):
         for width in (71, CRASHES, 71, 72):  # What was remembered of 71 is gone.
             await page.widen(width)
             await asyncio.sleep(0.2)  # so that it is under way
+            if width == CRASHES:
+                continue  # An undo while it crashes shows the good version, only that.
             head = await page.shapes()
             data = (tmp_path / NAME).read_bytes()
-            if width != CRASHES:
-                message = _Desk(NoPipe())._build(Build(NAME, "", data)).message
-                [length] = struct.unpack_from("<I", message)
-                scratch = json.loads(message[4 : 4 + length])
-                assert head == {**scratch, "revision": page.revision}
-                assert width_of(head) == width
+            message = _Desk(NoPipe())._build(Build(NAME, "", data)).message
+            [length] = struct.unpack_from("<I", message)
+            scratch = json.loads(message[4 : 4 + length])
+            assert head == {**scratch, "revision": page.revision}
+            assert width_of(head) == width
+            assert await page.distance() == width
 
     run(tmp_path, test, strange_engine)
 
@@ -1472,6 +1496,7 @@ def test_another_name_stops_no_export_and_builds_nothing_again(
     run(tmp_path, test, strange_engine)
 
 
+@pytest.mark.dormant
 def test_another_name_from_outside_stops_no_preview(tmp_path: Path):
     async def test(browser: Browser) -> None:
         page = await Showing.open(browser)

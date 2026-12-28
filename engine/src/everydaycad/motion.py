@@ -23,12 +23,15 @@ from everydaycad.format import check, outside_fields
 from everydaycad.format_types import (
     Arc,
     Circle,
+    Conic,
     Constraint,
+    Curve,
     Dimension,
     EcadDocument,
     EcadFile,
     Line,
     Sketch,
+    SymmetryConstraint,
     Variable,
 )
 from everydaycad.formulas import Formulas
@@ -219,6 +222,19 @@ def _written_down(sketch: Sketch, place: Place) -> Sketch:
     return sketch.model_copy(update={"points": points, "shapes": shapes})
 
 
+def _ties_curves(sketch: Sketch, new: Sequence[str]) -> bool:
+    """Whether one of these is the first to mirror two curves. That ties their handles
+    or their rho too, which nothing about their points says."""
+    curves = {it.id for it in sketch.shapes if isinstance(it, Curve | Conic)}
+    pairs = [
+        (rule.id in new, {*rule.items})
+        for rule in sketch.constraints
+        if isinstance(rule, SymmetryConstraint) and curves.issuperset(rule.items)
+    ]
+    known = [pair for is_new, pair in pairs if not is_new]
+    return any(is_new and pair not in known for is_new, pair in pairs)
+
+
 def says_nothing_new(
     sketch: Sketch,
     new: Sequence[str],
@@ -227,6 +243,8 @@ def says_nothing_new(
 ) -> bool:
     """Whether a sketch that can be solved would be just as held without these
     constraints and dimensions of it."""
+    if _ties_curves(sketch, new):
+        return False
     others = sketch.model_copy(
         update={
             "constraints": [it for it in sketch.constraints if it.id not in new],

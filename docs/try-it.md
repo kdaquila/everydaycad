@@ -90,6 +90,12 @@ godot --path tools/godot -- $HOME\hinge\hinge.glb
 
 **You should see** the hinge in a window. Drag the arm: it swings around the pin, and stops at 90° either way. Drag the background to look around.
 
+## 7. You make it walk
+
+There is a second mechanism to play with, a pair of legs: `copy examples\walker.ecad.json $HOME\hinge`, then `npm start $HOME\hinge\walker.ecad.json`. Under Assemble, pick Move part.
+
+**You should see** blue edges on what the joints leave loose. Drag the crank in the middle, or a foot, and the legs walk. Escape during a drag puts everything back, and afterwards Ctrl+Z takes back the whole drag.
+
 ## What to look out for
 
 The point is to find out whether this is the right direction, before more is built on it:

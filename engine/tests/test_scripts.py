@@ -17,6 +17,8 @@ from everydaycad.disk import patiently
 
 SCRIPTS = Path(__file__).parents[2] / "examples" / "scripts"
 
+pytestmark = pytest.mark.usefixtures("small_pictures")
+
 
 @pytest.fixture
 def play(monkeypatch: pytest.MonkeyPatch) -> Callable[[str, Path], None]:
@@ -34,7 +36,9 @@ def test_every_script_has_a_test():
         "bracket.py",
         "change_a_file.py",
         "four_bar.py",
+        "hammer.py",
         "knob.py",
+        "walker.py",
     }
 
 
@@ -107,6 +111,57 @@ def test_the_four_bar(
     assert example.problems == []
     for part, same in zip(example.parts.values(), made.parts.values(), strict=True):
         assert part.moved == pytest.approx(same.moved)
+        same._part.place = part._part.place
+    assert format.to_text(example.file) == format.to_text(made.file)
+
+
+def test_the_hammer(
+    play: Callable[[str, Path], None],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+):
+    play("hammer.py", tmp_path)
+    assert capsys.readouterr().out.splitlines() == [
+        "8 parts",
+        "From the shank to the crown: 57.0 mm",
+        "Head: 79.5 x 10.9 mm",
+    ]
+    endings = {path.suffix for path in tmp_path.glob("hammer*") if path.is_file()}
+    assert endings == {".json", ".png", ".glb", ".step"}
+    made = tmp_path / "hammer.ecad.json"
+    assert made.read_bytes() == (SCRIPTS.parent / "hammer.ecad.json").read_bytes()
+
+    # Pulling at one side of the inner layer takes along its other side, and the layer
+    # around it. Another size takes along the whole head.
+    model = ecad.open(made)
+    inner = model.sketches["Underfelt side"]
+    felt = model.parts["felt"]
+    before = felt.volume
+    inner.set_rho("Shoulder", 0.65)
+    assert felt.volume < before - 50
+    model.set_variable("bore", 50)
+    assert model.problems == []
+    fullness = [it.rho for it in inner.data.shapes if it.kind == "conic"]
+    assert sorted(fullness) == [0.47, 0.47, 0.65, 0.65]
+    crown = felt.solid.bounding_box().max.Z
+    assert crown == pytest.approx(50)
+
+
+@pytest.mark.dormant  # The app and the format are tested with the file it makes.
+def test_the_walker(
+    play: Callable[[str, Path], None],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+):
+    play("walker.py", tmp_path)
+    assert capsys.readouterr().out.splitlines() == ["Ways to move: 1", "Problems: 0"]
+    assert (tmp_path / "walker.png").exists()
+    # The app starts with what the script makes, so nothing jumps at the first drag.
+    made = ecad.open(tmp_path / "walker.ecad.json")
+    example = ecad.open(SCRIPTS.parent / "walker.ecad.json")
+    assert example.problems == []
+    for part, same in zip(example.parts.values(), made.parts.values(), strict=True):
+        assert part.moved == pytest.approx(same.moved, abs=1e-6)
         same._part.place = part._part.place
     assert format.to_text(example.file) == format.to_text(made.file)
 
