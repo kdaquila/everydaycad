@@ -91,22 +91,22 @@ export default defineConfig({
         dependsOn: ["engine:install"],
       },
       "engine:types": { command: `${engine} pyrefly check`, dependsOn: ["engine:install"] },
-      // Side by side on one machine. Imports go with the server, as they use the CAD engine that its
-      // tests leave running. All new files go by their first letter.
+      // Two of them side by side on one machine. `test_server.py` takes as long as the others of its
+      // machine together. All new files go by their first letter.
       "engine:test:server": {
-        command: `${pytest} tests/test_server.py tests/test_importing.py --junitxml=../node_modules/.tmp/server-tests.xml`,
+        command: `${pytest} tests/test_server.py --junitxml=../node_modules/.tmp/server-tests.xml`,
         dependsOn: ["engine:install"],
       },
       "engine:test:saving": {
-        command: `${pytest} tests/test_saving.py --junitxml=../node_modules/.tmp/saving-tests.xml`,
+        command: `${pytest} tests/test_saving.py tests/test_importing.py --junitxml=../node_modules/.tmp/saving-tests.xml`,
         dependsOn: ["engine:install"],
       },
       "engine:test:1": {
-        command: `${pytest} --ignore=tests/test_importing.py "--ignore-glob=tests/test_[m-z]*.py" --junitxml=../node_modules/.tmp/engine-tests-1.xml`,
+        command: `${pytest} --ignore=tests/test_importing.py "--ignore-glob=tests/test_[n-z]*.py" --junitxml=../node_modules/.tmp/engine-tests-1.xml`,
         dependsOn: ["engine:install"],
       },
       "engine:test:2": {
-        command: `${pytest} --ignore=tests/test_server.py --ignore=tests/test_saving.py "--ignore-glob=tests/test_[!m-z]*.py" --junitxml=../node_modules/.tmp/engine-tests-2.xml`,
+        command: `${pytest} --ignore=tests/test_server.py --ignore=tests/test_saving.py "--ignore-glob=tests/test_[!n-z]*.py" --junitxml=../node_modules/.tmp/engine-tests-2.xml`,
         dependsOn: ["engine:install"],
       },
     },

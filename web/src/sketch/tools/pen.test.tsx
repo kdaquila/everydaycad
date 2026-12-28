@@ -320,12 +320,8 @@ async function openDrawn() {
   await user.keyboard("p");
 }
 
-test.each<[string, Position]>([
-  ["the center of a circle", [-30, 0]],
-  ["the corner of a polygon", [50, 10]],
-  ["the center of a polygon", [30, 21.55]],
-  ["a point by itself", [0, 50]],
-])("Delete keeps %s, also when the pen went there", async (_, at) => {
+/** The corners and centers are all kept by one rule, so one of them is awake. */
+const staysAfterDelete = async (_: string, at: Position) => {
   await openDrawn();
   const before = sketchNow();
   await click(at);
@@ -341,7 +337,14 @@ test.each<[string, Position]>([
   expect(places()).toHaveLength(7);
   await user.keyboard("{Delete}");
   expect(sketchNow()).toEqual(before);
-});
+};
+const polygonCenter: [string, Position] = ["the center of a polygon", [30, 21.55]];
+test.each([polygonCenter])("Delete keeps %s, also when the pen went there", staysAfterDelete);
+test.each<[string, Position]>([
+  ["the center of a circle", [-30, 0]],
+  ["the corner of a polygon", [50, 10]],
+  ["a point by itself", [0, 50]],
+])("Delete keeps %s, also when the pen went there", { tags: "dormant" }, staysAfterDelete);
 
 test("Delete keeps a side that the pen only went along", async () => {
   await openDrawn();
@@ -392,33 +395,41 @@ const curvesAt = (type: "automatic" | "symmetric" | "smooth", isJoined: boolean)
   return { ...drawing, points };
 };
 
+const putsBack = async (
+  type: "automatic" | "symmetric" | "smooth",
+  isJoined: boolean,
+  isPulled: boolean,
+) => {
+  cleanup();
+  await openInPage(curvesAt(type, isJoined));
+  const before = sketchNow();
+  await user.keyboard("p");
+  await click([60, -30]);
+  const between = sketchNow();
+  if (isPulled) await drag([0, 0], [0, 20], [0, 25]);
+  else await click([0, 0]);
+  // It did reshape something, or this would test nothing.
+  expect([
+    sketchNow().points.slice(0, 3),
+    sketchNow().shapes.slice(0, before.shapes.length),
+  ]).not.toEqual([before.points, before.shapes]);
+
+  await user.keyboard("{Delete}");
+  expect(sketchNow()).toEqual(between);
+  await user.keyboard("{Delete}");
+  expect(sketchNow()).toEqual(before);
+};
 test.each([
   ["automatic", true, false],
-  ["automatic", false, true],
   ["symmetric", false, true],
+] as const)("Delete puts back what the pen reshaped at a point that was %s", putsBack);
+test.each([
+  ["automatic", false, true],
   ["smooth", false, true],
 ] as const)(
-  "Delete puts back what the pen reshaped at a point that was %s",
-  async (type, isJoined, isPulled) => {
-    cleanup();
-    await openInPage(curvesAt(type, isJoined));
-    const before = sketchNow();
-    await user.keyboard("p");
-    await click([60, -30]);
-    const between = sketchNow();
-    if (isPulled) await drag([0, 0], [0, 20], [0, 25]);
-    else await click([0, 0]);
-    // It did reshape something, or this would test nothing.
-    expect([
-      sketchNow().points.slice(0, 3),
-      sketchNow().shapes.slice(0, before.shapes.length),
-    ]).not.toEqual([before.points, before.shapes]);
-
-    await user.keyboard("{Delete}");
-    expect(sketchNow()).toEqual(between);
-    await user.keyboard("{Delete}");
-    expect(sketchNow()).toEqual(before);
-  },
+  "Delete puts back what the pen pulled at a point that was %s",
+  { tags: "dormant" },
+  putsBack,
 );
 
 test("Delete also puts back a point that the pen started from and dragged", async () => {

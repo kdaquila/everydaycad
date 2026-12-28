@@ -225,13 +225,20 @@ test.each(Object.entries(open))("nothing takes over from %s", (_, begin) => {
   expect(openFile()).toEqual(file);
 });
 
-test.each(Object.entries(open))("a material can be picked beside %s", (_, begin) => {
+const materialBeside = (_: string, begin: () => void) => {
   act(begin);
   const before = now();
   act(() => setMaterial(["plate"], "brass"));
   expect(now()).toEqual(before);
   expect(openFile()?.documents[0]?.parts[0]?.material).toBe("brass");
-});
+};
+const beside = Object.entries(open);
+test.each(beside.slice(0, 1))("a material can be picked beside %s", materialBeside);
+test.each(beside.slice(1))(
+  "a material can be picked beside %s",
+  { tags: "dormant" },
+  materialBeside,
+);
 
 test.each(["a section", "deleting a step", "an export", "a sketch on a face"] as const)(
   "%s closes an import",

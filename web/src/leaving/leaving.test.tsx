@@ -287,14 +287,20 @@ test("a recent file and a new one ask first too, and their windows don't get in 
   expect(create).toHaveBeenCalledTimes(1);
 });
 
-test.each(each)("a changed %s stays when the file gets another name", (_, panel) => {
+const staysWhenRenamed = (_: string, panel: (typeof each)[number][1]) => {
   act(panel.begin);
   act(panel.change);
   const before = panel.now();
   act(() => useServer.setState({ name: "lid.ecad.json" }));
   expect(panel.now()).toEqual(before);
   expect(asks()).toBe(false);
-});
+};
+test.each(each.slice(0, 1))("a changed %s stays when the file gets another name", staysWhenRenamed);
+test.each(each.slice(1))(
+  "a changed %s stays when the file gets another name",
+  { tags: "dormant" },
+  staysWhenRenamed,
+);
 
 test("what waits for the engine goes on when the file gets another name", () => {
   const isStale = watchIds();

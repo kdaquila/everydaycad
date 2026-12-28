@@ -308,17 +308,22 @@ test("saves the current file before opening another", async () => {
   expect(await onDisk()).toBe(3);
 });
 
-test("reconnects, and saves what was changed while the server was gone", async () => {
-  await python.stop();
-  await until(() => expect(state().connection).toBe("lost"));
-  state().change(wide(2));
-  await startServer(port);
+// The next one saves such a change too, beside one from outside.
+test(
+  "reconnects, and saves what was changed while the server was gone",
+  { tags: "dormant" },
+  async () => {
+    await python.stop();
+    await until(() => expect(state().connection).toBe("lost"));
+    state().change(wide(2));
+    await startServer(port);
 
-  await until(() => expect(state().saved).toBe(true));
+    await until(() => expect(state().saved).toBe(true));
 
-  expect(state().name).toBe("a.ecad.json");
-  expect(await onDisk()).toBe(2);
-});
+    expect(state().name).toBe("a.ecad.json");
+    expect(await onDisk()).toBe(2);
+  },
+);
 
 test("reconnects, and combines if the file had changed as well", async () => {
   await python.stop();

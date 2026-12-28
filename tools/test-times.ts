@@ -3,7 +3,7 @@
 import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 
-const SLOWEST = 80;
+const SLOWEST = 12;
 const folder = path.resolve(import.meta.dirname, "../node_modules/.tmp");
 
 interface Suite {
