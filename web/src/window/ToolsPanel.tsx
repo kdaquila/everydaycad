@@ -4,7 +4,7 @@ import { commandOf } from "@/commands/commands";
 import { TOOL_SECTIONS, type ToolSection } from "@/commands/toolPlaces";
 import { FlapOut } from "@/pieces/FlapOut";
 import { ToolGroup } from "@/pieces/ToolButton";
-import { placeOf, useWindow } from "@/state/window";
+import { isShown, placeOf, useWindow } from "@/state/window";
 
 import { CommandButton } from "./CommandButton";
 import { CommandMenuItem } from "./CommandMenuItem";
@@ -19,10 +19,12 @@ function SectionFlapOut({
   panel: () => Element | null | undefined;
 }) {
   const place = useWindow((state) => placeOf("tools", state));
+  const isSeen = useWindow((state) => isShown("tools", state));
   const inUse = useAnswer(() => flapOut.map(commandOf).find(({ isOn }) => isOn?.())?.name);
   const side = place === "right" || place === "under" ? "left" : "right";
   return (
     <FlapOut
+      key={String(isSeen)} // Closes it when the panel folds, as there is no row to be beside then.
       {...(column.length
         ? { icon: "more", name: "More", label: `More in ${title}` }
         : { icon: commandOf(flapOut[0]!).icon, name: title })}

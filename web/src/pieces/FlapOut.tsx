@@ -54,7 +54,7 @@ export function FlapOut({
       >
         <Icon name={icon} />
         <span className="flex-1 leading-tight">{name}</span>
-        <span className={cn("contents", side === "left" && "[&_svg]:rotate-180")}>
+        <span className={cn("-mx-1.5", side === "left" && "rotate-180")}>
           <Icon name="aside" />
         </span>
       </DropdownMenuTrigger>

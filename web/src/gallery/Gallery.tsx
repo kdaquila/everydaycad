@@ -3,7 +3,9 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/pieces/EmptyState";
 import { NumberField, TextField } from "@/pieces/fields";
+import { FlapOut } from "@/pieces/FlapOut";
 import { ListRow } from "@/pieces/ListRow";
+import { MenuAction } from "@/pieces/MenuAction";
 import { TipCard } from "@/pieces/Tip";
 import { ToolButton, ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
@@ -52,6 +54,16 @@ function Tool(props: { whyNot?: string; isOn?: boolean }) {
   );
 }
 
+const flapOut = (inUse?: string) => (
+  <ToolGroup vertical>
+    <ToolButton icon="extrude" name="Extrude" shortcut="E" onClick={nothing} />
+    <FlapOut icon="more" name="More" label="More in Solid" inUse={inUse}>
+      <MenuAction icon="revolve" name="Revolve" isOn={Boolean(inUse)} onClick={nothing} />
+      <MenuAction icon="hole" name="Quick hole" whyNot="Make a part first." onClick={nothing} />
+    </FlapOut>
+  </ToolGroup>
+);
+
 const tool = <Tool />;
 const field = <NumberField label="Distance" value="wall * 2" onChange={nothing} />;
 const row = <ListRow icon="sketch" name="Sketch 1" onClick={nothing} />;
@@ -91,6 +103,16 @@ export function Gallery() {
         <State name="Unavailable">
           <Tool whyNot="Draw a sketch first." />
         </State>
+      </Piece>
+      <Piece name="FlapOut">
+        <State name="Normal">{flapOut()}</State>
+        <State name="Hover" show="hover">
+          {flapOut()}
+        </State>
+        <State name="Focus" show="focus">
+          {flapOut()}
+        </State>
+        <State name="One of its tools is in use">{flapOut("Revolve")}</State>
       </Piece>
       <Piece name="LabelledRow, TextField and NumberField">
         <State name="Normal">{field}</State>

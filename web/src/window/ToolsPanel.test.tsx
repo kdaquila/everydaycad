@@ -7,7 +7,7 @@ import { TOOL_SECTIONS } from "@/commands/toolPlaces";
 import { startOnPlane } from "@/sketch/mode";
 import { useSketch } from "@/sketch/state";
 import { openForTest } from "@/state/openForTest";
-import { choosePanel, startingWindow, useWindow } from "@/state/window";
+import { choosePanel, noteSqueezed, startingWindow, useWindow } from "@/state/window";
 
 import { ToolsPanel } from "./ToolsPanel";
 
@@ -22,6 +22,8 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const row = (name: string) => screen.getByRole("button", { name });
+/** What a screen reader says about a row that is lit. */
+const lit = (name: string) => row(name).getAttribute("aria-description");
 const lines = () => screen.getAllByRole("menuitem").map(({ textContent }) => textContent);
 
 async function openRow(name: string) {
@@ -68,7 +70,6 @@ test("picking a tool closes the flap-out, and its row is lit while the tool is i
 
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   expect(useSketch.getState().tool).toBe("arc");
-  const lit = (name: string) => row(name).getAttribute("aria-description");
   expect(lit("More in Sketch")).toBe("Arc is in use");
   expect(lit("More in Constraints")).toBeNull();
 
@@ -95,4 +96,10 @@ test("a flap-out opens to the left when the panel is on the right", async () => 
   act(() => choosePanel("right", "tools"));
   const menu = await openRow("More in Solid");
   expect(menu.dataset.side).toBe("left");
+});
+
+test("a flap-out closes when the panel folds for lack of room", async () => {
+  await openRow("More in Solid");
+  act(() => noteSqueezed("left", true));
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 });
