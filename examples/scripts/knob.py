@@ -36,7 +36,7 @@ half.dimension(center, value=26)
 half.bend(flare)
 half.set_handle(flare, "start", (0, 7))
 half.set_handle(flare, "end", (-2, -6))
-body = knob.revolve(half, "Z")
+body = knob.revolve(half, "Z", name="Knob")
 
 # A groove around the neck. It turns around the same axis, and cuts.
 groove = knob.add_sketch("Groove outline", on="XZ")

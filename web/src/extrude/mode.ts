@@ -125,7 +125,7 @@ function begin(draft: Draft) {
 export function whyNotEditExtrude(id: string | undefined, kind?: Draft["kind"]) {
   const step = files.extrudeIn(files.currentDocument(), id);
   const isRight = step && (!kind || step.kind === kind);
-  const what = kind === "revolve" ? "a revolve" : "an extrude or a cut";
+  const what = kind === "revolve" ? "a revolve" : "an extrude";
   return whyNotNow() ?? (isRight ? undefined : `Select ${what} in the list first.`);
 }
 

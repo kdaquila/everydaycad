@@ -39,7 +39,7 @@ def bar(model: ecad.Model, name: str, *around: Any) -> tuple[Part, Extrude, list
     part = model.add_part(name)
     front = part.add_sketch(f"{name} front", on="XZ")
     drawn = front.path([*around], closed=True)
-    step = part.extrude(front, 50, back=50)
+    step = part.extrude(front, 50, back=50, name=name)
     return part, step, [step.side(line) for line in drawn.shapes]
 
 
@@ -129,7 +129,7 @@ def test_a_free_curve_has_no_more_than_there_is():
     model = ecad.new("Test")
     face = hill(model)
     post = model.add_part("Post")
-    post.extrude(square(post, 7), up_to=face)
+    post.extrude(square(post, 7), up_to=face, name="Post")
     assert "doesn't reach across all of this" in problem(model)
     [lost] = model.problems
     assert lost.where.endswith("/steps/post/extent/face")
@@ -153,7 +153,7 @@ def plate() -> tuple[ecad.Model, Part, Extrude]:
     part = model.add_part("Plate")
     outline = part.add_sketch("Outline")
     outline.rectangle(60, 40, at=(-30, -20))
-    return model, part, part.extrude(outline, 10)
+    return model, part, part.extrude(outline, 10, name="Plate")
 
 
 def test_from_inside_a_hole_to_its_wall():
@@ -315,10 +315,10 @@ def test_a_lost_face_is_said_with_what_there_is_to_pick():
     model, part, step = plate()
     pocket = part.add_sketch("Pocket", on=step.top)
     circle = pocket.circle(8)
-    wall = part.cut(pocket, 4)
+    wall = part.cut(pocket, 4, name="Plate cut")
     beside = part.add_sketch("Beside", on=step.top)
     beside.rectangle(10, 10, at=(5, -5))
-    beside_cut = part.cut(beside, up_to=wall.bottom)
+    beside_cut = part.cut(beside, up_to=wall.bottom, name="Plate cut")
     assert size(part)
     beside_cut.data.extent = FaceExtent(kind="face", face=f"{step.id}/l9")
     [lost] = model.problems
@@ -387,7 +387,7 @@ def rods(model: ecad.Model, *places: tuple[float, float]) -> Part:
     front = part.add_sketch("Rods front", on="XZ")
     for height, radius in places:
         front.circle(2 * radius, at=(0, height))
-    part.extrude(front, 50, back=50)
+    part.extrude(front, 50, back=50, name="Rods")
     return part
 
 
@@ -466,7 +466,7 @@ def test_a_cylinder_that_the_sketch_touches_is_refused(height: float):
     model = ecad.new("Test")
     rods(model, (height, 10))
     post = model.add_part("Post")
-    post.extrude(square(post, 8 if height else 12), up_to="rods/o1")
+    post.extrude(square(post, 8 if height else 12), up_to="rods/o1", name="Post")
     assert "touches the sketch or cuts through it" in problem(model)
 
 
@@ -490,7 +490,7 @@ def flat_places(
     rod = model.add_part("Rod")
     front = rod.add_sketch("Rod front", on=model.add_plane("Up", "XZ", offset=-60))
     front.circle(8, at=(0, "high + 14"))
-    side = rod.extrude(front, 5).side("o1")
+    side = rod.extrude(front, 5, name="Rod").side("o1")
     leaning = model.add_plane("Slope", slab.top, toward_x=30)
     return {
         "offset": (
@@ -570,7 +570,7 @@ def test_a_cut_from_inside_a_part_goes_both_ways(kind: str):
     slab = model.add_part("Slab")
     outline = slab.add_sketch("Outline")
     outline.rectangle(40, 40, at=(-20, -20))
-    slab.extrude(outline, 10)
+    slab.extrude(outline, 10, name="Slab")
     halfway = (
         slab.add_plane("Halfway", between=("slab/top", "XY"))
         if kind == "plane"
@@ -578,7 +578,7 @@ def test_a_cut_from_inside_a_part_goes_both_ways(kind: str):
     )
     disc = slab.add_sketch("Disc", on=halfway)
     disc.circle(6)
-    cut = slab.cut(disc)
+    cut = slab.cut(disc, name="Slab cut")
     assert not cut.data.reverse
     assert size(slab) == near(40 * 40 * 10 - pi * 9 * 10)
     cut.resize(up_to="slab/top")
@@ -591,7 +591,9 @@ def test_from_a_leaning_plane_up_to_a_round_face():
     pipe = rods(model, (50, 10))
     ucs = model.add_ucs("Frame", z=model.add_plane("Slope", "XY", toward_y=30))
     post = model.add_part("Post")
-    post.extrude(square(post, 4, on=ucs.ucs), up_to=pipe.face("rods/o1").name)
+    post.extrude(
+        square(post, 4, on=ucs.ucs), up_to=pipe.face("rods/o1").name, name="Post"
+    )
     # The sketch goes through the origin, and what it loses on one side of that it gains
     # on the other.
     under = 8 * 50 - under_arc(10, 4)
@@ -625,7 +627,7 @@ def test_the_sketch_tools_on_every_kind_of_plane(kind: str):
     [divider] = sketch.path([(20, -5), (20, 15)]).shapes
     sketch.perpendicular(divider, box.shapes[2])
     sketch.dimension(box.shapes[3], divider, value=20)
-    post.extrude(sketch, 4, areas=[sketch.area_at((5, 5))])
+    post.extrude(sketch, 4, areas=[sketch.area_at((5, 5))], name="Post")
 
     def check(expected: float) -> None:
         assert size(post) == near(expected)

@@ -28,7 +28,7 @@ def plate_with_holes(model: Model) -> Part:
     part = model.add_part("Plate")
     outline = part.add_sketch("Outline")
     outline.rectangle(80, 40)
-    plate = part.extrude(outline, 6)
+    plate = part.extrude(outline, 6, name="Plate")
     for name, size, at, depth in (
         ("Left", 8, (15, 20), None),
         ("Right", 10, (55, 20), None),
@@ -196,7 +196,7 @@ def test_split_and_renamed_faces(tmp_path: Path):
     outline = part.add_sketch("Outline")
     shape = outline.rectangle(60, 40)
     outline.rename_shape(shape.right_line, "felt seat")
-    plate = part.extrude(outline, 10)
+    plate = part.extrude(outline, 10, name="Plate")
     groove = part.add_sketch("Groove outline", on=plate.top)
     groove.rectangle(10, 40, at=(20, 0))
     part.cut(groove, 4, name="Groove")

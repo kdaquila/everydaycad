@@ -190,7 +190,7 @@ export function fileWith(draft: Draft, file: EcadFile, document: EcadDocument) {
     return { file: changeExtrude(file, draft.id, { ...push, part, operation }), step: draft.id };
   }
   const made = new Set(madeBefore(document).map(({ id }) => id));
-  const name = nextName(document, operation === "cut" ? "Cut" : NAMES[draft.kind]);
+  const name = nextName(document, NAMES[draft.kind]);
   const isEmpty = (id: string) => document.parts.some((part) => part.id === id) && !made.has(id);
   const part =
     operation !== "new" ? draft.part : sketch.part && isEmpty(sketch.part) ? sketch.part : "";

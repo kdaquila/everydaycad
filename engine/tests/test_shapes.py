@@ -22,7 +22,7 @@ def plate(width: float = 60) -> tuple[ecad.Model, Part]:
     part = model.add_part("Plate")
     sketch = part.add_sketch("Outline")
     sketch.rectangle("width", 40)
-    part.extrude(sketch, 8)
+    part.extrude(sketch, 8, name="Plate")
     return model, part
 
 
@@ -101,7 +101,7 @@ def test_pieces_that_nothing_tells_apart_are_only_counted():
     part = ecad.new("Test").add_part("Disc")
     sketch = part.add_sketch("Outline")
     sketch.circle(40)
-    part.extrude(sketch, 8)
+    part.extrude(sketch, 8, name="Disc")
     slot = part.add_sketch("Slot outline", on="disc/top")
     slot.rectangle(10, 60, at=(-5, -30))
     part.cut(slot, 3, name="Slot")
@@ -148,7 +148,7 @@ def test_distance_and_angle():
     other = model.add_part("Other")
     sketch = other.add_sketch("Far outline")
     sketch.rectangle(5, 5, at=(100, 0))
-    other.extrude(sketch, 5)
+    other.extrude(sketch, 5, name="Other")
     assert ecad.distance(part, other) == 40
 
 
@@ -379,7 +379,7 @@ def test_a_kept_line_lasts_through_later_steps():
 
 def test_a_round_line_can_stay_and_nothing_is_lost_inside():
     part = ecad.new("Test").add_part("Pin")
-    for on, name in (("XY", None), ("pin/top", "Tip")):
+    for on, name in (("XY", "Pin"), ("pin/top", "Tip")):
         sketch = part.add_sketch("Circle", on=on)
         sketch.circle(6)
         part.extrude(sketch, 10, name=name, keep_lines=on != "XY")
