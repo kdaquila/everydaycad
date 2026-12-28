@@ -11,8 +11,14 @@ export function MenuAction({
   help,
   whyNot,
   isOn,
+  tipSide = "right",
   onClick,
-}: TipText & { icon: IconName; isOn?: boolean; onClick: () => void }) {
+}: TipText & {
+  icon: IconName;
+  isOn?: boolean;
+  tipSide?: "left" | "right";
+  onClick: () => void;
+}) {
   const item = (
     <DropdownMenuItem closeOnClick={!whyNot} onClick={() => !whyNot && onClick()}>
       <Icon name={icon} />
@@ -25,7 +31,7 @@ export function MenuAction({
   );
   // A name that someone chose can be cut short, and is then all there on hover.
   return whyNot || help || name.length > 40 ? (
-    <Tip {...{ name, shortcut, help, whyNot }} side="right">
+    <Tip {...{ name, shortcut, help, whyNot }} side={tipSide}>
       {item}
     </Tip>
   ) : (

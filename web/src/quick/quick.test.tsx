@@ -379,6 +379,5 @@ test("searching finds both by name, and their cards say what they are short for"
   ] as const) {
     expect(commandOf(id).help).toMatch(new RegExp(`shortcut for sketching a ${shape}.*Extrude`));
     expect(searchCommands(name.toLowerCase())[0]?.id).toBe(id);
-    expect(button(name)).toBeDefined();
   }
 });

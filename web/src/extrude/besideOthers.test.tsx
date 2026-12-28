@@ -138,10 +138,10 @@ test("what lies on a previewed part moves along with it", async () => {
 const tool = (name: RegExp) => screen.getAllByRole("button", { name })[0]!;
 
 test("the tools show at once that Extrude is open, without a sketch as well", async () => {
-  expect(tool(/^Plane/).getAttribute("aria-disabled")).not.toBe("true");
+  expect(tool(/^New sketch/).getAttribute("aria-disabled")).not.toBe("true");
   act(() => useSelection.setState({ selected: [] }));
   await act(async () => void fireEvent.click(tool(/^Extrude/)));
   expect(useExtrude.getState().draft?.sketch).toBeUndefined();
   expect(tool(/^Extrude/).getAttribute("aria-pressed")).toBe("true");
-  expect(tool(/^Plane/).getAttribute("aria-disabled")).toBe("true");
+  expect(tool(/^New sketch/).getAttribute("aria-disabled")).toBe("true");
 });

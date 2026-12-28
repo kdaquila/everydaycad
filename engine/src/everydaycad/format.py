@@ -623,8 +623,9 @@ AXES = {"X", "Y", "Z"}
 
 type Marker = PlaneStep | AxisStep | PointStep | UcsStep
 MARKERS = (PlaneStep, AxisStep, PointStep, UcsStep)
-"""Steps that make something to build on or measure from, and nothing solid. Each is
-named after its kind, such as `pin-plane/plane` and `hinge/axis`."""
+"""Reference geometry: steps that make something to build on or measure from, and
+nothing solid. Each is named after its kind, such as `pin-plane/plane` and
+`hinge/axis`."""
 
 
 type FromSketch = Extrude | Revolve
