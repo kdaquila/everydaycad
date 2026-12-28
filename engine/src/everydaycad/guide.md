@@ -142,7 +142,7 @@ A sketch is done when `sketch.loose` is `[]`. Then it keeps its shape when a siz
 ## Saving, and clashes
 
 - What the person changed while your script ran stays. It is in your model after `save()`, and a warning says what it was. Read it, then check `model.problems` and the sizes again, as both changes together may not fit.
-- If you both changed the same thing, `save()` raises `ConflictError` with both values, and saves nothing at all. Tell the person both values, and ask which one. Then run the same script with their choice, by the key in the message: `model.save(by="Claude", choose={"variables/height/value": "theirs"})`. "theirs" is what is in the file, and "ours" is yours. The rest of your changes go in either way.
+- If you both changed the same thing, `save()` raises `ConflictError` with both values, and saves nothing at all. Tell the person both values, and ask which one. Then run the same script with their choice, by the key in the message: `model.save(by="Claude", choose={"variables/height/value": "theirs"})`. "theirs" is what is in the file, and "ours" is yours. The rest of your changes go in either way. What you measured before was with your value, so look and measure again after.
 - Without `choose`, the same script only asks again. **Don't get around that** with another name in `by`, or by saving something else first: then your value replaces theirs without a word.
 - If nobody can answer, choose "theirs" and say what you would have set.
 - The history also keeps what you tried to save, marked "not used". It was never in the file.

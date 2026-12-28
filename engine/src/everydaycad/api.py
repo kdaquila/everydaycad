@@ -1577,7 +1577,7 @@ class Model:
         self.path = target
         seen = Seen(target.absolute(), saved.data, saved.time)
         self._remember(seen)
-        self._warn(saved, ours, base)
+        self._warn(saved, ours, base, "theirs" in (choose or {}).values())
         return target
 
     def _save_pictures(self, folder: Path) -> None:
@@ -1669,7 +1669,11 @@ class Model:
         self._is_gone = False
 
     def _warn(
-        self, saved: saving.Saved, ours: ft.EcadFile, base: ft.EcadFile | None
+        self,
+        saved: saving.Saved,
+        ours: ft.EcadFile,
+        base: ft.EcadFile | None,
+        has_theirs: bool,
     ) -> None:
         """The file is saved by now, so trouble here is only a warning."""
         name = saved.path.name
@@ -1680,10 +1684,12 @@ class Model:
         ]
         who = saving.and_list(names) or "someone else"
         if saved.came_in:
-            said.append(
-                f"{name} was changed by {who} while you worked. That is in it too now, "
-                "and in this model:" + "".join(f"\n  {it}" for it in saved.came_in)
-            )
+            about = f"{name} was changed by {who} while you worked. That is in it too "
+            about += "now, and in this model:"
+            if has_theirs:  # Those can be from before this model was opened.
+                about = f'{name} has what you chose "theirs" for, and whatever else '
+                about += "others changed while you worked. So in this model:"
+            said.append(about + "".join(f"\n  {it}" for it in saved.came_in))
         said += apart.in_words(saved.renamed)
         if saved.theirs and base:
             said += shared_parts(base, ours, saved.theirs, saved.file)
