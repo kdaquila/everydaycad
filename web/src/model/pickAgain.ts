@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { isBlending, whyNotBesideBlend } from "@/blend/state";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import { isDrilling, whyNotBesideHole } from "@/hole/state";
-import { isJointing, whyNotBesideJoint } from "@/joint/state";
+import { whyNotBesideJoint } from "@/joint/state";
 import type { Thing } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { isNoting, useNotes } from "@/notes/state";
@@ -76,7 +76,7 @@ export function startPickAgain(where: string) {
     say(whyNotBesideHole() ?? "");
     return;
   }
-  if (isJointing()) {
+  if (whyNotBesideJoint()) {
     say(whyNotBesideJoint() ?? "");
     return;
   }

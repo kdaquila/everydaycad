@@ -5,7 +5,7 @@ import { holdPreview } from "@/extrude/look";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadFile, Position } from "@/format";
 import { isSame } from "@/isSame";
-import { isJointing, whyNotBesideJoint } from "@/joint/state";
+import { whyNotBesideJoint } from "@/joint/state";
 import { shownParts } from "@/model/open";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { hover, select, useSelection } from "@/model/selection";
@@ -63,7 +63,7 @@ function whyNotNow() {
   if (hasDraft()) return "Finish the new variable first.";
   if (isExtruding()) return whyNotBesideExtrude();
   if (isBlending()) return whyNotBesideBlend();
-  if (isJointing()) return whyNotBesideJoint();
+  if (whyNotBesideJoint()) return whyNotBesideJoint();
   return whyNotBesideHole() ?? whyNotBesideDeleting() ?? whyNotBesideSection();
 }
 

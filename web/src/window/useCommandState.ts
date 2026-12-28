@@ -9,6 +9,7 @@ import { useInsert } from "@/inserting/state";
 import { useBringing } from "@/sketch/bringing/state";
 import { useHole } from "@/hole/state";
 import { useJoint } from "@/joint/state";
+import { useLinking } from "@/linking/state";
 import { usePickAgain } from "@/model/pickAgain";
 import { useSelection } from "@/model/selection";
 import { useMove } from "@/move/state";
@@ -39,6 +40,7 @@ export function useAnswer<Answer>(ask?: () => Answer) {
   useBlend(answer);
   useHole(answer);
   useJoint(answer);
+  useLinking(answer);
   useDeleting(answer);
   usePickAgain(answer);
   useExport(answer);

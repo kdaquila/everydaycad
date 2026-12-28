@@ -5,6 +5,7 @@ import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadDocument, Import } from "@/format";
 import { isDrilling, useHole, whyNotBesideHole } from "@/hole/state";
 import { isJointing, useJoint, whyNotBesideJoint } from "@/joint/state";
+import { isLinking, useLinking } from "@/linking/state";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { useInsert } from "@/inserting/state";
 import { isNoting, useNotes } from "@/notes/state";
@@ -51,7 +52,7 @@ export function whyNotImport() {
   if (isExtruding()) return whyNotBesideExtrude();
   if (isBlending()) return whyNotBesideBlend();
   if (isDrilling()) return whyNotBesideHole();
-  if (isJointing()) return whyNotBesideJoint();
+  if (whyNotBesideJoint()) return whyNotBesideJoint();
   if (isNoting()) return "Finish the note first.";
   if (isDeleting()) return whyNotBesideDeleting();
   if (isSectioning()) return whyNotBesideSection();
@@ -361,6 +362,9 @@ useHole.subscribe(() => {
 });
 useJoint.subscribe(() => {
   if (isJointing()) cancelImport();
+});
+useLinking.subscribe(() => {
+  if (isLinking()) cancelImport();
 });
 useDeleting.subscribe(() => {
   if (isDeleting()) cancelImport();

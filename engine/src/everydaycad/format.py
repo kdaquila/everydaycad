@@ -1671,6 +1671,9 @@ def new_ids(file: EcadFile, kind: Kind) -> Callable[[str], str]:
 def _taken_ids(file: EcadFile, kind: Kind) -> set[str]:
     taken = {thing.id for thing in _things(file, kind)}
     # Something can still mention one that was deleted.
+    if kind == "joint":
+        links = (link for document in file.documents for link in document.links or [])
+        taken.update(id for link in links for id in link.joints)
     if kind in {"part", "step"}:
         for document in file.documents:
             for thing in _with_mentions(document):

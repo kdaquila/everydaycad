@@ -11,6 +11,7 @@ import { InsertTool } from "@/inserting/InsertTool";
 import { ExtrudeTool } from "@/extrude/ExtrudeTool";
 import { HoleTool } from "@/hole/HoleTool";
 import { JointTool } from "@/joint/JointTool";
+import { LinkTool } from "@/linking/LinkTool";
 import { unfinishedInFile } from "@/leaving/leaving";
 import { LeavingDialog } from "@/leaving/LeavingDialog";
 import { MoveControls } from "@/move/MoveControls";
@@ -117,6 +118,7 @@ export function App() {
       <BlendTool />
       <HoleTool />
       <JointTool />
+      <LinkTool />
       <SectionTool />
       <DeleteTool />
       <ExportTool />

@@ -4,7 +4,7 @@ import { create } from "zustand";
 import type { EcadDocument, PartPlace } from "@/format";
 import { isSame } from "@/isSame";
 import { places } from "@/model/open";
-import type { JointedDocument, JointSeat, PartShift, PullPart } from "@/server/messages";
+import type { JointedDocument, JointSeat, LinkRate, PartShift, PullPart } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { currentDocument, useFile } from "@/state/file";
 
@@ -43,10 +43,19 @@ export function isGrounded(part: string, document = currentDocument()) {
 }
 
 /** What the engine goes by, with every part where the view has it. */
-function asked(document: EcadDocument): { document: JointedDocument; seats: JointSeat[] } {
+function asked(document: EcadDocument): {
+  document: JointedDocument;
+  seats: JointSeat[];
+  links?: LinkRate[];
+} {
+  const { links } = useServer.getState().solids ?? {};
   const placeOf = places();
   const parts = document.parts.map((part) => ({ ...part, place: placeOf(part.id) }));
-  return { document: { ...document, parts, steps: [], notes: [] }, seats: seatsNow() };
+  return {
+    document: { ...document, parts, steps: [], notes: [] },
+    seats: seatsNow(),
+    ...(links && { links }),
+  };
 }
 
 // What is loose

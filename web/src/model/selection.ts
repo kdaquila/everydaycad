@@ -9,11 +9,12 @@ import { currentDocument, useFile } from "@/state/file";
 import { fits } from "./fits";
 import { shownParts } from "./open";
 
-/** Something you can select. Its name is the engine's, or the id of a step or joint. */
+/** Something you can select. Its name is the engine's, or the id of a step, joint or link. */
 export type Picked =
   | Thing
   | { kind: "step"; part: string; name: string }
-  | { kind: "joint"; part: string; name: string };
+  | { kind: "joint"; part: string; name: string }
+  | { kind: "link"; part: string; name: string };
 
 interface Selection {
   selected: Picked[];
@@ -52,9 +53,15 @@ export const isOnlyCounted = (name: string) => /\(\d+ of \d+\)$/.test(name);
 function findAgain(thing: Picked, solid: Solid | undefined): Picked[] {
   if (!solid || isOnlyCounted(thing.name)) return [];
   const { faces, edges, corners } = solid;
-  const list = { face: faces, edge: edges, corner: corners, part: [], step: [], joint: [] }[
-    thing.kind
-  ];
+  const list = {
+    face: faces,
+    edge: edges,
+    corner: corners,
+    part: [],
+    step: [],
+    joint: [],
+    link: [],
+  }[thing.kind];
   const [found, ...others] = list.filter((each) => fits(thing.name, each, faces));
   return found && !others.length ? [{ ...thing, name: found.name }] : [];
 }
@@ -65,10 +72,11 @@ function refresh() {
   if (!selected.length && !hovered) return;
   const solids = new Map(shownParts().map(({ solid }) => [solid.id, solid]));
   // Parts and steps are also in the list when they have no shape yet.
-  const { steps = [], parts = [], joints = [] } = currentDocument() ?? {};
+  const { steps = [], parts = [], joints = [], links = [] } = currentDocument() ?? {};
   const keep = (thing: Picked) => {
     if (thing.kind === "step") return steps.some(({ id }) => id === thing.name) ? [thing] : [];
     if (thing.kind === "joint") return joints.some(({ id }) => id === thing.name) ? [thing] : [];
+    if (thing.kind === "link") return links.some(({ id }) => id === thing.name) ? [thing] : [];
     if (thing.kind === "part") return parts.some(({ id }) => id === thing.part) ? [thing] : [];
     return findAgain(thing, solids.get(thing.part));
   };
@@ -87,7 +95,7 @@ useServer.subscribe((now, before) => {
     const follow = (thing: Picked) => ({
       ...withNewIds({ part: thing.part }, document, ids),
       name:
-        thing.kind === "step" || thing.kind === "joint"
+        thing.kind === "step" || thing.kind === "joint" || thing.kind === "link"
           ? newIdOf(ids, "documents", old, `${thing.kind}s`, thing.name)
           : withNewIds({ on: thing.name }, document, ids).on,
     });

@@ -95,6 +95,7 @@ const REPLIES = {
   trim: "trimmed",
   look_joints: "joints_looked",
   meet_joint: "joint_met",
+  try_link: "joint_met",
   drive_joint: "joint_driven",
   hold_part: "part_held",
   pull_part: "part_pulled",

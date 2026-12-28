@@ -639,6 +639,52 @@ const renamedDrawing = [
 const placesIn = (sketch: Sketch) => new Map(sketch.points.map(({ id, at }) => [id, at]));
 
 /** Each change made here, and in Python. Without Python, the result only has to make sense. */
+const pitch = { name: "pitch", value: 2 };
+/** The example with a screw in place of its pin. */
+const linked = edits.putLink(
+  edits.addVariable(
+    edits.putJoint(
+      edits.placeParts(
+        carryOut(
+          plates,
+          "two-plates",
+          planRemoval(plates.documents[0]!, { joints: ["pin"] }),
+          false,
+        ),
+        {
+          arm: {
+            moved: [-20.238428367, 55.3091835479, 12],
+            turned: { angle: 180, around: [1, 0, 0] },
+          },
+        },
+      ),
+      "two-plates",
+      {
+        id: "screw",
+        name: "Screw",
+        parts: ["base", "arm"],
+        kind: "cylindrical",
+        places: [onPlates("base"), { ...onPlates("arm"), reverse: true }],
+      },
+    ),
+    pitch,
+  ),
+  "two-plates",
+  {
+    id: "thread",
+    name: "Thread",
+    joints: ["screw", "screw"],
+    moves: ["turn", "slide"],
+    ratio: "pitch",
+  },
+);
+const linkedInPython = `
+base, arm = model.parts["base"], model.parts["arm"]
+model.joints["Pin"].remove()
+screw = model.add_cylindrical("Screw", base, arm, ("base/top", "arm/top"))
+model.set_variable("pitch", 2)
+model.add_motion_link("Thread", screw, screw, "pitch")`;
+
 const changes: Record<string, [EcadFile, python?: string]> = {
   "a new file": [edits.newFile("Two plates"), 'model = ecad.new("Two plates")'],
   "new ids": [
@@ -1178,6 +1224,21 @@ base, arm = model.parts["base"], model.parts["arm"]
 model.joints["Pin"].remove()
 model.add_slider("Drawer", base, arm, ("base/top", "arm/top")).rename("Rail")`,
   ],
+  "a motion link, with another name and a copy": [
+    edits.duplicateDocument(linked, "two-plates"),
+    `${linkedInPython}
+model.documents["two-plates"].duplicate()`,
+  ],
+  "a variable that a motion link uses, with another name": [
+    edits.changeVariable(linked, pitch, { name: "lead" }),
+    `${linkedInPython}
+model.rename_variable("pitch", "lead")`,
+  ],
+  "a part with a joint that has a motion link": [
+    carryOut(linked, "two-plates", planRemoval(linked.documents[0]!, { parts: ["arm"] }), true),
+    `${linkedInPython}
+model.parts["arm"].remove("remove")`,
+  ],
   "a new document, with another name, and one that is taken out": [
     edits.removeDocument(
       edits.renameDocument(edits.addDocument(plates, "Lid"), "lid", "Cover"),
@@ -1646,7 +1707,9 @@ function fieldsWith(...types: string[]) {
 test("every field in the schema that holds a size or refers to something is known", () => {
   // Otherwise a copy could still refer to the original.
   expect(fieldsWith("Size")).toEqual(sorted(edits.SIZES));
-  expect(fieldsWith("Id")).toEqual(sorted(["id", "original", ...edits.PARTS, ...edits.STEPS]));
+  expect(fieldsWith("Id")).toEqual(
+    sorted(["id", "original", ...edits.PARTS, ...edits.STEPS, ...edits.JOINTS]),
+  );
   const names = ["GeometryName", "FlatName", "StraightName", "DirectionName", "SketchReference"];
   expect(fieldsWith(...names)).toEqual(sorted(edits.GEOMETRY));
 });

@@ -4,7 +4,7 @@ import { useServer } from "@/server/store";
 import { type NewId, newIdOf, oldDocumentId } from "@/state/edits";
 import { useFile } from "@/state/file";
 
-import { groupKey, jointKey, partKey, stepKey } from "./rows";
+import { groupKey, jointKey, linkKey, partKey, stepKey } from "./rows";
 
 /* What the list of parts looks like. None of this is in the file. Rows go by the keys in `rows.ts`. */
 
@@ -36,6 +36,7 @@ function newKey(key: string, ids: NewId[]) {
   const part = () => newIdOf(ids, "documents", old, "parts", id);
   if (kind === "step") return stepKey(newIdOf(ids, "documents", old, "steps", id));
   if (kind === "joint") return jointKey(newIdOf(ids, "documents", old, "joints", id));
+  if (kind === "link") return linkKey(newIdOf(ids, "documents", old, "links", id));
   return kind === "part" ? partKey(part()) : groupKey(id && part(), name.join(" "));
 }
 

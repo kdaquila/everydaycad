@@ -63,7 +63,7 @@ export const isLooked = (answer: Look | undefined) =>
 const textOf = (problems: Problem[]) =>
   problems.length ? [...new Set(problems.map(({ message }) => message))].join(" ") : undefined;
 
-async function ask(file: EcadFile, { joints: seats = [], problems }: Solids): Promise<Look> {
+async function ask(file: EcadFile, { joints: seats = [], links, problems }: Solids): Promise<Look> {
   const draft = get().draft!;
   const document = file.documents.find(({ id }) => id === draft.documentId)!;
   const joint = draft.id
@@ -80,6 +80,7 @@ async function ask(file: EcadFile, { joints: seats = [], problems }: Solids): Pr
   const reply = await useServer.getState().askJoints("meet_joint", {
     document: { ...document, parts, steps: [], notes: [] },
     seats: seats.filter(({ id }) => there.has(id)),
+    ...(links && { links }),
     joint: joint.id,
     // One that isn't put anywhere else keeps the places that it has.
     stays: draft.stays && !isSettled(draft),

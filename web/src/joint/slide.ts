@@ -4,6 +4,7 @@ import { isSame } from "@/isSame";
 import type { JointValues } from "@/server/messages";
 import type { Solid } from "@/server/shapes";
 import { useServer } from "@/server/store";
+import { currentDocument } from "@/state/file";
 import { say } from "@/state/window";
 
 import { waysOf } from "./choice";
@@ -82,6 +83,11 @@ export const valuesNow = ({
 /** The angle that a slider shows, for one that was counted past a full turn. */
 export const withinTurn = (angle: number) => angle - 360 * Math.round(angle / 360);
 
+/** Whether a Motion Link ties how far this joint turns to how far it slides, as in a screw. */
+const isScrew = ({ id }: Draft) =>
+  id !== undefined &&
+  currentDocument()?.links?.some(({ joints }) => joints.every((each) => each === id));
+
 // Moving it
 
 /** Moves the joint in the engine. `isPlay` is only to look at. */
@@ -135,8 +141,10 @@ async function follow() {
 export function slideTo(way: Way, value: number) {
   const { draft } = get();
   if (!draft) return;
+  // What a screw is told last is what counts, as both go together.
+  const others = isScrew(draft) ? {} : draft.to;
   set({
-    draft: { ...draft, to: { ...draft.to, [way]: value } },
+    draft: { ...draft, to: { ...others, [way]: value } },
     play: undefined,
     isFinishing: false,
   });

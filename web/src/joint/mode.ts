@@ -50,6 +50,7 @@ import {
   type Side,
   useJoint,
   type Way,
+  whyNotBesideJoint,
 } from "./state";
 
 /*
@@ -64,6 +65,7 @@ const { getState: get, setState: set } = useJoint;
 function whyNotNow() {
   if (files.whyNoDocument()) return files.whyNoDocument();
   if (isJointing()) return "Finish this joint first.";
+  if (whyNotBesideJoint()) return whyNotBesideJoint();
   if (isPlacing()) return whyNotBesidePlacing();
   if (isNoting()) return "Finish the note first.";
   if (hasDraft()) return "Finish the new variable first.";

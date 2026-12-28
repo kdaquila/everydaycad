@@ -189,13 +189,14 @@ def _meet(message: mt.MeetJoint) -> tuple[mt.JointMet, Swing | None]:
 
 
 def _try_link(message: mt.TryLink) -> tuple[mt.JointMet, Swing | None]:
-    """What is wrong with a Motion Link, and its first joint, to play it."""
+    """What is wrong with a Motion Link, and a joint of it to play it with: the one that
+    turns, if one does."""
     assembly = _assembly(message)
     document = assembly.document
     link = next((it for it in document.links or [] if it.id == message.link), None)
     if link is None:
         raise _wrong("That link isn't there any more.")
-    joint = link.joints[0]
+    joint = link.joints[link.moves.index("turn") if "turn" in link.moves else 0]
     swing = Swing(assembly, joint) if assembly.holds(joint) else None
     where = f"documents/{document.id}/links/{link.id}"
     reply = mt.JointMet(

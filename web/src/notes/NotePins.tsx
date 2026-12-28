@@ -5,6 +5,7 @@ import { Vector3 } from "three";
 import { useBlend } from "@/blend/state";
 import { useHole } from "@/hole/state";
 import { useJoint } from "@/joint/state";
+import { useLinking } from "@/linking/state";
 import { useExtrude } from "@/extrude/state";
 import type { PartPlace } from "@/format";
 import { isSame as isSameData } from "@/isSame";
@@ -436,6 +437,7 @@ export function NotePins() {
   const isBlending = useBlend((state) => state.draft !== undefined);
   const isDrilling = useHole((state) => state.draft !== undefined);
   const isJointing = useJoint((state) => state.draft !== undefined);
+  const isLinking = useLinking((state) => state.draft !== undefined);
   const isSectioning = useSection((state) => state.isOpen);
   const isNoting = useNotes((state) => state.draft !== undefined);
   const isInTheWay =
@@ -446,6 +448,7 @@ export function NotePins() {
     isBlending ||
     isDrilling ||
     isJointing ||
+    isLinking ||
     isSectioning;
   return (
     <section

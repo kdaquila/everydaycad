@@ -7,6 +7,7 @@ import { isExtruding, useExtrude } from "@/extrude/state";
 import type { EcadDocument, EcadFile, Part, PartPlace } from "@/format";
 import { isDrilling, useHole } from "@/hole/state";
 import { joinedPlaces, useJoint } from "@/joint/state";
+import { playedPlaces, useLinking } from "@/linking/state";
 import { placedSolid } from "@/move/placedSolid";
 import { type Places, useMove } from "@/move/state";
 import { isPlacing, usePlane } from "@/plane/state";
@@ -97,7 +98,8 @@ export function usePlaces(): PlaceOf {
   const document = useCurrentDocument();
   const dragged = useMove((state) => state.moving);
   const joined = useJoint(joinedPlaces);
-  const moving = dragged ?? joined;
+  const played = useLinking(playedPlaces);
+  const moving = dragged ?? joined ?? played;
   const placed = useServer((state) => state.solids?.placed);
   const asDrawn = useAsDrawn();
   return useMemo(
@@ -121,7 +123,9 @@ export const places = (): PlaceOf =>
     ? AS_DRAWN
     : placesIn(
         currentDocument(),
-        useMove.getState().moving ?? joinedPlaces(useJoint.getState()),
+        useMove.getState().moving ??
+          joinedPlaces(useJoint.getState()) ??
+          playedPlaces(useLinking.getState()),
         useServer.getState().solids?.placed,
       );
 

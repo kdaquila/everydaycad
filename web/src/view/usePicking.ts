@@ -12,6 +12,8 @@ import { aimSpot, clickSpot, type Mouse } from "@/hole/pickSpot";
 import { isDrilling, useHole } from "@/hole/state";
 import { aimPlace, clickPlace } from "@/joint/pickPlace";
 import { isJointing, useJoint } from "@/joint/state";
+import { choosePart } from "@/linking/mode";
+import { isLinking, useLinking } from "@/linking/state";
 import { chooseShown, isPickingAgain } from "@/model/pickAgain";
 import { hover, select } from "@/model/selection";
 import { isMoving, useMove } from "@/move/state";
@@ -66,6 +68,12 @@ const aimPart = (element: HTMLElement, mouse: { x: number; y: number } | undefin
 const clickPart = (element: HTMLElement, mouse: { x: number; y: number }) =>
   select(partAt(element, mouse));
 
+/** While a Motion Link is open, a part stands for the joint that it moves by. */
+function clickLinked(element: HTMLElement, mouse: { x: number; y: number }) {
+  const part = partAt(element, mouse)?.part;
+  if (part !== undefined) choosePart(part);
+}
+
 /** What has the mouse instead of the selection, for tools that pick more than parts. */
 function takerOf() {
   const { draft } = useExtrude.getState();
@@ -80,6 +88,7 @@ function takerOf() {
   if (isBlending()) return { aim: aimEdge, click: clickEdge };
   if (isDrilling()) return { aim: aimSpot, click: clickSpot };
   if (isJointing()) return { aim: aimPlace, click: clickPlace };
+  if (isLinking()) return { aim: aimPart, click: clickLinked };
   if (isMoving()) return { aim: aimPart, click: clickPart };
   if (isPickingAreas()) return { aim: aimArea, click: clickArea };
   return isPlacing() ? { aim: aimBase, click: clickBase } : undefined;
@@ -191,6 +200,9 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     const stopJoint = useJoint.subscribe((now, before) => {
       if (now.draft !== before.draft || now.look !== before.look) look();
     });
+    const stopLinking = useLinking.subscribe((now, before) => {
+      if (now.draft !== before.draft) look();
+    });
     const stopSection = useSection.subscribe(look);
     const stopMove = useMove.subscribe(look);
     return () => {
@@ -198,6 +210,7 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
       stopBlend();
       stopHole();
       stopJoint();
+      stopLinking();
       stopSection();
       stopMove();
       stopExtrude();
