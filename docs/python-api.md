@@ -10,7 +10,7 @@ uv run --project engine python path/to/script.py
 
 Your files can be anywhere. Paths in a script start from the folder you run it in.
 
-There are four complete scripts to start from:
+There are five complete scripts to start from:
 
 - [bracket.py](../examples/scripts/bracket.py): a plate that is bent, slotted and drilled, with every size in a variable
 - [knob.py](../examples/scripts/knob.py): a turned part with a curved side, a groove and fillets
@@ -852,7 +852,7 @@ After a change, only the steps it affects are built again, so asking for measure
 
 An `extrude` or `revolve` that adds nothing or doesn't touch the part, and a cut that misses it, are problems too.
 
-**Can't be built yet:** joints. They are checked and saved, but nothing moves. New steps always go at the end. A file that uses these still opens and saves.
+New steps always go at the end.
 
 ## Pictures
 
