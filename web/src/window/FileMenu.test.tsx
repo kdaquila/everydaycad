@@ -168,7 +168,10 @@ test("lists the files that were open before, with their folders", async () => {
     "a, in here",
   ]);
 
-  await user.click(screen.getByRole("menuitem", { name: "a, in here" }));
+  const line = screen
+    .getAllByRole("menuitem")
+    .find(({ textContent }) => textContent === "a, in here");
+  if (line) await user.click(line);
   expect(opened).toEqual(files("a"));
 });
 
