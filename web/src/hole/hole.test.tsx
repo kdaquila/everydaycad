@@ -239,8 +239,23 @@ test("a size that is typed is no longer for a screw", () => {
   type("Head width", "7");
   expect(screen.getByText("It has to be wider than the hole.")).not.toBeNull();
   type("Head width", "9");
+  pick("Goes", "distance");
+  type("Distance", "7");
+  expect(shown("It can't be deeper than the hole.")).toHaveLength(1);
+  type("Distance", "8");
+  expect(shown("It can't be deeper than the hole.")).toHaveLength(0);
   fireEvent.click(button("Countersink"));
   expect(box("Head width").value).toBe("9");
+});
+
+test("the head goes along with a formula", () => {
+  start();
+  type("Diameter", "bolt");
+  fireEvent.click(button("Counterbore"));
+  expect([box("Head width").value, box("Head depth").value]).toEqual(["bolt * 2", "bolt"]);
+  click([5, 5]);
+  press("Enter");
+  expect(cut().widths).toEqual([{ id: "w1", diameter: "bolt * 2", depth: "bolt" }]);
 });
 
 test("a screw without a published counterbore isn't offered for one", () => {

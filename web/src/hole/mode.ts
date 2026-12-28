@@ -13,9 +13,16 @@ import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
 import { whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
 import { toSketch } from "@/sketch/plane";
-import { snap } from "@/sketch/snap";
+import { snap, tidy } from "@/sketch/snap";
 import { isSketching, useSketch } from "@/sketch/state";
-import { type NewId, newIdOf, renamedVariables, renameInFormulas, withNewIds } from "@/state/edits";
+import {
+  type NewId,
+  newIdOf,
+  renamedVariables,
+  renameInFormulas,
+  toSize,
+  withNewIds,
+} from "@/state/edits";
 import * as files from "@/state/file";
 import { hasDraft, say, useWindow } from "@/state/window";
 import { gridStep } from "@/view/orbit";
@@ -121,10 +128,11 @@ export function choose(chosen: Partial<Draft>) {
 
 /** The head for a hole that isn't for a screw, so that there is something to see and to change. */
 function guessHead(diameter: string): Partial<Sizes> {
-  const size = Number(diameter);
-  return size > 0
-    ? { headWidth: String(size * 2), headDepth: String(size) }
-    : { headWidth: "", headDepth: "" };
+  const size = toSize(diameter);
+  if (typeof size === "number")
+    return { headWidth: String(tidy(Math.abs(size) * 2)), headDepth: String(Math.abs(size)) };
+  const isName = /^\w*$/.test(size);
+  return { headWidth: size && `${isName ? size : `(${size})`} * 2`, headDepth: size };
 }
 
 export function chooseKind(kind: Kind) {
@@ -153,7 +161,7 @@ export const chooseSize = (name: keyof Sizes, typed: string) =>
   choose({ screw: "", [name]: typed });
 
 export const screwOptions = ({ kind }: Draft): [string, string][] => [
-  ["", "None, my own size"],
+  ["", "My own size"],
   ...screwsFor(kind).map((name): [string, string] => [name, name]),
 ];
 

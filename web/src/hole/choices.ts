@@ -23,6 +23,12 @@ const widthProblem = ({ headWidth, diameter }: Draft) =>
   lengthProblem(headWidth) ??
   (Number(headWidth) <= Number(diameter) ? "It has to be wider than the hole." : undefined);
 
+const depthProblem = ({ headDepth, goes, distance }: Draft) =>
+  lengthProblem(headDepth) ??
+  (goes === "distance" && Number(headDepth) > Number(distance)
+    ? "It can't be deeper than the hole."
+    : undefined);
+
 const angleProblem = (typed: string) =>
   lengthProblem(typed) ?? (Number(typed) > WIDEST ? `It can be ${WIDEST} at most.` : undefined);
 
@@ -32,7 +38,7 @@ export function problemsIn(draft: Draft): Partial<Record<keyof Sizes | "distance
   return {
     diameter: lengthProblem(draft.diameter),
     ...(kind !== "plain" && { headWidth: widthProblem(draft) }),
-    ...(kind === "counterbore" && { headDepth: lengthProblem(draft.headDepth) }),
+    ...(kind === "counterbore" && { headDepth: depthProblem(draft) }),
     ...(kind === "countersink" && { angle: angleProblem(draft.angle) }),
     ...(goes === "distance" && { distance: lengthProblem(draft.distance) }),
   };

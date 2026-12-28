@@ -135,7 +135,7 @@ export function HoleTool() {
             <button
               type="button"
               aria-pressed={kind === each}
-              className="h-control flex-auto px-1 hover:bg-raised aria-pressed:bg-accent aria-pressed:text-on-accent"
+              className="h-control flex-auto px-1 text-small hover:bg-raised aria-pressed:bg-accent aria-pressed:text-on-accent"
               onClick={() => chooseKind(each)}
             >
               {name}
