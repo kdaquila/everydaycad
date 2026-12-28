@@ -20,7 +20,7 @@ On Windows, in PowerShell:
 
 That is where Blender's installer puts it. For another version, change the number. On Linux, start with `blender` instead.
 
-- `--swing 40` turns every hinge 40° from where it was built, within its limits. Leave it out to see the parts as built.
+- `--swing 40` turns every hinge 40° on from where the part is, within its limits. Leave it out to see the parts where they are.
 - `--draft` makes a rougher picture at half the size, in seconds.
 - `--width` and `--height` set the size, 1600 by 1067 if you leave them out.
 
