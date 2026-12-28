@@ -85,11 +85,23 @@ export function placeOf(sketch: Sketch, built: Built = useBuilt.getState()): Pla
 
 const isAt = (a: Position, b: Position) => a[0] === b[0] && a[1] === b[1];
 
+export type Solved = ReturnType<typeof workOut>;
+const known = new WeakMap<Sketch, { built: Built; solved: Solved }>();
+
 /**
  * Where the points of a sketch are and how big its circles are. That is as the engine solved them,
- * except for what has been moved or added since.
+ * except for what has been moved or added since. Many things ask this in each frame of a drag, so
+ * the last answer is remembered.
  */
-export function solvedIn(sketch: Sketch, built: Built = useBuilt.getState()) {
+export function solvedIn(sketch: Sketch, built: Built = useBuilt.getState()): Solved {
+  const last = known.get(sketch);
+  if (last?.built === built) return last.solved;
+  const solved = workOut(sketch, built);
+  known.set(sketch, { built, solved });
+  return solved;
+}
+
+function workOut(sketch: Sketch, built: Built) {
   const last = lastSolved(built, sketch.id);
   const starts = new Map(last?.source.points.map(({ id, at }) => [id, at]));
   const points = new Map(

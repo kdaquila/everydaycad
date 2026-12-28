@@ -2,7 +2,7 @@ import { memo, useMemo } from "react";
 
 import { useDeleting } from "@/deleting/state";
 import { turnedSketch, useExtrude } from "@/extrude/state";
-import type { Sketch } from "@/format";
+import type { Position, Sketch } from "@/format";
 import { isSame } from "@/isSame";
 import { usePlaces } from "@/model/open";
 import { useSelection } from "@/model/selection";
@@ -11,10 +11,11 @@ import { useCurrentDocument } from "@/state/file";
 import { Dot } from "@/view/Parts";
 import { useView } from "@/view/view";
 import { WideLine } from "@/view/WideLine";
+import { WideSegments } from "@/view/WideSegments";
 
 import { AXES, type AxisId } from "./axes";
 import { type Built, type Place, placeOf, solvedIn, useBuilt, useShownBuilt } from "./built";
-import { linesOf } from "./lines";
+import { type DrawnLine, linesOf } from "./lines";
 import { PictureView } from "./PictureView";
 import type { Plane } from "./plane";
 import { AXIS_COLORS, flat, OnPlane, Planes } from "./Planes";
@@ -26,6 +27,7 @@ import { useOpenSketch, useSketch } from "./state";
 import { toolCalled } from "./tools";
 import { useEditing } from "./tools/editing/editing";
 import { usePiece } from "./tools/editing/piece";
+import { pointsOf } from "./tools/editing/reshape";
 
 // The sketches themselves
 
@@ -40,24 +42,63 @@ function Lines({
   colorOf: (id: string) => string;
   width: number;
 }) {
-  const lines = useMemo(
-    () =>
-      linesOf(sketch, solvedIn(sketch, built)).map((line) => ({
-        ...line,
-        flat: flat(line.points),
-      })),
-    [sketch, built],
+  const { loose, held } = useMemo(() => {
+    const ofDrawing = new Set(sketch.shapes.flatMap(({ id, drawing }) => (drawing ? [id] : [])));
+    const lines = linesOf(sketch, solvedIn(sketch, built));
+    const isHeld = ({ id, isConstruction }: DrawnLine) => ofDrawing.has(id) && !isConstruction;
+    return {
+      loose: lines
+        .filter((line) => !isHeld(line))
+        .map((line) => ({ ...line, flat: flat(line.points) })),
+      held: lines.filter(isHeld),
+    };
+  }, [sketch, built]);
+  return (
+    <>
+      {held.length > 0 && <HeldLines lines={held} colorOf={colorOf} width={width} />}
+      {loose.map(({ id, flat: points, isConstruction }) => (
+        <Line
+          key={id}
+          points={points}
+          color={colorOf(id)}
+          width={isConstruction ? 1.25 : width}
+          isDashed={isConstruction}
+          onTop
+        />
+      ))}
+    </>
   );
-  return lines.map(({ id, flat: points, isConstruction }) => (
-    <Line
-      key={id}
-      points={points}
-      color={colorOf(id)}
-      width={isConstruction ? 1.25 : width}
-      isDashed={isConstruction}
-      onTop
-    />
+}
+
+/** The lines of imported drawings, all of one color in one go. There can be thousands. */
+function HeldLines(props: { lines: DrawnLine[]; colorOf: (id: string) => string; width: number }) {
+  const { lines, colorOf, width } = props;
+  const colors = useMemo(() => {
+    const found = new Map<string, Position[]>();
+    for (const { id, points } of lines) {
+      const color = colorOf(id);
+      const pieces = found.get(color) ?? [];
+      found.set(color, pieces);
+      for (const [index, to] of points.entries()) if (index) pieces.push(points[index - 1]!, to);
+    }
+    return [...found].map(([color, pieces]) => ({ color, points: new Float32Array(flat(pieces)) }));
+  }, [lines, colorOf]);
+  return colors.map(({ color, points }) => (
+    <WideSegments key={color} points={points} color={color} width={width} />
   ));
+}
+
+/** What the points of a held drawing look like when they show. */
+const SHOWS = new Set(["hovered", "selected", "error"]);
+
+/** The points that only held drawings have. Hundreds of dots would hide the drawing itself. */
+function useQuiet({ shapes }: Sketch) {
+  return useMemo(() => {
+    const quiet = new Set(shapes.flatMap((shape) => (shape.drawing ? pointsOf(shape) : [])));
+    for (const shape of shapes)
+      if (!shape.drawing) for (const id of pointsOf(shape)) quiet.delete(id);
+    return quiet;
+  }, [shapes]);
 }
 
 /** During a drag most lines and points stay where they are, and aren't made again. */
@@ -171,14 +212,17 @@ function OpenSketch({ sketch: saved, place }: { sketch: Sketch; place: Place }) 
   const colorOf = useColors(saved);
   const Preview = toolCalled(useSketch((state) => state.tool))?.Preview;
   const { points } = useMemo(() => solvedIn(sketch, built), [sketch, built]);
+  const quiet = useQuiet(saved);
   return (
     <OnPlane plane={place.plane}>
       <PictureView sketch={saved} />
       <References place={place} colorOf={colorOf} />
       <Lines sketch={sketch} built={built} colorOf={colorOf} width={3} />
-      {[...points].map(([id, [x, y]]) => (
-        <PointDot key={id} at={[x, y, 0]} color={colorOf(id)} size={12} />
-      ))}
+      {[...points].map(([id, [x, y]]) => {
+        const color = colorOf(id);
+        if (quiet.has(id) && !SHOWS.has(color)) return null;
+        return <PointDot key={id} at={[x, y, 0]} color={color} size={12} />;
+      })}
       {Preview && <Preview />}
     </OnPlane>
   );

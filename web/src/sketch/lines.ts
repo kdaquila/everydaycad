@@ -1,6 +1,6 @@
 import type { Position, Sketch } from "@/format";
 
-import { solvedIn } from "./built";
+import { type Solved, solvedIn } from "./built";
 import { conicAt, endsOf } from "./conic";
 import { handleAt } from "./handles";
 import { keepMirrored } from "./mirroring";
@@ -46,8 +46,18 @@ function bend(from: Position, to: Position, out: Position, back: Position) {
   });
 }
 
-/** The shapes of a sketch as lines, in the sketch's own x and y. */
-export function linesOf(saved: Sketch, solved = solvedIn(saved)): DrawnLine[] {
+const known = new WeakMap<Solved, { sketch: Sketch; lines: DrawnLine[] }>();
+
+/** The shapes of a sketch as lines, in the sketch's own x and y. The last answer is remembered. */
+export function linesOf(sketch: Sketch, solved = solvedIn(sketch)): DrawnLine[] {
+  const last = known.get(solved);
+  if (last?.sketch === sketch) return last.lines;
+  const lines = workOut(sketch, solved);
+  known.set(solved, { sketch, lines });
+  return lines;
+}
+
+function workOut(saved: Sketch, solved: Solved): DrawnLine[] {
   const { points, radii } = solved;
   const sketch = keepMirrored(saved, points);
   return sketch.shapes.flatMap((shape): DrawnLine[] => {

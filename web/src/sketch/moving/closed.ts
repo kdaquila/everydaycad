@@ -2,7 +2,7 @@ import { areaAt, areasOf, isUpToDate } from "@/area/areas";
 import type { Position, Sketch } from "@/format";
 import { solvedIn } from "@/sketch/built";
 import { endsAt } from "@/sketch/handles";
-import { linesOf } from "@/sketch/lines";
+import { type DrawnLine, linesOf } from "@/sketch/lines";
 
 /*
  * Closed shapes, which have a middle to drag them by. This is about what was drawn as one, so it is
@@ -34,9 +34,21 @@ function joined(sketch: Sketch) {
   return first;
 }
 
-/** Circles, and lines that go round in one loop without anything else joined to them. */
+const known = new WeakMap<DrawnLine[], Closed[]>();
+
+/**
+ * Circles, and lines that go round in one loop without anything else joined to them. The last
+ * answer is remembered, as the same lines always give the same.
+ */
 export function closedShapes(sketch: Sketch): Closed[] {
-  const drawn = new Map(linesOf(sketch, solvedIn(sketch)).map((line) => [line.id, line.points]));
+  const lines = linesOf(sketch, solvedIn(sketch));
+  const found = known.get(lines) ?? findClosed(sketch, lines);
+  known.set(lines, found);
+  return found;
+}
+
+function findClosed(sketch: Sketch, lines: DrawnLine[]): Closed[] {
+  const drawn = new Map(lines.map((line) => [line.id, line.points]));
   const cornerOf = joined(sketch);
   const found: Closed[] = [];
   const at = new Map<string, { id: string; from: string; to: string }[]>();
@@ -57,20 +69,20 @@ export function closedShapes(sketch: Sketch): Closed[] {
     if (seen.has(start.id)) continue;
     const ids: string[] = [];
     const outline: Position[] = [];
+    const around: typeof edges = [];
     let edge: typeof start | undefined = start;
     let corner = start.from;
     while (edge && !seen.has(edge.id)) {
       seen.add(edge.id);
       ids.push(edge.id);
+      around.push(edge);
       const isForward: boolean = edge.from === corner;
       const points = drawn.get(edge.id) ?? [];
       outline.push(...(isForward ? points : points.toReversed()).slice(1));
       corner = isForward ? edge.to : edge.from;
       edge = at.get(corner)?.find(({ id }) => !seen.has(id));
     }
-    const corners = edges
-      .filter(({ id }) => ids.includes(id))
-      .flatMap(({ from, to }) => [from, to]);
+    const corners = around.flatMap(({ from, to }) => [from, to]);
     if (corner === start.from && corners.every((each) => at.get(each)?.length === 2))
       found.push({ ids, outline, key: ids.join() });
   }
@@ -120,18 +132,49 @@ export function middleAt(sketch: Sketch, spot: Position): string[] | undefined {
   return area && allJoined(sketch, area.ids);
 }
 
+/** The box around a shape: its lowest x and y, and its highest. */
+function boxOf({ outline }: Closed) {
+  const box = [Infinity, Infinity, -Infinity, -Infinity] as [number, number, number, number];
+  for (const [x, y] of outline) {
+    box[0] = Math.min(box[0], x);
+    box[1] = Math.min(box[1], y);
+    box[2] = Math.max(box[2], x);
+    box[3] = Math.max(box[3], y);
+  }
+  return box;
+}
+
+/** The outermost shape that each closed shape is in, for those that are inside another one. */
+export function outermost(sketch: Sketch): Map<Closed, Closed> {
+  const outer: { shape: Closed; size: number; box: ReturnType<typeof boxOf> }[] = [];
+  const found = new Map<Closed, Closed>();
+  const all = closedShapes(sketch).map((shape) => ({
+    shape,
+    size: sizeOf(shape),
+    box: boxOf(shape),
+  }));
+  for (const each of all.toSorted((a, b) => b.size - a.size)) {
+    const [x0, y0, x1, y1] = each.box;
+    // The boxes say most of it, so a drawing with hundreds of holes stays quick.
+    const around = outer.find(
+      ({ shape, size, box }) =>
+        size > each.size &&
+        box[0] <= x0 &&
+        box[1] <= y0 &&
+        box[2] >= x1 &&
+        box[3] >= y1 &&
+        each.shape.outline.every((spot) => isInside(shape, spot)),
+    );
+    if (around) found.set(each.shape, around.shape);
+    else outer.push(each);
+  }
+  return found;
+}
+
 /** What to fill in. A shape inside another one is in its filling already. */
 export function fillings(sketch: Sketch, isMoving: boolean): Closed[] {
-  const all = closedShapes(sketch);
-  const outer = all.filter(
-    (shape) =>
-      !all.some(
-        (other) =>
-          other !== shape &&
-          sizeOf(other) > sizeOf(shape) &&
-          shape.outline.every((spot) => isInside(other, spot)),
-      ),
-  );
+  const inner = outermost(sketch);
+  const outer = closedShapes(sketch).filter((shape) => !inner.has(shape));
   // What the engine found is where things were before the drag.
   return isMoving ? outer : [...outer, ...otherAreas(sketch)];
 }

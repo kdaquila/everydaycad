@@ -9,7 +9,7 @@ from itertools import count
 from pathlib import Path
 
 import pytest
-from test_server import Browser, run, strange_engine
+from test_server import Browser, run
 
 import everydaycad as ecad
 from everydaycad import linework
@@ -482,10 +482,8 @@ def test_the_server_reads_it_and_keeps_nothing(tmp_path: Path):
         ):
             reply = await post(url, params={"name": name}, data=sent, headers=ours)
             assert reply.status == 400 and why in await reply.text()
-        for origin in ({"Origin": "http://evil.example"}, {}):
-            reply = await post(
-                url, params={"name": "a.svg"}, data=PLATE, headers=origin
-            )
+        for other in ({"Origin": "http://evil.example"}, {}):
+            reply = await post(url, params={"name": "a.svg"}, data=PLATE, headers=other)
             assert reply.status == 403
 
-    run(tmp_path, test, engine=strange_engine)
+    run(tmp_path, test)
