@@ -1,0 +1,115 @@
+"""The scripts in `examples/scripts` run, and make what they say they make."""
+
+import asyncio
+import runpy
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from test_pipeline import person_sets
+from test_server import Browser, ask, run
+
+import everydaycad as ecad
+
+SCRIPTS = Path(__file__).parents[2] / "examples" / "scripts"
+
+
+@pytest.fixture
+def play(monkeypatch: pytest.MonkeyPatch) -> Callable[[str, Path], None]:
+    def start(name: str, where: Path) -> None:
+        monkeypatch.setattr(sys, "argv", [name, str(where)])
+        runpy.run_path(str(SCRIPTS / name))
+
+    return start
+
+
+def test_every_script_has_a_test():
+    names = {path.name for path in SCRIPTS.glob("*.py")}
+    assert names == {"bracket.py", "knob.py", "change_a_file.py"}
+
+
+def test_the_bracket(
+    play: Callable[[str, Path], None],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+):
+    play("bracket.py", tmp_path)
+    said = capsys.readouterr().out
+    assert "Size: (60.0, 40.0, 80.0)" in said
+    model = ecad.open(tmp_path / "bracket.ecad.json")
+    assert model.problems == []
+    for ending in ("png", "step"):
+        assert (tmp_path / f"bracket.{ending}").exists()
+    # The sizes really go by the variables.
+    model.set_variable("depth", 90)
+    model.set_variable("width", 50)
+    assert model.problems == []
+    assert model.parts["bracket"].size == (90, 50, 80)
+
+
+def test_the_knob(
+    play: Callable[[str, Path], None],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+):
+    play("knob.py", tmp_path)
+    assert capsys.readouterr().out.splitlines() == [
+        "36.0 mm wide and 26.0 mm high",
+        "Smallest radius: 4.0",
+        "Now 40.0 mm wide, with 0 problems",
+    ]
+    names = {path.name for path in tmp_path.iterdir() if path.is_file()}
+    assert names == {"knob.ecad.json", "knob.png", "knob-inside.png", "knob.stl"}
+
+
+@pytest.mark.parametrize("is_same_thing", [False, True])
+def test_a_file_that_someone_has_open(
+    play: Callable[[str, Path], None],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    is_same_thing: bool,
+):
+    path = tmp_path / "bracket.ecad.json"
+    save = ecad.Model.save
+
+    async def test(browser: Browser) -> None:
+        path.unlink()  # `run` puts another one there
+        await asyncio.to_thread(play, "bracket.py", tmp_path)
+        page = await browser.connect()
+        await person_sets(page, path.name, "height", 90)
+        loop = asyncio.get_running_loop()
+        change = ("thickness", 6) if is_same_thing else ("depth", 70)
+
+        def late(model: ecad.Model, **words: Any) -> Path:
+            # The person changes something right before the script saves.
+            monkeypatch.setattr(ecad.Model, "save", save)
+            sets = person_sets(page, path.name, *change)
+            asyncio.run_coroutine_threadsafe(sets, loop).result(60)
+            return save(model, **words)
+
+        monkeypatch.setattr(ecad.Model, "save", late)
+        capsys.readouterr()
+        await asyncio.to_thread(play, "change_a_file.py", path)
+        said = capsys.readouterr().out
+        assert "They changed: Variable height changed from 80 to 90 mm." in said
+        assert "Open note on Bracket: Is this enough for a 20 kg shelf?" in said
+        assert "Newest version: Thicker, with a rib by" in said
+        if is_same_thing:
+            assert "Both changed variables/thickness/value" in said
+            assert "Thickness: 6.0 Problems: 0" in said
+        else:
+            assert "Variable depth changed from 60 to 70 mm." in said
+            assert "Thickness: 5.0 Problems: 0" in said
+
+        # The page has all of it too.
+        file = (await ask(page, kind="open", name=path.name))["file"]
+        values = {each["name"]: each["value"] for each in file["variables"]}
+        assert values["height"] == 90
+        assert values[change[0]] == change[1]
+        assert "Rib" in [step["name"] for step in file["documents"][0]["steps"]]
+        assert file["documents"][0]["notes"][0]["done"]
+
+    run(tmp_path, test)

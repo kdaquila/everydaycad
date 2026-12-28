@@ -65,9 +65,12 @@ export default defineConfig({
       "web:test": { command: "vp test run", cwd: "web", dependsOn: ["engine:install"] },
       "web:build": { command: "vp build", cwd: "web" },
       "engine:install": "uv sync --locked --directory engine",
-      "engine:lint": { command: `${engine} ruff check . ../tools`, dependsOn: ["engine:install"] },
+      "engine:lint": {
+        command: `${engine} ruff check . ../tools ../examples`,
+        dependsOn: ["engine:install"],
+      },
       "engine:format": {
-        command: `${engine} ruff format --check . ../tools`,
+        command: `${engine} ruff format --check . ../tools ../examples`,
         dependsOn: ["engine:install"],
       },
       "engine:types": { command: `${engine} pyrefly check`, dependsOn: ["engine:install"] },

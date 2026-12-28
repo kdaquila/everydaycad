@@ -19,7 +19,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 | Another name for a thing in a list | `RenameField` |
 | A list with nothing in it | `EmptyState` |
 
-- Every tool is a command in `commands/commands.ts`. Menus, toolbars, search and shortcuts read from there, so add it once.
+- Every tool is a command in `commands/commands.ts`. Menus, toolbars, search and shortcuts read from there, so add it once. Say in `commands/inPython.ts` how a script does the same, or why it can't. The same goes for a new edit in `state/`. The types and a test check that list.
 - Colors, sizes, corners and type come from `theme.css`. Never write a color value. Tailwind's own colors are switched off. A size that only one piece needs, such as how wide it is, can stay in that piece. As soon as a second one needs it, name it in `theme.css`.
 - `h-control` (32 px) is for controls and rows, `h-tool` (36 px) for tools and title bars. The top bar is `h-bar` (54 px), and each of its two lines `h-bar-line`. Text is `text-base`, or `text-small` for hints, headings and problems.
 - Every change to the file is a function in `state/edits.ts`, from one file to the next. Call it through `state/file.ts`, which saves the result and makes it something to undo. Do that when an action is finished, never during a drag or while typing. If the Python API can make the same change, add it to `edits.python.test.ts`.

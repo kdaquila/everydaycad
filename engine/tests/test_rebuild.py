@@ -635,7 +635,7 @@ def test_parts_in_two_documents():
     model.file.documents += other.file.documents
     assert model.problems == []
     assert model.parts["block"].volume == pytest.approx(pi * 50)
-    with pytest.raises(ValueError, match="Say which document: test, other"):
+    with pytest.raises(ValueError, match=r"Say which document.*test, other"):
         model.add_part("Third")
     assert model.add_part("Third", document="other").id == "third"
 

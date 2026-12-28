@@ -31,7 +31,7 @@
     "check:package": "node tools/check-package.ts",
     "prepack": "vp -C web build && vp pack",
     "generate": "json2ts schema/ecad.schema.json web/src/format.ts && json2ts schema/messages.schema.json web/src/server/messages.ts && uv run --directory engine datamodel-codegen && uv run --directory engine datamodel-codegen --profile messages",
-    "fix": "vp check --fix && uv run --directory engine ruff check --fix . ../tools && uv run --directory engine ruff format . ../tools"
+    "fix": "vp check --fix && uv run --directory engine ruff check --fix . ../tools ../examples && uv run --directory engine ruff format . ../tools ../examples"
   },
   "devDependencies": {
     "json-schema-to-typescript": "^17.0.2"

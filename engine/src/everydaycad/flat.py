@@ -14,8 +14,6 @@ from dataclasses import dataclass
 from itertools import pairwise, product
 from typing import Literal
 
-import numpy as np
-
 from everydaycad.format_types import Arc, Circle, Curve, Line, Sketch
 from everydaycad.relations import Place, SketchError
 
@@ -147,6 +145,8 @@ class Bent:
         return (ends + 3 * cross(b, c) + 3 * cross(b, d) + 6 * cross(c, d)) / 20
 
     def nearest(self, place: complex) -> float:
+        import numpy as np  # which scripts that measure nothing don't need to load
+
         # Seen from there, the curve and the way it goes are square to each other.
         a, b, c, d = self.poles
         gap = (d - a + 3 * (b - c), 3 * (c - 2 * b + a), 3 * (b - a), a - place)

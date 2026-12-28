@@ -10,6 +10,12 @@ uv run --project engine python path/to/script.py
 
 Your files can be anywhere. Paths in a script start from the folder you run it in.
 
+There are three complete scripts to start from:
+
+- [bracket.py](../examples/scripts/bracket.py): a plate that is bent, slotted and drilled, with every size in a variable
+- [knob.py](../examples/scripts/knob.py): a turned part with a curved side, a groove and fillets
+- [change_a_file.py](../examples/scripts/change_a_file.py): changes a file that someone may have open in the app
+
 This makes two plates that turn on a pin, measures them, then opens the file again and makes one longer:
 
 ```python
@@ -220,18 +226,24 @@ print(pulley.volume)  # 22491.709005
 
 ## Finding and changing things
 
-- `model.parts`, `model.steps`, `model.sketches`, `model.planes`, `model.axes`, `model.points`, `model.ucs`, `model.extrudes`, `model.revolves`, `model.fillets` and `model.chamfers` find things by id, or by name if only one has it: `model.sketches["Base outline"]`. If nothing fits, the error lists the ids there are. `model.variables` works by name. A loop over any of them gives ids or names, so use `.values()` for the things themselves.
+- `model.parts`, `model.steps`, `model.sketches`, `model.planes`, `model.axes`, `model.points`, `model.ucs`, `model.extrudes`, `model.revolves`, `model.fillets`, `model.chamfers`, `model.joints` and `model.documents` find things by id, or by name if only one has it: `model.sketches["Base outline"]`. If nothing fits, the error lists the ids there are. `model.variables` works by name. A loop over any of them gives ids or names, so use `.values()` for the things themselves.
 - `model.set_variable("length", 80)` and `sketch.set_dimension(id, 80)` change a size. Both refuse a formula that doesn't work out, and leave the model as it was.
 - `sketch.rectangle(...)` gives back `width_id` and `height_id`, and `sketch.circle(...)` gives back `diameter_id`, for `set_dimension`. `sketch.dimensions` lists them all.
 - `sketch.arc(...)` gives back `arc_id`, `start`, `end`, `center` and `radius_id`. `sketch.polygon(...)` gives back `lines`, `center` and `size_id`, and `sketch.slot(...)` gives back `right_line`, `left_line`, `start_arc`, `end_arc` and `width_id`.
-- `set_variable` and `set_dimension` take a `note`, and so do `add_part`, `add_sketch`, `add_revolute`, `extrude`, `cut`, `revolve`, `fillet` and `chamfer`. `part.note` reads or changes the one on a part.
+- Everything you add takes a `note`, and so do `set_variable` and `set_dimension`, where `note=""` takes it away. `note` on a part, a step or a joint reads or changes it, and `model.variable_notes` has those of the variables.
+- `model.rename_variable("length", "width")` changes every formula that uses it too. `model.remove_variable("length")` is refused while something uses it, and says what.
+- `part.steps` lists what a part is made of, in order, and `step.part` is the part a step is in.
 - `part.material = "brass"` says what a part is made of, and `part.color = "#c0392b"` gives it a color of its own. `None` takes either away, and `add_part` takes both too. See [Materials](#materials).
 - `sketch.rename_shape(id, "felt seat")` names a line, arc, circle or curve, and `None` takes the name away. `sketch.shape("felt seat")` finds it again, by name or id.
-- `sketch.split("l1", at=(20, 0))` makes two lines of one, or two arcs. `sketch.close_gap("p2")` takes out a point between two lines and makes one of them. `sketch.remove_items("l1", "d2")` deletes lines, points, constraints and dimensions, with what can't be there without them.
+- `sketch.split("l1", at=(20, 0))` makes two lines of one, or two arcs or curves. `sketch.close_gap("p2")` takes out a point between two lines or curves, and makes one of them. `sketch.remove_items("l1", "d2")` deletes lines, points, constraints and dimensions, with what can't be there without them.
   - Each gives back `lost`, `moved`, `reshaped` and `broken`: what went too, what is somewhere else now, which other parts changed shape, and which steps have a problem now. A plane that leans from a line moves when that line does, for example.
-  - Areas that extrudes take are followed through `add_point` and `close_gap`.
-- `sketch.remove_dimension(id)` takes a size out. The shape stays as big as it is now.
+  - Areas that extrudes take are followed through `split` and `close_gap`.
+- `sketch.bend("l1")` makes a curve of a line, and `sketch.straighten("l1")` makes it a line again. Then pull at its handles: `sketch.set_handle("l1", "start", (0, 10))`. That is how far it reaches out from the point at that end, as `ahead` and `behind` in a `path`.
+- `sketch.set_point_type("p2", "automatic")` says how the lines and curves at a point meet, with the types of a `path` or `"corner"`. It bends lines if it has to. These give back the same as `split`. A line that a constraint or dimension holds can't bend, and the error says which one it is.
+- `sketch.set_construction("l1", "l2")` makes them guide lines, which are in no solid. With `construction=False` they count again.
+- `sketch.remove_dimension(id)` takes a size out. The shape stays as big as it is now. `sketch.set_label(id, (0, -8))` puts its label somewhere else, and `None` leaves that to the app.
 - `sketch.put_on(plate.top)` moves a sketch to another face, plane or UCS.
+- `step.operation = "cut"` turns an extrude or revolve into a cut, and `"add"` turns it back. `reverse` and `keep_lines` can be changed the same way. `step.put_in(lid)` moves it to another part in the same document.
 - Steps and parts have `rename(name)`, which keeps the id. `step.group = "Bolts"` puts a step in a group in the list of the app, and `None` takes it out. Neither builds any shape again.
 - `step.dependents` lists the steps that can't be there without this one, straight away or by way of another. `part.dependents` lists those in other parts.
 - `remove()` takes out a step or part. If another step would break it is refused, and says what. A note that loses its spot doesn't stop it, but is in `broken`. To go on anyway:
@@ -242,6 +254,39 @@ print(pulley.volume)  # 22491.709005
 - For anything else, `step.data` is the step as it is in the file, and changing a field changes the model: `model.extrudes["base"].data.reverse = True`. The [schema](../schema/ecad.schema.json) lists the fields. `model.file` is the whole file, as a Pydantic model.
 
 In a formula, a length is always worked out in mm, so `round(2.5 in)` is 64 mm (63.5 rounded), not 3 inches.
+
+## Documents, joints and the name of the file
+
+Most files have one document. The app shows each as a tab, and parts in different documents have nothing to do with each other.
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Box")
+model.set_variable("wide", 60)
+box = model.add_part("Box")
+outline = box.add_sketch("Outline")
+outline.rectangle("wide", 40)
+box.extrude(outline, 20)
+
+# Try something else beside the first one, with the same variables.
+wider = model.documents["Box"].duplicate("Wider box")
+wider.parts[0].steps[-1].resize(30)
+print([part.id for part in model.parts.values()])  # ['box', 'box-2']
+print(box.volume, wider.parts[0].volume)  # 48000.0 72000.0
+
+# With more than one, say where a new part goes.
+lid = model.add_part("Lid", document=wider)
+print([part.name for part in wider.parts])  # ['Box', 'Lid']
+
+model.save("box.ecad.json")
+print(model.rename_file("Shoe box"))  # Shoe box.ecad.json
+```
+
+- `add_document(name)` adds an empty one. A document has `parts`, `steps`, `rename(name)`, `duplicate(name)` and `remove()`, which takes out all that is in it. The last one can't go.
+- In a copy, everything has ids of its own, and names stay. So look things up in `parts` and `steps` of the document, or by id.
+- `add_revolute` gives back the joint, and `model.joints` finds it again. It has `parts`, `note`, `rename(name)` and `remove()`.
+- `model.rename_file("Shoe box")` renames the file itself. Its history goes along, and the app and other scripts that have it open follow. It saves nothing: changes you haven't saved stay in your model.
 
 ## Holding shapes together
 
@@ -465,7 +510,7 @@ print(corners.sizes)  # [(5.0, ['slab/p1', 'slab/p2']), ('soft', ['slab/l3 & sla
 - Pass one edge or a list, as names or as what `part.edge` and `part.edges` give. Sizes can be formulas.
 - Put edges that meet in a corner in one step, also when their sizes differ. In steps of their own, the second one has to work around the first.
 - An edge that runs on smoothly into others takes them along, all the way round. Leave those out of the list.
-- `take_out(edges)` leaves edges as they were, `sizes` lists what there is, and `model.fillets` and `model.chamfers` find a step again.
+- `add_edges(edges, size)` and `remove_edges(edges)` change which edges it takes, `resize(size, edge)` changes the size, `sizes` lists what there is, and `model.fillets` and `model.chamfers` find a step again.
 - `side(edge)` is the name of the new face where that edge was, for a sketch or a measurement.
 - An edge that can't be done is a problem in `model.problems`, with the edge, its size and, if it finds one, a size that works. The part stays without that step, never with a broken solid. If an edge is lost, `choices` has the ones to pick from.
 - Finding out which edge is to blame takes up to a few seconds. So try a big list of edges with a small size first.
@@ -591,7 +636,7 @@ print(lever.face("peg/top").center)  # (70.0, 10.0, 22.0)
 - **Something flat** is "XY", "XZ", "YZ", a flat face, a plane or a UCS. **Something straight** is "X", "Y", "Z", an edge, a round face, a line of a sketch such as `sketch.line_name("l1")`, an axis, or a UCS, which goes by its z.
 - **A point that is there already** is a corner, a straight edge (its middle), a round edge or a face (its center), "origin", a point of a sketch such as `sketch.point_name("p1")`, or a point, plane or UCS that was added.
 - `axis.at` and `axis.direction`, `point.at`, and `ucs.origin`, `ucs.x`, `ucs.y` and `ucs.z` say where they ended up. `exact` has the build123d one.
-- `move(...)` places one afresh, in any of the ways to add it. Nothing stays of how it was placed before, and its name does, so what is built on it comes along.
+- `place(...)` places one afresh, in any of the ways to add it. Nothing stays of how it was placed before, and its name does, so what is built on it comes along.
 - `reverse=True` makes an axis point the other way.
 - They only use what was made before them. If something they go by is gone, that is a problem with `choices`, and they never take something else by themselves.
 - `model.add_plane` and the others add one that isn't in a part.
@@ -609,9 +654,21 @@ The person can pin a note to a spot in the app, such as "rounder here". `model.n
 
 ## When something is wrong
 
+| Error | When |
+| --- | --- |
+| `NotFound` | Nothing has that id or name. It lists what there is. |
+| `ValueError` | What you asked for makes no sense, such as a formula that doesn't work out. `NotFound` is one too. |
+| `SketchError` | A sketch can't be like that. It is a `ValueError`, and `clashing` has the ids that are in the way. |
+| `BuildError` | You measure, draw or export something that can't be built. |
+| `ConflictError` | You and someone else changed the same thing. See [above](#one-file-for-everyone). |
+| `MissingVersion` | The history doesn't have what this needs. |
+| `FormatError` | The file isn't a valid EverydayCAD file. |
+
+All of them are in `ecad`, apart from `ValueError`. When an edit raises one, the model is as it was before.
+
 Measuring a part raises `BuildError`, which says what to fix, if a step that part depends on has a problem. Problems elsewhere don't stop it. Drawing needs every part to be right. `model.problems` lists everything without raising, and `model.rebuild()` gives whatever could still be built.
 
-After a change, only the steps it affects are built again, so asking for measurements between changes is quick.
+After a change, only the steps it affects are built again, so asking for measurements between changes is quick. In a big model, still draw first and measure after: with 190 parts, each round of changing and measuring took about 0.2 seconds, and adding a part without measuring 0.003.
 
 An `extrude` or `revolve` that adds nothing or doesn't touch the part, and a cut that misses it, are problems too.
 
