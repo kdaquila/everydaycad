@@ -28,8 +28,8 @@ function address() {
 /** Undefined if another check has the turn. */
 async function take(name: string, who: string): Promise<Server | undefined> {
   const server = createServer((socket) => {
-    // One that waits can be stopped at any time.
-    socket.on("error", () => {});
+    socket.unref(); // Or this process would wait for the one that waits for it.
+    socket.on("error", () => {}); // One that waits can be stopped at any time.
     socket.write(who);
   });
   try {
