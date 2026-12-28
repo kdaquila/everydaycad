@@ -19,6 +19,8 @@ const root = path.resolve(import.meta.dirname, "..");
 
 /** After this many times the limit, it is stopped. */
 const MOST_LIMITS = 2;
+/** Percent. Over this, other work may have slowed the check down. The ones within 4:00 had 54 to 66. */
+const BUSY = 70;
 
 interface Budget {
   target: string;
@@ -89,7 +91,12 @@ if (took > target)
     isOver
       ? `The tests take ${written(took)} and the limit is ${budget.limit}. This pull request has to bring them back to ${budget.target}, whoever wrote the slow ones.`
       : `The tests take ${written(took)} and the target is ${budget.target}. This pull request should bring them back to that, whoever wrote the slow ones. Over ${budget.limit} the check fails.`,
-    `The processors did ${written(worked)} minutes of work meanwhile, for the check and all else that ran. If that is far more than in other checks, something else slowed it down.`,
+    `The processors did ${written(worked)} minutes of work meanwhile, for the check and all else that ran.`,
+    ...(share > BUSY
+      ? [
+          "Other work may have slowed it down. If this is the first try, run it once more before you change tests.",
+        ]
+      : []),
     "Make slow tests faster first. Then make dormant those that add the least. Delete none for being slow. CLAUDE.md has the rules.",
     "",
   );

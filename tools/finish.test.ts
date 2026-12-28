@@ -171,6 +171,9 @@ void describe("npm run finish", { concurrency: 5 }, () => {
     const { status, text } = await here.finish();
     assert.equal(status, 0, text);
     assert.match(text, /Of 2 checks of this commit, 1 failed/);
+    here.result("CHECK PASSED: made up. Took 4:21 of 4:00.");
+    here.pass();
+    assert.match((await here.finish()).text, /Over the target: CHECK PASSED: made up\. Took 4:21/);
     here.result("CHECK FAILED (files changed while it ran): made up.");
     await refuses(here, /last check failed/);
   });

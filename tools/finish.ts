@@ -189,7 +189,10 @@ function showForALook(head: string) {
   const changed = lines(git("diff", "--name-only", "--no-renames", change));
   const among = (pattern: RegExp) => changed.filter((file) => pattern.test(file));
   const results = resultsOf(head);
-  const [, took, target] = /Took (\d+:\d\d) of (\d+:\d\d)/.exec(results.at(-1) ?? "") ?? [];
+  const slow = results.filter((line) => {
+    const [, took, target] = /Took (\d+:\d\d) of (\d+:\d\d)/.exec(line) ?? [];
+    return took && target && took.padStart(5, "0") > target.padStart(5, "0");
+  });
   const failed = results.filter((line) => !line.startsWith("CHECK PASSED:")).length;
 
   const decided = among(
@@ -203,8 +206,8 @@ function showForALook(head: string) {
       change,
       "--",
       "engine/tests",
-      "web/*.test.ts",
-      "web/*.test.tsx",
+      "web/src",
+      "web/launcher",
     ),
   );
   const dormant = differences.filter((line) => /^[+-].*(\bdormant\b|only_awake)/.test(line)).length;
@@ -216,9 +219,7 @@ function showForALook(head: string) {
   console.log(`Commits:\n${git("log", "--oneline", "--no-decorate", `${MAIN}..${head}`)}`);
   if (decided.length) console.log(`\n${git("diff", "--no-color", change, "--", ...decided)}`);
   const notes = [
-    ...(took && target && took.padStart(5, "0") > target.padStart(5, "0")
-      ? [`The check took ${took}, over ${target}.`]
-      : []),
+    ...slow.map((line) => `Over the target: ${line}`),
     ...(failed ? [`Of ${results.length} checks of this commit, ${failed} failed.`] : []),
     ...(decided.length ? [`Is every change above wanted? ${decided.join(", ")}`] : []),
     ...among(/^(package-lock\.json|engine\/uv\.lock)$/).map((file) => `Changes versions: ${file}`),
