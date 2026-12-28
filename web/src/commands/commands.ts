@@ -2,7 +2,7 @@ import { startDeleting, whyNotDelete } from "@/deleting/mode";
 import { whyNotBesideDeleting } from "@/deleting/state";
 import type { IconName } from "@/pieces/Icon";
 import { editBlend, startBlend, whyNotBlend, whyNotEditBlend } from "@/blend/mode";
-import { type Kind as BlendKind, useBlend, whyNotBesideBlend } from "@/blend/state";
+import { isBlending, whyNotBesideBlend } from "@/blend/state";
 import { startExport, whyNotExport } from "@/export/mode";
 import { isExporting } from "@/export/state";
 import { pickImport, whyNotImport } from "@/importing/mode";
@@ -168,18 +168,6 @@ const placing = <const Id extends string>(
   whyNot: whyNotPlace,
   isOn: () => usePlane.getState().draft?.kind === kind,
   run: () => startPlacing(kind),
-});
-
-/** A tool that rounds or bevels edges. */
-const blending = <const Id extends string>(
-  kind: BlendKind,
-  command: Omit<Command, "id" | "menu" | "run" | "whyNot" | "isOn"> & { id: Id },
-): Command & { id: Id } => ({
-  ...command,
-  menu: "Modify",
-  whyNot: whyNotBlend,
-  isOn: () => useBlend.getState().draft?.kind === kind,
-  run: () => startBlend(kind),
 });
 
 /** A light for Material preview. Picking one shows it right away. */
@@ -633,19 +621,17 @@ const list = [
     whyNot: whyNotHole,
     run: startHole,
   },
-  blending("fillet", {
+  {
     id: "fillet",
-    name: "Fillet",
+    name: "Fillet / Chamfer",
+    menu: "Modify",
     icon: "fillet",
     keys: ["F"],
-    help: "Rounds edges. One step can have several sizes.",
-  }),
-  blending("chamfer", {
-    id: "chamfer",
-    name: "Chamfer",
-    icon: "chamfer",
-    help: "Bevels edges. One step can have several sizes.",
-  }),
+    help: "Rounds edges, or bevels them. One step can have several sizes.",
+    isOn: isBlending,
+    whyNot: whyNotBlend,
+    run: startBlend,
+  },
   {
     id: "editBlend",
     name: "Edit fillet or chamfer",

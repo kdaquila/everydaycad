@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { App } from "@/App";
 import { commandOf, runCommand } from "@/commands/commands";
+import { searchCommands } from "@/commands/search";
 import type { EcadFile, Fillet, Step } from "@/format";
 import { usePreview } from "@/model/preview";
 import { select, useSelection } from "@/model/selection";
@@ -83,7 +84,7 @@ const solidsWith = (problems: Problem[] = []): Solids => ({
 let looked: EcadFile[];
 let answer: Solids | string | null;
 
-const panel = (name = "Fillet") => screen.queryByRole("form", { name });
+const panel = (name = "Fillet / Chamfer") => screen.queryByRole("form", { name });
 const draft = () => useBlend.getState().draft!;
 const steps = () => openFile()!.documents[0]!.steps;
 const last = () => steps().at(-1);
@@ -158,9 +159,15 @@ test("F rounds the edges that are clicked, and shows it before it is saved", asy
   expect(openFile()).toEqual(base);
 });
 
+test("one tool does both, and is found by either name", () => {
+  for (const typed of ["fillet", "chamfer"])
+    expect(searchCommands(typed)[0]).toMatchObject({ id: "fillet", name: "Fillet / Chamfer" });
+});
+
 test("a chamfer starts with the edges that are selected", async () => {
   act(() => select({ kind: "edge", part: "plate", name: TOP }));
-  run("chamfer");
+  run("fillet");
+  fireEvent.click(button("Chamfer"));
   type("Distance", "1.5");
   press("Enter");
   expect(last()).toMatchObject({
@@ -168,6 +175,61 @@ test("a chamfer starts with the edges that are selected", async () => {
     name: "Chamfer 1",
     groups: [{ edges: [TOP], distance: 1.5 }],
   });
+});
+
+test("switching keeps the edges and their sizes, and the next one is a fillet again", () => {
+  press("f");
+  edge(TOP);
+  type("Radius", "soft * 3");
+  fireEvent.click(button("+ Another size"));
+  edge(BOTTOM);
+  fireEvent.click(button("Chamfer"));
+  expect(button("Chamfer")).toHaveProperty("ariaPressed", "true");
+  expect(boxes("Distance").map(({ value }) => value)).toEqual(["soft * 3", "soft * 3"]);
+  press("Enter");
+  expect(last()).toEqual({
+    id: "chamfer-1",
+    name: "Chamfer 1",
+    kind: "chamfer",
+    part: "plate",
+    groups: [
+      { edges: [TOP], distance: "soft * 3" },
+      { edges: [BOTTOM], distance: "soft * 3" },
+    ],
+  });
+  press("f");
+  expect(button("Fillet")).toHaveProperty("ariaPressed", "true");
+});
+
+test("an old one opens on its own kind, and stays that", () => {
+  const { groups, ...others } = rim;
+  const [{ edges }] = groups;
+  const bevel: Step = { ...others, kind: "chamfer", groups: [{ edges, distance: 1 }] };
+  for (const [step, own, other] of [
+    [rim, "Fillet", "Chamfer"],
+    [bevel, "Chamfer", "Fillet"],
+  ] as const) {
+    const file = withStep(step);
+    open(file);
+    act(() => editBlend("rim"));
+    expect(button(own)).toHaveProperty("ariaPressed", "true");
+    expect(button(other)).toHaveProperty("ariaDisabled", "true");
+    expect(panel("Rim")?.textContent).toContain("Only a new one can be switched.");
+    fireEvent.click(button(other));
+    expect(notice()).toContain("Only a new one can be switched.");
+    expect(draft()).toMatchObject({ kind: step.kind, isTouched: false });
+    press("Escape");
+    expect(openFile()).toBe(file);
+  }
+});
+
+test("what was said about rounding goes away with the switch", () => {
+  press("f");
+  act(() => chooseEdge({ kind: "face", part: "plate", name: "plate/top" }));
+  expect(notice()).toBe("Click an edge to round it.");
+  fireEvent.click(button("Chamfer"));
+  expect(notice()).toBe("");
+  expect(panel()?.textContent).not.toContain("Only a new one");
 });
 
 test("clicking an edge again leaves it out, also by an older name", () => {

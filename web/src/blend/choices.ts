@@ -6,12 +6,22 @@ import type { Draft, Group, Kind } from "./state";
 
 /* What the choices in the panel come to, and what the file would be with them. */
 
+export const TOOL = "Fillet / Chamfer";
 export const NAMES: Record<Kind, string> = { fillet: "Fillet", chamfer: "Chamfer" };
 export const SIZE_NAMES: Record<Kind, string> = { fillet: "Radius", chamfer: "Distance" };
 export const PICK_EDGES: Record<Kind, string> = {
   fillet: "Click an edge to round it.",
   chamfer: "Click an edge to bevel it.",
 };
+
+/**
+ * Why a step that is in the file stays what it is. Both name their faces in the same way, but what goes
+ * by those can break or move, and mostly nothing would say so. `docs/interface.md` has the cases.
+ */
+export const whyNotKind = ({ id, kind }: Draft, other: Kind) =>
+  id !== undefined && other !== kind
+    ? "Only a new one can be switched. Later steps and joints may go by the faces of this one, and could break or move."
+    : undefined;
 
 /** What is wrong with a size, or nothing. Formulas are for the engine to check. */
 export function sizeProblem({ size }: Group) {

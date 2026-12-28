@@ -112,8 +112,7 @@ export const COMMANDS: Record<CommandId, InPython> = {
   quickCylinder: ["Sketch.circle", "Part.extrude", "Part.cut"],
   note: ["Part.add_note"],
   hole: ["Part.hole", "screw"],
-  fillet: ["Part.fillet"],
-  chamfer: ["Part.chamfer"],
+  fillet: ["Part.fillet", "Part.chamfer"],
   editBlend: [
     "Fillet.add_edges",
     "Fillet.remove_edges",
