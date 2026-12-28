@@ -10,10 +10,11 @@ uv run --project engine python path/to/script.py
 
 Your files can be anywhere. Paths in a script start from the folder you run it in.
 
-There are three complete scripts to start from:
+There are four complete scripts to start from:
 
 - [bracket.py](../examples/scripts/bracket.py): a plate that is bent, slotted and drilled, with every size in a variable
 - [knob.py](../examples/scripts/knob.py): a turned part with a curved side, a groove and fillets
+- [four_bar.py](../examples/scripts/four_bar.py): a linkage of four bars on hinges, which moves
 - [change_a_file.py](../examples/scripts/change_a_file.py): changes a file that someone may have open in the app
 
 This makes two plates that turn on a pin, measures them, then opens the file again and makes one longer:
@@ -298,9 +299,71 @@ arm.put_back()
 - Nothing is built again, and the names of faces, edges and corners stay.
 - Measuring, `solid`, `overlaps`, `picture` and `export` go by where the part is now. `size` and `volume` are those of the part as drawn, so turning it changes neither.
 - Sketches, planes and extrudes that go up to a face use every part as it was drawn. So moving a part never changes a shape. `plane.exact`, `axis.at` and the like are as drawn too. But `distance`, `close_up` and `cut` use a point or plane where it is now, with its part.
-- Joints don't hold parts together yet when one is moved. `at` and `direction` of `add_revolute` are for the parts as they were drawn, so measure those before you move anything.
+- A part with a joint takes the others along, or can't go there. See [Joints](#joints).
 
-## Documents, joints and the name of the file
+## Joints
+
+A joint says how two parts are held together, and what can still move. Draw each part wherever that is easy. The joint brings them together:
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Lever")
+model.set_variable("reach", 40)
+
+def bar(name, length):
+    part = model.add_part(name)
+    sketch = part.add_sketch(f"{name} outline")
+    sketch.slot((0, 0), (length, 0), 12)
+    sketch.circle(5, at=(0, 0))
+    sketch.circle(5, at=(length, 0))
+    part.extrude(sketch, 3, name=f"{name} bar")
+    return part
+
+base, lever = bar("Base", 100), bar("Lever", "reach")
+
+# The rim of a hole on each: the second one of the base, and the first one of the lever.
+pin = model.add_revolute(
+    "Pin", base, lever, ("base-bar/o2 & base-bar/top", "lever-bar/bottom & lever-bar/o1")
+)
+print(lever.moved)  # (100.0, 0.0, 3.0)
+
+pin.drive(angle=90)
+print(lever.edge("lever-bar/bottom & lever-bar/o2").center)  # (100.0, 40.0, 3.0)
+print(model.documents["Lever"].loose().count)  # 1
+
+try:
+    lever.move((0, 0, 5))
+except ecad.Stuck as error:
+    print(error)
+    # Part "lever" can't go there. It is held by "Pin" (revolute), and what that leaves free doesn't reach that far. Nothing was moved.
+
+base.move((0, 0, 20))  # Takes the lever along.
+print(lever.moved[2])  # 23.0
+```
+
+| | What can still move | `drive` |
+| --- | --- | --- |
+| `add_rigid` | Nothing | |
+| `add_revolute` | Turns around z, as a hinge | `angle` |
+| `add_slider` | Slides along z | `distance` |
+| `add_cylindrical` | Turns around z and slides along it, as a rod in a sleeve | `angle`, `distance` |
+| `add_pin_slot` | Turns around z, and slides along the x of the first place, which has the slot | `angle`, `distance` |
+| `add_planar` | Slides over a flat face, and turns on it | `angle` |
+| `add_ball` | Turns every way around a point | |
+
+- **Where a joint sits** is a pair with something on each part: a face, an edge, a corner, a point, a plane or a UCS. A round edge or a round face has its middle and its axis, and a flat face its middle and the way it faces. A point or a corner has no direction, so there z is up.
+- For anything else there is `JointPlace`, which works as `add_ucs` does: `ecad.JointPlace(at, z=..., x=..., reverse=True, turn=30, offset=(0, 0, 2))`. A slot needs one, to say which way it goes: `ecad.JointPlace("slide/top", z="slide/top", x="slide/l1 & slide/top")`.
+- Two flat faces meet face to face. `flip=False` leaves them facing the same way, and `flip=True` turns the second part over for anything else.
+- One thing instead of a pair, such as a UCS, is a place that both parts share as they were drawn. That suits parts that were drawn where they belong. `add_revolute` also takes `at` and `direction` in numbers, for the same.
+- Joints go by the names of faces and edges, so they follow when sizes change. The parts are put together again each time, starting from where the file has them, so that never drifts. `document.settle()` writes the new places in the file. Nothing needs that but other programs that read `place` from it.
+- **What stays** is the first part of the document, until you set `part.grounded = True` on others. If you move a grounded part, what hangs on it comes along.
+- `move`, `turn`, `place`, `put_back` and `drive` go where the joints let them, with all that hangs together. Otherwise they raise `Stuck` and nothing moves.
+- `joint.angle` and `joint.distance` say where a joint is now. 0 is where x and z of both places line up. **Nothing keeps to `limits` yet**, but they are in the file and in exports.
+- `document.loose()` says what is left free. `count` is in how many ways it can move, 0 if everything is held. `idle` has the joints that do nothing, as others hold all of it already. `clashing` has those that can't all be met.
+- Joints that clash are in `model.problems`, and so is one that lost the face or edge it sits on. Until that is fixed, that joint holds nothing. Sizes that are up to 0.01 mm apart, such as from rounding, still fit.
+
+## Documents and the name of the file
 
 Most files have one document. The app shows each as a tab, and parts in different documents have nothing to do with each other.
 
@@ -332,7 +395,7 @@ print(model.rename_file("Shoe box"))  # Shoe box.ecad.json
 - `add_document(name)` adds an empty one. A document has `parts`, `steps`, `rename(name)`, `duplicate(name)` and `remove()`, which takes out all that is in it. The last one can't go.
 - In a copy, everything has ids of its own, and names stay. So look for a name in `parts` or `steps` of the document, as `model.parts["Box"]` can't tell the two apart.
 - `picture` and `export` take every document, all in the same place. For one of them, pass `parts=second.parts.values()`.
-- `add_revolute` gives back the joint, and `model.joints` finds it again. It has `parts`, `note`, `rename(name)` and `remove()`.
+- `model.joints` and `document.joints` find a [joint](#joints) again. It has `kind`, `parts`, `note`, `rename(name)` and `remove()`, which leaves the parts where they are.
 - `model.rename_file("Shoe box")` renames the file itself. Its history goes along, and the app and other scripts that have it open follow. It saves nothing: changes you haven't saved stay in your model.
 
 ## Holding shapes together

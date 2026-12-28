@@ -86,7 +86,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - These are always plain numbers, never formulas.
   - Steps always build the part where it was drawn. So its place changes no shape and no name, and nothing is built again. Sketches, and extrudes that go up to a face, also use every part as it was drawn.
   - All that looks at the finished model uses the place: the view, measuring, overlaps, cuts, pictures and exports. The spot of a note is written as drawn, and comes along with its part.
-  - When two versions are combined, the whole place is one value.
+  - When two versions are combined, the whole place is one value. If joints hold parts together, and each version moved some of them, all those places are one choice.
   - A version from before places can't open a file that has one. Other files stay as they were.
 - **An extrude can go both ways** from its sketch. `distance` is how far it goes forward, and `back` how far the other way: `{ "kind": "distance", "distance": 5, "back": 5 }`.
 - **An extrude can stop at something** instead of after a distance: `{ "kind": "face", "face": "lid/bottom" }` goes up to a face that an earlier step made, of any part, and `{ "kind": "next" }` up to whatever comes next. `{ "kind": "all" }` goes through everything, which only a cut can.
@@ -155,6 +155,30 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - Which way each one points, and where its 0, 0 is, is under the places in the schema, and under `StraightName`.
   - If a name in a place no longer fits exactly one thing, the step is a problem at that field, and isn't built. The same goes for places that can't be worked out, such as three points in a line.
   - A version from before these can't open a file that has one, or a plane of the new kinds. Other files stay as they were.
+- **Joints** are in a document's `joints`. Each holds two `parts` together. Its `kind` is `rigid`, `revolute`, `slider`, `cylindrical`, `pin-slot`, `planar` or `ball`:
+
+  ```json
+  {
+    "id": "main-pin",
+    "name": "Main pin",
+    "kind": "revolute",
+    "parts": ["base", "crank"],
+    "places": [
+      { "at": { "kind": "center", "on": "base-bar/o1 & base-bar/top" }, "z": "base-bar/o1 & base-bar/top" },
+      { "at": { "kind": "center", "on": "crank-bar/bottom & crank-bar/o1" }, "z": "crank-bar/bottom & crank-bar/o1" }
+    ],
+    "limits": { "min": -90, "max": 90 }
+  }
+  ```
+
+  - `places` has one place on each part, in the order of `parts`. Each is written like the `place` of a `ucs` step, and is found on the part as it was drawn. The joint brings the two together: their z point the same way, so of two flat faces that meet, one has `"reverse": true`. A single place is on both parts, where that was drawn.
+  - The parts turn around z and slide along it. In a `pin-slot`, they slide along x of the first place. An angle is how far x of the second place is turned from x of the first, and a distance how far the second is along from the first.
+  - What a place names has to be on its own part. Planes, axes, points and coordinate systems can be on another part, or on none.
+  - A `revolute` can have `at` and `direction` in place of `places`: a point and a way in numbers, for the parts as they were drawn. Only a `revolute` has `limits`, in degrees. Nothing keeps to them yet.
+  - **`place` of each part is where they were left,** and that fits the joints. After a size changed it may not, until someone moves something. Then the engine puts the parts together again starting from there, each time the file is opened, and always with the same result. A program that only reads the file sees the old places. `document.settle()` in Python writes the new ones.
+  - A part with `"grounded": true` stays, and joints move the others. If none has that, it is the first part of the document, unless that says `"grounded": false`.
+  - A joint that names something that is gone is a problem, and holds nothing. The same goes for the last of several joints that can't all be met. Sizes that are up to 0.01 mm apart still fit.
+  - A version from before these can't open a file with `places`, `grounded` or one of the new kinds. Older files stay as they were.
 - **Areas** are what the lines of a sketch close off, cut up wherever they cross. An extrude or a revolve takes the ones in `areas`, each by the shapes around it: `"areas": [{ "around": ["l1", "l6", "-o1"] }]`.
   - The shapes are in order, walking round the outside with the area on the left. A minus sign means that the area is on the right of a line, going from its start to its end, or outside a circle. Which one comes first doesn't matter, but the order does: a band across a ring leaves two pieces with the same shapes around them, in another order.
   - Only the outside counts. So a hole can be added, moved or taken out, and the name stays. What is inside the hole is an area of its own.
