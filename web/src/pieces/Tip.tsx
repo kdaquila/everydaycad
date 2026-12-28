@@ -31,7 +31,7 @@ export function Tip({
   whyNot,
   side,
   children,
-}: TipText & { side?: "bottom" | "right"; children: ReactElement }) {
+}: TipText & { side?: "bottom" | "left" | "right"; children: ReactElement }) {
   const reasonId = useId();
   return (
     <Tooltip disableHoverablePopup>

@@ -1113,7 +1113,7 @@ export const renameLink = (file: EcadFile, documentId: string, id: string, name:
 
 // Planes
 
-/** A step that makes something to build on or measure from, and nothing solid. */
+/** Reference geometry: a step that makes something to build on or measure from, and nothing solid. */
 export type Marker = PlaneStep | AxisStep | PointStep | UcsStep;
 
 export const isMarker = (step: Step | undefined): step is Marker =>

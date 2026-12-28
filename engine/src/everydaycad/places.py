@@ -257,8 +257,8 @@ def _exact(value: float) -> float:
     return round(value, 12) + 0.0
 
 
-# What steps make to build on: planes, axes and points. The schema says the rules in
-# words, and the page follows the same ones in `web/src/plane/maths.ts` for its preview.
+# Reference geometry: the planes, axes and points that steps make. The schema says the
+# rules in words, and the page follows the same ones in `web/src/plane/maths.ts` for its preview.
 
 PARALLEL = 1e-6  # how far apart two directions may be, in radians, and count as one
 
