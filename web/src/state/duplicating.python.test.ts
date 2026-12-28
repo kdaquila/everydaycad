@@ -62,6 +62,13 @@ def compare(name, parts, by, **more):
     cases.append(dict(name=name, before=before, seats=seats, parts=parts, by=by,
         outside=outside, after=after))
 
+def compare_alone(*args, **more):
+    """Without the copy afterwards, as a file that grows takes longer each time."""
+    global model
+    was = format.to_text(model.file)
+    compare(*args, **more)
+    model = ecad.Model(format.parse(was)[0], memory=model._memory)
+
 model = ecad.new("Rail")
 model.add_document("Library")
 model.set_variable("reach", 60)
@@ -157,18 +164,18 @@ model.add_rigid_group("Rotor", [shaft, gear, blade], note="Pressed on")
 turning = model.add_revolute("Turning", base, shaft, at=(5, 45, 0), direction=(0, 0, 1))
 model.add_revolute("Hub", blade, key, at=(5, 85, 0), direction=(0, 0, 1))
 turning.drive(angle=20)
-compare("a whole group", ["shaft", "gear", "blade"], (0, 0, 30))
-compare("what holds the rest of a group", ["shaft", "gear"], (0, 0, 60))
-compare("some of a group that hangs on what stays", ["gear", "blade"], (0, 0, 90))
-compare("one of a group and what hangs on it", ["blade", "key"], (0, 0, 120))
-compare("some of a group, on their own", ["gear", "blade"], (0, 0, 150), outside=False)
-compare("some of a group, with everything", ["gear", "blade"], (0, 0, 180), outside=True)
-compare("one of a group that stays", ["base"], (0, 0, 210))
-compare("a group that stays, and what hangs on it", ["frame", "base", "shaft"], (0, 0, 240))
-compare("a group that stays, on its own", ["frame", "base"], (0, 0, 270), outside=False)
-model.add_rigid_group("Hoop", [key, model.parts["blade"], model.parts["base"]])
-compare("groups that share a part", ["shaft", "key"], (0, 0, 300))
-compare("groups that share a part, on their own", ["shaft", "key"], (0, 0, 330), outside=False)
+compare_alone("a whole group", ["shaft", "gear", "blade"], (0, 0, 30))
+compare_alone("what holds the rest of a group", ["shaft", "gear"], (0, 0, 60))
+compare_alone("some of a group that hangs on what stays", ["gear", "blade"], (0, 0, 90))
+compare_alone("one of a group and what hangs on it", ["blade", "key"], (0, 0, 120))
+compare_alone("some of a group, on their own", ["gear", "blade"], (0, 0, 150), outside=False)
+compare_alone("some of a group, with everything", ["gear", "blade"], (0, 0, 180), outside=True)
+compare_alone("one of a group that stays", ["base"], (0, 0, 210))
+compare_alone("a group that stays, and what hangs on it", ["frame", "base", "shaft"], (0, 0, 240))
+compare_alone("a group that stays, on its own", ["frame", "base"], (0, 0, 270), outside=False)
+model.add_rigid_group("Hoop", [model.parts["key"], model.parts["blade"], model.parts["base"]])
+compare_alone("groups that share a part", ["shaft", "key"], (0, 0, 300))
+compare_alone("groups that share a part, on their own", ["shaft", "key"], (0, 0, 330), outside=False)
 print(json.dumps(cases))
 `;
 
