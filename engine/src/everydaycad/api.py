@@ -2363,7 +2363,9 @@ def _one_way(
         raise ValueError(f"Say where it goes, with one of these: {', '.join(ways)}.")
     if extra := [word for word in named if word not in (way, also, *ways[way])]:
         fitting = ", ".join(word for word in (*ways[way], also) if word)
-        hint = f"What does is {fitting}." if fitting else f"Leave out {extra[0]}."
+        hint = f"These do: {fitting}." if fitting else f"Leave out {extra[0]}."
+        if way == "on" and extra[0] == "angle":
+            hint = "To lean it, use toward_x=... or toward_y=..., in degrees."
         raise ValueError(f"{extra[0]} doesn't go together with {way}. {hint}")
     return way
 
@@ -3066,7 +3068,10 @@ def _edges(home: ft.EcadDocument, edges: "Edged | Iterable[Edged]") -> list[str]
         name = _name(home, each)
         if format.is_plane(name) or format.kind_of(home, name) == "face":
             message = f'"{name}" isn\'t an edge. An edge goes by the two faces beside'
-            raise ValueError(f'{message} it, such as "plate/l1 & plate/top".')
+            raise ValueError(
+                f'{message} it, such as "plate/l1 & plate/top". For all around a '
+                "face, pass a list of its edges."
+            )
         if name not in names:
             names.append(name)
     return names

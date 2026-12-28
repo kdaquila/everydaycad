@@ -95,7 +95,7 @@ IN_SCRIPTS: list[tuple[Mistake, list[str]]] = [
     ),
     (
         lambda model, part, sketch: ecad.PathPoint((30, 20)),  # type: ignore[bad-argument-type]
-        ["x has to be a number", "not (30, 20)"],
+        ["x has to be a number", "by themselves: PathPoint(30, 20)."],
     ),
     (
         lambda model, part, sketch: ecad.distance("plate/top", part),  # type: ignore[bad-argument-type]
@@ -292,7 +292,7 @@ IN_FILES: list[tuple[Change, list[str]]] = [
     ),
     (
         lambda file: step(file, "hole").update(areas=[["o1"]]),
-        ['item 1): has to be an object, {...}, with "around", not ["o1"].'],
+        ['item 1): has to be an object, {...}, with "around", such as {"ar'],
     ),
     (
         lambda file: file.update(variables={"width": 60}),

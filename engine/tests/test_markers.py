@@ -498,7 +498,7 @@ def test_they_survive_saving(model: ecad.Model, tmp_path: Path):
 
 def test_sizes_where_a_point_is_needed_say_what_to_do():
     model = ecad.new("Sizes")
-    with pytest.raises(ValueError, match="add_point first"):
+    with pytest.raises(ValueError, match=r'pass that: add_point\("Tip"'):
         model.add_ucs("Frame", (1, 2, 3))  # pyrefly: ignore[bad-argument-type]
-    with pytest.raises(ValueError, match="add_point first"):
+    with pytest.raises(ValueError, match=r'pass that: add_point\("Tip"'):
         model.add_plane("Across", square_to="Z", through=(1, 2, 3))  # pyrefly: ignore[bad-argument-type]

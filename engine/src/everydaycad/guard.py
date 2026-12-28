@@ -442,7 +442,12 @@ class _Rules:
                 return "Pass its .id."
         several = list(value) if isinstance(value, BRACKETS) else []
         if "Spotted" in kind.names and any(map(_is_number, several)):
-            return "For a place of your own, use add_point first, and pass that."
+            return (
+                'Add a point there first, and pass that: add_point("Tip", (1, 2, 3)).'
+            )
+        if self.name == "__init__" and name == "x" and len(several) == 2:
+            x, y = several
+            return f"Pass x and y by themselves: {self.called}({x}, {y})."
         if several and kind.count and len(several) != kind.count:
             return f"It takes {kind.count}, not {len(several)}."
         if several and not {"list", "tuple"} & kind.names:

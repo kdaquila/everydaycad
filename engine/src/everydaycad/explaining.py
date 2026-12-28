@@ -199,6 +199,14 @@ NESTED: tuple[type, ...] = (dict, list)
 PLAIN = {str: "text", float: "a number", int: "a whole number", bool: "true or false"}
 
 
+EXAMPLES = {
+    "Area": '{"around": ["o1"]}',
+    "NoteSpot": '{"part": "plate", "kind": "face", "on": "plate/top"}',
+    "Variable": '{"name": "width", "value": 60}',
+    "Width": '{"id": "w1", "depth": 4, "diameter": 11}',
+}
+
+
 def _object(objects: Sequence[type[BaseModel]]) -> str:
     named = [kind for each in objects for kind in kinds(each)]
     if len(objects) > 1:
@@ -208,7 +216,9 @@ def _object(objects: Sequence[type[BaseModel]]) -> str:
         for name, field in objects[0].model_fields.items()
         if field.is_required()
     ]
-    return f"an object, {{...}}, with {', '.join(needed)}"
+    such = EXAMPLES.get(objects[0].__name__)
+    example = f", such as {such}" if such else ""
+    return f"an object, {{...}}, with {', '.join(needed)}{example}"
 
 
 def shown(value: object) -> str:
