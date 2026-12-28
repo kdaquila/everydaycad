@@ -194,7 +194,9 @@ def test_measuring_a_broken_part_says_what_to_fix():
     hole.circle(5, at=(9, 9))
     assert part.volume == 60 * 40 * 8  # nothing uses that sketch yet
     part.cut(hole)
-    with pytest.raises(ecad.BuildError, match="hole-outline/on: There is no face"):
+    with pytest.raises(
+        ecad.BuildError, match=r"Hole outline \(.*/on\): There is no face"
+    ):
         print(part.volume)
 
 
@@ -208,7 +210,9 @@ def test_only_problems_a_part_depends_on_stop_it(tmp_path: Path):
     assert push.data.extent.kind == "distance"
     push.data.extent.distance = -3
     assert base.volume == 60 * 40 * 8
-    with pytest.raises(ecad.BuildError, match="steps/arm: The distance"):
+    with pytest.raises(
+        ecad.BuildError, match=r"^Arm, step Arm \(.*steps/arm\): The distance"
+    ):
         print(arm.volume)
 
     push.data.extent.distance = 3
@@ -228,7 +232,10 @@ def test_finding_things_by_id_or_name():
     assert model.sketches["Outline"].id == "outline"
     with pytest.raises(KeyError, match='no part "Plat"') as error:
         print(model.parts["Plat"])
-    assert str(error.value) == 'There is no part "Plat". There is: plate.'
+    assert (
+        str(error.value)
+        == 'There is no part "Plat". Did you mean "plate"? There is: plate.'
+    )
     model.add_part("Plate")
     with pytest.raises(KeyError, match="Use an id: plate, plate-2"):
         print(model.parts["Plate"])
@@ -403,7 +410,9 @@ def test_an_id_in_place_of_a_sketch_is_explained():
     part = model.parts["plate"]
     id = cast(Sketch, "outline")
     for change in (lambda: part.extrude(id, 3), lambda: part.cut(id)):
-        with pytest.raises(TypeError, match="Pass the sketch itself"):
+        with pytest.raises(
+            TypeError, match=r'has to be the sketch itself.*sketches\["outline"\]'
+        ):
             change()
     assert to_text(model.file) == before
 
@@ -476,7 +485,7 @@ def test_a_sketch_can_start_without_a_part():
     pin.extrude(loose, 20)
     assert pin.size == (5, 5, 20)
     assert pin.face("pin/bottom").center == (10, 10, 8)
-    with pytest.raises(ValueError, match="on should be"):
+    with pytest.raises(ValueError, match='on has to be "XY"'):
         model.add_sketch("Nowhere", on="top")
 
 

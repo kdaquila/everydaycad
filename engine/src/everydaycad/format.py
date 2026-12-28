@@ -12,16 +12,17 @@ import re
 import sys
 import unicodedata
 from collections import Counter
-from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 from itertools import count, pairwise
 from pathlib import Path
 from typing import Any, Literal, override
 from uuid import uuid4
 
 from pydantic import ValidationError
-from pydantic_core import ErrorDetails
 
+from everydaycad import explaining, format_types
+from everydaycad.closest import closest, instead, quoted
 from everydaycad.disk import patiently
 from everydaycad.format_types import (
     AlongAxis,
@@ -31,6 +32,7 @@ from everydaycad.format_types import (
     Chamfer,
     Circle,
     Constraint,
+    Curve,
     Dimension,
     EcadDocument,
     EcadFile,
@@ -92,9 +94,15 @@ class Problem:
     choices: tuple[Choice, ...] = ()
     """When the name of a face, edge or corner is lost, what there is to pick from at
     that step. `where` is then the field to put the new name in."""
+    place: str = field(default="", compare=False)
+    """The same place by its names in the model, such as `Plate, step Holes`. `in_words`
+    fills it in."""
 
     def __str__(self) -> str:
-        return f"{self.where}: {self.message}" if self.where else self.message
+        if not self.where:
+            return self.message
+        at = f"{self.place} ({self.where})" if self.place else self.where
+        return f"{at}: {self.message}"
 
 
 class NotFound(KeyError, ValueError):
@@ -131,7 +139,7 @@ def parse(text: str | bytes) -> tuple[EcadFile, list[Problem]]:
     except RecursionError as error:
         raise FormatError(Problem("", "The file is nested too deeply.")) from error
     except ValueError as error:
-        raise FormatError(Problem("", f"This isn't valid JSON: {error}.")) from error
+        raise FormatError(Problem("", explaining.not_json(error))) from error
     if not isinstance(data, dict):
         raise FormatError(Problem("", "The file should be a JSON object, {...}."))
     file = _fit_schema(upgrade(data))
@@ -200,7 +208,7 @@ def upgrade(data: Json) -> Json:
     current = len(UPGRADES) + 1
     version = data.get("version")
     if type(version) is not int or version < 1:
-        message = f"should be a whole number, and the current one is {current}."
+        message = f"has to be a whole number, and the current one is {current}."
         raise FormatError(Problem("version", message))
     if version > current:
         message = (
@@ -217,110 +225,160 @@ def upgrade(data: Json) -> Json:
 
 
 def _no_repeats(pairs: list[tuple[str, Any]]) -> Json:
+    found = dict(pairs)
     for key, times in Counter(key for key, _ in pairs).items():
         if times > 1:
-            message = f'"{key}" is written {times} times in one object. Keep one.'
+            named = found.get("id") or found.get("name")
+            of = f' of "{named}"' if named and key not in {"id", "name"} else ""
+            message = f'"{key}"{of} is written {times} times in one object. Keep one.'
             raise FormatError(Problem("", message))
-    return dict(pairs)
+    return found
 
 
 def _fit_schema(data: Json) -> EcadFile:
+    unusable: list[Problem] = []
     try:
         unusable = list(_unusable(data))
-        text = "" if unusable else json.dumps(data)
+        # Strict, so "10" isn't taken as 10. Only JSON input lets a list be a tuple.
+        file = EcadFile.model_validate_json(json.dumps(data), strict=True)
     except RecursionError as error:
         raise FormatError(Problem("", "The file is nested too deeply.")) from error
-    if unusable:
-        raise FormatError(*unusable)
-    try:
-        # Strict, so "10" isn't taken as 10. Only JSON input lets a list be a tuple.
-        return EcadFile.model_validate_json(text, strict=True)
     except ValidationError as error:
-        found: dict[str, list[str]] = {}
-        for detail in error.errors():
-            found.setdefault(_path(data, detail), []).append(_plain(detail))
-        raise FormatError(
-            *(Problem(where, f"{', or '.join(m)}.") for where, m in found.items())
-        ) from error
+        # What isn't usable at all doesn't have to be the right kind too.
+        said = {problem.where for problem in unusable}
+        wrong = [it for it in _misfits(error, data) if it.where not in said]
+        raise FormatError(*in_words(data, [*unusable, *wrong])) from error
+    if unusable:
+        raise FormatError(*in_words(data, unusable))
+    return file
 
 
-def explain(error: ValidationError) -> str:
-    """What is wrong with one thing that code tried to make, in plain words."""
-    found: dict[str, list[str]] = {}
+def _misfits(error: ValidationError, data: Json) -> list[Problem]:
+    """What doesn't fit the schema, once for each place."""
+    if invalid := [it for it in error.errors() if it["type"] == "json_invalid"]:
+        if "recursion" in invalid[0]["msg"]:
+            return [Problem("", "The file is nested too deeply.")]
+        # With half a character in a text, that is said already.
+        half = "The name of a field has half a character in it. Take it out."
+        return (
+            []
+            if any(_has_half(it) for *_, it in _values(data))
+            else [Problem("", half)]
+        )
+    found: dict[str, tuple[explaining.Spot, list[Any]]] = {}
     for detail in error.errors():
-        found.setdefault(str(detail["loc"][0]), []).append(_plain(detail))
-    return " ".join(f"{field} {', or '.join(m)}." for field, m in found.items())
+        spot = explaining.find(data, EcadFile, detail)
+        found.setdefault(spot.where, (spot, []))[1].append(detail)
+    # A field that is missing because its name was misspelled is one mistake.
+    meant = {
+        f"{where.rpartition('/')[0]}/{explaining.meant_field(spot)}"
+        for where, (spot, details) in found.items()
+        if details[0]["type"] == "extra_forbidden"
+    }
+    return [
+        Problem(where, explaining.explain(spot, details, data))
+        for where, (spot, details) in found.items()
+        if details[0]["type"] != "missing" or f"{where}" not in meant
+    ]
+
+
+def explain(error: ValidationError, made: Mapping[str, object] | None = None) -> str:
+    """What is wrong with one thing that code tried to make, in plain words. `made` is
+    what it was to be made from."""
+    start = getattr(format_types, error.title)
+    found: dict[str, str] = {}
+    for detail in error.errors():
+        key = str(detail["loc"][0])
+        data = {key: detail["input"]} if made is None else dict(made)
+        spot = explaining.find(data, start, detail)
+        found.setdefault(spot.where, explaining.explain(spot, [detail], data))
+    return " ".join(f"{where} {message}" for where, message in found.items())
+
+
+def _has_half(value: object) -> bool:
+    """Whether it is text that can't be saved. JSON can hold half an emoji."""
+    return isinstance(value, str) and bool(re.search("[\ud800-\udfff]", value))
 
 
 def _unusable(data: Json) -> Iterator[Problem]:
     """Values that pydantic lets through, but the schema or JSON doesn't."""
     for where, _, value in _values(data):
         if value is None:
-            yield Problem(where, "can't be null. Give it a value, or leave it out.")
+            message = "can't be null. Give it a value, or leave the field out if it "
+            yield Problem(where, f"{message}isn't needed.")
+        elif _has_half(value):
+            message = "has half a character in it, such as \\ud800. Take it out, or "
+            yield Problem(where, f"{message}write the whole one.")
         elif isinstance(value, int | float) and not abs(value) <= sys.float_info.max:
             yield Problem(where, "is too big, or isn't a number.")
 
 
-def _path(data: object, detail: ErrorDetails) -> str:
-    """Follow pydantic's location through the data, using ids in place of numbers.
-
-    It also contains names of types, which lead nowhere in the data and are skipped.
-    A "kind" is one of those, and can look like a field: an extent has the kind
-    "distance" and a distance.
-    """
-    loc = detail["loc"]
-    ends_in_field = detail["type"] in {"missing", "extra_forbidden"}
-    path: list[str] = []
-    kind_seen = False
-    for key in loc[:-1] if ends_in_field else loc:
-        if isinstance(data, dict) and key == data.get("kind") and not kind_seen:
-            kind_seen = True
-            continue
-        if isinstance(data, dict) and key in data:
-            data = data[key]
-            path.append(str(key))
-        elif isinstance(data, list) and isinstance(key, int):
-            data = data[key]
-            path.append(_label(data, key))
-        else:
-            continue
-        kind_seen = False
-    if ends_in_field:
-        path.append(_label(None, loc[-1]) if isinstance(loc[-1], int) else loc[-1])
-    return "/".join(path)
+# Saying where something is
 
 
-def _plain(detail: ErrorDetails) -> str:
-    match detail["type"]:
-        case "missing":
-            return "is missing"
-        case "extra_forbidden":
-            return "isn't a field this version knows. Check the spelling, or remove it"
-        case "union_tag_not_found":
-            return 'needs a "kind"'
-        case "union_tag_invalid":
-            context = detail.get("ctx", {})
-            return f'"{context["tag"]}" should be one of {context["expected_tags"]}'
-        case "json_invalid" if "recursion" in detail["msg"]:
-            return "The file is nested too deeply"
-        case "string_pattern_mismatch" if detail["loc"][0] == "based_on":
-            return "should be a file name with no folder, or a SHA-256 in small letters"
-        case "string_pattern_mismatch" if detail["loc"][-1] == "color":
-            return 'should be a # and six digits or small letters, such as "#c0392b"'
-        case "string_pattern_mismatch" if detail["loc"][-2:] == ("picture", "file"):
-            return (
-                "should be the name of a PNG, JPEG or WebP file in the folder called "
-                "pictures, without any folder in it"
-            )
-        case "string_pattern_mismatch":
-            return (
-                f'"{detail["input"]}" isn\'t written the right way. Ids look like '
-                '"plate-2", things in a sketch like "p1", faces and edges like '
-                '"plate/top", and variables like "wall_width"'
-            )
-        case _:
-            message = detail["msg"].replace(" after validation", "")
-            return re.sub("^(Input|List|Tuple|String) should", "should", message)
+def in_words(file: object, problems: Iterable[Problem]) -> list[Problem]:
+    """The same problems, with their place by the names in the model. `file` can be what
+    is in a file that doesn't fit the schema."""
+    problems = list(dict.fromkeys(problems))  # an edge can name a lost step twice
+    if not problems:
+        return problems
+    places: dict[tuple[str, ...], str] = {}
+    for variable in _list(file, "variables"):
+        name = _get(variable, "name")
+        places["variables", str(name)] = f"Variable {name}"
+    documents = _list(file, "documents")
+    for document in documents:
+        home = str(_get(document, "id"))
+        before = f"{_called(document)}, " if len(documents) > 1 else ""
+        places["documents", home] = f"Document {_called(document)}"
+        parts = {str(_get(it, "id")): _called(it) for it in _list(document, "parts")}
+        for id, name in parts.items():
+            places["documents", home, "parts", id] = f"{before}part {name}"
+            places["parts", id] = f"{before}part {name}"
+        for step in _list(document, "steps"):
+            part = parts.get(str(_get(step, "part")))
+            of = f"{part}, " if part else ""
+            where = ("documents", home, "steps", str(_get(step, "id")))
+            places[where] = f"{before}{of}step {_called(step)}"
+        for joint in _list(document, "joints"):
+            where = ("documents", home, "joints", str(_get(joint, "id")))
+            places[where] = f"{before}joint {_called(joint)}"
+        for note in _list(document, "notes"):
+            where = ("documents", home, "notes", str(_get(note, "id")))
+            text = str(_get(note, "text"))
+            short = text if len(text) <= 30 else f"{text[:27]}..."
+            places[where] = f'{before}note "{short}"'
+
+    def place(where: str) -> str:
+        path = tuple(where.split("/"))
+        found = next((places[path[:n]] for n in (4, 2) if path[:n] in places), "")
+        return found[:1].upper() + found[1:]
+
+    return [
+        Problem(
+            _whole(it.where), _whole(it.message), it.choices, _whole(place(it.where))
+        )
+        for it in problems
+    ]
+
+
+def _whole(text: str) -> str:
+    """Without half characters, which can't be sent or printed."""
+    return text.encode("utf-8", "replace").decode()
+
+
+def _get(thing: object, name: str) -> object:
+    return thing.get(name) if isinstance(thing, dict) else getattr(thing, name, None)
+
+
+def _list(thing: object, name: str) -> list[object]:
+    found = _get(thing, name)
+    return found if isinstance(found, list) else []
+
+
+def _called(thing: object) -> object:
+    named = [_get(thing, "name"), _get(thing, "id")]
+    return next((it for it in named if it and isinstance(it, str)), "without a name")
 
 
 # Checking the meaning, and making ids. Both go by field name, so a new kind of step
@@ -405,7 +463,7 @@ def check(file: EcadFile) -> list[Problem]:
         if name in RESERVED
     ]
     problems += [
-        Problem(where, f'There is no variable called "{name}". Add it, or change this.')
+        Problem(where, no_variable(name, variables))
         for where, key, text in strings(file.model_dump(warnings=False))
         if key in SIZES
         for name in FORMULA_PART.findall(text)
@@ -413,7 +471,15 @@ def check(file: EcadFile) -> list[Problem]:
     ]
     for document in file.documents:
         problems += _check_document(document)
-    return problems
+    return in_words(file, problems)
+
+
+def no_variable(name: str, there: Collection[str]) -> str:
+    message = f'There is no variable called "{name}".'
+    if not there:
+        return f"{message} There are none yet, so add it, or give a number."
+    near = closest(name, there)
+    return f"{message} {instead(name, there)}{'' if near else ' Add it, or use one.'}"
 
 
 def _things(
@@ -696,8 +762,8 @@ class _Checker:
             if isinstance(step, Sketch):
                 points = [point.id for point in step.points]
                 if item not in points:
-                    message = f'Sketch "{step.id}" has no point "{item}". There is: '
-                    yield Problem(where, f"{message}{', '.join(points) or 'none'}.")
+                    message = f'Sketch "{step.id}" has no point "{item}".'
+                    yield Problem(where, f"{message} {instead(item, points)}")
             elif isinstance(step, FROM_SKETCH):
                 message = "To use something on a part, say which kind it is: corner, "
                 yield Problem(where, message + "middle or center.")
@@ -735,9 +801,17 @@ class _Checker:
         there = [shape.id for shape in step.shapes if isinstance(shape, fine)]
         if item not in there:
             names = {Line: "straight line", Arc: "arc", Circle: "circle"}
-            what = " or ".join(names[kind] for kind in fine)
-            message = f'Sketch "{step.id}" has no {what} "{item}". There is: '
-            yield Problem(where, f"{message}{', '.join(there) or 'none'}.")
+            what = quoted(names[kind] for kind in fine).replace('"', "")
+            message = f'Sketch "{step.id}" has no {what} "{item}".'
+            other = next((shape for shape in step.shapes if shape.id == item), None)
+            if isinstance(other, Curve):
+                ways = ["Make it straight again"] if Line in fine else []
+                ways += [f"use {quoted(there)}"] if there else []
+                hint = f" {', or '.join(ways)}." if ways else ""
+                message = f'"{item}" in sketch "{step.id}" is a curve now, and this'
+                yield Problem(where, f"{message} needs {_a(what)}.{hint}")
+                return
+            yield Problem(where, f"{message} {instead(item, there)}")
 
     def marker(self, step: Marker, path: str) -> Iterator[Problem]:
         here = f"{path}/place"
@@ -812,6 +886,12 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
     checker = _Checker(document)
     earlier: set[str] = set()
     made: set[str] = set()
+    # Steps that make a part which isn't there. The others in it are fine.
+    lost = {
+        step.part
+        for step in document.steps
+        if isinstance(step, FROM_SKETCH) and step.operation == "new"
+    } - parts
 
     for step in document.steps:
         here = f"{path}/steps/{step.id}"
@@ -820,23 +900,22 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
                 yield from _check_name(document, text, where)
             for id in steps_used(key, text):
                 if id not in steps:
-                    yield Problem(where, f'There is no step "{id}". Pick another.')
-                elif id not in earlier:
-                    message = f'Step "{id}" has to come before the step that uses it.'
+                    message = f'There is no step "{id}". {instead(id, sorted(earlier))}'
                     yield Problem(where, message)
+                elif id not in earlier:
+                    yield Problem(where, _too_late(id, step.id, steps))
         earlier.add(step.id)
 
         if step.part is not None and step.part not in parts:
-            message = f'There is no part "{step.part}". Add it, or pick another.'
+            message = f'There is no part "{step.part}". {_no_part(step.part, document)}'
             yield Problem(f"{here}/part", message)
         elif isinstance(step, FROM_SKETCH) and step.operation == "new":
             if step.part in made:
                 message = f'Part "{step.part}" is already made. Use "add" instead.'
                 yield Problem(f"{here}/operation", message)
             made.add(step.part)
-        elif builds(step) and step.part not in made:
-            message = f'No earlier step makes part "{step.part}".'
-            yield Problem(f"{here}/part", message)
+        elif builds(step) and step.part not in made and not lost:
+            yield Problem(f"{here}/part", _not_made(step, document))
 
         if isinstance(step, Sketch):
             yield from checker.sketch_on(step.on, f"{here}/on")
@@ -859,9 +938,13 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
                 }:
                     if shape not in shapes:
                         message = f'Sketch "{sketch.id}" has no shape "{shape}".'
+                        message = f"{message} {instead(shape, sorted(shapes))}"
                         yield Problem(f"{here}/areas", message)
             elif sketch:
-                yield Problem(f"{here}/sketch", f'"{sketch.id}" isn\'t a sketch.')
+                sketches = [it.id for it in document.steps if isinstance(it, Sketch)]
+                message = f'"{sketch.id}" isn\'t a sketch. '
+                message += instead(getattr(sketch, "sketch", ""), sketches)
+                yield Problem(f"{here}/sketch", message)
         elif isinstance(step, (Fillet, Chamfer)):
             yield from _check_blend(document, step, here)
 
@@ -876,7 +959,7 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
         here = f"{path}/joints/{joint.id}"
         for part in joint.parts:
             if part not in parts:
-                message = f'There is no part "{part}". Add it, or pick another.'
+                message = f'There is no part "{part}". {_no_part(part, document)}'
                 yield Problem(f"{here}/parts", message)
         if joint.parts[0] == joint.parts[1]:
             yield Problem(f"{here}/parts", "A joint needs two different parts.")
@@ -889,11 +972,59 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
                 yield Problem(f"{here}/limits", "min is more than max. Swap them.")
 
 
+def _no_part(id: str, document: EcadDocument) -> str:
+    called = [part.id for part in document.parts if part.name == id]
+    if called:
+        return f"That is a name. Use the id: {', '.join(called)}."
+    there = [part.id for part in document.parts]
+    return f"{instead(id, there)} Or add it to the parts."
+
+
+def _too_late(id: str, user: str, steps: Mapping[str, Step]) -> str:
+    """Why a step can't use one that comes later, or itself."""
+    if id == user:
+        return "A step can't use itself. Use something that was made before it."
+    # What the later one needs, and so on, until it gets back to this one.
+    came_from = {id: user}
+    waiting = [id]
+    while waiting:
+        at = waiting.pop(0)
+        for need in sorted(uses(steps[at])) if at in steps else ():
+            if need == user:
+                way = [at]
+                while way[-1] != id:
+                    way.append(came_from[way[-1]])
+                circle = " needs ".join([user, *reversed(way), user])
+                message = f"Going in circles: {circle}. Build this on something else"
+                return f"{message} that comes first, such as XY."
+            if need not in came_from:
+                came_from[need] = at
+                waiting.append(need)
+    message = f'Step "{id}" has to come before the step that uses it. Move it up in'
+    return f"{message} the list, or use something that comes earlier."
+
+
+def _not_made(step: Step, document: EcadDocument) -> str:
+    """Why a step has nothing to add to or cut."""
+    message = f'No earlier step makes part "{step.part}".'
+    later = [
+        it.id
+        for it in document.steps
+        if isinstance(it, FROM_SKETCH) and (it.operation, it.part) == ("new", step.part)
+    ]
+    if later:
+        return f'{message} "{later[0]}" does, so move that one up.'
+    if isinstance(step, FROM_SKETCH) and step.operation == "add":
+        return f'{message} Use "new" as the operation to make it here.'
+    return f'{message} The first one needs the operation "new".'
+
+
 def place_problem(part: Part, where: str) -> Problem | None:
     """What is wrong with where a part is, if anything."""
     turned = part.place.turned if part.place else None
     if turned and not any(turned.around):
-        message = "This points nowhere. At least one number can't be 0."
+        message = "This points nowhere, as x, y and z are all 0. To turn it around z, "
+        message += "give [0, 0, 1]."
         return Problem(f"{where}/turned/around", message)
     return None
 
@@ -1051,16 +1182,23 @@ def _check_sketch(
     kinds = {"origin": "p"} | dict.fromkeys(SKETCH_AXES, "l")
     kinds |= {point.id: "p" for point in sketch.points}
     kinds |= {shape.id: LETTERS[shape.kind] for shape in sketch.shapes}
-    points = {point.id for point in sketch.points}
+    own = [point.id for point in sketch.points]
+    points = {*own}
     items = [*sketch.points, *sketch.shapes, *sketch.constraints, *sketch.dimensions]
     for id in _repeated(item.id for item in items):
         message = "This id is used more than once in the sketch. Give each its own."
         yield Problem(f"{path}/{id}", message)
     for where, key, text in strings(sketch.model_dump(warnings=False), path):
         if key in {"start", "end", "center", "corner"} and text not in points:
-            yield Problem(where, f'There is no point "{text}" in this sketch.')
+            message = f'There is no point "{text}" in this sketch.'
+            yield Problem(where, f"{message} {instead(text, own)}")
         elif key in {"items", "about"} and "/" not in text and text not in kinds:
-            yield Problem(where, f'There is no point or shape "{text}" in this sketch.')
+            message = f'There is no point or shape "{text}" in this sketch.'
+            shapes = [shape.id for shape in sketch.shapes]
+            near = instead(text, [*own, *shapes, "origin", "x-axis", "y-axis"])
+            outside = "For something outside it, use the name of an edge, such as"
+            message = f'{message} {near} {outside} "plate/l1 & plate/top".'
+            yield Problem(where, message)
 
     for shape in sketch.shapes:
         here = f"{path}/shapes/{shape.id}"
@@ -1121,7 +1259,8 @@ def _check_items(
     if rule.kind == "projected":
         shape, edge = rule.items
         if kinds.get(shape, "l") == "p" or shape in SKETCH_AXES or "/" in shape:
-            message = '"projected" needs a line, arc, circle or curve of the sketch.'
+            message = '"projected" needs a line, arc, circle or curve of the sketch, '
+            message += "and then the edge it comes from."
             yield Problem(f"{here}/items", message)
         elif "/" not in edge:
             message = '"projected" needs an edge that an earlier step made.'

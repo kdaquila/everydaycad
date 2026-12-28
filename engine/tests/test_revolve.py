@@ -539,7 +539,7 @@ def test_the_api_says_what_does_not_go_together():
         part.revolve(sketch, "Z", cut=True)
     with pytest.raises(ValueError, match="lines to keep"):
         part.revolve(sketch, "Z", keep_lines=True)
-    with pytest.raises(TypeError, match="Pass the sketch itself"):
+    with pytest.raises(TypeError, match="has to be the sketch itself"):
         part.revolve("side", "Z")  # pyrefly: ignore
     step = part.revolve(sketch, "Z", 90)
     assert model.revolves["vase"].end == step.end

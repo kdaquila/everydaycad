@@ -331,13 +331,13 @@ def test_what_the_api_refuses():
         sketch.area_at((0, 5))
     with pytest.raises(ValueError, match="isn't inside any area"):
         sketch.area_at((-5, 5))
-    with pytest.raises(TypeError, match="list of areas"):
+    with pytest.raises(TypeError, match="areas has to be a list"):
         part.extrude(sketch, 1, areas=cast(Any, sketch.areas[0]))
-    with pytest.raises(TypeError, match="shapes around it"):
+    with pytest.raises(TypeError, match=r'or a list such as \["l1"'):
         part.extrude(sketch, 1, areas=["l1"])
     with pytest.raises(ValueError, match="empty"):
         part.extrude(sketch, 1, areas=[])
-    with pytest.raises(ValueError, match="no line, arc, circle or curve"):
+    with pytest.raises(ValueError, match="no line, arc, circle, curve or conic"):
         part.extrude(sketch, 1, areas=[["l9"]])
     assert "plate" not in model.extrudes
 

@@ -221,7 +221,9 @@ def test_joints_that_cannot_be_exported(tmp_path: Path):
     hinge(model, a, b, (0, 0, 0))
     hinge(model, b, c, (0, 0, 0))
     hinge(model, c, a, (0, 0, 0))
-    with pytest.raises(ecad.BuildError, match="pin-3: This closes a loop"):
+    with pytest.raises(
+        ecad.BuildError, match=r"Joint Pin \(.*pin-3\): This closes a loop"
+    ):
         model.export(tmp_path / "loop.glb")
 
     model, [a, b, c] = plates("A", "B", "C")

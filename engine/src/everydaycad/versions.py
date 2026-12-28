@@ -10,6 +10,7 @@ from everydaycad.apart import in_words, set_apart
 from everydaycad.api import Model
 from everydaycad.changes import Change
 from everydaycad.format_types import EcadFile
+from everydaycad.guard import guard_all
 from everydaycad.kept import History, Home, Seen, Source, Version, look, sha256
 from everydaycad.merge import Conflict, Side, merge, shared_parts
 
@@ -21,10 +22,12 @@ class MissingVersion(LookupError):
 class ConflictError(ValueError):
     """Both sides changed the same thing, and nobody has chosen yet."""
 
-    def __init__(self, conflicts: list[Conflict]) -> None:
+    def __init__(self, conflicts: list[Conflict], about: str = "") -> None:
         listed = "\n".join(map(str, conflicts))
-        hint = 'Choose with choose={"the first line": "ours"}, or "theirs".'
-        super().__init__(f"Both changed the same thing. {hint}\n{listed}")
+        key = conflicts[0].key if conflicts else "the first line"
+        hint = f'Choose with choose={{"{key}": "ours"}}, or "theirs".'
+        message = f"Both changed the same thing. {hint} {about}".rstrip()
+        super().__init__(f"{message}\n{listed}")
         self.conflicts = conflicts
 
 
@@ -380,3 +383,6 @@ def _new_problems(model: Model, *sides: EcadFile) -> list[str]:
         else f"Can't be built together. {problem}"
         for problem in problems
     ]
+
+
+guard_all(__name__)

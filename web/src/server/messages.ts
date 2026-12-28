@@ -489,6 +489,10 @@ export interface Problem {
    * A path of ids and field names in the file, or empty.
    */
   where: string;
+  /**
+   * The same place by its names in the model, such as: Plate, step Holes.
+   */
+  place?: string;
   message: string;
   /**
    * When the name of a face or edge is lost, what there is to pick from at that step. A name goes in the field that where leads to.

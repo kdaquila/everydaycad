@@ -19,6 +19,7 @@ from typing import Literal
 from everydaycad import disk, format
 from everydaycad.apart import Renames, set_apart
 from everydaycad.changes import compare
+from everydaycad.closest import instead
 from everydaycad.disk import SomethingElse, old, read_if_there
 from everydaycad.format import FormatError, to_text
 from everydaycad.format_types import EcadFile
@@ -79,6 +80,17 @@ class Clash(ValueError):
         super().__init__("Both sides changed the same thing.")
         self.conflicts = conflicts
         self.asked = asked
+
+
+def why_still_open(clash: Clash, choose: Mapping[str, Side]) -> str:
+    """Why what was chosen didn't settle it."""
+    open_keys = [conflict.key for conflict in clash.conflicts]
+    if odd := next((key for key in choose if key not in clash.asked), None):
+        return f'There is no "{odd}" to choose. {instead(odd, open_keys)}'
+    if again := [key for key in open_keys if key in choose]:
+        message = "You haven't seen these values yet, so choose again"
+        return f"{message}: {', '.join(again)}."
+    return ""
 
 
 @dataclass(frozen=True)

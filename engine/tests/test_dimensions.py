@@ -234,7 +234,10 @@ def test_formulas_are_worked_out_for_the_page():
     assert (length.value, length.length) == (16, 1)
     assert (plain.value, plain.length, plain.angle) == (30, 0, 0)
     assert (angle.value, angle.angle) == (30, 1)
-    assert missing.problem == 'There is no variable called "nothing".'
+    assert missing.problem == (
+        'There is no variable called "nothing". There is: wide, tall. Add it, or use '
+        "one."
+    )
     assert wrong.value is None and wrong.problem
 
 
