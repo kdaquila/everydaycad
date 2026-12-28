@@ -394,6 +394,7 @@ test("with widths, what goes on as drawn is the last of the pieces", () => {
 test("an end size instead of a taper, one at a time", () => {
   start();
   fireEvent.click(button("More"));
+  expect(button("Taper").getAttribute("aria-pressed")).toBe("true"); // As a new one starts.
   type("Taper", "3");
   fireEvent.click(button("End size"));
   expect(screen.queryByRole("textbox", { name: /^Taper/ })).toBeNull();
