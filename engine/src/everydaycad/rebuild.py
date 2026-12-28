@@ -1039,7 +1039,7 @@ class _Builder:
         return PickAgain(field, on, str(error))
 
     def _made_by[T](self, on: str, made: Mapping[str, T]) -> T:
-        """What an earlier step made to build on."""
+        """The reference geometry that an earlier step made."""
         id = on.partition("/")[0]
         if id not in made:
             called = CALLED[self._steps[id].kind]

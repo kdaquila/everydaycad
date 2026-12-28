@@ -54,6 +54,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 
 - A "Model" layout plus layouts you save yourself. No separate rendering panel.
 - Tools on the left, Outline above Material on the right, and tabs for Variables, Notes and History at the bottom. The name of a side panel is a menu, as in Blender, that turns it into any other panel. Each panel is in one place, so choosing one that is somewhere else swaps the two. Layouts remember what is where.
+- The tools panel has the everyday tools in sight. The rarely used ones of a section are behind "More", in a flap-out that opens beside the panel on a click. Reference geometry (Plane, Axis, Point in space and UCS) is a flap-out of its own. New tools start in one, and all of them stay in the menus at the top.
 - Outline is the parts and steps list, grouped by part. Rename and group steps.
 - A sketch or plane is in the list once, in the part it was made in. When other parts use it, it says so there.
 - Before a delete, all that needs it is named and lights up. It goes too, unless you choose to keep it and pick something else for it. If nothing needs it, it goes right away.

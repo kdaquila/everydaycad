@@ -78,7 +78,7 @@ test("every button over the view has a drawing of its own, and the menu has the 
   }
 });
 
-test.each(["Equal", "Pen"])(
+test.each(["Parallel", "Pen"])(
   "a grey tool like %s can still be focused, and says why",
   async (name) => {
     const tool = screen.getByRole("button", { name });
@@ -361,6 +361,8 @@ test("news is a line in the top bar, and only unfolds when asked", async () => {
   expect(within(bar).getByText("Undo")).toBeDefined();
 });
 
+const newsButton = (name: string) =>
+  within(screen.getByRole("region", { name: "News" })).getByText(name);
 const firstNews = () => screen.getByText("All 2").previousElementSibling?.textContent;
 
 test("not being able to save comes before a clash", () => {
@@ -378,7 +380,7 @@ test("Esc folds the news first, and leaves everything else as it is", async () =
   act(() => useServer.setState({ notice: newsOf(file, file) }));
   const onKey = vi.fn<() => void>();
   document.addEventListener("keydown", onKey);
-  await user.click(screen.getByText("More"));
+  await user.click(newsButton("More"));
   await user.keyboard("{Escape}");
   expect(screen.queryByText("Less")).toBeNull();
   expect(onKey).not.toHaveBeenCalled();
@@ -391,7 +393,7 @@ test("Esc folds the news first, and leaves everything else as it is", async () =
 test("Esc closes a dialog before the news behind it", async () => {
   const file = openFile()!;
   act(() => useServer.setState({ notice: newsOf(file, file) }));
-  await user.click(screen.getByText("More"));
+  await user.click(newsButton("More"));
   act(() => useWindow.setState({ searching: true }));
   await screen.findByRole("dialog");
   await user.keyboard("{Escape}");
@@ -528,7 +530,7 @@ test("the Undo in the news leaves what was done after it alone", () => {
     }),
   );
   act(() => newDocument());
-  fireEvent.click(within(screen.getByRole("region", { name: "News" })).getByText("Undo"));
+  fireEvent.click(newsButton("Undo"));
 
   expect(applied).toEqual([{ before: after, after: before, note: "Undid what Claude changed." }]);
   expect(documents()).toHaveLength(2);
@@ -548,13 +550,13 @@ test("a clash shows both sides, and either can be used", () => {
   );
   expect(news()).toContain("You and Claude changed the same thing");
   expect(news()).toContain("Yours: Wall is 5 now. Theirs: Wall is 4 now.");
-  fireEvent.click(screen.getByText("More"));
+  fireEvent.click(newsButton("More"));
   fireEvent.click(screen.getByText("Keep theirs"));
   expect(news()).toBe("");
   expect(applied).toEqual([]);
 
   act(() => useServer.setState({ clashes: [clash] }));
-  fireEvent.click(screen.getByText("More"));
+  fireEvent.click(newsButton("More"));
   fireEvent.click(screen.getByText("Use mine"));
   expect(news()).toBe("");
   expect(applied).toEqual([{ before: base, after: file, note: "" }]);

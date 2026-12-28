@@ -14,6 +14,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 | Any other control with a label | `LabelledRow` |
 | A button for a command | `CommandButton` (in `window/`), joined up with `ToolGroup` |
 | A button for something else on a toolbar | `ToolButton` |
+| A row among tool buttons that opens a menu beside the panel | `FlapOut` |
 | A line in a menu | `MenuAction` |
 | A thing in a list, in a group or not, with its problem | `ListRow` |
 | Another name for a thing in a list | `RenameField` |
@@ -32,6 +33,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - `useWindow` says which panel is where: `shows` for the sides, `tabs` for the bottom, and `front` for the tab in front. Every panel is in exactly one place, and `choosePanel` swaps two of them. Sizes and folding belong to the place, not to the panel.
 - To show a panel, call `showPanel(name)`. It finds the panel, unfolds its place and brings its tab to the front. `isShown(name)` says whether it can be seen. Never count on a panel being in a certain place.
 - To add a panel, put its name in `PANELS` and in `tabs` in `state/window.ts`, and its title, icon and content in `window/panels.tsx`. In a layout that was saved before it existed, it is the last tab.
+- `commands/toolPlaces.ts` says which tools are in the tools panel, and which of them are in the column or in the flap-out of their section. A new tool starts in the flap-out. A section with nothing in its column is only the row of its flap-out, without a heading.
 - What is in a panel is drawn once, in an element that moves along with it, so half-typed text survives a swap. That element is a container: use `@md:` and `@max-lg:` for how wide the panel is. Every panel has to be usable from 150 px wide to the full width of the window.
 - `useWindow` also has which places someone wants `open`, and the `sizes` that they dragged them to, in pixels. `PanelGroup` arranges the panels by that, again whenever the window changes size. If there isn't enough room, `fitPanels.ts` makes them smaller, and then folds some. That never changes `open` or `sizes`, so they come back when there is room.
 - `state/layouts.ts` saves, picks and changes layouts. "Model" isn't saved anywhere, so it can't change. The menu is `LayoutMenu.tsx`.
