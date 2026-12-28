@@ -31,6 +31,7 @@ import {
   usersIn,
 } from "@/list/rows";
 import { setFolded, useList } from "@/list/state";
+import { showDocument } from "@/leaving/moves";
 import { stepOf } from "@/model/effects";
 import { stepsIn } from "@/model/names";
 import { useProblems } from "@/model/open";
@@ -43,6 +44,7 @@ import { RenameField } from "@/pieces/RenameField";
 import { iconOf } from "@/pieces/stepIcon";
 import { editPlaced } from "@/plane/mode";
 import type { Problem } from "@/server/messages";
+import { useServer } from "@/server/store";
 import { chooseListed } from "@/section/mode";
 import { useBuilt } from "@/sketch/built";
 import { lostIn } from "@/sketch/lost";
@@ -444,19 +446,79 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
   );
 }
 
+/** The documents by what a problem's `where` can start with. */
+function byPlace(documents: EcadDocument[]) {
+  return new Map<string, EcadDocument>(
+    documents.flatMap((document) => [
+      [`documents/${document.id}`, document] as const,
+      ...document.parts.map(({ id }) => [`parts/${id}`, document] as const),
+    ]),
+  );
+}
+
+/** What a problem in another document is about, by the name that it has there. */
+function namesIn(document: EcadDocument) {
+  const { id, parts, steps, joints } = document;
+  return new Map<string, string>([
+    ...parts.map((part) => [`parts/${part.id}`, part.name] as const),
+    ...steps.map((step) => [`documents/${id}/steps/${step.id}`, step.name] as const),
+    ...joints.map((joint) => [`documents/${id}/joints/${joint.id}`, joint.name] as const),
+  ]);
+}
+
+/** The part, step, joint or note that a problem is about, without the field in it. */
+function thingOf({ where }: Problem) {
+  const path = where.split("/");
+  return path.slice(0, path[0] === "parts" ? 2 : 4).join("/");
+}
+
+/** What is wrong in a document that isn't open. A click goes there, where its rows show it. */
+function ProblemsIn({ document, problems }: { document: EcadDocument; problems: Problem[] }) {
+  const names = namesIn(document);
+  const lines = new Set(
+    problems.map((problem) => {
+      const name = names.get(thingOf(problem));
+      return name === undefined ? problem.message : `${name}: ${problem.message}`;
+    }),
+  );
+  return (
+    <button
+      type="button"
+      className="-mx-2 mb-1.5 block w-[calc(100%+1rem)] rounded-control px-2 py-1 text-left hover:bg-raised"
+      onClick={() => showDocument(document)}
+    >
+      <span className="block text-link">In {document.name}</span>
+      {[...lines].map((line) => (
+        <span key={line} className="block text-error-text">
+          {line}
+        </span>
+      ))}
+    </button>
+  );
+}
+
 /** Problems that no row in the list can show, with where they are. */
 function OtherProblems({ document, problems }: { document?: EcadDocument; problems: Problem[] }) {
+  const documents = useServer((state) => state.file?.documents);
+  const homes = useMemo(() => byPlace(documents ?? []), [documents]);
   const here = new Set([
     ...(document?.steps.map(({ id }) => `documents/${document.id}/steps/${id}`) ?? []),
     ...(document?.parts.map(({ id }) => `parts/${id}`) ?? []),
     // The list of notes shows these.
     ...(document?.notes?.map(({ id }) => `documents/${document.id}/notes/${id}`) ?? []),
   ]);
-  const others = problems.filter(({ where }) => {
-    const [first, second, ...more] = where.split("/");
-    return !here.has([first, second, ...(first === "parts" ? [] : more.slice(0, 2))].join("/"));
-  });
-  if (!others.length) return null;
+  const others: Problem[] = [];
+  const elsewhere = new Map<EcadDocument, Problem[]>();
+  for (const problem of problems) {
+    const [first, second] = problem.where.split("/");
+    const home = homes.get(`${first}/${second}`);
+    if (home && home.id !== document?.id)
+      elsewhere.set(home, [...(elsewhere.get(home) ?? []), problem]);
+    // Without a home, its document or part was just deleted, and the rebuild will leave it out.
+    else if ((home || (first !== "documents" && first !== "parts")) && !here.has(thingOf(problem)))
+      others.push(problem);
+  }
+  if (!others.length && !elsewhere.size) return null;
   return (
     <section aria-label="Other problems" className="px-2 py-1.5 text-small">
       {others.map(({ where, message }) => (
@@ -466,6 +528,9 @@ function OtherProblems({ document, problems }: { document?: EcadDocument; proble
           )}
           <span className="text-error-text">{message}</span>
         </p>
+      ))}
+      {[...elsewhere].map(([home, found]) => (
+        <ProblemsIn key={home.id} document={home} problems={found} />
       ))}
     </section>
   );

@@ -1,11 +1,14 @@
 #!/usr/bin/env node
-/** `npx everydaycad C:\my\folder` opens the app in the browser, on the files in that folder. */
+/**
+ * `npx everydaycad C:\my\folder` opens the app in the browser, on the files in that folder. It can
+ * also be one file, or nothing for the EverydayCAD folder in Documents.
+ */
 
 import { spawn } from "node:child_process";
-import { statSync } from "node:fs";
 import path from "node:path";
 
 import { keepPythonRunning } from "../dev-server.ts";
+import { addressOf, type Start, whatToOpen } from "./folder.ts";
 import { installPython, userFolder } from "./install.ts";
 
 const PORT = 4870; // The browser keeps things per address, so it is the same one each time.
@@ -16,12 +19,13 @@ function stop(why: unknown): never {
   process.exit(1);
 }
 
-const typed = process.argv[2];
-if (!typed || typed.startsWith("-"))
-  stop("Say which folder your files are in, such as: npx everydaycad C:\\my\\folder");
-const folder = path.resolve(typed);
-if (!statSync(folder, { throwIfNoEntry: false })?.isDirectory())
-  stop(`There is no folder ${folder}. Make it first, or check its name.`);
+let start: Start;
+try {
+  start = whatToOpen(process.argv[2], "", "npx everydaycad");
+} catch (error) {
+  stop(error);
+}
+const { folder } = start;
 
 const stopping = new AbortController();
 let askedAt = 0;
@@ -67,10 +71,11 @@ async function run() {
     stopping.signal.addEventListener("abort", () => void server.stop());
     if (stopping.signal.aborted) await server.stop();
     else {
-      console.log(`EverydayCAD is at ${server.address}`);
+      const address = server.address + addressOf(start);
+      console.log(`EverydayCAD is at ${address}`);
       console.log(`  It opens and saves files in ${folder}`);
       console.log("  Press Ctrl+C to stop.");
-      openBrowser(server.address);
+      openBrowser(address);
       python.removeOthers().catch(() => {}); // The next start tries again.
     }
     await server.gaveUp;

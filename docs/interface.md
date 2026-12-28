@@ -45,6 +45,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - `FileMenu.tsx` is the first line: the name, and "Saved" beside it. That is only "Not saved" while something is in the way, as every change takes a moment to save. The name also goes in the browser's tab. It never makes the bar wider: it takes what is left, is cut short when that isn't enough, and then a tooltip has all of it.
 - Its menu renames the file, opens another, and has the last few that were open. `state/recent.ts` keeps those in `localStorage`, for each folder, and leaves out the ones that are gone.
 - Renaming goes through `renameFile` in `state/file.ts`. The new name comes back as news, just as when something else renames the file. So whatever remembers the file's name has to follow `name` in the server store, and only let go of its work if `file` changed as well.
+- While no file is open, `StartOffer` in the middle of the view has New file and the files in the folder, so the page doesn't open the "Open file" window by itself. The panels only say that no file is open, and what they would show.
 - News (`NoticeBar`) is between the name and the buttons. In a window under 1024 px it goes on the first line, beside a shorter name. The logo is left out under 768 px. All of it fits down to 520 px.
 
 ## Parts and picking
@@ -86,6 +87,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - Selecting goes through `model/selection.ts`, like everywhere else. A group isn't a thing of its own there: clicking it selects its steps.
 - It has to stay quick with 200 parts. Every row is remembered (`memo`), so give it things that stay the same object while nothing about it changes, and never look through all steps or problems for each row.
 - To let a new kind of step be opened from the list, add it to `openerOf`.
+- What no row can show is above the list. Problems in another document are under its name, with the names of the things they are about, and a click goes there.
 
 **Deleting** is in `web/src/deleting/`, and `state/removing.ts` works out what goes along, by the same rules as `removing.py`.
 

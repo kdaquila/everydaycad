@@ -23,21 +23,25 @@ A free, lightweight CAD app for hobbyists, with a modern interface and a Python 
 
 You can draw sketches, extrude them, and round or bevel the edges. An AI agent can build parts too, and you can open and change them. [Try it](docs/try-it.md) walks you through that in about 15 minutes, up to a picture in Blender and a hinge that swings in Godot.
 
-`npm start C:\my\folder` opens the app on the files in a folder.
+`npm start` opens the app on the EverydayCAD folder in your Documents, and makes that folder the first time. Click New file to begin.
+
+- `npm start C:\my\folder` opens another folder.
+- `npm start C:\my\folder\hinge.ecad.json` opens the folder that the file is in, with that file showing.
 
 ### As it will be installed
 
-Once it is published, `npx everydaycad C:\my\folder` will do the same without a copy of the repo. You can already try that with a packed copy, which publishes nothing. In the repo's folder:
+Once it is published, `npx everydaycad` will do the same without a copy of the repo, also with a folder or a file behind it. You can already try that with a packed copy, which publishes nothing. In the repo's folder:
 
 ```powershell
 npm pack
-npx --package .\everydaycad-0.0.0.tgz everydaycad C:\my\folder
+npx --package .\everydaycad-0.0.0.tgz everydaycad
 ```
 
 - It needs [Node](https://nodejs.org) 26 and [uv](https://docs.astral.sh/uv/), and says how to get uv if it's missing.
 - The first start sets up Python and the CAD libraries, about 240 MB to download and 570 MB on disk. They go in `%LOCALAPPDATA%\EverydayCAD` on Windows and `~/.local/share/everydaycad` on Linux. Set `EVERYDAYCAD_HOME` to use another folder, best an empty one. To uninstall, delete that folder. uv keeps its own copies of the downloads, and Python itself, which other projects may use too. `uv cache clean` removes the downloads.
 - An install that was cut off is noticed and done again. A new version sets up its own Python, then removes the old one unless it is still running.
 - It uses port 4870, or another one if that is taken. Set `BROWSER` to `none` to only print the address.
+- Set `EVERYDAYCAD_DOCUMENTS` to have the EverydayCAD folder made somewhere other than in your Documents.
 
 ## Working on it
 

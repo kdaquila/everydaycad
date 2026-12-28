@@ -114,7 +114,9 @@ export function useNotesTitle() {
 /** Every note in the open document, with the ones that are done at the end. */
 export function NotesPanel() {
   const notes = useNumbered();
-  const lost = useLost(useCurrentDocument());
+  const document = useCurrentDocument();
+  const lost = useLost(document);
+  if (!document) return <EmptyState title="No file open">Open one to see its notes.</EmptyState>;
   if (!notes.length)
     return (
       <EmptyState title="No notes yet">

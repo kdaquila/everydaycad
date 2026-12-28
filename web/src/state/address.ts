@@ -16,7 +16,8 @@ function showInAddress() {
 function openFromAddress() {
   const name = fileInAddress();
   if (name) showFile(name, showInAddress);
-  else useWindow.setState({ fileDialog: "open" });
+  // Without any file, the view offers them all already.
+  else if (useServer.getState().name) useWindow.setState({ fileDialog: "open" });
 }
 
 /** Keeps the open file's name in the address, so that reloading the page opens it again. */

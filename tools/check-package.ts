@@ -29,7 +29,14 @@ const home = path.join(temporary, "home");
 const files = path.join(temporary, "my files");
 const npmCache = path.join(temporary, "npm");
 const installs = path.join(home, "python");
-const environment = { ...process.env, EVERYDAYCAD_HOME: home, BROWSER: "none" };
+/** In place of the real Documents, which has to be left alone. */
+const documents = path.join(temporary, "Documents");
+const environment = {
+  ...process.env,
+  EVERYDAYCAD_HOME: home,
+  EVERYDAYCAD_DOCUMENTS: documents,
+  BROWSER: "none",
+};
 
 interface Run {
   process: ChildProcess;
@@ -77,13 +84,14 @@ async function until<T>(what: string, look: () => T | Promise<T>, seconds = 60) 
   }
 }
 
-/** Waits until it says where it is. */
+/** Waits until it says where it is, and gives that without the file it shows. */
 function address(run: Run, seconds = 60): Promise<string> {
   return until(
     "the address",
     () => {
       assert.equal(run.process.exitCode, null, `It stopped:\n${run.output()}`);
-      return /EverydayCAD is at (http:\S+)/.exec(run.output())?.[1];
+      const found = /EverydayCAD is at (http:\S+)/.exec(run.output())?.[1];
+      return found && new URL(found).origin;
     },
     seconds,
   );
@@ -311,13 +319,23 @@ async function check() {
       assert(![...all, third.process.pid].includes(Number(claim.split(".")[1])), claim);
   done("stopped them, and nothing is left running");
 
-  const last = start(process.execPath, [launcher, files]);
+  // This time by the file.
+  const last = start(process.execPath, [launcher, path.join(files, example)]);
   const again = await address(last);
   assert.doesNotMatch(last.output(), /Setting up/);
+  assert(last.output().includes(`/#file=${example}`), last.output());
   assert.match(await history(again), /Saved from the package/);
   await until("the old version to be removed", () => readdirSync(installs).length === 2);
   assert(existsSync(theirs));
   done("started again without installing, with the history still there, and removed the old one");
+
+  // Only now, as two that start together would both remove the old one, and get in each other's way.
+  const pathless = start(process.execPath, [launcher]);
+  await address(pathless);
+  const own = path.join(documents, "EverydayCAD");
+  await until("the folder", () => pathless.output().includes(`files in ${own}`));
+  assert(existsSync(own));
+  done("started without a path, on a new folder in Documents");
 }
 
 try {

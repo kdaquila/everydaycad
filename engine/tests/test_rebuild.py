@@ -549,9 +549,9 @@ def test_a_hundred_holes_build_quickly():
     for index in range(100):
         sketch.circle(2, at=(3 + 5 * (index % 10), 3 + 3.5 * (index // 10)))
     part.cut(sketch)
-    start = time.perf_counter()
+    start = time.process_time()  # so that what else the computer does isn't counted
     assert model.problems == []
-    assert time.perf_counter() - start < 3  # 0.3 s here, and it once took 9
+    assert time.process_time() - start < 3  # 0.3 s here, and it once took 9
     assert part.volume == pytest.approx(60 * 40 * 8 - 100 * pi * 8)
 
 

@@ -162,6 +162,10 @@ export function MaterialPanel() {
   const parts = chosenParts(document, selected);
   // The swatches take a moment to draw, so only when someone looks.
   if (isSeen && document && parts.length) return <Choices parts={parts} document={document} />;
+  if (!document)
+    return (
+      <EmptyState title="No file open">Open one to see what its parts are made of.</EmptyState>
+    );
   return (
     <EmptyState title="No part selected">
       Click a part to say what it is made of. Hold Shift to pick more than one.
