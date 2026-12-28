@@ -184,8 +184,13 @@ def in_the_way(start: Face, way: Vector, solid: Solid | Compound) -> Compound | 
     ahead = Solid(
         TopoDS.Solid(BRepPrimAPI_MakePrism(own_copy(start).wrapped, _vec(way)).Shape())
     )
+    return common(ahead, solid)
+
+
+def common(one: Solid | Compound, other: Solid | Compound) -> Compound | None:
+    """What is in both of them."""
     work = BRepAlgoAPI_Common()
-    _do(work, [ahead], [solid])
+    _do(work, [one], [other])
     found = _result(work)
     return found if _has_volume(found) else None
 
@@ -235,9 +240,9 @@ def push_through_next(push: Push, part: NamedSolid) -> list[NamedSolid]:
         ]
         if not shadows:
             return False
-        common = BRepAlgoAPI_Common()
-        _do(common, [piece.solid.raw], shadows)
-        return _has_volume(_result(common))
+        work = BRepAlgoAPI_Common()
+        _do(work, [piece.solid.raw], shadows)
+        return _has_volume(_result(work))
 
     first = [
         it for it in pieces if not any(is_behind(it, o) for o in pieces if o != it)

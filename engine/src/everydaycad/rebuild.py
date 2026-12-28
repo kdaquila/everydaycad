@@ -21,7 +21,7 @@ from dataclasses import dataclass, field, replace
 from math import floor, inf, isfinite, log10
 from typing import Any, Literal, override
 
-from build123d import Axis, Edge, Face, GeomType, Plane, Vector
+from build123d import Axis, Compound, Edge, Face, GeomType, Plane, Solid, Vector
 from pydantic import BaseModel
 
 from everydaycad.areas import AreaLost, FlatSketch, Region, SketchAreas
@@ -151,6 +151,7 @@ from everydaycad.reach import (
     NotReached,
     Push,
     WrongFace,
+    common,
     heights,
     in_the_way,
     own_copy,
@@ -179,7 +180,15 @@ from everydaycad.shapes import (
     find_shapes,
 )
 from everydaycad.solver import SketchError, SolvedSketch, solve
-from everydaycad.tapering import Shape, TaperedPush, WrongWidth, read_shape
+from everydaycad.tapering import (
+    ScaledPush,
+    Shape,
+    TaperedPush,
+    WrongWidth,
+    middle,
+    read_shape,
+    settle,
+)
 
 TARGET = "extent/face"
 """Where a step says which face it goes up to."""
@@ -1361,8 +1370,8 @@ class _Extruding(_Making[Extrude, _Stop]):
         # What is made of cones and curves can go wrong where an outline almost touches
         # itself.
         if shape and not all(piece.raw.is_valid for piece in pieces):
-            message = "Open CASCADE makes a broken solid here. Change the taper or a "
-            raise StepError(message + "width a little.")
+            message = "Open CASCADE makes a broken solid here. Change the taper, the "
+            raise StepError(message + "end size or a width a little.")
         return pieces
 
     def _pushed(
@@ -1381,6 +1390,10 @@ class _Extruding(_Making[Extrude, _Stop]):
                         message = "The distance the other way has to be more than 0. "
                         raise StepError(message + "Leave it out to go one way.")
                 return self._by_distance(way, distance, back, shape)
+            case OpenExtent(kind="all") if (
+                step.operation == "cut" and part and shape and shape.size != 1
+            ):
+                return self._scaled_through(way, part, shape)
             case OpenExtent(kind="all") if step.operation == "cut" and part and shape:
                 return self._through(way, part, shape)
             case OpenExtent(kind="all") if step.operation == "cut" and part:
@@ -1399,7 +1412,10 @@ class _Extruding(_Making[Extrude, _Stop]):
                 pushes = self._pushes(way, 0, shape)
                 if step.operation == "cut":
                     assert part
-                    several = [push_through_next(it, part) for it in pushes]
+                    several = [
+                        self._stopped(it, lambda push: push_through_next(push, part))
+                        for it in pushes
+                    ]
                 else:
                     parts = [part] if part and not callable(self.given) else []
                     if callable(self.given):
@@ -1407,16 +1423,39 @@ class _Extruding(_Making[Extrude, _Stop]):
                     if not parts:
                         message = "There is no other part yet to go up to. Use a "
                         raise StepError(message + "distance.")
-                    several = [push_to_next(it, parts) for it in pushes]
+                    several = [
+                        self._stopped(it, lambda push: push_to_next(push, parts))
+                        for it in pushes
+                    ]
                     several = [
                         [_fitting(push, solid) for solid in solids]
                         for push, solids in zip(pushes, several, strict=True)
                     ]
                 return [solid for solids in several for solid in solids]
             case FaceExtent():
-                assert isinstance(self.given, Face)
-                pushes = self._pushes(way, 0, shape)
-                return [_fitting(it, push_to_face(it, self.given)) for it in pushes]
+                face = self.given
+                assert isinstance(face, Face)
+                return [
+                    _fitting(push, solid)
+                    for push in self._pushes(way, 0, shape)
+                    for solid in self._stopped(
+                        push, lambda push: [push_to_face(push, face)]
+                    )
+                ]
+
+    def _stopped(
+        self, push: Push, stop: Callable[[Push], list[NamedSolid]]
+    ) -> list[NamedSolid]:
+        """What is left once something stops it."""
+        if not isinstance(push, ScaledPush):
+            return stop(push)
+
+        def stopped(push: ScaledPush) -> tuple[float, list[NamedSolid]]:
+            made = stop(push)
+            return max(_farthest(it.raw, push) for it in made), made
+
+        _, made = settle(push, stopped)
+        return made
 
     def _by_distance(
         self, way: Vector, distance: float, back: float, shape: Shape | None
@@ -1452,6 +1491,46 @@ class _Extruding(_Making[Extrude, _Stop]):
             found.append(replace(push, back=behind).by(length))
         return found
 
+    def _scaled_through(
+        self, way: Vector, part: NamedSolid, shape: Shape
+    ) -> list[NamedSolid]:
+        """The same with an end size. It has that where it comes out of the part, on
+        each side, and goes on a bit farther to cut cleanly."""
+        low, high = heights(part.raw, self.result.plane)
+        most = max(abs(low), abs(high)) + 1
+
+        def last(push: ScaledPush) -> tuple[float, list[NamedSolid]]:
+            there = common(push.toward(most).raw, part.raw)
+            if there is None:
+                raise NotReached(MISSES)
+            return _farthest(there, push), []
+
+        found: list[NamedSolid] = []
+        for push in self._pushes(way, 0, shape):
+            assert isinstance(push, ScaledPush)
+            pushes = [push]
+            # From a plane both ways, as the part can be on either side.
+            if is_plane(self.sketch.on):
+                turned = replace(push, way=way * -1, reverse=not push.reverse)
+                pushes.append(replace(turned, shape=replace(shape, pieces=())))
+            reaches: list[float | None] = []
+            for each in pushes:
+                try:
+                    reaches.append(settle(each, last)[0].reach)
+                except NotReached:
+                    reaches.append(None)  # Nothing of the part is on that side.
+            if not any(reaches):
+                raise StepError(MISSES)
+            # Where nothing is, it only has to be there.
+            reach = reaches[0] or push.depth + 1
+            back = reaches[1] if len(reaches) > 1 else None
+            ready = replace(push, reach=reach, back_reach=back or 1)
+            if back:
+                other = replace(pushes[1], reach=back)
+                ready = replace(ready, back=other.farthest(back + 1))
+            found.append(ready.by(ready.farthest(reach + 1)))
+        return found
+
     def _last(self, push: Push, way: Vector, length: float, part: NamedSolid) -> float:
         """How far this way the last of the part is that is straight ahead."""
         there = in_the_way(push.start, way * length, part.raw)
@@ -1462,6 +1541,10 @@ class _Extruding(_Making[Extrude, _Stop]):
     def _pushes(self, way: Vector, back: float, shape: Shape | None) -> Sequence[Push]:
         """Each area, ready to go this way, starting this far behind the sketch."""
         step, areas = self.step, self.result.areas
+        if shape and shape.size != 1:
+            return [
+                self._scaled(way, back, shape, region) for region in self._regions()
+            ]
         if shape:
             plane, called = self.result.plane, self._called
             return [
@@ -1485,6 +1568,51 @@ class _Extruding(_Making[Extrude, _Stop]):
             Push(step.id, make_face(areas, region, plane), way, step.reverse, called)
             for region in self._regions()
         ]
+
+
+    def _scaled(
+        self, way: Vector, back: float, shape: Shape, region: Region
+    ) -> ScaledPush:
+        step, areas, plane = self.step, self.result.areas, self.result.plane
+        about = middle(region)
+        if step.about is not None:
+            at = self.result.solved.points[step.about.rpartition("/")[2]]
+            about = complex(*at)
+        extent = step.extent
+        reach = 1.0  # until `settle` knows it
+        if isinstance(extent, DistanceExtent):
+            reach = self.formulas.length(extent.distance)
+        return ScaledPush(
+            step.id,
+            make_face(areas, region, plane),
+            way,
+            step.reverse,
+            self._called,
+            areas,
+            region,
+            plane,
+            shape,
+            back,
+            about,
+            reach,
+            back or 1.0,
+        )
+
+
+def _farthest(shape: Solid | Compound, push: ScaledPush) -> float:
+    """How far from the sketch something gets, the way that this goes."""
+    low, high = heights(shape, push.plane)
+    far = -low if push.reverse else high
+    # A box is a bit bigger than what is in it. A flat end is known exactly.
+    for face in shape.faces():
+        if face.geom_type != GeomType.PLANE:
+            continue
+        if abs(face.normal_at().dot(push.way)) < 1 - 1e-12:
+            continue
+        end = (face.center() - push.plane.origin).dot(push.way)
+        if abs(end - far) < 1e-4:
+            return end
+    return far
 
 
 def _fitting(push: Push, made: NamedSolid) -> NamedSolid:

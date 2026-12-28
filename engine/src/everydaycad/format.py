@@ -400,9 +400,11 @@ SLIDES = {"slider", "cylindrical", "pin-slot"}
 TURNED_ROUND = "min is more than max. Swap them."
 ANGLES = {*LEANS, "angle", "turn", "taper"}
 WIDE = {"depth", "out", "diameter"}
+PERCENT = {"end_size"}
 SIZES = {
     *("value", "distance", "back", "radius", "min", "max", "at", "offset"),
     *WIDE,
+    *PERCENT,
     *ANGLES,
 }
 GEOMETRY = {
@@ -1021,8 +1023,15 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
                 yield from checker.straight(step.axis, f"{here}/axis")
             else:
                 yield from _check_widths(step, here)
+                yield from _check_end_size(step, here)
             sketch = steps.get(step.sketch)
             if isinstance(sketch, Sketch):
+                if (
+                    isinstance(step, Extrude)
+                    and step.about is not None
+                    and (wrong := about_problem(step.about, sketch))
+                ):
+                    yield Problem(f"{here}/about", wrong)
                 shapes = {shape.id for shape in sketch.shapes}
                 for shape in {
                     name.removeprefix("-")
@@ -1334,6 +1343,39 @@ def taper_problem(angle: float) -> str | None:
     if abs(angle) > STEEPEST:
         return f"A taper has to be from -{STEEPEST} to {STEEPEST} degrees."
     return None
+
+
+MOST_SIZE = 1000  # percent
+
+
+def end_size_problem(percent: float) -> str | None:
+    if not 1 <= percent <= MOST_SIZE:
+        return f"An end size has to be from 1 to {MOST_SIZE} percent."
+    return None
+
+
+def about_problem(about: str, sketch: Sketch) -> str | None:
+    """What an extrude scales about has to be a point of its own sketch."""
+    points = [f"{sketch.id}/{point.id}" for point in sketch.points]
+    if about in points:
+        return None
+    message = f'It can only scale about a point of its own sketch, not "{about}". '
+    return message + instead(about, points)
+
+
+def _check_end_size(step: Extrude, here: str) -> Iterator[Problem]:
+    if step.end_size is None:
+        if step.about is not None:
+            message = "Only an extrude with an end size scales about a point. Give it "
+            yield Problem(f"{here}/about", message + "one, or take this out.")
+        return
+    if step.taper:
+        message = "An extrude has a taper or an end size, but not both. Take one out."
+        yield Problem(f"{here}/end_size", message)
+    if not isinstance(step.end_size, str) and (
+        wrong := end_size_problem(step.end_size)
+    ):
+        yield Problem(f"{here}/end_size", wrong)
 
 
 def _check_widths(step: Extrude, here: str) -> Iterator[Problem]:
@@ -1706,6 +1748,8 @@ def _mentions(thing: Step | Joint | Note) -> Iterator[tuple[str, str]]:
         yield "sketch", thing.sketch
         if isinstance(thing.extent, FaceExtent):
             yield "face", thing.extent.face
+        if thing.about is not None:
+            yield "about", thing.about
         for area in thing.areas or ():
             for shape in area.around:
                 yield "around", shape

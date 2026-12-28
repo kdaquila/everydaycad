@@ -437,6 +437,11 @@ class _Words:
                         f", with a taper of {self._show('taper', fields['taper'])}"
                     )
                     extent += " degrees"
+                if "end_size" in fields:
+                    extent += f", ending at {self._show('end_size', fields['end_size'])}"
+                    extent += "% of its size"
+                    if "about" in fields:
+                        extent += f" about {fields['about']}"
                 if fields.get("widths"):
                     extent += f", with widths {self._show('widths', fields['widths'])}"
                 verb = how[fields["operation"]]
@@ -565,6 +570,8 @@ class _Words:
                     return f"{said} from {was} to {now}."
                 return f"Lean of {thing} changed from {lean} to {new_lean}."
         what = CALLED.get(field, field.replace("_", " "))
+        if field == "about" and path[-2] == "steps":
+            what = "point to scale about"
         if field == "rho":
             unit = old_unit = ""
         if field == "radius" and path[-2] == "shapes":
@@ -697,6 +704,8 @@ def _unit(path: Key, field: str, fields: Fields) -> str:
         return " degrees"
     if field == "taper":
         return " degrees"
+    if field == "end_size":
+        return "%"
     return " mm" if field in {"value", "radius", "at", "slide_limits"} else ""
 
 
@@ -712,6 +721,8 @@ def _variable_units(file: Snapshot) -> dict[str, str]:
         for field, value in fields.items():
             for _, key, text in format.strings({field: value}):
                 if key not in format.SIZES or "(" in text:
+                    continue
+                if key in format.PERCENT:  # which is only a number
                     continue
                 for term in re.split("[+-]", text):
                     name = term.strip()

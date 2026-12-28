@@ -2422,6 +2422,8 @@ class Part:
         note: str | None = None,
         areas: "Iterable[AreaName] | None" = None,
         taper: Size | None = None,
+        end_size: Size | None = None,
+        about: str | None = None,
         widths: "Iterable[Width]" = (),
     ) -> "Extrude":
         """Push a sketch into a solid, the way the sketch faces.
@@ -2438,9 +2440,16 @@ class Part:
         `[sketch.area_at((5, 5))]`. It is needed where lines cross.
 
         `taper` is how many degrees the sides lean: more than 0 makes it narrower on the
-        way, and less than 0 wider. `widths` are other widths on the way, one after
-        another from the sketch, such as `[Width(depth=3, diameter=12)]` for a pin with
-        a head. See `Width`.
+        way, and less than 0 wider. Or give `end_size` instead, in percent: with 90, the
+        outline ends at 90% of the sketch, all of it in proportion, holes too. An
+        ellipse stays an ellipse then, which it doesn't with a taper. Each area scales
+        about its middle, or about a point of the sketch, as in `about="p1"`. If it goes
+        both ways, both ends have that size. If something stops it, it has that size at
+        the farthest place of its end.
+
+        `widths` are other widths on the way, one after another from the sketch, such as
+        `[Width(depth=3, diameter=12)]` for a pin with a head. See `Width`. The taper or
+        the end size is for what comes after them.
         """
         first = not self._has_steps()
         if first and keep_lines:
@@ -2459,6 +2468,8 @@ class Part:
             areas,
             keep_lines=keep_lines,
             taper=taper,
+            end_size=end_size,
+            about=about,
             widths=widths,
         )
 
@@ -2474,6 +2485,8 @@ class Part:
         note: str | None = None,
         areas: "Iterable[AreaName] | None" = None,
         taper: Size | None = None,
+        end_size: Size | None = None,
+        about: str | None = None,
         widths: "Iterable[Width]" = (),
     ) -> "Extrude":
         """Cut a sketch out of the part, all the way through unless given a distance.
@@ -2483,8 +2496,9 @@ class Part:
 
         From a face it goes into the solid. From a plane, all the way through is both
         ways, and anything else goes the way the plane faces. `reverse` turns it round,
-        and `back` is how far it goes the other way too. `areas`, `taper` and `widths`
-        are as in `extrude`. A counterbore is `widths=[Width(depth=6, diameter=11)]`,
+        and `back` is how far it goes the other way too. `areas`, `taper`, `end_size`,
+        `about` and `widths` are as in `extrude`. A cut all the way through has its end
+        size where it comes out of the part. A counterbore is `widths=[Width(depth=6, diameter=11)]`,
         and a countersink `widths=[Width(diameter=12.6, taper=45)]`.
         """
         extent = _extent(self._model, self._home, distance, back, up_to)
@@ -2498,6 +2512,8 @@ class Part:
             note,
             areas,
             taper=taper,
+            end_size=end_size,
+            about=about,
             widths=widths,
         )
 
@@ -2650,10 +2666,17 @@ class Part:
         *,
         keep_lines: bool = False,
         taper: Size | None,
+        end_size: Size | None,
+        about: str | None,
         widths: "Iterable[Width]",
     ) -> "Extrude":
         self._check_sketch(sketch)
         _check_taper(self._model, taper)
+        _check_end_size(self._model, end_size)
+        if taper and end_size is not None:
+            raise ValueError("Give a taper or an end size, but not both.")
+        if about is not None and end_size is None:
+            raise ValueError("Give an end_size too. Only that scales about a point.")
         if reverse is None:  # a cut from a face goes into the solid
             reverse = _usual_reverse(operation, sketch.on)
         if name is None:
@@ -2670,6 +2693,8 @@ class Part:
             areas=None if areas is None else sketch._name_areas(areas),
             extent=extent,
             taper=taper,
+            end_size=end_size,
+            about=None if about is None else _about(sketch.data, about),
             widths=_widths(self._model, self._home, widths),
             reverse=reverse,
             keep_lines=keep_lines,
@@ -4099,6 +4124,22 @@ def _check_taper(model: Model, taper: Size | None) -> None:
         raise ValueError(wrong)
 
 
+def _check_end_size(model: Model, size: Size | None) -> None:
+    if size is None:
+        return
+    percent = Formulas(model.file.variables).number(size)
+    if wrong := format.end_size_problem(percent):
+        raise ValueError(wrong)
+
+
+def _about(sketch: ft.Sketch, about: str) -> str:
+    """The point of a sketch to scale about, by its id or its whole name."""
+    name = about if "/" in about else f"{sketch.id}/{about}"
+    if wrong := format.about_problem(name, sketch):
+        raise NotFound(wrong)
+    return name
+
+
 def _revolve_extent(
     model: Model, angle: Size | None, both_ways: bool
 ) -> ft.RevolveExtent:
@@ -4255,7 +4296,44 @@ class Extrude(_FromSketch[ft.Extrude]):
     def taper(self, taper: Size | None) -> None:
         self._check_here()
         _check_taper(self._model, taper)
+        if taper and self.data.end_size is not None:
+            message = "It has an end size, and can't have both. Set end_size to None "
+            raise ValueError(message + "first.")
         self.data.taper = taper
+
+    @property
+    def end_size(self) -> Size | None:
+        """How big its outline is where it ends, in percent of the sketch, as in
+        `Part.extrude`. None is as big as the sketch."""
+        return self.data.end_size
+
+    @end_size.setter
+    def end_size(self, size: Size | None) -> None:
+        self._check_here()
+        _check_end_size(self._model, size)
+        if size is not None and self.data.taper:
+            message = "It has a taper, and can't have both. Set taper to None first."
+            raise ValueError(message)
+        self.data.end_size = size
+        if size is None:
+            self.data.about = None
+
+    @property
+    def about(self) -> str | None:
+        """The point of its sketch that an end size scales about, such as "base/p1".
+        None is the middle of each area."""
+        return self.data.about
+
+    @about.setter
+    def about(self, about: str | None) -> None:
+        self._check_here()
+        if about is None:
+            self.data.about = None
+            return
+        if self.data.end_size is None:
+            raise ValueError("Set end_size first. Only that scales about a point.")
+        sketch = self._model.sketches[self.data.sketch].data
+        self.data.about = _about(sketch, about)
 
     @property
     def widths(self) -> tuple[Width, ...]:
