@@ -389,7 +389,7 @@ export function isAfter({ on, face = "" }: Pick<Base, "on" | "face">, id: string
   );
 }
 
-const SHAPES = { line: "Line", circle: "Circle", arc: "Arc", curve: "Curve" };
+const SHAPES = { line: "Line", circle: "Circle", arc: "Arc", curve: "Curve", conic: "Conic curve" };
 
 /** What to call it, such as "Top of Base", "Line of Row" or "Center of Top of Base". */
 export function nameOf(

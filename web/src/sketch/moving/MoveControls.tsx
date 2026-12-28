@@ -23,6 +23,7 @@ import { useView } from "@/view/view";
 import { withPoints } from "./pieces";
 import {
   askToTurn,
+  changeRho,
   canShowTurn,
   forgetTurn,
   type Held,
@@ -52,7 +53,8 @@ const HANDLE = 24; // how big the round handle is
 const [OFFER_WIDTH, OFFER_HEIGHT] = [272, 150];
 const STEP = 15; // degrees that the round handle snaps to
 
-const NOTHING: Typed = { x: "", y: "", turn: "" };
+type Fields = Typed & { rho?: string };
+const NOTHING: Fields = { x: "", y: "", turn: "", rho: "" };
 const inShort = (value: number) => String(Math.round(value * 100) / 100 + 0);
 
 /** The box around these in the view, in pixels. */
@@ -167,13 +169,21 @@ function MoveBox(props: {
 }) {
   const { sketch, items, hasTurn, place, now } = props;
   const [typed, setTyped] = useState(NOTHING);
-  const shown = now ?? typed;
+  const shown: Fields = now ?? typed;
+  const [only] = items;
+  const conic = items.length === 1 && sketch.shapes.find(({ id }) => id === only);
+  const rho = conic && conic.kind === "conic" ? conic.rho : undefined;
   const form = useRef<HTMLFormElement>(null);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     const clean = { x: typed.x.trim(), y: typed.y.trim(), turn: typed.turn.trim() };
-    if (!clean.x && !clean.y && !clean.turn) return;
+    const bend = typed.rho?.trim();
+    if (bend && only && !changeRho(sketch.id, only, bend)) return;
+    if (!clean.x && !clean.y && !clean.turn) {
+      if (bend) setTyped(NOTHING);
+      return;
+    }
     if (!(await shiftBy(sketch, items, clean))) return;
     setTyped(NOTHING);
     // So that Ctrl+Z takes back the move, and not what was typed.
@@ -184,14 +194,14 @@ function MoveBox(props: {
       document.activeElement.blur();
   }
 
-  const field = (name: keyof Typed, label: string) => (
+  const field = (name: keyof Fields, label: string, placeholder = "0") => (
     <Input
       aria-label={label}
-      placeholder="0"
+      placeholder={placeholder}
       inputMode="text"
       className="h-7 w-15 px-1.5"
       data-turn={name === "turn" || undefined}
-      value={shown[name]}
+      value={shown[name] ?? ""}
       readOnly={now !== undefined}
       onChange={({ target }) => setTyped({ ...typed, [name]: target.value })}
     />
@@ -213,6 +223,16 @@ function MoveBox(props: {
       {hasTurn && (
         <label className="flex items-center gap-1">
           <Icon name="turn" /> {field("turn", "Turn, in degrees")}
+        </label>
+      )}
+      {rho !== undefined && (
+        <label className="flex items-center gap-1">
+          Rho{" "}
+          {field(
+            "rho",
+            "How far the curve goes towards its corner, from 0.01 to 0.99",
+            inShort(rho),
+          )}
         </label>
       )}
       {/* Enter needs a button to press. */}

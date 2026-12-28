@@ -28,6 +28,7 @@ export const projectedIn = (sketch: Sketch) =>
 
 /** Whether a shape can be this edge. `seen` is all of the edge. */
 export function fitsEdge({ kind }: Shape, { points, radius }: OutsideShape) {
+  if (kind === "conic") return false;
   const count = { circle: 1, line: 2, arc: 3, curve: 4 }[kind];
   const isRound = kind === "circle" || kind === "arc";
   return points.length === count && (radius !== undefined) === isRound;

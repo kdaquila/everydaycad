@@ -291,7 +291,7 @@ export interface NewId {
 /** A side in a face name, such as base/l2, which line l2 made. */
 const ITEM_OF_STEP = /(?<![a-z0-9/-])([a-z0-9-]+)\/([a-z]+[0-9]+)(?![a-z0-9])/g;
 /** Fields that hold the ids of points and lines in the same sketch. */
-const DRAWN_ON = new Set(["start", "end", "center", "items", "about"]);
+const DRAWN_ON = new Set(["start", "end", "center", "corner", "items", "about"]);
 const IN_SKETCH = ["points", "shapes", "constraints", "dimensions"] as const;
 
 /** The new id of something in a sketch. The sketch and its document go by the old ids. */

@@ -121,7 +121,13 @@ const ruleWords = (rule: Rule) =>
     ? `the dimension ${rule.value}`
     : `the ${KINDS[rule.kind].name.toLowerCase()} constraint`;
 
-export const NAMES = { line: "line", curve: "curve", arc: "arc", circle: "circle" };
+export const NAMES = {
+  line: "line",
+  curve: "curve",
+  arc: "arc",
+  circle: "circle",
+  conic: "conic curve",
+};
 
 /**
  * Deletes points and shapes, and says so. `kept` are points to leave even if nothing uses them, and

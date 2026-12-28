@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from everydaycad.body import Body
+from everydaycad.copying import points_of
 from everydaycad.format_types import (
     Constraint,
     Dimension,
@@ -152,11 +153,7 @@ class _Mine:
         shapes = [shape for shape in sketch.shapes if shape.id in items]
         points = {it.id for it in sketch.points if it.id in items}
         for shape in shapes:
-            points |= {
-                getattr(shape, name)
-                for name in ("start", "end", "center")
-                if hasattr(shape, name)
-            }
+            points.update(points_of(shape))
         self._points = points
         # A line between two of its points is as fixed in it as one that was picked.
         self._lines: dict[str, Segment] = {

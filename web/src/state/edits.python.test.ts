@@ -6,7 +6,8 @@ import path from "node:path";
 
 import { expect, test } from "vite-plus/test";
 
-import type { EcadFile, Sketch } from "../format";
+import type { EcadFile, Position, Sketch } from "../format";
+import { conicAt, rhoThrough } from "../sketch/conic";
 import { type Corner, Draft } from "../sketch/tools/shapes/draft";
 import * as shapes from "../sketch/tools/shapes/shapes";
 import { type From, type Landing, place } from "../sketch/tools/editing/penPath";
@@ -74,6 +75,25 @@ sizes, ties = len(data.dimensions), len(data.constraints)
 model.sketches["base-outline"].${call}
 del data.dimensions[sizes:], data.constraints[ties + ${constraints}:]`;
 const click = (x: number, y: number): Corner => ({ at: [x, y] });
+
+/** The first sketch with a conic in it, changed like this. */
+function withConic(
+  edit: (sketch: Sketch, places: ReadonlyMap<string, Position>, file: EcadFile) => Sketch,
+) {
+  const file = withShape((draft) => {
+    const [start, end, corner] = [click(0, 0), click(16, 0), click(3, 12)].map((at) =>
+      draft.point(at),
+    );
+    draft.conic(start!, end!, corner!, 0.7);
+    return true;
+  });
+  return edits.changeSketch(file, "base-outline", (sketch) => {
+    const places = new Map(sketch.points.map(({ id, at }) => [id, at]));
+    return edit(sketch, places, file);
+  });
+}
+const conicInPython = `${shapeInPython("conic((0, 0), (16, 0), (3, 12), 0.7)", 0)}
+`;
 
 /** What the pen draws in a new sketch with these clicks, each going on from the one before. */
 function drawn(clicks: Landing[]): EcadFile {
@@ -952,6 +972,38 @@ cut.put_in(model.parts["arm"])`,
   "a long arc": [
     withShape((draft) => shapes.addArc(draft, [click(0, 0), click(16, 0), click(8, -16)])),
     shapeInPython("arc((0, 0), (16, 0), 10, long=True)", 0),
+  ],
+  "a conic curve": [
+    withShape((draft) =>
+      shapes.addConic(draft, [click(0, 0), click(16, 0), click(3, 12), click(7, 5)]),
+    ),
+    shapeInPython(
+      `conic((0, 0), (16, 0), (3, 12), ${rhoThrough(
+        [
+          [0, 0],
+          [3, 12],
+          [16, 0],
+        ],
+        [7, 5],
+      )})`,
+      0,
+    ),
+  ],
+  "a conic in two": [
+    withConic((sketch, places, file) => reshape.split(file, sketch, places, "k1", 0.3)!.sketch),
+    `${conicInPython}model.sketches["base-outline"].split("k1", (${conicAt(
+      [
+        [0, 0],
+        [3, 12],
+        [16, 0],
+      ],
+      0.7,
+      0.3,
+    ).join()}))`,
+  ],
+  "a conic with another rho": [
+    withConic((sketch) => reshape.setRho(sketch, "k1", 0.35)),
+    `${conicInPython}model.sketches["base-outline"].set_rho("k1", 0.35)`,
   ],
   "a polygon": [
     withShape((draft) =>

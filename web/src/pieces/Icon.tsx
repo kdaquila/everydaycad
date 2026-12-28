@@ -43,6 +43,13 @@ const drawings = {
     </>
   ),
   arc: <path d="M4 15a11 11 0 0112-11" />,
+  conic: (
+    <>
+      <path d="M3 16C6 7 14 7 17 16" />
+      <path d="M3 16L10 3l7 13" strokeDasharray="1.5 1.8" />
+      <circle {...f} cx="10" cy="3" r="1.5" />
+    </>
+  ),
   move: (
     <path d="M10 2.5v15M2.5 10h15M8 4.5l2-2 2 2M8 15.5l2 2 2-2M4.5 8l-2 2 2 2M15.5 8l2 2-2 2" />
   ),

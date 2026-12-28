@@ -2,6 +2,7 @@ import type { Position, Sketch } from "@/format";
 
 import { AXES, isAxis } from "./axes";
 import { solvedIn } from "./built";
+import { conicAt, endsOf } from "./conic";
 import { handleAt } from "./handles";
 import { edgeCalled, isOutside } from "./outside";
 
@@ -53,6 +54,10 @@ export function finder(sketch: Sketch): Find {
     if (!a || !b) return undefined;
     const [x, y] = middle(a, b);
     if (shape.kind === "line") return { at: [x, y], ends: [a, b] };
+    if (shape.kind === "conic") {
+      const ends = endsOf(points, shape);
+      return ends && { at: conicAt(ends, shape.rho, 0.5) };
+    }
     const [out, back] = (["start", "end"] as const).map((side) =>
       handleAt(sketch, points, { shape, side }),
     );

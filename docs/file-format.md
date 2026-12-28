@@ -70,6 +70,10 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - It is a third as long as the distance to the curve's other end.
   - Between two curves, the one towards the next point goes along the direction to that point minus the direction to the previous one, each with length 1. The other one goes the opposite way. Beside a straight line or an arc, it carries on in line with that.
   - If the point isn't shared by exactly two lines, it has no length. Construction lines and other lines don't count for each other.
+- **A conic curve** (`"kind": "conic"`) is part of an ellipse, parabola or hyperbola from `start` to `end`. It leaves both of them towards its `corner`, which is a point like any other. `rho` says how far it goes: its top is that part of the way from halfway between the ends to the corner. Less than 0.5 is an ellipse, 0.5 a parabola and more a hyperbola. It is a number and not a formula, and nothing solves it.
+  - With the corner on the straight line between the ends, it is a line. In line with them but beyond one, it would fold back, which is a problem.
+  - Two of them can mirror each other, as curves can. Then the second one gets the `rho` of the first.
+  - Nothing else can be held to a conic yet. Constraints and dimensions can hold its points.
 - **A curve can be the mirror image of another one**, with a `symmetric` constraint that has both. It holds the ends. The engine also gives the second curve the handles of the first, and its ends the same types. Both are in the file, but what the second one has there doesn't count. A version from before this opens the file, but calls the constraint a problem.
 - **A `note`** can go on variables, parts, dimensions, steps and joints.
 - **A part can say what it is made of**, in `material`: `steel`, `cast iron`, `brass`, `aluminum`, `wood`, `felt`, `plastic` or `acrylic`. `color` gives it a color of its own, such as `"#c0392b"`, always `#` and six digits or small letters. Either can be left out.

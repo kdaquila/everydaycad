@@ -24,7 +24,7 @@ NUMBER = re.compile(r"-[0-9]+$")
 # In a face or edge name: base/l2 is the side that line l2 made.
 ITEM_NAME = re.compile(r"(?<![a-z0-9/-])([a-z0-9-]+)/([a-z]+[0-9]+)(?![a-z0-9])")
 # In a sketch, these fields hold the ids of points and lines. A size can look like one.
-DRAWN_ON = {"start", "end", "center", "items", "about"}
+DRAWN_ON = {"start", "end", "center", "corner", "items", "about"}
 # With the same of these, two steps do the same job, and one of them is a choice.
 JOB = {"part", "parts", "sketch", "around", "edges"}
 

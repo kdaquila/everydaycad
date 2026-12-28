@@ -4,12 +4,13 @@ import { isAxis } from "@/sketch/axes";
 import { solvedIn } from "@/sketch/built";
 import { inLine, waitFor, watchIds } from "@/sketch/adding";
 import { stopRattle } from "@/sketch/rattle";
+import { isRho } from "@/sketch/conic";
 import { asShown } from "@/sketch/mirroring";
 import { isSameSketch } from "@/sketch/sameSketch";
 import { aboutSketch, dim, useSolving } from "@/sketch/solving";
 import { openSketch } from "@/sketch/state";
 import { useEditing } from "@/sketch/tools/editing/editing";
-import { withAllPlaces, withPlaces } from "@/sketch/tools/editing/move";
+import { withAllPlaces, withPlaces, withRho } from "@/sketch/tools/editing/move";
 import { dropPiece } from "@/sketch/tools/editing/piece";
 import { rulesInWords, rulesOf } from "@/sketch/rules";
 import { changeSketch } from "@/state/file";
@@ -26,6 +27,17 @@ const { getState: get, setState: set } = useMoving;
 
 export function aimAtMiddle(aimed: string[] | undefined) {
   if (get().aimed?.join() !== aimed?.join()) set({ aimed });
+}
+
+/** Gives a conic the rho that was typed. Says so if it can't be that. */
+export function changeRho(sketch: string, id: string, typed: string) {
+  const rho = Number(typed);
+  if (!isRho(rho)) {
+    say("Rho has to be a number from 0.01 to 0.99. 0.5 is a parabola.");
+    return false;
+  }
+  changeSketch(sketch, (now) => withRho(now, id, rho));
+  return true;
 }
 
 /** Whether turning these makes a difference. A circle by itself looks the same. */

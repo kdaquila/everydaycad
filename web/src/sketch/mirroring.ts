@@ -181,6 +181,7 @@ function imageOf(original: Shape, id: string, twin: (id: string) => string, mirr
   if (shape.kind === "arc")
     return { ...shape, id, start: end, end: start, center: twin(shape.center) };
   if (shape.kind === "line") return { ...shape, id, start, end };
+  if (shape.kind === "conic") return { ...shape, id, start, end, corner: twin(shape.corner) };
   let copy: Curve = { ...shape, id, start, end };
   for (const side of SIDES) {
     const handle = shape[handleField(side)];
@@ -212,6 +213,15 @@ function pairsWith(
       [shape.end, other.start],
     ];
     return areSame(pairs) ? pairs : undefined;
+  }
+  if (shape.kind === "conic" || other.kind === "conic") {
+    if (shape.kind !== "conic" || other.kind !== "conic") return undefined;
+    if (Math.abs(shape.rho - other.rho) > 1e-6) return undefined;
+    return SIDES.map((side): [string, string][] => [
+      [shape.start, other[side]],
+      [shape.end, other[farSide(side)]],
+      [shape.corner, other.corner],
+    ]).find(areSame);
   }
   if (shape.kind !== other.kind) return undefined;
   for (const isTurned of [false, true]) {
@@ -265,7 +275,7 @@ function freeWhereBent(sketch: Sketch, places: Places, mirror: Mirror, shared: s
  * from its edge, and that leads too.
  */
 export function keepMirrored(start: Sketch, places: Places, lead: string[] = []): Sketch {
-  const sketch = keepProjected(start, places);
+  const sketch = keepConics(keepProjected(start, places), lead);
   if (!sketch.constraints.some(({ kind }) => kind === "symmetric")) return sketch;
   const curves = new Set(sketch.shapes.flatMap(({ id, kind }) => (kind === "curve" ? [id] : [])));
   const waiting = sketch.constraints.flatMap((rule) =>
@@ -288,6 +298,37 @@ export function keepMirrored(start: Sketch, places: Places, lead: string[] = [])
   // A line beside the original can hold a handle that was pulled on the other side. The next time
   // nothing leads, and that shouldn't change anything.
   return keepMirrored(settle(next, places), places);
+}
+
+/** Gives every conic that mirrors another one its rho, in the same way. */
+function keepConics(sketch: Sketch, lead: string[]): Sketch {
+  const rho = new Map(
+    sketch.shapes.flatMap((shape) =>
+      shape.kind === "conic" ? [[shape.id, shape.rho] as const] : [],
+    ),
+  );
+  const waiting = sketch.constraints.flatMap(({ kind, items }) =>
+    kind === "symmetric" && items.every((id) => rho.has(id)) ? [items] : [],
+  );
+  if (!waiting.length) return sketch;
+  const done = new Set(lead);
+  while (waiting.length) {
+    const index = waiting.findIndex((items) => items.some((id) => done.has(id)));
+    const [items] = waiting.splice(Math.max(index, 0), 1);
+    let [a, b] = items ?? [];
+    if (!a || !b) break;
+    if (done.has(b) && !done.has(a)) [a, b] = [b, a];
+    done.add(a).add(b);
+    rho.set(b, rho.get(a)!);
+  }
+  return {
+    ...sketch,
+    shapes: sketch.shapes.map((shape) =>
+      shape.kind === "conic" && shape.rho !== rho.get(shape.id)
+        ? { ...shape, rho: rho.get(shape.id)! }
+        : shape,
+    ),
+  };
 }
 
 /** The sketch with the handles that mirrored curves are shown with, which can be other ones than were written. */

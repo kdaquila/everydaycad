@@ -16,7 +16,7 @@ from itertools import chain
 from typing import Any, Literal
 
 from everydaycad import format
-from everydaycad.apart import ITEM_NAME, set_apart
+from everydaycad.apart import DRAWN_ON, ITEM_NAME, set_apart
 from everydaycad.changes import (
     LISTS,
     Change,
@@ -42,7 +42,7 @@ ON_WIDTH = re.compile(rf"([a-z0-9-]+)/(?:{format.TAGGED.pattern})")
 TOGETHER = {
     "dimensions": {"items", "value", "reverse"},
     "steps": {"sketch", "areas"},
-    "shapes": {"start", "end", "center"},
+    "shapes": {"start", "end", "center", "corner"},
 }
 
 
@@ -593,7 +593,7 @@ def _mentions(file: Snapshot, cell: Key, value: Any) -> Iterator[Key]:
         elif key == "around":
             sketch = file.things[cell[:4]]["sketch"]
             found.append((*document, "steps", sketch, "shapes", text.lstrip("-")))
-        elif len(cell) == 7 and key in {"start", "end", "center", "items", "about"}:
+        elif len(cell) == 7 and key in DRAWN_ON:
             found += [(*cell[:4], name, text) for name in ("points", "shapes")]
         for step in format.steps_used(key, text):
             found.append((*document, "steps", step))

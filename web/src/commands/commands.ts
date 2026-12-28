@@ -486,6 +486,12 @@ const list = [
     help: "Draws an arc from one end to the other, bent as far as you like.",
   }),
   drawing({
+    id: "conic",
+    name: "Conic curve",
+    icon: "conic",
+    help: "Draws part of an ellipse, parabola or hyperbola that leaves both ends towards a corner.",
+  }),
+  drawing({
     id: "polygon",
     name: "Polygon",
     icon: "polygon",
