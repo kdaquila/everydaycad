@@ -2,7 +2,7 @@ import { listed, namesOf } from "@/deleting/words";
 import { whyNotNow } from "@/inserting/mode";
 import { useSelection } from "@/model/selection";
 import { partsWith } from "@/move/mode";
-import { groundedIn } from "@/state/bodies";
+import { groundedIn, stayingIn } from "@/state/bodies";
 import * as files from "@/state/file";
 import { say } from "@/state/window";
 
@@ -30,15 +30,26 @@ export function switchGround() {
     say(problem ?? "");
     return;
   }
-  files.setGrounded(chosen(), !isGroundOn());
+  const [parts, isOn] = [chosen(), !isGroundOn()];
+  files.setGrounded(parts, isOn);
   const after = files.currentDocument();
   if (!after) return;
-  const [was, now] = [groundedIn(before), groundedIn(after)];
+  // A rigid group can hold a part still, whatever is said about the part itself.
+  const [was, now] = [[...stayingIn(before)], [...stayingIn(after)]];
   const names = (ids: string[]) => listed(namesOf(ids, after.parts));
   const [held, freed] = [
     now.filter((id) => !was.includes(id)),
     was.filter((id) => !now.includes(id)),
   ];
+  if (!held.length && !freed.length) {
+    const one = parts.length === 1;
+    say(
+      isOn
+        ? `${names(parts)} ${one ? "is" : "are"} grounded now.`
+        : `${names(parts)} still ${one ? "stays" : "stay"}, as a rigid group holds ${one ? "it" : "them"} to something grounded.`,
+    );
+    return;
+  }
   say(
     [
       held.length && `${names(held)} ${held.length === 1 ? "stays" : "stay"} still now.`,

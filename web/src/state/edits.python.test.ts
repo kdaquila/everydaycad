@@ -1327,8 +1327,8 @@ model.parts["arm"].grounded = True`,
     `
 base, knob = model.parts["base"], model.add_part("Knob")
 base.grounded = knob.grounded = True
-base.grounded = False
-knob.grounded = False`,
+knob.grounded = False
+base.grounded = False`,
   ],
   "a first part that doesn't stay": [
     edits.setGrounded(plates, "two-plates", ["base"], false),

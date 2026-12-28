@@ -1150,19 +1150,17 @@ export const renameRigidGroup = (file: EcadFile, documentId: string, id: string,
 
 /** Says whether these parts stay when joints move the others, as `Part.grounded` does in Python. */
 export const setGrounded = (file: EcadFile, documentId: string, ids: string[], isOn: boolean) =>
-  changeDocument(file, documentId, (document) => ({
-    ...document,
-    parts: ids.reduce((parts, id) => {
-      const isSaid = parts.some((part) => part.id !== id && part.grounded);
-      return parts.map((part, index) => {
-        if (part.id !== id) return part;
-        const { grounded: _, ...rest } = part;
-        if (isOn) return { ...rest, grounded: true };
-        // The first one stays unless something says that it doesn't.
-        return index === 0 && !isSaid ? { ...rest, grounded: false } : rest;
-      });
-    }, document.parts),
-  }));
+  changeDocument(file, documentId, (document) => {
+    const isSaid = document.parts.some((part) => part.grounded && !ids.includes(part.id));
+    const parts = document.parts.map((part, index) => {
+      if (!ids.includes(part.id)) return part;
+      const { grounded: _, ...rest } = part;
+      if (isOn) return { ...rest, grounded: true };
+      // The first one stays unless something says that it doesn't.
+      return index === 0 && !isSaid ? { ...rest, grounded: false } : rest;
+    });
+    return { ...document, parts };
+  });
 
 // Planes
 
