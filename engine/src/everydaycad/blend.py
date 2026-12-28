@@ -55,6 +55,7 @@ type Why = Literal[
     "crosses",  # a new face runs into another one, such as the inside of a box
     "swallows",  # something that isn't at the edge would be gone, such as a boss
     "unsaved",
+    "uneven",  # a bevel that gets wider along its edge
     "crashed",
     "slow",
 ]
@@ -218,7 +219,7 @@ class _Blend:
         if isinstance(alone, NamedSolid):
             error.alone = True
             raise error
-        if alone.why not in {"crashed", "slow"}:
+        if alone.why not in {"crashed", "slow", "uneven"}:
             error.works = self._largest(groups[g].size, groups[g].edges[e])
         raise error
 
@@ -419,6 +420,10 @@ def _handed_on(
 # Asking the other process
 
 
+class TookTooLong(Exception):
+    pass
+
+
 class _Helper:
     """The process that calls Open CASCADE. It is started again when it crashes."""
 
@@ -434,11 +439,12 @@ class _Helper:
                 self._process = self._start()
 
     def ask(self, job: dict[str, Any], data: bytes) -> tuple[dict[str, Any], bytes]:
-        """Raises `EOFError` if it crashed or took too long."""
+        """Raises `EOFError` if it crashed, or `TookTooLong`."""
         with self._lock:
             if self._process and self._process.poll() is not None:
                 self.stop()  # It died while there was nothing to do.
             process = self._wait_for_start()
+            started = monotonic()
             try:
                 assert process.stdin and process.stdout
                 line = json.dumps({**job, "size": len(data)}).encode()
@@ -447,9 +453,11 @@ class _Helper:
                 return _receive(process.stdout)
             except BaseException as error:  # Even Ctrl+C, as its reply may still come.
                 self.stop()
-                if isinstance(error, OSError):
-                    raise EOFError from error
-                raise
+                if not isinstance(error, OSError | EOFError):
+                    raise
+                if monotonic() - started >= job["seconds"]:
+                    raise TookTooLong from error
+                raise EOFError from error
 
     def _start(self) -> subprocess.Popen[bytes]:
         self._is_ready = False
@@ -530,12 +538,16 @@ def _ask(kind: Kind, shape: Solid | Compound, groups: Iterable[Group]) -> _Yes |
         "edges": len(edges),
         "seconds": seconds,
     }
-    data = BinTools.Write_s(shape.wrapped)
-    started = monotonic()
+    sent = BinTools.Write_s(shape.wrapped)
     try:
-        reply, data = _helper.ask(job, data)
+        try:
+            reply, data = _helper.ask(job, sent)
+        except EOFError:  # Something else may have stopped it. A real crash comes back.
+            reply, data = _helper.ask(job, sent)
+    except TookTooLong:
+        return _No("slow")
     except EOFError:
-        return _No("slow" if monotonic() - started >= seconds else "crashed")
+        return _No("crashed")
     if "why" in reply:
         edge = reply["edge"]
         return _No(reply["why"], None if edge is None else edges[edge])

@@ -336,17 +336,50 @@ export function withNewIds<Data>(data: Data, document: EcadDocument, ids: NewId[
       return each.kind === "sketch" ? [[each.id, each.id]] : []; // As in row/l1.
     }),
   );
+  const steps = document.steps.map(({ id }) => id);
   return mapText(data, (text, field) => {
     if (PARTS.has(field)) return part(text);
     if (STEPS.has(field)) return step(text);
     if (!GEOMETRY.has(field)) return text;
-    return text
-      .replace(ITEM_OF_STEP, (_, from: string, item: string) => {
-        const sketch = sketches.get(from);
-        return `${from}/${sketch ? newItemIdOf(ids, document.id, sketch, item) : item}`;
-      })
-      .replace(STEP_IN_NAME, step);
+    const renamed = text.replace(ITEM_OF_STEP, (_, from: string, item: string) => {
+      const sketch = sketches.get(from);
+      return `${from}/${sketch ? newItemIdOf(ids, document.id, sketch, item) : item}`;
+    });
+    return (renamed === text ? text : inOrder(renamed, steps)).replace(STEP_IN_NAME, step);
   });
+}
+
+/**
+ * A name with what is inside `side(...)` and `corner(...)` from old to new again, after something in
+ * there got another id. The same as `in_order` in format.py.
+ */
+function inOrder(text: string, steps: string[]): string {
+  const start = /\/(?:side|corner)\(/.exec(text);
+  if (!start) return text;
+  const from = start.index + start[0].length;
+  const inside = [""];
+  let depth = 1;
+  let at = from;
+  for (; at < text.length; at += 1) {
+    const sign = text[at] ?? "";
+    if (sign === "(") depth += 1;
+    if (sign === ")") depth -= 1;
+    if (depth === 0) break;
+    if (sign === "+" && depth === 1) inside.push("");
+    else inside[inside.length - 1] += sign;
+  }
+  const names = inside.map((each) => {
+    const name = inOrder(each, steps);
+    const slash = name.indexOf("/");
+    const isLate = !/^(?:top|bottom|start|end|[a-z]+[0-9]+)$/.test(name.slice(slash + 1));
+    return { name, step: steps.indexOf(name.slice(0, slash)), isLate };
+  });
+  names.sort(
+    (a, b) => a.step - b.step || Number(a.isLate) - Number(b.isLate) || (a.name < b.name ? -1 : 1),
+  );
+  return (
+    text.slice(0, from) + names.map(({ name }) => name).join("+") + inOrder(text.slice(at), steps)
+  );
 }
 
 /** The id that a document had before, if it is one of these now. */

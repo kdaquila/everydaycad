@@ -35,6 +35,8 @@ class FlatAxis:
     at: complex
     way: complex
     """1 mm long."""
+    goes_far: bool = False
+    """Whether it is turned around this by more than half a turn."""
 
     def in_space(self, plane: Plane) -> Axis:
         return Axis(
@@ -59,6 +61,18 @@ class FlatAxis:
             if any(abs(self.off(end)) <= TOUCH for end in ends):
                 return Straight(self.settle(ends[0]), self.settle(ends[1])), 0.0, 1.0
         return shape, self._until(shape, t0), self._until(shape, t1)
+
+    def wants_spline(self, shape: Round, t0: float, t1: float) -> bool:
+        """If a circle ends on the axis it is turned around, Open CASCADE saves it as
+        STEP and then opens something else, such as all that is around a lens. That
+        starts somewhere past 280 degrees. The same arc as a spline comes back right. A
+        circle around a place on the axis makes a ball, and that is fine as it is."""
+        ends = shape.at(t0), shape.at(t1)
+        return (
+            self.goes_far
+            and any(abs(self.off(end)) <= TOUCH for end in ends)
+            and abs(self.off(shape.center)) > TOUCH
+        )
 
     def _until(self, shape: Flat, t: float) -> float:
         """Where a shape gets to the axis, if it ends all but there."""

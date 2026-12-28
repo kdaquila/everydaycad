@@ -2,10 +2,11 @@
 makes as much as it holds times how far its middle goes."""
 
 from math import cos, pi, radians, sin
+from pathlib import Path
 from typing import Any
 
 import pytest
-from build123d import Vertex
+from build123d import Vertex, import_step
 
 import everydaycad as ecad
 from everydaycad import format
@@ -657,6 +658,30 @@ def test_a_curve_that_ends_on_the_axis_without_a_handle(angle: float | None):
     assert knob.volume == pytest.approx(727.054 * (angle or 360) / 360, rel=1e-5)
     assert len(knob.faces) == (2 if angle is None else 4)
     assert knob.face(step.side("s1"))
+
+
+@pytest.mark.parametrize("angle", [None, 90, 181, 300, 359])
+@pytest.mark.parametrize("shape", ["lens", "dome", "ball"])
+def test_an_arc_that_ends_on_the_axis_is_the_same_as_step(
+    shape: str, angle: float | None, tmp_path: Path
+):
+    """Open CASCADE used to open a lens as everything around it."""
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    side = part.add_sketch("Side", on="XZ")
+    if shape == "dome":
+        side.path([(0, 8), (0, 0), (10, 0), (10, 8)])
+        side.arc((10, 8), (0, 8), 10)
+    else:
+        side.path([(0, -6), (0, 6)])
+        side.arc((0, -6), (0, 6), 10 if shape == "lens" else 6)
+    part.revolve(side, "Z", angle)
+    known = {"lens": 82.932473, "dome": 2797.858667, "ball": 4 / 3 * pi * 6**3}
+    assert size(part) == near(known[shape] * (angle or 360) / 360)
+    model.export(tmp_path / "part.step")
+    back = import_step(tmp_path / "part.step")
+    assert back.is_valid
+    assert back.volume == near(part.volume)
 
 
 @pytest.mark.parametrize("angle", [None, 90])

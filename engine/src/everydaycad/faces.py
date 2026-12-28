@@ -15,7 +15,13 @@ from nanocct.BRepBuilderAPI import (
     BRepBuilderAPI_MakeFace,
     BRepBuilderAPI_MakeVertex,
 )
-from nanocct.Geom import Geom_BezierCurve, Geom_Circle, Geom_Line
+from nanocct.Geom import (
+    Geom_BezierCurve,
+    Geom_Circle,
+    Geom_Line,
+    Geom_TrimmedCurve,
+)
+from nanocct.GeomConvert import GeomConvert
 from nanocct.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Lin, gp_Pln, gp_Pnt
 from nanocct.NCollection import NCollection_Array1
 from nanocct.TopAbs import TopAbs_Orientation
@@ -47,6 +53,10 @@ class Border(Protocol):
     def fit(self, shape: Flat, t0: float, t1: float) -> tuple[Flat, float, float]:
         """A stretch of a shape, with its ends on the border if they are all but
         there."""
+        ...
+
+    def wants_spline(self, shape: Round, t0: float, t1: float) -> bool:
+        """Whether a stretch of a circle has to be written down as an exact spline."""
         ...
 
 
@@ -131,13 +141,18 @@ class _Maker:
                     gp_Dir(*plane.z_dir),
                     gp_Dir(*plane.x_dir),
                 )
-                made = BRepBuilderAPI_MakeEdge(
-                    Geom_Circle(gp_Circ(axes, shape.radius)),
-                    start,
-                    end,
-                    shape.angle + shape.turn * t0,
-                    shape.angle + shape.turn * t1,
-                )
+                circle = Geom_Circle(gp_Circ(axes, shape.radius))
+                first_at = shape.angle + shape.turn * t0
+                last_at = shape.angle + shape.turn * t1
+                if self._border and self._border.wants_spline(shape, t0, t1):
+                    curve = GeomConvert.CurveToBSplineCurve_s(
+                        Geom_TrimmedCurve(circle, first_at, last_at)
+                    )
+                    made = BRepBuilderAPI_MakeEdge(curve, start, end)
+                else:
+                    made = BRepBuilderAPI_MakeEdge(
+                        circle, start, end, first_at, last_at
+                    )
             case Bent():
                 poles = shape.poles
                 if first == last:

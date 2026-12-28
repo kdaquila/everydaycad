@@ -88,6 +88,9 @@ Built for [issue 27](https://github.com/kdaquila/everydaycad/issues/27), in [ble
 - **It can say "valid" about a solid with gaps.** Out of the random ones, 98.6% had gaps below 0.0001 mm, and the rest up to 0.42 mm. Those gaps are still there after saving and opening it.
 - **It can let a new face run through another one**, and call that valid. A 5 mm bevel on a box with 2 mm walls came out inside the box, with the wrong volume, and saving and opening kept it so.
 - **It can leave out what is in the way.** A 14 mm fillet beside a small boss took away the whole boss.
+- **It can make a bevel that drifts.** On what was turned by most of a turn, a bevel between two cones gets narrower along the edge: 0.2 mm wide at one end and 0.15 at the other, on a part 200 mm across that was turned by 350 degrees. Full turns are exact. So the width is measured, and if it changes by more than 0.001 mm and 1%, the step is refused. Then the bevel can be drawn in the sketch.
+- **Close to a full turn**, such as 359 degrees, it often can't round or bevel an edge beside a cone by more than a few tenths of a millimeter. Those are refused. At 355 degrees and after a full turn, the ones that were tried work.
+- **It can save something else than there is.** An arc that ends on the axis, turned by about 300 degrees or more, came back from STEP as the wrong solid: a lens of 83 mm³ as one of 15,791 mm³. Such an arc is now turned as an exact spline, which comes back right. The tests for revolves save and open a few.
 - **It says that faces it never touched were deleted**, or not, so that answer isn't used for names.
 - **It fails about 2 to 3% more often on `raw`**, where flush faces are apart. Then we try the joined shape, and put the lines between flush faces back afterwards. If that doesn't work out either, the step is refused.
 
@@ -113,7 +116,7 @@ Each result has to pass all of these, or the step is refused:
 
 ### Names of edges
 
-Random parts of boxes and rods were filleted and chamfered, changed, and blended again. Every name of an edge or a face from one version was then looked up in another, and compared with where it has to be: about 1,100 versions, 31,000 edges and 13,000 faces found, and none on the wrong line or surface. `uv run python tests/test_blend_names.py 0 1000`, from the `engine` folder, does it again, and a small part of it runs with the tests.
+Random parts of boxes and rods were filleted and chamfered, changed, and blended again. Every name of an edge or a face from one version was then looked up in another, and compared with where it has to be: about 1,100 versions, 31,000 edges and 13,000 faces found, and none on the wrong line or surface. With revolves among the parts, it was done again for 460 versions, 17,000 edges and 7,000 faces, and again none was wrong. `uv run python tests/test_blend_names.py 0 1000`, from the `engine` folder, does it again, and a small part of it runs with the tests.
 
 - **Another piece of the same line** was found 5 times out of 31,000. If an edge was cut in two and the piece you picked is cut away later, `plate/l1 & plate/top` can fit what is left. That was so before there were fillets, and what the name says is still true.
 - **After a turn of exactly 180 degrees**, areas that touch the axis leave both ends in one flat face. Edges on either side of that can look just the same, so the step is a problem and says that nothing tells them apart. Edges of any other turn have a name, also the one on the axis.

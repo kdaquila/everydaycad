@@ -10,7 +10,7 @@ import { solidForTest } from "@/model/solidForTest";
 import type { Problem } from "@/server/messages";
 import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
-import { changeIds, changeVariable } from "@/state/edits";
+import { changeIds, changeVariable, withNewIds } from "@/state/edits";
 import { openFile, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
@@ -318,6 +318,14 @@ test("it follows a renamed variable, new ids and changes by others", () => {
   const ids = [{ where: ["documents", "d", "steps", "plate"], id: "slab" }];
   act(() => useServer.setState({ file: changeIds(openFile()!, ids), newIds: ids }));
   expect(draft().groups[0]!.edges).toEqual(["slab/l1 & slab/top"]);
+
+  // What a corner or a side is named after goes from old to new, as the engine does it.
+  const shape = { where: ["documents", "d", "steps", "outline", "shapes", "l4"], id: "l10" };
+  const name = "rim/corner(plate/l3+plate/l4+plate/top) & rim/side(plate/l4+plate/top)";
+  const file = withStep(rim);
+  expect(withNewIds({ on: name }, file.documents[0]!, [shape])).toEqual({
+    on: "rim/corner(plate/l10+plate/l3+plate/top) & rim/side(plate/l10+plate/top)",
+  });
 
   const [document] = openFile()!.documents;
   const theirs = document!.steps.map((step) =>

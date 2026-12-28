@@ -1218,6 +1218,7 @@ class _Revolving(_Making[Revolve, Axis]):
         regions = [join_along(region, flat) for region in regions]
         axis = flat.in_space(plane)
         start, called = behind(plane, axis, turn), self._called
+        flat = replace(flat, goes_far=turn.angle > 180)
         pieces = [
             revolve(step.id, make_face(areas, region, start, flat), axis, turn, called)
             for region in regions
@@ -1299,8 +1300,8 @@ class _Blending:
         name = names[error.edge]
         done = "rounded" if self.step.kind == "fillet" else "bevelled"
         about = {
-            "smooth": f'The faces beside "{name}" already run on into each other, so '
-            f"there is nothing to be {done}. Take it out.",
+            "smooth": f'The faces beside "{name}" run on into each other, or all '
+            f"but, so there is nothing to be {done}. Take it out.",
             "clash": f'"{name}" runs on smoothly into an edge with another size. Give '
             "both the same size, or take one out.",
             "twice": f'"{name}" is an edge that has another size in this step already, '
@@ -1310,6 +1311,11 @@ class _Blending:
         }
         if why := about.get(error.why):
             return Wrong(f"{here}/edges/item {error.edge + 1}", why)
+        if error.why == "uneven":
+            message = f'"{name}" can\'t be bevelled by {size:g} mm, as Open CASCADE '
+            message += "makes that wider at one end than at the other. Draw the bevel "
+            message += "in the sketch instead."
+            return Wrong(f"{here}/{size_name}", message)
         if error.is_unsure:
             message = f'"{name}", or an edge before it in this step, can\'t be {done}. '
             message += "Finding out which takes too long, so try them one by one."

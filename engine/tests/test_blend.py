@@ -2,6 +2,7 @@
 
 import re
 from math import pi, radians, sqrt, tan
+from typing import IO, Any
 
 import pytest
 from build123d import GeomType, Vertex, export_step, import_step
@@ -9,6 +10,7 @@ from test_blend_names import rod
 from test_naming_trials import box
 
 import everydaycad as ecad
+import everydaycad.blend as blend_module
 from everydaycad.api import Extrude, Part
 from everydaycad.blend import Group, NotBlended, _helper, blend
 from everydaycad.format import parse, to_text
@@ -326,6 +328,45 @@ def test_a_helper_that_died_is_no_fault_of_the_edge():
     process.wait()
     soft.resize(3)
     assert model.problems == []
+
+
+def test_a_helper_that_is_stopped_in_the_middle_gets_another_go(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    model, part, _ = plate()
+    part.fillet("plate/p1", 2, name="Soft")
+    assert model.problems == []
+    receive, stopped = blend_module._receive, 0
+
+    def stop_once(stream: IO[bytes]) -> Any:
+        nonlocal stopped
+        if not stopped and _helper._is_ready and _helper._process:
+            stopped += 1
+            _helper._process.kill()
+        return receive(stream)
+
+    monkeypatch.setattr(blend_module, "_receive", stop_once)
+    part.fillet("plate/p2", 2, name="Other")
+    assert model.problems == []
+    assert stopped == 1
+
+
+@pytest.mark.parametrize("angle", [None, 90, 350])
+def test_a_bevel_is_as_wide_everywhere_or_refused(angle: float | None):
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    side = part.add_sketch("Side", on="XZ")
+    side.path([(0, 0), (90, 0), (100, 20), (80, 50), (0, 50)], closed=True)
+    part.revolve(side, "Z", angle, name="Knob")
+    whole = size_of(model)
+    part.chamfer("knob/p3", 1, name="Rim")
+    if angle == 350:
+        where, message = problem(model)
+        assert where == "rim/groups/item 1/distance"
+        assert "wider at one end" in message
+    else:
+        gone = (whole - size_of(model)) * 360 / (angle or 360)
+        assert gone == pytest.approx(271.858, rel=1e-4)
 
 
 def test_finding_out_why_stops_when_nobody_wants_to_know():

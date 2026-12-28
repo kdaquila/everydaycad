@@ -27,10 +27,12 @@ from nanocct.BRepAdaptor import (
     BRepAdaptor_Surface,
 )
 from nanocct.BRepBndLib import BRepBndLib
+from nanocct.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
 from nanocct.BRepCheck import BRepCheck_Analyzer
-from nanocct.BRepExtrema import BRepExtrema_DistShapeShape
+from nanocct.BRepExtrema import BRepExtrema_DistShapeShape, BRepExtrema_SupportType
 from nanocct.BRepFilletAPI import BRepFilletAPI_MakeChamfer, BRepFilletAPI_MakeFillet
 from nanocct.BRepGProp import BRepGProp
+from nanocct.GeomAbs import GeomAbs_CurveType
 from nanocct.gp import gp_Pnt, gp_Vec
 from nanocct.GProp import GProp_GProps
 from nanocct.Message import Message
@@ -53,6 +55,8 @@ VERTEX = TopAbs_ShapeEnum.TopAbs_VERTEX
 LOOSE = 1e-3
 """mm. How far apart things that should meet can be. Good results are below 1e-4, and
 the ones that Open CASCADE wrongly calls valid were above 4e-3."""
+UNEVEN = 0.01
+"""How much of its size a bevel can get wider or narrower along the edge."""
 MOVED = 1e-4
 """mm. How far saving and reopening may move the faces, on average."""
 
@@ -124,6 +128,8 @@ def carry_out(job: dict[str, Any], solid: TopoDS_Shape) -> tuple[Reply, TopoDS_S
     old = {at for became in reply["faces"] for at in became}
     made = [face for at, face in enumerate(each(news)) if at not in old]
     _check(result, touched, made)
+    if not is_fillet and _uneven(edges, faces, reply, news):
+        raise Failed("uneven")
     return reply, result
 
 
@@ -159,6 +165,48 @@ def _swallows(work: Any, faces: Numbered, became: list[list[int]]) -> bool:
         and not any(beside.Contains(corner) for corner in each(number(face, VERTEX)))
         for face, pieces in zip(each(faces), became, strict=True)
     )
+
+
+def _uneven(edges: Numbered, faces: Numbered, reply: Reply, news: Numbered) -> bool:
+    """Whether a bevel gets wider along its edge.
+
+    On what was turned by most of a turn, between two cones, Open CASCADE makes one that
+    drifts, by up to a quarter of its size. Next to a straight edge it doesn't.
+    """
+    for place, made in reply["by_edge"]:
+        edge = TopoDS.Edge(edges.FindKey(place + 1))
+        if BRepAdaptor_Curve(edge).GetType() == GeomAbs_CurveType.GeomAbs_Line:
+            continue
+        beside = Numbered()
+        for face, became in zip(each(faces), reply["faces"], strict=True):
+            if number(face, EDGE).Contains(edge):
+                for at in became:
+                    TopExp.MapShapes_s(news.FindKey(at + 1), EDGE, beside)
+        for at in made:
+            for border in each(number(news.FindKey(at + 1), EDGE)):
+                if not beside.Contains(border):
+                    continue
+                far = _how_far(TopoDS.Edge(border), edge)
+                if far and max(far) - min(far) > max(LOOSE, max(far) * UNEVEN):
+                    return True
+    return False
+
+
+def _how_far(border: TopoDS_Edge, edge: TopoDS_Edge) -> list[float]:
+    """From places along a border to the edge, wherever they are beside it."""
+    curve = BRepAdaptor_Curve(border)
+    start, end = curve.FirstParameter(), curve.LastParameter()
+    far: list[float] = []
+    for step in range(9):
+        place = curve.Value(start + (end - start) * step / 8)
+        apart = BRepExtrema_DistShapeShape(
+            BRepBuilderAPI_MakeVertex(place).Vertex(), edge
+        )
+        if not apart.IsDone():
+            continue
+        if apart.SupportTypeShape2(1) == BRepExtrema_SupportType.BRepExtrema_IsOnEdge:
+            far.append(apart.Value())
+    return far
 
 
 def _cusp(solid: TopoDS_Shape, edges: Numbered, picked: set[int]) -> int | None:

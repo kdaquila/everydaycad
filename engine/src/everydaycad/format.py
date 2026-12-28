@@ -542,6 +542,28 @@ def age(name: str, steps: Sequence[str]) -> tuple[int, bool, str]:
     return place, not re.fullmatch("top|bottom|start|end|[a-z]+[0-9]+", own), name
 
 
+def in_order(text: str, steps: Sequence[str]) -> str:
+    """A name with what is inside `side(...)` and `corner(...)` from old to new again,
+    after something in there got another id."""
+    start = re.search(r"/(side|corner)[(]", text)
+    if not start:
+        return text
+    inside, depth, at = [""], 1, start.end()
+    while at < len(text):
+        sign = text[at]
+        depth += (sign == "(") - (sign == ")")
+        if not depth:
+            break
+        if sign == "+" and depth == 1:
+            inside.append("")
+        else:
+            inside[-1] += sign
+        at += 1
+    names = [in_order(name, steps) for name in inside]
+    sorted_names = sorted(names, key=lambda name: age(name, steps))
+    return text[: start.end()] + "+".join(sorted_names) + in_order(text[at:], steps)
+
+
 def lean_problem(toward_x: float, toward_y: float) -> str | None:
     """Why a plane can't lean this far, if it can't."""
     furthest = max(abs(toward_x), abs(toward_y))

@@ -239,6 +239,7 @@ def _rename_drawn(document: ft.EcadDocument, renames: Mapping[Path, str]) -> Non
     if not ids:
         return
     made_from = _made_from(document)
+    steps = [step.id for step in document.steps]
 
     def in_name(found: re.Match[str]) -> str:
         there = ids.get(made_from.get(found[1], ""), {})
@@ -254,7 +255,9 @@ def _rename_drawn(document: ft.EcadDocument, renames: Mapping[Path, str]) -> Non
             if key == "around":
                 plain = text.lstrip("-")
                 return text[: -len(plain)] + around.get(plain, plain)
-            return ITEM_NAME.sub(in_name, text) if key in format.GEOMETRY else text
+            if key not in format.GEOMETRY:
+                return text
+            return format.in_order(ITEM_NAME.sub(in_name, text), steps)
 
         _replace(thing, other_name)
         if isinstance(thing, ft.Sketch) and (here := ids.get(thing.id)):
