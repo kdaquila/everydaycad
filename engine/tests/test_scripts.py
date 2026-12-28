@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from dormant import dormant
 from test_pipeline import person_sets
 from test_server import Browser, ask, run
 
@@ -137,6 +138,7 @@ def test_the_scissors(
     assert format.to_text(example.file) == format.to_text(made.file)
 
 
+@pytest.mark.dormant  # The other scripts and `test_exporting.py` make the same files.
 def test_the_hammer(
     play: Callable[[str, Path], None],
     tmp_path: Path,
@@ -191,7 +193,7 @@ def test_the_walker(
     assert format.to_text(example.file) == format.to_text(made.file)
 
 
-@pytest.mark.parametrize("is_same_thing", [False, True])
+@pytest.mark.parametrize("is_same_thing", [dormant(False), True])
 def test_a_file_that_someone_has_open(
     play: Callable[[str, Path], None],
     tmp_path: Path,
