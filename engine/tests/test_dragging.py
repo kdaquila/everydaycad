@@ -1,0 +1,399 @@
+"""Dragging parts that joints hold: the solver, the page's messages, and Python."""
+
+import itertools
+import math
+import subprocess
+import sys
+from collections.abc import Iterable, Sequence
+from pathlib import Path
+
+import numpy as np
+import pytest
+from build123d import Plane
+from dormant import only_awake
+from joint_speed import chain, frame, hinge, linkage
+
+import everydaycad as ecad
+from everydaycad import message_types as mt
+from everydaycad.dragging import Carry, Drag, Spot, Trail
+from everydaycad.format import FormatError
+from everydaycad.format_types import PartPlace
+from everydaycad.joint_desk import JointDesk
+from everydaycad.joints import Frame, Link, Mechanism, Pose, matrix
+from everydaycad.placing import DRAWN, moving
+
+close = pytest.approx
+DOWN = np.array([0, 0, -1.0])
+EXAMPLE = Path(__file__).parents[2] / "examples" / "four-bar.ecad.json"
+
+type At = tuple[float, float]
+
+
+def drawn(mechanism: Mechanism) -> Pose:
+    return mechanism.pose([DRAWN] * mechanism.count)
+
+
+def grab(
+    mechanism: Mechanism, pose: Pose, part: int, at: At, trail: Trail | None = None
+) -> tuple[Drag, Spot]:
+    away = np.array([*at, 0.0]) - pose.at[part]
+    spot = Spot(matrix(pose.turn[part]).T @ away)
+    return Drag(mechanism, pose, part, spot, trail), spot
+
+
+def follow(drag: Drag, spot: Spot, path: Iterable[At]) -> list[Pose]:
+    """Where it is after each move of a mouse that looks straight down."""
+    poses: list[Pose] = []
+    for at in path:
+        spot.towards(np.array([*at, 7.0]), DOWN)
+        for _ in range(30):
+            if drag.pull():
+                break
+        else:
+            raise AssertionError("It never settles.")
+        assert drag.mechanism.gap(drag.pose) < 1e-6
+        poses.append(drag.pose)
+    return poses
+
+
+def circle(center: At, radius: float, start: float, end: float, steps: int):
+    """Angles are in degrees."""
+    for angle in np.radians(np.linspace(start, end, steps)):
+        x, y = center
+        yield x + radius * math.cos(angle), y + radius * math.sin(angle)
+
+
+def line(start: At, end: At, steps: int) -> list[At]:
+    return [
+        (start[0] + t * (end[0] - start[0]), start[1] + t * (end[1] - start[1]))
+        for t in np.linspace(0, 1, steps)
+    ]
+
+
+def parallelogram(off: float = 0) -> Mechanism:
+    """Two cranks of 30 mm that stand upright, with a rod of 100 mm between them."""
+    return Mechanism(
+        4,
+        [
+            hinge(0, 1, frame(0, 0), frame(0, 0)),
+            hinge(1, 2, frame(0, 30), frame(0, 30)),
+            hinge(2, 3, frame(100, 30), frame(100 + off, 30)),
+            hinge(3, 0, frame(100, 0), frame(100, 0)),
+        ],
+        {0},
+    )
+
+
+def press() -> Mechanism:
+    """A crank of 30 mm and a rod of 90 mm that push a piston, all in one line."""
+    along = np.column_stack([[0, 1.0, 0], [0, 0, 1.0], [1.0, 0, 0]])
+    side = Frame(np.array([120.0, 0, 0]), along)
+    links = [
+        hinge(0, 1, frame(0), frame(0)),
+        hinge(1, 2, frame(30), frame(30)),
+        hinge(2, 3, frame(120), frame(120)),
+        Link("slide", "slider", 0, 3, side, side),
+    ]
+    return Mechanism(4, links, {0})
+
+
+def angle(mechanism: Mechanism, pose: Pose, joint: int) -> float:
+    return math.degrees(mechanism.value(pose, joint, "angle"))
+
+
+def test_a_spot_follows_the_mouse_and_stops_where_the_joints_do():
+    crank = Mechanism(2, [hinge(0, 1, frame(0), frame(0))], {0})
+    drag, spot = grab(crank, drawn(crank), 1, (30, 0))
+    follow(drag, spot, circle((0, 0), 30, 0, 170, 40))
+    assert drag.left() < 0.01
+    # Far outside, the nearest place is where the mouse's line crosses the circle.
+    for pose, (x, y) in zip(
+        follow(drag, spot, circle((0, 0), 95, 170, 400, 60)),
+        circle((0, 0), 95, 170, 400, 60),
+        strict=True,
+    ):
+        off = angle(crank, pose, 0) - math.degrees(math.atan2(y, x))
+        assert math.remainder(off, 360) == close(0, abs=0.05)
+
+
+@pytest.mark.parametrize("off", [0, 1e-7, 0.008])
+def test_it_goes_through_folds_without_folding_over(off: float):
+    """Also when sizes only fit up to rounding."""
+    bars = parallelogram(off)
+    pose = bars.together(drawn(bars))
+    assert pose
+    drag, spot = grab(bars, pose, 1, (0, 30))
+    for there in follow(drag, spot, circle((0, 0), 30, 90, 90 + 720, 150)):
+        apart = angle(bars, there, 0) + angle(bars, there, 3)
+        assert math.remainder(apart, 360) == close(0, abs=0.1)
+
+
+@pytest.mark.parametrize("steps", [40, 57, 91])
+def test_it_remembers_the_way_out_of_a_fold(steps: int):
+    """Stopped at 180 degrees and let go, the next drag carries on."""
+    bars = parallelogram()
+    drag, spot = grab(bars, drawn(bars), 1, (0, 30))
+    follow(drag, spot, circle((0, 0), 30, 90, 0, steps))
+    after, spot = grab(bars, drag.pose, 1, (30, 0), drag.trail)
+    follow(after, spot, circle((0, 0), 30, 0, -60, 20))
+    assert angle(bars, after.pose, 0) == close(-150, abs=0.1)
+    assert angle(bars, after.pose, 3) == close(150, abs=0.1)
+
+
+def test_a_piston_turns_its_crank_all_the_way_round():
+    """At both ends the crank and rod are in one line, and nothing says which way."""
+    engine = press()
+    drag, spot = grab(engine, drawn(engine), 3, (120, 0))
+    turned = 0.0
+    last = 0.0
+    for _ in range(2):
+        # The mouse goes further than the piston can.
+        path = [*line((120, 0), (50, 0), 40), *line((50, 0), (135, 0), 40)]
+        for pose in follow(drag, spot, path):
+            now = angle(engine, pose, 0)
+            turned += math.remainder(now - last, 360)
+            last = now
+    assert abs(turned) == close(720, abs=5)
+
+
+def test_a_part_out_of_reach_stays_still_and_comes_back():
+    arm = chain(10)
+    drag, spot = grab(arm, drawn(arm), 9, (160, 0))
+    follow(drag, spot, line((160, 0), (120, 60), 20))
+    out = follow(drag, spot, line((120, 60), (400, 200), 20))
+    # It is stretched out towards the mouse.
+    held = drag.pose.at[9] + matrix(drag.pose.turn[9]) @ np.array([0, 0, 0])
+    assert math.atan2(held[1], held[0]) == close(math.atan2(200, 400), abs=1e-3)
+    assert np.linalg.norm(held) == close(160, abs=1e-3)
+    # Little moves of the mouse out there do little.
+    for pose in follow(drag, spot, [(400, 200.1), (400, 199.9), (400.1, 200)] * 3):
+        assert np.abs(arm.between(out[-1], pose)).max() < 0.1
+    back = follow(drag, spot, line((400, 200), (90, 60), 60))
+    steps = [np.abs(arm.between(a, b)).max() for a, b in itertools.pairwise(back)]
+    assert max(steps) < 40
+    assert drag.left() < 0.01
+
+
+def test_what_is_near_moves_and_the_rest_hardly():
+    arm = chain(20)
+    drag, spot = grab(arm, drawn(arm), 19, (360, 0))
+    follow(drag, spot, line((360, 0), (358, 8), 5))
+    by = np.linalg.norm(drag.pose.at - drawn(arm).at, axis=1)
+    assert by[19] > 5
+    assert by[:10].max() < 1.5
+
+
+@pytest.mark.parametrize("seed", only_awake((0, 1), range(12)))
+def test_random_drags_never_come_apart_or_leap(seed: int):
+    chance = np.random.default_rng(seed)
+    machine = Mechanism(10, linkage(), {0})
+    pose = drawn(machine)
+    part = int(chance.integers(1, 10))
+    at = pose.at[part][:2] + chance.normal(0, 5, 2)
+    drag, spot = grab(machine, pose, part, (at[0], at[1]))
+    for _ in range(60):
+        at = at + chance.normal(0, 6, 2)
+        before = drag.left()
+        spot.towards(np.array([*at, 0]), DOWN)
+        start = drag.left()
+        drag.pull()
+        assert drag.left() <= start + 1e-9, before
+        assert machine.gap(drag.pose) < 1e-6
+
+
+def test_moving_one_of_two_grounded_parts_goes_as_far_as_it_can():
+    """The crank of 30 mm and the rod of 90 mm are between two parts that stay."""
+    links = [
+        hinge(0, 1, frame(0), frame(0)),
+        hinge(1, 2, frame(30), frame(30)),
+        hinge(2, 3, frame(100, 40), frame(100, 40)),
+    ]
+    bars = Mechanism(4, links, {0, 3})
+    carry = Carry(bars, drawn(bars), 3)
+    goal = moving((-20, 0, 0))
+    while not carry.to(goal):
+        pass
+    assert carry.off(goal) < 1e-9
+    assert bars.gap(carry.pose) < 1e-6
+    far = moving((300, 0, 0))
+    for _ in range(100):
+        if carry.to(far):
+            break
+    reach = np.linalg.norm(carry.pose.at[3])
+    assert reach == close(30 + math.hypot(70, 40), abs=0.5)
+
+
+# The page's messages
+
+
+def places(reply: mt.PartPulled) -> dict[str, mt.PartPlace | None]:
+    return {it.id: it.place for it in reply.places}
+
+
+def seat(plane: Plane) -> mt.SketchPlane:
+    return mt.SketchPlane(at=(*plane.origin,), x=(*plane.x_dir,), y=(*plane.y_dir,))
+
+
+class Hand:
+    """Drags parts of a model as the page does."""
+
+    def __init__(self, model: ecad.Model) -> None:
+        self.desk = JointDesk()
+        self.document = model.file.documents[0]
+        self.seats = [
+            mt.JointSeat(
+                id=id,
+                on=(seat(on[0]), seat(on[1])),
+            )
+            for id, on in model.rebuild().joints.items()
+        ]
+
+    def sent(self) -> dict[str, object]:
+        document = self.document.model_copy(update={"steps": []})
+        return document.model_dump(mode="json", exclude_none=True)
+
+    def look(self) -> mt.JointsLooked:
+        ask = mt.LookJoints(
+            kind="look_joints", id=1, document=self.sent(), seats=self.seats
+        )
+        reply = self.desk.answer(ask)
+        assert isinstance(reply, mt.JointsLooked)
+        return reply
+
+    def hold(self, part: str, at: Sequence[float]) -> None:
+        """At a spot on the part as it was drawn."""
+        start = next(it.place for it in self.document.parts if it.id == part)
+        ask = mt.HoldPart(
+            kind="hold_part",
+            id=1,
+            document=self.sent(),
+            seats=self.seats,
+            part=part,
+            at=(at[0], at[1], at[2]),
+            start=mt.PartPlace.model_validate(start.model_dump()) if start else None,
+        )
+        assert self.desk.answer(ask).reply_to == 1
+
+    def pull(self, **way: object) -> mt.PartPulled:
+        for _ in range(200):
+            ask = mt.PullPart.model_validate({"kind": "pull_part", "id": 2, **way})
+            reply = self.desk.answer(ask)
+            assert isinstance(reply, mt.PartPulled)
+            if reply.is_there:
+                return reply
+        raise AssertionError("It never gets there.")
+
+
+@pytest.fixture(scope="module")
+def four_bar() -> ecad.Model:
+    return ecad.open(EXAMPLE)
+
+
+def test_the_page_drags_by_a_ray(four_bar: ecad.Model):
+    hand = Hand(four_bar)
+    looked = hand.look()
+    assert looked.freedoms == 1
+    assert looked.loose == ["crank", "rod", "rocker"]
+    assert looked.grounded == ["base"]
+    hand.hold("crank", (30, 0, 3))
+    now = hand.pull(ray={"from": [0, 500, 300], "way": [0, 0, -2]})
+    assert now.off == close(470, abs=0.01)
+    found = places(now)
+    assert set(found) == {"base", "crank", "rod", "rocker"}
+    crank = found["crank"]
+    assert found["base"] is None
+    assert crank and crank.turned
+    assert crank.turned.angle == close(90, abs=0.01)
+
+
+def test_the_page_moves_and_turns_by_amounts(four_bar: ecad.Model):
+    hand = Hand(four_bar)
+    hand.hold("crank", (15, 0, 0))
+    turned = hand.pull(shift={"around": [0, 0, 1], "angle": 45})
+    crank = places(turned)["crank"]
+    assert crank and crank.turned
+    assert crank.turned.angle == close(105, abs=1e-6)
+    assert turned.off < 1e-6
+    # Only x is asked for, so y goes wherever the pin takes it.
+    hand.hold("crank", (15, 0, 0))
+    moved = hand.pull(shift={"x": -3.5})
+    crank = places(moved)["crank"]
+    assert moved.off < 1e-6
+    assert crank and crank.turned
+    assert 15 * math.cos(math.radians(crank.turned.angle)) == close(4, abs=1e-6)
+    assert hand.pull(shift={"z": 5}).off > 1
+
+
+def test_a_grounded_part_takes_the_others_along(four_bar: ecad.Model):
+    hand = Hand(four_bar)
+    before = {it.id: it.place for it in hand.document.parts}
+    hand.hold("base", (50, 0, 0))
+    found = places(hand.pull(shift={"x": 10, "y": 0, "z": 4}))
+    for id, place in found.items():
+        old = before[id]
+        x, y, z = (old.moved if old and old.moved else None) or (0, 0, 0)
+        assert place and place.moved == close((x + 10, y, z + 4))
+
+
+def test_a_drag_goes_on_when_the_joints_change(four_bar: ecad.Model):
+    """As when an agent changes a size, and the page takes hold again."""
+    hand = Hand(four_bar)
+    hand.hold("crank", (30, 0, 3))
+    found = places(hand.pull(ray={"from": [0, 500, 300], "way": [0, 0, -1]}))
+    longer = ecad.open(EXAMPLE)
+    longer.set_variable("rod", 95)
+    again = Hand(longer)
+    again.desk = hand.desk
+    for part in again.document.parts:
+        if place := found[part.id]:
+            part.place = PartPlace.model_validate(place.model_dump())
+    again.hold("crank", (30, 0, 3))
+    now = places(again.pull(ray={"from": [0, 500, 300], "way": [0, 0, -1]}))
+    crank, rocker = now["crank"], now["rocker"]
+    assert crank and crank.turned and rocker
+    assert crank.turned.angle == close(90, abs=0.01)
+    assert rocker != found["rocker"]
+
+
+def test_what_does_not_fit_is_said(four_bar: ecad.Model):
+    hand = Hand(four_bar)
+    with pytest.raises(FormatError, match="Hold a part first"):
+        hand.pull(shift={"x": 1})
+    gone = mt.HoldPart(
+        kind="hold_part",
+        id=1,
+        document=hand.sent(),
+        seats=[],
+        part="gone",
+        at=(0, 0, 0),
+    )
+    with pytest.raises(FormatError, match="isn't there"):
+        hand.desk.answer(gone)
+
+
+def test_the_server_drags_without_the_cad_libraries():
+    code = "import sys; import everydaycad.joint_desk; "
+    code += "print({'build123d', 'nanocct', 'planegcs'} & set(sys.modules))"
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert done.stdout.strip() == "set()", done.stderr
+
+
+# Python
+
+
+def test_dragging_in_python(four_bar: ecad.Model):
+    model = ecad.Model(four_bar.file.model_copy(deep=True))
+    crank = model.parts["crank"]
+    end = crank.edge("crank-bar/far & crank-bar/top").center
+    assert end
+    off = crank.drag(end, (0, 80, 6))
+    assert off == close(50, abs=0.01)
+    assert model.joints["main-pin"].angle == close(90, abs=0.01)
+    assert not model.problems
+
+
+def test_a_part_without_joints_just_goes_there():
+    model = ecad.new("Loose")
+    part = model.add_part("Box")
+    assert part.drag((0, 0, 0), (1, 2, 3)) == 0
+    assert part.moved == (1, 2, 3)

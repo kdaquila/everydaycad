@@ -444,6 +444,7 @@ def pack(
     points: Sequence[mt.PointShape] = (),
     ucs: Sequence[mt.PlaneShape] = (),
     placed: Sequence[mt.PlacedPart] = (),
+    joints: Sequence[mt.JointSeat] = (),
     reply_to: int | None = None,
 ) -> bytes:
     """The binary `Shapes` message. The schema says how it is laid out."""
@@ -460,6 +461,7 @@ def pack(
         ucs=list(ucs) or None,
         notes=list(notes) or None,
         placed=list(placed) or None,
+        joints=list(joints) or None,
         problems=to_messages(problems),
     )
     return _binary(shapes, *(drawing.numbers for drawing in drawings))
@@ -656,12 +658,16 @@ class _Desk:
         ucs: list[mt.PlaneShape] = []
         notes: list[mt.NotePlace] = []
         placed: list[mt.PlacedPart] = []
+        joints: list[mt.JointSeat] = []
         problems: list[Problem] = []
         try:
             file, built = self._rebuild(build.data)
             problems += built.problems
             homes = file.documents
             placings = {it.id: Placing.of(it.place) for at in homes for it in at.parts}
+            for id, on in built.joints.items():
+                a, b = (draw_plane(id, plane).plane for plane in on)
+                joints.append(mt.JointSeat(id=id, on=(a, b)))
             assembled = assemblies(file, built.joints, self._memory)
             for home in homes:
                 assembly = assembled[home.id]
@@ -713,6 +719,7 @@ class _Desk:
             points,
             ucs,
             placed,
+            joints,
             reply_to,
         )
         return Built(build.name, build.revision, message, build.imports)

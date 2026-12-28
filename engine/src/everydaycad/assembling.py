@@ -7,21 +7,28 @@ the same, and never creeps.
 """
 
 import math
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import numpy as np
-from build123d import Plane
 
 from everydaycad import format
+from everydaycad.dragging import Carry, Drag, Goal, Shift, Spot, Trail
 from everydaycad.format import Problem, Stuck
-from everydaycad.format_types import EcadDocument, EcadFile, Joint
+from everydaycad.format_types import EcadDocument, EcadFile, Joint, PartPlace
 from everydaycad.joints import FITS, Frame, Link, Mechanism, Pose, Value
-from everydaycad.memory import Memory, key_of
-from everydaycad.placing import Placing
+from everydaycad.placing import DRAWN, Placing, moving, turning
+
+if TYPE_CHECKING:
+    from build123d import Plane
+
+    from everydaycad.memory import Memory
 
 type Seats = Mapping[str, tuple[Plane, Plane]]
 """Where each joint sits on its two parts, as those were drawn, by the joint's id."""
+type Frames = Mapping[str, tuple[Frame, Frame]]
+"""The same, without the CAD libraries."""
 
 
 @dataclass(frozen=True)
@@ -62,15 +69,15 @@ class Assembly:
     def __init__(
         self,
         document: EcadDocument,
-        seats: Seats,
-        memory: Memory | None = None,
+        seats: Seats | Frames,
+        memory: "Memory | None" = None,
         hold: str | None = None,
     ) -> None:
         """`hold` is the part that stays, if nothing grounds what it hangs together
         with."""
-        self._document = document
+        self.document = document
         self._hold = hold
-        self._memory = memory or Memory()
+        self._memory = memory
         self.placings = {it.id: Placing.of(it.place) for it in document.parts}
         """Where each part is, seen from where it was drawn."""
         self.problems: list[Problem] = []
@@ -79,13 +86,13 @@ class Assembly:
             self._solve(joints, seats) for joints in self._hanging_together(seats)
         ]
         for group in self._groups:
-            self.placings |= self._read(group, group.pose)
+            self.placings |= self.read(group, group.pose)
             self._report(group.clashing)
 
-    def _hanging_together(self, seats: Seats) -> list[list[Joint]]:
+    def _hanging_together(self, seats: Seats | Frames) -> list[list[Joint]]:
         """The joints, by what hangs together. Nothing goes through a grounded part, as
         that never moves."""
-        there = [joint for joint in self._document.joints if joint.id in seats]
+        there = [joint for joint in self.document.joints if joint.id in seats]
         root = {id: id for id in self.placings}
 
         def find(id: str) -> str:
@@ -104,7 +111,7 @@ class Assembly:
             found.setdefault(name, []).append(joint)
         return list(found.values())
 
-    def _solve(self, joints: list[Joint], seats: Seats) -> _Group:
+    def _solve(self, joints: list[Joint], seats: Seats | Frames) -> _Group:
         own = {id for joint in joints for id in joint.parts}
         parts = [id for id in self.placings if id in own]
         number = {id: at for at, id in enumerate(parts)}
@@ -124,8 +131,22 @@ class Assembly:
         ]
         mechanism = Mechanism(len(parts), links, still)
         start = mechanism.pose([self.placings[id] for id in parts])
+        solved = self._put_together(mechanism, start)
+        pose, holding, clashing = solved
+        if clashing:
+            joints = [joints[it] for it in holding]
+            mechanism = mechanism.only(holding)
+        return _Group(parts, joints, mechanism, pose or start, clashing, is_afloat)
+
+    def _put_together(self, mechanism: Mechanism, start: Pose) -> "Solved":
+        """The same as last time, if the memory has it."""
+        if self._memory is None:
+            return _put_together(mechanism, start)
+        from everydaycad.memory import key_of
+
+        links = mechanism.links
         key = key_of(
-            tuple(sorted(still)),
+            tuple(sorted(mechanism.still)),
             tuple((it.id, it.kind, it.a, it.b) for it in links),
             *(on.at.tobytes() + on.ways.tobytes() for it in links for on in _ons(it)),
             start.at.tobytes(),
@@ -135,13 +156,9 @@ class Assembly:
         if solved is None:
             solved = _put_together(mechanism, start)
             self._memory.assembled.put(key, solved)
-        pose, holding, clashing = solved
-        if clashing:
-            joints = [joints[it] for it in holding]
-            mechanism = mechanism.only(holding)
-        return _Group(parts, joints, mechanism, pose or start, clashing, is_afloat)
+        return solved
 
-    def _read(self, group: _Group, pose: Pose) -> dict[str, Placing]:
+    def read(self, group: _Group, pose: Pose) -> dict[str, Placing]:
         """Where parts are in a pose, as the file would have it. A part that didn't move
         keeps every digit."""
         old = group.mechanism.pose([self.placings[id] for id in group.parts])
@@ -153,7 +170,7 @@ class Assembly:
         return found
 
     def _report(self, clashing: list[list[str]]) -> None:
-        names = {joint.id: joint.name for joint in self._document.joints}
+        names = {joint.id: joint.name for joint in self.document.joints}
         for clash in clashing:
             *others, last = clash
             message = "The sizes don't fit, so this joint can't be met."
@@ -161,7 +178,7 @@ class Assembly:
                 listed = _listed(f'"{names[id]}"' for id in others)
                 message = f"This can't be met together with {listed}."
             message += " It holds nothing until one of them is changed or removed."
-            where = f"documents/{self._document.id}/joints/{last}"
+            where = f"documents/{self.document.id}/joints/{last}"
             self.problems.append(Problem(where, message))
 
     # Moving
@@ -197,10 +214,27 @@ class Assembly:
             }
         return {**found, part: found.get(part, goal)}
 
-    def _why(self, part: str, group: _Group) -> str:
+    def hold(
+        self,
+        part: str,
+        at: Sequence[float],
+        start: Placing | None = None,
+        last: "Grip | None" = None,
+    ) -> "Grip":
+        """Take hold of a part to drag it, at a spot on it as it was drawn. Amounts
+        count from `start`, or from where it is. `last` is the drag before this one,
+        which still knows which way everything was going."""
+        start = self.placings[part] if start is None else start
+        return Grip(self, self._with(part), part, at, start, last)
+
+    def why_not(self, part: str, going: str = "there") -> str:
+        """Why a part can't go somewhere."""
+        return self._why(part, self._with(part)[0], going)
+
+    def _why(self, part: str, group: _Group, going: str = "there") -> str:
         holding = [joint for joint in group.joints if part in joint.parts]
         listed = _listed(f'"{joint.name}" ({joint.kind})' for joint in holding)
-        message = f'Part "{part}" can\'t go there. It is held by {listed}, and what'
+        message = f'Part "{part}" can\'t go {going}. It is held by {listed}, and what'
         message += " that leaves free doesn't reach that far."
         return f"{message} Nothing was moved."
 
@@ -233,7 +267,7 @@ class Assembly:
             message = f'Joint "{joint}" can\'t get there, as other joints hold it.'
             raise Stuck(f"{message} Nothing was moved.")
         placings = {id: self.placings[id] for id in group.parts}
-        return placings | self._read(group, pose)
+        return placings | self.read(group, pose)
 
     # What is free
 
@@ -253,7 +287,7 @@ class Assembly:
                 parts.update(group.parts)
 
         def those(ids: Collection[str]) -> list[str]:
-            return [it.id for it in self._document.joints if it.id in ids]
+            return [it.id for it in self.document.joints if it.id in ids]
 
         return Loose(
             count,
@@ -266,6 +300,151 @@ class Assembly:
     def together_with(self, part: str) -> set[str]:
         """The parts that hang together with this one, and itself."""
         return {part, *(id for group in self._with(part) for id in group.parts)}
+
+
+class Grip:
+    """A part that is held, to drag it with all that hangs together with it. Nothing
+    is written down."""
+
+    def __init__(
+        self,
+        assembly: Assembly,
+        groups: list[_Group],
+        part: str,
+        at: Sequence[float],
+        start: Placing,
+        last: "Grip | None",
+    ) -> None:
+        self.part = part
+        self._assembly, self._groups = assembly, groups
+        self._start, self._at = start, np.array(at, dtype=float)
+        self._last = last
+        self._off = 0.0
+        self._spot: Spot | None = None
+        self._shift: Shift | None = None
+        self._drag: Drag | None = None
+        """If joints decide where it goes."""
+        self._carries: list[Carry] = []
+        """If it is grounded: one for each group that hangs on it."""
+        self.is_grounded = part in format.grounded(assembly.document)
+        self._goal = assembly.placings[part]
+        if self.is_grounded or not groups:
+            self._carries = [
+                Carry(it.mechanism, it.pose, it.parts.index(part)) for it in groups
+            ]
+
+    def _held(self, goal: Goal) -> Drag:
+        """The drag that goes to this goal, from where the parts are now."""
+        if self._drag and self._drag.goal is goal:
+            return self._drag
+        mechanism, pose = self._free()
+        trail = None
+        if self._drag:
+            pose, trail = self._drag.pose, self._drag.trail
+        elif self._last:
+            trail = self._last._trail(self._groups[0].parts)
+        number = self._groups[0].parts.index(self.part)
+        self._drag = Drag(mechanism, pose, number, goal, trail)
+        return self._drag
+
+    def _free(self) -> tuple[Mechanism, Pose]:
+        """If nothing is grounded, the others may move as well."""
+        group = self._groups[0]
+        if not group.is_afloat:
+            return group.mechanism, group.pose
+        return group.mechanism.afloat(), group.pose
+
+    def _trail(self, parts: list[str]) -> Trail | None:
+        if self._drag and self._groups[0].parts == parts:
+            return self._drag.trail
+        return None
+
+    def _middle(self) -> np.ndarray:
+        group = self._groups[0]
+        return group.mechanism.middle(group.parts.index(self.part))
+
+    def pull(
+        self,
+        to: Sequence[float],
+        way: Sequence[float] | None = None,
+        budget: float = math.inf,
+    ) -> bool:
+        """Bring the held spot to a place, or as near as it goes. With a `way`, to the
+        line through it that goes that way. Whether it is as near as it gets."""
+        goal = np.array(to, dtype=float)
+        along = None if way is None else np.array(way, dtype=float)
+        if self._carries or not self._groups:
+            by = goal - self._start.point(self._at.tolist())
+            if along is not None:
+                by -= along * (by @ along) / (along @ along)
+            return self._carry(self._start.then(moving(by.tolist())), budget)
+        self._spot = self._spot or Spot(self._at - self._middle())
+        self._spot.towards(goal, along)
+        return self._go(self._spot, budget)
+
+    def shift(
+        self,
+        along: Sequence[float | None],
+        around: Sequence[float] | None = None,
+        angle: float = 0,
+        budget: float = math.inf,
+    ) -> bool:
+        """Move the held spot from where it was by so much, and turn the part, in
+        degrees. What is None goes wherever the joints take it."""
+        if self._carries or not self._groups:
+            about = self._start.point(self._at.tolist())
+            turn = turning(angle, around, about) if around else DRAWN
+            by = moving([each or 0 for each in along])
+            return self._carry(self._start.then(turn).then(by), budget)
+        self._shift = self._shift or Shift(self._start, self._at, self._middle())
+        way = None if around is None else np.array(around, dtype=float)
+        self._shift.by(along, way, math.radians(angle))
+        return self._go(self._shift, budget)
+
+    def _go(self, goal: Goal, budget: float) -> bool:
+        drag = self._held(goal)
+        is_there = drag.pull(budget)
+        self._off = drag.left()
+        return is_there
+
+    def _carry(self, goal: Placing, budget: float) -> bool:
+        self._goal = goal
+        done = [carry.to(goal, budget / len(self._carries)) for carry in self._carries]
+        self._off = max((carry.off(goal) for carry in self._carries), default=0)
+        return all(done)
+
+    @property
+    def off(self) -> float:
+        """How far it still is from where it should go, in mm."""
+        return self._off
+
+    @property
+    def placings(self) -> dict[str, Placing]:
+        """Where all parts are that hang together with it."""
+        found = {self.part: self._assembly.placings[self.part]}
+        if not self._groups:
+            found[self.part] = self._goal
+        for at, group in enumerate(self._groups):
+            pose = group.pose
+            if self._carries:
+                pose = self._carries[at].pose
+            elif self._drag:
+                pose = self._drag.pose
+            now = self._assembly.read(group, pose)
+            found |= {
+                it: now.get(it, self._assembly.placings[it]) for it in group.parts
+            }
+        return found
+
+    @property
+    def places(self) -> dict[str, PartPlace | None]:
+        """The same, as the file would have it. For one that didn't move, that is what
+        the file has."""
+        said = {it.id: it.place for it in self._assembly.document.parts}
+        return {
+            id: said[id] if at == Placing.of(said[id]) else at.written()
+            for id, at in self.placings.items()
+        }
 
 
 type Solved = tuple[Pose | None, list[int], list[list[str]]]
@@ -288,7 +467,9 @@ def _ons(link: Link) -> tuple[Frame, Frame]:
     return link.on_a, link.on_b
 
 
-def _frame(plane: Plane) -> Frame:
+def _frame(plane: "Plane | Frame") -> Frame:
+    if isinstance(plane, Frame):
+        return plane
     at, x, y, z = (
         np.array(tuple(it), dtype=float)
         for it in (plane.origin, plane.x_dir, plane.y_dir, plane.z_dir)
@@ -302,7 +483,7 @@ def _listed(names: Iterable[str]) -> str:
 
 
 def assemblies(
-    file: EcadFile, seats: Seats, memory: Memory | None = None
+    file: EcadFile, seats: Seats, memory: "Memory | None" = None
 ) -> dict[str, Assembly]:
     """That of each document, by the document's id."""
     return {it.id: Assembly(it, seats, memory) for it in file.documents}

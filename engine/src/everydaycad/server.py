@@ -30,6 +30,7 @@ from everydaycad import format, imports, pictures, worker
 from everydaycad.disk import Busy
 from everydaycad.folder import Folder, NoSuchFile, NotNow, Stamp, is_allowed, plain
 from everydaycad.format import FormatError
+from everydaycad.joint_desk import JointDesk
 from everydaycad.kept import same_name
 from everydaycad.message_types import (
     Changed,
@@ -40,9 +41,11 @@ from everydaycad.message_types import (
     Files,
     GetVersion,
     Grab,
+    HoldPart,
     HoldTurn,
     ListVersions,
     Look,
+    LookJoints,
     Measure,
     Measured,
     NameVersion,
@@ -51,6 +54,7 @@ from everydaycad.message_types import (
     Preview,
     Previewed,
     Pull,
+    PullPart,
     Rattle,
     Renamed,
     RenameFile,
@@ -110,6 +114,7 @@ class Page:
         # The export it waits for. Only the last one counts here too.
         self.export: worker.Export | None = None
         self.sketching = SketchDesk()
+        self.moving = JointDesk()
         self._outbox = asyncio.Queue[str | bytes]()
 
     def send(self, message: ServerMessage | bytes) -> None:
@@ -390,6 +395,8 @@ class Server:
             ):
                 # Not in the worker, where a drag would wait for the solids.
                 return await asyncio.to_thread(page.sketching.answer, message)
+            case LookJoints() | HoldPart() | PullPart():
+                return await asyncio.to_thread(page.moving.answer, message)
 
     async def _in_folder[M, R](self, action: Callable[[M], R], message: M) -> R:
         async with self._lock:

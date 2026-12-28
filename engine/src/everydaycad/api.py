@@ -1965,6 +1965,27 @@ class Part:
             turn = turning(self._degrees(angle), _way(around))
         self._put(turn.then(moving(self._lengths(moved))))
 
+    def drag(self, at: tuple[Size, Size, Size], to: tuple[Size, Size, Size]) -> float:
+        """Pull a spot of the part to another place, as the mouse does in the app. Both
+        are points in the document, and `at` is where the spot is now.
+
+        What is joined to it comes along, and all of it moves as little as it can. If
+        the joints don't let it get there, it goes as near as it can. Gives back how far
+        off it still is, in mm."""
+        start, end = self._lengths(at), self._lengths(to)
+        if not any(self.id in joint.parts for joint in self._home.joints):
+            by = moving([b - a for a, b in zip(start, end, strict=True)])
+            self._put(self._placing.then(by))
+            return 0.0
+        self._check_here()
+        spot = self._placing.undone.point(start)
+        grip = self._model._assembly(self._home).hold(self.id, spot)
+        for _ in range(MOST_PULLS):
+            if grip.pull(end):
+                break
+        self._model._write_places(self._home, grip.placings)
+        return grip.off
+
     def put_back(self) -> None:
         """Put it back where it was drawn."""
         self._put(DRAWN)

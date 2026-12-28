@@ -27,7 +27,10 @@
         { "$ref": "#/$defs/Rattle" },
         { "$ref": "#/$defs/Sway" },
         { "$ref": "#/$defs/WorkOut" },
-        { "$ref": "#/$defs/Trim" }
+        { "$ref": "#/$defs/Trim" },
+        { "$ref": "#/$defs/LookJoints" },
+        { "$ref": "#/$defs/HoldPart" },
+        { "$ref": "#/$defs/PullPart" }
       ]
     },
     "ServerMessage": {
@@ -62,7 +65,10 @@
         { "$ref": "#/$defs/Rattled" },
         { "$ref": "#/$defs/Swayed" },
         { "$ref": "#/$defs/WorkedOut" },
-        { "$ref": "#/$defs/Trimmed" }
+        { "$ref": "#/$defs/Trimmed" },
+        { "$ref": "#/$defs/JointsLooked" },
+        { "$ref": "#/$defs/PartHeld" },
+        { "$ref": "#/$defs/PartPulled" }
       ]
     },
     "FileName": {
@@ -562,6 +568,11 @@
           "items": { "$ref": "#/$defs/PlacedPart" },
           "description": "The parts that joints put somewhere else than the file says, such as after a size changed. Left out if there are none."
         },
+        "joints": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/JointSeat" },
+          "description": "Where every joint sits whose places were found. The others hold nothing. Left out if there are none."
+        },
         "problems": {
           "$ref": "#/$defs/Problems",
           "description": "Everything wrong with the file, steps that couldn't be built included. The parts are built without those steps."
@@ -581,6 +592,21 @@
         "place": {
           "$ref": "#/$defs/PartPlace",
           "description": "Where it is. Left out if that is where it was drawn."
+        }
+      }
+    },
+    "JointSeat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "on"],
+      "properties": {
+        "id": { "type": "string" },
+        "on": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/SketchPlane" },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Its place on the first and on the second part, as those were drawn."
         }
       }
     },
@@ -1702,6 +1728,144 @@
         "not_held": {
           "type": "integer",
           "description": "How many of the new ends aren't held to what they were cut against, as that is a curve."
+        }
+      }
+    },
+    "JointedDocument": {
+      "type": "object",
+      "description": "A document as the page has it, with its parts where the view has them. Its steps can be left empty. Python checks it.",
+      "additionalProperties": {},
+      "tsType": "import(\"../format\").EcadDocument"
+    },
+    "LookJoints": {
+      "type": "object",
+      "description": "Ask what the joints of a document leave free. The reply is joints_looked or failed.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "document", "seats"],
+      "properties": {
+        "kind": { "const": "look_joints" },
+        "id": { "type": "integer" },
+        "document": { "$ref": "#/$defs/JointedDocument" },
+        "seats": { "type": "array", "items": { "$ref": "#/$defs/JointSeat" } }
+      }
+    },
+    "JointsLooked": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to", "freedoms", "loose", "grounded"],
+      "properties": {
+        "kind": { "const": "joints_looked" },
+        "reply_to": { "type": "integer" },
+        "freedoms": {
+          "type": "integer",
+          "description": "In how many ways the parts with joints can move, each apart from the others."
+        },
+        "loose": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "The parts with joints that can move."
+        },
+        "grounded": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "The parts that stay when joints move the others."
+        }
+      }
+    },
+    "HoldPart": {
+      "type": "object",
+      "description": "Take hold of a part that has joints, to drag it. The page's last drag of a part ends. Sent again during a drag if something else changed the document, with the parts where the drag has them. The reply is part_held or failed.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "document", "seats", "part", "at"],
+      "properties": {
+        "kind": { "const": "hold_part" },
+        "id": { "type": "integer" },
+        "document": { "$ref": "#/$defs/JointedDocument" },
+        "seats": { "type": "array", "items": { "$ref": "#/$defs/JointSeat" } },
+        "part": { "type": "string" },
+        "at": {
+          "$ref": "#/$defs/Place",
+          "description": "What is held, on the part as it was drawn: the spot under the mouse, or the middle that it turns around."
+        },
+        "start": {
+          "$ref": "#/$defs/PartPlace",
+          "description": "Where the part was before the drag, as amounts count from there. Left out if that is where it was drawn."
+        }
+      }
+    },
+    "PartHeld": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to"],
+      "properties": {
+        "kind": { "const": "part_held" },
+        "reply_to": { "type": "integer" }
+      }
+    },
+    "PullPart": {
+      "type": "object",
+      "description": "Bring the part that is held as near to where it should go as its joints allow, by either of the two. Send the next one after the reply. The reply is part_pulled or failed.",
+      "additionalProperties": false,
+      "required": ["kind", "id"],
+      "properties": {
+        "kind": { "const": "pull_part" },
+        "id": { "type": "integer" },
+        "ray": {
+          "type": "object",
+          "description": "The line into the picture under the mouse. The held spot goes as near to it as it can.",
+          "additionalProperties": false,
+          "required": ["from", "way"],
+          "properties": {
+            "from": { "$ref": "#/$defs/Place" },
+            "way": { "$ref": "#/$defs/Place" }
+          }
+        },
+        "shift": { "$ref": "#/$defs/PartShift" }
+      }
+    },
+    "PartShift": {
+      "type": "object",
+      "description": "How far the held spot goes from where it was before the drag, in mm, and how far the part turns. What is left out goes wherever the joints take it.",
+      "additionalProperties": false,
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "z": { "type": "number" },
+        "around": { "$ref": "#/$defs/Place", "description": "The way that it turns around." },
+        "angle": { "type": "number", "description": "In degrees." }
+      }
+    },
+    "PartPulled": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to", "places", "off", "is_there"],
+      "properties": {
+        "kind": { "const": "part_pulled" },
+        "reply_to": { "type": "integer" },
+        "places": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/PartAt" },
+          "description": "All parts that hang together with the held one. They belong together, so write all of them down at the end."
+        },
+        "off": {
+          "type": "number",
+          "description": "How far it still is from where it should go, in mm."
+        },
+        "is_there": {
+          "type": "boolean",
+          "description": "Whether it is as near as it gets. If not, the same pull again brings it closer."
+        }
+      }
+    },
+    "PartAt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string" },
+        "place": {
+          "$ref": "#/$defs/PartPlace",
+          "description": "Left out if that is where it was drawn."
         }
       }
     }
