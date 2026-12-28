@@ -415,6 +415,36 @@ test("an edge outside is projected, and tied to another once it is lost", async 
   expect(sketchNow()).toEqual(before);
 });
 
+const arcName = "plate/o1 & plate/top";
+
+test("an arc outside is projected, also if its ends are no round numbers", async () => {
+  await openBesideBlock();
+  // The end of a slot 7 wide, on a circle with a radius of 20.
+  const turns = Array.from({ length: 9 }, (_, index) => Math.asin(3.5 / 20) * (index / 4 - 1));
+  const places = turns.flatMap((turn) => [20 * Math.cos(turn) - 20, 20 * Math.sin(turn) - 5, 10]);
+  act(() => {
+    const { solids } = useServer.getState();
+    const block = solidForTest();
+    const arc = {
+      ...block.edges[0]!,
+      name: arcName,
+      radius: 20,
+      center: [-20, -5, 10] as [number, number, number],
+      points: 9,
+      line: new Float32Array(places),
+    };
+    const parts = [{ ...block, edges: [...block.edges, arc] }];
+    useServer.setState({ solids: { ...solids!, parts } });
+  });
+  await act(settled);
+  await start("project");
+  await click([0, -5]);
+  expect(sketchNow().constraints).toMatchObject([{ kind: "projected", items: ["a2", arcName] }]);
+  const added = sketchNow().shapes.at(-1);
+  if (added?.kind !== "arc") throw new Error("It is an arc.");
+  expect(at(added.end)[1]).toBeCloseTo(-1.5, 4);
+});
+
 test("a projected line that lost its edge can go to another one", async () => {
   await openBesideBlock({
     constraints: [{ id: "c1", kind: "projected", items: ["l1", "plate/l9 & plate/top"] }],

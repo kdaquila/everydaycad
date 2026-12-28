@@ -1,5 +1,7 @@
 """Edges of earlier parts as shapes of a sketch, which follow those parts."""
 
+import math
+
 import pytest
 
 import everydaycad as ecad
@@ -261,3 +263,56 @@ def test_a_moved_part_is_projected_where_it_was_drawn(plate: Plate):
     assert isinstance(round_edge, Round) and round_edge.center == near(20 + 20j)
     assert plate.top.data.model_dump() == before
     assert plate.model.problems == []
+
+
+def cut_disc(wide: float, at: tuple[float, float] = (0, 0)) -> tuple[ecad.Model, Part]:
+    """A disc of 40 across, with a slot from its middle out through the right side."""
+    model = ecad.new("Test")
+    part = model.add_part("Disc")
+    outline = part.add_sketch("Outline")
+    outline.circle(40, at=at)
+    part.extrude(outline, 8, name="Disc")
+    slot = part.add_sketch("Slot outline", on="disc/top")
+    slot.rectangle(30, wide, at=(at[0], at[1] - wide / 2))
+    part.cut(slot, 3, name="Slot")
+    return model, part
+
+
+# The arc at the bottom of the slot goes from 0.1 to 176 degrees round, and the one that
+# is left of the rim is the rest of the circle.
+@pytest.mark.parametrize("wide", [0.05, 7, 10, 24, 39.97])
+@pytest.mark.parametrize("face", ["slot/bottom", "disc/top"])
+def test_an_arc_lies_on_its_edge_whatever_its_size(wide: float, face: str):
+    at = (0, 0) if wide in (7, 10, 24) else (1 / 3, -2 / 7)
+    model, part = cut_disc(wide, at)
+    traced = part.add_sketch("Traced", on="slot/bottom")
+    arc = traced.project(f"disc/o1 & {face}")
+    assert model.problems == []
+    result = model.rebuild().sketches[traced.id]
+    now = read_shapes(result.flat.source, result.solved)[arc]
+    assert isinstance(now, Round)
+    exactly = 1e-9
+    assert now.radius == pytest.approx(20, abs=exactly)
+    middle = complex(*at)
+    corner = complex(math.sqrt(20**2 - (wide / 2) ** 2), wide / 2)
+    ends = [middle + corner.conjugate(), middle + corner]
+    if face == "disc/top":
+        ends.reverse()
+    assert [now.at(0), now.at(1)] == pytest.approx(ends, abs=exactly)
+    slot = 2 * math.asin(wide / 40)
+    turn = slot if face == "slot/bottom" else math.tau - slot
+    assert now.turn == pytest.approx(turn, abs=exactly)
+
+
+def test_what_really_clashes_with_a_projected_arc_is_still_said():
+    model, part = cut_disc(7)
+    traced = part.add_sketch("Traced", on="slot/bottom")
+    arc = traced.project("disc/o1 & slot/bottom")
+    with pytest.raises(SketchError, match="clash with c1"):
+        traced.dimension(arc, value=20.00001, kind="radius")
+    assert model.problems == []
+    size = ft.Dimension(id="d1", kind="radius", items=[arc], value=20.00001)
+    traced.data.dimensions.append(size)
+    [problem] = model.problems
+    assert "can't all be true at once" in problem.message
+    assert "d1" in problem.message
