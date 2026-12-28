@@ -2950,7 +2950,10 @@ class Extrude(_FromSketch[ft.Extrude]):
         there = [it.id for it in self.data.widths or []]
         if id not in {format.BACK, *there}:
             message = f'"{self.id}" has no width "{id}". There is: '
-            raise ValueError(f"{message}{', '.join(there) or 'none'}.")
+            if isinstance(width, Width) and not width.id:
+                message = f'A new Width has no name yet. Take it from "{self.id}" '
+                raise ValueError(f"{message}itself, with widths.")
+            raise NotFound(f"{message}{', '.join(there) or 'none'}.")
         return id
 
     @property
@@ -2969,8 +2972,8 @@ class Extrude(_FromSketch[ft.Extrude]):
         """Its other widths, from the sketch on, as in `Part.extrude`.
 
         Set it to a list with all that it should have. One from here keeps its id, and
-        so the names of its faces. To change one, use `dataclasses.replace`. An empty
-        list takes all of them out.
+        so the names of its faces. To change one, use `dataclasses.replace`. None or an
+        empty list takes all of them out.
         """
         return tuple(
             Width(it.depth, out=it.out, diameter=it.diameter, taper=it.taper, id=it.id)
@@ -2978,9 +2981,9 @@ class Extrude(_FromSketch[ft.Extrude]):
         )
 
     @widths.setter
-    def widths(self, widths: "Iterable[Width]") -> None:
+    def widths(self, widths: "Iterable[Width] | None") -> None:
         self._check_here()
-        self.data.widths = _widths(self._model, self._home, widths)
+        self.data.widths = _widths(self._model, self._home, widths or ())
 
     def resize(
         self,

@@ -32,6 +32,7 @@ from everydaycad.flat import (
 LEAST = 1e-4  # mm. A line or radius that gets shorter than this counts as gone.
 SMOOTH = 1e-6  # radians. Two lines that meet at less than this go on into each other.
 SHARPEST = math.radians(179)  # how much an outline can turn round in one corner
+STILL = 1e-6  # mm. A handle that is shorter than this doesn't point anywhere.
 CLOSE = 1e-3  # mm around a corner where the two that meet there may touch
 PIECES = 16  # of a curve, to see what it runs into
 
@@ -64,6 +65,8 @@ class Stretch:
 
     def out(self, t: float) -> complex:
         way = self.run.shape.way(t)
+        if abs(way) < STILL:
+            raise _Stuck  # A curve that turns right back has no direction there.
         return way / abs(way) * -1j * self.side
 
     def at(self, t: float, by: float) -> complex:
@@ -83,6 +86,8 @@ class Stretch:
                 return 1 + by * self.side / shape.radius
             case Bent():
                 way = shape.way(t)
+                if abs(way) < STILL:
+                    return 0
                 return 1 + by * self.side * cross(way, _bend(shape, t)) / abs(way) ** 3
 
     def way(self, t: float, by: float) -> complex:
@@ -178,6 +183,13 @@ class MovingLoop:
 
     def _corners(self) -> Iterator[Corner]:
         """The one at the start of each stretch."""
+        for run in self.runs:
+            # It is infinitely bent there, so nothing lies beside it to move it to.
+            if any(abs(run.shape.way(t)) < STILL for t in (0, 1)):
+                raise CantMove(
+                    f"Curve {run.ids[0]} has no handle at one of its ends. Pull one "
+                    "out there."
+                )
         last = self.stretches[-1]
         for before, after in pairwise([last, *self.stretches]):
             one, other = before.run, after.run

@@ -519,3 +519,43 @@ def test_merging_what_builds_on_a_width_that_is_gone():
 def test_names_on_a_width_sort_like_the_others():
     text = "soft/side(hole/o9+hole/ledge(w1))"
     assert format.in_order(text, ["hole"]) == "soft/side(hole/ledge(w1)+hole/o9)"
+
+
+@pytest.mark.parametrize("change", ["taper", "widths"])
+def test_a_curve_without_a_handle_is_only_a_problem_of_its_step(change: str):
+    """As the pen makes it when a corner goes on into a curve. It can't be moved, and
+    the rest of the file has to be built all the same."""
+    model = ecad.new("Test")
+    part = model.add_part("Leaf")
+    sketch = part.add_sketch("Outline")
+    round_one = ecad.PathPoint(40, 0, ahead=(8, 8))
+    path = sketch.path([(0, 0), round_one, (40, 40), (0, 40)], closed=True)
+    made = part.extrude(sketch, 20)
+    other = model.add_part("Other")
+    beside = other.add_sketch("Beside")
+    beside.rectangle(5, 5, at=(90, 0))
+    other.extrude(beside, 2)
+    straight = part.volume
+    setattr(made, change, 2 if change == "taper" else [Width(4, out=0.2)])
+    where, message = problem(model)
+    assert where.startswith("leaf/")
+    assert "has no handle at one of its ends" in message
+    assert other.volume == 50
+
+    first, second = path.shapes[:2]
+    sketch.set_handle(first, "start", (5, 0))
+    sketch.set_handle(second, "end", (0, -5))
+    assert model.problems == []
+    assert part.solid.is_valid
+    assert part.volume != straight
+
+
+def test_a_width_that_is_not_there_is_not_found():
+    _, part, base = plate()
+    hole = part.cut(spot(part, base), widths=[Width(5, diameter=11)])
+    with pytest.raises(ecad.NotFound, match="There is: w1"):
+        hole.ledge("w9")
+    with pytest.raises(ValueError, match="no name yet"):
+        hole.ledge(Width(5, diameter=11))
+    hole.widths = None
+    assert hole.widths == ()
