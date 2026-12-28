@@ -5,17 +5,20 @@ import type { EcadDocument } from "@/format";
 import { describeEdge } from "@/model/names";
 import { hover } from "@/model/selection";
 import { NumberField } from "@/pieces/fields";
+import { Tip } from "@/pieces/Tip";
+import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import { useServer } from "@/server/store";
 import { useCurrentDocument } from "@/state/file";
 import { say } from "@/state/window";
 
-import { NAMES, SIZE_NAMES, sizeProblem, usedGroups } from "./choices";
+import { NAMES, SIZE_NAMES, sizeProblem, TOOL, usedGroups, whyNotKind } from "./choices";
 import { type Trouble, useLook } from "./look";
 import {
   addSize,
   cancelBlend,
   chooseEdge,
+  chooseKind,
   chooseSize,
   finishBlend,
   pickAgain,
@@ -24,7 +27,33 @@ import {
   removeSize,
   whyNotDone,
 } from "./mode";
-import { type Draft, type Group, useBlend } from "./state";
+import { type Draft, type Group, type Kind, useBlend } from "./state";
+
+const KINDS: Kind[] = ["fillet", "chamfer"];
+
+/** The switch between the two. A step that is there already only shows which one it is. */
+function KindSwitch({ draft }: { draft: Draft }) {
+  const whyNot = KINDS.map((each) => whyNotKind(draft, each)).find(Boolean);
+  return (
+    <>
+      <ToolGroup label="Round or bevel">
+        {KINDS.map((each) => (
+          <Tip key={each} name={NAMES[each]} whyNot={whyNotKind(draft, each)} side="bottom">
+            <button
+              type="button"
+              aria-pressed={draft.kind === each}
+              className="h-control flex-1 hover:bg-raised aria-disabled:text-unavailable aria-pressed:bg-accent aria-pressed:text-on-accent"
+              onClick={() => chooseKind(each)}
+            >
+              {NAMES[each]}
+            </button>
+          </Tip>
+        ))}
+      </ToolGroup>
+      {whyNot && <p className="text-small text-muted">{whyNot}</p>}
+    </>
+  );
+}
 
 interface EdgeProps {
   draft: Draft;
@@ -200,8 +229,8 @@ export function BlendTool() {
   const troubles = look && look.file === wanted?.file ? look.troubles : NONE;
   return (
     <ToolPanel
-      key={`${draft.kind} ${draft.id}`}
-      title={name ?? NAMES[draft.kind]}
+      key={draft.id ?? ""}
+      title={name ?? TOOL}
       whyNotOk={whyNotDone(draft)}
       onOk={finishBlend}
       onCancel={() => {
@@ -211,6 +240,7 @@ export function BlendTool() {
       scrolls
       keepsFocus={!usedGroups(draft).length || draft.replacing !== undefined}
     >
+      <KindSwitch draft={draft} />
       {draft.groups.map((group, at) => (
         <GroupRows
           // Their order is all that tells them apart.
