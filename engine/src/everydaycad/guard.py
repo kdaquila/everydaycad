@@ -38,8 +38,9 @@ WORDS = {
     "WidthName": 'one of its widths, or the id of one, such as "w1"',
     "Drawn": 'an id such as "l1", or what a method such as rectangle gave back',
     "Side": '"ours" or "theirs"',
-    "Sketch": 'the sketch itself, as add_sketch gave it back, or model.sketches["id"]',
-    "Part": 'the part itself, as add_part gave it back, or model.parts["id"]',
+    "Sketch": "the sketch itself, as add_sketch gave it back",
+    "Part": "the part itself, as add_part gave it back",
+    "CutWords": '{"on": "plate/top"}',
     "Document": 'a document, such as model.documents["id"]',
     "Face": 'a face, such as part.face("plate/top")',
     "Edge": 'an edge, such as part.edge("plate/l1 & plate/top")',
@@ -52,6 +53,7 @@ WORDS = {
     "float": "a number",
     "int": "a whole number",
 }
+LIST_OF = "a list, and each in it"
 IN_SKETCH = {"a", "b", "line", "shape", "curve", "id", "ids", "items", "shapes", "item"}
 """What methods of a sketch call the things in it."""
 
@@ -124,6 +126,8 @@ class Kind:
     words: str
     names: frozenset[str]
     """The types it can have, by name."""
+    count: int = 0
+    """How many go in brackets, if they have to be that many."""
 
 
 @dataclass(frozen=True)
@@ -205,6 +209,8 @@ def _kind(annotation: object, names: _Names) -> Kind:
         return _several(_kind(inside[0], names))
     if annotation is None or annotation is types.NoneType:
         return Kind(lambda value: value is None, "", frozenset({"None"}))
+    if typing.is_typeddict(annotation):
+        return _instance(dict, getattr(annotation, "__name__", ""))
     if isinstance(annotation, type) and annotation is not object:
         return _instance(annotation)
     return ANYTHING
@@ -223,9 +229,9 @@ def _is_number(value: object) -> bool:
     return hasattr(value, "__float__") and not isinstance(value, bool)
 
 
-def _instance(wanted: type) -> Kind:
-    name = wanted.__name__
-    words = WORDS.get(name, f"a {name}")
+def _instance(wanted: type, called: str = "") -> Kind:
+    name = called or wanted.__name__
+    words = WORDS.get(name) or _a(name)
     fits: Fits = lambda value: isinstance(value, wanted)  # noqa: E731
     if wanted is float:
         fits = _is_number
@@ -236,11 +242,18 @@ def _instance(wanted: type) -> Kind:
 
 def _any_of(kinds: Sequence[Kind]) -> Kind:
     checks = [kind.fits for kind in kinds]
-    words = " or ".join(dict.fromkeys(kind.words for kind in kinds if kind.words))
+    every = list(dict.fromkeys(kind.words for kind in kinds if kind.words))
+    words = " or ".join(every)
+    for each in every:
+        words = words.replace(f" or {LIST_OF} {each}", ", or a list of those")
+        for count in ("two", "three"):
+            many = f" or {count} things in brackets, each {each}"
+            words = words.replace(many, f", or {count} of those in brackets")
     return Kind(
         lambda value: any(fits(value) for fits in checks),
         words,
         frozenset().union(*(kind.names for kind in kinds)),
+        max(kind.count for kind in kinds),
     )
 
 
@@ -262,7 +275,7 @@ def _fixed(kinds: Sequence[Kind]) -> Kind:
         words = f"{count} {what} in brackets, such as ({example})"
     else:
         words = f"{count} things in brackets, each {kinds[0].words}"
-    return Kind(fits, words, frozenset({"tuple"}))
+    return Kind(fits, words, frozenset({"tuple"}), len(kinds))
 
 
 def _several(kind: Kind) -> Kind:
@@ -272,8 +285,8 @@ def _several(kind: Kind) -> Kind:
         # Anything else could only be gone through once.
         return not isinstance(value, BRACKETS) or all(map(kind.fits, value))
 
-    words = f"a list, and each in it {kind.words}" if kind.words else "a list"
-    return Kind(fits, words, frozenset({"list"}))
+    words = f"{LIST_OF} {kind.words}" if kind.words else "a list"
+    return Kind(fits, words, frozenset({"list"} | (kind.names & {"Part", "Sketch"})))
 
 
 def _mapping(key: Kind, item: Kind) -> Kind:
@@ -283,6 +296,8 @@ def _mapping(key: Kind, item: Kind) -> Kind:
         )
 
     words = f"{{name: value}}, and each value {item.words}"
+    if "Size" in item.names:
+        words = 'such as {"y": 20}'
     if item.words == WORDS["Side"]:
         words = 'such as {"variables/length/value": "theirs"}, with "ours" or "theirs"'
     return Kind(fits, words, frozenset({"dict"}))
@@ -363,7 +378,7 @@ class _Rules:
         for name in self.needed:
             if name not in named and name not in places[: len(args)]:
                 message = f"{self.called} also needs {name}"
-                words = kinds[name].words
+                words = self._words(name)
                 message += f", which is {words}" if words else ""
                 raise ArgumentError(f"{message}. It goes {self.how}.")
 
@@ -392,12 +407,16 @@ class _Rules:
         return ((a, b) for a in range(start, count) for b in range(a + 1, count))
 
     def _misfit(self, name: str, kind: Kind, value: object) -> ArgumentError:
-        words = kind.words or "something else"
-        if self.owner == "Sketch" and name in IN_SKETCH and kind.names <= {"str"}:
-            words = SKETCHED
+        words = self._words(name) or kind.words or "something else"
         message = f"{name} has to be {words}, not {shown(value)}."
         hint = self._hint(name, kind, value)
         return ArgumentError(f"{message} {hint}".rstrip())
+
+    def _words(self, name: str) -> str:
+        kind = self.kinds.get(name, self.rest or ANYTHING)
+        if self.owner == "Sketch" and name in IN_SKETCH and kind.names <= {"str"}:
+            return SKETCHED
+        return kind.words
 
     def _hint(self, name: str, kind: Kind, value: object) -> str:
         """What to pass in place of this one."""
@@ -420,6 +439,21 @@ class _Rules:
                 return f"Pass one id of it: .{', .'.join(ids)}."
             if isinstance(getattr(value, "id", None), str):
                 return "Pass its .id."
+        several = list(value) if isinstance(value, BRACKETS) else []
+        if "Spotted" in kind.names and any(map(_is_number, several)):
+            return "For a place of your own, use add_point first, and pass that."
+        if several and kind.count and len(several) != kind.count:
+            return f"It takes {kind.count}, not {len(several)}."
+        if several and not {"list", "tuple"} & kind.names:
+            return "Pass one, not a list."
+        if "list" in kind.names:
+            value = next((it for it in several if isinstance(it, str)), value)
+        if isinstance(value, str) and "/" in value and "Measurable" in kind.names:
+            what = ("face", "edge", "corner")[min(value.count(" & "), 2)]
+            home = value.partition("/")[0]
+            return (
+                f'Get it from its part, as in model.parts["{home}"].{what}("{value}").'
+            )
         if isinstance(value, str) and "str" not in kind.names:
             for one, many in (("Sketch", "sketches"), ("Part", "parts")):
                 if one in kind.names:
@@ -457,7 +491,11 @@ def shown(value: object) -> str:
         return text if len(text) <= 60 else f"{text[:57]}..."
     name = type(value).__name__
     id = getattr(value, "id", None)
-    return f'{name} "{id}"' if isinstance(id, str) else f"a {name}"
+    return f'{name} "{id}"' if isinstance(id, str) else _a(name)
+
+
+def _a(name: str) -> str:
+    return f"an {name}" if name[0] in "AEIOU" else f"a {name}"
 
 
 def _ids_of(value: object) -> list[str]:

@@ -68,6 +68,10 @@ def instead(word: str, there: Collection[str]) -> str:
     """What to say after "There is no ...": what was meant, or what there is."""
     if near := closest(word, there):
         return f'Did you mean "{near}"?'
+    return listing(there)
+
+
+def listing(there: Collection[str]) -> str:
     listed = list(dict.fromkeys(there))
     more = len(listed) - MOST
     names = ", ".join(listed[:MOST]) + (f" and {more} more" if more > 0 else "")

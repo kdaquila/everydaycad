@@ -290,15 +290,17 @@ def test_a_picture_of_some_parts_keeps_their_colors(tmp_path: Path):
     )
 
     path.unlink()
-    with pytest.raises(TypeError, match=r"even for one: parts=\[arm\]"):
+    with pytest.raises(TypeError, match=r"even for one: parts=\["):
         model.picture(path, parts=cast(list[ecad.api.Part], base))
-    with pytest.raises(TypeError, match="Pass the parts themselves"):
+    with pytest.raises(
+        TypeError, match=r'the part itself.*that is model\.parts\["base"\]'
+    ):
         model.picture(path, parts=cast(list[ecad.api.Part], ["base"]))
     with pytest.raises(ValueError, match="list of parts is empty"):
         model.picture(path, parts=[])
     with pytest.raises(ValueError, match="isn't in this model"):
         model.picture(path, parts=[ecad.new("Other").add_part("Base")])
-    with pytest.raises(TypeError, match=r'use model\.parts\["arm"\]\.face'):
+    with pytest.raises(TypeError, match=r'as in model\.parts\["arm"\]\.face'):
         model.picture(path, close_up=cast(ecad.api.Part, "arm/top"))
     with pytest.raises(ValueError, match="no variable"):
         model.picture(path, cut={"y": "depth"})
@@ -479,7 +481,7 @@ def test_a_cut_that_says_too_little(tmp_path: Path):
     build(tmp_path / "hinge.ecad.json")
     model = ecad.open(tmp_path / "hinge.ecad.json")
     path = tmp_path / "cut.png"
-    with pytest.raises(TypeError, match=r'cut=\{"y": 20\}'):
+    with pytest.raises(TypeError, match=r'such as \{"y": 20\}'):
         model.picture(path, cut=cast(dict[Axis, float], "y"))
     other = ecad.new("Other").add_part("Base")
     with pytest.raises(ValueError, match="isn't in this model"):

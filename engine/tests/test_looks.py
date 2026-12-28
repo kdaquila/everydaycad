@@ -68,7 +68,7 @@ def test_setting_changing_and_saving(tmp_path: Path):
 
     a.material = None
     assert '"material": "cast iron"' not in format.to_text(model.file)
-    with pytest.raises(ValueError, match="should be 'steel', 'cast iron'"):
+    with pytest.raises(ValueError, match='has to be "steel", "cast iron"'):
         a.material = cast(Material, "gold")
     for wrong in ("red", "#ABCDEF", "#fff"):
         with pytest.raises(ValueError, match="six digits or small letters"):

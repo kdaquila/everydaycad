@@ -109,43 +109,47 @@ def test_text_in_any_language_stays_readable():
 @pytest.mark.parametrize(
     ("old", "new", "message"),
     [
-        (', "distance": 8', "", "steps/plate/extent/distance: is missing."),
-        ('"extent": {', '"depth": 3, "extent": {', "plate/depth: isn't a field"),
-        ('"distance": 8', '"distance": 8, "taper": 2', "plate/extent/taper: isn't a"),
-        ("[60, 0]", "[60]", "points/p2/at/item 2: is missing."),
-        ("[60, 0]", "[60, 0, 0]", "points/p2/at: should have at most 2 items, not 3."),
-        ('["p1", "origin"]', '["p1"]', "constraints/c1/items/item 2: is missing."),
-        ('["l1"]', "[]", "constraints/c2/items: should have at least 1 item, not 0."),
+        (
+            ', "distance": 8',
+            "",
+            "steps/plate/extent/distance): is missing. It has to be a num",
+        ),
+        ('"extent": {', '"depth": 3, "extent": {', "steps/plate/depth): isn't a field"),
+        ('"distance": 8', '"distance": 8, "taper": 2', "plate/extent/taper): isn't a"),
+        ("[60, 0]", "[60]", "points/p2/at/item 2): is missing."),
+        ("[60, 0]", "[60, 0, 0]", "p2/at): has 3, and has to have at most 2"),
+        ('["p1", "origin"]', '["p1"]', "constraints/c1/items/item 2): is missing."),
+        ('["l1"]', "[]", "constraints/c2/items): can't be empty."),
         (
             '"note": "Loose fit for an M5 screw"',
             '"note": null',
-            "hole/note: can't be null",
+            "Variable hole (variables/hole/note): can't be null",
         ),
-        ("[60, 0]", '["60", 0]', "points/p2/at/item 1: should be a valid number."),
+        ("[60, 0]", '["60", 0]', 'at/item 1): has to be a number, not "60". Leave out'),
         (
             '"radius": 5',
             '"radius": true',
-            "item 1/radius: should be a valid number, or",
+            "item 1/radius): has to be a number, or a formula",
         ),
-        ('"radius": 5', '"radius": 1e999', "radius: is too big"),
-        ('"radius": 5', '"radius": 1' + "0" * 400, "radius: is too big"),
+        ('"radius": 5', '"radius": 1e999', "radius): is too big"),
+        ('"radius": 5', '"radius": 1' + "0" * 400, "radius): is too big"),
         (
             '"version": 1,',
             '"version": 1, "based_on": {"file": "a/b", "sha256": "' + "0" * 64 + '"},',
-            "based_on/file: should be a file name with no folder",
+            "based_on/file: has to be a file name with no folder",
         ),
-        ('"kind": "fillet"', '"kind": "round"', 'corners: "round" should be one of'),
+        ('"kind": "fillet"', '"kind": "round"', 'corners): "round" should be one of'),
         (
             '"name": "Plate" }',
             '"name": "Plate", "material": "unobtainium" }',
-            "plate/material: should be 'steel', 'cast iron',",
+            'Part Plate (documents/bracket/parts/plate/material): has to be "steel"',
         ),
         (
             '"name": "Plate" }',
             '"name": "Plate", "color": "red" }',
-            'plate/color: should be a # and six digits or small letters, such as "#',
+            'plate/color): has to be a # and six digits or small letters, such as "#',
         ),
-        ("plate/p1", "top edge", '"top edge" isn\'t written the right way.'),
+        ("plate/p1", "top edge", '"plate/l1 & plate/top", not "top edge".'),
     ],
 )
 def test_refuses_what_does_not_fit_the_schema(old: str, new: str, message: str):
@@ -168,7 +172,7 @@ def test_refuses_what_does_not_fit_the_schema(old: str, new: str, message: str):
         ),
         ("[]", "should be a JSON object"),
         ('{"version": 1, "version": 1}', '"version" is written 2 times'),
-        ("{}", "version: should be a whole number"),
+        ("{}", "version: has to be a whole number"),
         ('{"version": 99}', "Update EverydayCAD to open it."),
     ],
 )
@@ -183,7 +187,7 @@ def test_refuses_to_save_what_it_could_not_open(tmp_path: Path):
     file = bracket()
     file.documents[0].id = "Not an id"
 
-    with pytest.raises(FormatError, match="isn't written the right way"):
+    with pytest.raises(FormatError, match='It could be "not-an-id"'):
         format.write(file, path)
     assert path.read_text(encoding="utf-8") == BRACKET
 
@@ -192,14 +196,14 @@ def test_refuses_to_save_what_it_could_not_open(tmp_path: Path):
     ("old", "new", "where", "message"),
     [
         ('h": "outline"', 'h": "gone"', "plate/sketch", 'There is no step "gone".'),
-        ('h": "outline"', 'h": "hole"', "plate/sketch", '"hole" has to come before'),
+        ('h": "outline"', 'h": "hole"', "plate/sketch", "Going in circles: "),
         (
             'h": "hole-outline"',
             'h": "plate"',
             "hole/sketch",
             '"plate" isn\'t a sketch.',
         ),
-        ('"XY"', '"plate/top"', "outline/on", '"plate" has to come before'),
+        ('"XY"', '"plate/top"', "outline/on", "Going in circles: "),
         ("plate/p1", "plate/top[near gone/left]", "edges/item 1", 'no step "gone"'),
         ('["o1"] }', '["-o2"] }', "hole/areas", '"hole-outline" has no shape "o2".'),
         ('t": "plate"', 't": "lid"', "outline/part", 'There is no part "lid".'),
@@ -250,7 +254,8 @@ def test_reports_what_does_not_make_sense(old: str, new: str, where: str, messag
         (
             '["base", "arm"]',
             '["base", "leg"]',
-            'parts: There is no part "leg". Add it, or pick another.',
+            'parts: There is no part "leg". There is: base, arm. Or add it '
+            "to the parts.",
         ),
         (
             '["base", "arm"]',
@@ -270,9 +275,10 @@ def test_reports_a_joint_or_symmetry_that_cannot_work(old: str, new: str, proble
     text = (ROOT / "examples" / "swing-arm.ecad.json").read_text(encoding="utf-8")
     assert old in text
 
-    assert [str(p).rsplit("/", 1)[1] for p in parse(text.replace(old, new))[1]] == [
-        problem
-    ]
+    assert [
+        f"{p.where}: {p.message}".rsplit("/", 1)[1]
+        for p in parse(text.replace(old, new))[1]
+    ] == [problem]
 
 
 def test_a_file_refers_to_lines_by_id():
@@ -282,8 +288,8 @@ def test_a_file_refers_to_lines_by_id():
     assert to_text(file) == named
     by_name = named.replace("plate/top", "plate/felt seat")
     assert [str(problem) for problem in parse(by_name)[1]] == [
-        "documents/bracket/steps/hole-outline/on: Names can change, so write "
-        '"plate/l1" instead of "plate/felt seat".'
+        "Plate, step Hole outline (documents/bracket/steps/hole-outline/on): Names can "
+        'change, so write "plate/l1" instead of "plate/felt seat".'
     ]
     document = file.documents[0]
     for text, by_id in (
@@ -372,7 +378,7 @@ def test_a_polygon_has_to_be_one_closed_shape(
 
 
 def test_a_polygon_needs_three_sides():
-    with pytest.raises(FormatError, match="at least 3 items"):
+    with pytest.raises(FormatError, match="has 2, and has to have at least 3"):
         parse(with_polygon(["l1", "l2"]))
 
 

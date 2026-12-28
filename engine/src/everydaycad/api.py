@@ -2362,7 +2362,9 @@ def _one_way(
     if way is None:
         raise ValueError(f"Say where it goes, with one of these: {', '.join(ways)}.")
     if extra := [word for word in named if word not in (way, also, *ways[way])]:
-        raise ValueError(f"{extra[0]} doesn't go together with {way}.")
+        fitting = ", ".join(word for word in (*ways[way], also) if word)
+        hint = f"What does is {fitting}." if fitting else f"Leave out {extra[0]}."
+        raise ValueError(f"{extra[0]} doesn't go together with {way}. {hint}")
     return way
 
 

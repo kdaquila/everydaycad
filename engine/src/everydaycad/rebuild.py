@@ -25,6 +25,7 @@ from pydantic import BaseModel
 
 from everydaycad.areas import AreaLost, FlatSketch, Region, SketchAreas
 from everydaycad.blend import Group, NotBlended, blend
+from everydaycad.closest import quoted
 from everydaycad.faces import make_face
 from everydaycad.format import (
     CALLED,
@@ -1317,8 +1318,11 @@ class _Revolving(_Making[Revolve, Axis]):
         turn = self._turn()
         flat = lay_flat(self.given, plane)
         if flat is None:
-            message = f'"{step.axis}" doesn\'t lie in the plane of the sketch. Pick a '
-            raise _WrongAxis(message + "line that does, or move the sketch.")
+            message = f'"{step.axis}" doesn\'t lie in the plane of the sketch. '
+            fitting = [name for name in AXES if lay_flat(AXES[name], plane)]
+            others = f"{quoted(fitting)}, or another" if fitting else "a"
+            message += f"Pick {others} line that does, or move the sketch."
+            raise _WrongAxis(message)
         regions = self._regions()
         if any(crosses(region, flat) for region in regions):
             message = "This crosses its axis, so it would run into itself. Keep all of "

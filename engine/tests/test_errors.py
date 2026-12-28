@@ -1,0 +1,337 @@
+"""What the messages say when a script or a file has a mistake in it.
+
+Most of these are mistakes that an agent made with only the docs at hand. Each message
+has to be enough to put it right.
+"""
+
+import json
+import warnings
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import everydaycad as ecad
+from everydaycad import closest, format
+from everydaycad.format import FormatError, parse, to_text
+
+BRACKET = Path(__file__).parents[2] / "examples" / "bracket.ecad.json"
+
+# Scripts have no type checker, so these pass anything.
+type Mistake = Callable[[Any, Any, Any], object]
+
+
+def plate() -> tuple[ecad.Model, Any, Any]:
+    model = ecad.new("Plate")
+    model.set_variable("thick", 5)
+    part = model.add_part("Plate")
+    sketch = part.add_sketch("Base", on="XY")
+    sketch.rectangle(60, 40)
+    part.extrude(sketch, "thick")
+    return model, part, sketch
+
+
+def attribute(name: str, value: object) -> Mistake:
+    return lambda model, part, sketch: setattr(part, name, value)
+
+
+IN_SCRIPTS: list[tuple[Mistake, list[str]]] = [
+    # In the wrong order
+    (
+        lambda model, part, sketch: part.fillet(2, "plate/p1"),
+        ["edges and radius are the wrong way round", "fillet(edges, radius,"],
+    ),
+    (
+        lambda model, part, sketch: part.extrude(5, sketch),
+        ["sketch and distance are the wrong way round", "extrude(sketch, distance"],
+    ),
+    (
+        lambda model, part, sketch: sketch.circle((10, 10), 5),
+        ["diameter and at are the wrong way round", "circle(diameter, at)"],
+    ),
+    (
+        lambda model, part, sketch: part.add_note("plate/top", "Glue this"),
+        ["text and on are the wrong way round"],
+    ),
+    # The wrong kind of thing
+    (
+        lambda model, part, sketch: model.add_revolute("A", "Plate", part, (0, 0)),
+        ["fixed has to be the part itself", 'model.parts["Plate"]'],
+    ),
+    (
+        lambda model, part, sketch: model.add_revolute(
+            "A", part, part, at=(0, 0, 0), direction="Z"
+        ),
+        ["direction has to be three numbers", 'For "Z" that is (0, 0, 1).'],
+    ),
+    (
+        lambda model, part, sketch: part.extrude("base", 5),
+        ["has to be the sketch itself", 'model.sketches["base"]'],
+    ),
+    (
+        lambda model, part, sketch: sketch.horizontal(sketch.polygon),
+        ["items has to be the id or name of something in the sketch"],
+    ),
+    (
+        lambda model, part, sketch: sketch.coincident("p1", (0, 0)),
+        ['For 0, 0 use "origin"'],
+    ),
+    (
+        lambda model, part, sketch: sketch.dimension("l1", 80),
+        ["Give a size by its name: value=80."],
+    ),
+    (
+        lambda model, part, sketch: part.extrude(sketch, 5, areas=sketch.areas[0]),
+        ["Give a list, even for one: areas=[...]."],
+    ),
+    (
+        lambda model, part, sketch: model.export("a.stl", parts=["plate"]),
+        ["the part itself", 'model.parts["plate"]'],
+    ),
+    (
+        lambda model, part, sketch: part.extrude(sketch, True),
+        ["distance has to be a number", "not True"],
+    ),
+    (
+        lambda model, part, sketch: ecad.PathPoint((30, 20)),  # type: ignore[bad-argument-type]
+        ["x has to be a number", "not (30, 20)"],
+    ),
+    (
+        lambda model, part, sketch: ecad.distance("plate/top", part),  # type: ignore[bad-argument-type]
+        ['model.parts["plate"].face("plate/top")'],
+    ),
+    # Names that aren't there
+    (
+        lambda model, part, sketch: part.extrude(sketch, depth=5),
+        ['extrude has no "depth". Did you mean "distance"?', "It goes extrude("],
+    ),
+    (
+        lambda model, part, sketch: part.cut(sketch, through=True),
+        ["Without a distance it goes all the way through."],
+    ),
+    (
+        lambda model, part, sketch: sketch.circle(radius=5),
+        ["A circle goes by its diameter, which is twice that."],
+    ),
+    (
+        lambda model, part, sketch: part.extrude(),
+        ["extrude also needs sketch, which is the sketch itself"],
+    ),
+    (
+        lambda model, part, sketch: part.cut(sketch, 5, 3),
+        ["cut doesn't take 3 there", "go by name"],
+    ),
+    (
+        lambda model, part, sketch: part.add_plane("Lean", on="XY", angle=15),
+        ["angle doesn't go together with on", "toward_x"],
+    ),
+    (attribute("colour", "red"), ['no "colour" to set. Did you mean "color"?']),
+    (attribute("color", 5), ["color has to be text, not 5."]),
+    (attribute("name", "Lid"), ['can\'t be set. Use rename("...")']),
+    (attribute("volume", 5), ["can't be set. It follows from"]),
+    (lambda model, part, sketch: part.volum, ['Did you mean "volume"?']),
+    (lambda model, part, sketch: part.nothing, ["There is: ", "extrude"]),
+    (
+        lambda model, part, sketch: model.parts["Plat"],
+        ['no part "Plat". Did you mean "plate"?'],
+    ),
+    (lambda model, part, sketch: model.parts[0], ["by its id or name, not 0"]),
+    (
+        lambda model, part, sketch: sketch.point_name("p9"),
+        ['no point "p9". There is: p1, p2, p3, p4.'],
+    ),
+    (
+        lambda model, part, sketch: part.face("plate/tpo"),
+        ['no face "plate/tpo"', 'Did you mean "plate/top"?'],
+    ),
+    (
+        lambda model, part, sketch: part.face("plate/l7"),
+        ['no face "plate/l7"', "There is: plate/bottom, plate/l1"],
+    ),
+]
+
+
+@pytest.mark.parametrize(("mistake", "messages"), IN_SCRIPTS)
+def test_a_mistake_in_a_script(mistake: Mistake, messages: list[str]):
+    model, part, sketch = plate()
+    before = to_text(model.file)
+    with pytest.raises((ValueError, TypeError, AttributeError)) as error:
+        mistake(model, part, sketch)
+    for message in messages:
+        assert message in str(error.value)
+    assert to_text(model.file) == before
+
+
+def test_what_goes_past_the_checks_works():
+    """What the types allow, in the shapes that scripts have it."""
+    model, part, sketch = plate()
+    part.fillet((edge for edge in ["plate/p1", "plate/p2"]), radius=2)
+    sketch.circle(5, at=[10, 10])
+    part.color = "#c0392b"
+    part.color = None
+    assert hasattr(part, "color") and not hasattr(part, "colour")
+    assert model.problems == []
+
+
+def test_a_new_variable_that_looks_like_a_slip():
+    model, *_ = plate()
+    with pytest.warns(UserWarning, match='variable "thikc", next to "thick"') as said:
+        model.set_variable("thikc", 20)
+    assert Path(said[0].filename).name == Path(__file__).name
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        for name in ("thick", "thick2", "width", "height", "thikc"):
+            model.set_variable(name, 20)
+
+
+@pytest.mark.parametrize(
+    ("new", "old", "is_slip"),
+    [
+        ("lenght", "length", True),
+        ("lengt", "length", True),
+        ("wallThick", "wall_thick", True),
+        ("lenkth", "length", True),
+        ("rails", "rail", False),
+        ("hole2", "hole1", False),
+        ("wide", "side", False),
+        ("top", "top2", False),
+    ],
+)
+def test_what_a_slip_is(new: str, old: str, is_slip: bool):
+    assert closest.is_typo(new, old) == is_slip
+
+
+def test_choosing_what_is_no_conflict(tmp_path: Path):
+    model, *_ = plate()
+    path = tmp_path / "plate.ecad.json"
+    model.save(path)
+    ours, theirs = ecad.open(path), ecad.open(path)
+    theirs.set_variable("thick", 6)
+    theirs.save()
+    ours.set_variable("thick", 7)
+    key = "variables/thick/value"
+    with pytest.raises(ecad.ConflictError, match="You haven't seen these values yet"):
+        ours.save(choose={key: "ours"})
+    with pytest.raises(ecad.ConflictError, match='no "thick" to choose') as no:
+        ours.save(choose={"thick": "ours"})
+    assert f'Did you mean "{key}"?' in str(no.value)
+    ours.save(choose={key: "ours"})
+    assert ecad.open(path).variables["thick"] == 7
+
+
+def test_bending_the_line_that_something_turns_around():
+    model = ecad.new("Pulley")
+    part = model.add_part("Pulley")
+    side = part.add_sketch("Side", on="XZ")
+    side.path([(0, 0), (20, 0), (20, 10), (0, 10)], closed=True)
+    line = side.data.shapes[-1].id
+    part.revolve(side, side.line_name(line))
+    assert model.problems == []
+    side.bend(line)
+    assert f'"{line}" in sketch "side" is a curve now' in " ".join(map(str, model.problems))
+
+
+def test_an_axis_outside_the_sketch_says_which_ones_fit():
+    model = ecad.new("Pulley")
+    part = model.add_part("Pulley")
+    side = part.add_sketch("Side", on="XZ")
+    side.rectangle(5, 5, at=(10, 0))
+    part.revolve(side, "Y")
+    assert 'Pick "X" or "Z", or another line' in model.problems[0].message
+
+
+# Files
+
+
+def step(file: dict[str, Any], id: str) -> dict[str, Any]:
+    return next(it for it in file["documents"][0]["steps"] if it["id"] == id)
+
+
+def flat_distance(file: dict[str, Any]) -> None:
+    del step(file, "plate")["extent"]
+    step(file, "plate")["distance"] = 8
+
+
+def two_mistakes(file: dict[str, Any]) -> None:
+    file["documents"][0]["parts"][0]["material"] = "aluminium"
+    del step(file, "hole-outline")["name"]
+
+
+def diameter(file: dict[str, Any]) -> None:
+    circle = step(file, "hole-outline")["shapes"][0]
+    circle["diameter"] = circle.pop("radius") * 2
+
+
+type Change = Callable[[dict[str, Any]], None]
+
+IN_FILES: list[tuple[Change, list[str]]] = [
+    (
+        flat_distance,
+        [
+            "steps/plate/extent): is missing. It has to be an object",
+            'It goes inside "extent": "extent": {"kind": "distance", "dis',
+        ],
+    ),
+    (
+        two_mistakes,
+        ['Did you mean "aluminum"?', "steps/hole-outline/name): is missing."],
+    ),
+    (
+        diameter,
+        ["o1/radius): is missing.", "o1/diameter): isn't a field here."],
+    ),
+    (
+        lambda file: step(file, "hole-outline").update(on="plate"),
+        [
+            "Plate, step Hole outline (documents/bracket/steps/hole-outline/on)",
+            'Say what of that step you mean: "plate/top".',
+        ],
+    ),
+    (
+        lambda file: step(file, "hole").update(areas=[["o1"]]),
+        ['item 1): has to be an object, {...}, with "around", not ["o1"].'],
+    ),
+    (
+        lambda file: file.update(variables={"width": 60}),
+        ["variables: has to be a list, [...]", "Put it in a list"],
+    ),
+]
+
+
+@pytest.mark.parametrize(("change", "messages"), IN_FILES)
+def test_a_mistake_in_the_form_of_a_file(change: Change, messages: list[str]):
+    file = json.loads(BRACKET.read_text(encoding="utf-8"))
+    change(file)
+    with pytest.raises(FormatError) as error:
+        parse(json.dumps(file))
+    for message in messages:
+        assert message in str(error.value)
+    assert "pydantic" not in str(error.value).lower()
+
+
+def test_broken_json_says_where():
+    text = '{\n  "version": 1,\n  "variables": [],\n}'
+    with pytest.raises(FormatError, match=r"At line 3, column 18, there is a comma"):
+        parse(text)
+
+
+def test_steps_that_need_each_other():
+    file = json.loads(BRACKET.read_text(encoding="utf-8"))
+    step(file, "outline")["on"] = "plate/top"
+    problems = parse(json.dumps(file))[1]
+    assert problems[0].place == "Plate, step Outline"
+    assert "Going in circles: outline needs plate needs outline." in str(problems[0])
+
+
+def test_the_place_follows_the_names():
+    file = parse(BRACKET.read_text(encoding="utf-8"))[0]
+    where = "documents/bracket/steps/hole/sketch"
+    problem = format.Problem(where, "is wrong.")
+    file.documents[0].parts[0].name = "Lid"
+    [found] = format.in_words(file, [problem])
+    assert str(found) == f"Lid, step Screw hole ({where}): is wrong."
+    assert found == problem  # the place is only words
+    other = file.documents[0].model_copy(update={"id": "other", "name": "Other"})
+    file.documents.append(other)
+    assert format.in_words(file, [problem])[0].place == "Bracket, Lid, step Screw hole"

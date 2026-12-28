@@ -10,8 +10,11 @@ import { shortName, takeMine } from "@/state/file";
 import { capital, sumUp, whoMade } from "@/state/who";
 import { showPanel, useWindow } from "@/state/window";
 
-const list = (problems: Problem[]) =>
-  problems.map(({ where, message }) => (where ? `${where}: ${message}` : message)).join(" ");
+/** In the words that Python uses too, so that an agent and a person see the same. */
+const inWords = ({ where, place, message }: Problem) =>
+  where ? `${place ? `${place} (${where})` : where}: ${message}` : message;
+
+const list = (problems: Problem[]) => problems.map(inWords).join(" ");
 
 function textOfNews({ by, note, changes, earlier, warning }: OutsideNews) {
   const isYou = by.length > 0 && by.every(({ kind }) => kind === "you");

@@ -22,7 +22,7 @@ def near(*values: float) -> object:
 
 
 def problems(model: ecad.Model) -> list[str]:
-    return [str(problem) for problem in model.problems]
+    return [f"{problem.where}: {problem.message}" for problem in model.problems]
 
 
 @pytest.fixture
@@ -407,10 +407,11 @@ def test_what_uses_a_problem_says_so(model: ecad.Model, slab: Extrude):
 
 def test_bad_words_are_refused(model: ecad.Model, part: Part, slab: Extrude):
     top = slab.top
+    pair: Any = ("origin", "origin")
     bad: list[tuple[Callable[[], object], str]] = [
         (lambda: model.add_plane("A", top, between=(top, "XY")), "doesn't go together"),
-        (lambda: model.add_plane("A", between=(top,)), "takes two things"),  # type: ignore[bad-argument-type]
-        (lambda: model.add_plane("A", through=("origin", "origin")), "takes 3 points"),  # type: ignore[bad-argument-type]
+        (lambda: model.add_plane("A", between=(top,)), "two things in brackets"),  # type: ignore[bad-argument-type]
+        (lambda: model.add_plane("A", through=pair), "It takes 3, not 2."),
         (lambda: model.add_plane("A", square_to="Z"), "also needs one point"),
         (lambda: model.add_axis("A"), "Say where it goes"),
         (lambda: model.add_axis("A", "Z", where=("XY", "XZ")), "doesn't go together"),
@@ -422,7 +423,7 @@ def test_bad_words_are_refused(model: ecad.Model, part: Part, slab: Extrude):
     for add, message in bad:
         with pytest.raises(ValueError, match=re.escape(message)):
             add()
-    with pytest.raises(TypeError, match="There is no angel here"):
+    with pytest.raises(TypeError, match=r'has no "angel"\. Did you mean "angle"'):
         model.add_plane("A", touching="slab/l1", angel=3)  # type: ignore[unexpected-keyword]
     with pytest.raises(TypeError, match="not int"):
         model.add_point("A", 3)  # type: ignore[bad-argument-type]

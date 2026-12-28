@@ -35,7 +35,7 @@ def leaning(plane: Plane) -> LeanPlace:
 
 
 def problems(model: ecad.Model) -> list[str]:
-    return [str(problem) for problem in model.problems]
+    return [f"{problem.where}: {problem.message}" for problem in model.problems]
 
 
 def test_a_tuning_pin_that_leans_5_degrees():
@@ -216,7 +216,8 @@ def test_a_lost_face_is_flagged_with_what_there_is():
     assert first.choices[0].name.startswith("block/top[near ")
     assert cut.bottom in [choice.name for choice in first.choices]
     assert str(second) == (
-        'documents/test/steps/sketch: Plane "plane" has a problem. Fix that first.'
+        'Step Sketch (documents/test/steps/sketch): Plane "plane" has a problem. '
+        "Fix that first."
     )
     with pytest.raises(ecad.BuildError, match="is now 2 faces"):
         _ = plane.normal
@@ -304,7 +305,7 @@ def test_bad_planes_are_refused():
         ({"on": "XY", "at": ["gap", 0]}, "place/at/item 1", 'called "gap"'),
         ({"on": "block/plane"}, "place/on", "isn't a plane"),
         ({"on": "gone/top"}, "place/on", 'no step "gone"'),
-        ({"on": "plane/plane"}, "place/on", "has to come before"),
+        ({"on": "plane/plane"}, "place/on", "can't use itself"),
     ],
 )
 def test_a_plane_that_makes_no_sense_is_reported(

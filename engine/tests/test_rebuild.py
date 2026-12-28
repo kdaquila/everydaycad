@@ -38,7 +38,7 @@ def names(part: Part) -> dict[str, float]:
 
 
 def problems(model: ecad.Model) -> list[str]:
-    return [str(problem) for problem in model.problems]
+    return [f"{problem.where}: {problem.message}" for problem in model.problems]
 
 
 def test_the_two_plates_example():
@@ -142,9 +142,10 @@ def test_a_name_that_no_longer_fits_one_face_is_refused():
         'documents/test/steps/lost/on: "plate/top" is now 2 faces: '
         "plate/top[near plate/l2], plate/top[near plate/l4]. Pick one.",
         'documents/test/steps/typo/on: There is no face "plate/topp" at this point. '
-        "There is plate/bottom, plate/l1, plate/l2, plate/l3, plate/l4, plate/top.",
+        'Did you mean "plate/top"? There is: plate/bottom, plate/l1, plate/l2, '
+        "plate/l3, plate/l4, plate/top.",
         'documents/test/steps/sketch/on: There is no face "outline/top" at this point. '
-        "There is groove/bottom, groove/l2, groove/l4, plate/bottom, plate/l1, "
+        "There is: groove/bottom, groove/l2, groove/l4, plate/bottom, plate/l1, "
         "plate/l2, plate/l3, plate/l4, plate/top.",
     ]
 

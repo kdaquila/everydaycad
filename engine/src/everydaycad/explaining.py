@@ -244,7 +244,7 @@ def explain(spot: Spot, details: Sequence[ErrorDetails], data: object) -> str:
             meant = f' Did you mean "{near}"?' if near else ""
             return f'"{given}" should be one of these kinds: {quoted(there)}.{meant}'
         case "too_short" | "too_long" | "string_too_short" if spot.value in ("", []):
-            return "can't be empty."
+            return f"can't be empty. It has to be {_wanted(spot)}."
         case "json_invalid":
             return "is nested too deeply."
         case _:

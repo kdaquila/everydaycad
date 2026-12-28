@@ -362,11 +362,11 @@ test("Esc closes a dialog before the news behind it", async () => {
 });
 
 test("every kind of news is shown, and can be closed", async () => {
-  const problems = [{ where: "variables/wall", message: "is missing." }];
+  const problems = [{ where: "variables/wall", place: "Variable wall", message: "is missing." }];
   const name = "plate.ecad.json";
   const kinds = [
     [{ kind: "kept-copy", original: name, copy: "plate (kept copy).ecad.json" }, "both versions"],
-    [{ kind: "broken", problems }, "variables/wall: is missing."],
+    [{ kind: "broken", problems }, "Variable wall (variables/wall): is missing."],
     [{ kind: "removed" }, "This file was deleted"],
     [{ kind: "elsewhere" }, "for another folder"],
     [{ kind: "warning", text: "Careful." }, "Careful."],
