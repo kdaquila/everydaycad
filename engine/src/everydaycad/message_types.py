@@ -172,9 +172,29 @@ class Files(BaseModel):
     kind: Literal["files"]
     folder: str
     """
-    Tells one folder from another, without saying where it is. The server can be started again for another one while a page is open.
+    Tells one folder from another. A page asks for its folder by this when it connects, so it always gets the same one.
+    """
+    called: str
+    """
+    The folder's name.
+    """
+    path: str
+    """
+    Where it is on this computer.
     """
     names: list[FileName]
+
+
+class NoFolder(BaseModel):
+    """
+    Sent in place of anything else when the page's folder can't be opened, such as on a drive that is gone. The connection closes after it, and the page may try again.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["no_folder"]
+    problem: str
 
 
 class Engine(BaseModel):
@@ -2048,6 +2068,7 @@ type ServerMessage = (
     | Conflict
     | Failed
     | Files
+    | NoFolder
     | Engine
     | Changed
     | Broken

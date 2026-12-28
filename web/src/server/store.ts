@@ -40,8 +40,8 @@ export type Notice =
   | { kind: "broken"; problems: Problem[] }
   /** The file was deleted, or moved out of the folder. The next change makes it again. */
   | { kind: "removed" }
-  /** The server was started again, for a folder that doesn't have the open file. */
-  | { kind: "elsewhere" }
+  /** The folder of the open file can't be found or read now, such as on a drive that is gone. */
+  | { kind: "no-folder"; problem: string }
   /** The file is saved, but something about that needs attention. */
   | { kind: "warning"; text: string }
   /** Opening, saving or creating the file with this name didn't work. */
@@ -111,8 +111,11 @@ export interface ServerState {
   engine: Engine["status"];
   /** The files in the folder, once the server has said. */
   files: string[] | null;
-  /** Stands for the folder that they are in. */
+  /** Stands for the folder that they are in. It stays the same for as long as the page lives. */
   folder: string | null;
+  /** What the folder is called, and where it is. */
+  folderName: string | null;
+  folderPath: string | null;
   /** The open file's name. */
   name: string | null;
   file: EcadFile | null;
@@ -130,6 +133,8 @@ export interface ServerState {
   revision: string | null;
   /** The file that opens next, once the current one is saved. */
   opening: string | null;
+  /** Whether that one is in another folder. It can have the same name as the open one. */
+  isLeaving: boolean;
   notice: Notice | null;
   /** What still has to be settled, oldest first. */
   clashes: OpenClash[];
@@ -148,6 +153,11 @@ export interface ServerState {
   connect: () => () => void;
   /** Open a file, after saving the current one, or throwing away its unsaved changes. */
   open: (name: string, options?: { discard: boolean }) => void;
+  /**
+   * Do this once the open file is saved, as it leaves the page. `name` is the file that opens then,
+   * in another folder.
+   */
+  leave: (name: string, go: () => void) => void;
   /**
    * Give the open file another name. It stays open, with its history, and so it does for everyone
    * else who has it open. Gives back why that didn't work, if it didn't.
@@ -241,14 +251,25 @@ const BIGGEST_MESSAGE = 64 * 1024 * 1024; // bytes, the same as in server.py
  * Every save says what its changes were made to, so the server can combine them with whatever
  * someone else has saved since. docs/shared-file.md has the rules.
  */
-function serverState(url: () => string): StateCreator<ServerState> {
+function serverState(
+  url: (folder?: string) => string,
+  firstFolder: () => string | undefined = () => undefined,
+): StateCreator<ServerState> {
   return (set, get) => {
     let socket: WebSocket | null = null;
     let lastId = 0;
     /** The open or save under way. Sent again after a lost connection. */
     let waiting: Open | Save | null = null;
-    /** The file to open next. A new one comes with its contents, and has to be saved first. */
-    let wanted: { name: string; discard?: boolean; contents?: EcadFile } | null = null;
+    /**
+     * The file to open next. A new one comes with its contents, and has to be saved first. One in
+     * another folder comes with how to go there.
+     */
+    let wanted: {
+      name: string;
+      discard?: boolean;
+      contents?: EcadFile;
+      go?: () => void;
+    } | null = null;
     /** Whether there are changes that still have to be sent. */
     let unsent = false;
     /** What to say about those. */
@@ -270,9 +291,11 @@ function serverState(url: () => string): StateCreator<ServerState> {
     let onDisk: EcadFile | null = null;
     /** Whether the file is no longer on disk. */
     let isGone = false;
-    /** The folder that the server has now, and the one that the open file is in. */
+    /**
+     * The folder to ask for when connecting. Without one, the server gives the one it was started
+     * for. After that the page always asks for the same one, so nothing is saved anywhere else.
+     */
     let folder: string | undefined;
-    let home: string | undefined;
     let saveAgain: ReturnType<typeof setTimeout> | undefined;
     /** The last preview, as most of its parts are in the next one too. */
     let previewed: Solids | undefined;
@@ -342,12 +365,9 @@ function serverState(url: () => string): StateCreator<ServerState> {
     /** Whether the open file is being saved right now, rather than a new one. */
     const isSaving = () => waiting?.kind === "save" && waiting !== creating;
 
-    /** Whether the server has another folder than the one that the open file is in. */
-    const isElsewhere = () => home !== undefined && home !== folder;
-
     function want(request: typeof wanted) {
       wanted = request;
-      set({ opening: request?.name ?? null });
+      set({ opening: request?.name ?? null, isLeaving: request?.go !== undefined });
     }
 
     function send(message: Open | Save) {
@@ -375,7 +395,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
     function next() {
       const { name, file, connection } = get();
       if (waiting || connection !== "connected") return;
-      const canSave = name && file && !wanted?.discard && !isElsewhere();
+      const canSave = name && file && !wanted?.discard;
       const [aside] = asides;
       if (canSave && unsent) {
         waiting = { ...newSave(name, file, base), ...(note && { note }) };
@@ -386,6 +406,11 @@ function serverState(url: () => string): StateCreator<ServerState> {
         const { make: _, ...save } = newSave(name, aside.after, aside.before);
         waiting = { ...save, note: aside.note, aside: true };
         asides = asides.slice(1);
+      } else if (wanted?.go) {
+        const { go } = wanted;
+        want(null);
+        go();
+        return;
       } else if (wanted?.contents) {
         creating = newSave(wanted.name, wanted.contents, null);
         waiting = creating;
@@ -406,7 +431,6 @@ function serverState(url: () => string): StateCreator<ServerState> {
       base = onDisk = file;
       seen = revision;
       isGone = false;
-      home = folder;
     }
 
     /** Send a difference again, before any others. */
@@ -468,7 +492,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
     /** The problem is over. Other news stays until it is dismissed. */
     function clearNotice() {
       const kind = get().notice?.kind;
-      const isOver = kind && ["broken", "removed", "failed", "elsewhere"].includes(kind);
+      const isOver = kind && ["broken", "removed", "failed", "no-folder"].includes(kind);
       if (isOver) set({ notice: null });
     }
 
@@ -476,16 +500,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
     function start() {
       const { name } = get();
       set({ connection: "connected" });
-      if (name && isElsewhere()) {
-        // What was on its way is for the other folder.
-        if (waiting?.kind === "save" && waiting.aside) again(waiting);
-        else if (isSaving()) unsent = true;
-        waiting = null;
-        set({ saved: false, stuck: true, notice: { kind: "elsewhere" } });
-        next();
-        return;
-      }
-      if (get().notice?.kind === "elsewhere") clearNotice();
+      if (get().notice?.kind === "no-folder") clearNotice();
       // The open file may have changed in the meantime.
       if (name && !wanted) want({ name });
       if (waiting) send(waiting);
@@ -496,8 +511,21 @@ function serverState(url: () => string): StateCreator<ServerState> {
       switch (message.kind) {
         case "files":
           folder = message.folder;
-          set({ files: message.names, folder: message.folder });
+          set({
+            files: message.names,
+            folder: message.folder,
+            folderName: message.called,
+            folderPath: message.path,
+          });
           if (get().connection !== "connected") start();
+          return;
+        case "no_folder":
+          if (folder && !get().folder) {
+            // The one in the address. Nothing is open yet, so go on with the server's own.
+            folder = undefined;
+            want(null);
+            set({ notice: { kind: "warning", text: message.problem } });
+          } else set({ notice: { kind: "no-folder", problem: message.problem } });
           return;
         case "engine":
           set({ engine: message.status });
@@ -505,12 +533,12 @@ function serverState(url: () => string): StateCreator<ServerState> {
         case "renamed":
           if (waiting && waiting !== creating && waiting.name === message.name)
             waiting = { ...waiting, name: message.to };
-          if (wanted?.name === message.name && !wanted.contents)
+          if (wanted && isWanted(message.name) && !wanted.contents)
             want({ ...wanted, name: message.to });
           if (message.name === get().name) set({ name: message.to });
           return;
         case "changed":
-          if (message.name !== get().name || isElsewhere()) return;
+          if (message.name !== get().name) return;
           // With changes of our own, the reply to the next save has both.
           if (isSaving() || unsent) onDisk = null;
           else if (isGone && get().file !== base) {
@@ -524,7 +552,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
           if (message.name === get().name) lost({ kind: "broken", problems: message.problems });
           return;
         case "removed":
-          if (message.name === get().name && !isElsewhere()) lost({ kind: "removed" });
+          if (message.name === get().name) lost({ kind: "removed" });
           return;
         case "failed":
           if (message.reply_to !== undefined && asked.has(message.reply_to)) {
@@ -537,10 +565,10 @@ function serverState(url: () => string): StateCreator<ServerState> {
           if (message.reply_to !== waiting?.id) return;
           waiting = null;
           // If something was changed since asking, save that first and ask again.
-          if ((!unsent && !asides.length) || wanted?.discard || isElsewhere()) {
+          if ((!unsent && !asides.length) || wanted?.discard) {
             if (isHeldBack(message.name)) return;
             show(message);
-            if (wanted?.name === message.name) want(null);
+            if (isWanted(message.name)) want(null);
           }
           next();
           return;
@@ -558,17 +586,20 @@ function serverState(url: () => string): StateCreator<ServerState> {
       }
     }
 
+    /** Whether this file of this folder is to open next. One in another folder can have its name. */
+    const isWanted = (name: string) => wanted?.name === name && !wanted.go;
+
     /** Whether the page isn't done with the open file yet, so that another has to wait. */
     function isHeldBack(name: string) {
       if (name === get().name || !get().file) return false;
       const { isHeld } = get();
-      const last = wanted;
-      if (last?.name === name) want(null);
+      const last = isWanted(name) ? wanted : null;
+      if (last) want(null);
       if (isHeld(name)) {
         next();
         return true;
       }
-      if (last?.name === name) want(last);
+      if (last) want(last);
       return false;
     }
 
@@ -577,9 +608,9 @@ function serverState(url: () => string): StateCreator<ServerState> {
       waiting = null;
       const name = reply.kind === "conflict" ? reply.kept_as : reply.name;
       // If the open file was changed since asking, save that first. The new one can be opened after.
-      const isWanted = wanted?.contents === file;
+      const isNext = wanted?.contents === file;
       const canShow = !unsent && !asides.length;
-      if (isWanted) want(canShow ? null : { name });
+      if (isNext) want(canShow ? null : { name });
       if (canShow && !isHeldBack(name)) {
         const { revision, problems } = reply;
         // Sent again after a while, it can have been changed already.
@@ -606,7 +637,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
         const notice = { kind: "kept-copy", original, copy } as const;
         // Clashes and older news are about the other file.
         set({ name: copy, saved: !unsent && !asides.length, notice, clashes: [] });
-        if (wanted?.name === original && !wanted.contents) want({ ...wanted, name: copy });
+        if (wanted && isWanted(original) && !wanted.contents) want({ ...wanted, name: copy });
       } else {
         clearNotice();
         receiveCombined(reply, request);
@@ -706,7 +737,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
         }
         return;
       }
-      if (wanted?.name === request.name) want(null);
+      if (isWanted(request.name)) want(null);
       if (!isOurs) set({ notice: failed("open") });
       // The open file, looked at again after a lost connection.
       else if (reason === "missing") lost({ kind: "removed" });
@@ -722,8 +753,8 @@ function serverState(url: () => string): StateCreator<ServerState> {
       const reply = await askAnything({ ...question, kind });
       if (!reply) return "There's no connection to the engine right now.";
       if (reply.kind === "failed") return reply.problems.map((it) => it.message).join(" ");
-      const isWanted = (message: Answer): message is Reply<Kind> => message.kind === REPLIES[kind];
-      return isWanted(reply) ? reply : "The engine gave an answer that doesn't fit.";
+      const isIt = (message: Answer): message is Reply<Kind> => message.kind === REPLIES[kind];
+      return isIt(reply) ? reply : "The engine gave an answer that doesn't fit.";
     }
 
     return {
@@ -731,6 +762,8 @@ function serverState(url: () => string): StateCreator<ServerState> {
       engine: "loading",
       files: null,
       folder: null,
+      folderName: null,
+      folderPath: null,
       name: null,
       file: null,
       solids: null,
@@ -740,6 +773,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
       stuck: false,
       revision: null,
       opening: null,
+      isLeaving: false,
       notice: null,
       clashes: [],
       newIds: null,
@@ -747,9 +781,10 @@ function serverState(url: () => string): StateCreator<ServerState> {
 
       connect() {
         let retry: ReturnType<typeof setTimeout> | undefined;
+        folder = firstFolder();
 
         function begin() {
-          const current = new WebSocket(url());
+          const current = new WebSocket(url(folder));
           current.binaryType = "arraybuffer";
           socket = current;
           current.addEventListener("message", ({ data }) => {
@@ -790,6 +825,16 @@ function serverState(url: () => string): StateCreator<ServerState> {
             unsent = true;
           }
         }
+        next();
+      },
+
+      leave(name, go) {
+        // Without a connection it can still leave, if nothing is lost by that.
+        if (get().connection !== "connected" && get().saved) {
+          go();
+          return;
+        }
+        want({ name, go });
         next();
       },
 
@@ -895,8 +940,21 @@ function serverState(url: () => string): StateCreator<ServerState> {
   };
 }
 
+const withFolder = (url: string, folder?: string) => (folder ? `${url}?folder=${folder}` : url);
+
 /** A separate store, for tests. */
-export const createServerStore = (url: string) => createStore(serverState(() => url));
+export const createServerStore = (url: string, first?: string) =>
+  createStore(
+    serverState(
+      (folder) => withFolder(url, folder),
+      () => first,
+    ),
+  );
 
 /** The page's connection to the local server, and the open file. */
-export const useServer = create(serverState(() => `ws://${window.location.host}/ws`));
+export const useServer = create(
+  serverState(
+    (folder) => withFolder(`ws://${window.location.host}/ws`, folder),
+    () => new URLSearchParams(window.location.search).get("folder") ?? undefined,
+  ),
+);

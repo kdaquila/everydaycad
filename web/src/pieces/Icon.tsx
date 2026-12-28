@@ -216,6 +216,7 @@ const drawings = {
   redo: <path d="M13 5l4 4-4 4M17 9H8a4 4 0 000 8h3" />,
   delete: <path d="M4 6h12M8 6V4h4v2M6 6l1 11h6l1-11" />,
   file: <path d="M5 2h7l4 4v12H5zM12 2v4h4" />,
+  folder: <path d="M2.5 16V4.5H8l2 2.5h7.5v9z" />,
   home: <path d="M3 10l7-6 7 6M5 9v7h10V9" />,
   history: <path d="M4 10a6.5 6.5 0 102-4.7L4 7M4 3v4h4M10.5 6.5V10l2.5 2" />,
   save: <path d="M4 4h10l2 2v10H4zM7 4v4h6V4M7 16v-5h6v5" />,

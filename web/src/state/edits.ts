@@ -97,7 +97,7 @@ export const FUNCTIONS = [
 const RESERVED = new Set([...UNITS, ...FUNCTIONS, "pi"]);
 
 /** In a face or edge name, whatever stands right before a slash is a step id. */
-const STEP_IN_NAME = /(?<![a-z0-9/-])[a-z0-9-]+(?=\/)/g;
+export const STEP_IN_NAME = /(?<![a-z0-9/-])[a-z0-9-]+(?=\/)/g;
 /** The same, with the steps of the original in a name on a copy of a part. */
 const ANY_STEP_IN_NAME = /(?<![a-z0-9-])[a-z0-9-]+(?=\/)/g;
 
@@ -113,7 +113,7 @@ const FORMULA_PART = new RegExp(
 );
 
 /** The same data with some of its text changed. Whatever has no change in it stays the same object. */
-function mapText<Data>(
+export function mapText<Data>(
   data: Data,
   change: (text: string, field: string) => string,
   field = "",
@@ -140,7 +140,7 @@ function mapText<Data>(
 type Kind = "document" | "part" | "step" | "joint" | "link" | "note";
 
 /** Every id of this kind that is in use, or is still mentioned after its owner was deleted. */
-function takenIds(file: EcadFile, kind: Kind) {
+export function takenIds(file: EcadFile, kind: Kind) {
   const things =
     kind === "document"
       ? file.documents
@@ -159,7 +159,7 @@ function takenIds(file: EcadFile, kind: Kind) {
 }
 
 /** Makes a permanent id from a name. The steps are in the same order as in `format.new_id`. */
-function pickId(taken: Set<string>, name: string, mostWords = Infinity) {
+export function pickId(taken: Set<string>, name: string, mostWords = Infinity) {
   const plain = name.toLowerCase().replaceAll("ß", "ss").normalize("NFKD");
   const slug =
     plain
@@ -445,7 +445,7 @@ export function withNewIds<Data>(
  * A name with what is inside `side(...)` and `corner(...)` from old to new again, after something in
  * there got another id. The same as `in_order` in format.py.
  */
-function inOrder(text: string, steps: string[]): string {
+export function inOrder(text: string, steps: string[]): string {
   const start = /\/(?:side|corner)\(/.exec(text);
   if (!start) return text;
   const from = start.index + start[0].length;

@@ -30,6 +30,7 @@ export const COMMANDS: Record<CommandId, InPython> = {
   deleteDocument: ["Document.remove"],
   newFile: ["new", "Model.save"],
   open: ["open"],
+  openElsewhere: ["open"],
   renameFile: ["Model.rename_file"],
   save: ["Model.save"],
   import: ["Model.import_file", "Model.update_import", "Sketch.import_file"],
@@ -167,6 +168,7 @@ export const COMMANDS: Record<CommandId, InPython> = {
   ],
   motionLink: ["Model.add_motion_link", "MotionLink.ratio", "MotionLink.reverse"],
   insertPart: ["Model.insert_part", "Insert.original"],
+  duplicateWithJoints: ["Document.duplicate_parts"],
 
   front: ["Model.picture(view)"],
   right: ["Model.picture(view)"],

@@ -1818,14 +1818,21 @@ def new_id(file: EcadFile, kind: Kind, name: str) -> str:
 def new_copy_id(file: EcadFile, name: str) -> str:
     """One permanent id for both a copy of a part and the step that makes it, as the
     names of its faces start with it."""
-    taken = _taken_ids(file, "part") | _taken_ids(file, "step")
-    return _next_id(taken, "part", name)
+    return new_copy_ids(file)(name)
+
+
+def new_copy_ids(file: EcadFile) -> Callable[[str], str]:
+    """The same for many at a time."""
+    return _handing_out(_taken_ids(file, "part") | _taken_ids(file, "step"), "part")
 
 
 def new_ids(file: EcadFile, kind: Kind) -> Callable[[str], str]:
     """Hands out permanent ids for things with these names. It looks through the file
     only once, so use it for many at a time, while nothing else changes."""
-    taken = _taken_ids(file, kind)
+    return _handing_out(_taken_ids(file, kind), kind)
+
+
+def _handing_out(taken: set[str], kind: Kind) -> Callable[[str], str]:
 
     def next_id(name: str) -> str:
         id = _next_id(taken, kind, name)

@@ -126,7 +126,7 @@ export function Footer() {
       {/* Always here, because screen readers only notice changes to something that already was. */}
       <div className="max-w-full">
         <AsDrawn />
-        <output className="block w-fit max-w-full rounded-control bg-bar/90 px-2.5 py-1.5 empty:hidden">
+        <output className="block w-fit max-w-full rounded-control bg-bar/90 px-2.5 py-1.5 wrap-anywhere empty:hidden">
           <Message />
         </output>
       </div>

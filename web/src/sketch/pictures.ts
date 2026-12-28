@@ -2,6 +2,7 @@ import { SRGBColorSpace, type Texture, TextureLoader } from "three";
 import { create } from "zustand";
 
 import type { Picture, Position, Sketch } from "@/format";
+import { inFolder } from "@/server/inFolder";
 import { useServer } from "@/server/store";
 import { changeSketch } from "@/state/file";
 import { say } from "@/state/window";
@@ -81,7 +82,7 @@ export function loadPicture(name: string) {
   note(name, "loading");
   const isStill = () => usePictures.getState().loaded[name] === "loading";
   new TextureLoader().load(
-    `/pictures/${encodeURIComponent(name)}`,
+    inFolder(`/pictures/${encodeURIComponent(name)}`),
     (texture) => {
       texture.colorSpace = SRGBColorSpace;
       if (isStill()) note(name, texture);
@@ -115,7 +116,7 @@ useSketch.subscribe((now, before) => {
 /** Copies a picture into the folder. A string says why that didn't work. */
 async function send(file: File): Promise<Kept | string> {
   try {
-    const reply = await fetch(`/pictures?name=${encodeURIComponent(file.name)}`, {
+    const reply = await fetch(inFolder(`/pictures?name=${encodeURIComponent(file.name)}`), {
       method: "POST",
       body: file,
     });

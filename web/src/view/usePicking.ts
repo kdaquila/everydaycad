@@ -16,6 +16,8 @@ import { isQuick, useQuick } from "@/quick/state";
 import { aimPlace, clickPlace } from "@/joint/pickPlace";
 import { isJointing, useJoint } from "@/joint/state";
 import { choosePart } from "@/linking/mode";
+import { togglePart } from "@/duplicating/mode";
+import { isDuplicating, useDuplicate } from "@/duplicating/state";
 import { isLinking, useLinking } from "@/linking/state";
 import { chooseShown, isPickingAgain } from "@/model/pickAgain";
 import { hover, select } from "@/model/selection";
@@ -78,6 +80,9 @@ function clickLinked(element: HTMLElement, mouse: { x: number; y: number }) {
   if (part !== undefined) choosePart(part);
 }
 
+const clickCopied = (element: HTMLElement, mouse: { x: number; y: number }) =>
+  togglePart(partAt(element, mouse)?.part);
+
 /** What has the mouse instead of the selection, for tools that pick more than parts. */
 function takerOf() {
   const { draft } = useExtrude.getState();
@@ -96,6 +101,7 @@ function takerOf() {
   if (isQuick()) return { aim: aimStart, click: clickStart };
   if (isJointing()) return { aim: aimPlace, click: clickPlace };
   if (isLinking()) return { aim: aimPart, click: clickLinked };
+  if (isDuplicating()) return { aim: aimPart, click: clickCopied };
   if (isMoving()) return { aim: aimPart, click: clickPart };
   if (isPickingAreas()) return { aim: aimArea, click: clickArea };
   return isPlacing() ? { aim: aimBase, click: clickBase } : undefined;
@@ -219,6 +225,9 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     const stopLinking = useLinking.subscribe((now, before) => {
       if (now.draft !== before.draft) look();
     });
+    const stopCopying = useDuplicate.subscribe((now, before) => {
+      if (now.draft !== before.draft) look();
+    });
     const stopSection = useSection.subscribe(look);
     const stopMove = useMove.subscribe(look);
     return () => {
@@ -228,6 +237,7 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
       stopQuick();
       stopJoint();
       stopLinking();
+      stopCopying();
       stopSection();
       stopMove();
       stopExtrude();

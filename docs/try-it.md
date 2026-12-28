@@ -46,7 +46,7 @@ Look at a picture of it to check your work, and save the picture there too.
 npm start $HOME\hinge\hinge.ecad.json
 ```
 
-Your browser opens the app, with the hinge showing. With only the folder, `npm start $HOME\hinge`, you pick the file in the middle of the view. With nothing behind it, `npm start` opens the EverydayCAD folder in your Documents.
+Your browser opens the app, with the hinge showing. With only the folder, `npm start $HOME\hinge`, you pick the file with Open file, in the Outline panel or the File menu. With nothing behind it, `npm start` opens the EverydayCAD folder in your Documents.
 
 **You should see** the base and the arm, with their steps in the Outline panel on the right. Drag to turn the view, and scroll to zoom. Click the long edge at the front of the base: the bottom right says it is 60 mm long.
 

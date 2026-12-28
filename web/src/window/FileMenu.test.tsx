@@ -3,12 +3,14 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { App } from "@/App";
+import { browser } from "@/leaving/folders";
 import { useServer } from "@/server/store";
+import { newFile } from "@/state/edits";
 import { openForTest } from "@/state/openForTest";
 import { RECENT, recentFiles, rememberFiles } from "@/state/recent";
 import { startingWindow, useWindow } from "@/state/window";
 
-const { open, rename } = useServer.getState();
+const { open, rename, leave } = useServer.getState();
 const user = userEvent.setup();
 let forget: () => void;
 
@@ -22,7 +24,9 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   forget();
-  useServer.setState({ open, rename });
+  useServer.setState({ open, rename, leave });
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const files = (...names: string[]) => names.map((name) => `${name}.ecad.json`);
@@ -48,7 +52,10 @@ test("says which file is open, in the browser's tab too", () => {
   expect(document.title).toBe("test - EverydayCAD");
   expect(screen.getByText("Saved")).toBeDefined();
 
-  act(() => useServer.setState({ name: null, file: null }));
+  act(() => useServer.setState({ folderName: "pump" }));
+  expect(document.title).toBe("test - pump - EverydayCAD");
+
+  act(() => useServer.setState({ name: null, file: null, folderName: null }));
 
   expect(document.title).toBe("EverydayCAD");
   expect(screen.getByRole("button", { name: "No file open" })).toBeDefined();
@@ -136,29 +143,117 @@ test("a file that can't be saved can't be renamed, and says so", async () => {
   expect(useWindow.getState().fileDialog).toBeUndefined();
 });
 
-test("lists the files that were open before, if they are still there", async () => {
-  const opened: string[] = [];
-  act(() => {
-    useServer.setState({ files: files("test", "a", "b"), open: (name) => void opened.push(name) });
-    for (const name of files("a", "gone", "b", "test")) useServer.setState({ name });
-  });
-  await openMenu("File: test");
-  expect(await lines()).toEqual(["Rename file…", "Open file…", "New file…", "b", "a"]);
+/** Another file, as if it was opened. */
+const openAs = (name: string) => act(() => useServer.setState({ name, file: newFile(name) }));
 
-  await user.click(screen.getByRole("menuitem", { name: "a" }));
+test("lists the files that were open before, with their folders", async () => {
+  const opened: string[] = [];
+  act(() =>
+    useServer.setState({
+      files: files("test", "a", "b"),
+      folderName: "here",
+      open: (name) => void opened.push(name),
+    }),
+  );
+  for (const name of files("a", "gone", "b")) openAs(name);
+  act(() => useServer.setState({ folder: "another", folderName: "there" }));
+  for (const name of files("a", "test")) openAs(name);
+  act(() => useServer.setState({ folder: "folder", folderName: "here" }));
+  for (const name of files("test")) openAs(name);
+
+  await openMenu("File: test, in the folder here");
+  const own = ["Rename file…", "Open file…", "New file…", "Open from another folder…"];
+  expect(await lines()).toEqual([
+    ...own,
+    "test, in there",
+    "a, in there",
+    "b, in here",
+    "a, in here",
+  ]);
+
+  const line = screen
+    .getAllByRole("menuitem")
+    .find(({ textContent }) => textContent === "a, in here");
+  if (line) await user.click(line);
   expect(opened).toEqual(files("a"));
 });
 
-test("keeps recent files apart for each folder, and copes with damage", () => {
-  act(() => useServer.setState({ files: files("a", "test"), name: "a.ecad.json" }));
-  act(() => useServer.setState({ name: "test.ecad.json" }));
-  expect(recentFiles()).toEqual(files("a"));
-
+test("a file with a new name is only listed under that, and damage is left out", () => {
+  act(() => useServer.setState({ files: files("test", "b"), folderName: "here" }));
+  openAs("a.ecad.json");
+  act(() => useServer.setState({ name: "b.ecad.json" }));
+  openAs("test.ecad.json");
   act(() => useServer.setState({ folder: "another" }));
-  expect(recentFiles()).toEqual([]);
+  expect(recentFiles().map(({ name }) => name)).toEqual(files("test", "b"));
 
-  for (const damaged of ["{", "7", '[1,["another"],["another",[3]]]']) {
+  for (const damaged of ["{", "7", '[1,["another",["a"]],{"name":3},null]']) {
     localStorage.setItem(RECENT, damaged);
     expect(recentFiles()).toEqual([]);
   }
+});
+
+const ELSEWHERE = { kind: "opens", folder: { id: "1a2b", name: "there" }, file: "lid.ecad.json" };
+/** What the server says next, and where the page went. */
+function answers(...replies: object[]) {
+  const asked: string[] = [];
+  vi.stubGlobal("fetch", async (address: string, sent?: { body?: string }) => {
+    asked.push([address, sent?.body].filter(Boolean).join(" "));
+    return Response.json(replies.shift());
+  });
+  const went = vi.spyOn(browser, "load").mockReturnValue();
+  return { asked, went };
+}
+
+/** Opens a file in another folder, by its path. */
+async function openElsewhere(path = "/there/lid.ecad.json") {
+  await openMenu("File: test");
+  await user.click(screen.getByRole("menuitem", { name: "Open from another folder…" }));
+  await user.type(await screen.findByRole("combobox"), `${path}{Enter}`);
+}
+const PLACES = { usual: [], recent: [] };
+
+const startVariable = () =>
+  act(() => useWindow.setState({ draft: { name: "wall", value: "", note: "" } }));
+
+test("goes to a file in another folder, once this one is saved and nothing is unfinished", async () => {
+  const { asked, went } = answers(PLACES, ELSEWHERE, PLACES, ELSEWHERE);
+  const saved: (() => void)[] = [];
+  act(() => useServer.setState({ leave: (_, go) => void saved.push(go) }));
+  startVariable();
+  await openElsewhere();
+  await user.click(await screen.findByRole("button", { name: "Stay here" }));
+  expect(saved).toEqual([]);
+  expect(useWindow.getState().draft?.name).toBe("wall");
+
+  await openElsewhere();
+  await user.click(await screen.findByRole("button", { name: "Throw it away" }));
+  // Something new was started while the file was still being saved.
+  startVariable();
+  act(() => saved.shift()?.());
+  expect(went).not.toHaveBeenCalled();
+  await user.click(await screen.findByRole("button", { name: "Throw it away" }));
+  act(() => saved.shift()?.());
+  expect(went).toHaveBeenCalledExactlyOnceWith("/?folder=1a2b#file=lid.ecad.json");
+  const lid = "/folders/open /there/lid.ecad.json";
+  expect(asked).toEqual(["/folders/places", lid, "/folders/places", lid]);
+});
+
+test("stays here when that can't be opened, and says why", async () => {
+  openAs("lid.ecad.json");
+  act(() => useServer.setState({ folder: "another" }));
+  openAs("test.ecad.json");
+  const { asked, went } = answers(
+    { kind: "refused", problem: "It is gone.", isGone: true },
+    PLACES,
+    { ...ELSEWHERE, folder: { id: "another", name: "here" }, file: "test.ecad.json" },
+  );
+  await openMenu("File: test");
+  await user.click(screen.getByRole("menuitem", { name: "lid" }));
+  expect(await screen.findByText("It is gone.")).toBeDefined();
+  expect(asked).toEqual(["/folders/folder?file=lid.ecad.json"]);
+  expect(recentFiles()).toEqual([]);
+
+  await openElsewhere();
+  expect(await screen.findByText("test is open already.")).toBeDefined();
+  expect(went).not.toHaveBeenCalled();
 });

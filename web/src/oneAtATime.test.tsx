@@ -14,6 +14,7 @@ import { useExtrude } from "@/extrude/state";
 import type { EcadFile, Note, Sketch } from "@/format";
 import { editImport, putImport } from "@/importing/mode";
 import { useImport } from "@/importing/state";
+import { useDuplicate } from "@/duplicating/state";
 import { useInsert } from "@/inserting/state";
 import { useHole } from "@/hole/state";
 import { editJoint } from "@/joint/mode";
@@ -169,6 +170,7 @@ beforeEach(() => {
   useExport.setState(useExport.getInitialState(), true);
   useImport.setState(useImport.getInitialState(), true);
   useInsert.setState(useInsert.getInitialState(), true);
+  useDuplicate.setState(useDuplicate.getInitialState(), true);
   vi.stubGlobal(
     "fetch",
     vi.fn(() => new Promise(() => {})),
@@ -223,6 +225,7 @@ const starts = {
   "an export": run("export"),
   "an import": () => void putImport(new File(["x"], "a.step")),
   "inserting a part": run("insertPart"),
+  "copies with their joints": run("duplicateWithJoints"),
   "moving a part": run("movePart"),
   "changing a sketch": () => editSketch("drawn"),
   "changing an extrude": () => editExtrude("plate"),
@@ -271,6 +274,7 @@ const now = () => ({
   export: useExport.getState().draft,
   import: useImport.getState().draft,
   insert: useInsert.getState().draft,
+  duplicate: useDuplicate.getState().draft,
   areas: useAreas.getState().picking,
   note: useNotes.getState().draft,
   sketch: useSketch.getState().open?.id,
@@ -322,12 +326,18 @@ test.each([
   "a joint",
   "a motion link",
   "moving a part",
-] as const)("%s closes the panel for copies", (name) => {
+] as const)("%s closes the panels for copies", (name) => {
   act(starts["inserting a part"]);
   expect(useInsert.getState().draft).toBeDefined();
+  act(starts["copies with their joints"]);
+  expect(useInsert.getState().draft).toBeUndefined();
+  expect(useDuplicate.getState().draft).toBeDefined();
+  act(starts[name]);
+  expect(useDuplicate.getState().draft).toBeUndefined();
+  expect(isOpen()).toBe(1);
+  act(starts["inserting a part"]);
   act(starts[name]);
   expect(useInsert.getState().draft).toBeUndefined();
-  expect(isOpen()).toBe(1);
 });
 
 test.each(["a section", "deleting a step"] as const)("%s closes an export", (name) => {

@@ -18,6 +18,8 @@ import { cancelLink, finishLink, whyNotYet as whyNotLinked } from "@/linking/mod
 import { useLinking } from "@/linking/state";
 import { cancelImport, finishImport, isTouched, whyNotReady } from "@/importing/mode";
 import { useImport } from "@/importing/state";
+import { cancelDuplicate, finishDuplicate, whyNotReady as whyNotCopied } from "@/duplicating/mode";
+import { useDuplicate } from "@/duplicating/state";
 import { cancelInsert, finishInsert, whyNotReady as whyNotInserted } from "@/inserting/mode";
 import { useInsert } from "@/inserting/state";
 import { cancelBringing, finishBringing, whyNotBring } from "@/sketch/bringing/bringing";
@@ -123,6 +125,14 @@ export function unfinished(): Unfinished | undefined {
       whyNot: whyNotInserted(inserted),
       finish: finishInsert,
       drop: cancelInsert,
+    };
+  const { draft: copied } = useDuplicate.getState();
+  if (copied?.isTouched)
+    return {
+      what: "set of copies",
+      whyNot: whyNotCopied(copied),
+      finish: finishDuplicate,
+      drop: cancelDuplicate,
     };
   const { draft: drawing } = useBringing.getState();
   if (drawing && isBringing())

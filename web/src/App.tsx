@@ -7,6 +7,7 @@ import { BlendTool } from "@/blend/BlendTool";
 import { DeleteTool } from "@/deleting/DeleteTool";
 import { ExportTool } from "@/export/ExportTool";
 import { ImportTool } from "@/importing/ImportTool";
+import { DuplicateTool } from "@/duplicating/DuplicateTool";
 import { InsertTool } from "@/inserting/InsertTool";
 import { ExtrudeTool } from "@/extrude/ExtrudeTool";
 import { HoleTool } from "@/hole/HoleTool";
@@ -38,7 +39,6 @@ import { PanelBody, PanelContents } from "@/window/panels";
 import { PickAgainTool } from "@/window/PickAgainTool";
 import { SidePanel } from "@/window/SidePanel";
 import { SidesDialog } from "@/window/SidesDialog";
-import { StartOffer } from "@/window/StartOffer";
 import { TopBar } from "@/window/TopBar";
 import { VariableTool } from "@/window/VariableTool";
 import { ViewBar } from "@/window/ViewBar";
@@ -88,7 +88,6 @@ export function App() {
                     <ViewCube />
                   </div>
                   <Footer />
-                  <StartOffer />
                 </main>
               </ResizablePanel>
               <ResizableHandle />
@@ -126,6 +125,7 @@ export function App() {
       <ExportTool />
       <ImportTool />
       <InsertTool />
+      <DuplicateTool />
       <CommandSearch />
       <FileDialog />
       <SidesDialog />

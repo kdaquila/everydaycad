@@ -43,6 +43,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 ## Documents
 
 - One file open at a time, holding one or more documents. No tabs, and no links between files.
+- A file can be opened from any folder on the computer. The page has its own window for that and asks the server what is on the disk, so the server never opens a window of the system. The page then works in that folder. Only a person at the app can choose a folder, never a website or a file that is opened.
 - Documents in a file can use each other's parts. Importing another file copies it in as a new document.
 - Documents are listed in a searchable dropdown, with rename, duplicate and delete.
 - The app saves by itself after each change. Undo is the safety net.
@@ -159,6 +160,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - One Export: STEP, STL, 3MF, DXF, and glTF with parts named and pivoting at their joints.
 - One Import that goes by file type: STEP as solids, STL or OBJ as a mesh to look at, DXF or SVG as lines in a sketch.
 - Insert part places a part from another document in the same file.
+- Duplicate with joints copies parts with the joints and relationships between them. An inserted part gets another copy of the same original, and a part drawn in the document gets steps of its own. No part follows another one in the same document.
 - An imported STEP file stays beside the file, in a folder called `imports`, as pictures do. The file only has its name and which solid each part is. Whoever moves the file has to take that folder along.
 - Faces of an imported part are named after what they are and where, such as `motor/flat z 4`. A newer version of the STEP file takes the place of the older one, and whatever was on a face that isn't there any more is flagged. Nothing is guessed.
 - An imported DXF or SVG drawing becomes ordinary lines, held as one piece until someone lets go of it. Hundreds of loose points would make a sketch slow and confusing. The size is shown before OK, and can be set from one known length.

@@ -89,6 +89,7 @@ export type ServerMessage =
   | Conflict
   | Failed
   | Files
+  | NoFolder
   | Engine
   | Changed
   | Broken
@@ -858,10 +859,25 @@ export interface Failed {
 export interface Files {
   kind: "files";
   /**
-   * Tells one folder from another, without saying where it is. The server can be started again for another one while a page is open.
+   * Tells one folder from another. A page asks for its folder by this when it connects, so it always gets the same one.
    */
   folder: string;
+  /**
+   * The folder's name.
+   */
+  called: string;
+  /**
+   * Where it is on this computer.
+   */
+  path: string;
   names: FileName[];
+}
+/**
+ * Sent in place of anything else when the page's folder can't be opened, such as on a drive that is gone. The connection closes after it, and the page may try again.
+ */
+export interface NoFolder {
+  kind: "no_folder";
+  problem: string;
 }
 /**
  * Whether the CAD libraries are loaded. Sent on connecting, and when it changes.

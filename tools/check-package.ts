@@ -138,24 +138,33 @@ async function solidsArrive(at: string) {
   socket.close();
 }
 
-/** Every process that this one started, and the ones those started. */
+/**
+ * Every process that this one started, and the ones those started. Windows gives the id of one that
+ * ended to a new one, so an old process can seem to be the child of a newer one. It isn't ours then,
+ * and going by it could go around in a circle.
+ */
 function family(pid: number): number[] {
   const list = isWindows
     ? execFileSync("powershell", [
         "-NoProfile",
         "-Command",
-        'Get-CimInstance Win32_Process | % { "$($_.ProcessId) $($_.ParentProcessId)" }',
+        'Get-CimInstance Win32_Process | % { "$($_.ProcessId) $($_.ParentProcessId) $($_.CreationDate.Ticks)" }',
       ])
     : execFileSync("ps", ["-eo", "pid=,ppid="]);
-  const pairs = list
+  const all = list
     .toString()
     .trim()
     .split(/\r?\n/)
-    .map((line) => line.trim().split(/\s+/).map(Number));
-  const found = [pid];
-  for (const parent of found)
-    found.push(...pairs.flatMap(([id, by]) => (by === parent && id ? [id] : [])));
-  return found.slice(1);
+    .map((line) => line.trim().split(/\s+/).map(Number))
+    .map(([id = 0, parent = 0, began = 0]) => ({ id, parent, began }));
+  const found = new Set([pid]);
+  for (const one of found) {
+    const began = all.find(({ id }) => id === one)?.began ?? 0;
+    for (const each of all)
+      if (each.id && each.parent === one && each.began >= began) found.add(each.id);
+  }
+  found.delete(pid);
+  return [...found];
 }
 
 function isRunning(pid: number): boolean {

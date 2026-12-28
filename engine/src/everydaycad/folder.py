@@ -17,7 +17,8 @@ from everydaycad import message_types as mt
 from everydaycad.disk import read_if_there
 from everydaycad.format import FormatError, parse, to_text
 from everydaycad.format_types import EcadFile
-from everydaycad.kept import SUFFIX, Author, Home, Version, sha256
+from everydaycad.kept import SUFFIX, Author, Home, Version, same_name, sha256
+from everydaycad.known_folders import id_of
 from everydaycad.merge import shared_parts
 from everydaycad.worker import Look
 
@@ -57,7 +58,7 @@ class Folder:
 
     def __init__(self, path: Path) -> None:
         self.path = path.resolve(strict=True)
-        self.id = sha256(os.fsencode(os.path.normcase(self.path)))[:16]
+        self.id = id_of(self.path)
         self._home = Home(self.path)
         # What each file held when it was last looked at. If another program changes a
         # file that has no history yet, this is the only copy of what it replaced.
@@ -79,6 +80,16 @@ class Folder:
                 if not path.is_symlink():
                     stamps[name] = _stamp(path)
         return stamps
+
+    def find(self, called: str) -> str:
+        """The name of a file that can be opened, by one that may have other capitals.
+        Changes nothing."""
+        names = [name for name in self.look() if same_name(name, called)]
+        if not names:
+            raise NoSuchFile(called)
+        name = called if called in names else names[0]
+        parse(disk.read(self.path / name) or b"")
+        return name
 
     def settle(self) -> None:
         """Finish what was cut off, and delete what isn't needed any more."""

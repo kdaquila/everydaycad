@@ -46,9 +46,11 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 
 - The app's name is plain, quieter text, and not part of the menu. It is the first thing to go: in a window under 1024 px, and in a wider one as soon as the file's name needs the room.
 - `FileMenu.tsx` is the rest of the first line: the file's name, and "Saved" beside it. That is only "Not saved" while something is in the way, as every change takes a moment to save. The name also goes in the browser's tab. It never makes the bar wider: it takes what is left, is cut short when that isn't enough, and then a tooltip has all of it.
-- Its menu renames the file, opens another, and has the last few that were open. `state/recent.ts` keeps those in `localStorage`, for each folder, and leaves out the ones that are gone.
+- Its menu renames the file, opens another, and has the last few that were open. `state/recent.ts` keeps those in `localStorage`, with their folder. It names the folder of those from another one, and leaves out the ones that are gone.
+- The name of the folder is in front of the name of the file, and the menu has its whole path. It is in the title of the browser's tab too. In a window under 640 px only those two say it.
+- **Open from another folder** (`FolderBrowser.tsx`, with its state in `leaving/browsing.ts`) shows one folder at a time. Typing searches in it, and a path that is typed or pasted goes there. Enter opens the line that is lit, and Backspace in the empty field goes up. A problem shows in that window, and the list stays. The server (`browsing.py`) only gives names of folders and of files it can open, and only to the app's own page: such a request needs the right `Host`, `Origin` and `Sec-Fetch-Site`. It gives up on a drive after 10 seconds, in a thread of its own, so saving never waits for that.
 - Renaming goes through `renameFile` in `state/file.ts`. The new name comes back as news, just as when something else renames the file. So whatever remembers the file's name has to follow `name` in the server store, and only let go of its work if `file` changed as well.
-- While no file is open, `StartOffer` in the middle of the view has New file and the files in the folder, so the page doesn't open the "Open file" window by itself. The panels only say that no file is open, and what they would show.
+- While no file is open, nothing is over the view, and no window opens by itself. People can turn the view and look through the menus and panels first. The panels say that no file is open, and what they would show. The Outline also has New file and Open file, as quiet buttons.
 - News (`NoticeBar`) is between the name and the buttons. In a window under 1024 px it goes on the first line, beside a shorter name. The logo (`web/src/logo.svg`, also the icon of the browser's tab and in the README) is left out under 768 px. All of it fits down to 520 px.
 
 ## Parts and picking
@@ -262,6 +264,13 @@ That question is in `web/src/leaving/`. `leaving.ts` knows what each panel would
 - `state/copies.ts` knows which part is a copy of which, and what follows from that: `whyNotFrom` says why a document can't be used, `dressed` gives a copy the look of its original, and `onOriginal` finds what a face is called there.
 - A double-click on the step opens it as "Copy of", to pick another original. So does Pick again, when the original is gone.
 - Deleting a part names its copies in other documents. They go along, or stay with a mark.
+
+**The Duplicate with joints panel** is in `web/src/duplicating/`. It copies the selected parts with the joints, relationships and motion links between them, as one step to undo. A click on a part adds it or leaves it out, and so does the list.
+
+- It says which parts get steps of their own, and which are one more copy of a part in another document that they follow.
+- `state/duplicating.ts` makes the copies, the same way as `duplicating.py`, and `duplicating.python.test.ts` compares the two. It needs to know where the engine found the joints, so OK waits while the parts are being built.
+- A joint to a part that isn't copied has a box to tick. It is on if it leads to what is grounded. One that can't be made at the new place is off, with the reason. Relationships have the same boxes, but they come along unchanged. So one is off if it would pull the copy back, and that changes while the distance is typed.
+- `freeSpot` in `choices.ts` finds the first distance: along the hinge if all those joints turn around the same axis, as keys on a rail do, and otherwise beside the parts, or above them if more relationships still hold there. It goes past everything in the way. A distance can be typed as a formula, but the copies keep only the number.
 
 **A DXF or SVG file** goes through the same command, but into a sketch. `web/src/sketch/bringing/` has that part.
 
