@@ -1044,6 +1044,11 @@
       "minLength": 1,
       "description": "What people call a line, arc, circle or curve, such as felt seat. The side it makes has this name too. The file always refers to it by id, as names can change and two shapes can share one. It can't be top, bottom, start or end, look like an id, or have / & , [ or ] in it."
     },
+    "DrawingName": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The drawing that this shape came in with, such as gasket. All shapes in the sketch with the same text here are one piece: they keep their shape, size and direction, and move together. Without it, a shape is on its own."
+    },
     "Line": {
       "type": "object",
       "description": "A straight line between two points.",
@@ -1055,6 +1060,9 @@
         },
         "name": {
           "$ref": "#/$defs/ShapeName"
+        },
+        "drawing": {
+          "$ref": "#/$defs/DrawingName"
         },
         "kind": {
           "type": "string",
@@ -1084,6 +1092,9 @@
         },
         "name": {
           "$ref": "#/$defs/ShapeName"
+        },
+        "drawing": {
+          "$ref": "#/$defs/DrawingName"
         },
         "kind": {
           "type": "string",
@@ -1117,6 +1128,9 @@
         "name": {
           "$ref": "#/$defs/ShapeName"
         },
+        "drawing": {
+          "$ref": "#/$defs/DrawingName"
+        },
         "kind": {
           "type": "string",
           "const": "circle"
@@ -1145,6 +1159,9 @@
         },
         "name": {
           "$ref": "#/$defs/ShapeName"
+        },
+        "drawing": {
+          "$ref": "#/$defs/DrawingName"
         },
         "kind": {
           "type": "string",
@@ -1180,6 +1197,9 @@
         },
         "name": {
           "$ref": "#/$defs/ShapeName"
+        },
+        "drawing": {
+          "$ref": "#/$defs/DrawingName"
         },
         "kind": {
           "type": "string",

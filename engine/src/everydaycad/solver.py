@@ -28,6 +28,7 @@ from everydaycad.relations import (
     Beside,
     CirclesTouch,
     Gap,
+    Held,
     LineTouches,
     Middle,
     Mirrored,
@@ -43,9 +44,11 @@ from everydaycad.relations import (
     Turned,
     centers,
     drawn,
+    ids_in,
     is_fixed,
     relations,
     segments,
+    settled,
 )
 
 __all__ = [
@@ -60,6 +63,7 @@ __all__ = [
 CLOSE_ENOUGH = 1e-6  # mm
 MET = 1e-9  # mm, how well our own solving meets every equation
 SHORT = 0.01  # mm, what counts as nothing for a line, unless it was drawn that short
+TRUE = 0.001  # mm, how well what is said about a drawing has to fit it already
 BARELY = 0.01  # mm, how far things may shift when a sketch is all but solved
 
 type Rules = list[tuple[str, Relation]]
@@ -84,6 +88,7 @@ def solve(sketch: Sketch, formulas: Formulas) -> SolvedSketch:
     what clashes.
     """
     start = drawn(sketch)
+    _check_drawings(sketch, formulas, start)
     try:
         return _solve_from(sketch, formulas, start)
     except SketchError as error:
@@ -101,6 +106,22 @@ def solve(sketch: Sketch, formulas: Formulas) -> SolvedSketch:
                 raise error from None
             message = f"These can't all be true at once: {', '.join(ids)}."
             raise SketchError(message, ids) from None
+
+
+def _check_drawings(sketch: Sketch, formulas: Formulas, start: Place) -> None:
+    """Nothing can change the shape of a drawing that is held as one piece."""
+    rules = settled(sketch, formulas)
+    if not rules:
+        return
+    layout = Layout(start, centers(sketch))
+    equations, source = make([rule for _, rule in rules], layout, start, share=False)
+    errors = np.abs(equations.errors(np.zeros(equations.count))).tolist()
+    wrong = {rules[n][0] for n, off in zip(source, errors, strict=True) if off > TRUE}
+    if wrong:
+        ids = sorted(wrong, key=lambda id: (len(id), id))
+        message = "This would change a drawing that is held as one piece. Let go of it"
+        said = f"{message} first, or take out {', '.join(ids)}."
+        raise SketchError(said, ids, plain=f"{message} first.")
 
 
 def _find_chain(rules: Rules, clashing: Sequence[str]) -> list[str]:
@@ -336,15 +357,30 @@ class _Checker:
 
     def __init__(self, sketch: Sketch, rules: Rules, start: Place) -> None:
         self._gcs = gcs = planegcs.Sketch()
+        self._held = [rule for _, rule in rules if isinstance(rule, Held)]
+        centers_of = centers(sketch)
+        # Of a drawing, only what something else is about, and one point. The rest
+        # goes along, and would only make this slow.
+        used = {next(iter(it.points)) for it in self._held}
+        for _, rule in rules:
+            if not isinstance(rule, Held):
+                used |= ids_in(rule)
+        used |= {centers_of[id] for id in used if id in centers_of}
+        fixed = {id for it in self._held for id in it.radii}
+        left_out = {id for it in self._held for id in ids_in(it)} - used
+        self._start = start
         self._points = {
             id: gcs.add_fixed_point(*at) if is_fixed(id) else gcs.add_point(*at)
             for id, at in start.points.items()
+            if id not in left_out
         }
         # An arc is a circle here too. Its ends are held to it by relations.
-        self._centers = centers(sketch)
+        self._centers = {
+            id: center for id, center in centers_of.items() if id not in left_out
+        }
         self._radii = {
             id: gcs.add_fixed_param(start.radii[id])
-            if is_fixed(id)
+            if is_fixed(id) or id in fixed
             else gcs.add_param(start.radii[id])
             for id in self._centers
         }
@@ -367,9 +403,19 @@ class _Checker:
         if status == SolveStatus.Success or (
             status == SolveStatus.Converged and max(errors, default=0) < CLOSE_ENOUGH
         ):
+            points = {id: self._gcs.get_point(it) for id, it in self._points.items()}
+            radii = {
+                id: self._gcs.get_circle(c).radius for id, c in self._circles.items()
+            }
+            for held in self._held:
+                first = next(iter(held.points))
+                (x, y), (from_x, from_y) = points[first], held.points[first]
+                for id, (a, b) in held.points.items():
+                    points[id] = a + x - from_x, b + y - from_y
+            start = self._start
             return Place(
-                {id: self._gcs.get_point(point) for id, point in self._points.items()},
-                {id: self._gcs.get_circle(c).radius for id, c in self._circles.items()},
+                {id: points[id] for id in start.points},
+                {id: radii.get(id, radius) for id, radius in start.radii.items()},
             )
         if ids := self._named(self._gcs.diagnose().conflicting):
             message = f"These can't all be true at once: {', '.join(ids)}."
@@ -386,7 +432,7 @@ class _Checker:
 
     def _named(self, tags: list[ConstraintTag]) -> list[str]:
         return sorted(
-            {self._tags[tag] for tag in tags if tag in self._tags},
+            {self._tags[tag] for tag in tags if self._tags.get(tag)},
             key=lambda id: (id.rstrip("0123456789"), len(id), id),
         )
 
@@ -399,6 +445,16 @@ class _Checker:
     def _add(self, rule: Relation) -> list[ConstraintTag]:
         gcs, points, circles = self._gcs, self._points, self._circles
         match rule:
+            case Held(points=at):
+                first, *others = (id for id in at if id in points)
+                return [
+                    tag
+                    for id in others
+                    for axis in (0, 1)
+                    for tag in self._add(
+                        Gap(axis, first, id, at[id][axis] - at[first][axis])
+                    )
+                ]
             case Gap(axis, a, b, size):
                 low, high = (gcs.get_point_param_ids(points[id])[axis] for id in (a, b))
                 if size == 0:
@@ -504,7 +560,9 @@ def _descend(
     every += [Apart(a, b, math.dist(*_ends(start, a, b))) for a, b in stay]
     equations, source = make(every, layout, start, share=False)
     # Without sharing, each radius that can change has an unknown of its own.
-    loose = [at for id, at in layout.radii.items() if not is_fixed(id)]
+    loose = [
+        at for at in layout.radii.values() if equations.unknown[at] < equations.count
+    ]
     radii = np.array(loose, dtype=np.intp)
     radius = equations.unknown[radii]
     unknowns = np.zeros(equations.count)

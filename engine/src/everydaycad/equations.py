@@ -22,6 +22,7 @@ from everydaycad.relations import (
     Beside,
     CirclesTouch,
     Gap,
+    Held,
     LineTouches,
     Middle,
     Mirrored,
@@ -303,6 +304,7 @@ def make(
     """The equations, and which relation each one comes from.
 
     With `share`, direct ties become shared unknowns, which leaves far fewer equations.
+    Drawings always do.
     The unknowns start from 0, at the coordinates in `place` or right beside them.
     """
     maker = _Maker(layout, layout.coordinates(place))
@@ -342,6 +344,15 @@ class _Maker:
                 note("gap", [a, b], size)
 
         match relation:
+            case Held(points, circles):  # One piece, also when nothing else shares.
+                first, *others = points
+                for axis in (0, 1):
+                    at = self._xy(first)[axis]
+                    for id in others:
+                        size = points[id][axis] - points[first][axis]
+                        self._tie(at, self._xy(id)[axis], size)
+                for id, radius in circles.items():
+                    self._tie(zero, radii[id], radius)
             case Gap(axis, a, b, size):
                 tie(self._xy(a)[axis], self._xy(b)[axis], size)
             case Radius(circle, size):

@@ -15,7 +15,16 @@ from numpy.typing import NDArray
 
 from everydaycad.equations import Numbers, Places, make, one_thread
 from everydaycad.paths import JUMP, LEAP, TINY, spot
-from everydaycad.relations import Place, Spot, is_fixed
+from everydaycad.relations import (
+    Gap,
+    Held,
+    Place,
+    Radius,
+    Relation,
+    Spot,
+    ids_in,
+    is_fixed,
+)
 from everydaycad.solver import MET
 
 if TYPE_CHECKING:
@@ -64,9 +73,14 @@ class Body:
         about: Spot | None = None,
     ) -> None:
         self._motion = motion
-        rules = [rule for _, rule in motion.rules]
+        at = motion.layout.points
+        self._others = [
+            it for it in motion.drawings if at[next(iter(it.points))] not in points
+        ]
+        """Drawings that aren't in this piece, and can be moved along by it."""
+        self._rules = self._find_rules()
         self._equations, self._source = make(
-            rules, motion.layout, motion.start, share=False
+            [rule for _, rule in self._rules], motion.layout, motion.start, share=False
         )
         self._xs = np.array(points, dtype=np.intp)
         count = motion.layout.count
@@ -84,6 +98,46 @@ class Body:
         self._first_slopes = self._both(start)[1]
         self._mine = mine
         self._rings = self._find_rings(mine)
+
+    def _find_rules(self) -> list[tuple[str, Relation]]:
+        """The rules of the sketch, with a drawing as so many distances. Only what
+        something is about needs one, and `_follow_drawings` sees to the rest."""
+        motion = self._motion
+        rules = [it for it in motion.rules if not isinstance(it[1], Held)]
+        used = {id for _, rule in rules for id in ids_in(rule)}
+        centers = motion.layout.centers
+        used |= {centers[id] for id in used if id in centers}
+        for held in self._others:
+            first, *rest = held.points
+            x, y = held.points[first]
+            for id in used.intersection(rest):
+                a, b = held.points[id]
+                rules += [
+                    ("", Gap(0, first, id, a - x)),
+                    ("", Gap(1, first, id, b - y)),
+                ]
+            for id in used & held.radii.keys():
+                rules.append(("", Radius(id, held.radii[id])))
+        # What is level in a drawing stops it from turning, like in anything else.
+        points = motion.start.points
+        for id, rule in motion.settled:
+            if isinstance(rule, Gap):
+                size = points[rule.b][rule.axis] - points[rule.a][rule.axis]
+                rules.append((id, Gap(rule.axis, rule.a, rule.b, size)))
+        return rules
+
+    def _follow_drawings(self, at: Numbers) -> Numbers:
+        """Bring all of each other drawing to where its first point went."""
+        if not self._others:
+            return at
+        at = at.copy()
+        numbers, start = self._motion.layout.points, self._motion.coordinates
+        for held in self._others:
+            xs = np.array([numbers[id] for id in held.points], dtype=np.intp)
+            for axis in (0, 1):
+                gone = at[xs[0] + axis] - start[xs[0] + axis]
+                at[xs + axis] = start[xs + axis] + gone
+        return at
 
     def _middle(self, radii: Sequence[int]) -> Spot:
         """The middle of the box around it."""
@@ -220,7 +274,7 @@ class Body:
             most = float(np.abs(off).max(initial=0))
             if most < MET:
                 return []
-        rules = self._motion.rules
+        rules = self._rules
         pulling = np.flatnonzero(np.abs(off) > HOLDS * most).tolist()
         ids = {rules[self._source[row]][0] for row in pulling}
         # An arc has rules of its own, which nobody can take away.
@@ -251,7 +305,7 @@ class Body:
     @property
     def place(self) -> Place:
         """Where everything is now."""
-        return self._motion.layout.place(self._trail[-1].at)
+        return self._motion.layout.place(self._follow_drawings(self._trail[-1].at))
 
     @property
     def changed(self) -> Place:

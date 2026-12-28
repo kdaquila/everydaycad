@@ -415,6 +415,12 @@ What people call a line, arc, circle or curve, such as felt seat. The side it ma
 """
 
 
+type DrawingName = Annotated[str, Field(min_length=1)]
+"""
+The drawing that this shape came in with, such as gasket. All shapes in the sketch with the same text here are one piece: they keep their shape, size and direction, and move together. Without it, a shape is on its own.
+"""
+
+
 class Line(BaseModel):
     """
     A straight line between two points.
@@ -425,6 +431,7 @@ class Line(BaseModel):
     )
     id: ItemId
     name: ShapeName | None = None
+    drawing: DrawingName | None = None
     kind: Literal["line"]
     start: ItemId
     end: ItemId
@@ -444,6 +451,7 @@ class Arc(BaseModel):
     )
     id: ItemId
     name: ShapeName | None = None
+    drawing: DrawingName | None = None
     kind: Literal["arc"]
     center: ItemId
     start: ItemId
@@ -464,6 +472,7 @@ class Circle(BaseModel):
     )
     id: ItemId
     name: ShapeName | None = None
+    drawing: DrawingName | None = None
     kind: Literal["circle"]
     center: ItemId
     radius: float
@@ -483,6 +492,7 @@ class Curve(BaseModel):
     )
     id: ItemId
     name: ShapeName | None = None
+    drawing: DrawingName | None = None
     kind: Literal["curve"]
     start: ItemId
     end: ItemId
@@ -504,6 +514,7 @@ class Conic(BaseModel):
     )
     id: ItemId
     name: ShapeName | None = None
+    drawing: DrawingName | None = None
     kind: Literal["conic"]
     start: ItemId
     end: ItemId

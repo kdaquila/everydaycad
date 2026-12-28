@@ -42,6 +42,10 @@ export type Shape = Line | Arc | Circle | Curve | Conic;
  * What people call a line, arc, circle or curve, such as felt seat. The side it makes has this name too. The file always refers to it by id, as names can change and two shapes can share one. It can't be top, bottom, start or end, look like an id, or have / & , [ or ] in it.
  */
 export type ShapeName = string;
+/**
+ * The drawing that this shape came in with, such as gasket. All shapes in the sketch with the same text here are one piece: they keep their shape, size and direction, and move together. Without it, a shape is on its own.
+ */
+export type DrawingName = string;
 export type Constraint = LevelConstraint | PairConstraint | SymmetryConstraint | PolygonConstraint;
 /**
  * What a constraint or dimension is tied to: an item in the same sketch, the document's origin, one of the sketch's own axes, or a face or edge outside the sketch.
@@ -247,6 +251,7 @@ export interface Point {
 export interface Line {
   id: ItemId;
   name?: ShapeName;
+  drawing?: DrawingName;
   kind: "line";
   start: ItemId;
   end: ItemId;
@@ -261,6 +266,7 @@ export interface Line {
 export interface Arc {
   id: ItemId;
   name?: ShapeName;
+  drawing?: DrawingName;
   kind: "arc";
   center: ItemId;
   start: ItemId;
@@ -276,6 +282,7 @@ export interface Arc {
 export interface Circle {
   id: ItemId;
   name?: ShapeName;
+  drawing?: DrawingName;
   kind: "circle";
   center: ItemId;
   radius: number;
@@ -290,6 +297,7 @@ export interface Circle {
 export interface Curve {
   id: ItemId;
   name?: ShapeName;
+  drawing?: DrawingName;
   kind: "curve";
   start: ItemId;
   end: ItemId;
@@ -306,6 +314,7 @@ export interface Curve {
 export interface Conic {
   id: ItemId;
   name?: ShapeName;
+  drawing?: DrawingName;
   kind: "conic";
   start: ItemId;
   end: ItemId;
