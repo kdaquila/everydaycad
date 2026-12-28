@@ -45,9 +45,12 @@ def test_all_that_a_file_has_is_known(path: Path):
     assert set(used_in(format.read(path)[0], since.SINCE)) <= since.SINCE.keys()
 
 
+SMALL = Annotated[float, Field(lt=100)]
+
+
 class Old(BaseModel):
     kind: Literal["old"]
-    size: float
+    size: SMALL
     ends: Literal["round"] = "round"
 
 
@@ -89,12 +92,12 @@ def later(start: type[BaseModel]) -> dict[str, str]:
             {"ends": "flat"},
         ),
         (  # a formula where only a number could be
-            changed_to("size", float | str, ends="round"),
+            changed_to("size", SMALL | str, ends="round"),
             {"size": 2},
             {"size": "width"},
         ),
         (  # several where only one could be
-            changed_to("size", float | list[float], ends="round"),
+            changed_to("size", SMALL | list[float], ends="round"),
             {"size": 2},
             {"size": [2, 3]},
         ),
@@ -138,11 +141,12 @@ def test_the_newest_thing_in_a_file_counts():
 @pytest.mark.parametrize(
     "start",
     [
-        changed_to("size", Annotated[float, Field(gt=0)], ends="round"),
-        changed_to("size", float, ends="round", size=1.0),
+        changed_to("size", Annotated[float, Field(lt=200)], ends="round"),
+        changed_to("size", float, ends="round"),
+        changed_to("size", SMALL, ends="round", size=1.0),
         changed_to("ends", Literal["round"]),
     ],
-    ids=["limit", "can be left out", "is needed"],
+    ids=["limit", "no limit", "can be left out", "is needed"],
 )
 def test_a_changed_rule_has_to_be_said_by_hand(
     start: type[BaseModel], monkeypatch: pytest.MonkeyPatch
@@ -160,11 +164,13 @@ def test_taking_something_out_needs_an_upgrade():
     now = known() - {"Extrude.taper", "Extrude.taper > number"}
     before = dict.fromkeys(known(), "0.1")
 
-    with pytest.raises(NotSaid, match='Extrude.taper" was in release'):
+    with pytest.raises(NotSaid, match="was in release 0.1 and is gone"):
         updated(now, before, "0.2")
 
     after = updated(now | {"EcadFile.version = 2"}, before, "0.2")
     assert after["EcadFile.version = 2"] == "0.2"
+    more = after.keys() - {"Extrude.widths"}
+    assert updated(more, after, "0.2").keys() == more  # That is the same upgrade.
     # It isn't out yet, so it can still go.
     assert "Extrude.taper" not in updated(now, before, "0.1")
 

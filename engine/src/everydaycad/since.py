@@ -160,8 +160,9 @@ def _parts(
     origin, inner = get_origin(annotation), get_args(annotation)
     if isinstance(annotation, TypeAliasType):
         if _is_named_text(annotation):
-            named = f"{annotation.__name__} {rule}".strip()
-            yield f" > {inside}text", named, None
+            named = annotation.__name__
+            more = "" if rule == "any" else f", {rule}"
+            yield f" > {inside}text", f"{named}{more}", None
         else:
             yield from _parts(annotation.__value__, inside, limits)
     elif origin is Annotated:
@@ -199,12 +200,14 @@ def _limits(annotated: Any) -> list[object]:
 
 
 def _rule(limits: Iterable[object]) -> str:
-    return ", ".join(
+    """It also says so when there is none, or taking one away wouldn't show."""
+    said = ", ".join(
         f"{name} {value}"
         for limit in limits
         for name in LIMITS
         if (value := getattr(limit, name, None)) is not None
     )
+    return said or "any"
 
 
 # Keeping `since.json`
@@ -227,7 +230,8 @@ def updated(now: set[str], since: Facts, upcoming: str) -> dict[str, str]:
             problems.append(
                 f'"{fact}" is new, and can\'t be seen from the fields in a file. Add '
                 "it to BY_HAND in since.py, with what finds the files that use it. Or "
-                "if older files don't fit it, add a version with an upgrade in format.py."
+                "if older files don't fit it, add a version with an upgrade in "
+                "format.py."
             )
     gone = {
         fact
@@ -241,7 +245,10 @@ def updated(now: set[str], since: Facts, upcoming: str) -> dict[str, str]:
         for fact in sorted(gone)
     ]
     # With an upgrade, every file that is written has the new version, and needs that.
-    has_upgrade = any(fact.startswith("EcadFile.version = ") for fact in new)
+    has_upgrade = any(
+        fact.startswith("EcadFile.version = ") and after[fact] == upcoming != FIRST
+        for fact in after
+    )
     if problems and not has_upgrade:
         raise NotSaid("\n".join(problems))
     return dict(sorted(after.items()))
