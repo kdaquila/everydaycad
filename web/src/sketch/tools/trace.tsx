@@ -17,6 +17,8 @@ import { TraceOptions } from "./trace/TraceOptions";
 
 const { getState: get, setState: set } = useTrace;
 
+/** The picture as it was last seen. */
+let last: Picture | undefined;
 /** The picture when the button went down on it, and where. */
 let held: { picture: Picture; from: Position; sketch: string } | undefined;
 
@@ -28,6 +30,7 @@ const cursor = (now: string) => {
 function press({ exact }: Spot) {
   const sketch = openSketch();
   if (!sketch?.picture) return false;
+  last = sketch.picture;
   const { ends } = get();
   if (ends) {
     // A third click starts over.
@@ -43,14 +46,14 @@ function press({ exact }: Spot) {
 }
 
 /** Undo, or someone else, can change the picture meanwhile. Then the drag is over. */
-let last: Picture | undefined;
 useServer.subscribe((now, before) => {
   if (now.file === before.file) return;
   const picture = openSketch()?.picture;
   if (isSame(picture, last)) return;
   last = picture;
   if (held) letGo();
-  if (get().shown) set({ shown: undefined });
+  // Places on the picture as it was say nothing about how it is now.
+  set({ shown: undefined, ends: get().ends && [] });
 });
 
 function drag({ exact }: Spot) {

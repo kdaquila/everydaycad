@@ -117,6 +117,9 @@ def keep(beside: Path, name: str, data: bytes) -> None:
             return
         message = f"There is another file called {name} in the folder called pictures."
         raise NotAPicture(f"{message} Move that first.")
+    if folder.exists() and not folder.is_dir():
+        message = "Pictures go in a folder called pictures, and a file has that name."
+        raise NotAPicture(f"{message} Give it another one first.")
     folder.mkdir(exist_ok=True)
     # Nobody should see half of it.
     part = folder / f".{uuid4().hex}.part"

@@ -5,9 +5,12 @@ from dataclasses import dataclass, field
 
 import build123d as cad
 from build123d import GeomType, Vector
+from nanocct import TopoDS
 from nanocct.BRepAdaptor import BRepAdaptor_Curve
+from nanocct.BRepBuilderAPI import BRepBuilderAPI_NurbsConvert
 from nanocct.BRepGProp import BRepGProp
 from nanocct.GCPnts import GCPnts_AbscissaPoint
+from nanocct.GeomAbs import GeomAbs_CurveType
 from nanocct.GProp import GProp_GProps
 
 from everydaycad.naming import NamedSolid
@@ -153,7 +156,7 @@ def area(face: cad.Face) -> float:
     if _is_simple(face):
         BRepGProp.SurfaceProperties_s(face.wrapped, result)
     else:
-        BRepGProp.SurfaceProperties_s(face.wrapped, result, STRICT)
+        BRepGProp.SurfaceProperties_s(_in_pieces(face), result, STRICT)
     return result.Mass()
 
 
@@ -167,8 +170,20 @@ def _volume(solid: cad.Solid) -> float:
     if _is_simple(solid):
         BRepGProp.VolumeProperties_s(solid.wrapped, result)
     else:
-        BRepGProp.VolumeProperties_s(solid.wrapped, result, STRICT)
+        BRepGProp.VolumeProperties_s(_in_pieces(solid), result, STRICT)
     return result.Mass()
+
+
+def _in_pieces(shape: cad.Face | cad.Solid) -> TopoDS.TopoDS_Shape:
+    """The shape to measure. A conic is made of several pieces, and Open CASCADE only
+    goes by those in a face of its own kind. Otherwise it can be far off."""
+    curves = (BRepAdaptor_Curve(edge.wrapped) for edge in shape.edges())
+    if not any(
+        curve.GetType() == GeomAbs_CurveType.GeomAbs_BSplineCurve and curve.IsRational()
+        for curve in curves
+    ):
+        return shape.wrapped
+    return BRepBuilderAPI_NurbsConvert(shape.wrapped, True).Shape()
 
 
 def _is_simple(shape: cad.Face | cad.Solid | cad.Compound) -> bool:

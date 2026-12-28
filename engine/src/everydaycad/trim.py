@@ -7,6 +7,7 @@ is held to what it was cut against, and that is the only constraint that is adde
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
+from typing import Literal
 
 from everydaycad.areas import AreaLost, Run, SketchAreas, find_areas
 from everydaycad.copying import points_of
@@ -62,7 +63,7 @@ class NewIds:
     points: tuple[str, str, str, str]
     """Two for the new ends, and two for the corners of what is left of a conic."""
     shape: str
-    constraints: tuple[str, str, str]
+    constraints: tuple[str, str, str, str]
     """Two for the new ends, and one for a round edge that was projected."""
 
 
@@ -274,7 +275,7 @@ class _Trimmer:
             kept
             for rule in old.constraints
             for kept in (
-                self._still_on(rule)
+                self._still_on(rule, is_split)
                 if rule.kind == "projected" and rule.items[0] == own.id
                 else [self._constraint_after(rule, reached, is_split)]
             )
@@ -496,17 +497,26 @@ class _Trimmer:
 
     # What refers to them
 
-    def _still_on(self, rule: Constraint) -> list[Constraint]:
+    def _still_on(self, rule: Constraint, is_split: bool) -> list[Constraint]:
         """What is left of a projected edge isn't all of it, but still lies on it."""
         edge = self.outside.get(rule.items[1])
-        items = (rule.items[0], rule.items[1])
+        name = rule.items[1]
         if edge is None or edge.is_point or isinstance(self.shape, Curve | Conic):
             return []
-        on = PairConstraint(id=rule.id, kind="coincident", items=items)
+
+        def tie(
+            id: str, kind: Literal["coincident", "equal"], shape: str
+        ) -> Constraint:
+            return PairConstraint(id=id, kind=kind, items=(shape, name))
+
+        own, other = self.shape.id, self.new_ids.shape
+        first, second = self.new_ids.constraints[2:]
+        ties = [tie(rule.id, "coincident", own)]
         if edge.radius is None:
-            return [on]
-        size = self.new_ids.constraints[2]
-        return [on, PairConstraint(id=size, kind="equal", items=items)]
+            return [*ties, tie(first, "coincident", other)] if is_split else ties
+        # Both have the same center, but each has a size of its own.
+        ties.append(tie(first, "equal", own))
+        return [*ties, tie(second, "equal", other)] if is_split else ties
 
     def _constraint_after(
         self, rule: Constraint, reached: set[str], is_split: bool

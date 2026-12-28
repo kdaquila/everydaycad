@@ -125,6 +125,19 @@ test("two places and their distance give it its real size", async () => {
   expect(screen.queryByRole("textbox", { name: /^Distance/ })).toBeNull();
 });
 
+test("places that were clicked don't count for a picture that changed since", async () => {
+  trace();
+  await user.click(screen.getByRole("button", { name: "Set real size" }));
+  await drag([-10, 0]);
+  await drag([10, 0]);
+  await type("Width", "80");
+  expect(screen.queryByRole("textbox", { name: /^Distance/ })).toBeNull();
+  await drag([-20, 0]);
+  await drag([20, 0]);
+  await type("Distance", "60");
+  expect(picture()?.size).toEqual(near([120, 60]));
+});
+
 test("its width, turn and fade can be set, and it can be taken away", async () => {
   trace();
   await type("Width", "80");

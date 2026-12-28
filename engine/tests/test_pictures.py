@@ -161,6 +161,23 @@ def test_a_copy_elsewhere_gets_the_picture_too(tmp_path: Path, photo: Path):
     assert len([*(other / "pictures").iterdir()]) == 1
 
 
+def test_one_that_got_too_big_stays_behind(tmp_path: Path, photo: Path):
+    traced(photo)[0].save(tmp_path / "vase.ecad.json")
+    [kept] = (tmp_path / "pictures").iterdir()
+    kept.write_bytes(png() + bytes(pictures.BIGGEST))
+    other = tmp_path / "other"
+    other.mkdir()
+    with pytest.warns(UserWarning, match="wasn't copied along"):
+        ecad.open(tmp_path / "vase.ecad.json").save(other / "vase.ecad.json")
+    assert ecad.open(other / "vase.ecad.json").sketches["Outline"].picture_is_missing
+
+
+def test_a_file_called_pictures_is_in_the_way(tmp_path: Path, photo: Path):
+    (tmp_path / "pictures").write_text("not a folder")
+    with pytest.raises(NotAPicture, match="a file has that name"):
+        traced(photo)[0].save(tmp_path / "vase.ecad.json")
+
+
 def test_a_missing_one_stops_nothing(tmp_path: Path, photo: Path):
     model, sketch = traced(photo)
     sketch.rectangle(10, 10)

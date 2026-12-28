@@ -29,16 +29,15 @@ export function aimAtMiddle(aimed: string[] | undefined) {
   if (get().aimed?.join() !== aimed?.join()) set({ aimed });
 }
 
-/** Gives a conic the rho that was typed. Says so if it can't be that. */
-export function changeRho(sketch: string, id: string, typed: string) {
+/** What gives a conic the rho that was typed. Says so if it can't be that. */
+export function rhoChange(id: string, typed: string): Edit | undefined {
   const rho = Number(typed);
-  if (!isRho(rho)) {
-    say("Rho has to be a number from 0.01 to 0.99. 0.5 is a parabola.");
-    return false;
-  }
-  changeSketch(sketch, (now) => withRho(now, id, rho));
-  return true;
+  if (isRho(rho)) return (now) => withRho(now, id, rho);
+  say("Rho has to be a number from 0.01 to 0.99. 0.5 is a parabola.");
+  return undefined;
 }
+
+type Edit = (sketch: Sketch) => Sketch;
 
 /** Whether turning these makes a difference. A circle by itself looks the same. */
 export const canShowTurn = (sketch: Sketch, items: string[]) => {
@@ -88,15 +87,15 @@ export interface Typed {
   turn: string;
 }
 
-/** Moves and turns these by what was typed, as one step to undo. Says whether it did. */
-export function shiftBy({ id }: Sketch, items: string[], typed: Typed) {
+/** Moves and turns these by what was typed, as one step to undo with `also`. Says whether it did. */
+export function shiftBy({ id }: Sketch, items: string[], typed: Typed, also?: Edit) {
   stopRattle();
   const isStale = watchIds();
   return inLine(async () => {
     // Something else that was asked for just before this can have changed it.
     const sketch = openSketch();
     if (!sketch) return false;
-    if (sketch.id === id && !isStale()) return shiftNow(sketch, items, typed);
+    if (sketch.id === id && !isStale()) return shiftNow(sketch, items, typed, also);
     say(CHANGED);
     return false;
   });
@@ -104,7 +103,7 @@ export function shiftBy({ id }: Sketch, items: string[], typed: Typed) {
 
 const CHANGED = "The sketch was changed meanwhile. Try that again.";
 
-async function shiftNow(sketch: Sketch, items: string[], { x, y, turn }: Typed) {
+async function shiftNow(sketch: Sketch, items: string[], { x, y, turn }: Typed, also?: Edit) {
   const isMoved = Boolean(x || y);
   const shifted = await useServer.getState().askSketch("shift", {
     ...aboutSketch(sketch),
@@ -132,13 +131,14 @@ async function shiftNow(sketch: Sketch, items: string[], { x, y, turn }: Typed) 
   dim();
   const { points, radii } = shifted.place;
   const next = withPlaces(
-    turnAlong(asShown(sketch), items, shifted.angle ?? 0),
+    turnAlong(also ? also(sketch) : asShown(sketch), items, shifted.angle ?? 0),
     shifted.place,
     items,
   );
   const moves = [...Object.keys(points), ...Object.keys(radii)];
   dropPiece();
-  if (moves.length) changeSketch(sketch.id, () => withAllPlaces(next, moves));
+  if (moves.length || also)
+    changeSketch(sketch.id, () => (moves.length ? withAllPlaces(next, moves) : next));
   return true;
 }
 

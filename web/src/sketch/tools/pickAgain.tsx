@@ -4,6 +4,7 @@ import { BOTH_FIXED, isFixed, whyNotAxis } from "@/sketch/axes";
 import { spanOf } from "@/sketch/dimensions/geometry";
 import { lostIn } from "@/sketch/lost";
 import { canPickAgain, ruleIn, usePickAgain, withInstead } from "@/sketch/pickRule";
+import { IS_THERE, isProjected } from "@/sketch/projecting";
 import { ruleName } from "@/sketch/rules";
 import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
 import type { DrawingTool, Spot } from "@/sketch/tools";
@@ -47,6 +48,10 @@ async function tieTo(sketch: Sketch, id: string, name: string) {
   if (get().rule !== id) return;
   const next = withInstead(sketch, id, name, size);
   const projected = next.constraints.find((each) => each.id === id && each.kind === "projected");
+  if (projected && isProjected(next, name, projected.items[0])) {
+    say(IS_THERE);
+    return;
+  }
   if (projected && lostIn(next, projected) !== undefined) {
     const shape = next.shapes.find((each) => each.id === projected.items[0]);
     say(`That edge can't be a ${shape?.kind ?? "shape"} in this sketch. Pick another one.`);

@@ -232,6 +232,15 @@ class Bow:
         start, corner, end = self.hull(t0, t1)
         return Bow(start, corner, end, weight)
 
+    def steady(self, t0: float = 0.0, t1: float = 1.0) -> list[float]:
+        """Where to cut it, so that each piece goes along at nearly one pace. With its
+        corner far heavier than its ends, it is nearly at the corner all of the time."""
+        if 0.9 < self.part(t0, t1).weight < 1.1:
+            return []
+        a, b = (math.sqrt(self._blend(t, t)[1]) for t in (t0, t1))
+        middle = t0 + (t1 - t0) * a / (a + b)
+        return [*self.steady(t0, middle), middle, *self.steady(middle, t1)]
+
     def off_straight(self, t0: float, t1: float) -> float:
         start, corner, end = self.hull(t0, t1)
         return abs(corner - (start + end) / 2)

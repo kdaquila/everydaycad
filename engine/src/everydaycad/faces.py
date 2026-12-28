@@ -175,9 +175,14 @@ class _Maker:
                 ):
                     placed.SetValue(number, _point(self._place(pole)))
                     weights.SetValue(number, pull)
-                made = BRepBuilderAPI_MakeEdge(
-                    Geom_BezierCurve(placed, weights), start, end, t0, t1
+                curve = GeomConvert.CurveToBSplineCurve_s(
+                    Geom_BezierCurve(placed, weights)
                 )
+                # The same curve in more pieces. Open CASCADE measures each by itself,
+                # and would be far off with one that hardly keeps one pace.
+                for t in shape.steady():
+                    curve.InsertKnot(t)
+                made = BRepBuilderAPI_MakeEdge(curve, start, end, t0, t1)
         if not made.IsDone():
             raise RuntimeError(f"{run.ids[0]} makes no edge")
         return made.Edge()

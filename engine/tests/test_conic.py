@@ -104,7 +104,7 @@ def test_a_solid_is_as_big_as_its_area(sketch: Sketch, rho: float):
     quarter(sketch, rho)
     part = sketch._model.parts["Part"]
     part.extrude(sketch, 4)
-    assert part.volume == pytest.approx(sketch.areas[0].size * 4, rel=5e-4)
+    assert part.volume == pytest.approx(sketch.areas[0].size * 4, rel=1e-6)
 
 
 def test_a_tapered_one(sketch: Sketch):
@@ -234,3 +234,16 @@ def test_copies_have_points_of_their_own(sketch: Sketch):
     assert conic(sketch, copy.conic_id).rho == 0.3
     sketch.remove_items(copy.conic_id)
     assert copy.corner not in {point.id for point in sketch.data.points}
+
+
+@pytest.mark.parametrize("rho", [0.01, 0.3, 0.8, 0.95, 0.99])
+def test_its_solid_is_measured_right(rho: float):
+    part = ecad.new("Cap").add_part("Cap")
+    sketch = part.add_sketch("Outline")
+    conic = sketch.conic((0, 0), (20, 0), (5, 15), rho)
+    sketch.path([conic.start, conic.end])
+    step = part.extrude(sketch, 10)
+    assert part.volume == pytest.approx(sketch.areas[0].size * 10, rel=1e-6)
+    side = part.face(f"{step.id}/{conic.conic_id}")
+    edge = part.edge(f"{step.id}/{conic.conic_id} & {step.top}")
+    assert side.area == pytest.approx(edge.length * 10, rel=1e-5)

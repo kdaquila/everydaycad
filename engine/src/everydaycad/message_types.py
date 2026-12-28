@@ -987,7 +987,7 @@ class NewItemIds(BaseModel):
     )
     points: tuple[str, str, str, str]
     shape: str
-    constraints: tuple[str, str, str]
+    constraints: tuple[str, str, str, str]
 
 
 type AreaPicks = dict[str, list[list[str]]]

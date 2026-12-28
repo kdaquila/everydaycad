@@ -2,7 +2,7 @@ import { create } from "zustand";
 
 import { tryAdding } from "@/sketch/adding";
 import { edgeCalled, WHOLE, whyNotWhole } from "@/sketch/outside";
-import { projectedIn, withProjected } from "@/sketch/projecting";
+import { IS_THERE, isProjected, withProjected } from "@/sketch/projecting";
 import { openSketch, useSketch } from "@/sketch/state";
 import type { DrawingTool, Spot } from "@/sketch/tools";
 import { say } from "@/state/window";
@@ -18,8 +18,7 @@ const { getState: get, setState: set } = useProject;
 function whyNot(edge: string) {
   const sketch = openSketch();
   if (!sketch) return "Open a sketch first.";
-  if ([...projectedIn(sketch).values()].includes(edge))
-    return "That edge is in the sketch already.";
+  if (isProjected(sketch, edge)) return IS_THERE;
   return edgeCalled(sketch, edge + WHOLE) ? undefined : whyNotWhole(sketch, edge);
 }
 
@@ -38,8 +37,7 @@ const add = (edge: string) =>
     (now, file) => {
       const seen = edgeCalled(now, edge + WHOLE);
       // Two quick clicks are only one edge.
-      const isThere = [...projectedIn(now).values()].includes(edge);
-      return seen && !isThere ? withProjected(file, now, edge, seen).sketch : now;
+      return seen && !isProjected(now, edge) ? withProjected(file, now, edge, seen).sketch : now;
     },
     { keepRepeats: true },
   );

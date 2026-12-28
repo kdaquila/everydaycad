@@ -4,6 +4,7 @@ import { type FormEvent, type PointerEvent, useEffect, useRef, useState } from "
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { Position, Sketch } from "@/format";
+import { changeSketch } from "@/state/file";
 import { Icon } from "@/pieces/Icon";
 import { Tip } from "@/pieces/Tip";
 import { solvedIn, useBuilt } from "@/sketch/built";
@@ -23,7 +24,7 @@ import { useView } from "@/view/view";
 import { withPoints } from "./pieces";
 import {
   askToTurn,
-  changeRho,
+  rhoChange,
   canShowTurn,
   forgetTurn,
   type Held,
@@ -179,12 +180,15 @@ function MoveBox(props: {
     event.preventDefault();
     const clean = { x: typed.x.trim(), y: typed.y.trim(), turn: typed.turn.trim() };
     const bend = typed.rho?.trim();
-    if (bend && only && !changeRho(sketch.id, only, bend)) return;
+    const withBend = bend && only ? rhoChange(only, bend) : undefined;
+    if (bend && !withBend) return;
     if (!clean.x && !clean.y && !clean.turn) {
-      if (bend) setTyped(NOTHING);
+      if (!withBend) return;
+      changeSketch(sketch.id, withBend);
+      setTyped(NOTHING);
       return;
     }
-    if (!(await shiftBy(sketch, items, clean))) return;
+    if (!(await shiftBy(sketch, items, clean, withBend))) return;
     setTyped(NOTHING);
     // So that Ctrl+Z takes back the move, and not what was typed.
     if (

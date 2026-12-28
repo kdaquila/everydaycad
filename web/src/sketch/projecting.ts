@@ -26,6 +26,14 @@ export const projectedIn = (sketch: Sketch) =>
     ),
   );
 
+export const IS_THERE = "That edge is in the sketch already.";
+
+const facesOf = (edge: string) => edge.split(" & ").toSorted().join(" & ");
+
+/** Whether a shape of this sketch, other than `but`, is projected from this edge. */
+export const isProjected = (sketch: Sketch, edge: string, but?: string) =>
+  [...projectedIn(sketch)].some(([id, each]) => id !== but && facesOf(each) === facesOf(edge));
+
 /** Whether a shape can be this edge. `seen` is all of the edge. */
 export function fitsEdge({ kind }: Shape, { points, radius }: OutsideShape) {
   if (kind === "conic") return false;

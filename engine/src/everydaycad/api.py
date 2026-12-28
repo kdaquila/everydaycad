@@ -1069,12 +1069,17 @@ class Model:
         """Put the pictures that are used beside the file. One that is missing stays
         missing, and doesn't stop anything."""
         for picture in pictures.used_in(self.file):
-            data = self._pictures.get(picture.file)
-            if data is None and not pictures.find(folder, picture.file):
-                found = self._find_picture(picture.file)
-                data = pictures.load(found) if found else None
-            if data is not None:
+            if data := self._pictures.get(picture.file):
                 pictures.keep(folder, picture.file, data)
+                continue
+            found = self._find_picture(picture.file)
+            if found is None or pictures.find(folder, picture.file):
+                continue
+            try:
+                pictures.keep(folder, picture.file, pictures.load(found))
+            except (pictures.NotAPicture, OSError) as error:
+                message = f"The picture {picture.file} wasn't copied along. {error}"
+                warnings.warn(message, stacklevel=4)
 
     def _find_picture(self, name: str) -> Path | None:
         return pictures.find(self.path.resolve().parent, name) if self.path else None
@@ -3084,6 +3089,11 @@ def _edges(home: ft.EcadDocument, edges: "Edged | Iterable[Edged]") -> list[str]
     return names
 
 
+def _faces_of(edge: str) -> frozenset[str]:
+    """The same for an edge whichever of its two faces is named first."""
+    return frozenset(edge.split(" & "))
+
+
 def _one_edge(home: ft.EcadDocument, edge: "Edged") -> str:
     names = _edges(home, edge)
     if len(names) > 1:
@@ -3769,7 +3779,7 @@ class Sketch(Step[ft.Sketch]):
         ids = NewIds(
             (new_id("p"), new_id("p"), new_id("p"), new_id("p")),
             new_id(letter),
-            (new_id("c"), new_id("c"), new_id("c")),
+            (new_id("c"), new_id("c"), new_id("c"), new_id("c")),
         )
         steps = {
             step.id: step
@@ -4475,11 +4485,14 @@ class Sketch(Step[ft.Sketch]):
         self._check_here()
         names = _edges(self._home, edges)
         there = {
-            rule.items[1] for rule in self.data.constraints if rule.kind == "projected"
+            _faces_of(rule.items[1])
+            for rule in self.data.constraints
+            if rule.kind == "projected"
         }
         for name in names:
-            if name in there:
+            if _faces_of(name) in there:
                 raise SketchError(f"{name} is in this sketch already.")
+            there.add(_faces_of(name))
         seen = self._all_of(names)
         new_id = format.item_ids(self._model.file, self.data)
         ids = [add_projected(self.data, it, seen[it], new_id).id for it in names]

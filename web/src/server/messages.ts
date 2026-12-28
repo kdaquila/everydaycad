@@ -458,10 +458,10 @@ export interface NewItemIds {
   points: [string, string, string, string];
   shape: string;
   /**
-   * @minItems 3
-   * @maxItems 3
+   * @minItems 4
+   * @maxItems 4
    */
-  constraints: [string, string, string];
+  constraints: [string, string, string, string];
 }
 /**
  * The areas of a sketch that each extrude or revolve takes, by the id of that step. An area goes by the shapes around it.

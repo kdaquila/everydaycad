@@ -189,6 +189,28 @@ def test_a_trimmed_edge_stays_on_its_line(plate: Plate):
     assert plate.model.problems == []
 
 
+def test_both_halves_of_a_trimmed_edge_follow_it(plate: Plate):
+    line = plate.top.project(plate.edge("l3"))
+    plate.top.path([(30, 40), (30, 60)])
+    plate.top.path([(50, 40), (50, 60)])
+    left = plate.top.trim(line, at=(40, 50)).shapes
+    assert len(left) == 2
+    for point in plate.outline.points[2:]:
+        x, _ = next(it.at for it in plate.base.data.points if it.id == point)
+        plate.base.drag(point, (x, 70))
+    for each in left:
+        now = plate.shape(plate.top, each)
+        assert (now.at(0).imag, now.at(1).imag) == (near(70), near(70))
+    assert plate.model.problems == []
+
+
+def test_an_edge_is_the_same_whichever_face_comes_first(plate: Plate):
+    a, b = plate.edge("l1").split(" & ")
+    plate.top.project(f"{a} & {b}")
+    with pytest.raises(SketchError, match="already"):
+        plate.top.project(f"{b} & {a}")
+
+
 def test_it_goes_on_by_itself_without_its_constraint(plate: Plate):
     line = plate.top.project(plate.edge("l1"))
     [rule] = plate.top.constraints
