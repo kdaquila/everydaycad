@@ -773,7 +773,7 @@ test("a pin goes beside the buttons that are over it in the window", () => {
   const spot = { left: ((x + 1) / 2) * WIDTH, top: ((1 - y) / 2) * HEIGHT };
   const box = new DOMRect(spot.left - 100, 0, 200, spot.top);
   cleanup();
-  vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
     this: HTMLElement,
   ) {
     if (this.dataset.overView) return this.closest("[role=toolbar]") ? box : new DOMRect();
