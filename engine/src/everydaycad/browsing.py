@@ -17,7 +17,7 @@ from pathlib import Path
 
 from everydaycad.folder import is_allowed
 
-MOST = 1000  # names, as nobody looks through more
+MOST = 1000  # folders, and as many files, as nobody looks through more
 LONGEST = 5  # seconds to go through a huge folder
 PATIENCE = 10  # seconds to wait for a drive that doesn't answer
 MOST_WAITING = 64  # So a drive that is gone doesn't collect threads without end.
@@ -95,7 +95,7 @@ def list_folder(folder: Path) -> Listing:
     is_cut = False
     with os.scandir(folder) as entries:
         for entry in entries:
-            if len(folders) + len(files) >= MOST or time.monotonic() > end:
+            if time.monotonic() > end:
                 is_cut = True
                 break
             try:
@@ -107,8 +107,11 @@ def list_folder(folder: Path) -> Listing:
                     files.append(entry.name)
             except OSError:  # It is just gone, or not for this user.
                 continue
-    by_name = str.casefold
-    return Listing(sorted(folders, key=by_name), sorted(files, key=by_name), is_cut)
+    for names in (folders, files):
+        names.sort(key=str.casefold)
+        is_cut = is_cut or len(names) > MOST
+        del names[MOST:]
+    return Listing(folders, files, is_cut)
 
 
 def _is_hidden(entry: "os.DirEntry[str]") -> bool:

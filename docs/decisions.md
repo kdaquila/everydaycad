@@ -43,6 +43,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 ## Documents
 
 - One file open at a time, holding one or more documents. No tabs, and no links between files.
+- A file can be opened from any folder on the computer. The page has its own window for that and asks the server what is on the disk, so the server never opens a window of the system. The page then works in that folder. Only a person at the app can choose a folder, never a website or a file that is opened.
 - Documents in a file can use each other's parts. Importing another file copies it in as a new document.
 - Documents are listed in a searchable dropdown, with rename, duplicate and delete.
 - The app saves by itself after each change. Undo is the safety net.

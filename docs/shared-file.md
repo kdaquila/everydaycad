@@ -52,7 +52,9 @@ A note that is still marked as under way says that a save was cut off. The next 
 - The page keeps the version its edits are built on, and sends it with each save. If the server had to combine, the reply has the result, and the page shows it as a change from outside.
 - If more was edited while the reply was on its way, the page doesn't take the result over. What it just sent becomes what its edits are built on, and the next save combines again.
 - Each save has an id, which the history keeps. When the connection drops before the reply, the page sends the save again, and the server sees that it is already in. Without that, a change that an agent has since undone would come back.
-- The page knows which folder it belongs to. If the server is started again for another one, nothing is saved there.
+- A page works in one folder for as long as it is open. Its address has an id for that folder, `?folder=`, and so has all that it asks the server. Another folder is another address: the page saves everything first, and then loads again. So two tabs can work in two folders, and nothing is ever saved in the wrong one, also not when the server is started again for another folder.
+- The server only knows an id if a person chose that folder, by starting the app with it or in the app's own window. `folders.json`, beside the installed Python, keeps the last 200, so a page finds its folder again after a restart.
+- If the folder of a page is gone, the page keeps what isn't saved, says so, and saves when the folder is back.
 - Nothing is saved during a drag.
 
 **Undo** stays a line of whole versions. An agent's change is one more step on it, so Ctrl+Z after it takes back the agent's change, and says so. The Undo button in the message takes back only that change, even if you have gone on since: it combines the version before it with what is there now. Undoing is a save like any other, so the agent sees it, and combining doesn't bring it back.

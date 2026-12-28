@@ -321,11 +321,14 @@ def test_a_drive_that_does_not_answer_holds_up_nothing(tmp_path: Path):
 def test_a_huge_folder_is_cut_short(tmp_path: Path):
     for name in range(6):
         (tmp_path / f"{name}").mkdir()
+    (tmp_path / NAME).write_text(BRACKET, encoding="utf-8")
 
     async def test(computer: Computer) -> None:
         with patch("everydaycad.browsing.MOST", 5):
             found = await computer.list(tmp_path)
-        assert (len(found["folders"]), found["isCut"]) == (5, True)
+        # Those that come first, and folders never push out a file.
+        assert found["folders"] == ["0", "1", "2", "3", "4"]
+        assert (found["files"], found["isCut"]) == ([NAME], True)
         with patch("everydaycad.browsing.LONGEST", -1):
             found = await computer.list(tmp_path)
         assert (found["folders"], found["isCut"]) == ([], True)
