@@ -11,6 +11,7 @@ Results of [issue 7, "Prove the engine"](https://github.com/kdaquila/everydaycad
 | planegcs for constraints | **Confirmed for checking a sketch, not for dragging**: too slow on big slanted sketches |
 | Our own small solver for dragging | **Built**, for every constraint between points, lines, arcs and circles |
 | Dragging one freedom at a time, plus Rattle | **Confirmed by hand**: the user tried the test page and loved both |
+| Our own small solver for joints | **Recommended after a trial**, not built: see [Joints between parts](#joints-between-parts) |
 | Local server while dragging | **Confirmed by measurement**, about 1 ms of overhead, and by hand: the lag on the 212-constraint sketch was gone once it was simplified first |
 | One npm command to start | **Confirmed on Windows**, if uv is already installed |
 
@@ -314,6 +315,89 @@ Another agent then tried to get an old shape out of it, with about 2,900 more co
 One mistake is left, and it isn't about reuse: an add that changes nothing is accepted on a rod 0.01 mm thick, 1,000 km from the origin. At 300 km it is refused.
 
 **Not tested:** files with hundreds of steps in each of many parts, slower PCs, and working on one file for hours.
+
+## Joints between parts
+
+A trial for [issue 42](https://github.com/kdaquila/everydaycad/issues/42), measured on 2026-12-27 on the same PC. Nothing of it is in the app. The scripts are in [experiments/joints](../experiments/joints/).
+
+**Recommendation: a small solver of our own, in Python with NumPy, and no new dependency.** Every part has a position and a turn, and every joint is a few equations between two parts. A drag moves along what the joints leave free, by as little as possible, and then puts the parts exactly together again. The trial's version is about 520 lines.
+
+| | Our own | MuJoCo 4.2.0 | SciPy 1.18.1, least squares |
+|---|---|---|---|
+| Piano action, one mouse move, typical / slowest 1% | 3.1 / 5.6 ms | 0.7 / 1.4 ms | 23 / 31 ms |
+| Four-bar, the same | 2.4 / 4.1 ms | 0.6 / 1.2 ms | 26 / 43 ms |
+| Largest gap in any joint | 0.0000000001 mm | 0.002 mm | 0.00006 mm |
+| Furthest behind the mouse, beyond what the joints allow | 0.001 mm | 1.7 mm | 4.5 mm |
+| Right side after a fold | 60 of 60 runs | 35 of 60 | 15 of 30, slow moves not tried |
+| Says what is free, too much or clashing | yes | no | no |
+
+- **Through a local server and back**, a move of the piano action took 4 ms, and 7 ms for the slowest 1%, with a Python program in place of the page. The aim was well under 16 ms.
+- **The PC was 38 to 51% busy** while these times were taken, about 8% of that by the test itself. When it was fully busy, our times were about twice as long.
+- **Bigger mechanisms** take longer. A scissor lift of 20 bars took 8 ms a move, and 12 ms for the slowest 1%.
+- **A mouse thrown across the screen** can take 20 to 70 ms for one move. The number of steps per move has a limit, and the next move carries on.
+
+### How each mechanism did
+
+Each was dragged with 360 mouse moves. All stayed together to 0.0000000001 mm, checked with separate formulas.
+
+| Mechanism | Freedoms found | Typical | Slowest 1% |
+|---|---|---|---|
+| Hinge | 1 | 1.3 ms | 2.8 ms |
+| Chain of 6 hinges | 6 | 3.6 ms | 6.8 ms |
+| Four-bar, all the way round | 1 | 2.4 ms | 4.1 ms |
+| Slider-crank, all the way round | 1 | 2.1 ms | 3.5 ms |
+| Five-bar | 2 | 2.8 ms | 4.6 ms |
+| Piano action, by the key | 1 | 3.1 ms | 5.6 ms |
+| Piano action, by the hammer | 1 | 2.8 ms | 5.3 ms |
+| Piano action, without the jack's link | 2 | 3.0 ms | 5.6 ms |
+
+- **Least movement:** the chain moved at most 2% more than the least possible for a pull of 10 mm, and 8% more for 30 mm.
+- **Folds:** a four-bar whose sides are equal in pairs folds flat twice a turn, and can come out on either of two sides. Near there, the solver carries on in the direction it came by. Without that, slow moves came out wrong in MuJoCo, and moves of 7° in SciPy.
+- **All seven kinds of joint** gave the right number of freedoms, and held while dragged, leaning over in space.
+- **After a change of sizes**, with every joint shifted by up to 3 mm, the four-bar and the piano action went together again 100 times out of 100, in about 2 ms.
+
+### Too much, clashing, or stuck
+
+| Put in on purpose | What it said |
+|---|---|
+| A second hinge on the hammer's pin | Either of the two frees nothing if removed |
+| The same, 5 mm away | Those two clash |
+| A four-bar with a rod that is too short | Its four hinges clash |
+| A hinge between key and hammer, a second Motion Link that disagrees, or a brace | Nothing can move |
+| A straight arm between two pins, which seems able to move sideways | Nothing can move |
+
+- **Counting equations isn't enough.** Every flat loop has some that repeat others, as four hinges with the same direction do. A warning for that would come with every four-bar. So the question is whether a whole joint can go without freeing anything.
+- **Counting has to happen in more than one position.** A straight arm seems to have a freedom that it doesn't have. So the solver also tries to move a little.
+- **It takes** about 20 ms for the piano action, up to 0.15 s to name a clash, and happens when joints change, not while dragging.
+- **MuJoCo says nothing** about the two hinges 5 mm apart, and leaves a gap.
+
+### Solved again from the file
+
+- **Nothing moved** by more than 0.000000001 mm when positions were saved with 9 decimals and solved again. With 3 decimals it was 0.0003 mm.
+- **The file stays the same, byte for byte,** in all 180 tries, if parts that are together within 0.000001 mm are left alone.
+- **With one freedom, the way there doesn't matter.** After five different drags, setting the same joint to the same value gave the same positions to 0.0000000001 mm.
+- **With more freedoms it does,** as in a chain, which can reach one spot in many ways. So the file has to hold the position of every part, and not only the value of one joint.
+- **A position doesn't say how often something has turned.** For a Motion Link, the file also has to keep the number of full turns.
+- **Saved exactly flat in a fold,** the side it came from is lost. It then takes the way that moves the least.
+
+### The libraries
+
+Looked up on 2026-12-27, for Python 3.13:
+
+| Library | License | Windows | Linux | Verdict |
+|---|---|---|---|---|
+| [MuJoCo](https://github.com/google-deepmind/mujoco) | Apache 2.0 | yes | yes | Tried. Fast and well looked after, about 60 MB installed |
+| [SciPy](https://scipy.org) | BSD | yes | yes | Tried. Too slow, and about 110 MB installed |
+| [OndselSolver](https://github.com/FreeCAD/OndselSolver), which FreeCAD uses | LGPL 2.1 | no | yes, as `pyondsel` | Not tried: no Windows package |
+| [Pinocchio](https://github.com/stack-of-tasks/pinocchio) | BSD | no | yes | Not tried, for the same reason |
+| [Drake](https://github.com/RobotLocomotion/drake) | mostly BSD | no | yes | Not tried, for the same reason |
+| [Exudyn](https://github.com/jgerstmayr/EXUDYN) | its own, like BSD | yes | yes | Not tried. It simulates forces over time, as MuJoCo does |
+| [Rapier](https://github.com/dimforge/rapier) | Apache 2.0 | yes | yes | Not tried. Made for games, and also simulates |
+| python-solvespace, py-slvs | GPL | | | Ruled out by the license |
+
+MuJoCo simulates weights, springs and friction. That makes it quick and steady, but it lags behind the mouse, a drag depends on how fast the mouse moves, and one spring strength doesn't suit every mechanism: with a stronger one than was used here, the hammer flew off. It got the best of nine settings. We would still need our own code to count freedoms and name clashes, and that is most of a solver.
+
+**Not tested:** limits, contacts that open, real CAD parts, drawing in the page, many mechanisms in one file, slower PCs and Linux. The mechanisms are all flat, and only single joints were tried leaning over.
 
 ## Starting with npm
 
