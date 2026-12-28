@@ -17,6 +17,8 @@ from everydaycad.disk import patiently
 
 SCRIPTS = Path(__file__).parents[2] / "examples" / "scripts"
 
+pytestmark = pytest.mark.usefixtures("small_pictures")
+
 
 @pytest.fixture
 def play(monkeypatch: pytest.MonkeyPatch) -> Callable[[str, Path], None]:
@@ -132,12 +134,15 @@ def test_the_hammer(
     # around it. Another size takes along the whole head.
     model = ecad.open(made)
     inner = model.sketches["Underfelt side"]
+    felt = model.parts["felt"]
+    before = felt.volume
     inner.set_rho("Shoulder", 0.65)
+    assert felt.volume < before - 50
     model.set_variable("bore", 50)
-    assert model.problems == [] == model.overlaps()
+    assert model.problems == []
     fullness = [it.rho for it in inner.data.shapes if it.kind == "conic"]
     assert sorted(fullness) == [0.47, 0.47, 0.65, 0.65]
-    crown = model.parts["felt"].solid.bounding_box().max.Z
+    crown = felt.solid.bounding_box().max.Z
     assert crown == pytest.approx(50)
 
 

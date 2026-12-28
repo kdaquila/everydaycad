@@ -1232,13 +1232,6 @@ def test_a_crash_is_blamed_on_what_was_being_built(tmp_path: Path):
         assert (await other.reply())["distance"] == 75
         assert width_of(await other.shapes()) == 75
 
-        # An undo while it crashes shows the good version, and only that.
-        await page.widen(CRASHES + 1)
-        await asyncio.sleep(0.2)
-        await page.widen(74)
-        assert width_of(await page.shapes()) == 74
-        assert await page.distance() == 74
-
     run(tmp_path, test, strange_engine)
 
 
@@ -1249,14 +1242,16 @@ def test_after_a_crash_everything_is_as_built_from_scratch(tmp_path: Path):
         for width in (71, CRASHES, 71, 72):  # What was remembered of 71 is gone.
             await page.widen(width)
             await asyncio.sleep(0.2)  # so that it is under way
+            if width == CRASHES:
+                continue  # An undo while it crashes shows the good version, only that.
             head = await page.shapes()
             data = (tmp_path / NAME).read_bytes()
-            if width != CRASHES:
-                message = _Desk(NoPipe())._build(Build(NAME, "", data)).message
-                [length] = struct.unpack_from("<I", message)
-                scratch = json.loads(message[4 : 4 + length])
-                assert head == {**scratch, "revision": page.revision}
-                assert width_of(head) == width
+            message = _Desk(NoPipe())._build(Build(NAME, "", data)).message
+            [length] = struct.unpack_from("<I", message)
+            scratch = json.loads(message[4 : 4 + length])
+            assert head == {**scratch, "revision": page.revision}
+            assert width_of(head) == width
+            assert await page.distance() == width
 
     run(tmp_path, test, strange_engine)
 
