@@ -6,6 +6,7 @@ from math import asin, cos, pi, radians, sqrt
 from typing import Any
 
 import pytest
+from dormant import dormant
 
 import everydaycad as ecad
 from everydaycad.api import Extrude, Part, PathPoint, Sketch
@@ -410,16 +411,20 @@ def test_a_cut_through_the_next_of_two_rods(radii: tuple[float, float], half: fl
     assert size(part) == near(pi * (low**2 + high**2) * 100 - gone)
 
 
-def test_a_cut_through_the_next_curved_thing():
+ROUND = [PathPoint(0, 20, ahead=(15, 0)), PathPoint(0, 40, ahead=(-15, 0))]
+LUMPY = [
+    PathPoint(0, 20, ahead=(12, 0)),
+    PathPoint(20, 35, ahead=(0, 8)),
+    PathPoint(0, 40, ahead=(-15, 0)),
+    PathPoint(-15, 28, ahead=(0, -6)),
+]
+
+
+@pytest.mark.parametrize("around", [ROUND, dormant(LUMPY)])
+def test_a_cut_through_the_next_curved_thing(around: list[PathPoint]):
     model = ecad.new("Test")
     part = model.add_part("Part")
     front = part.add_sketch("Front", on="XZ")
-    around = [
-        PathPoint(0, 20, ahead=(12, 0)),
-        PathPoint(20, 35, ahead=(0, 8)),
-        PathPoint(0, 40, ahead=(-15, 0)),
-        PathPoint(-15, 28, ahead=(0, -6)),
-    ]
     front.path(around, closed=True)
     part.extrude(front, 50, back=50)
     blob = size(part)

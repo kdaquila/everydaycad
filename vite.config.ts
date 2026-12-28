@@ -65,7 +65,7 @@ export default defineConfig({
       // Some of these start the Python server. `tools/test-times.ts` reads the reports of all tests.
       "web:test": {
         command:
-          "vp test run --tagsFilter=!dormant --reporter=default --reporter=junit --outputFile.junit=../node_modules/.tmp/page-tests.xml",
+          "vp test run --maxWorkers=6 --tagsFilter=!dormant --reporter=default --reporter=junit --outputFile.junit=../node_modules/.tmp/page-tests.xml",
         cwd: "web",
         dependsOn: ["engine:install"],
       },
@@ -83,11 +83,11 @@ export default defineConfig({
       "engine:types": { command: `${engine} pyrefly check`, dependsOn: ["engine:install"] },
       // Two halves, side by side. Together they have every file.
       "engine:test:1": {
-        command: `${engine} pytest -q --ignore-glob=*/test_[p-z]*.py --junitxml=../node_modules/.tmp/engine-tests-1.xml`,
+        command: `${engine} pytest -q -p no:cacheprovider --ignore-glob=*/test_[s-z]*.py --junitxml=../node_modules/.tmp/engine-tests-1.xml`,
         dependsOn: ["engine:install"],
       },
       "engine:test:2": {
-        command: `${engine} pytest -q --ignore-glob=*/test_[!p-z]*.py --junitxml=../node_modules/.tmp/engine-tests-2.xml`,
+        command: `${engine} pytest -q -p no:cacheprovider --ignore-glob=*/test_[!s-z]*.py --junitxml=../node_modules/.tmp/engine-tests-2.xml`,
         dependsOn: ["engine:install"],
       },
     },

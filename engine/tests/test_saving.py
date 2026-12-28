@@ -9,6 +9,7 @@ import json
 import multiprocessing
 import os
 import random
+import shutil
 import sys
 import time
 import warnings
@@ -430,14 +431,16 @@ def test_renaming_that_is_cut_off_anywhere_is_finished_later(
     }
     unlink = Path.unlink
     stopped = 0
+    path = folder / "start" / path.name
+    path.parent.mkdir()
+    path.write_bytes((EXAMPLES / "two-plates.ecad.json").read_bytes())
+    # An undo, so that the same contents are there twice, and one that is unused.
+    app(path, variable("length", 90))
+    app(path, variable("length", 60))
+    Home(path.parent).add(path.name, b"late", unused=True)
     for steps in range(100):
         path = folder / str(steps) / path.name
-        path.parent.mkdir()
-        path.write_bytes((EXAMPLES / "two-plates.ecad.json").read_bytes())
-        # An undo, so that the same contents are there twice, and one that is unused.
-        app(path, variable("length", 90))
-        app(path, variable("length", 60))
-        Home(path.parent).add(path.name, b"late", unused=True)
+        shutil.copytree(folder / "start", path.parent)
         model = ecad.open(path)
         model.set_variable("pin", 8)
         before = [version.id for version in history(path)]
