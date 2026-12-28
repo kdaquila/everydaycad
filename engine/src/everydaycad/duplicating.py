@@ -156,7 +156,7 @@ def duplicate(
             copy.part = copies.parts[owners[step.id]]
         new_steps.append(copy)
     for joint in spots:
-        [place] = joint.places or ()
+        place = (joint.places or [])[0]
         spot = UcsStep(
             id=copies.spots[joint.id],
             name=f"{names['joint'][joint.id]} spot",
