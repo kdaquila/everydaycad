@@ -88,8 +88,13 @@ function start() {
       state: "OPEN",
       isDraft: false,
       baseRefName: "main",
+      headRefName: "work",
       headRefOid: head(),
-      closingIssuesReferences: [{ number: 3 }],
+      url: "https://github.com/someone/everydaycad/pull/7",
+      closingIssuesReferences: [
+        { number: 3, url: "https://github.com/someone/everydaycad/issues/3" },
+        { number: 4, url: "https://github.com/other/thing/issues/4" },
+      ],
     };
     writeFileSync(env.FAKE_GITHUB ?? "", JSON.stringify({ request, closed: [] }));
     const all = ["--import", pathToFileURL(fake).href, "tools/finish.ts", ...args];
@@ -106,7 +111,7 @@ function start() {
   if (count > 1) return here;
 
   mkdirSync(clone, { recursive: true });
-  writeFileSync(global, `[user]\n\tname = Real Name\n\temail = ${SECRET}\n`);
+  writeFileSync(global, `[user]\n\tname = Real DName\n\temail = ${SECRET}\n`);
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", path.join(folder, "remote.git")]);
   git("init", "-q", "-b", "main");
   git("config", "user.name", "someone");
@@ -114,7 +119,8 @@ function start() {
   git("remote", "add", "origin", "../../remote.git");
   cpSync(tools, path.join(clone, "tools"), {
     recursive: true,
-    filter: (file) => file === tools || file.endsWith(".ts"),
+    // Not this test, as names that `main` has already count as public.
+    filter: (file) => file === tools || /(?<!\.test)\.ts$/.test(file),
   });
   commit("a.txt", "one\n", "First");
   git("push", "-q", "origin", "main");
@@ -128,7 +134,7 @@ function start() {
 /** It has to refuse, both when looking and when told to land, and leave `main` alone. */
 async function refuses(here: ReturnType<typeof start>, why: RegExp) {
   const before = here.main();
-  for (const args of [[], ["7"], ["7", "--land", here.head()]]) {
+  for (const args of [[], ["7", "--land", here.head()]]) {
     const { status, text } = await here.finish(...args);
     assert.equal(status, 1, text);
     assert.match(text, why);
@@ -150,6 +156,7 @@ void describe("npm run finish", { concurrency: 5 }, () => {
     assert.equal(land.status, 0, land.text);
     assert.equal(here.main(), here.head());
     assert.match(land.text, /Issue 3 is closed[^]*LAST ONE/);
+    assert.doesNotMatch(land.text, /Issue 4/, "one of another repository");
     // Again, such as after GitHub was too slow.
     assert.equal((await here.finish("7", "--land", here.head())).status, 0);
   });
@@ -176,6 +183,19 @@ void describe("npm run finish", { concurrency: 5 }, () => {
     assert.match(text, /aren't committed/);
   });
 
+  void test("refuses private things in the text for a pull request", async () => {
+    const here = start();
+    const file = path.join(here.clone, "..", "text.md");
+    writeFileSync(file, "Fine.\n");
+    assert.equal((await here.finish("--text", file)).status, 0);
+    writeFileSync(file, `Made by ${SECRET}.\n`);
+    const { status, text } = await here.finish("--text", file);
+    assert.equal(status, 1);
+    assert.match(text, /something private in/);
+    here.git("switch", "-qc", "hidden_place");
+    assert.match((await here.finish()).text, /private in the name of the branch/);
+  });
+
   void test("refuses without the newest main", async () => {
     const here = start();
     const work = here.head();
@@ -188,39 +208,47 @@ void describe("npm run finish", { concurrency: 5 }, () => {
   });
 
   void test("refuses another address, of the author or the committer", async () => {
-    for (const who of ["AUTHOR", "COMMITTER"]) {
-      const here = start();
-      here.env[`GIT_${who}_EMAIL`] = "other@example.com";
-      here.commit("a.txt", "three\n");
-      here.pass();
-      await refuses(here, /another address/);
-    }
+    const here = start();
+    const commits = ["AUTHOR_EMAIL", "COMMITTER_EMAIL", "AUTHOR_NAME"].map((who) => {
+      here.env[`GIT_${who}`] = "other@example.com";
+      here.commit("a.txt", `${who}\n`);
+      delete here.env[`GIT_${who}`];
+      return here.git("rev-parse", "--short=7", "HEAD");
+    });
+    here.pass();
+    for (const commit of commits)
+      await refuses(here, new RegExp(`${commit} has another name or address`));
   });
 
   void test("refuses private things, also if a later commit takes them out", async () => {
     const places: [string, string | Buffer, string?][] = [
       ["b.md", `Ask ${SECRET}.\n`],
-      ["b.md", "Ask Real Name.\n"],
+      ["b.md", "Ask Real DName.\n"],
+      ["b.md", "Ask Real\nD'Name.\n"],
+      ["b.json", `{"text": "By\\n${SECRET}"}\n`],
+      ["b.md", `mailto:${SECRET.replace("@", "%40")}\n`],
       ["b.md", "Run D:\\hidden_place\\everydaycad\\x.\n"],
       ["b.json", '{"folder": "D:\\\\Hidden_Place\\\\x"}\n'],
       ["b.md", "In projects/D--hidden-place-everydaycad.\n"],
-      ["hidden_place/b.md", "Fine.\n"],
+      ["hidden_place/\u00e9.md", ""],
+      ["b.txt", Buffer.from(`Ask\n${SECRET}\n`, "utf16le")],
       ["b.png", Buffer.concat([Buffer.from([137, 80, 0, 10, 0]), Buffer.from(` ${SECRET} `)])],
       ["b.md", "Fine.\n", `Change\n\nFor ${SECRET}`],
     ];
     const here = start();
-    const good = here.head();
-    for (const [file, text, message] of places) {
-      here.git("reset", "-q", "--hard", good);
+    const commits = places.map(([file, text, message]) => {
       here.commit(file, text, message);
+      const added = here.git("rev-parse", "--short=7", "HEAD");
       here.git("rm", "-q", file);
       here.git("commit", "-qm", "Take it out");
-      here.pass();
-      const { status, text: said } = await here.finish();
-      assert.equal(status, 1, `${file}: ${String(text)}`);
-      assert.match(said, /something private/);
-      assert.doesNotMatch(said, new RegExp(SECRET));
-    }
+      return added;
+    });
+    here.pass();
+    const { status, text } = await here.finish();
+    assert.equal(status, 1);
+    for (const [index, commit] of commits.entries())
+      assert.match(text, new RegExp(`something private .* in .*${commit}`), String(places[index]));
+    assert.doesNotMatch(text, new RegExp(SECRET));
   });
 
   void test("refuses private things that were added while merging", async () => {
@@ -233,6 +261,31 @@ void describe("npm run finish", { concurrency: 5 }, () => {
     here.commit("c.txt", `from ${SECRET}\n`, "Merge");
     here.pass();
     await refuses(here, /something private .* in c\.txt/);
+  });
+
+  void test("lets a line change that has a name on main already", async () => {
+    const here = start();
+    here.git("switch", "-q", "main");
+    here.commit("LICENSE", "2025 Real DName\n");
+    here.git("push", "-q", "origin", "main");
+    here.git("switch", "-q", "work");
+    here.git("merge", "-q", "main");
+    here.commit("LICENSE", "2026 Real DName\n");
+    here.pass();
+    const { status, text } = await here.finish();
+    assert.equal(status, 0, text);
+  });
+
+  void test("refuses a merge of more than two", async () => {
+    const here = start();
+    for (const branch of ["x", "y"]) {
+      here.git("switch", "-qc", branch, "main");
+      here.commit(`${branch}.txt`, "Fine.\n");
+    }
+    here.git("switch", "-q", "work");
+    here.git("merge", "-q", "x", "y");
+    here.pass();
+    await refuses(here, /merges more than one branch/);
   });
 
   void test("lands only the commit that was looked at", async () => {
@@ -251,7 +304,8 @@ void describe("npm run finish", { concurrency: 5 }, () => {
     const here = start();
     here.write("docs/decisions.md", "Now with Electron.\n");
     here.write("test-budget.json", "{}\n");
-    here.commit("package.json", "{}\n");
+    here.write("web/vite.config.ts", "// dormant\n");
+    here.commit("package.json", "{}\n", "Doesn't fix #13 yet");
     here.pass();
     const { status, text } = await here.finish();
     assert.equal(status, 0, text);
@@ -259,5 +313,6 @@ void describe("npm run finish", { concurrency: 5 }, () => {
       text,
       /\+Now with Electron[^]*wanted\? docs\/decisions.md, package.json, test-budget/,
     );
+    assert.match(text, /dormant, or awake: 1[^]*issues too: #13[^]*check: web\/vite\.config/);
   });
 });

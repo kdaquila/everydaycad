@@ -2,6 +2,7 @@
  * The last step of a pull request.
  *
  * - `npm run finish` looks at the commit you are on, and says what is in the way. Changes nothing.
+ * - `npm run finish -- --text <file>` also looks for private things in the text of a pull request.
  * - `npm run finish -- 12` does so for pull request 12.
  * - `npm run finish -- 12 --land <commit>` then puts exactly that commit on `main`, and closes the issues.
  *
@@ -9,6 +10,7 @@
  */
 
 import { execFileSync, spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -34,8 +36,10 @@ interface PullRequest {
   state: "OPEN" | "CLOSED" | "MERGED";
   isDraft: boolean;
   baseRefName: string;
+  headRefName: string;
   headRefOid: string;
-  closingIssuesReferences: { number: number }[];
+  url: string;
+  closingIssuesReferences: { number: number; url: string }[];
 }
 
 interface Private {
@@ -49,7 +53,7 @@ function stop(message: string): never {
 }
 
 function gh(...args: string[]) {
-  return execFileSync("gh", args, { cwd: root, encoding: "utf8" });
+  return execFileSync("gh", args, { cwd: root, encoding: "utf8", stdio: "pipe" }); // It gives hints.
 }
 
 const lines = (text: string) => text.split("\n").filter(Boolean);
@@ -65,11 +69,19 @@ function config(...args: string[]) {
   return lines(stdout.replaceAll("\r", ""));
 }
 
+function isOnMain(text: string) {
+  const search = ["grep", "--quiet", "--ignore-case", "--word-regexp", "--fixed-strings"];
+  return spawnSync("git", [...search, "-e", text, MAIN], { cwd: root }).status === 0;
+}
+
 /** What must never be public. Taken from this computer, so that it isn't written here. */
 function privateThings(): Private[] {
   const clone = path.dirname(git("rev-parse", "--path-format=absolute", "--git-common-dir"));
-  const publicFolders = new Set(["users", "home", "everydaycad"]);
-  const folders = [...path.dirname(clone).split(/[\\/]/), path.basename(homedir())];
+  const inside = path.relative(clone, root);
+  const isElsewhere = inside.startsWith("..") || path.isAbsolute(inside); // A worktree can be.
+  const places = [path.dirname(clone), ...(isElsewhere ? [root] : [])];
+  const ordinary = new Set(["users", "home", "everydaycad"]);
+  const folders = new Set(places.flatMap((place) => place.split(/[\\/]/)));
   const [name] = config("--local", "user.name");
   const all = [
     ...config("--get-all", "user.email")
@@ -78,39 +90,70 @@ function privateThings(): Private[] {
     ...config("--get-all", "user.name")
       .filter((other) => other !== name)
       .map((text) => ({ what: "a name", text })),
-    ...folders
-      .filter((folder) => /^[^:]+$/.test(folder) && !publicFolders.has(folder.toLowerCase()))
+    { what: "the name of a folder", text: path.basename(homedir()) },
+    ...[...folders]
+      .filter((folder) => /^[^:]+$/.test(folder) && !ordinary.has(folder.toLowerCase()))
+      // One that `main` has already, such as "src", says nothing about this computer.
+      .filter((folder) => !isOnMain(folder))
       .map((text) => ({ what: "the name of a folder", text })),
   ];
   return all.map(({ what, text }) => {
     // Some programs write other signs between the words, such as "D--my-folder" for "D:\my_folder".
-    const words = text.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    // And a name can be written with an apostrophe that git doesn't have.
+    const words = text
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean)
+      .map((word) => (what === "a name" ? word.split(/(?!^)/u).join("['’]?") : word));
     const pattern = `(?<![\\p{L}\\p{N}])${words.join("[^\\p{L}\\p{N}]{1,3}")}(?![\\p{L}\\p{N}])`;
     return { what, pattern: new RegExp(pattern, "iu") };
   });
 }
 
+git("fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main");
+const things = privateThings();
+
+/** What kinds of private things are in a text, also as other formats write it. */
+function privateIn(text: string) {
+  const plain = text.replaceAll("\0", ""); // UTF-16 has these between letters.
+  const unescaped = plain.replaceAll(/\\+[nrt]/g, " ");
+  const decoded = plain.replaceAll(/%([0-7][\da-f])/gi, (_, code: string) =>
+    String.fromCodePoint(Number.parseInt(code, 16)),
+  );
+  return things
+    .filter(({ pattern }) => [plain, unescaped, decoded].some((some) => pattern.test(some)))
+    .map(({ what }) => what);
+}
+
+function onMain(file: string) {
+  const options = { cwd: root, encoding: "utf8", maxBuffer: Infinity } as const;
+  return spawnSync("git", ["show", `${MAIN}:${file}`], options).stdout;
+}
+
 /** Where private things are in what these commits add. Doesn't repeat them. */
 function leaksIn(commits: string[]) {
-  const things = privateThings();
   const found = new Set<string>();
-  const search = (text: string, where: string) => {
-    for (const { what, pattern } of things)
-      if (pattern.test(text)) found.add(`There is something private (${what}) in ${where}.`);
+  const search = (text: string, where: string, file?: string) => {
+    const kinds = privateIn(text);
+    // What this file has on `main` is public already.
+    const known = kinds.length && file ? privateIn(onMain(file)) : [];
+    for (const what of kinds.filter((kind) => !known.includes(kind)))
+      found.add(`There is something private (${what}) in ${where}.`);
   };
   for (const commit of commits) {
     const short = commit.slice(0, 7);
     search(git("log", "-1", "--format=%B", commit), `the message of ${short}`);
     // Pictures are searched as text too. For a merge, only what differs from merging by itself.
-    const options = ["--format=", "--text", "--no-renames", "--no-color", "--no-ext-diff"];
-    const changes = git("show", ...options, "--no-textconv", "--remerge-diff", commit);
+    const show = ["show", "--format=", "--no-renames", "--remerge-diff", commit];
+    for (const file of git(...show, "--name-only", "-z").split("\0"))
+      search(file, `the name of a file in ${short}`);
+    const options = ["--text", "--no-color", "--no-ext-diff", "--no-textconv"];
+    const added = new Map<string, string[]>();
     let file = "";
-    for (const line of changes.split("\n")) {
-      if (line.startsWith("+++ b/")) {
-        file = line.slice(6);
-        search(file, `the name of a file that ${short} adds or changes`);
-      } else if (line.startsWith("+")) search(line.slice(1), `${file}, added in ${short}`);
-    }
+    for (const line of git(...show, ...options).split("\n"))
+      if (line.startsWith("+++ ")) file = line.slice(4).replace(/^b\//, "");
+      else if (line.startsWith("+")) added.set(file, [...(added.get(file) ?? []), line.slice(1)]);
+    // Together, as a name can be on two lines.
+    for (const [name, text] of added) search(text.join("\n"), `${name}, added in ${short}`, name);
   }
   return [...found];
 }
@@ -127,12 +170,16 @@ function problemsOf(head: string) {
 
   const [own] = config("--local", "user.email");
   if (!own) problems.push("This clone has no address of its own: git config --local user.email");
-  const written = lines(git("log", "--format=%H %ae %ce", `${MAIN}..${head}`));
+  const [name] = config("--local", "user.name");
+  if (!name) problems.push("This clone has no name of its own: git config --local user.name");
+  const written = lines(git("log", "--format=%H %ae %ce %an %cn", `${MAIN}..${head}`));
   if (!written.length) problems.push("There is nothing in it that `main` doesn't have.");
   const commits = written.map((line) => line.slice(0, head.length));
   for (const [index, commit] of commits.entries())
-    if (own && written[index] !== `${commit} ${own} ${own}`)
-      problems.push(`${commit.slice(0, 7)} has another address than this clone's own.`);
+    if (own && name && written[index] !== `${commit} ${own} ${own} ${name} ${name}`)
+      problems.push(`${commit.slice(0, 7)} has another name or address than this clone's own.`);
+  for (const commit of lines(git("rev-list", "--min-parents=3", `${MAIN}..${head}`)))
+    problems.push(`${commit.slice(0, 7)} merges more than one branch, which can't be searched.`);
   return [...problems, ...leaksIn(commits)];
 }
 
@@ -148,6 +195,14 @@ function showForALook(head: string) {
   const decided = among(
     /^(docs\/decisions\.md|test-budget\.json|(web\/)?package\.json|engine\/pyproject\.toml)$/,
   );
+  const differences = lines(git("diff", "--no-color", "--unified=0", change));
+  const dormant = differences.filter((line) => /^[+-].*(\bdormant\b|only_awake)/.test(line)).length;
+  const messages = git("log", "--format=%B", `${MAIN}..${head}`);
+  const closing = [...messages.matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(#\d+)/gi)]
+    .map(([, issue]) => issue)
+    .filter((issue, index, all) => all.indexOf(issue) === index);
+
+  console.log(`Commits:\n${git("log", "--oneline", "--no-decorate", `${MAIN}..${head}`)}`);
   if (decided.length) console.log(`\n${git("diff", "--no-color", change, "--", ...decided)}`);
   const notes = [
     ...(took && target && took.padStart(5, "0") > target.padStart(5, "0")
@@ -156,9 +211,11 @@ function showForALook(head: string) {
     ...(failed ? [`Of ${results.length} checks of this commit, ${failed} failed.`] : []),
     ...(decided.length ? [`Is every change above wanted? ${decided.join(", ")}`] : []),
     ...among(/^(package-lock\.json|engine\/uv\.lock)$/).map((file) => `Changes versions: ${file}`),
-    ...among(/^(tools\/[^/]+\.ts|vite\.config\.ts|CLAUDE\.md|\.claude\/.*)$/).map(
-      (file) => `Changes how we work or check: ${file}`,
-    ),
+    ...(dormant ? [`Makes tests dormant, or awake: ${dormant} lines`] : []),
+    ...(closing.length ? [`Commit messages close issues too: ${closing.join(", ")}`] : []),
+    ...among(
+      /^(tools\/[^/]+\.ts|(web\/)?vite\.config\.ts|engine\/tests\/(conftest|dormant)\.py|CLAUDE\.md|\.(claude|github)\/.*)$/,
+    ).map((file) => `Changes how we work or check: ${file}`),
   ];
   if (notes.length)
     console.log(["", "To look at:", ...notes.map((note) => `- ${note}`)].join("\n"));
@@ -176,17 +233,24 @@ function look(head: string, more: string[]) {
 }
 
 function pullRequest(number: string): PullRequest {
-  const fields = "title,body,state,isDraft,baseRefName,headRefOid,closingIssuesReferences";
+  const fields =
+    "title,body,state,isDraft,baseRefName,headRefName,headRefOid,url,closingIssuesReferences";
   return JSON.parse(gh("pr", "view", number, "--json", fields));
 }
 
-function problemsOfText({ title, body, state, isDraft, baseRefName }: PullRequest) {
-  const isPrivate = privateThings().some(({ pattern }) => pattern.test(`${title}\n${body}`));
+function problemsOfBranch(name: string) {
+  return privateIn(name).length ? ["There is something private in the name of the branch."] : [];
+}
+
+function problemsOfRequest({ title, body, headRefName, state, isDraft, baseRefName }: PullRequest) {
   return [
+    ...problemsOfBranch(headRefName),
     ...(state === "OPEN" ? [] : ["The pull request isn't open."]),
     ...(isDraft ? ["The pull request is a draft."] : []),
     ...(baseRefName === "main" ? [] : ["The pull request isn't for `main`."]),
-    ...(isPrivate ? ["There is something private in the text of the pull request."] : []),
+    ...(privateIn(`${title}\n${body}`).length
+      ? ["There is something private in the text of the pull request."]
+      : []),
   ];
 }
 
@@ -230,21 +294,23 @@ async function closeIssues(number: string, issues: number[]) {
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { land: { type: "string" } },
+  options: { land: { type: "string" }, text: { type: "string" } },
 });
 const [number] = positionals;
 if (values.land !== undefined && !number) stop("Say which pull request: 12 --land <commit>");
 
-git("fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main");
 if (number) {
   const request = pullRequest(number);
   const { headRefOid: head, closingIssuesReferences } = request;
-  const issues = closingIssuesReferences.map((issue) => issue.number);
+  const [repository] = request.url.split("/pull/");
+  const issues = closingIssuesReferences
+    .filter((issue) => issue.url.startsWith(`${repository}/issues/`))
+    .map((issue) => issue.number);
   if (values.land !== undefined && values.land !== head)
     stop(`The pull request is at ${head} now, not at ${values.land}. Nothing was done.`);
   git("fetch", "--quiet", "origin", head);
   const isReady =
-    (values.land !== undefined && isIn(head, MAIN)) || look(head, problemsOfText(request));
+    (values.land !== undefined && isIn(head, MAIN)) || look(head, problemsOfRequest(request));
   console.log(issues.length ? `Closes ${issues.join(", ")}.` : "It closes no issue.");
   if (isReady && values.land === undefined)
     console.log(`\nTo put it on main: npm run finish -- ${number} --land ${head}`);
@@ -255,7 +321,10 @@ if (number) {
     await closeIssues(number, issues);
   }
 } else
-  look(
-    git("rev-parse", "HEAD"),
-    git("status", "--porcelain") ? ["There are changes that aren't committed."] : [],
-  );
+  look(git("rev-parse", "HEAD"), [
+    ...problemsOfBranch(git("branch", "--show-current")),
+    ...(git("status", "--porcelain") ? ["There are changes that aren't committed."] : []),
+    ...(values.text && privateIn(readFileSync(values.text, "utf8")).length
+      ? [`There is something private in ${values.text}.`]
+      : []),
+  ]);
