@@ -233,13 +233,6 @@ def _source(seen: Seen) -> ft.BasedOn:
     return ft.BasedOn(file=seen.path.name, sha256=sha256(seen.data))
 
 
-WITHOUT_SLIDING = {
-    "slider": "rigid",
-    "cylindrical": "revolute",
-    "pin-slot": "revolute",
-    "planar": "revolute",
-}
-
 type Flat = "str | Plane | Ucs | Face"
 """Something flat: "XY", "XZ", "YZ", a face, a plane or a UCS."""
 type Straight = "str | Axis | Ucs | Edge | Face"
@@ -872,6 +865,7 @@ class Model:
         on: "Seated | tuple[Seated, Seated] | None" = None,
         *,
         flip: bool | None = None,
+        stay: bool = False,
         at: tuple[Size, Size, Size] | None = None,
         direction: tuple[float, float, float] | None = None,
         limits: tuple[Size, Size] | None = None,
@@ -885,6 +879,9 @@ class Model:
         face. `flip` turns the second place over, or with `flip=False` leaves
         two faces looking the same way. A single place, such as a UCS, is shared by both
         parts as they were drawn.
+
+        With `stay=True` the parts stay where they are now, and the joint sits on the
+        first place. The second one says which way to measure on its part.
 
         `limits` are in degrees, from where the x of both places line up. They go in the
         file and in exports, but nothing here keeps to them yet.
@@ -918,6 +915,7 @@ class Model:
             on,
             flip,
             note,
+            stay,
             at=at,
             direction=direction,
             limits=_make(ft.Limits, min=limits[0], max=limits[1]) if limits else None,
@@ -931,11 +929,12 @@ class Model:
         on: "Seated | tuple[Seated, Seated]",
         *,
         flip: bool | None = None,
+        stay: bool = False,
         note: str | None = None,
     ) -> "Joint":
-        """Hold two parts together as one. `on` and `flip` are as in `add_revolute`,
-        and x, y and z of both places line up."""
-        return self._add_other("rigid", name, (first, second), on, flip, note)
+        """Hold two parts together as one. `on`, `flip` and `stay` are as in
+        `add_revolute`, and x, y and z of both places line up."""
+        return self._add_other("rigid", name, (first, second), on, flip, note, stay)
 
     def add_slider(
         self,
@@ -945,11 +944,12 @@ class Model:
         on: "Seated | tuple[Seated, Seated]",
         *,
         flip: bool | None = None,
+        stay: bool = False,
         note: str | None = None,
     ) -> "Joint":
         """Let two parts slide along the z of the places it sits on, without turning.
-        `on` and `flip` are as in `add_revolute`."""
-        return self._add_other("slider", name, (first, second), on, flip, note)
+        `on`, `flip` and `stay` are as in `add_revolute`."""
+        return self._add_other("slider", name, (first, second), on, flip, note, stay)
 
     def add_cylindrical(
         self,
@@ -959,11 +959,14 @@ class Model:
         on: "Seated | tuple[Seated, Seated]",
         *,
         flip: bool | None = None,
+        stay: bool = False,
         note: str | None = None,
     ) -> "Joint":
         """Let two parts slide along z and turn around it, as a rod in a sleeve does.
-        `on` and `flip` are as in `add_revolute`."""
-        return self._add_other("cylindrical", name, (first, second), on, flip, note)
+        `on`, `flip` and `stay` are as in `add_revolute`."""
+        return self._add_other(
+            "cylindrical", name, (first, second), on, flip, note, stay
+        )
 
     def add_pin_slot(
         self,
@@ -973,12 +976,15 @@ class Model:
         on: "Seated | tuple[Seated, Seated]",
         *,
         flip: bool | None = None,
+        stay: bool = False,
         note: str | None = None,
     ) -> "Joint":
         """Let a pin turn around z, and slide along the x of the first place, which is
-        the one with the slot. `on` and `flip` are as in `add_revolute`. To say which
-        way the slot goes, use `JointPlace(at, z=face, x=edge)`."""
-        return self._add_other("pin-slot", name, (slotted, pinned), on, flip, note)
+        the one with the slot. `on`, `flip` and `stay` are as in `add_revolute`. To say
+        which way the slot goes, use `JointPlace(at, z=face, x=edge)`."""
+        return self._add_other(
+            "pin-slot", name, (slotted, pinned), on, flip, note, stay
+        )
 
     def add_planar(
         self,
@@ -988,11 +994,12 @@ class Model:
         on: "Seated | tuple[Seated, Seated]",
         *,
         flip: bool | None = None,
+        stay: bool = False,
         note: str | None = None,
     ) -> "Joint":
         """Let two parts slide over each other every way, and turn around z, as a book
-        on a table does. `on` and `flip` are as in `add_revolute`."""
-        return self._add_other("planar", name, (first, second), on, flip, note)
+        on a table does. `on`, `flip` and `stay` are as in `add_revolute`."""
+        return self._add_other("planar", name, (first, second), on, flip, note, stay)
 
     def add_ball(
         self,
@@ -1001,11 +1008,12 @@ class Model:
         second: "Part",
         on: "Seated | tuple[Seated, Seated]",
         *,
+        stay: bool = False,
         note: str | None = None,
     ) -> "Joint":
-        """Let two parts turn every way around one point. `on` is as in
-        `add_revolute`."""
-        return self._add_other("ball", name, (first, second), on, False, note)
+        """Let two parts turn every way around one point. `on` and `stay` are as
+        in `add_revolute`."""
+        return self._add_other("ball", name, (first, second), on, False, note, stay)
 
     def _add_other(
         self,
@@ -1015,9 +1023,10 @@ class Model:
         on: "Seated | tuple[Seated, Seated]",
         flip: bool | None,
         note: str | None,
+        stay: bool,
     ) -> "Joint":
         self._check_joined(*parts)
-        return self._add_joint(ft.OtherJoint, kind, name, parts, on, flip, note)
+        return self._add_joint(ft.OtherJoint, kind, name, parts, on, flip, note, stay)
 
     def _check_joined(self, first: "Part", second: "Part") -> None:
         for part in (first, second):
@@ -1037,9 +1046,13 @@ class Model:
         on: "Seated | tuple[Seated, Seated] | None",
         flip: bool | None,
         note: str | None,
+        stay: bool,
         **more: object,
     ) -> "Joint":
         home = parts[0]._home
+        if stay and not isinstance(on, tuple):
+            message = "To let the parts stay where they are, say where on each of them,"
+            raise ValueError(f"{message} such as (base.edge(...), arm.edge(...)).")
         joint = _make(
             model,
             id=format.new_id(self.file, "joint", name),
@@ -1050,35 +1063,45 @@ class Model:
             places=None if on is None else _joint_places(self, parts, on, flip),
             **more,
         )
+        if stay and joint.places:
+            bare = {"reverse": False, "turn": 0.0, "offset": None}
+            joint.places[1] = joint.places[1].model_copy(update=bare)
+        placings = self._assembly(home).placings if stay else {}
         home.joints.append(joint)
         here = f"documents/{home.id}/joints/{joint.id}/"
         for problem in format.check(self.file):
             if problem.where.startswith(here):
                 home.joints.remove(joint)
                 raise ValueError(f"{problem.message} Nothing was added.")
+        if stay:
+            try:
+                self._stay(home, joint, placings)
+            except BaseException:
+                home.joints.remove(joint)
+                raise
         if joint.places:
             # Two parts that nothing grounds could both move. The first one stays.
             made = self._assembly(home, hold=parts[0].id)
             all_of_it = made.together_with(parts[0].id)
-            if len(joint.places) == 2:
-                made = self._meeting(home, joint, parts[0].id) or made
+            made = made.meeting(joint.id, self.rebuild().joints)
             self._write_places(home, {id: made.placings[id] for id in all_of_it})
         return Joint(self, joint, home)
 
-    def _meeting(
-        self, home: ft.EcadDocument, joint: ft.Joint, hold: str
-    ) -> "Assembly | None":
-        """The parts with the two places of a new joint in one spot, also if it could
-        slide. None if it can't slide, or if other joints don't let them meet."""
-        from everydaycad.assembling import Assembly
+    def _stay(
+        self, home: ft.EcadDocument, joint: ft.Joint, placings: Mapping[str, Placing]
+    ) -> None:
+        """Change the places of a new joint, so that its parts stay where they are."""
+        from everydaycad.assembling import CANT_STAY, sharing
 
-        if joint.kind not in WITHOUT_SLIDING:
-            return None
-        still = joint.model_copy(update={"kind": WITHOUT_SLIDING[joint.kind]})
-        joints = [still if it is joint else it for it in home.joints]
-        trial = home.model_copy(update={"joints": joints})
-        made = Assembly(trial, self.rebuild().joints, self._memory, hold)
-        return None if made.problems else made
+        built = self.rebuild()
+        where = f"documents/{home.id}/joints/{joint.id}/"
+        if wrong := [it for it in built.problems if it.where.startswith(where)]:
+            raise ValueError(f"{wrong[0].message} Nothing was added.")
+        parts = [placings[id] for id in joint.parts]
+        places = sharing(joint, built.joints[joint.id], parts)
+        if places is None:
+            raise ValueError(f"{CANT_STAY} Nothing was added.")
+        joint.places = places
 
     def _assembly(self, home: ft.EcadDocument, hold: str | None = None) -> "Assembly":
         """Where the joints of a document put its parts."""

@@ -48,6 +48,7 @@ from everydaycad.message_types import (
     LookJoints,
     Measure,
     Measured,
+    MeetJoint,
     NameVersion,
     Open,
     PageMessage,
@@ -302,7 +303,9 @@ class Server:
                     problem = "The server couldn't read what the page sent."
                     page.send(_failed(None, "invalid", format.Problem("", problem)))
                     continue
-                is_drag = isinstance(asked, LookJoints | HoldPart | PullPart)
+                is_drag = isinstance(
+                    asked, LookJoints | MeetJoint | HoldPart | PullPart
+                )
                 (about_joints if is_drag else questions).put_nowait(asked)
             # Whatever it sent before it went, such as its last save, still counts.
             questions.put_nowait(None)
@@ -414,7 +417,7 @@ class Server:
             ):
                 # Not in the worker, where a drag would wait for the solids.
                 return await asyncio.to_thread(page.sketching.answer, message)
-            case LookJoints() | HoldPart() | PullPart():
+            case LookJoints() | MeetJoint() | HoldPart() | PullPart():
                 return await asyncio.to_thread(page.moving.answer, message)
 
     async def _in_folder[M, R](self, action: Callable[[M], R], message: M) -> R:
