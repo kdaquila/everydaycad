@@ -45,7 +45,8 @@ function nearestOn(edge: Edge, point: Vector3) {
 /** The nearest corner or full circle beside a face or edge whose name fits nothing else. */
 function nearestStart({ corners, edges, faces }: Solid, thing: Edge | number, point: Vector3) {
   const circles = edges.filter((edge) => edge.closed && edge.center);
-  const places: Start[] = corners.map(({ name, at, faces: meeting }) => {
+  const real = corners.filter((corner) => !corner.on_seam);
+  const places: Start[] = real.map(({ name, at, faces: meeting }) => {
     const place = new Vector3(...at);
     return { name, at: place, faces: meeting, off: place.distanceTo(point) };
   });
@@ -66,7 +67,7 @@ function nearestStart({ corners, edges, faces }: Solid, thing: Edge | number, po
   };
   const isSure = ({ name }: Start) =>
     !isOnlyCounted(name) &&
-    [...corners, ...circles].filter((each) => fits(name, each, faces)).length === 1;
+    [...real, ...circles].filter((each) => fits(name, each, faces)).length === 1;
   return places
     .filter(isBeside)
     .toSorted((a, b) => a.off - b.off)

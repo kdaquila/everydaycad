@@ -66,7 +66,7 @@ hundredths of a second."""
 
 @dataclass(frozen=True)
 class Group:
-    """Edges of a part's `shape` that get the same size."""
+    """Edges of a part that get the same size. Each is one of `whole_edges`."""
 
     size: float
     edges: list[Edge]
@@ -157,7 +157,7 @@ def _goes_on(edge: Edge, other: Edge, place: Vector) -> bool:
 class _No:
     why: Why
     edge: Edge | None = None
-    """The one it is about, in `shape`, if that is known."""
+    """The one it is about, as it was picked, if that is known."""
 
 
 @dataclass(frozen=True)
@@ -195,6 +195,17 @@ class _Blend:
 
     def attempt(self, groups: Sequence[Group]) -> NamedSolid | _No:
         solid = self._solid
+        whole = solid.whole_edges
+        picked, groups = (
+            groups,
+            [
+                Group(
+                    it.size,
+                    [raw for edge in it.edges for raw in whole.get(edge, [edge])],
+                )
+                for it in groups
+            ],
+        )
         under = solid.raw_edges_in
         raw_groups = [
             Group(it.size, [raw for edge in it.edges for raw in under[edge]])
@@ -205,7 +216,14 @@ class _Blend:
             return self._named(found)
         if found.edge:
             above = {raw: edge for edge, raws in under.items() for raw in raws}
-            found = _No(found.why, above[found.edge])
+            piece = above[found.edge]
+            edge = next(
+                edge
+                for it in picked
+                for edge in it.edges
+                if piece in whole.get(edge, [edge])
+            )
+            found = _No(found.why, edge)
         has_seams = len(solid.raw_names) > len(solid.names)
         if found.why in CERTAIN or found.why == "slow" or not has_seams:
             return found

@@ -5,6 +5,7 @@ import { onKeyDown } from "@/commands/shortcuts";
 import type { EcadFile } from "@/format";
 import { hover, type Picked, select, useSelection } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
+import { iconOf } from "@/pieces/stepIcon";
 import { useServer } from "@/server/store";
 import type { Solid, Solids } from "@/server/shapes";
 import { currentDocument, openDocument } from "@/state/file";
@@ -202,4 +203,13 @@ test("clicking a number copies it", async () => {
   expect(writeText).toHaveBeenCalledWith("100");
   vi.unstubAllGlobals();
   await vi.waitFor(() => expect(useWindow.getState().notice).toBe("Copied 100."));
+});
+
+test("the icon says that a step cuts, whichever tool made it", () => {
+  const [step] = file.documents[0]!.steps;
+  if (step?.kind !== "extrude") throw new Error("It should be an extrude.");
+  const turn = { ...step, kind: "revolve", axis: "Z", extent: { kind: "full" } } as const;
+  expect([step, turn].map(iconOf)).toEqual(["extrude", "revolve"]);
+  const cuts = [step, turn].map((each) => ({ ...each, operation: "cut" as const }));
+  expect(cuts.map(iconOf)).toEqual(["hole", "hole"]);
 });

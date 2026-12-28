@@ -27,7 +27,7 @@ def bar_in_two() -> tuple[ecad.Model, Part]:
     part = model.add_part("Bar")
     bar = part.add_sketch("Bar outline")
     bar.rectangle(60, 10)
-    part.extrude(bar, 10)
+    part.extrude(bar, 10, name="Bar")
     gap = part.add_sketch("Gap outline")
     gap.rectangle(*FILLS_GAP[:2], at=FILLS_GAP[2:])
     part.cut(gap, 10, name="Gap")
@@ -76,7 +76,7 @@ def test_touching_at_a_corner_is_loose():
     model, part = bar_in_two()
     sketch = part.add_sketch("More outline", on="bar/top[near bar/l2]")
     sketch.rectangle(5, 5, at=(60, 10))
-    part.extrude(sketch, 5)
+    part.extrude(sketch, 5, name="Bar add")
     assert messages(model) == [LOOSE]
 
 
@@ -139,12 +139,12 @@ def test_new_blocks_that_touch_each_other(x: float, expected: list[str]):
     part = model.add_part("Post")
     post = part.add_sketch("Post outline")
     post.rectangle(4, 4)
-    part.extrude(post, 10)
+    part.extrude(post, 10, name="Post")
     more = part.add_sketch("More outline", on="post/top")
     more.rectangle(10, 10, at=(x - 3, -3))
     more.rectangle(20, 20, at=(x - 8, -8))
     lines = [shape.id for shape in more.data.shapes]
-    step = part.extrude(more, 10)
+    step = part.extrude(more, 10, name="Post add")
     step.data.areas = [Area(around=lines[:4]), Area(around=lines[4:])]
     assert messages(model) == expected
 

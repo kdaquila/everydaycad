@@ -886,14 +886,14 @@ def two_parts() -> ecad.Model:
     base, lid = model.add_part("Base"), model.add_part("Lid")
     outline = base.add_sketch("Outline")
     outline.rectangle("width", 30)
-    plate = base.extrude(outline, "thick")
+    plate = base.extrude(outline, "thick", name="Base")
     for name, at in (("Post", (10, 10)), ("Pin", (20, 20))):
         spot = base.add_sketch(f"{name} spot", on=plate.top)
         spot.circle(4, at=at)
         base.extrude(spot, "post", name=name)
     on_top = lid.add_sketch("Lid outline", on=plate.top)
     on_top.rectangle(8, 30, at=(25, 0))
-    lid.extrude(on_top, "lid")
+    lid.extrude(on_top, "lid", name="Lid")
     return model
 
 
@@ -993,7 +993,7 @@ def test_what_it_goes_up_to_counts(counter: Counter):
     slab = model.add_part("Slab")
     ends = slab.add_sketch("Slab end", on="XZ")
     ends.rectangle(60, 5, at=(0, 40))
-    slab.extrude(ends, 30, reverse=True)
+    slab.extrude(ends, 30, reverse=True, name="Slab")
     lid.resize(up_to="next")
     outline.data.on = "base/top"
     steps = model.file.documents[0].steps  # a new part can only stop at earlier ones
@@ -1016,13 +1016,13 @@ def test_what_it_turns_around_counts(counter: Counter):
     block = model.add_part("Block")
     base = block.add_sketch("Base")
     base.rectangle(20, 20)
-    slab = block.extrude(base, 5)
+    slab = block.extrude(base, 5, name="Block")
     corner = model.add_point("Corner", on="XZ", at=("off", 0))
     axis = model.add_axis("Up", square_to="XY", through=corner)
     vase = model.add_part("Vase")
     side = vase.add_sketch("Side", on="XZ")
     side.rectangle(5, 5, at=(10, 0))
-    step = vase.revolve(side, axis, 90)
+    step = vase.revolve(side, axis, 90, name="Vase")
     assert counter.build(model)[1] == ["block", "vase"]
     model.set_variable("off", -2)
     built, done = counter.build(model)

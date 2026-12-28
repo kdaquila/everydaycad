@@ -56,7 +56,7 @@ def plate(high: float = 20) -> tuple[ecad.Model, Part, Extrude]:
     part = model.add_part("Plate")
     base = part.add_sketch("Base")
     base.rectangle(60, 40)
-    return model, part, part.extrude(base, high)
+    return model, part, part.extrude(base, high, name="Plate")
 
 
 def spot(part: Part, plate: Extrude, across: Any = 6, name: str = "Spot") -> Sketch:
@@ -136,7 +136,7 @@ def test_a_tapered_block(taper: float):
     part = model.add_part("Block")
     sketch = part.add_sketch("Outline")
     sketch.rectangle(30, 20)
-    made = part.extrude(sketch, 12, taper=taper)
+    made = part.extrude(sketch, 12, taper=taper, name="Block")
     assert size(part) == near(block(30, 20, 12, taper))
     lean = tan(radians(taper))
     assert part.face("block/l1").area == near((30 - 12 * lean) * 12 * sqrt(1 + lean**2))
@@ -273,16 +273,16 @@ def test_through_all_only_counts_what_is_in_the_way():
     model, part, _ = plate(10)
     corner = part.add_sketch("Corner")
     corner.rectangle(10, 10, at=(50, 30))
-    part.extrude(corner, 50, back=40)
+    part.extrude(corner, 50, back=40, name="Plate add")
     hole = part.add_sketch("Hole")
     hole.circle(6, at=(20, 20))
     before = size(part)
-    part.cut(hole, taper=5)
+    part.cut(hole, taper=5, name="Plate cut")
     end = 3 - 10 * tan(radians(5))
     assert size(part) == near(before - cone(3, end, 10))
     top = part.add_sketch("From the top", on="plate/top")
     top.circle(6, at=(40, 20))
-    part.cut(top, taper=5, widths=[Width(2, diameter=8)])
+    part.cut(top, taper=5, widths=[Width(2, diameter=8)], name="Plate cut")
     end = 3 - 8 * tan(radians(5))
     more = pi * 16 * 2 + cone(3, end, 8)
     assert size(part) == near(before - cone(3, 3 - 10 * tan(radians(5)), 10) - more)
@@ -303,7 +303,7 @@ def test_a_face_that_cuts_through_a_width(is_round: bool):
     roof = model.add_part("Roof")
     front = roof.add_sketch("Front", on="XZ")
     drawn = front.path([(-40, 20), (40, 40), (40, 60), (-40, 60)], closed=True)
-    above = roof.extrude(front, 50, back=50)
+    above = roof.extrude(front, 50, back=50, name="Roof")
     post = model.add_part("Post")
     foot = post.add_sketch("Foot")
     if is_round:
@@ -311,7 +311,7 @@ def test_a_face_that_cuts_through_a_width(is_round: bool):
     else:
         foot.rectangle(20, 20, at=(-10, -10))
     under = above.side(drawn.shapes[0])
-    made = post.extrude(foot, up_to=under, widths=[Width(29, out=5)])
+    made = post.extrude(foot, up_to=under, widths=[Width(29, out=5)], name="Post")
     assert problem(model)[0] == "post/widths"
     made.widths = [Width(26, out=5)]
     assert size(post) > 0
@@ -343,7 +343,7 @@ def outline(*around: tuple[float, float]) -> tuple[ecad.Model, Part, Sketch]:
 
 def test_a_taper_that_closes_up_says_how_far_it_goes():
     model, part, sketch = outline((0, 0), (30, 0), (30, 20), (0, 20))
-    part.extrude(sketch, 20, taper=30)
+    part.extrude(sketch, 20, taper=30, name="Part")
     where, what = problem(model)
     assert where == "part/taper"
     assert "17.3 mm" in what  # 10 / tan(30°)
@@ -351,7 +351,9 @@ def test_a_taper_that_closes_up_says_how_far_it_goes():
 
 def test_a_width_that_closes_up_says_what_works():
     model, part, sketch = outline((0, 0), (30, 0), (30, 20), (0, 20))
-    step = part.extrude(sketch, 20, widths=[Width(2, out=1), Width(3, out=-11)])
+    step = part.extrude(
+        sketch, 20, widths=[Width(2, out=1), Width(3, out=-11)], name="Part"
+    )
     where, what = problem(model)
     assert where == "part/widths/w2/out"
     assert "about 10 mm" in what or "about 9.9" in what
@@ -366,7 +368,7 @@ def test_a_width_that_runs_into_itself():
     # A U whose gap is 4 wide.
     around = ((0, 0), (24, 0), (24, 20), (14, 20), (14, 5), (10, 5), (10, 20), (0, 20))
     model, part, sketch = outline(*around)
-    step = part.extrude(sketch, 10, widths=[Width(2, out=3)])
+    step = part.extrude(sketch, 10, widths=[Width(2, out=3)], name="Part")
     assert problem(model)[0] == "part/widths/w1/out"
     step.widths = [Width(2, out=1.5)]
     assert size(part) > 0
@@ -405,7 +407,7 @@ def test_closing_up_before_something_stops_it_is_about_the_taper():
     low = model.add_plane("Low", "XY", offset=-25)
     under = other.add_sketch("Under", on=low)
     under.circle(20, at=(20, 20))
-    step = other.extrude(under, up_to="next", taper=30)
+    step = other.extrude(under, up_to="next", taper=30, name="Other")
     assert problem(model)[0] == "other/taper"
     step.resize(up_to="plate/bottom")
     assert problem(model)[0] == "other/taper"
@@ -421,7 +423,7 @@ def test_a_width_keeps_its_names_when_others_come_and_go():
     lid = model.add_part("Lid")
     on = lid.add_sketch("On ledge", on=hole.ledge("w1"))
     on.circle(8)
-    lid.extrude(on, 3)
+    lid.extrude(on, 3, name="Lid")
     first = hole.widths[0]
     hole.widths = [Width(2, diameter=16), first]
     assert [it.id for it in hole.widths] == ["w2", "w1"]
@@ -441,7 +443,7 @@ def test_a_width_keeps_its_names_when_others_come_and_go():
 
 def test_an_edge_between_two_sides_of_a_width():
     _, part, sketch = outline((0, 0), (30, 0), (30, 20), (0, 20))
-    step = part.extrude(sketch, 20, taper=5, widths=[Width(4, out=2)])
+    step = part.extrude(sketch, 20, taper=5, widths=[Width(4, out=2)], name="Part")
     corner = [step.side("l1", "w1"), step.side("l2", "w1")]
     blend = part.fillet([" & ".join(corner), "part/p1"], 1, name="Soft")
     before = 34 * 24 * 4 + block(30, 20, 16, 5)
@@ -559,7 +561,7 @@ def new_arch(high: float, handle: float = 0) -> tuple[ecad.Model, Part, Extrude]
     part = model.add_part("Arch")
     sketch = part.add_sketch("Outline")
     arch(sketch, handle)
-    return model, part, part.extrude(sketch, high)
+    return model, part, part.extrude(sketch, high, name="Arch")
 
 
 def test_an_arch_whose_curves_start_in_a_corner():
@@ -629,7 +631,7 @@ def test_an_arch_cut_right_through_a_part():
 def test_a_fillet_on_the_flat_bit_of_a_curve_stays_when_it_is_saved(tmp_path: Path):
     model, part, step = new_arch(20)
     step.taper = -10
-    part.chamfer("arch/tip(s1) & arch/top", 0.5)
+    part.chamfer("arch/tip(s1) & arch/top", 0.5, name="Arch chamfer")
     assert not model.problems
     model.save(tmp_path / "arch.ecad.json")
     again = ecad.open(tmp_path / "arch.ecad.json")

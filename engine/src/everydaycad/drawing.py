@@ -84,7 +84,10 @@ def draw(id: str, solid: NamedSolid) -> Drawing:
                 if along:
                     lines[edge] = points[np.asarray(along.Nodes()) - 1]
     nothing = np.zeros((0, 3), np.float32)
-    along_edges = [lines.get(edge.exact, nothing) for edge in measured.edges]
+    along_edges = [
+        _one_line([lines.get(piece, nothing) for piece, _ in found.pieces])
+        for found in shapes.edges
+    ]
 
     before = np.cumsum([0, *(len(points) for points, _, _ in meshes.values())])
     triangles = [
@@ -129,6 +132,9 @@ def draw(id: str, solid: NamedSolid) -> Drawing:
                 names=found.points,
                 faces=found.faces,
                 beside=found.beside,
+                pieces=[beside for _, beside in found.pieces]
+                if len(found.pieces) > 1
+                else None,
             )
             for edge, line, found in zip(
                 measured.edges, along_edges, shapes.edges, strict=True
@@ -136,7 +142,11 @@ def draw(id: str, solid: NamedSolid) -> Drawing:
         ],
         corners=[
             mt.CornerShape(
-                name=corner.name, at=corner.at, faces=found.faces, beside=found.beside
+                name=corner.name,
+                at=corner.at,
+                faces=found.faces,
+                beside=found.beside,
+                on_seam=found.on_seam or None,
             )
             for corner, found in zip(measured.corners, shapes.corners, strict=True)
         ],
@@ -212,6 +222,23 @@ def draw_point(id: str, at: Vector) -> mt.PointShape:
 def _plane(plane: Plane) -> mt.SketchPlane:
     at, x, y = plane.origin, plane.x_dir, plane.y_dir
     return mt.SketchPlane(at=(*at,), x=(*x,), y=(*y,))
+
+
+def _one_line(pieces: list[Floats]) -> Floats:
+    """The points of pieces that go on into each other, each of which can go either
+    way."""
+    line, *others = [piece for piece in pieces if len(piece)] or pieces
+    for index, piece in enumerate(others):
+
+        def gap(end: NDArray[np.float32], piece: Floats = piece) -> float:
+            return float(np.linalg.norm(piece[[0, -1]] - end, axis=1).min())
+
+        if index == 0 and gap(line[0]) < gap(line[-1]):
+            line = line[::-1]
+        if np.linalg.norm(piece[-1] - line[-1]) < np.linalg.norm(piece[0] - line[-1]):
+            piece = piece[::-1]
+        line = np.concatenate([line, piece[1:]])
+    return line
 
 
 def _mesh(face: Face) -> Mesh:

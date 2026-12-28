@@ -218,11 +218,28 @@ test("a cut from a face goes into the part, and through everything only when it 
   pick("Goes", "all");
   press("Enter");
   expect(last()).toMatchObject({
-    name: "Cut 1",
+    name: "Extrude 1",
     operation: "cut",
     reverse: true,
     extent: { kind: "all" },
   });
+});
+
+test("steps count on together", () => {
+  open(withStep({ ...cut, id: "extrude-1", name: "Extrude 1", operation: "add" }));
+  start();
+  fireEvent.click(button("Cut"));
+  press("Enter");
+  expect(last()).toMatchObject({ id: "extrude-2", name: "Extrude 2", operation: "cut" });
+});
+
+test.each(["Cut 1", "Extrude 1"])("%s keeps its name when it changes to Add", (name) => {
+  open(withStep({ ...cut, name }));
+  pickStep("cut");
+  run("editExtrude");
+  fireEvent.click(button("Add"));
+  press("Enter");
+  expect(last()).toMatchObject({ id: "cut", name, operation: "add" });
 });
 
 test("going back to Add drops what only a cut can do", () => {

@@ -551,7 +551,7 @@ def drawn(corners: Sequence[tuple[float, float]]) -> tuple[ecad.Model, Sketch, P
     points = [sketch._point(*at) for at in corners]
     for a, b in zip(points, [*points[1:], points[0]], strict=True):
         sketch._line(a, b)
-    part.extrude(sketch, 8)
+    part.extrude(sketch, 8, name="Plate")
     return model, sketch, part
 
 

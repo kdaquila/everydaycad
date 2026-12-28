@@ -32,6 +32,7 @@ from nanocct.NCollection import NCollection_List
 from nanocct.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 
 from everydaycad.format import age, on_copy
+from everydaycad.whole import whole_edges
 
 THINNEST = 1e-6  # mm. Anything thinner is only rounding error.
 
@@ -221,6 +222,23 @@ class NamedSolid:
         """The names of every face. Faces that lie flush are one face with all their
         names, and a face that was split passes its name to every piece."""
         return self._merged.names
+
+    @cached_property
+    def beside(self) -> dict[Edge, list[Face]]:
+        """The faces beside each edge of `shape`. A seam, where a round face closes on
+        itself, only has that one."""
+        beside: dict[Edge, list[Face]] = {}
+        for face in self.names:
+            for edge in set(face.edges()):
+                beside.setdefault(edge, []).append(face)
+        # In the part's own order, so that the same file always gives the same list.
+        return {edge: beside[edge] for edge in self.shape.edges() if edge in beside}
+
+    @cached_property
+    def whole_edges(self) -> dict[Edge, tuple[Edge, ...]]:
+        """Every edge without the seams, and the edges of `shape` that it is made of.
+        That is more than one where a seam comes out in the middle."""
+        return whole_edges(self.beside)
 
     @property
     def edge_names(self) -> dict[Edge, list[str]]:
