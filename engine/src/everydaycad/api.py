@@ -1330,6 +1330,7 @@ class Model:
         path = Path(path)
         if path.suffix.lower() != ".png":
             raise ValueError("A picture's name has to end in .png.")
+        _check_folder(path)
         if isinstance(close_up, Part):
             self._these([close_up])  # refuses one from another model
         shown = self._these(parts)
@@ -1480,6 +1481,7 @@ class Model:
         kind = KINDS.get(path.suffix.lower())
         if kind is None:
             raise ValueError("The name of an export has to end in .step, .stl or .glb.")
+        _check_folder(path)
         exported = export(
             self,
             kind,
@@ -1521,6 +1523,7 @@ class Model:
         if path is not None and not str(path).endswith(SUFFIX):
             raise ValueError(f"The file's name has to end in {SUFFIX}.")
         target = Path(path if path is not None else self.path or "")
+        _check_folder(target)
         in_place = self.path is not None and (
             path is None or target.resolve() == self.path.resolve()
         )
@@ -3776,6 +3779,13 @@ def _places(
     if not places:
         raise ValueError("Say where the hole goes, such as (10, 20).")
     return places
+
+
+def _check_folder(path: Path) -> None:
+    """A folder isn't made without a word, as its name may be a slip."""
+    if not path.parent.exists():
+        message = f'There is no folder "{path.parent}" for {path.name}. Make it first, '
+        raise FileNotFoundError(f"{message}or use another one. Nothing was written.")
 
 
 def _half(angle: Size | None) -> Size:

@@ -92,6 +92,18 @@ def test_a_failed_save_leaves_nothing_behind(tmp_path: Path):
     assert list(tmp_path.iterdir()) == []
 
 
+def test_a_folder_that_is_not_there_is_named(tmp_path: Path):
+    model, folder = plate(), tmp_path / "nowhere"
+    for write in (
+        lambda: model.save(folder / "plate.ecad.json"),
+        lambda: model.export(folder / "plate.glb"),
+        lambda: model.picture(folder / "plate.png"),
+    ):
+        with pytest.raises(FileNotFoundError, match="There is no folder .*nowhere"):
+            write()
+    assert not folder.exists()
+
+
 def test_changing_the_data_directly_changes_the_part():
     model = plate()
     part = model.parts["plate"]
