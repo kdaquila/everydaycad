@@ -53,9 +53,11 @@ Sizes are in mm and angles in degrees. Each is a number, or a formula in text su
 import everydaycad as ecad
 
 path = "wall-plate.ecad.json"
-# What they changed since your last save. Read it before you save.
-for change in ecad.changes_in(path, by="Claude"):
-    print("They changed:", change)
+try:  # What they changed since your last save. Read it before you save.
+    for change in ecad.changes_in(path, by="Claude"):
+        print("They changed:", change)
+except ecad.MissingVersion:  # You never saved this file, so see who did what.
+    print(*ecad.history(path), sep="\n")
 
 model = ecad.open(path)
 print(model.variables, model.problems)
@@ -86,6 +88,7 @@ A sketch is done when `sketch.loose` is `[]`. Then it keeps its shape when a siz
 
 - `rectangle`, `circle`, `slot`, `polygon` and `arc` come with every size and place set. A rectangle is placed by its lower left corner, and a circle by its middle.
 - `path([(0, 0), (60, 0), ...], closed=True)` has none. Give it, in this order: `horizontal` and `vertical` for its lines, `coincident(path.points[0], "origin")`, then `dimension(line, value="width")` until nothing is loose. If `dimension` says that it clashes or says nothing new, that size is already decided by the others.
+- In a sketch that the person drew, change what you were asked for and leave the rest, also if it is loose. `sketch.data.points` and `sketch.data.shapes` say what is where, and `sketch.dimensions` which sizes there are. A size without a dimension changes with `sketch.dimension(line, value=...)`, or with `sketch.move("p5", by=(0, 13))`.
 - Make a size that matters a variable, and let other sizes follow it: `"width - edge"`. Then the person can change it in one place. Don't make one for every number.
 - A sketch on a face measures from the document's origin, straight onto that face, not from the face's corner. On a face that looks down, left or to the back, x or y is turned round. The table is under "Which way a sketch points".
 
@@ -106,8 +109,10 @@ A sketch is done when `sketch.loose` is `[]`. Then it keeps its shape when a siz
 ## Look before you say it is done
 
 - `model.problems` has to be empty, unless a problem was there before you. Then say so.
+- Look at `model.problems` before you measure. A part with a problem can't be measured or drawn, and raises `BuildError`.
 - Measure what was asked for: `part.size`, `part.volume`, `part.face(name).radius`, `part.edge(name).center`, `ecad.distance(a, b)`. Compare each with the number in the request.
 - `model.picture("p.png", "front")` looks from "corner", "front", "back", "left", "right", "top" or "bottom". `cut={"y": 20}` cuts it open there, for what is inside. `close_up=part.face(name), across=20` shows 20 mm around it.
+- If a size you were asked for can't be made, such as a fillet that is too big, the problem says what works. Use that only if it makes no real difference, and say so.
 - If sizes are variables, change one, see that `model.problems` stays empty, and set it back before you save.
 
 ## Notes from the person
@@ -115,7 +120,7 @@ A sketch is done when `sketch.loose` is `[]`. Then it keeps its shape when a siz
 `model.notes` has what they pinned to a spot. `note.text` is what it says, `note.on.name` the face or edge, `note.at` the place, and `note.part` the part.
 
 - Look at the spot: `model.picture("spot.png", note.view, close_up=note, across=30)`.
-- Done what it asks? Then `note.done = True`. Is it a question? Then answer in `note.text += " ..."`, or in your reply. Never remove their note.
+- Done what it asks? Then `note.done = True`. If that took away the edge it was on, pin it to what came in its place: `note.pin(fillet.side(edge))`, with the name the edge had. Is it a question? Then answer in `note.text += " ..."`, or in your reply. Never remove their note.
 - If `note.problem` says that its spot is gone, ask where it belongs.
 - Pin a question of your own with `part.add_note("Is this side glued?", "slab/top", by="Claude")`.
 
@@ -127,6 +132,7 @@ A sketch is done when `sketch.loose` is `[]`. Then it keeps its shape when a siz
 - If you both changed the same thing, `save()` raises `ConflictError` with both values, and saves nothing at all. Tell the person both values, and ask which one. Then run the same script with their choice, by the key in the message: `model.save(by="Claude", choose={"variables/height/value": "theirs"})`. "theirs" is what is in the file, and "ours" is yours. The rest of your changes go in either way.
 - **Don't just run the script again without `choose`.** It would open the file with their value in it, and replace that without a word.
 - If nobody can answer, choose "theirs" and say what you would have set.
+- The history also keeps what you tried to save, marked "not used". It was never in the file.
 
 ## Errors and warnings
 

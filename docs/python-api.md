@@ -93,7 +93,7 @@ print(before.open().variables)  # {'length': 90.0, 'pin': 6.0}
 ```
 
 - `changes_in(path)` lists what changed since a script last saved the file. So read the changes first, and save after. With `by`, it counts from the last save under that name. A change to a variable is one sentence, and everything whose formula uses it follows.
-- `history(path)` has every version that is kept, the newest first. Each has `time`, `by` ("you" is the person in the app), `note`, `name` and `changes`.
+- `history(path)` has every version that is kept, the newest first. Each has `time`, `by` ("you" is the person in the app), `note`, `name` and `changes`. With `is_unused`, the file never had it: it is what someone tried to save when there was a clash.
   - `open()` gives an old version as a model. Saving that goes back to it, as one more change, so nothing after it is lost.
   - `undo()` gives the file as it is now without what that version changed, to save: `newest.undo().save(by="Claude")`. What came later stays. If that changed the same things, it raises `ConflictError`, and takes `choose`: "ours" is without the change, "theirs" as it is now.
   - `rename("Fits the bolt")` gives a version a name, and then it is always kept. Of the others, all of the last 3 days and the newest 50 stay, and before that the last of each day.

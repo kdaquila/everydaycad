@@ -30,10 +30,11 @@ for id, note in model.notes.items():
         print(f"{id}: {note.text} ({note.part.name}, {note.on.name}, {note.at})")
         model.picture(folder / f"{id}.png", note.view, close_up=note, across=60)
 
-# This one is clear, so do it. `note.on` is the edge itself.
+# This one is clear, so do it. The edge is gone then, so the note goes on what is there.
 corner, cable = model.notes.values()
-shelf = corner.part
-shelf.fillet(corner.on, 15, name="Round corner")
+shelf, edge = corner.part, corner.on.name
+fillet = shelf.fillet(edge, 15, name="Round corner")
+corner.pin(fillet.side(edge))
 corner.done = True
 
 # This one doesn't say how big. So don't make one up, and ask at the same spot.
