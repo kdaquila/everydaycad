@@ -325,7 +325,15 @@ def test_the_sentences():
 
 
 def test_where_a_part_is_counts_as_one_value():
-    file, _ = format.read(PLATES)
+    def placed(place: PartPlace | None, part: str = "arm") -> EcadFile:
+        """Without the joint, which would tie the places of the two together."""
+        file, _ = format.read(PLATES)
+        file.documents[0].joints.clear()
+        [found] = [it for it in file.documents[0].parts if it.id == part]
+        found.place = place
+        return file
+
+    file = placed(None)
     moved = PartPlace(moved=(12, 0, 0))
     turned = PartPlace(turned=Turn(angle=30, around=(0, 0, 1)))
     both, conflicts = merge(file, placed(moved), placed(turned, "base"))

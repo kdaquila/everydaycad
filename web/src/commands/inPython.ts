@@ -121,7 +121,15 @@ export const COMMANDS: Record<CommandId, InPython> = {
   newVariable: ["Model.set_variable"],
   movePart: ["Part.move", "Part.turn", "Part.place"],
   putBack: ["Part.put_back"],
-  joint: ["Model.add_revolute"],
+  joint: [
+    "Model.add_rigid",
+    "Model.add_revolute",
+    "Model.add_slider",
+    "Model.add_cylindrical",
+    "Model.add_pin_slot",
+    "Model.add_planar",
+    "Model.add_ball",
+  ],
   insertPart: NOT_BUILT,
 
   front: ["Model.picture(view)"],

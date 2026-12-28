@@ -24,6 +24,10 @@ import { carryOut, planRemoval } from "./removing";
 const root = path.resolve(import.meta.dirname, "../../..");
 const example = path.join(root, "examples/two-plates.ecad.json");
 const plates: EcadFile = JSON.parse(readFileSync(example, "utf8"));
+const withoutJoints: EcadFile = {
+  ...plates,
+  documents: plates.documents.map((document) => ({ ...document, joints: [] })),
+};
 const [length, pin] = plates.variables;
 if (!length || !pin) throw new Error("The example has changed.");
 
@@ -922,13 +926,14 @@ model.parts["arm"].color = "#c0392b"`,
   ],
   "parts that are moved, turned and put back": [
     edits.placeParts(
-      edits.placeParts(plates, {
+      edits.placeParts(withoutJoints, {
         base: { moved: [1, 0, -2.5] },
         arm: { moved: [0, 0, 3], turned: { angle: 30, around: [0, 0, 1] } },
       }),
       { base: undefined },
     ),
     `
+model.joints["Pin"].remove()
 model.parts["base"].move((1, 0, -2.5))
 model.parts["arm"].turn(30, about=(0, 0, 0))
 model.parts["arm"].move((0, 0, 3))

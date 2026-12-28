@@ -525,12 +525,15 @@ function OtherProblems({ document, problems }: { document?: EcadDocument; proble
       others.push(problem);
   }
   if (!others.length && !elsewhere.size) return null;
+  const names = document && namesIn(document);
   return (
     <section aria-label="Other problems" className="px-2 py-1.5 text-small">
       {others.map(({ where, message }) => (
         <p key={`${where} ${message}`} className="mb-1.5">
           {where && (
-            <span className="block text-muted">{where.split("/").slice(-2).join(" ")}</span>
+            <span className="block text-muted">
+              {names?.get(thingOf({ where, message })) ?? where.split("/").slice(-2).join(" ")}
+            </span>
           )}
           <span className="text-error-text">{message}</span>
         </p>

@@ -78,6 +78,23 @@ test("every problem of a step is shown on it, and the rest above the list", () =
   );
 });
 
+test("a problem of a joint has the name of the joint", () => {
+  const [document] = file.documents;
+  const pin = { id: "pin-2", name: "Crank pin", kind: "ball" as const, parts: ["a", "b"] };
+  const joints = [
+    { ...pin, places: [] as never },
+  ] as unknown as (typeof file)["documents"][0]["joints"];
+  const problems = [
+    { where: `documents/${document!.id}/joints/pin-2`, message: "It can't be met." },
+  ];
+  useServer.setState({
+    file: { ...file, documents: [{ ...document!, joints }] },
+    solids: { ...solids, problems },
+  });
+  render(<PartsList />);
+  expect(otherProblems()).toEqual([["Crank pin", "It can't be met."]]);
+});
+
 /** Each one above the list, line by line. */
 const otherProblems = () =>
   [...screen.getByRole("region", { name: "Other problems" }).children].map((each) =>
