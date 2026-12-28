@@ -79,6 +79,14 @@ class Formulas:
             raise FormulaError(f"This needs an angle, but the result is {result}.")
         return result.value
 
+    def number(self, size: Size) -> float:
+        """One without units, such as a ratio."""
+        result = self.quantity(size)
+        if not result.plain:
+            message = f"This needs a plain number, but the result is {result}."
+            raise FormulaError(message)
+        return result.value
+
     def quantity(self, size: Size) -> Quantity:
         if isinstance(size, str):
             try:

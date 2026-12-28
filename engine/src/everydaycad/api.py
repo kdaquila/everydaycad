@@ -1220,7 +1220,17 @@ class Model:
         key = (self._built[0], places, hold)
         known = self._assembled.get(home.id)
         if known is None or known[0] != key:
-            known = key, Assembly(home, built.joints, built.limits, self._memory, hold)
+            known = (
+                key,
+                Assembly(
+                    home,
+                    built.joints,
+                    built.limits,
+                    self._memory,
+                    hold,
+                    built.rates,
+                ),
+            )
             self._assembled[home.id] = known
         return known[1]
 

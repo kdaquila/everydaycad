@@ -29,7 +29,14 @@ from everydaycad.format_types import EcadDocument, PartPlace, UcsPlace
 from everydaycad.joints import Frame, Ranges, Value, cross
 from everydaycad.placing import Placing
 
-type Question = mt.LookJoints | mt.MeetJoint | mt.DriveJoint | mt.HoldPart | mt.PullPart
+type Question = (
+    mt.LookJoints
+    | mt.MeetJoint
+    | mt.TryLink
+    | mt.DriveJoint
+    | mt.HoldPart
+    | mt.PullPart
+)
 type Reply = (
     mt.JointsLooked | mt.JointMet | mt.JointDriven | mt.PartHeld | mt.PartPulled
 )
@@ -54,6 +61,10 @@ class JointDesk:
             case mt.MeetJoint():
                 self._swing = None
                 reply, self._swing = _meet(message)
+                return reply
+            case mt.TryLink():
+                self._swing = None
+                reply, self._swing = _try_link(message)
                 return reply
             case mt.DriveJoint():
                 return self._drive(message)
@@ -125,7 +136,7 @@ def _meet(message: mt.MeetJoint) -> tuple[mt.JointMet, Swing | None]:
     seats = _seats(message, document)
     if joint is None or joint.id not in seats:
         raise _wrong("That joint has no place yet.")
-    limits = _limits(message)
+    limits, rates = _limits(message), _rates(message)
     places: list[UcsPlace] | None = None
     # Two parts that nothing grounds could both move. The first one stays.
     first = joint.parts[0]
@@ -142,14 +153,14 @@ def _meet(message: mt.MeetJoint) -> tuple[mt.JointMet, Swing | None]:
                 break
         if places is None:
             raise _wrong(CANT_STAY)
-        met = assembly = Assembly(document, seats, limits, hold=first)
+        met = assembly = Assembly(document, seats, limits, hold=first, rates=rates)
     else:
-        assembly = Assembly(document, seats, limits, hold=first)
+        assembly = Assembly(document, seats, limits, hold=first, rates=rates)
         met = assembly.meeting(joint.id, seats)
     # A ball can't slide, and turns anyway.
     if message.was and not message.stays and joint.kind != "ball":
         there = carried(document, joint, _sat(message.was), seats[joint.id])
-        kept = Assembly(there, seats, limits, hold=first)
+        kept = Assembly(there, seats, limits, hold=first, rates=rates)
         if len(kept.problems) <= len(assembly.problems):
             assembly = met = kept
     together = assembly.together_with(first)
@@ -171,6 +182,30 @@ def _meet(message: mt.MeetJoint) -> tuple[mt.JointMet, Swing | None]:
         else [it.model_dump(mode="json", exclude_defaults=True) for it in places],
         problems=[
             mt.Problem(where=it.where, message=it.message) for it in met.problems
+        ],
+        at=_at(swing) if swing else None,
+    )
+    return reply, swing
+
+
+def _try_link(message: mt.TryLink) -> tuple[mt.JointMet, Swing | None]:
+    """What is wrong with a Motion Link, and its first joint, to play it."""
+    assembly = _assembly(message)
+    document = assembly.document
+    link = next((it for it in document.links or [] if it.id == message.link), None)
+    if link is None:
+        raise _wrong("That link isn't there any more.")
+    joint = link.joints[0]
+    swing = Swing(assembly, joint) if assembly.holds(joint) else None
+    where = f"documents/{document.id}/links/{link.id}"
+    reply = mt.JointMet(
+        kind="joint_met",
+        reply_to=message.id,
+        parts=[],
+        problems=[
+            mt.Problem(where=it.where, message=it.message)
+            for it in assembly.problems
+            if it.where == where
         ],
         at=_at(swing) if swing else None,
     )
@@ -206,7 +241,7 @@ def _parts(places: Mapping[str, PartPlace | None]) -> list[mt.PartAt]:
     return [mt.PartAt(id=id, place=_told(place)) for id, place in places.items()]
 
 
-type About = mt.LookJoints | mt.MeetJoint | mt.HoldPart
+type About = mt.LookJoints | mt.MeetJoint | mt.TryLink | mt.HoldPart
 
 
 def _document(message: About) -> EcadDocument:
@@ -244,9 +279,14 @@ def _limits(message: About) -> dict[str, Ranges]:
     return found
 
 
-def _assembly(message: mt.LookJoints | mt.HoldPart) -> Assembly:
+def _rates(message: About) -> dict[str, float]:
+    return {it.id: it.rate for it in message.links or []}
+
+
+def _assembly(message: mt.LookJoints | mt.TryLink | mt.HoldPart) -> Assembly:
     document = _document(message)
-    return Assembly(document, _seats(message, document), _limits(message))
+    seats = _seats(message, document)
+    return Assembly(document, seats, _limits(message), rates=_rates(message))
 
 
 def _frame(plane: mt.SketchPlane) -> Frame:
