@@ -55,6 +55,13 @@ const drawings = {
       <circle {...f} cx="13.5" cy="10" r="1.4" />
     </>
   ),
+  project: (
+    <>
+      <path {...f} d="M6 3h11l-3 5H3z" />
+      <path d="M3 17h11l3-5" />
+      <path d="M3 10.5v4M14 10.5v4" strokeDasharray="1.5 1.5" />
+    </>
+  ),
   point: (
     <>
       <path d="M10 3v3.5M10 13.5V17M3 10h3.5M13.5 10H17" />

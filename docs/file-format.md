@@ -108,6 +108,11 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - An angle is more than 0 and less than 360 degrees. It goes counter-clockwise from the first line to the second. `"reverse": true` takes the second line the other way round, which gives the angle beside it.
   - A `diameter` between something and a line is twice the distance, as if it went all the way around that line. The line comes last.
 - **A constraint or dimension can go outside its sketch**, to an edge that an earlier step made, or a face that stands straight up from the sketch: `{ "id": "c5", "kind": "tangent", "items": ["o1", "plate/l4 & plate/top"] }`. It is seen straight onto the sketch, and it never moves. If it can't be found, that is a problem, and the shapes stay where they are.
+- **An edge can be projected into a sketch**, as a shape with a `projected` constraint: `{ "id": "c6", "kind": "projected", "items": ["l5", "plate/l4 & plate/top"] }`. The shape comes first, then the edge.
+  - The shape is all of the edge, ends included, as seen straight onto the sketch, and it follows the edge. A straight edge is a line, a round one that lies flat a circle or an arc, and one along a curve of a sketch a curve. No other edges can be projected.
+  - Handles of a projected curve are in the file, but the ones that count come from the edge. A line or curve keeps the direction it is drawn in.
+  - An edge that is gone, or has become another kind, is a problem at the constraint. The shape stays where it is. Without the constraint, it is a shape by itself.
+  - A version from before this can't open a file that has one. Files without them stay as they were.
 - **It can also use the sketch's axes**, called `x-axis` and `y-axis`: `{ "id": "d4", "kind": "angle", "items": ["x-axis", "l1"], "value": 15 }`. They are lines through 0, 0 along the sketch's x and y. They never move, and point the way that x and y grow, which matters for angles.
   - They have no ends. So nothing can be as long as one, and there is no middle to put a point on. Two things that can't move, such as both axes or an axis and `origin`, can't be tied to each other.
   - `symmetric` takes one as the line to mirror across (`about`), and a `diameter` as the line it goes around.

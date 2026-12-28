@@ -2,6 +2,7 @@ import type { Sketch } from "@/format";
 import { tryAdding } from "@/sketch/adding";
 import { BOTH_FIXED, isFixed, whyNotAxis } from "@/sketch/axes";
 import { spanOf } from "@/sketch/dimensions/geometry";
+import { lostIn } from "@/sketch/lost";
 import { canPickAgain, ruleIn, usePickAgain, withInstead } from "@/sketch/pickRule";
 import { ruleName } from "@/sketch/rules";
 import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
@@ -12,8 +13,8 @@ import { say } from "@/state/window";
 import { currentDocument } from "@/state/file";
 import { workOut } from "@/state/workOut";
 
-import type { Kind } from "./constraints/pairing";
-import { Lit, pickUnder } from "./constraints/picking";
+import type { Kind, Pick } from "./constraints/pairing";
+import { edgeUnder, Lit, LitEdge, pickUnder } from "./constraints/picking";
 import { clearEditing, hoverItem, onNewItemIds, selectItems } from "./editing/editing";
 
 /* Picking something else for a constraint or dimension that was tied to an edge or face that is gone. */
@@ -21,9 +22,13 @@ import { clearEditing, hoverItem, onNewItemIds, selectItems } from "./editing/ed
 const { getState: get, setState: set } = usePickAgain;
 const EVERY: Kind[] = ["point", "line", "round"];
 
-const under = (sketch: Sketch, spot: Spot) => {
-  const hit = pickUnder(sketch, spot, EVERY);
+const under = (sketch: Sketch, spot: Spot): Pick | undefined => {
   const rule = ruleIn(sketch, get().rule);
+  if (rule?.kind === "projected") {
+    const edge = edgeUnder(sketch, spot);
+    return edge && !edge.problem ? { id: edge.name, kind: "line" } : undefined;
+  }
+  const hit = pickUnder(sketch, spot, EVERY);
   return hit && rule?.items.some((id) => id === hit.id) ? undefined : hit;
 };
 
@@ -41,6 +46,12 @@ async function tieTo(sketch: Sketch, id: string, name: string) {
   const size = typeof value === "string" ? await workOut(value) : value;
   if (get().rule !== id) return;
   const next = withInstead(sketch, id, name, size);
+  const projected = next.constraints.find((each) => each.id === id && each.kind === "projected");
+  if (projected && lostIn(next, projected) !== undefined) {
+    const shape = next.shapes.find((each) => each.id === projected.items[0]);
+    say(`That edge can't be a ${shape?.kind ?? "shape"} in this sketch. Pick another one.`);
+    return;
+  }
   const dimension = next.dimensions.find((each) => each.id === id);
   if (dimension && !spanOf(dimension, finder(next))) {
     say("This size can't be measured to that. Pick something else.");
@@ -99,7 +110,16 @@ function Hint() {
 
 function Preview() {
   const hovered = usePickAgain((state) => state.hovered);
-  return <Lit picks={[]} hovered={hovered} />;
+  const sketch = useOpenSketch();
+  const rule = ruleIn(
+    sketch,
+    usePickAgain((state) => state.rule),
+  );
+  return rule?.kind === "projected" && hovered ? (
+    <LitEdge name={hovered.id} />
+  ) : (
+    <Lit picks={[]} hovered={hovered} />
+  );
 }
 
 export const tools: DrawingTool[] = [

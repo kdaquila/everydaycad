@@ -430,6 +430,30 @@ sketch.drag(half.points[1], (50, 5))  # The other side goes along.
 - `symmetric` constraints hold the image. Drag either side and the other one follows, handles of curves and types of points too. Dimensions aren't copied, as the image has the same sizes already.
 - Only what moves goes along. Bending a line, or adding a point to one, is only on that side, and so is trimming or removing something. A mirrored curve that is trimmed stops following, and it has to be in one piece to be mirrored, so take its constraint out before you add a point to it. Take the constraints out and the image is a shape by itself.
 
+`project` brings edges of earlier parts into a sketch:
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Lid")
+part = model.add_part("Box")
+outline = part.add_sketch("Outline")
+box = outline.rectangle(60, 40)
+sides = [box.bottom_line, box.right_line, box.top_line, box.left_line]
+body = part.extrude(outline, 20, name="Body")
+
+lid = model.add_part("Lid").add_sketch("Lid outline", on=body.top)
+lines = lid.project([f"{body.id}/{line} & {body.top}" for line in sides])
+print(lines)  # ['l1', 'l2', 'l3', 'l4']
+print(len(lid.areas))  # 1
+outline.set_dimension(box.width_id, 80)  # The lid gets as wide.
+```
+
+- It takes the name of an edge, or a list of them, and gives back the id of the new shape or a list. Edges from `Part.edges` and the like work too.
+- A straight edge becomes a line, a round one that lies flat a circle or an arc, and one along a curve of a sketch a curve. For anything else it raises `SketchError`, and then nothing changes. So it does for an edge that is made after the sketch, as that would go round in a circle.
+- A `projected` constraint holds each shape to its edge, so it can't be moved or bent. Take the constraint out with `remove_constraint` and it is a shape by itself.
+- Edges next to each other each get their own ends, at the same place. That still makes an area.
+
 ## What is loose in a sketch
 
 A sketch with nothing loose keeps its shape when a size changes. These say what is left, and move it:

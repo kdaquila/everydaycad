@@ -66,6 +66,7 @@ export const COMMANDS: Record<CommandId, InPython> = {
   polygon: ["Sketch.polygon"],
   slot: ["Sketch.slot"],
   point: ["Sketch.point"],
+  project: ["Sketch.project"],
   extrude: ["Part.extrude", "Part.extrude(widths)", "Part.cut", "Part.cut(taper)"],
   editExtrude: [
     "Extrude.resize",

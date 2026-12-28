@@ -394,6 +394,38 @@ test("a dimension that lost its edge says so, and can be tied to another", async
   expect(sizes()[0]?.items).toEqual(["p5", "plate/l9 & plate/top"]);
 });
 
+test("an edge outside is projected, and tied to another once it is lost", async () => {
+  await openBesideBlock();
+  const before = sketchNow();
+  await start("project");
+  await click([7, 0]);
+  const [added] = sketchNow().shapes.slice(-1);
+  expect(added).toMatchObject({ kind: "line" });
+  expect(sketchNow().constraints).toMatchObject([{ kind: "projected", items: [added!.id, FRONT] }]);
+  await click([7, 0]);
+  expect(useWindow.getState().notice).toBe("That edge is in the sketch already.");
+  expect(sketchNow().constraints).toHaveLength(1);
+
+  // Every point of it is held.
+  await act(settled);
+  const { loose } = useSolving.getState();
+  if (added?.kind !== "line") throw new Error("It is a line.");
+  expect([added.start, added.end].filter((id) => loose.has(id))).toEqual([]);
+  await takeBack();
+  expect(sketchNow()).toEqual(before);
+});
+
+test("a projected line that lost its edge can go to another one", async () => {
+  await openBesideBlock({
+    constraints: [{ id: "c1", kind: "projected", items: ["l1", "plate/l9 & plate/top"] }],
+  });
+  act(() => pickRuleAgain("c1"));
+  await click([7, 0]);
+  expect(sketchNow().constraints).toEqual([{ id: "c1", kind: "projected", items: ["l1", FRONT] }]);
+  expect(at("p1")).toEqual([0, 0]);
+  expect(at("p2")).toEqual([10, 0]);
+});
+
 test("measuring the same thing again changes the size that is there", async () => {
   await openInPage({
     ...drawing,

@@ -5,6 +5,7 @@ import { solvedIn } from "@/sketch/built";
 import { type End, endsAt, handleAt, lengthOf, minus, NOTHING, plus } from "@/sketch/handles";
 import { linesOf } from "@/sketch/lines";
 import { keepMirrored } from "@/sketch/mirroring";
+import { projectedIn } from "@/sketch/projecting";
 import { openSketch, useSketch } from "@/sketch/state";
 import { useServer } from "@/server/store";
 import { newItemIdOf } from "@/state/edits";
@@ -127,8 +128,10 @@ export function handlesShown(saved: Sketch, selected: string[]): Handle[] {
   const those = new Set(selected);
   const { points } = solvedIn(saved);
   const sketch = keepMirrored(saved, points);
+  // One that is projected goes by its edge.
+  const projected = projectedIn(saved);
   return sketch.shapes.flatMap((shape) =>
-    shape.kind === "curve"
+    shape.kind === "curve" && !projected.has(shape.id)
       ? (["start", "end"] as const).flatMap((side): Handle[] => {
           if (!those.has(shape.id) && !those.has(shape[side])) return [];
           const from = points.get(shape[side]);

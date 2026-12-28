@@ -9,7 +9,7 @@ import { expect, test } from "vite-plus/test";
 import type { OutsideShape } from "@/server/messages";
 import { readShapes } from "@/server/shapes";
 
-import { seenAsFace, seenFrom } from "./outside";
+import { seenAsFace, seenFrom, wholeFrom } from "./outside";
 import type { Plane } from "./plane";
 
 const root = path.resolve(import.meta.dirname, "../../..");
@@ -18,7 +18,7 @@ import base64, json, math
 import everydaycad as ecad
 from build123d import Plane
 from everydaycad.drawing import draw
-from everydaycad.places import seen_as_face, seen_from
+from everydaycad.places import all_of, seen_as_face, seen_from
 from everydaycad.rebuild import rebuild
 from everydaycad.worker import Build, pack
 
@@ -42,7 +42,22 @@ for number, (x, y) in enumerate([(30, 0), (50, 0), (20, 35)]):
     planes.append(Plane((3, 1, 2), z_dir=way))
 drawings += [draw(f"pins-{id}", part) for id, part in rebuild(pins.file).parts.items()]
 
+# Walls along curves, one of which is flat.
+bends = ecad.new("Bends")
+part = bends.add_part("Bent")
+bent = part.add_sketch("Bent")
+bent.path([
+    ecad.PathPoint(0, 0, ahead=(10, -4)),
+    ecad.PathPoint(30, 5, ahead=(4, 9)),
+    (12, 30),
+], closed=True)
+part.extrude(bent, 7)
+bent_drawings = [draw(f"bends-{id}", part) for id, part in rebuild(bends.file).parts.items()]
+drawings += bent_drawings
+
 def plain(fixed):
+    if isinstance(fixed, str):
+        return fixed
     return fixed and {"points": fixed.points, "radius": fixed.radius}
 
 seen = [
@@ -52,6 +67,7 @@ seen = [
         "y": tuple(plane.y_dir),
         "out": tuple(plane.z_dir),
         "faces": [[plain(seen_as_face(plane, f)) for f in map(exact, d.measured.faces)] for d in drawings],
+        "wholes": [[plain(all_of(plane, e)) for e in map(exact, d.measured.edges)] for d in drawings],
         "edges": [[plain(seen_from(plane, e)) for e in map(exact, d.measured.edges)] for d in drawings],
     }
     for plane in planes
@@ -63,7 +79,15 @@ type Place = [number, number, number];
 type Seen = (OutsideShape | null)[][];
 interface Answer {
   message: string;
-  seen: { at: Place; x: Place; y: Place; out: Place; faces: Seen; edges: Seen }[];
+  seen: {
+    at: Place;
+    x: Place;
+    y: Place;
+    out: Place;
+    faces: Seen;
+    edges: Seen;
+    wholes: (OutsideShape | string)[][];
+  }[];
 }
 
 const numbersOf = (shape: OutsideShape) => [...shape.points.flat(), shape.radius ?? 0];
@@ -93,12 +117,13 @@ test("edges and faces are seen from a sketch as the engine sees them", () => {
   const bytes = new Uint8Array(Buffer.from(answer.message, "base64"));
   const { parts } = readShapes(bytes.buffer);
   const wrong: unknown[] = [];
-  const count = { faces: 0, edges: 0, round: 0 };
-  for (const { at, x, y, out, faces, edges } of answer.seen) {
+  const count = { faces: 0, edges: 0, round: 0, wholes: 0, curves: 0, arcs: 0 };
+  for (const { at, x, y, out, faces, edges, wholes } of answer.seen) {
     const [a, b, c, d] = [at, x, y, out].map((place) => new Vector3(...place));
     const plane: Plane = { at: a!, x: b!, y: c!, out: d! };
     for (const [index, solid] of parts.entries()) {
-      for (const [nth, face] of solid.faces.entries()) {
+      // Only roughly the same for a face with a bent edge, which the engine works out again.
+      for (const [nth, face] of solid.id.startsWith("bends") ? [] : solid.faces.entries()) {
         const ours = seenAsFace(plane, solid, face);
         const theirs = faces[index]![nth]!;
         if (!isNear(ours, theirs)) wrong.push([`${solid.id} ${face.name}`, ours, theirs]);
@@ -109,6 +134,14 @@ test("edges and faces are seen from a sketch as the engine sees them", () => {
         const theirs = edges[index]![nth]!;
         if (!isNear(ours, theirs)) wrong.push([`${solid.id} ${edge.name}`, ours, theirs]);
         if (ours) count.edges++;
+        const [all, exact] = [wholeFrom(plane, edge), wholes[index]![nth]!];
+        const isRight =
+          typeof all === "string" || typeof exact === "string" ? all === exact : isNear(all, exact);
+        if (!isRight) wrong.push([`all of ${solid.id} ${edge.name}`, all, exact]);
+        if (typeof all === "string") continue;
+        count.wholes++;
+        if (all.points.length === 4) count.curves++;
+        if (all.points.length === 3) count.arcs++;
       }
     }
   }
@@ -116,4 +149,7 @@ test("edges and faces are seen from a sketch as the engine sees them", () => {
   expect(count.faces).toBeGreaterThan(10);
   expect(count.round).toBeGreaterThan(5);
   expect(count.edges).toBeGreaterThan(20);
+  expect(count.wholes).toBeGreaterThan(20);
+  expect(count.curves).toBeGreaterThan(5);
+  expect(count.arcs).toBeGreaterThan(3);
 }, 60_000);

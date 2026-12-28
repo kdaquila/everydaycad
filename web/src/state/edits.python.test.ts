@@ -11,6 +11,8 @@ import { type Corner, Draft } from "../sketch/tools/shapes/draft";
 import * as shapes from "../sketch/tools/shapes/shapes";
 import { type From, type Landing, place } from "../sketch/tools/editing/penPath";
 import { keepMirrored, leading, withMirrored } from "../sketch/mirroring";
+import { withProjected } from "../sketch/projecting";
+import type { OutsideShape } from "../server/messages";
 import { turnAlong, withCopy, withFix } from "../sketch/moving/pieces";
 import { aroundSplit } from "../sketch/tools/editing/aroundSplit";
 import * as reshape from "../sketch/tools/editing/reshape";
@@ -340,6 +342,60 @@ except ecad.SketchError:
     }
   }
   return found;
+}
+
+/** An edge of each kind as a shape in a sketch, which is seen like this. */
+function projected(): typeof changes {
+  const seen: Record<string, OutsideShape> = {
+    line: {
+      points: [
+        [1, 2],
+        [30.1234567, 4],
+      ],
+    },
+    circle: { points: [[5, 5]], radius: 4 },
+    arc: {
+      points: [
+        [0, 0],
+        [10, 0],
+        [0, 10],
+      ],
+      radius: 10,
+    },
+    curve: {
+      points: [
+        [0, 0],
+        [10, -4],
+        [26, -4],
+        [30, 5],
+      ],
+    },
+    "curve with one handle": {
+      points: [
+        [0, 0],
+        [0, 0],
+        [26, -4],
+        [30, 5],
+      ],
+    },
+  };
+  return Object.fromEntries(
+    Object.entries(seen).map(([name, shape]) => [
+      `a projected ${name}`,
+      [
+        edits.changeSketch(
+          plates,
+          "arm-outline",
+          (sketch) => withProjected(plates, sketch, "base/l1 & base/top", shape).sketch,
+        ),
+        `from everydaycad.outside import Fixed
+from everydaycad.projecting import add_projected
+sketch = model.sketches["arm-outline"].data
+seen = Fixed(${JSON.stringify(shape.points)}, ${shape.radius ?? "None"})
+add_projected(sketch, "base/l1 & base/top", seen, format.item_ids(model.file, sketch))`,
+      ],
+    ]),
+  );
 }
 
 /** The mirror image of these, and of a handle and a type that are changed on either side after that. */
@@ -869,6 +925,7 @@ cut.put_in(model.parts["arm"])`,
   ...mirrors("a leaf", leaf, ["s1", "s2"], "l1"),
   ...mirrors("a wavy outline", wavy, ["l1", "s1", "s2", "s3", "s4", "l2", "a1"], "x-axis"),
   ...mirrors("an open curve", wavy, ["s3", "s2"], "l2"),
+  ...projected(),
   "a new point in a sketch": [
     edits.changeSketch(plates, "base-outline", (sketch) => ({
       ...sketch,

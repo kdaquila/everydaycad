@@ -22,6 +22,7 @@ import {
   withLength,
 } from "./handles";
 import { edgeCalled, isOutside } from "./outside";
+import { keepProjected, projectedIn } from "./projecting";
 import {
   changePoint,
   pointsOf,
@@ -260,15 +261,17 @@ function freeWhereBent(sketch: Sketch, places: Places, mirror: Mirror, shared: s
 
 /**
  * Gives every curve that mirrors another one the handles and types of points that go with it. The
- * first of the two leads, unless only the second is in `lead`.
+ * first of the two leads, unless only the second is in `lead`. The handles of what is projected come
+ * from its edge, and that leads too.
  */
-export function keepMirrored(sketch: Sketch, places: Places, lead: string[] = []): Sketch {
+export function keepMirrored(start: Sketch, places: Places, lead: string[] = []): Sketch {
+  const sketch = keepProjected(start, places);
   if (!sketch.constraints.some(({ kind }) => kind === "symmetric")) return sketch;
   const curves = new Set(sketch.shapes.flatMap(({ id, kind }) => (kind === "curve" ? [id] : [])));
   const waiting = sketch.constraints.flatMap((rule) =>
     rule.kind === "symmetric" && rule.items.every((id) => curves.has(id)) ? [rule] : [],
   );
-  const done = new Set(lead);
+  const done = new Set([...lead, ...projectedIn(sketch).keys()]);
   let next = sketch;
   while (waiting.length) {
     // One that is right already comes first, so that it reaches all of a row.

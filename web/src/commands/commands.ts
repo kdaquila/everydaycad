@@ -503,6 +503,12 @@ const list = [
     icon: "point",
     help: "Adds a point to build on.",
   }),
+  drawing({
+    id: "project",
+    name: "Project edges",
+    icon: "project",
+    help: "Brings edges of earlier parts into the sketch, as lines, arcs and curves that follow the part.",
+  }),
   {
     id: "extrude",
     name: "Extrude",
