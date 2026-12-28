@@ -159,6 +159,43 @@ test("a new draft throws the old one away only when told to", async () => {
   expect(hasUnsavedDraft()).toBe(true);
 });
 
+test("a draft that is thrown away comes back if the other file doesn't open", async () => {
+  opened.mockImplementation((name) => useServer.setState({ opening: name }));
+  draw();
+  await act(async () => showFile("lid.ecad.json"));
+  await press("Throw it away");
+  await waitFor(() => expect(opened).toHaveBeenCalledOnce());
+  expect(hasUnsavedDraft()).toBe(false);
+  await act(async () => {
+    useServer.setState({ opening: null });
+    useServer.setState({
+      notice: {
+        kind: "failed",
+        doing: "open",
+        name: "lid.ecad.json",
+        problems: [],
+      },
+    });
+  });
+  expect(hasUnsavedDraft()).toBe(true);
+});
+
+test("a new draft says so when an older one with work in it opens instead", async () => {
+  opened.mockImplementation((name) => useServer.setState({ opening: name }));
+  act(() => useServer.setState({ name: "box.ecad.json" }));
+  act(() => runCommand(commandOf("newFile")));
+  expect(opened).toHaveBeenCalledExactlyOnceWith(DRAFT);
+  const older = newFile("Document 1");
+  older.variables.push({ name: "wall", value: 3 });
+  act(() => {
+    // The store looks whether something is held here, and wants nothing meanwhile.
+    useServer.setState({ opening: null });
+    useServer.setState({ opening: `${DRAFT}1` });
+    useServer.setState({ name: `${DRAFT}1`, file: older });
+  });
+  expect(await screen.findByText(/This draft was still open/)).toBeDefined();
+});
+
 test("importing a STEP file offers to save the draft first, and then goes on", async () => {
   const file = new File(["solid"], "motor.step");
   act(() => void putImport(file));

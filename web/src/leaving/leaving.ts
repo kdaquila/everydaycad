@@ -32,8 +32,9 @@ import { CALLED, usePlane } from "@/plane/state";
 import { afterAdding } from "@/sketch/adding";
 import { finishSketch } from "@/sketch/mode";
 import { useSketch } from "@/sketch/state";
+import { useServer } from "@/server/store";
 import { askToSave } from "@/state/askToSave";
-import { emptyDraft, hasUnsavedDraft } from "@/state/file";
+import { emptyDraft, hasUnsavedDraft, openFile, undo } from "@/state/file";
 import { cancelTool, finishTool, hasDraft, say, useWindow, whyNotFinish } from "@/state/window";
 
 /*
@@ -224,12 +225,31 @@ export async function goOnWithoutDraft(isKept: boolean) {
   const { losing } = get();
   if (!losing) return;
   set({ losing: undefined });
-  if (!isKept) emptyDraft();
-  else if (!(await askToSave())) {
-    losing.stay?.();
+  if (isKept) {
+    if (await askToSave()) whenFinished(losing);
+    else losing.stay?.();
     return;
   }
+  emptyDraft();
   whenFinished(losing);
+  if (useServer.getState().opening !== null) backIfItFails();
+}
+
+/** Brings back the draft that was just thrown away, if what should take its place doesn't open. */
+function backIfItFails() {
+  const { name } = useServer.getState();
+  const empty = openFile();
+  const stop = useServer.subscribe((now) => {
+    if (now.name !== name || now.file !== empty) stop();
+    else if (now.notice?.kind === "failed" && now.notice.doing === "open") {
+      stop();
+      // After everyone has heard about the failure.
+      queueMicrotask(() => {
+        undo();
+        say("That didn't open, so your draft is back.");
+      });
+    }
+  });
 }
 
 /** Throws it away, or finishes it first, and goes on. */

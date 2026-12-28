@@ -73,7 +73,9 @@ function goToDraft() {
   }
   openDraft();
   const stop = useServer.subscribe((now, before) => {
-    if (now.opening === null || now.name !== before.name) stop();
+    // Right before it is there, nothing is on its way for a moment. Another file means it was called off.
+    const isCalledOff = now.opening !== null && !isDraft(now.opening);
+    if (isCalledOff || now.name !== before.name) stop();
     if (now.name !== before.name && hasUnsavedDraft(now))
       say("This draft was still open. Save it or throw it away to start an empty one.");
   });

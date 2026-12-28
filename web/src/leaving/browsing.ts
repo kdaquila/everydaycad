@@ -145,7 +145,8 @@ export async function saveHere() {
   if (whyNot) set({ problem: whyNot });
   else
     say(
-      (await saving) ?? `Saved as ${shortName(fullName(called))}. From now on it saves by itself.`,
+      (await saving) ??
+        `Saved as ${shortName(fullName(called))}. That file saves by itself from now on.`,
     );
 }
 
