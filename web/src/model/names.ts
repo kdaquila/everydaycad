@@ -24,6 +24,7 @@ const SURFACES: [RegExp, string][] = [
 export function describe({ kind, part, name }: Picked, document: EcadDocument | undefined) {
   const partName = document?.parts.find(({ id }) => id === part)?.name ?? part;
   if (kind === "part") return partName;
+  if (kind === "joint") return document?.joints.find(({ id }) => id === name)?.name ?? name;
   if (kind === "edge") return `Edge of ${partName}`;
   if (kind === "corner") return `Corner of ${partName}`;
   const round = document?.steps.find(({ id }) => id === name.split("/")[0]);

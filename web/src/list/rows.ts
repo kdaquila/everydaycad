@@ -1,4 +1,4 @@
-import type { EcadDocument, Part, Step } from "@/format";
+import type { EcadDocument, Joint, Part, Step } from "@/format";
 import type { Picked } from "@/model/selection";
 import { builds, usesOfStep } from "@/state/removing";
 
@@ -22,6 +22,7 @@ export interface Section {
 
 export const partKey = (id: string) => `part ${id}`;
 export const stepKey = (id: string) => `step ${id}`;
+export const jointKey = (id: string) => `joint ${id}`;
 export const groupKey = (part: string, name: string) => `group ${part} ${name}`;
 
 function itemsOf(steps: Step[], part: string) {
@@ -64,6 +65,8 @@ export interface Row {
 export const partThing = (id: string): Picked => ({ kind: "part", part: id, name: "" });
 export const stepThing = ({ id, part = "" }: Step): Picked => ({ kind: "step", part, name: id });
 
+export const jointThing = ({ id }: Joint): Picked => ({ kind: "joint", part: "", name: id });
+
 const rowOf = (step: Step, parent?: string): Row => ({
   key: stepKey(step.id),
   things: [stepThing(step)],
@@ -73,9 +76,9 @@ const rowOf = (step: Step, parent?: string): Row => ({
 
 /** All rows, also those that are folded away. */
 export function rowsOf(document: EcadDocument): Row[] {
-  return sectionsOf(document).flatMap(({ part, items }) => {
+  const rows = sectionsOf(document).flatMap(({ part, items }) => {
     const home = part && partKey(part.id);
-    const rows = items.flatMap((item): Row[] =>
+    const inside = items.flatMap((item): Row[] =>
       item.kind === "group"
         ? [
             { key: item.key, things: item.steps.map(stepThing), parent: home, canFold: true },
@@ -84,9 +87,18 @@ export function rowsOf(document: EcadDocument): Row[] {
         : [rowOf(item, home)],
     );
     return part
-      ? [{ key: partKey(part.id), things: [partThing(part.id)], canFold: rows.length > 0 }, ...rows]
-      : rows;
+      ? [
+          { key: partKey(part.id), things: [partThing(part.id)], canFold: inside.length > 0 },
+          ...inside,
+        ]
+      : inside;
   });
+  const joints = document.joints.map((joint) => ({
+    key: jointKey(joint.id),
+    things: [jointThing(joint)],
+    canFold: false,
+  }));
+  return [...rows, ...joints];
 }
 
 /** The rows that a row is folded under, from the nearest one. */

@@ -2,7 +2,8 @@ import { editBlend } from "@/blend/mode";
 import { isDeleting } from "@/deleting/state";
 import { editExtrude } from "@/extrude/mode";
 import type { EcadDocument, Step } from "@/format";
-import { stepOf } from "@/model/effects";
+import { editJoint } from "@/joint/mode";
+import { jointOf, stepOf } from "@/model/effects";
 import { isIn, type Picked, select, useSelection } from "@/model/selection";
 import { editPlaced } from "@/plane/mode";
 import type { Problem } from "@/server/messages";
@@ -13,7 +14,16 @@ import { isFromSketch, isMarker } from "@/state/edits";
 import * as files from "@/state/file";
 import { say, showPanel } from "@/state/window";
 
-import { groupKey, parentsOf, partKey, type Row, rowsOf, shownRows, stepKey } from "./rows";
+import {
+  groupKey,
+  jointKey,
+  parentsOf,
+  partKey,
+  type Row,
+  rowsOf,
+  shownRows,
+  stepKey,
+} from "./rows";
 import { setFolded, useList } from "./state";
 
 /* What can be done with the rows of the list, by mouse, by keyboard and from the menus. */
@@ -24,7 +34,7 @@ const rowsNow = () => {
   return document ? rowsOf(document) : [];
 };
 const selectedNow = () => useSelection.getState().selected;
-const isListed = ({ kind }: Picked) => kind === "step" || kind === "part";
+const isListed = ({ kind }: Picked) => kind === "step" || kind === "part" || kind === "joint";
 
 /** Whether the row and all that is in it is selected. */
 export const isWhole = (things: Picked[], selected: Picked[]) =>
@@ -115,8 +125,13 @@ function selectedStep() {
   return files.currentDocument()?.steps.find(({ id }) => id === thing.name);
 }
 
-/** Opens the step that is selected. Gives back whether there is one. */
+/** Opens the step or joint that is selected. Gives back whether there is one. */
 export function editSelected() {
+  const [thing, ...others] = selectedNow();
+  if (thing?.kind === "joint" && !others.length) {
+    editJoint(thing.name);
+    return true;
+  }
   const step = selectedStep();
   const open = step && openerOf(step);
   open?.();
@@ -136,7 +151,8 @@ function selectedRow() {
 }
 
 export const whyNotRename = () =>
-  whyNotNow() ?? (selectedRow() ? undefined : "Select one step, group or part in the list first.");
+  whyNotNow() ??
+  (selectedRow() ? undefined : "Select one step, group, part or joint in the list first.");
 
 /** Makes the name of a row ready to change, where it can be seen. */
 export function startRename(key = selectedRow()?.key) {
@@ -231,8 +247,10 @@ const partOf = ({ where }: Problem) => /^parts\/([^/]+)/.exec(where)?.[1];
 export function flaggedRows(rows: Row[], problems: Problem[]) {
   const wrong = new Set(
     problems.flatMap((problem) => {
-      const [step, part] = [stepOf(problem), partOf(problem)];
-      return step !== undefined ? [stepKey(step)] : part !== undefined ? [partKey(part)] : [];
+      const [step, part, joint] = [stepOf(problem), partOf(problem), jointOf(problem)];
+      if (step !== undefined) return [stepKey(step)];
+      if (joint !== undefined) return [jointKey(joint)];
+      return part !== undefined ? [partKey(part)] : [];
     }),
   );
   return rows.filter(({ key }) => wrong.has(key));

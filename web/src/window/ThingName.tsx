@@ -5,7 +5,7 @@ import type { Picked } from "@/model/selection";
 /** Such as "Top of Base", with the engine's name, as that is what scripts and agents call it. */
 export function ThingName({ thing }: { thing: Picked }) {
   const document = useCurrentDocument();
-  const isNamed = thing.kind !== "part" && thing.kind !== "step";
+  const isNamed = !["part", "step", "joint"].includes(thing.kind);
   return (
     <>
       <span className="text-text">{describe(thing, document)}</span>

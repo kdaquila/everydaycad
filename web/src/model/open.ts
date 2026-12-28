@@ -6,6 +6,7 @@ import { isBlending, useBlend } from "@/blend/state";
 import { isExtruding, useExtrude } from "@/extrude/state";
 import type { EcadDocument, Part, PartPlace } from "@/format";
 import { isDrilling, useHole } from "@/hole/state";
+import { useJoint } from "@/joint/state";
 import { placedSolid } from "@/move/placedSolid";
 import { type Places, useMove } from "@/move/state";
 import { isPlacing, usePlane } from "@/plane/state";
@@ -93,7 +94,9 @@ const AS_DRAWN: PlaceOf = () => undefined;
 
 export function usePlaces(): PlaceOf {
   const document = useCurrentDocument();
-  const moving = useMove((state) => state.moving);
+  const dragged = useMove((state) => state.moving);
+  const joined = useJoint((state) => state.look?.places);
+  const moving = dragged ?? joined;
   const placed = useServer((state) => state.solids?.placed);
   const asDrawn = useAsDrawn();
   return useMemo(
@@ -115,7 +118,15 @@ export function useMovedParts(): Part[] {
 export const places = (): PlaceOf =>
   isAsDrawn()
     ? AS_DRAWN
-    : placesIn(currentDocument(), useMove.getState().moving, useServer.getState().solids?.placed);
+    : placesIn(
+        currentDocument(),
+        useMove.getState().moving ?? useJoint.getState().look?.places,
+        useServer.getState().solids?.placed,
+      );
+
+/** Where they are without the joint that is being made. */
+export const savedPlaces = (): PlaceOf =>
+  placesIn(currentDocument(), undefined, useServer.getState().solids?.placed);
 
 // What there is to see
 

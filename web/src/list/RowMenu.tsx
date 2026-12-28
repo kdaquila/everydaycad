@@ -7,9 +7,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { MenuAction } from "@/pieces/MenuAction";
 import { useCurrentDocument } from "@/state/file";
+import { editJoint } from "@/joint/mode";
 
 import { openerOf } from "./actions";
-import { partKey, rowsOf } from "./rows";
+import { jointKey, partKey, rowsOf } from "./rows";
 import { setFolded, useList } from "./state";
 
 /** Commands work on what is selected, and opening the menu selects its row. */
@@ -37,7 +38,8 @@ export function RowMenu() {
   const { key, x, y } = menu;
   const [kind] = key.split(" ");
   const step = kind === "step" && document.steps.find(({ id }) => key === `step ${id}`);
-  const open = step ? openerOf(step) : undefined;
+  const joint = document.joints.find(({ id }) => key === jointKey(id));
+  const open = step ? openerOf(step) : joint && (() => editJoint(joint.id));
   const anchor = { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) };
   const canPutBack = document.parts.some((part) => isMoved(part) && key === partKey(part.id));
   const isFolded = folded.has(key);

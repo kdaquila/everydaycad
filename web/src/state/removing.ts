@@ -18,7 +18,7 @@ export interface Removal {
   dependents: string[];
   /** Sketches, planes and so on in those parts that other parts use. They stay, in no part. */
   freed: string[];
-  /** Those of the parts. They go too. */
+  /** Those that were asked to go, and those of the parts. */
   joints: string[];
   notes: string[];
 }
@@ -63,7 +63,7 @@ export function needing({ steps }: EcadDocument, gone: Iterable<string>): Set<st
 /** What goes when these steps and parts are taken out. */
 export function planRemoval(
   document: EcadDocument,
-  asked: { steps?: string[]; parts?: string[] },
+  asked: { steps?: string[]; parts?: string[]; joints?: string[] },
 ): Removal {
   const parts = new Set(asked.parts);
   const inside = document.steps.filter(({ part }) => part !== undefined && parts.has(part));
@@ -87,7 +87,9 @@ export function planRemoval(
     steps: those((id) => wanted.has(id)),
     dependents: those((id) => going.has(id) && !wanted.has(id)),
     freed: those((id) => freed.has(id)),
-    joints: document.joints.filter((it) => it.parts.some((id) => parts.has(id))).map(idOf),
+    joints: document.joints
+      .filter((it) => asked.joints?.includes(it.id) || it.parts.some((id) => parts.has(id)))
+      .map(idOf),
     notes: (document.notes ?? []).filter(({ spot }) => parts.has(spot.part)).map(idOf),
   };
 }

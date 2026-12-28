@@ -94,6 +94,7 @@ const REPLIES = {
   work_out: "worked_out",
   trim: "trimmed",
   look_joints: "joints_looked",
+  meet_joint: "joint_met",
   hold_part: "part_held",
   pull_part: "part_pulled",
 } as const;

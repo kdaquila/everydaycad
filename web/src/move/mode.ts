@@ -6,6 +6,7 @@ import { useExport } from "@/export/state";
 import { isImporting, useImport } from "@/importing/state";
 import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
 import { isDrilling, useHole, whyNotBesideHole } from "@/hole/state";
+import { isJointing, useJoint, whyNotBesideJoint } from "@/joint/state";
 import { isSame } from "@/isSame";
 import { places, type ShownPart, shownParts } from "@/model/open";
 import { isPickingAgain, usePickAgain } from "@/model/pickAgain";
@@ -68,6 +69,7 @@ function whyNotNow() {
     whyNotBesideExtrude() ??
     whyNotBesideBlend() ??
     whyNotBesideHole() ??
+    whyNotBesideJoint() ??
     whyNotBesideDeleting() ??
     whyNotBesideSection()
   );
@@ -438,6 +440,7 @@ useNotes.subscribe(stopFor(isNoting));
 useExtrude.subscribe(stopFor(isExtruding));
 useBlend.subscribe(stopFor(isBlending));
 useHole.subscribe(stopFor(isDrilling));
+useJoint.subscribe(stopFor(isJointing));
 useDeleting.subscribe(stopFor(isDeleting));
 useSection.subscribe(stopFor(isSectioning));
 useExport.subscribe(stopFor(() => useExport.getState().draft !== undefined));

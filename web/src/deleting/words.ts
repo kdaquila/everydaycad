@@ -23,12 +23,19 @@ export function namesOf(ids: string[], things: { id: string; name: string }[]) {
 }
 
 /** What was asked to go, such as "Lid", "Arm" or "3 steps". */
-export function whatGoes({ asked: { steps, parts } }: Deletion, document: EcadDocument) {
-  if (steps.length + parts.length === 1)
-    return listed([...namesOf(steps, document.steps), ...namesOf(parts, document.parts)]);
-  return [parts.length && count(parts.length, "part"), steps.length && count(steps.length, "step")]
-    .filter(Boolean)
-    .join(" and ");
+export function whatGoes({ asked: { steps, parts, joints } }: Deletion, document: EcadDocument) {
+  if (steps.length + parts.length + joints.length === 1)
+    return listed([
+      ...namesOf(steps, document.steps),
+      ...namesOf(parts, document.parts),
+      ...namesOf(joints, document.joints),
+    ]);
+  const counts = [
+    parts.length && count(parts.length, "part"),
+    steps.length && count(steps.length, "step"),
+    joints.length && count(joints.length, "joint"),
+  ];
+  return listed(counts.filter((each): each is string => Boolean(each)));
 }
 
 /** What the message at the bottom says once it is done. `document` is the one from before. */
@@ -36,11 +43,12 @@ export function inWords(deletion: Deletion, document: EcadDocument) {
   const { asked, removal, withDependents, effects } = deletion;
   const { dependents, freed, joints, notes } = removal;
   const inside = asked.parts.length ? removal.steps.length - asked.steps.length : 0;
-  const isOne = asked.steps.length + asked.parts.length === 1;
+  const isOne = asked.steps.length + asked.parts.length + asked.joints.length === 1;
+  const others = joints.length - asked.joints.length;
   const along = withDependents ? dependents.length : 0;
   const also = [
     inside > 0 && count(inside, "step"),
-    joints.length && count(joints.length, "joint"),
+    others && count(others, "joint"),
     notes.length && count(notes.length, "note"),
   ].filter((each): each is string => Boolean(each));
   const goes =

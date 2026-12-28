@@ -97,7 +97,7 @@ export function AxisLine({ axis, look }: { axis: Line; look: Look }) {
 }
 
 /** The three directions of a UCS, in the colors that x, y and z have everywhere. */
-function Directions({ plane, reach }: { plane: Plane; reach: number }) {
+export function Directions({ plane, reach }: { plane: Plane; reach: number }) {
   const distance = useView((view) => view.pose.distance);
   return (
     <>

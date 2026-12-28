@@ -1,0 +1,374 @@
+import { isBlending, whyNotBesideBlend } from "@/blend/state";
+import { isDeleting, whyNotBesideDeleting } from "@/deleting/state";
+import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
+import type { EcadFile, Joint } from "@/format";
+import { isDrilling, whyNotBesideHole } from "@/hole/state";
+import { isSame } from "@/isSame";
+import { cancelPickAgain } from "@/model/pickAgain";
+import { hover, type Picked, select, useSelection } from "@/model/selection";
+import { isNoting } from "@/notes/state";
+import { isInFile, isLine, pickOf } from "@/plane/bases";
+import { isPlacing, whyNotBesidePlacing } from "@/plane/state";
+import type { Taken } from "@/plane/state";
+import { whyNotBesideSection } from "@/section/state";
+import { useServer } from "@/server/store";
+import { useSketch } from "@/sketch/state";
+import {
+  type NewId,
+  newIdOf,
+  renamedVariables,
+  renameInFormulas,
+  valueProblem,
+  withNewIds,
+} from "@/state/edits";
+import * as files from "@/state/file";
+import { hasDraft, say, useWindow } from "@/state/window";
+
+import {
+  areFacing,
+  choiceOf,
+  type Field,
+  FIELDS,
+  FRESH,
+  hasTurn,
+  isChanged,
+  withPick,
+} from "./choice";
+import { askWhen, isLooked, jointNow } from "./look";
+import { type Choice, type Draft, isJointing, type Kind, type Side, useJoint } from "./state";
+
+/*
+ * Making a joint between two parts, and changing one. The view shows where the parts go, and nothing
+ * is in the file until OK.
+ */
+
+const { getState: get, setState: set } = useJoint;
+
+// Starting
+
+function whyNotNow() {
+  if (files.whyNoDocument()) return files.whyNoDocument();
+  if (isJointing()) return "Finish this joint first.";
+  if (isPlacing()) return whyNotBesidePlacing();
+  if (isNoting()) return "Finish the note first.";
+  if (hasDraft()) return "Finish the new variable first.";
+  if (isExtruding()) return whyNotBesideExtrude();
+  if (isBlending()) return whyNotBesideBlend();
+  if (isDrilling()) return whyNotBesideHole();
+  if (isDeleting()) return whyNotBesideDeleting();
+  return useSketch.getState().open ? "Finish the sketch first." : whyNotBesideSection();
+}
+
+export const whyNotJoint = () =>
+  whyNotNow() ??
+  ((files.currentDocument()?.parts.length ?? 0) < 2
+    ? "A joint is between two parts, so make another part first."
+    : undefined);
+
+function begin(choice: Choice, more: Partial<Draft> = {}) {
+  // Only one thing at a time can be picked for.
+  cancelPickAgain();
+  select(null);
+  hover(null);
+  useWindow.setState({ draft: undefined });
+  useSketch.setState({ isPicking: false, aimed: undefined });
+  const documentId = files.currentDocument()?.id ?? "";
+  set({
+    draft: { ...choice, slot: 0, documentId, ...more, start: choice },
+    aimed: undefined,
+    look: undefined,
+    isFinishing: false,
+  });
+}
+
+/** What was selected by itself after it was made or changed here. */
+let made: Picked | undefined;
+
+/** Starts a new one, on what is selected if that can be. */
+export function startJoint() {
+  const { selected } = useSelection.getState();
+  begin(FRESH);
+  for (const thing of selected) {
+    if (thing === made || thing.kind === "part" || thing.kind === "joint") continue;
+    const pick = pickOf("ucs", thing);
+    const { draft } = get();
+    const next = draft && typeof pick === "object" ? withPick(draft, pick) : "";
+    if (typeof next === "object") change(next);
+  }
+}
+
+/** Opens one. `lost` are the fields that name something the engine couldn't find, to pick again. */
+export function editJoint(id: string | undefined, lost: string[] = []) {
+  const joint = files.jointIn(files.currentDocument(), id);
+  const problem = whyNotNow() ?? (joint ? undefined : "Select a joint in the list first.");
+  if (problem || !joint) {
+    say(problem ?? "");
+    return;
+  }
+  const at = (place: 1 | 2) =>
+    lost.flatMap((field) => {
+      const [, own] = field.split(`places/item ${place}/`);
+      return own === undefined ? [] : [own];
+    });
+  const choice = choiceOf(joint, isLine, [at(1), at(2)]);
+  const { sides } = choice;
+  // The next click is for what is gone.
+  const gone = sides.findIndex((side) => side && lostIn(side).some((name) => name !== "x"));
+  const isSlotGone = sides[0] !== undefined && lostIn(sides[0]).includes("x");
+  begin(choice, {
+    id: joint.id,
+    before: joint,
+    slot: gone === 1 ? 1 : gone < 0 && isSlotGone ? 2 : 0,
+  });
+}
+
+// Choosing
+
+export function change(chosen: Partial<Draft>) {
+  const { draft } = get();
+  if (draft) set({ draft: { ...draft, ...chosen }, isFinishing: false });
+}
+
+export function choose(pick: Taken | string) {
+  const { draft } = get();
+  if (!draft) return;
+  const next = typeof pick === "string" ? pick : withPick(draft, pick);
+  say(typeof next === "string" ? next : "");
+  if (typeof next === "object") change(next);
+}
+
+/** For parts that stay, the second one only has to be known. */
+export function choosePart(part: string) {
+  const { draft } = get();
+  const [one] = draft?.sides ?? [];
+  if (!draft?.stays || !one?.at || one.part === part) return false;
+  change({ sides: [one, { part }], slot: 1 });
+  return true;
+}
+
+export function chooseKind(kind: Kind) {
+  const { draft } = get();
+  if (!draft || draft.kind === kind) return;
+  const [one] = draft.sides;
+  const isSlotNext = kind === "pin-slot" && one?.at && !one.x && draft.sides[1]?.at;
+  const slot = isSlotNext ? 2 : draft.slot === 2 && kind !== "pin-slot" ? 0 : draft.slot;
+  change({ kind, slot });
+}
+
+export function chooseStays(stays: boolean) {
+  const { draft } = get();
+  if (!draft || draft.stays === stays) return;
+  const needsPlace = !stays && !draft.sides[1]?.at;
+  // Two flat faces go against each other, also if that was never asked before.
+  const flip = needsPlace ? false : draft.id && draft.start.stays ? areFacing(draft) : draft.flip;
+  change({ stays, flip, ...(needsPlace && { slot: draft.sides[0]?.at ? 1 : 0 }) });
+}
+
+export const flipOver = () => change({ flip: !get().draft?.flip });
+
+/** Takes out what was picked. The next click is for that. */
+export function unpick(slot: Draft["slot"]) {
+  const { draft } = get();
+  if (!draft) return;
+  const [one, two] = draft.sides;
+  if (slot === 0) change({ sides: [undefined, two], slot });
+  else if (slot === 1) change({ sides: [one, undefined], slot });
+  else if (one) change({ sides: [{ part: one.part, at: one.at, z: one.z }, two], slot });
+}
+
+// What is wrong
+
+const NAMES = ["at", "z", "x"] as const;
+
+/** Whether something that was picked is gone. It comes back if that does. */
+export const isLost = (pick: Taken) => pick.isGone === true || !isInFile(pick);
+
+/** Which of its picks are gone. */
+export const lostIn = (side: Side) =>
+  NAMES.filter((name) => {
+    const pick = side[name];
+    return pick !== undefined && isLost(pick);
+  });
+
+export function problemsIn(draft: Draft): Partial<Record<Field, string>> {
+  const shown = FIELDS.filter((name) => name !== "turn" || hasTurn(draft));
+  return Object.fromEntries(shown.map((name) => [name, valueProblem(draft[name])]));
+}
+
+/** What is still to be picked, in a few words. */
+export function askFor(draft: Draft) {
+  const { sides, stays, plain, kind } = draft;
+  const [one, two] = sides;
+  if (sides.some((side) => side && lostIn(side).length)) return "Pick again what is gone.";
+  if (plain && kind === "revolute" && !one?.at) return undefined;
+  if (!one?.at) return "Pick a place on the first part: a face, an edge, a hole or a corner.";
+  if (!two) return stays ? "Pick the second part." : "Pick a place on the second part.";
+  return two.at || stays ? undefined : "Pick a place on the second part.";
+}
+
+const typedProblem = (draft: Draft) => Object.values(problemsIn(draft)).find(Boolean);
+
+askWhen((draft) => !askFor(draft) && !typedProblem(draft));
+
+/** Why the engine can't say where the parts go. */
+function whyNotAsked() {
+  const { connection, engine } = useServer.getState();
+  if (connection !== "connected") return "There's no connection to EverydayCAD right now.";
+  return engine === "failed" ? "The engine isn't running, so it can't place the parts." : undefined;
+}
+
+/** What the engine hasn't looked at yet doesn't hold it up. */
+export function whyNotDone(draft: Draft) {
+  const { look } = get();
+  return (
+    askFor(draft) ??
+    typedProblem(draft) ??
+    whyNotAsked() ??
+    (isLooked(look) ? look?.problem : undefined)
+  );
+}
+
+// Leaving
+
+export function cancelJoint() {
+  if (!isJointing()) return;
+  set({ draft: undefined, aimed: undefined, look: undefined, isFinishing: false });
+  hover(null);
+  useWindow.setState({ hovered: "" });
+}
+
+/** Leaves the panel, with the joint selected. */
+function leaveOn(id: string) {
+  cancelJoint();
+  if (!files.jointIn(files.currentDocument(), id)) return;
+  made = { kind: "joint", part: "", name: id };
+  select(made);
+}
+
+/** If the engine is still at it, it is done as soon as that has an answer. */
+export function finishJoint() {
+  const { draft, look } = get();
+  const file = files.openFile();
+  if (!draft || !file) return;
+  // Whatever was wrong with it before is still in the file, and leaving changes nothing about that.
+  if (draft.id && !isChanged(draft) && !draft.sides.some((side) => side && lostIn(side).length)) {
+    leaveOn(draft.id);
+    return;
+  }
+  const problem = whyNotDone(draft);
+  if (problem) {
+    set({ isFinishing: false });
+    say(problem);
+    return;
+  }
+  const joint = jointNow(draft, file);
+  if (!joint || !look || !isLooked(look)) {
+    set({ isFinishing: true });
+    return;
+  }
+  const [first, second] = look.sits ?? [];
+  const sits = first && { places: second ? [first, second] : [first] };
+  cancelJoint(); // First, or it would follow its own change.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Every kind can have places.
+  files.putJoint({ ...joint, ...sits } as Joint, look.places ?? {});
+  leaveOn(joint.id);
+  say(look.warnings.join(" "));
+}
+
+/**
+ * Esc keeps what was done, like in every other tool. While there is something left to pick, it only
+ * closes what has nothing filled in. Gives back whether it was for this.
+ */
+export function escapeJoint() {
+  const { draft } = get();
+  if (!draft) return false;
+  say("");
+  if (askFor(draft) && !isChanged(draft)) cancelJoint();
+  else finishJoint();
+  return true;
+}
+
+useJoint.subscribe(({ look, isFinishing }, before) => {
+  if (isFinishing && look !== before.look && isLooked(look)) finishJoint();
+});
+
+// Keeping up with the file
+
+let followed = useServer.getState().newIds;
+
+/** Undo, another program or another document can take it away, or one of its parts. */
+function follow() {
+  const { draft } = get();
+  if (!draft || useServer.getState().newIds !== followed) return; // It gets its new ids first.
+  const document = files.currentDocument();
+  const joint = files.jointIn(document, draft.id);
+  if (document?.id !== draft.documentId || (draft.id && !joint)) {
+    cancelJoint();
+    return;
+  }
+  if (joint && !isSame(joint, draft.before)) {
+    const start = choiceOf(joint, isLine);
+    // What was changed here stays, and the rest is as it is in the file now.
+    const now = isChanged(draft) ? {} : start;
+    change({ ...now, before: joint, start });
+    return;
+  }
+  const isThere = (side: Side | undefined) => document.parts.some(({ id }) => id === side?.part);
+  const [one, two] = draft.sides;
+  if ((one && !isThere(one)) || (two && !isThere(two)))
+    change({ sides: [isThere(one) ? one : undefined, isThere(two) ? two : undefined] });
+}
+
+/** Something else can have used the same ids meanwhile. Then the ones from here get other ids. */
+function followIds(was: EcadFile | null, ids: NewId[]) {
+  const { draft } = get();
+  const home = was?.documents.find(({ id }) => id === draft?.documentId);
+  if (!draft || !home) return;
+  const { id, before, start, sides, documentId: _, ...rest } = draft;
+  const ownId = id && newIdOf(ids, "documents", home.id, "joints", id);
+  const next = withNewIds({ sides, start }, home, ids);
+  set({
+    draft: {
+      ...rest,
+      ...next,
+      id: ownId,
+      before: before && ownId ? { ...withNewIds(before, home, ids), id: ownId } : undefined,
+      documentId: newIdOf(ids, "documents", home.id),
+    },
+    aimed: undefined,
+  });
+}
+
+/** What was typed has to use the name that a variable has by now. */
+function followNames(was: EcadFile | null, now: EcadFile | null) {
+  if (!was || !now || !isJointing()) return;
+  for (const [old, name] of renamedVariables(was, now, files.isMadeHere())) {
+    const renamed = <Typed extends Pick<Choice, Field>>(typed: Typed): Typed => ({
+      ...typed,
+      ...Object.fromEntries(
+        FIELDS.map((field) => [field, renameInFormulas({ value: typed[field] }, old, name).value]),
+      ),
+    });
+    const { draft } = get();
+    if (!draft) return;
+    const before = draft.before && renameInFormulas(draft.before, old, name);
+    set({ draft: { ...renamed(draft), start: renamed(draft.start), before } });
+  }
+}
+
+useServer.subscribe((now, before) => {
+  // Another file can have a joint with the same id.
+  if (now.name !== before.name && now.file !== before.file) cancelJoint();
+  else {
+    if (now.newIds && now.newIds !== before.newIds) followIds(before.file, now.newIds);
+    followed = now.newIds;
+    if (now.file !== before.file) {
+      followNames(before.file, now.file);
+      follow();
+    }
+  }
+});
+files.useFile.subscribe((now, before) => {
+  // A document that only gets another id is still the same one.
+  if (now.currentId !== before.currentId && useServer.getState().newIds === followed) cancelJoint();
+});

@@ -69,12 +69,14 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
       const step = steps.get(id);
       return step ? [<StepLine key={id} step={step} document={document} />] : [];
     });
-  const isOne = asked.steps.length + asked.parts.length === 1;
+  const isOne = asked.steps.length + asked.parts.length + asked.joints.length === 1;
   const [it, needs] = isOne ? ["it", "Built on it"] : ["them", "Built on them"];
   // Those that stay have a problem by themselves, and are named already.
   const named = new Set(removal.dependents);
   const broken = effects?.broken.filter((problem) => !named.has(stepOf(problem) ?? "")) ?? [];
-  const joints = document.joints.filter(({ id }) => removal.joints.includes(id));
+  const joints = document.joints.filter(
+    ({ id }) => removal.joints.includes(id) && !asked.joints.includes(id),
+  );
   const notes = document.notes?.filter(({ id }) => removal.notes.includes(id)) ?? [];
   const parts = document.parts.filter(({ id }) => effects?.reshaped.includes(id));
   return (

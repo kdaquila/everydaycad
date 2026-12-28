@@ -3,11 +3,11 @@ import { create } from "zustand";
 import type { Effects } from "@/model/effects";
 import type { Removal } from "@/state/removing";
 
-/** Steps and parts that are about to be deleted. */
+/** Steps, parts and joints that are about to be deleted. */
 export interface Deletion {
   documentId: string;
   /** What was asked for. The rest is worked out from this again if the file changes. */
-  asked: { steps: string[]; parts: string[] };
+  asked: { steps: string[]; parts: string[]; joints: string[] };
   removal: Removal;
   /** Whether the steps that need them go too. Otherwise they stay, with a problem to fix. */
   withDependents: boolean;
