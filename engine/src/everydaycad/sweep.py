@@ -637,6 +637,15 @@ def _reach(region: Region, start: complex, way: complex) -> float:
     )
 
 
+def _say_beside(region: Region, start: complex, way: complex) -> str:
+    """What else is good to know if it goes far to the inside of a turn: that all of it
+    is on that side. It can be from the end of the path that nobody thought of."""
+    gap = -_reach(region, start, -way)
+    if gap < CLEAR:
+        return ""
+    return f" The outline is {gap:.4g} mm beside the start of the path."
+
+
 def _check_bends(path: Path, region: Region) -> None:
     """On the inside of a bend, the outline has to stay clear of what it turns
     around."""
@@ -654,7 +663,8 @@ def _check_bends(path: Path, region: Region) -> None:
             message = f'"{piece.called}" bends too tightly for this outline. Its '
             message += f"radius gets down to {1 / size:.4g} mm, and the outline goes "
             message += f"{reach:.4g} mm to the inside. Make the bend wider, or the "
-            _refuse(message + "outline smaller.", piece)
+            message += "outline smaller."
+            _refuse(message + _say_beside(region, path.start, way), piece)
 
 
 def _check_turns(path: Path, region: Region, *, is_rounded: bool) -> None:
@@ -682,17 +692,19 @@ def _check_turns(path: Path, region: Region, *, is_rounded: bool) -> None:
         ways = [a + b, a, b] if is_rounded else [a + b]
         if not piece.is_straight or not any(abs(way) > 1e-12 for way in ways):
             continue
-        lost = max(
-            _reach(region, path.start, way / abs(way)) * abs(way)
-            for way in ways
-            if abs(way) > 1e-12
+        lost, way = max(
+            (
+                (_reach(region, path.start, way / abs(way)) * abs(way), way / abs(way))
+                for way in ways
+                if abs(way) > 1e-12
+            ),
+            key=lambda it: it[0],
         )
         if lost > length - CLEAR:
             message = f'"{piece.called}" is too short for the sharp turns beside it. '
             message += f"It is {length:.4g} mm long, and they take {lost:.4g} mm off "
-            _refuse(
-                message + "its inside. Make it longer, or the outline smaller.", piece
-            )
+            message += "its inside. Make it longer, or the outline smaller."
+            _refuse(message + _say_beside(region, path.start, way), piece)
 
 
 def _points(outline: Outline) -> list[complex]:

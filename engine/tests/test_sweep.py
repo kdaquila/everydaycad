@@ -15,6 +15,7 @@ from everydaycad import Helix, format
 from everydaycad import format_types as ft
 from everydaycad.api import Part, PathPoint, Sketch, Sweep
 from everydaycad.changes import compare
+from everydaycad.drawing import draw
 from everydaycad.format import parse, to_text
 from everydaycad.measure import volume
 from everydaycad.merge import merge
@@ -27,13 +28,21 @@ def near(value: float, rel: float = 1e-6) -> Any:
     return pytest.approx(value, rel=rel, abs=1e-6)
 
 
-def size(part: Part) -> float:
+def size(part: Part, draws: bool = True) -> float:
     built = part._model.rebuild()
     assert [str(problem) for problem in built.problems] == []
     solid = built.parts[part.id]
     assert solid.raw.is_valid and solid.shape.is_valid
     assert all(solid.names.values())  # Every face has a name.
-    return volume(solid.shape)
+    exact = volume(solid.shape)
+    if not draws:  # It takes seconds for a long coil.
+        return exact
+    # As the app draws it. Open CASCADE once crashed on measuring what it had drawn.
+    drawn = draw(part.id, solid).part
+    assert drawn.volume == near(exact)
+    assert all(face.triangles for face in drawn.faces)
+    assert all(edge.points > 1 for edge in drawn.edges)
+    return exact
 
 
 def problem(model: ecad.Model) -> format.Problem:
@@ -348,6 +357,10 @@ def test_what_is_wrong_with_a_path():
     assert lean.where.removeprefix(start).endswith("path/items/s1")
     short = why((0, 0), (0, 30), (3, 30), (3, 0))
     assert '"route/l2" is too short' in short.message
+    assert "beside the start" not in short.message
+    # Only the far end is in the plane of the outline.
+    far = why((0, -5), (0, 30), (40, 30), (40, 0))
+    assert "The outline is 38 mm beside the start of the path." in far.message
     back = why((0, 0), (0, 30), (20, 30), (20, 10), (-20, 10))
     assert "run into itself" in back.message
 
@@ -432,7 +445,7 @@ def test_which_way_a_coil_goes(left: bool, reverse: bool):
 def test_a_long_coil_keeps_all_its_turns():
     """As one piece, Open CASCADE leaves whole turns out of this without a word."""
     _, part, _ = coil(Helix("Z", 3, 50))
-    assert size(part) == near(pi * 10 * tau * 50, 1e-5)
+    assert size(part, draws=False) == near(pi * 10 * tau * 50, 1e-5)
     assert len(part.faces) == 3
 
 

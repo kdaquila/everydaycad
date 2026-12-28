@@ -25,8 +25,8 @@ const CORNERS: [Draft["corners"], string][] = [
   ["round", "Rounded"],
 ];
 const MEASURES: [Measures, string][] = [
-  ["turns", "Number of turns"],
-  ["height", "Height"],
+  ["turns", "By turns"],
+  ["height", "By height"],
 ];
 
 const called = (on: string, document: EcadDocument) =>
@@ -171,7 +171,7 @@ function HelixFields({ draft, document }: { draft: Draft; document: EcadDocument
         onChange={(typed) => choose({ pitch: typed })}
       />
       <SelectField
-        label="Ends by"
+        label="Length"
         value={measures}
         options={MEASURES}
         onChange={(chosen) => {

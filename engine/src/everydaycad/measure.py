@@ -8,7 +8,7 @@ import build123d as cad
 from build123d import GeomType, Vector
 from nanocct import TopoDS
 from nanocct.BRepAdaptor import BRepAdaptor_Curve
-from nanocct.BRepBuilderAPI import BRepBuilderAPI_NurbsConvert
+from nanocct.BRepBuilderAPI import BRepBuilderAPI_Copy, BRepBuilderAPI_NurbsConvert
 from nanocct.BRepGProp import BRepGProp
 from nanocct.GCPnts import GCPnts_AbscissaPoint
 from nanocct.GeomAbs import GeomAbs_CurveType
@@ -264,7 +264,9 @@ def _in_pieces(shape: cad.Face | cad.Solid) -> TopoDS.TopoDS_Shape:
         for curve in curves
     ):
         return shape.wrapped
-    return BRepBuilderAPI_NurbsConvert(shape.wrapped, True).Shape()
+    # Without the triangles that it was drawn with. Those of a coil crash the converter.
+    bare = BRepBuilderAPI_Copy(shape.wrapped, True, False).Shape()
+    return BRepBuilderAPI_NurbsConvert(bare, True).Shape()
 
 
 def _is_simple(shape: cad.Face | cad.Solid | cad.Compound) -> bool:
