@@ -34,7 +34,7 @@ const suites: Suite[] = [
   },
   {
     title: "Page",
-    reports: { page: ["page-tests.xml"] },
+    reports: { page: ["page-tests.xml"], engine: ["page-python-tests.xml"] },
     file: (name) => `web/${name}`,
     tag: '`test("its name", { tags: "dormant" }, () => …)`',
   },

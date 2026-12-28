@@ -10,7 +10,7 @@ GitHub checks every pull request, on the exact commit that would go to `main`, o
 
 - On the computer, run only the tests of what you change, and near the end the dormant ones of that area. Not the full check, as several sessions work here at the same time.
 - `npm run check -- package` is quick and runs all that isn't a test: format, lint, types and the build. Run it before you push.
-- Its last job is called `result`. It says `CHECK PASSED` or `CHECK FAILED`, with the time of every machine. `gh pr checks 12 --watch` waits for it.
+- The last job of the check on GitHub is called `result`. It says `CHECK PASSED` or `CHECK FAILED`, with the time of every machine. `gh pr checks 12 --watch` waits for it.
 - A push starts it again and stops the one before. So push when you are done, and not after each commit.
 - A test that fails now and then is a fault to fix. Don't just start the check again.
 

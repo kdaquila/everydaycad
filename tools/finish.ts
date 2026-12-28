@@ -176,12 +176,14 @@ function checkOf(head: string) {
   if (last.conclusion !== "success")
     return { problems: [`Its last check failed: ${last.url}`], notes: [], result: "" };
   const { slowest, isOverTarget } = machinesOf(String(last.databaseId));
-  const tries = runs.reduce((sum, { attempt }) => sum + attempt, 0);
+  const tries = all.reduce((sum, { attempt }) => sum + attempt, 0);
   return {
     problems: [],
     notes: [
       ...(isOverTarget ? [`Over the target. ${slowest}.`] : []),
-      ...(tries > 1 ? [`The check ran ${tries} times on this commit. Did it fail at first?`] : []),
+      ...(tries > 1
+        ? [`The check was started ${tries} times on this commit. Did it fail at first?`]
+        : []),
     ],
     result: `Its check passed. ${slowest}. ${last.url}`,
   };

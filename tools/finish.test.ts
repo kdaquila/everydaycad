@@ -186,7 +186,7 @@ void describe("npm run finish", { concurrency: 5 }, () => {
     here.check("cancelled");
     const { status, text } = await here.finish("7");
     assert.equal(status, 0, text);
-    assert.match(text, /ran 3 times/);
+    assert.match(text, /started 4 times/);
     here.check("success", 4);
     assert.match(
       (await here.finish("7")).text,

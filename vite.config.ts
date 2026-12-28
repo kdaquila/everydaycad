@@ -42,7 +42,10 @@ export default defineConfig({
         command: "node --version",
         dependsOn: ["engine:test:server", "engine:test:saving"],
       },
-      "part:engine": { command: "node --version", dependsOn: ["engine:test:1", "engine:test:2"] },
+      "part:engine": {
+        command: "node --version",
+        dependsOn: ["engine:test:1", "engine:test:2", "web:test:python"],
+      },
       // All that isn't a test. GitHub runs `npm run check:package` on this machine too.
       "part:package": {
         command: "node --version",
@@ -75,7 +78,14 @@ export default defineConfig({
       // Some of these start the Python server. `tools/test-times.ts` reads the reports of all tests.
       "web:test": {
         command:
-          "vp test run --maxWorkers=6 --tagsFilter=!dormant --reporter=default --reporter=junit --outputFile.junit=../node_modules/.tmp/page-tests.xml",
+          'vp test run --maxWorkers=6 "--exclude=**/*.python.test.*" --tagsFilter=!dormant --reporter=default --reporter=junit --outputFile.junit=../node_modules/.tmp/page-tests.xml',
+        cwd: "web",
+        dependsOn: ["engine:install"],
+      },
+      // Those that compare the page with the engine. They run beside the tests of the engine.
+      "web:test:python": {
+        command:
+          "vp test run --maxWorkers=2 .python.test --tagsFilter=!dormant --reporter=default --reporter=junit --outputFile.junit=../node_modules/.tmp/page-python-tests.xml",
         cwd: "web",
         dependsOn: ["engine:install"],
       },

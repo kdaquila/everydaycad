@@ -672,9 +672,9 @@ def test_renames_a_file_for_everyone(tmp_path: Path):
     [
         ("taken.ecad.json", "already a file"),
         ("../lid.ecad.json", "can't be used"),
+        (".lid.ecad.json", "can't be used"),
         # Opening and saving are tested with more names, and go by the same rule.
         dormant("lid.json", "can't be used"),
-        dormant(".lid.ecad.json", "can't be used"),
         dormant("a:b.ecad.json", "can't be used"),
         dormant("CON.ecad.json", "can't be used"),
         ("gone.ecad.json", "Use another name"),
@@ -974,7 +974,6 @@ def slow_to_load() -> None:
     time.sleep(1)
 
 
-@pytest.mark.dormant  # The test of the real command hears files before it is ready.
 def test_answers_while_the_engine_loads(tmp_path: Path):
     async def test(browser: Browser) -> None:
         ws, opened = await browser.open()
@@ -1291,7 +1290,6 @@ def test_a_crash_is_blamed_on_what_was_being_built(tmp_path: Path):
     run(tmp_path, test, strange_engine)
 
 
-@pytest.mark.dormant  # The test above has the engine come back and build again.
 def test_after_a_crash_everything_is_as_built_from_scratch(tmp_path: Path):
     async def test(browser: Browser) -> None:
         page = await Showing.open(browser)

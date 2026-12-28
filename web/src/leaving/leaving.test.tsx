@@ -295,8 +295,13 @@ const staysWhenRenamed = (_: string, panel: (typeof each)[number][1]) => {
   expect(panel.now()).toEqual(before);
   expect(asks()).toBe(false);
 };
-test.each(each.slice(0, 1))("a changed %s stays when the file gets another name", staysWhenRenamed);
-test.each(each.slice(1))(
+// Each panel has its own rule for this, except that a revolve is an extrude in the page.
+const isRevolve = ([name]: (typeof each)[number]) => name === "revolve";
+test.each(each.filter((panel) => !isRevolve(panel)))(
+  "a changed %s stays when the file gets another name",
+  staysWhenRenamed,
+);
+test.each(each.filter(isRevolve))(
   "a changed %s stays when the file gets another name",
   { tags: "dormant" },
   staysWhenRenamed,

@@ -117,7 +117,7 @@ def test_the_four_bar(
     assert format.to_text(example.file) == format.to_text(made.file)
 
 
-@pytest.mark.dormant  # Revolving, conics and each kind of export have their own tests.
+@pytest.mark.dormant  # What it draws and exports is tested by itself.
 def test_the_hammer(
     play: Callable[[str, Path], None],
     tmp_path: Path,
