@@ -81,13 +81,14 @@ export default defineConfig({
         dependsOn: ["engine:install"],
       },
       "engine:types": { command: `${engine} pyrefly check`, dependsOn: ["engine:install"] },
-      // Side by side: the two files that take the most time, and all others.
+      // Side by side, in halves that take about as long. Imports go with the server, as they
+      // use the CAD engine that its tests leave running.
       "engine:test:1": {
-        command: `${engine} pytest -q -p no:cacheprovider --ignore=tests/test_server.py --ignore=tests/test_saving.py --junitxml=../node_modules/.tmp/engine-tests-1.xml`,
+        command: `${engine} pytest -q -p no:cacheprovider --ignore=tests/test_server.py --ignore=tests/test_saving.py --ignore=tests/test_importing.py --junitxml=../node_modules/.tmp/engine-tests-1.xml`,
         dependsOn: ["engine:install"],
       },
       "engine:test:2": {
-        command: `${engine} pytest -q -p no:cacheprovider tests/test_server.py tests/test_saving.py --junitxml=../node_modules/.tmp/engine-tests-2.xml`,
+        command: `${engine} pytest -q -p no:cacheprovider tests/test_server.py tests/test_importing.py tests/test_saving.py --junitxml=../node_modules/.tmp/engine-tests-2.xml`,
         dependsOn: ["engine:install"],
       },
     },

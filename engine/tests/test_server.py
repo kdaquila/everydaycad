@@ -985,7 +985,7 @@ def strange_engine() -> None:
         *others: Any,
         **more: Any,
     ) -> Rebuild:
-        width = file.variables[0].value
+        width = file.variables[0].value if file.variables else None
         if width in (CRASHES, CRASHES + 1):
             time.sleep(1)
             os._exit(3)

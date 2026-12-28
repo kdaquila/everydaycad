@@ -34,7 +34,7 @@ from nanocct.TDocStd import TDocStd_Document
 from nanocct.XCAFApp import XCAFApp_Application
 from nanocct.XCAFDoc import XCAFDoc_DocumentTool
 from test_exporting import machine
-from test_server import NAME, Browser, Message, run, shapes, text
+from test_server import NAME, Browser, Message, run, shapes, strange_engine, text
 
 import everydaycad as ecad
 from everydaycad import format, importing, imports, reading, worker
@@ -589,11 +589,7 @@ def test_the_server_reads_and_keeps_it(tmp_path: Path, make: Make):
         built = await _shapes(ws, path.name)
         assert not built["problems"] and len(built["parts"]) == 1
 
-    run(tmp_path, test, load_cad)
-
-
-def load_cad() -> None:
-    import build123d  # noqa: F401
+    run(tmp_path, test, strange_engine)  # the shared one: a new one takes seconds
 
 
 async def _shapes(ws: ClientWebSocketResponse, name: str) -> Message:
