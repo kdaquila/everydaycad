@@ -69,9 +69,10 @@ class Placed implements Solid {
   }
 
   get edges() {
-    return (this.#edges ??= this.#from.edges.map(({ line, center, ...edge }) => ({
+    return (this.#edges ??= this.#from.edges.map(({ line, center, poles, ...edge }) => ({
       ...edge,
       ...(center && { center: pointIn(this.#move, center) }),
+      ...(poles && { poles: fourIn(this.#move, poles) }),
       line: pointsIn(this.#move, line),
     })));
   }
@@ -85,6 +86,12 @@ class Placed implements Solid {
 }
 
 const pointIn = (move: Matrix4, at: Triple) => new Vector3(...at).applyMatrix4(move).toArray();
+const fourIn = (move: Matrix4, [a, b, c, d]: NonNullable<Edge["poles"]>): Edge["poles"] => [
+  pointIn(move, a),
+  pointIn(move, b),
+  pointIn(move, c),
+  pointIn(move, d),
+];
 const wayIn = (move: Matrix4, way: Triple) =>
   new Vector3(...way).applyMatrix4(move.clone().setPosition(0, 0, 0)).toArray();
 
