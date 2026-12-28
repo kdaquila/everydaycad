@@ -1,4 +1,4 @@
-# <img src="assets/logo.svg" alt="" width="36" height="36" align="absmiddle"> EverydayCAD
+# <img src="web/src/logo.svg" alt="" width="36" height="36" align="absmiddle"> EverydayCAD
 
 A free, lightweight CAD app for hobbyists, with a modern interface and a Python API that AI agents can use too.
 
