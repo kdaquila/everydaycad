@@ -87,7 +87,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - The faces beside them keep their names, and so do the edges that are left. The edge that was rounded is gone, and a step that uses it later is a problem.
   - If an edge can't be done, the whole step is a problem at that edge or its size, and isn't built. The part stays as it was before the step.
 - **A revolve turns areas of a sketch around an axis**, and adds, cuts or makes a part, as an extrude does: `"kind": "revolve"` with `"axis": "pulley-side/l9"`.
-  - `axis` is anything straight or round that a step can go by: a line of a sketch, an edge, an axis step (`hinge/axis`), or `X`, `Y` or `Z`. All of them are under `StraightName` in the schema. It has to lie in the plane of the sketch. The areas can touch it, but not cross it.
+  - `axis` is anything straight or round that a step can go by: a line of a sketch, an edge, an axis step (`hinge/axis`), or `X`, `Y` or `Z`. All of them are under `StraightName` in the schema. It has to lie in the plane of the sketch. The areas can touch it, but not cross it. The sketch's own `x-axis` and `y-axis` are only for its constraints and dimensions, so draw a construction line along one instead.
   - `extent` is `{ "kind": "full" }`, or `{ "kind": "angle", "angle": 90 }` with at least 0.001 and less than 360 degrees. With `"both_ways": true`, half of that goes each way.
   - It turns by the right-hand rule around the way the axis points, and `"reverse": true` turns it the opposite way.
   - If the axis is lost, isn't in the plane or is crossed, the step is a problem at `axis`. If an area is lost, it is one at `areas`. Then it isn't built.

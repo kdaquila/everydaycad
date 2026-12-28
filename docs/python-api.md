@@ -212,7 +212,7 @@ print(pulley.volume)  # 22491.709005
 ```
 
 - `revolve(sketch, around)` goes all the way round, and `revolve(sketch, around, 90)` by an angle. That can be a formula too. The first one makes the part, and later ones add to it, or cut it with `cut=True`.
-- `around` is anything straight in the plane of the sketch: `sketch.line("l1")`, an edge, an axis, or `"X"`, `"Y"` or `"Z"`. The sketch can touch it, but not cross it. `model.problems` says so if it does.
+- `around` is anything straight in the plane of the sketch: `sketch.line("l1")`, an edge, an axis, or `"X"`, `"Y"` or `"Z"`. The sketch can touch it, but not cross it. `model.problems` says so if it does. The sketch's own `"x-axis"` and `"y-axis"` don't work here. Draw a construction line along one instead.
 - It turns by the right-hand rule: with your right thumb along the axis, it goes the way your fingers curl. `reverse=True` turns it the opposite way, and `both_ways=True` half of the angle each way.
 - `areas`, `keep_lines`, `name` and `note` are as in `extrude`.
 - `wheel.side(line)` is the side that a line made. After less than a full turn, `cut.start` is the end where the sketch is and `cut.end` the other one.
@@ -220,11 +220,11 @@ print(pulley.volume)  # 22491.709005
 
 ## Finding and changing things
 
-- `model.parts`, `model.steps`, `model.sketches`, `model.planes`, `model.axes`, `model.points`, `model.ucs`, `model.extrudes` and `model.revolves` find things by id, or by name if only one has it: `model.sketches["Base outline"]`. If nothing fits, the error lists the ids there are. `model.variables` works by name. A loop over any of them gives ids or names, so use `.values()` for the things themselves.
+- `model.parts`, `model.steps`, `model.sketches`, `model.planes`, `model.axes`, `model.points`, `model.ucs`, `model.extrudes`, `model.revolves`, `model.fillets` and `model.chamfers` find things by id, or by name if only one has it: `model.sketches["Base outline"]`. If nothing fits, the error lists the ids there are. `model.variables` works by name. A loop over any of them gives ids or names, so use `.values()` for the things themselves.
 - `model.set_variable("length", 80)` and `sketch.set_dimension(id, 80)` change a size. Both refuse a formula that doesn't work out, and leave the model as it was.
 - `sketch.rectangle(...)` gives back `width_id` and `height_id`, and `sketch.circle(...)` gives back `diameter_id`, for `set_dimension`. `sketch.dimensions` lists them all.
 - `sketch.arc(...)` gives back `arc_id`, `start`, `end`, `center` and `radius_id`. `sketch.polygon(...)` gives back `lines`, `center` and `size_id`, and `sketch.slot(...)` gives back `right_line`, `left_line`, `start_arc`, `end_arc` and `width_id`.
-- `set_variable` and `set_dimension` take a `note`, and so do `add_part`, `add_sketch`, `add_revolute`, `extrude`, `cut` and `revolve`. `part.note` reads or changes the one on a part.
+- `set_variable` and `set_dimension` take a `note`, and so do `add_part`, `add_sketch`, `add_revolute`, `extrude`, `cut`, `revolve`, `fillet` and `chamfer`. `part.note` reads or changes the one on a part.
 - `part.material = "brass"` says what a part is made of, and `part.color = "#c0392b"` gives it a color of its own. `None` takes either away, and `add_part` takes both too. See [Materials](#materials).
 - `sketch.name_shape(id, "felt seat")` names a line, arc, circle or curve, and `None` takes the name away. `sketch.shape("felt seat")` finds it again, by name or id.
 - `sketch.add_point("l1", at=(20, 0))` makes two lines of one, or two arcs. `sketch.close_gap("p2")` takes out a point between two lines and makes one of them. `sketch.remove_items("l1", "d2")` deletes lines, points, constraints and dimensions, with what can't be there without them.

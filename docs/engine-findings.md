@@ -116,6 +116,7 @@ Each result has to pass all of these, or the step is refused:
 Random parts of boxes and rods were filleted and chamfered, changed, and blended again. Every name of an edge or a face from one version was then looked up in another, and compared with where it has to be: about 1,100 versions, 31,000 edges and 13,000 faces found, and none on the wrong line or surface. `uv run python tests/test_blend_names.py 0 1000`, from the `engine` folder, does it again, and a small part of it runs with the tests.
 
 - **Another piece of the same line** was found 5 times out of 31,000. If an edge was cut in two and the piece you picked is cut away later, `plate/l1 & plate/top` can fit what is left. That was so before there were fillets, and what the name says is still true.
+- **After a turn of exactly 180 degrees**, areas that touch the axis leave both ends in one flat face. Edges on either side of that can look just the same, so the step is a problem and says that nothing tells them apart. Edges of any other turn have a name, also the one on the axis.
 - **An old face can grow a little** when a corner standing on it is rounded, as that uncovers some of it. It keeps its name.
 - **A new face that nothing can name** didn't come up. If two would share a name, they say what they touch, or are counted, like any other.
 
