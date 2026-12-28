@@ -196,6 +196,8 @@ def test_driving_and_moving_in_python_keep_to_limits():
     assert pin.angle == close(120)
     part.turn(-140)
     assert pin.angle == close(-20)
+    with pytest.raises(ValueError, match="Swap them"):
+        pin.limits = (20, 0)
     pin.limits = (0, 270)
     assert pin.angle == close(0)
     pin.drive(angle=-90)  # The same as 270.
@@ -349,6 +351,10 @@ def test_the_slider_of_a_joint_that_leaves_its_parts():
     assert stayed.parts == []
     assert stayed.places and stayed.places[1]["turn"] == close(-40)
     assert turned(drive(hand, 15).parts) == close(55)
+    # One that was there before keeps its 0, as its limits count from there.
+    kept = met(hand, stays=True)
+    assert kept.at and kept.at.angle == close(40)
+    assert kept.parts == []
 
 
 def test_the_slider_moves_a_loop_and_stops_where_it_does():

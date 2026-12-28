@@ -13,7 +13,15 @@ import { useServer } from "@/server/store";
 import { useCurrentDocument } from "@/state/file";
 import { say } from "@/state/window";
 
-import { hasTurn, isChanged, isSettled, KINDS, losesFormulas, losesLimits } from "./choice";
+import {
+  hasTurn,
+  isChanged,
+  isSettled,
+  KINDS,
+  losesFormulas,
+  losesLimits,
+  movesLimits,
+} from "./choice";
 import { isLooked } from "./look";
 import {
   askFor,
@@ -193,6 +201,11 @@ function Outcome({ draft }: { draft: Draft }) {
       {isChanged(draft) && !isSettled(draft) && losesFormulas(draft) && (
         <p className="text-warning">
           The formulas that place the second part become plain numbers with this change.
+        </p>
+      )}
+      {movesLimits(draft) && (
+        <p className="text-warning">
+          Its limits now count from where the parts are, as it sits somewhere else.
         </p>
       )}
       {losesLimits(draft) && (

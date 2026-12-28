@@ -3099,7 +3099,7 @@ class Joint:
         self._check_here()
         if self.data.kind not in format.TURNS:
             raise ValueError(f"A {self.kind} joint doesn't turn around one line.")
-        self.data.limits = self._model._limits(limits, "angle")
+        self.data.limits = self._new_limits(limits, "angle")
 
     @property
     def slide_limits(self) -> "Span | None":
@@ -3113,7 +3113,16 @@ class Joint:
         self._check_here()
         if isinstance(self.data, ft.Revolute) or self.kind not in format.SLIDES:
             raise ValueError(f"A {self.kind} joint doesn't slide one way.")
-        self.data.slide_limits = self._model._limits(limits, "distance")
+        self.data.slide_limits = self._new_limits(limits, "distance")
+
+    def _new_limits(self, limits: "Span | None", what: "Value") -> ft.Limits | None:
+        made = self._model._limits(limits, what)
+        if made and made.min is not None and made.max is not None:
+            formulas = Formulas(self._model.file.variables)
+            work_out = formulas.angle if what == "angle" else formulas.length
+            if work_out(made.min) > work_out(made.max):
+                raise ValueError("The first is more than the second. Swap them.")
+        return made
 
     @property
     def angle(self) -> float | None:

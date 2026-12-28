@@ -355,6 +355,26 @@ test("limits stop the slider, and OK keeps where it is as one step to undo", asy
   expect(undos()).toBe(2);
 });
 
+test("another offset leaves the limits of a joint that stays where they were", async () => {
+  await begin("revolute");
+  await slide("Angle", 40);
+  await press("OK");
+  await answered();
+  act(() => editJoint("joint-1"));
+  await answered();
+  act(() => chooseStays(true));
+  await answered();
+  await type("Lowest angle", "-10");
+  await type("Highest angle", "40");
+  expect(useJoint.getState().look?.at?.angle).toBeCloseTo(40);
+  await type("Offset", "5");
+  expect(useJoint.getState().look?.at?.angle).toBeCloseTo(40);
+  expect(screen.queryByText(/limits now count/)).toBeNull();
+  const on = "base/side";
+  act(() => choose({ on, as: "flat", part: "base", or: [{ on, as: "spot", at: "center" }] }));
+  expect(screen.getByText(/limits now count/)).toBeTruthy();
+});
+
 test("limits that can't be are said before OK", async () => {
   await begin("revolute");
   await type("Lowest angle", "20");

@@ -486,6 +486,12 @@ def carried(
     return document.model_copy(update={"parts": parts})
 
 
+def at_zero(was: tuple[Frame, Frame], parts: Sequence[Placing]) -> list[Placing]:
+    """Two parts as they would be with their joint at 0, without moving the first."""
+    a, b = _spots(was)
+    return [parts[0], b.undone.then(a).then(parts[0])]
+
+
 def _spots(on: tuple[Frame, Frame]) -> tuple[Placing, Placing]:
     """What brings the origin to each of these places."""
     a, b = (Placing(_quaternion(it.ways), tuple(it.at.tolist())) for it in on)

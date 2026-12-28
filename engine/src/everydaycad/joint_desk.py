@@ -7,7 +7,7 @@ page saves the places that it was sent when a drag ends.
 """
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 import numpy as np
 from pydantic import ValidationError
@@ -19,6 +19,7 @@ from everydaycad.assembling import (
     Assembly,
     Grip,
     Swing,
+    at_zero,
     carried,
     shared,
     sharing,
@@ -131,19 +132,23 @@ def _meet(message: mt.MeetJoint) -> tuple[mt.JointMet, Swing | None]:
     if message.stays:
         at = {it.id: Placing.of(it.place) for it in document.parts}
         both = [at[id] for id in joint.parts]
-        places = sharing(joint, seats[joint.id], both)
+        on = seats[joint.id]
+        # Its limits count from 0, so that stays where it was if the joint allows it.
+        rests = [at_zero(_sat(message.was), both)] if message.was else []
+        for rest in (*rests, both):
+            places = sharing(joint, on, rest)
+            seats[joint.id] = on[0], shared(on[0], rest)
+            if places and _stays(Assembly(document, seats, {}, hold=first)):
+                break
         if places is None:
             raise _wrong(CANT_STAY)
-        on = seats[joint.id][0]
-        seats[joint.id] = on, shared(on, both)
         met = assembly = Assembly(document, seats, limits, hold=first)
     else:
         assembly = Assembly(document, seats, limits, hold=first)
         met = assembly.meeting(joint.id, seats)
     # A ball can't slide, and turns anyway.
     if message.was and not message.stays and joint.kind != "ball":
-        was = _frame(message.was[0]), _frame(message.was[1])
-        there = carried(document, joint, was, seats[joint.id])
+        there = carried(document, joint, _sat(message.was), seats[joint.id])
         kept = Assembly(there, seats, limits, hold=first)
         if len(kept.problems) <= len(assembly.problems):
             assembly = met = kept
@@ -170,6 +175,17 @@ def _meet(message: mt.MeetJoint) -> tuple[mt.JointMet, Swing | None]:
         at=_at(swing) if swing else None,
     )
     return reply, swing
+
+
+def _stays(assembly: Assembly) -> bool:
+    """Whether everything is still where the document has it."""
+    said = {it.id: Placing.of(it.place) for it in assembly.document.parts}
+    return not assembly.problems and assembly.placings == said
+
+
+def _sat(was: Sequence[mt.SketchPlane]) -> tuple[Frame, Frame]:
+    first, second = was
+    return _frame(first), _frame(second)
 
 
 def _wanted(to: mt.JointValues) -> dict[Value, float]:

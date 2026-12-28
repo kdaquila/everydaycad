@@ -1751,7 +1751,7 @@ class MeetJoint(BaseModel):
     """
     was: tuple[SketchPlane, SketchPlane] | None = None
     """
-    Where the joint sat on both parts before it was changed. The parts then stay as far slid and turned as they were. Left out for a new joint, and for one that sits somewhere else now: its places meet.
+    Where the joint sat on both parts before it was changed. The parts then stay as far slid and turned as they were. If they leave the parts where they are, 0 stays where it was. Left out for a new joint, and for one that sits somewhere else now: its places meet.
     """
     to: JointValues | None = None
     """

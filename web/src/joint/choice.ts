@@ -228,6 +228,13 @@ export const isOnSame = ({ sides, start }: Draft) => isSame(sides.map(bare), sta
 const bare = (side: Side | undefined) =>
   side && [side.part, ...[side.at, side.z, side.x].map((pick) => pick && [pick.at, pick.on])];
 
+/** Whether 0 moves to where the parts are now, and limits that stay the same end up elsewhere. */
+export const movesLimits = (draft: Draft) =>
+  draft.before !== undefined &&
+  draft.stays &&
+  !isOnSame(draft) &&
+  Object.keys(limitsOf(draft)).length > 0;
+
 /** Where it sits, without what doesn't make a difference in the file. */
 function placeIn({ sides, stays, flip, x, y, offset, turn, reverse, plain }: Choice) {
   const typed = [x, y, offset, turn].map((each) => each.trim());
