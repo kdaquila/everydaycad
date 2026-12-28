@@ -170,6 +170,22 @@ def test_a_cut_along_a_face_goes_by_where_it_is(model: Model, box: Part):
     assert close(110) == model._flat("body/top").origin.Z
 
 
+def test_a_cut_along_a_plane_goes_along_with_its_part(model: Model, box: Part):
+    plane = box.add_plane("Middle", "YZ", offset=20)
+    corner = box.add_ucs("Corner")
+    apart = model.add_plane("Apart", "YZ", offset=20)
+    box.turn(90, about=(0, 0, 0))
+    box.move((0, 0, 5))
+    for on in (plane, "middle/plane"):
+        cut = model._flat(on)
+        assert tuple(cut.origin) == close((0, 20, 5))
+        assert tuple(cut.z_dir) == close((0, 1, 0), abs=1e-12)
+    assert tuple(model._flat(corner).origin) == close((0, 0, 5))
+    assert tuple(model._flat(apart).origin) == close((20, 0, 0))
+    # What is built on it stays as drawn.
+    assert tuple(plane.exact.origin) == close((20, 0, 0))
+
+
 def test_step_and_stl_have_it_in_its_place(model: Model, box: Part, tmp_path: Path):
     box.turn(33, (1, 2, 3))
     box.move((100, 0, 0))

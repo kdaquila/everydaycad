@@ -49,6 +49,7 @@ godot_console --headless --path tools/godot --script check.gd -- C:/full/path/to
 It is ordinary glTF 2.0: in meters, with Y up, so x, y, z in the app is x, z, -y in the file.
 
 - **One node per part**, with the part's name. A part that turns sits under the part that holds it, and its origin is on the hinge, so turning the node about the hinge's axis swings the part. All other parts keep the document's origin.
+- **A part that was [moved](python-api.md#moving-parts)** has its mesh as it was drawn, and its node says how far it is moved and turned. So a node can have a rotation from the start. Turn it on from there, and don't replace it.
 - **`extras` on a node** has `part`, the part's id. Go by this and not by the name, because names can repeat, and both programs change some of them.
 - **`extras.hinge`**, on the part that turns:
 
@@ -56,7 +57,7 @@ It is ordinary glTF 2.0: in meters, with Y up, so x, y, z in the app is x, z, -y
   | --- | --- |
   | `id`, `name` | The joint's |
   | `fixed`, `moving` | The ids of the two parts |
-  | `axis` | Which way the hinge points, in the file's own directions. Positive angles turn by the right-hand rule. |
+  | `axis` | Which way the hinge points, in the file's own directions, for the parts as they were drawn. Positive angles turn by the right-hand rule. |
   | `min`, `max` | In degrees from where the part was built. Both are missing if it turns freely. |
 
 - **Materials** use only what every glTF program knows: a color, how metallic and how rough it is, and `alphaMode: BLEND` for clear acrylic. There are no textures.

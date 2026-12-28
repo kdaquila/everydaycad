@@ -78,6 +78,10 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - `cut.ts` cuts the triangles, and the result is a solid like any other. So shadows, outlines, picking and Material preview need nothing extra. What it was cut through is one more face, without a name, as the engine doesn't know it. A click there picks the part, and it has the same stripes as in pictures from Python (`view/stripes.ts`).
   - Draw and pick from `visibleParts()` or `useVisibleParts()` in `section/shown.ts`, which are cut. `shownParts()` in `model/open.ts` are whole, for looking up a name or where something is.
   - Only its panel needs the mouse, so other tools wait for that with `whyNotBesideSection()`. The cut itself stays on in every tool, also in a sketch, as you may have picked a face inside. In a sketch it can be switched and flipped, but not moved.
+- **Move part** moves and turns whole parts, in `web/src/move/`. `mode.ts` has the tool, `usePartMouse.ts` drags a part in the view, and `MoveControls.tsx` has the arrows, the rings and the box to type in.
+  - Every drag and every typed amount is in the file right away, as one step to undo. During a drag only `moving` in `state.ts` has where the part is.
+  - `placing.ts` does the same maths as `placing.py`, and `placing.python.test.ts` checks that. `placedSolid.ts` gives a solid in its place, for whatever works with triangles.
+  - In `model/open.ts`, a shown part has `drawn`, and `solid`, which is where it is now. While a sketch is open, or something is made from faces, every part is shown as it was drawn. The footer says so, and a thin outline shows where the part really is. A new tool that picks faces to build from has to be added to `isAsDrawn`.
 - The Material panel is in `web/src/material/`. A color that is still being picked is in `trying.ts` and only the view shows it. The file gets it once, at the end.
 - Every measurement comes from the engine. Never measure the triangles, as those are only close.
 
