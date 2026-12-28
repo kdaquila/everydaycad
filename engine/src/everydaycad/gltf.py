@@ -1,23 +1,24 @@
 """Writes parts and their hinges as one `.glb` file, for Blender and Godot.
 
-Each part is one named node, in meters with Y up. A part that turns on a hinge sits
-under the part that holds it, with its origin on the hinge, so turning the node swings
-the part. The other parts keep the document's origin. A part that was moved has the mesh
-that was drawn, and its node puts it in its place. What glTF has no place for goes
-in `extras`, described in `docs/blender-and-godot.md`.
+Each part is one named node, in meters with Y up. A part sits under the one that it is
+joined to, so it goes where that goes. If it can swing on a hinge, its origin is on the
+hinge, so turning the node swings the part. The other parts keep the document's origin.
+A part that was moved has the mesh that was drawn, and its node puts it in its place.
+What glTF has no place for goes in `extras`, described in `docs/blender-and-godot.md`.
 
 This is our own writer because build123d's leaves every part at the document's origin
 and has no room for the hinges.
 """
 
 import json
-import math
 import struct
-from collections.abc import Iterator, Mapping
+from collections import deque
+from collections.abc import Iterator, Mapping, Set
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
-from build123d import Face
+from build123d import Face, Plane
 from nanocct.BRep import BRep_Tool
 from nanocct.BRepLib import BRepLib_ToolTriangulatedShape
 from nanocct.BRepMesh import BRepMesh_IncrementalMesh
@@ -27,8 +28,9 @@ from nanocct.TopLoc import TopLoc_Location
 from numpy.typing import NDArray
 
 from everydaycad.api import BuildError
+from everydaycad.assembling import Assembly, Seats
 from everydaycad.format import Problem
-from everydaycad.format_types import EcadDocument, EcadFile, Joint, Part
+from everydaycad.format_types import EcadDocument, EcadFile, Joint, Part, Revolute
 from everydaycad.formulas import Formulas
 from everydaycad.looks import Look, linear_color, look_of
 from everydaycad.naming import NamedSolid
@@ -47,18 +49,44 @@ FLOATS, WHOLE_NUMBERS = 5126, 5125
 CORNERS, TRIANGLES = 34962, 34963
 
 
-def to_glb(file: EcadFile, solids: Mapping[str, NamedSolid]) -> bytes:
+def to_glb(
+    file: EcadFile,
+    solids: Mapping[str, NamedSolid],
+    seats: Seats,
+    assemblies: Mapping[str, Assembly],
+) -> bytes:
     """The whole file, with the solid of each part by the part's id.
 
-    A part without a solid is left out. Every size has to be one that works out.
+    A part without a solid is left out. Every size has to be one that works out, and
+    every joint has to hold. `assemblies` are by the document's id, and can have joints
+    that the file leaves out.
     """
-    return _Writer(Formulas(file.variables), solids).write(file)
+    return _Writer(Formulas(file.variables), solids, seats, assemblies).write(file)
+
+
+@dataclass(frozen=True)
+class _Hang:
+    """What a part's node sits under."""
+
+    holder: str
+    joint: Joint
+    swings: bool
+    """Whether it is a hinge that can turn by itself, without moving anything but what
+    is under it."""
 
 
 class _Writer:
-    def __init__(self, formulas: Formulas, solids: Mapping[str, NamedSolid]) -> None:
+    def __init__(
+        self,
+        formulas: Formulas,
+        solids: Mapping[str, NamedSolid],
+        seats: Seats,
+        assemblies: Mapping[str, Assembly],
+    ) -> None:
         self._formulas = formulas
         self._solids = solids
+        self._seats = seats
+        self._assemblies = assemblies
         self._data = bytearray()
         self._views: list[Json] = []
         self._accessors: list[Json] = []
@@ -93,64 +121,74 @@ class _Writer:
 
     def _document(self, home: EcadDocument) -> list[int]:
         """Add a document's parts, and return the nodes that sit under no other."""
-        holders = _holders(home, self._solids)
-        pivots: dict[str, tuple[float, ...]] = {
-            id: tuple(self._formulas.length(size) for size in joint.at)
-            for id, joint in holders.items()
+        hangs = _hangs(home, self._solids)
+        assembly = self._assemblies[home.id]
+        seats = {
+            id: self._seats[hang.joint.id][hang.joint.parts.index(id)]
+            for id, hang in hangs.items()
+            if hang.swings
+        }
+        pivots: dict[str, tuple[float, float, float]] = {
+            id: (seat.origin.X, seat.origin.Y, seat.origin.Z)
+            for id, seat in seats.items()
         }
         placings = {
-            part.id: moving(pivots.get(part.id, ORIGIN)).then(Placing.of(part.place))
-            for part in home.parts
+            id: moving(pivots.get(id, ORIGIN)).then(placing)
+            for id, placing in assembly.placings.items()
         }
         nodes: dict[str, int] = {}
         for place, part in enumerate(home.parts):
             if part.id not in self._solids:
                 continue
             pivot = np.array(pivots.get(part.id, ORIGIN))
-            joint = holders.get(part.id)
+            hang = hangs.get(part.id)
             placing = placings[part.id]
-            if joint:
-                placing = placing.then(placings[joint.parts[0]].undone)
+            if hang:
+                placing = placing.then(placings[hang.holder].undone)
             extras: Json = {"part": part.id}
             if part.material:
                 extras["material"] = part.material
-            if joint:
-                extras["hinge"] = self._hinge(joint, placing)
+            if hang and hang.swings:
+                extras["hinge"] = self._hinge(hang, part.id, seats[part.id], assembly)
             nodes[part.id] = len(self._nodes)
             node: Json = {
                 "name": part.name,
                 "mesh": self._mesh(part, place, pivot),
-                "translation": _meters(np.array(placing.moved)).tolist(),
+                "translation": _meters(np.array(_steady(placing))).tolist(),
                 "extras": extras,
             }
             if placing.turned:
                 w, *axis = placing.turn
                 node["rotation"] = [*_y_up(np.array(axis)).tolist(), w]
             self._nodes.append(node)
-        for id, joint in holders.items():
-            holder = self._nodes[nodes[joint.parts[0]]]
-            holder.setdefault("children", []).append(nodes[id])
-        return [node for id, node in nodes.items() if id not in holders]
+        for joint in home.joints:
+            for id in joint.parts:
+                if (hang := hangs.get(id)) and hang.joint is joint:
+                    holder = self._nodes[nodes[hang.holder]]
+                    holder.setdefault("children", []).append(nodes[id])
+        return [node for id, node in nodes.items() if id not in hangs]
 
-    def _hinge(self, joint: Joint, placing: Placing) -> Json:
-        """`placing` is where the turning part is, seen from the part that holds it."""
-        axis = np.array(joint.direction, dtype=float)
-        axis /= np.abs(axis).max()  # first, as squaring a huge number is too much
-        axis /= np.linalg.norm(axis)
+    def _hinge(self, hang: _Hang, part: str, seat: Plane, assembly: Assembly) -> Json:
+        """`seat` is where the hinge is on the part, as that was drawn."""
+        joint = hang.joint
+        axis = np.array(tuple(seat.z_dir), dtype=float)
+        if joint.parts[0] == part:  # Then the angle grows as it turns the other way.
+            axis = 0 - axis
         hinge: Json = {
             "id": joint.id,
             "name": joint.name,
-            "fixed": joint.parts[0],
-            "moving": joint.parts[1],
+            "fixed": hang.holder,
+            "moving": part,
             "axis": _y_up(axis).tolist(),
         }
-        if joint.limits:
-            # They count from how the part was drawn, and a node turns on from now.
-            w, *way = placing.turn
-            now = math.degrees(2 * math.atan2(float(np.dot(way, axis)), w))
-            now = round(now - 360 * round(now / 360), 9)
-            hinge["min"] = self._formulas.angle(joint.limits.min) - now
-            hinge["max"] = self._formulas.angle(joint.limits.max) - now
+        if isinstance(joint, Revolute) and joint.limits:
+            # A node turns on from where the part is now.
+            least = self._formulas.angle(joint.limits.min)
+            most = self._formulas.angle(joint.limits.max)
+            now = round(assembly.value(joint.id, "angle") or 0, 9)
+            turns = (now, now + 360, now - 360)
+            now = next((it for it in turns if least <= it <= most), now)
+            hinge["min"], hinge["max"] = least - now, most - now
         return hinge
 
     def _mesh(self, part: Part, place: int, pivot: Array) -> int:
@@ -254,38 +292,79 @@ class _Writer:
         return len(self._accessors) - 1
 
 
-def _holders(home: EcadDocument, solids: Mapping[str, NamedSolid]) -> dict[str, Joint]:
-    """The joint that each moving part hangs on. A node can only sit under one other."""
-    holders: dict[str, Joint] = {}
-    problems: list[Problem] = []
-    groups = {part.id: {part.id} for part in home.parts}  # what is joined up so far
-    for joint in home.joints:
-        fixed, moving = joint.parts
-        here = f"documents/{home.id}/joints/{joint.id}"
-        for id in joint.parts:
-            if id not in solids:
-                problems.append(Problem(here, f'Nothing makes part "{id}" yet.'))
-        if groups[fixed] is groups[moving]:
-            message = (
-                f'This closes a loop: "{fixed}" and "{moving}" are already joined. '
-                "A loop can't be exported. Take out one of its joints."
-            )
-            problems.append(Problem(here, message))
-            continue
-        if moving in holders:
-            message = (
-                f'Part "{moving}" already turns on joint "{holders[moving].id}", and '
-                "can only be exported under one part. Swap the parts of one of them, "
-                "and turn its direction round so that angles still go the same way."
-            )
-            problems.append(Problem(here, message))
-        holders[moving] = joint
-        groups[fixed] |= groups[moving]
-        for id in groups[fixed]:
-            groups[id] = groups[fixed]
+def _steady(placing: Placing) -> tuple[float, float, float]:
+    """How far it is moved, without the last digits, which are only rounding."""
+    x, y, z = (round(each, 10) + 0.0 for each in placing.moved)
+    return x, y, z
+
+
+def _hangs(home: EcadDocument, solids: Mapping[str, NamedSolid]) -> dict[str, _Hang]:
+    """What each part hangs on, if anything. A node can only sit under one other, so
+    this goes from joint to joint, starting at what stays where it is."""
+    problems = [
+        Problem(
+            f"documents/{home.id}/joints/{joint.id}",
+            f'Nothing makes part "{id}" yet.',
+        )
+        for joint in home.joints
+        for id in joint.parts
+        if id not in solids
+    ]
     if problems:
         raise BuildError(problems)
-    return holders
+    joined: dict[str, list[Joint]] = {part.id: [] for part in home.parts}
+    for joint in home.joints:
+        for id in joint.parts:
+            joined[id].append(joint)
+    grounded = [part.id for part in home.parts if part.grounded]
+    # Without those, the first part of a joint holds the second, as far as that goes.
+    held = {joint.parts[1] for joint in home.joints}
+    rest = sorted(joined, key=lambda id: id in held)
+    swinging = _swinging(home, set(grounded))
+
+    hangs: dict[str, _Hang] = {}
+    seen = set(grounded)
+    queue = deque(grounded)
+    for first in [None, *rest]:
+        if first is not None and first not in seen:
+            seen.add(first)
+            queue.append(first)
+        while queue:
+            holder = queue.popleft()
+            for joint in joined[holder]:
+                a, b = joint.parts
+                other = b if a == holder else a
+                if other not in seen:
+                    seen.add(other)
+                    queue.append(other)
+                    hangs[other] = _Hang(holder, joint, joint.id in swinging)
+    return hangs
+
+
+def _swinging(home: EcadDocument, grounded: Set[str]) -> set[str]:
+    """The hinges that aren't in a loop. One in a loop, such as in a linkage, only turns
+    together with others, so turning its node alone would tear the loop apart."""
+    found: set[str] = set()
+    for hinge in home.joints:
+        if hinge.kind != "revolute":
+            continue
+        # What still hangs together without it. All that is grounded counts as one.
+        root = {part.id: part.id for part in home.parts}
+        root |= dict.fromkeys(grounded, min(grounded, default=""))
+
+        def find(id: str, root: dict[str, str] = root) -> str:
+            while root[id] != id:
+                root[id] = id = root[root[id]]
+            return id
+
+        for joint in home.joints:
+            if joint is not hinge:
+                a, b = map(find, joint.parts)
+                root[a] = b
+        a, b = map(find, hinge.parts)
+        if a != b:
+            found.add(hinge.id)
+    return found
 
 
 def _face_mesh(face: Face) -> tuple[Array, Array, NDArray[np.int64]]:

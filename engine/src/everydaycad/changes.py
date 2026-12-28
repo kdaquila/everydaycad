@@ -270,6 +270,8 @@ class _Words:
                 )
             case "widths", _:
                 return " and ".join(map(self._width, value))
+            case "places", list():
+                return " and ".join(map(self._place, value))
             case "limits", {"min": low, "max": high}:
                 return self._show("value", [low, high], unit)
             case _, list():
@@ -375,7 +377,10 @@ class _Words:
                 value = self._show("value", fields["value"], self._unit(path, "value"))
                 return f", {value}"
             case "joints":
-                return f" between {' and '.join(fields['parts'])}"
+                text = f" between {' and '.join(fields['parts'])}"
+                if places := fields.get("places"):
+                    text += f", {self._show('places', places)}"
+                return text
             case "notes":
                 return f" on {self._show('spot', fields['spot'])}"
             case "steps" if fields["kind"] == "sketch":
@@ -457,6 +462,12 @@ class _Words:
             if b is None:
                 return f"{_capital(thing)} is back where it was drawn."
             return f"{_capital(thing)} is now {self._part_place(b)}."
+        if field == "grounded":
+            if b is None:
+                again = "can stay" if a is False else "no longer stays"
+                return f"{_capital(thing)} {again} in place by itself."
+            what = "now stays" if b else "no longer stays"
+            return f"{_capital(thing)} {what} in place when joints move others."
         if field == "group":
             if b is None:
                 return f'{_capital(thing)} is no longer in group "{a}".'

@@ -553,9 +553,47 @@
           "items": { "$ref": "#/$defs/NotePlace" },
           "description": "Where the notes are now. One whose spot is gone isn't here."
         },
+        "placed": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/PlacedPart" },
+          "description": "The parts that joints put somewhere else than the file says, such as after a size changed. Left out if there are none."
+        },
         "problems": {
           "$ref": "#/$defs/Problems",
           "description": "Everything wrong with the file, steps that couldn't be built included. The parts are built without those steps."
+        }
+      }
+    },
+    "PlacedPart": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string" },
+        "was": {
+          "$ref": "#/$defs/PartPlace",
+          "description": "Where the file says it is. Left out if that is where it was drawn. Once the file says something else, this is out of date."
+        },
+        "place": {
+          "$ref": "#/$defs/PartPlace",
+          "description": "Where it is. Left out if that is where it was drawn."
+        }
+      }
+    },
+    "PartPlace": {
+      "type": "object",
+      "description": "The same as in the file: first turned around a line through 0, 0, 0, then moved.",
+      "additionalProperties": false,
+      "properties": {
+        "moved": { "$ref": "#/$defs/Place" },
+        "turned": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["angle", "around"],
+          "properties": {
+            "angle": { "type": "number", "description": "In degrees." },
+            "around": { "$ref": "#/$defs/Place" }
+          }
         }
       }
     },

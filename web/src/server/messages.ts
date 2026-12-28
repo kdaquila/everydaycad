@@ -718,6 +718,10 @@ export interface Shapes {
    */
   notes?: NotePlace[];
   /**
+   * The parts that joints put somewhere else than the file says, such as after a size changed. Left out if there are none.
+   */
+  placed?: PlacedPart[];
+  /**
    * Everything wrong with the file, steps that couldn't be built included. The parts are built without those steps.
    */
   problems: Problems;
@@ -920,6 +924,30 @@ export interface PointShape {
 export interface NotePlace {
   id: string;
   at: Place;
+}
+export interface PlacedPart {
+  id: string;
+  /**
+   * Where the file says it is. Left out if that is where it was drawn. Once the file says something else, this is out of date.
+   */
+  was?: PartPlace;
+  /**
+   * Where it is. Left out if that is where it was drawn.
+   */
+  place?: PartPlace;
+}
+/**
+ * The same as in the file: first turned around a line through 0, 0, 0, then moved.
+ */
+export interface PartPlace {
+  moved?: Place;
+  turned?: {
+    /**
+     * In degrees.
+     */
+    angle: number;
+    around: Place;
+  };
 }
 /**
  * There are no shapes to show.

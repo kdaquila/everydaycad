@@ -16,6 +16,7 @@ from everydaycad.format_types import (
     DistanceExtent,
     FaceExtent,
     OpenExtent,
+    Revolute,
 )
 from everydaycad.measure import volume
 from everydaycad.rebuild import rebuild
@@ -523,6 +524,7 @@ def test_joint_sizes_are_worked_out():
     assert problems(model) == [
         "documents/test/joints/pin/limits: min is more than max. Swap them."
     ]
+    assert isinstance(joint.data, Revolute)
     joint.data.at = ("1 +", "5 deg", 0)
     assert joint.data.limits
     joint.data.limits.min = "5 mm"

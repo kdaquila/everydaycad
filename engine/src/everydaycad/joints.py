@@ -163,9 +163,7 @@ class Mechanism:
         ]
         self._along = np.array(along, dtype=int).reshape(-1, 2).T
         self._square = np.array(square, dtype=int).reshape(-1, 3).T
-        self._owner = np.array(
-            [number for number, *_ in (*along, *square)], dtype=int
-        )
+        self._owner = np.array([number for number, *_ in (*along, *square)], dtype=int)
         # Which of x, y and z have to point the same way on both parts.
         self._lines_up = np.array(
             [[len(HOLDS[it.kind][1]) == 3] * 2 + [it.kind != "ball"] for it in links],
@@ -331,9 +329,11 @@ class Mechanism:
         for _ in range(tries):
             seen = self._see(pose)
             off = self._off(seen)
+            held_rows: list[Array] = []
             if held:
-                more, held_rows = self._held(seen, held)
+                more, extra = self._held(seen, held)
                 off = np.concatenate([off, more])
+                held_rows = [extra]
             gap = float(np.abs(off).max(initial=0))
             stuck = 0 if best is None or gap < 0.9 * best[1] else stuck + 1
             if best is None or gap < best[1]:
@@ -341,8 +341,7 @@ class Mechanism:
             if gap <= TOGETHER or stuck == 5 or not len(self._moving):
                 break
             rows = self._rows(seen)
-            if held:
-                rows = np.concatenate([rows, held_rows])
+            rows = np.concatenate([rows, *held_rows])
             step = _least(rows, -off, np.full(len(off), least**2))
             most = np.abs(step.reshape(-1, 6)[:, 3:]).max() / self.size
             pose = self.moved(pose, step * min(1, 0.5 / max(most, 1e-9)))
@@ -407,7 +406,7 @@ class Mechanism:
         return Pose(at, turn)
 
     def _put_on(self, number: int, part: int, at: Array, turn: Array) -> None:
-        """Bring one part to the other one of a joint, turning it as little as can be."""
+        """Bring one part to the other of a joint, turning it as little as can be."""
         link = self.links[number]
         slides, turns = HOLDS[link.kind]
         a = matrix(turn[link.a]) @ self._sits_a[number]

@@ -23,8 +23,10 @@ export type Handle = { kind: "move" | "turn"; axis: Axis } | { kind: "part" };
 /** What is being dragged. */
 interface Drag {
   part: string;
-  /** Where the part was before it. */
+  /** What the file said before it. */
   before?: PartPlace;
+  /** Where the part was before it. Joints can have put it somewhere else than the file says. */
+  start?: PartPlace;
   handle: Handle;
   shift: Shift;
 }

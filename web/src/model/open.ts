@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 
 import { isMoved } from "@/move/placing";
+import { isSame } from "@/isSame";
 import { isBlending, useBlend } from "@/blend/state";
 import { isExtruding, useExtrude } from "@/extrude/state";
 import type { EcadDocument, Part, PartPlace } from "@/format";
@@ -68,9 +69,23 @@ export function onAsDrawn(tell: () => void) {
   for (const store of [useSketch, usePlane, useExtrude, useBlend, useHole]) store.subscribe(look);
 }
 
-/** Where they are, also while the view has them where they were drawn. */
-function placesIn(document: EcadDocument | undefined, moving: Places | undefined): PlaceOf {
-  const saved = new Map(document?.parts.filter(isMoved).map(({ id, place }) => [id, place]));
+/**
+ * Where they are, also while the view has them where they were drawn. Joints can have put a part
+ * somewhere else than the file says. That counts until the file says something new about that part.
+ */
+function placesIn(
+  document: EcadDocument | undefined,
+  moving: Places | undefined,
+  placed: Solids["placed"],
+): PlaceOf {
+  const solved = new Map(placed?.map((it) => [it.id, it]));
+  const saved = new Map(
+    document?.parts.map((part) => {
+      const now = solved.get(part.id);
+      if (now && isSame(now.was, part.place)) return [part.id, now.place];
+      return [part.id, isMoved(part) ? part.place : undefined];
+    }),
+  );
   return (part = "") => (moving && part in moving ? moving[part] : saved.get(part));
 }
 
@@ -79,15 +94,18 @@ const AS_DRAWN: PlaceOf = () => undefined;
 export function usePlaces(): PlaceOf {
   const document = useCurrentDocument();
   const moving = useMove((state) => state.moving);
+  const placed = useServer((state) => state.solids?.placed);
   const asDrawn = useAsDrawn();
   return useMemo(
-    () => (asDrawn ? AS_DRAWN : placesIn(document, moving)),
-    [document, moving, asDrawn],
+    () => (asDrawn ? AS_DRAWN : placesIn(document, moving, placed)),
+    [document, moving, placed, asDrawn],
   );
 }
 
 export const places = (): PlaceOf =>
-  isAsDrawn() ? AS_DRAWN : placesIn(currentDocument(), useMove.getState().moving);
+  isAsDrawn()
+    ? AS_DRAWN
+    : placesIn(currentDocument(), useMove.getState().moving, useServer.getState().solids?.placed);
 
 // What there is to see
 

@@ -125,7 +125,7 @@ function Beside({ part, element }: { part: ShownPart; element: HTMLElement }) {
   const lens = lensOf(element);
   const middle = pointIn(placingOf(place), middleOf(drawn));
   // During a drag the box stays where it is, or it would jump from side to side.
-  const rest = drag ? drag.before : place;
+  const rest = drag ? drag.start : place;
   const spots = [...cornersOf(drawn, rest), pointIn(placingOf(rest), middleOf(drawn))].map((at) =>
     pixelOf(at, lens),
   );

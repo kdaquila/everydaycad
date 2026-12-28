@@ -10,7 +10,7 @@ import pytest
 
 import everydaycad as ecad
 from everydaycad.api import Part
-from everydaycad.format_types import Size
+from everydaycad.format_types import Revolute, Size
 
 EXAMPLE = Path(__file__).parents[2] / "examples" / "two-plates.ecad.json"
 UP = (0, 0, 1)
@@ -121,9 +121,7 @@ def test_the_hinge_follows_its_formulas(tmp_path: Path):
     model = ecad.open(EXAMPLE)
     model.set_variable("length", 90)
     model.set_variable("reach", 30)
-    limits = model.file.documents[0].joints[0].limits
-    assert limits
-    limits.max = "reach * 2"
+    model.documents["two-plates"].joints["pin"].limits = (-90, "reach * 2")
 
     glb = Glb(model.export(tmp_path / "plates.glb"))
     assert glb.parts["arm"]["translation"] == [0.08, 0.004, -0.02]
@@ -216,19 +214,51 @@ def test_a_part_that_is_still_empty_is_left_out(tmp_path: Path):
     assert not (tmp_path / "b.glb").exists()
 
 
-def test_joints_that_cannot_be_exported(tmp_path: Path):
+def test_the_hinges_of_a_loop_do_not_swing_by_themselves(tmp_path: Path):
+    model, [a, b, c, d] = plates("A", "B", "C", "D")
+    hinge(model, a, b, (0, 0, 0))
+    hinge(model, b, c, (20, 0, 0))
+    hinge(model, c, a, (40, 0, 0))
+    hinge(model, c, d, (60, 0, 0))
+    glb = Glb(model.export(tmp_path / "loop.glb"))
+    assert [id for id, it in glb.parts.items() if "hinge" in it["extras"]] == ["d"]
+    assert glb.roots == ["a"]
+    assert glb.children("a") == ["b", "c"]
+    assert glb.children("c") == ["d"]
+    assert glb.box("b") == ([20, 0, -10], [30, 2, 0])
+
+
+def test_a_hinge_whose_first_part_turns(tmp_path: Path):
+    """The part that is held is the first one here, so the angles go the other way."""
+    model, [a, b, c] = plates("A", "B", "C")
+    model.add_revolute("P", a, c, at=(0, 0, 0), direction=UP)
+    model.add_revolute("Q", b, c, at=(5, 0, 0), direction=UP, limits=(-10, 80))
+    model.joints["Q"].drive(angle=30)
+    glb = Glb(model.export(tmp_path / "two.glb"))
+    assert glb.roots == ["a"]
+    assert glb.children("c") == ["b"]
+    found = glb.parts["b"]["extras"]["hinge"]
+    assert (found["fixed"], found["moving"]) == ("c", "b")
+    assert found["axis"] == [0, -1, 0]
+    assert (found["min"], found["max"]) == (-40, 50)
+
+
+def test_what_is_fixed_to_a_swinging_part_swings_along(tmp_path: Path):
     model, [a, b, c] = plates("A", "B", "C")
     hinge(model, a, b, (0, 0, 0))
-    hinge(model, b, c, (0, 0, 0))
-    hinge(model, c, a, (0, 0, 0))
-    with pytest.raises(ecad.BuildError, match="pin-3: This closes a loop"):
-        model.export(tmp_path / "loop.glb")
+    model.add_rigid("Glue", b, c, model.add_point("Here", at=(30, 0, 0)))
+    glb = Glb(model.export(tmp_path / "glue.glb"))
+    assert glb.children("a") == ["b"]
+    assert glb.children("b") == ["c"]
+    assert "hinge" not in glb.parts["c"]["extras"]
 
-    model, [a, b, c] = plates("A", "B", "C")
-    hinge(model, a, c, (0, 0, 0))
-    hinge(model, b, c, (0, 0, 0))
-    with pytest.raises(ecad.BuildError, match="turn its direction round"):
-        model.export(tmp_path / "two.glb")
+
+def test_limits_past_half_a_turn(tmp_path: Path):
+    model, [a, b] = plates("A", "B")
+    model.add_revolute("P", a, b, at=(0, 0, 0), direction=UP, limits=(0, 270))
+    model.joints["P"].drive(angle=200)
+    found = Glb(model.export(tmp_path / "far.glb")).parts["b"]["extras"]["hinge"]
+    assert (found["min"], found["max"]) == pytest.approx((-200, 70))
 
 
 def test_some_parts_keep_the_joints_between_them(tmp_path: Path):
@@ -260,7 +290,9 @@ def test_a_broken_model_is_not_exported(tmp_path: Path):
     with pytest.raises(ValueError, match=r"end in \.step, \.stl or \.glb"):
         model.export(tmp_path / "plates.obj")
 
-    model.file.documents[0].joints[0].at = ("lenght", 0, 0)
+    joint = model.file.documents[0].joints[0]
+    assert isinstance(joint, Revolute)
+    joint.at = ("lenght", 0, 0)
     with pytest.raises(ecad.BuildError, match="lenght"):
         model.export(path)
     model = ecad.open(EXAMPLE)

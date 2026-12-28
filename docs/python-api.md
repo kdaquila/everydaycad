@@ -281,6 +281,7 @@ arm = model.parts["arm"]
 hole = arm.edge("arm-hole/o1 & arm/top")
 print(hole.center)  # (80.0, 20.0, 8.0)
 
+model.joints["Pin"].remove()  # It would hold the arm where it is.
 arm.turn(90, about=hole.center)
 arm.move((0, 0, 10))
 print(arm.edge("arm-hole/o1 & arm/top").center)  # (80.0, 20.0, 18.0)

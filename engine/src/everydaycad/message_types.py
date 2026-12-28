@@ -1231,6 +1231,29 @@ class NotExported(BaseModel):
     problems: list[Problem]
 
 
+class Turned1(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    angle: float
+    """
+    In degrees.
+    """
+    around: Place
+
+
+class PartPlace(BaseModel):
+    """
+    The same as in the file: first turned around a line through 0, 0, 0, then moved.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    moved: Place | None = None
+    turned: Turned1 | None = None
+
+
 class NotePlace(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -1480,6 +1503,21 @@ From the page. Each one gets exactly one reply, which carries its id in reply_to
 """
 
 
+class PlacedPart(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: str
+    was: PartPlace | None = None
+    """
+    Where the file says it is. Left out if that is where it was drawn. Once the file says something else, this is out of date.
+    """
+    place: PartPlace | None = None
+    """
+    Where it is. Left out if that is where it was drawn.
+    """
+
+
 class PartShape(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -1575,6 +1613,10 @@ class Shapes(BaseModel):
     notes: list[NotePlace] | None = None
     """
     Where the notes are now. One whose spot is gone isn't here.
+    """
+    placed: list[PlacedPart] | None = None
+    """
+    The parts that joints put somewhere else than the file says, such as after a size changed. Left out if there are none.
     """
     problems: Problems
     """

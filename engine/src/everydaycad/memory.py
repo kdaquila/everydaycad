@@ -11,6 +11,7 @@ from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass, field, fields
 from hashlib import sha256
+from typing import TYPE_CHECKING
 
 from build123d import Axis, Face, Plane, Vector
 
@@ -18,6 +19,9 @@ from everydaycad.areas import FlatSketch
 from everydaycad.naming import NamedSolid
 from everydaycad.outside import Fixed
 from everydaycad.places import SketchPlace
+
+if TYPE_CHECKING:
+    from everydaycad.assembling import Solved
 
 FACES = 60_000
 """How many faces all the solids can have together, counting those of each step."""
@@ -156,6 +160,8 @@ class Memory:
     outside: Shelf[Fixed] = field(default_factory=lambda: Shelf(200_000))
     """Where edges that a sketch is tied to are in it."""
     candidates: Shelf[Candidates] = field(default_factory=lambda: Shelf(400_000, len))
+    assembled: "Shelf[Solved]" = field(default_factory=lambda: Shelf(2_000))
+    """Where joints put the parts that hang together, from where those were."""
     names: Shelf[tuple[str, ...]] = field(default_factory=lambda: Shelf(200_000))
     """Every name in the texts of a step, which can be a variable."""
     last: dict[Key, NamedSolid] = field(default_factory=dict)
