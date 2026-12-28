@@ -11,7 +11,7 @@ do after changing the format.
 
 import json
 import sys
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from types import NoneType
 from typing import Annotated, Any, Literal, TypeAliasType, get_args, get_origin
@@ -33,8 +33,8 @@ up, or a new function for formulas. Each says whether a file uses it."""
 LIMITS = ("pattern", "min_length", "max_length", "gt", "ge", "lt", "le")
 
 type Facts = Mapping[str, str]
-"""Each part of the format, and its release. One with a colon is a rule, such as a limit.
-All others are what `used_in` finds."""
+"""Each part of the format, and its release. One with a colon is a rule, such as a
+limit. All others are what `used_in` finds."""
 
 
 def _load() -> tuple[str, Facts]:
@@ -90,7 +90,7 @@ def _used(value: object, field: str, inside: str, since: Facts) -> Iterator[str]
     if isinstance(value, BaseModel):
         yield f"{field} > {inside}{type(value).__name__}"
         yield from used_in(value, since)
-    elif isinstance(value, list | tuple):
+    elif isinstance(value, Sequence) and not isinstance(value, str):
         inside += "list of " if isinstance(value, list) else f"{len(value)} of "
         yield f"{field} > {inside}".removesuffix(" of ")
         for each in value:
@@ -128,10 +128,11 @@ def known(start: type[BaseModel] = EcadFile) -> set[str]:
                 f"{where}{part}: {' or '.join(sorted(set(each)))}"
                 for part, each in rules.items()
             }
-    for name, alias in vars(format_types).items():
-        if isinstance(alias, TypeAliasType) and get_args(alias.__value__)[:1] == (str,):
-            if not name[-1].isdigit():
-                found.add(f"{name}: {_rule(_limits(alias.__value__))}")
+    found |= {
+        f"{alias.__name__}: {_rule(_limits(alias.__value__))}"
+        for alias in vars(format_types).values()
+        if isinstance(alias, TypeAliasType) and _is_named_text(alias)
+    }
     # The schema doesn't say these, but an older release doesn't know new ones either.
     found |= {f"formula: {word}" for word in format.RESERVED}
     found |= {
@@ -158,14 +159,11 @@ def _parts(
     rule = _rule(limits)
     origin, inner = get_origin(annotation), get_args(annotation)
     if isinstance(annotation, TypeAliasType):
-        value = annotation.__value__
-        name = annotation.__name__
-        # Many fields have an id or the name of a face, so its pattern is there once.
-        # The names that end in a number are not from the schema, and can change.
-        if get_args(value)[:1] == (str,) and not name[-1].isdigit():
-            yield f" > {inside}text", f"{name} {rule}".strip(), None
+        if _is_named_text(annotation):
+            named = f"{annotation.__name__} {rule}".strip()
+            yield f" > {inside}text", named, None
         else:
-            yield from _parts(value, inside, limits)
+            yield from _parts(annotation.__value__, inside, limits)
     elif origin is Annotated:
         yield from _parts(inner[0], inside, [*limits, *_limits(annotation)])
     elif origin is Literal:
@@ -183,6 +181,12 @@ def _parts(
         yield f" > {inside}{PLAIN[annotation]}", rule, None
     elif annotation is not NoneType:
         yield f" > {inside}{annotation.__name__}", "", annotation
+
+
+def _is_named_text(alias: TypeAliasType) -> bool:
+    """Such as an id. Many fields have one, so its pattern is in the list only once. The
+    names that end in a number are not from the schema, and can change."""
+    return get_args(alias.__value__)[:1] == (str,) and not alias.__name__[-1].isdigit()
 
 
 def _limits(annotated: Any) -> list[object]:
@@ -221,9 +225,9 @@ def updated(now: set[str], since: Facts, upcoming: str) -> dict[str, str]:
         is_old = order(after.get(what, FIRST)) < order(upcoming)
         if is_rule and is_old and fact not in BY_HAND:
             problems.append(
-                f'"{fact}" is new, and can\'t be seen from the fields in a file. Add it '
-                "to BY_HAND in since.py, with what finds the files that use it. Or if "
-                "older files don't fit it, add a version with an upgrade in format.py."
+                f'"{fact}" is new, and can\'t be seen from the fields in a file. Add '
+                "it to BY_HAND in since.py, with what finds the files that use it. Or "
+                "if older files don't fit it, add a version with an upgrade in format.py."
             )
     gone = {
         fact

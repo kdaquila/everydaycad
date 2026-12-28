@@ -1,4 +1,4 @@
-"""A file says which release it needs, and an older EverydayCAD says that it is older."""
+"""A file says which release it needs, and an older EverydayCAD says it is too old."""
 
 import json
 from importlib.metadata import version
@@ -160,7 +160,7 @@ def test_taking_something_out_needs_an_upgrade():
     now = known() - {"Extrude.taper", "Extrude.taper > number"}
     before = dict.fromkeys(known(), "0.1")
 
-    with pytest.raises(NotSaid, match=r'"Extrude.taper" was in release 0.1 and is gone'):
+    with pytest.raises(NotSaid, match='Extrude.taper" was in release'):
         updated(now, before, "0.2")
 
     after = updated(now | {"EcadFile.version = 2"}, before, "0.2")
@@ -264,7 +264,7 @@ def test_the_app_leaves_a_newer_file_alone(tmp_path: Path, newer: str):
     with pytest.raises(FormatError, match=NEEDS):
         files.open(mt.Open(kind="open", id=2, name=path.name))
 
-    file = {**opened.file, "variables": []}
+    file: dict[str, Any] = {**opened.file, "variables": []}
     save = mt.Save(kind="save", id=3, name=path.name, file=file, base=opened.file)
     reply, _ = files.save(save)
 

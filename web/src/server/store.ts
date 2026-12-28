@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { createStore, type StateCreator } from "zustand/vanilla";
 
-import { version } from "../../../package.json";
+import { version as pageRelease } from "../../../package.json";
 import type { EcadFile } from "../format";
 import { isSame } from "../isSame";
 import { changeIds, makeRoom } from "../state/edits";
@@ -248,7 +248,7 @@ const BIGGEST_MESSAGE = 64 * 1024 * 1024; // bytes, the same as in server.py
  * Every save says what its changes were made to, so the server can combine them with whatever
  * someone else has saved since. docs/shared-file.md has the rules.
  */
-function serverState(url: () => string, release = version): StateCreator<ServerState> {
+function serverState(url: () => string, release = pageRelease): StateCreator<ServerState> {
   return (set, get) => {
     let socket: WebSocket | null = null;
     let lastId = 0;
