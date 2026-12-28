@@ -137,6 +137,19 @@ test("a saved draft goes on as an ordinary file, with the same contents on the p
   expect(versions?.versions).toHaveLength(2);
 });
 
+test("when two tabs save it at once, the later one hears what it is called", async () => {
+  const [one, two] = [await openTab(), await openTab()];
+  put(one, "wall", 3);
+  await until(() => expect(sizes(two)).toEqual(["wall 3"]));
+  const answers = await Promise.all([
+    one.state().saveDraft(other, "first.ecad.json"),
+    two.state().saveDraft(other, "second.ecad.json"),
+  ]);
+  const saved = answers[0] === undefined ? "first" : "second";
+  expect(answers.filter(Boolean)).toEqual([expect.stringContaining(`as ${saved}.ecad.json in `)]);
+  for (const tab of [one, two]) expect(tab.state().name).toBe(`${saved}.ecad.json`);
+});
+
 test("a name that is taken, or a folder that is gone, leaves everything as it was", async () => {
   const taken = path.join(other, "taken.ecad.json");
   await writeFile(taken, "not even a file of ours");

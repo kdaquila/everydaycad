@@ -529,7 +529,7 @@ function serverState(
      * The draft is a file now, maybe in another folder. The page goes on in it as it is, so what can
      * be undone stays, and so does all that is open. What wasn't sent yet is saved there.
      */
-    function goOnIn({ name: draft, to, folder: id, called, path }: DraftSaved) {
+    function goOnIn({ name: draft, to, folder: id, called, path, reply_to: ours }: DraftSaved) {
       const { name, solids } = get();
       const isOpen = name === draft;
       if (!isOpen && !(waiting?.kind === "open" && waiting.name === draft)) return;
@@ -546,7 +546,9 @@ function serverState(
           ? { name: to, solids: solids && { ...solids, name: to } }
           : { name: null, file: null, solids: null }),
       });
-      keeping?.done();
+      // Another tab can have saved it first, under a name of its own.
+      const isAsked = ours !== undefined || keeping?.to === to;
+      keeping?.done(isAsked ? undefined : `Another tab saved it first, as ${to} in ${path}.`);
       keeping = null;
       reconnect?.();
     }
