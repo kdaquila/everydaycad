@@ -10,7 +10,7 @@ uv run measure.py drags-own     # one part, up to about a minute
 uv run draw.py clips            # makes the moving pictures
 ```
 
-The parts are `drags-`, and `folds-`, each with `own`, `scipy` or `mujoco` behind it, and `least`, `wrong`, `physics`, `saved`, `again` and `server`. uv fetches NumPy, SciPy and MuJoCo into a place of its own, not into the project. Times only mean something when the PC is quiet, so each part ends with how busy it was.
+The parts are `drags-`, and `folds-`, each with `own`, `scipy` or `mujoco` behind it, and `least`, `wrong`, `settings`, `physics`, `saved`, `again` and `server`. uv fetches NumPy, SciPy and MuJoCo into a place of its own, not into the project. Times only mean something when the PC is quiet, so each part ends with how busy it was.
 
 | File | What is in it |
 |---|---|

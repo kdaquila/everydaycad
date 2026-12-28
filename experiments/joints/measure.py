@@ -66,15 +66,11 @@ def drags() -> dict[str, tuple[Maker, int, Array, list[Array]]]:
 
 
 def print_drags(way) -> None:
-    print(
-        f"\n## Drags with {way.name}: {60 if way is General else 360} mouse moves each\n"
-    )
+    print(f"\n## Drags with {way.name}: 360 mouse moves each\n")
     print("| Mechanism | Typical ms | Slowest 1% | Slowest | Largest gap, mm |"
           " Wrong angle, degrees | From the mouse, mm | Best possible |")  # fmt: skip
     print("|---|---|---|---|---|---|---|---|")
     for name, (m, part, spot, path) in drags().items():
-        if way is General:  # it would take minutes
-            path = path[:60]
         best = reach(m, part, spot, path)
         it = way(m.done(), part, spot)
         times, gaps, wrongs, offs = [], [], [], []
@@ -97,7 +93,7 @@ def reach(m: Maker, part: int, spot: Array, path: list[Array]) -> str:
     """With one freedom, the spot is on a curve. How close to the mouse does that come?"""
     s = m.done()
     pose = s.start()
-    if s.diagnose(pose).freedoms != 1:
+    if part != 1 and s.diagnose(pose).freedoms != 1:
         return "0"
     first = s.joints[0].id
     curve = []
@@ -129,7 +125,8 @@ def parallel(a: Array, base: float) -> Array:
 
 
 def crossed(a: Array, base: float) -> Array:
-    return a + turned_over(-a, np.array([base, 0]) - a)
+    to = np.array([base, 0])
+    return a + turned_over(to, to - a)
 
 
 def kite(a: Array, base: float) -> Array:
@@ -140,13 +137,13 @@ def turned_over(v: Array, line: Array) -> Array:
     return 2 * (v @ line) / (line @ line) * line - v
 
 
-def print_folds(way) -> None:
+def print_folds(way, moves=(1, 3, 7.5, 15)) -> None:
     print(
         f"\n## Folds with {way.name}: does it stay on the same side, all the way round?\n"
     )
     print("Each number is how many of the runs stayed right. A run is one turn, through both folds, and they"
           " differ in how far apart the mouse moves are and how close they come to the fold.\n")  # fmt: skip
-    print("| Four-bar | 1° a move | 3° | 7° | 15° |")
+    print("| Four-bar | 1° a move | 3° | 7.5° | 15° |")
     print("|---|---|---|---|---|")
     cases = {
         "Parallelogram, 40 and 100": (four_bar(40, 100, 40, 100), parallel, 100, 1),
@@ -156,10 +153,7 @@ def print_folds(way) -> None:
     offsets = [0, 1e-9, 1e-4, 0.1, 0.5]
     for name, (m, formula, base, _) in cases.items():
         cells = []
-        for move in (1, 3, 7, 15):
-            if move < 7 and way is General:
-                cells.append("too slow to try")
-                continue
+        for move in moves:
             right = 0
             for offset in offsets:
                 right += stays(m, formula, base, way, move, offset)
@@ -274,8 +268,43 @@ def print_wrong() -> None:
             r = s.diagnose(s.start())
             times.append(1e3 * (time.perf_counter() - began))
         freedoms = "–" if r.clashing else r.freedoms
+        if freedoms == 1:
+            assert len(r.loose_parts) == len(s.parts) - 1, (name, r.loose_parts)
         print(f"| {name} | {freedoms} | {', '.join(r.repeated)} | {', '.join(r.clashing)} "
               f"| {np.median(times):.0f} |")  # fmt: skip
+
+
+def print_settings() -> None:
+    """MuJoCo has a spring for the mouse and syrup to calm things. Which are best?"""
+    print("\n## MuJoCo with other settings\n")
+    print("| Syrup | Spring | Furthest from the mouse, beyond what is possible, mm | "
+          "Largest gap, mm | Right in slow folds |")  # fmt: skip
+    print("|---|---|---|---|---|")
+    cases = {}
+    for name, (m, part, spot, path) in drags().items():
+        best = float(reach(m, part, spot, path))
+        cases[name] = m, part, spot, path, best
+    folds = (
+        (four_bar(40, 100, 40, 100), parallel, 100),
+        (crossed_maker(), crossed, 100),
+        (four_bar(40, 40, 90, 90), kite, 90),
+    )
+    for syrup, spring in ((2, 2000), (5, 2000), (5, 5000), (5, 10000), (5, 20000),
+                          (10, 10000), (10, 20000), (20, 10000), (20, 20000)):  # fmt: skip
+        way = partial(Physics, spring=spring, syrup=syrup)
+        off = gap = 0.0
+        for m, part, spot, path, best in cases.values():
+            it = way(m.done(), part, spot)
+            for mouse in path:
+                it.pull(mouse)
+                off = max(off, math.dist(it.where()[:2], mouse) - best)
+            gap = max(gap, apart(m.done(), *it.places())[0])
+        right = sum(
+            stays(m, f, base, way, 1, offset)
+            for m, f, base in folds
+            for offset in (0, 1e-4)
+        )
+        print(f"| {syrup} | {spring} | {off:.1f} | {gap:.0e} | {right} of 6 |")
 
 
 def print_physics() -> None:
@@ -400,6 +429,29 @@ def print_again() -> None:
         print(f"- Every joint shifted by up to 3 mm, {name}: {solved} of 100 solved, {together} "
               f"checked, typical {np.median(times):.1f} ms")  # fmt: skip
 
+    m = slider_crank(at=0)
+    s = m.done()
+    r = s.diagnose(s.start())
+    ends = []
+    for start in (0, 0.01):
+        m = slider_crank(at=start)
+        s = m.done()
+        drag = Drag(s, s.start(), 3, s.centers[3], FLAT)
+        for x in range(110, 49, -1):
+            drag.pull(np.array([x, 0.0]))
+        ends.append(drag.where()[0])
+    print(f"- Slider-crank at its dead point: {r.freedoms} freedom, loose: "
+          f"{', '.join(r.loose_parts)}. Its piston pulled from 110 to 50 mm gets to "
+          f"{ends[0]:.0f}, and from 0.01° beside the dead point to {ends[1]:.0f}")  # fmt: skip
+
+    for off in (1e-9, 1e-7, 1e-5, 1e-3):
+        s = broken()["three parallel cranks"].done()
+        s.joints[-1] = replace(s.joints[-1], at_b=s.joints[-1].at_b + [off, 0, 0])
+        s.prepare()
+        r = s.diagnose(s.start())
+        print(f"- Three parallel cranks, one pin {off:.0e} mm off: {r.freedoms} freedoms, "
+              f"{len(r.clashing)} joints clash")  # fmt: skip
+
     m = Maker()
     m.part("small", (0, 0), (10, 0))
     m.part("large", (40, 0), (70, 0))
@@ -519,6 +571,7 @@ ALL = {
     **{f"folds-{n}": partial(print_folds, way) for n, way in WAYS.items()},
     "least": print_least,
     "wrong": print_wrong,
+    "settings": print_settings,
     "physics": print_physics,
     "saved": print_saved,
     "again": print_again,

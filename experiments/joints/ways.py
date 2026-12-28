@@ -27,6 +27,10 @@ class Own:
         return pose.at, [rotation(q) for q in pose.turn]
 
 
+# With 1e4 the joints hold better, but it is four times slower and lags behind the mouse.
+JOINTS = 1e2
+
+
 class General:
     """SciPy's least squares: the joints weigh a lot, the mouse some, moving a little. Its
     other method, "lm", was slower still."""
@@ -48,7 +52,7 @@ class General:
             pose = self.assembly.moved(start, x)
             joints = self.assembly.equations(pose, jacobian=False)[0]
             return np.concatenate(
-                [1e4 * joints, self.where(pose)[:2] - mouse, 1e-3 * x]
+                [JOINTS * joints, self.where(pose)[:2] - mouse, 1e-3 * x]
             )
 
         def slopes(x: Array) -> Array:
@@ -60,9 +64,11 @@ class General:
             first = 6 * (self.part - 1)
             pull[:, first : first + 2] = np.eye(2)
             pull[:, first + 5] = np.array([-arm[1], arm[0]]) / SIZE
-            return np.concatenate([1e4 * joints, pull, 1e-3 * np.eye(count)])
+            return np.concatenate([JOINTS * joints, pull, 1e-3 * np.eye(count)])
 
-        found = least_squares(off, np.zeros(count), slopes, xtol=1e-10, max_nfev=30)
+        found = least_squares(
+            off, np.zeros(count), slopes, ftol=1e-14, xtol=1e-12, max_nfev=30
+        )
         self.pose = self.assembly.moved(start, found.x)
 
     def places(self) -> tuple[Array, list[Array]]:
@@ -76,8 +82,7 @@ class Physics:
     """MuJoCo: parts with a mass in thick syrup, pulled by a spring. It keeps the parts in
     a tree, and closes loops with soft constraints.
 
-    The numbers below were the best of nine sets. A weaker spring lags further behind the
-    mouse, and with a stronger one or longer steps the hammer flew off."""
+    `uv run measure.py settings` shows why it has these numbers."""
 
     name = "MuJoCo"
 
@@ -87,8 +92,8 @@ class Physics:
         part: int,
         spot: Array,
         step: float = 0.0005,
-        spring: float = 20000,
-        syrup: float = 20,
+        spring: float = 5000,
+        syrup: float = 5,
     ) -> None:
         self.assembly, self.part = assembly, part
         self.spring, self.syrup = spring, syrup

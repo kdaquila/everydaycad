@@ -340,8 +340,15 @@ class Assembly:
         ranks, frees = zip(*(self._free(p) for p in spots), strict=True)
         best = int(np.argmax(ranks))
         there, free = spots[best], frees[best]
+        # At a dead point some parts stand still, so a part that moves anywhere counts.
+        free_at = [
+            (p, f)
+            for p, r, f in zip(spots, ranks, frees, strict=True)
+            if r == max(ranks)
+        ]
         if len(spots) == 1:  # nothing got anywhere, so what seems free is not
             free = free[:, :0]
+            free_at = []
         _, rows = self.equations(there)
         names = np.array(self.owner_of_row)
         rank = ranks[best]
@@ -350,14 +357,16 @@ class Assembly:
             for id in dict.fromkeys(self.owner_of_row)
             if rank_of(rows[names != id]) == rank
         ]
-        by_part = np.abs(by_parts(free)).max(axis=(1, 2), initial=0)
-        loose = [
-            j.id
-            for i, j in enumerate(self.joints)
-            if np.abs(self._value_row(there, i)[1][6:] @ scaled(free)).max(initial=0)
-            > 1e-6
-        ]
-        parts = [p for p, m in zip(self.parts[1:], by_part, strict=True) if m > 1e-6]
+        moves = np.zeros(len(self.parts) - 1)
+        turns = np.zeros(len(self.joints))
+        for where, f in free_at:
+            by_part = np.abs(by_parts(f)).max(axis=(1, 2), initial=0)
+            moves = np.maximum(moves, by_part)
+            for i in range(len(self.joints)):
+                change = self._value_row(where, i)[1][6:] @ scaled(f)
+                turns[i] = max(turns[i], np.abs(change).max(initial=0))
+        parts = [p for p, m in zip(self.parts[1:], moves, strict=True) if m > 1e-6]
+        loose = [j.id for j, t in zip(self.joints, turns, strict=True) if t > 1e-6]
         return Report(free.shape[1], parts, loose, repeated, [], size)
 
     def _free(self, pose: Pose) -> tuple[int, Array]:
