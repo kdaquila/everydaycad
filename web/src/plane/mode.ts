@@ -2,6 +2,7 @@ import { isBlending, whyNotBesideBlend } from "@/blend/state";
 import { isDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadFile, Position, Size } from "@/format";
+import { isDrilling, whyNotBesideHole } from "@/hole/state";
 import { isSame } from "@/isSame";
 import { hover, type Picked, select, useSelection } from "@/model/selection";
 import { isNoting } from "@/notes/state";
@@ -74,6 +75,7 @@ export function whyNotPlace() {
   if (hasDraft()) return "Finish the new variable first.";
   if (isExtruding()) return whyNotBesideExtrude();
   if (isBlending()) return whyNotBesideBlend();
+  if (isDrilling()) return whyNotBesideHole();
   if (isDeleting()) return whyNotBesideDeleting();
   return useSketch.getState().open ? "Finish the sketch first." : whyNotBesideSection();
 }

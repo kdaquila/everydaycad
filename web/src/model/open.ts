@@ -4,6 +4,7 @@ import { isMoved } from "@/move/placing";
 import { isBlending, useBlend } from "@/blend/state";
 import { isExtruding, useExtrude } from "@/extrude/state";
 import type { EcadDocument, Part, PartPlace } from "@/format";
+import { isDrilling, useHole } from "@/hole/state";
 import { placedSolid } from "@/move/placedSolid";
 import { type Places, useMove } from "@/move/state";
 import { isPlacing, usePlane } from "@/plane/state";
@@ -40,14 +41,19 @@ type PlaceOf = (part: string | undefined) => PartPlace | undefined;
  * changes a shape, so until that is done the view has all of them where they were drawn.
  */
 export const isAsDrawn = () =>
-  useSketch.getState().open !== undefined || isPlacing() || isExtruding() || isBlending();
+  useSketch.getState().open !== undefined ||
+  isPlacing() ||
+  isExtruding() ||
+  isBlending() ||
+  isDrilling();
 
 export function useAsDrawn() {
   const isSketching = useSketch((state) => state.open !== undefined);
   const isPlacingNow = usePlane((state) => state.draft !== undefined);
   const isExtrudingNow = useExtrude((state) => state.draft !== undefined);
   const isBlendingNow = useBlend((state) => state.draft !== undefined);
-  return isSketching || isPlacingNow || isExtrudingNow || isBlendingNow;
+  const isDrillingNow = useHole((state) => state.draft !== undefined);
+  return isSketching || isPlacingNow || isExtrudingNow || isBlendingNow || isDrillingNow;
 }
 
 /** Tells when the parts go to where they were drawn, or back to their places. */
@@ -59,7 +65,7 @@ export function onAsDrawn(tell: () => void) {
     before = now;
     tell();
   };
-  for (const store of [useSketch, usePlane, useExtrude, useBlend]) store.subscribe(look);
+  for (const store of [useSketch, usePlane, useExtrude, useBlend, useHole]) store.subscribe(look);
 }
 
 /** Where they are, also while the view has them where they were drawn. */

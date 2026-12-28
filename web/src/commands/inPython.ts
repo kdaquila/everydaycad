@@ -88,7 +88,7 @@ export const COMMANDS: Record<CommandId, InPython> = {
   sweep: NOT_BUILT,
   loft: NOT_BUILT,
   note: ["Part.add_note"],
-  hole: ["Part.cut"],
+  hole: ["Part.hole", "screw"],
   fillet: ["Part.fillet"],
   chamfer: ["Part.chamfer"],
   editBlend: [
@@ -182,6 +182,7 @@ export const FILE_EDITS: Record<
   changeSketch: ["Model.sketches"],
   putOn: ["Sketch.put_on"],
   addExtrude: ["Part.extrude", "Part.cut", "Part.revolve"],
+  addHoles: ["Part.hole"],
   extrudePart: ["Model.add_part", "Part.extrude", "Part.revolve"],
   changeExtrude: [
     "Extrude.resize",

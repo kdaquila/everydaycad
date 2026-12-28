@@ -23,6 +23,8 @@ import {
   whyNotRename,
   whyNotUngroup,
 } from "@/list/actions";
+import { startHole, whyNotHole } from "@/hole/mode";
+import { isDrilling, whyNotBesideHole } from "@/hole/state";
 import { isNoting } from "@/notes/state";
 import { startNote, whyNotNote } from "@/notes/mode";
 import { putBack, switchMove, whyNotMove, whyNotPutBack } from "@/move/mode";
@@ -537,13 +539,16 @@ const list = [
     run: startNote,
   },
 
-  later({
+  {
     id: "hole",
     name: "Hole",
     menu: "Modify",
     icon: "hole",
-    help: "Makes a hole, with its threads if you want them.",
-  }),
+    help: "Makes holes where you click, for a screw or in any size.",
+    isOn: isDrilling,
+    whyNot: whyNotHole,
+    run: startHole,
+  },
   blending("fillet", {
     id: "fillet",
     name: "Fillet",
@@ -661,6 +666,7 @@ const list = [
       whyNoFile() ??
       whyNotBesideExtrude() ??
       whyNotBesideBlend() ??
+      whyNotBesideHole() ??
       whyNotBesideDeleting() ??
       whyNotBesideSection(),
     isOn: () => Boolean(useWindow.getState().draft),

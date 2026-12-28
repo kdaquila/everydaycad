@@ -8,6 +8,8 @@ import { BlendView } from "@/blend/BlendView";
 import { isArrowHeld, useArrow, useArrowMouse } from "@/extrude/arrow";
 import { ExtrudeView } from "@/extrude/ExtrudeView";
 import { useAimed } from "@/extrude/pickSketch";
+import { HoleView } from "@/hole/HoleView";
+import { useHole } from "@/hole/state";
 import { useSelection } from "@/model/selection";
 import { isPartHeld, usePartMouse } from "@/move/usePartMouse";
 import { PlaneView } from "@/plane/PlaneView";
@@ -50,6 +52,7 @@ export function Viewport() {
   const isOverArea = useAreas((state) => state.aimed !== undefined);
   const isOverSketch = useAimed((state) => state.aimed !== undefined);
   const isOverAxis = useAimedAxis((state) => state.aimed !== undefined);
+  const isOverSpot = useHole((state) => state.aimed !== undefined);
   const isOverArrow = useArrow((state) => state.isAimed || state.isHeld);
   const isDrawing = useSketch((state) => state.tool !== undefined);
 
@@ -65,6 +68,7 @@ export function Viewport() {
           isOverPlane ||
           isOverArea ||
           isOverSketch ||
+          isOverSpot ||
           isOverAxis) &&
           "cursor-pointer",
         isDrawing && "cursor-crosshair",
@@ -83,6 +87,7 @@ export function Viewport() {
           <AreaView />
           <ExtrudeView />
           <BlendView />
+          <HoleView />
           <SectionView />
         </Canvas>
       ) : (

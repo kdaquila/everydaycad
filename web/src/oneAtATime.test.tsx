@@ -12,6 +12,7 @@ import { useExport } from "@/export/state";
 import { editExtrude } from "@/extrude/mode";
 import { useExtrude } from "@/extrude/state";
 import type { EcadFile, Note, Sketch } from "@/format";
+import { useHole } from "@/hole/state";
 import { startPickAgain, usePickAgain } from "@/model/pickAgain";
 import { solidForTest } from "@/model/solidForTest";
 import { useMove } from "@/move/state";
@@ -98,6 +99,7 @@ beforeEach(() => {
   useSketch.setState(useSketch.getInitialState(), true);
   useExtrude.setState(useExtrude.getInitialState(), true);
   useBlend.setState(useBlend.getInitialState(), true);
+  useHole.setState(useHole.getInitialState(), true);
   useSection.setState(useSection.getInitialState(), true);
   useDeleting.setState(useDeleting.getInitialState(), true);
   useExport.setState(useExport.getInitialState(), true);
@@ -135,6 +137,7 @@ const starts = {
   "an extrude": run("extrude"),
   "a fillet": run("fillet"),
   "a chamfer": run("chamfer"),
+  "a hole": run("hole"),
   "a revolve": run("revolve"),
   "a note": run("note"),
   "a variable": run("newVariable"),
@@ -159,6 +162,7 @@ const open = {
   "a new chamfer": starts["a chamfer"],
   "a fillet": starts["changing a fillet"],
   "a revolve": starts["changing a revolve"],
+  "a hole": starts["a hole"],
   "a sketch": starts["changing a sketch"],
   "a section": openSection,
   "a note": () => {
@@ -171,6 +175,7 @@ const now = () => ({
   plane: usePlane.getState().draft,
   extrude: useExtrude.getState().draft,
   blend: useBlend.getState().draft,
+  hole: useHole.getState().draft,
   export: useExport.getState().draft,
   areas: useAreas.getState().picking,
   note: useNotes.getState().draft,

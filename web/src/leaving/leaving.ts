@@ -5,6 +5,8 @@ import { cancelBlend, finishBlend, whyNotDone as whyNotBlended } from "@/blend/m
 import { useBlend } from "@/blend/state";
 import { cancelExtrude, finishExtrude, whyNotDone } from "@/extrude/mode";
 import { useExtrude } from "@/extrude/state";
+import { cancelHole, finishHole, whyNotDone as whyNotDrilled } from "@/hole/mode";
+import { useHole } from "@/hole/state";
 import { cancelPickAgain, finishPickAgain, usePickAgain, whyNotPickAgain } from "@/model/pickAgain";
 import { cancelNote, finishNote, hasNewInNote, whyNotFinish as whyNotNoted } from "@/notes/mode";
 import { useNotes } from "@/notes/state";
@@ -47,6 +49,14 @@ export function unfinished(): Unfinished | undefined {
       whyNot: whyNotBlended(blend),
       finish: finishBlend,
       drop: cancelBlend,
+    };
+  const { draft: hole } = useHole.getState();
+  if (hole?.isTouched)
+    return {
+      what: "hole",
+      whyNot: whyNotDrilled(hole),
+      finish: finishHole,
+      drop: cancelHole,
     };
   const { draft: placed } = usePlane.getState();
   if (placed && isChanged(placed))
