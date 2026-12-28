@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 
+import { useArrow } from "@/extrude/arrow";
 import { DragArrow } from "@/extrude/ExtrudeView";
 import type { Position } from "@/format";
 import { useWorth, valueOf } from "@/model/worth";
@@ -67,6 +68,7 @@ export function QuickView() {
   useServer((state) => state.solids);
   useWorth(); // And how big a formula makes it.
   const made = useMadePlanes();
+  const isAtArrow = useArrow(({ isAimed, isHeld }) => isAimed || isHeld);
   if (!draft) return null;
   const { spot } = draft;
   if (!spot || !planeOn(spot))
@@ -79,7 +81,7 @@ export function QuickView() {
   return (
     <>
       <Outline draft={draft} spot={spot} color="selected" />
-      {aimed && <NextMiddle spot={aimed} />}
+      {aimed && !isAtArrow && <NextMiddle spot={aimed} />}
       {quickArrows(far).map((arrow) => (
         <DragArrow key={arrow.name} arrow={arrow} />
       ))}

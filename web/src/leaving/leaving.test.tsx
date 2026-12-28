@@ -16,6 +16,8 @@ import { editNote, type as typeNote } from "@/notes/mode";
 import { useNotes } from "@/notes/state";
 import { editPlaced, type as typePlane } from "@/plane/mode";
 import { usePlane } from "@/plane/state";
+import { putAt } from "@/quick/mode";
+import { useQuick } from "@/quick/state";
 import type { SketchPlane } from "@/server/messages";
 import { type OutsideNews, type ServerState, useServer } from "@/server/store";
 import { watchIds } from "@/sketch/adding";
@@ -106,6 +108,7 @@ beforeEach(() => {
   useExtrude.setState(useExtrude.getInitialState(), true);
   useBlend.setState(useBlend.getInitialState(), true);
   useHole.setState(useHole.getInitialState(), true);
+  useQuick.setState(useQuick.getInitialState(), true);
   useSizing.setState(useSizing.getInitialState(), true);
   useLeaving.setState(useLeaving.getInitialState(), true);
   usePickAgain.setState(usePickAgain.getInitialState(), true);
@@ -170,6 +173,13 @@ const panels = {
     now: () => useHole.getState().draft,
     saved: () => home()?.steps.at(-1),
     done: { operation: "cut", extent: { kind: "all" } },
+  },
+  box: {
+    begin: run("quickBox"),
+    change: () => putAt({ on: "XY", at: [3, 4] }),
+    now: () => useQuick.getState().draft,
+    saved: () => home()?.steps.at(-1),
+    done: { operation: "new", extent: { distance: 10 } },
   },
   plane: {
     begin: () => editPlaced("far"),
