@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Vector3 } from "three";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
@@ -321,9 +321,9 @@ test("what is wrong is said at the field that it is about", async () => {
     { where: `${at}/cut-1/sketch`, message: "Its sketch has a problem." },
   ]);
   type("Diameter", "nut");
-  await settle();
+  // The second question only goes out a moment after the first.
+  await waitFor(() => expect(shown("No such name.")).toHaveLength(1));
   expect(box("Diameter").getAttribute("aria-invalid")).toBe("true");
-  expect(shown("No such name.")).toHaveLength(1);
   expect(screen.queryByText(/won't work after this/)).toBeNull();
 });
 
