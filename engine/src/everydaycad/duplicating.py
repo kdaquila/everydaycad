@@ -22,9 +22,12 @@ from everydaycad.format_types import (
     Insert,
     Joint,
     MotionLink,
+    OtherJoint,
     Part,
     PartPlace,
     PointRef,
+    Relationship,
+    RelationshipSide,
     Revolute,
     Size,
     Sketch,
@@ -37,7 +40,7 @@ from everydaycad.placing import Placing, Triple
 if TYPE_CHECKING:
     from build123d import Plane
 
-    from everydaycad.joints import Frame
+    from everydaycad.joints import Frame, Tie
 
 type Seat = Sequence[Plane | Frame]
 """Where a joint sits on its two parts, as those were drawn."""
@@ -47,9 +50,20 @@ LEANS = (
     " the copy. Give it a place on each part first."
 )
 LOST = "It has a problem. Fix that first."
+OFF_FLAT = (
+    "It would pull the copy back, as it only leaves the parts free to slide along"
+    " something flat, and this distance doesn't go along that."
+)
+OFF_LINE = (
+    "It would pull the copy back, as it only leaves the parts free to slide along a"
+    " line, and this distance doesn't go along that."
+)
+ONE_POINT = "It would pull the copy back, as it holds two points together."
 
 STRAIGHT = 1e-6
 """How far a line may lean and still count as X, Y or Z."""
+ALONG = 1e-4
+"""How many mm a distance may go aside and still count as along something."""
 
 NUMBERED = re.compile(r"(.*[^ ]) +([0-9]{1,6})", re.DOTALL)
 
@@ -101,6 +115,7 @@ def duplicate(
     by: Triple,
     outside: Collection[str],
     seats: Mapping[str, Seat],
+    ties: Mapping[str, "Tie"],
 ) -> Copies:
     """Add copies of these parts, so far from the originals. All joints between them
     come along, and of those to other parts the ones in `outside`. The places in the
@@ -118,7 +133,14 @@ def duplicate(
     steps = [step for step in document.steps if step.id in owners]
 
     names = _new_names(document, originals, joints, links)
-    away = [it for it in joints if parts_in(it, parts) == 1 and any(by)]
+    away: list[Revolute | OtherJoint] = []
+    for joint in joints:
+        if not any(by) or parts_in(joint, parts) == 2:
+            continue
+        if not isinstance(joint, Relationship):
+            away.append(joint)
+        elif why := pulls_back(document, joint, by, seats, ties):
+            raise CantFollow(joint, why)
     spots = [joint for joint in away if _needs_spot(document, joint)]
     copies = _new_ids(file, names, originals, steps, joints, links, spots)
     leaning = _leaning(document, parts)
@@ -133,7 +155,13 @@ def duplicate(
     lean = {id: copy for id, copy in copies.steps.items() if id in leaning}
     follow_leaning = _follower(Copies(steps=lean))
     held = {id for joint in joints if parts_in(joint, parts) == 2 for id in joint.parts}
-    tied = {id for joint in joints if parts_in(joint, parts) == 1 for id in joint.parts}
+    # A relationship fits where the copy is, so that can stay there all the same.
+    tied = {
+        id
+        for joint in joints
+        if parts_in(joint, parts) == 1 and not isinstance(joint, Relationship)
+        for id in joint.parts
+    }
     said = {part.id for part in originals if part.grounded}
     grounded = {it for it in format.grounded(document) if it in (held | said) - tied}
     new_parts: list[Part] = []
@@ -169,12 +197,13 @@ def duplicate(
     new_joints: list[Joint] = []
     for joint in joints:
         copy = joint.model_copy(deep=True)
-        if joint.id in places:
+        if joint.id in places and not isinstance(copy, Relationship):
             copy.places = places[joint.id]
             if copy.kind == "revolute":
                 copy.at = copy.direction = None
-        for number, place in enumerate(copy.places or ()):
-            on = joint.parts[number] if len(copy.places or ()) == 2 else None
+        sits = _sits_on(copy)
+        for number, place in enumerate(sits):
+            on = joint.parts[number] if len(sits) == 2 else None
             is_own = on is None or on in parts
             change_texts(place, follow if is_own else follow_leaning)
         first, second = (copies.parts.get(id, id) for id in joint.parts)
@@ -217,6 +246,11 @@ def _leaning(document: EcadDocument, parts: Collection[str]) -> set[str]:
     return found
 
 
+def _sits_on(joint: Joint) -> Sequence[UcsPlace | RelationshipSide]:
+    """What it is on: one for each of its parts, or one for both."""
+    return joint.sides if isinstance(joint, Relationship) else joint.places or ()
+
+
 def parts_in(joint: Joint, parts: Collection[str]) -> int:
     return sum(part in parts for part in joint.parts)
 
@@ -231,7 +265,7 @@ def _steps_to_copy(
     found: dict[str, str] = {}
     waiting = [(it.id, it.part) for it in document.steps if it.part in parts]
     for joint in joints:
-        places = joint.places or ()
+        places = _sits_on(joint)
         for number, place in enumerate(places):
             on = joint.parts[number] if len(places) == 2 else None
             is_own = on is None or on in parts
@@ -253,7 +287,7 @@ def _steps_to_copy(
     return found
 
 
-def _steps_in(thing: Step | UcsPlace) -> Iterator[str]:
+def _steps_in(thing: Step | UcsPlace | RelationshipSide) -> Iterator[str]:
     """The steps that this one names, in the order in which they are in it."""
     for _, key, text in format.strings(thing.model_dump(warnings=False)):
         yield from format.steps_used(key, text)
@@ -395,9 +429,39 @@ def _moved(place: PartPlace | None, by: Triple) -> PartPlace | None:
     return PartPlace(moved=moved if any(moved) else None, turned=turned)
 
 
+def pulls_back(
+    document: EcadDocument,
+    joint: Relationship,
+    by: Triple,
+    seats: Mapping[str, Seat],
+    ties: Mapping[str, "Tie"],
+) -> str | None:
+    """Why a copy that is so far away can't have this relationship to a part that stays.
+    It is the same one, so it has to leave the parts free to go there. None if it does.
+    The places in the file have to be where the parts are."""
+    from everydaycad.assembling import frame_of
+
+    seat, tie = seats.get(joint.id), ties.get(joint.id)
+    if seat is None or tie is None:
+        return LOST
+    if not any(by) or tie.kind in {"parallel", "leaning"}:
+        return None
+    if tie.kind == "point":
+        return ONE_POINT
+    base = 1 if tie.swaps else 0  # what is flat or straight
+    part = next(it for it in document.parts if it.id == joint.parts[base])
+    x, y, z = (float(it) for it in frame_of(seat[base]).ways[:, 2])
+    way = Placing.of(part.place).way((x, y, z))
+    along = sum(a * b for a, b in zip(by, way, strict=True))
+    if tie.kind in {"flush", "point-on-flat", "line-on-flat"}:
+        return OFF_FLAT if abs(along) > ALONG else None
+    aside = math.hypot(*(a - along * b for a, b in zip(by, way, strict=True)))
+    return OFF_LINE if aside > ALONG else None
+
+
 def _places_there(
     document: EcadDocument,
-    joint: Joint,
+    joint: Revolute | OtherJoint,
     parts: Collection[str],
     by: Triple,
     seat: Seat | None,
@@ -433,7 +497,7 @@ def _places_there(
     return [place.model_copy(deep=True) for place in both]
 
 
-def _needs_spot(document: EcadDocument, joint: Joint) -> bool:
+def _needs_spot(document: EcadDocument, joint: Revolute | OtherJoint) -> bool:
     """Whether its one place is on something solid. That is on only one of its parts, so
     a copy that is elsewhere can't have the same place on both."""
     solid = {step.id for step in document.steps if not _is_to_build_on(step)}
@@ -441,7 +505,7 @@ def _needs_spot(document: EcadDocument, joint: Joint) -> bool:
     return len(places) == 1 and any(id in solid for id in _steps_in(places[0]))
 
 
-def _in_numbers(joint: Joint, way: Triple) -> UcsPlace | None:
+def _in_numbers(joint: Revolute | OtherJoint, way: Triple) -> UcsPlace | None:
     """The line of a hinge in plain numbers, so much farther, as a place. None if it is
     slanted, as only X, Y and Z are there to go by."""
     if not isinstance(joint, Revolute) or not joint.at or not joint.direction:

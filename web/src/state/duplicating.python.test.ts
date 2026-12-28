@@ -16,6 +16,7 @@ import everydaycad as ecad
 from everydaycad import format
 from everydaycad.api import JointPlace
 from everydaycad.drawing import draw_plane
+from everydaycad.worker import _tie
 
 def bar(model, name, at=0, document="rail"):
     part = model.add_part(name, document=document)
@@ -42,9 +43,11 @@ def compare(name, parts, by, **more):
     home = next(iter(model.documents.values()))
     model._keep_places(home.data)
     before = json.loads(format.to_text(model.file))
+    built = model.rebuild()
     seats = [
-        {"id": id, "on": [draw_plane(id, on).plane.model_dump() for on in both]}
-        for id, both in model.rebuild().joints.items()
+        {"id": id, "on": [draw_plane(id, on).plane.model_dump() for on in both],
+         "tie": built.ties.get(id) and _tie(built.ties[id]).model_dump(exclude_none=True)}
+        for id, both in built.joints.items()
     ]
     outside = more.get("outside")
     home.duplicate_parts(parts, by, **more)
@@ -108,6 +111,19 @@ model.add_rigid("Two", frame, arm, (JointPlace(lean), JointPlace(lean)))
 model.add_revolute("Down", arm, post, at=("reach", "reach - 1", 0), direction=(0, 0, -1))
 compare("places on the copied part", ["arm"], (3, 0, 30), outside=True)
 compare("grounded ones", ["frame", "post"], (0, 0, 60), outside=False)
+
+model = ecad.new("Rail")
+table, slab, peg = bar(model, "Table"), bar(model, "Slab"), bar(model, "Peg")
+table.turn(90, around=(0, 0, 1))
+tip = slab.add_point("Tip", on="slab-plate/top")
+model.add_align("Flat", table, slab, ("table-plate/top", "slab-plate/bottom"), offset="2 * 3")
+model.add_angle("Way", slab, table, ("slab-plate/l1", "table-plate/l1"), 90, reverse=True)
+model.add_center("Line", slab, peg, (rim(slab), rim(peg)), note="Snug")
+model.add_align("Spot", peg, slab, ("peg-plate/bottom", tip))
+model.add_align("Tips", table, peg, (table.add_point("Tip", on="table-plate/top"), peg.add_point("Tip", on="peg-plate/top")))
+compare("relationships that slide along", ["slab", "peg"], (0, 60, 0))
+compare("relationships that would pull it back", ["slab"], (0, 7, 30))
+compare("along the line of one", ["peg"], (0, 0, 30))
 print(json.dumps(cases))
 `;
 
@@ -137,7 +153,7 @@ test("the page and the Python API make the same copies", () => {
     encoding: "utf8",
   });
   const cases: Case[] = JSON.parse(output);
-  expect(cases.length).toBe(16);
+  expect(cases.length).toBe(19);
   for (const { name, before, after, seats, parts, by, outside } of cases) {
     const [document] = before.documents;
     const chosen = new Set(parts);

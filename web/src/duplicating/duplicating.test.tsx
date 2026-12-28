@@ -159,7 +159,7 @@ test("parts come with their joints beside the originals, in one step to undo", a
     places: [{ offset: [0, 0, 20] }, on("hammer-plate-2/l1")],
     limits: { min: -10, max: 50 },
   });
-  expect(joints[3]?.places?.[1]).toEqual(on("jack-2/bar-plate/l1"));
+  expect(joints[3]).toMatchObject({ places: [{}, on("jack-2/bar-plate/l1")] });
   expect(links?.[1]).toMatchObject({ id: "tie-2", joints: ["swing-2", "lift-2"], ratio: 2 });
   expect(useSelection.getState().selected.map(({ part }) => part)).toEqual(["hammer-2", "jack-2"]);
   expect(said()).toBe("Added Hammer 2 and Jack 2.");
@@ -250,6 +250,64 @@ test("a joint that can't be made there is off, with the reason", async () => {
   await press("OK");
   expect(action().joints).toHaveLength(2);
   expect(action().parts).toHaveLength(4);
+});
+
+test("a relationship comes along where it still holds, and is off with the reason elsewhere", async () => {
+  const flat: Joint = {
+    id: "flat",
+    name: "Flat",
+    kind: "align",
+    parts: ["frame", "hammer"],
+    sides: [{ on: "frame-plate/top" }, { on: "hammer-plate/bottom" }],
+    reverse: true,
+  };
+  const side: Joint = {
+    id: "side",
+    name: "Side",
+    kind: "align",
+    parts: ["hammer", "jack"],
+    sides: [{ on: "hammer-plate/l1" }, { on: "jack/bar-plate/l1" }],
+  };
+  const related: EcadFile = {
+    ...file,
+    documents: [
+      { ...file.documents[0]!, joints: [flat, side], links: undefined },
+      file.documents[1]!,
+    ],
+  };
+  openForTest(related);
+  const level: SketchPlane = { at: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0] };
+  const held: JointSeat[] = [
+    { id: "flat", on: [level, level], tie: { holds: "flush" } },
+    { id: "side", on: [plane, plane], tie: { holds: "flush" } },
+  ];
+  act(() => useServer.setState({ solids: { ...build(related), joints: held } }));
+  choose("hammer", "jack");
+  await start();
+  expect(panel()?.textContent).toContain("1 relationship between them comes along.");
+  expect(box(/Flat to Frame/).checked).toBe(true);
+  await type("Z", "30");
+  expect(box(/Flat to Frame/).disabled).toBe(true);
+  expect(panel()?.textContent).toContain("It would pull the copy back");
+  await type("Z", "0");
+  expect(box(/Flat to Frame/).checked).toBe(true);
+  await press("OK");
+  expect(action().joints.slice(2)).toEqual([
+    {
+      ...flat,
+      id: "flat-2",
+      name: "Flat 2",
+      parts: ["frame", "hammer-2"],
+      sides: [{ on: "frame-plate/top" }, { on: "hammer-plate-2/bottom" }],
+    },
+    {
+      ...side,
+      id: "side-2",
+      name: "Side 2",
+      parts: ["hammer-2", "jack-2"],
+      sides: [{ on: "hammer-plate-2/l1" }, { on: "jack-2/bar-plate/l1" }],
+    },
+  ]);
 });
 
 test("problems that the copies would have are said, but not those of the originals", async () => {

@@ -6,8 +6,10 @@ import { placingOf, wayIn } from "@/move/placing";
 import { cornersOf } from "@/move/shift";
 import type { JointSeat, PlacedPart } from "@/server/messages";
 import { homesOf, insertOf } from "@/state/copies";
-import { duplicateParts, heldByGround, outsideJoints, placesThere } from "@/state/duplicating";
+import { duplicateParts, heldByGround, outsideJoints, whyNotThere } from "@/state/duplicating";
 import { settled } from "@/state/removing";
+
+import { isRelationship } from "@/joint/relating";
 
 import { AXES, type Draft } from "./state";
 
@@ -62,7 +64,8 @@ const whole = (far: number) => Math.ceil(far - 1e-6);
 
 /**
  * How far to go to a free spot beside the parts. On a shared hinge, such as the keys of a piano,
- * that is along the hinge, and what the copies hang on is no obstacle.
+ * that is along the hinge, and what the copies hang on is no obstacle. Otherwise it is the way in
+ * which most relationships still hold, and the shortest one if that is all the same.
  */
 export function freeSpot(
   document: EcadDocument,
@@ -73,8 +76,18 @@ export function freeSpot(
   const own = boxAround(shown.filter(({ solid }) => parts.has(solid.id)));
   if (!own) return [0, 0, 0];
   const size = (axis: number) => own.most[axis]! - own.least[axis]!;
-  const hinge = hingeAxis(document, joints, seats);
-  const axis = hinge ?? (size(1) < size(0) ? 1 : 0);
+  const [related, hinged] = [true, false].map((is) =>
+    joints.filter((joint) => isRelationship(joint) === is),
+  );
+  const hinge = hingeAxis(document, hinged!, seats);
+  const holding = (axis: number) => {
+    const by: Triple = [0, 0, 0];
+    by[axis] = 1;
+    return related!.filter((joint) => !whyNotThere(document, joint, parts, { by, seats })).length;
+  };
+  const [short, long] = size(1) < size(0) ? [1, 0] : [0, 1];
+  const [best] = [short, long, 2].toSorted((a, b) => holding(b) - holding(a));
+  const axis = hinge ?? best!;
   const held = new Set(hinge === undefined ? [] : joints.flatMap((joint) => joint.parts));
   const others = shown.flatMap((part) => {
     const box = parts.has(part.solid.id) || held.has(part.solid.id) ? undefined : boxAround([part]);
@@ -96,7 +109,7 @@ export function freeSpot(
 
 // What comes along
 
-/** A joint to a part that isn't copied. */
+/** A joint or a relationship to a part that isn't copied. */
 export interface Outside {
   joint: Joint;
   /** The part that it holds the copies to. */
@@ -136,10 +149,9 @@ export function planFor(draft: Draft, file: EcadFile, home: EcadDocument, built:
     ? distanceOf(draft)
     : freeSpot(home, parts, asked.filter(wants), { seats: built.seats, shown: built.shown });
   const outside = asked.map((joint): Outside => {
-    const there = by?.some(Boolean)
-      ? placesThere(home, joint, parts, { by, seats: built.seats })
+    const whyNot = by?.some(Boolean)
+      ? whyNotThere(home, joint, parts, { by, seats: built.seats })
       : undefined;
-    const whyNot = typeof there === "string" ? there : undefined;
     const other = joint.parts.find((id) => !parts.has(id));
     const to = home.parts.find(({ id }) => id === other)?.name ?? "";
     return { joint, to, isOn: !whyNot && wants(joint), whyNot };

@@ -569,11 +569,12 @@ made.joints["Key hinge"].drive(angle=20)
 print(swing.angle, made.joints["Key hinge"].angle)  # 0.0 20.0
 ```
 
-- **What it gives back** has `parts`, `steps`, `joints` and `links`. In each, the copy is under the id or name of the original.
+- **What it gives back** has `parts`, `steps`, `joints`, `relationships` and `links`. In each, the copy is under the id or name of the original.
 - **A part that is a copy from another document** becomes one more copy of the same original, and follows that. **Any other part** gets steps of its own, so changing the original doesn't change it. For parts that should change together, draw them in a document of their own and use `insert_part`.
 - **A joint to a part that isn't copied** is made for the copy too if it leads to what is grounded, such as the rail here. It sits as much farther along that part. What only hangs on the copied parts stays with the originals. `outside=True` takes every such joint along, `outside=False` none, and `outside=["Key hinge"]` only those.
+- **Relationships** come along in the same way, but they never change. So one to a part that isn't copied is made for the copy only if it still holds there. An angle always does. An align with a face does if the copy goes along the face, and one on a line if it goes along the line. One that would pull the copy back is left out, and `made.left_out` says which and why. If you name it in `outside`, that is an error.
 - A joint can have a single place, on a face or edge of one of its two parts. If only one of them is copied, the copy gets a coordinate system there, such as Key hinge 2 spot, and its joint goes by that.
-- Limits, materials and notes on parts, steps, joints and links come along. Notes that are pinned to a spot don't, and neither does a motion link that needs a joint that isn't copied.
+- Limits, materials and notes on parts, steps, joints, relationships and links come along. Notes that are pinned to a spot don't, and neither does a motion link that needs a joint that isn't copied.
 - Sketches and planes that the copied steps use come along, whatever part they are in. Faces of a part that isn't copied stay the same faces.
 - All copies get the same number, so Hammer 2 is on Shank 2.
 

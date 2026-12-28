@@ -309,6 +309,71 @@ def test_what_says_that_it_stays_does_so_in_the_copy():
     assert [it.grounded for it in made.parts.values()] == [True, False, True]
 
 
+def related(model: ecad.Model) -> tuple[Part, Part, Part]:
+    """A slab on a table, with a peg in it."""
+    table, slab, peg = (bar(model, it, "rail") for it in ("Table", "Slab", "Peg"))
+    slab.move((0, 0, 20))
+    peg.move((0, 0, 40))
+    model.add_align("Flat", table, slab, ("table-plate/top", "slab-plate/bottom"))
+    model.add_align("Side", slab, table, ("slab-plate/l1", "table-plate/l1"))
+    model.add_angle("Way", table, slab, ("table-plate/l4", "slab-plate/l5"), 0)
+    model.add_center("Peg line", slab, peg, (rim(slab), rim(peg)))
+    return table, slab, peg
+
+
+def test_relationships_come_along_and_hold_the_copies():
+    model = ecad.new("Rail")
+    _, slab, peg = related(model)
+    home = action_of(model)
+    made = home.duplicate_parts([slab, peg], (60, 0, 0))
+    assert list(made.relationships) == ["flat", "side", "way", "peg-line"]
+    assert list(made.joints) == []
+    assert made.left_out == {}
+    assert model.problems == []
+    line = made.relationships["Peg line"]
+    assert line.name == "Peg line 2"
+    assert [it.id for it in line.parts] == ["slab-2", "peg-2"]
+    names = [it.on for it in line.data.sides]
+    own = [rim(it).replace("/", "-2/") for it in (slab, peg)]
+    assert names == own
+    assert apart(slab, made.parts["slab"]) == close((60, 0, 0), abs=1e-6)
+    made.parts["slab"].move((5, 0, 0))
+    assert apart(slab, made.parts["slab"]) == close((65, 0, 0), abs=1e-6)
+    assert apart(peg, made.parts["peg"]) == close((65, 0, 0), abs=1e-5)
+
+
+def test_a_relationship_that_would_pull_the_copy_back_stays_out():
+    model = ecad.new("Rail")
+    _, slab, peg = related(model)
+    home = action_of(model)
+    lifted = home.duplicate_parts([slab], (0, 0, 30))
+    assert list(lifted.relationships) == ["side", "way"]
+    assert "something flat" in lifted.left_out["flat"]
+    assert apart(slab, lifted.parts["slab"]) == close((0, 0, 30), abs=1e-6)
+    beside = home.duplicate_parts([peg], (60, 0, 0))
+    assert "a line" in beside.left_out["peg-line"]
+    above = home.duplicate_parts([peg], (0, 0, 30))
+    assert above.left_out == {}
+    before = format.to_text(model.file)
+    for outside in (True, ["Flat"]):
+        with pytest.raises(ValueError, match=r'Relationship "flat" can\'t come along'):
+            home.duplicate_parts([slab], (0, 0, 30), outside=outside)
+    assert format.to_text(model.file) == before
+    assert model.problems == []
+
+
+def test_two_points_can_not_hold_a_copy_elsewhere():
+    model = ecad.new("Rail")
+    table, slab = (bar(model, it, "rail") for it in ("Table", "Slab"))
+    spots = [part.add_point("Tip", on=f"{part.id}-plate/top") for part in (table, slab)]
+    model.add_align("Tips", table, slab, (spots[0], spots[1]))
+    home = action_of(model)
+    assert "two points" in home.duplicate_parts([slab], (0, 0, 9)).left_out["tips"]
+    here = home.duplicate_parts([slab], (0, 0, 0))
+    assert list(here.relationships) == ["tips"]
+    assert model.problems == []
+
+
 def test_names_get_the_same_number(model: ecad.Model):
     home = action(model)
     bar(model, "Hammer 2", "action")

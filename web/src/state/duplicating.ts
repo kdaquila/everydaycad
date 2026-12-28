@@ -5,8 +5,12 @@ import type {
   EcadFile,
   Joint,
   MotionLink,
+  OtherJoint,
   Part,
   PartPlace,
+  Relationship,
+  RelationshipSide,
+  Revolute,
   Size,
   Step,
   UcsPlace,
@@ -43,6 +47,19 @@ const LEANS =
   "It turns around a slanted line in plain numbers, which can't be moved along with the copy. " +
   "Give it a place on each part first.";
 const LOST = "It has a problem. Fix that first.";
+const OFF_FLAT =
+  "It would pull the copy back, as it only leaves the parts free to slide along something flat, and " +
+  "this distance doesn't go along that.";
+const OFF_LINE =
+  "It would pull the copy back, as it only leaves the parts free to slide along a line, and this " +
+  "distance doesn't go along that.";
+const ONE_POINT = "It would pull the copy back, as it holds two points together.";
+
+type PlacedJoint = Revolute | OtherJoint;
+const isRelated = (joint: Joint): joint is Relationship => "sides" in joint;
+/** What a joint is on: one for each of its parts, or one for both. */
+const sitsOn = (joint: Joint): (UcsPlace | RelationshipSide)[] =>
+  isRelated(joint) ? joint.sides : (joint.places ?? []);
 
 const countIn = ({ parts }: Joint, chosen: Set<string>) =>
   parts.filter((part) => chosen.has(part)).length;
@@ -105,7 +122,8 @@ function stepsToCopy(document: EcadDocument, parts: Set<string>, joints: Joint[]
     part !== undefined && parts.has(part) ? [{ id, part }] : [],
   );
   const leaning = leaningOn(document, parts);
-  for (const { places = [], parts: both } of joints)
+  for (const joint of joints) {
+    const [places, both] = [sitsOn(joint), joint.parts];
     places.forEach((place, number) => {
       const isOwn = places.length === 1 || parts.has(both[number]!);
       const part = places.length === 2 && isOwn ? both[number]! : both.find((it) => parts.has(it))!;
@@ -113,6 +131,7 @@ function stepsToCopy(document: EcadDocument, parts: Set<string>, joints: Joint[]
       const used = stepsIn(place).filter((id) => isOwn || leaning.has(id));
       waiting.push(...used.map((id) => ({ id, part })));
     });
+  }
   const found = new Map<string, string>();
   for (let next = waiting.shift(); next; next = waiting.shift()) {
     const { id, part } = next;
@@ -259,7 +278,7 @@ const opposite = (size: Size) => (typeof size === "number" ? -size + 0 : `-(${si
  * The line of a hinge in plain numbers, so much farther, as a place. Nothing if it is slanted, as only
  * X, Y and Z are there to go by.
  */
-function inNumbers(joint: Joint, way: Triple): UcsPlace | undefined {
+function inNumbers(joint: PlacedJoint, way: Triple): UcsPlace | undefined {
   if (joint.kind !== "revolute" || !joint.at || !joint.direction) return undefined;
   const { at, direction } = joint;
   for (const number of [0, 1, 2] as const) {
@@ -285,7 +304,7 @@ function inNumbers(joint: Joint, way: Triple): UcsPlace | undefined {
  * Whether the one place of a joint is on something solid. That is on only one of its parts, so a copy
  * that is elsewhere can't have the same place on both.
  */
-function needsSpot({ steps }: EcadDocument, { places }: Joint) {
+function needsSpot({ steps }: EcadDocument, { places }: PlacedJoint) {
   if (places?.length !== 1) return false;
   const named = new Set(stepsIn(places[0]));
   return steps.some((step) => named.has(step.id) && !isToBuildOn(step));
@@ -297,9 +316,9 @@ function needsSpot({ steps }: EcadDocument, { places }: Joint) {
  * the copy is, so the joint is where it was seen from the copy. Its limits and its angle then mean the
  * same. `spot` is the coordinate system for a place that only one of the two can name.
  */
-export function placesThere(
+function placesThere(
   document: EcadDocument,
-  joint: Joint,
+  joint: PlacedJoint,
   parts: Set<string>,
   { by, seats }: Pick<Wanted, "by" | "seats">,
   spot?: string,
@@ -332,6 +351,45 @@ export function placesThere(
   return [there(own[0]!, 0), there(own.at(-1)!, 1)];
 }
 
+/** How many mm a distance may go aside and still count as along something. */
+const ALONG = 1e-4;
+
+/**
+ * Why a copy that is so far away can't have this relationship to a part that stays. It is the same one,
+ * so it has to leave the parts free to go there. Nothing if it does.
+ */
+function pullsBack(
+  { parts: all }: EcadDocument,
+  joint: Relationship,
+  { by, seats }: Pick<Wanted, "by" | "seats">,
+): string | undefined {
+  const { on, tie } = seats.find(({ id }) => id === joint.id) ?? {};
+  if (!on || !tie) return LOST;
+  if (!by.some(Boolean) || tie.holds === "parallel" || tie.holds === "leaning") return undefined;
+  if (tie.holds === "point") return ONE_POINT;
+  const base = tie.swaps ? 1 : 0; // What is flat or straight.
+  const place = all.find(({ id }) => id === joint.parts[base])?.place;
+  const z = new Vector3(...on[base].x).cross(new Vector3(...on[base].y));
+  const way = wayIn(placingOf(place), z);
+  const far = new Vector3(...by);
+  const along = far.dot(way);
+  if (["flush", "point-on-flat", "line-on-flat"].includes(tie.holds))
+    return Math.abs(along) > ALONG ? OFF_FLAT : undefined;
+  return far.addScaledVector(way, -along).length() > ALONG ? OFF_LINE : undefined;
+}
+
+/** Why a copy that is so far away can't have this joint or relationship to a part that stays. */
+export function whyNotThere(
+  document: EcadDocument,
+  joint: Joint,
+  parts: Set<string>,
+  wanted: Pick<Wanted, "by" | "seats">,
+): string | undefined {
+  if (isRelated(joint)) return pullsBack(document, joint, wanted);
+  const there = placesThere(document, joint, parts, wanted);
+  return typeof there === "string" ? there : undefined;
+}
+
 // All of it
 
 export interface Wanted {
@@ -358,9 +416,11 @@ export function duplicateParts(file: EcadFile, documentId: string, wanted: Wante
     const count = countIn(joint, parts);
     if (count !== 1) return count === 2;
     if (!wanted.outside.includes(joint.id)) return false;
-    return !isMoving || typeof placesThere(document, joint, parts, wanted) !== "string";
+    return !isMoving || !whyNotThere(document, joint, parts, wanted);
   });
-  const away = joints.filter((joint) => isMoving && countIn(joint, parts) === 1);
+  const away = joints.flatMap((joint) =>
+    isMoving && countIn(joint, parts) === 1 && !isRelated(joint) ? [joint] : [],
+  );
   const spots = away.filter((joint) => needsSpot(document, joint));
   const own = new Set(joints.map(({ id }) => id));
   const copied: Copied = {
@@ -380,7 +440,7 @@ export function duplicateParts(file: EcadFile, documentId: string, wanted: Wante
   const get = (kind: keyof Ids, id: string) => ids[kind].get(id) ?? id;
   const leaning = leaningOn(document, parts);
   /** For the part that stays: only what is on a copied part is another one there. */
-  const followLeaning = (place: UcsPlace) =>
+  const followLeaning = <Data>(place: Data) =>
     mapText(place, (text, field) =>
       GEOMETRY.has(field)
         ? text.replace(STEP_IN_NAME, (id) => (leaning.has(id) ? get("step", id) : id))
@@ -395,7 +455,10 @@ export function duplicateParts(file: EcadFile, documentId: string, wanted: Wante
     });
 
   const held = new Set(joints.flatMap((it) => (countIn(it, parts) === 2 ? it.parts : [])));
-  const tied = new Set(joints.flatMap((it) => (countIn(it, parts) === 1 ? it.parts : [])));
+  // A relationship fits where the copy is, so that can stay there all the same.
+  const tied = new Set(
+    joints.flatMap((it) => (countIn(it, parts) === 1 && !isRelated(it) ? it.parts : [])),
+  );
   const said = new Set(copied.part.filter((part) => part.grounded).map(({ id }) => id));
   const still = new Set(
     grounded(document).filter((id) => (held.has(id) || said.has(id)) && !tied.has(id)),
@@ -433,21 +496,31 @@ export function duplicateParts(file: EcadFile, documentId: string, wanted: Wante
       place: follow(joint.places![0]),
     });
   const newJoints = joints.map((joint): Joint => {
+    const followed = <Side>(side: Side, number: number, all: Side[]) =>
+      all.length === 1 || parts.has(joint.parts[number]!) ? follow(side) : followLeaning(side);
+    const renamed = {
+      id: get("joint", joint.id),
+      name: names.joint.get(joint.id)!,
+      parts: [get("part", joint.parts[0]), get("part", joint.parts[1])] as [string, string],
+    };
+    if (isRelated(joint)) {
+      const [first, second] = joint.sides;
+      const sides: Relationship["sides"] = [
+        followed(first, 0, joint.sides),
+        followed(second, 1, joint.sides),
+      ];
+      return { ...joint, ...renamed, sides };
+    }
     const { at, direction, ...rest } = { at: undefined, direction: undefined, ...joint };
     const there = places.get(joint.id);
     const line = there ? {} : { ...(at && { at }), ...(direction && { direction }) };
-    const now = (there ?? joint.places)?.map((place, number, all) =>
-      all.length === 1 || parts.has(joint.parts[number]!) ? follow(place) : followLeaning(place),
-    );
-    const [first, second] = joint.parts;
+    const now = (there ?? joint.places)?.map(followed);
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- It is still of the same kind.
     return {
       ...rest,
       ...line,
       ...(now && { places: now }),
-      id: get("joint", joint.id),
-      name: names.joint.get(joint.id)!,
-      parts: [get("part", first), get("part", second)],
+      ...renamed,
     } as Joint;
   });
   const newLinks = copied.link.map((link) => ({

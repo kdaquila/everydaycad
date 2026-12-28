@@ -820,7 +820,7 @@ const list = [
     name: "Duplicate with joints…",
     menu: "Assemble",
     icon: "copy",
-    help: "Copies the selected parts together with the joints between them, so the copies move the same way.",
+    help: "Copies the selected parts together with the joints and relationships between them, so the copies move the same way.",
     isOn: isDuplicating,
     whyNot: whyNotDuplicate,
     run: startDuplicating,

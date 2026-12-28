@@ -2302,10 +2302,11 @@ class Document:
         parts: "Iterable[Part | str]",
         moved: tuple[Size, Size, Size],
         *,
-        outside: "bool | Iterable[Joint | str] | None" = None,
+        outside: "bool | Iterable[Joint | Relationship | str] | None" = None,
     ) -> "Duplicated":
-        """Copy parts together with the joints and Motion Links between them, such as
-        one more key of a piano. `moved` is how far from the originals the copies are.
+        """Copy parts together with the joints, relationships and Motion Links between
+        them, such as one more key of a piano. `moved` is how far from the originals
+        the copies are.
 
         A part that is a copy from another document (see `Model.insert_part`) becomes
         one more copy of the same original, and follows that. Any other part gets steps
@@ -2318,6 +2319,11 @@ class Document:
         with the originals. `outside` says it another way: True for every joint to a
         part that isn't copied, False for none, or the joints to take along. One that
         can't be made there raises `ValueError`, and nothing is added.
+
+        The same goes for relationships, but those never change. So one comes along if
+        it still holds where the copy is: an angle always does, and an align does if
+        `moved` goes along the face. If you don't set `outside`, those that would pull
+        the copy back are left out, and `left_out` of the result says why.
 
         Materials, limits and notes on parts, steps and joints come along. Notes that
         are pinned to a spot stay with the original, and so does a Motion Link to a
@@ -2340,40 +2346,58 @@ class Document:
         ids = {part.id for part in chosen}
         by = chosen[0]._lengths(moved)
         there = [it.id for it in duplicating.outside_joints(home, ids)]
+        built = model.rebuild()
+        model._keep_places(home)
+        left_out: dict[str, str] = {}
         if outside is None:
-            kept = [it.id for it in duplicating.held_by_ground(home, ids)]
+            kept: list[str] = []
+            for it in duplicating.held_by_ground(home, ids):
+                why = None
+                if isinstance(it, ft.Relationship):
+                    why = duplicating.pulls_back(home, it, by, built.joints, built.ties)
+                if why:
+                    left_out[it.id] = why
+                else:
+                    kept.append(it.id)
         elif isinstance(outside, bool):
             kept = there if outside else []
         else:
-            kept = [
-                self.joints[it].id if isinstance(it, str) else it.id for it in outside
-            ]
+            both: dict[str, Joint | Relationship] = {
+                **self.joints,
+                **self.relationships,
+            }
+            names = {id: it.name for id, it in both.items()}
+            find = Lookup("joint or relationship", both, names)
+            kept = [find[it].id if isinstance(it, str) else it.id for it in outside]
             for id in kept:
                 if id not in there:
-                    message = f'Joint "{id}" doesn\'t hold one of these parts to one'
+                    message = f'"{id}" doesn\'t hold one of these parts to one'
                     message += f" that stays. Those that do: {there}."
                     raise ValueError(message)
-        seats = model.rebuild().joints if kept and any(by) else {}
-        model._keep_places(home)
         try:
-            made = duplicating.duplicate(model.file, home, ids, by, kept, seats)
+            made = duplicating.duplicate(
+                model.file, home, ids, by, kept, built.joints, built.ties
+            )
         except duplicating.CantFollow as error:
-            message = f'Joint "{error.joint.id}" can\'t come along. {error} Or leave it'
-            message += " out with outside=. Nothing was added."
+            called = removing.word(error.joint).capitalize()
+            message = f'{called} "{error.joint.id}" can\'t come along. {error} Or leave'
+            message += " it out with outside=. Nothing was added."
             raise ValueError(message) from None
 
-        def copied[T: Part | AnyStep | Joint | MotionLink](
+        def copied[T: Part | AnyStep | Joint | Relationship | MotionLink](
             what: str, there: Lookup[T], ids: Mapping[str, str]
         ) -> Lookup[T]:
-            names = {old: there[old].name for old in ids}
-            found = {old: there[id] for old, id in ids.items()}
+            names = {old: there[old].name for old in ids if old in there}
+            found = {old: there[id] for old, id in ids.items() if old in there}
             return Lookup(f"copied {what}", found, names)
 
         return Duplicated(
             parts=copied("part", self.parts, made.parts),
             steps=copied("step", self.steps, made.steps),
             joints=copied("joint", self.joints, made.joints),
+            relationships=copied("relationship", self.relationships, made.joints),
             links=copied("link", self.links, made.links),
+            left_out=left_out,
         )
 
     def remove(self, dependents: Dependents = "refuse") -> "Removed":
@@ -5422,7 +5446,10 @@ class Duplicated:
     parts: Lookup[Part]
     steps: "Lookup[AnyStep]"
     joints: Lookup[Joint]
+    relationships: "Lookup[Relationship]"
     links: Lookup[MotionLink]
+    left_out: dict[str, str]
+    """The relationships that would have pulled a copy back, by id, each with why."""
 
 
 @dataclass(frozen=True)

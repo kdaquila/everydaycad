@@ -760,7 +760,7 @@ def is_nearer_reversed(
     if tie.faces or tie.kind not in {"flush", "in-line", "parallel", "leaning"}:
         return False
     a, b = (
-        np.array(part.way(_frame(seat).ways[:, 2].tolist()))
+        np.array(part.way(frame_of(seat).ways[:, 2].tolist()))
         for part, seat in zip(parts, seats, strict=True)
     )
     angle = math.acos(min(1.0, max(-1.0, float(a @ b))))

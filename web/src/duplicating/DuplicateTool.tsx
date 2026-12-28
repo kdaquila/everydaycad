@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { listed } from "@/deleting/words";
+import { isRelationship } from "@/joint/relating";
 import { usePlaces } from "@/model/open";
 import { NumberField } from "@/pieces/fields";
 import { Icon } from "@/pieces/Icon";
@@ -78,14 +79,17 @@ function OutsideJoint({ outside: { joint, to, isOn, whyNot } }: { outside: Outsi
 const counted = (many: number, what: string) => `${many} ${what}${many === 1 ? "" : "s"}`;
 
 function comesAlong({ inside, links }: Plan) {
+  const related = inside.filter(isRelationship).length;
+  const joints = inside.length - related;
   const what = [
-    ...(inside.length ? [counted(inside.length, "joint")] : []),
+    ...(joints ? [counted(joints, "joint")] : []),
+    ...(related ? [counted(related, "relationship")] : []),
     ...(links.length ? [counted(links.length, "motion link")] : []),
   ];
   const isOne = inside.length + links.length === 1;
   return what.length
     ? `${listed(what)} between them ${isOne ? "comes" : "come"} along.`
-    : "There are no joints between them.";
+    : "There are no joints or relationships between them.";
 }
 
 function Panel({ draft, plan }: { draft: Draft; plan: Plan }) {
