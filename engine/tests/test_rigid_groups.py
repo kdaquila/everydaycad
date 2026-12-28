@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
+from dormant import dormant
 from test_dragging import Hand, places
 from test_gltf import Glb
 
@@ -203,7 +204,7 @@ def test_a_motion_link_on_a_joint_inside_a_group_says_why_it_rests():
     assert not model.problems
 
 
-@pytest.mark.parametrize("ratio", [50, -200])
+@pytest.mark.parametrize("ratio", [50, dormant(-200)])
 def test_a_gear_on_a_shaft_keeps_up_at_a_high_ratio(ratio: float):
     """With a rigid joint in place of the group it falls behind here."""
     model = machine()

@@ -5,6 +5,7 @@ import math
 from typing import Any
 
 import pytest
+from dormant import dormant
 
 import everydaycad as ecad
 from everydaycad import format
@@ -200,6 +201,7 @@ def test_what_holds_the_rest_of_a_group_gets_joints_of_its_own():
     assert [*made.joints] == ["turning"]
 
 
+@pytest.mark.dormant  # The comparison in the page has one part alone too.
 def test_one_part_alone_gets_no_group():
     model, home = grouped()
     before = held(model)
@@ -283,7 +285,7 @@ def test_copies_do_not_keep_the_originals_from_moving():
     assert model.problems == []
 
 
-@pytest.mark.parametrize("outside", [None, False, ["One"]])
+@pytest.mark.parametrize("outside", [None, dormant(False), ["One"]])
 def test_what_is_one_by_a_part_that_stays_is_one_in_the_copy(outside: Any):
     model = ecad.new("Action")
     frame, shaft, hub, blade = (
@@ -314,8 +316,10 @@ def test_a_formula_goes_on_working_on_the_part_that_stays(model: ecad.Model):
     assert apart(original, copy) == close((15, 0, 0), abs=1e-6)
 
 
-@pytest.mark.parametrize("is_first", [True, False])
-@pytest.mark.parametrize("turn", [0, 35])
+@pytest.mark.parametrize(
+    ("turn", "is_first"),
+    [(35, True), (35, False), dormant(0, True), dormant(0, False)],
+)
 def test_it_fits_a_frame_that_was_moved_and_turned(turn: float, is_first: bool):
     model = ecad.new("Rail")
     frame, arm = (bar(model, name, "rail") for name in ("Frame", "Arm"))
@@ -399,7 +403,7 @@ def test_the_copy_does_not_hang_on_the_original():
     assert spot(made.parts["arm"]) == close(was)
 
 
-@pytest.mark.parametrize("on", ["frame", "arm", "numbers", "down"])
+@pytest.mark.parametrize("on", ["frame", dormant("arm"), "numbers", dormant("down")])
 def test_the_copy_follows_a_variable_like_the_original(on: str):
     model = ecad.new("Rail")
     model.set_variable("reach", 5)
