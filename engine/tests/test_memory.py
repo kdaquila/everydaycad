@@ -775,7 +775,8 @@ def session(seed: int, edits: int, make: Callable[[], Memory] = Memory) -> int:
     return len(history)
 
 
-@pytest.mark.parametrize("seed", only_awake((1, 6, 7), range(12)))
+# These two have every kind of step except a point, which the ones below have.
+@pytest.mark.parametrize("seed", only_awake((2, 5), range(12)))
 def test_random_edits_give_the_same_as_from_scratch(seed: int):
     session(seed, 8)
 

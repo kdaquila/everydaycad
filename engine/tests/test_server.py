@@ -1266,7 +1266,7 @@ def test_a_build_that_never_ends_only_stops_when_others_wait(
 ):
     # Shorter than in the app, but enough for the builds that do end on a busy computer.
     # Those would be given up too, and each time the CAD libraries load again.
-    monkeypatch.setattr("everydaycad.worker.PATIENCE", 2)
+    monkeypatch.setattr("everydaycad.worker.PATIENCE", 3)
     (tmp_path / "other.ecad.json").write_text(BRACKET, encoding="utf-8")
 
     async def test(browser: Browser) -> None:
@@ -1276,7 +1276,7 @@ def test_a_build_that_never_ends_only_stops_when_others_wait(
         await other.shapes()
         await page.widen(STUCK)
         with pytest.raises(TimeoutError):  # Nothing waits, so it may take its time.
-            await page.ws.receive(timeout=2.5)
+            await page.ws.receive(timeout=3.5)
         await other.widen(75)
         assert width_of(await other.shapes()) == 75
         # It gets a second try, until something waits for that too.

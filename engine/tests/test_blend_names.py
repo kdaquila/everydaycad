@@ -318,8 +318,9 @@ def session(seed: int, tally: Counter[str], edits: int = 2) -> None:
             tally["versions compared"] += 1
 
 
-# The awake ones have an edge that is broken, smooth or fails, and names that get lost.
-@pytest.mark.parametrize("seed", only_awake((1, 3, 5, 6), range(12)))
+# Together, the awake ones have every way to be refused except "swallows", which takes
+# longest, and edges that are lost, only counted, or make one side together.
+@pytest.mark.parametrize("seed", only_awake((5, 6, 9), range(12)))
 def test_names_after_random_blends_and_edits(seed: int):
     session(seed, Counter())
 

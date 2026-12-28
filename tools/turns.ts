@@ -1,4 +1,4 @@
-/** Lets only one full check run at a time on this computer, across all worktrees of the repository. */
+/** Lets only one full check, or run of dormant tests, go on at a time on this computer, across all worktrees of the repository. */
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";

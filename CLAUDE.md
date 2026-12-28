@@ -5,7 +5,9 @@
 `npm run check` has to pass on this computer, for the commit that is pushed. GitHub doesn't check pull requests or `main`.
 
 - Commit first, then run it. Its last line says `CHECK PASSED` or `CHECK FAILED`, with the counts, the time and the commit. Go by that line and the exit code. If it says that there are changes that aren't committed, it didn't check what you push.
-- One full check runs at a time, across all worktrees. Yours waits for its turn by itself, and that doesn't count as time. While you work, run only the tests of what you change.
+- One full check runs at a time, across all worktrees. Yours waits for its turn by itself, and that doesn't count as time. Run it in the background, as the wait can be longer than a command may take.
+- Don't change files in the worktree while it runs. Then it fails, as nobody knows what it checked.
+- While you work, run only the tests of what you change.
 - If you changed the packaging, the dependencies or the launcher (`web/launcher/`, `web/start.ts`), run `npm run check:package` too.
 
 ## The tests have a time budget

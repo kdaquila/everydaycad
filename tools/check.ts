@@ -10,9 +10,13 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { forgetReports, readReports, written } from "./test-times.ts";
+import { endTree } from "./tree.ts";
 import { git, takeTurn } from "./turns.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
+
+/** After this many times the limit, it is stopped. */
+const MOST_LIMITS = 2;
 
 interface Budget {
   target: string;
@@ -40,12 +44,32 @@ const checks = spawn("vp run --log grouped check:all", {
   cwd: root,
   shell: true,
   stdio: "inherit",
+  detached: process.platform !== "win32", // in a group, for `endTree`
 });
+const { pid } = checks;
+if (!pid) throw new Error("The checks didn't start.");
+const guard = spawn(process.execPath, [path.join(import.meta.dirname, "tree.ts"), String(pid)], {
+  stdio: ["pipe", "ignore", "ignore"],
+  detached: true, // It has to outlive this process.
+  windowsHide: true,
+});
+let isStuck = false;
+// Or a test that never ends would keep all other checks waiting.
+const patience = setTimeout(
+  () => {
+    isStuck = true;
+    endTree(pid);
+  },
+  MOST_LIMITS * limit * 1000,
+);
 const [status] = await once(checks, "exit");
+clearTimeout(patience);
+guard.stdin.end("done");
 const took = (performance.now() - started) / 1000;
 
 const { counts, slowest, areComplete } = readReports();
-const isOver = took > limit;
+// GitHub's machines are slower, and only checked by hand.
+const isOver = took > limit && !process.env.GITHUB_ACTIONS;
 const lines = ["", ...slowest];
 if (took > target)
   lines.push(
@@ -56,7 +80,8 @@ if (took > target)
     "",
   );
 const problems = [
-  ...(status === 0 ? [] : ["the errors are above"]),
+  ...(isStuck ? ["stopped, as something never ended"] : []),
+  ...(status === 0 || isStuck ? [] : ["the errors are above"]),
   ...(status === 0 && !areComplete ? ["tests are missing"] : []),
   ...(isOver ? [`it took longer than ${budget.limit}`] : []),
   ...(contents() === before ? [] : ["files changed while it ran"]),

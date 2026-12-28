@@ -15,6 +15,7 @@ import time
 import warnings
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from multiprocessing.synchronize import Barrier
 from pathlib import Path
 
 import pytest
@@ -836,8 +837,9 @@ def test_waits_only_so_long_for_another_program(path: Path):
 # Many at once
 
 
-def agent(path: str, name: str, times: int) -> None:
+def agent(path: str, name: str, times: int, start: Barrier) -> None:
     """Runs in a process of its own, like a real one."""
+    start.wait(60)
     warnings.simplefilter("ignore")
     rnd = random.Random(name)
     for i in range(1, times + 1):
@@ -852,10 +854,14 @@ def test_everyone_at_once(path: Path, theirs: int, mine: int):
     """Two agents and the app all save as fast as they can."""
     spawn = multiprocessing.get_context("spawn")
     names = ["ann", "bob"]
-    agents = [spawn.Process(target=agent, args=(str(path), n, theirs)) for n in names]
+    start = spawn.Barrier(3)  # or the app would be done before Python has loaded
+    agents = [
+        spawn.Process(target=agent, args=(str(path), n, theirs, start)) for n in names
+    ]
     for process in agents:
         process.start()
     base = format.read(path)[0]
+    start.wait(60)
     for i in range(1, mine + 1):
         base = app(path, variable("mine", i), base=base).file
         time.sleep(0.02)
