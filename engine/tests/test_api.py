@@ -22,7 +22,7 @@ def plate(length: float = 60) -> ecad.Model:
     part = model.add_part("Plate")
     sketch = part.add_sketch("Outline")
     sketch.rectangle("length", 40)
-    part.extrude(sketch, 8)
+    part.extrude(sketch, 8, name="Plate")
     return model
 
 
@@ -164,7 +164,7 @@ def test_places_left_of_and_below_the_origin(
     pin = model.add_part("Pin")
     sketch = pin.add_sketch("Pin outline")
     sketch.circle(4, at=at)
-    pin.extrude(sketch, 1)
+    pin.extrude(sketch, 1, name="Pin")
     [top] = [face for face in pin.faces if face.names == ["pin/top"]]
     assert sketch.dimensions["d2"] == value  # d1 is the diameter
     assert top.center == (*center, 1)
@@ -175,7 +175,7 @@ def test_ids_from_a_shape_name_its_sides():
     part = model.parts["plate"]
     sketch = part.add_sketch("Hole outline", on="plate/top")
     hole = sketch.circle(6, at=(30, 20))
-    cut = part.cut(sketch)
+    cut = part.cut(sketch, name="Plate cut")
     [side] = [
         face for face in part.faces if face.names == [f"{cut.id}/{hole.circle_id}"]
     ]
@@ -205,7 +205,7 @@ def test_measuring_a_broken_part_says_what_to_fix():
     hole = part.add_sketch("Hole outline", on="plate/nowhere")
     hole.circle(5, at=(9, 9))
     assert part.volume == 60 * 40 * 8  # nothing uses that sketch yet
-    part.cut(hole)
+    part.cut(hole, name="Plate cut")
     with pytest.raises(
         ecad.BuildError, match=r"Hole outline \(.*/on\): There is no face"
     ):
@@ -218,7 +218,7 @@ def test_only_problems_a_part_depends_on_stop_it(tmp_path: Path):
     arm = model.add_part("Arm")
     sketch = arm.add_sketch("Arm outline", on=model.extrudes["plate"].top)
     sketch.rectangle(5, 5)
-    push = arm.extrude(sketch, 3)
+    push = arm.extrude(sketch, 3, name="Arm")
     assert push.data.extent.kind == "distance"
     push.data.extent.distance = -3
     assert base.volume == 60 * 40 * 8
@@ -495,7 +495,7 @@ def test_a_sketch_can_start_without_a_part():
     assert model.problems == []
 
     pin = model.add_part("Pin")
-    pin.extrude(loose, 20)
+    pin.extrude(loose, 20, name="Pin")
     assert pin.size == (5, 5, 20)
     assert pin.face("pin/bottom").center == (10, 10, 8)
     with pytest.raises(ValueError, match='on has to be "XY"'):

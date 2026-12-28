@@ -104,8 +104,8 @@ A sketch is done when `sketch.loose` is `[]`. Then it keeps its shape when a siz
 ## Solids
 
 - **A part is one solid piece.** Anything that comes off, moves, or is made separately is a part of its own: a lid, a pin, a wheel. Start it with `model.add_part("Lid")`, also in a file that has other parts. What you extrude into a part becomes one with it.
-- The first `part.extrude(sketch, 5)` makes the part. Later ones add to it, and have to touch it. `part.cut(sketch)` goes all the way through, `part.cut(sketch, 3)` 3 mm deep.
-- `part.revolve(sketch, "Z")` turns a sketch around an axis. `part.hole`, `part.fillet` and `part.chamfer` do what they say. `ecad.screw("M6")` has the hole sizes for screws.
+- The first `part.extrude(sketch, 5)` makes the part. Later ones add to it, and have to touch it. `part.cut(sketch)` goes all the way through, `part.cut(sketch, 3)` 3 mm deep. A cut is an extrude too.
+- `part.revolve(sketch, "Z")` turns a sketch around an axis. `part.fillet` and `part.chamfer` do what they say. `part.hole` is Quick hole in the app, a shortcut for a sketch with circles and a cut of it. `ecad.screw("M6")` has the hole sizes for screws.
 - To make a part that fits another, build its first sketch on a face of the other one: `lid.add_sketch("Lid outline", on=slab.top)`. Use the same variables. Then check that `model.overlaps()` is empty, as `model.problems` says nothing about that, and measure the gaps with `ecad.distance(face, other_face)`.
 - For layers around each other, such as felt on wood, draw one closed outline for each, and cut the inner one's sketch out of the outer part: `felt.cut(wood_outline)`. Then they fit, whatever anyone changes. The same curve drawn in two sketches comes apart as soon as someone pulls at one. `hammer.py` does this.
 - Where one part turns on another, add the hinge too. For parts drawn where they belong: `pin = model.add_revolute("Pin", base, arm, at=(10, 0, 4), direction=(0, 0, 1), limits=(0, 90))`. Then `pin.drive(angle=90)` swings the arm, so look at a picture and at `model.overlaps()` there too, and drive it back to 0. Nothing stops at `limits` yet. What is glued to the arm moves along with `model.add_rigid("Glue", arm, head, "origin")`, for parts drawn where they belong. Other joints, such as a slider, are in `docs/python-api.md` under "Joints".
@@ -118,7 +118,7 @@ A sketch is done when `sketch.loose` is `[]`. Then it keeps its shape when a siz
 - A face goes by the step that made it and a side: `slab/top`, `slab/l2`. An edge goes by its two faces: `slab/l2 & slab/top`. An upright edge of an extrude goes by its corner in the sketch: `slab/p1`. The app shows the person the same names.
 - Don't guess ids such as `p1` or `l2`. What drew the shape gives them back, such as `box.corners` and `box.right_line`, and a step gives the names of its faces: `slab.top`, `slab.side(box.right_line)`. For what is there, print the `name`, `length` and `ends` of each edge in `part.edges`. Only a round edge has a `center` and a `radius`. For a straight one they are `None`.
 - They stay the same when sizes change. An id stays after a rename. Only when you and the person both added something with the same id does `save()` give yours a new one, and a warning says so. Then look it up again.
-- Give steps and parts names that say what they are for, such as "Screw holes". Leave the person's names alone.
+- Give steps and parts names that say what they are for, such as "Screw holes". A step without one is named after its tool, as in the app: "Extrude 1" or "Revolve 1", also if it cuts. Leave the person's names alone.
 - When a name is lost, the error or problem lists what there is instead. Take one only if it is clear from a picture that it is what was meant. Otherwise ask.
 
 ## Look before you say it is done

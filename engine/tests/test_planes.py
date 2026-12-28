@@ -22,7 +22,7 @@ def block() -> tuple[ecad.Model, Part, Extrude, Rectangle]:
     part = model.add_part("Block")
     outline = part.add_sketch("Outline")
     shape = outline.rectangle(100, 60)
-    return model, part, part.extrude(outline, 30), shape
+    return model, part, part.extrude(outline, 30, name="Block"), shape
 
 
 def near(*values: float) -> object:
@@ -45,7 +45,7 @@ def test_a_tuning_pin_that_leans_5_degrees():
     plane = pin.add_plane("Pin plane", base.top, toward_x="pin_lean", at=(40, 20))
     outline = pin.add_sketch("Pin outline", on=plane)
     outline.circle(7)
-    pin.extrude(outline, 60)
+    pin.extrude(outline, 60, name="Tuning pin")
 
     # A 60 mm pin that leans 5 degrees reaches 60 sin 5 = 5.2293 to the side, and
     # 60 cos 5 = 59.7717 up. It starts at (40, 20) on top of a block of 30.
@@ -66,7 +66,7 @@ def test_a_bridge_pin_that_leans_two_ways():
     )
     outline = pin.add_sketch("Bridge pin outline", on=plane)
     outline.circle(2)
-    pin.extrude(outline, 15, back=5)
+    pin.extrude(outline, 15, back=5, name="Bridge pin")
     hole = bridge.add_sketch("Hole outline", on=plane)
     hole.circle(2)
     bridge.cut(hole, 5, reverse=True, name="Hole")

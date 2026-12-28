@@ -13,7 +13,7 @@ def slab() -> tuple[ecad.Model, Sketch]:
     part = model.add_part("Slab")
     sketch = part.add_sketch("Outline")
     sketch.path([(0, 0), (40, 0), (40, 30), (0, 30)], closed=True)
-    part.extrude(sketch, 10, areas=[["l1", "l2", "l3", "l4"]])
+    part.extrude(sketch, 10, areas=[["l1", "l2", "l3", "l4"]], name="Slab")
     return model, sketch
 
 

@@ -102,7 +102,7 @@ export function fileWith(draft: Draft, file: EcadFile, document: EcadDocument) {
     // The engine works out the real one. This is what the file starts with.
     radius: typeof toSize(diameter) === "number" ? (radiusOf(draft) ?? 2.5) : 2.5,
     sketchName: nextName(document, "Sketch"),
-    cutName: nextName(document, "Cut"),
+    cutName: nextName(document, "Extrude"),
     extent: goes === "all" ? { kind: "all" } : { kind: "distance", distance: toSize(distance) },
     widths: widthsFor(draft, newWidthId(file, document, [])),
   });

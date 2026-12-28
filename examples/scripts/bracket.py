@@ -38,7 +38,7 @@ for line, name in ((over, "shelf"), (inside, "wall"), (front, "tip"), (top, "hea
 assert not side.loose, side.loose  # Everything has a size and a place.
 
 # Half of the width each way, so that the middle of the bracket is at y = 0.
-plate = bracket.extrude(side, "width / 2", back="width / 2")
+plate = bracket.extrude(side, "width / 2", back="width / 2", name="Bracket")
 
 # Slots on the wall side. x and y on a face are those of the document, seen from there.
 slots = bracket.add_sketch("Wall slots", on=plate.side("wall"))

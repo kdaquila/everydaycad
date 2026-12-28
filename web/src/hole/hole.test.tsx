@@ -156,7 +156,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test("clicked spots become one sketch and one cut, and nothing says hole", async () => {
+test("clicked spots become one sketch and one extrude, and nothing says hole", async () => {
   start();
   pick("Screw", "M3");
   expect(button("OK")).toHaveProperty("ariaDisabled", "true");
@@ -164,7 +164,7 @@ test("clicked spots become one sketch and one cut, and nothing says hole", async
   click([7.1, 6.9]);
   await settle();
   expect(openFile()).toBe(base);
-  expect(usePreview.getState().preview?.step).toBe("cut-1");
+  expect(usePreview.getState().preview?.step).toBe("extrude-1");
 
   press("Enter");
   expect(made()).toEqual([
@@ -186,8 +186,8 @@ test("clicked spots become one sketch and one cut, and nothing says hole", async
       dimensions: [{ id: "d1", kind: "diameter", items: ["o1"], value: 3.4 }],
     },
     {
-      id: "cut-1",
-      name: "Cut 1",
+      id: "extrude-1",
+      name: "Extrude 1",
       kind: "extrude",
       part: "plate",
       operation: "cut",
@@ -199,7 +199,7 @@ test("clicked spots become one sketch and one cut, and nothing says hole", async
   expect(JSON.stringify(openFile()).toLowerCase()).not.toContain("hole");
   expect(isDrilling()).toBe(false);
   expect(useSelection.getState().selected).toEqual([
-    { kind: "step", part: "plate", name: "cut-1" },
+    { kind: "step", part: "plate", name: "extrude-1" },
   ]);
   act(() => void undo());
   expect(openFile()).toEqual(base);
@@ -326,7 +326,7 @@ test("what is wrong is said at the field that it is about", async () => {
   start();
   click([5, 5]);
   fireEvent.click(button("Counterbore"));
-  answer = solidsWith([{ where: `${at}/cut-1/widths/w1/depth`, message: "Too deep." }]);
+  answer = solidsWith([{ where: `${at}/extrude-1/widths/w1/depth`, message: "Too deep." }]);
   type("Head depth", "50");
   await settle();
   expect(box("Head depth").getAttribute("aria-invalid")).toBe("true");
@@ -337,7 +337,7 @@ test("what is wrong is said at the field that it is about", async () => {
 
   answer = solidsWith([
     { where: `${at}/sketch-2/dimensions/d1/value`, message: "No such name." },
-    { where: `${at}/cut-1/sketch`, message: "Its sketch has a problem." },
+    { where: `${at}/extrude-1/sketch`, message: "Its sketch has a problem." },
   ]);
   type("Diameter", "nut");
   // The second question only goes out a moment after the first.

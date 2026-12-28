@@ -30,7 +30,7 @@ def plate() -> tuple[ecad.Model, Part]:
     part = model.add_part("Plate")
     sketch = part.add_sketch("Outline")
     sketch.rectangle(60, 40)
-    part.extrude(sketch, 8)
+    part.extrude(sketch, 8, name="Plate")
     return model, part
 
 
@@ -81,7 +81,7 @@ def test_each_plane(plane: str, size: tuple[float, float, float]):
     part = ecad.new("Test").add_part("Block")
     sketch = part.add_sketch("Outline", on=plane)
     sketch.rectangle(2, 3)
-    part.extrude(sketch, 5)
+    part.extrude(sketch, 5, name="Block")
     facing = {"XY": (0, 0, 1), "XZ": (0, -1, 0), "YZ": (1, 0, 0)}[plane]
     [top] = [face for face in part.faces if face.names == ["block/top"]]
     assert part.size == size
@@ -107,7 +107,7 @@ def test_a_sketch_on_each_face_of_a_plate(
     post = model.add_part("Post")
     sketch = post.add_sketch("Post outline", on=f"plate/{side}")
     sketch.rectangle(3, 4, at=(1, 2))
-    post.extrude(sketch, 10)
+    post.extrude(sketch, 10, name="Post")
     box = post.solid.bounding_box()
     assert tuple(box.min) == pytest.approx(low, abs=1e-6)
     assert tuple(box.max) == pytest.approx(high, abs=1e-6)
@@ -195,7 +195,7 @@ def disc(diameter: float, height: float, at: tuple[float, float]) -> Part:
     part = ecad.new("Test").add_part("Disc")
     sketch = part.add_sketch("Outline")
     sketch.circle(diameter, at=at)
-    part.extrude(sketch, height)
+    part.extrude(sketch, height, name="Disc")
     return part
 
 
@@ -270,7 +270,7 @@ def test_a_round_face_can_be_swapped_for_a_flat_one():
     part = model.add_part("Disc")
     sketch = part.add_sketch("Outline")
     sketch.circle(40)
-    part.extrude(sketch, 8)
+    part.extrude(sketch, 8, name="Disc")
     part.add_sketch("Label", on="disc/o1")
     assert choices(model) == {"label/on": ["disc/bottom", "disc/top"]}
 
@@ -360,7 +360,9 @@ def test_an_extrude_that_goes_both_ways(reverse: bool):
     part = model.add_part("Rail")
     sketch = part.add_sketch("Outline")
     sketch.rectangle(60, 10)
-    step = part.extrude(sketch, "rail / 2", back="rail / 6", reverse=reverse)
+    step = part.extrude(
+        sketch, "rail / 2", back="rail / 6", reverse=reverse, name="Rail"
+    )
     low, high = (-3, 1) if reverse else (-1, 3)
     assert part.face(step.top).center == pytest.approx((30, 5, high))
     assert part.face(step.top).normal == (0, 0, 1)
@@ -464,10 +466,10 @@ def test_a_cut_through_all_from_a_face_goes_one_way():
     floor = part.cut(pocket, 5, name="Pocket")
     post = part.add_sketch("Post outline", on="plate/top")
     post.rectangle(5, 5, at=(40, 20))
-    part.extrude(post, 10)
+    part.extrude(post, 10, name="Plate add")
     hole = part.add_sketch("Hole outline", on=floor.bottom)
     hole.rectangle(2, 2, at=(8, 8))
-    part.cut(hole)
+    part.cut(hole, name="Plate cut")
     assert part.volume == pytest.approx(60 * 40 * 8 - 2000 + 250 - 4 * 3)
 
 
@@ -479,7 +481,7 @@ def test_a_flush_face_that_was_cut_away_loses_its_name():
     assert names(part)["wing/top"] == names(part)["plate/top"]
     slice = part.add_sketch("Slice outline")
     slice.rectangle(20, 40, at=(60, 0))
-    part.cut(slice)
+    part.cut(slice, name="Plate cut")
     part.add_sketch("Lost", on=top)
     assert "wing/top" not in names(part)
     assert part.size == (60, 40, 8)
@@ -551,7 +553,7 @@ def test_a_hundred_holes_build_quickly():
     sketch = part.add_sketch("Holes", on="plate/top")
     for index in range(100):
         sketch.circle(2, at=(3 + 5 * (index % 10), 3 + 3.5 * (index // 10)))
-    part.cut(sketch)
+    part.cut(sketch, name="Plate cut")
     start = time.process_time()  # so that what else the computer does isn't counted
     assert model.problems == []
     assert time.process_time() - start < 3  # 0.3 s here, and it once took 9
@@ -609,7 +611,7 @@ def test_a_broken_step_leaves_the_rest_standing():
     model, part = plate()
     sketch = part.add_sketch("Hole outline", on="plate/top")
     sketch.circle(6, at=(30, 20))
-    part.cut(sketch)
+    part.cut(sketch, name="Plate cut")
     model.set_variable("depth", 5)
     sketch.set_dimension("d3", "depth")
     model.file.variables.clear()
@@ -634,7 +636,7 @@ def test_parts_in_two_documents():
     block = other.add_part("Block")
     sketch = block.add_sketch("Block outline")
     sketch.circle(10)
-    block.extrude(sketch, 2)
+    block.extrude(sketch, 2, name="Block")
     model.file.documents += other.file.documents
     assert model.problems == []
     assert model.parts["block"].volume == pytest.approx(pi * 50)

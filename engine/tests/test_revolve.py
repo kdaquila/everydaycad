@@ -48,7 +48,7 @@ def turned(
     part = model.add_part("Vase")
     sketch = part.add_sketch("Side", on=on)
     sketch.path(corners, closed=True)
-    return model, part, sketch, part.revolve(sketch, "Z", angle, **how)
+    return model, part, sketch, part.revolve(sketch, "Z", angle, **how, name="Vase")
 
 
 def ring(angle: float | None = None, **how: Any):
@@ -189,7 +189,7 @@ def test_balls_and_rings_of_arcs_and_circles():
     part = model.add_part("Ball")
     sketch = part.add_sketch("Half", on="XZ")
     arc = half_disc(sketch)
-    part.revolve(sketch, "Z")
+    part.revolve(sketch, "Z", name="Ball")
     assert size(part) == near(4 / 3 * pi * 125)
     assert [face.name for face in part.faces] == [f"ball/{arc.id}"]
 
@@ -197,7 +197,7 @@ def test_balls_and_rings_of_arcs_and_circles():
     around = tire.add_sketch("Around", on="XZ")
     circle = around.circle(10, at=(20, 0))
     around.circle(6, at=(20, 0))
-    tire.revolve(around, "Z")
+    tire.revolve(around, "Z", name="Tire")
     assert size(tire) == near(2 * pi * 20 * pi * (25 - 9))
     assert f"tire/{circle.circle_id}" in {face.name for face in tire.faces}
 
@@ -282,14 +282,13 @@ def test_it_adds_and_cuts():
     part = model.add_part("Pulley")
     side = part.add_sketch("Side", on="XZ")
     side.rectangle(20, 10)
-    wheel = part.revolve(side, "Z")
+    wheel = part.revolve(side, "Z", name="Pulley")
     groove = part.add_sketch("Groove", on="XZ")
     groove.rectangle(4, 4, at=(16, 3))
     cut = part.revolve(groove, "Z", cut=True)
     disc = pi * 400 * 10
     assert size(part) == near(disc - 16 * 18 * 2 * pi)
     assert (wheel.data.operation, cut.data.operation) == ("new", "cut")
-    assert cut.name == "Pulley cut"
     hub = part.add_sketch("Hub", on="XZ")
     hub.rectangle(5, 6, at=(0, 10))
     part.revolve(hub, "Z", 90)
@@ -541,7 +540,7 @@ def test_the_api_says_what_does_not_go_together():
         part.revolve(sketch, "Z", keep_lines=True)
     with pytest.raises(TypeError, match="has to be the sketch itself"):
         part.revolve("side", "Z")  # pyrefly: ignore
-    step = part.revolve(sketch, "Z", 90)
+    step = part.revolve(sketch, "Z", 90, name="Vase")
     assert model.revolves["vase"].end == step.end
     assert not list(model.extrudes)
 
@@ -730,5 +729,5 @@ def test_points_along_the_axis(angle: float | None):
     part = side._model.parts["vase"]
     bend = PathPoint(0, 4, "free", ahead=(0, -1))
     side.path([(0, 0), (5, 0), (5, 10), (0, 10), bend], closed=True)
-    part.revolve(side, "Z", angle)
+    part.revolve(side, "Z", angle, name="Vase")
     assert size(part) == near(250 * pi * part_of)

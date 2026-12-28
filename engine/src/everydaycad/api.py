@@ -2381,8 +2381,9 @@ class Part:
     ) -> "Extrude":
         """Push a sketch into a solid, the way the sketch faces.
 
-        The first one makes the part, and is named after it. A sketch that isn't in any
-        part goes into this one then. Later ones add to it.
+        The first one makes the part. A sketch that isn't in any part goes into this one
+        then. Later ones add to it. Without a name it is called "Extrude 1", "Extrude 2"
+        and so on, and so is a cut.
         Give a distance, or what it goes up to: a face, such as `lid.bottom`, or "next"
         for whatever comes next. A new part stops at the other parts, and an add at its
         own. `back` is how far it goes the other way too, with a distance.
@@ -2402,8 +2403,6 @@ class Part:
         extent = _extent(self._model, self._home, distance, back, up_to)
         if extent is None:
             raise ValueError("Give a distance, or what it goes up to, in up_to.")
-        if name is None:
-            name = self.name if first else f"{self.name} add"
         operation = "new" if first else "add"
         return self._extrude(
             sketch,
@@ -2445,7 +2444,6 @@ class Part:
         """
         extent = _extent(self._model, self._home, distance, back, up_to)
         extent = extent or ft.OpenExtent(kind="all")
-        name = f"{self.name} cut" if name is None else name
         return self._extrude(
             sketch,
             extent,
@@ -2481,7 +2479,7 @@ class Part:
         The first step of a part makes it, and later ones add to it, or cut it with
         `cut=True`. It turns by the right-hand rule around the axis. `reverse` turns it
         the opposite way, and `both_ways` half of the angle each way. `keep_lines` and
-        `areas` are as in `extrude`.
+        `areas` are as in `extrude`. Without a name it is called "Revolve 1" and so on.
         """
         first = not self._has_steps()
         if first and cut:
@@ -2491,7 +2489,7 @@ class Part:
         extent = _revolve_extent(self._model, angle, both_ways)
         self._check_sketch(sketch)
         if name is None:
-            name = self.name if first else f"{self.name} {'cut' if cut else 'add'}"
+            name = _next_name(self._home, "Revolve")
         step = _make(
             ft.Revolve,
             id=format.new_id(self._model.file, "step", name),
@@ -2548,9 +2546,11 @@ class Part:
         the diameter at the face, and `angle` how wide its cone is, 90 degrees unless
         given.
 
-        This is a quick way to a sketch with circles and a cut, and nothing more. It
-        gives back the cut, and `model.sketches[cut.data.sketch]` is the sketch. The
-        first circle has the diameter, and the others are kept equal to it.
+        This is Quick hole in the app: a shortcut for a sketch with circles and a cut of
+        it, and nothing more. Without a name, those are called as if you made them
+        yourself, such as "Sketch 1" and "Extrude 2". It gives back the cut, and
+        `model.sketches[cut.data.sketch]` is the sketch. The first circle has the
+        diameter, and the others are kept equal to it.
         """
         self._check_here()
         places = _places(at)
@@ -2577,11 +2577,13 @@ class Part:
             for value in place:
                 lengths.length(value)
 
-        name = f"{self.name} cut" if name is None else name
+        outline = (
+            _next_name(self._home, "Sketch") if name is None else f"{name} outline"
+        )
         steps = self._home.steps
         before = len(steps)
         try:
-            sketch = self.add_sketch(f"{name} outline", on)
+            sketch = self.add_sketch(outline, on)
             first, *others = places
             made = sketch.circle(diameter, first)
             for place in others:
@@ -2595,7 +2597,7 @@ class Part:
         self,
         sketch: "Sketch",
         extent: ft.Extent,
-        name: str,
+        name: str | None,
         operation: Literal["add", "cut", "new"],
         reverse: bool | None,
         note: str | None,
@@ -2609,6 +2611,8 @@ class Part:
         _check_taper(self._model, taper)
         if reverse is None:  # a cut from a face goes into the solid
             reverse = _usual_reverse(operation, sketch.on)
+        if name is None:
+            name = _next_name(self._home, "Extrude")
         step = _make(
             ft.Extrude,
             id=format.new_id(self._model.file, "step", name),
@@ -2649,7 +2653,7 @@ class Part:
         group = _fillet_group(self._model, self._home, edges, radius)
         step = _make(
             ft.Fillet,
-            **self._blend_words("fillet", name or f"{self.name} fillet", note),
+            **self._blend_words("fillet", name, note),
             groups=[group],
         )
         self._home.steps.append(step)
@@ -2669,13 +2673,16 @@ class Part:
         group = _chamfer_group(self._model, self._home, edges, distance)
         step = _make(
             ft.Chamfer,
-            **self._blend_words("chamfer", name or f"{self.name} chamfer", note),
+            **self._blend_words("chamfer", name, note),
             groups=[group],
         )
         self._home.steps.append(step)
         return Chamfer(self._model, step, self._home)
 
-    def _blend_words(self, kind: str, name: str, note: str | None) -> dict[str, object]:
+    def _blend_words(
+        self, kind: str, name: str | None, note: str | None
+    ) -> dict[str, object]:
+        name = name or _next_name(self._home, kind.capitalize())
         id = format.new_id(self._model.file, "step", name)
         return {"id": id, "name": name, "kind": kind, "note": note, "part": self.id}
 
@@ -3453,6 +3460,13 @@ KINDS: dict[type[format.Marker], str] = {
     ft.PointStep: "point",
     ft.UcsStep: "ucs",
 }
+
+
+def _next_name(home: ft.EcadDocument, tool: str) -> str:
+    """What the app calls a new step of this tool: "Extrude 1", then "Extrude 2"."""
+    taken = {thing.name for thing in (*home.parts, *home.steps)}
+    names = (f"{tool} {number}" for number in count(1))
+    return next(name for name in names if name not in taken)
 
 
 def _name(home: ft.EcadDocument, thing: "Flat | Straight | Spotted") -> str:

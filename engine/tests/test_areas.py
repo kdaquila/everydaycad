@@ -135,7 +135,7 @@ def test_only_a_corner_in_common_is_refused():
     model, part, sketch = drawing()
     cross(sketch)
     left, below = sketch.area_at((10, 30)), sketch.area_at((30, 10))
-    part.extrude(sketch, 2, areas=[left, below])
+    part.extrude(sketch, 2, areas=[left, below], name="Plate")
     [problem] = model.problems
     assert problem.where.endswith("/plate/areas")
     assert "(20, 20)" in problem.message
@@ -170,7 +170,7 @@ def test_a_picked_area_follows_its_sketch():
     model.set_variable("wide", 60)
     sketch.rectangle("wide", 20, at=(0, 20))
     sketch.rectangle(20, 60, at=(20, 0))
-    part.extrude(sketch, 1, areas=[sketch.area_at((50, 30))])
+    part.extrude(sketch, 1, areas=[sketch.area_at((50, 30))], name="Plate")
     assert part.volume == near(400)
     model.set_variable("wide", 100)
     assert part.volume == near(60 * 20)
@@ -182,7 +182,7 @@ def test_a_picked_area_follows_its_sketch():
 def test_a_new_line_through_a_picked_area_is_never_guessed():
     model, part, sketch = drawing()
     sketch.rectangle(40, 20)
-    plate = part.extrude(sketch, 1)
+    plate = part.extrude(sketch, 1, name="Plate")
     assert part.volume == near(800)
     sketch.path([(10, -5), (10, 25)])
     [problem] = model.problems

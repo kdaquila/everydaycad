@@ -305,13 +305,18 @@ test.each([
   expect(steps()).toHaveLength(5);
 });
 
-test("a cut keeps its way from a plane or a face, and is called a cut", () => {
+test("a cut keeps its way from a plane or a face, and is still called a revolve", () => {
   start("bare");
   fireEvent.click(button("Z axis"));
   fireEvent.click(button("Cut"));
   expect(draft().reverse).toBe(false);
   press("Enter");
-  expect(last()).toMatchObject({ name: "Cut 1", kind: "revolve", operation: "cut", part: "plate" });
+  expect(last()).toMatchObject({
+    name: "Revolve 1",
+    kind: "revolve",
+    operation: "cut",
+    part: "plate",
+  });
 });
 
 test("another sketch brings its own center line, but keeps an axis of elsewhere", () => {
@@ -435,7 +440,7 @@ test("the commands open the kind that they are for", () => {
   open(withSteps(groove));
   pickStep("groove");
   run("editExtrude");
-  expect(notice()).toBe("Select an extrude or a cut in the list first.");
+  expect(notice()).toBe("Select an extrude in the list first.");
   pickStep("plate");
   run("editRevolve");
   expect(notice()).toBe("Select a revolve in the list first.");

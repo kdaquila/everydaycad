@@ -42,7 +42,7 @@ def bars(
         sketch = part.add_sketch(f"{name} holes", plane)
         for hole in holes:
             sketch.circle("pin", at=hole)
-        part.cut(sketch, "thickness")
+        part.cut(sketch, "thickness", name=f"{name} cut")
     return part
 
 
