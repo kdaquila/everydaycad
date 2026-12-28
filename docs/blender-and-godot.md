@@ -73,4 +73,6 @@ If you add the file to a Godot project of your own, Godot's importer gives a mea
 
 Parts that aren't made yet are left out. The parts of every document in the file are included.
 
+A [rigid group](python-api.md#rigid-groups-several-parts-as-one) needs nothing extra: its parts hang under one of them, so they turn along with it.
+
 **Not in the file yet:** Motion Links, so gears turn one by one there. The `.ecad.json` file has them under [`links`](file-format.md). Nor is there anything about how anything but a hinge moves. The parts are in the right places, but a slider, a ball joint or a [relationship](python-api.md#relationships-one-thing-at-a-time) has no `extras`. A hinge in a loop, as in a linkage, or one whose parts also have a relationship, has none either: it only turns together with others, and turning one node would tear the loop apart. Joints that have a problem have to be fixed first, and the error names them.

@@ -366,7 +366,7 @@ print(lever.moved[2])  # 23.0
 - One thing instead of a pair, such as a UCS or `"origin"`, is a place that both parts share as they were drawn. That suits parts that were drawn where they belong. `add_revolute` also takes `at` and `direction` in numbers, for the same.
 - A new joint moves its parts together. With `stay=True` they stay where they are, and the joint sits on the first place: `model.add_rigid("Glue", base, foot, (base.face("base/top"), foot.face("foot/top")), stay=True)`. The second place only says what to measure from on its part. Something there has to point the same way as the first place, or the other way. If the parts are at an odd angle to each other, so that nothing does, it raises `ValueError`. A ball joint can stay at any angle.
 - Joints go by the names of faces and edges, so they follow when sizes change. The parts are put together again each time, starting from where the file has them, so that never drifts. `document.settle()` writes the new places in the file. Nothing needs that but other programs that read `place` from it.
-- **What stays** is the first part of the document, until you set `part.grounded = True` on others. If you move a grounded part, what hangs on it comes along.
+- **What stays** is the first part of the document, until you set `part.grounded = True` on others. All that a [rigid group](#rigid-groups-several-parts-as-one) holds together with a grounded part stays too. If you move a grounded part, what hangs on it comes along.
 - `move`, `turn`, `place`, `put_back` and `drive` go where the joints let them, with all that hangs together. Otherwise they raise `Stuck` and nothing moves.
 - `part.drag(at, to)` pulls a spot of the part to another place, as the mouse does in the app. What hangs on it comes along, and moves as little as it can. If the joints don't let it get there, it goes as near as it can. A grounded part goes straight there instead, and stops where another grounded part holds it back. It gives back how far off that is, in mm.
 - **`limits`** are the lowest and the highest angle in degrees, for every joint that has an `angle`: `limits=(-90, 90)`. **`slide_limits`** are the same for a `distance`, in mm, and one of the two can be None: `slide_limits=(0, None)`. All of them can be formulas. Set them later with `pin.limits = (0, 45)`, or None to take them away.
@@ -375,6 +375,35 @@ print(lever.moved[2])  # 23.0
 - `joint.angle` and `joint.distance` say where a joint is now. 0 is where x and z of both places line up. With limits, `angle` is within those, so with `(0, 270)` it can be 200. Without, it is from -180 to 180, unless a Motion Link counts its turns.
 - `document.loose()` says what is left free. `count` is in how many ways it can move, 0 if everything is held. `idle` has the joints that do nothing, as others hold all of it already. `clashing` has those that can't all be met.
 - Joints that clash are in `model.problems`, and so is one that lost the face or edge it sits on. Until that is fixed, that joint holds nothing. Sizes that are a rounding apart still fit: up to 0.01 mm at each joint, and about 0.01 degrees.
+
+### Rigid groups: several parts as one
+
+A rigid group holds parts together exactly as they are to each other. Whatever moves one of them moves all.
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Fan")
+parts = {}
+for name, diameter in [("Stand", 60), ("Shaft", 8), ("Blade", 90), ("Cap", 12)]:
+    parts[name] = model.add_part(name)
+    disc = parts[name].add_sketch(f"{name} outline")
+    disc.circle(diameter)
+    parts[name].extrude(disc, 3)
+
+stand, shaft, blade, cap = parts.values()
+axle = model.add_revolute("Axle", stand, shaft, at=(0, 0, 0), direction=(0, 0, 1))
+rotor = model.add_rigid_group("Rotor", [shaft, blade, cap])
+
+axle.drive(angle=90)
+print(cap.turned)  # (90.0, (0.0, 0.0, 1.0))
+```
+
+- **A size that changes** in one of the parts moves none of the others. To let parts follow each other's sizes, use `add_rigid`, which sits on faces and edges. A group is quicker to drag, and doesn't lag behind a fast gear.
+- **A part in two groups** makes one of all their parts.
+- **If one of them is grounded, all of them stay.** `part.grounded` is only True for the one that says so.
+- **Joints between its parts** that are there already rest while the group is there, and `drive` raises `Stuck`. Adding one raises `ValueError`, and so does a relationship. A Motion Link that needs a resting joint is in `model.problems`.
+- Change it with `rotor.parts = [shaft, blade]`, `rotor.rename("Fan wheel")` and `rotor.remove()`. `model.rigid_groups` and `document.rigid_groups` find them. A part that is removed leaves its groups, and a group with fewer than two parts left goes too.
 
 ### Motion Links: gears, racks and screws
 

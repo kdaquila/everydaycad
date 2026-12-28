@@ -114,6 +114,10 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - Which way round a new one goes is up to the engine (`draft.isNearest`): the page asks for `nearest`, and the answer has `flips`. OK writes that down. For an angle between two faces it never flips. Flip turns off `isNearest`, and picking something else turns it on again.
   - The answer also has `left`, which `leftInWords` turns into the sentence at the bottom.
   - The engine sends what a relationship holds as the `tie` of its seat. It has to go back with every question about joints, or the relationship is left out.
+- **Rigid group** is in `web/src/grouping/`. The selected parts are the ones in it, so the view and the list both pick them. `state/bodies.ts` says what groups make one and what stays, by the same rules as `format.py`. Ask it instead of looking at `grounded` or `rigid_groups` yourself.
+  - A group is selected as a `Picked` with the kind `rigid_group`. `Parts.tsx` lights up all of its parts.
+  - Making a group, and **Ground**, first write down where the joints have the parts, as both go by that. So they wait until the parts are built.
+  - Ground changes the selected parts at once, and has no panel. The mark for what stays is in the list, once something in the document can move.
 - **Motion link** ties two joints, in `web/src/linking/`. It is built like the Joint tool: `mode.ts`, `choice.ts`, and `look.ts`, which asks twice. A preview works out the ratio, and `try_link` says whether the joints can move like that.
   - A joint is picked in the list, or by a click on a part that moves by just one. While the panel is open, a joint that gets selected goes into the panel and isn't selected.
   - `play.ts` drives one of the two joints with `drive_joint`, and the engine moves the other. The places are only in `play`.
@@ -129,7 +133,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - Selecting goes through `model/selection.ts`, like everywhere else. A group isn't a thing of its own there: clicking it selects its steps.
 - It has to stay quick with 200 parts. Every row is remembered (`memo`), so give it things that stay the same object while nothing about it changes, and never look through all steps or problems for each row.
 - To let a new kind of step be opened from the list, add it to `openerOf`.
-- Motion links have a list under the joints, with the kind `link`. What goes for joints here goes for them too.
+- Motion links have a list under the joints, with the kind `link`, and rigid groups one under that, with the kind `rigid_group`. What goes for joints here goes for them too.
 - Joints have a list of their own under the steps, and relationships another one under that. A joint is selected as a `Picked` with the kind `joint`, so tools that take whatever is selected have to skip it.
 - What no row can show is above the list. Problems in another document are under its name, with the names of the things they are about, and a click goes there.
 

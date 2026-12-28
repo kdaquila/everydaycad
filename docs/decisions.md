@@ -145,6 +145,10 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
   - A new one turns the parts whichever way is nearer. That is written down, so it never changes by itself later.
   - Faces count as endless. A tangent is for flat faces and cylinders, and two cylinders have to lie along each other.
 - Rigid Group, Ground, Duplicate With Joints, and dragging parts to move them.
+  - A rigid group holds its parts as the file has them, and has no places of its own. To the solver it is one body.
+  - A part can be in several groups. All parts of those are then one.
+  - If one part of a group is grounded, all of them stay. Only that one says so in the file.
+  - A joint that is already between two parts of a group stays in the file and rests. A new one there is refused, as it could do nothing.
 - Animation happens in Blender or a game engine.
 - Joints are solved by our own small solver.
 - Dragging a mechanism changes the file. Parts stay where they are left, and one undo takes back the whole drag.
