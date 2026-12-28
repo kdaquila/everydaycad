@@ -34,7 +34,7 @@ export function bringIn(called: string, lines: Linework) {
   const before = get().draft;
   const isOpen = Boolean(useSketch.getState().open);
   if (isOpen) startTool(BRING);
-  else startSketch(BRING);
+  else startSketch(true);
   const unit = lines.likely;
   const hasOwnSketch = isOpen ? (before?.hasOwnSketch ?? false) : true;
   set({

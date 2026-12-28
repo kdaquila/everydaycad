@@ -516,6 +516,10 @@ export interface JointSeat {
    * The same for sliding, in mm.
    */
   slides?: JointRange;
+  /**
+   * Only for a relationship.
+   */
+  tie?: JointTie;
 }
 /**
  * Where a sketch lies: its 0, 0 and the directions of its x and y, all in the document.
@@ -531,6 +535,37 @@ export interface SketchPlane {
 export interface JointRange {
   min?: number;
   max?: number;
+}
+/**
+ * What a relationship holds, with its formulas worked out. Its offset and reverse are in its places already.
+ */
+export interface JointTie {
+  holds:
+    | "flush"
+    | "in-line"
+    | "point"
+    | "point-on-line"
+    | "point-on-flat"
+    | "line-on-flat"
+    | "parallel"
+    | "leaning"
+    | "touching";
+  /**
+   * True if the flat or straight thing that it is measured from is on the second part.
+   */
+  swaps?: boolean;
+  /**
+   * The angle between the two z, in degrees.
+   */
+  lean?: number;
+  /**
+   * How far apart the two z run, in mm.
+   */
+  away?: number;
+  /**
+   * True for an angle between two flat things. It says which way round they are, so nearest does nothing.
+   */
+  faces?: boolean;
 }
 /**
  * The ratio of a Motion Link, with its formula worked out. Below 0 its second joint goes the other way.
@@ -564,6 +599,10 @@ export interface MeetJoint {
    * Where its slider was put since. It goes there after that, or as far as it can.
    */
   to?: JointValues;
+  /**
+   * Only for a relationship: turn it over if that turns its parts less. The document has it without reverse.
+   */
+  nearest?: boolean;
 }
 /**
  * How far a joint is turned, in degrees, and slid, in mm. Only what its kind can do.
@@ -1558,6 +1597,14 @@ export interface JointMet {
    * Where the joint is now. Left out if it holds nothing, as it can't be met.
    */
   at?: JointValues;
+  /**
+   * Only for a relationship that holds: how its two parts can still move against each other, with everything else that holds them.
+   */
+  left?: WaysLeft;
+  /**
+   * The answer to nearest: whether it was turned over, which is reverse in the file.
+   */
+  flips?: boolean;
 }
 export interface PartAt {
   id: string;
@@ -1565,6 +1612,13 @@ export interface PartAt {
    * Left out if that is where it was drawn.
    */
   place?: PartPlace;
+}
+/**
+ * In how many ways something can still slide and turn, each apart from the others. Up to 3 each.
+ */
+export interface WaysLeft {
+  slides: number;
+  turns: number;
 }
 export interface JointDriven {
   kind: "joint_driven";

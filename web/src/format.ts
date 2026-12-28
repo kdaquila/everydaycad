@@ -84,7 +84,7 @@ export type Extent = DistanceExtent | FaceExtent | OpenExtent;
  * How far a revolve turns.
  */
 export type RevolveExtent = FullExtent | AngleExtent;
-export type Joint = Revolute | OtherJoint;
+export type Joint = Revolute | OtherJoint | Relationship;
 /**
  * Where the joint sits. Two places are one on each part, in the order of parts, and the joint brings them together. One place is shared by both parts, as they were drawn. Each is found on the parts as they were drawn, and goes along with its part from there. A face, edge or corner has to be on the part itself. z is the line that a joint turns around and slides along, except that a pin-slot slides along the x of the first place. Angles count from x to x.
  *
@@ -973,6 +973,59 @@ export interface OtherJoint {
    * How far it can slide, in mm. Only for a kind that slides one way: slider, cylindrical and pin-slot.
    */
   slide_limits?: Limits;
+}
+/**
+ * Says one thing about how two parts are to each other, and leaves them free to move in every other way. A few of them can do what one joint does. align puts two things on one another: flat ones in one plane, straight or round ones on one line, points in one spot, or a line or a point on something flat. angle keeps an angle between two directions. center puts something halfway between two flat things, or two round things on one line. tangent lets a round face touch a flat or another round one.
+ */
+export interface Relationship {
+  id: Id;
+  name: string;
+  kind: "align" | "angle" | "center" | "tangent";
+  note?: string;
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  parts: [Id, Id];
+  /**
+   * What it is about, one on each part, in the order of parts. Each is found on its part as that was drawn, and goes along with it from there.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  sides: [RelationshipSide, RelationshipSide];
+  /**
+   * Left out, the two face or point the same way, and true lets them face opposite ways, as two faces do that lie against each other. An angle is then measured to the opposite direction. A tangent touches from the other side: inside instead of outside, or behind the flat thing.
+   */
+  reverse?: boolean;
+  /**
+   * Only for align with something flat, and for tangent. For align, how far the other thing is from the flat one, the way that it faces. With two flat ones, it is measured from the first. For tangent, the gap that is left between the two.
+   */
+  offset?: Size;
+  /**
+   * Only for angle, which needs it. In degrees, from 0 to 180: how far the directions are apart, where something flat has the direction that it faces. Between something flat and a line it is from -90 to 90: 0 lies along it, and 90 points straight out.
+   */
+  angle?: Size;
+}
+/**
+ * One side of a relationship. It has one of the three: on, at or between.
+ */
+export interface RelationshipSide {
+  /**
+   * All of something flat, straight or round. A round face or edge stands for the line through its middle, and for tangent it is the round face itself.
+   */
+  on?: DirectionName;
+  /**
+   * Only a point of it.
+   */
+  at?: PointRef;
+  /**
+   * Only for center: halfway between two flat things. It faces the way the first one does.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  between?: [FlatName, FlatName];
 }
 /**
  * Ties the movement of one joint to that of another, such as two gears, a rack and its pinion, or a screw and its nut. It ties how far they move, counted from where the parts are in the file, and not where they are. So the parts fit it wherever they are, and nothing has to count full turns.

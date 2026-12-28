@@ -23,6 +23,7 @@ from everydaycad.format_types import EcadDocument, Joint, Part, PartPlace, Revol
 from everydaycad.joint_desk import JointDesk
 from everydaycad.joints import Frame, Link, Mechanism, Pose, matrix
 from everydaycad.placing import DRAWN, moving
+from everydaycad.worker import _tie
 
 close = pytest.approx
 DOWN = np.array([0, 0, -1.0])
@@ -317,12 +318,14 @@ class Hand:
     def __init__(self, model: ecad.Model) -> None:
         self.desk = JointDesk()
         self.document = model.file.documents[0]
+        built = model.rebuild()
         self.seats = [
             mt.JointSeat(
                 id=id,
                 on=(seat(on[0]), seat(on[1])),
+                tie=_tie(built.ties.get(id)),
             )
-            for id, on in model.rebuild().joints.items()
+            for id, on in built.joints.items()
         ]
 
     def sent(self) -> dict[str, object]:

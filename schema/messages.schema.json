@@ -638,6 +638,48 @@
         "slides": {
           "$ref": "#/$defs/JointRange",
           "description": "The same for sliding, in mm."
+        },
+        "tie": {
+          "$ref": "#/$defs/JointTie",
+          "description": "Only for a relationship."
+        }
+      }
+    },
+    "JointTie": {
+      "type": "object",
+      "description": "What a relationship holds, with its formulas worked out. Its offset and reverse are in its places already.",
+      "additionalProperties": false,
+      "required": ["holds"],
+      "properties": {
+        "holds": {
+          "type": "string",
+          "enum": [
+            "flush",
+            "in-line",
+            "point",
+            "point-on-line",
+            "point-on-flat",
+            "line-on-flat",
+            "parallel",
+            "leaning",
+            "touching"
+          ]
+        },
+        "swaps": {
+          "type": "boolean",
+          "description": "True if the flat or straight thing that it is measured from is on the second part."
+        },
+        "lean": {
+          "type": "number",
+          "description": "The angle between the two z, in degrees."
+        },
+        "away": {
+          "type": "number",
+          "description": "How far apart the two z run, in mm."
+        },
+        "faces": {
+          "type": "boolean",
+          "description": "True for an angle between two flat things. It says which way round they are, so nearest does nothing."
         }
       }
     },
@@ -1873,6 +1915,10 @@
         "to": {
           "$ref": "#/$defs/JointValues",
           "description": "Where its slider was put since. It goes there after that, or as far as it can."
+        },
+        "nearest": {
+          "type": "boolean",
+          "description": "Only for a relationship: turn it over if that turns its parts less. The document has it without reverse."
         }
       }
     },
@@ -1900,7 +1946,25 @@
         "at": {
           "$ref": "#/$defs/JointValues",
           "description": "Where the joint is now. Left out if it holds nothing, as it can't be met."
+        },
+        "left": {
+          "$ref": "#/$defs/WaysLeft",
+          "description": "Only for a relationship that holds: how its two parts can still move against each other, with everything else that holds them."
+        },
+        "flips": {
+          "type": "boolean",
+          "description": "The answer to nearest: whether it was turned over, which is reverse in the file."
         }
+      }
+    },
+    "WaysLeft": {
+      "type": "object",
+      "description": "In how many ways something can still slide and turn, each apart from the others. Up to 3 each.",
+      "additionalProperties": false,
+      "required": ["slides", "turns"],
+      "properties": {
+        "slides": { "type": "integer" },
+        "turns": { "type": "integer" }
       }
     },
     "TryLink": {

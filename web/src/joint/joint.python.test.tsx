@@ -17,6 +17,7 @@ import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
 import { select, useSelection } from "@/model/selection";
 
+import { placesIn } from "./choice";
 import { isLooked } from "./look";
 import {
   askFor,
@@ -69,8 +70,8 @@ const top = (part: string): Taken => {
   const on = `${part}/top`;
   return { on, as: "flat", part, or: [{ on, as: "spot", at: "center" }] };
 };
-const isThere = ({ places }: Joint) =>
-  places?.every(({ at, offset }) => at.on in TOPS && offset?.[2] !== "2 *");
+const isThere = (joint: Joint) =>
+  placesIn(joint)?.every(({ at, offset }) => at.on in TOPS && offset?.[2] !== "2 *");
 
 /** What a build finds for a place on top of a box, with only an offset along z and a turn over. */
 function seatOf(place: UcsPlace): SketchPlane {
@@ -98,9 +99,10 @@ function build(built: EcadFile): Solids {
         choices: [],
       })),
     joints: joints.filter(isThere).map((joint) => {
-      const [first, second = first] = joint.places!;
-      const slides = joint.kind === "revolute" ? undefined : joint.slide_limits;
-      const [turned, slid] = [joint.limits, slides].map(
+      const [first, second = first] = placesIn(joint)!;
+      const slides = "slide_limits" in joint ? joint.slide_limits : undefined;
+      const turns = "limits" in joint ? joint.limits : undefined;
+      const [turned, slid] = [turns, slides].map(
         (ends) => ends && { min: numberIn(ends.min), max: numberIn(ends.max) },
       );
       return {
@@ -170,7 +172,7 @@ const ALL = [
   "planar",
   "ball",
 ] satisfies Kind[];
-const placesOf = (joint: Joint | undefined) => joint?.places as UcsPlace[] | undefined;
+const placesOf = (joint: Joint | undefined) => placesIn(joint) as UcsPlace[] | undefined;
 
 test.each(ALL)(
   "a %s joint is made, changed, flipped and deleted, each as one step to undo",

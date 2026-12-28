@@ -26,7 +26,7 @@ import { lensOf } from "@/view/lens";
 import { HOME } from "@/view/orbit";
 import { useView } from "@/view/view";
 
-import { hasTurnedAway } from "./mode";
+import { editSketch, finishSketch, hasTurnedAway } from "./mode";
 import { ORIGIN_PLANES, toPixel } from "./plane";
 import { useSketch } from "./state";
 import { type DrawingTool, drawingTools, type Spot } from "./tools";
@@ -517,12 +517,38 @@ test("Ctrl and the Snapping button turn snapping off", async () => {
   expect(useSketch.getState().mark?.name).toBeUndefined();
 });
 
+test("the keys of drawing tools need an open sketch, new or not", async () => {
+  drawingTools.set("pen", toolForTest().tool);
+  for (const key of ["p", "r", "c"]) {
+    await user.keyboard(key);
+    expect(useWindow.getState().notice).toBe("Open a sketch first.");
+    expect(useSketch.getState().isPicking).toBe(false);
+    expect(useSketch.getState().tool).toBeUndefined();
+  }
+  expect(steps()).toEqual([]);
+
+  // Asking for a plane isn't an open sketch yet, and the tool isn't kept for later.
+  await user.keyboard("sp");
+  expect(useWindow.getState().notice).toBe("Open a sketch first.");
+  await user.keyboard("{Enter}");
+  expect(isOpen()).toBe(true);
+  expect(useSketch.getState().tool).toBeUndefined();
+  await user.keyboard("r");
+  expect(useSketch.getState().tool).toBe("rectangle");
+  act(finishSketch);
+
+  await user.keyboard("c");
+  expect(isOpen()).toBe(false);
+  act(() => editSketch(sketch()?.id));
+  await user.keyboard("c");
+  expect(useSketch.getState().tool).toBe("circle");
+});
+
 test("a drawing tool gets the mouse, and Esc and Enter stop it before they leave", async () => {
   const { tool, drags } = toolForTest();
   drawingTools.set(tool.id, tool);
 
-  // With no sketch open it asks for a plane first, and then starts.
-  await user.keyboard("p{Enter}");
+  await user.keyboard("s{Enter}p");
   expect(useSketch.getState().tool).toBe("pen");
   expect(screen.getByText("Trial hint")).toBeDefined();
   expect(screen.getByText("Trial options")).toBeDefined();
@@ -600,7 +626,7 @@ test("an open sketch doesn't keep the page busy", async () => {
 
 test("Enter in a field of a tool stays in the sketch, and the shortcuts go on working", async () => {
   drawingTools.set("pen", { id: "pen", Options: () => <input aria-label="Sides" /> });
-  await user.keyboard("p{Enter}");
+  await user.keyboard("s{Enter}p");
   expect(document.activeElement).not.toBe(screen.getByLabelText("Sides"));
 
   await user.type(screen.getByLabelText("Sides"), "6{Enter}");
@@ -634,10 +660,9 @@ test("a tool hears about the end of a press, a new tool and Delete", async () =>
   expect(heard).toEqual(["delete", "dissolve", "stop", "leave"]);
 });
 
-test("a double click on a plane doesn't draw", async () => {
-  const press = vi.fn<() => void>();
-  drawingTools.set("pen", { id: "pen", press });
-  await user.keyboard("p");
+test("a double click on a plane doesn't press anything in the sketch", async () => {
+  const press = vi.spyOn(drawingTools.get("select")!, "press");
+  await user.keyboard("s");
   const ray = toPixel(ORIGIN_PLANES.XY!, [10, -10], lensOf(view()));
   const mouse = { clientX: ray.x, clientY: ray.y };
   fireEvent.click(view(), mouse);

@@ -850,6 +850,28 @@ Where the joint sits. Two places are one on each part, in the order of parts, an
 """
 
 
+class RelationshipSide(BaseModel):
+    """
+    One side of a relationship. It has one of the three: on, at or between.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    on: DirectionName | None = None
+    """
+    All of something flat, straight or round. A round face or edge stands for the line through its middle, and for tangent it is the round face itself.
+    """
+    at: PointRef | None = None
+    """
+    Only a point of it.
+    """
+    between: tuple[FlatName, FlatName] | None = None
+    """
+    Only for center: halfway between two flat things. It faces the way the first one does.
+    """
+
+
 class MotionLink(BaseModel):
     """
     Ties the movement of one joint to that of another, such as two gears, a rack and its pinion, or a screw and its nut. It ties how far they move, counted from where the parts are in the file, and not where they are. So the parts fit it wherever they are, and nothing has to count full turns.
@@ -1096,6 +1118,37 @@ class Revolute(BaseModel):
     """
 
 
+class Relationship(BaseModel):
+    """
+    Says one thing about how two parts are to each other, and leaves them free to move in every other way. A few of them can do what one joint does. align puts two things on one another: flat ones in one plane, straight or round ones on one line, points in one spot, or a line or a point on something flat. angle keeps an angle between two directions. center puts something halfway between two flat things, or two round things on one line. tangent lets a round face touch a flat or another round one.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Id
+    name: Annotated[str, Field(min_length=1)]
+    kind: Literal["align", "angle", "center", "tangent"]
+    note: str | None = None
+    parts: tuple[Id, Id]
+    sides: tuple[RelationshipSide, RelationshipSide]
+    """
+    What it is about, one on each part, in the order of parts. Each is found on its part as that was drawn, and goes along with it from there.
+    """
+    reverse: bool = False
+    """
+    Left out, the two face or point the same way, and true lets them face opposite ways, as two faces do that lie against each other. An angle is then measured to the opposite direction. A tangent touches from the other side: inside instead of outside, or behind the flat thing.
+    """
+    offset: Size = 0
+    """
+    Only for align with something flat, and for tangent. For align, how far the other thing is from the flat one, the way that it faces. With two flat ones, it is measured from the first. For tangent, the gap that is left between the two.
+    """
+    angle: Size | None = None
+    """
+    Only for angle, which needs it. In degrees, from 0 to 180: how far the directions are apart, where something flat has the direction that it faces. Between something flat and a line it is from -90 to 90: 0 lies along it, and 90 points straight out.
+    """
+
+
 class Part(BaseModel):
     """
     One solid thing. Steps build it.
@@ -1283,7 +1336,9 @@ class Revolve(BaseModel):
     """
 
 
-type Joint = Annotated[Revolute | OtherJoint, Field(discriminator="kind")]
+type Joint = Annotated[
+    Revolute | OtherJoint | Relationship, Field(discriminator="kind")
+]
 
 
 type Step = Annotated[

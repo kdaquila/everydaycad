@@ -32,8 +32,8 @@ import { startHole, whyNotHole } from "@/hole/mode";
 import { isDrilling, whyNotBesideHole } from "@/hole/state";
 import { startQuick, whyNotQuick } from "@/quick/mode";
 import { useQuick, whyNotBesideQuick } from "@/quick/state";
-import { startJoint, whyNotJoint } from "@/joint/mode";
-import { isJointing, whyNotBesideJoint } from "@/joint/state";
+import { startJoint, startRelationship, whyNotJoint, whyNotRelationship } from "@/joint/mode";
+import { isJointing, isRelating, whyNotBesideJoint } from "@/joint/state";
 import { startLink, whyNotLink } from "@/linking/mode";
 import { startBrowsing } from "@/leaving/browsing";
 import { isLinking } from "@/linking/state";
@@ -143,18 +143,16 @@ const later = <const Id extends string>(
   run: () => {},
 });
 
-/** A tool that draws in a sketch. It works as soon as `sketch/tools/` has one with this id. */
+const whyNotSketching = () => (useSketch.getState().open ? undefined : "Open a sketch first.");
+
+/** A tool that draws in the open sketch. It works as soon as `sketch/tools/` has one with this id. */
 const drawing = <const Id extends string>(
   command: Omit<Command, "id" | "menu" | "run" | "whyNot" | "isOn"> & { id: Id },
 ): Command & { id: Id } => ({
   ...command,
   menu: "Create",
   whyNot: () =>
-    drawingTools.has(command.id)
-      ? useSketch.getState().open
-        ? undefined
-        : whyNotStart() // It starts a sketch first.
-      : `${command.name} isn't built yet.`,
+    drawingTools.has(command.id) ? whyNotSketching() : `${command.name} isn't built yet.`,
   isOn: () => useSketch.getState().tool === command.id,
   run: () => startTool(command.id),
 });
@@ -181,8 +179,6 @@ const lighting = <const Id extends Light>(
   isOn: () => useView.getState().light === command.id,
   run: () => useView.setState({ light: command.id, shading: "materials" }),
 });
-
-const whyNotSketching = () => (useSketch.getState().open ? undefined : "Open a sketch first.");
 
 /** A tool that holds things in the open sketch. If what is selected fits, it does that right away. */
 const constraint = <const Id extends ToolId>(
@@ -791,9 +787,19 @@ const list = [
     icon: "joint",
     keys: ["J"],
     help: "Connects two parts and says how they may move.",
-    isOn: isJointing,
+    isOn: () => isJointing() && !isRelating(),
     whyNot: whyNotJoint,
     run: startJoint,
+  },
+  {
+    id: "relationship",
+    name: "Relationship",
+    menu: "Assemble",
+    icon: "relationship",
+    help: "Aligns, angles, centers or touches two parts, one step of freedom at a time.",
+    isOn: isRelating,
+    whyNot: whyNotRelationship,
+    run: () => startRelationship(),
   },
   {
     id: "motionLink",

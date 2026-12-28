@@ -414,6 +414,57 @@ print(round(big.angle, 6))  # -45.0
 - Change it with `gears.ratio = 0.25`, `gears.reverse = False`, `gears.rename("Low gear")` and `gears.remove()`. `model.links` finds them. A joint that is removed takes its links along.
 - A link that contradicts the others raises `ValueError` and isn't added, such as the last one of a ring of gears whose ratios don't come out at 1. If that comes from something that changed later, it is in `model.problems`, and that link does nothing until it is mended.
 
+### Relationships: one thing at a time
+
+A relationship says one thing about how two parts are to each other, and leaves them free to move in every other way. Add as many as you need. Use one when no joint fits, or when you know what has to touch or line up and not which joint that makes.
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Jig")
+model.set_variable("lean", 30)
+
+def block(name, wide, deep, high):
+    part = model.add_part(name)
+    outline = part.add_sketch(f"{name} outline")
+    outline.rectangle(wide, deep)
+    part.extrude(outline, high, name=name)
+    return part
+
+table, stop = block("Table", 100, 60, 10), block("Stop", 20, 20, 15)
+roller = model.add_part("Roller")
+outline = roller.add_sketch("Roller outline", on="XZ")
+outline.circle(12, at=(40, 40))
+roller.extrude(outline, 30, name="Roller", reverse=True)
+stop.move((5, 7, 40))
+
+flat = model.add_align("Flat", table, stop, (table.face("table/top"), stop.face("stop/bottom")))
+print(flat.left)  # (2, 1)
+
+sides = (table.face("table/l1"), table.face("table/l3")), (stop.face("stop/l1"), stop.face("stop/l3"))
+middle = model.add_center("Middle", table, stop, sides)
+print(middle.left)  # (1, 0)
+print(stop.moved)  # (5.0, 20.0, 10.0)
+
+touch = model.add_tangent("Touch", table, roller, (table.face("table/top"), roller.face("roller/o1")))
+print(roller.moved)  # (0.0, 0.0, -24.0)
+```
+
+| | What it holds |
+| --- | --- |
+| `add_align` | Flat things in one plane, lines on one line, points in one spot. Also a line or a point on something flat, and a point on a line. `offset` keeps the other thing that far from the flat one, the way that it faces. |
+| `add_angle` | An angle between two directions. Faces have the direction that they face, so two that lie against each other are at 180. Between something flat and a line, 0 lies along it and 90 points straight out. |
+| `add_center` | Something halfway between two flat things, given as a pair, or two round things on one line. |
+| `add_tangent` | A round face touching a flat one, or another round one that lies along it. `offset` leaves a gap. |
+
+- **What it is on** is a pair with something on each part, as for a joint: a face, an edge, a corner, a point, a plane, an axis or a UCS. A round face or a round edge stands for the line through its middle. Only `add_tangent` takes the round face itself.
+- **`reverse`** says whether the two face opposite ways, as faces do that lie against each other. Left out, it is whichever turns the parts less from where they are, and then it is written down and stays. An angle between two flat things is never reversed by itself, as it says which way they face. For a tangent it is the other side: a pin touches its hole from inside and everything else from outside, unless you say `reverse=True`.
+- **`left`** says in how many ways the two parts can still slide and turn against each other, with everything else that holds them. (0, 0) means that they can't.
+- Faces count as if they went on forever, so a block can be aligned with a table that it isn't above. A tangent only knows flat and round faces, and no balls or cones.
+- Change it with `flat.offset = "gap"`, `angle.angle = 45`, `flat.reverse = False`, `flat.rename("Down")` and `flat.remove()`. `model.relationships` and `document.relationships` find them. `model.joints` leaves them out.
+- They work together with joints, limits and Motion Links. `move`, `drag` and `drive` go where all of them let the parts go.
+- One that contradicts others is in `model.problems`, and holds nothing until one of them is changed. That is always the newest of those. So is one that lost a face.
+
 ## Documents and the name of the file
 
 Most files have one document. The app shows each as a tab, and parts in different documents have nothing to do with each other, except for [copies](#copies-of-a-part-from-another-document).

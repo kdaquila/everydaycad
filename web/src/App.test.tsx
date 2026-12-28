@@ -78,15 +78,18 @@ test("every button over the view has a drawing of its own, and the menu has the 
   }
 });
 
-test("a grey tool can still be focused, and says why", async () => {
-  const tool = screen.getByRole("button", { name: "Equal" });
-  expect(tool).toHaveProperty("ariaDisabled", "true");
+test.each(["Equal", "Pen"])(
+  "a grey tool like %s can still be focused, and says why",
+  async (name) => {
+    const tool = screen.getByRole("button", { name });
+    expect(tool).toHaveProperty("ariaDisabled", "true");
 
-  act(() => tool.focus());
+    act(() => tool.focus());
 
-  expect(document.activeElement).toBe(tool);
-  expect(await screen.findAllByText("Open a sketch first.")).not.toHaveLength(0);
-});
+    expect(document.activeElement).toBe(tool);
+    expect(await screen.findAllByText("Open a sketch first.")).not.toHaveLength(0);
+  },
+);
 
 test("Space opens the search, and Enter runs what it finds", async () => {
   await user.keyboard(" ");
