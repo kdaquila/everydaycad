@@ -354,6 +354,14 @@ class MovingLoop:
             [id, *_] = stretch.run.ids
             if all(stretch.bare):
                 raise CantMove(f"Curve {id} has no handles. Pull one out.")
+            for end in (0, 1):
+                try:
+                    stretch.out((stretch.run.t0, stretch.run.t1)[end])
+                except _Stuck:
+                    raise CantMove(
+                        f"A handle of curve {id} ends at the other end of it. "
+                        "Make it shorter."
+                    ) from None
         last = self.stretches[-1]
         for before, after in pairwise([last, *self.stretches]):
             one, other = before.run, after.run
@@ -709,6 +717,19 @@ class Moving:
                 plan.goes_through or all(low * high >= 0 for low, high in spans)
             ):
                 return plan
+        if all(low * high >= 0 for low, high in spans):
+            # Wider in one way, and narrower in the other.
+            bys = [by for span in spans for by in span]
+            wider, narrower = (
+                [
+                    plan
+                    for plan in self._plans
+                    if all(self._fits(plan, by) for by in bys if by * way > 0)
+                ]
+                for way in (1, -1)
+            )
+            if wider and narrower:
+                return Plan(wider[0].drawn, wider[0].wider, narrower[0].narrower)
         raise CantMove(
             "This outline can't go from wider than the sketch to narrower in one go"
         )

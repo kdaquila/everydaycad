@@ -630,6 +630,17 @@ def test_a_curve_that_bends_out_right_at_a_corner():
     assert len(flat) == 2
 
 
+def test_a_handle_that_ends_at_the_other_end_of_its_curve():
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    sketch = part.add_sketch("Outline")
+    bare = ecad.PathPoint(40, 0, type="free")
+    top = ecad.PathPoint(40, 30, type="free", behind=(5e-7, -30))
+    sketch.path([(0, 0), bare, top, (0, 30)], closed=True)
+    part.extrude(sketch, 10, taper=5)
+    assert "Make it shorter" in problem(model)[1]
+
+
 def test_an_arc_beside_a_curve_without_a_handle():
     model = ecad.new("Test")
     part = model.add_part("Part")
