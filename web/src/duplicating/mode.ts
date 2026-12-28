@@ -140,6 +140,9 @@ export function whyNotReady({ parts, far }: Draft) {
   if (problem) return problem;
   if (each.some((it) => it && it.value === undefined))
     return "The distance is still being worked out. Try again in a moment.";
+  const { connection, engine } = useServer.getState();
+  if (connection !== "connected") return "There's no connection to EverydayCAD right now.";
+  if (engine === "failed") return "The engine isn't running, so nothing can be copied now.";
   if (isWaiting()) return "The parts are still being built. Try again in a moment.";
   return lookNow()?.problem;
 }
@@ -223,7 +226,8 @@ useServer.subscribe((now, was) => {
   if (now.name !== was.name && now.file !== was.file) cancelDuplicate();
   else if (now.file !== was.file) keepUp();
   // A variable in a formula can be another one by now.
-  if (now.file?.variables !== was.file?.variables) void workOutFar();
+  if (now.file?.variables !== was.file?.variables || now.connection !== was.connection)
+    void workOutFar();
 });
 files.useFile.subscribe((now, was) => {
   // With new ids, it gets those first.

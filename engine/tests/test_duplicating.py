@@ -231,6 +231,8 @@ def test_joints_to_other_parts_can_stay_behind(model: ecad.Model):
     assert model.problems == []
     both = home.duplicate_parts(["hammer"], (0, 0, 50), outside=True)
     assert list(both.joints) == ["hammer-hinge", "jack-hinge"]
+    named = home.duplicate_parts(["jack"], (0, 0, 50), outside=["Jack hinge"])
+    assert list(named.joints) == ["jack-hinge"]
     with pytest.raises(ValueError, match="doesn't hold one of these"):
         home.duplicate_parts(["jack"], (0, 0, 50), outside=["hammer-hinge"])
     with pytest.raises(ValueError, match="which parts"):

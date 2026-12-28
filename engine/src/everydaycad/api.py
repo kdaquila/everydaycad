@@ -2162,9 +2162,11 @@ class Document:
         elif isinstance(outside, bool):
             kept = there if outside else []
         else:
-            kept = [it if isinstance(it, str) else it.id for it in outside]
+            kept = [
+                self.joints[it].id if isinstance(it, str) else it.id for it in outside
+            ]
             for id in kept:
-                if self.joints[id].id not in there:
+                if id not in there:
                     message = f'Joint "{id}" doesn\'t hold one of these parts to one'
                     message += f" that stays. Those that do: {there}."
                     raise ValueError(message)
