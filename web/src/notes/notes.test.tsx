@@ -142,6 +142,7 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
     this: HTMLElement,
   ) {
+    if (this.dataset.overView) return new DOMRect();
     return this.tagName === "SECTION" ? new DOMRect(0, 0, WIDTH, HEIGHT) : new DOMRect();
   });
 });
@@ -729,6 +730,57 @@ test.each([
   expect(pinned.top).toBeGreaterThanOrEqual(14);
   expect(pinned.top).toBeLessThanOrEqual(586);
   expect(between(pinned, { left, top })).toBeGreaterThan(16);
+});
+
+/** The buttons over a narrow view, where they take three rows, and the view cube under them. */
+const NARROW = { width: 320, height: 400 };
+const BUTTONS = [
+  { left: 60, right: 312, top: 8, bottom: 36 },
+  { left: 140, right: 312, top: 44, bottom: 72 },
+  { left: 160, right: 312, top: 80, bottom: 108 },
+  { left: 180, right: 312, top: 116, bottom: 248 },
+];
+const isUnder = ({ left, top }: Flag["spot"]) =>
+  BUTTONS.some(
+    (it) =>
+      left > it.left - 10 && left < it.right + 10 && top > it.top - 10 && top < it.bottom + 10,
+  );
+
+test("no pin is under the buttons over the view, or on its own spot", () => {
+  for (let left = 0; left <= NARROW.width; left += 10) {
+    for (let top = 0; top <= NARROW.height; top += 10) {
+      const spot = { left, top };
+      const pinned = standAside([flagAt("a", [10, 0, 10], HOME, spot)], NARROW, BUTTONS).get("a")!;
+      expect(isUnder(pinned), `${left}, ${top}`).toBe(false);
+      expect(between(pinned, spot), `${left}, ${top}`).toBeGreaterThan(16);
+    }
+  }
+});
+
+test("pins that push each other don't end up under the buttons", () => {
+  const flags = Array.from({ length: 6 }, (_, index) =>
+    flagAt(`${index}`, [10, 0, 10], HOME, { left: 150, top: 118 }),
+  );
+  const pins = [...standAside(flags, NARROW, BUTTONS).values()];
+  expect(pins.filter(isUnder)).toEqual([]);
+  const gaps = pins.flatMap((a, index) => pins.slice(index + 1).map((b) => between(a, b)));
+  expect(Math.min(...gaps)).toBeGreaterThan(21);
+});
+
+test("a pin goes beside the buttons that are over it in the window", () => {
+  open([note("a")]);
+  const { x, y } = new Vector3(5, 5, 10).project(lensOf(view()).camera);
+  const spot = { left: ((x + 1) / 2) * WIDTH, top: ((1 - y) / 2) * HEIGHT };
+  const box = new DOMRect(spot.left - 100, 0, 200, spot.top);
+  cleanup();
+  vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    if (this.dataset.overView) return this.closest("[role=toolbar]") ? box : new DOMRect();
+    return this.tagName === "SECTION" ? new DOMRect(0, 0, WIDTH, HEIGHT) : new DOMRect();
+  });
+  render(<App />);
+  expect(Number.parseFloat(pinAt(/About a/).style.top)).toBeGreaterThan(box.bottom + 10);
 });
 
 test("pins that are crowded together still leave every spot free", () => {
