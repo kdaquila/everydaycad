@@ -305,6 +305,7 @@ void describe("npm run finish", { concurrency: 5 }, () => {
     here.write("docs/decisions.md", "Now with Electron.\n");
     here.write("test-budget.json", "{}\n");
     here.write("web/vite.config.ts", "// dormant\n");
+    here.write("web/src/a/b.test.ts", "// dormant\n");
     here.commit("package.json", "{}\n", "Doesn't fix #13 yet");
     here.pass();
     const { status, text } = await here.finish();

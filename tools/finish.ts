@@ -195,7 +195,18 @@ function showForALook(head: string) {
   const decided = among(
     /^(docs\/decisions\.md|test-budget\.json|(web\/)?package\.json|engine\/pyproject\.toml)$/,
   );
-  const differences = lines(git("diff", "--no-color", "--unified=0", change));
+  const differences = lines(
+    git(
+      "diff",
+      "--no-color",
+      "--unified=0",
+      change,
+      "--",
+      "engine/tests",
+      "web/*.test.ts",
+      "web/*.test.tsx",
+    ),
+  );
   const dormant = differences.filter((line) => /^[+-].*(\bdormant\b|only_awake)/.test(line)).length;
   const messages = git("log", "--format=%B", `${MAIN}..${head}`);
   const closing = [...messages.matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(#\d+)/gi)]

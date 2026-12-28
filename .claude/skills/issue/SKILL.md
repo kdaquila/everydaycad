@@ -10,14 +10,14 @@ Go through all four parts, in order. The issue is the yes to do it, so don't wai
 
 ## 1. Start
 
-- Read `gh issue view 12 --json title,body,comments,parent`, the parent in the same way, and `docs/decisions.md`. If someone else has a branch or an open pull request for it, stop and say so.
-- Set the issue and its parent to In progress right away:
+- Read `gh issue view 12 --json title,body,comments,parent`, the parent's text in the same way, and `docs/decisions.md`. If someone else has a branch or an open pull request for it, stop and say so.
+- Set the issue to In progress right away, and then its parent:
 
   ```bash
   gh api graphql -f status=IS_kgAE -f issue="$(gh issue view 12 --json id --jq .id)" -f query='mutation($issue: ID!, $status: ID!) { setIssueStatus(input: {issueId: $issue, statusId: $status}) { issue { number status { name } } } }'
   ```
 
-- Work on your own branch in your own worktree, never in the main folder. Merge `origin/main` in after a `git fetch`, then `npm ci`.
+- Work on your own branch in your own worktree, never in the main folder. Merge `origin/main` in after a `git fetch`, then `npm ci`. If your branch has commits of someone else that aren't on `main`, make your own from `origin/main` instead, unless you were told to build on them.
 
 ## 2. Build
 
@@ -30,8 +30,8 @@ Go through all four parts, in order. The issue is the yes to do it, so don't wai
 
 ## 3. Review
 
-- Commit, then run the `code-review` skill that Claude Code has, as `medium origin/main...<your branch>`. Not with `HEAD`, as it may look in another folder. If it never names your files, it looked at the wrong thing.
-- For more than a small fix, then start one fresh agent. Tell it only the issue's number, the branch, and to find where the work doesn't do what the issue asks, by trying it. Not what you think of it, or where you have doubts.
+- Commit, then run the `code-review` skill that Claude Code has, as `medium origin/main...<your branch>`. Not with `HEAD`, as it may look in another folder. It has to show that it read your files. If it doesn't, also when it just finds nothing, start the fresh agent below instead, however small the change is.
+- For more than a small fix, start one fresh agent after that. Tell it only the issue's number, the branch, and to find where the work doesn't do what the issue asks, by trying it. Not what you think of it, or where you have doubts.
 - Look into each finding yourself, and fix the real ones. Then run the tests of it, and try the app again.
 - Keep a list of what you didn't fix, and why.
 

@@ -13,7 +13,7 @@ The repository is public. The user's name, address and folders never go in it.
 - One full check runs at a time, across all worktrees. Yours waits for its turn by itself, and that doesn't count as time. Run it in the background, as the wait can be longer than a command may take.
 - Don't change files in the worktree while it runs. Then it fails, as nobody knows what it checked.
 - While you work, run only the tests of what you change.
-- If you changed the packaging, the dependencies or the launcher (`web/launcher/`, `web/start.ts`), run `npm run check:package` too.
+- If you changed the packaging, the dependencies or the launcher (`web/launcher/`, `web/start.ts`), run `npm run check:package` too. A new file in the page isn't packaging.
 
 ## The tests have a time budget
 
@@ -21,7 +21,8 @@ The whole check should take 4 minutes. Over that it warns, and over 6 minutes it
 
 - **The time belongs to whoever has the open pull request.** "Those tests aren't from my change" is no reason to leave it.
 - Trimming tests from other work is always in scope.
-- When it is over, bring it back to 4:00, not just under 6:00. The check lists the slowest tests and files.
+- When it is over, first look at how busy the last line says the computer was. Checks that took less than 4:00 had it at about 55 to 65%. If it is far above that, run the check once more when it is calmer, before you trim anything.
+- If it is still over, bring it back to 4:00, not just under 6:00. The check lists the slowest tests and files.
 - Make slow tests faster first: share what is slow to start, use smaller shapes, wait less, repeat random runs less often.
 - Then make dormant those that add the least, such as near duplicates and long random runs. Keep at least one awake test for each feature and for each bug that was fixed.
 - Never delete a test for being slow.
