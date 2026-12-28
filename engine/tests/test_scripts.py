@@ -12,6 +12,7 @@ from test_pipeline import person_sets
 from test_server import Browser, ask, run
 
 import everydaycad as ecad
+from everydaycad.disk import patiently
 
 SCRIPTS = Path(__file__).parents[2] / "examples" / "scripts"
 
@@ -76,7 +77,7 @@ def test_a_file_that_someone_has_open(
     save = ecad.Model.save
 
     async def test(browser: Browser) -> None:
-        path.unlink()  # `run` puts another one there
+        patiently(path.unlink)  # `run` puts another one there
         await asyncio.to_thread(play, "bracket.py", tmp_path)
         page = await browser.connect()
         await person_sets(page, path.name, "height", 90)

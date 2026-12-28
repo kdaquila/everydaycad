@@ -32,6 +32,7 @@ from kept_engine import Context
 
 import everydaycad as ecad
 from everydaycad import message_types as mt
+from everydaycad.disk import patiently
 from everydaycad.folder import Folder
 from everydaycad.format import parse, write
 from everydaycad.format_types import EcadFile
@@ -182,7 +183,7 @@ def swapped(path: Path, text: str) -> None:
 
 
 def removed_then_made(path: Path, text: str) -> None:
-    path.unlink()
+    patiently(path.unlink)
     in_place(path, text)
 
 
@@ -212,7 +213,7 @@ def test_a_file_that_breaks_goes_away_and_comes_back(tmp_path: Path):
         ws, _ = await browser.open()
         in_place(browser.path, "{")
         assert (await hear(ws))["kind"] == "broken"
-        browser.path.unlink()
+        patiently(browser.path.unlink)
         assert (await hear(ws))["names"] == []
         assert (await hear(ws)) == {"kind": "removed", "name": NAME}
         in_place(browser.path, BRACKET)
@@ -485,7 +486,7 @@ def test_one_change_never_takes_the_place_of_a_whole_file(tmp_path: Path, state:
         ws, opened = await browser.open()
         file = with_width(opened["file"], 80)
         if state == "gone":
-            browser.path.unlink()
+            patiently(browser.path.unlink)
         else:
             browser.path.write_text("{")
         save = {"kind": "save", "id": 1, "name": NAME, "file": file}
@@ -554,7 +555,8 @@ def test_follows_a_new_name(tmp_path: Path):
         ws, opened = await browser.open()
         file = with_width(opened["file"], 99)
         first = await ask(ws, kind="save", name=NAME, file=file, base=opened["file"])
-        lid = browser.path.rename(browser.folder / "lid.ecad.json")
+        lid = browser.folder / "lid.ecad.json"
+        patiently(lambda: browser.path.rename(lid))
         assert await news(ws) == {"kind": "renamed", "name": NAME, "to": lid.name}
         await hear_nothing(ws)
 
@@ -630,7 +632,7 @@ def test_says_why_a_file_can_not_have_a_name(tmp_path: Path, to: str, why: str):
         file = opened["file"]
         gone = "gone.ecad.json"
         await ask(ws, kind="save", name=gone, file=file)
-        (browser.folder / gone).unlink()
+        patiently((browser.folder / gone).unlink)
         reply = await ask(ws, kind="rename_file", name=NAME, to=to)
         assert reply["kind"] == "failed"
         assert why in reply["problems"][0]["message"]
@@ -684,7 +686,7 @@ def test_tells_a_page_that_has_it_open_with_other_capitals(tmp_path: Path):
 def test_only_makes_a_deleted_file_again_when_asked(tmp_path: Path):
     async def test(browser: Browser) -> None:
         ws, opened = await browser.open()
-        browser.path.unlink()
+        patiently(browser.path.unlink)
         assert (await news(ws))["kind"] == "removed"
         save = {"kind": "save", "name": NAME, "file": opened["file"]}
         save["base"] = opened["file"]
@@ -1480,7 +1482,7 @@ def test_another_name_from_outside_stops_no_preview(tmp_path: Path):
         file = with_width(page.file, SLOW)
         message = {"kind": "preview", "id": 300, "name": page.name, "file": file}
         await page.ws.send_json(message)
-        browser.path.rename(browser.path.with_name(LID))
+        patiently(lambda: browser.path.rename(browser.path.with_name(LID)))
         heads = [(await shapes(page.ws))[0] for _ in range(2)]
         assert {head.get("reply_to") for head in heads} == {None, 300}
         assert {head["name"] for head in heads if "reply_to" not in head} == {LID}

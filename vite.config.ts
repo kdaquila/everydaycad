@@ -81,13 +81,13 @@ export default defineConfig({
         dependsOn: ["engine:install"],
       },
       "engine:types": { command: `${engine} pyrefly check`, dependsOn: ["engine:install"] },
-      // Two halves, side by side. Together they have every file.
+      // Side by side: the two files that take the most time, and all others.
       "engine:test:1": {
-        command: `${engine} pytest -q -p no:cacheprovider --ignore-glob=*/test_[s-z]*.py --junitxml=../node_modules/.tmp/engine-tests-1.xml`,
+        command: `${engine} pytest -q -p no:cacheprovider --ignore=tests/test_server.py --ignore=tests/test_saving.py --junitxml=../node_modules/.tmp/engine-tests-1.xml`,
         dependsOn: ["engine:install"],
       },
       "engine:test:2": {
-        command: `${engine} pytest -q -p no:cacheprovider --ignore-glob=*/test_[!s-z]*.py --junitxml=../node_modules/.tmp/engine-tests-2.xml`,
+        command: `${engine} pytest -q -p no:cacheprovider tests/test_server.py tests/test_saving.py --junitxml=../node_modules/.tmp/engine-tests-2.xml`,
         dependsOn: ["engine:install"],
       },
     },
