@@ -205,6 +205,22 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
 
 Which way each sketch plane faces, and where its 0, 0 is, is written under `on` in the schema.
 
+## Copies of a part from another document
+
+A step of the kind `insert` makes a part that is a copy of one in another document of the same file:
+
+```json
+{ "id": "crank-2", "name": "Crank", "kind": "insert", "part": "crank-2", "original": "crank" }
+```
+
+- **`original`** is the id of a part. The copy has the finished shape of that part, where that was drawn, and follows it when it changes. It is the first step of its part.
+- **What is its own:** the name, `place`, joints, `grounded`, and any steps after this one, such as a hole that only this copy has. `color` and `material` are the original's until the copy has its own.
+- **Faces, edges and corners** have the names of the original, with the id of this step in front of each: `crank/top` is `crank-2/crank/top` on the copy, and the edge `crank/l1 & crank/top` is `crank-2/crank/l1 & crank-2/crank/top`. A copy can be the original of another one. Then there is one more in front.
+- **An original can't be in the same document,** and two documents can't each have a copy of the other's part, also not by way of a third one. Neither could be built first. That is a problem at `original`, and so is a part that is gone.
+- Sketches, planes, axes, points and coordinate systems of the original don't come along.
+
+A file without such steps is as it was before there were any.
+
 ## Imports
 
 A step of the kind `import` makes a part from one solid of a STEP file:

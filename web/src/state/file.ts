@@ -410,11 +410,21 @@ export const groupSteps = (ids: string[], group: string | undefined) =>
   change((file) => edits.groupSteps(file, ids, group));
 
 /** Takes out steps and parts, as was worked out and shown before. */
-export const carryOut = (removal: Removal, withDependents: boolean) =>
+export const carryOut = (
+  removal: Removal,
+  withDependents: boolean,
+  copies: removing.ElsewhereRemoval[] = [],
+) =>
   change((file) => {
     const id = currentDocument()?.id ?? "";
     const { placed = [] } = useServer.getState().solids ?? {};
-    return removing.carryOut(removing.settled(file, id, placed), id, removal, withDependents);
+    const gone = withDependents ? copies : [];
+    // Without its joints, nothing else says where a part is.
+    const settled = [id, ...gone.map(({ documentId }) => documentId)].reduce(
+      (before, each) => removing.settled(before, each, placed),
+      file,
+    );
+    return removing.carryOutCopies(removing.carryOut(settled, id, removal, withDependents), gone);
   });
 
 export const removeStep = (id: string) => change((file) => edits.removeStep(file, id));

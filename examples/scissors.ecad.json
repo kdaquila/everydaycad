@@ -1,0 +1,159 @@
+{
+  "version": 1,
+  "variables": [
+    { "name": "length", "value": 80, "note": "From the first hole to the last" },
+    { "name": "pin", "value": 5, "note": "Diameter of the holes" },
+    { "name": "thickness", "value": 3 }
+  ],
+  "documents": [
+    {
+      "id": "link",
+      "name": "Link",
+      "parts": [
+        { "id": "link", "name": "Link", "material": "steel" }
+      ],
+      "steps": [
+        {
+          "id": "link-outline",
+          "name": "Link outline",
+          "kind": "sketch",
+          "part": "link",
+          "on": "XY",
+          "points": [
+            { "id": "p1", "at": [0, 0] },
+            { "id": "p2", "at": [80, 0] },
+            { "id": "p3", "at": [0, -6.25] },
+            { "id": "p4", "at": [80, -6.25] },
+            { "id": "p5", "at": [80, 6.25] },
+            { "id": "p6", "at": [0, 6.25] },
+            { "id": "p7", "at": [0, 0] },
+            { "id": "p8", "at": [40, 0] },
+            { "id": "p9", "at": [80, 0] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" },
+            { "id": "o1", "name": "near", "kind": "circle", "center": "p7", "radius": 2.5 },
+            { "id": "o2", "name": "middle", "kind": "circle", "center": "p8", "radius": 2.5 },
+            { "id": "o3", "name": "far", "kind": "circle", "center": "p9", "radius": 2.5 }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] },
+            { "id": "c6", "kind": "coincident", "items": ["p1", "origin"] },
+            { "id": "c7", "kind": "horizontal", "items": ["origin", "p2"] },
+            { "id": "c8", "kind": "coincident", "items": ["p7", "origin"] },
+            { "id": "c9", "kind": "horizontal", "items": ["origin", "p8"] },
+            { "id": "c10", "kind": "horizontal", "items": ["origin", "p9"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": "pin * 2.5" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p2"], "value": "length" },
+            { "id": "d3", "kind": "diameter", "items": ["o1"], "value": "pin" },
+            { "id": "d4", "kind": "diameter", "items": ["o2"], "value": "pin" },
+            { "id": "d5", "kind": "horizontal", "items": ["origin", "p8"], "value": "length / 2" },
+            { "id": "d6", "kind": "diameter", "items": ["o3"], "value": "pin" },
+            { "id": "d7", "kind": "horizontal", "items": ["origin", "p9"], "value": "length" }
+          ]
+        },
+        {
+          "id": "link-bar",
+          "name": "Link bar",
+          "kind": "extrude",
+          "part": "link",
+          "operation": "new",
+          "sketch": "link-outline",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        }
+      ],
+      "joints": []
+    },
+    {
+      "id": "scissors",
+      "name": "Scissors",
+      "parts": [
+        { "id": "lower-left", "name": "Lower left", "place": { "moved": [5.3589838486, -20, 0], "turned": { "angle": 30, "around": [0, 0, 1] } } },
+        { "id": "lower-right", "name": "Lower right", "place": { "moved": [60, -34.6410161514, 0], "turned": { "angle": 30, "around": [0, 0, 1] } } },
+        { "id": "upper-left", "name": "Upper left", "color": "#d9a441", "place": { "moved": [60, -34.6410161514, 3], "turned": { "angle": 120, "around": [0, 0, 1] } } },
+        { "id": "upper-right", "name": "Upper right", "color": "#d9a441", "place": { "moved": [114.6410161514, -49.2820323028, 3], "turned": { "angle": 120, "around": [0, 0, 1] } } }
+      ],
+      "steps": [
+        {
+          "id": "lower-left",
+          "name": "Lower left",
+          "kind": "insert",
+          "part": "lower-left",
+          "original": "link"
+        },
+        {
+          "id": "lower-right",
+          "name": "Lower right",
+          "kind": "insert",
+          "part": "lower-right",
+          "original": "link"
+        },
+        {
+          "id": "upper-left",
+          "name": "Upper left",
+          "kind": "insert",
+          "part": "upper-left",
+          "original": "link"
+        },
+        {
+          "id": "upper-right",
+          "name": "Upper right",
+          "kind": "insert",
+          "part": "upper-right",
+          "original": "link"
+        }
+      ],
+      "joints": [
+        {
+          "id": "left-cross",
+          "name": "Left cross",
+          "kind": "revolute",
+          "parts": ["lower-left", "upper-left"],
+          "places": [
+            { "at": { "kind": "center", "on": "lower-left/link-bar/o2 & lower-left/link-bar/top" }, "z": "lower-left/link-bar/o2 & lower-left/link-bar/top" },
+            { "at": { "kind": "center", "on": "upper-left/link-bar/bottom & upper-left/link-bar/o2" }, "z": "upper-left/link-bar/bottom & upper-left/link-bar/o2" }
+          ]
+        },
+        {
+          "id": "right-cross",
+          "name": "Right cross",
+          "kind": "revolute",
+          "parts": ["lower-right", "upper-right"],
+          "places": [
+            { "at": { "kind": "center", "on": "lower-right/link-bar/o2 & lower-right/link-bar/top" }, "z": "lower-right/link-bar/o2 & lower-right/link-bar/top" },
+            { "at": { "kind": "center", "on": "upper-right/link-bar/bottom & upper-right/link-bar/o2" }, "z": "upper-right/link-bar/bottom & upper-right/link-bar/o2" }
+          ]
+        },
+        {
+          "id": "top",
+          "name": "Top",
+          "kind": "revolute",
+          "parts": ["lower-left", "upper-right"],
+          "places": [
+            { "at": { "kind": "center", "on": "lower-left/link-bar/o3 & lower-left/link-bar/top" }, "z": "lower-left/link-bar/o3 & lower-left/link-bar/top" },
+            { "at": { "kind": "center", "on": "upper-right/link-bar/bottom & upper-right/link-bar/o3" }, "z": "upper-right/link-bar/bottom & upper-right/link-bar/o3" }
+          ]
+        },
+        {
+          "id": "bottom",
+          "name": "Bottom",
+          "kind": "revolute",
+          "parts": ["lower-right", "upper-left"],
+          "places": [
+            { "at": { "kind": "center", "on": "lower-right/link-bar/o1 & lower-right/link-bar/top" }, "z": "lower-right/link-bar/o1 & lower-right/link-bar/top" },
+            { "at": { "kind": "center", "on": "upper-left/link-bar/bottom & upper-left/link-bar/o1" }, "z": "upper-left/link-bar/bottom & upper-left/link-bar/o1" }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -2,6 +2,7 @@ import type { EcadDocument, EcadFile, Part, Step } from "@/format";
 import { isSame } from "@/isSame";
 import type { PlacedPart } from "@/server/messages";
 
+import { withCopies } from "./copies";
 import { GEOMETRY, isMarker, makesPart, STEPS, stepsNamedIn, textsIn } from "./edits";
 
 /*
@@ -92,6 +93,26 @@ export function planRemoval(
   };
 }
 
+/** What goes from another document. */
+export interface ElsewhereRemoval {
+  documentId: string;
+  removal: Removal;
+}
+
+/**
+ * What goes from other documents when these parts do: the copies of them, and copies of those, with
+ * all that is in them or needs them.
+ */
+export function planCopies(file: EcadFile, parts: string[]): ElsewhereRemoval[] {
+  const gone = withCopies(file, parts);
+  for (const id of parts) gone.delete(id);
+  return file.documents.flatMap((document) => {
+    const there = document.parts.map(({ id }) => id).filter((id) => gone.has(id));
+    if (!there.length) return [];
+    return [{ documentId: document.id, removal: planRemoval(document, { parts: there }) }];
+  });
+}
+
 const idOf = ({ id }: { id: string }) => id;
 
 const without = <Thing extends { id: string }>(things: Thing[], ids: string[]) =>
@@ -117,6 +138,13 @@ export function settled(file: EcadFile, documentId: string, placed: PlacedPart[]
     ),
   };
 }
+
+/** Takes the copies out as well, with all that is in them or needs them. */
+export const carryOutCopies = (file: EcadFile, copies: ElsewhereRemoval[]): EcadFile =>
+  copies.reduce(
+    (before, { documentId, removal }) => carryOut(before, documentId, removal, true),
+    file,
+  );
 
 /** Takes it all out. Without the dependents, those stay, with a problem to fix. */
 export function carryOut(

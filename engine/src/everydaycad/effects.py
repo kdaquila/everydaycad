@@ -31,7 +31,8 @@ class Effects:
     """The other parts that have another shape now, such as one with an extrude that
     goes up to a face that moved."""
     broken: list[Problem] = field(default_factory=list)
-    """What is wrong now and wasn't before."""
+    """What is wrong now and wasn't before, also with copies of its parts in other
+    documents."""
 
 
 def compare_builds(
@@ -46,7 +47,6 @@ def compare_builds(
     lines were."""
     known = {(problem.where, problem.message) for problem in before.problems}
     there = {problem.where for problem in before.problems}
-    here = f"documents/{document.id}/"
     reaching = {
         step.part
         for step in document.steps
@@ -67,8 +67,7 @@ def compare_builds(
         broken=[
             problem
             for problem in after.problems
-            if problem.where.startswith(here)
-            and (problem.where, problem.message) not in known
+            if (problem.where, problem.message) not in known
             and problem.where not in there
         ],
     )

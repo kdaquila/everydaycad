@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Literal
 from everydaycad.api import BuildError, Model, Part
 from everydaycad.format import Problem, in_words
 from everydaycad.format_types import EcadFile
-from everydaycad.looks import look_of
+from everydaycad.looks import dressed, look_of
 
 if TYPE_CHECKING:
     from everydaycad.stl import Fineness
@@ -109,6 +109,7 @@ def _step(parts: Sequence[Part], name: str) -> Exported:
     from everydaycad.step import StepPart, to_step
 
     homes = {part._home.id: part._home for part in parts}
+    looks = dressed(parts[0]._model.file) if parts else {}
     if len(homes) == 1:
         [home] = homes.values()
         name = home.name
@@ -118,8 +119,8 @@ def _step(parts: Sequence[Part], name: str) -> Exported:
             StepPart(
                 id=part.id,
                 name=part.name,
-                material=part.material,
-                look=look_of(part._part, part._home.parts.index(part._part)),
+                material=looks[part.id].material,
+                look=look_of(looks[part.id], part._home.parts.index(part._part)),
                 shape=part.solid,
             )
             for part in parts

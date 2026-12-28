@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from dormant import dormant
 from test_pipeline import person_sets
 from test_server import Browser, ask, run
 
@@ -38,6 +39,7 @@ def test_every_script_has_a_test():
         "four_bar.py",
         "hammer.py",
         "knob.py",
+        "scissors.py",
         "walker.py",
     }
 
@@ -116,6 +118,27 @@ def test_the_four_bar(
     assert format.to_text(example.file) == format.to_text(made.file)
 
 
+@pytest.mark.dormant  # `test_inserting.py` has copies, and joints on them.
+def test_the_scissors(
+    play: Callable[[str, Path], None],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+):
+    play("scissors.py", tmp_path)
+    assert capsys.readouterr().out.splitlines()[0] == "Ways to move: 1"
+    names = {path.name for path in tmp_path.iterdir() if path.is_file()}
+    assert names == {"scissors.ecad.json", "scissors.png", "scissors-longer.png"}
+    # What is in the examples is what it makes, but for the last digits.
+    made = ecad.open(tmp_path / "scissors.ecad.json")
+    example = ecad.open(SCRIPTS.parent / "scissors.ecad.json")
+    assert example.problems == []
+    for part, same in zip(example.parts.values(), made.parts.values(), strict=True):
+        assert part.moved == pytest.approx(same.moved, abs=1e-6)
+        same._part.place = part._part.place
+    assert format.to_text(example.file) == format.to_text(made.file)
+
+
+@pytest.mark.dormant  # The other scripts and `test_exporting.py` make the same files.
 def test_the_hammer(
     play: Callable[[str, Path], None],
     tmp_path: Path,
@@ -170,7 +193,7 @@ def test_the_walker(
     assert format.to_text(example.file) == format.to_text(made.file)
 
 
-@pytest.mark.parametrize("is_same_thing", [False, True])
+@pytest.mark.parametrize("is_same_thing", [dormant(False), True])
 def test_a_file_that_someone_has_open(
     play: Callable[[str, Path], None],
     tmp_path: Path,

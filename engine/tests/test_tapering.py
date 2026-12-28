@@ -492,7 +492,8 @@ def test_a_formula_that_does_not_work_out_is_refused_right_away():
         part.cut(spot(part, base), widths=[Width(5, out="gone")])
 
 
-def test_merging_what_builds_on_a_width_that_is_gone():
+@pytest.mark.parametrize("face", ["ledge(w1)", "tip(o1(w1))"])
+def test_merging_what_builds_on_a_width_that_is_gone(face: str):
     model, part, base = plate()
     part.cut(spot(part, base), widths=[Width(5, diameter=11)], name="Hole")
     text = format.to_text(model.file)
@@ -502,7 +503,9 @@ def test_merging_what_builds_on_a_width_that_is_gone():
     hole.widths = None
     on = part.add_sketch("On ledge", on="hole/ledge(w1)")
     on.circle(8, at=(20, 20))
-    theirs = model.file
+    theirs = format.parse(
+        format.to_text(model.file).replace("hole/ledge(w1)", f"hole/{face}")
+    )[0]
     for one, other in ((ours, theirs), (theirs, ours)):
         merged, conflicts = merge(old, one, other)
         assert merged is None and len(conflicts) == 1

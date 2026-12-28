@@ -12,7 +12,7 @@ export interface Effects {
   moved: string[];
   /** Parts with another shape now, such as one with an extrude that goes up to a face that moved. */
   reshaped: string[];
-  /** What is wrong now and wasn't before. */
+  /** What is wrong now and wasn't before, also with copies of its parts in other documents. */
   broken: Problem[];
 }
 
@@ -118,7 +118,7 @@ export function compareBuilds(
     moved: document.steps.map(({ id }) => id).filter((id) => id !== sketch && moved.has(id)),
     reshaped: document.parts.map(({ id }) => id).filter((id) => reshaped.has(id) && !parts.has(id)),
     broken: after.problems.filter(
-      ({ where }) => where.startsWith(`documents/${document.id}/`) && !known.has(where),
+      ({ where }) => where.startsWith("documents/") && !known.has(where),
     ),
   };
 }

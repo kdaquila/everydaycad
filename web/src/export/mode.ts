@@ -4,6 +4,7 @@ import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadDocument, Part } from "@/format";
 import { isDrilling, useHole, whyNotBesideHole } from "@/hole/state";
 import { useImport } from "@/importing/state";
+import { useInsert } from "@/inserting/state";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { type Picked, useSelection } from "@/model/selection";
 import { isNoting, useNotes } from "@/notes/state";
@@ -207,5 +208,8 @@ usePickAgain.subscribe(({ where }) => {
   if (where) cancelExport();
 });
 useImport.subscribe(({ draft }) => {
+  if (draft) cancelExport();
+});
+useInsert.subscribe(({ draft }) => {
   if (draft) cancelExport();
 });

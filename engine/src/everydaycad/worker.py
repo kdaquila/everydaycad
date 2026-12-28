@@ -770,7 +770,7 @@ class _Desk:
 
     def _draw(self, job: Draw) -> Answer:
         from everydaycad.assembling import assemblies
-        from everydaycad.looks import look_of
+        from everydaycad.looks import dressed, look_of
         from everydaycad.measure import in_place
         from everydaycad.picture import draw
         from everydaycad.rebuild import Outdated
@@ -783,8 +783,7 @@ class _Desk:
                 more = [problem for it in assembled for problem in it.problems]
                 side.problems = to_messages([*built.problems, *in_words(file, more)])
                 if built.parts:
-                    homes = file.documents
-                    parts = {part.id: part for home in homes for part in home.parts}
+                    parts = dressed(file)
                     placings = {
                         id: at for it in assembled for id, at in it.placings.items()
                     }

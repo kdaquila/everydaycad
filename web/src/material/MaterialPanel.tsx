@@ -8,6 +8,8 @@ import { type Picked, useSelection } from "@/model/selection";
 import { EmptyState } from "@/pieces/EmptyState";
 import { LabelledRow } from "@/pieces/fields";
 import { Icon } from "@/pieces/Icon";
+import { useServer } from "@/server/store";
+import { dressed, insertOf } from "@/state/copies";
 import { setColor, setMaterial, useCurrentDocument } from "@/state/file";
 import { isShown, useWindow } from "@/state/window";
 import { lookOf, MATERIALS } from "@/view/looks";
@@ -31,12 +33,20 @@ function shared<Value>(values: Value[]) {
 
 const capital = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
-function Swatches({ parts, place }: { parts: Part[]; place: number }) {
+interface Chosen {
+  parts: Part[];
+  place: number;
+  /** How the first one looks without a material or color of its own. A copy looks like its original. */
+  usual: Pick<Part, "material" | "color">;
+  areCopies: boolean;
+}
+
+function Swatches({ parts, place, usual, areCopies }: Chosen) {
   const chosen = shared(parts.map(({ material }) => material));
   const choices: (Material | undefined)[] = [...MATERIALS, undefined];
   const looks = useMemo(
-    () => [...MATERIALS, undefined].map((material) => lookOf({ material }, place)),
-    [place],
+    () => [...MATERIALS.map((material) => ({ material })), usual].map((it) => lookOf(it, place)),
+    [place, usual],
   );
   const balls = useMemo(() => ballsOf(looks), [looks]);
   return (
@@ -67,7 +77,7 @@ function Swatches({ parts, place }: { parts: Part[]; place: number }) {
                 style={{ background: looks[index]!.color }}
               />
             )}
-            {material ? capital(material) : "None"}
+            {material ? capital(material) : areCopies ? "As original" : "None"}
           </button>
         );
       })}
@@ -82,12 +92,13 @@ function keepTried() {
   if (color) setColor(parts, color);
 }
 
-function ColorField({ parts, place }: { parts: Part[]; place: number }) {
+function ColorField({ parts, place, usual }: Chosen) {
   const input = useRef<HTMLInputElement>(null);
   const ids = parts.map(({ id }) => id).join(" ");
   const saved = shared(parts.map(({ color }) => color));
   const tried = useTrying((state) => state.color);
-  const shown = lookOf({ ...parts[0], color: saved ?? parts[0]?.color }, place).color;
+  const own = parts[0]?.material ? parts[0] : usual;
+  const shown = lookOf({ ...own, color: saved ?? parts[0]?.color ?? own.color }, place).color;
   // React calls every move of the mouse in the color window a change. This is when it closes.
   useEffect(() => {
     const field = input.current;
@@ -135,13 +146,20 @@ function Choices({ parts, document }: { parts: Part[]; document: EcadDocument })
   const isPreview = useView((view) => view.shading === "materials");
   const place = document.parts.findIndex(({ id }) => id === parts[0]?.id);
   const preview = commandOf("materials");
+  const file = useServer((state) => state.file);
+  const usual = useMemo(() => {
+    const { material: _m, color: _c, ...bare } = parts[0]!;
+    return dressed(file, document, bare);
+  }, [file, document, parts]);
+  const areCopies = parts.every(({ id }) => insertOf(document, id));
+  const chosen = { parts, place, usual, areCopies };
   return (
     <div className="flex flex-col gap-2 px-2.5 py-2">
       <p className="truncate font-semibold">
         {parts.length === 1 ? parts[0]?.name : `${parts.length} parts`}
       </p>
-      <Swatches parts={parts} place={place} />
-      <ColorField parts={parts} place={place} />
+      <Swatches {...chosen} />
+      <ColorField {...chosen} />
       <Button
         variant="link"
         className={cn("justify-start px-0", isPreview && "hidden")}
