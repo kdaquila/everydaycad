@@ -27,7 +27,7 @@
   "scripts": {
     "start": "node web/start.ts",
     "dev": "vp -C web dev",
-    "check": "vp run --log grouped check:all",
+    "check": "node tools/check.ts",
     "dormant": "node tools/dormant.ts",
     "check:package": "node tools/check-package.ts",
     "prepack": "vp -C web build && vp pack",

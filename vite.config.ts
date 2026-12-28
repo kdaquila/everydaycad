@@ -44,7 +44,8 @@ export default defineConfig({
           "engine:lint",
           "engine:format",
           "engine:types",
-          "engine:test",
+          "engine:test:1",
+          "engine:test:2",
         ],
       },
       // These four fail when the types no longer match the schemas. `npm run generate` fixes that.
@@ -61,7 +62,7 @@ export default defineConfig({
       "messages:typescript":
         "json2ts schema/messages.schema.json node_modules/.tmp/messages.ts && git diff --no-index --exit-code web/src/server/messages.ts node_modules/.tmp/messages.ts",
       "web:check": "vp check --continue-on-error --deny-warnings",
-      // Some of these start the Python server. `tools/test-budget.ts` reads both reports of the tests.
+      // Some of these start the Python server. `tools/test-times.ts` reads the reports of all tests.
       "web:test": {
         command:
           "vp test run --tagsFilter=!dormant --reporter=default --reporter=junit --outputFile.junit=../node_modules/.tmp/page-tests.xml",
@@ -80,8 +81,13 @@ export default defineConfig({
         dependsOn: ["engine:install"],
       },
       "engine:types": { command: `${engine} pyrefly check`, dependsOn: ["engine:install"] },
-      "engine:test": {
-        command: `${engine} pytest -q --junitxml=../node_modules/.tmp/engine-tests.xml`,
+      // Two halves, side by side. Together they have every file.
+      "engine:test:1": {
+        command: `${engine} pytest -q --ignore-glob=*/test_[p-z]*.py --junitxml=../node_modules/.tmp/engine-tests-1.xml`,
+        dependsOn: ["engine:install"],
+      },
+      "engine:test:2": {
+        command: `${engine} pytest -q --ignore-glob=*/test_[!p-z]*.py --junitxml=../node_modules/.tmp/engine-tests-2.xml`,
         dependsOn: ["engine:install"],
       },
     },
