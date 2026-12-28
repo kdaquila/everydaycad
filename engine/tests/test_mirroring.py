@@ -131,7 +131,7 @@ def test_a_slot_with_all_of_its_ties(sketch: Sketch):
 
 def test_what_is_its_own_image_stays_as_it_is(sketch: Sketch):
     circle = sketch.circle(10, at=(0, 5))
-    with pytest.raises(SketchError, match="own mirror image"):
+    with pytest.raises(SketchError, match="there already"):
         sketch.mirror(circle, "y-axis")
 
     # The top runs across the line, and joins both sides.
@@ -144,6 +144,35 @@ def test_what_is_its_own_image_stays_as_it_is(sketch: Sketch):
     left = sketch.shape(image[2])
     assert isinstance(left, ft.Line)
     assert left.start == legs.points[0]
+
+
+@pytest.mark.parametrize("kind", ["rectangle", "slot", "hexagon", "circles", "curves"])
+def test_what_has_its_image_already_isnt_doubled(sketch: Sketch, kind: str):
+    shapes: object
+    match kind:
+        case "rectangle":
+            shapes = sketch.rectangle(40, 20, at=(-20, 0))
+        case "slot":
+            shapes = sketch.slot((-20, 0), (20, 0), 8)
+        case "hexagon":
+            shapes = sketch.polygon(6, side=20)
+        case "circles":
+            pair = [sketch.circle(6, at=(x, 5)) for x in (-20, 20)]
+            shapes = [each.circle_id for each in pair]
+        case _:
+            lower = ecad.PathPoint(0, 0, ahead=(20, 5), behind=(-20, 5), type="free")
+            upper = ecad.PathPoint(0, 40, ahead=(-20, -5), behind=(20, -5), type="free")
+            shapes = sketch.path([lower, upper], closed=True)
+    before = sketch.data.model_dump()
+    with pytest.raises(SketchError, match="there already"):
+        sketch.mirror(shapes, "y-axis")  # pyrefly: ignore
+    assert sketch.data.model_dump() == before
+
+
+def test_nothing_to_mirror_says_so(sketch: Sketch):
+    nothing: list[str] = []
+    with pytest.raises(SketchError, match="nothing to mirror"):
+        sketch.mirror(nothing, "y-axis")
 
 
 def test_an_error_changes_nothing(sketch: Sketch):
@@ -247,6 +276,77 @@ def test_a_row_of_images_all_follow(sketch: Sketch):
     assert curve(sketch, shape.shapes[0]).start_handle == near((4, 4))
 
 
+@pytest.mark.parametrize("type", ["smooth", "symmetric"])
+@pytest.mark.parametrize("from_image", [False, True])
+def test_the_curve_beside_it_stays_in_line(
+    sketch: Sketch, type: ecad.api.PointType, from_image: bool
+):
+    path = sketch.path([(10, 0), ecad.PathPoint(30, 10, ahead=(3, 6)), (20, 40)])
+    sketch.set_point_type(path.points[1], type)
+    [image] = sketch.mirror([path.shapes[0]], "y-axis")
+    if from_image:
+        sketch.set_handle(image, "end", (-3, -9))
+    else:
+        sketch.set_handle(path.shapes[0], "end", (3, -9))
+    assert curve(sketch, path.shapes[0]).end_handle == near((3, -9))
+    beside = curve(sketch, path.shapes[1]).start_handle
+    assert beside
+    assert beside[0] * -9 - beside[1] * 3 == pytest.approx(0, abs=1e-4)
+    if type == "symmetric":
+        assert beside == near((-3, 9))
+
+
+def test_an_automatic_point_stays_automatic(sketch: Sketch):
+    points = [
+        (10, -20),
+        ecad.PathPoint(12, 0, type="automatic"),
+        ecad.PathPoint(30, 10, ahead=(3, 6)),
+        (20, 40),
+    ]
+    path = sketch.path(points)
+    [image] = sketch.mirror([path.shapes[1]], "y-axis")
+    sketch.move([image], (-5, 2))
+    assert curve(sketch, path.shapes[1]).start_handle is None
+
+
+def leaning(sketch: Sketch) -> tuple[str, str, list[str]]:
+    """A curve and its image, whose handles in the file are from before a turn."""
+    model = sketch._model
+    model.set_variable("lean", 90)
+    guide = sketch.path([(0, 0), (0, 50)], construction=True)
+    sketch.coincident(guide.points[0], "origin")
+    sketch.dimension(guide.shapes[0], "x-axis", value="lean")
+    ends = [
+        ecad.PathPoint(20, 5, ahead=(9, 6)),
+        ecad.PathPoint(40, 30, ahead=(5, 5)),
+    ]
+    [own] = sketch.path(ends).shapes
+    [image] = sketch.mirror([own], guide.shapes[0])
+    rules = [id for id, it in sketch.constraints.items() if it.kind == "symmetric"]
+    model.set_variable("lean", 60)
+    return own, image, rules
+
+
+def test_old_handles_of_the_image_change_nothing(sketch: Sketch):
+    own, image, _ = leaning(sketch)
+    before = curve(sketch, own)
+    sketch.set_handle(image, "start", (3, 9))
+    assert curve(sketch, own).end_handle == near(before.end_handle or (0, 0))
+
+    before = curve(sketch, own)
+    sketch.move([image], (1, 1))
+    assert curve(sketch, own).start_handle == near(before.start_handle or (0, 0))
+    assert curve(sketch, own).end_handle == near(before.end_handle or (0, 0))
+
+
+@pytest.mark.parametrize("what", ["rule", "original"])
+def test_the_image_stays_when_it_is_by_itself(sketch: Sketch, what: str):
+    own, image, rules = leaning(sketch)
+    before = bent(sketch, image)
+    sketch.remove_items(*(rules if what == "rule" else [own]))
+    assert bent(sketch, image) == pytest.approx(before, abs=1e-5)
+
+
 # Outside the sketch, and in the file
 
 
@@ -315,3 +415,30 @@ def test_two_versions_of_a_mirrored_curve_are_combined(sketch: Sketch):
     assert spot(both, first.points[1]) == near((50, 25))
     assert curve(both, first.shapes[0]).start_handle == near((12, 6))
     assert len(both.data.shapes) == 4
+
+
+def test_handles_that_only_follow_are_no_conflict(sketch: Sketch):
+    guide = sketch.path([(0, 0), (0, 50)], construction=True)
+    [own] = sketch.path([ecad.PathPoint(20, 5, ahead=(9, 6)), (40, 30)]).shapes
+    sketch.mirror([own], guide.shapes[0])
+    base = to_text(sketch._model.file)
+
+    def version(change: Callable[[Sketch], object]) -> ft.EcadFile:
+        model = ecad.new("Mirror")
+        model.file, _ = parse(base)
+        change(model.sketches[sketch.id])
+        return model.file
+
+    def lean(it: Sketch):
+        it.drag(guide.points[1], (10, 50))
+        it.move(guide.points[1:], (1, 0))
+
+    def pull(to: Spot) -> ft.EcadFile:
+        return version(lambda it: it.set_handle(own, "start", to))
+
+    file, conflicts = merge(parse(base)[0], pull((3, 9)), version(lean))
+    assert file and conflicts == []
+    # What is a conflict shows up once.
+    _, conflicts = merge(parse(base)[0], pull((3, 9)), pull((9, 3)))
+    assert len(conflicts) == 1
+    assert own in conflicts[0].key

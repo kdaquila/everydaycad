@@ -44,7 +44,7 @@ from everydaycad.format_types import Size
 from everydaycad.formulas import Formulas
 from everydaycad.kept import SUFFIX, Author, Seen, Source, look, sha256
 from everydaycad.merge import Side, shared_parts
-from everydaycad.mirroring import keep_mirrored
+from everydaycad.mirroring import keep_mirrored, leading
 
 if TYPE_CHECKING:
     from build123d import Axis as ExactAxis
@@ -3660,7 +3660,7 @@ class Sketch(Step[ft.Sketch]):
         place = self._motion().start
         id, spot = self.shape(shape).id, self._spot(at)
         new, point, second = reshape.split(
-            self.data, place.points, id, spot, self._new_id_in
+            self._as_shown(place), place.points, id, spot, self._new_id_in
         )
         from everydaycad.areas import find_areas
         from everydaycad.relations import Place, SketchError
@@ -3688,7 +3688,9 @@ class Sketch(Step[ft.Sketch]):
         taking them. Raises `SketchError` if it can't be done. Then nothing changes."""
         _ = self.point_name(point)  # says so if it isn't there
         place = self._motion().start
-        new, kept, gone, same_way = reshape.close_gap(self.data, place.points, point)
+        new, kept, gone, same_way = reshape.close_gap(
+            self._as_shown(place), place.points, point
+        )
         return self._edit(
             new,
             place,
@@ -3713,7 +3715,7 @@ class Sketch(Step[ft.Sketch]):
     ) -> Edited:
         id, place = self.shape(shape).id, self._motion().start
         self._check_own(id)
-        new = change(self.data, _complex(place), id)
+        new = change(self._as_shown(place), _complex(place), id)
         return self._edit(new, place, [id], None)
 
     def set_point_type(self, point: str, type: PointType) -> Edited:
@@ -3728,7 +3730,7 @@ class Sketch(Step[ft.Sketch]):
         lead = [shape.id for shape, _ in bending.ends_at(self.data, point)]
         for id in lead:
             self._check_own(id)
-        new = bending.set_type(self.data, _complex(place), point, type)
+        new = bending.set_type(self._as_shown(place), _complex(place), point, type)
         new = keep_mirrored(new, _complex(place), lead)
         shapes = [shape.id for shape, _ in bending.ends_at(new, point)]
         return self._edit(new, place, shapes, None)
@@ -3744,8 +3746,8 @@ class Sketch(Step[ft.Sketch]):
         id, place = self.shape(curve).id, self._motion().start
         self._check_own(id)
         way = complex(*self._spot(to))
-        new = bending.set_handle(self.data, _complex(place), id, end, way)
-        new = keep_mirrored(new, _complex(place), [id])
+        new = bending.set_handle(self._as_shown(place), _complex(place), id, end, way)
+        new = keep_mirrored(new, _complex(place), leading(new, id, end))
         return self._edit(new, place, [id], None)
 
     def _check_own(self, id: str) -> None:
@@ -3776,7 +3778,13 @@ class Sketch(Step[ft.Sketch]):
         gone = [id if id in there else self.shape(id).id for id in ids]
         built = self._model.rebuild().sketches.get(self.id)
         place = built.solved if built else None
-        return self._edit(reshape.remove(self.data, gone), place, [], None)
+        now = self._as_shown(place) if place else self.data
+        return self._edit(reshape.remove(now, gone), place, [], None)
+
+    def _as_shown(self, place: "Place") -> ft.Sketch:
+        """With the handles that mirrored curves have there, which can be other ones
+        than were written."""
+        return keep_mirrored(self.data, _complex(place))
 
     def _edit(
         self,
@@ -4244,6 +4252,8 @@ class Sketch(Step[ft.Sketch]):
 
         self._check_here()
         these, is_one = _each(things)
+        if not these:
+            raise SketchError("There is nothing to mirror.")
         # A name works too, as in `shape`.
         points = {point.id for point in self.data.points}
         items = [id if id in points else self.shape(id).id for id in _all_ids(these)]
@@ -4345,7 +4355,8 @@ class Sketch(Step[ft.Sketch]):
 
         self._check_here()
         angle = math.radians(degrees)
-        body = self._motion().body(items, about)
+        motion = self._motion()
+        body = motion.body(items, about)
         if not body.go(angle, by):
             held = body.held_by(angle, by)
             rules = (*self.data.constraints, *self.data.dimensions)
@@ -4358,6 +4369,8 @@ class Sketch(Step[ft.Sketch]):
             what = "move" if by else "turn"
             message = f"This can't {what} that far. {why} Nothing was changed."
             raise SketchError(message, held)
+        shown = self._as_shown(motion.start)
+        self.data.points, self.data.shapes = shown.points, shown.shapes
         self._put(body.place, follow=False)
         if angle:
             turn_along(self.data, items, angle)
@@ -4386,7 +4399,7 @@ class Sketch(Step[ft.Sketch]):
         rule = ft.PairConstraint(
             id=self._new_id("c"),
             kind="coincident",
-            items=(self.data.points[0].id, line),
+            items=("origin", line),
         )
         self.data.constraints.append(rule)
         try:

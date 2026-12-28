@@ -10,7 +10,7 @@ import type { EcadFile, Sketch } from "../format";
 import { type Corner, Draft } from "../sketch/tools/shapes/draft";
 import * as shapes from "../sketch/tools/shapes/shapes";
 import { type From, type Landing, place } from "../sketch/tools/editing/penPath";
-import { keepMirrored, withMirrored } from "../sketch/mirroring";
+import { keepMirrored, leading, withMirrored } from "../sketch/mirroring";
 import { turnAlong, withCopy, withFix } from "../sketch/moving/pieces";
 import { aroundSplit } from "../sketch/tools/editing/aroundSplit";
 import * as reshape from "../sketch/tools/editing/reshape";
@@ -367,7 +367,7 @@ sketch.mirror(${JSON.stringify(items)}, "${about}")`;
     for (const side of ["start", "end"] as const) {
       const pulled = reshape.setHandle(sketch, places, id, side, [7, 3]);
       const call = `sketch.set_handle("${id}", "${side}", (7, 3))`;
-      add(`, the ${side} of ${id}`, keepMirrored(pulled, places, [id]), call);
+      add(`, the ${side} of ${id}`, keepMirrored(pulled, places, leading(pulled, id, side)), call);
       const point = shape[side];
       const lead = endsAt(sketch, point).map((end) => end.shape.id);
       for (const { type } of reshape.TYPES) {

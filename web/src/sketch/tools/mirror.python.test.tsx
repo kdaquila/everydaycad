@@ -85,6 +85,46 @@ test("without a selection it asks what to mirror first", async () => {
   expect(sketchNow()).toEqual(half);
 });
 
+test("a shape with its image in it already isn't doubled", async () => {
+  const whole = sketchForTest({ p1: [-20, 0], p2: [20, 0], p3: [20, 20], p4: [-20, 20] }, [
+    line("l1", "p1", "p2"),
+    line("l2", "p2", "p3"),
+    line("l3", "p3", "p4"),
+    line("l4", "p4", "p1"),
+  ]);
+  await openInPage(whole);
+  select("l1", "l2", "l3", "l4");
+  start();
+  await click([0, -25]);
+  expect(said()).toBe("The mirror image of this is there already.");
+  expect(sketchNow()).toEqual(whole);
+});
+
+test("pulling at the image keeps what is beside the original in line", async () => {
+  const smooth = sketchForTest({ p1: [10, 0], p2: [30, 10], p3: [20, 40] }, [
+    { id: "s1", kind: "curve", start: "p1", end: "p2", end_handle: [-3, -6] },
+    { id: "s2", kind: "curve", start: "p2", end: "p3", start_handle: [3, 6] },
+  ]);
+  const typed = {
+    ...smooth,
+    points: smooth.points.map((point) =>
+      point.id === "p2" ? { ...point, type: "symmetric" as const } : point,
+    ),
+  };
+  await openInPage(typed);
+  select("s1");
+  start();
+  await click([0, -25]);
+  const image = selected()[0]!;
+  select(image);
+  await drag([-27, 4], [-26, 0], [-24, -2]);
+  const [first, second] = sketchNow().shapes;
+  if (first?.kind !== "curve" || second?.kind !== "curve") throw new Error("They are curves.");
+  const [x, y] = first.end_handle!;
+  expect([x, y]).not.toEqual([-3, -6]);
+  expect(second.start_handle).toEqual(near([-x, -y]));
+});
+
 test("Esc starts over, and then puts the tool away", async () => {
   await openInPage(half);
   select("l1");
@@ -102,7 +142,7 @@ test("what is its own mirror image says so", async () => {
   select("l1");
   start();
   await click([-40, 0]);
-  expect(said()).toBe("This is its own mirror image across that line.");
+  expect(said()).toBe("The mirror image of this is there already.");
   expect(sketchNow()).toEqual(half);
   // The next click can be another line.
   await click([0, -25]);

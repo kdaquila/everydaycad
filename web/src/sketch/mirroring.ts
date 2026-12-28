@@ -12,17 +12,20 @@ import {
   lengthOf,
   minus,
   NOTHING,
+  partnerOf,
   type Places,
   plus,
   type PointType,
   type Side,
   times,
+  typeOf,
   withLength,
 } from "./handles";
 import { edgeCalled, isOutside } from "./outside";
 import {
   changePoint,
   pointsOf,
+  settle,
   tidySpot,
   tiedTo,
   withHandle,
@@ -79,7 +82,7 @@ const isInLine = (type: PointType | undefined) => type === "smooth" || type === 
 /**
  * Adds the mirror image of these points and shapes, and holds it there. Points on the line are in
  * both, so what is open there gets closed. What is its own mirror image, such as a circle around a
- * point on the line, stays as it is. Gives back the new id for each old one, or why not.
+ * point on the line, stays as it is, and so does what has its image there already. Gives back the new id for each old one, or why not.
  */
 export function withMirrored(
   file: EcadFile,
@@ -102,17 +105,23 @@ export function withMirrored(
   const pair = (a: string, b: string) => {
     if (!twins.has(a)) twins.set(a, b);
   };
-  const own = chosen.filter((shape) => isOwnImage(sketch, places, mirror, shape));
-  for (const shape of own)
-    if (shape.kind !== "circle") {
-      pair(shape.start, shape.end);
-      pair(shape.end, shape.start);
+  const thereAlready = new Map<string, string>();
+  for (const shape of chosen) {
+    // Its own image comes before one that lies on top of it.
+    for (const other of [shape, ...sketch.shapes]) {
+      if (Boolean(shape.construction) !== Boolean(other.construction)) continue;
+      const pairs = pairsWith(sketch, places, mirror, shape, other);
+      if (!pairs) continue;
+      thereAlready.set(shape.id, other.id);
+      for (const [a, b] of pairs) pair(a, b);
+      break;
     }
-  const copied = chosen.filter((shape) => !own.includes(shape));
+  }
+  const copied = chosen.filter(({ id }) => !thereAlready.has(id));
   const alone = items.filter(
     (id) => !twins.has(id) && sketch.points.some((point) => point.id === id),
   );
-  if (!copied.length && !alone.length) return "This is its own mirror image across that line.";
+  if (!copied.length && !alone.length) return "The mirror image of this is there already.";
 
   const newId = itemIds(file, sketch);
   const needed = new Set([...alone, ...copied.flatMap(pointsOf)]);
@@ -125,9 +134,7 @@ export function withMirrored(
   });
   const twin = (id: string) => twins.get(id) ?? id;
   const ids = new Map(
-    [...twins]
-      .filter(([id]) => needed.has(id) || items.includes(id))
-      .concat(own.map(({ id }) => [id, id])),
+    [...twins].filter(([id]) => needed.has(id) || items.includes(id)).concat([...thereAlready]),
   );
   const shapes = copied.map((shape) => {
     const id = newId(shape.id.replace(/\d+$/, ""));
@@ -181,18 +188,44 @@ function imageOf(original: Shape, id: string, twin: (id: string) => string, mirr
   return copy;
 }
 
-function isOwnImage(sketch: Sketch, places: Places, mirror: Mirror, shape: Shape) {
-  const isSame = (a: string, b: string) =>
-    apart(mirror.place(placeIn(places, a)), placeIn(places, b)) < 2 * ON;
-  if (shape.kind === "circle") return isSame(shape.center, shape.center);
-  const isTurned = isSame(shape.start, shape.end) && isSame(shape.end, shape.start);
-  if (shape.kind === "arc") return isTurned && isSame(shape.center, shape.center);
-  const isAlong = isSame(shape.start, shape.start) && isSame(shape.end, shape.end);
-  if (shape.kind === "line") return isTurned || isAlong;
-  const out = handleAt(sketch, places, { shape, side: "start" });
-  const back = handleAt(sketch, places, { shape, side: "end" });
-  const isImage = (a: Position, b: Position) => apart(mirror.handle(a), b) < 2 * ON;
-  return (isAlong && isImage(out, out) && isImage(back, back)) || (isTurned && isImage(out, back));
+/** Which points of the second shape are those of the first in the mirror, if it is its mirror image. */
+function pairsWith(
+  sketch: Sketch,
+  places: Places,
+  mirror: Mirror,
+  shape: Shape,
+  other: Shape,
+): [string, string][] | undefined {
+  const areSame = (pairs: [string, string][]) =>
+    pairs.every(([a, b]) => apart(mirror.place(placeIn(places, a)), placeIn(places, b)) < 2 * ON);
+  if (shape.kind === "circle" || other.kind === "circle") {
+    if (shape.kind !== other.kind || !("radius" in shape) || !("radius" in other)) return undefined;
+    const pairs: [string, string][] = [[shape.center, other.center]];
+    return Math.abs(shape.radius - other.radius) < 2 * ON && areSame(pairs) ? pairs : undefined;
+  }
+  if (shape.kind === "arc" || other.kind === "arc") {
+    if (shape.kind !== "arc" || other.kind !== "arc") return undefined;
+    const pairs: [string, string][] = [
+      [shape.center, other.center],
+      [shape.start, other.end],
+      [shape.end, other.start],
+    ];
+    return areSame(pairs) ? pairs : undefined;
+  }
+  if (shape.kind !== other.kind) return undefined;
+  for (const isTurned of [false, true]) {
+    const there = (side: Side) => (isTurned ? farSide(side) : side);
+    const pairs = SIDES.map((side): [string, string] => [shape[side], other[there(side)]]);
+    const isAlike =
+      shape.kind !== "curve" ||
+      other.kind !== "curve" ||
+      SIDES.every((side) => {
+        const own = mirror.handle(handleAt(sketch, places, { shape, side }));
+        return apart(own, handleAt(sketch, places, { shape: other, side: there(side) })) < 2 * ON;
+      });
+    if (areSame(pairs) && isAlike) return pairs;
+  }
+  return undefined;
 }
 
 /** The points that are on this line anyway. */
@@ -246,10 +279,27 @@ export function keepMirrored(sketch: Sketch, places: Places, lead: string[] = []
     if (done.has(b) && !done.has(a)) [a, b] = [b, a];
     done.add(a).add(b);
     const mirror = mirrorAcross(next, places, rule.about);
-    if (mirror) next = madeAlike(next, places, mirror, a, b);
+    if (mirror) next = madeAlike(next, places, mirror, a, b, a !== rule.items[0]);
   }
-  // The next time nothing leads, and that shouldn't change anything.
-  return lead.length ? keepMirrored(next, places) : next;
+  if (!lead.length) return next;
+  // A line beside the original can hold a handle that was pulled on the other side. The next time
+  // nothing leads, and that shouldn't change anything.
+  return keepMirrored(settle(next, places), places);
+}
+
+/** The sketch with the handles that mirrored curves are shown with, which can be other ones than were written. */
+export const asShown = (sketch: Sketch) => keepMirrored(sketch, solvedIn(sketch).points);
+
+/** What leads after one handle was pulled: its curve, and the one across the point, unless that is the mirror image. */
+export function leading(sketch: Sketch, id: string, side: Side): string[] {
+  const partner = partnerOf(sketch, { shape: curveIn(sketch, id), side })?.shape.id;
+  const isImage = sketch.constraints.some(
+    ({ kind, items }) =>
+      kind === "symmetric" &&
+      items.some((each) => each === id) &&
+      items.some((each) => each === partner && each !== id),
+  );
+  return partner === undefined || isImage ? [id] : [id, partner];
 }
 
 function curveIn(sketch: Sketch, id: string) {
@@ -270,7 +320,15 @@ function isOff(end: End<Curve>, wanted: Position | undefined) {
   return now && wanted ? apart(now, wanted) > SAME : now !== wanted;
 }
 
-function madeAlike(start: Sketch, places: Places, mirror: Mirror, a: string, b: string): Sketch {
+/** Gives b the handles of a. `isBack` if a is the image of b. */
+function madeAlike(
+  start: Sketch,
+  places: Places,
+  mirror: Mirror,
+  a: string,
+  b: string,
+  isBack: boolean,
+): Sketch {
   let sketch = start;
   const [one, two] = [curveIn(sketch, a), curveIn(sketch, b)];
   const image = mirror.place(placeIn(places, one.start));
@@ -297,7 +355,9 @@ function madeAlike(start: Sketch, places: Places, mirror: Mirror, a: string, b: 
     }
     if (types.get(there) !== type) sketch = withType(sketch, there, type ?? "corner");
     let wanted = handle && mirror.handle(handle);
-    if (!wanted && type === "automatic") {
+    // What the image has written at an automatic point was only worked out.
+    if (isBack && type === "automatic") wanted = undefined;
+    else if (!wanted && type === "automatic") {
       // What is worked out goes by the line beside it, which may not be mirrored.
       const bare = withHandle(curveIn(sketch, b), other, undefined);
       const trial = withCurve(sketch, bare);
@@ -307,6 +367,19 @@ function madeAlike(start: Sketch, places: Places, mirror: Mirror, a: string, b: 
         wanted = worked;
     }
     change(b, other, wanted);
+    if (wanted && isInLine(type) && here !== there) sketch = linedUp(sketch, b, other, wanted);
   }
   return sketch;
+}
+
+/** Keeps the curve across the point in line with this handle. */
+function linedUp(sketch: Sketch, id: string, side: Side, handle: Position): Sketch {
+  const partner = partnerOf(sketch, { shape: curveIn(sketch, id), side });
+  const shape = partner?.shape;
+  if (!partner || shape?.kind !== "curve" || shape.id === id) return sketch;
+  const now = ownHandle({ shape, side: partner.side }) ?? handle;
+  const isEven = typeOf(sketch, shape[partner.side]) === "symmetric";
+  const wanted = withLength(handle, -lengthOf(isEven ? handle : now));
+  if (!isOff({ shape, side: partner.side }, wanted)) return sketch;
+  return withCurve(sketch, withHandle(shape, partner.side, wanted));
 }
