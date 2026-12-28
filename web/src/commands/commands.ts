@@ -515,6 +515,12 @@ const list = [
     icon: "project",
     help: "Brings edges of earlier parts into the sketch, as lines, arcs and curves that follow the part.",
   }),
+  drawing({
+    id: "trace",
+    name: "Trace a picture",
+    icon: "picture",
+    help: "Puts a picture behind the sketch to draw over. Place it, give it its real size, and fade it.",
+  }),
   {
     id: "extrude",
     name: "Extrude",

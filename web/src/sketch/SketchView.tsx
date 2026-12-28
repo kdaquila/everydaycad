@@ -14,6 +14,7 @@ import { WideLine } from "@/view/WideLine";
 import { AXES, type AxisId } from "./axes";
 import { type Built, type Place, placeOf, solvedIn, useBuilt, useShownBuilt } from "./built";
 import { linesOf } from "./lines";
+import { PictureView } from "./PictureView";
 import type { Plane } from "./plane";
 import { AXIS_COLORS, flat, OnPlane, Planes } from "./Planes";
 import { useRattle } from "./rattle";
@@ -171,6 +172,7 @@ function OpenSketch({ sketch: saved, place }: { sketch: Sketch; place: Place }) 
   const { points } = useMemo(() => solvedIn(sketch, built), [sketch, built]);
   return (
     <OnPlane plane={place.plane}>
+      <PictureView sketch={saved} />
       <References place={place} colorOf={colorOf} />
       <Lines sketch={sketch} built={built} colorOf={colorOf} width={3} />
       {[...points].map(([id, [x, y]]) => (

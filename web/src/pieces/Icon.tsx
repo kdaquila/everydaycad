@@ -62,6 +62,13 @@ const drawings = {
       <circle {...f} cx="13.5" cy="10" r="1.4" />
     </>
   ),
+  picture: (
+    <>
+      <path d="M3 4.5h14v11H3z" />
+      <path d="M3 13.5l4-4 3.5 3.5 2.5-2.5 4 4" />
+      <circle {...f} cx="13" cy="7.8" r="1.3" />
+    </>
+  ),
   project: (
     <>
       <path {...f} d="M6 3h11l-3 5H3z" />
