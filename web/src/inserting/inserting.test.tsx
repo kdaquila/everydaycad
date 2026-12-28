@@ -16,6 +16,7 @@ import { select, useSelection } from "@/model/selection";
 import type { Problem } from "@/server/messages";
 import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
+import { whyNotFrom } from "@/state/copies";
 import { addInsert } from "@/state/edits";
 import { currentDocument, openFile, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
@@ -178,6 +179,18 @@ test("documents can't each have a part of the other", async () => {
   expect(commandOf("insertPart").whyNot?.()).toContain("neither could be built first");
   open({ ...file, documents: [file.documents[0]!] });
   expect(commandOf("insertPart").whyNot?.()).toContain("no part in another document yet");
+});
+
+test("a circle by way of a third document is told as it is", () => {
+  const empty = { id: "yard", name: "Yard", parts: [], steps: [], joints: [] };
+  const three = addInsert({ ...twice, documents: [...twice.documents, empty] }, "yard", {
+    original: "bar-2",
+  });
+  const [, bars, yard] = three.documents;
+  expect(whyNotFrom(three, bars!, yard!)).toBe(
+    '"Yard" has a part from "Machine", which can\'t be built without "Bars". So "Bars" can\'t ' +
+      'have a part from "Yard", as neither could be built first.',
+  );
 });
 
 test("one that can't be used is there, with the reason", async () => {

@@ -132,7 +132,7 @@ def test_documents_can_not_each_have_a_part_of_the_other(model: ecad.Model):
     # By way of a third one, it is the same.
     model.add_document("Works")
     model.insert_part(plate, document="works", name="Last")
-    with pytest.raises(ValueError, match="neither could be built first"):
+    with pytest.raises(ValueError, match='"Works" has a part from "Machine", which'):
         model.insert_part("last", document="bars")
 
 
@@ -412,6 +412,42 @@ def test_two_copies_added_at_once_are_both_kept(model: ecad.Model):
     assert merged is not None
     originals = {step.original for _, step in format.inserts_in(merged)}
     assert originals == {"bar", "rod"}
+
+
+def test_copies_of_two_new_parts_with_one_name_are_both_kept(model: ecad.Model):
+    ours, theirs = copied(model), copied(model)
+    for side, size in ((ours, 3), (theirs, 7)):
+        rod = side.add_part("Rod", document="bars")
+        sketch = rod.add_sketch("Rod outline")
+        sketch.circle(size)
+        rod.extrude(sketch, size, name="Rod body")
+        side.insert_part(rod, document="machine")
+    merged, conflicts = merge(model.file, ours.file, theirs.file)
+    assert conflicts == []
+    assert merged is not None
+    both = ecad.Model(merged)
+    assert both.problems == []
+    copies = [part for part in both.parts.values() if part.original]
+    volumes = sorted(part.volume for part in copies)
+    wanted = [side.parts["rod-2"].volume for side in (ours, theirs)]
+    assert volumes == pytest.approx(wanted)
+
+
+def test_a_width_that_goes_while_a_copy_uses_it_is_a_choice(model: ecad.Model):
+    model.extrudes["bar-plate"].widths = [ecad.Width(depth=2, out=3)]
+    model.insert_part("bar", document="machine")
+    ours, theirs = copied(model), copied(model)
+    ours.extrudes["bar-plate"].widths = []
+    edge = "bar-2/bar-plate/bottom & bar-2/bar-plate/l1(w1)"
+    theirs.parts["bar-2"].fillet(edge, 0.3)
+    assert theirs.problems == []
+    merged, conflicts = merge(model.file, ours.file, theirs.file)
+    assert merged is None
+    [conflict] = conflicts
+    for side in ("ours", "theirs"):
+        merged, _ = merge(model.file, ours.file, theirs.file, {conflict.key: side})
+        assert merged is not None
+        assert ecad.Model(merged).problems == []
 
 
 def test_changes_are_said_in_words(model: ecad.Model):

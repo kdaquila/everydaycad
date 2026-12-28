@@ -597,10 +597,8 @@ class Model:
         if part._model is not self:
             raise ValueError(f'Part "{part.id}" isn\'t in this model.')
         part._check_here()
-        behind = {
-            part._home.id: format.all_needed(part._home.id, format.needs(self.file))
-        }
-        if wrong := format.why_not_from(home, part._home, behind):
+        direct = format.needs(self.file)
+        if wrong := format.why_not_from(self.file, home, part._home, direct):
             raise ValueError(wrong)
 
     def import_file(

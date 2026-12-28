@@ -5,7 +5,7 @@ The one of "ours" gets a new id, and whatever uses it follows. Not the other way
 """
 
 import re
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence, Set
 from itertools import count
 
 from pydantic import BaseModel
@@ -34,6 +34,27 @@ def set_apart(
     bases: Sequence[ft.EcadFile], ours: ft.EcadFile, theirs: ft.EcadFile
 ) -> tuple[ft.EcadFile, Renames]:
     """Our file with new ids where they are needed, and which those are."""
+    apart: set[str] = set()
+    while True:
+        renames = _renames(bases, ours, theirs, apart)
+        parts = {path[3] for path in renames if len(path) == 4 and path[2] == "parts"}
+        if parts <= apart:
+            break
+        # Copies of two parts that aren't the same aren't the same either.
+        apart |= parts
+    if renames:
+        ours = ours.model_copy(deep=True)
+        rename(ours, renames)
+    return ours, renames
+
+
+def _renames(
+    bases: Sequence[ft.EcadFile],
+    ours: ft.EcadFile,
+    theirs: ft.EcadFile,
+    apart: Set[str],
+) -> Renames:
+    """`apart` are the parts of ours that are known to get another id."""
     old = [{document.id: document for document in file.documents} for file in bases]
     other = {document.id: document for document in theirs.documents}
     taken = {id for file in (*bases, ours, theirs) for id in _ids(file)}
@@ -60,16 +81,13 @@ def set_apart(
             drawn = _drawn_apart(before, document, other[id])
             renames |= {("documents", id, *path): new for path, new in drawn.items()}
             moved = {(path[1], path[-1]) for path in drawn}
-            found = _different(known, document, other[id], moved)
+            found = _different(known, document, other[id], moved, apart)
         # An id is only there once in the whole file, whatever document it is in.
         for path in new:
             home = homes.get(path)
             if path in found or (home and (is_apart or home != id)):
                 renames["documents", id, *path] = _free(path[-1], taken)
-    if renames:
-        ours = ours.model_copy(deep=True)
-        rename(ours, renames)
-    return ours, renames
+    return renames
 
 
 def rename(file: ft.EcadFile, renames: Mapping[Path, str]) -> None:
@@ -433,10 +451,12 @@ def _different(
     ours: ft.EcadDocument,
     theirs: ft.EcadDocument,
     moved: set[tuple[str, str]],
+    apart: Set[str],
 ) -> set[Path]:
     """What both added under one id, though it isn't the same thing.
 
-    `moved` is what got another id inside sketches.
+    `moved` is what got another id inside sketches, and `apart` the parts of any
+    document that got one.
     """
     made_from = _made_from(ours)
     mine, others = (
@@ -448,7 +468,13 @@ def _different(
         for document in (ours, theirs)
     )
     shared = mine.keys() & others.keys()
-    found: set[Path] = set()
+    copies = [
+        step
+        for step in ours.steps
+        if isinstance(step, ft.Insert) and step.original in apart
+    ]
+    of_apart = {("steps", step.id) for step in copies}
+    found: set[Path] = shared & {*of_apart, *(("parts", it.part) for it in copies)}
     for path in shared:
         kind, id = path
         if kind == "parts":

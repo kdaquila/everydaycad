@@ -387,13 +387,15 @@ class _Merge:
                     if key not in format.GEOMETRY:
                         continue
                     for step, _, width in ON_WIDTH.findall(text):
-                        widths = (*cell[:2], "steps", step, "widths")
-                        ours, theirs = (
-                            {it["id"] for it in cells.get(widths) or []}
-                            for cells in (self.cells[side], self.cells[other])
-                        )
-                        if width in ours - theirs and widths in self.changed[other]:
-                            yield {self.units[cell], self.units[widths]}
+                        # On a copy of a part, the step is in another document.
+                        for path in self.sides[side].steps_called(step):
+                            widths = (*path, "widths")
+                            ours, theirs = (
+                                {it["id"] for it in cells.get(widths) or []}
+                                for cells in (self.cells[side], self.cells[other])
+                            )
+                            if width in ours - theirs and widths in self.changed[other]:
+                                yield {self.units[cell], self.units[widths]}
 
     def _half_changes(self) -> Iterator[set[Key]]:
         """Fields that belong together, with one changed by each side."""

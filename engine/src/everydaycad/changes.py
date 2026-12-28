@@ -67,17 +67,21 @@ class Snapshot:
         self._add(same.model_dump(mode="json"), (), "")
 
     @cached_property
-    def _parts(self) -> dict[str, list[Key]]:
-        found: dict[str, list[Key]] = {}
+    def _by_id(self) -> dict[Key, list[Key]]:
+        found: dict[Key, list[Key]] = {}
         for path in self.things:
-            if len(path) == 4 and path[2] == "parts":
-                found.setdefault(path[3], []).append(path)
+            if len(path) == 4:
+                found.setdefault(path[2:], []).append(path)
         return found
 
     def parts_called(self, id: str) -> list[Key]:
         """Where the part with this id is, in whatever document. There is only one,
         unless something is wrong with the file."""
-        return self._parts.get(id, [])
+        return self._by_id.get(("parts", id), [])
+
+    def steps_called(self, id: str) -> list[Key]:
+        """The same for a step."""
+        return self._by_id.get(("steps", id), [])
 
     def _add(self, fields: Fields, path: Key, kind: str) -> None:
         for name in LISTS.get(kind, []):

@@ -36,7 +36,19 @@ export function allNeeded(file: EcadFile, document: EcadDocument): Set<EcadDocum
 export function whyNotFrom(file: EcadFile, document: EcadDocument, home: EcadDocument) {
   if (home.id === document.id)
     return `That part is in "${document.name}" itself. Insert a part from another document.`;
-  if (![...allNeeded(file, home)].some(({ id }) => id === document.id)) return undefined;
+  const needs = (from: EcadDocument) =>
+    [...allNeeded(file, from)].some(({ id }) => id === document.id);
+  if (!needs(home)) return undefined;
+  const homes = homesOf(file);
+  const direct = new Set(insertsOf(home).map(({ original }) => homes.get(original)));
+  if (![...direct].some((each) => each?.id === document.id)) {
+    const between = file.documents.find((each) => direct.has(each) && needs(each))?.name;
+    return (
+      `"${home.name}" has a part from "${between}", which can't be built without ` +
+      `"${document.name}". So "${document.name}" can't have a part from "${home.name}", as ` +
+      "neither could be built first."
+    );
+  }
   return (
     `"${home.name}" already has a part from "${document.name}" in it. Two documents can't each ` +
     "have a part of the other, as neither could be built first."

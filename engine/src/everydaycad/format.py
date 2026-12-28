@@ -1125,7 +1125,6 @@ def _check_copies(file: EcadFile) -> Iterator[Problem]:
     if not inserts:
         return
     homes, direct = homes_of(file), needs(file)
-    behind = {document.id: all_needed(document.id, direct) for document, _ in inserts}
     for document, step in inserts:
         where = f"documents/{document.id}/steps/{step.id}/original"
         home = homes.get(step.original)
@@ -1133,24 +1132,36 @@ def _check_copies(file: EcadFile) -> Iterator[Problem]:
             message = f'The part that this is a copy of, "{step.original}", isn\'t in '
             message += "this file any more. Pick another one, or take this one out."
             yield Problem(where, message)
-        elif message := why_not_from(document, home, behind):
+        elif message := why_not_from(file, document, home, direct):
             yield Problem(where, message)
 
 
 def why_not_from(
+    file: EcadFile,
     document: EcadDocument,
     home: EcadDocument,
-    behind: Mapping[str, Collection[str]],
+    direct: Mapping[str, Collection[str]],
 ) -> str | None:
-    """Why this document can't have a copy of a part of `home`, if it can't. `behind`
-    has all that each document needs."""
+    """Why this document can't have a copy of a part of `home`, if it can't. `direct`
+    is what `needs` found."""
     if home.id == document.id:
         return (
             f'That part is in "{document.name}" itself. Insert a part from another '
             "document."
         )
-    if document.id not in behind.get(home.id, ()):
+    if document.id not in all_needed(home.id, direct):
         return None
+    if document.id not in direct[home.id]:
+        between = next(
+            it.name
+            for it in file.documents
+            if it.id in direct[home.id] and document.id in all_needed(it.id, direct)
+        )
+        return (
+            f'"{home.name}" has a part from "{between}", which can\'t be built without '
+            f'"{document.name}". So "{document.name}" can\'t have a part from '
+            f'"{home.name}", as neither could be built first.'
+        )
     return (
         f'"{home.name}" already has a part from "{document.name}" in it. Two documents '
         "can't each have a part of the other, as neither could be built first."
