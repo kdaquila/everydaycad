@@ -3,8 +3,7 @@
 It is made of sections, one on top of the other. In each, the outline moves out or in
 at an even rate, or stays as it is. Every face is made here, on the exact plane,
 cylinder or cone that it lies on, so what made it is always known. Only the sides of
-curves are splines, which stay within `FINE` of the exact shape. So are those of arcs
-that go on straight past their ends.
+curves are splines, which stay within `FINE` of the exact shape.
 
 Heights are along the way the sketch faces, whichever way the extrude goes.
 """
@@ -50,7 +49,7 @@ from nanocct.TopLoc import TopLoc_Location
 
 from everydaycad.areas import SketchAreas
 from everydaycad.flat import Bent, Bow, Round, Straight
-from everydaycad.format import LEDGE, tagged
+from everydaycad.format import LEDGE, TIP, tagged
 from everydaycad.moved import MovingLoop, Plan, Stretch
 from everydaycad.naming import NamedSolid
 
@@ -236,7 +235,12 @@ class _Builder:
                 self._lay(start.edge, surface, sides[0])
                 self._lay(end.edge, surface, sides[1])
             names = [f"{self._step}/{tagged(id, section.tag)}" for id in run.ids]
-            if not section.tag:
+            if stretch.is_extra:
+                names = [
+                    f"{self._step}/{tagged(TIP, tagged(id, section.tag))}"
+                    for id in run.ids
+                ]
+            elif not section.tag:
                 for at, id in [*enumerate(run.ids)][::-1]:
                     if id in self._called:
                         names.insert(at + 1, f"{self._step}/{self._called[id]}")
@@ -314,12 +318,10 @@ class _Loop:
         self._corners: dict[tuple[float, float], list[TopoDS.TopoDS_Vertex]] = {}
         self._levels: dict[tuple[float, float], list[TopoDS.TopoDS_Edge | None]] = {}
         self._splines: dict[tuple[int, float], Geom_BSplineCurve] = {}
-        self._reach: dict[int, tuple[float, float]] = {}
-        """How far each spline has to go, also where that is straight."""
         self._knots = {
             index: self._spread(index, outs)
             for index, stretch in enumerate(moving.stretches)
-            if _is_spline(stretch)
+            if isinstance(stretch.run.shape, Bent | Bow)
         }
 
     def place(self, at: complex, height: float) -> Vector:
@@ -384,8 +386,6 @@ class _Loop:
 
     def _curve(self, index: int, height: float, out: float) -> Geom_Curve:
         stretch = self.moving.stretches[index]
-        if out and any(stretch.goes_on):
-            return self._lifted(index, height, out)
         match shape := stretch.run.shape:
             case Straight():
                 start, end = (
@@ -397,12 +397,9 @@ class _Loop:
                 radius = shape.radius + out * stretch.side
                 return Geom_Circle(gp_Circ(axes, radius))
             case Bent() | Bow():
-                return self._lifted(index, height, out)
-
-    def _lifted(self, index: int, height: float, out: float) -> Geom_BSplineCurve:
-        curve = Geom_BSplineCurve(self._spline(index, out))
-        curve.Translate(gp_Vec(*self._plane.z_dir * height))
-        return curve
+                curve = Geom_BSplineCurve(self._spline(index, out))
+                curve.Translate(gp_Vec(*self._plane.z_dir * height))
+                return curve
 
     def _corners_at(self, height: float, out: float) -> list[TopoDS.TopoDS_Vertex]:
         """Where each stretch of the outline comes in."""
@@ -422,7 +419,9 @@ class _Loop:
                 at = sum(places) / len(places)
                 vertex = TopoDS.TopoDS_Vertex()
                 reach = max(abs(place - at) for place in places) * 1.01 + EXACT
-                if any(map(_is_spline, self._beside(index))):
+                if any(
+                    isinstance(it.run.shape, Bent | Bow) for it in self._beside(index)
+                ):
                     reach += FINE
                 if not out:
                     reach += self._drawn.loose
@@ -483,34 +482,19 @@ class _Loop:
                 size = (end - start).length
                 found.append(_Rise(self._edge(line, low[index], high[index], 0, size)))
             else:
-                curve, beside, size = self._bent_rise(index, section)
+                curve, beside = self._bent_rise(index, section)
+                size = section.length
                 edge = self._edge(curve, low[index], high[index], 0, size, 2 * FINE)
                 found.append(_Rise(edge, beside))
         return found
 
     def _bent_rise(
         self, index: int, section: Section
-    ) -> tuple[Geom_Curve, tuple[Geom2d_Curve, Geom2d_Curve], float]:
-        """Where two sides cross that aren't both flat, and how long that is, as it
-        counts it."""
+    ) -> tuple[Geom_BSplineCurve, tuple[Geom2d_Curve, Geom2d_Curve]]:
+        """Where two sides cross that aren't both flat."""
         before, after = self._beside(index)
         length = section.length
-
-        corner = self.moving.corners[index]
-        line: Geom_Line | None = None
-        size = length
-        if corner.goes_straight:  # Then both are flat at the corner itself.
-            start, end = (
-                self.place(after.at(self._end(index, out, first=True), out), height)
-                for out, height in (
-                    (section.out_low, section.low),
-                    (section.out_high, section.high),
-                )
-            )
-            line, size = (
-                Geom_Line(_point(start), gp_Dir(*(end - start))),
-                (end - start).length,
-            )
+        starts_bare = self.moving.corners[index].starts_bare
 
         def at(part: float) -> tuple[Vector, float, float]:
             """The place itself, and where it is along the stretches beside it."""
@@ -524,32 +508,31 @@ class _Loop:
             """How far between two knots all of these are from there."""
             out = _between(section.out_low, section.out_high, part)
             place, *ends = at(part)
-            found = [(Vector(curve.Value(part * size)) - place).length]
+            found = [(Vector(curve.Value(part * length)) - place).length]
             for side, stretch, here, t in zip(
                 sides, (before, after), (index - 1, index), ends, strict=True
             ):
-                slip = side.Value(part * size).X() - self.along(here, t)
+                slip = side.Value(part * length).X() - self.along(here, t)
                 per = self.along(here, 1) - self.along(here, 0)
                 found.append(abs(slip / per * stretch.way(t, out)))
             return max(found)
 
         steps = [n / 8 for n in range(9)]
         while True:
-            parts = _closer_to_0(section, steps) if corner.starts_bare else steps
-            knots = [part * size for part in parts]
-            ups = [part * length for part in parts]
+            parts = _closer_to_0(section, steps) if starts_bare else steps
+            knots = [part * length for part in parts]
             places, *ends = zip(*map(at, parts), strict=True)
-            curve = line or _spline(places, knots)
+            curve = _spline(places, knots)
             beside = (
-                _flat_spline([self.along(index - 1, t) for t in ends[0]], ups, knots),
-                _flat_spline([self.along(index, t) for t in ends[1]], ups, knots),
+                _flat_spline([self.along(index - 1, t) for t in ends[0]], knots),
+                _flat_spline([self.along(index, t) for t in ends[1]], knots),
             )
             halves = [(a + b) / 2 for a, b in pairwise(steps)]
-            middles = _closer_to_0(section, halves) if corner.starts_bare else halves
+            middles = _closer_to_0(section, halves) if starts_bare else halves
             offs = [off(curve, beside, it) for it in middles]
             if len(steps) > MOST or max(offs) < FINE / 2:
-                return curve, beside, size
-            if corner.starts_bare or len(steps) > EVEN:
+                return curve, beside
+            if starts_bare or len(steps) > EVEN:
                 halves = _hard(halves, offs)
             steps = sorted([*steps, *halves])
 
@@ -568,12 +551,6 @@ class _Loop:
         stretch, plane = self.moving.stretches[index], self._plane
         rise = section.high - section.low
         spread = section.out_high - section.out_low
-        if _is_spline(stretch):
-            return self._ruled(
-                self._lifted(index, section.low, section.out_low),
-                self._lifted(index, section.high, section.out_high),
-                section.length,
-            )
         match shape := stretch.run.shape:
             case Straight():
                 way, out = shape.way(0) / abs(shape.way(0)), stretch.out(0)
@@ -589,12 +566,17 @@ class _Loop:
                     return Geom_CylindricalSurface(axes, radius)
                 angle = math.atan2(spread * stretch.side, rise)
                 return Geom_ConicalSurface(axes, angle, radius)
-            case _:
-                raise AssertionError("every curve is a spline")
+            case Bent() | Bow():
+                return self._ruled(
+                    self._curve(index, section.low, section.out_low),
+                    self._curve(index, section.high, section.out_high),
+                    section.length,
+                )
 
-    def _ruled(
-        self, low: Geom_BSplineCurve, high: Geom_BSplineCurve, length: float
-    ) -> Geom_Surface:
+    def _ruled(self, low: Geom_Curve, high: Geom_Curve, length: float) -> Geom_Surface:
+        assert isinstance(low, Geom_BSplineCurve) and isinstance(
+            high, Geom_BSplineCurve
+        )
         count = low.NbPoles()
         poles = NCollection_Array2[gp_Pnt](1, count, 1, 2)
         for number in range(1, count + 1):
@@ -616,8 +598,7 @@ class _Loop:
         """Places along a curve that are close enough together, at any of these outs."""
         stretch = self.moving.stretches[index]
         ends = [self.moving.ends(out)[index] for out in outs]
-        self._reach[index] = min(it[0] for it in ends), max(it[1] for it in ends)
-        low, high = map(stretch.within, self._reach[index])
+        low, high = min(it[0] for it in ends), max(it[1] for it in ends)
         knots = [_between(low, high, n / 8) for n in range(9)]
         while True:
             middles = [(a + b) / 2 for a, b in pairwise(knots)]
@@ -626,7 +607,7 @@ class _Loop:
                 curve = self._through(index, knots, out)
                 for number, t in enumerate(middles):
                     place = self.place(stretch.at(t, out), 0)
-                    off = (Vector(curve.Value(self.along(index, t))) - place).length
+                    off = (Vector(curve.Value(t)) - place).length
                     offs[number] = max(offs[number], off)
             if max(offs) < FINE / 2 or len(knots) > MOST:
                 return knots
@@ -637,15 +618,7 @@ class _Loop:
     def _spline(self, index: int, out: float) -> Geom_BSplineCurve:
         key = index, out
         if key not in self._splines:
-            curve = self._through(index, self._knots[index], out)
-            low, high = (self.along(index, t) for t in self._reach[index])
-            stretch, zero = self.moving.stretches[index], self.place(0, 0)
-            per = self.along(index, 1) - self.along(index, 0)
-            ways = (
-                self.place(stretch.way(t, out) / per, 0) - zero
-                for t in self._reach[index]
-            )
-            self._splines[key] = _longer(curve, (low, high), (*ways,))
+            self._splines[key] = self._through(index, self._knots[index], out)
         return self._splines[key]
 
     def _through(self, index: int, knots: list[float], out: float) -> Geom_BSplineCurve:
@@ -659,19 +632,8 @@ class _Loop:
                 curve.SetPole(number, _point(middle))
             return curve
         zero = self.place(0, 0)
-        per = self.along(index, 1) - self.along(index, 0)
-        ways = [
-            self.place(stretch.way(knots[at], out) / per, 0) - zero for at in (0, -1)
-        ]
-        return _spline(
-            [self.place(stretch.at(t, out), 0) for t in knots],
-            [self.along(index, t) for t in knots],
-            ways,
-        )
-
-
-def _is_spline(stretch: Stretch) -> bool:
-    return isinstance(stretch.run.shape, Bent | Bow) or any(stretch.goes_on)
+        ways = [self.place(stretch.way(knots[at], out), 0) - zero for at in (0, -1)]
+        return _spline([self.place(stretch.at(t, out), 0) for t in knots], knots, ways)
 
 
 def _hard(places: Sequence[float], offs: Sequence[float]) -> list[float]:
@@ -688,36 +650,6 @@ def _closer_to_0(section: Section, steps: Sequence[float]) -> list[float]:
         it if it in (0, 1) else ((low + (high - low) * it) ** 3 - low**3) / spread
         for it in steps
     ]
-
-
-def _longer(
-    curve: Geom_BSplineCurve, ends: tuple[float, float], ways: Sequence[Vector]
-) -> Geom_BSplineCurve:
-    """The same curve, that goes on straight from its ends until it is at these. `ways`
-    is how fast it goes there."""
-    poles = [Vector(curve.Pole(it + 1)) for it in range(curve.NbPoles())]
-    knots = [curve.Knot(it + 1) for it in range(curve.NbKnots())]
-    counts = [curve.Multiplicity(it + 1) for it in range(curve.NbKnots())]
-    low, high = ends
-    if low < knots[0]:
-        step = ways[0] * ((knots[0] - low) / 3)
-        poles = [*(poles[0] - step * it for it in (3, 2, 1)), *poles]
-        knots, counts = [low, *knots], [4, 3, *counts[1:]]
-    if high > knots[-1]:
-        step = ways[1] * ((high - knots[-1]) / 3)
-        poles += [poles[-1] + step * it for it in (1, 2, 3)]
-        knots, counts = [*knots, high], [*counts[:-1], 3, 4]
-    if len(knots) == curve.NbKnots():
-        return curve
-    places = NCollection_Array1[gp_Pnt](1, len(poles))
-    for number, pole in enumerate(poles, 1):
-        places.SetValue(number, _point(pole))
-    when = NCollection_Array1[float](1, len(knots))
-    times = NCollection_Array1[int](1, len(knots))
-    for number, (knot, count) in enumerate(zip(knots, counts, strict=True), 1):
-        when.SetValue(number, knot)
-        times.SetValue(number, count)
-    return Geom_BSplineCurve(places, when, times, 3)
 
 
 def _spline(
@@ -737,13 +669,11 @@ def _spline(
     return work.Curve()
 
 
-def _flat_spline(
-    across: Sequence[float], ups: Sequence[float], knots: Sequence[float]
-) -> Geom2d_Curve:
+def _flat_spline(across: Sequence[float], knots: Sequence[float]) -> Geom2d_Curve:
     there = NCollection_HArray1[gp_Pnt2d](1, len(knots))
     when = NCollection_HArray1[float](1, len(knots))
-    for number, (at, up, knot) in enumerate(zip(across, ups, knots, strict=True), 1):
-        there.SetValue(number, gp_Pnt2d(at, up))
+    for number, (at, knot) in enumerate(zip(across, knots, strict=True), 1):
+        there.SetValue(number, gp_Pnt2d(at, knot))
         when.SetValue(number, knot)
     work = Geom2dAPI_Interpolate(there, when, False, 1e-12)
     work.Perform()

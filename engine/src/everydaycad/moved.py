@@ -17,7 +17,7 @@ import cmath
 import math
 from bisect import bisect, insort
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from functools import cached_property
 from itertools import combinations, pairwise, product
 from typing import Literal
@@ -47,6 +47,7 @@ PIECES = 16  # of a curve, to see what it runs into
 TINY = 1e-6  # mm. The straight bit beside a curve is there from this length on.
 OPENS = 1e-4  # radians. Less than this, and it doesn't matter how a side goes on.
 FIRST = 0.02  # of a curve, how far a corner at an end without a handle is moved first
+MOST_STEPS = 1000  # to follow a corner, before it counts as lost
 NEAR = 3e-4  # of a curve. This near to such an end, it is known how a corner moves.
 
 type Ends = tuple[float, float]
@@ -72,11 +73,9 @@ class Stretch:
     run: Run
     number: int = 0
     """Which run of the outline it is."""
-    goes_on: tuple[bool, bool] = (False, False)
-    """Whether it goes on straight past the start and the end of its shape."""
     is_extra: bool = False
-    """Whether it is only the straight bit between a corner and a curve that bends the
-    other way there. That has no length until the outline moves."""
+    """Whether it is only the straight bit that a curve or an arc goes on with, up to
+    the corner. That has no length until the outline moves."""
 
     @cached_property
     def bare(self) -> tuple[bool, bool]:
@@ -88,17 +87,6 @@ class Stretch:
             run.t0 <= 0 and abs(shape.way(0)) < STILL,
             run.t1 >= 1 and abs(shape.way(1)) < STILL,
         )
-
-    @cached_property
-    def body(self) -> Ends:
-        """Between what it can go on past. Nothing limits it otherwise."""
-        return (
-            self.run.t0 if self.goes_on[0] else -math.inf,
-            self.run.t1 if self.goes_on[1] else math.inf,
-        )
-
-    def within(self, t: float) -> float:
-        return min(max(t, self.body[0]), self.body[1])
 
     @property
     def side(self) -> int:
@@ -131,13 +119,11 @@ class Stretch:
         return way / abs(way), turns
 
     def out(self, t: float) -> complex:
-        return self._heading(self.within(t))[0] * -1j * self.side
+        return self._heading(t)[0] * -1j * self.side
 
     def at(self, t: float, by: float) -> complex:
         """`t` is a place on the shape before it was moved."""
-        shape, end = self.run.shape, self.within(t)
-        if end != t:
-            return self.at(end, by) + self.way(t, by) * (t - end)
+        shape = self.run.shape
         if isinstance(shape, Round):  # exact, however far round it is
             radius = shape.radius + by * self.side
             return shape.center + cmath.rect(radius, shape.angle + shape.turn * t)
@@ -157,15 +143,7 @@ class Stretch:
                     return math.copysign(math.inf, more) if more else 0
                 return 1 + more / pace
 
-    @cached_property
-    def pace(self) -> float:
-        """How many mm it goes on straight for each 1 that its places go up."""
-        shape = self.run.shape
-        return max(abs(b - a) for a, b in pairwise(shape.hull(0, 1)))
-
     def way(self, t: float, by: float) -> complex:
-        if self.within(t) != t:
-            return self._heading(self.within(t))[0] * self.pace
         if any(self.bare):
             heading, turns = self._heading(t)
             return self.run.shape.way(t) + heading * (by * self.side * turns)
@@ -184,23 +162,8 @@ class Stretch:
         a, b, c, d = shape.poles
         return 6 * abs((b - d) if end else (c - a)), abs(self._heading(end)[1])
 
-    def past(self, end: int, length: float) -> float:
-        """The place that is this far past one of its ends, going on straight."""
-        t = (self.run.t0, self.run.t1)[end]
-        shape = self.run.shape
-        pace = abs(shape.way(0)) if isinstance(shape, Straight) else self.pace
-        return t + length / pace * (1 if end else -1)
-
     def moved(self, t0: float, t1: float, by: float) -> Iterator[Flat]:
         """The stretch between these, as plain shapes. Curves are all but exact."""
-        low, high = self.within(t0), self.within(t1)
-        if low > t0:
-            yield Straight(self.at(t0, by), self.at(low, by))
-        yield from self._body_moved(low, high, by)
-        if high < t1:
-            yield Straight(self.at(high, by), self.at(t1, by))
-
-    def _body_moved(self, t0: float, t1: float, by: float) -> Iterator[Flat]:
         match shape := self.run.shape:
             case Straight():
                 yield Straight(self.at(t0, by), self.at(t1, by))
@@ -232,7 +195,6 @@ class Stretch:
 
     def is_sound(self, t0: float, t1: float, by: float) -> bool:
         """Whether there is something left of it, and it doesn't fold over."""
-        t0, t1 = self.within(t0), self.within(t1)
         if t1 <= t0:
             return False
         if self.is_extra:
@@ -244,9 +206,17 @@ class Stretch:
                 radius = shape.radius + by * self.side
                 return radius > LEAST and radius * shape.turn * (t1 - t0) > LEAST
             case Bent() | Bow():
-                places = [t0 + (t1 - t0) * n / 128 for n in range(129)]
+                # Beside a short handle, only a tiny bit of it can fold over.
+                parts = [n / 128 for n in range(129)]
+                parts += [it for n in range(8, 30) for it in (2**-n, 1 - 2**-n)]
+                places = (t0 + (t1 - t0) * part for part in parts)
                 if min(self.grows(t, by) for t in places) < 1e-3:
                     return False
+                # Past a short handle, a curve soon stops and turns right back.
+                for t, end in ((t0, self.run.t0), (t1, self.run.t1)):
+                    is_past = t < end if t == t0 else t > end
+                    if is_past and abs(shape.way(t)) < abs(shape.way(end)) / 10:
+                        return False
                 return abs(shape.way((t0 + t1) / 2)) * (t1 - t0) > LEAST
 
 
@@ -265,8 +235,6 @@ class Corner:
     after: Stretch
     turn: float
     """Above 0 if the outline turns left there."""
-    goes_straight: bool = False
-    """Whether it opens, and both sides go on straight until they meet."""
     folds: bool = False
     """Whether a side without a handle there folds over right at the corner. What folds
     is cut off, and the corner is where the rest crosses the other side."""
@@ -274,7 +242,8 @@ class Corner:
     @property
     def is_smooth(self) -> bool:
         """Then it goes straight out, and each side keeps its end."""
-        return abs(self.turn) < SMOOTH and not self.folds
+        # Without a handle it can only go on straight, and that would be too short here.
+        return abs(self.turn) < (OPENS if self.is_bare else SMOOTH) and not self.folds
 
     @property
     def ends(self) -> tuple[int, int]:
@@ -292,7 +261,7 @@ class Corner:
     @property
     def starts_bare(self) -> bool:
         """Whether the way there can't be followed from where it is drawn."""
-        return self.is_bare and not self.goes_straight and not self.is_smooth
+        return self.is_bare and not self.is_smooth
 
     @property
     def is_drawn(self) -> bool:
@@ -304,11 +273,12 @@ class Corner:
 
 
 def _straight_bit(stretch: Stretch, end: int) -> Stretch:
-    """What comes before a curve that folds over in a corner, or after it."""
+    """What a curve or an arc goes on with past its end, up to the corner."""
     run = stretch.run
-    place = run.shape.at(end)
+    t = (run.t0, run.t1)[end]
+    place = run.shape.at(t)
     corner = run.end if (end == 0) == run.is_backward else run.start
-    shape = Straight(place, place + stretch.out(end) * 1j)
+    shape = Straight(place, place + stretch.out(t) * 1j)
     bit = Run(run.ids, shape, 0, 0, False, corner, corner)
     return Stretch(bit, stretch.number, is_extra=True)
 
@@ -332,8 +302,8 @@ class MovingLoop:
         self.corners = [] if self.is_circle else [*self._corners()]
         if only and self.corners:
             self._go_on_straight()
-        self.differs = any(
-            it.goes_straight or it.is_bare or it.folds for it in self.corners
+        self.differs = any(it.is_bare or it.folds for it in self.corners) or any(
+            it.is_extra for it in self.stretches
         )
         """Whether it is another outline than without `only`."""
         self._nearest: dict[int, tuple[float, tuple[float, float]]] = {}
@@ -381,13 +351,11 @@ class MovingLoop:
             yield Corner(before, after, turn)
 
     def _go_on_straight(self) -> None:
-        """Let the sides go on straight at the corners that open, and add the straight
-        bit where a curve folds over beside one."""
-        goes_on = [[False, False] for _ in self.stretches]
+        """Add the straight bits at the corners that open."""
         extra: dict[tuple[int, int], Stretch] = {}  # by stretch and end of its shape
         opens: list[bool] = []
         for corner in self.corners:
-            is_open = corner.turn * self.only > (0 if corner.is_bare else OPENS)
+            is_open = corner.turn * self.only > OPENS
             is_open = is_open and not corner.is_smooth
             opens.append(is_open)
             if not is_open:
@@ -395,34 +363,23 @@ class MovingLoop:
             for stretch, end in zip(
                 (corner.before, corner.after), corner.ends, strict=True
             ):
-                if stretch.folds(end, self.only):
+                if not isinstance(stretch.run.shape, Straight):
                     extra[stretch.number, end] = _straight_bit(stretch, end)
-                elif not isinstance(stretch.run.shape, Straight):
-                    goes_on[stretch.number][end] = True
-        drawn = [
-            replace(it, goes_on=(on[0], on[1]))
-            for it, on in zip(self.stretches, goes_on, strict=True)
-        ]
         self.stretches = []
         corners: list[Corner] = []
         for corner, is_open in zip(self.corners, opens, strict=True):
-            before, after = drawn[corner.before.number], drawn[corner.after.number]
-            ends = corner.ends
+            before, after, ends = corner.before, corner.after, corner.ends
+            folds = before.folds(ends[0], self.only), after.folds(ends[1], self.only)
             first = extra.get((before.number, ends[0]))
             last = extra.get((after.number, ends[1]))
             if first:
-                corners.append(Corner(before, first, 0, folds=True))
+                corners.append(Corner(before, first, 0, folds[0]))
                 self.stretches.append(first)
-            folds = not is_open and corner.is_smooth
-            folds = folds and (
-                before.folds(ends[0], self.only) or after.folds(ends[1], self.only)
-            )
-            corners.append(
-                Corner(first or before, last or after, corner.turn, is_open, folds)
-            )
+            cut_off = not is_open and corner.is_smooth and any(folds)
+            corners.append(Corner(first or before, last or after, corner.turn, cut_off))
             if last:
                 self.stretches.append(last)
-                corners.append(Corner(last, after, 0, folds=True))
+                corners.append(Corner(last, after, 0, folds[1]))
             self.stretches.append(after)
         self.corners = corners
 
@@ -449,20 +406,21 @@ class MovingLoop:
         place = bisect(self._known, by)
         near = self._known[max(place - 1, 0) : place + 1]
         at = min(near, key=lambda it: abs(it - by))
-        ends, step, tries = self._ends[at], by - at, 0
+        ends, step, steps = self._ends[at], by - at, 0
         if starts_bare:  # The first steps have to be tiny, and later ones not.
             step = max(-abs(at), min(step, abs(at)))
         while at != by:
             goal = by if abs(by - at) <= abs(step) * (1 + 1e-9) else at + step
             found = self._follow(ends, at, goal)
+            steps += 1
             if found:
                 ends, at = found, goal
                 if starts_bare:
                     self._keep(at, ends)
-                    step *= 2
+                step *= 2
             else:
-                step, tries = step / 2, tries + 1
-                if tries > 30:
+                step /= 2
+                if abs(step) < abs(by) * 1e-9 or steps > MOST_STEPS:
                     raise _Stuck
         return ends
 
@@ -473,13 +431,7 @@ class MovingLoop:
             if corner.is_smooth:
                 continue
             one, other, sides = corner.before, corner.after, corner.ends
-            if corner.goes_straight:
-                length = abs(by) * math.tan(abs(corner.turn) / 2)
-                settled = [
-                    it.past(end, length)
-                    for it, end in zip((one, other), sides, strict=True)
-                ]
-            elif near := self._near(index, by):
+            if near := self._near(index, by):
                 settled = near
             else:
                 s, t = ends[index - 1][sides[0]], ends[index][sides[1]]
@@ -801,8 +753,8 @@ class Moving:
             (loop, place, one), (other_loop, other_place, other) = every[i], every[j]
             count = counts[loop]
             shared: list[complex] = []
-            # The straight bit between two of them can be very short.
-            steps = 2 if loops[loop].differs else 1
+            # The straight bits between two of them can be very short.
+            steps = 3 if loops[loop].differs else 1
             apart = other_place - place
             if loop == other_loop and min(apart, count - apart) <= steps:
                 shared = [

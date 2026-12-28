@@ -589,6 +589,7 @@ Everything between points, lines, arcs and circles can be solved. A distance bet
 - `plate.side(shape.right_line)` is the side that one line, arc, circle or curve made. `rectangle` gives back `bottom_line`, `right_line`, `top_line` and `left_line`, and its `corners`, which also name the upright edges of the extrude, as in `f"{plate.id}/{corner}"`. `circle` gives back `circle_id`.
 - A side also has the name of its line. After `outline.rename_shape(shape.right_line, "felt seat")`, `part.face("plate/felt seat")` finds the same face as `plate/l2`, and `add_sketch` takes that name too. The id is still what the file keeps and what lists show, so renaming breaks nothing. If two lines share a name, `add_sketch` and `side` raise an error with their ids. `part.face` does too, as long as both still have a side.
 - `hole.side("o1", "w1")` is the side of one of its [widths](#building-parts), and `hole.ledge("w1")` the flat ring where that ends, such as the floor of a counterbore. Both also take one of `hole.widths` in place of its id.
+- Where a taper or a width opens a corner beside a curve or an arc, that can go on with a flat bit up to the corner. For the curve `s1` that is `"plate/tip(s1)"`, and its side stays `plate.side("s1")`.
 
 In a file you opened, `model.extrudes["base"].top` does the same. Faces that end up flush are joined, unless you keep the line between them, and the joined face has all their names. Any of them works.
 

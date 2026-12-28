@@ -393,7 +393,7 @@ function inOrder(text: string, steps: string[]): string {
     const slash = name.indexOf("/");
     const isLate =
       !/^(?:top|bottom|start|end|[a-z]+[0-9]+|(?:[a-z]+[0-9]+|ledge)\((?:[a-z]+[0-9]+|back)\)|.+ at(?: -?[0-9.]+){3} size [0-9.]+)$/.test(
-        name.slice(slash + 1),
+        name.slice(slash + 1).replace(/^tip\((.+)\)$/, "$1"),
       );
     return { name, step: steps.indexOf(name.slice(0, slash)), isLate };
   });

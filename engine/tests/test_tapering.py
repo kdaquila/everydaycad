@@ -566,8 +566,11 @@ def test_an_arch_whose_curves_start_in_a_corner():
     assert size(part) == near(ARCH * 100)
     step.taper = -5
     assert size(part) == near(wider_arch(100, 5))
-    assert names(part) == before
-    assert part.edge("arch/l2 & arch/s1").name == corner
+    # The curves keep their names, and go on with a flat bit up to the corner.
+    assert names(part) == before | {"tip(s1)", "tip(s2)"}
+    assert part.edge("arch/s1 & arch/tip(s1)").name
+    # The corner itself keeps its name too.
+    assert part.edge(corner).name == corner
     step.taper = 5
     # The arch is what all its tangents have in common. This was added up from those,
     # each moved in.
@@ -588,7 +591,7 @@ def test_an_arch_with_widths_that_goes_both_ways():
     step.resize(10, back=6)
     step.taper = -10
     assert size(part) == near(wider_arch(10, 10) + wider_arch(6, 10))
-    assert "s1(back)" in names(part)
+    assert {"s1(back)", "tip(s1(back))"} <= names(part)
     step.taper = None
     step.resize(10)
     step.widths = [Width(4, out=2)]
@@ -607,6 +610,29 @@ def test_an_arch_as_a_hole():
     assert size(part) == near(block(80, 80, 20, 5) - wider_arch(20, 5))
 
 
+def test_an_arch_cut_right_through_a_part():
+    """The cut goes on past the part, so its sides are cut off somewhere in between."""
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    sketch = part.add_sketch("Base")
+    sketch.rectangle(100, 100, at=(-30, -30))
+    base = part.extrude(sketch, 20)
+    outline = part.add_sketch("Arch", on=base.top)
+    arch(outline)
+    part.cut(outline, taper=-1)
+    assert size(part) == near(100 * 100 * 20 - wider_arch(20, 1))
+
+
+def test_a_fillet_on_the_flat_bit_of_a_curve_stays_when_it_is_saved(tmp_path: Path):
+    model, part, step = new_arch(20)
+    step.taper = -10
+    part.chamfer("arch/tip(s1) & arch/top", 0.5)
+    assert not model.problems
+    model.save(tmp_path / "arch.ecad.json")
+    again = ecad.open(tmp_path / "arch.ecad.json")
+    assert not again.problems
+
+
 def test_a_corner_with_a_tight_curve_goes_as_wide_as_the_rest():
     _, part, step = new_arch(100, handle=0.05)
     step.taper = -5
@@ -615,7 +641,7 @@ def test_a_corner_with_a_tight_curve_goes_as_wide_as_the_rest():
 
 def test_a_curve_that_bends_out_right_at_a_corner():
     """When this gets wider, the corner opens, but the curve folds over right beside it.
-    What folds is cut off, so there is a flat bit between the two."""
+    What folds is cut off, where the flat bit up to the corner crosses the rest."""
     model = ecad.new("Test")
     part = model.add_part("Part")
     sketch = part.add_sketch("Outline")
@@ -626,8 +652,21 @@ def test_a_curve_that_bends_out_right_at_a_corner():
     assert size(part) == pytest.approx(14106.4013, rel=1e-6)
     step.taper = -5
     assert size(part) == pytest.approx(15517.8334, rel=1e-5)
-    flat = [it for it in part.faces if it.name.startswith("part/s1[")]
-    assert len(flat) == 2
+    assert "s1" in names(part)
+
+
+def test_a_curve_that_bends_out_from_a_tiny_handle():
+    """That is no straight line and no corner, so it can't go on past where it folds."""
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    sketch = part.add_sketch("Outline")
+    start = ecad.PathPoint(40, 0, ahead=(-0.004472, 0.008944), type="free")
+    end = ecad.PathPoint(40, 40, behind=(-10, -20), type="free")
+    sketch.path([(0, 0), start, end, (0, 40)], closed=True)
+    step = part.extrude(sketch, 10, taper=-5)
+    assert "nothing is left of s1 after about 2." in problem(model)[1]
+    step.resize(2)
+    assert size(part) > 0
 
 
 def test_a_handle_that_ends_at_the_other_end_of_its_curve():
