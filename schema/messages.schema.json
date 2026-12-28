@@ -29,6 +29,7 @@
         { "$ref": "#/$defs/WorkOut" },
         { "$ref": "#/$defs/Trim" },
         { "$ref": "#/$defs/LookJoints" },
+        { "$ref": "#/$defs/MeetJoint" },
         { "$ref": "#/$defs/HoldPart" },
         { "$ref": "#/$defs/PullPart" }
       ]
@@ -67,6 +68,7 @@
         { "$ref": "#/$defs/WorkedOut" },
         { "$ref": "#/$defs/Trimmed" },
         { "$ref": "#/$defs/JointsLooked" },
+        { "$ref": "#/$defs/JointMet" },
         { "$ref": "#/$defs/PartHeld" },
         { "$ref": "#/$defs/PartPulled" }
       ]
@@ -1769,6 +1771,59 @@
           "type": "array",
           "items": { "type": "string" },
           "description": "The parts that stay when joints move the others."
+        }
+      }
+    },
+    "JointPlace": {
+      "type": "object",
+      "description": "Where a joint sits on a part, as the file has it: a UcsPlace.",
+      "additionalProperties": {},
+      "tsType": "import(\"../format\").UcsPlace"
+    },
+    "MeetJoint": {
+      "type": "object",
+      "description": "Ask where the parts go with a joint that was just made or changed. The document has that joint already, and its parts where the view has them. The reply is joint_met or failed.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "document", "seats", "joint", "stays"],
+      "properties": {
+        "kind": { "const": "meet_joint" },
+        "id": { "type": "integer" },
+        "document": { "$ref": "#/$defs/JointedDocument" },
+        "seats": { "type": "array", "items": { "$ref": "#/$defs/JointSeat" } },
+        "joint": { "type": "string" },
+        "stays": {
+          "type": "boolean",
+          "description": "Whether the parts stay where they are. Then the reply has the places that the joint needs for that. Its second place, if it has one, says what to measure from, without a reverse, turn or offset."
+        },
+        "was": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/SketchPlane" },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Where the joint sat on both parts before it was changed. The parts then stay as far slid and turned as they were. Left out for a new joint, and for one that sits somewhere else now: its places meet."
+        }
+      }
+    },
+    "JointMet": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to", "parts", "problems"],
+      "properties": {
+        "kind": { "const": "joint_met" },
+        "reply_to": { "type": "integer" },
+        "parts": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/PartAt" },
+          "description": "All parts that hang together with this joint. Empty if they stay."
+        },
+        "places": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/JointPlace" },
+          "description": "For parts that stay: the places of the joint."
+        },
+        "problems": {
+          "$ref": "#/$defs/Problems",
+          "description": "Joints that can't all be met."
         }
       }
     },

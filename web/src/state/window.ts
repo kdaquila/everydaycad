@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { whyNotBesideBlend } from "@/blend/state";
 import { whyNotBesideExtrude } from "@/extrude/state";
 import { whyNotBesideHole } from "@/hole/state";
+import { whyNotBesideJoint } from "@/joint/state";
 
 import type { Variable } from "@/format";
 import { whyNotBesideSection } from "@/section/state";
@@ -193,6 +194,7 @@ export function startVariable() {
     whyNotBesideExtrude() ??
     whyNotBesideBlend() ??
     whyNotBesideHole() ??
+    whyNotBesideJoint() ??
     whyNotBesideDeleting() ??
     whyNotBesideSection();
   if (problem) {

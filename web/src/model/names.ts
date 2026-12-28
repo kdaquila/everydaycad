@@ -35,6 +35,7 @@ function partOn(name: string, document: EcadDocument | undefined) {
 export function describe({ kind, part, name }: Picked, document: EcadDocument | undefined): string {
   const partName = document?.parts.find(({ id }) => id === part)?.name ?? part;
   if (kind === "part") return partName;
+  if (kind === "joint") return document?.joints.find(({ id }) => id === name)?.name ?? name;
   if (kind === "edge") return `Edge of ${partName}`;
   if (kind === "corner") return `Corner of ${partName}`;
   if (kind !== "step") {

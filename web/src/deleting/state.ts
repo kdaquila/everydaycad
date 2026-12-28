@@ -3,11 +3,11 @@ import { create } from "zustand";
 import type { Effects } from "@/model/effects";
 import type { ElsewhereRemoval, Removal } from "@/state/removing";
 
-/** Steps and parts that are about to be deleted. */
+/** Steps, parts and joints that are about to be deleted. */
 export interface Deletion {
   documentId: string;
   /** What was asked for. The rest is worked out from this again if the file changes. */
-  asked: { steps: string[]; parts: string[] };
+  asked: { steps: string[]; parts: string[]; joints: string[] };
   removal: Removal;
   /** The copies of those parts, in other documents. They go or stay with what needs the rest. */
   copies: ElsewhereRemoval[];

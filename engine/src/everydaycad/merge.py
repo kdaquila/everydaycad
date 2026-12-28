@@ -36,7 +36,7 @@ EVERYTHING = "everything"
 MISSING = object()
 UNSURE = object()
 # The step and the width in a name such as hole/o1(w1).
-ON_WIDTH = re.compile(rf"([a-z0-9-]+)/(?:{format.TAGGED.pattern})")
+ON_WIDTH = re.compile(rf"([a-z0-9-]+)/(?:{format.TIP}\()?(?:{format.TAGGED.pattern})")
 # Fields that only mean something together. What one side does to the first can make
 # nonsense of what the other does to the second.
 TOGETHER = {

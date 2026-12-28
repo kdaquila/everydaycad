@@ -16,8 +16,15 @@ import numpy as np
 from everydaycad import format
 from everydaycad.dragging import Carry, Drag, Goal, Shift, Spot, Trail
 from everydaycad.format import Problem, Stuck
-from everydaycad.format_types import EcadDocument, EcadFile, Joint, PartPlace
-from everydaycad.joints import FITS, Frame, Link, Mechanism, Pose, Value
+from everydaycad.format_types import (
+    EcadDocument,
+    EcadFile,
+    Joint,
+    PartPlace,
+    PointRef,
+    UcsPlace,
+)
+from everydaycad.joints import FITS, Frame, Link, Mechanism, Pose, Value, cross
 from everydaycad.placing import DRAWN, Placing, moving, turning
 
 if TYPE_CHECKING:
@@ -29,6 +36,14 @@ type Seats = Mapping[str, tuple[Plane, Plane]]
 """Where each joint sits on its two parts, as those were drawn, by the joint's id."""
 type Frames = Mapping[str, tuple[Frame, Frame]]
 """The same, without the CAD libraries."""
+
+WITHOUT_SLIDING = {
+    "slider": "rigid",
+    "cylindrical": "revolute",
+    "pin-slot": "revolute",
+    "planar": "revolute",
+}
+"""What holds the same as a kind of joint, and doesn't let it slide."""
 
 
 @dataclass(frozen=True)
@@ -175,6 +190,22 @@ class Assembly:
             where = f"documents/{self.document.id}/joints/{last}"
             self.problems.append(Problem(where, message))
 
+    # New and changed joints
+
+    def meeting(self, joint: str, seats: Seats | Frames) -> "Assembly":
+        """The parts with the two places of a joint in one spot, also if it could slide.
+        That is how a new joint starts. This one if it can't slide, or if other joints
+        don't let them meet."""
+        document = self.document
+        found = next(it for it in document.joints if it.id == joint)
+        if found.kind not in WITHOUT_SLIDING or len(found.places or ()) != 2:
+            return self
+        still = found.model_copy(update={"kind": WITHOUT_SLIDING[found.kind]})
+        joints = [still if it is found else it for it in document.joints]
+        trial = document.model_copy(update={"joints": joints})
+        made = Assembly(trial, seats, self._memory, self._hold)
+        return self if len(made.problems) > len(self.problems) else made
+
     # Moving
 
     def _with(self, part: str) -> list[_Group]:
@@ -294,6 +325,117 @@ class Assembly:
     def together_with(self, part: str) -> set[str]:
         """The parts that hang together with this one, and itself."""
         return {part, *(id for group in self._with(part) for id in group.parts)}
+
+
+def carried(
+    document: EcadDocument,
+    joint: Joint,
+    was: tuple[Frame, Frame],
+    now: tuple[Frame, Frame],
+) -> EcadDocument:
+    """The document with the places of a joint as far apart, and turned as much, as they
+    were before the joint was changed. So a drawer stays as far open as it was. The
+    second part goes along, unless that one is grounded."""
+    still = format.grounded(document)
+    at = {it.id: Placing.of(it.place) for it in document.parts}
+    first, second = joint.parts
+    if second in still and first in still:
+        return document
+    (a, b), (new_a, new_b) = map(_spots, (was, now))
+    apart = b.then(at[second]).then(a.then(at[first]).undone)
+    if second in still:
+        moved = first
+        place = new_a.undone.then(apart.undone).then(new_b).then(at[second])
+    else:
+        moved = second
+        place = new_b.undone.then(apart).then(new_a).then(at[first])
+    parts = [
+        it.model_copy(update={"place": place.written()}) if it.id == moved else it
+        for it in document.parts
+    ]
+    return document.model_copy(update={"parts": parts})
+
+
+def _spots(on: tuple[Frame, Frame]) -> tuple[Placing, Placing]:
+    """What brings the origin to each of these places."""
+    a, b = (Placing(_quaternion(it.ways), tuple(it.at.tolist())) for it in on)
+    return a, b
+
+
+def _quaternion(ways: np.ndarray) -> tuple[float, float, float, float]:
+    """A turn, from its x, y and z as columns."""
+    (a, b, c), (d, e, f), (g, h, i) = ways.tolist()
+    # All four rows are the same up to their length. The longest one is the most exact.
+    rows = (
+        (1 + a + e + i, h - f, c - g, d - b),
+        (h - f, 1 + a - e - i, b + d, c + g),
+        (c - g, b + d, 1 - a + e - i, f + h),
+        (d - b, c + g, f + h, 1 - a - e + i),
+    )
+    best = max(rows, key=lambda row: math.hypot(*row))
+    w, x, y, z = (it / math.hypot(*best) for it in best)
+    return w, x, y, z
+
+
+def sharing(
+    joint: Joint,
+    seats: "tuple[Plane, Plane] | tuple[Frame, Frame]",
+    parts: Sequence[Placing],
+) -> list[UcsPlace] | None:
+    """The places of a joint that leaves its two parts where they are: `parts` says
+    where. It sits on its first place. The second one is put in the same spot, measured
+    from what the joint has there, or from the origin. If the parts are to each other as
+    they were drawn, one place is enough. None if nothing on the second part points the
+    same way."""
+    if not joint.places:
+        return None
+    own, *others = joint.places
+    first, second = parts
+    by = first.then(second.undone)
+    if by.is_drawn:
+        return [own]
+    on_a, on_b = map(_frame, seats)
+    at = np.array(by.point(on_a.at.tolist()))
+    ways = np.column_stack([by.way(each) for each in on_a.ways.T.tolist()])
+    bases = [(it, on_b) for it in others]
+    for number, z in enumerate("XYZ"):
+        x = (number + 1) % 3
+        place = UcsPlace(at=PointRef(kind="point", on="origin"), z=z, x="XYZ"[x])
+        frame = np.eye(3)[:, [x, (number + 2) % 3, number]]
+        bases.append((place, Frame(np.zeros(3), frame)))
+    if joint.kind == "ball":  # It only holds a point, so no way has to be the same.
+        place, base = bases[0]
+        offset = [round(float(it), 10) + 0 for it in (at - base.at) @ base.ways]
+        apart = tuple(offset) if any(offset) else None
+        return [own, place.model_copy(update={"offset": apart})]
+    for place, base in bases:
+        x, y, z = base.ways.T
+        if np.linalg.norm(cross(z, ways[:, 2])) > SQUARE:
+            continue
+        if turns_over := bool(z @ ways[:, 2] < 0):
+            y = -y  # x stays, and z goes the other way too.
+        turn = math.degrees(math.atan2(ways[:, 0] @ y, ways[:, 0] @ x))
+        offset = [round(float(it), 10) + 0 for it in (at - base.at) @ ways]
+        return [
+            own,
+            place.model_copy(
+                update={
+                    "reverse": place.reverse != turns_over,
+                    "turn": round(turn, 9) + 0,
+                    "offset": tuple(offset) if any(offset) else None,
+                }
+            ),
+        ]
+    return None
+
+
+CANT_STAY = (
+    "Nothing on the second part points the same way as the first place, so these parts"
+    " can't stay as they are. Pick another place, or let them move."
+)
+SQUARE = 1e-6
+"""How far two directions of length 1 can be apart and still count as the same. A joint
+lets its parts be off by more than that."""
 
 
 class Grip:

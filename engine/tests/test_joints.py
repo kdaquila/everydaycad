@@ -231,6 +231,77 @@ def test_one_place_is_shared_as_drawn():
         model.add_rigid("K", one, two, ucs, flip=True)
 
 
+# Parts that stay where they are
+
+
+def test_parts_that_stay_as_drawn_share_one_place():
+    model, one, two = two_plates()
+    for part in (one, two):
+        part.move((5, 6, 7))
+    before = places(model)
+    joint = model.add_rigid("J", one, two, (rim(one, 1), rim(two, 2)), stay=True)
+    assert len(joint.data.places or ()) == 1
+    assert places(model) == before
+    assert model.problems == []
+
+
+@pytest.mark.parametrize("kind", ADD)
+@pytest.mark.parametrize("over", [False, True])
+def test_moved_parts_stay_where_they_are(kind: str, over: bool):
+    model, one, two = two_plates()
+    one.turn(20, (1, 2, 3))
+    two.turn(20, (1, 2, 3))
+    if over:  # Upside down, around a line in its own plane.
+        two.turn(180, tuple(two._placing.way((1, 0, 0))))
+    two.turn(33, tuple(two._placing.way((0, 0, 1))))
+    two.move((30, 50, 20))
+    spots = [(0, 0, 0), (7, 8, 9)]
+    before = [part._placing.point(it) for part in (one, two) for it in spots]
+    on = (flat(one, "top"), flat(two, "top"))
+    joint = ADD[kind](model, "J", one, two, on, stay=True)
+    assert model.problems == []
+    assert off(joint) == close(0, abs=1e-8)
+    after = [part._placing.point(it) for part in (one, two) for it in spots]
+    for was, now in zip(before, after, strict=True):
+        assert now == close(was, abs=1e-8)
+    assert places(again(model)) == places(model)
+
+
+def test_a_place_that_points_elsewhere_is_measured_from_the_origin():
+    model, one, two = two_plates()
+    two.move((30, 0, 0))
+    before = places(model)
+    side = two.face("two-plate/l1")
+    joint = model.add_rigid("J", one, two, (flat(one, "top"), side), stay=True)
+    second = (joint.data.places or [])[1]
+    assert getattr(second.at, "on", None) == "origin"
+    assert places(model) == before
+    assert off(joint) == close(0, abs=1e-9)
+
+
+def test_a_ball_stays_at_any_angle():
+    model, one, two = two_plates()
+    two.turn(30, (1, 1, 0))
+    two.move((3, 4, 25))
+    before = places(model)
+    joint = model.add_ball("J", one, two, (rim(one, 1), rim(two, 2)), stay=True)
+    assert model.problems == []
+    assert places(model) == before
+    assert off(joint) == close(0, abs=1e-8)
+
+
+def test_what_cannot_stay():
+    model, one, two = two_plates()
+    two.turn(33, (1, 2, 3))
+    before = model.file.model_copy(deep=True)
+    on = (flat(one, "top"), flat(two, "top"))
+    with pytest.raises(ValueError, match=r"can't stay as they are.*Nothing was added"):
+        model.add_rigid("J", one, two, on, stay=True)
+    with pytest.raises(ValueError, match="on each of them"):
+        model.add_rigid("J", one, two, flat(one, "top"), stay=True)
+    assert model.file == before
+
+
 def test_what_a_joint_cannot_sit_on():
     model, one, two = two_plates()
     axis = model.add_axis("Line", "Z")

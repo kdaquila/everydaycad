@@ -91,6 +91,13 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - If the file changes during such a drag, it takes hold again of the same spot, and the drag goes on. The server answers these messages beside all others, so a drag never waits for a save.
   - While Move part is on, edges in `loose` are on parts that can still move, `held` on parts that are held, and `moving` on those that move right now. `useHoldLook` in `joined.ts` says which.
   - In `model/open.ts`, a shown part has `drawn`, and `solid`, which is where it is now. While a sketch is open, or something is made from faces, every part is shown as it was drawn. The footer says so, and a thin outline shows where the part really is. A new tool that picks faces to build from has to be added to `isAsDrawn`.
+- **Joint** makes and changes joints, in `web/src/joint/`. Nothing is in the file until OK, which is one step to undo.
+  - `mode.ts` has the tool, `choice.ts` turns what is in the panel into a joint and back, `pickPlace.ts` is the mouse, and `JointView.tsx` draws the lines and what is picked. A place is picked like one for a coordinate system, with the same code.
+  - `look.ts` asks the engine twice. A preview says where the joint sits on both parts, and `meet_joint` then says where the parts go. The view already shows that (`look.places`), and OK writes the same places with the joint. The page never works them out itself.
+  - With Stay, no part moves. The engine answers what the joint has to say for that: one place for both parts if they are as drawn, and otherwise two with an offset, turn and flip. It can't if the parts are at an odd angle, with nothing that points the same way, and says so. A ball always can.
+  - A joint that is changed leaves its parts as far slid and turned as they were, unless one of its places is picked anew. For that, the page also sends where the joint sat before.
+  - A joint that can't be met together with others is a warning, as in Python. One that names something that is gone can't be kept. "Pick again" in the list opens it at that place.
+  - To add a field to a joint, put it in `Choice`, read it in `choiceOf`, write it in `jointOf`, and add it to `contentOf`, or a change of it alone isn't noticed.
 - The Material panel is in `web/src/material/`. A color that is still being picked is in `trying.ts` and only the view shows it. The file gets it once, at the end.
 - Every measurement comes from the engine. Never measure the triangles, as those are only close.
 
@@ -102,11 +109,13 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - Selecting goes through `model/selection.ts`, like everywhere else. A group isn't a thing of its own there: clicking it selects its steps.
 - It has to stay quick with 200 parts. Every row is remembered (`memo`), so give it things that stay the same object while nothing about it changes, and never look through all steps or problems for each row.
 - To let a new kind of step be opened from the list, add it to `openerOf`.
+- Joints have a list of their own under the steps. A joint is selected as a `Picked` with the kind `joint`, so tools that take whatever is selected have to skip it.
 - What no row can show is above the list. Problems in another document are under its name, with the names of the things they are about, and a click goes there.
 
 **Deleting** is in `web/src/deleting/`, and `state/removing.ts` works out what goes along, by the same rules as `removing.py`.
 
 - `startDeleting` also lets the engine try it, because some things only show then, such as an extrude that goes up to whatever comes next. If nothing else is affected, it is deleted right away. If something is, or the engine can't say, `DeleteTool` names it first.
+- Joints go along with their parts. A joint that only loses its place stays, and is named under "Won't work any more".
 - What is in `doomed` lights up in the list and in the view. Anything new that a step can draw in the view should look at that too.
 - `model/effects.ts` compares two builds: what moved, what changed shape and what is broken. `sketch/afterwards.ts` uses it once a change is built, to say what else it moved. Call `watchOthers` right before a change that can do that, to the lines of a sketch for example. Deleting does it when someone doesn't wait for the engine.
 

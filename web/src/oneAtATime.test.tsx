@@ -16,6 +16,8 @@ import { editImport, putImport } from "@/importing/mode";
 import { useImport } from "@/importing/state";
 import { useInsert } from "@/inserting/state";
 import { useHole } from "@/hole/state";
+import { editJoint } from "@/joint/mode";
+import { useJoint } from "@/joint/state";
 import { startPickAgain, usePickAgain } from "@/model/pickAgain";
 import { solidForTest } from "@/model/solidForTest";
 import { useMove } from "@/move/state";
@@ -100,7 +102,15 @@ const file: EcadFile = {
         { id: "far", name: "Far", kind: "plane", place: { kind: "lean", on: "XY", offset: 5 } },
         { id: "frame", name: "Frame", kind: "ucs", place: { at: { kind: "point", on: "origin" } } },
       ],
-      joints: [],
+      joints: [
+        {
+          id: "held",
+          name: "Held",
+          kind: "rigid",
+          parts: ["plate", "motor"],
+          places: [{ at: { kind: "center", on: "plate/top" }, z: "plate/top" }],
+        },
+      ],
       notes: [note],
     },
     {
@@ -123,6 +133,7 @@ beforeEach(() => {
   useExtrude.setState(useExtrude.getInitialState(), true);
   useBlend.setState(useBlend.getInitialState(), true);
   useHole.setState(useHole.getInitialState(), true);
+  useJoint.setState(useJoint.getInitialState(), true);
   useSection.setState(useSection.getInitialState(), true);
   useDeleting.setState(useDeleting.getInitialState(), true);
   useExport.setState(useExport.getInitialState(), true);
@@ -171,6 +182,7 @@ const starts = {
   "a chamfer": run("chamfer"),
   "a hole": run("hole"),
   "a revolve": run("revolve"),
+  "a joint": run("joint"),
   "a note": run("note"),
   "a variable": run("newVariable"),
   "a section": run("section"),
@@ -185,6 +197,7 @@ const starts = {
   "changing an import": () => editImport("motor"),
   "changing a plane": () => editPlaced("far"),
   "changing a UCS": () => editPlaced("frame"),
+  "changing a joint": () => editJoint("held"),
   "changing a note": () => editNote("n"),
   "picking a lost face again": () => startPickAgain(LOST),
   "deleting a step": () => startDeleting([{ kind: "step", part: "", name: "drawn" }]),
@@ -198,6 +211,8 @@ const open = {
   "a fillet": starts["changing a fillet"],
   "a revolve": starts["changing a revolve"],
   "a hole": starts["a hole"],
+  "a new joint": starts["a joint"],
+  "a joint": starts["changing a joint"],
   "a sketch": starts["changing a sketch"],
   "a section": openSection,
   "a note": () => {
@@ -211,6 +226,7 @@ const now = () => ({
   extrude: useExtrude.getState().draft,
   blend: useBlend.getState().draft,
   hole: useHole.getState().draft,
+  joint: useJoint.getState().draft,
   export: useExport.getState().draft,
   import: useImport.getState().draft,
   insert: useInsert.getState().draft,
@@ -257,16 +273,20 @@ test.each(["a section", "deleting a step", "an export", "a sketch on a face"] as
   },
 );
 
-test.each(["a section", "deleting a step", "an export", "a plane", "moving a part"] as const)(
-  "%s closes the panel for copies",
-  (name) => {
-    act(starts["inserting a part"]);
-    expect(useInsert.getState().draft).toBeDefined();
-    act(starts[name]);
-    expect(useInsert.getState().draft).toBeUndefined();
-    expect(isOpen()).toBe(1);
-  },
-);
+test.each([
+  "a section",
+  "deleting a step",
+  "an export",
+  "a plane",
+  "a joint",
+  "moving a part",
+] as const)("%s closes the panel for copies", (name) => {
+  act(starts["inserting a part"]);
+  expect(useInsert.getState().draft).toBeDefined();
+  act(starts[name]);
+  expect(useInsert.getState().draft).toBeUndefined();
+  expect(isOpen()).toBe(1);
+});
 
 test.each(["a section", "deleting a step"] as const)("%s closes an export", (name) => {
   act(starts["an export"]);

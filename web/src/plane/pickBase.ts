@@ -6,7 +6,7 @@ import { isSame } from "@/isSame";
 import { hover, type Picked, useSelection } from "@/model/selection";
 import { visibleSolids } from "@/section/shown";
 import { useWindow } from "@/state/window";
-import { placeOf, solvedIn } from "@/sketch/built";
+import { solvedIn } from "@/sketch/built";
 import { linesOf } from "@/sketch/lines";
 import { squareAt } from "@/sketch/originPlanes";
 import { meet, toSpace } from "@/sketch/plane";
@@ -26,6 +26,7 @@ import {
   pickMade,
   pickOf,
   pickOrigin,
+  shownPlane,
 } from "./bases";
 import { ends } from "./looks";
 import { choose } from "./mode";
@@ -57,22 +58,31 @@ export function closest<Thing>(things: { thing: Thing; off: number }[], reach: n
   return first && first.off < reach ? first.thing : undefined;
 }
 
+/** What has to be known of who is looking for something. */
+type Seeker = Pick<Draft, "id" | "kind" | "picks">;
+
 /** The sketches in the view, with where they lie. */
 function shownSketches() {
   const document = currentDocument();
   const { selected } = useSelection.getState();
   const turned = turnedSketch(useExtrude.getState());
   return (document?.steps ?? []).flatMap((step) => {
-    const place =
+    const plane =
       step.kind === "sketch" && isShown(step, document!, selected, turned)
-        ? placeOf(step)
+        ? shownPlane(step)
         : undefined;
-    return step.kind === "sketch" && place ? [{ sketch: step, plane: place.plane }] : [];
+    return step.kind === "sketch" && plane ? [{ sketch: step, plane }] : [];
   });
 }
 
 /** The point under the mouse that isn't the corner of a part. Those are drawn over the parts. */
-function dotUnder({ id: own, kind, picks }: Draft, lens: Lens, x: number, y: number) {
+function dotUnder(
+  { id: own, kind, picks }: Seeker,
+  lens: Lens,
+  x: number,
+  y: number,
+  hasOrigin: boolean,
+) {
   const off = (place: Vector3) => {
     const pixel = pixelOf(place, lens);
     return Math.hypot(pixel.x - x, pixel.y - y);
@@ -90,7 +100,7 @@ function dotUnder({ id: own, kind, picks }: Draft, lens: Lens, x: number, y: num
   const middle = frameOf({ as: "flat", on: "XY" })!.at;
   // The squares of the origin have a dot over everything. Later it can be behind a part.
   const solids = visibleSolids();
-  const isOriginShown = !picks.some(Boolean) || canSee(solids, lens, middle);
+  const isOriginShown = hasOrigin && (!picks.some(Boolean) || canSee(solids, lens, middle));
   return closest(
     [...made, ...drawn, ...(isOriginShown ? [{ thing: origin, off: off(middle) }] : [])],
     CORNER_REACH,
@@ -129,23 +139,31 @@ export function lineUnder(
   return closest([...drawn, ...made], EDGE_REACH);
 }
 
-/** What is under the mouse: something to pick, or part of a solid. */
-function under(element: HTMLElement, mouse: { x: number; y: number }): Taken | Picked | null {
-  const { draft } = usePlane.getState();
-  if (!draft) return null;
+/** What is under the mouse: something to pick, or part of a solid. The origin can be left out. */
+export function baseUnder(
+  draft: Seeker,
+  element: HTMLElement,
+  mouse: { x: number; y: number },
+  hasOrigin = true,
+): Taken | Picked | null {
   const { x, y } = pixelIn(element, mouse);
   const lens = lensOf(element);
-  const drawn = dotUnder(draft, lens, x, y) ?? lineUnder(draft, lens, x, y);
+  const drawn = dotUnder(draft, lens, x, y, hasOrigin) ?? lineUnder(draft, lens, x, y);
   if (drawn) return drawn;
   const { pose, xray, shading } = useView.getState();
   const solids = visibleSolids();
   const thing = pick(solids, lens, x, y, xray || shading === "wireframe");
   if (thing && thing.kind !== "face") return thing;
   const planes = madePlanes().filter(({ id }) => id !== draft.id);
-  const on = squareAt(pose, rayAt(lens, x, y), planes, !draft.picks.some(Boolean));
+  const on = squareAt(pose, rayAt(lens, x, y), planes, hasOrigin && !draft.picks.some(Boolean));
   if (!on) return thing;
   const made = planes.find((each) => each.on === on);
   return made ? pickMade(draft.kind, on, made.part) : pickOrigin(draft.kind, on);
+}
+
+function under(element: HTMLElement, mouse: { x: number; y: number }) {
+  const { draft } = usePlane.getState();
+  return draft ? baseUnder(draft, element, mouse) : null;
 }
 
 /** Lights up what a click would measure from. */

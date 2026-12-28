@@ -11,6 +11,9 @@ def test_what_a_name_is_made_of_stays_from_old_to_new():
     assert format.in_order(shuffled, steps) == corner
     inside = "g/side(f/side(a/l4+a/l12)+a/top)"
     assert format.in_order(inside, steps) == "g/side(a/top+f/side(a/l12+a/l4))"
+    assert format.in_order("g/side(a/top+a/tip(s2)+a/tip(s10(w1)))", steps) == (
+        "g/side(a/tip(s10(w1))+a/tip(s2)+a/top)"
+    )
     assert format.in_order("a/l4 & a/l12", steps) == "a/l4 & a/l12"
 
 

@@ -270,18 +270,18 @@ class TaperedPush(Push):
             sections.insert(0, Section(-self.back, 0, end, 0, BACK, BACK))
         if self.reverse:
             sections = _upside_down(sections)
-        return build(
-            self.step, self.areas, self._moving, self.plane, sections, self.called
-        )
+        try:
+            plan = self._moving.plan((it.out_low, it.out_high) for it in sections)
+        except CantMove as error:
+            field = "widths" if self.shape.pieces else "taper"
+            message = f"{error}. End that width at the size of the sketch, and go on "
+            raise WrongWidth(field, message + "with another one.") from error
+        return build(self.step, self.areas, plan, self.plane, sections, self.called)
 
     @property
     def sides(self) -> set[str]:
         """The sides that are there if it goes on after its widths."""
-        return {
-            f"{self.step}/{run.ids[0]}"
-            for loop in self._moving.loops
-            for run in loop.runs
-        }
+        return {f"{self.step}/{run.ids[0]}" for run in self._moving.runs}
 
 
 def _upside_down(sections: Sequence[Section]) -> list[Section]:

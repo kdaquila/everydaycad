@@ -49,6 +49,10 @@ function withExtras(): EcadFile {
   extrude.keep_lines = true;
   return file;
 }
+const onPlates = (part: string) => ({
+  at: { kind: "center" as const, on: `${part}/top` },
+  z: `${part}/top`,
+});
 const extrasInPython = `
 base = model.parts["base"]
 base.note = "Birch, along the length"
@@ -1141,6 +1145,38 @@ base = model.parts["base"]
 base.add_note("Rounder here, please: by hand", "base/top", (46, 20, 4))
 base.add_note("Rounder here, please: again", "base/l1 & base/l2 & base/top")
 model.documents["two-plates"].duplicate()`,
+  ],
+  "a new joint, another name for one, and one that is deleted": [
+    carryOut(
+      edits.renameJoint(
+        edits.putJoint(
+          edits.placeParts(plates, {
+            arm: {
+              moved: [-20.238428367, 55.3091835479, 12],
+              turned: { angle: 180, around: [1, 0, 0] },
+            },
+          }),
+          "two-plates",
+          {
+            id: "drawer",
+            name: "Drawer",
+            parts: ["base", "arm"],
+            kind: "slider",
+            places: [onPlates("base"), { ...onPlates("arm"), reverse: true }],
+          },
+        ),
+        "two-plates",
+        "drawer",
+        "Rail",
+      ),
+      "two-plates",
+      planRemoval(plates.documents[0]!, { joints: ["pin"] }),
+      false,
+    ),
+    `
+base, arm = model.parts["base"], model.parts["arm"]
+model.joints["Pin"].remove()
+model.add_slider("Drawer", base, arm, ("base/top", "arm/top")).rename("Rail")`,
   ],
   "a new document, with another name, and one that is taken out": [
     edits.removeDocument(

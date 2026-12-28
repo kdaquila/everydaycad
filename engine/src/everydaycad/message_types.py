@@ -1073,6 +1073,12 @@ class JointsLooked(BaseModel):
     """
 
 
+type JointPlace = dict[str, Any]
+"""
+Where a joint sits on a part, as the file has it: a UcsPlace.
+"""
+
+
 class PartHeld(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -1674,6 +1680,49 @@ class LookJoints(BaseModel):
     seats: list[JointSeat]
 
 
+class MeetJoint(BaseModel):
+    """
+    Ask where the parts go with a joint that was just made or changed. The document has that joint already, and its parts where the view has them. The reply is joint_met or failed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["meet_joint"]
+    id: int
+    document: JointedDocument
+    seats: list[JointSeat]
+    joint: str
+    stays: bool
+    """
+    Whether the parts stay where they are. Then the reply has the places that the joint needs for that. Its second place, if it has one, says what to measure from, without a reverse, turn or offset.
+    """
+    was: tuple[SketchPlane, SketchPlane] | None = None
+    """
+    Where the joint sat on both parts before it was changed. The parts then stay as far slid and turned as they were. Left out for a new joint, and for one that sits somewhere else now: its places meet.
+    """
+
+
+class JointMet(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["joint_met"]
+    reply_to: int
+    parts: list[PartAt]
+    """
+    All parts that hang together with this joint. Empty if they stay.
+    """
+    places: list[JointPlace] | None = None
+    """
+    For parts that stay: the places of the joint.
+    """
+    problems: Problems
+    """
+    Joints that can't all be met.
+    """
+
+
 class HoldPart(BaseModel):
     """
     Take hold of a part that has joints, to drag it. The page's last drag of a part ends. Sent again during a drag if something else changed the document, with the parts where the drag has them. The reply is part_held or failed.
@@ -1740,6 +1789,7 @@ type PageMessage = (
     | WorkOut
     | Trim
     | LookJoints
+    | MeetJoint
     | HoldPart
     | PullPart
 )
@@ -1834,6 +1884,7 @@ type ServerMessage = (
     | WorkedOut
     | Trimmed
     | JointsLooked
+    | JointMet
     | PartHeld
     | PartPulled
 )

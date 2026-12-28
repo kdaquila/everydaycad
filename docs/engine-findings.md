@@ -144,9 +144,27 @@ So the solid is built by hand. The outline is moved in the plane first, with cor
 - **Checked** on 280 random outlines with random widths. All 173 shapes that were built were valid, came back whole from STEP, had gaps up to 0.0000006 mm, and had the volume that was worked out without Open CASCADE.
 - **What was refused** was checked too, in the last 140. In 39 of 50 cases, some part of the outline did come too close to another part, a little beyond where it was said to stop working. The others were nearly all corners between curves that bend away from each other as they move. One of those was looked at closely, and was right.
 - **It takes** 30 to 70 ms on average, and up to half a second for a long outline with curves.
-- **Refused:** an outline that closes up, a line or arc of which nothing is left, one that runs into itself or into a hole, curves that no longer meet in their corner, and corners sharper than 1 degree. How far it can go is found by trying. A single curve that ends where it starts needs a point somewhere on it first.
+- **Refused:** an outline that closes up, a line or arc of which nothing is left, one that runs into itself or into a hole, and corners sharper than 1 degree. How far it can go is found by trying. A single curve that ends where it starts needs a point somewhere on it first.
 - **Exactly to a point doesn't work**, such as the tip of a drill. It has to stop just before.
 - **Reused like any extrude.** The taper and widths are in the text of the step, and so in its key. In 108 random sessions of eight edits each, with tapers and widths in the files, every rebuild was the same as one from scratch.
+
+### Where a corner runs into a curve
+
+Built for [issue 123](https://github.com/kdaquila/everydaycad/issues/123). The pen makes a curve without a handle in a corner. Such a curve is infinitely bent at that end, so there is nothing beside it to move it to.
+
+- **Two ways to go on where a corner opens.** At first, a curve goes on along itself and an arc along its circle, as before. If that doesn't reach, both sides go on straight along their tangent. An outline with a missing handle always takes the second way. In 90 random outlines that have all their handles, the 63 that worked before gave exactly the same volume and names, and 17 of the 27 others work now.
+- **The first way can't be mixed with the second.** One extrude takes one of them, for all of its corners. Only if no piece goes from wider than the sketch to narrower can what is wider take one, and what is narrower the other. So where a taper gets just too far for the first way, the other corners can change a little too.
+- **How far the straight bits run** is `distance * tan(turn / 2)`, for curves as for lines. In the sharpest corner that is allowed, 1 degree, that is 115 times the distance. Sharper ones are refused, as before.
+- **The straight bit is a flat face of its own**, `tip(s1)`. At first it was part of the spline of its curve. That was exact by itself, but a spline that is suddenly straight has a jump in its speed or its bend, and Open CASCADE is bad at crossing those: a cut that went on past the part was up to 0.2% off, with edges that were loose by up to 4 mm, or was refused. All of it still counted as valid. With two faces the edges are within about 0.0001 mm, and arcs stay real cones.
+- **Sometimes a curve folds over right at its end**, when it bends toward the side it moves to. What folds is cut off, where the flat bit or the other side crosses the rest.
+- **That only works without a handle.** A very short one makes a curve fold over a bit past its end, which stops it there. With 0.01 mm that is after 0.2 mm, and it says so. A curve that bends the other way, as in an arch, can go on.
+- **Near such an end, a corner can't be worked out**, as the two sides are nearly in line. In the first 0.0003 of the curve it is scaled down from where it can be.
+- **What folds has to be cut off from the edges too**, not only hidden behind their ends. Otherwise 5 of about 70 solids came back broken from STEP, as another place on the edge was taken for the corner.
+- **Checked** on about 110 random outlines with curves that miss a handle, 56 with arcs beside such curves, and 85 that were cut right through a plate. Those that were built were valid, before and after a hole was cut through them, and came back whole from STEP. Their volumes were compared to [Clipper](https://www.angusj.com/clipper2/), which moves an outline of short lines. Most are within 0.02% of it. At a very sharp corner the short lines point a bit off, which makes a long tip much shorter or longer. The three that were off the most for that reason, up to 1.2%, were compared with a count of all the places within that distance on a fine grid, and are within 0.002% of that. GEOS, which Shapely uses, was up to 6% off for such outlines, and worse with shorter lines.
+- **It takes** 0.2 to 1.5 seconds. Curves with a tiny handle took over a minute when they got narrower, and now take 2 seconds, as only the hard places of a spline get more pieces.
+- **One piece can't go from wider than the sketch to narrower** here, as its corners open on one side of the sketch and close on the other. It says so.
+
+**Not tested:** handles shorter than 0.001 mm. They are rounded in the file, so they can point the wrong way.
 
 ## Areas and curved outlines
 

@@ -125,3 +125,7 @@ export function compareBuilds(
 
 /** The id of the step that a problem is about, if it is about one. */
 export const stepOf = ({ where }: Problem) => /^documents\/[^/]+\/steps\/([^/]+)/.exec(where)?.[1];
+
+/** The joint that a problem is about. */
+export const jointOf = ({ where }: Problem) =>
+  /^documents\/[^/]+\/joints\/([^/]+)/.exec(where)?.[1];

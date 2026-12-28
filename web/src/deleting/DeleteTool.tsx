@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef } from "react";
 
 import type { EcadDocument, Step } from "@/format";
-import { stepOf } from "@/model/effects";
+import { jointOf, stepOf } from "@/model/effects";
 import { Icon } from "@/pieces/Icon";
 import { iconOf } from "@/pieces/stepIcon";
 import { ToolPanel } from "@/pieces/ToolPanel";
@@ -49,6 +49,29 @@ function StepLine({
     </li>
   );
 }
+
+function JointLine({ name, why }: { name: string; why?: string }) {
+  return (
+    <li className="flex gap-2 py-0.5">
+      <Icon name="joint" />
+      <span className="min-w-0 wrap-anywhere">
+        {name}
+        {why && <span className="block text-small text-error-text">{why}</span>}
+      </span>
+    </li>
+  );
+}
+
+/** What a problem is about, with its document, such as documents/lid/joints/hinge. */
+const pathOf = ({ where }: Problem) => where.split("/", 4).join("/");
+
+/** A joint names a face up to three times, and says the same about each. */
+const onceForEachJoint = (problems: Problem[]) =>
+  problems.filter((problem, index) => {
+    if (jointOf(problem) === undefined) return true;
+    const joint = pathOf(problem);
+    return problems.findIndex((each) => pathOf(each) === joint) === index;
+  });
 
 function Choice({
   isOn,
@@ -114,7 +137,7 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
       const step = steps.get(id);
       return step ? [<StepLine key={id} step={step} document={document} />] : [];
     });
-  const isOne = asked.steps.length + asked.parts.length === 1;
+  const isOne = asked.steps.length + asked.parts.length + asked.joints.length === 1;
   const [it, needs] = isOne ? ["it", "Built on it"] : ["them", "Built on them"];
   // Those that stay have a problem by themselves, and are named already.
   const named = new Set([
@@ -132,9 +155,11 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
     ),
   );
   const isNamed = (problem: Problem) =>
-    named.has(stepOf(problem) ?? "") || loose.has(problem.where.split("/", 4).join("/"));
-  const broken = effects?.broken.filter((problem) => !isNamed(problem)) ?? [];
-  const joints = document.joints.filter(({ id }) => removal.joints.includes(id));
+    named.has(stepOf(problem) ?? "") || loose.has(pathOf(problem));
+  const broken = onceForEachJoint(effects?.broken.filter((problem) => !isNamed(problem)) ?? []);
+  const joints = document.joints.filter(
+    ({ id }) => removal.joints.includes(id) && !asked.joints.includes(id),
+  );
   const notes = document.notes?.filter(({ id }) => removal.notes.includes(id)) ?? [];
   const parts = document.parts.filter(({ id }) => effects?.reshaped.includes(id));
   return (
@@ -174,6 +199,8 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
           {broken.map((problem) => {
             const { where, message } = problem;
             const home = documents.find(({ id }) => id === where.split("/")[1]) ?? document;
+            const joint = home.joints.find(({ id }) => id === jointOf(problem));
+            if (joint) return <JointLine key={where} name={joint.name} why={message} />;
             const step = home.steps.find(({ id }) => id === stepOf(problem));
             return step ? (
               <StepLine
@@ -194,9 +221,7 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
       {joints.length + notes.length > 0 && (
         <Things title="Goes too">
           {joints.map(({ id, name }) => (
-            <li key={id} className="flex gap-2 py-0.5">
-              <Icon name="joint" /> {name}
-            </li>
+            <JointLine key={id} name={name} />
           ))}
           {notes.map(({ id, text }) => (
             <li key={id} className="flex gap-2 py-0.5">

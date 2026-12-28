@@ -8,6 +8,7 @@ import type {
   Fillet,
   Import,
   Insert,
+  Joint,
   Material,
   Note,
   NoteSpot,
@@ -451,7 +452,7 @@ function inOrder(text: string, steps: string[]): string {
     const made = /^(?:[a-z0-9-]+\/)*/.exec(name)?.[0] ?? "";
     const isLate =
       !/^(?:top|bottom|start|end|[a-z]+[0-9]+|(?:[a-z]+[0-9]+|ledge)\((?:[a-z]+[0-9]+|back)\)|.+ at(?: -?[0-9.]+){3} size [0-9.]+)$/.test(
-        name.slice(made.length),
+        name.slice(made.length).replace(/^tip\((.+)\)$/, "$1"),
       );
     const place = steps.indexOf(made.slice(0, -1));
     const first = made.slice(0, made.indexOf("/"));
@@ -1042,6 +1043,32 @@ export const groupSteps = (file: EcadFile, ids: string[], group: string | undefi
 export const removeStep = (file: EcadFile, id: string): EcadFile =>
   changeSteps(file, (steps) =>
     steps.some((step) => step.id === id) ? steps.filter((step) => step.id !== id) : steps,
+  );
+
+// Joints
+
+const changeJoints = (
+  file: EcadFile,
+  documentId: string,
+  change: (joints: Joint[]) => Joint[],
+): EcadFile => ({
+  ...file,
+  documents: file.documents.map((document) =>
+    document.id === documentId ? { ...document, joints: change(document.joints) } : document,
+  ),
+});
+
+/** Adds a joint at the end, or puts it in the place of the one with its id. */
+export const putJoint = (file: EcadFile, documentId: string, joint: Joint): EcadFile =>
+  changeJoints(file, documentId, (joints) =>
+    joints.some(({ id }) => id === joint.id)
+      ? joints.map((each) => (each.id === joint.id ? joint : each))
+      : [...joints, joint],
+  );
+
+export const renameJoint = (file: EcadFile, documentId: string, id: string, name: string) =>
+  changeJoints(file, documentId, (joints) =>
+    joints.map((joint) => (joint.id === id ? { ...joint, name } : joint)),
   );
 
 // Planes

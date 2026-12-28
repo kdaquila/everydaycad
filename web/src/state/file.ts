@@ -5,6 +5,7 @@ import type {
   EcadDocument,
   EcadFile,
   Fillet,
+  Joint,
   Material,
   Note,
   NoteSpot,
@@ -462,6 +463,24 @@ export function addMarker(placing: edits.Placing, kind: string, part?: string) {
 
 export const changeMarker = (id: string, place: edits.Marker["place"]) =>
   change((file) => edits.changeMarker(file, id, place));
+
+// Joints
+
+export const jointIn = (document: EcadDocument | undefined, id: string | undefined) =>
+  document?.joints.find((joint) => joint.id === id);
+
+/** Adds or changes a joint, with the parts where it puts them, as one step to undo. */
+export const putJoint = (joint: Joint, places: Places) =>
+  change((file) => {
+    const id = currentDocument()?.id ?? "";
+    const { placed = [] } = useServer.getState().solids ?? {};
+    const there = removing.settled(file, id, placed);
+    return edits.putJoint(edits.placeParts(there, places), id, joint);
+  });
+
+export const renameJoint = (id: string, typed: string) =>
+  typed.trim() &&
+  change((file) => edits.renameJoint(file, currentDocument()?.id ?? "", id, typed.trim()));
 
 // Notes
 

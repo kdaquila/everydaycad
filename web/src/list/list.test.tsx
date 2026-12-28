@@ -61,7 +61,15 @@ const file: EcadFile = {
         extrude("lever", "Lever", "arm", "arm-outline"),
         sketch("doodle", "Doodle", undefined, "XY"),
       ],
-      joints: [],
+      joints: [
+        {
+          id: "pin",
+          name: "Pin",
+          kind: "revolute",
+          parts: ["base", "arm"],
+          places: [{ at: { kind: "center", on: "slab/top" }, z: "slab/top" }],
+        },
+      ],
     },
   ],
 };
@@ -129,7 +137,7 @@ test("the arrow keys go through the list, fold it and reach its ends", () => {
   press("ArrowDown");
   expect(chosen()).toEqual(["arm"]);
   press("End");
-  expect(chosen()).toEqual(["doodle"]);
+  expect(chosen()).toEqual(["pin"]);
   press("Home");
   press("ArrowRight");
   expect(row("Outline")).toBeTruthy();
@@ -354,4 +362,50 @@ test("deleting goes on with a step that gets another id", () => {
   press("Enter");
   expect(steps()).toContain("slab");
   expect(steps()).not.toContain("slab-2");
+});
+
+const joints = () => currentDocument()?.joints.map(({ name }) => name);
+const joint = () => screen.getByRole("button", { name: /^Pin/ });
+
+test("a joint is in the list with its kind and parts, and can be renamed and deleted there", async () => {
+  expect(joint().textContent).toBe("PinRevolute · Base and Arm");
+  fireEvent.click(joint());
+  press("F2");
+  const field = screen.getByRole("textbox");
+  fireEvent.change(field, { target: { value: "Pivot" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(joints()).toEqual(["Pivot"]);
+  act(() => void undo());
+
+  fireEvent.click(joint());
+  press("Delete");
+  await settle();
+  expect(joints()).toEqual([]);
+  act(() => void undo());
+  expect(joints()).toEqual(["Pin"]);
+});
+
+test("deleting says which joints go along or lose their place", async () => {
+  const where = "documents/d/joints/pin/places/item 1";
+  showPreview.mockResolvedValue({
+    ...none,
+    revision: "2",
+    problems: ["at/on", "z"].map((field) => ({ where: `${where}/${field}`, message: "Gone." })),
+  });
+  fireEvent.click(row("Spare"));
+  press("Delete");
+  await settle();
+  // Once, though it names the face twice.
+  expect(screen.getByRole("region", { name: "Won't work any more" }).textContent).toMatch(
+    /PinGone\.$/,
+  );
+  press("Enter");
+  expect(useWindow.getState().notice).toMatch(/Pin needs a look\.$/);
+  act(() => void undo());
+
+  fireEvent.click(row("Arm"));
+  press("Delete");
+  await settle();
+  press("Enter");
+  expect(joints()).toEqual([]);
 });

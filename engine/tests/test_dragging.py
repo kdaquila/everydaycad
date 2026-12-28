@@ -448,6 +448,58 @@ def test_what_does_not_fit_is_said(four_bar: ecad.Model):
         hand.desk.answer(gone)
 
 
+def test_the_page_asks_where_a_new_joint_puts_the_parts():
+    """A slider would leave them as far apart as they are, so it meets first."""
+    model = ecad.new("Plates")
+    parts = [model.add_part(name) for name in ("One", "Two")]
+    for part in parts:
+        sketch = part.add_sketch(f"{part.name} square")
+        sketch.rectangle(10, 10)
+        part.extrude(sketch, 3, name=f"{part.name} plate")
+    one, two = parts
+    two.move((30, 5, 20))
+    on = (one.face("one-plate/top"), two.face("two-plate/bottom"))
+    model.add_slider("J", one, two, on)
+    _, kept = model.file.documents[0].parts
+    there, kept.place = kept.place, None  # As the page has it, before the joint.
+    hand = Hand(model)
+    ask = mt.MeetJoint(
+        kind="meet_joint",
+        id=1,
+        document=hand.sent(),
+        seats=hand.seats,
+        joint="j",
+        stays=False,
+    )
+    met = hand.desk.answer(ask)
+    assert isinstance(met, mt.JointMet)
+    assert met.problems == []
+    found = {it.id: it.place for it in met.parts}
+    assert found["one"] is None
+    assert there and found["two"]
+    assert found["two"].moved == close((0, 0, 3))
+
+    # A joint that is only changed leaves its parts as far apart as they were.
+    slid = ask.model_copy(deep=True)
+    slid.document["parts"][1]["place"] = {"moved": (0, 0, 53)}
+    (seat,) = slid.seats
+    slid.was = (seat.on[0].model_copy(deep=True), seat.on[1])
+    x, y, z = seat.on[0].at
+    seat.on[0].at = (x, y, z + 1)  # As with an offset of 1.
+    changed = hand.desk.answer(slid)
+    assert isinstance(changed, mt.JointMet)
+    moved = {it.id: it.place for it in changed.parts}["two"]
+    assert moved
+    assert moved.moved == close((0, 0, 54))
+
+    stays = hand.desk.answer(ask.model_copy(update={"stays": True}))
+    assert isinstance(stays, mt.JointMet)
+    assert stays.parts == []
+    assert len(stays.places or []) == 1
+    with pytest.raises(FormatError, match="no place yet"):
+        hand.desk.answer(ask.model_copy(update={"seats": []}))
+
+
 def test_the_server_drags_without_the_cad_libraries():
     code = "import sys; import everydaycad.joint_desk; "
     code += "print({'build123d', 'nanocct', 'planegcs'} & set(sys.modules))"

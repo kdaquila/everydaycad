@@ -30,6 +30,8 @@ import {
 } from "@/list/actions";
 import { startHole, whyNotHole } from "@/hole/mode";
 import { isDrilling, whyNotBesideHole } from "@/hole/state";
+import { startJoint, whyNotJoint } from "@/joint/mode";
+import { isJointing, whyNotBesideJoint } from "@/joint/state";
 import { isNoting } from "@/notes/state";
 import { startNote, whyNotNote } from "@/notes/mode";
 import { isEnding, putBack, switchMove, whyNotMove, whyNotPutBack } from "@/move/mode";
@@ -734,6 +736,7 @@ const list = [
       whyNotBesideExtrude() ??
       whyNotBesideBlend() ??
       whyNotBesideHole() ??
+      whyNotBesideJoint() ??
       whyNotBesideDeleting() ??
       whyNotBesideSection(),
     isOn: () => Boolean(useWindow.getState().draft),
@@ -760,14 +763,18 @@ const list = [
     whyNot: whyNotPutBack,
     run: putBack,
   },
-  later({
+  {
     id: "joint",
     startsGroup: true,
     name: "Joint",
     menu: "Assemble",
     icon: "joint",
+    keys: ["J"],
     help: "Connects two parts and says how they may move.",
-  }),
+    isOn: isJointing,
+    whyNot: whyNotJoint,
+    run: startJoint,
+  },
   {
     id: "insertPart",
     name: "Insert part…",

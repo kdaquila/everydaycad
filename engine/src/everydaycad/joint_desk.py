@@ -10,14 +10,14 @@ from pydantic import ValidationError
 
 from everydaycad import format
 from everydaycad import message_types as mt
-from everydaycad.assembling import Assembly, Grip
+from everydaycad.assembling import CANT_STAY, Assembly, Grip, carried, sharing
 from everydaycad.format import FormatError, Problem
 from everydaycad.format_types import EcadDocument, PartPlace
 from everydaycad.joints import Frame, cross
 from everydaycad.placing import Placing
 
-type Question = mt.LookJoints | mt.HoldPart | mt.PullPart
-type Reply = mt.JointsLooked | mt.PartHeld | mt.PartPulled
+type Question = mt.LookJoints | mt.MeetJoint | mt.HoldPart | mt.PullPart
+type Reply = mt.JointsLooked | mt.JointMet | mt.PartHeld | mt.PartPulled
 
 BUDGET = 0.006
 """Seconds for one pull, or as long as one step takes. A long way takes several, so that
@@ -35,6 +35,8 @@ class JointDesk:
         match message:
             case mt.LookJoints():
                 return _look(message)
+            case mt.MeetJoint():
+                return _meet(message)
             case mt.HoldPart():
                 return self._hold(message)
             case mt.PullPart():
@@ -86,18 +88,72 @@ def _look(message: mt.LookJoints) -> mt.JointsLooked:
     )
 
 
-def _assembly(message: mt.LookJoints | mt.HoldPart) -> Assembly:
+def _meet(message: mt.MeetJoint) -> mt.JointMet:
+    document = _document(message)
+    joint = next((it for it in document.joints if it.id == message.joint), None)
+    seats = _seats(message, document)
+    if joint is None or joint.id not in seats:
+        raise _wrong("That joint has no place yet.")
+    if message.stays:
+        at = {it.id: Placing.of(it.place) for it in document.parts}
+        places = sharing(joint, seats[joint.id], [at[id] for id in joint.parts])
+        if places is None:
+            raise _wrong(CANT_STAY)
+        return mt.JointMet(
+            kind="joint_met",
+            reply_to=message.id,
+            parts=[],
+            places=[it.model_dump(mode="json", exclude_defaults=True) for it in places],
+            problems=[],
+        )
+    # Two parts that nothing grounds could both move. The first one stays.
+    first = joint.parts[0]
+    assembly = Assembly(document, seats, hold=first)
+    met = assembly.meeting(joint.id, seats)
+    if message.was and joint.kind != "ball":  # That can't slide, and turns anyway.
+        was = _frame(message.was[0]), _frame(message.was[1])
+        there = carried(document, joint, was, seats[joint.id])
+        kept = Assembly(there, seats, hold=first)
+        if len(kept.problems) <= len(assembly.problems):
+            assembly = met = kept
+    together = assembly.together_with(first)
+    return mt.JointMet(
+        kind="joint_met",
+        reply_to=message.id,
+        parts=[
+            mt.PartAt(id=id, place=_told(met.placings[id].written()))
+            for id in met.placings
+            if id in together
+        ],
+        problems=[
+            mt.Problem(where=it.where, message=it.message) for it in assembly.problems
+        ],
+    )
+
+
+type About = mt.LookJoints | mt.MeetJoint | mt.HoldPart
+
+
+def _document(message: About) -> EcadDocument:
     try:
-        document = EcadDocument.model_validate(message.document)
+        return EcadDocument.model_validate(message.document)
     except ValidationError as error:
         raise _wrong(format.explain(error, message.document)) from error
+
+
+def _seats(message: About, document: EcadDocument) -> dict[str, tuple[Frame, Frame]]:
     there = {part.id for part in document.parts}
     seats = {
         seat.id: (_frame(seat.on[0]), _frame(seat.on[1])) for seat in message.seats
     }
     # What was built can trail behind the document.
     usable = {it.id for it in document.joints if there.issuperset(it.parts)}
-    return Assembly(document, {id: on for id, on in seats.items() if id in usable})
+    return {id: on for id, on in seats.items() if id in usable}
+
+
+def _assembly(message: mt.LookJoints | mt.HoldPart) -> Assembly:
+    document = _document(message)
+    return Assembly(document, _seats(message, document))
 
 
 def _frame(plane: mt.SketchPlane) -> Frame:

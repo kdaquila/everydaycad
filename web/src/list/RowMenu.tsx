@@ -6,13 +6,14 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { MenuAction } from "@/pieces/MenuAction";
+import { editJoint } from "@/joint/mode";
 import { showDocument } from "@/leaving/moves";
+import { select } from "@/model/selection";
 import { homesOf, insertOf } from "@/state/copies";
 import { currentDocument, openFile, useCurrentDocument } from "@/state/file";
-import { select } from "@/model/selection";
 
 import { openerOf } from "./actions";
-import { partKey, partThing, rowsOf } from "./rows";
+import { jointKey, partKey, partThing, rowsOf } from "./rows";
 import { setFolded, useList } from "./state";
 
 /** Commands work on what is selected, and opening the menu selects its row. */
@@ -58,7 +59,8 @@ export function RowMenu() {
   const { key, x, y } = menu;
   const [kind] = key.split(" ");
   const step = kind === "step" && document.steps.find(({ id }) => key === `step ${id}`);
-  const open = step ? openerOf(step) : undefined;
+  const joint = document.joints.find(({ id }) => key === jointKey(id));
+  const open = step ? openerOf(step) : joint && (() => editJoint(joint.id));
   const anchor = { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) };
   const made = document.parts.find(({ id }) => key === partKey(id))?.id;
   const insert = insertOf(document, step ? (step.kind === "insert" ? step.part : undefined) : made);

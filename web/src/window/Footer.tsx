@@ -6,6 +6,8 @@ import { PICK_EDGES } from "@/blend/choices";
 import { useExtrude } from "@/extrude/state";
 import { PICK_SPOT } from "@/hole/choices";
 import { useHole } from "@/hole/state";
+import { askFor as askForPlace } from "@/joint/mode";
+import { useJoint } from "@/joint/state";
 import { useSelection } from "@/model/selection";
 import { askFor, isChanged } from "@/plane/mode";
 import { Icon } from "@/pieces/Icon";
@@ -50,6 +52,7 @@ function Message() {
   const extruding = useExtrude((state) => state.draft);
   const blending = useBlend((state) => state.draft);
   const drilling = useHole((state) => state.draft);
+  const jointing = useJoint((state) => state.draft);
   const isSectioning = useSection((state) => state.isOpen);
   const isMoving = useMove((state) => state.isOn);
   const isSketching = useSketch((state) => state.isPicking || state.open !== undefined);
@@ -67,6 +70,7 @@ function Message() {
   if (blending) return PICK_EDGES[blending.kind];
   if (drilling)
     return drilling.spots.length ? "Click more spots, or one of these to take it out." : PICK_SPOT;
+  if (jointing) return askForPlace(jointing) ?? "Enter keeps the joint. ✗ cancels.";
   if (isPickingAreas) return "Click an area to take it, or to leave it out again.";
   if (isSectioning) return "Click a plane or a flat face to cut along.";
   if (isMoving) return <PartHint />;
