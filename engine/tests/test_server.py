@@ -973,6 +973,7 @@ def slow_to_load() -> None:
     time.sleep(1)
 
 
+@pytest.mark.dormant  # test_after_a_crash_... sees the same
 def test_answers_while_the_engine_loads(tmp_path: Path):
     async def test(browser: Browser) -> None:
         ws, opened = await browser.open()
@@ -1291,6 +1292,10 @@ def test_a_crash_is_blamed_on_what_was_being_built(tmp_path: Path):
 
 def test_after_a_crash_everything_is_as_built_from_scratch(tmp_path: Path):
     async def test(browser: Browser) -> None:
+        # Files open before the engine has loaded.
+        ws, opened = await browser.open()
+        assert opened["kind"] == "opened"
+        assert await hear(ws, wait=60) == {"kind": "engine", "status": "ready"}
         page = await Showing.open(browser)
         await page.shapes()
         for width in (71, CRASHES, 71, 72):  # What was remembered of 71 is gone.
