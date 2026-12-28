@@ -41,7 +41,14 @@ export function TopBar() {
       {/* At least as wide as the menus. The name takes what is left, and never asks for more. */}
       <div className="group/bar relative flex min-w-fit flex-1 gap-3">
         <div className="flex min-w-fit flex-2 flex-col">
-          <FileMenu />
+          {/* The app's name goes first when there is little room. If the two don't fit side by side,
+              the file takes the line, and the app's name wraps to under it, where it is cut off. */}
+          <div className="flex h-bar-line w-0 min-w-full flex-wrap-reverse content-end gap-x-1 overflow-clip max-lg:overflow-visible max-lg:group-has-data-news/bar:min-w-36">
+            <span className="flex h-bar-line items-center pl-2.5 text-muted max-lg:hidden">
+              EverydayCAD
+            </span>
+            <FileMenu />
+          </div>
           <Menus />
         </div>
         <NoticeBar />

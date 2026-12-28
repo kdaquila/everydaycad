@@ -40,9 +40,10 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 
 ## The top bar
 
-`TopBar.tsx` has the open file's name on the first line, the menus under it, and what is always at hand on the right.
+`TopBar.tsx` has the app's name and the open file's name on the first line, the menus under it, and what is always at hand on the right.
 
-- `FileMenu.tsx` is the first line: the name, and "Saved" beside it. That is only "Not saved" while something is in the way, as every change takes a moment to save. The name also goes in the browser's tab. It never makes the bar wider: it takes what is left, is cut short when that isn't enough, and then a tooltip has all of it.
+- The app's name is plain, quieter text, and not part of the menu. It is the first thing to go: in a window under 1024 px, and in a wider one as soon as the file's name needs the room.
+- `FileMenu.tsx` is the rest of the first line: the file's name, and "Saved" beside it. That is only "Not saved" while something is in the way, as every change takes a moment to save. The name also goes in the browser's tab. It never makes the bar wider: it takes what is left, is cut short when that isn't enough, and then a tooltip has all of it.
 - Its menu renames the file, opens another, and has the last few that were open. `state/recent.ts` keeps those in `localStorage`, for each folder, and leaves out the ones that are gone.
 - Renaming goes through `renameFile` in `state/file.ts`. The new name comes back as news, just as when something else renames the file. So whatever remembers the file's name has to follow `name` in the server store, and only let go of its work if `file` changed as well.
 - While no file is open, `StartOffer` in the middle of the view has New file and the files in the folder, so the page doesn't open the "Open file" window by itself. The panels only say that no file is open, and what they would show.

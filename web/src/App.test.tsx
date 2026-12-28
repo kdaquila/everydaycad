@@ -52,6 +52,32 @@ test("the top bar and the browser tab show the same logo", () => {
   expect(document.querySelector("header > img")?.getAttribute("src")).toBe(`${icon}?no-inline`);
 });
 
+test("the name of the app is before the name of the file, and isn't part of its menu", () => {
+  const app = within(screen.getByRole("banner")).getByText("EverydayCAD");
+  const file = screen.getByRole("button", { name: "File: test" });
+
+  expect(app.compareDocumentPosition(file)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(app.closest("button")).toBeNull();
+});
+
+test("every button over the view has a drawing of its own, and the menu has the same", async () => {
+  const drawings = within(screen.getByRole("toolbar", { name: "View" }))
+    .getAllByRole("button")
+    .filter((button) => !button.ariaHasPopup)
+    .map((button) => [button.ariaLabel, button.querySelector("svg")?.innerHTML] as const);
+  expect(drawings.length).toBeGreaterThan(8);
+  expect(new Set(drawings.map(([, drawing]) => drawing)).size).toBe(drawings.length);
+
+  act(() => screen.getByRole("menuitem", { name: "View" }).focus());
+  await user.keyboard("{Enter}");
+  await screen.findByRole("menuitem", { name: /^Zoom to fit/ });
+  const lines = screen.getAllByRole("menuitem");
+  for (const [name, drawing] of drawings) {
+    const line = lines.find((each) => each.querySelector("span")?.textContent === name);
+    expect(line?.querySelector("svg")?.innerHTML).toBe(drawing);
+  }
+});
+
 test("a grey tool can still be focused, and says why", async () => {
   const tool = screen.getByRole("button", { name: "Equal" });
   expect(tool).toHaveProperty("ariaDisabled", "true");
