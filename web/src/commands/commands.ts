@@ -34,8 +34,8 @@ import { startHole, whyNotHole } from "@/hole/mode";
 import { isDrilling, whyNotBesideHole } from "@/hole/state";
 import { startQuick, whyNotQuick } from "@/quick/mode";
 import { useQuick, whyNotBesideQuick } from "@/quick/state";
-import { startJoint, whyNotJoint } from "@/joint/mode";
-import { isJointing, whyNotBesideJoint } from "@/joint/state";
+import { startJoint, startRelationship, whyNotJoint, whyNotRelationship } from "@/joint/mode";
+import { isJointing, isRelating, whyNotBesideJoint } from "@/joint/state";
 import { startLink, whyNotLink } from "@/linking/mode";
 import { isLinking } from "@/linking/state";
 import { isNoting } from "@/notes/state";
@@ -781,9 +781,19 @@ const list = [
     icon: "joint",
     keys: ["J"],
     help: "Connects two parts and says how they may move.",
-    isOn: isJointing,
+    isOn: () => isJointing() && !isRelating(),
     whyNot: whyNotJoint,
     run: startJoint,
+  },
+  {
+    id: "relationship",
+    name: "Relationship",
+    menu: "Assemble",
+    icon: "relationship",
+    help: "Aligns, angles, centers or touches two parts, one step of freedom at a time.",
+    isOn: isRelating,
+    whyNot: whyNotRelationship,
+    run: () => startRelationship(),
   },
   {
     id: "motionLink",

@@ -53,6 +53,8 @@ WORDS = {
     "Straight": STRAIGHT,
     "Spotted": 'a corner, an edge, a face, a point that was added, or "origin"',
     "Seated": "a face, an edge, a corner, a point, a plane, a UCS or a JointPlace",
+    "Related": "a face, an edge, a corner, a point, a plane, an axis or a UCS",
+    "Pair": "two flat things, such as (slot_left, slot_right)",
     "Joint": "the joint itself, as add_revolute gave it back",
     "Move": '"turn" or "slide"',
     "JointPlace": "JointPlace(at, z=..., offset=(0, 0, 5))",

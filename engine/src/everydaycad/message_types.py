@@ -320,6 +320,43 @@ class Exported(BaseModel):
     """
 
 
+class JointTie(BaseModel):
+    """
+    What a relationship holds, with its formulas worked out. Its offset and reverse are in its places already.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    holds: Literal[
+        "flush",
+        "in-line",
+        "point",
+        "point-on-line",
+        "point-on-flat",
+        "line-on-flat",
+        "parallel",
+        "leaning",
+        "touching",
+    ]
+    swaps: bool | None = None
+    """
+    True if the flat or straight thing that it is measured from is on the second part.
+    """
+    lean: float | None = None
+    """
+    The angle between the two z, in degrees.
+    """
+    away: float | None = None
+    """
+    How far apart the two z run, in mm.
+    """
+    faces: bool | None = None
+    """
+    True for an angle between two flat things. It says which way round they are, so nearest does nothing.
+    """
+
+
 class LinkRate(BaseModel):
     """
     The ratio of a Motion Link, with its formula worked out. Below 0 its second joint goes the other way.
@@ -1115,6 +1152,18 @@ Where a joint sits on a part, as the file has it: a UcsPlace.
 """
 
 
+class WaysLeft(BaseModel):
+    """
+    In how many ways something can still slide and turn, each apart from the others. Up to 3 each.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    slides: int
+    turns: int
+
+
 class DriveJoint(BaseModel):
     """
     Turn or slide the joint of the last meet_joint or try_link, as far as its limits and the other joints let it. Send the next one after the reply. The reply is joint_driven or failed.
@@ -1680,6 +1729,10 @@ class JointSeat(BaseModel):
     """
     The same for sliding, in mm.
     """
+    tie: JointTie | None = None
+    """
+    Only for a relationship.
+    """
 
 
 class PartShape(BaseModel):
@@ -1779,6 +1832,10 @@ class MeetJoint(BaseModel):
     """
     Where its slider was put since. It goes there after that, or as far as it can.
     """
+    nearest: bool | None = None
+    """
+    Only for a relationship: turn it over if that turns its parts less. The document has it without reverse.
+    """
 
 
 class JointMet(BaseModel):
@@ -1802,6 +1859,14 @@ class JointMet(BaseModel):
     at: JointValues | None = None
     """
     Where the joint is now. Left out if it holds nothing, as it can't be met.
+    """
+    left: WaysLeft | None = None
+    """
+    Only for a relationship that holds: how its two parts can still move against each other, with everything else that holds them.
+    """
+    flips: bool | None = None
+    """
+    The answer to nearest: whether it was turned over, which is reverse in the file.
     """
 
 

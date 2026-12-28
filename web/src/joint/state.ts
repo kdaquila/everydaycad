@@ -1,12 +1,14 @@
 import { create } from "zustand";
 
-import type { EcadFile, Joint, Revolute, UcsPlace } from "@/format";
+import type { EcadFile, Joint, Relationship, Revolute, UcsPlace } from "@/format";
 import { isLinking } from "@/linking/state";
 import type { Places } from "@/move/state";
 import type { Taken } from "@/plane/state";
-import type { JointRange, JointValues } from "@/server/messages";
+import type { JointRange, JointValues, WaysLeft } from "@/server/messages";
 
 export type Kind = Joint["kind"];
+/** The kinds that say only one thing about two parts. */
+export type RelatedKind = Relationship["kind"];
 
 /** Where a joint sits on one of its parts. */
 export interface Side {
@@ -17,6 +19,8 @@ export interface Side {
   z?: Taken;
   /** What x goes by. That is the way that a slot goes. */
   x?: Taken;
+  /** Only for center: the other flat thing, as it is about the middle between the two. */
+  other?: Taken;
 }
 
 /** All that can be chosen in the panel. */
@@ -27,6 +31,10 @@ export interface Choice {
   stays: boolean;
   /** Turns the second part over. */
   flip: boolean;
+  /** Only for a relationship: the engine flips it if that is nearer, until someone presses Flip. */
+  isNearest: boolean;
+  /** In degrees, for a relationship that keeps an angle. It can be a formula. */
+  angle: string;
   /** The first place as it is measured from what was picked. All but `reverse` can be formulas. */
   x: string;
   y: string;
@@ -49,8 +57,11 @@ export interface Draft extends Choice {
   /** That joint the last time this looked, to notice when something else changes it. */
   before?: Joint;
   documentId: string;
-  /** What the next click is for: a place on the first or second part, or the way of the slot. */
-  slot: 0 | 1 | 2;
+  /**
+   * What the next click is for: a place on the first or second part, or the way of the slot. For a
+   * relationship, 2 and 3 are the other face on the first and the second part.
+   */
+  slot: 0 | 1 | 2 | 3;
   /** Where its sliders were put, in degrees and mm. */
   to?: JointValues;
   /** How it started, to see whether anything was changed. */
@@ -71,6 +82,10 @@ export interface Look {
   warnings: string[];
   /** How far the joint is turned and slid. Nothing if it can't be, or if it holds nothing. */
   at?: JointValues;
+  /** How the two parts can still move against each other, for a relationship that holds. */
+  left?: WaysLeft;
+  /** Whether the engine flipped a relationship, as that is nearer. */
+  flips?: boolean;
   /** Its limits, with their formulas worked out. */
   turns?: JointRange;
   slides?: JointRange;
@@ -107,11 +122,15 @@ export const useJoint = create<JointState>(() => ({}));
 export const joinedPlaces = ({ look, slid, play }: JointState) =>
   play?.places ?? slid?.places ?? look?.places;
 
-/** Whether the mouse is needed to pick what a joint sits on. */
+/** Whether the mouse is needed to pick what a joint or a relationship sits on. */
 export const isJointing = () => useJoint.getState().draft !== undefined;
+const RELATED: ReadonlySet<Kind> = new Set<RelatedKind>(["align", "angle", "center", "tangent"]);
+/** Whether it is a relationship that is made or changed. */
+export const isRelating = () => RELATED.has(useJoint.getState().draft?.kind ?? "rigid");
 
 /** Why nothing else can start meanwhile, beside a joint or a Motion Link. */
 export const whyNotBesideJoint = () => {
+  if (isRelating()) return "Finish the relationship first.";
   if (isJointing()) return "Finish the joint first.";
   return isLinking() ? "Finish the motion link first." : undefined;
 };

@@ -43,6 +43,7 @@ TOGETHER = {
     "dimensions": {"items", "value", "reverse"},
     "steps": {"sketch", "areas"},
     "links": {"joints", "moves", "ratio", "reverse"},
+    "joints": {"kind", "parts", "sides", "reverse", "offset", "angle"},
     "shapes": {"start", "end", "center", "corner"},
 }
 

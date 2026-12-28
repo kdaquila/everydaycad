@@ -60,6 +60,15 @@ def linkage(first: int = 1) -> list[Link]:
     ]
 
 
+def related(hinged: Mechanism) -> Mechanism:
+    """The same, with two relationships for every hinge: on one line, and flush."""
+    links: list[Link] = []
+    for it in hinged.links:
+        links.append(Link(f"{it.id} line", "in-line", it.a, it.b, it.on_a, it.on_b))
+        links.append(Link(f"{it.id} face", "flush", it.a, it.b, it.on_a, it.on_b))
+    return Mechanism(hinged.count, links, hinged.still)
+
+
 def gears(count: int, ratio: float) -> Mechanism:
     """Wheels on one base, each tied to the one before by a Motion Link."""
     links = [hinge(0, i + 1, frame(50 * i), frame(50 * i)) for i in range(count)]
@@ -146,6 +155,9 @@ if __name__ == "__main__":
     measure("Chain of 10", chain(10), 0, 60)
     drag("Linkage of 10", warm, 1, np.array([0, 130.0, 0]), 180)
     drag("Chain of 10", chain(10), 9, np.array([200.0, 0, 0]), 180)
+    # What the same costs when it is put together with relationships.
+    drag("Linkage, related", related(warm), 1, np.array([0, 130.0, 0]), 180)
+    drag("Chain, related", related(chain(10)), 9, np.array([200.0, 0, 0]), 180)
     drag("Two gears", gears(2, -0.5), 1, np.array([20.0, 0, 0]), 540)
     drag("Ten gears in a row", gears(10, -1), 1, np.array([20.0, 0, 0]), 180)
     drag("Linkage of 10 with a gear", geared_linkage(), 1, np.array([0, 130.0, 0]), 180)

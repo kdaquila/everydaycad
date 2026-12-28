@@ -4,6 +4,16 @@ import { directionOf, picksIn, spotIn, typedIn } from "@/plane/reading";
 import type { Taken } from "@/plane/state";
 import { tidyPlace, toSize } from "@/state/edits";
 
+import {
+  canFlip,
+  hasOffset,
+  isRelated,
+  isRelationship,
+  relatedChoice,
+  RELATIONSHIPS,
+  relationshipOf,
+  withRelatedPick,
+} from "./relating";
 import type { Choice, Draft, Kind, Side, Way } from "./state";
 
 /* What is chosen in the panel, read from a joint in the file and written to it again. */
@@ -13,6 +23,8 @@ export const FRESH: Choice = {
   sides: [undefined, undefined],
   stays: false,
   flip: false,
+  isNearest: true,
+  angle: "0",
   x: "0",
   y: "0",
   offset: "0",
@@ -26,7 +38,7 @@ export const FRESH: Choice = {
 
 /** The fields that can be typed in. */
 export const FIELDS = [
-  ...(["offset", "turn", "x", "y"] as const),
+  ...(["offset", "turn", "x", "y", "angle"] as const),
   ...(["leastTurn", "mostTurn", "leastSlide", "mostSlide"] as const),
 ] as const;
 export type Field = (typeof FIELDS)[number];
@@ -49,6 +61,7 @@ export const KINDS: Record<Kind, { name: string; says: string }> = {
     says: "Slides every way over a flat face and turns on it, as a book on a table does.",
   },
   ball: { name: "Ball", says: "Turns every way around one point." },
+  ...RELATIONSHIPS,
 };
 
 /** The kinds that turn around one line, and those that slide one way. `format.py` has the same. */
@@ -89,10 +102,17 @@ function sideOf(
 }
 
 /** What a joint in the file says about where it stops. */
-const limitsIn = (joint: Joint): Partial<Record<Way, Limits>> => ({
-  angle: joint.limits,
-  distance: joint.kind === "revolute" ? undefined : joint.slide_limits,
-});
+const limitsIn = (joint: Joint): Partial<Record<Way, Limits>> =>
+  isRelationship(joint)
+    ? {}
+    : {
+        angle: joint.limits,
+        distance: joint.kind === "revolute" ? undefined : joint.slide_limits,
+      };
+
+/** Where a joint sits. A relationship has sides instead. */
+export const placesIn = (joint: Joint | undefined) =>
+  joint && !isRelationship(joint) ? joint.places : undefined;
 
 const typedEnds = ({ min, max }: Limits = {}) => [min, max].map((end) => String(end ?? ""));
 
@@ -109,6 +129,7 @@ export function choiceOf(
   isLine: (on: string) => boolean,
   lost: [string[], string[]] = [[], []],
 ): Choice {
+  if (isRelationship(joint)) return { ...FRESH, ...relatedChoice(joint, isLine, lost) };
   const { kind, parts, places } = joint;
   const [first, second] = parts;
   if (!places) {
@@ -122,6 +143,7 @@ export function choiceOf(
   const stays = !other || other.turn !== undefined || other.offset !== undefined;
   const isPicked = other && !(stays && other.at.on === "origin");
   return {
+    ...FRESH,
     kind,
     sides: [
       sideOf(first, own, isLine, lost[0]),
@@ -186,7 +208,12 @@ const placeOf = ({ at, z, x }: Side, more: Partial<UcsPlace>): UcsPlace | undefi
  * The joint, or nothing while something has to be picked. For parts that stay, the second place only
  * has what it is measured from, until the engine says the rest.
  */
-export function jointOf(draft: Choice & Pick<Draft, "before" | "start">, id: string, name: string) {
+export function jointOf(
+  draft: Choice & Pick<Draft, "before" | "start">,
+  id: string,
+  name: string,
+): Joint | undefined {
+  if (isRelated(draft.kind)) return relationshipOf(draft, id, name);
   const { kind, sides, stays, flip, plain, before, reverse } = draft;
   const [one, two] = sides;
   if (!one || !two) return undefined;
@@ -197,17 +224,17 @@ export function jointOf(draft: Choice & Pick<Draft, "before" | "start">, id: str
     parts: [one.part, two.part] satisfies Joint["parts"],
   };
   const limits = limitsOf(draft);
+  const settled = isSettled(draft) ? placesIn(before) : undefined;
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The kind is what it was.
-  if (before?.places && isSettled(draft))
-    return { ...more, kind, places: before.places, ...limits } as Joint;
+  if (settled) return { ...more, kind, places: settled, ...limits };
   if (plain && !one.at)
-    return kind === "revolute" ? ({ ...more, kind, ...plain, ...limits } as Joint) : undefined;
+    return kind === "revolute" ? { ...more, kind, ...plain, ...limits } : undefined;
   const first = placeOf(one, { ...typedOf(draft), reverse });
   const second = placeOf(two, { reverse: !stays && flip });
   if (!first || (!second && !stays)) return undefined;
   const places: JointPlaces = second ? [first, second] : [first];
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Every kind has its own limits.
-  return { ...more, kind, places, ...limits } as Joint;
+  return { ...more, kind, places, ...limits };
 }
 
 /**
@@ -215,7 +242,7 @@ export function jointOf(draft: Choice & Pick<Draft, "before" | "start">, id: str
  * which leaves plain numbers.
  */
 export const losesFormulas = ({ before }: Pick<Draft, "before">) => {
-  const { turn, offset } = before?.places?.[1] ?? {};
+  const { turn, offset } = placesIn(before)?.[1] ?? {};
   return [turn, ...(offset ?? [])].some((size) => typeof size === "string");
 };
 
@@ -226,7 +253,10 @@ export const isChanged = ({ start, to, ...draft }: Draft) =>
 export const isOnSame = ({ sides, start }: Draft) => isSame(sides.map(bare), start.sides.map(bare));
 
 const bare = (side: Side | undefined) =>
-  side && [side.part, ...[side.at, side.z, side.x].map((pick) => pick && [pick.at, pick.on])];
+  side && [
+    side.part,
+    ...[side.at, side.z, side.x, side.other].map((pick) => pick && [pick.at, pick.on]),
+  ];
 
 /** Whether 0 moves to where the parts are now, and limits that stay the same end up elsewhere. */
 export const movesLimits = (draft: Draft) =>
@@ -242,7 +272,13 @@ function placeIn({ sides, stays, flip, x, y, offset, turn, reverse, plain }: Cho
 }
 
 /** All that makes a difference in the file. */
-const contentOf = (choice: Choice) => [choice.kind, ...placeIn(choice), limitsOf(choice)];
+function contentOf(choice: Choice) {
+  const { kind, sides, isNearest, flip, offset, angle } = choice;
+  if (!isRelated(kind)) return [kind, ...placeIn(choice), limitsOf(choice)];
+  const way = canFlip(choice) && (isNearest ? "nearest" : flip);
+  const typed = [hasOffset(choice) && offset.trim(), kind === "angle" && angle.trim()];
+  return [kind, ...sides.map(bare), way, ...typed];
+}
 
 // Picking
 
@@ -270,6 +306,7 @@ export function sideFrom(pick: Taken): Side | string {
  * was for, as a joint is never between a part and itself.
  */
 export function withPick(draft: Draft, pick: Taken): Partial<Draft> | string {
+  if (isRelated(draft.kind)) return withRelatedPick(draft, pick);
   const { sides, slot, plain } = draft;
   const [one, two] = sides;
   if (slot === 2 && one && pick.part === one.part) {

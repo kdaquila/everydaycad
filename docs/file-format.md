@@ -190,6 +190,29 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - A part with `"grounded": true` stays, and joints move the others. If none has that, it is the first part of the document, unless that says `"grounded": false`.
   - A joint that names something that is gone is a problem, and holds nothing. The same goes for the last of several joints that can't all be met. A gap of up to 0.01 mm at each joint, or about 0.01 degrees, still fits.
   - A version from before these can't open a file with `places`, `grounded` or one of the new kinds. Older files stay as they were.
+- **Relationships** are in `joints` too, with the `kind` `align`, `angle`, `center` or `tangent`. Each says one thing about two parts, and leaves them free in every other way:
+
+  ```json
+  {
+    "id": "lid-down",
+    "name": "Lid down",
+    "kind": "align",
+    "parts": ["box", "lid"],
+    "sides": [{ "on": "box-block/top" }, { "on": "lid-block/bottom" }],
+    "reverse": true,
+    "offset": "gap"
+  }
+  ```
+
+  - `sides` has what it is about on each part, in the order of `parts`. Each has one of three: `on` is all of something flat, straight or round, `at` is a point, written as in a place, and `between` is halfway between two flat things, only for `center`.
+  - `align` puts the two on one another. Flat things go in one plane, straight and round ones on one line, and points in one spot. A line or a point can go on something flat, and a point on a line.
+  - `angle` keeps the `angle` in degrees between two directions, from 0 to 180. Something flat has the direction that it faces. Between something flat and a line it is from -90 to 90, and 0 lies along it.
+  - `center` is an `align` with the middle of something: `between` two flat things, or the line through something round.
+  - `tangent` lets a round face touch something flat or another round face, all along a line. A pin touches a hole from inside, and everything else touches from outside.
+  - `reverse` left out lets both face or point the same way. With `true`, they face opposite ways, as two faces do that lie against each other. For a `tangent`, it is the other side.
+  - `offset` in mm is how far the other thing is from the flat one, the way that it faces. With two flat ones, it is measured from the first. For a `tangent` it is a gap. `angle` and `center` have none.
+  - Everything is taken as endless: a face goes on past its edges. What else goes for joints goes for these too, such as `place`, `grounded`, and that the last one is the problem if several can't be met together. They have no `places` or `limits`, and can't be in a Motion Link.
+  - A version from before these can't open a file that has one. Older files stay as they were.
 - **Motion Links** are in a document's `links`, which is left out if there are none. Each ties how two joints move:
 
   ```json

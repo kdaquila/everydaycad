@@ -310,6 +310,10 @@ class JointPlace:
     offset: tuple[Size, Size, Size] = (0, 0, 0)
 
 
+type Related = "Flat | Straight | Spotted"
+"""One side of a relationship: something flat, straight or round, or a point."""
+type Pair = "tuple[Flat, Flat]"
+"""Two flat things, for what is halfway between them."""
 type Span = tuple[Size | None, Size | None]
 """From where to where something goes. None if it doesn't stop on that side."""
 type Move = Literal["turn", "slide"]
@@ -457,8 +461,24 @@ class Model:
 
     @property
     def joints(self) -> Lookup["Joint"]:
-        found = {j.id: Joint(self, j, d) for d in self.file.documents for j in d.joints}
+        found = {
+            j.id: Joint(self, j, d)
+            for d in self.file.documents
+            for j in d.joints
+            if not isinstance(j, ft.Relationship)
+        }
         return Lookup("joint", found, {id: it.name for id, it in found.items()})
+
+    @property
+    def relationships(self) -> Lookup["Relationship"]:
+        """What was added with add_align, add_angle, add_center and add_tangent."""
+        found = {
+            j.id: Relationship(self, j, d)
+            for d in self.file.documents
+            for j in d.joints
+            if isinstance(j, ft.Relationship)
+        }
+        return Lookup("relationship", found, {id: it.name for id, it in found.items()})
 
     @property
     def links(self) -> Lookup["MotionLink"]:
@@ -1128,6 +1148,142 @@ class Model:
             ft.OtherJoint, kind, name, parts, on, flip, note, stay, **more
         )
 
+    def add_align(
+        self,
+        name: str,
+        first: "Part",
+        second: "Part",
+        on: "tuple[Related, Related]",
+        *,
+        offset: Size = 0,
+        reverse: bool | None = None,
+        note: str | None = None,
+    ) -> "Relationship":
+        """Put something of one part on something of the other, and leave the parts free
+        to move in every other way. Several of these do what one joint does.
+
+        `on` has one thing on each part. Two flat things end up in one plane, two lines
+        on one line, and two points in one spot. A line or a point can also go on
+        something flat, and a point on a line. An edge, a round face or an axis is a
+        line, and a corner or something from `add_point` is a point.
+
+        `offset` keeps the other thing that far from the flat one, the way that it
+        faces. With two flat ones, it counts from the first.
+
+        `reverse` says whether the two face opposite ways, as faces do that lie against
+        each other. Left out, it is whatever turns the parts the least from where they
+        are now. A grounded part stays, and so does the first one if neither is.
+        """
+        return self._relate("align", name, (first, second), on, reverse, note, offset)
+
+    def add_angle(
+        self,
+        name: str,
+        first: "Part",
+        second: "Part",
+        on: "tuple[Flat | Straight, Flat | Straight]",
+        angle: Size,
+        *,
+        reverse: bool | None = None,
+        note: str | None = None,
+    ) -> "Relationship":
+        """Keep an angle in degrees between two directions. It says nothing about where
+        the parts are.
+
+        Something flat has the direction that it faces, so two faces that lie against
+        each other are at 180. Between something flat and a line it is the angle that
+        the line rises: 0 lies along it, and 90 points straight out. `reverse` measures
+        to the opposite direction of the second one. Left out, that is only done if one
+        of them is a line and it turns the parts less. `on` is as in `add_align`.
+        """
+        return self._relate("angle", name, (first, second), on, reverse, note, 0, angle)
+
+    def add_center(
+        self,
+        name: str,
+        first: "Part",
+        second: "Part",
+        on: "tuple[Related | Pair, Related | Pair]",
+        *,
+        reverse: bool | None = None,
+        note: str | None = None,
+    ) -> "Relationship":
+        """Put something of one part halfway between two flat things of the other, such
+        as a tab in its slot: `on=((slot_left, slot_right), (tab_left, tab_right))`. A
+        side can also be a single thing, such as a round face for its middle line. Two
+        round ones go on one line. `reverse` is as in `add_align`."""
+        return self._relate("center", name, (first, second), on, reverse, note)
+
+    def add_tangent(
+        self,
+        name: str,
+        first: "Part",
+        second: "Part",
+        on: "tuple[Flat | Straight, Flat | Straight]",
+        *,
+        offset: Size = 0,
+        reverse: bool = False,
+        note: str | None = None,
+    ) -> "Relationship":
+        """Let a round face touch a flat one, or another round one, all along a line.
+        They keep touching, also past where the faces end.
+
+        A pin touches the wall of a hole from inside, and everything else from outside.
+        `reverse` is for the other side of that. `offset` leaves a gap between the two.
+        """
+        parts = (first, second)
+        return self._relate("tangent", name, parts, on, reverse, note, offset)
+
+    def _relate(
+        self,
+        kind: str,
+        name: str,
+        parts: "tuple[Part, Part]",
+        on: "tuple[Related | Pair, Related | Pair]",
+        reverse: bool | None,
+        note: str | None,
+        offset: Size = 0,
+        angle: Size | None = None,
+    ) -> "Relationship":
+        from everydaycad.assembling import is_nearer_reversed
+
+        self._check_joined(*parts, "A relationship")
+        home = parts[0]._home
+        if not isinstance(on, tuple) or len(on) != 2:
+            message = "Give one thing on each part, such as"
+            raise ValueError(f'{message} (box.face("..."), lid.face("...")).')
+        related = _make(
+            ft.Relationship,
+            id=format.new_id(self.file, "joint", name),
+            name=name,
+            kind=kind,
+            note=note,
+            parts=tuple(part.id for part in parts),
+            sides=tuple(_side(home, it, kind == "center") for it in on),
+            reverse=reverse or False,
+            offset=offset,
+            angle=angle,
+        )
+        now = [part._placing for part in parts]  # Before it holds them.
+        home.joints.append(related)
+        where = f"documents/{home.id}/joints/{related.id}"
+        try:
+            wrong = format.check(self.file) or self.rebuild().problems
+            for problem in wrong:
+                if f"{problem.where}/".startswith(f"{where}/"):
+                    raise ValueError(f"{problem.message} Nothing was added.")
+            built = self.rebuild()
+            if reverse is None and related.id in built.ties:
+                on_both, tie = built.joints[related.id], built.ties[related.id]
+                related.reverse = is_nearer_reversed(on_both, tie, now)
+            made = self._assembly(home, hold=parts[0].id)
+        except BaseException:
+            home.joints.remove(related)
+            raise
+        there = made.together_with(parts[0].id)
+        self._write_places(home, {id: made.placings[id] for id in there})
+        return Relationship(self, related, home)
+
     def _limits(self, limits: "Span | None", what: "Value") -> ft.Limits | None:
         """As the file has them. Raises for sizes that can't be used."""
         if limits is None:
@@ -1144,18 +1300,20 @@ class Model:
             raise ValueError(f"{message} the other side.")
         return _make(ft.Limits, min=limits[0], max=limits[1])
 
-    def _check_joined(self, first: "Part", second: "Part") -> None:
+    def _check_joined(
+        self, first: "Part", second: "Part", what: str = "A joint"
+    ) -> None:
         for part in (first, second):
             if part._model is not self or not part._is_here():
                 raise ValueError(f'Part "{part.id}" isn\'t in this model.')
         if first._home is not second._home:
             raise ValueError("Both parts have to be in the same document.")
         if first.id == second.id:
-            raise ValueError("A joint needs two different parts.")
+            raise ValueError(f"{what} needs two different parts.")
 
     def _add_joint(
         self,
-        model: type[ft.Joint],
+        model: "type[ft.Revolute | ft.OtherJoint]",
         kind: str,
         name: str,
         parts: "tuple[Part, Part]",
@@ -1269,7 +1427,10 @@ class Model:
             raise ValueError(format.NO_RATIO)
 
     def _stay(
-        self, home: ft.EcadDocument, joint: ft.Joint, placings: Mapping[str, Placing]
+        self,
+        home: ft.EcadDocument,
+        joint: "ft.Revolute | ft.OtherJoint",
+        placings: Mapping[str, Placing],
     ) -> None:
         """Change the places of a new joint, so that its parts stay where they are."""
         from everydaycad.assembling import CANT_STAY, sharing
@@ -1307,6 +1468,7 @@ class Model:
                     self._memory,
                     hold,
                     built.rates,
+                    built.ties,
                 ),
             )
             self._assembled[home.id] = known
@@ -1410,6 +1572,7 @@ class Model:
                 points=_Copies(built.points, deepcopy),
                 ucs=_Copies(built.ucs, deepcopy),
                 joints=_Copies(built.joints, deepcopy),
+                ties=dict(built.ties),
             )
             self._built = (key, copies)
             self._measured = {}
@@ -2039,7 +2202,9 @@ def _yes(value: bool) -> bool:
     return value
 
 
-def _shown(thing: "Document | Part | Joint | MotionLink | Step[Any]") -> str:
+def _shown(
+    thing: "Document | Part | _Between[Any] | MotionLink | Step[Any]",
+) -> str:
     """What `print` shows."""
     return f"{type(thing).__name__} {thing.id} ({thing.name})"
 
@@ -2082,8 +2247,22 @@ class Document:
 
     @property
     def joints(self) -> Lookup["Joint"]:
-        found = {it.id: Joint(self._model, it, self.data) for it in self.data.joints}
+        found = {
+            it.id: Joint(self._model, it, self.data)
+            for it in self.data.joints
+            if not isinstance(it, ft.Relationship)
+        }
         return Lookup("joint", found, {id: it.name for id, it in found.items()})
+
+    @property
+    def relationships(self) -> Lookup["Relationship"]:
+        """What add_align, add_angle, add_center and add_tangent added to it."""
+        found = {
+            it.id: Relationship(self._model, it, self.data)
+            for it in self.data.joints
+            if isinstance(it, ft.Relationship)
+        }
+        return Lookup("relationship", found, {id: it.name for id, it in found.items()})
 
     @property
     def links(self) -> Lookup["MotionLink"]:
@@ -3273,14 +3452,14 @@ class Note:
         return f'Note("{self.text}" on {spot.on} of part {spot.part}{state})'
 
 
-class Joint:
-    """Something that two parts move by."""
+class _Between[T: ft.Joint]:
+    """What joints and relationships have in common."""
 
-    def __init__(self, model: Model, data: ft.Joint, home: ft.EcadDocument) -> None:
+    def __init__(self, model: Model, data: T, home: ft.EcadDocument) -> None:
         self._model = model
         self._home = home
         self.data = data
-        """The joint as it is in the file. Changing a field changes the model."""
+        """What the file has of it. Changing a field changes the model."""
 
     @override
     def __repr__(self) -> str:
@@ -3318,8 +3497,86 @@ class Joint:
 
     @property
     def kind(self) -> str:
-        """Such as "revolute" or "pin-slot"."""
+        """Such as "revolute", "pin-slot" or "align"."""
         return self.data.kind
+
+    def remove(self) -> None:
+        """Take it out, with its Motion Links. The parts stay where they are."""
+        self._check_here()
+        self._model._keep_places(self._home)
+        home = self._home
+        gone = removing.links_of(home, [self.id])
+        home.links = [it for it in home.links or [] if it not in gone] or None
+        joints = home.joints
+        joints[:] = [joint for joint in joints if joint is not self.data]
+        self._model._counted.pop((home.id, self.id), None)
+
+    def _check_here(self) -> None:
+        here = self._home in self._model.file.documents
+        if not here or not any(joint is self.data for joint in self._home.joints):
+            what = type(self).__name__
+            raise ValueError(f'{what} "{self.id}" isn\'t in this model any more.')
+
+
+class Relationship(_Between[ft.Relationship]):
+    """One thing about how two parts are to each other: `kind` is "align", "angle",
+    "center" or "tangent"."""
+
+    @property
+    def offset(self) -> Size:
+        """How far apart the two are, or the gap of a tangent. The parts go along when
+        it changes."""
+        return self.data.offset
+
+    @offset.setter
+    def offset(self, offset: Size) -> None:
+        self._change("offset", offset)
+
+    @property
+    def angle(self) -> Size | None:
+        """The angle that it keeps, in degrees. None for the other kinds."""
+        return self.data.angle
+
+    @angle.setter
+    def angle(self, angle: Size) -> None:
+        self._change("angle", angle)
+
+    @property
+    def reverse(self) -> bool:
+        """Whether the two face opposite ways. See `Model.add_align`."""
+        return self.data.reverse
+
+    @reverse.setter
+    def reverse(self, reverse: bool) -> None:
+        self._change("reverse", reverse)
+
+    @property
+    def left(self) -> tuple[int, int] | None:
+        """In how many ways its two parts can still slide and turn against each other,
+        with everything else that holds them. (0, 0) if they can't move, and None if it
+        has a problem."""
+        return self._model._assembly(self._home).left_between(self.id)
+
+    def _change(self, field: str, value: object) -> None:
+        """Change one field, or raise and change nothing."""
+        self._check_here()
+        self._model._keep_places(self._home)
+        old = getattr(self.data, field)
+        fields = {**self.data.model_dump(), field: value}
+        setattr(self.data, field, getattr(_make(ft.Relationship, **fields), field))
+        where = f"documents/{self._home.id}/joints/{self.id}"
+        try:
+            wrong = format.check(self._model.file) or self._model.rebuild().problems
+            for problem in wrong:
+                if f"{problem.where}/".startswith(f"{where}/"):
+                    raise ValueError(f"{problem.message} Nothing was changed.")
+        except BaseException:
+            setattr(self.data, field, old)
+            raise
+
+
+class Joint(_Between[ft.Revolute | ft.OtherJoint]):
+    """Something that two parts move by."""
 
     @property
     def limits(self) -> tuple[Size, Size] | None:
@@ -3414,22 +3671,6 @@ class Joint:
             counted = self._model._angle(self._home, self.id) or 0
             wanted["angle"] -= counted - (assembly.value(self.id, "angle") or 0)
         self._model._go_on(self._home, *assembly.drive(self.id, wanted))
-
-    def remove(self) -> None:
-        """Take it out, with its Motion Links. The parts stay where they are."""
-        self._check_here()
-        self._model._keep_places(self._home)
-        home = self._home
-        gone = removing.links_of(home, [self.id])
-        home.links = [it for it in home.links or [] if it not in gone] or None
-        joints = home.joints
-        joints[:] = [joint for joint in joints if joint is not self.data]
-        self._model._counted.pop((home.id, self.id), None)
-
-    def _check_here(self) -> None:
-        here = self._home in self._model.file.documents
-        if not here or not any(joint is self.data for joint in self._home.joints):
-            raise ValueError(f'Joint "{self.id}" isn\'t in this model any more.')
 
 
 class MotionLink:
@@ -3548,7 +3789,10 @@ def _joins_as_drawn(home: ft.EcadDocument) -> bool:
         bool(home.links)
         or any(part.place for part in home.parts)
         or any(format.limits_of(joint) for joint in home.joints)
-        or any(len(joint.places or ()) == 2 for joint in home.joints)
+        or any(
+            isinstance(joint, ft.Relationship) or len(joint.places or ()) == 2
+            for joint in home.joints
+        )
     )
 
 
@@ -3594,6 +3838,31 @@ def _joint_places(
     if flip:
         places[1].reverse = not places[1].reverse
     return places
+
+
+def _side(
+    home: ft.EcadDocument, thing: "Related | Pair", may_pair: bool
+) -> ft.RelationshipSide:
+    """One side of a relationship, as the file has it. An edge or a face counts as all
+    of it, and not only its middle."""
+    from everydaycad.measure import Corner
+
+    if isinstance(thing, tuple):
+        if not may_pair:
+            raise ValueError("Only add_center takes two things on one side.")
+        return _make(ft.RelationshipSide, between=_pair(home, "One side", thing))
+    is_point = isinstance(thing, Corner | Point) or thing == "origin"
+    if isinstance(thing, str) and not is_point:
+        on = format.with_ids(home, thing)
+        id, _, item = on.partition("/")
+        step = next((it for it in home.steps if it.id == id), None)
+        if isinstance(step, ft.Sketch):
+            is_point = any(it.id == item for it in step.points)
+        else:
+            is_point = item == "point" or on.partition("[")[0].count(" & ") > 1
+    if is_point:
+        return _make(ft.RelationshipSide, at=_ref(home, thing))
+    return _make(ft.RelationshipSide, on=_name(home, thing))
 
 
 def _joint_place(model: Model, home: ft.EcadDocument, thing: "Seated") -> ft.UcsPlace:
@@ -3912,7 +4181,7 @@ def _name(home: ft.EcadDocument, thing: "Flat | Straight | Spotted") -> str:
     return thing.name
 
 
-def _ref(home: ft.EcadDocument, thing: "Spotted | tuple[object, ...]") -> ft.PointRef:
+def _ref(home: ft.EcadDocument, thing: "Related | tuple[object, ...]") -> ft.PointRef:
     """The one point of something that is meant."""
     if isinstance(thing, tuple):
         message = f"This takes one point that is there already, not {thing}. For sizes,"

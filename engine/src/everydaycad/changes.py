@@ -112,6 +112,11 @@ class Snapshot:
                         {k: v for k, v in place.items() if v is not None}
                         for place in places
                     ]
+                if sides := item.get("sides"):  # those of a relationship
+                    item["sides"] = [
+                        {k: v for k, v in side.items() if v is not None}
+                        for side in sides
+                    ]
                 place = item.get("place") or {}
                 for each in (place, *(item.get("places") or [])):
                     for field in ("at", "offset"):
@@ -248,6 +253,8 @@ class _Words:
                     what = called.get(kind, kind)
                 if list_name == "links":
                     what = "motion link"
+                if list_name == "joints" and kind in format.RELATED:
+                    what = "relationship"
                 name = f'{what} "{fields["name"]}"'
                 if self._names[path[:-1], fields["name"]] > 1:
                     name += f" ({id})"
@@ -303,6 +310,8 @@ class _Words:
                 return " with ".join(value)
             case "places", list():
                 return " and ".join(map(self._place, value))
+            case "sides", list():
+                return " with ".join(map(self._side, value))
             case "picture", _:
                 size = self._show("size", value["size"], " mm")
                 at = self._show("at", value["at"], " mm")
@@ -344,6 +353,30 @@ class _Words:
                 f" with a taper of {self._show('taper', width['taper'], ' degrees')}"
             )
         return text
+
+    def _side(self, side: Fields) -> str:
+        """What a relationship is on, on one of its parts."""
+        if "between" in side:
+            return f"the middle between {_and(side['between'])}"
+        return _point(side["at"]) if "at" in side else side.get("on", "nothing")
+
+    def _related(self, fields: Fields) -> str:
+        """What a relationship does."""
+        a, b = map(self._side, fields["sides"])
+        size = "angle" if fields["kind"] == "angle" else "offset"
+        unit = " degrees" if size == "angle" else " mm"
+        size = self._show(size, fields[size], unit)
+        far = f", {size} apart" if fields["offset"] else ""
+        match fields["kind"]:
+            case "align":
+                text = f"aligns {a} with {b}{far}"
+            case "angle":
+                text = f"keeps {size} between {a} and {b}"
+            case "center":
+                text = f"centers {a} on {b}"
+            case _:
+                text = f"lets {a} touch {b}{far}"
+        return f"{text}, the opposite way" if fields["reverse"] else text
 
     def _place(self, place: Fields) -> str:
         """Where a plane, axis, point or UCS is."""
@@ -422,6 +455,9 @@ class _Words:
             case "variables" | "dimensions":
                 value = self._show("value", fields["value"], self._unit(path, "value"))
                 return f", {value}"
+            case "joints" if fields["kind"] in format.RELATED:
+                parts = " and ".join(fields["parts"])
+                return f" between {parts}, which {self._related(fields)}"
             case "joints":
                 text = f" between {' and '.join(fields['parts'])}"
                 if places := fields.get("places"):
@@ -486,6 +522,8 @@ class _Words:
         before, after = self.old.things[path], self.new.things[path]
         if before.get("kind") != after.get("kind"):
             was, now = self.thing(path, before), self.thing(path, after)
+            if path[-2] == "joints":  # which is called the same whatever its kind
+                now = f"of the kind {after['kind']}"
             text = f"{_capital(was)}{inside} is now {now}."
             where = ("/".join((*path, "kind")),)
             yield Change("changed", where, text, before["kind"], after["kind"])
@@ -551,6 +589,9 @@ class _Words:
         if field == "reverse" and path[-2] == "links":
             way = "the opposite way" if b else "the same way"
             return f"{_capital(thing)} now lets its joints go {way}."
+        if field == "reverse" and path[-2] == "joints":
+            way = "the opposite way" if b else "the usual way"
+            return f"{_capital(thing)} now holds its parts {way} round."
         if field == "reverse":
             return f"{_capital(thing)} now goes the opposite way."
         if field == "construction":
@@ -715,8 +756,10 @@ def _number(value: float) -> str:
 def _unit(path: Key, field: str, fields: Fields) -> str:
     if field == "limits" or (field == "value" and fields.get("kind") == "angle"):
         return " degrees"
-    if field == "taper":
+    if field == "taper" or (path[-2] == "joints" and field == "angle"):
         return " degrees"
+    if path[-2] == "joints" and field == "offset":
+        return " mm"
     if field == "ratio":
         return " mm per turn" if len({*fields["moves"]}) == 2 else ""
     if field == "end_size":

@@ -140,6 +140,9 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - The joint's panel has limits, offset, a slider and a play button. Motion Link ties movements together.
 - A Motion Link counts from where the parts are in the file, so nothing jumps when it is made or opened, and the file needs no number of turns.
 - Create Relationships (Align, Angle, Center, Tangent) removes freedom one step at a time.
+  - They are kept in the same list as joints, and the newest one of either is the problem if several can't be met together.
+  - A new one turns the parts whichever way is nearer. That is written down, so it never changes by itself later.
+  - Faces count as endless. A tangent is for flat faces and cylinders, and two cylinders have to lie along each other.
 - Rigid Group, Ground, Duplicate With Joints, and dragging parts to move them.
 - Animation happens in Blender or a game engine.
 - Joints are solved by our own small solver.
