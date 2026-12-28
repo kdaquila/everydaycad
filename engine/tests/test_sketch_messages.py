@@ -144,7 +144,7 @@ def test_takes_out_a_piece(tmp_path: Path):
         ids = {
             "points": ["p8", "p9"],
             "shape": "l9",
-            "constraints": ["c7", "c8", "c9"],
+            "constraints": ["c8", "c9", "c10"],
         }
         asked = {**sent(drawing), "kind": "trim", "item": "l1", "new_ids": ids}
         cut = (await ask(ws, **asked, at=[50, 1]))["cut"]
