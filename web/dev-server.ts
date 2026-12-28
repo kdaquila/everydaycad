@@ -42,7 +42,11 @@ export function pythonServer(): Plugin {
       console.log(`Opening and saving files in ${folder}`);
       return {
         server: {
-          proxy: { "/ws": { target: python.address, ws: true }, "/pictures": python.address },
+          // As objects, since a plain address would change Host, and the server looks at that.
+          proxy: {
+            "/ws": { target: python.address, ws: true },
+            "/pictures": { target: python.address },
+          },
         },
       };
     },
