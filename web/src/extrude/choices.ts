@@ -18,7 +18,7 @@ import {
 import { nextName, sketchIn } from "@/state/file";
 
 import type { Draft, Typed } from "./state";
-import { shapeFor, taperProblem, whyNotWidths } from "./tapering";
+import { shapeFor, whyNotWidths } from "./tapering";
 
 /* What the choices in the panel come to: what can be chosen, and what the file would be with it. */
 
@@ -96,10 +96,8 @@ export function problemsIn(draft: Draft): Partial<Record<keyof Typed, string>> {
   const { kind, goes, turns, distance, back, angle } = draft;
   if (kind === "revolve")
     return turns === "full" ? {} : { angle: valueProblem(angle) ?? angleProblem(angle) };
-  const lean = { taper: taperProblem(draft.taper) };
-  if (goes !== "distance") return lean;
+  if (goes !== "distance") return {};
   return {
-    ...lean,
     distance: valueProblem(distance) ?? lengthProblem(distance),
     back: back.trim() ? lengthProblem(back) : undefined,
   };

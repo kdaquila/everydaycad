@@ -1569,7 +1569,6 @@ class _Extruding(_Making[Extrude, _Stop]):
             for region in self._regions()
         ]
 
-
     def _scaled(
         self, way: Vector, back: float, shape: Shape, region: Region
     ) -> ScaledPush:

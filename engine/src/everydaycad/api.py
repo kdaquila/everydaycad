@@ -2498,8 +2498,10 @@ class Part:
         ways, and anything else goes the way the plane faces. `reverse` turns it round,
         and `back` is how far it goes the other way too. `areas`, `taper`, `end_size`,
         `about` and `widths` are as in `extrude`. A cut all the way through has its end
-        size where it comes out of the part. A counterbore is `widths=[Width(depth=6, diameter=11)]`,
-        and a countersink `widths=[Width(diameter=12.6, taper=45)]`.
+        size where it comes out of the part.
+
+        A counterbore is `widths=[Width(depth=6, diameter=11)]`, and a countersink
+        `widths=[Width(diameter=12.6, taper=45)]`.
         """
         extent = _extent(self._model, self._home, distance, back, up_to)
         extent = extent or ft.OpenExtent(kind="all")

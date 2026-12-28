@@ -509,7 +509,7 @@ def test_ids_look_at_every_field_that_can_mention_one():
     areas = [{"around": ["l1", "-l2"]}]
     extrude = Extrude.model_validate(
         {**step, "id": "e", "kind": "extrude", "operation": "add"}
-        | {"extent": face, "areas": areas}
+        | {"extent": face, "areas": areas, "end_size": 90, "about": "drawn/p1"}
     )
     sketch = Sketch.model_validate(
         {"id": "s", "name": "S", "kind": "sketch", "part": "lid", "on": "base/top"}
@@ -530,10 +530,11 @@ def test_ids_look_at_every_field_that_can_mention_one():
     for thing in (extrude, sketch):
         assert {*format._mentions(thing)} == fields(thing.model_dump())
     known = {
-        Extrude: {"part", "sketch", "extent", "areas"},
+        Extrude: {"part", "sketch", "extent", "areas", "about"},
         Sketch: {"part", "on", "points", "shapes", "constraints", "dimensions"},
     }
     plain = {"id", "name", "kind", "group", "note"}
-    plain |= {"operation", "reverse", "keep_lines", "taper", "widths", "picture"}
+    plain |= {"operation", "reverse", "keep_lines", "taper", "end_size"}
+    plain |= {"widths", "picture"}
     for kind, looked_at in known.items():
         assert kind.model_fields.keys() - plain == looked_at

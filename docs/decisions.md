@@ -116,7 +116,16 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - Box, Cylinder, Sphere, Pipe and Coil are shortcuts that leave ordinary sketches and steps.
 - A step is named after its tool, whatever it does: Extrude 1, Extrude 2, Revolve 1. So a cut made with Extrude is an Extrude too, and its name stays right when it changes from Add to Cut. The icon in the outline shows whether it cuts.
 - "Quick" is the prefix of every tool that only runs other tools for you, such as Quick hole. They stand among the other tools, under no heading of their own.
-- Extrude can do all that Quick hole does: under More it can taper, and have other widths on the way. Quick hole is a shortcut to there, and leaves an ordinary sketch and an ordinary Extrude. Thread does the outside of rods. Threads can be marked or really modeled. Whether they also become an option of Extrude is still open.
+- Extrude can do all that Quick hole does: under More it can get narrower or wider, and have other widths on the way. Quick hole is a shortcut to there, and leaves an ordinary sketch and an ordinary Extrude. Thread does the outside of rods. Threads can be marked or really modeled. Whether they also become an option of Extrude is still open.
+- Extrude gets narrower or wider in one of two ways, and never both:
+  - **Taper** leans every wall by the same angle. The shape of the cross section changes a bit, so an ellipse doesn't stay an exact one. Holes in the outline do the opposite of its outside.
+  - **End size** ends the outline at a percentage of the sketch, such as 90%. Every cross section has the same proportions, so an ellipse stays an ellipse, and the walls lean by different angles. Holes scale along. It works for outlines that can't taper too, and is exact.
+- An end size scales about the middle of the area, or a point of the sketch that you pick. The middle is the center of gravity of its outline, without the holes, so that adding a hole doesn't shift anything. With several areas, each has its own middle, unless a point is picked.
+- An end size is always reached right where the extrude ends:
+  - **A distance:** at that distance. Going both ways, both ends have the end size, each at its own distance, and the sketch is 100%. A taper is on both sides too.
+  - **Up to something:** at the farthest place of the end. For a flat end that is all of it. For a slanted or round one, the rest of the end is somewhere on the way, so it never goes past the end size.
+  - **Through all:** where it comes out of the part, on each side that it goes to.
+  - **With other widths:** those stay as they are, and it goes from 100% after the last one to the end size at the end. A taper starts there too. If they leave nothing for that, it is refused.
 - Shapes never join because they touch or line up. They only join when someone chooses to, with Add or Combine.
 - Faces that end up flush after an Add become one, unless you choose to keep the line where the shapes meet.
 - Fillet, Chamfer, Shell, Combine and Move/Copy.

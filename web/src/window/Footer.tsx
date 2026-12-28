@@ -65,6 +65,7 @@ function Message() {
     return isTurned
       ? "Click a line, an edge or an axis to turn around."
       : "Click the face that it goes up to.";
+  if (extruding?.isPickingAbout) return "Click the point of the sketch that it scales about.";
   if (extruding && !extruding.sketch)
     return `Click an area of the sketch to ${isTurned ? "turn" : "push"}.`;
   if (blending) return PICK_EDGES[blending.kind];

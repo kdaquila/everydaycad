@@ -18,6 +18,7 @@ import { PlaneView } from "@/plane/PlaneView";
 import { usePlane } from "@/plane/state";
 import { SectionView } from "@/section/SectionView";
 import { useSection } from "@/section/state";
+import { useAimedAbout } from "@/extrude/pickAbout";
 import { useAimedAxis } from "@/revolve/pickAxis";
 import { SketchView } from "@/sketch/SketchView";
 import { useSketch } from "@/sketch/state";
@@ -54,6 +55,7 @@ export function Viewport() {
   const isOverArea = useAreas((state) => state.aimed !== undefined);
   const isOverSketch = useAimed((state) => state.aimed !== undefined);
   const isOverAxis = useAimedAxis((state) => state.aimed !== undefined);
+  const isOverAbout = useAimedAbout((state) => state.aimed !== undefined);
   const isOverSpot = useHole((state) => state.aimed !== undefined);
   const isOverPlace = useJoint((state) => state.aimed !== undefined);
   const isOverArrow = useArrow((state) => state.isAimed || state.isHeld);
@@ -73,7 +75,8 @@ export function Viewport() {
           isOverSketch ||
           isOverSpot ||
           isOverPlace ||
-          isOverAxis) &&
+          isOverAxis ||
+          isOverAbout) &&
           "cursor-pointer",
         isDrawing && "cursor-crosshair",
         isOverArrow && "cursor-grab",

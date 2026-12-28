@@ -360,9 +360,7 @@ class ScaledPush(TaperedPush):
     def corners(self, length: float = 0) -> list[Vector]:
         sizes = {self.first, self._size(max(self.farthest(length), self.depth))}
         outline = [
-            it
-            for run in self.region.outside
-            for it in run.shape.hull(run.t0, run.t1)
+            it for run in self.region.outside for it in run.shape.hull(run.t0, run.t1)
         ]
         places = [
             self.about + (it - self.about) * size for size in sizes for it in outline

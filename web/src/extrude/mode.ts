@@ -47,14 +47,7 @@ import {
   whyNotReady,
 } from "./choices";
 import { holdPreview, problemNow } from "./look";
-import {
-  type Draft,
-  type Goes,
-  isExtruding,
-  type Typed,
-  useExtrude,
-  whyNotBesideExtrude,
-} from "./state";
+import { type Draft, type Goes, isExtruding, useExtrude, whyNotBesideExtrude } from "./state";
 import { typedWidths } from "./tapering";
 
 /* Making an extrude, a revolve or a cut, and changing one. Nothing is in the file until OK. */
@@ -98,11 +91,12 @@ const start = (kind: Draft["kind"]) => () => {
     back: "",
     turns: "full",
     angle: ANGLE,
-    taper: "",
+    ...narrowingOf(),
     widths: [],
     reverse: false,
     keepsLines: false,
     isPickingTarget: false,
+    isPickingAbout: false,
     isTouched: false,
   });
   const sketch = selected ?? (others.length ? undefined : unused);
@@ -176,12 +170,25 @@ function draftOf(step: FromSketch, documentId: string): Draft {
     distance: isDistance ? String(push.distance) : DISTANCE,
     back: isDistance ? String(push.back ?? "") : "",
     angle: turn?.kind === "angle" ? String(turn.angle) : ANGLE,
-    taper: step.kind === "extrude" ? String(step.taper ?? "") : "",
+    ...narrowingOf(step),
     widths: step.kind === "extrude" ? typedWidths(step.widths) : [],
     reverse: step.reverse ?? false,
     keepsLines: step.keep_lines ?? false,
     isPickingTarget: false,
+    isPickingAbout: false,
     isTouched: false,
+  };
+}
+
+/** How it gets narrower or wider. */
+function narrowingOf(step?: FromSketch): Pick<Draft, "narrowsBy" | "taper" | "endSize" | "about"> {
+  if (step?.kind !== "extrude") return { narrowsBy: "taper", taper: "", endSize: "" };
+  const { taper = "", end_size: size, about } = step;
+  return {
+    narrowsBy: size === undefined ? "taper" : "size",
+    taper: String(taper),
+    endSize: String(size ?? ""),
+    about,
   };
 }
 
@@ -190,7 +197,22 @@ function draftOf(step: FromSketch, documentId: string): Draft {
 /** Changes something in the panel. */
 export function choose(chosen: Partial<Draft>) {
   const { draft } = get();
-  if (draft) set({ draft: { ...draft, isTouched: true, ...chosen } });
+  if (!draft) return;
+  // A click can only pick one thing.
+  const one = chosen.isPickingTarget ? { isPickingAbout: false } : {};
+  const other = chosen.isPickingAbout ? { isPickingTarget: false } : {};
+  set({ draft: { ...draft, isTouched: true, ...one, ...other, ...chosen } });
+}
+
+/** What an end size starts with, so that it shows at once. */
+const END_SIZE = "90";
+
+/** By the angle of its sides, or by how big it ends. */
+export function chooseNarrowing(narrowsBy: Draft["narrowsBy"]) {
+  const { draft } = get();
+  if (!draft || draft.narrowsBy === narrowsBy) return;
+  const endSize = draft.endSize.trim() || (narrowsBy === "size" ? END_SIZE : "");
+  choose({ narrowsBy, endSize, isPickingAbout: false });
 }
 
 /** What a revolve turns around for a start: the center line of its sketch, if it has only one. */
@@ -222,6 +244,8 @@ export function chooseSketch(id: string, area?: AreaShape, isTouched = area !== 
     part: (own ?? made.at(-1))?.id,
     reverse: false,
     goes: draft.goes === "all" ? "distance" : draft.goes,
+    isPickingAbout: false,
+    about: draft.sketch === id ? draft.about : undefined,
     // They were for another outline.
     widths: draft.sketch === undefined || draft.sketch === id ? draft.widths : [],
     ...(draft.kind === "revolve" && { target: axis, lost: undefined, isPickingTarget: !axis }),
@@ -447,7 +471,10 @@ function takeOver(draft: Draft, step: FromSketch): Draft {
     back: pick("back"),
     turns: pick("turns"),
     angle: pick("angle"),
+    narrowsBy: pick("narrowsBy"),
     taper: pick("taper"),
+    endSize: pick("endSize"),
+    about: pick("about"),
     widths: pick("widths"),
     reverse: pick("reverse"),
     keepsLines: pick("keepsLines"),
@@ -461,7 +488,7 @@ function followIds(was: EcadFile | null, ids: NewId[]) {
   const { draft } = get();
   const home = was?.documents.find(({ id }) => id === draft?.documentId);
   if (!draft || !home) return;
-  const { id, sketch, part, target, lost, before } = draft;
+  const { id, sketch, part, target, lost, about, before } = draft;
   const stepId = (old: string | undefined) =>
     old && newIdOf(ids, "documents", home.id, "steps", old);
   const nameOf = (name: string | undefined) =>
@@ -478,6 +505,7 @@ function followIds(was: EcadFile | null, ids: NewId[]) {
       part: part && newIdOf(ids, "documents", home.id, "parts", part),
       target: nameOf(target),
       lost: nameOf(lost),
+      about: nameOf(about),
       // Only ids are different.
       before: before && (files.extrudeIn(now, stepId(id)) ?? before),
     },
@@ -490,10 +518,12 @@ function followNames(was: EcadFile | null, now: EcadFile | null) {
   for (const [old, name] of renamedVariables(was, now, files.isMadeHere())) {
     const { draft } = get();
     if (!draft) return;
-    const { distance, back, angle, taper, widths } = draft;
-    const typed: Typed = { distance, back, angle, taper, widths };
+    const { distance, back, angle, taper, endSize, widths } = draft;
+    // As the file calls them, or it wouldn't know that they are sizes.
+    const typed = { distance, back, angle, taper, end_size: endSize, widths };
     const before = draft.before && renameInFormulas(draft.before, old, name);
-    set({ draft: { ...draft, before, ...renameInFormulas(typed, old, name) } });
+    const { end_size: size, ...others } = renameInFormulas(typed, old, name);
+    set({ draft: { ...draft, before, ...others, endSize: size } });
   }
 }
 

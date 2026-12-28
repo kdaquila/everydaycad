@@ -171,15 +171,16 @@ function Extent({ draft, document }: { draft: Draft; document: EcadDocument }) {
 
 /** What is only needed now and then. It starts open when some of it is in use. */
 function More({ draft, document }: { draft: Draft; document: EcadDocument }) {
-  const { kind, operation, goes, back, reverse, keepsLines, taper, widths } = draft;
+  const { kind, operation, goes, back, reverse, keepsLines, widths } = draft;
   const sketch = sketchIn(document, draft.sketch);
   const usual = usualReverse(draft, sketch);
   const isExtrude = kind === "extrude";
   const isPushed = isExtrude && goes === "distance";
   // For a revolve that is with its angle.
   const canTurn = isExtrude && canTurnRound(draft, sketch);
+  const isNarrowing = Boolean(draft.narrowsBy === "taper" ? draft.taper : draft.endSize);
   const isUsed =
-    Boolean(back || taper || widths.length) || (canTurn && reverse !== usual) || keepsLines;
+    Boolean(back || isNarrowing || widths.length) || (canTurn && reverse !== usual) || keepsLines;
   const [wasOpened, setIsOpen] = useState(isUsed);
   // What is wrong in it can't be hidden.
   const isOpen =

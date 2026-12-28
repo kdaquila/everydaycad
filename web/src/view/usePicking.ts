@@ -6,6 +6,7 @@ import { aimEdge, clickEdge } from "@/blend/pickEdge";
 import { isBlending, useBlend } from "@/blend/state";
 import { useArrow } from "@/extrude/arrow";
 import { chooseShown as chooseFace } from "@/extrude/mode";
+import { aimAbout, clickAbout } from "@/extrude/pickAbout";
 import { aimSketch, clickSketch } from "@/extrude/pickSketch";
 import { useExtrude } from "@/extrude/state";
 import { aimSpot, clickSpot, type Mouse } from "@/hole/pickSpot";
@@ -76,6 +77,7 @@ function takerOf() {
     return draft.kind === "revolve"
       ? { aim: aimAxis, click: clickAxis }
       : { aim: aimTarget, click: clickTarget };
+  if (draft?.isPickingAbout) return { aim: aimAbout, click: clickAbout };
   if (draft && !draft.sketch) return { aim: aimSketch, click: clickSketch };
   if (isBlending()) return { aim: aimEdge, click: clickEdge };
   if (isDrilling()) return { aim: aimSpot, click: clickSpot };
@@ -180,7 +182,12 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
       if (now.picking !== before.picking) look();
     });
     const stopExtrude = useExtrude.subscribe((now, before) => {
-      if (now.draft?.isPickingTarget !== before.draft?.isPickingTarget) look();
+      const [draft, was] = [now.draft, before.draft];
+      if (
+        draft?.isPickingTarget !== was?.isPickingTarget ||
+        draft?.isPickingAbout !== was?.isPickingAbout
+      )
+        look();
     });
     const stopBlend = useBlend.subscribe((now, before) => {
       if (!now.draft !== !before.draft) look();

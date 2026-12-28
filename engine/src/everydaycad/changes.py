@@ -437,10 +437,10 @@ class _Words:
                         f", with a taper of {self._show('taper', fields['taper'])}"
                     )
                     extent += " degrees"
-                if "end_size" in fields:
-                    extent += f", ending at {self._show('end_size', fields['end_size'])}"
-                    extent += "% of its size"
-                    if "about" in fields:
+                if fields.get("end_size") is not None:
+                    percent = self._show("end_size", fields["end_size"])
+                    extent += f", ending at {percent}% of its size"
+                    if fields.get("about"):
                         extent += f" about {fields['about']}"
                 if fields.get("widths"):
                     extent += f", with widths {self._show('widths', fields['widths'])}"

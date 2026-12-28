@@ -1029,9 +1029,9 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
                 if (
                     isinstance(step, Extrude)
                     and step.about is not None
-                    and (wrong := about_problem(step.about, sketch))
+                    and (problem := about_problem(step.about, sketch))
                 ):
-                    yield Problem(f"{here}/about", wrong)
+                    yield Problem(f"{here}/about", problem)
                 shapes = {shape.id for shape in sketch.shapes}
                 for shape in {
                     name.removeprefix("-")
