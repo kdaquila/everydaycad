@@ -1,5 +1,5 @@
 import type { EcadDocument } from "@/format";
-import { stepOf } from "@/model/effects";
+import { jointOf, stepOf } from "@/model/effects";
 
 import type { Deletion } from "./state";
 
@@ -59,11 +59,17 @@ export function inWords(deletion: Deletion, document: EcadDocument) {
       : "");
   const isAlone = isOne && !also.length && !along;
   const broken = new Set(effects?.broken.flatMap((problem) => stepOf(problem) ?? []));
+  const loose = new Set(effects?.broken.flatMap((problem) => jointOf(problem) ?? []));
+  const hurt = namesOf(
+    [...loose].filter((id) => !joints.includes(id)),
+    document.joints,
+  );
   const left = withDependents ? [...broken] : [...new Set([...dependents, ...broken])];
   const names = (ids: string[]) => listed(namesOf(ids, [...document.parts, ...document.steps]));
+  const looks = [...namesOf(left, document.steps), ...hurt];
   return [
     `Deleted ${goes}. Ctrl+Z brings ${isAlone ? "it" : "them"} back.`,
-    left.length && `${names(left)} ${left.length === 1 ? "needs" : "need"} a look.`,
+    looks.length && `${listed(looks)} ${looks.length === 1 ? "needs" : "need"} a look.`,
     freed.length &&
       `${names(freed)} stayed, as other parts use ${freed.length === 1 ? "it" : "them"}.`,
     effects?.moved.length && `${names(effects.moved)} moved.`,

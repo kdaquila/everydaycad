@@ -59,7 +59,7 @@ function Slot({
       <div className="grid grid-cols-[72px_minmax(0,1fr)] items-start gap-2">
         <button
           type="button"
-          aria-label={`Pick the ${label.toLowerCase()}`}
+          aria-label={`Pick ${label.toLowerCase()}`}
           aria-pressed={isNext}
           className="flex h-control items-center rounded-control text-left text-muted hover:text-text"
           onClick={() => change({ slot })}
@@ -112,16 +112,16 @@ function Slots({ draft }: { draft: Draft }) {
       <Slot
         draft={draft}
         slot={0}
-        label={isSlotted ? "Slotted part" : "First part"}
-        empty="Click a place on it"
+        label={isSlotted ? "Slot" : "First"}
+        empty="Click a place on a part"
         pick={clicked(one)}
         part={plain ? undefined : one?.part}
       />
       <Slot
         draft={draft}
         slot={1}
-        label={isSlotted ? "Pin" : "Second part"}
-        empty={stays ? "Click it" : "Click a place on it"}
+        label={isSlotted ? "Pin" : "Second"}
+        empty={stays ? "Click the other part" : "Click a place on it"}
         pick={clicked(two)}
         part={two?.part}
       />
@@ -129,7 +129,7 @@ function Slots({ draft }: { draft: Draft }) {
         <Slot
           draft={draft}
           slot={2}
-          label="Slot along"
+          label="Along"
           empty={one?.at ? "The red line, or click an edge" : ""}
           pick={one?.x}
           part={undefined}
@@ -196,7 +196,7 @@ function Outcome({ draft }: { draft: Draft }) {
 }
 
 function Panel({ draft }: { draft: Draft }) {
-  const { kind, stays, flip, x, y, plain, sides } = draft;
+  const { kind, stays, x, y, plain, sides } = draft;
   const isMoved = [x, y].some((typed) => typed.trim() !== "0");
   const [isMore, setIsMore] = useState(isMoved);
   // The engine can lose or find what was picked with each rebuild.
@@ -241,7 +241,7 @@ function Panel({ draft }: { draft: Draft }) {
           {(isMore || isMoved) && <Fields draft={draft} names={["x", "y"]} />}
           <div className="flex gap-2">
             {!stays && kind !== "ball" && (
-              <Button aria-pressed={flip} onClick={flipOver}>
+              <Button className="bg-raised text-text" onClick={flipOver}>
                 Flip
               </Button>
             )}

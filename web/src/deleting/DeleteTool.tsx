@@ -1,7 +1,8 @@
 import { type ReactNode, useEffect, useRef } from "react";
 
 import type { EcadDocument, Step } from "@/format";
-import { stepOf } from "@/model/effects";
+import { jointOf, stepOf } from "@/model/effects";
+import type { Problem } from "@/server/messages";
 import { Icon } from "@/pieces/Icon";
 import { iconOf } from "@/pieces/stepIcon";
 import { ToolPanel } from "@/pieces/ToolPanel";
@@ -34,6 +35,25 @@ function StepLine({ step, document, why }: { step: Step; document: EcadDocument;
     </li>
   );
 }
+
+function JointLine({ name, why }: { name: string; why?: string }) {
+  return (
+    <li className="flex gap-2 py-0.5">
+      <Icon name="joint" />
+      <span className="min-w-0 wrap-anywhere">
+        {name}
+        {why && <span className="block text-small text-error-text">{why}</span>}
+      </span>
+    </li>
+  );
+}
+
+/** A joint names a face up to three times, and says the same about each. */
+const onceForEachJoint = (problems: Problem[]) =>
+  problems.filter((problem, index) => {
+    const joint = jointOf(problem);
+    return joint === undefined || problems.findIndex((each) => jointOf(each) === joint) === index;
+  });
 
 function Choice({
   isOn,
@@ -73,7 +93,9 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
   const [it, needs] = isOne ? ["it", "Built on it"] : ["them", "Built on them"];
   // Those that stay have a problem by themselves, and are named already.
   const named = new Set(removal.dependents);
-  const broken = effects?.broken.filter((problem) => !named.has(stepOf(problem) ?? "")) ?? [];
+  const broken = onceForEachJoint(
+    effects?.broken.filter((problem) => !named.has(stepOf(problem) ?? "")) ?? [],
+  );
   const joints = document.joints.filter(
     ({ id }) => removal.joints.includes(id) && !asked.joints.includes(id),
   );
@@ -109,6 +131,8 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
           {broken.map((problem) => {
             const step = steps.get(stepOf(problem) ?? "");
             const { where, message } = problem;
+            const joint = document.joints.find(({ id }) => id === jointOf(problem));
+            if (joint) return <JointLine key={where} name={joint.name} why={message} />;
             return step ? (
               <StepLine key={where} step={step} document={document} why={message} />
             ) : (
@@ -122,9 +146,7 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
       {joints.length + notes.length > 0 && (
         <Things title="Goes too">
           {joints.map(({ id, name }) => (
-            <li key={id} className="flex gap-2 py-0.5">
-              <Icon name="joint" /> {name}
-            </li>
+            <JointLine key={id} name={name} />
           ))}
           {notes.map(({ id, text }) => (
             <li key={id} className="flex gap-2 py-0.5">

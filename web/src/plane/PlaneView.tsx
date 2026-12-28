@@ -164,6 +164,7 @@ function Preview({ draft }: { draft: Draft }) {
 export function Mark({ pick, isPicked = false }: { pick: Taken; isPicked?: boolean }) {
   const color = isPicked ? "selected" : "hovered";
   useBuilt();
+  usePlaces();
   useServer((state) => state.solids);
   useCurrentDocument();
   const distance = useView((view) => view.pose.distance);
