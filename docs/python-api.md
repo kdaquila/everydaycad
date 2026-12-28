@@ -1,6 +1,6 @@
 # Python API
 
-For scripts and AI agents. It edits the same `.ecad.json` file as the app, and uses the same engine to build it.
+For scripts and AI agents. An agent starts with the [guide](../engine/src/everydaycad/guide.md), which also says how to work, and looks up the rest here. It edits the same `.ecad.json` file as the app, and uses the same engine to build it.
 
 Write a script, and run it from this repo's folder with uv, which fetches everything it needs:
 
@@ -16,6 +16,7 @@ There are four complete scripts to start from:
 - [knob.py](../examples/scripts/knob.py): a turned part with a curved side, a groove and fillets
 - [four_bar.py](../examples/scripts/four_bar.py): a linkage of four bars on hinges, which moves
 - [change_a_file.py](../examples/scripts/change_a_file.py): changes a file that someone may have open in the app
+- [answer_a_note.py](../examples/scripts/answer_a_note.py): does what a person's notes ask, and asks where they aren't clear
 
 This makes two plates that turn on a pin, measures them, then opens the file again and makes one longer:
 
@@ -93,7 +94,7 @@ print(before.open().variables)  # {'length': 90.0, 'pin': 6.0}
 ```
 
 - `changes_in(path)` lists what changed since a script last saved the file. So read the changes first, and save after. With `by`, it counts from the last save under that name. A change to a variable is one sentence, and everything whose formula uses it follows.
-- `history(path)` has every version that is kept, the newest first. Each has `time`, `by` ("you" is the person in the app), `note`, `name` and `changes`.
+- `history(path)` has every version that is kept, the newest first. Each has `time`, `by` ("you" is the person in the app), `note`, `name` and `changes`. With `is_unused`, the file never had it: it is what someone tried to save when there was a clash.
   - `open()` gives an old version as a model. Saving that goes back to it, as one more change, so nothing after it is lost.
   - `undo()` gives the file as it is now without what that version changed, to save: `newest.undo().save(by="Claude")`. What came later stays. If that changed the same things, it raises `ConflictError`, and takes `choose`: "ours" is without the change, "theirs" as it is now.
   - `rename("Fits the bolt")` gives a version a name, and then it is always kept. Of the others, all of the last 3 days and the newest 50 stay, and before that the last of each day.
@@ -582,7 +583,7 @@ Everything between points, lines, arcs and circles can be solved. A distance bet
 `extrude` and `cut` give back the step they made, which names its faces for you. For `revolve`, see [above](#turning-a-sketch-around-an-axis).
 
 - `plate.top` is the end on the side its sketch faces, and `plate.bottom` is the other end. For a pocket cut into a face, `bottom` is its floor.
-- `plate.side(shape.right_line)` is the side that one line, arc, circle or curve made. `rectangle` gives back `bottom_line`, `right_line`, `top_line` and `left_line`, and `circle` gives back `circle_id`.
+- `plate.side(shape.right_line)` is the side that one line, arc, circle or curve made. `rectangle` gives back `bottom_line`, `right_line`, `top_line` and `left_line`, and its `corners`, which also name the upright edges of the extrude, as in `f"{plate.id}/{corner}"`. `circle` gives back `circle_id`.
 - A side also has the name of its line. After `outline.rename_shape(shape.right_line, "felt seat")`, `part.face("plate/felt seat")` finds the same face as `plate/l2`, and `add_sketch` takes that name too. The id is still what the file keeps and what lists show, so renaming breaks nothing. If two lines share a name, `add_sketch` and `side` raise an error with their ids. `part.face` does too, as long as both still have a side.
 - `hole.side("o1", "w1")` is the side of one of its [widths](#building-parts), and `hole.ledge("w1")` the flat ring where that ends, such as the floor of a counterbore. Both also take one of `hole.widths` in place of its id.
 

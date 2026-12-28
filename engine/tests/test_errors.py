@@ -177,6 +177,10 @@ IN_SCRIPTS: list[tuple[Mistake, list[str]]] = [
         ['An Extrude has no "move". There is:'],
     ),
     (
+        lambda model, part, sketch: sketch.points,
+        ['A Sketch has no "points". sketch.data.points has them'],
+    ),
+    (
         lambda model, part, sketch: sketch.project("plate"),
         ["isn't an edge. An edge goes by the two faces beside it"],
     ),

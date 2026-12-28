@@ -715,3 +715,31 @@ def test_one_that_was_too_slow_can_be_tried_again(
 
 def _too_slow(*_: object) -> None:
     raise TookTooLong
+
+
+def test_joints_hold_imported_parts(make: Make, tmp_path: Path):
+    def kit(z: float) -> Path:
+        base = (Box(20, 20, 20) - Pos(0, 0, z) * Cylinder(3, 10)).solid()
+        arm = (
+            Pos(100, 0, 0) * (Box(40, 10, 4) - Pos(-15, 0, 0) * Cylinder(3, 9))
+        ).solid()
+        return make("kit", base, arm, labels=["Base", "Arm"])
+
+    model = ecad.new("Test")
+    base, arm = model.import_file(kit(10))
+    assert (base.grounded, arm.grounded) == (True, False)
+    pin = model.add_revolute(
+        "Pin", base, arm, ("base/hole z 0 0 d 6", "arm/hole z 85 0 d 6")
+    )
+    pin.drive(angle=90)
+    place = arm.moved
+    assert place[:2] == pytest.approx((0, -85)) and not model.problems
+    model.export(tmp_path / "both.step")
+    _, back = ecad.new("Back").import_file(tmp_path / "both.step")
+    apart = back.solid.center() - arm.solid.center()
+    assert apart.length < 0.001 and back.volume == pytest.approx(arm.volume)
+
+    # The hole comes from the other side now. That is another one, so nothing jumps.
+    updated = model.update_import(base, kit(-10))
+    assert [it.where.split("/")[2:4] for it in updated.broken] == [["joints", "pin"]]
+    assert arm.moved == place

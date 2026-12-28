@@ -4269,7 +4269,8 @@ class Rectangle:
     width_id: str
     height_id: str
     corners: list[str]
-    """Its points, counter-clockwise from the lower left one."""
+    """Its points, counter-clockwise from the lower left one. After an extrude, each is
+    also the name of an upright edge, such as `plate/p1`."""
 
 
 @dataclass(frozen=True)

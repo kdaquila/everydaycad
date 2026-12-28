@@ -28,7 +28,13 @@ def play(monkeypatch: pytest.MonkeyPatch) -> Callable[[str, Path], None]:
 
 def test_every_script_has_a_test():
     names = {path.name for path in SCRIPTS.glob("*.py")}
-    assert names == {"bracket.py", "knob.py", "four_bar.py", "change_a_file.py"}
+    assert names == {
+        "answer_a_note.py",
+        "bracket.py",
+        "change_a_file.py",
+        "four_bar.py",
+        "knob.py",
+    }
 
 
 def test_the_bracket(
@@ -88,6 +94,20 @@ def test_the_four_bar(
         assert part.moved == pytest.approx(same.moved)
         same._part.place = part._part.place
     assert format.to_text(example.file) == format.to_text(made.file)
+
+
+def test_answering_notes(
+    play: Callable[[str, Path], None],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+):
+    play("answer_a_note.py", tmp_path)
+    assert "Rounded by 15.0 mm" in capsys.readouterr().out
+    corner, cable = ecad.open(tmp_path / "shelf.ecad.json").notes.values()
+    assert (corner.done, corner.on.name) == (True, "round-corner/side(board/p2)")
+    assert (cable.done, cable.problem) == (False, None)
+    assert cable.text.endswith("How wide is the plug that has to go through?")
+    assert len([*tmp_path.glob("*.png")]) == 3
 
 
 @pytest.mark.parametrize("is_same_thing", [False, True])

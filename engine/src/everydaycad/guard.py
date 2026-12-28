@@ -165,6 +165,12 @@ HINTS = {
     ("circle", "radius"): "A circle goes by its diameter, which is twice that.",
     ("circle", "r"): "A circle goes by its diameter, which is twice that.",
 }
+IN_DATA = {
+    ("Sketch", "points"): "sketch.data.points has them, each with id and at.",
+    ("Sketch", "lines"): "sketch.data.shapes has them, each with id and kind.",
+    ("Sketch", "shapes"): "sketch.data.shapes has them, each with id and kind.",
+}
+"""What people look for and only the data has."""
 CHANGES = {
     "name": ["rename"],
     "on": ["put_on", "pin"],
@@ -771,6 +777,8 @@ def _no_attribute(self: object, name: str, can_set: bool = False) -> str:
     one = _a(cls.__name__)
     message = f'{one[0].upper()}{one[1:]} has no "{name}"'
     message += " to set." if can_set else "."
+    if hint := None if can_set else IN_DATA.get((cls.__name__, name)):
+        return f"{message} {hint}"
     also = ALSO.get(name)
     # Such as `move`, which is far from `remove`.
     alike = [it for it in there if it[0] == name[0].lower()]
