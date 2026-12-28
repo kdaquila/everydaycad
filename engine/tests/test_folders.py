@@ -357,6 +357,10 @@ def test_finds_documents_on_linux(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     dirs = tmp_path / ".config" / "user-dirs.dirs"
     dirs.write_text('# Made by a program\nXDG_DOCUMENTS_DIR="$HOME/Dokumente"\n')
     assert usual_places()[0] == ("Documents", tmp_path / "Dokumente")
+    # The app makes its folder in the home folder if that one is gone.
+    (tmp_path / "Dokumente").rmdir()
+    (tmp_path / "EverydayCAD").mkdir()
+    assert usual_places()[0] == ("EverydayCAD", tmp_path / "EverydayCAD")
 
 
 def test_reads_paths():
@@ -415,6 +419,25 @@ def test_a_folder_that_goes_away_and_comes_back(tmp_path: Path):
         assert width(computer.other / NAME) == 81
 
     run(tmp_path, test)
+
+
+def test_starts_again_without_its_first_folder(tmp_path: Path):
+    ids: list[str] = []
+
+    async def choose(computer: Computer) -> None:
+        ids.append((await computer.pick(computer.other / NAME))["folder"]["id"])
+        computer.first.rename(tmp_path / "away")
+
+    async def go_on(computer: Computer) -> None:
+        _, news = await computer.connect(ids[0])
+        assert news["names"] == [NAME]
+        _, news = await computer.connect()
+        assert news["kind"] == "no_folder"
+        assert "can't be found" in news["problem"]
+        (tmp_path / "away").rename(computer.first)
+        assert (await computer.connect())[1]["names"] == [NAME]
+
+    run(tmp_path, choose, go_on)
 
 
 def test_looks_again_after_a_rest(tmp_path: Path):

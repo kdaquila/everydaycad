@@ -30,7 +30,7 @@ You can draw sketches, extrude them, and round or bevel the edges. An AI agent c
 - `npm start C:\my\folder` opens another folder.
 - `npm start C:\my\folder\hinge.ecad.json` opens the folder that the file is in, with that file showing.
 
-**Open from another folder**, in the File menu, goes through the other folders of this computer while the app is running. It has quick ways to the usual places and to recent folders, and you can paste a path. The app then works in that folder, as if it had been started there. The name of the folder is always in front of the name of the file. Another tab that is open stays in its own folder.
+**Open from another folder**, in the File menu, goes through the other folders of this computer while the app is running. It has quick ways to the usual places and to recent folders, and you can paste a path. The app then works in that folder, as if it had been started there. The name of the folder is in front of the name of the file. Another tab that is open stays in its own folder.
 
 ### As it will be installed
 

@@ -36,7 +36,7 @@ from everydaycad.folder import Folder, NoSuchFile, NotNow, Stamp, is_allowed, pl
 from everydaycad.format import FormatError
 from everydaycad.joint_desk import JointDesk
 from everydaycad.kept import SUFFIX, same_name
-from everydaycad.known_folders import KnownFolders
+from everydaycad.known_folders import KnownFolders, id_of
 from everydaycad.message_types import (
     Changed,
     Conflict,
@@ -793,14 +793,18 @@ class Folders:
     def __init__(
         self, first: Path, known: KnownFolders, load: Callable[[], None] | None
     ) -> None:
-        self._first = Folder(first)
+        self._first = first.resolve()
         self._known = known
         self._engine = SharedEngine(load)
         self._started: dict[str, asyncio.Task[Server]] = {}
 
     async def start(self, _app: web.Application) -> None:
-        await asyncio.to_thread(self._known.add, self._first.path)
-        await self._serve(self._first)
+        try:
+            folder = await asyncio.to_thread(Folder, self._first)
+            await asyncio.to_thread(self._known.add, folder.path)
+            await self._serve(folder)
+        except OSError as error:  # Pages in other folders can still go on.
+            log.error(_unreadable(self._first, error))
         self._engine.start()
 
     async def stop(self, _app: web.Application) -> None:
@@ -829,7 +833,7 @@ class Folders:
 
     async def _find(self, id: str | None) -> Server:
         """The one that a page asks for, or the first."""
-        path = self._first.path
+        path = self._first
         if id is not None:
             found = await asyncio.to_thread(self._known.find, id)
             if found is None:
@@ -1149,7 +1153,10 @@ def main() -> None:
         help="where to keep the list of folders that were opened from the page",
     )
     options = parser.parse_args()
-    if not options.folder.is_dir():
+    # One that is known was there before. The server is then started again after a
+    # crash, and goes on for the pages in other folders.
+    known = KnownFolders(options.keep_in).find(id_of(options.folder.resolve()))
+    if not known and not options.folder.is_dir():
         parser.error(f"There is no folder called {options.folder}.")
     logging.basicConfig(format="%(message)s")
     app = make_app(options.folder, options.page, load_cad_libraries, options.keep_in)

@@ -123,8 +123,13 @@ export async function startPython(args: string[], program = throughUv): Promise<
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- It listens on a port.
   const { port } = lifeline.address() as AddressInfo;
 
+  const { EVERYDAYCAD_DOCUMENTS } = process.env;
   const python = spawn(program.command, [...program.args, ...args, "--stop-with", `${port}`], {
     cwd: program.cwd,
+    // It runs in another folder, so a path that isn't full would mean something else there.
+    env: EVERYDAYCAD_DOCUMENTS
+      ? { ...process.env, EVERYDAYCAD_DOCUMENTS: path.resolve(EVERYDAYCAD_DOCUMENTS) }
+      : process.env,
     stdio: ["ignore", "pipe", "inherit"],
   });
   const exited = new Promise<number | null>((resolve) => {

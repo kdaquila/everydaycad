@@ -6,6 +6,7 @@ there are other files, or what is in one.
 
 import asyncio
 import os
+import re
 import stat
 import sys
 import threading
@@ -151,12 +152,15 @@ def _documents(home: Path) -> Path:
         personal = 5
         ctypes.windll.shell32.SHGetFolderPathW(None, personal, None, 0, found)
         return Path(found.value) if found.value else home / "Documents"
-    config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
-    lines: list[str] = []
+    config = Path(os.environ.get("XDG_CONFIG_HOME", ""))
+    if not config.is_absolute():
+        config = home / ".config"
+    text = ""
     with suppress(OSError, ValueError):
-        lines = (config / "user-dirs.dirs").read_text("utf-8").splitlines()
-    for line in lines:
-        name, _, value = line.strip().partition("=")
-        if name == "XDG_DOCUMENTS_DIR":
-            return Path(value.strip('"').replace("$HOME", str(home), 1))
-    return home
+        text = (config / "user-dirs.dirs").read_text("utf-8")
+    found = re.search(r'^\s*XDG_DOCUMENTS_DIR="(.*)"', text, re.MULTILINE)
+    named = re.sub(r"\\(.)", r"\1", found[1]) if found else ""
+    if named == "$HOME" or named.startswith("$HOME/"):
+        named = str(home) + named.removeprefix("$HOME")
+    folder = Path(named)
+    return folder if folder.is_absolute() and folder.is_dir() else home

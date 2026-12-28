@@ -343,6 +343,14 @@ test("saves everything before leaving for another folder", async () => {
   expect(await onDisk()).toBe(3);
 });
 
+test("leaves for a file with the same name in another folder", async () => {
+  const left = vi.fn<() => void>();
+  state().open("a.ecad.json"); // The answer is about this folder's file.
+  state().leave("a.ecad.json", left);
+  expect(left).not.toHaveBeenCalled();
+  await until(() => expect(left).toHaveBeenCalledOnce());
+});
+
 test("saves the current file before opening another", async () => {
   await write(wide(100), "b.ecad.json");
   state().change(wide(2));

@@ -234,7 +234,8 @@ class Worker:
         self._load = load
         self._hear = hear
         self._is_wanted = is_wanted
-        self._imported: set[str] = set()  # files that the process has read by now
+        # The files that the process has read by now, with their folders.
+        self._imported: set[tuple[Path | None, str]] = set()
         self._waiting: list[tuple[float, Job]] = []  # with when each was given
         self._stopped: Build | None = None  # the last one that took too long
         self._wake = asyncio.Event()
@@ -297,7 +298,7 @@ class Worker:
             await asyncio.to_thread(pipe.send, job)
         receiving = asyncio.create_task(self._receive(pipe))
         dropped = False
-        used = _imports_in(job)
+        used = {(_folder_of(job), name) for name in _imports_in(job)}
         while not receiving.done():
             self._wake.clear()
             self._forget_unwanted()

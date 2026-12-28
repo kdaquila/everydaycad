@@ -531,7 +531,7 @@ function serverState(
         case "renamed":
           if (waiting && waiting !== creating && waiting.name === message.name)
             waiting = { ...waiting, name: message.to };
-          if (wanted?.name === message.name && !wanted.contents)
+          if (wanted && isWanted(message.name) && !wanted.contents)
             want({ ...wanted, name: message.to });
           if (message.name === get().name) set({ name: message.to });
           return;
@@ -566,7 +566,7 @@ function serverState(
           if ((!unsent && !asides.length) || wanted?.discard) {
             if (isHeldBack(message.name)) return;
             show(message);
-            if (wanted?.name === message.name) want(null);
+            if (isWanted(message.name)) want(null);
           }
           next();
           return;
@@ -584,17 +584,20 @@ function serverState(
       }
     }
 
+    /** Whether this file of this folder is to open next. One in another folder can have its name. */
+    const isWanted = (name: string) => wanted?.name === name && !wanted.go;
+
     /** Whether the page isn't done with the open file yet, so that another has to wait. */
     function isHeldBack(name: string) {
       if (name === get().name || !get().file) return false;
       const { isHeld } = get();
-      const last = wanted;
-      if (last?.name === name) want(null);
+      const last = isWanted(name) ? wanted : null;
+      if (last) want(null);
       if (isHeld(name)) {
         next();
         return true;
       }
-      if (last?.name === name) want(last);
+      if (last) want(last);
       return false;
     }
 
@@ -603,9 +606,9 @@ function serverState(
       waiting = null;
       const name = reply.kind === "conflict" ? reply.kept_as : reply.name;
       // If the open file was changed since asking, save that first. The new one can be opened after.
-      const isWanted = wanted?.contents === file;
+      const isNext = wanted?.contents === file;
       const canShow = !unsent && !asides.length;
-      if (isWanted) want(canShow ? null : { name });
+      if (isNext) want(canShow ? null : { name });
       if (canShow && !isHeldBack(name)) {
         const { revision, problems } = reply;
         // Sent again after a while, it can have been changed already.
@@ -632,7 +635,7 @@ function serverState(
         const notice = { kind: "kept-copy", original, copy } as const;
         // Clashes and older news are about the other file.
         set({ name: copy, saved: !unsent && !asides.length, notice, clashes: [] });
-        if (wanted?.name === original && !wanted.contents) want({ ...wanted, name: copy });
+        if (wanted && isWanted(original) && !wanted.contents) want({ ...wanted, name: copy });
       } else {
         clearNotice();
         receiveCombined(reply, request);
@@ -732,7 +735,7 @@ function serverState(
         }
         return;
       }
-      if (wanted?.name === request.name) want(null);
+      if (isWanted(request.name)) want(null);
       if (!isOurs) set({ notice: failed("open") });
       // The open file, looked at again after a lost connection.
       else if (reason === "missing") lost({ kind: "removed" });
@@ -748,8 +751,8 @@ function serverState(
       const reply = await askAnything({ ...question, kind });
       if (!reply) return "There's no connection to the engine right now.";
       if (reply.kind === "failed") return reply.problems.map((it) => it.message).join(" ");
-      const isWanted = (message: Answer): message is Reply<Kind> => message.kind === REPLIES[kind];
-      return isWanted(reply) ? reply : "The engine gave an answer that doesn't fit.";
+      const isIt = (message: Answer): message is Reply<Kind> => message.kind === REPLIES[kind];
+      return isIt(reply) ? reply : "The engine gave an answer that doesn't fit.";
     }
 
     return {
