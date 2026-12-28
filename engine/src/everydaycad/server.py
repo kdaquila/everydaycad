@@ -88,6 +88,7 @@ BUILT_PAGE = Path(__file__).parents[3] / "web" / "dist"
 READ_MESSAGE: TypeAdapter[PageMessage] = TypeAdapter(
     Annotated[PageMessage, Field(discriminator="kind")]
 )
+TO_COMPARE = TypeAdapter(worker.Versions)
 NO_ENGINE = "The CAD engine isn't running, so nothing can be imported."
 log = logging.getLogger(__name__)
 
@@ -141,6 +142,7 @@ class Server:
         )
         # Who waits to hear what is in a file to import from, by a number of its own.
         self._reading: dict[int, asyncio.Future[worker.Imported]] = {}
+        self._comparing: dict[int, asyncio.Future[worker.Compared]] = {}
         self._numbers = itertools.count(1)
         # The last shapes of each file that a page has open.
         self._shapes: dict[str, Built] = {}
@@ -190,6 +192,8 @@ class Server:
     def _is_wanted(self, job: Job) -> bool:
         if isinstance(job, worker.Import):
             return job.asker in self._reading
+        if isinstance(job, worker.Compare):
+            return job.asker in self._comparing
         if isinstance(job, Build):
             return any(page.showing == job and not page.is_drawn for page in self.pages)
         if isinstance(job, Draw):
@@ -216,6 +220,9 @@ class Server:
                 for waiting in self._reading.values():
                     if not waiting.done():
                         waiting.set_result(worker.Imported(problem=NO_ENGINE))
+                for waiting in self._comparing.values():
+                    if not waiting.done():
+                        waiting.set_result(worker.Compared({}, NO_ENGINE))
                 message = f"The CAD libraries didn't load: {error}"
                 self.engine = Engine(kind="engine", status="failed", message=message)
                 self._tell_all(self.engine)
@@ -241,7 +248,13 @@ class Server:
                 waiting = self._reading.get(news.asker)
                 if waiting and not waiting.done():
                     waiting.set_result(news.reply)
-            case Answer(reply=reply) if not isinstance(reply, worker.Imported):
+            case Answer(reply=worker.Compared()):
+                waiting = self._comparing.get(news.asker)
+                if waiting and not waiting.done():
+                    waiting.set_result(news.reply)
+            case Answer(reply=reply) if not isinstance(
+                reply, worker.Imported | worker.Compared
+            ):
                 for page in self.pages:
                     if id(page) == news.asker:
                         page.send(reply)
@@ -500,6 +513,28 @@ class Server:
         except imports.NotImported as error:
             raise web.HTTPNotFound(text=str(error)) from None
 
+    async def compare_imports(self, request: web.Request) -> web.StreamResponse:
+        """What would mean another face after a newer file replaces an older one."""
+        _refuse_others(request)
+        if "Origin" not in request.headers:
+            raise web.HTTPForbidden(text="Only the EverydayCAD page can do this.")
+        try:
+            files = TO_COMPARE.validate_json(await request.read())
+        except ValidationError:
+            raise web.HTTPBadRequest(text="That can't be compared.") from None
+        if not self._worker or self.engine.status == "failed":
+            raise web.HTTPServiceUnavailable(text=NO_ENGINE)
+        number = next(self._numbers)
+        waiting = asyncio.get_running_loop().create_future()
+        self._comparing[number] = waiting
+        try:
+            self._worker.give(worker.Compare(number, files))
+            found: worker.Compared = await waiting
+        finally:
+            del self._comparing[number]
+            self._worker.look_again()
+        return web.json_response(asdict(found))
+
     async def _look_in(self, name: str, data: bytes) -> worker.Imported:
         if not self._worker or self.engine.status == "failed":
             raise imports.NotImported(NO_ENGINE)
@@ -646,6 +681,7 @@ def make_app(
     app.router.add_post("/pictures", server.add_picture)
     app.router.add_get("/imports/{name}", server.get_import)
     app.router.add_post("/imports", server.add_import)
+    app.router.add_post("/imports/compare", server.compare_imports)
 
     async def index(_request: web.Request) -> web.StreamResponse:
         if not (page / "index.html").is_file():

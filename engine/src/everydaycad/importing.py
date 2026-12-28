@@ -48,6 +48,11 @@ WHY = {
     "way.",
 }
 
+
+class _Unlucky(NotImported):
+    """It can go better another time."""
+
+
 _helper = Helper("reading.py", "reads STEP files")
 
 
@@ -71,9 +76,12 @@ class ImportedSolid:
     the second."""
     edges: Sequence[tuple[Edge, str | None]]
 
-    def named(self, step: str) -> NamedSolid:
-        """The part that a step with this id makes."""
-        faces, edges = self._names
+    def named(
+        self, step: str, keep_going: Callable[[], None] = lambda: None
+    ) -> NamedSolid:
+        """The part that a step with this id makes. The first time takes seconds for a
+        big one. `keep_going` can raise something to stop waiting."""
+        faces, edges = _wait(self._names, keep_going)
         return NamedSolid(
             self.shape,
             {face: [f"{step}/{name}" for name in names] for face, names in faces},
@@ -82,7 +90,10 @@ class ImportedSolid:
         )
 
     @cached_property
-    def _names(self) -> tuple[list[tuple[Face, list[str]]], list[tuple[Edge, str]]]:
+    def _names(self) -> "Future[_Names]":
+        return _start(self._find_names)
+
+    def _find_names(self) -> "_Names":
         """What a face lies on is enough, unless nothing tells it apart from another
         one. The longer names lose their face sooner in a newer file, so only those that
         need one have it."""
@@ -115,6 +126,35 @@ class ImportedSolid:
         return faces, [(edge, name) for edge, name in edges if edge in alike_edges]
 
 
+type _Names = tuple[list[tuple[Face, list[str]]], list[tuple[Edge, str]]]
+
+
+def _start[T](work: Callable[[], T]) -> Future[T]:
+    future = Future[T]()
+
+    def carry_out() -> None:
+        try:
+            future.set_result(work())
+        except BaseException as error:
+            future.set_exception(error)
+
+    Thread(target=carry_out, daemon=True).start()
+    return future
+
+
+def _wait[T](future: Future[T], keep_going: Callable[[], None]) -> T:
+    while True:
+        keep_going()
+        with suppress(TimeoutError):
+            return future.result(0.05)
+
+
+def patiently[T](work: Callable[[], T], keep_going: Callable[[], None]) -> T:
+    """Does something long in another thread. `keep_going` can raise something to stop
+    waiting for it."""
+    return _wait(_start(work), keep_going)
+
+
 @dataclass(frozen=True)
 class Contents:
     """What there is in a file."""
@@ -140,8 +180,10 @@ class Contents:
         if broken := [it for it in self.solids if it.is_broken]:
             which = ", ".join(it.solid for it in broken[:5])
             more = f" and {len(broken) - 5} more" if broken[5:] else ""
-            message = f"Broken in the file: {which}{more}. You can look at that, but"
-            said.append(f"{message} building on it or exporting it may not work.")
+            message = (
+                f"Broken in the file: {which}{more}. It may not show, and building "
+            )
+            said.append(f"{message}on it or exporting it may not work.")
         return said
 
 
@@ -154,9 +196,9 @@ def read_step(data: bytes) -> Contents:
         except EOFError:  # Something else may have stopped it. A real crash comes back.
             reply, shapes = _helper.ask(job, data)
     except TookTooLong:
-        raise NotImported(WHY["slow"]) from None
+        raise _Unlucky(WHY["slow"]) from None
     except EOFError:
-        raise NotImported(WHY["crashed"]) from None
+        raise _Unlucky(WHY["crashed"]) from None
     if len(data) > BIG:
         _helper.stop()
     if "why" in reply:
@@ -252,19 +294,16 @@ class Reader:
                     future = self._read[digest] = Future[Contents]()
                     work = (digest, future, data)
                     Thread(target=self._carry_out, args=work, daemon=True).start()
-        while True:
-            keep_going()
-            with suppress(TimeoutError):
-                return future.result(0.05)
+        return _wait(future, keep_going)
 
     def _carry_out(self, digest: str, future: Future[Contents], data: bytes) -> None:
         try:
             contents = read_step(data)
-        except NotImported as error:  # The same file would only fail again.
-            future.set_exception(error)
         except BaseException as error:
-            with self._lock:
-                self._read.pop(digest, None)
+            # The same file would only fail again, unless the computer was too busy.
+            if not isinstance(error, NotImported) or isinstance(error, _Unlucky):
+                with self._lock:
+                    self._read.pop(digest, None)
             future.set_exception(error)
         else:
             future.set_result(contents)

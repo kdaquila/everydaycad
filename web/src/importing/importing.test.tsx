@@ -48,6 +48,8 @@ const file: EcadFile = {
   ],
 };
 
+/** What the server is asked to compare, and what it finds. */
+let elsewhere: Record<string, string>;
 /** What the server says about each file, by its name there or the one it is sent with. */
 let answers: Record<string, { name: string; solids: FoundSolid[]; warnings?: string[] } | string>;
 
@@ -57,9 +59,12 @@ beforeEach(() => {
   useWindow.setState(startingWindow(1366));
   select(null);
   answers = { [OLD]: { name: OLD, solids: [solid("Motor"), solid("Arm")] } };
+  elsewhere = {};
   vi.stubGlobal(
     "fetch",
     vi.fn(async (address: string) => {
+      if (address === "/imports/compare")
+        return new Response(JSON.stringify({ names: elsewhere, problem: null }));
       const name = decodeURIComponent(address.replace(/^\/imports(?:\/|\?name=)/, ""));
       const answer = answers[name] ?? "That isn't here.";
       return typeof answer === "string"
@@ -164,6 +169,66 @@ test("one that is left for later keeps the name that it can't find", async () =>
   await press("OK");
   expect(steps()[1]).toMatchObject({ file: NEW, solid: "Arm" });
   expect(said()).toBe("Updated 1 part, 1 part new, 1 not in it any more.");
+});
+
+const withNote: EcadFile = {
+  ...file,
+  documents: file.documents.map((document) =>
+    document.id === "d"
+      ? {
+          ...document,
+          notes: [
+            { id: "n", text: "Up", spot: { part: "motor", kind: "face", on: "motor/flat z 4" } },
+          ],
+        }
+      : document,
+  ),
+};
+
+test("a name that would mean another face is lost instead", async () => {
+  openForTest(withNote);
+  answers["kit.step"] = { name: NEW, solids: [solid("Motor"), solid("Arm")] };
+  elsewhere = { "motor/flat z 4": "motor/flat z 4 at 1 1 4 size 9" };
+  await put("kit.step");
+  const asked = vi.mocked(fetch).mock.calls.find(([address]) => address === "/imports/compare");
+  const sent = asked?.[1]?.body;
+  expect(typeof sent === "string" && JSON.parse(sent)).toEqual({
+    before: OLD,
+    now: NEW,
+    steps: [{ step: "motor", before: "Motor", now: "Motor", names: ["motor/flat z 4"] }],
+  });
+  await press("OK");
+  expect(currentDocument()?.notes?.[0]).toMatchObject({
+    spot: { on: "motor/flat z 4 at 1 1 4 size 9" },
+  });
+  act(() => void undo());
+  expect(openFile()).toEqual(withNote);
+});
+
+test("OK waits until the older file is known, as nothing is guessed", async () => {
+  const { fetch: usual } = globalThis;
+  let done: (() => void) | undefined;
+  const slow = async (address: string) => {
+    if (address === `/imports/${OLD}`) await new Promise<void>((resolve) => (done = resolve));
+    return usual(address);
+  };
+  vi.stubGlobal("fetch", vi.fn(slow));
+  answers["kit.step"] = { name: NEW, solids: [solid("Motor")] };
+  await put("kit.step");
+  expect(button("OK").ariaDisabled).toBe("true");
+  await key("Enter");
+  expect(canUndo()).toBe(false);
+  await act(async () => done?.());
+  await press("OK");
+  expect(steps()[0]).toMatchObject({ file: NEW });
+});
+
+test("without the older file, it says that nothing was compared", async () => {
+  answers = { "kit.step": { name: NEW, solids: [solid("Motor")] } };
+  await put("kit.step");
+  expect(panel()?.textContent).toContain("nothing to compare with");
+  await press("OK");
+  expect(steps()[0]).toMatchObject({ file: NEW });
 });
 
 test("it can still be something new", async () => {

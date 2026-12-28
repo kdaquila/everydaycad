@@ -49,6 +49,7 @@ from everydaycad import (
     saving,
 )
 from everydaycad import format_types as ft
+from everydaycad.apart import change_texts
 from everydaycad.closest import closest, instead, is_typo
 from everydaycad.format import FormatError, NotFound, Problem
 from everydaycad.format_types import Size
@@ -581,12 +582,14 @@ class Model:
         the solid with the same name in the new file. If each file has only one solid,
         the name doesn't matter. Solids that the old file didn't have become new parts.
 
-        A face keeps its name if one still lies on the same surface, whatever its
-        outline is now. What was built on a face that moved, or on a hole that has
-        another size, has a problem after this, and so does a part whose solid is gone.
+        A face keeps its name if it still lies on the same surface, and at least partly
+        where it was, whatever its outline is now. What was built on a face that moved,
+        or on a hole that has another size, has a problem after this, and so does a part
+        whose solid is gone.
         Nothing is ever guessed, so look at what this gives back. If a solid has another
         name now, say so in `solids`, by part: `{"motor": "Motor v2"}`. Or set
-        `Import.solid` later.
+        `Import.solid` later. If the old file is missing, there is nothing to compare
+        with, so look closely at what was built on the part.
         """
         from everydaycad.importing import READER
 
@@ -604,10 +607,10 @@ class Model:
             before = READER.contents(source.file, self._import_files)
             known = {it.solid for it in before.solids}
         except imports.NotImported:  # Then only those in use are known.
-            known = {step.solid for step in ours}
+            before, known = None, {step.solid for step in ours}
         file, contents = self._read_import(path)
         there = {it.solid for it in contents.solids}
-        if len(known) == len(there) == 1:
+        if before and len(known) == len(there) == 1:
             renamed = dict(zip(known, there, strict=True))
         else:
             renamed = {name: name for name in known}
@@ -619,8 +622,10 @@ class Model:
                 raise NotFound(f'There is no "{solid}" in {Path(path).name}.')
         built = self._with_notes()
         for step in ours:
+            earlier = before.solid(step.solid) if before else None
             step.file = file
             step.solid = picks.get(step.part, renamed.get(step.solid, step.solid))
+            self._flag_elsewhere(home, step, earlier, contents.solid(step.solid))
         new = [it for it in contents.solids if it.solid not in renamed.values()]
         new = [it for it in new if it.solid not in {step.solid for step in ours}]
         added = [self._add_import(home, file, path, it) for it in new]
@@ -634,6 +639,29 @@ class Model:
             reshaped=effects.reshaped,
             broken=effects.broken,
         )
+
+    def _flag_elsewhere(
+        self,
+        home: ft.EcadDocument,
+        step: ft.Import,
+        before: "ImportedSolid | None",
+        now: "ImportedSolid | None",
+    ) -> None:
+        """Names that would come to mean another face are lost instead."""
+        from everydaycad.elsewhere import elsewhere
+
+        if not before or not now:
+            return
+        texts = format.strings(home.model_dump(warnings=False))
+        names = [text for _, key, text in texts if key in format.GEOMETRY]
+        lost = elsewhere(step.id, before, now, names)
+
+        def other_name(key: str, text: str) -> str:
+            return lost.get(text, text) if key in format.GEOMETRY else text
+
+        if lost:
+            for item in (*home.steps, *home.joints, *(home.notes or [])):
+                change_texts(item, other_name)
 
     @property
     def _beside(self) -> Path | None:
@@ -3702,11 +3730,16 @@ class Import(Step[ft.Import]):
 
     @solid.setter
     def solid(self, solid: str) -> None:
+        from everydaycad.importing import READER
+
         self._check_here()
         if solid not in (there := self.solids):
             message = f'There is no "{solid}" in this file. There is: '
             raise NotFound(f"{message}{', '.join(there)}.")
+        contents = READER.contents(self.file, self._model._import_files)
+        before, now = contents.solid(self.data.solid), contents.solid(solid)
         self.data.solid = solid
+        self._model._flag_elsewhere(self._home, self.data, before, now)
 
     @property
     def solids(self) -> list[str]:

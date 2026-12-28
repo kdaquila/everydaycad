@@ -23,6 +23,10 @@ export interface Draft {
   replaces?: string;
   /** What was in that one. Nothing if that isn't known. */
   known?: string[];
+  /** Set if the older file can't be read any more. */
+  isOldLost?: boolean;
+  /** Which names would mean another face after this, for what was asked. */
+  compared?: { asked: string; names: Record<string, string>; problem?: string };
   /** For steps whose solid isn't in the file, which one to use. */
   picks: Record<string, string>;
   /** The step that it was opened for. */

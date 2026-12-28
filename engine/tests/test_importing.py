@@ -3,6 +3,7 @@
 import asyncio
 import json
 import math
+import re
 import shutil
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -38,6 +39,7 @@ from test_server import NAME, Browser, Message, run, shapes, text
 import everydaycad as ecad
 from everydaycad import format, importing, imports, reading, worker
 from everydaycad.api import Import, Model, Part
+from everydaycad.helper import TookTooLong
 from everydaycad.imports import ImportFiles, NotImported
 from everydaycad.measure import volume
 from everydaycad.memory import Memory
@@ -549,6 +551,27 @@ def test_the_server_reads_and_keeps_it(tmp_path: Path, make: Make):
             )
             assert reply.status == 403
 
+        names = []
+        for posts in ((10, 14), (50, 10)), ((10, 10), (50, 14)):
+            sent = make("posts", plate(*posts)).read_bytes()
+            reply = await post(url, params={"name": "a.step"}, data=sent, headers=ours)
+            found = await reply.json()
+            names.append(found["name"])
+        [solid] = found["solids"]
+        swap = {"step": "a", "before": solid["solid"], "now": solid["solid"]}
+        swap |= {"names": ["a/flat z 14", "a/flat z 4", "b/flat z 14"]}
+        asked = {"before": names[0], "now": names[1], "steps": [swap]}
+        reply = await post(f"{url}/compare", json=asked, headers=ours)
+        lost = {"a/flat z 14": "a/flat z 14 at 10 10 14 size 64"}
+        assert await reply.json() == {"names": lost, "problem": None}
+        reply = await post(
+            f"{url}/compare", json=asked | {"before": "../x.step"}, headers=ours
+        )
+        assert (await reply.json())["problem"]
+        reply = await post(f"{url}/compare", json={}, headers=ours)
+        assert reply.status == 400
+        assert (await post(f"{url}/compare", json=asked)).status == 403
+
         # Putting a missing one back is seen, without anyone changing the file.
         model = ecad.new("Test")
         model.import_file(source)
@@ -599,3 +622,96 @@ def test_a_lost_name_lists_only_what_is_most_like_it(make: Make):
     said = str(error.value)
     assert "There is: sieve/hole z 20 10 d 6, " in said
     assert said.endswith(" and 19 more.")
+
+
+def plate(*posts: tuple[float, float]) -> Solid:
+    """60 by 20 by 4, with square posts at these x, up to these heights."""
+    shape = Box(60, 20, 4, align=(Align.MIN, Align.MIN, Align.MIN))
+    for x, top in posts:
+        middle = (Align.CENTER, Align.CENTER, Align.MIN)
+        shape += Pos(x, 10, 0) * Box(8, 8, top, align=middle)
+    return shape.solid()
+
+
+def test_a_name_never_moves_to_a_face_somewhere_else(make: Make):
+    model, part = imported(make("posts", plate((10, 14), (50, 10))))
+    top, rim = "posts/flat z 14", "posts/flat y 14 & posts/flat z 14"
+    part.fillet(rim, 1)
+    part.add_note("The first post", on=top)
+    part.add_note("The plate", on="posts/flat z 4")
+    updated = model.update_import(part, make("posts", plate((10, 10), (50, 14))))
+    assert len(updated.broken) == len(model.problems) == 2
+    [note, other] = model.file.documents[0].notes or []
+    assert note.spot.on == "posts/flat z 14 at 10 10 14 size 64"
+    assert other.spot.on == "posts/flat z 4"
+
+
+def test_a_face_that_still_covers_its_old_place_keeps_its_name(make: Make):
+    model, part = imported(make("posts", plate((10, 14))))
+    part.fillet("posts/flat y 14 & posts/flat z 14", 1)
+    wider = plate((10, 14)) + Pos(16, 10, 9) * Box(8, 8, 10)
+    assert not model.update_import(part, make("posts", wider.solid())).broken
+
+
+def test_a_hole_from_the_other_side_is_another_hole(make: Make):
+    def drilled(z: float) -> Solid:
+        return (Box(20, 20, 20) - Pos(0, 0, z) * Cylinder(3, 10)).solid()
+
+    model, part = imported(make("box", drilled(10)))
+    part.add_note("Drill this first", on="box/hole z 0 0 d 6")
+    assert len(model.update_import(part, make("box", drilled(-10))).broken) == 1
+
+
+def test_a_solid_is_not_guessed_without_the_old_file(make: Make, tmp_path: Path):
+    model = ecad.new("Test")
+    path = make("kit", block(), Sphere(5), labels=["Block", "Knob"])
+    _, knob = model.import_file(path)
+    knob.remove("remove")
+    saved = model.save(tmp_path / "kit.ecad.json")
+    shutil.rmtree(tmp_path / "imports")
+    model = ecad.open(saved)
+    newer = make("kit", Sphere(6), labels=["Knob"])
+    updated = model.update_import(model.parts["block"], newer)
+    assert (updated.parts, updated.lost) == ([], ["block"])
+
+
+def test_solids_in_one_spot_are_told_apart_by_shape(make: Make):
+    def bars(*sizes: tuple[float, float]) -> Path:
+        both = [Box(x, y, 4) for x, y in sizes]
+        return make("bars", *both, labels=["Bar", "Bar"])
+
+    model = ecad.new("Test")
+    parts = model.import_file(bars((8, 2), (2, 8)))
+    before = [part.size for part in parts]
+    updated = model.update_import(parts[0], bars((2, 8), (8, 2)))
+    assert not updated.lost and [part.size for part in parts] == before
+
+
+def test_a_file_that_names_a_drawing_is_fine(make: Make):
+    path = make("doc", block())
+    text = path.read_text()
+    [product] = re.findall(r"#(\d+) = PRODUCT_DEFINITION\(", text)
+    more = f"""#9000 = DOCUMENT_TYPE('');
+#9001 = DOCUMENT_FILE('drawing.pdf','','',#9000,'',$);
+#9002 = APPLIED_DOCUMENT_REFERENCE(#9001,'',(#{product}));
+ENDSEC;
+END-ISO"""
+    path.write_text(text.replace("ENDSEC;\nEND-ISO", more))
+    assert imported(path)[1].size == (40, 20, 10)
+
+
+def test_one_that_was_too_slow_can_be_tried_again(
+    monkeypatch: pytest.MonkeyPatch, make: Make
+):
+    data = make("slow", block()).read_bytes()
+    name = imports.name_for("slow.step", data)
+    files, reader = ImportFiles(held={name: data}), importing.Reader()
+    with monkeypatch.context() as patch:
+        patch.setattr(importing._helper, "ask", _too_slow)
+        with pytest.raises(NotImported, match="seconds to read"):
+            reader.contents(name, files)
+    assert len(reader.contents(name, files).solids) == 1
+
+
+def _too_slow(*_: object) -> None:
+    raise TookTooLong

@@ -11,7 +11,7 @@ import { isSectioning, useSection, whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
 import { stopPicking } from "@/sketch/mode";
 import { isSketching, useSketch } from "@/sketch/state";
-import { matchSolids } from "@/state/edits";
+import { matchSolids, namesIn, stepsNamedIn } from "@/state/edits";
 import { addImports, currentDocument, updateImports, useFile, whyNoDocument } from "@/state/file";
 import { hasDraft, say, useWindow } from "@/state/window";
 
@@ -75,14 +75,14 @@ async function ask(address: string, sent?: File): Promise<Found | string> {
 const askAbout = (name: string) => ask(`/imports/${encodeURIComponent(name)}`);
 
 /** Counts what was asked, so that only the last answer counts. */
-let asked = 0;
+let reads = 0;
 
 async function read(called: string, asking: Promise<Found | string>) {
-  asked += 1;
-  const mine = asked;
+  reads += 1;
+  const mine = reads;
   patch({ called, isReading: true, problem: undefined, found: undefined, picks: {} });
   const found = await asking;
-  if (mine !== asked || !get().draft) return;
+  if (mine !== reads || !get().draft) return;
   patch({ isReading: false, ...(typeof found === "string" ? { problem: found } : { found }) });
   if (typeof found !== "string" && called && !get().draft?.step) guessReplaced(found);
 }
@@ -142,12 +142,60 @@ export function editImport(id: string) {
 
 /** Says which file in use this is a newer version of, or that it is something new. */
 export function chooseReplaced(replaces: string | undefined) {
-  patch({ replaces, known: undefined, picks: {} });
+  patch({ replaces, known: undefined, isOldLost: false, picks: {} });
   if (!replaces) return;
   void askAbout(replaces).then((before) => {
-    if (typeof before === "string" || get().draft?.replaces !== replaces) return;
-    patch({ known: before.solids.map(({ solid }) => solid) });
+    if (get().draft?.replaces !== replaces) return;
+    patch(
+      typeof before === "string"
+        ? { isOldLost: true }
+        : { known: before.solids.map(({ solid }) => solid) },
+    );
   });
+}
+
+/** What the server has to compare before this can be done, as it is sent there. */
+function toCompare(draft: Draft) {
+  const { found, replaces, known } = draft;
+  const document = currentDocument();
+  if (!found || !replaces || !known || !document) return undefined;
+  const { steps, solidOf } = planFor(document, draft);
+  const names = [...new Set(namesIn(document))];
+  const there = new Set(found.solids.map(({ solid }) => solid));
+  const swaps = steps.flatMap(({ id, solid: before }) => {
+    const now = solidOf.get(id) ?? before;
+    const isSame = found.name === replaces && now === before;
+    const used = names.filter((name) => stepsNamedIn(name).includes(id));
+    return isSame || !there.has(now) || !used.length
+      ? []
+      : [{ step: id, before, now, names: used }];
+  });
+  return swaps.length
+    ? JSON.stringify({ before: replaces, now: found.name, steps: swaps })
+    : undefined;
+}
+
+/** What is being compared right now. */
+let comparing: string | undefined;
+
+/** Finds out which names would mean another face, whenever that can be something else. */
+async function compare() {
+  const { draft } = get();
+  const asked = draft && toCompare(draft);
+  if (!asked || asked === comparing || asked === draft.compared?.asked) return;
+  comparing = asked;
+  let compared: Omit<NonNullable<Draft["compared"]>, "asked">;
+  try {
+    const reply = await fetch("/imports/compare", { method: "POST", body: asked });
+    if (!reply.ok) throw new Error(await reply.text());
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The server says this.
+    compared = (await reply.json()) as typeof compared;
+  } catch {
+    compared = { names: {}, problem: "The two files couldn't be compared. Pick the file again." };
+  }
+  if (comparing !== asked) return;
+  comparing = undefined;
+  patch({ compared: { ...compared, asked } });
 }
 
 export const pickSolid = (step: string, solid: string) => {
@@ -159,13 +207,20 @@ export const pickSolid = (step: string, solid: string) => {
 export function planFor(document: EcadDocument | undefined, draft: Draft) {
   const { found, replaces, known, picks } = draft;
   const steps = importsIn(document).filter(({ file }) => file === replaces);
-  if (!found || !replaces) return { steps, lost: [], added: found?.solids ?? [] };
+  if (!found || !replaces)
+    return { steps, solidOf: new Map<string, string>(), lost: [], added: found?.solids ?? [] };
   return { steps, ...matchSolids(steps, { solids: found.solids, known, picks }) };
 }
 
 export function whyNotReady(draft: Draft) {
   if (draft.isReading) return "The file is being read. This can take a moment.";
   if (!draft.found) return "Pick a STEP file.";
+  if (draft.replaces && !draft.known && !draft.isOldLost)
+    return "The older file is being read. This can take a moment.";
+  const asked = toCompare(draft);
+  if (asked && asked !== draft.compared?.asked)
+    return "The two files are being compared. This can take a moment.";
+  if (asked && draft.compared?.problem) return draft.compared.problem;
   return undefined;
 }
 
@@ -183,13 +238,14 @@ export function finishImport() {
   const { draft } = get();
   const home = currentDocument();
   if (!draft || !home) return;
-  const { called, found, replaces, known, picks } = draft;
+  const { called, found, replaces, known, picks, compared } = draft;
   const problem = whyNotReady(draft);
   if (problem || !found) {
     say(problem ?? "");
     return;
   }
   const { steps, lost, added } = planFor(home, draft);
+  const elsewhere = toCompare(draft) ? compared?.names : undefined;
   set({ draft: undefined });
   if (!replaces) {
     addImports({ file: found.name, called: stem(called), solids: found.solids });
@@ -204,6 +260,7 @@ export function finishImport() {
     solids: found.solids,
     known,
     picks,
+    elsewhere,
   });
   const kept = steps.length - lost.filter(({ id }) => !picks[id]).length;
   const more = [
@@ -215,6 +272,10 @@ export function finishImport() {
 
 // Keeping up
 
+useImport.subscribe(() => void compare());
+useServer.subscribe((now, before) => {
+  if (now.file !== before.file) void compare();
+});
 useServer.subscribe((now, before) => {
   if (now.name !== before.name && now.file !== before.file) cancelImport();
 });

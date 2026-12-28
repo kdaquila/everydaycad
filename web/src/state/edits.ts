@@ -607,6 +607,8 @@ export interface Newer {
   solids: FoundSolid[];
   known?: string[];
   picks: Record<string, string>;
+  /** Names that would come to mean another face, and what to call them so that they are lost. */
+  elsewhere?: Record<string, string>;
 }
 
 /** Which solid each of these steps gets, which ones have none, and which solids are new. */
@@ -615,8 +617,9 @@ export function matchSolids(steps: Import[], { solids, known, picks }: Newer) {
   const there = new Set(solids.map(({ solid }) => solid));
   const [only] = there;
   // With one in each file, it is that one, whatever it is called now.
+  const isAlone = known !== undefined && before.size === 1 && there.size === 1;
   const now = (solid: string) =>
-    before.size === 1 && there.size === 1 && before.has(solid) && only !== undefined ? only : solid;
+    isAlone && before.has(solid) && only !== undefined ? only : solid;
   const own = new Map(steps.map(({ id, solid }) => [id, now(solid)]));
   const solidOf = new Map(steps.map(({ id }) => [id, picks[id] ?? own.get(id) ?? ""]));
   const old = new Set([...before].map(now));
@@ -649,7 +652,20 @@ export function updateImports(
         )
       : all,
   );
-  return addImports(updated, documentId, { ...newer, solids: added });
+  const elsewhere = new Map(Object.entries(newer.elsewhere ?? {}));
+  const flagged = !elsewhere.size
+    ? updated
+    : {
+        ...updated,
+        documents: updated.documents.map((document) =>
+          document.id === documentId
+            ? mapText(document, (text, field) =>
+                GEOMETRY.has(field) ? (elsewhere.get(text) ?? text) : text,
+              )
+            : document,
+        ),
+      };
+  return addImports(flagged, documentId, { ...newer, solids: added });
 }
 
 /** Moves a sketch to another plane or face. */

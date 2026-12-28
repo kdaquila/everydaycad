@@ -89,7 +89,7 @@ def rename(file: ft.EcadFile, renames: Mapping[Path, str]) -> None:
         other_name = _renamer(parts, steps)
         for kind, item in _items(document):
             if steps or parts:
-                _replace(item, other_name)
+                change_texts(item, other_name)
             item.id = renames.get((*here, kind, item.id), item.id)
         document.id = renames.get(here, document.id)
 
@@ -259,11 +259,11 @@ def _rename_drawn(document: ft.EcadDocument, renames: Mapping[Path, str]) -> Non
                 return text
             return format.in_order(ITEM_NAME.sub(in_name, text), steps)
 
-        _replace(thing, other_name)
+        change_texts(thing, other_name)
         if isinstance(thing, ft.Sketch) and (here := ids.get(thing.id)):
             for _, item in _in_sketch(thing):
                 item.id = here.get(item.id, item.id)
-                _replace(
+                change_texts(
                     item,
                     lambda key, text, here=here: (
                         here.get(text, text) if key in DRAWN_ON else text
@@ -376,14 +376,14 @@ def _drawn_used(item: Item, made_from: Mapping[str, str]) -> Iterator[tuple[str,
                 yield made_from.get(step, ""), name
 
 
-def _replace(model: BaseModel, change: Callable[[str, str], str]) -> None:
+def change_texts(model: BaseModel, change: Callable[[str, str], str]) -> None:
     """Change the texts in some data, in place."""
 
     def changed(name: str, value: object) -> object:
         if isinstance(value, str):
             return change(name, value)
         if isinstance(value, BaseModel):
-            _replace(value, change)
+            change_texts(value, change)
         elif isinstance(value, list):
             value[:] = [changed(name, item) for item in value]
         elif isinstance(value, tuple):  # What always comes in twos, such as `parts`.

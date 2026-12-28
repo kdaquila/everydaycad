@@ -188,7 +188,7 @@ A step of the kind `import` makes a part from one solid of a STEP file:
 - **The STEP file is in a folder called `imports`** beside this file, so take that along when you move or send the file. `file` is only its name there. A path that leads anywhere else is refused, and so is a link.
   - The end of its name comes from what is in it, so another version never has the same name. If what is in it doesn't fit its name, it isn't used. Line ends don't count, as Git may change those.
   - One that is missing is a problem at `file`. The file still opens, and everything that doesn't need it is built. Nothing deletes these, as older versions of the file may need them.
-- **`solid`** is what the solid is called in there. If several have the same name, or none, where the middle is comes after it, such as `Screw at 10 20 5`. One that isn't in the file is a problem at `solid`.
+- **`solid`** is what the solid is called in there. If several have the same name, or none, where the middle is comes after it, such as `Screw at 10 20 5`. If that is the same too, its size and something short that stands for its shape come after that. One that isn't in the file is a problem at `solid`.
 - **The part is where the STEP file has it**, in mm, whatever unit the file uses. Its name, color and material were copied to the part once, and are like those of any other part after that.
 - **Only solids come in.** How they were made isn't in a STEP file, so there are no sketches or sizes to change.
 
@@ -206,19 +206,25 @@ Its faces have no sketch to be named after, so they are named after their surfac
 - Edges are named after the two faces that meet there, as everywhere. Pieces of one surface say what they touch. If that isn't enough, where the middle is and the size come after it. An edge that has only one face beside it is `motor/edge at 1 2 3 size 40`.
 - If two flat or round faces lie on one surface and touch, with only a line between them, they are one face here.
 
-**What survives a newer version of the STEP file:** a name holds if exactly one face still lies on that same surface.
+**What survives a newer version of the STEP file:** a name holds if exactly one face still lies on that same surface, and at least partly where the old one was.
 
 | In the newer file | Names |
 |---|---|
 | The face has another outline, or more holes in it | Hold |
 | Something was added or taken away elsewhere | Hold |
+| Another face was added on the same surface, such as a second post of the same height | Lost, as the short name fits both now |
 | The face moved, even by 0.01 mm | Lost, and so are its edges |
 | A hole has another size or place | Lost, and so are its edges |
 | The whole part was moved or turned | All are lost |
 | A curved face without a simple surface has another shape | Lost |
-| Another face now lies exactly where this one was | Goes to that one. This is the only way a name can come to mean another face |
+| Only a face somewhere else on the same surface is left, such as when two posts swap heights | Lost |
+| Another face now lies where this one was | Goes to that one. The two can't be told apart |
 
 Whatever used a lost name is a problem, and isn't built until you pick again.
+
+A name alone doesn't say where on its surface a face was. So when a newer file comes in, the app and `update_import` compare the two files. A name that would come to mean a face somewhere else gets the middle and size of the old face as well, such as `motor/flat z 14 at 10 10 14 size 64`, and no face has that name any more. **This needs the old file.** If it is missing, or if you change `file` in the text yourself, nothing is compared, so look closely at what was built on the part.
+
+Open CASCADE repairs small errors in a STEP file while it reads it, and doesn't say so. If a corner is a little off in the file, the part can have a slightly different shape than in the program that it came from.
 
 ## Reading and writing
 

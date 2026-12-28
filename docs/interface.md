@@ -212,7 +212,7 @@ That question is in `web/src/leaving/`. `leaving.ts` knows what each panel would
 **The Import panel** is in `web/src/importing/`. The command asks for a file first, and the panel then says what is in it. Nothing changes before OK, and that is one step to undo.
 
 - The server reads the file (`POST /imports?name=`), keeps it in the folder `imports`, and answers with the solids, or with why it can't be used. `GET /imports/<name>` says the same of a file that is there. Both go through the worker, which steps aside when something else has to be built.
-- A file with the same name as one in use is taken for a newer version of that. "This is" changes it. `matchSolids` in `state/edits.ts` decides which solid each part gets, the same way as `update_import` in Python, and `edits.python.test.ts` compares them.
+- A file with the same name as one in use is taken for a newer version of that. "This is" changes it. OK waits until the server has read the older file too, and has compared the two (`POST /imports/compare`, `elsewhere.py`): names that would come to mean another face are changed so that they are lost. `matchSolids` in `state/edits.ts` decides which solid each part gets, the same way as `update_import` in Python, and `edits.python.test.ts` compares them.
 - A double-click on the step opens it too, to pick another solid or a newer version. So does Pick again, when the file or the solid is missing.
 - To add a kind of file, put its ending in `KINDS` in `imports.py` and in `TAKES` in `mode.ts`. What can't be a solid needs a step or a field of its own in the schema, and a part of the panel for it.
 

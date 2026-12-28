@@ -1073,7 +1073,7 @@ class _Builder:
             message = f'There is no "{step.solid}" in this file any more. {there}'
             raise WrongFields([Wrong("solid", f"{message} Pick one.")])
         key = key_of(self._text(step), contents.sha256)
-        self._change(step, key, None, lambda _: solid.named(step.id))
+        self._change(step, key, None, lambda _: solid.named(step.id, self._keep_going))
 
     def _change(
         self,

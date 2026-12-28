@@ -20,6 +20,7 @@ import sys
 from collections import Counter
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
+from hashlib import sha256
 from typing import Any, BinaryIO
 
 from nanocct import TopoDS
@@ -71,6 +72,7 @@ MOST_FACES = 50_000
 DEEPEST = 100
 """How far assemblies can be inside each other."""
 LONGEST_NAME = 100
+OTHER_FILE = re.compile(rb"\bDOCUMENT_FILE\s*\(")
 EMPTY_NAME = re.compile(
     "(solid|compound|shape|body|none|part|product|unnamed"
     "|open cascade.*|step translator.*)?[ _]?[0-9.]*",
@@ -107,13 +109,15 @@ class Found:
 
 
 def read(data: bytes) -> tuple[Reply, TopoDS_Shape]:
+    # Open CASCADE would open the files that these name, wherever they are, even on
+    # other computers. It leaves alone what it doesn't know. Many only name a drawing.
+    data, names_files = OTHER_FILE.subn(b"UNUSED_FILE(", data)
     reader = STEPCAFControl_Reader()
     reader.SetNameMode(True)
     reader.SetColorMode(True)
     status = reader.ReadStream("import", io.BytesIO(data))
     if status != IFSelect_ReturnStatus.IFSelect_RetDone:
         raise Failed("unreadable")
-    # Open CASCADE would open those too, wherever they are, even on other computers.
     links = STEPConstruct_ExternRefs(reader.Reader().WS())
     if links.LoadExternRefs() and links.NbExternRefs():
         raise Failed("links")
@@ -125,6 +129,8 @@ def read(data: bytes) -> tuple[Reply, TopoDS_Shape]:
         raise Failed("nothing")
     walk = _Walk(document, _materials(reader), _maker(reader) == OURS)
     walk.all()
+    if walk.is_hollow and names_files:
+        raise Failed("links")
     if not walk.found:
         raise Failed("surfaces" if walk.loose else "nothing")
 
@@ -180,6 +186,8 @@ class _Walk:
         self.found: list[Found] = []
         self.loose = 0
         """How many faces aren't part of any solid."""
+        self.is_hollow = False
+        """Whether there is nothing at all in one of the products."""
 
     def all(self) -> None:
         roots = Labels()
@@ -209,6 +217,7 @@ class _Walk:
         shape = XCAFDoc_ShapeTool.GetShape_s(label)
         if shape.IsNull():
             return
+        self.is_hollow |= not TopExp_Explorer(shape, FACE).More()
         loose = TopExp_Explorer(shape, FACE, SOLID)
         while loose.More():
             self.loose += 1
@@ -517,7 +526,8 @@ def _name_edge(edge: TopoDS.TopoDS_Edge) -> str | None:
 
 def _give_keys(found: Sequence[Found]) -> None:
     """Those that share a name are told apart by where they are, and by how big they are
-    if that isn't enough. Not by their order, as that can be another one next time."""
+    or what shape they have if that isn't enough. Not by their order, as that can be
+    another one next time."""
     counts = Counter(one.name for one in found)
     placed: list[tuple[Found, str]] = []
     for one in found:
@@ -532,8 +542,16 @@ def _give_keys(found: Sequence[Found]) -> None:
     for one, longer in placed:
         if counts[one.key] > 1:
             one.key = longer
+    counts = Counter(one.key for one in found)
+    for one, _ in placed:
+        if counts[one.key] > 1:
+            faces = sorted(
+                _name_face(TopoDS.Face(it))[-1] for it in each(one.shape, FACE)
+            )
+            shape = sha256("\n".join(faces).encode()).hexdigest()[:8]
+            one.key = f"{one.key} shape {shape}"
     seen = Counter[str]()
-    for one in found:  # Nothing tells these apart, so it doesn't matter which is which.
+    for one in found:  # These are the same in every way.
         seen[one.key] += 1
         if seen[one.key] > 1:
             one.key = f"{one.key} again {seen[one.key] - 1}"

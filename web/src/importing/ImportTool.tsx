@@ -132,14 +132,23 @@ export function ImportTool() {
         ))}
       {found && replaces && called && (
         <p className="text-small text-muted">
-          What you built on a face stays if the face is still on the same surface. The rest gets a
-          mark in the list.
+          What you built on a face stays if the face is still there on the same surface. The rest
+          gets a mark in the list.
         </p>
       )}
       {/* Always here, because screen readers only notice changes to something that already was. */}
       <output className="flex flex-col gap-1.5 text-small wrap-anywhere empty:hidden">
         {isReading && <p className="text-muted">Reading the file…</p>}
         {problem && <p className="text-error-text">{problem}</p>}
+        {!isReading && found && called && draft.compared?.problem && (
+          <p className="text-error-text">{draft.compared.problem}</p>
+        )}
+        {found && called && replaces && draft.isOldLost && (
+          <p>
+            The older file can't be read any more, so there is nothing to compare with. Look closely
+            at what you built on these parts.
+          </p>
+        )}
         {found?.warnings.map((warning) => (
           <p key={warning}>{warning}</p>
         ))}
