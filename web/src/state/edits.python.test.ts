@@ -945,6 +945,56 @@ step.resize(90)
 step.turn_around("Y")
 step.pick_areas([["l1", "l2", "l3", "l4"]])`,
   ],
+  "a sweep along edges, and then more of them": [
+    edits.changeExtrude(
+      edits.addExtrude(plates, "two-plates", {
+        name: "Sweep 1",
+        sketch: "arm-outline",
+        part: "base",
+        operation: "cut",
+        path: { kind: "along", items: [{ id: "s1", on: "base/l1 & base/top" }] },
+      }),
+      "sweep-1",
+      {
+        part: "base",
+        operation: "add",
+        path: {
+          kind: "along",
+          items: [
+            { id: "s1", on: "base/l1 & base/top" },
+            { id: "s2", on: "base/l2 & base/top" },
+          ],
+          corners: "round",
+        },
+        keep_lines: true,
+      },
+    ),
+    `step = model.parts["base"].sweep(
+    model.sketches["arm-outline"], "base/l1 & base/top", cut=True, name="Sweep 1")
+step.follow(["base/l1 & base/top", "base/l2 & base/top"])
+step.round_corners = True
+step.operation = "add"
+step.keep_lines = True`,
+  ],
+  "a coil, and then a longer one the other way": [
+    edits.changeExtrude(
+      edits.extrudePart(plates, "two-plates", {
+        partName: "Part 1",
+        name: "Sweep 1",
+        sketch: "base-outline",
+        path: { kind: "helix", axis: "X", pitch: "length", turns: 3 },
+      }),
+      "sweep-1",
+      {
+        part: "part-1",
+        operation: "new",
+        path: { kind: "helix", axis: "X", pitch: 5, height: 40, left_handed: true, reverse: true },
+      },
+    ),
+    `step = model.add_part("Part 1").sweep(
+    model.sketches["base-outline"], ecad.Helix("X", "length", 3), name="Sweep 1")
+step.follow(ecad.Helix("X", 5, height=40, left_handed=True, reverse=True))`,
+  ],
   "parts from another program": [imported(kit), importing({ "kit-0a1b2c3d.step": kit })],
   "a newer version of what was imported": [
     update(kit, newerKit, { "my-kit": "Rotor" }),
