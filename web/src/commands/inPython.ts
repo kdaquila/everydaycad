@@ -160,6 +160,7 @@ export const COMMANDS: Record<CommandId, InPython> = {
   ],
   motionLink: ["Model.add_motion_link", "MotionLink.ratio", "MotionLink.reverse"],
   insertPart: ["Model.insert_part", "Insert.original"],
+  duplicateWithJoints: ["Document.duplicate_parts"],
 
   front: ["Model.picture(view)"],
   right: ["Model.picture(view)"],

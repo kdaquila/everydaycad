@@ -7,6 +7,8 @@ import { startExport, whyNotExport } from "@/export/mode";
 import { isExporting } from "@/export/state";
 import { pickImport, whyNotImport } from "@/importing/mode";
 import { isImporting } from "@/importing/state";
+import { startDuplicating, whyNotDuplicate } from "@/duplicating/mode";
+import { isDuplicating } from "@/duplicating/state";
 import { startInserting, whyNotInsert } from "@/inserting/mode";
 import { isInserting } from "@/inserting/state";
 import { isBringing } from "@/sketch/bringing/state";
@@ -820,6 +822,16 @@ const list = [
     isOn: isInserting,
     whyNot: whyNotInsert,
     run: startInserting,
+  },
+  {
+    id: "duplicateWithJoints",
+    name: "Duplicate with joints…",
+    menu: "Assemble",
+    icon: "copy",
+    help: "Copies the selected parts together with the joints and relationships between them, so the copies move the same way.",
+    isOn: isDuplicating,
+    whyNot: whyNotDuplicate,
+    run: startDuplicating,
   },
 
   {

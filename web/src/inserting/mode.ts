@@ -1,6 +1,7 @@
 import { isBlending, useBlend, whyNotBesideBlend } from "@/blend/state";
 import { isDeleting, useDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { listed } from "@/deleting/words";
+import { isDuplicating, useDuplicate } from "@/duplicating/state";
 import { useExport } from "@/export/state";
 import { holdPreview } from "@/extrude/look";
 import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
@@ -36,7 +37,8 @@ const { getState: get, setState: set } = useInsert;
 
 // Starting
 
-function whyNotNow() {
+/** Why no copies can be made now, here or with their joints. */
+export function whyNotNow() {
   if (files.whyNoDocument()) return files.whyNoDocument();
   if (useSketch.getState().open) return "Finish the sketch first.";
   if (isPlacing()) return whyNotBesidePlacing();
@@ -214,5 +216,6 @@ useDeleting.subscribe(stopFor(isDeleting));
 useSection.subscribe(stopFor(isSectioning));
 useExport.subscribe(stopFor(() => useExport.getState().draft !== undefined));
 useImport.subscribe(stopFor(isImporting));
+useDuplicate.subscribe(stopFor(isDuplicating));
 useMove.subscribe(stopFor(isMoving));
 usePickAgain.subscribe(stopFor(() => Boolean(usePickAgain.getState().where)));

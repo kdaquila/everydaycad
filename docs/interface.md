@@ -259,6 +259,13 @@ That question is in `web/src/leaving/`. `leaving.ts` knows what each panel would
 - A double-click on the step opens it as "Copy of", to pick another original. So does Pick again, when the original is gone.
 - Deleting a part names its copies in other documents. They go along, or stay with a mark.
 
+**The Duplicate with joints panel** is in `web/src/duplicating/`. It copies the selected parts with the joints, relationships and motion links between them, as one step to undo. A click on a part adds it or leaves it out, and so does the list.
+
+- It says which parts get steps of their own, and which are one more copy of a part in another document that they follow.
+- `state/duplicating.ts` makes the copies, the same way as `duplicating.py`, and `duplicating.python.test.ts` compares the two. It needs to know where the engine found the joints, so OK waits while the parts are being built.
+- A joint to a part that isn't copied has a box to tick. It is on if it leads to what is grounded. One that can't be made at the new place is off, with the reason. Relationships have the same boxes, but they come along unchanged. So one is off if it would pull the copy back, and that changes while the distance is typed.
+- `freeSpot` in `choices.ts` finds the first distance: along the hinge if all those joints turn around the same axis, as keys on a rail do, and otherwise beside the parts, or above them if more relationships still hold there. It goes past everything in the way. A distance can be typed as a formula, but the copies keep only the number.
+
 **A DXF or SVG file** goes through the same command, but into a sketch. `web/src/sketch/bringing/` has that part.
 
 - The server only reads it (`POST /drawings?name=`, `linework.py`) and keeps nothing. The page then holds it as a draft, and without an open sketch it asks for a plane first. Cancelling takes a sketch away that was only started for this.

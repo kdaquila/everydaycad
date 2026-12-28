@@ -253,7 +253,7 @@ class Assembly:
         links: list[Link] = []
         for joint in joints:
             a, b = (number[id] for id in joint.parts)
-            on_a, on_b = map(_frame, seats[joint.id])
+            on_a, on_b = map(frame_of, seats[joint.id])
             limits = _in_radians(self._limits.get(joint.id, {}), joint.kind)
             if isinstance(joint, Relationship):
                 tie = self._ties[joint.id]
@@ -714,7 +714,7 @@ def sharing(
     first, second = parts
     if first.then(second.undone).is_drawn:
         return [own]
-    on_a, on_b = map(_frame, seats)
+    on_a, on_b = map(frame_of, seats)
     there = shared(on_a, parts)
     at, ways = there.at, there.ways
     bases = [(it, on_b) for it in others]
@@ -760,7 +760,7 @@ def is_nearer_reversed(
     if tie.faces or tie.kind not in {"flush", "in-line", "parallel", "leaning"}:
         return False
     a, b = (
-        np.array(part.way(_frame(seat).ways[:, 2].tolist()))
+        np.array(part.way(frame_of(seat).ways[:, 2].tolist()))
         for part, seat in zip(parts, seats, strict=True)
     )
     angle = math.acos(min(1.0, max(-1.0, float(a @ b))))
@@ -1043,7 +1043,7 @@ def _ons(link: Link) -> tuple[Frame, Frame]:
     return link.on_a, link.on_b
 
 
-def _frame(plane: "Plane | Frame") -> Frame:
+def frame_of(plane: "Plane | Frame") -> Frame:
     if isinstance(plane, Frame):
         return plane
     at, x, y, z = (
