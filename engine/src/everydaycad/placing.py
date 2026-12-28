@@ -110,7 +110,7 @@ class Placing:
 
     def written(self) -> PartPlace | None:
         """As the file has it, without the last digits, where rounding errors add up. A
-        part of a meter stays exact to a billionth of a mm. None for where it was drawn."""
+        part of a meter stays exact to a billionth of a mm. None for one that is as drawn."""
         moved, turned = _rounded(self.moved, 10), self.turned
         if turned is None and max(map(abs, moved)) < 1e-9:
             return None
