@@ -118,6 +118,7 @@ from everydaycad.memory import (
 from everydaycad.mirroring import keep_mirrored
 from everydaycad.naming import (
     NamedSolid,
+    adds_up,
     combine,
     does_something,
     has_loose_piece,
@@ -202,6 +203,7 @@ from everydaycad.sweep import (
     Seams,
     along,
     around,
+    check_areas_apart,
     lay_path,
 )
 from everydaycad.tapering import (
@@ -1523,12 +1525,20 @@ class _WrongAxis(ValueError):
     """Another axis has to be picked."""
 
 
+MISSED = (
+    "Open CASCADE can't work out where this meets the part. Change its size, or where "
+    "it starts, a little."
+)
+
+
 @dataclass(frozen=True)
 class _Making[S: FromSketch, G]:
     """One step that makes something solid from areas of a sketch, and adds it, cuts it
     or makes a part of it. It can only get at what is in its key: see `_make`."""
 
     MISSES = "This cut misses the part. Check where the sketch is."
+    IS_CHECKED = False
+    """Whether to measure each time if Open CASCADE did it right."""
 
     step: S
     sketch: Sketch
@@ -1559,6 +1569,8 @@ class _Making[S: FromSketch, G]:
 
         keep = step.operation == "add" and step.keep_lines
         changed = combine(step.operation, part, pieces, keep_lines=keep)
+        if self.IS_CHECKED and not adds_up(step.operation, part, pieces, changed):
+            raise StepError(MISSED)
         if changed is None:
             raise StepError("This cuts the whole part away.")
         # Where round faces just touch, Open CASCADE can give a solid that is inside out
@@ -1569,9 +1581,11 @@ class _Making[S: FromSketch, G]:
         if step.operation == "add" and has_loose_piece(changed, part):
             message = "Some of this doesn't touch the part. Move it, or make it a part."
             raise StepError(message)
-        if _about_same(changed.raw.volume, part.raw.volume) and not does_something(
-            step.operation, part, pieces
-        ):
+        if _about_same(changed.raw.volume, part.raw.volume):
+            if does_something(step.operation, part, pieces):
+                if adds_up(step.operation, part, pieces, changed):
+                    return changed
+                raise StepError(MISSED)
             if step.operation == "add":
                 raise StepError("This adds nothing. It is all inside the part.")
             raise StepError(self.MISSES)
@@ -1935,6 +1949,7 @@ class _Coiling(_Making[Sweep, Axis]):
     """Along a helix."""
 
     MISSES = "This cut misses the part. Check where the sketch and the axis are."
+    IS_CHECKED = True
 
     @override
     def _pieces(self, part: NamedSolid | None) -> list[NamedSolid]:
@@ -1942,17 +1957,12 @@ class _Coiling(_Making[Sweep, Axis]):
         assert isinstance(step.path, HelixPath)
         flat = _axis_in(plane, self.given, step.path.axis)
         helix, called = self._helix(step.path), self._called
+        regions = self._regions()
+        faces = [make_face(areas, region, plane) for region in regions]
+        check_areas_apart([it.face for it in faces], helix)
         return [
-            around(
-                step.id,
-                make_face(areas, region, plane),
-                region,
-                plane,
-                flat,
-                helix,
-                called=called,
-            )
-            for region in self._regions()
+            around(step.id, face, region, plane, flat, helix, called=called)
+            for face, region in zip(faces, regions, strict=True)
         ]
 
     def _helix(self, path: HelixPath) -> Helix:

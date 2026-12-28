@@ -6,8 +6,8 @@ of it, is checked: see "Sweeps" in `docs/engine-findings.md`.
 
 Each piece of a path has an id. A side is named after its line in the sketch and that
 piece, such as `pipe/l1(s2)`, and a side that goes round a turn after both pieces, such
-as `pipe/l1(s1-s2)`. Along a helix it is only `coil/l1`. `start` is the end at the
-sketch, and `end` the other one. A closed path has neither.
+as `pipe/l1(s1-s2)`. Along a helix it is only `coil/l1`, for every quarter turn of it.
+`start` is the end at the sketch, and `end` the other one. A closed path has neither.
 
 This knows nothing of files. From code, `lay_path` puts pieces in order, and `along`
 sweeps along them. `around` does it along a `Helix`.
@@ -18,7 +18,7 @@ import math
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
-from itertools import pairwise
+from itertools import combinations, pairwise
 from typing import NoReturn
 
 import numpy as np
@@ -30,6 +30,7 @@ from nanocct.BRepBuilderAPI import (
     BRepBuilderAPI_MakeEdge,
     BRepBuilderAPI_MakeFace,
     BRepBuilderAPI_MakeVertex,
+    BRepBuilderAPI_MakeWire,
     BRepBuilderAPI_TransitionMode,
 )
 from nanocct.BRepLib import BRepLib
@@ -47,7 +48,6 @@ from nanocct.Geom import (
 from nanocct.Geom2d import Geom2d_Line
 from nanocct.GeomAbs import GeomAbs_CurveType
 from nanocct.GeomAdaptor import GeomAdaptor_Curve
-from nanocct.GeomConvert import GeomConvert_CompCurveToBSplineCurve
 from nanocct.gp import gp_Ax1, gp_Ax3, gp_Dir, gp_Dir2d, gp_Pnt, gp_Pnt2d, gp_Vec
 from nanocct.TopAbs import TopAbs_ShapeEnum
 from nanocct.TopExp import TopExp_Explorer
@@ -71,6 +71,7 @@ EXACT = 1e-7  # mm, what Open CASCADE takes to be the same place
 PRECISE = 1e-5  # mm. How far a side along a curve or a helix may be off.
 SEGMENTS = 10_000  # how many pieces a curved side can have
 MOST_TURNS = 200  # of a helix
+QUARTERS = 4  # how many pieces one turn of a helix is made in
 
 type Array = np.ndarray[tuple[int], np.dtype[np.float64]]
 """x, y and z."""
@@ -280,6 +281,18 @@ def _nearest[T](options: Sequence[tuple[T, Array]], at: Array) -> T:
     return far[0][1]
 
 
+def _halved(piece: Piece) -> list[Piece]:
+    """Open CASCADE fails with a curve that goes back exactly the way it came, as over
+    the top of a handle. In two halves it doesn't."""
+    if piece.is_straight or piece.is_round:
+        return [piece]
+    start, end = (piece.look(t).ahead for t in (piece.t0, piece.t1))
+    if math.degrees(_angle(start, -end)) > SMOOTH:
+        return [piece]
+    half = (piece.t0 + piece.t1) / 2
+    return [piece.part(piece.t0, half), piece.part(half, piece.t1)]
+
+
 def _backward(chain: Sequence[Piece]) -> list[Piece]:
     return [piece.reversed() for piece in reversed(chain)]
 
@@ -476,6 +489,7 @@ def _carry(chain: Sequence[Piece], plane: Plane) -> _Carried:
 
 def _look_along(chain: list[Piece], plane: Plane, is_closed: bool) -> Path:
     """Find each turn and bend, as seen from the outline that goes along."""
+    chain = [half for piece in chain for half in _halved(piece)]
     side = _side(chain, plane)
     first = chain[0].looks[0]
     carried = _Carried(_array(plane.x_dir))
@@ -1107,10 +1121,12 @@ def around(
     foot = line.position + line.direction * line.direction.dot(middle - line.position)
     out = middle - foot
     place = gp_Ax3(gp_Pnt(*foot), gp_Dir(*up), gp_Dir(*out))
-    spine = TopoDS.TopoDS_Wire()
-    builder = BRep_Builder()
-    builder.MakeWire(spine)
-    builder.Add(spine, _coil(place, out.length, helix))
+    path = BRepBuilderAPI_MakeWire()
+    for edge in _coil(place, out.length, helix):
+        path.Add(edge)
+    if not path.IsDone():
+        raise RuntimeError("the turns of a helix don't join up")
+    spine = path.Wire()
 
     def sweep(outline: TopoDS.TopoDS_Wire) -> BRepOffsetAPI_MakePipeShell:
         work = BRepOffsetAPI_MakePipeShell(spine)
@@ -1148,25 +1164,35 @@ def _check_pitch(face: Face, region: Region, axis: FlatAxis, helix: Helix) -> No
             _refuse(message + "Make the pitch bigger, or the outline smaller.")
 
 
-def _coil(place: gp_Ax3, radius: float, helix: Helix) -> TopoDS.TopoDS_Edge:
-    """The helix as one edge, so that each line makes one side.
+def check_areas_apart(faces: Sequence[Face], helix: Helix) -> None:
+    """One area has to stay clear of the turns of the others as well."""
+    way = helix.axis.direction * helix.pitch
+    for one, other in combinations(faces, 2):
+        boxes = one.bounding_box(), other.bounding_box()
+        reach = sum(box.diagonal for box in boxes)
+        reach += (boxes[0].center() - boxes[1].center()).length
+        most = min(math.floor(helix.turns + 1e-3), math.ceil(reach / helix.pitch))
+        for number in (it for n in range(1, most + 1) for it in (n, -n)):
+            if one.distance_to(other.translate(way * number)) < CLEAR:
+                message = "The turns of two areas run into each other. Make the pitch "
+                _refuse(message + "bigger, or move the areas.")
 
-    Open CASCADE makes it turn by turn, as one long one gets worse after 35 turns: it
-    leaves out whole turns by 50. It says nothing of that, and calls the solid valid.
+
+def _coil(place: gp_Ax3, radius: float, helix: Helix) -> list[TopoDS.TopoDS_Edge]:
+    """The helix in quarter turns, so that each line makes a side for every one.
+
+    With longer pieces, Open CASCADE often misses where a side meets something else. A
+    cut then does nothing, or leaves out half a turn, and is still "valid".
     """
     around = Geom_CylindricalSurface(place, radius)
     turn = -math.tau if helix.is_left_handed else math.tau
     line = Geom2d_Line(gp_Pnt2d(0, 0), gp_Dir2d(turn, helix.pitch))
     size = math.hypot(math.tau, helix.pitch)
-    joined: GeomConvert_CompCurveToBSplineCurve | None = None
-    for number in range(math.ceil(helix.turns - 1e-9)):
-        end = min(number + 1, helix.turns)
-        edge = BRepBuilderAPI_MakeEdge(line, around, size * number, size * end).Edge()
+    count = max(1, math.ceil(helix.turns * QUARTERS - 1e-6))
+    ends = [min(number / QUARTERS, helix.turns) for number in range(count)]
+    edges: list[TopoDS.TopoDS_Edge] = []
+    for start, end in pairwise([*ends, helix.turns]):
+        edge = BRepBuilderAPI_MakeEdge(line, around, size * start, size * end).Edge()
         BRepLib.BuildCurves3d_s(edge)
-        curve = Edge(edge).geom_adaptor().BSpline()
-        if joined is None:
-            joined = GeomConvert_CompCurveToBSplineCurve(curve)
-        elif not joined.Add(curve, NEAR, True):
-            raise RuntimeError("the turns of a helix don't join up")
-    assert joined
-    return BRepBuilderAPI_MakeEdge(joined.BSplineCurve()).Edge()
+        edges.append(edge)
+    return edges

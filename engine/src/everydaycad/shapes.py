@@ -90,6 +90,8 @@ def find_shapes(solid: NamedSolid) -> Shapes:
         if len(ends[edge]) == 2:
             for vertex in ends[edge]:
                 around.setdefault(vertex, set()).update((a, b))
+    for face, first in solid.first_piece.items():
+        next_to[face] = next_to[first]  # Nothing may tell pieces of one side apart.
     onward: dict[Vertex, set[Face]] = {vertex: set() for vertex in around}
     for vertices in ends.values():
         if len(vertices) == 2:

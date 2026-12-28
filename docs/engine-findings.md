@@ -186,22 +186,30 @@ Tried out for [issue 204](https://github.com/kdaquila/everydaycad/issues/204), b
 - **Rounded turns come as trimmed revolved surfaces**, even where they are plain cylinders. Those of straight lines are made real cylinders, so that a sketch or an axis can go by them. `ShapeCustom_SweptToElementary` should do that, but leaves them alone, or crashes the process if the surface isn't trimmed.
 - **A closed path** works if it is flat, or if the outline comes back as it left. Going around some paths in space turns it a bit, so the ends don't fit, and that is refused.
 - **An edge of a coil can be a path too.** A circle or a tube along it took about a second. A rectangle ended within 0.013 mm of where the least twist would put it.
+- **A curve that comes back exactly the way it went**, like the top of a handle, makes nothing. At 179.9 and 180.1 degrees it works. So it is swept in two halves.
 - **A curve without a handle** has no direction at its end, so it is refused with that reason.
+- **On a closed path of curves, the sides of the longest one are in two faces**, as it starts in the middle of that. Those share a name, so no later step can use them. Another size can make another one the longest.
 - **Known gap:** with a rectangle on a closed path of just two pieces with rounded turns, two edges on the inside can't be told apart. Both are refused as names.
 
 ### Along a helix
 
 - **It has to be told which way is up** (`SetMode` with the axis). With the default, the outline slowly tips over, and at 50 turns nothing was built. With it, 10 to 30 turns are exact to 0.00000004 of the volume.
-- **A helix as one long edge loses turns.** From about 35 turns on, the curve that Open CASCADE makes of it gets worse. At 50 turns, 42% of the volume was gone, and it was still "valid". So it is made turn by turn, and those are joined to one curve. That is exact to 0.000000004 at 50 turns, and each line of the outline still makes a single face.
+- **A helix has to be made in quarter turns.** Each line of the outline then makes a face for every quarter. With longer pieces Open CASCADE often misses where a side meets something else:
+  - As one long face, a thread that ran out of the end of a rod or a nut mostly wasn't cut at all. A rod that ended inside a coil went wrong 8 times out of 8. All of it was "valid", and in some cases "what is left" and "what is shared" still added up to the whole.
+  - With a face for each turn, a flat cut through a round coil was off by half a turn in 3 of 10 cases.
+  - With quarter turns, all of about 70 cuts and adds came out right, or as something that isn't valid and is refused. It is also faster. Tolerance, turning the rod's seam away and making the coil turn by turn into one curve didn't help.
+  - One long edge also loses turns by itself: at 50 turns, 42% of the volume was gone.
+- **Every add and cut of a helix is measured**: what is left has to be the part without what the two share. If it isn't, the step is refused. So is any other step where the volume stays the same although the two overlap.
+- **The seams between the quarters don't show in the app** (a picture from Python still has them), as they are treated like the seam of a round face (`first_piece` in [naming.py](../engine/src/everydaycad/naming.py)). So edges along a coil are whole and have lasting names. Its sides are only counted, as in `coil/o1 (3 of 32)`.
+- **A ridge whose foot lies exactly on the rod** only touches it along a curve. That often gives a broken solid, and is refused. With the foot a little inside the rod it works.
 - **A coil that was drawn crashes the converter** that is used to measure it exactly (`BRepBuilderAPI_NurbsConvert`), and the engine with it. A copy without its triangles works.
-- **Adding it to something, or cutting it out, is the slow part.** With a rod through the middle, by the number of turns:
+- **Adding it to something, or cutting it out, is the slow part.** With a rod through the middle, by the number of turns, and with measuring it:
 
 | Outline | 3.3 turns | 12 turns | 50 turns |
 |---|---|---|---|
-| Thread shape, straight lines | 0.3 to 0.9 s | 0.8 to 5 s | 7 to 8 s |
-| Circle | | | 15 to 20 s |
+| Thread shape, straight lines | 0.6 to 0.8 s | 2.5 s | 11 s |
+| Circle | 1.2 s | 4.4 s | 20 s |
 
-- One face for each turn would halve the time for a thread shape (3.4 s), but gives 50 names for one side. The rod's own seam also cuts the side of a thread once per turn, wherever the thread meets it.
 - A coil on its own takes about 1 second for 200 turns. A hollow one of 50 turns takes 1.3 seconds, as the hollow is put into the solid as a shell. Cutting it out took 14. Drawing takes seconds more for long ones.
 
 ## Areas and curved outlines

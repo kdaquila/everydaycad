@@ -271,15 +271,16 @@ spring = model.add_part("Spring")
 wire = spring.add_sketch("Wire", on="XZ")
 wire.circle(2, at=(10, 0))
 coil = spring.sweep(wire, Helix("Z", pitch=5, turns=8), name="Coil")
-print(spring.volume)  # 1579.136707
+print(spring.volume)  # 1579.136315
 ```
 
 - `sweep(sketch, path)` starts from one sketch and goes along `path`: another sketch, for all that is drawn in it apart from construction lines, or a list of lines, arcs, curves and edges, such as `[route.line_name("l1"), "plate/l1 & plate/top"]`. They have to meet end to end, in any order. The path can be closed, and doesn't have to be flat.
 - The outline has to be at an end of the path, or anywhere on a closed one, in a plane that is square to it there. It can be beside the path. If both ends are in its plane, it starts at the one that is nearer.
 - Sharp turns are cut at an angle, as in a picture frame, or go round the outside with `round_corners=True`. Next to a curve only the second one works. Bends and turns that the outline has no room for are refused, and `model.problems` says where.
 - `Helix(around, pitch, turns)` is for coils and threads. `around` is an axis, as for `revolve`, and the outline is beside it, in one plane with it. `height=40` in place of `turns` says how far it goes in all. The outline's own size comes on top of that. `left_handed=True` turns it the other way, and `reverse=True` lets it go against the way the axis points. Every number can be a formula.
+- A thread can start below the part and end above it. A ridge that is added needs its foot a little inside the part, as it only touches otherwise.
 - `areas`, `cut`, `keep_lines`, `name` and `note` are as in `extrude`.
-- `grip.start` is the end where the sketch is, and `grip.end` the other one. A closed path has neither. `grip.side("o1", along="route/l2")` is what the circle made along that line, and `grip.side("o1", along="route/l1", to="route/l2")` is its rounded turn between the two. For a helix, `coil.side("o1")` is enough.
+- `grip.start` is the end where the sketch is, and `grip.end` the other one. A closed path has neither. `grip.side("o1", along="route/l2")` is what the circle made along that line, and `grip.side("o1", along="route/l1", to="route/l2")` is its rounded turn between the two. Along a helix each line makes four faces for every turn, with one name for all, so nothing can go on one of them. The ends and the edges can be used.
 - `grip.follow(path)` changes the path. What was in it before keeps the names of its faces. `grip.round_corners` can be set too, and `model.sweeps` finds them all.
 - A coil of up to about 50 turns takes a second or two. Cutting it into something takes longer, up to 20 seconds for 50 turns.
 

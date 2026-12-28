@@ -1,11 +1,12 @@
 """Sweeps. Each volume is worked out by hand: an area times how far its middle goes."""
 
 import json
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import replace
-from math import cos, pi, sin, tan, tau
+from math import cos, hypot, pi, sin, tan, tau
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from build123d import Vector, import_step
@@ -54,6 +55,13 @@ def names(part: Part) -> set[str]:
     """Those of the faces, which all have to last."""
     assert all(face.lasting for face in part.faces)
     return {face.name.removeprefix("pipe/") for face in part.faces}
+
+
+def sides(part: Part) -> dict[str, int]:
+    """How many faces have each name."""
+    return Counter(
+        face.name.split(" (")[0].removeprefix("pipe/") for face in part.faces
+    )
 
 
 def edges(part: Part) -> set[str]:
@@ -423,7 +431,10 @@ def test_a_lost_edge_says_what_there_is():
 def test_a_coil():
     _, part, sweep = coil(Helix("Z", 5, 4.5))
     assert size(part) == near(pi * 10 * tau * 4.5, 1e-5)
-    assert names(part) == {"o1", "start", "end"}
+    # It is made in quarter turns. Those don't show, and only the ends can be used.
+    assert sides(part) == {"o1": 18, "start": 1, "end": 1}
+    assert edges(part) == {"o1 & start", "end & o1"}
+    assert len(part.edges) == 2
     assert part.face(sweep.end).center == near_place(-10, 0, 22.5)
     assert sweep.side("o1") == "pipe/o1"
     # By its height it is the same.
@@ -446,13 +457,86 @@ def test_a_long_coil_keeps_all_its_turns():
     """As one piece, Open CASCADE leaves whole turns out of this without a word."""
     _, part, _ = coil(Helix("Z", 3, 50))
     assert size(part, draws=False) == near(pi * 10 * tau * 50, 1e-5)
-    assert len(part.faces) == 3
+    assert sides(part) == {"o1": 200, "start": 1, "end": 1}
 
 
 def test_a_hollow_coil():
     _, part, _ = coil(Helix("Z", 5, 6), across=3, inner=2)
     assert size(part) == near(pi * (1.5**2 - 1) * 10 * tau * 6, 1e-5)
-    assert names(part) == {"o1", "o2", "start", "end"}
+    assert sides(part) == {"o1": 24, "o2": 24, "start": 1, "end": 1}
+
+
+def test_the_edges_along_a_coil_are_whole():
+    model = ecad.new("Test")
+    part = model.add_part("Coil")
+    wire = part.add_sketch("Wire", on="XZ")
+    wire.rectangle(2, 2, at=(9, -1))
+    part.sweep(wire, Helix("Z", 5, 3), name="Pipe")
+    assert size(part) == near(4 * 10 * tau * 3, 1e-5)
+    assert len(part.edges) == 12
+    assert all(edge.lasting for edge in part.edges)
+    inner = min(edge.length for edge in part.edges if edge.length > 10)
+    assert inner == near(3 * hypot(9 * tau, 5), 1e-4)
+
+
+def threaded(on: Literal["XZ", "YZ"], start: float, turns: float, *, is_nut: bool):
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    base = part.add_sketch("Base")
+    if is_nut:
+        base.rectangle(16, 16, at=(-8, -8))
+        base.circle(10)
+        part.extrude(base, 9, areas=[base.area_at((7, 7))])
+    else:
+        base.circle(10)
+        part.extrude(base, 9)
+    before = part.volume
+    tooth = part.add_sketch("Tooth", on=on)
+    tip, foot = (6, 4.6) if is_nut else (4.1, 5.4)
+    tooth.path(
+        [(tip, start), (foot, start - 0.5), (foot, start + 0.5)],
+        closed=True,
+    )
+    part.sweep(tooth, Helix("Z", 1.5, turns), cut=True, name="Thread")
+    return part, before - size(part, draws=False)
+
+
+@pytest.mark.parametrize("on", ["XZ", "YZ"])
+@pytest.mark.parametrize("is_nut", [False, True])
+def test_a_thread_through_both_ends(on: Literal["XZ", "YZ"], is_nut: bool):
+    """With longer pieces Open CASCADE cut nothing at all here, and said nothing."""
+    _, all_of_it = threaded(on, -2.25, 9, is_nut=is_nut)
+    # Six turns of it are inside, whatever the ends look like.
+    depth = 1 if is_nut else 0.9
+    middle = 5 + depth / 3 if is_nut else 5 - depth / 3
+    width = depth / (1.4 if is_nut else 1.3)
+    assert all_of_it == near(depth * width / 2 * tau * middle * 6, 2e-3)
+
+
+def test_a_rod_through_the_coil_that_was_there_first():
+    model = ecad.new("Test")
+    part = model.add_part("Screw")
+    ridge = part.add_sketch("Ridge", on="YZ")
+    ridge.path([(7, 0), (4.8, -0.5), (4.8, 0.5)], closed=True)
+    part.sweep(ridge, Helix("Z", 2.6, 4), name="Thread")
+    alone = part.volume
+    core = part.add_sketch("Core")
+    core.circle(10)
+    part.extrude(core, 7)
+    # Only the foot of the ridge is in the rod: a strip for each turn that it is in.
+    shared = alone + 7 * 25 * pi - size(part)
+    foot = 0.2 * (0.5 + 0.5 * 2 / 2.2)
+    assert shared == near(foot * tau * 4.9 * 7 / 2.6, 0.04)
+
+
+def test_two_areas_along_a_helix_stay_apart():
+    model, part, _ = coil(Helix("Z", 5, 3))
+    model.sketches["Wire"].circle(2, (10, 2.5))
+    assert not model.problems
+    size(part)
+    model, part, _ = coil(Helix("Z", 4, 3))
+    model.sketches["Wire"].circle(2, (10, 3))
+    assert "two areas run into each other" in problem(model).message
 
 
 def test_a_thread_is_cut_into_a_rod():
@@ -691,3 +775,21 @@ def test_two_turns_between_the_same_two_pieces():
             ValueError, match=r'"pipe/l2\(s1-s2\)" or "pipe/l2\(s2-s1\)"'
         ):
             sweep.side("l2", pair[0], to=pair[1])
+
+
+@pytest.mark.parametrize("ahead", [20, 21])
+@pytest.mark.parametrize("legs", [False, True])
+def test_a_handle_that_comes_back_the_way_it_went(ahead: float, legs: bool):
+    """Open CASCADE makes nothing of a curve that turns by just 180 degrees."""
+    foot = 10 if legs else 0
+    model, part, _, route, sweep = pipe(
+        PathPoint(0, foot, "free", ahead=(0, 20)),
+        PathPoint(50, foot, "free", behind=(0, ahead)),
+    )
+    if legs:
+        route.path([(0, 0), (0, foot)])
+        route.path([(50, 0), (50, foot)])
+        sweep.follow(route)
+    assert not model.problems
+    size(part)
+    assert part.face(sweep.end).area == near(16)

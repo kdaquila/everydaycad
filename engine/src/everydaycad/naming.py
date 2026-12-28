@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import Literal
 
-from build123d import Compound, Edge, Face, Solid, Vector, Vertex
+from build123d import Compound, Edge, Face, GeomType, Solid, Vector, Vertex
 from nanocct import TopoDS
 from nanocct.BRepAlgoAPI import (
     BRepAlgoAPI_BooleanOperation,
@@ -226,13 +226,43 @@ class NamedSolid:
     @cached_property
     def beside(self) -> dict[Edge, list[Face]]:
         """The faces beside each edge of `shape`. A seam, where a round face closes on
-        itself, only has that one."""
+        itself, only has that one. So has one inside a side in several pieces, as of a
+        coil. The first of those is there for all of them."""
         beside: dict[Edge, list[Face]] = {}
         for face in self.names:
             for edge in set(face.edges()):
-                beside.setdefault(edge, []).append(face)
+                faces = beside.setdefault(edge, [])
+                if (first := self.first_piece[face]) not in faces:
+                    faces.append(first)
         # In the part's own order, so that the same file always gives the same list.
         return {edge: beside[edge] for edge in self.shape.edges() if edge in beside}
+
+    @cached_property
+    def first_piece(self) -> dict[Face, Face]:
+        """For every face, the first one of its side. They only differ where a side is
+        in pieces that run smoothly into each other, and so have the same names."""
+        between: dict[Edge, list[Face]] = {}
+        for face, names in self.names.items():
+            if names and face.geom_type == GeomType.BSPLINE:
+                for edge in set(face.edges()):
+                    between.setdefault(edge, []).append(face)
+        onward: dict[Face, list[Face]] = {}
+        for edge, faces in between.items():
+            if len(faces) != 2:
+                continue
+            a, b = faces
+            if self.names[a] == self.names[b] and _runs_on(edge, a, b):
+                onward.setdefault(a, []).append(b)
+                onward.setdefault(b, []).append(a)
+        first: dict[Face, Face] = {}
+        for start in self.names:
+            waiting = [start]
+            while waiting:
+                face = waiting.pop()
+                if face not in first:
+                    first[face] = start
+                    waiting += onward.get(face, [])
+        return first
 
     @cached_property
     def whole_edges(self) -> dict[Edge, tuple[Edge, ...]]:
@@ -244,6 +274,13 @@ class NamedSolid:
     def edge_names(self) -> dict[Edge, list[str]]:
         """The same for every edge. Most have none of their own."""
         return self._merged.edges
+
+
+def _runs_on(edge: Edge, a: Face, b: Face) -> bool:
+    """Whether one face goes on smoothly into the other over this edge."""
+    middle = edge.position_at(0.5)
+    ways = a.normal_at(middle), b.normal_at(middle)
+    return ways[0].cross(ways[1]).length < 1e-3 and ways[0].dot(ways[1]) > 0
 
 
 @dataclass(frozen=True)
@@ -374,6 +411,27 @@ def does_something(
     pieces = Compound(TopoDS.Compound(work.Shape())).solids()
     # Twice the volume for its surface is about how thick a thin piece is.
     return any(2 * abs(it.volume) > THINNEST * it.area for it in pieces)
+
+
+def adds_up(
+    operation: Literal["add", "cut"],
+    first: NamedSolid,
+    others: Sequence[NamedSolid],
+    changed: NamedSolid | None,
+) -> bool:
+    """Whether the volume is what it has to be, by what the solids have in common. Open
+    CASCADE can miss where they meet, and then gives back one of them, or half of it."""
+    from everydaycad.measure import volume
+
+    work = BRepAlgoAPI_Common()
+    if not carry_out(work, _shapes([first]), _shapes(others)):
+        return False
+    shared = Compound(TopoDS.Compound(work.Shape())).solids()
+    common = sum(volume(it) for it in shared)
+    old, more = volume(first.raw), sum(volume(it.raw) for it in others)
+    want = old - common + (more if operation == "add" else 0)
+    now = volume(changed.raw) if changed else 0.0
+    return abs(now - want) <= 1e-3 + 1e-7 * old + 1e-5 * more
 
 
 def has_loose_piece(changed: NamedSolid, before: NamedSolid) -> bool:
