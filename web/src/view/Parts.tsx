@@ -12,6 +12,7 @@ import {
 import { useDeleting } from "@/deleting/state";
 import type { PartPlace } from "@/format";
 import { useAsDrawn, useShownParts } from "@/model/open";
+import { useHoldLook } from "@/move/joined";
 import { matrixOf, placingOf } from "@/move/placing";
 import { usePreview } from "@/model/preview";
 import { isIn, type Picked, useSelection } from "@/model/selection";
@@ -240,6 +241,7 @@ const Part = memo(function Part(part: VisiblePart) {
     paint(materials, look, shading);
     invalidate();
   }, [materials, look, shading, invalidate]);
+  const holdLook = useHoldLook(solid.id);
   const edgeColor = isWireframe ? "edge-alone" : isDark(look) ? "edge-on-dark" : "edge";
   useEffect(() => () => faces.dispose(), [faces]);
   useEffect(() => () => edges.dispose(), [edges]);
@@ -265,7 +267,11 @@ const Part = memo(function Part(part: VisiblePart) {
         castShadow={isReal && look.opacity === 1}
         receiveShadow={isReal}
       />
-      {isOutlined && <Outline edges={edges} />}
+      {isOutlined ? (
+        <Outline edges={edges} />
+      ) : (
+        holdLook && <Outline edges={edges} color={holdLook} width={2} />
+      )}
       {(shading === "edges" || isWireframe) && (
         <lineSegments geometry={edges}>
           <lineBasicMaterial color={themeColor(edgeColor)} />

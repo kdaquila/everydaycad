@@ -81,8 +81,8 @@ export interface OpenClash extends Clash {
   combined?: string;
 }
 
-/** What the engine answers about a sketch, by the kind of question. */
-const SKETCH_REPLIES = {
+/** What the engine answers about a sketch, or about parts with joints, by the kind of question. */
+const REPLIES = {
   look: "looked",
   grab: "grabbed",
   pull: "pulled",
@@ -93,11 +93,15 @@ const SKETCH_REPLIES = {
   sway: "swayed",
   work_out: "worked_out",
   trim: "trimmed",
+  look_joints: "joints_looked",
+  hold_part: "part_held",
+  pull_part: "part_pulled",
 } as const;
-type SketchReply<Kind extends keyof typeof SKETCH_REPLIES> = Extract<
-  Answer,
-  { kind: (typeof SKETCH_REPLIES)[Kind] }
->;
+type Reply<Kind extends keyof typeof REPLIES> = Extract<Answer, { kind: (typeof REPLIES)[Kind] }>;
+type AskEngine = <Kind extends keyof typeof REPLIES>(
+  kind: Kind,
+  question: Omit<Extract<Question, { kind: Kind }>, "id" | "kind">,
+) => Promise<Reply<Kind> | string>;
 
 export interface ServerState {
   connection: "connecting" | "connected" | "lost";
@@ -191,10 +195,9 @@ export interface ServerState {
    * Ask the engine about a sketch, or about sizes, as they are on the page. Nothing about that is saved. If it can't
    * be answered, this gives the reason in plain words instead.
    */
-  askSketch: <Kind extends keyof typeof SKETCH_REPLIES>(
-    kind: Kind,
-    question: Omit<Extract<Question, { kind: Kind }>, "id" | "kind">,
-  ) => Promise<SketchReply<Kind> | string>;
+  askSketch: AskEngine;
+  /** The same about parts with joints: what is loose, and where they go in a drag. */
+  askJoints: AskEngine;
 }
 
 /** A file for other programs. */
@@ -709,6 +712,17 @@ function serverState(url: () => string): StateCreator<ServerState> {
       next();
     }
 
+    async function askEngine<Kind extends keyof typeof REPLIES>(
+      kind: Kind,
+      question: Omit<Extract<Question, { kind: Kind }>, "id" | "kind">,
+    ) {
+      const reply = await askAnything({ ...question, kind });
+      if (!reply) return "There's no connection to the engine right now.";
+      if (reply.kind === "failed") return reply.problems.map((it) => it.message).join(" ");
+      const isWanted = (message: Answer): message is Reply<Kind> => message.kind === REPLIES[kind];
+      return isWanted(reply) ? reply : "The engine gave an answer that doesn't fit.";
+    }
+
     return {
       connection: "connecting",
       engine: "loading",
@@ -872,17 +886,8 @@ function serverState(url: () => string): StateCreator<ServerState> {
         if (get().connection === "connected") socket?.send(JSON.stringify(message));
       },
 
-      async askSketch<Kind extends keyof typeof SKETCH_REPLIES>(
-        kind: Kind,
-        question: Omit<Extract<Question, { kind: Kind }>, "id" | "kind">,
-      ) {
-        const reply = await askAnything({ ...question, kind });
-        if (!reply) return "There's no connection to the engine right now.";
-        if (reply.kind === "failed") return reply.problems.map((it) => it.message).join(" ");
-        const isWanted = (message: Answer): message is SketchReply<Kind> =>
-          message.kind === SKETCH_REPLIES[kind];
-        return isWanted(reply) ? reply : "The engine gave an answer that doesn't fit.";
-      },
+      askSketch: askEngine,
+      askJoints: askEngine,
     };
   };
 }

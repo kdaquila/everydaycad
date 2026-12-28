@@ -6,23 +6,30 @@ import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js
 
 import { themeColor } from "./themeColor";
 
-/** Wide orange lines along all edges of a selected part, in one go. The part keeps its own look. */
-export function Outline({ edges }: { edges: BufferGeometry }) {
-  const lines = useMemo(() => {
-    const geometry = new LineSegmentsGeometry().setPositions(
-      new Float32Array(edges.getAttribute("position").array),
-    );
-    return new LineSegments2(
-      geometry,
-      new LineMaterial({ color: themeColor("selected"), linewidth: 3 }),
-    );
-  }, [edges]);
-  useEffect(
-    () => () => {
-      lines.geometry.dispose();
-      lines.material.dispose();
-    },
-    [lines],
+/** Wide lines along all edges of a part, in one go. The part keeps its own look. */
+export function Outline({
+  edges,
+  color = "selected",
+  width = 3,
+}: {
+  edges: BufferGeometry;
+  /** A name from theme.css. */
+  color?: string;
+  width?: number;
+}) {
+  const geometry = useMemo(
+    () =>
+      new LineSegmentsGeometry().setPositions(
+        new Float32Array(edges.getAttribute("position").array),
+      ),
+    [edges],
   );
+  const material = useMemo(
+    () => new LineMaterial({ color: themeColor(color), linewidth: width }),
+    [color, width],
+  );
+  const lines = useMemo(() => new LineSegments2(geometry, material), [geometry, material]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  useEffect(() => () => material.dispose(), [material]);
   return <primitive object={lines} />;
 }

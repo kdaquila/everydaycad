@@ -96,6 +96,12 @@ export function writtenOf(placing: Placing): PartPlace | undefined {
   return { ...(moved.some(Boolean) && { moved }), ...(turned && { turned }) };
 }
 
+/** Whether two places are the same but for rounding errors. */
+export function isNear(one: PartPlace | undefined, other: PartPlace | undefined) {
+  const [a, b] = [placingOf(one), placingOf(other)];
+  return a.moved.distanceTo(b.moved) < 1e-6 && Math.abs(a.turn.dot(b.turn)) > 1 - 1e-14;
+}
+
 /** Whether a part isn't where it was drawn. By hand, someone may write a place that says nothing. */
 export const isMoved = ({ place }: { place?: PartPlace }) =>
   place !== undefined && writtenOf(placingOf(place)) !== undefined;

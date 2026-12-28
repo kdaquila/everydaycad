@@ -11,10 +11,13 @@ import { castRay, rayAt } from "@/view/pick";
 import { SLIP } from "@/view/useMouse";
 import { useView } from "@/view/view";
 
-import { dragTo, dropDrag, isDragging, letGo, takeHold } from "./mode";
+import { dragTo, dragUnder, dropDrag, isDragging, isLoose, letGo, takeHold } from "./mode";
 import { isMoving, useMove } from "./state";
 
-/* Dragging a part itself. It slides along XY, XZ or YZ, whichever is seen most squarely. */
+/*
+ * Dragging a part itself. It slides along XY, XZ or YZ, whichever is seen most squarely. If joints
+ * decide where it goes, the spot that was pressed stays under the mouse instead, as near as they let it.
+ */
 
 /** Whether the drag under way moves a part, instead of turning the view. */
 export const isPartHeld = () => useMove.getState().drag?.handle.kind === "part" || isPressed;
@@ -44,7 +47,17 @@ export function usePartMouse(ref: RefObject<HTMLElement | null>) {
   useEffect(() => {
     const element = ref.current;
     if (!element) return undefined;
-    let held: { part: string; plane: Plane; x: number; y: number; isMoved: boolean } | undefined;
+    let held:
+      | {
+          part: string;
+          /** Through the spot that was pressed. */
+          plane: Plane;
+          x: number;
+          y: number;
+          isMoved: boolean;
+          isLoose?: boolean;
+        }
+      | undefined;
     const rayOf = (event: PointerEvent) => {
       const { x, y } = pixelIn(element, event);
       return rayAt(lensOf(element), x, y);
@@ -70,10 +83,15 @@ export function usePartMouse(ref: RefObject<HTMLElement | null>) {
         if (Math.hypot(event.x - held.x, event.y - held.y) < SLIP) return; // Only a click.
         held.isMoved = true;
         select({ kind: "part", part: held.part, name: "" });
-        takeHold(held.part, { kind: "part" });
+        takeHold(held.part, { kind: "part" }, held.plane.at);
+        held.isLoose = isLoose(held.part);
       }
       // Esc or a change by someone else ended it. Only a new press starts another one.
       if (!isDragging()) return;
+      if (held.isLoose) {
+        dragUnder(rayOf(event));
+        return;
+      }
       const at = meet(held.plane, rayOf(event))?.at;
       if (!at) return;
       const [across, up] = [inSteps(at[0], event), inSteps(at[1], event)];

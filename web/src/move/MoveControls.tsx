@@ -37,6 +37,7 @@ import {
   shiftBy,
   takeHold,
 } from "./mode";
+import { isGrounded, useJoints } from "./joined";
 import type { Typed } from "./mode";
 import { cornersOf, howFar, middleOf, WAYS } from "./shift";
 import { placingOf, pointIn } from "./placing";
@@ -52,7 +53,7 @@ const REACH = 14; // how wide the lines are for the mouse, in pixels
 const STEP = 15; // degrees that a ring stops at
 const ASIDE = 20; // pixels between the part and the box
 const FOOTER = 40; // pixels for what is said along the bottom
-const [WIDTH, HEIGHT] = [252, 116]; // about as big as the box gets
+const [WIDTH, HEIGHT] = [252, 140]; // about as big as the box gets
 
 const STROKES: Record<Axis, string> = {
   X: "stroke-axis-x",
@@ -349,6 +350,19 @@ function Handle({
 
 // The box
 
+/** What joints do to where a part can go. */
+function JointLine({ part }: { part: string }) {
+  const isLoose = useJoints((state) => state.isLoose.get(part));
+  const document = useCurrentDocument();
+  if (isLoose === undefined) return null;
+  const said = isGrounded(part, document)
+    ? "Grounded. What hangs on it comes along."
+    : isLoose
+      ? "Moves as its joints let it."
+      : "Its joints hold it in place.";
+  return <p className="text-small">{said}</p>;
+}
+
 const NOTHING: Typed = { X: "", Y: "", Z: "", angle: "" };
 
 function MoveBox({ part, place }: { part: ShownPart; place: Pixel }) {
@@ -452,6 +466,7 @@ function MoveBox({ part, place }: { part: ShownPart; place: Pixel }) {
           "It is where it was drawn."
         )}
       </div>
+      <JointLine part={id} />
       {/* Enter needs a button to press. */}
       <button type="submit" hidden aria-label="Move" />
     </form>
