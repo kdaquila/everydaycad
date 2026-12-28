@@ -203,6 +203,13 @@ def test_driving_and_moving_in_python_keep_to_limits():
     assert not model.problems
 
 
+def test_limits_a_full_turn_apart_stop_nothing():
+    pin = arm((0, 360)).joints["Pin"]
+    for wanted in (-90, 170):
+        pin.drive(angle=wanted)
+        assert pin.angle == close(wanted)
+
+
 def test_a_new_joint_starts_inside_its_limits():
     model = arm((10, "reach / 2"))
     assert model.joints["Pin"].angle == close(10)

@@ -120,6 +120,7 @@ async function follow() {
     done = { to, look };
     if (typeof reached === "string") {
       say(reached);
+      set({ isFinishing: false }); // OK would wait for good.
       break;
     }
     slid = { at: reached.at, places: reached.places };

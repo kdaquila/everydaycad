@@ -323,7 +323,9 @@ class Assembly:
         values: dict[Value, float] = {}
         for what, value in wanted.items():
             low, high = self._limits.get(joint, {}).get(what, (-math.inf, math.inf))
-            if what == "angle" and math.isfinite(high - low) and high - low < 360:
+            if what == "angle" and high - low >= 360 - 1e-9:
+                low, high = -math.inf, math.inf  # That never stops.
+            elif what == "angle":
                 middle = (low + high) / 2  # 270 is where -90 is.
                 there = middle + math.remainder(value - middle, 360)
                 value = there if low - 1e-9 <= there <= high + 1e-9 else value

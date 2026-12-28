@@ -28,6 +28,7 @@ import {
   flipOver,
   unpick,
   whyNotDone,
+  whyNotYet,
 } from "./mode";
 import { isSliding, stopPlay, tidied } from "./slide";
 import { joinedPlaces, type Kind, useJoint } from "./state";
@@ -389,6 +390,26 @@ test("playing shows how it moves, and stopping puts everything back", async () =
   await press("OK");
   expect(armAt()).toEqual(kept);
   act(stopPlay);
+});
+
+test("OK waits for the slider, and not for good if the engine refuses", async () => {
+  await begin("revolute");
+  fireEvent.change(screen.getByRole("slider", { name: "Angle" }), { target: { value: "50" } });
+  // Going somewhere else can't finish it yet.
+  expect(whyNotYet(useJoint.getState().draft!)).toMatch(/still working out/);
+  fireEvent.click(screen.getByRole("button", { name: "OK" }));
+  expect(joints()).toEqual([]);
+  await act(() => expect.poll(joints).toHaveLength(1));
+  await answered();
+
+  act(() => editJoint("joint-1"));
+  await answered();
+  const { askJoints } = useServer.getState();
+  useServer.setState({ askJoints: () => Promise.resolve("No.") });
+  fireEvent.change(screen.getByRole("slider", { name: "Angle" }), { target: { value: "20" } });
+  fireEvent.click(screen.getByRole("button", { name: "OK" }));
+  await act(() => expect.poll(() => useJoint.getState().isFinishing).toBe(false));
+  useServer.setState({ askJoints });
 });
 
 test("playing goes to and fro between the limits", async () => {
