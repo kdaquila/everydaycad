@@ -42,11 +42,16 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 
 ## Documents
 
+- The app opens in an empty draft, a file that isn't saved yet, unless the address or the start command names a file. So the first click can already draw something, and nobody has to choose a name for what may come to nothing.
 - One file open at a time, holding one or more documents. No tabs, and no links between files.
 - A file can be opened from any folder on the computer. The page has its own window for that and asks the server what is on the disk, so the server never opens a window of the system. The page then works in that folder. Only a person at the app can choose a folder, never a website or a file that is opened.
 - Documents in a file can use each other's parts. Importing another file copies it in as a new document.
 - Documents are listed in a searchable dropdown, with rename, duplicate and delete.
-- The app saves by itself after each change. Undo is the safety net.
+- The app saves by itself after each change. Undo is the safety net. A draft is the one exception: it is only in memory until you save it, and then goes on as any other file. The page's own window asks for the name and the folder.
+- There is one draft at a time, in the memory of the local server, and never on the disk. Kept in a tab, it would be gone after a reload, or each tab would have its own and the last to save would win. In the browser's storage, tabs would need a second way to combine changes, and old drafts would pile up out of sight. The server already does all that for files. So a reload keeps the draft, and a second tab shows the same one and combines its changes. [How it works](shared-file.md#drafts).
+- A draft with work in it only goes after a question: save it, throw it away, or stay. Closing its tab gives the browser's own warning. Stopping the app loses it, unless a tab still shows it when the app starts again.
+- Saving a draft never takes the place of a file. A name that is taken is refused, and the draft stays as it was.
+- Agents and Python can't see a draft. They work on files, so save it first.
 - When an agent or another program changes the open file, the app shows it, says in plain words what changed and who did it, and has an Undo that only takes back that change. Changes made at the same time are combined.
 - If both changed the same thing, nobody guesses. The file keeps what was saved first, and the one who saves second sees both values and picks. The app then has both versions, and pictures of them.
 - History, a tab in the panel at the bottom, lists every version. Going back to one is a change like any other, so it can be undone.

@@ -168,7 +168,8 @@ export function FolderBrowser() {
     >
       {isSaving && (
         <p className="px-2.5 pt-1 pb-2">
-          {why ?? "After this, it saves by itself, and agents and Python can work on it too."}
+          {why ??
+            "Pick a folder and a name. From then on it saves by itself, and agents and Python can work on it too."}
         </p>
       )}
       <CommandInput
