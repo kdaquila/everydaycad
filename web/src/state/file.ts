@@ -130,8 +130,14 @@ function show(file: EcadFile, state: FileState, note?: string) {
   set(state);
 }
 
+let finish = () => {};
+/** What is still on its way to the file, such as a drag that just ended, goes there with this. It is
+ * called before anything else changes the file, takes something back or opens something else. */
+export const finishFirst = (action: () => void) => (finish = action);
+
 /** Every change made here goes through this, so every change is saved and can be undone. */
 function change(edit: (file: EcadFile) => EcadFile, currentId = get().currentId, note?: string) {
+  finish();
   const file = openFile();
   const next = file && edit(file);
   if (!next || isSame(next, file)) return;
@@ -148,6 +154,7 @@ export const redoShows = () => get().future[0]?.to;
 
 /** Gives back what to say about it, which is only something if it was someone else's change. */
 export function undo(): string {
+  finish();
   const file = openFile();
   const { past, future } = get();
   const step = past.at(-1);
@@ -167,6 +174,7 @@ export function undo(): string {
 }
 
 export function redo() {
+  finish();
   const file = openFile();
   const { past, future } = get();
   const [step, ...rest] = future;
@@ -232,12 +240,14 @@ function keepUnsaved() {
 
 export function openAnother(name: string) {
   if (name === useServer.getState().name) return;
+  finish();
   keepUnsaved();
   useServer.getState().open(name);
 }
 
 export function createFile(typed: string) {
   const name = shortName(typed.trim());
+  finish();
   keepUnsaved();
   useServer.getState().create(`${name}${ENDING}`, edits.newFile(name));
 }
@@ -271,7 +281,10 @@ export function useCurrentDocument() {
   return useServer(({ file }) => findDocument(file, id));
 }
 
-export const openDocument = (id: string) => set({ currentId: id });
+export const openDocument = (id: string) => {
+  finish();
+  set({ currentId: id });
+};
 
 export const whyNoFile = () => (openFile() ? undefined : "Open a file first.");
 export const whyNoDocument = () =>

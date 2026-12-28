@@ -8,7 +8,7 @@ the same, and never creeps.
 
 import math
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -161,13 +161,7 @@ class Assembly:
     def read(self, group: _Group, pose: Pose) -> dict[str, Placing]:
         """Where parts are in a pose, as the file would have it. A part that didn't move
         keeps every digit."""
-        old = group.mechanism.pose([self.placings[id] for id in group.parts])
-        found: dict[str, Placing] = {}
-        for at, placing in enumerate(group.mechanism.placings(pose)):
-            is_same = (old.at[at] == pose.at[at]).all()
-            if not is_same or (old.turn[at] != pose.turn[at]).any():
-                found[group.parts[at]] = Placing.of(placing.written())
-        return found
+        return _read(self.placings, group.parts, group.mechanism, pose)
 
     def _report(self, clashing: list[list[str]]) -> None:
         names = {joint.id: joint.name for joint in self.document.joints}
@@ -318,20 +312,24 @@ class Grip:
         self.part = part
         self._assembly, self._groups = assembly, groups
         self._start, self._at = start, np.array(at, dtype=float)
-        self._last = last
+        self._past = last.past if last else None
         self._off = 0.0
         self._spot: Spot | None = None
         self._shift: Shift | None = None
         self._drag: Drag | None = None
         """If joints decide where it goes."""
-        self._carries: list[Carry] = []
-        """If it is grounded: one for each group that hangs on it."""
         self.is_grounded = part in format.grounded(assembly.document)
-        self._goal = assembly.placings[part]
-        if self.is_grounded or not groups:
-            self._carries = [
-                Carry(it.mechanism, it.pose, it.parts.index(part)) for it in groups
-            ]
+        self._now = assembly.placings[part]
+        """Where it is, if nothing holds it but the ground."""
+        # What hangs on nothing else goes along in one piece. What other grounded parts
+        # hold as well is solved together, as all of it has to be able to go on.
+        tied = [it for it in groups if it.mechanism.still != {it.parts.index(part)}]
+        self._tied: list[str] = []
+        self._carry: Carry | None = None
+        if self.is_grounded and tied:
+            self._tied, mechanism = _joined(tied)
+            pose = mechanism.pose([assembly.placings[id] for id in self._tied])
+            self._carry = Carry(mechanism, pose, self._tied.index(part))
 
     def _held(self, goal: Goal) -> Drag:
         """The drag that goes to this goal, from where the parts are now."""
@@ -341,8 +339,8 @@ class Grip:
         trail = None
         if self._drag:
             pose, trail = self._drag.pose, self._drag.trail
-        elif self._last:
-            trail = self._last._trail(self._groups[0].parts)
+        elif self._past and self._past[0] == self._groups[0].parts:
+            trail = self._past[1]
         number = self._groups[0].parts.index(self.part)
         self._drag = Drag(mechanism, pose, number, goal, trail)
         return self._drag
@@ -354,10 +352,10 @@ class Grip:
             return group.mechanism, group.pose
         return group.mechanism.afloat(), group.pose
 
-    def _trail(self, parts: list[str]) -> Trail | None:
-        if self._drag and self._groups[0].parts == parts:
-            return self._drag.trail
-        return None
+    @property
+    def past(self) -> tuple[list[str], Trail] | None:
+        """Which way these parts were going, for the drag after this one."""
+        return (self._groups[0].parts, self._drag.trail) if self._drag else self._past
 
     def _middle(self) -> np.ndarray:
         group = self._groups[0]
@@ -373,11 +371,11 @@ class Grip:
         line through it that goes that way. Whether it is as near as it gets."""
         goal = np.array(to, dtype=float)
         along = None if way is None else np.array(way, dtype=float)
-        if self._carries or not self._groups:
+        if self._is_free:
             by = goal - self._start.point(self._at.tolist())
             if along is not None:
                 by -= along * (by @ along) / (along @ along)
-            return self._carry(self._start.then(moving(by.tolist())), budget)
+            return self._move(self._start.then(moving(by.tolist())), budget)
         self._spot = self._spot or Spot(self._at - self._middle())
         self._spot.towards(goal, along)
         return self._go(self._spot, budget)
@@ -391,11 +389,11 @@ class Grip:
     ) -> bool:
         """Move the held spot from where it was by so much, and turn the part, in
         degrees. What is None goes wherever the joints take it."""
-        if self._carries or not self._groups:
+        if self._is_free:
             about = self._start.point(self._at.tolist())
             turn = turning(angle, around, about) if around else DRAWN
             by = moving([each or 0 for each in along])
-            return self._carry(self._start.then(turn).then(by), budget)
+            return self._move(self._start.then(turn).then(by), budget)
         self._shift = self._shift or Shift(self._start, self._at, self._middle())
         way = None if around is None else np.array(around, dtype=float)
         self._shift.by(along, way, math.radians(angle))
@@ -407,11 +405,22 @@ class Grip:
         self._off = drag.left()
         return is_there
 
-    def _carry(self, goal: Placing, budget: float) -> bool:
-        self._goal = goal
-        done = [carry.to(goal, budget / len(self._carries)) for carry in self._carries]
-        self._off = max((carry.off(goal) for carry in self._carries), default=0)
-        return all(done)
+    @property
+    def _is_free(self) -> bool:
+        return self.is_grounded or not self._groups
+
+    def _move(self, goal: Placing, budget: float) -> bool:
+        if not self._carry:
+            self._now = goal
+            return True
+        is_there = self._carry.to(goal, budget)
+        self._off = self._carry.off(goal)
+        self._now = self._carried(self._carry)[self.part]
+        return is_there
+
+    def _carried(self, carry: Carry) -> dict[str, Placing]:
+        before = self._assembly.placings
+        return _read(before, self._tied, carry.mechanism, carry.pose)
 
     @property
     def off(self) -> float:
@@ -421,20 +430,22 @@ class Grip:
     @property
     def placings(self) -> dict[str, Placing]:
         """Where all parts are that hang together with it."""
-        found = {self.part: self._assembly.placings[self.part]}
-        if not self._groups:
-            found[self.part] = self._goal
-        for at, group in enumerate(self._groups):
-            pose = group.pose
-            if self._carries:
-                pose = self._carries[at].pose
-            elif self._drag:
-                pose = self._drag.pose
-            now = self._assembly.read(group, pose)
-            found |= {
-                it: now.get(it, self._assembly.placings[it]) for it in group.parts
-            }
-        return found
+        before = self._assembly.placings
+        if self._is_free:
+            own = {id for group in self._groups for id in group.parts}
+            by = before[self.part].undone.then(self._now)
+            is_still = self._now == before[self.part]
+            found = {id: before[id] if is_still else before[id].then(by) for id in own}
+            if self._carry:
+                found |= self._carried(self._carry)
+            return {**found, self.part: self._now}
+        [group] = self._groups
+        return _read(
+            before,
+            group.parts,
+            group.mechanism,
+            self._drag.pose if self._drag else group.pose,
+        )
 
     @property
     def places(self) -> dict[str, PartPlace | None]:
@@ -445,6 +456,37 @@ class Grip:
             id: said[id] if at == Placing.of(said[id]) else at.written()
             for id, at in self.placings.items()
         }
+
+
+def _read(
+    before: Mapping[str, Placing], parts: list[str], mechanism: Mechanism, pose: Pose
+) -> dict[str, Placing]:
+    old = mechanism.pose([before[id] for id in parts])
+    found: dict[str, Placing] = {}
+    for at, (id, placing) in enumerate(
+        zip(parts, mechanism.placings(pose), strict=True)
+    ):
+        is_same = (old.at[at] == pose.at[at]).all()
+        if is_same and (old.turn[at] == pose.turn[at]).all():
+            found[id] = before[id]
+        else:
+            found[id] = Placing.of(placing.written())
+    return found
+
+
+def _joined(groups: list[_Group]) -> tuple[list[str], Mechanism]:
+    """The parts of several groups, and one mechanism for all of them."""
+    parts = list(dict.fromkeys(id for group in groups for id in group.parts))
+    number = {id: at for at, id in enumerate(parts)}
+    links = [
+        replace(it, a=number[group.parts[it.a]], b=number[group.parts[it.b]])
+        for group in groups
+        for it in group.mechanism.links
+    ]
+    still = {
+        number[group.parts[it]] for group in groups for it in group.mechanism.still
+    }
+    return parts, Mechanism(len(parts), links, still)
 
 
 type Solved = tuple[Pose | None, list[int], list[list[str]]]

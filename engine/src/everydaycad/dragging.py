@@ -23,8 +23,10 @@ import numpy as np
 
 from everydaycad.equations import one_thread
 from everydaycad.joints import (
+    FITS,
     LOOSE,
     REACH,
+    TOGETHER,
     TURN,
     Array,
     Mechanism,
@@ -444,12 +446,17 @@ class Drag:
 
 
 class Carry:
-    """Moves a part that is grounded, and takes along what hangs on it."""
+    """Moves a part that is grounded, while other parts stay as well. What is in between
+    follows bit by bit, and stops it where that can't go on."""
 
     def __init__(self, mechanism: Mechanism, pose: Pose, part: int) -> None:
         self.mechanism, self.pose, self.part = mechanism, pose, part
-        self._start = pose
-        self._is_alone = mechanism.still == {part}
+        # Sizes that fit have to go on fitting.
+        fits = mechanism.gap(pose) <= TOGETHER
+        self._widest = 10 * TOGETHER if fits else FITS
+        self._goal: Placing | None = None
+        self._share = 1.0
+        """How much of the way to that goal it tries next."""
 
     @one_thread
     def to(self, goal: Placing, budget: float = float("inf")) -> bool:
@@ -457,30 +464,22 @@ class Carry:
         middle = self.mechanism.middle(self.part)
         turn = np.array(goal.turn)
         at = np.array(goal.moved) + matrix(turn) @ middle
-        if self._is_alone:  # All of it goes along, as one piece.
-            start = self._start
-            by = multiply(turn, start.turn[self.part] * [1, -1, -1, -1])
-            away = start.at - start.at[self.part]
-            turned = multiply(np.broadcast_to(by, start.turn.shape), start.turn)
-            turned /= np.linalg.norm(turned, axis=1, keepdims=True)
-            self.pose = Pose(at + away @ matrix(by).T, turned)
-            return True
-        # Other parts stay as well, so what is in between has to follow bit by bit.
+        if goal != self._goal:
+            self._goal, self._share = goal, 1.0
         until = time.perf_counter() + budget
-        share = 1.0
-        while time.perf_counter() < until:
-            guess, is_all = self._towards(at, turn, share)
+        while self._share > 1e-3:
+            guess, is_all = self._towards(at, turn, self._share)
             there = self.mechanism.settle(guess)
-            if there is not None:
+            if there is not None and self.mechanism.gap(there) <= self._widest:
                 self.pose = there
                 if is_all:
                     return True
-                share = min(1.0, 2 * share)
-            elif share < 1e-3:
-                return True
+                self._share = min(1.0, 2 * self._share)
             else:
-                share /= 2
-        return False
+                self._share /= 2
+            if time.perf_counter() > until:
+                return False
+        return True
 
     def _towards(self, at: Array, turn: Array, share: float) -> tuple[Pose, bool]:
         now = self.pose

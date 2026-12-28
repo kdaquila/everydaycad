@@ -333,6 +333,48 @@ test("letting go right away still goes all the way, and Esc puts all parts back"
   expect(openFile()).toBe(before);
 });
 
+test("Ctrl+Z right after letting go takes back that drag, and no other", async () => {
+  openArm();
+  run("movePart");
+  mouse("pointerDown", 65, 5);
+  mouse("pointerMove", 45, 25);
+  mouse("pointerUp", 45, 25);
+  await waitFor(() => expect(undos()).toBe(1));
+  const first = openFile();
+  mouse("pointerDown", 45, 25);
+  mouse("pointerMove", 40, 20);
+  await waitFor(() => expect(distance("lower", [65, 5], 40, 20)).toBeLessThan(0.01));
+  mouse("pointerMove", 35, 15);
+  mouse("pointerUp", 35, 15);
+  expect(undos()).toBe(1); // It isn't there yet.
+  run("undo");
+  await settled();
+  expect(openFile()).toEqual(first);
+  expect(undos()).toBe(1);
+  act(() => redo());
+  expect(distance("lower", [65, 5], 40, 20)).toBeLessThan(10);
+  expect(openFile()).not.toEqual(first);
+});
+
+test("a drag goes on after the connection was gone for a moment", async () => {
+  openArm();
+  const before = useServer.getState().connection;
+  act(() => useServer.setState({ connection: "connected" }));
+  run("movePart");
+  mouse("pointerDown", 65, 5);
+  mouse("pointerMove", 45, 25);
+  await waitFor(() => expect(distance("lower", [65, 5], 45, 25)).toBeLessThan(0.01));
+  act(() => useServer.setState({ connection: "lost" }));
+  const { askJoints } = useServer.getState();
+  const spy = vi.fn<typeof askJoints>(askJoints);
+  act(() => useServer.setState({ askJoints: spy, connection: "connected" }));
+  expect(spy).toHaveBeenCalledWith("hold_part", expect.anything());
+  mouse("pointerMove", 40, 20);
+  await waitFor(() => expect(distance("lower", [65, 5], 40, 20)).toBeLessThan(0.01));
+  press("Escape");
+  act(() => useServer.setState({ askJoints, connection: before }));
+});
+
 const fromOutside = (edit: (file: EcadFile) => EcadFile) =>
   act(() => useServer.setState({ file: edit(openFile()!) }));
 

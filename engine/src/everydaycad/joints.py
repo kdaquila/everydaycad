@@ -714,6 +714,8 @@ class Mechanism:
 
     def nearby(self, pose: Pose, free: Array) -> list[Pose]:
         """Some places close by, along the ways that are free."""
+        if not free.shape[1]:
+            return []
         chance = np.random.default_rng(1)
         found: list[Pose] = []
         for _ in range(4):

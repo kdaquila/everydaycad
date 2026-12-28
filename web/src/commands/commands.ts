@@ -29,7 +29,7 @@ import { startHole, whyNotHole } from "@/hole/mode";
 import { isDrilling, whyNotBesideHole } from "@/hole/state";
 import { isNoting } from "@/notes/state";
 import { startNote, whyNotNote } from "@/notes/mode";
-import { putBack, switchMove, whyNotMove, whyNotPutBack } from "@/move/mode";
+import { isEnding, putBack, switchMove, whyNotMove, whyNotPutBack } from "@/move/mode";
 import { isMoving } from "@/move/state";
 import { type Kind, usePlane } from "@/plane/state";
 import { editPlaced, startPlacing, whyNotEditPlaced, whyNotPlace } from "@/plane/mode";
@@ -315,7 +315,8 @@ const list = [
     menu: "Edit",
     icon: "undo",
     keys: ["Ctrl+Z"],
-    whyNot: () => (canUndo() || isAdding() ? whyNotUndoYet() : "There's nothing to undo."),
+    whyNot: () =>
+      canUndo() || isAdding() || isEnding() ? whyNotUndoYet() : "There's nothing to undo.",
     run: () => {
       settleTool();
       // What was only just asked for is what this takes back.

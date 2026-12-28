@@ -24,7 +24,7 @@ import { hasDraft, say, useWindow } from "@/state/window";
 import { quantityOf } from "@/state/workOut";
 
 import {
-  arrived,
+  arrivedWithin,
   hold,
   holdAgain,
   isGrounded,
@@ -215,11 +215,10 @@ export function letGo() {
   if (drag?.joined) {
     if (drag.joined.isEnding) return;
     set({ drag: { ...drag, joined: { ...drag.joined, isEnding: true } } });
-    // It may still be on its way, but nobody waits long for that. If something else takes over
-    // before, that keeps or drops it.
+    // It may still be on its way, but nobody waits long for that. Whatever else changes the file
+    // before then puts it there first.
     const { from } = drag.joined;
-    const late = new Promise((resolve) => setTimeout(resolve, LAST_BIT));
-    void Promise.race([arrived(), late]).then(() => {
+    void arrivedWithin(LAST_BIT).then(() => {
       if (get().drag?.joined?.from === from) keepEnding();
     });
     return;
@@ -229,6 +228,9 @@ export function letGo() {
   if (moving && drag && !isNothing(drag.shift)) files.placeParts(moving);
   set({ moving: undefined });
 }
+
+/** Whether a drag that the mouse has let go of isn't in the file yet. */
+export const isEnding = () => get().drag?.joined?.isEnding === true;
 
 /** Writes down where all parts are after a drag with joints that the mouse has let go of. */
 function keepEnding() {
@@ -241,6 +243,7 @@ function keepEnding() {
     putInFile(moving, file, others, nameOf(drag.part));
   set({ moving: undefined });
 }
+files.finishFirst(keepEnding);
 
 /** Puts parts in their places. If someone else moved one of them since, both sides are shown. */
 function putInFile(moved: Places, before: EcadFile, others: Author[], name: string) {

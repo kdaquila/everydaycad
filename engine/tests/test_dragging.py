@@ -4,7 +4,8 @@ import itertools
 import math
 import subprocess
 import sys
-from collections.abc import Iterable, Sequence
+import weakref
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -15,9 +16,10 @@ from joint_speed import chain, frame, hinge, linkage
 
 import everydaycad as ecad
 from everydaycad import message_types as mt
+from everydaycad.assembling import Assembly
 from everydaycad.dragging import Carry, Drag, Spot, Trail
 from everydaycad.format import FormatError
-from everydaycad.format_types import PartPlace
+from everydaycad.format_types import EcadDocument, Joint, Part, PartPlace, Revolute
 from everydaycad.joint_desk import JointDesk
 from everydaycad.joints import Frame, Link, Mechanism, Pose, matrix
 from everydaycad.placing import DRAWN, moving
@@ -221,6 +223,81 @@ def test_moving_one_of_two_grounded_parts_goes_as_far_as_it_can():
             break
     reach = np.linalg.norm(carry.pose.at[3])
     assert reach == close(30 + math.hypot(70, 40), abs=0.5)
+
+
+type Pin = tuple[str, str, float, float]
+"""The two parts that it goes through, and where."""
+
+
+def assembly(
+    grounded: Collection[str],
+    pins: Sequence[Pin],
+    places: Mapping[str, PartPlace | None] | None = None,
+) -> Assembly:
+    ids = sorted({part for a, b, _, _ in pins for part in (a, b)})
+    parts = [
+        Part(
+            id=id,
+            name=id,
+            grounded=id in grounded or None,
+            place=(places or {}).get(id),
+        )
+        for id in ids
+    ]
+    joints: list[Joint] = [
+        Revolute(
+            id=f"{a}-{b}",
+            name=f"{a}-{b}",
+            kind="revolute",
+            parts=[a, b],
+            at=(x, y, 0),
+            direction=(0, 0, 1),
+        )
+        for a, b, x, y in pins
+    ]
+    document = EcadDocument(id="d", name="D", parts=parts, steps=[], joints=joints)
+    seats = {f"{a}-{b}": (frame(x, y), frame(x, y)) for a, b, x, y in pins}
+    return Assembly(document, seats)
+
+
+@pytest.mark.parametrize("is_arm_first", [False, True])
+def test_a_grounded_part_never_leaves_what_hangs_on_it(is_arm_first: bool):
+    """The arm could go anywhere with the base, but the links to the post can't."""
+    links: list[Pin] = [("base", "a", 0, 0), ("a", "b", 60, 80), ("b", "post", 120, 0)]
+    arm: Pin = ("base", "arm", 0, -20)
+    pins = [arm, *links] if is_arm_first else [*links, arm]
+    grip = assembly({"base", "post"}, pins).hold("base", (0, 0, 0))
+    for far in (-30, -200):
+        for _ in range(60):
+            is_there = grip.pull((far, 0, 0), budget=0.006)
+            now = grip.placings
+            for a, b, x, y in pins:
+                at = (x, y, 0)
+                assert now[a].point(at) == close(now[b].point(at), abs=1e-6)
+            if is_there:
+                break
+        else:
+            raise AssertionError("It never settles.")
+        assert grip.placings["base"].moved[0] == close(max(far, -80), abs=0.5)
+    # It stopped where the links are stretched.
+    assert grip.off == close(120, abs=0.5)
+
+
+def test_the_way_out_of_a_fold_stays_known_when_it_is_held_again():
+    """As when the file changes twice before the next pull. Old drags don't pile up."""
+    pins: list[Pin] = [("base", "left", 0, 0), ("left", "rod", 0, 30)]
+    pins += [("rod", "right", 100, 30), ("right", "base", 100, 0)]
+    grip = assembly({"base"}, pins).hold("left", (0, 30, 0))
+    while not grip.pull((30, 0, 0)):  # All in one line.
+        pass
+    first = weakref.ref(grip)
+    for _ in range(3):
+        now = assembly({"base"}, pins, grip.places)
+        grip = now.hold("left", (0, 30, 0), last=grip)
+    assert first() is None
+    while not grip.pull((0, -30, 0)):
+        pass
+    assert grip.placings["right"].point((100, 30, 0)) == close((100, -30, 0), abs=0.01)
 
 
 # The page's messages

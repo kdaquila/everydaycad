@@ -102,7 +102,10 @@ useMove.subscribe((now, before) => {
   if (now.isOn !== before.isOn) void look();
 });
 useServer.subscribe((now, before) => {
-  if (now.file !== before.file || now.solids !== before.solids) void look();
+  // The engine that comes back after the connection was gone knows nothing of what is held.
+  const isBack = now.connection === "connected" && before.connection !== "connected";
+  if (isBack) holdAgain();
+  if (isBack || now.file !== before.file || now.solids !== before.solids) void look();
 });
 useFile.subscribe((now, before) => {
   if (now.currentId !== before.currentId) void look();
@@ -138,6 +141,8 @@ interface Held {
   /** How many there were for this aim. */
   pulls: number;
   waiting: (() => void)[];
+  /** Who waits for the next place on the way to the newest aim. */
+  watching: (() => void)[];
 }
 
 let held: Held | undefined;
@@ -147,14 +152,18 @@ const MOST_PULLS = 500;
 /** Takes hold of a part. `see` hears where all of them are, after every pull. */
 export function hold(what: Pick<Held, "part" | "at" | "start" | "see" | "lose">) {
   release();
-  held = { ...what, isNew: true, isBusy: false, pulls: 0, waiting: [] };
+  held = { ...what, isNew: true, isBusy: false, pulls: 0, waiting: [], watching: [] };
   void follow(held);
+}
+
+function tellAll({ waiting, watching }: Held) {
+  for (const resolve of [...waiting.splice(0), ...watching.splice(0)]) resolve();
 }
 
 export function release() {
   const last = held;
   held = undefined;
-  last?.waiting.splice(0).forEach((resolve) => resolve());
+  if (last) tellAll(last);
 }
 
 /** Goes on with the drag after something else changed the joints or the parts. */
@@ -179,6 +188,16 @@ export async function arrived(): Promise<Reached | undefined> {
   return held === it ? it?.reached : undefined;
 }
 
+/** The same, but only for so many milliseconds. It waits for one place on the way in any case, or
+ * a quick flick on a busy computer would go nowhere. */
+export async function arrivedWithin(longest: number) {
+  const it = held;
+  if (!it?.isBusy) return;
+  const late = new Promise((resolve) => setTimeout(resolve, longest));
+  const next = new Promise<void>((resolve) => it.watching.push(resolve));
+  await Promise.race([arrived(), Promise.all([late, next])]);
+}
+
 /** Whether it is still held, and has somewhere to go. */
 const isGoing = (it: Held) => held === it && (it.isNew || it.aim !== it.done);
 
@@ -193,7 +212,7 @@ async function follow(it: Held) {
     it.lose(problem);
   }
   it.isBusy = false;
-  it.waiting.splice(0).forEach((resolve) => resolve());
+  tellAll(it);
 }
 
 /** Tells the engine what is held. Gives back why it can't be, if it can't. */
@@ -221,6 +240,7 @@ async function pull(it: Held) {
     off: reply.off,
   };
   it.see(it.reached);
+  if (aim === it.aim) it.watching.splice(0).forEach((resolve) => resolve());
   return undefined;
 }
 
