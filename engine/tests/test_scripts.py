@@ -34,6 +34,7 @@ def test_every_script_has_a_test():
         "bracket.py",
         "change_a_file.py",
         "four_bar.py",
+        "hammer.py",
         "knob.py",
     }
 
@@ -109,6 +110,35 @@ def test_the_four_bar(
         assert part.moved == pytest.approx(same.moved)
         same._part.place = part._part.place
     assert format.to_text(example.file) == format.to_text(made.file)
+
+
+def test_the_hammer(
+    play: Callable[[str, Path], None],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+):
+    play("hammer.py", tmp_path)
+    assert capsys.readouterr().out.splitlines() == [
+        "8 parts",
+        "From the shank to the crown: 57.0 mm",
+        "Head: 79.5 x 10.9 mm",
+    ]
+    endings = {path.suffix for path in tmp_path.glob("hammer*") if path.is_file()}
+    assert endings == {".json", ".png", ".glb", ".step"}
+    made = tmp_path / "hammer.ecad.json"
+    assert made.read_bytes() == (SCRIPTS.parent / "hammer.ecad.json").read_bytes()
+
+    # Pulling at one side of the inner layer takes along its other side, and the layer
+    # around it. Another size takes along the whole head.
+    model = ecad.open(made)
+    inner = model.sketches["Underfelt side"]
+    inner.set_rho("Shoulder", 0.65)
+    model.set_variable("bore", 50)
+    assert model.problems == [] == model.overlaps()
+    fullness = [it.rho for it in inner.data.shapes if it.kind == "conic"]
+    assert sorted(fullness) == [0.47, 0.47, 0.65, 0.65]
+    crown = model.parts["felt"].solid.bounding_box().max.Z
+    assert crown == pytest.approx(50)
 
 
 @pytest.mark.parametrize("is_same_thing", [False, True])

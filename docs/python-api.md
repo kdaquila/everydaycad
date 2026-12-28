@@ -10,11 +10,12 @@ uv run --project engine python path/to/script.py
 
 Your files can be anywhere. Paths in a script start from the folder you run it in.
 
-There are five complete scripts to start from:
+There are six complete scripts to start from:
 
 - [bracket.py](../examples/scripts/bracket.py): a plate that is bent, slotted and drilled, with every size in a variable
 - [knob.py](../examples/scripts/knob.py): a turned part with a curved side, a groove and fillets
 - [four_bar.py](../examples/scripts/four_bar.py): a linkage of four bars on hinges, which moves
+- [hammer.py](../examples/scripts/hammer.py): a piano hammer of eight parts, with layers of curved felt, that swings on a pin
 - [change_a_file.py](../examples/scripts/change_a_file.py): changes a file that someone may have open in the app
 - [answer_a_note.py](../examples/scripts/answer_a_note.py): does what a person's notes ask, and asks where they aren't clear
 
