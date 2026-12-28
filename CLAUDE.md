@@ -21,8 +21,7 @@ The whole check should take 4 minutes. Over that it warns, and over 6 minutes it
 
 - **The time belongs to whoever has the open pull request.** "Those tests aren't from my change" is no reason to leave it.
 - Trimming tests from other work is always in scope.
-- When it is over and the last line says that the computer was more than 70% busy, other work may have slowed it down. Then run it once more, and only once, before you trim anything. The second result counts, however busy the computer was. Put both lines in the pull request.
-- If it is still over, bring it back to 4:00, not just under 6:00. The check lists the slowest tests and files.
+- When it is over, bring it back to 4:00, not just under 6:00. The check lists the slowest tests and files.
 - Make slow tests faster first: share what is slow to start, use smaller shapes, wait less, repeat random runs less often.
 - Then make dormant those that add the least, such as near duplicates and long random runs. Keep at least one awake test for each feature and for each bug that was fixed.
 - Never delete a test for being slow.
