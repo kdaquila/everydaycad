@@ -1,6 +1,6 @@
 # Python API
 
-For scripts and AI agents. It edits the same `.ecad.json` file as the app, and uses the same engine to build it.
+For scripts and AI agents. An agent starts with the [guide](../engine/src/everydaycad/guide.md), which also says how to work, and looks up the rest here. It edits the same `.ecad.json` file as the app, and uses the same engine to build it.
 
 Write a script, and run it from this repo's folder with uv, which fetches everything it needs:
 
@@ -10,11 +10,12 @@ uv run --project engine python path/to/script.py
 
 Your files can be anywhere. Paths in a script start from the folder you run it in.
 
-There are three complete scripts to start from:
+There are four complete scripts to start from:
 
 - [bracket.py](../examples/scripts/bracket.py): a plate that is bent, slotted and drilled, with every size in a variable
 - [knob.py](../examples/scripts/knob.py): a turned part with a curved side, a groove and fillets
 - [change_a_file.py](../examples/scripts/change_a_file.py): changes a file that someone may have open in the app
+- [answer_a_note.py](../examples/scripts/answer_a_note.py): does what a person's notes ask, and asks where they aren't clear
 
 This makes two plates that turn on a pin, measures them, then opens the file again and makes one longer:
 

@@ -1,11 +1,17 @@
-"""The EverydayCAD engine and Python API. Start with `new` or `open`."""
+"""The EverydayCAD engine and Python API. Start with `new` or `open`.
+
+AI agents: read the guide first. `python -m everydaycad` prints it, and it is the file
+guide.md in this folder.
+"""
 
 from everydaycad.api import (
     Area,
     BuildError,
     Model,
     Note,
+    Part,
     PathPoint,
+    Sketch,
     Width,
     angle,
     closest_points,
@@ -39,9 +45,11 @@ __all__ = [
     "Model",
     "NotFound",
     "Note",
+    "Part",
     "PastVersion",
     "PathPoint",
     "Screw",
+    "Sketch",
     "SketchError",
     "Width",
     "angle",

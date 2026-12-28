@@ -1,0 +1,152 @@
+# EverydayCAD: a guide for AI agents
+
+EverydayCAD is a CAD app with a Python API. You build and change parts with Python scripts. A person works on the same `.ecad.json` file in the app, maybe right now. This page is all you need to start. The details are in [docs/python-api.md](https://github.com/kdaquila/everydaycad/blob/main/docs/python-api.md): search it for the word you need. `help(ecad.Part.fillet)` works too, as do `ecad.Model` and `ecad.Sketch`.
+
+In a copy of the repo, run a script from the repo's folder. Your files can be anywhere.
+
+```
+uv run --project engine python path/to/script.py
+```
+
+## How to work
+
+1. **Look first.** Read what the person changed, their notes, and what is in the file. Look at a picture.
+2. **Change what is there.** Never build an existing file again from nothing. That loses the person's work and every name that they know.
+3. **Take small steps.** One or two features, then check. When something is wrong, you know what did it.
+4. **Check the numbers and the picture** before you say it is done. Open the picture and really look at it.
+5. **Ask, don't guess**, when a request can mean two things, a name is lost, or you and the person changed the same thing. If nobody can answer now, do the rest, leave that as it is, and say so.
+6. **Say what you did**, what you measured, and what you left open.
+
+## A new part
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Wall plate")
+model.set_variable("width", 80)
+model.set_variable("height", 50)
+model.set_variable("edge", 10, note="From the middle of a hole to the edge")
+
+plate = model.add_part("Plate", material="steel")
+outline = plate.add_sketch("Plate outline")  # on XY, unless you say on="XZ" or a face
+outline.rectangle("width", "height")
+slab = plate.extrude(outline, 5, name="Slab")
+
+holes = [("edge", "height / 2"), ("width - edge", "height / 2")]
+plate.hole(slab.top, holes, 6.6, name="Screw holes")
+
+# Check it.
+assert not model.problems, model.problems
+assert not outline.loose, outline.loose
+print(plate.size)  # (80.0, 50.0, 5.0)
+rims = [edge for edge in plate.edges if edge.radius == 3.3 and edge.center[2] == 5]
+print([rim.center for rim in rims])  # [(10.0, 25.0, 5.0), (70.0, 25.0, 5.0)]
+model.save("wall-plate.ecad.json", by="Claude", note="First version")
+model.picture("wall-plate.png")
+```
+
+Sizes are in mm and angles in degrees. Each is a number, or a formula in text such as `"width / 2"`.
+
+## Changing a file
+
+```python
+import everydaycad as ecad
+
+path = "wall-plate.ecad.json"
+# What they changed since your last save. Read it before you save.
+for change in ecad.changes_in(path, by="Claude"):
+    print("They changed:", change)
+
+model = ecad.open(path)
+print(model.variables, model.problems)
+for note in model.notes.values():
+    print(note.id, note.done, note.text)
+for step in model.parts["Plate"].steps.values():
+    print(step.id, "|", step.name, "|", step.data.kind, "|", step.note)
+model.picture("before.png")
+
+model.set_variable("height", 60)
+slab = model.extrudes["Slab"]
+corners = [f"{slab.id}/p{n}" for n in (1, 2, 3, 4)]
+model.parts["Plate"].fillet(corners, 6, name="Round corners")
+
+assert not model.problems, model.problems
+print(model.parts["Plate"].size)
+model.save(by="Claude", note="Taller, with round corners")
+model.picture("after.png")
+```
+
+- `save()` without a path changes the file you opened. There is one file with a history, so don't make numbered copies.
+- Use one name in `by` every time, and say in `note` what you did. The person sees both, with an Undo button.
+- `model.parts`, `steps`, `sketches`, `extrudes` and so on find by id or name. A loop over them gives ids, so use `.values()`.
+
+## Sketches that hold
+
+A sketch is done when `sketch.loose` is `[]`. Then it keeps its shape when a size changes.
+
+- `rectangle`, `circle`, `slot`, `polygon` and `arc` come with every size and place set. A rectangle is placed by its lower left corner, and a circle by its middle.
+- `path([(0, 0), (60, 0), ...], closed=True)` has none. Give it, in this order: `horizontal` and `vertical` for its lines, `coincident(path.points[0], "origin")`, then `dimension(line, value="width")` until nothing is loose. If `dimension` says that it clashes or says nothing new, that size is already decided by the others.
+- Make a size that matters a variable, and let other sizes follow it: `"width - edge"`. Then the person can change it in one place. Don't make one for every number.
+- A sketch on a face measures from the document's origin, straight onto that face, not from the face's corner. On a face that looks down, left or to the back, x or y is turned round. The table is under "Which way a sketch points".
+
+## Solids
+
+- The first `part.extrude(sketch, 5)` makes the part. Later ones add to it, and have to touch it. `part.cut(sketch)` goes all the way through, `part.cut(sketch, 3)` 3 mm deep.
+- `part.revolve(sketch, "Z")` turns a sketch around an axis. `part.hole`, `part.fillet` and `part.chamfer` do what they say. `ecad.screw("M6")` has the hole sizes for screws.
+- Two parts that belong together: make both in one file, and build the second on a face of the first. Check with `model.overlaps()` and `ecad.distance(a, b)`.
+
+## Names
+
+- A face goes by the step that made it and a side: `slab/top`, `slab/l2`. An edge goes by its two faces: `slab/l2 & slab/top`. An upright edge of an extrude also goes by its corner in the sketch: `slab/p1`. The app shows the person the same names.
+- Don't work them out in your head. A step gives them: `slab.top`, `slab.side(shape.right_line)`. For what is there, print `[edge.name for edge in part.edges]`, with `length` and `center`.
+- They stay the same when sizes change. An id never changes, also after a rename.
+- Give steps and parts names that say what they are for, such as "Screw holes". Leave the person's names alone.
+- When a name is lost, the error or problem lists what there is instead. Take one only if it is clear from a picture that it is what was meant. Otherwise ask.
+
+## Look before you say it is done
+
+- `model.problems` has to be empty, unless a problem was there before you. Then say so.
+- Measure what was asked for: `part.size`, `part.volume`, `part.face(name).radius`, `part.edge(name).center`, `ecad.distance(a, b)`. Compare each with the number in the request.
+- `model.picture("p.png", "front")` looks from "corner", "front", "back", "left", "right", "top" or "bottom". `cut={"y": 20}` cuts it open there, for what is inside. `close_up=part.face(name), across=20` shows 20 mm around it.
+- If sizes are variables, change one, see that `model.problems` stays empty, and set it back before you save.
+
+## Notes from the person
+
+`model.notes` has what they pinned to a spot. `note.text` is what it says, `note.on.name` the face or edge, `note.at` the place, and `note.part` the part.
+
+- Look at the spot: `model.picture("spot.png", note.view, close_up=note, across=30)`.
+- Done what it asks? Then `note.done = True`. Is it a question? Then answer in `note.text += " ..."`, or in your reply. Never remove their note.
+- If `note.problem` says that its spot is gone, ask where it belongs.
+- Pin a question of your own with `part.add_note("Is this side glued?", "slab/top", by="Claude")`.
+
+[answer_a_note.py](https://github.com/kdaquila/everydaycad/blob/main/examples/scripts/answer_a_note.py) does all of this.
+
+## Saving, and clashes
+
+- What the person changed while your script ran stays. It is in your model after `save()`, and a warning says what it was. Read it, then check `model.problems` and the sizes again, as both changes together may not fit.
+- If you both changed the same thing, `save()` raises `ConflictError` with both values, and saves nothing at all. Tell the person both values, and ask which one. Then run the same script with their choice, by the key in the message: `model.save(by="Claude", choose={"variables/height/value": "theirs"})`. "theirs" is what is in the file, and "ours" is yours. The rest of your changes go in either way.
+- **Don't just run the script again without `choose`.** It would open the file with their value in it, and replace that without a word.
+- If nobody can answer, choose "theirs" and say what you would have set.
+
+## Errors and warnings
+
+- An error says what is wrong and what to do, and the model is as it was before that call. Do what it says before you try something else.
+- A problem in `model.problems` says where, what and what to do. Fix the first one first: the others often only wait for it.
+- Read the warnings a script prints. One can say that a variable has a name that looks like a slip, or that someone changed the file.
+
+What agents get wrong most:
+
+| Wrong | Right |
+| --- | --- |
+| `part.fillet("slab/top", 2)`, a face | a list of its edges |
+| `circle(5)` for a radius of 5 | `circle(10)`, the diameter |
+| `model.variables["width"] = 90` | `model.set_variable("width", 90)` |
+| `add_plane(..., angle=15)` | `toward_x=15` or `toward_y=15` |
+| `revolve(sketch, "Y")` for a sketch on XZ | `"Z"` or `"X"`: the axes of the document |
+| `sketch.dimension(line, 80)` | `sketch.dimension(line, value=80)` |
+
+Use the API rather than writing the JSON yourself. It checks each step, and keeps ids and names right.
+
+## More examples
+
+In [examples/scripts](https://github.com/kdaquila/everydaycad/tree/main/examples/scripts): `bracket.py` (a bent plate from a path with constraints, slots, a chamfer), `knob.py` (a turned part), `change_a_file.py` (a clash with the person) and `answer_a_note.py`.

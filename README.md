@@ -11,6 +11,8 @@ A free, lightweight CAD app for hobbyists, with a modern interface and a Python 
 - **Two ways in, one file.** The app and the Python API edit the same plain JSON file and share one engine. An agent can build a part, you can open it and change it, and the agent can read what you changed.
 - **Runs on your machine.** You start it from a terminal, and it opens in your browser.
 
+**Are you an AI agent asked to build or change a part?** Read the [guide for agents](engine/src/everydaycad/guide.md). `python -m everydaycad` prints it too.
+
 ## Planned pieces
 
 | Piece | Built with |
@@ -64,6 +66,7 @@ npm run dev
 - [Design decisions](docs/decisions.md)
 - [Interface](docs/interface.md), how to build a panel that fits in
 - [File format](docs/file-format.md), with an example
+- [Guide for agents](engine/src/everydaycad/guide.md), what an AI agent reads first to build and change parts
 - [Python API](docs/python-api.md), with [example scripts](examples/scripts/)
 - [Blender and Godot](docs/blender-and-godot.md), for good-looking pictures and parts you can swing
 - [Interactive mockup](docs/mockup/), a throwaway prototype of the interface. Its geometry is faked. To try it, serve the folder (for example `python -m http.server --directory docs/mockup`) and open the address it prints.
