@@ -41,6 +41,7 @@ from everydaycad.format_types import (
     Fillet,
     FilletGroup,
     Import,
+    Insert,
     Joint,
     LeanPlace,
     LevelConstraint,
@@ -418,9 +419,21 @@ RESERVED = UNITS | FUNCTIONS | {"pi"}
 
 # In a face or edge name, whatever stands right before a slash is a step id.
 STEP_IN_NAME = re.compile(r"(?<![a-z0-9/-])([a-z0-9-]+)/")
+# A copy of a part has its own step in front of the names of the original, such as
+# crank-2/crank-bar/top. Only the first one is a step of the same document. These are
+# all of them, wherever they are.
+ANY_STEP_IN_NAME = re.compile(r"(?<![a-z0-9-])([a-z0-9-]+)/")
+MAKER = re.compile(r"(?<![a-z0-9/-])(?:[a-z0-9-]+/)+")
+"""All the steps in front of what one of them made: `crank-2/crank-bar/`."""
+NAMED = re.compile(
+    MAKER.pattern.replace("(?:", "((?:", 1) + r")((?:[a-z]+[0-9]+(?![a-z0-9]))?)"
+)
+"""The same, with the point or line after them, if that is what the name has."""
 ITEM_IN_NAME = re.compile(r"(?<![a-z0-9])[a-z]+[0-9]+(?![a-z0-9])")
 # In a face or edge name, a step and what it calls the thing.
-NAME_PART = re.compile(r"(?<![a-z0-9/-])([a-z0-9-]+)/([^/&,\[\]]*[^/&,\[\]\s])")
+NAME_PART = re.compile(
+    r"(?<![a-z0-9/-])((?:[a-z0-9-]+/)*[a-z0-9-]+)/([^/&,\[\]]*[^/&,\[\]\s])"
+)
 # A number with its unit is matched first, so that the unit isn't taken for a variable.
 FORMULA_PART = re.compile(
     r"(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?"
@@ -477,6 +490,7 @@ def check(file: EcadFile) -> list[Problem]:
     ]
     for document in file.documents:
         problems += _check_document(document)
+    problems += _check_copies(file)
     return in_words(file, problems)
 
 
@@ -613,14 +627,16 @@ def untagged(item: str) -> tuple[str, str]:
     return (found[1], found[2]) if found else (item, "")
 
 
-def width_ids(document: EcadDocument) -> set[str]:
+def width_ids(file: EcadFile, document: EcadDocument) -> set[str]:
     """Those in use, and those that a name still mentions after they were deleted. A new
-    width can't have one of these, or that name would come to mean another face."""
+    width can't have one of these, or that name would come to mean another face. Another
+    document can only mention them on copies of parts."""
     texts = [
         text
-        for thing in _with_mentions(document)
+        for home in file.documents
+        for thing in _with_mentions(home)
         for _, key, text in strings(thing.model_dump(warnings=False))
-        if key in GEOMETRY
+        if key in GEOMETRY and (home is document or is_on_copy(text))
     ]
     mentioned = {found[2] for text in texts for found in TAGGED.finditer(text)}
     steps = [step for step in document.steps if isinstance(step, Extrude)]
@@ -637,9 +653,20 @@ def builds(step: Step) -> bool:
     return not isinstance(step, (Sketch, *MARKERS))
 
 
+def is_on_copy(name: str) -> bool:
+    """Whether a name has something on a copy of a part in it."""
+    return any(found[0].count("/") > 1 for found in MAKER.finditer(name))
+
+
+def on_copy(step: str, name: str) -> str:
+    """What the copy that this step makes calls something on the original:
+    `crank-2/bar/l1 & crank-2/bar/top` for `bar/l1 & bar/top`."""
+    return MAKER.sub(lambda found: f"{step}/{found[0]}", name)
+
+
 def makes_part(step: Step) -> bool:
     """Whether this is what a part starts with."""
-    return isinstance(step, Import) or (
+    return isinstance(step, (Import, Insert)) or (
         isinstance(step, FROM_SKETCH) and step.operation == "new"
     )
 
@@ -665,6 +692,12 @@ def kind_of(document: EcadDocument, name: str) -> Literal["face", "edge"] | None
     made = steps.get(id)
     if isinstance(made, (Fillet, Chamfer)):
         return "face"
+    if isinstance(made, Insert):
+        # What the original calls it. That is in another document, so this goes by what
+        # points are called everywhere.
+        own = item[found.end() :] if (found := MAKER.match(item)) else item
+        is_edge = own.startswith("edge ") or re.fullmatch("p[0-9]+", untagged(own)[0])
+        return "edge" if is_edge else "face"
     if isinstance(made, Import):
         return "edge" if item.startswith("edge ") else "face"
     sketch = steps.get(made.sketch) if isinstance(made, FROM_SKETCH) else None
@@ -692,6 +725,9 @@ def age(name: str, steps: Sequence[str]) -> tuple[int, bool, str]:
     order, and those with an id before those that people gave. The longest name that an
     import gave comes first, as it only gives one where the others don't do."""
     step, _, own = name.partition("/")
+    if nested := MAKER.match(own):  # on a copy, which knows the steps of the original
+        within, own = f"{step}/{nested[0][:-1]}", own[nested.end() :]
+        step = within if within in steps else step
     place = steps.index(step) if step in steps else -1
     has_id = re.fullmatch("top|bottom|start|end|[a-z]+[0-9]+", own)
     is_best = has_id or TAGGED.fullmatch(own) or WITH_PLACE.fullmatch(own)
@@ -700,7 +736,7 @@ def age(name: str, steps: Sequence[str]) -> tuple[int, bool, str]:
 
 def in_order(text: str, steps: Sequence[str]) -> str:
     """A name with what is inside `side(...)` and `corner(...)` from old to new again,
-    after something in there got another id."""
+    after something in there got another id. See `all_steps` for `steps`."""
     start = re.search(r"/(side|corner)[(]", text)
     if not start:
         return text
@@ -751,6 +787,11 @@ class _Checker:
         elif isinstance(step, MARKERS) and step.kind not in fine:
             message = f"{_a(CALLED[step.kind]).capitalize()} doesn't fit here."
             yield Problem(where, f"{message} Pick another.")
+        elif isinstance(step, Insert) and item.rpartition("/")[2] in CALLED:
+            message = (
+                "Planes, axes, points and coordinate systems don't come along with"
+            )
+            yield Problem(where, f"{message} a copy of a part. Pick something on it.")
         elif item in CALLED and step and not isinstance(step, MARKERS):
             yield Problem(
                 where, f'"{step.id}" isn\'t {_a(CALLED[item])}. Pick another.'
@@ -786,7 +827,7 @@ class _Checker:
                 if item not in points:
                     message = f'Sketch "{step.id}" has no point "{item}".'
                     yield Problem(where, f"{message} {instead(item, points)}")
-            elif isinstance(step, FROM_SKETCH):
+            elif isinstance(step, (*FROM_SKETCH, Insert)):
                 message = "To use something on a part, say which kind it is: corner, "
                 yield Problem(where, message + "middle or center.")
             return
@@ -944,6 +985,11 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
                 message = f'Part "{step.part}" is already made, and an import makes a '
                 yield Problem(f"{here}/part", f"{message}part of its own.")
             made.add(step.part)
+        elif isinstance(step, Insert):
+            if step.part in made:
+                message = f'Part "{step.part}" is already made, and an inserted part '
+                yield Problem(f"{here}/part", f"{message}is one of its own.")
+            made.add(step.part)
         elif builds(step) and step.part not in made and not lost:
             yield Problem(f"{here}/part", _not_made(step, document))
 
@@ -987,6 +1033,139 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
 
     for joint in document.joints:
         yield from _check_joint(document, checker, joint, f"{path}/joints/{joint.id}")
+
+
+# Copies of parts from other documents
+
+
+def homes_of(file: EcadFile) -> dict[str, EcadDocument]:
+    """The document that each part is in."""
+    return {part.id: home for home in file.documents for part in home.parts}
+
+
+def inserts_in(file: EcadFile) -> list[tuple[EcadDocument, Insert]]:
+    """Every step that makes a copy of a part, with its document."""
+    return [
+        (document, step)
+        for document in file.documents
+        for step in document.steps
+        if isinstance(step, Insert)
+    ]
+
+
+def all_steps(
+    document: EcadDocument,
+    homes: Mapping[str, EcadDocument],
+    within: Sequence[EcadDocument] = (),
+) -> list[str]:
+    """Every step that made something in a document, in order and as it is called there:
+    after the step of a copy come those of the original, such as `crank-2/crank-bar`.
+    `homes` has the document of each part."""
+    found: list[str] = []
+    for step in document.steps:
+        found.append(step.id)
+        home = homes.get(step.original) if isinstance(step, Insert) else None
+        if home and not any(home is each for each in (document, *within)):
+            others = all_steps(home, homes, (*within, document))
+            found += [f"{step.id}/{id}" for id in others]
+    return found
+
+
+def needs(file: EcadFile) -> dict[str, set[str]]:
+    """The documents that each document has copies of parts from, by id."""
+    homes = homes_of(file)
+    return {
+        document.id: {
+            homes[step.original].id
+            for step in document.steps
+            if isinstance(step, Insert) and step.original in homes
+        }
+        for document in file.documents
+    }
+
+
+def all_needed(document: str, needs: Mapping[str, Collection[str]]) -> set[str]:
+    """Every document that this one can't be built without, by way of others too."""
+    found: set[str] = set()
+    waiting = [document]
+    while waiting:
+        more = set(needs.get(waiting.pop(), ())) - found
+        found |= more
+        waiting += more
+    return found
+
+
+def free_part_name(document: EcadDocument, name: str) -> str:
+    """This name, or with a number after it if a part of the document has it already."""
+    taken = {part.name for part in document.parts}
+    names = (name if n == 1 else f"{name} {n}" for n in count(1))
+    return next(it for it in names if it not in taken)
+
+
+def called_on_copies(
+    file: EcadFile, part: str, step: str
+) -> Iterator[tuple[EcadDocument, str]]:
+    """What every copy of a part has in front of what this step of the original made,
+    such as `crank-2/crank-bar`, with the document that the copy is in."""
+    waiting, done = [(part, step)], {part}
+    while waiting:
+        original, called = waiting.pop()
+        for document in file.documents:
+            for it in document.steps:
+                if not isinstance(it, Insert) or it.original != original:
+                    continue
+                yield document, f"{it.id}/{called}"
+                if it.part not in done:
+                    done.add(it.part)
+                    waiting.append((it.part, f"{it.id}/{called}"))
+
+
+def _check_copies(file: EcadFile) -> Iterator[Problem]:
+    inserts = inserts_in(file)
+    if not inserts:
+        return
+    homes, direct = homes_of(file), needs(file)
+    for document, step in inserts:
+        where = f"documents/{document.id}/steps/{step.id}/original"
+        home = homes.get(step.original)
+        if home is None:
+            message = f'The part that this is a copy of, "{step.original}", isn\'t in '
+            message += "this file any more. Pick another one, or take this one out."
+            yield Problem(where, message)
+        elif message := why_not_from(file, document, home, direct):
+            yield Problem(where, message)
+
+
+def why_not_from(
+    file: EcadFile,
+    document: EcadDocument,
+    home: EcadDocument,
+    direct: Mapping[str, Collection[str]],
+) -> str | None:
+    """Why this document can't have a copy of a part of `home`, if it can't. `direct`
+    is what `needs` found."""
+    if home.id == document.id:
+        return (
+            f'That part is in "{document.name}" itself. Insert a part from another '
+            "document."
+        )
+    if document.id not in all_needed(home.id, direct):
+        return None
+    if document.id not in direct[home.id]:
+        between = next(
+            it.name
+            for it in file.documents
+            if it.id in direct[home.id] and document.id in all_needed(it.id, direct)
+        )
+        return (
+            f'"{home.name}" has a part from "{between}", which can\'t be built without '
+            f'"{document.name}". So "{document.name}" can\'t have a part from '
+            f'"{home.name}", as neither could be built first.'
+        )
+    return (
+        f'"{home.name}" already has a part from "{document.name}" in it. Two documents '
+        "can't each have a part of the other, as neither could be built first."
+    )
 
 
 def _check_joint(
@@ -1086,7 +1265,7 @@ def _not_made(step: Step, document: EcadDocument) -> str:
     later = [
         it.id
         for it in document.steps
-        if (isinstance(it, Import) and it.part == step.part)
+        if (isinstance(it, (Import, Insert)) and it.part == step.part)
         or (
             isinstance(it, FROM_SKETCH)
             and (it.operation, it.part) == ("new", step.part)
@@ -1392,9 +1571,27 @@ def new_id(file: EcadFile, kind: Kind, name: str) -> str:
     return new_ids(file, kind)(name)
 
 
+def new_copy_id(file: EcadFile, name: str) -> str:
+    """One permanent id for both a copy of a part and the step that makes it, as the
+    names of its faces start with it."""
+    taken = _taken_ids(file, "part") | _taken_ids(file, "step")
+    return _next_id(taken, "part", name)
+
+
 def new_ids(file: EcadFile, kind: Kind) -> Callable[[str], str]:
     """Hands out permanent ids for things with these names. It looks through the file
     only once, so use it for many at a time, while nothing else changes."""
+    taken = _taken_ids(file, kind)
+
+    def next_id(name: str) -> str:
+        id = _next_id(taken, kind, name)
+        taken.add(id)
+        return id
+
+    return next_id
+
+
+def _taken_ids(file: EcadFile, kind: Kind) -> set[str]:
     taken = {thing.id for thing in _things(file, kind)}
     # Something can still mention one that was deleted.
     if kind in {"part", "step"}:
@@ -1403,20 +1600,20 @@ def new_ids(file: EcadFile, kind: Kind) -> Callable[[str], str]:
                 for key, text in _mentions(thing):
                     if kind == "step":
                         taken.update(steps_used(key, text))
-                    elif key in {"part", "parts"}:
+                        if key in GEOMETRY:
+                            taken.update(ANY_STEP_IN_NAME.findall(text))
+                    elif key in {"part", "parts", "original"}:
                         taken.add(text)
+    return taken
 
-    def next_id(name: str) -> str:
-        folded = unicodedata.normalize("NFKD", name.casefold())
-        plain = folded.encode("ascii", "ignore").decode()
-        words = re.findall("[a-z0-9]+", plain)
-        slug = "-".join(words[:4] if kind == "note" else words) or "item"
-        names = (slug if n == 1 else f"{slug}-{n}" for n in count(1))
-        id = next(id for id in names if id not in taken)
-        taken.add(id)
-        return id
 
-    return next_id
+def _next_id(taken: set[str], kind: Kind, name: str) -> str:
+    folded = unicodedata.normalize("NFKD", name.casefold())
+    plain = folded.encode("ascii", "ignore").decode()
+    words = re.findall("[a-z0-9]+", plain)
+    slug = "-".join(words[:4] if kind == "note" else words) or "item"
+    names = (slug if n == 1 else f"{slug}-{n}" for n in count(1))
+    return next(id for id in names if id not in taken)
 
 
 def new_item_id(

@@ -229,6 +229,13 @@ That question is in `web/src/leaving/`. `leaving.ts` knows what each panel would
 - A double-click on the step opens it too, to pick another solid or a newer version. So does Pick again, when the file or the solid is missing.
 - To add another kind of file that has solids, put its ending in `KINDS` in `imports.py` and in `TAKES` in `mode.ts`. What can't be a solid needs a step or a field of its own in the schema, and a part of the panel for it.
 
+**The Insert part panel** is in `web/src/inserting/`. It shows the parts of the other documents. Those that can't be used are gray, with the reason. The engine builds the copies before OK, so they are in the view already.
+
+- `placesFor` in `choices.ts` puts new copies beside what is there, with their long sides next to each other.
+- `state/copies.ts` knows which part is a copy of which, and what follows from that: `whyNotFrom` says why a document can't be used, `dressed` gives a copy the look of its original, and `onOriginal` finds what a face is called there.
+- A double-click on the step opens it as "Copy of", to pick another original. So does Pick again, when the original is gone.
+- Deleting a part names its copies in other documents. They go along, or stay with a mark.
+
 **A DXF or SVG file** goes through the same command, but into a sketch. `web/src/sketch/bringing/` has that part.
 
 - The server only reads it (`POST /drawings?name=`, `linework.py`) and keeps nothing. The page then holds it as a draft, and without an open sketch it asks for a plane first. Cancelling takes a sketch away that was only started for this.

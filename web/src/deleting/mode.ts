@@ -15,7 +15,7 @@ import { useBuilt } from "@/sketch/built";
 import { useSketch } from "@/sketch/state";
 import { type NewId, newIdOf } from "@/state/edits";
 import * as files from "@/state/file";
-import { carryOut, planRemoval } from "@/state/removing";
+import { carryOut, carryOutCopies, planCopies, planRemoval } from "@/state/removing";
 import { hasDraft, say, useWindow } from "@/state/window";
 
 import { type Deletion, isDeleting, useDeleting, whyNotBesideDeleting } from "./state";
@@ -73,11 +73,11 @@ export function startDeleting(things = useSelection.getState().selected) {
   useWindow.setState({ draft: undefined });
   hover(null);
   const wanted = asked(things);
-  const removal = planRemoval(document, wanted);
-  const { dependents, joints, notes } = removal;
+  const planned = plan(document, wanted);
+  const { dependents, joints, notes } = planned.removal;
   const others = joints.length > wanted.joints.length;
-  const isShown = Boolean(dependents.length || others || notes.length);
-  put({ documentId: document.id, asked: wanted, removal, withDependents: true, isShown });
+  const isShown = others || [dependents, notes, planned.copies].some(({ length }) => length > 0);
+  put({ documentId: document.id, asked: wanted, ...planned, withDependents: true, isShown });
   clearTimeout(timer);
   // Nothing is ever built on a joint.
   if (!wanted.steps.length && !wanted.parts.length) {
@@ -91,6 +91,15 @@ export function startDeleting(things = useSelection.getState().selected) {
   void tryOut();
 }
 
+/** What goes, here and in other documents. */
+function plan(document: EcadDocument, wanted: Deletion["asked"]) {
+  const file = files.openFile();
+  return {
+    removal: planRemoval(document, wanted),
+    copies: file ? planCopies(file, wanted.parts) : [],
+  };
+}
+
 /** Shows what goes, and what is hurt by that. */
 function put(deletion: Deletion) {
   const { removal, effects } = deletion;
@@ -98,8 +107,8 @@ function put(deletion: Deletion) {
   set({ deletion, doomed: new Set([...removal.steps, ...removal.dependents, ...hurt]) });
 }
 
-const without = (file: EcadFile, { documentId, removal, withDependents }: Deletion) =>
-  carryOut(file, documentId, removal, withDependents);
+const without = (file: EcadFile, { documentId, removal, copies, withDependents }: Deletion) =>
+  carryOutCopies(carryOut(file, documentId, removal, withDependents), withDependents ? copies : []);
 
 let asking: { file: EcadFile; withDependents: boolean } | undefined;
 
@@ -179,9 +188,10 @@ export function finishDeleting() {
   // Nobody has to wait for the engine. What it finds is told once it has built this.
   if (!deletion.effects)
     watchOthers({ ...whatChanges(document, deletion), told: deletion.removal.dependents });
-  files.carryOut(deletion.removal, deletion.withDependents);
+  const before = files.openFile()?.documents ?? [];
+  files.carryOut(deletion.removal, deletion.withDependents, deletion.copies);
   select(null);
-  say(inWords(deletion, document));
+  say(inWords(deletion, document, before));
 }
 
 /** The file can change meanwhile, by an undo or by someone else. */
@@ -202,7 +212,7 @@ function keepUp() {
   put({
     ...deletion,
     asked: wanted,
-    removal: planRemoval(document, wanted),
+    ...plan(document, wanted),
     effects: undefined,
     unknown: undefined,
     isShown: true, // It isn't what was asked for any more, so it doesn't go without a word.

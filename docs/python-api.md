@@ -10,11 +10,12 @@ uv run --project engine python path/to/script.py
 
 Your files can be anywhere. Paths in a script start from the folder you run it in.
 
-There are six complete scripts to start from:
+There are seven complete scripts to start from:
 
 - [bracket.py](../examples/scripts/bracket.py): a plate that is bent, slotted and drilled, with every size in a variable
 - [knob.py](../examples/scripts/knob.py): a turned part with a curved side, a groove and fillets
 - [four_bar.py](../examples/scripts/four_bar.py): a linkage of four bars on hinges, which moves
+- [scissors.py](../examples/scripts/scissors.py): one link, and four copies of it in another document that move together
 - [hammer.py](../examples/scripts/hammer.py): a piano hammer of eight parts, with layers of curved felt, that swings on a pin
 - [change_a_file.py](../examples/scripts/change_a_file.py): changes a file that someone may have open in the app
 - [answer_a_note.py](../examples/scripts/answer_a_note.py): does what a person's notes ask, and asks where they aren't clear
@@ -371,7 +372,7 @@ print(lever.moved[2])  # 23.0
 
 ## Documents and the name of the file
 
-Most files have one document. The app shows each as a tab, and parts in different documents have nothing to do with each other.
+Most files have one document. The app shows each as a tab, and parts in different documents have nothing to do with each other, except for [copies](#copies-of-a-part-from-another-document).
 
 ```python
 import everydaycad as ecad
@@ -403,6 +404,44 @@ print(model.rename_file("Shoe box"))  # Shoe box.ecad.json
 - `picture` and `export` take every document, all in the same place. For one of them, pass `parts=second.parts.values()`.
 - `model.joints` and `document.joints` find a [joint](#joints) again. It has `kind`, `parts`, `note`, `rename(name)` and `remove()`, which leaves the parts where they are.
 - `model.rename_file("Shoe box")` renames the file itself. Its history goes along, and the app and other scripts that have it open follow. It saves nothing: changes you haven't saved stay in your model.
+
+## Copies of a part from another document
+
+Draw a part once, and use it as often as you like in another document:
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Wheel")
+model.set_variable("wide", 30)
+wheel = model.add_part("Wheel")
+outline = wheel.add_sketch("Outline")
+outline.circle("wide")
+disc = wheel.extrude(outline, 5, name="Disc")
+
+cart = model.add_document("Cart")
+front = model.insert_part(wheel, document=cart, name="Front wheel")
+back = model.insert_part(wheel, document=cart, name="Back wheel")
+back.move((80, 0, 0))
+
+# The copies follow the original.
+model.set_variable("wide", 40)
+print(front.volume == wheel.volume, back.size)  # True (40.0, 40.0, 5.0)
+
+# What you do to a copy is only in that one.
+hole = front.add_sketch("Hole", on=front.called(disc.top))
+hole.circle(6)
+front.cut(hole)
+print(front.volume < wheel.volume, back.volume == wheel.volume)  # True True
+print([part.name for part in wheel.copies])  # ['Front wheel', 'Back wheel']
+```
+
+- Each copy has a name, a place and joints of its own. Its color and material are the original's until you give it others.
+- **`copy.called(name)`** says what the copy calls a face, edge or corner of the original: `front.called(disc.top)` is `front-wheel/disc/top`. Joints and steps on a copy need those names. `front.faces` has them too.
+- `copy.original` is the part it is a copy of, and `part.copies` has the copies of a part. For a part that isn't a copy, `original` is `None`. To make it a copy of another part, set `original` of its step: `copy.steps["Front wheel"].original = other`.
+- Two documents can't each have a part of the other, as neither could be built first. The error says which one is in the way.
+- When you remove a part that has copies, those are in the way. The error names them.
+- `picture` and `export` take every document, so pass the parts you want to see: `model.picture("cart.png", parts=cart.parts.values())`.
 
 ## Holding shapes together
 

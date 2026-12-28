@@ -12,6 +12,7 @@ import { useServer } from "@/server/store";
 
 import { toSize, valueProblem } from "./edits";
 import { addVariable, deleteDocument, deleteVariable, nameProblem, openFile } from "./file";
+import { planCopies } from "./removing";
 
 /** What a panel can show. Each of these is in exactly one place. */
 export const PANELS = ["tools", "outline", "material", "variables", "notes", "history"] as const;
@@ -173,9 +174,19 @@ export function startRename(id: string) {
 }
 
 export function removeDocument(id: string) {
-  const name = openFile()?.documents.find((document) => document.id === id)?.name;
+  const file = openFile();
+  const document = file?.documents.find((each) => each.id === id);
+  if (!file || !document) return;
+  const copies = planCopies(
+    file,
+    document.parts.map((part) => part.id),
+  ).filter(({ documentId }) => documentId !== id);
+  const homes = copies.map(
+    ({ documentId }) => file.documents.find((each) => each.id === documentId)?.name,
+  );
   deleteDocument(id);
-  say(`Deleted ${name}. Ctrl+Z brings it back.`);
+  const lost = homes.length ? ` Parts in ${homes.join(" and ")} were copies of its parts.` : "";
+  say(`Deleted ${document.name}.${lost} Ctrl+Z brings it back.`);
 }
 
 export function startVariable() {

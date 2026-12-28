@@ -8,7 +8,7 @@ from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 
 from everydaycad import format
-from everydaycad.format_types import EcadDocument, Sketch
+from everydaycad.format_types import EcadDocument, EcadFile, Sketch
 
 
 @dataclass(frozen=True)
@@ -75,6 +75,33 @@ def plan(
         joints=[it.id for it in document.joints if set(it.parts) & set(parts)],
         notes=[it.id for it in document.notes or [] if it.spot.part in parts],
     )
+
+
+def copies(
+    file: EcadFile, parts: Collection[str]
+) -> list[tuple[EcadDocument, Removal]]:
+    """What goes from other documents when these parts do: the copies of them, and
+    copies of those, with all that is in them or needs them."""
+    gone = set(parts)
+    before = -1
+    while before != len(gone):
+        before = len(gone)
+        gone |= {it.part for _, it in format.inserts_in(file) if it.original in gone}
+    found: list[tuple[EcadDocument, Removal]] = []
+    for document in file.documents:
+        there = [part.id for part in document.parts if part.id in gone - {*parts}]
+        if there:
+            found.append((document, plan(document, parts=there)))
+    return found
+
+
+def named_copies(found: Collection[tuple[EcadDocument, Removal]]) -> list[str]:
+    """The copies among those, for a message."""
+    return [
+        f'part "{part}" in document "{document.id}"'
+        for document, removal in found
+        for part in removal.parts
+    ]
 
 
 def carry_out(

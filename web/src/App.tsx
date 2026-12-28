@@ -7,6 +7,7 @@ import { BlendTool } from "@/blend/BlendTool";
 import { DeleteTool } from "@/deleting/DeleteTool";
 import { ExportTool } from "@/export/ExportTool";
 import { ImportTool } from "@/importing/ImportTool";
+import { InsertTool } from "@/inserting/InsertTool";
 import { ExtrudeTool } from "@/extrude/ExtrudeTool";
 import { HoleTool } from "@/hole/HoleTool";
 import { JointTool } from "@/joint/JointTool";
@@ -120,6 +121,7 @@ export function App() {
       <DeleteTool />
       <ExportTool />
       <ImportTool />
+      <InsertTool />
       <CommandSearch />
       <FileDialog />
       <SidesDialog />

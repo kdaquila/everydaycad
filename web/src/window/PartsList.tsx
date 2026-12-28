@@ -43,6 +43,7 @@ import { stepsIn } from "@/model/names";
 import { useProblems } from "@/model/open";
 import { startPickAgain } from "@/model/pickAgain";
 import { editImport } from "@/importing/mode";
+import { editInsert } from "@/inserting/mode";
 import { type Picked, useSelection } from "@/model/selection";
 import { EmptyState } from "@/pieces/EmptyState";
 import { Icon } from "@/pieces/Icon";
@@ -82,12 +83,14 @@ function lostField({ where }: Problem, id: string) {
 const canPickAgain = ({ where, choices }: Problem, step: Step) =>
   step.kind === "import"
     ? /\/(?:file|solid)$/.test(where)
-    : isFromSketch(step)
-      ? where.endsWith(`/${targetField(step.kind)}`) ||
-        (where.endsWith("/areas") && areasOf(step.sketch).length > 0)
-      : Boolean(choices?.length) ||
-        (isMarker(step) && LOST.test(where)) ||
-        (step.kind === "sketch" && lostRule(where, step) !== undefined);
+    : step.kind === "insert"
+      ? where.endsWith("/original")
+      : isFromSketch(step)
+        ? where.endsWith(`/${targetField(step.kind)}`) ||
+          (where.endsWith("/areas") && areasOf(step.sketch).length > 0)
+        : Boolean(choices?.length) ||
+          (isMarker(step) && LOST.test(where)) ||
+          (step.kind === "sketch" && lostRule(where, step) !== undefined);
 
 /** The constraint or dimension that a problem is about, if what it was tied to is gone. */
 function lostRule(where: string, sketch: Sketch) {
@@ -115,6 +118,7 @@ function pickAgain(step: Step, problems: Problem[], where: string) {
   else if (isFromSketch(step)) editExtrude(id);
   else if (isRounds(step)) editBlend(id);
   else if (kind === "import") editImport(id);
+  else if (kind === "insert") editInsert(id);
   else startPickAgain(where);
 }
 

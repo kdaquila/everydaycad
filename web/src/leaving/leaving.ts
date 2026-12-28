@@ -12,6 +12,8 @@ import { cancelJoint, finishJoint, whyNotYet } from "@/joint/mode";
 import { useJoint } from "@/joint/state";
 import { cancelImport, finishImport, isTouched, whyNotReady } from "@/importing/mode";
 import { useImport } from "@/importing/state";
+import { cancelInsert, finishInsert, whyNotReady as whyNotInserted } from "@/inserting/mode";
+import { useInsert } from "@/inserting/state";
 import { cancelBringing, finishBringing, whyNotBring } from "@/sketch/bringing/bringing";
 import { isBringing, useBringing } from "@/sketch/bringing/state";
 import { cancelPickAgain, finishPickAgain, usePickAgain, whyNotPickAgain } from "@/model/pickAgain";
@@ -91,6 +93,14 @@ export function unfinished(): Unfinished | undefined {
       whyNot: whyNotReady(imported),
       finish: finishImport,
       drop: cancelImport,
+    };
+  const { draft: inserted } = useInsert.getState();
+  if (inserted?.isTouched)
+    return {
+      what: "new copy",
+      whyNot: whyNotInserted(inserted),
+      finish: finishInsert,
+      drop: cancelInsert,
     };
   const { draft: drawing } = useBringing.getState();
   if (drawing && isBringing())

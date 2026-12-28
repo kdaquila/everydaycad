@@ -30,6 +30,7 @@ from everydaycad.closest import instead, quoted
 from everydaycad.faces import make_face
 from everydaycad.format import (
     CALLED,
+    FROM_SKETCH,
     GEOMETRY,
     MARKERS,
     WHOLE,
@@ -38,10 +39,12 @@ from everydaycad.format import (
     Problem,
     check,
     goes_outside,
+    homes_of,
     in_words,
     is_plane,
     kind_of,
     lean_problem,
+    needs,
     outside_fields,
     steps_used,
     strings,
@@ -61,6 +64,7 @@ from everydaycad.format_types import (
     Fillet,
     FilletGroup,
     Import,
+    Insert,
     Joint,
     LeanPlace,
     Line,
@@ -293,8 +297,9 @@ def _rebuild(
             problem = Problem(f"variables/{variable.name}", str(error))
             result.problems.append(problem)
     bench = _Bench(memory, imports)
-    for document in file.documents:
-        builder = _Builder(document, formulas, result, bench, is_outdated)
+    homes = homes_of(file)
+    for document in _in_order(file):
+        builder = _Builder(document, formulas, result, bench, is_outdated, homes)
         builder.build()
         for joint in document.joints:
             here = f"documents/{document.id}/joints/{joint.id}"
@@ -308,6 +313,30 @@ def _rebuild(
     memory.last = {made.key: result.parts[id] for id, made in bench.parts.items()}
     result.problems[:] = in_words(file, result.problems)
     return result
+
+
+def _in_order(file: EcadFile) -> list[EcadDocument]:
+    """The documents, each after those that it has copies of parts from. Where they need
+    each other, `check` found fault with those copies, and any order will do."""
+    direct = needs(file)
+    documents = {document.id: document for document in file.documents}
+    ordered: dict[str, EcadDocument] = {}
+    started: set[str] = set()
+
+    def put(id: str) -> None:
+        if id in started:
+            return
+        started.add(id)
+        for other in documents:
+            if other in direct[id]:
+                put(other)
+        ordered[id] = documents[id]
+
+    for id in documents:
+        put(id)
+    # Two documents with one id are a problem, but both are still built.
+    others = [it for it in file.documents if ordered[it.id] is not it]
+    return [*ordered.values(), *others]
 
 
 def _check_limits(joint: Joint, formulas: Formulas, here: str) -> Iterator[Problem]:
@@ -394,7 +423,9 @@ class _Builder:
         result: Rebuild,
         bench: _Bench,
         is_outdated: Callable[[], bool],
+        homes: Mapping[str, EcadDocument],
     ) -> None:
+        self._homes = homes
         self._is_outdated = is_outdated
         self._document = document
         self._formulas = formulas
@@ -660,6 +691,8 @@ class _Builder:
                 self._blend(step)
             case Import():
                 self._import(step)
+            case Insert():
+                self._insert(step)
 
     def _text(self, step: Step) -> Key:
         """Stands for all that a step says, and what each variable in it comes to."""
@@ -1134,9 +1167,37 @@ class _Builder:
         key = key_of(self._text(step), contents.sha256)
         self._change(step, key, None, lambda _: solid.named(step.id, self._keep_going))
 
+    def _insert(self, step: Insert) -> None:
+        home = self._homes[step.original]  # `check` made sure
+        original = self._bench.parts.get(step.original)
+        if original is None:
+            name = next(it.name for it in home.parts if it.id == step.original)
+            message = f'"{name}" in "{home.name}" has no shape, so there is nothing to '
+            message += "copy. Look at the steps that make it there."
+            raise WrongFields([Wrong("original", message)])
+        # Names that people gave to lines can change, and only ids go in a file.
+        given = frozenset(
+            f"{made.id}/{shape.name}"
+            for sketch in home.steps
+            if isinstance(sketch, Sketch)
+            for shape in sketch.shapes
+            if shape.name
+            for made in home.steps
+            if isinstance(made, FROM_SKETCH) and made.sketch == sketch.id
+        )
+        # Its own solid is in the key by what it was made of, and all else that can tell
+        # two of these apart is the step.
+        key = key_of("insert", step.id, original.key, tuple(sorted(given)))
+        self._change(
+            step,
+            key,
+            None,
+            lambda _: self._bench.solid(original).as_copy(step.id, given),
+        )
+
     def _change(
         self,
-        step: FromSketch | Fillet | Chamfer | Import,
+        step: FromSketch | Fillet | Chamfer | Import | Insert,
         key: Key,
         before: _Made | None,
         build: Callable[[NamedSolid | None], NamedSolid],

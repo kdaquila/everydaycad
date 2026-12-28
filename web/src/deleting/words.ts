@@ -39,34 +39,43 @@ export function whatGoes({ asked: { steps, parts, joints } }: Deletion, document
 }
 
 /** What the message at the bottom says once it is done. `document` is the one from before. */
-export function inWords(deletion: Deletion, document: EcadDocument) {
-  const { asked, removal, withDependents, effects } = deletion;
+export function inWords(
+  deletion: Deletion,
+  document: EcadDocument,
+  documents: EcadDocument[] = [document],
+) {
+  const { asked, removal, copies, withDependents, effects } = deletion;
   const { dependents, freed, joints, notes } = removal;
   const inside = asked.parts.length ? removal.steps.length - asked.steps.length : 0;
   const isOne = asked.steps.length + asked.parts.length + asked.joints.length === 1;
-  const others = joints.length - asked.joints.length;
+  const tied = joints.length - asked.joints.length;
   const along = withDependents ? dependents.length : 0;
   const also = [
     inside > 0 && count(inside, "step"),
-    others && count(others, "joint"),
+    tied && count(tied, "joint"),
     notes.length && count(notes.length, "note"),
   ].filter((each): each is string => Boolean(each));
+  const others = withDependents ? copies.flatMap((each) => each.removal.parts).length : 0;
   const goes =
     whatGoes(deletion, document) +
     (also.length ? `, with ${listed(also)}` : "") +
     (along
       ? `${also.length ? "," : ""} and ${count(along, "step")} built on ${isOne ? "it" : "them"}`
-      : "");
-  const isAlone = isOne && !also.length && !along;
+      : "") +
+    (others ? `, and ${others === 1 ? "1 copy" : `${others} copies`} in other documents` : "");
+  const isAlone = isOne && !others && !also.length && !along;
   const broken = new Set(effects?.broken.flatMap((problem) => stepOf(problem) ?? []));
   const loose = new Set(effects?.broken.flatMap((problem) => jointOf(problem) ?? []));
+  const gone = [...joints, ...copies.flatMap(({ removal: there }) => there.joints)];
   const hurt = namesOf(
-    [...loose].filter((id) => !joints.includes(id)),
-    document.joints,
+    [...loose].filter((id) => !gone.includes(id)),
+    documents.flatMap((each) => each.joints),
   );
   const left = withDependents ? [...broken] : [...new Set([...dependents, ...broken])];
-  const names = (ids: string[]) => listed(namesOf(ids, [...document.parts, ...document.steps]));
-  const looks = [...namesOf(left, document.steps), ...hurt];
+  const everywhere = documents.flatMap(({ steps }) => steps);
+  const names = (ids: string[]) =>
+    listed(namesOf(ids, [...everywhere, ...document.parts, ...document.steps]));
+  const looks = [...namesOf(left, [...everywhere, ...document.steps]), ...hurt];
   return [
     `Deleted ${goes}. Ctrl+Z brings ${isAlone ? "it" : "them"} back.`,
     looks.length && `${listed(looks)} ${looks.length === 1 ? "needs" : "need"} a look.`,

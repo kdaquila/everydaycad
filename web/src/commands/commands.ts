@@ -7,6 +7,8 @@ import { startExport, whyNotExport } from "@/export/mode";
 import { isExporting } from "@/export/state";
 import { pickImport, whyNotImport } from "@/importing/mode";
 import { isImporting } from "@/importing/state";
+import { startInserting, whyNotInsert } from "@/inserting/mode";
+import { isInserting } from "@/inserting/state";
 import { isBringing } from "@/sketch/bringing/state";
 import {
   editExtrude,
@@ -773,7 +775,16 @@ const list = [
     whyNot: whyNotJoint,
     run: startJoint,
   },
-  later({ id: "insertPart", name: "Insert part…", menu: "Assemble", icon: "part" }),
+  {
+    id: "insertPart",
+    name: "Insert part…",
+    menu: "Assemble",
+    icon: "part",
+    help: "Puts copies of a part from another document in this one. They follow the original.",
+    isOn: isInserting,
+    whyNot: whyNotInsert,
+    run: startInserting,
+  },
 
   {
     id: "front",

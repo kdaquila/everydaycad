@@ -5,6 +5,7 @@ import { useDeleting } from "@/deleting/state";
 import { useExport } from "@/export/state";
 import { useExtrude } from "@/extrude/state";
 import { useImport } from "@/importing/state";
+import { useInsert } from "@/inserting/state";
 import { useBringing } from "@/sketch/bringing/state";
 import { useHole } from "@/hole/state";
 import { useJoint } from "@/joint/state";
@@ -42,6 +43,7 @@ export function useAnswer<Answer>(ask?: () => Answer) {
   usePickAgain(answer);
   useExport(answer);
   useImport(answer);
+  useInsert(answer);
   useBringing(answer);
   useNotes(answer);
   useSection(answer);
