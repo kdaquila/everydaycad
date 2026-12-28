@@ -1,7 +1,9 @@
 import { Box3, MathUtils, Vector2, Vector3 } from "three";
 
+import type { Bounds } from "@/pieces/ToolPanel";
 import type { Place } from "@/server/messages";
 import type { Solid } from "@/server/shapes";
+import { keepClear } from "@/sketch/clear";
 
 /*
  * Where the pins go. Each stands a little beside its spot, so that what is under the spot can still
@@ -20,6 +22,8 @@ const EDGE = 14;
 /** Between the pins of notes on the same spot, in degrees, and how many go around it. */
 const [FAN, AROUND] = [60, 6];
 const ROUNDS = 12;
+/** How far a pin goes around its spot at a time to find a side without buttons, in degrees. */
+const TRY = 15;
 /** Spots that are closer than this, in millimeters, are the same one. */
 const SAME = 1e-3;
 /** How much a pin wants to stand above its spot, for when no other side is better. */
@@ -75,8 +79,30 @@ function keepInView(pin: Vector2, spot: Vector2, view: View, distance: number) {
   pin.set(clamp(pin.x, view.width), clamp(pin.y, view.height));
 }
 
-/** The middle of each pin in the view, in pixels. */
-export function standAside(flags: Flag[], view: View) {
+/** Puts a pin in the view and beside the buttons over it, the shortest way. */
+function keepFree(pin: Vector2, view: View, buttons: Bounds[]) {
+  const corner = { x: clamp(pin.x, view.width) - EDGE, y: clamp(pin.y, view.height) - EDGE };
+  const size = { width: 2 * EDGE, height: 2 * EDGE };
+  const { x, y } = keepClear(corner, size, undefined, view, buttons);
+  return pin.set(x + EDGE, y + EDGE);
+}
+
+/** Goes around the spot to the nearest side without buttons. Without one, it goes further away. */
+function goAround(pin: Vector2, spot: Vector2, view: View, buttons: Bounds[]) {
+  for (let turn = 0; turn <= 180; turn += TRY) {
+    for (const way of [turn, -turn]) {
+      const there = pin.clone().rotateAround(spot, MathUtils.degToRad(way));
+      if (keepFree(there.clone(), view, buttons).distanceTo(there) < 1e-6) {
+        pin.copy(there);
+        return;
+      }
+    }
+  }
+  keepFree(pin, view, buttons);
+}
+
+/** The middle of each pin in the view, in pixels. They stay clear of the buttons over the view. */
+export function standAside(flags: Flag[], view: View, buttons: Bounds[] = []) {
   const spots = flags.map(({ spot }) => new Vector2(spot.left, spot.top));
   const isSame = (a: Flag, b: Flag) =>
     a.at.every((value, axis) => Math.abs(value - b.at[axis]!) < SAME);
@@ -94,6 +120,7 @@ export function standAside(flags: Flag[], view: View) {
       .rotateAround(new Vector2(), MathUtils.degToRad(turn))
       .add(spots[index]!);
     keepInView(pin, spots[index]!, view, distance);
+    goAround(pin, spots[index]!, view, buttons);
     return pin;
   });
 
@@ -124,8 +151,7 @@ export function standAside(flags: Flag[], view: View) {
     }
     if (pushes.every((each) => each.lengthSq() < 1e-4)) break;
     pins.forEach((pin, index) => {
-      pin.add(pushes[index]!);
-      pin.set(clamp(pin.x, view.width), clamp(pin.y, view.height));
+      keepFree(pin.add(pushes[index]!), view, buttons);
     });
   }
   return new Map(flags.map(({ id }, index) => [id, { left: pins[index]!.x, top: pins[index]!.y }]));

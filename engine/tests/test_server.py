@@ -224,6 +224,31 @@ def test_a_file_that_breaks_goes_away_and_comes_back(tmp_path: Path):
     run(tmp_path, test)
 
 
+@pytest.mark.parametrize("how", ["open", "save"])
+def test_tells_when_a_file_that_came_back_is_deleted_at_once(tmp_path: Path, how: str):
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        patiently(browser.path.unlink)
+        assert (await news(ws))["kind"] == "removed"
+        await asyncio.sleep(0.2)  # It has looked at the folder without the file.
+
+        # All before it looks at the folder again.
+        with patch.object(Folder, "look", return_value={}):
+            if how == "open":
+                in_place(browser.path, BRACKET)
+                with patch.object(Folder, "look", return_value={NAME: (0, 0, 0)}):
+                    reply = await ask(ws, kind="open", name=NAME)
+            else:
+                file = opened["file"]
+                save = {"name": NAME, "file": file, "base": file, "make": True}
+                reply = await ask(ws, kind="save", **save)
+            assert reply["kind"] in {"opened", "saved"}
+            patiently(browser.path.unlink)
+        assert await news(ws) == {"kind": "removed", "name": NAME}
+
+    run(tmp_path, test)
+
+
 def test_never_saves_over_a_change_made_by_something_else(tmp_path: Path):
     async def test(browser: Browser) -> None:
         ws, opened = await browser.open()
@@ -1668,7 +1693,7 @@ def test_the_real_command(tmp_path: Path):
 
 
 # At 0.2 s, the process for the CAD libraries is only just starting.
-@pytest.mark.parametrize("after", [0, 0.2])
+@pytest.mark.parametrize("after", [dormant(0), 0.2])
 def test_stops_while_the_cad_libraries_load(tmp_path: Path, after: float):
     with socket.create_server(("127.0.0.1", 0)) as listener:
         port = str(listener.getsockname()[1])
