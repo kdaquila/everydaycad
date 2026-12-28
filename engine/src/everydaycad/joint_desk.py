@@ -19,8 +19,9 @@ from everydaycad.placing import Placing
 type Question = mt.LookJoints | mt.HoldPart | mt.PullPart
 type Reply = mt.JointsLooked | mt.PartHeld | mt.PartPulled
 
-BUDGET = 0.010
-"""Seconds for one pull. A long way takes several, so that the view shows it going."""
+BUDGET = 0.006
+"""Seconds for one pull, or as long as one step takes. A long way takes several, so that
+the view shows it going."""
 
 
 class JointDesk:

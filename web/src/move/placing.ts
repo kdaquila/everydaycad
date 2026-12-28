@@ -35,11 +35,18 @@ export const moving = (...by: Triple): Placing => ({
   moved: new Vector3(...by),
 });
 
+/** What each place came to, as every part is asked for its place many times during a drag. */
+const known = new WeakMap<PartPlace, Placing>();
+
 export function placingOf(place: PartPlace | undefined): Placing {
   if (!place) return DRAWN;
+  const last = known.get(place);
+  if (last) return last;
   const { moved = [0, 0, 0], turned } = place;
   const turn = turned ? turning(turned.angle, turned.around).turn : DRAWN.turn;
-  return { turn, moved: new Vector3(...moved) };
+  const placing = { turn, moved: new Vector3(...moved) };
+  known.set(place, placing);
+  return placing;
 }
 
 /** What it does to a part. Rounding errors are gone, so a quarter turn keeps flat things flat. */

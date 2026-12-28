@@ -69,10 +69,10 @@ def meet(a: Spot, from_a: float, b: Spot, from_b: float, side: int) -> Spot:
     return a[0] + x * along - z * beside, a[1] + z * along + x * beside
 
 
-middle: Spot = (0, 0)
+middle: Spot = (0, 96)  # High enough for the feet to stay above the ground.
 angle = math.radians(100)
-crank_pin: Spot = (15 * math.cos(angle), 15 * math.sin(angle))
-hips: list[Spot] = [(-38, -7.8), (38, -7.8)]
+crank_pin: Spot = (15 * math.cos(angle), 96 + 15 * math.sin(angle))
+hips: list[Spot] = [(-38, 88.2), (38, 88.2)]
 
 frame = bars(
     "Frame", 0, "#8a8f98", (hips[0], hips[1]), (hips[0], middle), (middle, hips[1])
@@ -91,21 +91,21 @@ for number, (name, hip) in enumerate(zip(("Left", "Right"), hips, strict=True)):
     ankle = meet(outside, 39.4, heel, 36.7, side)
     foot = meet(ankle, 65.7, heel, 49, side)
 
-    gold, blue, green = "#d9a441", "#3a78b5", "#5d9c59"
+    gold, cream, brown = "#d9a441", "#d5cbb4", "#9a6b45"
 
     rod = (crank_pin, knee)
     upper = bars(f"{name} upper rod", layer, gold, rod, holes=rod)
     rod = (crank_pin, heel)
     lower = bars(f"{name} lower rod", layer + 2, gold, rod, holes=rod)
     link = (hip, heel)
-    inner = bars(f"{name} inner link", layer, green, link, holes=link)
+    inner = bars(f"{name} inner link", layer, brown, link, holes=link)
     link = (outside, ankle)
-    outer = bars(f"{name} outer link", layer, green, link, holes=link)
+    outer = bars(f"{name} outer link", layer, brown, link, holes=link)
     sides = ((hip, knee), (knee, outside), (outside, hip))
-    thigh = bars(f"{name} thigh", layer + 1, blue, *sides, holes=(hip,))
+    thigh = bars(f"{name} thigh", layer + 1, cream, *sides, holes=(hip,))
     pins(thigh, layer, layer + 1, knee, outside)
     sides = ((heel, ankle), (ankle, foot), (foot, heel))
-    shin = bars(f"{name} foot", layer + 1, blue, *sides)
+    shin = bars(f"{name} foot", layer + 1, cream, *sides)
     pins(shin, layer, layer + 1, ankle)
     pins(shin, layer, layer + 3, heel)
     pins(frame, 1, layer + 2, hip)

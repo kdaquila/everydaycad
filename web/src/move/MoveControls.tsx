@@ -53,7 +53,7 @@ const REACH = 14; // how wide the lines are for the mouse, in pixels
 const STEP = 15; // degrees that a ring stops at
 const ASIDE = 20; // pixels between the part and the box
 const FOOTER = 40; // pixels for what is said along the bottom
-const [WIDTH, HEIGHT] = [252, 140]; // about as big as the box gets
+const [WIDTH, HEIGHT] = [252, 154]; // about as big as the box gets
 
 const STROKES: Record<Axis, string> = {
   X: "stroke-axis-x",
@@ -147,7 +147,8 @@ function Beside({ part, element }: { part: ShownPart; element: HTMLElement }) {
   return (
     <>
       {drag?.handle.kind !== "part" && <Handles {...{ part, element, lens, middle }} />}
-      <MoveBox part={part} place={box} />
+      {/* What moves along would go behind it, and the amounts say little then. */}
+      {!(drag?.joined && drag.handle.kind === "part") && <MoveBox part={part} place={box} />}
     </>
   );
 }
