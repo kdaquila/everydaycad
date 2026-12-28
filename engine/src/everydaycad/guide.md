@@ -107,6 +107,7 @@ A sketch is done when `sketch.loose` is `[]`. Then it keeps its shape when a siz
 - To make a part that fits another, build its first sketch on a face of the other one: `lid.add_sketch("Lid outline", on=slab.top)`. Use the same variables. Then check that `model.overlaps()` is empty, and measure the gaps with `ecad.distance(face, other_face)`.
 - Where one part turns on another, add the hinge too. For parts drawn where they belong: `pin = model.add_revolute("Pin", base, arm, at=(10, 0, 4), direction=(0, 0, 1), limits=(0, 90))`. Then `pin.drive(angle=90)` swings the arm, so look at a picture and at `model.overlaps()` there too, and drive it back to 0. Nothing stops at `limits` yet. Other joints, such as a slider, are in `docs/python-api.md` under "Joints".
 - A STEP file from another CAD program comes in with `parts = model.import_file("motor.step")`, a part for each solid in it, where that file has it. Build on it and measure it as on any part, but don't guess the names of its faces: take them from `part.faces`. For a newer version of the file use `model.update_import(part, "motor v2.step")`, never a second import, and read what it gives back: `broken` has what lost its face, and `lost` the parts whose solid is gone.
+- A DXF or SVG drawing goes into a sketch: `drawing = sketch.import_file("gasket.dxf")`. Look at `drawing.size` (mm) and `drawing.left_out` before you go on. If the file doesn't say its unit, ask the person, and give `unit="in"` or `width=120`. It stays one piece that moves together, until `sketch.let_go(drawing.name)`.
 
 ## Names
 

@@ -75,6 +75,9 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - With the corner on the straight line between the ends, it is a line. In line with them but beyond one, it would fold back, which is a problem.
   - Two of them can mirror each other, as curves can. Then the second one gets the `rho` of the first.
   - Nothing else can be held to a conic yet. Constraints and dimensions can hold its points.
+- **Shapes with the same `drawing` are held as one piece**, such as `"drawing": "gasket"` on every line of a drawing that was [imported](#lines-from-dxf-and-svg). They keep their shape, their size and their places beside each other, so the whole piece only moves and turns. The solver never turns it by itself.
+  - Any of it can be used: its points and shapes in constraints and dimensions, and its areas in steps. A dimension between two places in it has to be true already, or the sketch has a problem.
+  - Take `drawing` off a shape to let go of it. The rest stays one piece. A version from before this doesn't open a file that has it.
 - **A curve can be the mirror image of another one**, with a `symmetric` constraint that has both. It holds the ends. The engine also gives the second curve the handles of the first, and its ends the same types. Both are in the file, but what the second one has there doesn't count. A version from before this opens the file, but calls the constraint a problem.
 - **A `note`** can go on variables, parts, dimensions, steps and joints.
 - **A part can say what it is made of**, in `material`: `steel`, `cast iron`, `brass`, `aluminum`, `wood`, `felt`, `plastic` or `acrylic`. `color` gives it a color of its own, such as `"#c0392b"`, always `#` and six digits or small letters. Either can be left out.
@@ -249,6 +252,23 @@ Whatever used a lost name is a problem, and isn't built until you pick again.
 A name alone doesn't say where on its surface a face was. So when a newer file comes in, the app and `update_import` compare the two files. A name whose face is gone, or that would come to mean a face somewhere else, gets the middle and size of the old face as well, such as `motor/flat z 14 at 10 10 14 size 64`. So it stays lost in later versions too, unless one has a face with exactly that surface, middle and size. Then the name is short again, and what used it works. **This needs the old file.** If it is missing, or if you change `file` in the text yourself, nothing is compared, so look closely at what was built on the part.
 
 Open CASCADE repairs small errors in a STEP file while it reads it, and doesn't say so. If a corner is a little off in the file, the part can have a slightly different shape than in the program that it came from.
+
+### Lines from DXF and SVG
+
+The lines of a DXF or SVG file become shapes of a sketch like any other. The sketch doesn't point at that file, so it isn't needed any more.
+
+| In the file | In the sketch | How near |
+|---|---|---|
+| Lines, polylines, circles and arcs | Lines, circles and arcs | Exact |
+| Ellipses and parts of them, and circles that are stretched | Conics, each at most a quarter of the way round | Exact |
+| Cubic and quadratic curves of an SVG, and most splines of a DXF | Curves | Exact |
+| Other splines, with weights or of a higher degree | Curves | Within 1/100,000 of the size of the drawing |
+
+- **Exact** is as near as the file's own numbers. All of them are rounded to 1/1,000,000 mm.
+- **Ends that are within 1/10,000 of the size of the drawing become one point**, so that a closed outline has an area. That is 0.03 mm in a drawing of 300 mm. Bigger gaps stay open.
+- Transforms, `viewBox`, `use`, blocks, and units in the file are all worked in. Colors, line widths, layers and groups are not kept. A shape that is there twice comes in once.
+- **Left out, and said so:** text, pictures, hatches, sizes and leaders, 3D things, drawings in other files, what is hidden, and blocks that are more than 16 deep.
+- **The limits** are 20 MB, 3000 shapes and 30 seconds. Files are read in a process of their own, and nothing outside the file is ever opened.
 
 ## Reading and writing
 

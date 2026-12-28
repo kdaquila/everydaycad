@@ -935,6 +935,28 @@ print(done.added, done.lost, done.broken)  # [] [] []
 - **A face keeps its name if it is still on the same surface, and at least partly where it was**, whatever its outline is now. What was built on a face that moved, or on a hole that has another size, is in `broken` and in `model.problems`, with the faces to pick from. Nothing is guessed. That needs the old file in `imports`, to compare with. [What survives](file-format.md#imports) has it all in a table.
 - `model.imports["motor"].is_missing` says whether the STEP file isn't in `imports`. Put it back there, or use `update_import`.
 
+### Lines from DXF and SVG
+
+A drawing goes into a sketch, to extrude or to draw around:
+
+```python
+import everydaycad as ecad
+
+model = ecad.open("two-plates.ecad.json")
+sketch = model.add_sketch("Gasket outline")
+gasket = sketch.import_file("gasket.dxf")
+print(gasket.size, gasket.left_out)  # look at both before going on
+part = model.add_part("Gasket")
+part.extrude(sketch, 2)
+```
+
+- **They are ordinary lines, arcs, circles, curves and conics.** Ends that meet are joined, so a closed outline can be extruded. [How near each kind of line is](file-format.md#lines-from-dxf-and-svg) is in the file format.
+- **The whole drawing is one piece**, that moves and turns together and keeps its shape. `sketch.move`, `turn`, constraints and dimensions work on any of it. `sketch.let_go(gasket.name)` makes every line loose, to change one by itself. `sketch.drawings` has what is still held.
+- **Check the size.** Many files don't say what unit they are in. Then it raises `ValueError` and asks for one: `unit="in"`, or `width=` or `height=` in mm for the whole drawing. With one known length instead, import it with any unit, and then use `sketch.scale_drawing(gasket.name, (0, 0), (40, 0), 100)`: those two places are really 100 mm apart.
+- A DXF drawing stays where the file has it, unless that is far away. The middle of an SVG goes to 0, 0. `at=(20, 10)` puts the middle there.
+- **What can't come in is in `left_out`**, and gives a warning: text, pictures, hatches, 3D things and so on.
+- DWG files can't be read. Save them as DXF first.
+
 ## Exporting to other programs
 
 How the name ends says what kind of file it is:
