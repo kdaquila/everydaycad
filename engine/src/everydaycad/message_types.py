@@ -1828,6 +1828,10 @@ class MeetJoint(BaseModel):
     """
     Where its slider was put since. It goes there after that, or as far as it can.
     """
+    nearest: bool | None = None
+    """
+    Only for a relationship: turn it over if that turns its parts less. The document has it without reverse.
+    """
 
 
 class JointMet(BaseModel):
@@ -1855,6 +1859,10 @@ class JointMet(BaseModel):
     left: WaysLeft | None = None
     """
     Only for a relationship that holds: how its two parts can still move against each other, with everything else that holds them.
+    """
+    flips: bool | None = None
+    """
+    The answer to nearest: whether it was turned over, which is reverse in the file.
     """
 
 

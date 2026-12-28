@@ -21,6 +21,7 @@ from everydaycad.assembling import (
     Swing,
     at_zero,
     carried,
+    is_nearer_reversed,
     shared,
     sharing,
 )
@@ -137,6 +138,16 @@ def _meet(message: mt.MeetJoint) -> tuple[mt.JointMet, Swing | None]:
     if joint is None or joint.id not in seats:
         raise _wrong("That joint has no place yet.")
     limits, rates, ties = _limits(message), _rates(message), _ties(message)
+    flips: bool | None = None
+    if message.nearest and joint.id in ties:
+        tie = ties[joint.id]
+        at = {it.id: Placing.of(it.place) for it in document.parts}
+        both = [at[id] for id in joint.parts]
+        a, b = seats[joint.id]
+        if flips := is_nearer_reversed((a, b), tie, both):
+            # As `relating` does for one that says so in the file.
+            a, b = (_over(a), b) if tie.swaps else (a, _over(b))
+            seats[joint.id] = a, b
     places: list[UcsPlace] | None = None
     # Two parts that nothing grounds could both move. The first one stays.
     first = joint.parts[0]
@@ -188,6 +199,7 @@ def _meet(message: mt.MeetJoint) -> tuple[mt.JointMet, Swing | None]:
         ],
         at=_at(swing) if swing else None,
         left=mt.WaysLeft(slides=left[0], turns=left[1]) if left else None,
+        flips=flips,
     )
     return reply, swing
 
@@ -317,6 +329,11 @@ def _assembly(message: mt.LookJoints | mt.HoldPart) -> Assembly:
 def _frame(plane: mt.SketchPlane) -> Frame:
     x, y = np.array(plane.x), np.array(plane.y)
     return Frame(np.array(plane.at), np.column_stack([x, y, cross(x, y)]))
+
+
+def _over(frame: Frame) -> Frame:
+    """Facing the opposite way."""
+    return Frame(frame.at, frame.ways * np.array([1, -1, -1]))
 
 
 def _place(place: mt.PartPlace | None) -> PartPlace | None:

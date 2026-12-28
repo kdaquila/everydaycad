@@ -8,7 +8,13 @@ from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 
 from everydaycad import format
-from everydaycad.format_types import EcadDocument, EcadFile, MotionLink, Sketch
+from everydaycad.format_types import (
+    EcadDocument,
+    EcadFile,
+    Joint,
+    MotionLink,
+    Sketch,
+)
 
 
 @dataclass(frozen=True)
@@ -140,7 +146,11 @@ def named(document: EcadDocument, removal: Removal) -> list[str]:
     notes = [it for it in document.notes or [] if it.id in removal.notes]
     return [
         *(f'step "{id}"' for id in removal.dependents),
-        *(f'joint "{joint.id}"' for joint in joints),
+        *(f'{_word(joint)} "{joint.id}"' for joint in joints),
         *(f'link "{link.id}"' for link in links),
         *(f'note "{note.id}"' for note in notes),
     ]
+
+
+def _word(joint: Joint) -> str:
+    return "relationship" if joint.kind in format.RELATED else "joint"

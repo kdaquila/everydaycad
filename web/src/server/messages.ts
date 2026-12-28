@@ -594,6 +594,10 @@ export interface MeetJoint {
    * Where its slider was put since. It goes there after that, or as far as it can.
    */
   to?: JointValues;
+  /**
+   * Only for a relationship: turn it over if that turns its parts less. The document has it without reverse.
+   */
+  nearest?: boolean;
 }
 /**
  * How far a joint is turned, in degrees, and slid, in mm. Only what its kind can do.
@@ -1577,6 +1581,10 @@ export interface JointMet {
    * Only for a relationship that holds: how its two parts can still move against each other, with everything else that holds them.
    */
   left?: WaysLeft;
+  /**
+   * The answer to nearest: whether it was turned over, which is reverse in the file.
+   */
+  flips?: boolean;
 }
 export interface PartAt {
   id: string;
