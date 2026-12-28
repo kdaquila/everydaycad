@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { onKeyDown } from "@/commands/shortcuts";
-import type { EcadFile } from "@/format";
+import type { EcadFile, Joint } from "@/format";
 import { hover, type Picked, select, useSelection } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
 import { useServer } from "@/server/store";
@@ -80,10 +80,15 @@ test("every problem of a step is shown on it, and the rest above the list", () =
 
 test("a problem of a joint has the name of the joint", () => {
   const [document] = file.documents;
-  const pin = { id: "pin-2", name: "Crank pin", kind: "ball" as const, parts: ["a", "b"] };
-  const joints = [
-    { ...pin, places: [] as never },
-  ] as unknown as (typeof file)["documents"][0]["joints"];
+  const joints: Joint[] = [
+    {
+      id: "pin-2",
+      name: "Crank pin",
+      kind: "ball",
+      parts: ["a", "b"],
+      places: [{ at: { kind: "point", on: "origin" } }],
+    },
+  ];
   const problems = [
     { where: `documents/${document!.id}/joints/pin-2`, message: "It can't be met." },
   ];
