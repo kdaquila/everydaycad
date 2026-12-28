@@ -36,8 +36,9 @@ export function FlapOut({
   const besidePanel = () => ({
     contextElement: row.current ?? undefined,
     getBoundingClientRect() {
-      const { top, height } = row.current!.getBoundingClientRect();
-      const { left, width } = (panel?.() ?? row.current!).getBoundingClientRect();
+      if (!row.current) return new DOMRect(); // It went away while this was still open.
+      const { top, height } = row.current.getBoundingClientRect();
+      const { left, width } = (panel?.() ?? row.current).getBoundingClientRect();
       return new DOMRect(left, top, width, height);
     },
   });
