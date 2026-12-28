@@ -61,7 +61,7 @@ function JointLine({
 }: {
   name: string;
   why?: string;
-  icon?: "joint" | "relationship" | "link";
+  icon?: "joint" | "relationship" | "rigidGroup" | "link";
 }) {
   return (
     <li className="flex gap-2 py-0.5">
@@ -111,12 +111,14 @@ function Copies({ copies, documents }: Pick<Deletion, "copies"> & { documents: E
     const home = documents.find(({ id }) => id === documentId);
     const parts = home?.parts.filter(({ id }) => removal.parts.includes(id)) ?? [];
     const joints = home?.joints.filter(({ id }) => removal.joints.includes(id)) ?? [];
+    const groups = home?.rigid_groups?.filter(({ id }) => removal.groups.includes(id)) ?? [];
     const links = home?.links?.filter(({ id }) => removal.links.includes(id)) ?? [];
     const steps = home?.steps.filter(({ id }) => removal.dependents.includes(id)) ?? [];
     return [
       ...parts.map(({ id, name }) => ({ id, name, icon: "part" as const, home })),
       ...steps.map((step) => ({ id: step.id, name: step.name, icon: iconOf(step), home })),
       ...joints.map((joint) => ({ id: joint.id, name: joint.name, icon: jointIcon(joint), home })),
+      ...groups.map(({ id, name }) => ({ id, name, icon: "rigidGroup" as const, home })),
       ...links.map(({ id, name }) => ({ id, name, icon: "link" as const, home })),
     ];
   });
@@ -174,6 +176,10 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
   const joints = document.joints.filter(
     ({ id }) => removal.joints.includes(id) && !asked.joints.includes(id),
   );
+  const groups =
+    document.rigid_groups?.filter(
+      ({ id }) => removal.groups.includes(id) && !asked.groups.includes(id),
+    ) ?? [];
   const links =
     document.links?.filter(({ id }) => removal.links.includes(id) && !asked.links.includes(id)) ??
     [];
@@ -240,10 +246,13 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
           })}
         </Things>
       )}
-      {joints.length + links.length + notes.length > 0 && (
+      {joints.length + groups.length + links.length + notes.length > 0 && (
         <Things title="Goes too">
           {joints.map((joint) => (
             <JointLine key={joint.id} name={joint.name} icon={jointIcon(joint)} />
+          ))}
+          {groups.map(({ id, name }) => (
+            <JointLine key={`group ${id}`} name={name} icon="rigidGroup" />
           ))}
           {links.map(({ id, name }) => (
             <JointLine key={`link ${id}`} name={name} icon="link" />

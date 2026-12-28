@@ -151,6 +151,10 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
   - A new one turns the parts whichever way is nearer. That is written down, so it never changes by itself later.
   - Faces count as endless. A tangent is for flat faces and cylinders, and two cylinders have to lie along each other.
 - Rigid Group, Ground, Duplicate With Joints, and dragging parts to move them.
+  - A rigid group holds its parts as the file has them, and has no places of its own. To the solver it is one body.
+  - A part can be in several groups. All parts of those are then one.
+  - If one part of a group is grounded, all of them stay. Only that one says so in the file.
+  - A joint that is already between two parts of a group stays in the file and rests. A new one there is refused, as it could do nothing.
 - Animation happens in Blender or a game engine.
 - Joints are solved by our own small solver.
 - Dragging a mechanism changes the file. Parts stay where they are left, and one undo takes back the whole drag.
@@ -165,6 +169,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - One Import that goes by file type: STEP as solids, STL or OBJ as a mesh to look at, DXF or SVG as lines in a sketch.
 - Insert part places a part from another document in the same file.
 - Duplicate with joints copies parts with the joints and relationships between them. An inserted part gets another copy of the same original, and a part drawn in the document gets steps of its own. No part follows another one in the same document.
+  - A rigid group is copied along with its parts. If only some of them are copied, they go into the same group if that leads to what is grounded, and otherwise get one of their own.
 - An imported STEP file stays beside the file, in a folder called `imports`, as pictures do. The file only has its name and which solid each part is. Whoever moves the file has to take that folder along.
 - Faces of an imported part are named after what they are and where, such as `motor/flat z 4`. A newer version of the STEP file takes the place of the older one, and whatever was on a face that isn't there any more is flagged. Nothing is guessed.
 - An imported DXF or SVG drawing becomes ordinary lines, held as one piece until someone lets go of it. Hundreds of loose points would make a sketch slow and confusing. The size is shown before OK, and can be set from one known length.

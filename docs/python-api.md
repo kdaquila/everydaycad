@@ -366,7 +366,7 @@ print(lever.moved[2])  # 23.0
 - One thing instead of a pair, such as a UCS or `"origin"`, is a place that both parts share as they were drawn. That suits parts that were drawn where they belong. `add_revolute` also takes `at` and `direction` in numbers, for the same.
 - A new joint moves its parts together. With `stay=True` they stay where they are, and the joint sits on the first place: `model.add_rigid("Glue", base, foot, (base.face("base/top"), foot.face("foot/top")), stay=True)`. The second place only says what to measure from on its part. Something there has to point the same way as the first place, or the other way. If the parts are at an odd angle to each other, so that nothing does, it raises `ValueError`. A ball joint can stay at any angle.
 - Joints go by the names of faces and edges, so they follow when sizes change. The parts are put together again each time, starting from where the file has them, so that never drifts. `document.settle()` writes the new places in the file. Nothing needs that but other programs that read `place` from it.
-- **What stays** is the first part of the document, until you set `part.grounded = True` on others. If you move a grounded part, what hangs on it comes along.
+- **What stays** is the first part of the document, until you set `part.grounded = True` on others. All that a [rigid group](#rigid-groups-several-parts-as-one) holds together with a grounded part stays too. If you move a grounded part, what hangs on it comes along.
 - `move`, `turn`, `place`, `put_back` and `drive` go where the joints let them, with all that hangs together. Otherwise they raise `Stuck` and nothing moves.
 - `part.drag(at, to)` pulls a spot of the part to another place, as the mouse does in the app. What hangs on it comes along, and moves as little as it can. If the joints don't let it get there, it goes as near as it can. A grounded part goes straight there instead, and stops where another grounded part holds it back. It gives back how far off that is, in mm.
 - **`limits`** are the lowest and the highest angle in degrees, for every joint that has an `angle`: `limits=(-90, 90)`. **`slide_limits`** are the same for a `distance`, in mm, and one of the two can be None: `slide_limits=(0, None)`. All of them can be formulas. Set them later with `pin.limits = (0, 45)`, or None to take them away.
@@ -375,6 +375,35 @@ print(lever.moved[2])  # 23.0
 - `joint.angle` and `joint.distance` say where a joint is now. 0 is where x and z of both places line up. With limits, `angle` is within those, so with `(0, 270)` it can be 200. Without, it is from -180 to 180, unless a Motion Link counts its turns.
 - `document.loose()` says what is left free. `count` is in how many ways it can move, 0 if everything is held. `idle` has the joints that do nothing, as others hold all of it already. `clashing` has those that can't all be met.
 - Joints that clash are in `model.problems`, and so is one that lost the face or edge it sits on. Until that is fixed, that joint holds nothing. Sizes that are a rounding apart still fit: up to 0.01 mm at each joint, and about 0.01 degrees.
+
+### Rigid groups: several parts as one
+
+A rigid group holds parts together exactly as they are to each other. Whatever moves one of them moves all.
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Fan")
+parts = {}
+for name, diameter in [("Stand", 60), ("Shaft", 8), ("Blade", 90), ("Cap", 12)]:
+    parts[name] = model.add_part(name)
+    disc = parts[name].add_sketch(f"{name} outline")
+    disc.circle(diameter)
+    parts[name].extrude(disc, 3)
+
+stand, shaft, blade, cap = parts.values()
+axle = model.add_revolute("Axle", stand, shaft, at=(0, 0, 0), direction=(0, 0, 1))
+rotor = model.add_rigid_group("Rotor", [shaft, blade, cap])
+
+axle.drive(angle=90)
+print(cap.turned)  # (90.0, (0.0, 0.0, 1.0))
+```
+
+- **A size that changes** in one of the parts moves none of the others. To let parts follow each other's sizes, use `add_rigid`, which sits on faces and edges. A group is quicker to drag, and doesn't lag behind a fast gear.
+- **A part in two groups** makes one of all their parts.
+- **If one of them is grounded, all of them stay.** `part.grounded` is only True for the one that says so.
+- **Joints between its parts** that are there already rest while the group is there, and `drive` raises `Stuck`. Adding one raises `ValueError`, and so does a relationship. A Motion Link that needs a resting joint is in `model.problems`.
+- Change it with `rotor.parts = [shaft, blade]`, `rotor.rename("Fan wheel")` and `rotor.remove()`. `model.rigid_groups` and `document.rigid_groups` find them. A part that is removed leaves its groups, and a group with fewer than two parts left goes too.
 
 ### Motion Links: gears, racks and screws
 
@@ -540,7 +569,7 @@ print([part.name for part in wheel.copies])  # ['Front wheel', 'Back wheel']
 
 ## More of the same mechanism
 
-`document.duplicate_parts` copies parts together with the joints and motion links between them. The second argument is how far from the originals the copies are:
+`document.duplicate_parts` copies parts together with the joints, rigid groups and motion links between them. The second argument is how far from the originals the copies are:
 
 ```python
 import everydaycad as ecad
@@ -569,12 +598,17 @@ made.joints["Key hinge"].drive(angle=20)
 print(swing.angle, made.joints["Key hinge"].angle)  # 0.0 20.0
 ```
 
-- **What it gives back** has `parts`, `steps`, `joints`, `relationships` and `links`. In each, the copy is under the id or name of the original.
+- **What it gives back** has `parts`, `steps`, `joints`, `relationships`, `links` and `rigid_groups`. In each, the copy is under the id or name of the original.
 - **A part that is a copy from another document** becomes one more copy of the same original, and follows that. **Any other part** gets steps of its own, so changing the original doesn't change it. For parts that should change together, draw them in a document of their own and use `insert_part`.
 - **A joint to a part that isn't copied** is made for the copy too if it leads to what is grounded, such as the rail here. It sits as much farther along that part. What only hangs on the copied parts stays with the originals. `outside=True` takes every such joint along, `outside=False` none, and `outside=["Key hinge"]` only those.
 - **Relationships** come along in the same way, but they never change. So one to a part that isn't copied is made for the copy only if it still holds there. An angle always does. An align with a face does if the copy goes along the face, one on a line if it goes along the line, and a tangent if the two still touch. One that would pull the copy back, or has a problem already, is left out, and `made.left_out` says which and why. If you name it in `outside`, that is an error.
+- **A rigid group** whose parts are all copied gets a copy, such as Rotor 2. If only some of its parts are copied, it depends on what the group hangs on without them:
+  - If that leads to what is grounded, the copies are put in the same group. One more blade of a wheel is then on that wheel. It gets no joint of its own to the frame, as that would keep the wheel from turning.
+  - Otherwise the copies get a group of their own, if there are two or more.
+  - Copies that joints hold together go in only one group that moves, and in none if one of them goes with what stays.
+  - `outside` works for these groups too: True puts the copies in all of them, False in none, and `outside=["Rotor"]` in that one. With True, the copies also get their joints to the frame. If those are somewhere else than the original ones, nothing in the group can turn any more. So name the group instead.
 - A joint can have a single place, on a face or edge of one of its two parts. If only one of them is copied, the copy gets a coordinate system there, such as Key hinge 2 spot, and its joint goes by that.
-- Limits, materials and notes on parts, steps, joints, relationships and links come along. Notes that are pinned to a spot don't, and neither does a motion link that needs a joint that isn't copied.
+- Limits, materials and notes on parts, steps, joints, relationships, rigid groups and links come along. Notes that are pinned to a spot don't, and neither does a motion link that needs a joint that isn't copied.
 - Sketches and planes that the copied steps use come along, whatever part they are in. Faces of a part that isn't copied stay the same faces.
 - All copies get the same number, so Hammer 2 is on Shank 2.
 

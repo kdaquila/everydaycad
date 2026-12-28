@@ -2,9 +2,10 @@ import { editBlend } from "@/blend/mode";
 import { isDeleting } from "@/deleting/state";
 import { editExtrude } from "@/extrude/mode";
 import type { EcadDocument, Step } from "@/format";
+import { editRigidGroup } from "@/grouping/mode";
 import { editJoint } from "@/joint/mode";
 import { editLink } from "@/linking/mode";
-import { jointOf, linkOf, stepOf } from "@/model/effects";
+import { jointOf, linkOf, rigidGroupOf, stepOf } from "@/model/effects";
 import { isIn, type Picked, select, useSelection } from "@/model/selection";
 import { editPlaced } from "@/plane/mode";
 import type { Problem } from "@/server/messages";
@@ -22,6 +23,7 @@ import {
   linkKey,
   parentsOf,
   partKey,
+  rigidGroupKey,
   type Row,
   rowsOf,
   shownRows,
@@ -37,7 +39,8 @@ const rowsNow = () => {
   return document ? rowsOf(document) : [];
 };
 const selectedNow = () => useSelection.getState().selected;
-const isListed = ({ kind }: Picked) => ["step", "part", "joint", "link"].includes(kind);
+const isListed = ({ kind }: Picked) =>
+  ["step", "part", "joint", "rigid_group", "link"].includes(kind);
 
 /** Whether the row and all that is in it is selected. */
 export const isWhole = (things: Picked[], selected: Picked[]) =>
@@ -129,7 +132,7 @@ function selectedStep() {
   return files.currentDocument()?.steps.find(({ id }) => id === thing.name);
 }
 
-/** Opens the step, joint or motion link that is selected. Gives back whether there is one. */
+/** Opens the step, joint, rigid group or motion link that is selected. Gives back whether there is one. */
 export function editSelected() {
   const [thing, ...others] = selectedNow();
   if (thing?.kind === "joint" && !others.length) {
@@ -138,6 +141,10 @@ export function editSelected() {
   }
   if (thing?.kind === "link" && !others.length) {
     editLink(thing.name);
+    return true;
+  }
+  if (thing?.kind === "rigid_group" && !others.length) {
+    editRigidGroup(thing.name);
     return true;
   }
   const step = selectedStep();
@@ -258,6 +265,8 @@ export function flaggedRows(rows: Row[], problems: Problem[]) {
       const [step, part, joint] = [stepOf(problem), partOf(problem), jointOf(problem)];
       const link = linkOf(problem);
       if (link !== undefined) return [linkKey(link)];
+      const group = rigidGroupOf(problem);
+      if (group !== undefined) return [rigidGroupKey(group)];
       if (step !== undefined) return [stepKey(step)];
       if (joint !== undefined) return [jointKey(joint)];
       return part !== undefined ? [partKey(part)] : [];

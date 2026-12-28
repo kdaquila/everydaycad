@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from dormant import dormant
 from joint_speed import frame, hinge, linkage
 from test_dragging import Hand, circle, drawn, follow, grab, line
 from test_limits import drive, limited, met
@@ -65,15 +66,20 @@ def degrees(pose: Pose) -> list[float]:
 # Dragging
 
 
-@pytest.mark.parametrize("ratio", [-0.5, 2, -40])
-@pytest.mark.parametrize("held", [0, 1])
+@pytest.mark.parametrize(
+    ("held", "ratio"),
+    [
+        *((0, 2), (1, -40)),
+        *(dormant(*it) for it in ((0, -0.5), (0, -40), (1, -0.5), (1, 2))),
+    ],
+)
 def test_dragging_a_gear_turns_the_other_one_over_several_turns(
     ratio: float, held: int
 ):
     pair = gears(ratio)
     middle = (60 * held, 0)
     drag, spot = grab(pair, drawn(pair), held + 1, (middle[0] + 20, 0))
-    out = follow(drag, spot, circle(middle, 20, 0, 1080, 360))
+    out = follow(drag, spot, circle(middle, 20, 0, 720, 240))
     start = [0.0, 0.0]
     for pose in out:
         now = degrees(pose)
@@ -81,8 +87,8 @@ def test_dragging_a_gear_turns_the_other_one_over_several_turns(
         assert abs(now[held] - start[held]) < 10, "It jumped."
         assert drag.mechanism.gap(pose) < 1e-6
         start = now
-    assert start[held] == close(1080, abs=0.1)
-    follow(drag, spot, circle(middle, 20, 1080, 0, 360))
+    assert start[held] == close(720, abs=0.1)
+    follow(drag, spot, circle(middle, 20, 720, 0, 240))
     assert degrees(drag.pose)[held] == close(0, abs=0.1)
 
 

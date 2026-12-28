@@ -4,7 +4,7 @@ import { useServer } from "@/server/store";
 
 import { KINDS } from "./choice";
 import { isLooked } from "./look";
-import { askFor, change, chooseKind, flipOver, problemsIn } from "./mode";
+import { askFor, change, chooseKind, flipOver, heldTogether, problemsIn } from "./mode";
 import { canFlip, hasOffset, isRelated, leftInWords, RELATIONSHIPS } from "./relating";
 import { Slot } from "./Slot";
 import { type Draft, type Kind, useJoint } from "./state";
@@ -62,7 +62,9 @@ function Outcome({ draft }: { draft: Draft }) {
   const look = useJoint((state) => state.look);
   const isFinishing = useJoint((state) => state.isFinishing);
   const asked = askFor(draft);
-  const problem = !asked && isLooked(look) ? look?.problem : undefined;
+  const problem = asked
+    ? undefined
+    : (heldTogether(draft) ?? (isLooked(look) ? look?.problem : undefined));
   return (
     // Always here, because screen readers only notice changes to something that already was.
     <output className="flex flex-col gap-1.5 text-small wrap-anywhere text-muted empty:hidden">

@@ -23,6 +23,7 @@ import type {
   Step,
   UcsStep,
   Variable,
+  RigidGroup,
 } from "@/format";
 import { isSame } from "@/isSame";
 import type { Places } from "@/move/state";
@@ -133,7 +134,7 @@ export function mapText<Data>(
 
 // Ids
 
-type Kind = "document" | "part" | "step" | "joint" | "link" | "note";
+type Kind = "document" | "part" | "step" | "joint" | "rigid_group" | "link" | "note";
 
 /** Every id of this kind that is in use, or is still mentioned after its owner was deleted. */
 export function takenIds(file: EcadFile, kind: Kind) {
@@ -282,7 +283,8 @@ export function duplicateDocument(file: EcadFile, id: string): EcadFile {
   const part = newIds("part", original.parts);
   const step = newIds("step", original.steps);
   const joint = newIds("joint", original.joints);
-  const { links, notes } = original;
+  const { rigid_groups: groups, links, notes } = original;
+  const group = newIds("rigid_group", groups ?? []);
   const link = newIds("link", links ?? []);
   const note = newIds("note", notes?.map(({ id: old, text }) => ({ id: old, name: text })) ?? []);
 
@@ -300,6 +302,9 @@ export function duplicateDocument(file: EcadFile, id: string): EcadFile {
     parts: original.parts.map((each) => ({ ...each, id: part(each.id) })),
     steps: original.steps.map((each) => ({ ...follow(each), id: step(each.id) })),
     joints: original.joints.map((each) => ({ ...follow(each), id: joint(each.id) })),
+    ...(groups && {
+      rigid_groups: groups.map((each) => ({ ...follow(each), id: group(each.id) })),
+    }),
     ...(links && { links: links.map((each) => ({ ...follow(each), id: link(each.id) })) }),
     ...(notes && { notes: notes.map((each) => ({ ...follow(each), id: note(each.id) })) }),
   };
@@ -487,7 +492,7 @@ export const newIdOf = (ids: NewId[], ...where: string[]) =>
 export function makeRoom(file: EcadFile, ids: NewId[]): NewId[] {
   const things = ids.filter(({ where }) => where.length < 6);
   const wanted = new Set(things.map(({ id }) => id));
-  const kinds = ["document", "part", "step", "joint", "link", "note"] as const;
+  const kinds = ["document", "part", "step", "joint", "rigid_group", "link", "note"] as const;
   const taken = new Set([...wanted, ...kinds.flatMap((kind) => [...takenIds(file, kind)])]);
   const room: NewId[] = [];
   const move = (...where: string[]) => {
@@ -497,9 +502,11 @@ export function makeRoom(file: EcadFile, ids: NewId[]): NewId[] {
     taken.add(id);
     room.push({ where, id });
   };
-  for (const { id, parts, steps, joints, links = [], notes = [] } of file.documents) {
+  for (const document of file.documents) {
+    const { id, parts, steps, joints, rigid_groups = [], links = [], notes = [] } = document;
     move("documents", id);
-    for (const [kind, items] of Object.entries({ parts, steps, joints, links, notes }))
+    const all = { parts, steps, joints, rigid_groups, links, notes };
+    for (const [kind, items] of Object.entries(all))
       for (const item of items) move("documents", id, kind, item.id);
     for (const step of steps) if (step.kind === "sketch") room.push(...roomIn(file, id, step, ids));
   }
@@ -546,6 +553,7 @@ function putIds(file: EcadFile, ids: NewId[]): EcadFile {
           ...document.parts,
           ...document.steps,
           ...document.joints,
+          ...(document.rigid_groups ?? []),
           ...(document.links ?? []),
           ...(document.notes ?? []),
         ].some((it) => it.id === id);
@@ -585,6 +593,9 @@ function putIds(file: EcadFile, ids: NewId[]): EcadFile {
       parts: follow("parts", document.parts),
       steps: follow("steps", steps),
       joints: follow("joints", document.joints),
+      ...(document.rigid_groups && {
+        rigid_groups: follow("rigid_groups", document.rigid_groups),
+      }),
       ...(document.links && { links: follow("links", document.links) }),
       ...(document.notes && { notes: follow("notes", document.notes) }),
     };
@@ -1110,6 +1121,46 @@ export const renameLink = (file: EcadFile, documentId: string, id: string, name:
   changeLinks(file, documentId, (links) =>
     links.map((link) => (link.id === id ? { ...link, name } : link)),
   );
+
+const changeDocument = (
+  file: EcadFile,
+  documentId: string,
+  change: (document: EcadDocument) => EcadDocument,
+): EcadFile => ({
+  ...file,
+  documents: file.documents.map((each) => (each.id === documentId ? change(each) : each)),
+});
+
+/** Adds a rigid group at the end, or puts it in the place of the one with its id. */
+export const putRigidGroup = (file: EcadFile, documentId: string, group: RigidGroup) =>
+  changeDocument(file, documentId, (document) => {
+    const groups = document.rigid_groups ?? [];
+    const isThere = groups.some(({ id }) => id === group.id);
+    const next = isThere
+      ? groups.map((each) => (each.id === group.id ? group : each))
+      : [...groups, group];
+    return { ...document, rigid_groups: next };
+  });
+
+export const renameRigidGroup = (file: EcadFile, documentId: string, id: string, name: string) =>
+  changeDocument(file, documentId, (document) => ({
+    ...document,
+    rigid_groups: document.rigid_groups?.map((each) => (each.id === id ? { ...each, name } : each)),
+  }));
+
+/** Says whether these parts stay when joints move the others, as `Part.grounded` does in Python. */
+export const setGrounded = (file: EcadFile, documentId: string, ids: string[], isOn: boolean) =>
+  changeDocument(file, documentId, (document) => {
+    const isSaid = document.parts.some((part) => part.grounded && !ids.includes(part.id));
+    const parts = document.parts.map((part, index) => {
+      if (!ids.includes(part.id)) return part;
+      const { grounded: _, ...rest } = part;
+      if (isOn) return { ...rest, grounded: true };
+      // The first one stays unless something says that it doesn't.
+      return index === 0 && !isSaid ? { ...rest, grounded: false } : rest;
+    });
+    return { ...document, parts };
+  });
 
 // Planes
 

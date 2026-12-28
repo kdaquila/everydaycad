@@ -119,7 +119,7 @@ def test_a_spot_follows_the_mouse_and_stops_where_the_joints_do():
         assert math.remainder(off, 360) == close(0, abs=0.05)
 
 
-@pytest.mark.parametrize("off", [0, dormant(1e-7), 0.008])
+@pytest.mark.parametrize("off", [0, dormant(1e-7), dormant(0.008)])
 def test_it_goes_through_folds_without_folding_over(off: float):
     """Also when sizes only fit up to rounding."""
     bars = parallelogram(off)

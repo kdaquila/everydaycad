@@ -22,6 +22,8 @@ import { escapeQuick, finishQuick } from "@/quick/mode";
 import { isQuick } from "@/quick/state";
 import { escapeJoint, finishJoint } from "@/joint/mode";
 import { isJointing } from "@/joint/state";
+import { escapeRigidGroup, finishRigidGroup } from "@/grouping/mode";
+import { isGrouping } from "@/grouping/state";
 import { escapeLink, finishLink } from "@/linking/mode";
 import { isLinking } from "@/linking/state";
 import { escapePickAgain, finishPickAgain, isPickingAgain } from "@/model/pickAgain";
@@ -129,6 +131,7 @@ export function onKeyDown(event: KeyboardEvent) {
         escapeQuick() ||
         escapeJoint() ||
         escapeLink() ||
+        escapeRigidGroup() ||
         escapeNote() ||
         escapePlacing() ||
         escapeSection() ||
@@ -151,6 +154,7 @@ export function onKeyDown(event: KeyboardEvent) {
     isQuick() ||
     isJointing() ||
     isLinking() ||
+    isGrouping() ||
     isPlacing() ||
     isNoting() ||
     isSectioning() ||
@@ -173,6 +177,7 @@ export function onKeyDown(event: KeyboardEvent) {
     else if (isQuick()) finishQuick();
     else if (isJointing()) finishJoint();
     else if (isLinking()) finishLink();
+    else if (isGrouping()) finishRigidGroup();
     else if (isNoting()) finishNote();
     else if (isPlacing()) finishPlacing();
     else if (isSectioning()) finishSection();

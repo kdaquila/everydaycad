@@ -386,6 +386,19 @@ One mistake is left, and it isn't about reuse: an add that changes nothing is ac
 - **Turning half a turn needs help.** Two faces that look exactly the wrong way give the solver no direction to turn. So it first lines the parts up by whole angles, only if there are relationships.
 - **A distance is always one equation,** above 0 when the two are apart. A relationship that can open would make that a stop, as limits are, in place of an equation.
 
+**Rigid groups** were built for [issue 130](https://github.com/kdaquila/everydaycad/issues/130). To the solver, all parts of a group are one body. Measured on 2026-12-28 with a gear on a shaft that is dragged by 2 degrees at a time, and turns a second gear through a Motion Link:
+
+| Second gear turns | Gear held to the shaft by a rigid joint | By a rigid group |
+|---|---|---|
+| As fast | 2.0 ms, 0 mm behind | 1.6 ms, 0 mm behind |
+| 10 times as fast | 5.8 ms, 0.003 mm | 1.6 ms, 0 mm |
+| 50 times as fast | 7.4 ms, 40 mm | 4.3 ms, 0 mm |
+| 200 times as fast | 8.2 ms, 40 mm | 7.6 ms, 8.4 mm |
+
+- **Use a group for what sits on a fast shaft.** With a joint there, the solver has to bring two bodies along at once, and stops before it gets there.
+- **At 200 times as fast, everything lags,** also a single part without a group. That is a limit of Motion Links and not of groups.
+- Four more parts in the group cost nothing that shows. Dragging without groups takes as long as before.
+
 **Dragging in the app** was built for [issue 126](https://github.com/kdaquila/everydaycad/issues/126), in `dragging.py`. From a move of the mouse to the picture that shows it, with real mouse input in a browser on the same PC, whose graphics are built in:
 
 | | Median | Slowest 5% |

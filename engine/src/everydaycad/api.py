@@ -481,6 +481,15 @@ class Model:
         return Lookup("relationship", found, {id: it.name for id, it in found.items()})
 
     @property
+    def rigid_groups(self) -> Lookup["RigidGroup"]:
+        """The rigid groups, which hold parts together as one."""
+        homes = self.file.documents
+        found = {
+            it.id: RigidGroup(self, it, d) for d in homes for it in d.rigid_groups or []
+        }
+        return Lookup("rigid group", found, {id: it.name for id, it in found.items()})
+
+    @property
     def links(self) -> Lookup["MotionLink"]:
         """The Motion Links, which tie joints to each other."""
         homes = self.file.documents
@@ -1310,6 +1319,11 @@ class Model:
             raise ValueError("Both parts have to be in the same document.")
         if first.id == second.id:
             raise ValueError(f"{what} needs two different parts.")
+        if groups := format.groups_with(first._home, [first.id, second.id]):
+            names = " and ".join(f'"{it.name}"' for it in groups)
+            message = f'"{first.name}" and "{second.name}" are held together by rigid'
+            message += f" group{'s' if len(groups) > 1 else ''} {names}, so they can't"
+            raise ValueError(f"{message} move against each other. Nothing was added.")
 
     def _add_joint(
         self,
@@ -1360,6 +1374,50 @@ class Model:
             made = made.meeting(joint.id, self.rebuild().joints)
             self._write_places(home, {id: made.placings[id] for id in all_of_it})
         return Joint(self, joint, home)
+
+    def add_rigid_group(
+        self, name: str, parts: "Sequence[Part]", *, note: str | None = None
+    ) -> "RigidGroup":
+        """Hold two or more parts together as one, exactly as they are to each other.
+
+        Whatever moves one of them moves all, and a size that changes in one of them
+        doesn't move the others. If one of them is grounded, all of them stay. A part
+        can be in several groups, and those then hold together as one too.
+
+        Joints between them stay, but can't move while the group is there. The group is
+        also quicker to drag than parts that rigid joints hold together.
+        """
+        ids = self._grouped(parts)
+        home = parts[0]._home
+        group = _make(
+            ft.RigidGroup,
+            id=format.new_id(self.file, "group", name),
+            name=name,
+            note=note,
+            parts=ids,
+        )
+        self._keep_places(home)
+        home.rigid_groups = [*(home.rigid_groups or []), group]
+        return RigidGroup(self, group, home)
+
+    def _grouped(
+        self, parts: "Sequence[Part]", home: ft.EcadDocument | None = None
+    ) -> list[str]:
+        """The ids of the parts of a rigid group. Raises if they can't be in one."""
+        if isinstance(parts, (str, Part)) or not all(
+            isinstance(p, Part) for p in parts
+        ):
+            raise ValueError("Give the parts in a list, such as [left, right].")
+        for part in parts:
+            if part._model is not self or not part._is_here():
+                raise ValueError(f'Part "{part.id}" isn\'t in this model.')
+        ids = list(dict.fromkeys(part.id for part in parts))
+        if len(ids) < 2:
+            raise ValueError("A rigid group needs at least two different parts.")
+        home = home or parts[0]._home
+        if any(part._home is not home for part in parts):
+            raise ValueError("All parts have to be in the same document.")
+        return ids
 
     def add_motion_link(
         self,
@@ -1456,7 +1514,9 @@ class Model:
             (part.id, part.grounded, part.place and part.place.model_dump_json())
             for part in home.parts
         ]
-        key = (self._built[0], places, hold)
+        groups = [it.parts for it in home.rigid_groups or []]
+        names = [it.name for it in home.rigid_groups or []]  # Problems mention them.
+        key = (self._built[0], places, hold, deepcopy(groups), names)
         known = self._assembled.get(home.id)
         if known is None or known[0] != key:
             known = (
@@ -1542,6 +1602,7 @@ class Model:
             if (
                 grouped
                 or self.notes
+                or self.rigid_groups
                 or any(
                     part.material
                     or part.color
@@ -1651,6 +1712,7 @@ class Model:
             _refuse_if_used(what, [*inside, *others, *removing.named_copies(copies)])
         # A joint that goes lets go of its parts, and they stay where they are.
         places = [(part, part.place) for part in home.parts]
+        grouped = [(group, group.parts) for group in home.rigid_groups or []]
         self._keep_places(home)
         gone_too = copies if dependents == "remove" else []
         for document, _ in gone_too:
@@ -1678,9 +1740,11 @@ class Model:
         if dependents == "refuse" and steps_broken:
             home.parts[:], home.steps[:] = old.parts, old.steps
             home.joints[:], home.notes = old.joints, old.notes
-            home.links = old.links
+            home.rigid_groups, home.links = old.rigid_groups, old.links
             for part, place in places:
                 part.place = place
+            for group, held in grouped:
+                group.parts = held
             said = "\n".join(map(str, steps_broken))
             raise ValueError(
                 f"{what} can't go without breaking something else.\n{said}"
@@ -1693,6 +1757,10 @@ class Model:
             ],
             parts=[*removal.parts, *(id for it in others for id in it.parts)],
             joints=[*removal.joints, *(id for it in others for id in it.joints)],
+            rigid_groups=[
+                *removal.groups,
+                *(id for it in others for id in it.groups),
+            ],
             links=[*removal.links, *(id for it in others for id in it.links)],
             notes=[*removal.notes, *(id for it in others for id in it.notes)],
             freed=[*removal.freed, *(id for it in others for id in it.freed)],
@@ -2203,7 +2271,7 @@ def _yes(value: bool) -> bool:
 
 
 def _shown(
-    thing: "Document | Part | _Between[Any] | MotionLink | Step[Any]",
+    thing: "Document | Part | _Between[Any] | RigidGroup | MotionLink | Step[Any]",
 ) -> str:
     """What `print` shows."""
     return f"{type(thing).__name__} {thing.id} ({thing.name})"
@@ -2265,6 +2333,13 @@ class Document:
         return Lookup("relationship", found, {id: it.name for id, it in found.items()})
 
     @property
+    def rigid_groups(self) -> Lookup["RigidGroup"]:
+        """Its rigid groups, which hold parts together as one."""
+        groups = self.data.rigid_groups or []
+        found = {it.id: RigidGroup(self._model, it, self.data) for it in groups}
+        return Lookup("rigid group", found, {id: it.name for id, it in found.items()})
+
+    @property
     def links(self) -> Lookup["MotionLink"]:
         """Its Motion Links, which tie joints to each other."""
         links = self.data.links or []
@@ -2302,11 +2377,11 @@ class Document:
         parts: "Iterable[Part | str]",
         moved: tuple[Size, Size, Size],
         *,
-        outside: "bool | Iterable[Joint | Relationship | str] | None" = None,
+        outside: "bool | Iterable[_Holding | str] | None" = None,
     ) -> "Duplicated":
-        """Copy parts together with the joints, relationships and Motion Links between
-        them, such as one more key of a piano. `moved` is how far from the originals
-        the copies are.
+        """Copy parts together with the joints, relationships, rigid groups and Motion
+        Links between them, such as one more key of a piano. `moved` is how far from the
+        originals the copies are.
 
         A part that is a copy from another document (see `Model.insert_part`) becomes
         one more copy of the same original, and follows that. Any other part gets steps
@@ -2326,11 +2401,21 @@ class Document:
         the copy back, or have a problem already, are left out, and `left_out` of the
         result says why.
 
+        A rigid group whose parts are all copied gets a copy. If only some of them are,
+        the copies are put in the original group if that leads to what is grounded. They
+        then need no joint of their own to what the group hangs on. Otherwise two or
+        more of them get a group of their own. Copies that joints hold together go in
+        only one group that moves, or in none if one of them goes with what stays.
+        `outside` works for these groups as it does for joints: with True the copies are
+        put in all of them, with False in none, and otherwise in those that it names.
+        Both the group and joints to what it hangs on can keep the original from moving.
+
         Materials, limits and notes on parts, steps and joints come along. Notes that
         are pinned to a spot stay with the original, and so does a Motion Link to a
         joint that isn't copied. What stays where it is among these parts does so among
         the copies too, unless they hang on something that isn't copied. The first part,
-        which stays without saying so, needs a joint to another copied part for that.
+        which stays without saying so, needs a joint or a rigid group with another
+        copied part for that.
 
         A joint can have a single place, on a face or edge of one of its parts. If only
         one of them is copied, the copy gets a coordinate system there for its joint.
@@ -2347,6 +2432,7 @@ class Document:
         ids = {part.id for part in chosen}
         by = chosen[0]._lengths(moved)
         there = [it.id for it in duplicating.outside_joints(home, ids)]
+        partly = [it.id for it in duplicating.outside_groups(home, ids)]
         built = model.rebuild()
         here = f"documents/{home.id}/joints/"
         wrong = [it.where for it in model.problems if it.where.startswith(here)]
@@ -2355,9 +2441,11 @@ class Document:
         seats = {id: on for id, on in built.joints.items() if id not in broken}
         model._keep_places(home)
         left_out: dict[str, str] = {}
+        into: list[str] = []
         if outside is None:
+            into = [it.id for it in duplicating.grouped_with_ground(home, ids)]
             kept: list[str] = []
-            for it in duplicating.held_by_ground(home, ids):
+            for it in duplicating.held_by_ground(home, ids, into):
                 why = None
                 if isinstance(it, ft.Relationship):
                     why = duplicating.pulls_back(home, it, ids, by, seats, built.ties)
@@ -2366,23 +2454,28 @@ class Document:
                 else:
                     kept.append(it.id)
         elif isinstance(outside, bool):
-            kept = there if outside else []
+            kept, into = (there, partly) if outside else ([], [])
         else:
-            both: dict[str, Joint | Relationship] = {
-                **self.joints,
-                **self.relationships,
-            }
-            names = {id: it.name for id, it in both.items()}
-            find = Lookup("joint or relationship", both, names)
-            kept = [find[it].id if isinstance(it, str) else it.id for it in outside]
-            for id in kept:
-                if id not in there:
-                    message = f'"{id}" doesn\'t hold one of these parts to one'
-                    message += f" that stays. Those that do: {there}."
+            joints = {**self.joints, **self.relationships}
+            every: dict[str, _Holding] = {**self.rigid_groups, **joints}
+            names = {id: it.name for id, it in every.items()}
+            find = Lookup("joint, relationship or rigid group", every, names)
+            kept = []
+            for it in outside:
+                if isinstance(it, str) and it in joints and it in self.rigid_groups:
+                    message = f'There is a joint and a rigid group "{it}". Pass the one'
+                    message += f' you mean, such as model.rigid_groups["{it}"].'
                     raise ValueError(message)
+                thing = find[it] if isinstance(it, str) else it
+                is_group = isinstance(thing, RigidGroup)
+                if thing.id not in (partly if is_group else there):
+                    message = f'"{thing.id}" doesn\'t hold one of these parts to one'
+                    message += f" that stays. Those that do: {[*there, *partly]}."
+                    raise ValueError(message)
+                (into if is_group else kept).append(thing.id)
         try:
             made = duplicating.duplicate(
-                model.file, home, ids, by, kept, seats, built.ties
+                model.file, home, ids, by, kept, seats, built.ties, into
             )
         except duplicating.CantFollow as error:
             called = removing.word(error.joint).capitalize()
@@ -2390,7 +2483,7 @@ class Document:
             message += " it out with outside=. Nothing was added."
             raise ValueError(message) from None
 
-        def copied[T: Part | AnyStep | Joint | Relationship | MotionLink](
+        def copied[T: Part | AnyStep | Joint | Relationship | MotionLink | RigidGroup](
             what: str, there: Lookup[T], ids: Mapping[str, str]
         ) -> Lookup[T]:
             names = {old: there[old].name for old in ids if old in there}
@@ -2403,6 +2496,7 @@ class Document:
             joints=copied("joint", self.joints, made.joints),
             relationships=copied("relationship", self.relationships, made.joints),
             links=copied("link", self.links, made.links),
+            rigid_groups=copied("rigid group", self.rigid_groups, made.groups),
             left_out=left_out,
         )
 
@@ -2445,6 +2539,10 @@ class Document:
             joints=[
                 *(it.id for it in joints),
                 *(i for it in others for i in it.joints),
+            ],
+            rigid_groups=[
+                *(it.id for it in home.rigid_groups or []),
+                *(i for it in others for i in it.groups),
             ],
             links=[
                 *(it.id for it in home.links or []),
@@ -2579,7 +2677,7 @@ class Part:
         the joints don't let it get there, it goes as near as it can. Gives back how far
         off it still is, in mm."""
         start, end = self._lengths(at), self._lengths(to)
-        if not any(self.id in joint.parts for joint in self._home.joints):
+        if not self._is_joined:
             by = moving([b - a for a, b in zip(start, end, strict=True)])
             self._put(self._placing.then(by))
             return 0.0
@@ -2600,7 +2698,10 @@ class Part:
     def grounded(self) -> bool:
         """Whether it stays where it is when joints move the others. The first part of a
         document does, until another part is grounded or this is set to False. Setting
-        it to True on two parts grounds both. You can still move it yourself."""
+        it to True on two parts grounds both. You can still move it yourself.
+
+        A rigid group with a grounded part in it stays as a whole. This says nothing
+        about that: it is only about the part itself."""
         return self.id in format.grounded(self._home)
 
     @grounded.setter
@@ -2624,11 +2725,17 @@ class Part:
             return Placing.of(self._part.place)
         return self._model._assembly(self._home).placings[self.id]
 
+    @property
+    def _is_joined(self) -> bool:
+        """Whether a joint or a rigid group can hold it to other parts."""
+        things = (*self._home.joints, *(self._home.rigid_groups or []))
+        return any(self.id in thing.parts for thing in things)
+
     def _put(self, placing: Placing) -> None:
         """What is joined to it comes along. If the joints don't let it, this raises,
         and nothing moves."""
         self._check_here()
-        if any(self.id in joint.parts for joint in self._home.joints):
+        if self._is_joined:
             assembly = self._model._assembly(self._home)
             self._model._write_places(self._home, assembly.put(self.id, placing))
         else:
@@ -3703,6 +3810,73 @@ class Joint(_Between[ft.Revolute | ft.OtherJoint]):
         self._model._go_on(self._home, *assembly.drive(self.id, wanted))
 
 
+class RigidGroup:
+    """Holds parts together as one."""
+
+    def __init__(
+        self, model: Model, data: ft.RigidGroup, home: ft.EcadDocument
+    ) -> None:
+        self._model = model
+        self._home = home
+        self.data = data
+        """The group as it is in the file. Changing a field changes the model."""
+
+    @override
+    def __repr__(self) -> str:
+        return _shown(self)
+
+    @property
+    def id(self) -> str:
+        return self.data.id
+
+    @property
+    def name(self) -> str:
+        return self.data.name
+
+    def rename(self, name: str) -> None:
+        """Change the name. The id stays."""
+        self._check_here()
+        _make(ft.Part, id=self.id, name=name)
+        self.data.name = name
+
+    @property
+    def note(self) -> str | None:
+        return self.data.note
+
+    @note.setter
+    def note(self, note: str | None) -> None:
+        self._check_here()
+        self.data.note = _make(ft.Part, id=self.id, name=self.name, note=note).note
+
+    @property
+    def parts(self) -> list[Part]:
+        """The parts that it holds together. Set it to other parts to change that, such
+        as `group.parts = [*group.parts, lid]`. All of them stay where they are."""
+        return [self._model.parts[id] for id in self.data.parts]
+
+    @parts.setter
+    def parts(self, parts: Sequence[Part]) -> None:
+        self._check_here()
+        ids = self._model._grouped(parts, self._home)
+        self._model._keep_places(self._home)
+        self.data.parts = ids
+
+    def remove(self) -> None:
+        """Take it out. The parts stay where they are, and joints between them can move
+        again."""
+        self._check_here()
+        self._model._keep_places(self._home)
+        groups = self._home.rigid_groups or []
+        self._home.rigid_groups = [it for it in groups if it is not self.data] or None
+
+    def _check_here(self) -> None:
+        here = self._home in self._model.file.documents
+        groups = self._home.rigid_groups or []
+        if not here or not any(it is self.data for it in groups):
+            message = f'Rigid group "{self.id}" isn\'t in this model any more.'
+            raise ValueError(message)
+
+
 class MotionLink:
     """Ties how one joint moves to how another one does, such as two gears."""
 
@@ -3809,6 +3983,9 @@ def _only_moves(first: Joint, second: Joint) -> "tuple[Move, Move]":
         return "turn" if turns else "slide"
 
     return only(first), only(second)
+
+
+type _Holding = Joint | Relationship | RigidGroup
 
 
 def _joins_as_drawn(home: ft.EcadDocument) -> bool:
@@ -3935,7 +4112,9 @@ def _only_shapes(file: ft.EcadFile) -> ft.EcadFile:
         return ft.Part(id=part.id, name=part.name, note=part.note)
 
     documents = [
-        it.model_copy(update={"parts": [plain(part) for part in it.parts]})
+        it.model_copy(
+            update={"parts": [plain(part) for part in it.parts], "rigid_groups": None}
+        )
         for it in file.documents
     ]
     for home in documents:
@@ -4034,8 +4213,10 @@ def _blocks(problem: Problem, document: str, steps: set[str]) -> bool:
     match problem.where.split("/"):
         case ["documents", id, "steps", step, *_]:
             return id == document and step in steps
-        case ["documents", _, "joints" | "links" | "notes", *_] | ["variables", *_]:
+        case ["variables", *_]:
             return False  # a step that uses a bad variable has a problem of its own
+        case ["documents", _, "joints" | "rigid_groups" | "links" | "notes", *_]:
+            return False
         case _:
             return True
 
@@ -5454,6 +5635,9 @@ class Duplicated:
     joints: Lookup[Joint]
     relationships: "Lookup[Relationship]"
     links: Lookup[MotionLink]
+    rigid_groups: "Lookup[RigidGroup]"
+    """Those that the copies have to themselves. Copies that were put in the original
+    group are in the `parts` of that."""
     left_out: dict[str, str]
     """The relationships that a copy couldn't have where it is, by id, each with why."""
 
@@ -5465,6 +5649,8 @@ class Removed:
     steps: list[str]
     parts: list[str]
     joints: list[str]
+    rigid_groups: list[str]
+    """Those with fewer than two parts left. Others only lost the parts that went."""
     links: list[str]
     notes: list[str]
     freed: list[str]

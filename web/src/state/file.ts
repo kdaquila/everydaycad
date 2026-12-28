@@ -8,6 +8,7 @@ import type {
   Joint,
   Material,
   MotionLink,
+  RigidGroup,
   Note,
   NoteSpot,
   Sketch,
@@ -511,6 +512,28 @@ export const putLink = (link: MotionLink) =>
 export const renameLink = (id: string, typed: string) =>
   typed.trim() &&
   change((file) => edits.renameLink(file, currentDocument()?.id ?? "", id, typed.trim()));
+
+export const rigidGroupIn = (document: EcadDocument | undefined, id: string | undefined) =>
+  document?.rigid_groups?.find((group) => group.id === id);
+
+/** What stays, and what is held together, goes by where the parts are, so that is written down too. */
+const changeSettled = (edit: (file: EcadFile, documentId: string) => EcadFile) =>
+  change((file) => {
+    const id = currentDocument()?.id ?? "";
+    const { placed = [] } = useServer.getState().solids ?? {};
+    return edit(removing.settled(file, id, placed), id);
+  });
+
+/** Adds or changes a rigid group. Its parts stay as they are to each other now. */
+export const putRigidGroup = (group: RigidGroup) =>
+  changeSettled((file, id) => edits.putRigidGroup(file, id, group));
+
+export const renameRigidGroup = (id: string, typed: string) =>
+  typed.trim() &&
+  change((file) => edits.renameRigidGroup(file, currentDocument()?.id ?? "", id, typed.trim()));
+
+export const setGrounded = (parts: string[], isOn: boolean) =>
+  changeSettled((file, id) => edits.setGrounded(file, id, parts, isOn));
 
 // Notes
 

@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { alongLine } from "@/extrude/arrow";
 import { type ShownPart, useShownParts } from "@/model/open";
+import { groundedIn, hangsOnJoints } from "@/state/bodies";
 import { useCurrentDocument } from "@/state/file";
 import { useSelection } from "@/model/selection";
 import { isSame } from "@/isSame";
@@ -37,7 +38,7 @@ import {
   shiftBy,
   takeHold,
 } from "./mode";
-import { isGrounded, useJoints } from "./joined";
+import { isStaying, useJoints } from "./joined";
 import type { Typed } from "./mode";
 import { cornersOf, howFar, middleOf, WAYS } from "./shift";
 import { placingOf, pointIn } from "./placing";
@@ -376,11 +377,15 @@ function JointLine({ part }: { part: string }) {
   const isLoose = useJoints((state) => state.isLoose.get(part));
   const document = useCurrentDocument();
   if (isLoose === undefined) return null;
-  const said = isGrounded(part, document)
-    ? "Grounded. What hangs on it comes along."
-    : isLoose
-      ? "Moves as its joints let it."
-      : "Its joints hold it in place.";
+  const said = isStaying(part, document)
+    ? document && groundedIn(document).includes(part)
+      ? "Grounded. What hangs on it comes along."
+      : "Its rigid group is grounded. All of it comes along."
+    : !isLoose
+      ? "Its joints hold it in place."
+      : document && hangsOnJoints(document, part)
+        ? "Moves as its joints let it."
+        : "Its rigid group comes along.";
   return <p className="text-small">{said}</p>;
 }
 

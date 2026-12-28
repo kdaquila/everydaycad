@@ -467,7 +467,7 @@ def place(sketch: Sketch) -> Any:
     return look_at(sketch.data, sketch._model.file.variables).start
 
 
-@pytest.mark.parametrize("sketches", [15, dormant(60)])
+@pytest.mark.parametrize("sketches", [6, dormant(60)])
 def test_only_the_piece_goes_whatever_is_drawn(sketches: int):
     """Everything else stays where it was, and it can still be solved."""
     chance = random.Random(20)

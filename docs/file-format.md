@@ -213,6 +213,18 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - `offset` in mm is how far the other thing is from the flat one, the way that it faces. With two flat ones, it is measured from the first. For a `tangent` it is a gap. `angle` and `center` have none.
   - Everything is taken as endless: a face goes on past its edges. What else goes for joints goes for these too, such as `place`, `grounded`, and that the last one is the problem if several can't be met together. They have no `places` or `limits`, and can't be in a Motion Link.
   - A version from before these can't open a file that has one. Older files stay as they were.
+- **Rigid groups** are in a document's `rigid_groups`, which is left out if there are none. Each holds two or more parts together as one:
+
+  ```json
+  { "id": "rotor", "name": "Rotor", "parts": ["shaft", "blade", "cap"] }
+  ```
+
+  - The parts stay to each other as their `place`s in the file have them, also when a size changes. So whoever moves one of them in the file has to move the others along, or the group holds them in the new way.
+  - A part can be in several groups. All parts of those are then held together as one.
+  - If one of them is grounded, all of them stay.
+  - A joint, a relationship or limits between two parts that are held together can be in the file, and rest. That is a problem only if the parts are somewhere that the joint doesn't allow. A Motion Link that needs such a joint is a problem, and does nothing.
+  - A group that names the same part twice, one that is gone, or fewer than two parts, is a problem.
+  - A version from before these can't open a file with `rigid_groups`. Older files stay as they were.
 - **Motion Links** are in a document's `links`, which is left out if there are none. Each ties how two joints move:
 
   ```json

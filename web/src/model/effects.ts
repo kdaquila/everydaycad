@@ -130,5 +130,9 @@ export const stepOf = ({ where }: Problem) => /^documents\/[^/]+\/steps\/([^/]+)
 export const jointOf = ({ where }: Problem) =>
   /^documents\/[^/]+\/joints\/([^/]+)/.exec(where)?.[1];
 
+/** The rigid group that a problem is about. */
+export const rigidGroupOf = ({ where }: Problem) =>
+  /^documents\/[^/]+\/rigid_groups\/([^/]+)/.exec(where)?.[1];
+
 /** The Motion Link that a problem is about. */
 export const linkOf = ({ where }: Problem) => /^documents\/[^/]+\/links\/([^/]+)/.exec(where)?.[1];
