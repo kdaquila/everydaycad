@@ -94,6 +94,8 @@ export const COMMANDS: Record<CommandId, InPython> = {
   loft: NOT_BUILT,
   note: ["Part.add_note"],
   hole: ["Part.hole", "screw"],
+  quickBox: ["Sketch.rectangle", "Part.extrude", "Part.cut"],
+  quickCylinder: ["Sketch.circle", "Part.extrude", "Part.cut"],
   fillet: ["Part.fillet"],
   chamfer: ["Part.chamfer"],
   editBlend: [

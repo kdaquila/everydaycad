@@ -1,5 +1,7 @@
+import { useWorth } from "@/model/worth";
 import { NumberField, SelectField } from "@/pieces/fields";
 import { Icon } from "@/pieces/Icon";
+import { Outcome } from "@/pieces/Outcome";
 import { Tip } from "@/pieces/Tip";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
@@ -22,7 +24,6 @@ import {
   whyNotDone,
 } from "./mode";
 import { type Draft, type Fit, type Kind, type Sizes, useHole } from "./state";
-import { useWorth } from "./worth";
 
 const KINDS: [Kind, string, string][] = [
   ["plain", "Plain", "The same width all the way."],
@@ -102,28 +103,11 @@ function SizeField({
   );
 }
 
-/** What the engine says that isn't about one of the sizes. */
-function Outcome() {
-  const state = useLook();
-  const problem = state.look?.field ? undefined : problemNow(state);
-  return (
-    // Always here, because screen readers only notice changes to something that already was.
-    <output className="flex flex-col gap-1.5 text-small wrap-anywhere empty:hidden">
-      {problem && <p className="text-error-text">{problem}</p>}
-      {state.look?.breaks.map(({ name, message }) => (
-        <p key={name} className="text-warning">
-          {name} won't work after this. {message}
-        </p>
-      ))}
-    </output>
-  );
-}
-
 /** The panel of the holes that are being made. */
 export function HoleTool() {
   const draft = useHole((state) => state.draft);
   const document = useCurrentDocument();
-  useLook(); // What the engine found.
+  const state = useLook(); // What the engine found.
   useWorth(); // And what formulas come to.
   if (!draft || !document) return null;
   const { kind, screw, fit, goes, distance } = draft;
@@ -193,7 +177,10 @@ export function HoleTool() {
           onChange={(typed) => choose({ distance: typed })}
         />
       )}
-      <Outcome />
+      <Outcome
+        problem={state.look?.field ? undefined : problemNow(state)}
+        breaks={state.look?.breaks}
+      />
     </ToolPanel>
   );
 }

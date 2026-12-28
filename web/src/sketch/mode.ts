@@ -4,6 +4,7 @@ import { Box2, MathUtils, Vector2, Vector3 } from "three";
 import { whyNotBesideBlend } from "@/blend/state";
 import { whyNotBesideExtrude } from "@/extrude/state";
 import { whyNotBesideHole } from "@/hole/state";
+import { whyNotBesideQuick } from "@/quick/state";
 import { whyNotBesideJoint } from "@/joint/state";
 import { shownParts } from "@/model/open";
 import { isSame } from "@/isSame";
@@ -96,6 +97,7 @@ export const whyNotStart = () =>
   whyNotBesideExtrude() ??
   whyNotBesideBlend() ??
   whyNotBesideHole() ??
+  whyNotBesideQuick() ??
   whyNotBesideJoint() ??
   whyNotBesideDeleting() ??
   whyNotBesideSection();

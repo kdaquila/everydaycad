@@ -6,6 +6,7 @@ import { isBlending, useBlend } from "@/blend/state";
 import { isExtruding, useExtrude } from "@/extrude/state";
 import type { EcadDocument, EcadFile, Part, PartPlace } from "@/format";
 import { isDrilling, useHole } from "@/hole/state";
+import { isQuick, useQuick } from "@/quick/state";
 import { joinedPlaces, useJoint } from "@/joint/state";
 import { placedSolid } from "@/move/placedSolid";
 import { type Places, useMove } from "@/move/state";
@@ -48,7 +49,8 @@ export const isAsDrawn = () =>
   isPlacing() ||
   isExtruding() ||
   isBlending() ||
-  isDrilling();
+  isDrilling() ||
+  isQuick();
 
 export function useAsDrawn() {
   const isSketching = useSketch((state) => state.open !== undefined);
@@ -56,7 +58,10 @@ export function useAsDrawn() {
   const isExtrudingNow = useExtrude((state) => state.draft !== undefined);
   const isBlendingNow = useBlend((state) => state.draft !== undefined);
   const isDrillingNow = useHole((state) => state.draft !== undefined);
-  return isSketching || isPlacingNow || isExtrudingNow || isBlendingNow || isDrillingNow;
+  const isQuickNow = useQuick((state) => state.draft !== undefined);
+  return (
+    isSketching || isPlacingNow || isExtrudingNow || isBlendingNow || isDrillingNow || isQuickNow
+  );
 }
 
 /** Tells when the parts go to where they were drawn, or back to their places. */
@@ -68,7 +73,8 @@ export function onAsDrawn(tell: () => void) {
     before = now;
     tell();
   };
-  for (const store of [useSketch, usePlane, useExtrude, useBlend, useHole]) store.subscribe(look);
+  const stores = [useSketch, usePlane, useExtrude, useBlend, useHole, useQuick];
+  for (const store of stores) store.subscribe(look);
 }
 
 /**

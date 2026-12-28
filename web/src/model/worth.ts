@@ -1,15 +1,16 @@
 import { create } from "zustand";
 
 import type { Variable } from "@/format";
+import { useHole } from "@/hole/state";
+import { useQuick } from "@/quick/state";
 import { useServer } from "@/server/store";
-import { toSize } from "@/state/edits";
+import { toSize, valueProblem } from "@/state/edits";
 import { openFile, useFile } from "@/state/file";
 
-import { useHole } from "./state";
-
 /*
- * What the formulas in the panel come to, as the engine works them out. It is needed to compare
- * sizes with each other: a head that is narrower than its hole can be built, but is a mistake.
+ * What the formulas in the panel of a quick tool come to, as the engine works them out. It is needed
+ * to draw them, and to compare sizes with each other: a head that is narrower than its hole can be
+ * built, but is a mistake.
  */
 
 interface Worth {
@@ -30,19 +31,30 @@ export function valueOf(typed: string) {
   return variables === variablesNow() ? values.get(size) : undefined;
 }
 
+/** What is wrong with a length, or nothing. A formula that makes no sense is for the engine. */
+export const lengthProblem = (typed: string) =>
+  valueProblem(typed) ?? ((valueOf(typed) ?? 1) <= 0 ? "It has to be more than 0." : undefined);
+
+/** What is typed in the panel that is open. */
+function typedNow() {
+  const { draft: hole } = useHole.getState();
+  if (hole) return [hole.diameter, hole.headWidth, hole.headDepth, hole.angle, hole.distance];
+  const { draft } = useQuick.getState();
+  return draft && [draft.width, draft.depth, draft.diameter, draft.height];
+}
+
 let asked: { variables: Variable[]; formulas: string } | undefined;
 
 /** Asks for the formulas that aren't known yet. */
 function keepUp() {
-  const { draft } = useHole.getState();
+  const typed = typedNow();
   const variables = variablesNow();
-  if (!draft || !variables || useServer.getState().connection === "lost") {
+  if (!typed || !variables || useServer.getState().connection === "lost") {
     asked = undefined;
     return;
   }
   const known = useWorth.getState();
-  const { diameter, headWidth, headDepth, angle, distance } = draft;
-  const formulas = [diameter, headWidth, headDepth, angle, distance]
+  const formulas = typed
     .map(toSize)
     .filter((size) => typeof size === "string" && size !== "")
     .map(String)
@@ -66,6 +78,7 @@ function keepUp() {
 }
 
 useHole.subscribe(keepUp);
+useQuick.subscribe(keepUp);
 useFile.subscribe(keepUp);
 useServer.subscribe((now, was) => {
   if (now.file !== was.file || now.connection !== was.connection) keepUp();

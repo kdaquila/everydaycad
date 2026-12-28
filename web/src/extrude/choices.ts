@@ -53,7 +53,7 @@ export function madeBefore(document: EcadDocument | undefined, id?: string) {
 /** Why it can't add, cut or make a new part, or nothing when it can. */
 export function whyNotOperation(
   operation: Extrude["operation"],
-  { before, id, kind }: Draft,
+  { before, id, kind }: Pick<Draft, "before" | "id" | "kind">,
   document: EcadDocument | undefined,
 ) {
   if (operation === before?.operation) return undefined;
@@ -66,12 +66,13 @@ export function whyNotOperation(
   return operation === "cut" ? "There's no part yet to cut." : "There's no part yet to add to.";
 }
 
-const isOnPlane = ({ on }: Sketch) => on in ORIGIN_PLANES || /\/(?:plane|ucs)$/.test(on);
+const isOnPlane = ({ on }: Pick<Sketch, "on">) =>
+  on in ORIGIN_PLANES || /\/(?:plane|ucs)$/.test(on);
 
 /** Whether it usually goes against the way the sketch faces: a cut goes into the face it is on. */
 export const usualReverse = (
   { kind, operation }: Pick<Draft, "kind" | "operation">,
-  sketch: Sketch | undefined,
+  sketch: Pick<Sketch, "on"> | undefined,
 ) => kind === "extrude" && operation === "cut" && sketch !== undefined && !isOnPlane(sketch);
 
 /**

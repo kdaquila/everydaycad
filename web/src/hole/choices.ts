@@ -1,9 +1,9 @@
 import type { EcadDocument, EcadFile, Extrude, Size, Width } from "@/format";
-import { addHoles, newWidthId, toSize, valueProblem } from "@/state/edits";
+import { lengthProblem, valueOf } from "@/model/worth";
+import { addHoles, newWidthId, toSize } from "@/state/edits";
 import { nextName } from "@/state/file";
 
 import type { Draft, Sizes } from "./state";
-import { valueOf } from "./worth";
 
 /* What the choices in the panel come to, and what the file would be with them. */
 
@@ -16,9 +16,6 @@ const isLess = (a: string, b: string) => {
   const [one, other] = [valueOf(a), valueOf(b)];
   return one !== undefined && other !== undefined && one < other;
 };
-
-const lengthProblem = (typed: string) =>
-  valueProblem(typed) ?? ((valueOf(typed) ?? 1) <= 0 ? "It has to be more than 0." : undefined);
 
 const widthProblem = ({ headWidth, diameter }: Draft) =>
   lengthProblem(headWidth) ??

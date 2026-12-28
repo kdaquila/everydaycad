@@ -1,4 +1,5 @@
 import { usePlane } from "@/plane/state";
+import { useQuick } from "@/quick/state";
 import { useSketch } from "@/sketch/state";
 
 import { AXIS_SIZE } from "./view";
@@ -14,6 +15,7 @@ const AXES = [
 export function Origin() {
   const isSketching = useSketch((state) => state.isPicking || state.open !== undefined);
   const isPlacing = usePlane(({ draft }) => draft !== undefined && !draft.picks.some(Boolean));
-  if (isSketching || isPlacing) return null;
+  const isStarting = useQuick(({ draft }) => draft !== undefined && !draft.spot);
+  if (isSketching || isPlacing || isStarting) return null;
   return AXES.map((axis) => <WideLine key={axis.color} width={3} {...axis} />);
 }

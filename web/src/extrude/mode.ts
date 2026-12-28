@@ -7,6 +7,7 @@ import { useAreas } from "@/area/state";
 import { isBlending, whyNotBesideBlend } from "@/blend/state";
 import type { EcadFile, Extrude, Sketch } from "@/format";
 import { isDrilling, whyNotBesideHole } from "@/hole/state";
+import { isQuick, whyNotBesideQuick } from "@/quick/state";
 import { isJointing, whyNotBesideJoint } from "@/joint/state";
 import { isSame } from "@/isSame";
 import { fits } from "@/model/fits";
@@ -74,6 +75,7 @@ function whyNotNow() {
   if (hasDraft()) return "Finish the new variable first.";
   if (isBlending()) return whyNotBesideBlend();
   if (isDrilling()) return whyNotBesideHole();
+  if (isQuick()) return whyNotBesideQuick();
   if (isJointing()) return whyNotBesideJoint();
   return whyNotBesideExtrude() ?? whyNotBesideDeleting() ?? whyNotBesideSection();
 }
