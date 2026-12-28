@@ -136,7 +136,7 @@ export function ToolPanel(props: Props) {
         </Tip>
       </header>
       <div
-        className={cn("flex flex-col gap-2.5 px-3 py-3", scrolls && "overflow-y-auto")}
+        className={cn("flex flex-col gap-2.5 px-3 py-3", scrolls && "overflow-y-auto *:shrink-0")}
         // Below the title bar, but never too low to use when the panel is near the bottom.
         style={scrolls ? { maxHeight: `max(160px, 100vh - ${place.y + 48}px)` } : undefined}
       >

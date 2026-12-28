@@ -59,6 +59,8 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - The engine also says what is wrong with it, and which later steps would stop working. The first stops OK, the second only warns. OK doesn't wait for a preview: pressed before the engine has looked, it saves, and the step is flagged if something is wrong.
   - While a face is being picked for a step that is there already, the view shows the parts as they were before that step.
   - The arrow in the view (`arrow.ts`) is there for a plain number. It isn't for a formula, as dragging would throw that away.
+  - `Widths.tsx` has the taper and the widths, which are only under More. `tapering.ts` turns what is typed into what the file gets. A new width starts with sizes that work, so it shows at once. For circles it asks for a diameter, and for anything else how far the outline moves out, with a line that says what that means.
+  - What the engine finds wrong with one of these is said at its field, by `problemAt`. More opens by itself then. Everything else is said at the bottom.
 - **The Revolve panel** is the Extrude panel with other fields. The draft's `kind` says which one it is, and all that is about areas, parts, previews and OK is shared. What an extrude goes up to and what a revolve turns around are both the draft's `target`.
   - Only the axis and the angle are its own, in `web/src/revolve/`. `pickAxis.ts` finds the line, edge or axis under the mouse, with what the Plane panel uses for that. It takes only what lies in the plane of the sketch.
   - If the sketch has exactly one construction line, the panel starts with that as the axis.

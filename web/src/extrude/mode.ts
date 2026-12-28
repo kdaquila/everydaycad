@@ -53,6 +53,7 @@ import {
   useExtrude,
   whyNotBesideExtrude,
 } from "./state";
+import { typedWidths } from "./tapering";
 
 /* Making an extrude, a revolve or a cut, and changing one. Nothing is in the file until OK. */
 
@@ -93,6 +94,8 @@ const start = (kind: Draft["kind"]) => () => {
     back: "",
     turns: "full",
     angle: ANGLE,
+    taper: "",
+    widths: [],
     reverse: false,
     keepsLines: false,
     isPickingTarget: false,
@@ -169,6 +172,8 @@ function draftOf(step: FromSketch, documentId: string): Draft {
     distance: isDistance ? String(push.distance) : DISTANCE,
     back: isDistance ? String(push.back ?? "") : "",
     angle: turn?.kind === "angle" ? String(turn.angle) : ANGLE,
+    taper: step.kind === "extrude" ? String(step.taper ?? "") : "",
+    widths: step.kind === "extrude" ? typedWidths(step.widths) : [],
     reverse: step.reverse ?? false,
     keepsLines: step.keep_lines ?? false,
     isPickingTarget: false,
@@ -213,6 +218,8 @@ export function chooseSketch(id: string, area?: AreaShape, isTouched = area !== 
     part: (own ?? made.at(-1))?.id,
     reverse: false,
     goes: draft.goes === "all" ? "distance" : draft.goes,
+    // They were for another outline.
+    widths: draft.sketch === undefined || draft.sketch === id ? draft.widths : [],
     ...(draft.kind === "revolve" && { target: axis, lost: undefined, isPickingTarget: !axis }),
   } as const;
   // The only one there is stays the whole sketch, whatever is drawn in it later.
@@ -436,6 +443,8 @@ function takeOver(draft: Draft, step: FromSketch): Draft {
     back: pick("back"),
     turns: pick("turns"),
     angle: pick("angle"),
+    taper: pick("taper"),
+    widths: pick("widths"),
     reverse: pick("reverse"),
     keepsLines: pick("keepsLines"),
     ...(isTargetKept &&
@@ -477,7 +486,8 @@ function followNames(was: EcadFile | null, now: EcadFile | null) {
   for (const [old, name] of renamedVariables(was, now, files.isMadeHere())) {
     const { draft } = get();
     if (!draft) return;
-    const typed: Typed = { distance: draft.distance, back: draft.back, angle: draft.angle };
+    const { distance, back, angle, taper, widths } = draft;
+    const typed: Typed = { distance, back, angle, taper, widths };
     const before = draft.before && renameInFormulas(draft.before, old, name);
     set({ draft: { ...draft, before, ...renameInFormulas(typed, old, name) } });
   }

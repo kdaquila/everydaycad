@@ -143,6 +143,12 @@ The same as data: `both.files`, `both.started_from`, `both.ours`, `both.theirs`,
   - For `"next"`, a new part stops at the other parts, and an add at its own part. A cut goes through the first wall it meets, and leaves the rest.
   - It goes the way the sketch faces, or the opposite way with `reverse=True`. If the face isn't that way, or the sketch touches it or is cut by it, `model.problems` says so.
   - `step.go(8)` or `step.go(up_to=lid.bottom)` changes how far an extrude or a cut goes.
+- `extrude(sketch, 20, taper=3)` gets narrower on the way, by 3 degrees on every side, and with less than 0 wider. `cut` has `taper` too.
+- `cut(sketch, widths=[ecad.Width(6, diameter=11)])` makes a counterbore: 6 mm deep and 11 mm wide, and then on as the sketch has it. `extrude` has `widths` too, and there can be several, one after another from the sketch.
+  - `ecad.Width(diameter=12.6, taper=45)` is a countersink. Without a depth it goes on until its taper gets it to the next width.
+  - `ecad.Width(4, out=2)` works for any outline: 4 mm deep, and 2 mm further out on every side. Less than 0 moves it in. Holes in the outline do the opposite.
+  - `step.set_taper(5)` and `step.set_widths([...])` change them, and None or an empty list takes them away. `step.widths` has the ones it has. One from there keeps its id, and so the names of its faces: `step.set_widths([replace(step.widths[0], depth=8)])`, with `replace` from `dataclasses`.
+  - If the outline closes up or runs into itself on the way, `model.problems` says so, and how far it can go.
 - Shapes never join because they touch or line up, only when you extrude into the same part. Flush faces then become one. `extrude(sketch, 8, keep_lines=True)` keeps the line where the new shape meets the part, and so a face on each side of it. A later add that is flush with both sides, past the end of the line, joins them, unless it has `keep_lines` too.
 - Where lines cross, or for only some of a sketch, say which [areas](#areas-of-a-sketch) to take: `extrude(sketch, 5, areas=[sketch.area_at((5, 5))])`. `cut` has `areas` too.
 - Every distance can be a formula, such as `"thickness + 0.4"`. `extrude` and `cut` take a `name` for the step.
@@ -375,6 +381,7 @@ Everything between points, lines, arcs and circles can be solved. A distance bet
 - `plate.top` is the end on the side its sketch faces, and `plate.bottom` is the other end. For a pocket cut into a face, `bottom` is its floor.
 - `plate.side(shape.right_line)` is the side that one line, arc, circle or curve made. `rectangle` gives back `bottom_line`, `right_line`, `top_line` and `left_line`, and `circle` gives back `circle_id`.
 - A side also has the name of its line. After `outline.name_shape(shape.right_line, "felt seat")`, `part.face("plate/felt seat")` finds the same face as `plate/l2`, and `add_sketch` takes that name too. The id is still what the file keeps and what lists show, so renaming breaks nothing. If two lines share a name, `add_sketch` and `side` raise an error with their ids. `part.face` does too, as long as both still have a side.
+- `hole.side("o1", "w1")` is the side of one of its [widths](#building-parts), and `hole.ledge("w1")` the flat ring where that ends, such as the floor of a counterbore. Both also take one of `hole.widths` in place of its id.
 
 In a file you opened, `model.extrudes["base"].top` does the same. Faces that end up flush are joined, unless you keep the line between them, and the joined face has all their names. Any of them works.
 

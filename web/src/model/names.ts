@@ -7,6 +7,9 @@ import type { Picked } from "./selection";
 export const stepsIn = (name: string) =>
   [...name.matchAll(/([a-z\d]+(?:-[a-z\d]+)*)\//g)].map((match) => match[1]);
 
+/** Which width of an extrude it is on, as in `hole/o1(w1)`. */
+const ON_WIDTH = /\((?:[a-z]+\d+|back)\)$/;
+
 /** What to call something, such as "Top of Base plate". */
 export function describe({ kind, part, name }: Picked, document: EcadDocument | undefined) {
   const partName = document?.parts.find(({ id }) => id === part)?.name ?? part;
@@ -16,7 +19,8 @@ export function describe({ kind, part, name }: Picked, document: EcadDocument | 
   const round = document?.steps.find(({ id }) => id === name.split("/")[0]);
   if (kind === "face" && (round?.kind === "fillet" || round?.kind === "chamfer"))
     return `Face of ${round.name}`;
-  const [stepId, side] = name.replace(/\[.*| \(\d+ of \d+\)$/, "").split("/");
+  const [stepId, tagged] = name.replace(/\[.*| \(\d+ of \d+\)$/, "").split("/");
+  const side = tagged?.replace(ON_WIDTH, "");
   const step = document?.steps.find(({ id }) => id === stepId);
   if (kind === "step" || isMarker(step)) return step?.name ?? name;
   const made = isFromSketch(step) ? step : undefined;
@@ -31,9 +35,11 @@ export function describe({ kind, part, name }: Picked, document: EcadDocument | 
         ? isCut
           ? "Floor"
           : "Bottom"
-        : isCut
-          ? "Wall"
-          : "Side";
+        : side === "ledge"
+          ? "Ledge"
+          : isCut
+            ? "Wall"
+            : "Side";
   const sketch = document?.steps.find(({ id }) => id === made?.sketch);
   const line = sketch?.kind === "sketch" ? sketch.shapes.find(({ id }) => id === side) : undefined;
   if (line?.name) return `${line.name} of ${step?.name ?? partName}`;
@@ -51,12 +57,15 @@ export function describeEdge(name: string, document: EcadDocument | undefined) {
   const isTurned = document?.steps.find(({ id }) => id === first)?.kind === "revolve";
   if (second === undefined) return `${isTurned ? "Edge" : "Corner"} of ${nameOf(first)}`;
   if (first !== second) return `Between ${nameOf(first)} and ${nameOf(second)}`;
-  const end = sides.map((side) => /\/(top|bottom|start|end)$/.exec(side)?.[1]).find(Boolean);
+  const end = sides
+    .map((side) => /\/(top|bottom|start|end|ledge)(?:\(|$)/.exec(side)?.[1])
+    .find(Boolean);
   const places: Record<string, string> = {
     top: "Top",
     bottom: "Bottom",
     start: "Start",
     end: "End",
+    ledge: "Ledge",
   };
   return `${places[end ?? ""] ?? "Edge"} of ${nameOf(first)}`;
 }

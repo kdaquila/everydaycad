@@ -2,7 +2,7 @@ import { expect, test } from "vite-plus/test";
 
 import type { EcadDocument } from "@/format";
 
-import { describe, stepsIn } from "./names";
+import { describe, describeEdge, stepsIn } from "./names";
 import { factsOf, pairOf, show } from "./readout";
 import type { Picked } from "./selection";
 import { solidForTest } from "./solidForTest";
@@ -83,6 +83,11 @@ test("names are put in plain words", () => {
   expect(words({ ...face, name: "hole/c1" })).toBe("Wall of Hole");
   expect(words({ ...face, name: "plate/l1[near hole/c1]" })).toBe("felt seat of Slab");
   expect(words({ ...face, name: "plate/l1 (1 of 2)" })).toBe("felt seat of Slab");
+  expect(words({ ...face, name: "hole/c1(w1)" })).toBe("Wall of Hole");
+  expect(words({ ...face, name: "plate/l1(back)" })).toBe("felt seat of Slab");
+  expect(words({ ...face, name: "hole/ledge(w1)[near hole/c1]" })).toBe("Ledge of Hole");
+  expect(describeEdge("hole/c1(w1) & hole/ledge(w1)", document)).toBe("Ledge of Hole");
+  expect(describeEdge("plate/p1(w1)", document)).toBe("Corner of Slab");
   expect(words(edge)).toBe("Edge of Base plate");
   expect(stepsIn("hole/c1 & plate/top[near plate/l4]")).toEqual(["hole", "plate", "plate"]);
 });

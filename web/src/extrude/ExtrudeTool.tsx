@@ -26,7 +26,7 @@ import {
   usualReverse,
   whyNotOperation,
 } from "./choices";
-import { problemNow, useLook } from "./look";
+import { isAboutShape, problemNow, useLook } from "./look";
 import {
   cancelExtrude,
   choose,
@@ -38,6 +38,8 @@ import {
 } from "./mode";
 import { type Draft, type Goes, useExtrude } from "./state";
 import { Targets } from "./Targets";
+import { Widths } from "./Widths";
+import { whyNotWidths } from "./tapering";
 
 const OPERATIONS: [Extrude["operation"], string][] = [
   ["add", "Add"],
@@ -169,17 +171,22 @@ function Extent({ draft, document }: { draft: Draft; document: EcadDocument }) {
 
 /** What is only needed now and then. It starts open when some of it is in use. */
 function More({ draft, document }: { draft: Draft; document: EcadDocument }) {
-  const { kind, operation, goes, back, reverse, keepsLines } = draft;
+  const { kind, operation, goes, back, reverse, keepsLines, taper, widths } = draft;
   const sketch = sketchIn(document, draft.sketch);
   const usual = usualReverse(draft, sketch);
-  const isPushed = kind === "extrude" && goes === "distance";
+  const isExtrude = kind === "extrude";
+  const isPushed = isExtrude && goes === "distance";
   // For a revolve that is with its angle.
-  const canTurn = kind === "extrude" && canTurnRound(draft, sketch);
-  const isUsed = Boolean(back) || (canTurn && reverse !== usual) || keepsLines;
+  const canTurn = isExtrude && canTurnRound(draft, sketch);
+  const isUsed =
+    Boolean(back || taper || widths.length) || (canTurn && reverse !== usual) || keepsLines;
   const [wasOpened, setIsOpen] = useState(isUsed);
   // What is wrong in it can't be hidden.
-  const isOpen = wasOpened || Boolean(problemsIn(draft).back);
-  if (!isPushed && !canTurn && operation !== "add") return null;
+  const isOpen =
+    wasOpened ||
+    Boolean(problemsIn(draft).back) ||
+    (isExtrude && (isAboutShape() || Boolean(whyNotWidths(draft))));
+  if (!isExtrude && operation !== "add") return null;
   return (
     <div className="flex flex-col gap-2.5">
       <button
@@ -211,6 +218,7 @@ function More({ draft, document }: { draft: Draft; document: EcadDocument }) {
               onChange={() => choose({ reverse: !reverse })}
             />
           )}
+          {isExtrude && <Widths draft={draft} />}
           {operation === "add" && (
             <CheckField
               label="Keep the lines where it joins"
@@ -245,7 +253,7 @@ function Outcome() {
   return (
     // Always here, because screen readers only notice changes to something that already was.
     <output className="flex flex-col gap-1.5 text-small wrap-anywhere empty:hidden">
-      {problem && <p className="text-error-text">{problem}</p>}
+      {problem && !isAboutShape() && <p className="text-error-text">{problem}</p>}
       {state.look?.breaks.map(({ name, message }) => (
         <p key={name} className="text-warning">
           {name} won't work after this. {message}
@@ -275,6 +283,7 @@ export function ExtrudeTool() {
         cancelExtrude();
       }}
       keepsFocus={!draft.sketch || hasTarget(draft)}
+      scrolls={draft.kind === "extrude"}
     >
       <SketchRow draft={draft} document={document} />
       {!draft.sketch && (

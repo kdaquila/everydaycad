@@ -9,6 +9,18 @@ export type Goes = "distance" | "face" | "next" | "all";
 /** How far a revolve turns. "both" is half of the angle each way. */
 export type Turns = "full" | "angle" | "both";
 
+/** One width of an extrude. It has either `out` or `diameter`, which can both be empty. */
+export interface TypedWidth {
+  /** As in the file. */
+  id: string;
+  /** Empty when its taper says how deep it is. */
+  depth: string;
+  out?: string;
+  diameter?: string;
+  /** In degrees. Empty when its sides are straight. */
+  taper: string;
+}
+
 /** What has been typed. Each can be a formula. */
 export interface Typed {
   distance: string;
@@ -16,6 +28,9 @@ export interface Typed {
   back: string;
   /** How far it turns, in degrees. */
   angle: string;
+  /** How much its sides lean, in degrees. Empty when they don't. */
+  taper: string;
+  widths: TypedWidth[];
 }
 
 /** The extrude, revolve or cut that is being made or changed. The areas it takes are in `useAreas`. */

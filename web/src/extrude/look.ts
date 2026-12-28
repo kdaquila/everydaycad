@@ -25,6 +25,8 @@ interface Look {
   file: EcadFile;
   /** What is wrong with the extrude or revolve. */
   problem?: string;
+  /** The field that it is about, such as `widths/w1/out`. */
+  at?: string;
   /** What to pick from instead, when it can't go up to or turn around what was picked. */
   choices: Thing[];
   /** Other steps that would no longer work, each with its name and why. */
@@ -83,6 +85,7 @@ export function judge(file: EcadFile, problems: Problem[], step: string): Look {
   return {
     file,
     problem: own[0]?.message,
+    at: own[0]?.where.slice(`${at}${step}/`.length),
     choices: own.find(({ where }) => where.endsWith(`/${field}`))?.choices ?? [],
     breaks: othersIn(home, step).flatMap(({ id, name }) => {
       const found = problems.find((problem) => isAt(problem, id) && !known.has(problem.where));
@@ -151,6 +154,13 @@ function keepUp() {
 export function problemNow({ wanted, look }: LookState = get()) {
   return look && look.file === wanted?.file ? look.problem : undefined;
 }
+
+/** What the engine found wrong with one field, such as `widths/w1/out`. */
+export const problemAt = (field: string) => (get().look?.at === field ? problemNow() : undefined);
+
+/** Whether what is wrong is said at the taper or the widths, and not under everything. */
+export const isAboutShape = () =>
+  problemNow() !== undefined && /^(?:taper|widths)(?:\/|$)/.test(get().look?.at ?? "");
 
 useExtrude.subscribe(keepUp);
 useAreas.subscribe((now, was) => {
