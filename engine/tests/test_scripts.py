@@ -17,8 +17,6 @@ from everydaycad.disk import patiently
 
 SCRIPTS = Path(__file__).parents[2] / "examples" / "scripts"
 
-pytestmark = pytest.mark.usefixtures("small_pictures")
-
 
 @pytest.fixture
 def play(monkeypatch: pytest.MonkeyPatch) -> Callable[[str, Path], None]:
