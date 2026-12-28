@@ -351,6 +351,10 @@ class JointTie(BaseModel):
     """
     How far apart the two z run, in mm.
     """
+    faces: bool | None = None
+    """
+    True for an angle between two flat things. It says which way round they are, so nearest does nothing.
+    """
 
 
 class LinkRate(BaseModel):

@@ -1,5 +1,5 @@
 import type { Relationship, RelationshipSide } from "@/format";
-import { cylinderAt } from "@/plane/bases";
+import { cylinderAt, ORIGIN_AXES } from "@/plane/bases";
 import type { Base, Taken } from "@/plane/state";
 import type { WaysLeft } from "@/server/messages";
 import { toSize } from "@/state/edits";
@@ -74,7 +74,7 @@ function sideFrom(
   }
   if (at) return { part, at: taken("at", { as: "spot", at: at.kind, on: at.on }) };
   if (on === undefined) return { part };
-  const as = on.endsWith("/axis") ? "straight" : isLine(on) ? "line" : "flat";
+  const as = on in ORIGIN_AXES || on.endsWith("/axis") ? "straight" : isLine(on) ? "line" : "flat";
   return { part, at: taken("at", { as, on }) };
 }
 

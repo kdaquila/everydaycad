@@ -458,7 +458,7 @@ print(roller.moved)  # (0.0, 0.0, -24.0)
 | `add_tangent` | A round face touching a flat one, or another round one that lies along it. `offset` leaves a gap. |
 
 - **What it is on** is a pair with something on each part, as for a joint: a face, an edge, a corner, a point, a plane, an axis or a UCS. A round face or a round edge stands for the line through its middle. Only `add_tangent` takes the round face itself.
-- **`reverse`** says whether the two face opposite ways, as faces do that lie against each other. Left out, it is whichever turns the parts less from where they are, and then it is written down and stays. For a tangent it is the other side: a pin touches its hole from inside and everything else from outside, unless you say `reverse=True`.
+- **`reverse`** says whether the two face opposite ways, as faces do that lie against each other. Left out, it is whichever turns the parts less from where they are, and then it is written down and stays. An angle between two flat things is never reversed by itself, as it says which way they face. For a tangent it is the other side: a pin touches its hole from inside and everything else from outside, unless you say `reverse=True`.
 - **`left`** says in how many ways the two parts can still slide and turn against each other, with everything else that holds them. (0, 0) means that they can't.
 - Faces count as if they went on forever, so a block can be aligned with a table that it isn't above. A tangent only knows flat and round faces, and no balls or cones.
 - Change it with `flat.offset = "gap"`, `angle.angle = 45`, `flat.reverse = False`, `flat.rename("Down")` and `flat.remove()`. `model.relationships` and `document.relationships` find them. `model.joints` leaves them out.

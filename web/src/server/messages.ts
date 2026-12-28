@@ -561,6 +561,10 @@ export interface JointTie {
    * How far apart the two z run, in mm.
    */
   away?: number;
+  /**
+   * True for an angle between two flat things. It says which way round they are, so nearest does nothing.
+   */
+  faces?: boolean;
 }
 /**
  * The ratio of a Motion Link, with its formula worked out. Below 0 its second joint goes the other way.

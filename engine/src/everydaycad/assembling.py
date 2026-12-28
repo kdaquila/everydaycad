@@ -755,8 +755,9 @@ def is_nearer_reversed(
     parts: Sequence[Placing],
 ) -> bool:
     """Whether a relationship turns its parts less with its second place turned over,
-    from where they are now. If both are as far, two flat things face each other."""
-    if tie.kind not in {"flush", "in-line", "parallel", "leaning"}:
+    from where they are now. If both are as far, two flat things face each other. An
+    angle between two of those says itself which way round they are."""
+    if tie.faces or tie.kind not in {"flush", "in-line", "parallel", "leaning"}:
         return False
     a, b = (
         np.array(part.way(_frame(seat).ways[:, 2].tolist()))

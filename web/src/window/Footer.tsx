@@ -82,7 +82,11 @@ function Message() {
     return quick.spot
       ? "Drag an arrow to change a size, or click somewhere else to move it."
       : PICK_START;
-  if (jointing) return askForPlace(jointing) ?? `Enter keeps the ${isRelated(jointing.kind) ? "relationship" : "joint"}. ✗ cancels.`;
+  if (jointing)
+    return (
+      askForPlace(jointing) ??
+      `Enter keeps the ${isRelated(jointing.kind) ? "relationship" : "joint"}. ✗ cancels.`
+    );
   if (linking) return askForJoint(linking) ?? "Enter keeps the link. ✗ cancels.";
   if (isPickingAreas) return "Click an area to take it, or to leave it out again.";
   if (isSectioning) return "Click a plane or a flat face to cut along.";

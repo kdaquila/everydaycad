@@ -479,6 +479,7 @@ def _tie(tie: Tie | None) -> mt.JointTie | None:
         swaps=tie.swaps or None,
         lean=None if tie.lean is None else math.degrees(tie.lean),
         away=tie.away,
+        faces=tie.faces or None,
     )
 
 

@@ -81,11 +81,13 @@ def angled(sides: tuple[Side, Side], reverse: bool, angle: float) -> Tied:
     elif not 0 <= angle <= 180:
         raise NoPlace("An angle goes from 0 to 180. Use reverse for the other side.")
     swaps = is_mixed and isinstance(things[1], Plane)
+    faces = all(isinstance(thing, Plane) for thing in things)
     if min(angle, 180 - angle) < 1e-7:
         # They run the same way, which takes away one more way to turn.
         turns_over = reverse != (angle > 90)
-        return _tied(sides, Tie("parallel", swaps), turns_over)
-    return _tied(sides, Tie("leaning", swaps, math.radians(angle)), reverse)
+        return _tied(sides, Tie("parallel", swaps, faces=faces), turns_over)
+    tie = Tie("leaning", swaps, math.radians(angle), faces=faces)
+    return _tied(sides, tie, reverse)
 
 
 def touching(sides: tuple[Side, Side], reverse: bool, gap: float) -> Tied:

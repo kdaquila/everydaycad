@@ -52,7 +52,12 @@ function wanted() {
   if (last?.draft === draft && last.file === file) return last.made;
   const joint = isReady(draft) ? jointNow(draft, file) : undefined;
   // Only its sliders were moved, or something was typed that says the same.
-  const isKnown = last?.file === file && joint !== undefined && isSame(joint, last.joint);
+  const isKnown =
+    last?.file === file &&
+    joint !== undefined &&
+    isSame(joint, last.joint) &&
+    // Not flipped, and up to the engine, look the same in the file.
+    draft.isNearest === last.draft.isNearest;
   const made = isKnown ? last?.made : joint && putJoint(file, draft.documentId, joint);
   last = { draft, file, joint, made };
   return last.made;

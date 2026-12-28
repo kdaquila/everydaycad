@@ -127,6 +127,9 @@ class Tie:
     """The angle between both z, in radians."""
     away: float | None = None
     """How far apart both z run, in mm."""
+    faces: bool = False
+    """Whether it is an angle between two flat things. Those face one way, so the angle
+    says which way round they are."""
 
 
 @dataclass(frozen=True)

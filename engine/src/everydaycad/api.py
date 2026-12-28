@@ -1192,7 +1192,8 @@ class Model:
         Something flat has the direction that it faces, so two faces that lie against
         each other are at 180. Between something flat and a line it is the angle that
         the line rises: 0 lies along it, and 90 points straight out. `reverse` measures
-        to the opposite direction of the second one. It and `on` are as in `add_align`.
+        to the opposite direction of the second one. Left out, that is only done if one
+        of them is a line and it turns the parts less. `on` is as in `add_align`.
         """
         return self._relate("angle", name, (first, second), on, reverse, note, 0, angle)
 

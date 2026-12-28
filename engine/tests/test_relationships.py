@@ -243,6 +243,19 @@ def test_an_angle_follows_its_formula_and_works_with_a_hinge():
     assert "Hinge" in str(problem) or "Open" in str(problem)
 
 
+@pytest.mark.parametrize(("asked", "turned"), [(180, 180), (30, 30), (0, 0)])
+def test_an_angle_between_faces_is_the_one_that_was_asked_for(asked: int, turned: int):
+    """Also if the opposite way round would be nearer."""
+    model, base, lid = plates()
+    if not asked:
+        lid.turn(170, around="X")
+    tops = base.face("base/top"), lid.face("lid/top")
+    lean = model.add_angle("Lean", base, lid, tops, asked)
+    assert not lean.reverse
+    up = lid._placing.way((0, 0, 1))[2]
+    assert up == pytest.approx(math.cos(math.radians(turned)), abs=1e-6)
+
+
 def test_a_motion_link_and_a_relationship_work_together():
     model = ecad.new("Gears")
     base = plate(model, "Base", 6)
@@ -386,6 +399,12 @@ def test_both_sides_can_add_one_and_half_of_each_is_asked_about():
     merged, conflicts = merge(start, ours, theirs)
     assert merged is None
     assert len(conflicts) == 1
+
+    # Its parts go along with its sides, also if the other one only changes a size.
+    ours.documents[0].joints[0].parts = ("lid", "base")
+    merged, _ = merge(start, ours, theirs, {conflicts[0].key: "theirs"})
+    assert merged
+    assert merged.documents[0].joints[0].parts == ("base", "lid")
 
 
 # The page

@@ -108,7 +108,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - To add a field to a joint, put it in `Choice`, read it in `choiceOf`, write it in `jointOf`, and add it to `contentOf`, or a change of it alone isn't noticed.
 - **Relationship** is the same tool as Joint, with another panel. A relationship is a joint in the file and in the engine, so whatever takes `useJoint` or `joints` has both. `isRelated(kind)` and `isRelationship(joint)` tell them apart.
   - `relating.ts` has what is different: what can be picked, `withRelatedPick`, and how it is written. A side is a whole face or line, or a point, and has no directions. For a center, a side can have two faces, and slots 2 and 3 are for the other one of each.
-  - Which way round a new one goes is up to the engine (`draft.isNearest`): the page asks for `nearest`, and the answer has `flips`. OK writes that down. Flip turns off `isNearest`, and picking something else turns it on again.
+  - Which way round a new one goes is up to the engine (`draft.isNearest`): the page asks for `nearest`, and the answer has `flips`. OK writes that down. For an angle between two faces it never flips. Flip turns off `isNearest`, and picking something else turns it on again.
   - The answer also has `left`, which `leftInWords` turns into the sentence at the bottom.
   - The engine sends what a relationship holds as the `tie` of its seat. It has to go back with every question about joints, or the relationship is left out.
 - **Motion link** ties two joints, in `web/src/linking/`. It is built like the Joint tool: `mode.ts`, `choice.ts`, and `look.ts`, which asks twice. A preview works out the ratio, and `try_link` says whether the joints can move like that.

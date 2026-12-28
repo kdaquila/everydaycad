@@ -313,6 +313,7 @@ def _ties(message: About) -> dict[str, Tie]:
             seat.tie.swaps or False,
             None if seat.tie.lean is None else math.radians(seat.tie.lean),
             seat.tie.away,
+            seat.tie.faces or False,
         )
         for seat in message.seats
         if seat.tie

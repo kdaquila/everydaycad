@@ -5,6 +5,7 @@ import { App } from "@/App";
 import { commandOf, runCommand } from "@/commands/commands";
 import { finishDeleting, startDeleting } from "@/deleting/mode";
 import type { EcadFile, Relationship, RelationshipSide } from "@/format";
+import { isLine } from "@/plane/bases";
 import type { Taken } from "@/plane/state";
 import { boxForTest } from "@/section/solidsForTest";
 import type { JointSeat, SketchPlane } from "@/server/messages";
@@ -16,9 +17,10 @@ import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
 import { select, useSelection } from "@/model/selection";
 
+import { choiceOf } from "./choice";
 import { isLooked } from "./look";
 import { choose, chooseKind, editJoint, escapeJoint, flipOver, whyNotDone } from "./mode";
-import { isRelationship } from "./relating";
+import { hasOffset, isRelationship, relationshipOf } from "./relating";
 import { type RelatedKind, useJoint } from "./state";
 
 /* The panel of a relationship, with the engine that says where the parts go. */
@@ -259,4 +261,29 @@ test("a face that is gone can be picked again from the list", async () => {
   await answered();
   await press("OK");
   expect(joints()[0]?.sides[1]).toEqual({ on: "lid/bottom" });
+});
+
+test("Flip also works on a new one that the engine turned over by itself", async () => {
+  await begin("align", "base/top", "lid/bottom");
+  const { look } = useJoint.getState();
+  expect(look?.flips).toBe(true);
+  await press("Flip");
+  expect(useJoint.getState().look?.places).not.toEqual(look?.places);
+  await press("OK");
+  expect(joints()[0]).not.toHaveProperty("reverse");
+});
+
+test("an origin axis is a line, so it keeps which way round it is", () => {
+  const on = (name: string) => ({ on: name });
+  const made: Relationship = {
+    id: "it",
+    name: "It",
+    kind: "align",
+    parts: ["base", "lid"],
+    sides: [on("Z"), on("lid/top & lid/left")],
+    reverse: true,
+  };
+  const choice = choiceOf(made, isLine);
+  expect(hasOffset(choice)).toBe(false);
+  expect(relationshipOf({ ...choice, before: made }, "it", "It")).toEqual(made);
 });

@@ -663,6 +663,10 @@
         "away": {
           "type": "number",
           "description": "How far apart the two z run, in mm."
+        },
+        "faces": {
+          "type": "boolean",
+          "description": "True for an angle between two flat things. It says which way round they are, so nearest does nothing."
         }
       }
     },
