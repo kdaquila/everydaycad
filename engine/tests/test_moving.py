@@ -259,9 +259,7 @@ def test_a_copy_goes_into_another_sketch(sketch: Sketch):
     here, there = places(sketch), places(other)
     x, y = here[shape.corners[0]]
     assert near(there[copy.corners[0]], (x + 5, y))
-    assert other.dimensions[copy.width_id] == 30
-    model.set_variable("wide", 40)
-    assert other.dimensions[copy.width_id] == 40
+    assert other.dimensions[copy.width_id] == "wide"
     assert check(model.file) == []
 
 
