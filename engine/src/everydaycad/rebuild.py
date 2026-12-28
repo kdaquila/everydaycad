@@ -1709,5 +1709,9 @@ def _find_candidates(solid: NamedSolid) -> Candidates:
             if edge.lasting
             and edge.shape.geom_type not in {GeomType.LINE, GeomType.CIRCLE}
         ],
-        corners=[corner.name for corner in shapes.corners if corner.lasting],
+        corners=[
+            corner.name
+            for corner in shapes.corners
+            if corner.lasting and not corner.on_seam
+        ],
     )

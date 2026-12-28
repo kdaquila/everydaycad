@@ -162,7 +162,8 @@ function findNear(solids: Solid[], { camera, width, height }: Lens, x: number, y
   const corners: Near[] = [];
   const edges: Near[] = [];
   for (const solid of solids) {
-    for (const { name, at } of solid.corners) {
+    for (const { name, at, on_seam } of solid.corners) {
+      if (on_seam) continue;
       const { place, w, ...screen } = toScreen(new Vector3(...at));
       const off = Math.hypot(screen.x - x, screen.y - y);
       if (w > nearest && off <= CORNER_REACH) {

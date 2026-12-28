@@ -649,6 +649,7 @@ In a file you opened, `model.extrudes["base"].top` does the same. Faces that end
 - A name that no longer fits exactly one thing raises an error that lists what there is instead. It never picks one for you.
 - A sketch on a face that is lost is a problem in `model.problems`, and its `choices` are the faces it can go on at that step, with the likeliest first. Look at what was meant, then move it: `sketch.put_on("plate/top[near plate/l4]")`. The app asks the person the same thing.
 - If nothing tells two pieces apart, they are only counted, such as `(1 of 2)`. These have `lasting=False` and can't be looked up.
+- A round face has a seam, a line along it where its circle starts and ends. An edge that crosses it is still one edge with one name. In `exact.edges()` of a face, and in `solid`, Open CASCADE has it in pieces.
 - `ecad.angle(a, b)` is between straight edges or flat faces, from 0 to 90 degrees, and None for anything else.
 - The `center` of a hole's face is on its wall. For the middle of a hole, take the `center` of its edge.
 - For anything else, use build123d. `exact` on a face, edge or corner is its build123d shape, and `solid` on a part is the whole part.

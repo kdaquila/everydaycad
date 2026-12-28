@@ -73,3 +73,13 @@ test("something behind a face only counts when you can see through", () => {
   expect(at(false)).toBe("plate/top");
   expect(at(true)).toBe("plate/l1 & plate/bottom");
 });
+
+test("where a seam splits an edge, the edge is picked and not a corner", () => {
+  const lens = above(new OrthographicCamera(-10, 10, 10, -10, 1, 100));
+  const corners = solid.corners.map((corner) => ({
+    ...corner,
+    at: [5, 0, 10] satisfies [number, number, number],
+    on_seam: true,
+  }));
+  expect(pick([{ ...solid, corners }], lens, 200, 300)?.name).toBe("plate/l1 & plate/top");
+});

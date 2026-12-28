@@ -47,6 +47,8 @@ def find_spot(spot: NoteSpot, measured: Measured) -> tuple[Thing, Place]:
     lost = NameLost(f"The {spot.kind} it was on doesn't reach that spot any more.")
     if isinstance(thing, Edge):
         place = _along(thing, start, spot.offset[0])
+        if place is None:
+            place = _along_piece(_found(thing, measured), spot, start)
     else:
         way = _turned(Vector(spot.offset), Vector(spot.facing or (0, 0, 0)), thing)
         if way is None:
@@ -238,8 +240,10 @@ def _starts(measured: Measured) -> Iterator[tuple[Thing, Found[Any], Vector]]:
 
 
 def _start(name: str, measured: Measured) -> Vector | None:
-    fitting = [at for _, found, at in _starts(measured) if found.fits(name)]
-    return fitting[0] if len(fitting) == 1 else None
+    fitting = [it for it in _starts(measured) if it[1].fits(name)]
+    # Notes in older files can be measured from where a seam splits an edge.
+    fitting = [it for it in fitting if not it[1].on_seam] or fitting
+    return fitting[0][2] if len(fitting) == 1 else None
 
 
 def _nearest_start(
@@ -253,7 +257,7 @@ def _nearest_start(
 
     near: list[tuple[float, str, Vector]] = []
     for it, found, at in _starts(measured):
-        if not it.lasting or not faces <= set(found.faces):
+        if not it.lasting or found.on_seam or not faces <= set(found.faces):
             continue
         if isinstance(thing, Edge) and not (isinstance(it, Corner) and is_at_end(at)):
             continue
@@ -330,14 +334,26 @@ def _on(face: Face, start: Vector, point: Vector, measured: Measured) -> Vector 
 
 def _along(edge: Edge, start: Vector, distance: float) -> Vector | None:
     """The place on an edge this far from the end where `start` is."""
-    length = edge.exact.length
+    return _from_end(edge.exact, start, distance) if edge.ends else None
+
+
+def _from_end(edge: cad.Edge, start: Vector, distance: float) -> Vector | None:
+    length = edge.length
     if not -NEAR <= distance <= length + NEAR:
         return None
     share = min(max(distance / length, 0), 1)
-    ends = [(start - edge.exact @ end).length for end in (0, 1)]
-    if edge.ends and min(ends) < NEAR:
-        return edge.exact @ (share if ends[0] < ends[1] else 1 - share)
+    ends = [(start - edge @ end).length for end in (0, 1)]
+    if min(ends) < NEAR:
+        return edge @ (share if ends[0] < ends[1] else 1 - share)
     return None
+
+
+def _along_piece(found: Found[Any], spot: NoteSpot, start: Vector) -> Vector | None:
+    """The same for a note from when each piece of a split edge was an edge."""
+    pieces = [found.pieces[place][0] for place in found.fitting(spot.on)]
+    if len(pieces) != 1 or len(found.pieces) == 1 or spot.offset is None:
+        return None
+    return _from_end(pieces[0], start, spot.offset[0])
 
 
 def _anywhere(thing: Face | Edge) -> Place:

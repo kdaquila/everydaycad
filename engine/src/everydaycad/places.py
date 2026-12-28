@@ -72,7 +72,9 @@ def edge_plane(edge: Edge, face: Face) -> Plane | None:
         return None
     # Open CASCADE turns the edges of a face so that the face is on their left. The same
     # edge goes the other way round in the face on its other side.
-    own = next(each for each in face.edges() if each == edge)
+    own = next((each for each in face.edges() if each == edge), None)
+    if own is None:
+        return None
     curve = BRepAdaptor_Curve(own.wrapped)
     ends = [
         Vector(curve.Value(at))

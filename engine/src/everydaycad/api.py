@@ -2760,7 +2760,9 @@ class Part:
     @property
     def corners(self) -> list["Corner"]:
         """Where edges end."""
-        return list(self._measured().corners)
+        measured = self._measured()
+        found = zip(measured.corners, measured.shapes.corners, strict=True)
+        return [corner for corner, it in found if not it.on_seam]
 
     def face(self, name: str) -> "Face":
         """The one face with this name, such as `plate/top`. Raises an error that says

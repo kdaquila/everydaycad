@@ -946,6 +946,10 @@ export interface EdgeShape {
    * The others at its ends.
    */
   beside: FacePlaces;
+  /**
+   * Only if the seam of a round face splits it: the others at the ends of each piece. What tells the edge apart has to be true for one of them.
+   */
+  pieces?: FacePlaces[];
 }
 export interface CornerShape {
   name: ShapeName;
@@ -962,6 +966,10 @@ export interface CornerShape {
    * The others at the far ends of its edges.
    */
   beside: FacePlaces;
+  /**
+   * Whether only a seam makes it, in the middle of an edge. It is only there for the names in older files, and can't be picked.
+   */
+  on_seam?: boolean;
 }
 export interface SketchShape {
   /**
