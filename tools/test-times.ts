@@ -8,8 +8,8 @@ const folder = path.resolve(import.meta.dirname, "../node_modules/.tmp");
 
 interface Suite {
   title: string;
-  /** Written by the tasks in `vite.config.ts`. */
-  reports: string[];
+  /** Written by the tasks in `vite.config.ts`, with the part of the check that has each. */
+  reports: Record<string, string[]>;
   /** Where a test is, from what the report calls its file. */
   file: (name: string) => string;
   tag: string;
@@ -25,22 +25,20 @@ interface Test {
 const suites: Suite[] = [
   {
     title: "Engine",
-    reports: ["engine-tests-1.xml", "engine-tests-2.xml"],
+    reports: {
+      server: ["server-tests.xml", "saving-tests.xml"],
+      engine: ["engine-tests-1.xml", "engine-tests-2.xml"],
+    },
     file: (name) => `engine/${name.replaceAll(".", "/")}.py`,
     tag: "`@pytest.mark.dormant` above the test, or `dormant(value)` for one value in `parametrize`",
   },
   {
     title: "Page",
-    reports: ["page-tests.xml"],
+    reports: { page: ["page-tests.xml"] },
     file: (name) => `web/${name}`,
     tag: '`test("its name", { tags: "dormant" }, () => …)`',
   },
 ];
-
-export function written(seconds: number) {
-  const whole = Math.round(seconds);
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
-}
 
 function plain(text: string) {
   const signs: Record<string, string> = { lt: "<", gt: ">", quot: '"', apos: "'", amp: "&" };
@@ -56,8 +54,14 @@ function slowestFirst<T extends { time: number }>(all: T[]) {
   return [...all].sort((a, b) => b.time - a.time);
 }
 
-function readTests({ reports, file }: Suite): Test[] {
-  return reports.flatMap((report) => {
+function reportsOf({ reports }: Suite, part: string) {
+  return Object.entries(reports).flatMap(([name, files]) =>
+    part === "all" || part === name ? files : [],
+  );
+}
+
+function readTests(suite: Suite, part: string): Test[] {
+  return reportsOf(suite, part).flatMap((report) => {
     const [, ...cases] = readFileSync(path.join(folder, report), "utf8").split("<testcase ");
     return cases.map((text) => {
       const field = (name: string) =>
@@ -69,7 +73,7 @@ function readTests({ reports, file }: Suite): Test[] {
           ? "skipped"
           : "passed";
       return {
-        file: file(field("classname")),
+        file: suite.file(field("classname")),
         name: field("name"),
         time: Number(field("time")),
         result,
@@ -109,18 +113,19 @@ function describe({ title, tag }: Suite, tests: Test[]) {
 
 /** So that an old one is never taken for a new one. */
 export function forgetReports() {
-  for (const report of suites.flatMap(({ reports }) => reports))
+  for (const report of suites.flatMap((suite) => reportsOf(suite, "all")))
     rmSync(path.join(folder, report), { force: true });
 }
 
-export function readReports() {
+/** Of one part of the check, or of "all". */
+export function readReports(part: string) {
   const counts: string[] = [];
   const slowest: string[] = [];
   let areComplete = true;
-  for (const suite of suites) {
+  for (const suite of suites.filter((each) => reportsOf(each, part).length)) {
     const name = suite.title.toLowerCase();
     try {
-      const tests = readTests(suite);
+      const tests = readTests(suite, part);
       const ran = tests.filter(({ result }) => result !== "skipped");
       const count = (which: Test["result"]) =>
         tests.filter(({ result }) => result === which).length;
@@ -134,5 +139,5 @@ export function readReports() {
       areComplete = false;
     }
   }
-  return { counts: counts.join("; "), slowest, areComplete };
+  return { counts: counts.length ? `: ${counts.join("; ")}` : "", slowest, areComplete };
 }

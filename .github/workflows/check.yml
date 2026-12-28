@@ -1,8 +1,9 @@
 name: Check
 
-# Only by hand, for Linux and a clean machine, such as before a release. The check that every pull
-# request needs is `npm run check` on the computer.
+# For every pull request, on the exact commit that would go to `main`. `npm run finish` asks for it.
+# By hand it can run on any branch.
 on:
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -10,20 +11,25 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  check:
+  # A fixed number of machines. More of them is no way to make room for slow tests. `vite.config.ts`
+  # says what each part has.
+  part:
+    name: ${{ matrix.part }} on ${{ matrix.system }}
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
-        # The second one installs and starts a packed copy. It publishes nothing.
-        run: [check, "check:package"]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+        system: [windows, ubuntu]
+        part: [page, server, engine, package]
+    runs-on: ${{ matrix.system }}-latest
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Not the merge with `main` that GitHub makes, as that never goes to `main`.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -34,12 +40,30 @@ jobs:
           version: 0.13.9
           cache-dependency-glob: engine/uv.lock
       - run: npm ci
-      - if: matrix.run == 'check'
-        run: npm run check
+      - run: npm run check -- ${{ matrix.part }}
         env:
           # The other disk of the Windows machines is several times slower.
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
-      # On that other disk, as an install that it cuts off would be done too soon on this one.
-      - if: matrix.run != 'check'
-        run: npm run ${{ matrix.run }}
+      # Installs and starts a packed copy. It publishes nothing. On that other disk, as an install that
+      # it cuts off would be done too soon on this one.
+      - if: matrix.part == 'package' && !cancelled()
+        run: npm run check:package
+
+  # Fails if a part did, or if the slowest machine took too long.
+  result:
+    needs: part
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: node tools/check-result.ts
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,56 @@
+/** How the check on GitHub went, and how long its machines took. */
+
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+const root = path.resolve(import.meta.dirname, "..");
+
+interface Job {
+  name: string;
+  conclusion: string | null;
+  started_at: string;
+  completed_at: string | null;
+}
+
+export function gh(...args: string[]) {
+  const options = { cwd: root, encoding: "utf8", stdio: "pipe", maxBuffer: Infinity } as const;
+  return execFileSync("gh", args, options); // Quiet, as it gives hints.
+}
+
+function seconds(time: string) {
+  const [, minutes, rest] = /^(\d+):(\d\d)$/.exec(time) ?? [];
+  if (!minutes || !rest) throw new Error(`"${time}" in test-budget.json isn't a time like 4:00.`);
+  return Number(minutes) * 60 + Number(rest);
+}
+
+export function written(time: number) {
+  const whole = Math.round(time);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}
+
+/** Of each machine from start to end, with setting it up. Waiting for a machine doesn't count. */
+export function machinesOf(run: string) {
+  const budget: { target: string; limit: string } = JSON.parse(
+    readFileSync(path.join(root, "test-budget.json"), "utf8"),
+  );
+  const place = `repos/{owner}/{repo}/actions/runs/${run}/jobs?per_page=100`;
+  const answer: { jobs: Job[] } = JSON.parse(gh("api", place));
+  const machines = answer.jobs
+    .filter(({ name }) => name !== "result")
+    .map(({ name, conclusion, started_at, completed_at }) => ({
+      name,
+      passed: conclusion === "success",
+      time: completed_at ? (Date.parse(completed_at) - Date.parse(started_at)) / 1000 : 0,
+    }));
+  // oxlint-disable-next-line unicorn/no-array-sort -- The types used in this folder lack `toSorted`.
+  const [slowest] = [...machines].sort((a, b) => b.time - a.time);
+  if (!slowest) throw new Error("GitHub names no machines.");
+  return {
+    machines,
+    slowest: `The slowest of ${machines.length} machines took ${written(slowest.time)} of ${budget.target} (${slowest.name})`,
+    isOverTarget: slowest.time > seconds(budget.target),
+    isOverLimit: slowest.time > seconds(budget.limit),
+    ...budget,
+  };
+}
