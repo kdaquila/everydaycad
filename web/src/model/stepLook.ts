@@ -48,6 +48,19 @@ interface Tool<Field> {
   inStep: (at: string) => Field | undefined;
 }
 
+/** What is wrong in the sketch, and where in there. */
+function drawnWrong(sketch: Sketch, home: string | undefined, problems: Problem[]) {
+  const where = `documents/${home}/steps/${sketch.id}/`;
+  const found = problems.find((each) => `${each.where}/`.startsWith(where));
+  if (!found) return undefined;
+  const at = found.where.slice(where.length);
+  // What a formula can't work out is said about all of the sketch, after the id of the dimension.
+  const [, id, message] = /^(\w+): (.+)$/s.exec(found.message) ?? [];
+  if (!at && message && sketch.dimensions.some((each) => each.id === id))
+    return { sketch, at: `dimensions/${id}/value`, message };
+  return { sketch, at, message: found.message };
+}
+
 /** `keepUp` has to be called when the draft of the tool changes. */
 export function makeLook<Field extends string>({ want, inSketch, inStep }: Tool<Field>) {
   const useLook = create<LookState<Field>>(() => ({}));
@@ -56,14 +69,12 @@ export function makeLook<Field extends string>({ want, inSketch, inStep }: Tool<
   function lookAt({ file, sketch, step }: Wanted, problems: Problem[]): Look<Field> {
     const { problem, at = "", breaks } = judge(file, problems, step);
     const home = file.documents.find(({ id }) => id === currentDocument()?.id);
-    const where = `documents/${home?.id}/steps/${sketch}/`;
-    const drawn = problems.find((each) => each.where.startsWith(where));
     const source = home?.steps.find(({ id }) => id === sketch);
-    const inside = drawn && source?.kind === "sketch" ? source : undefined;
+    const drawn = source?.kind === "sketch" ? drawnWrong(source, home?.id, problems) : undefined;
     return {
       file,
       problem: drawn?.message ?? problem,
-      field: drawn ? inside && inSketch(drawn.where.slice(where.length), inside) : inStep(at),
+      field: drawn ? inSketch(drawn.at, drawn.sketch) : inStep(at),
       breaks: breaks.filter((each) => each.name !== source?.name),
     };
   }

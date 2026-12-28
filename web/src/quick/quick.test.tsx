@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Vector3 } from "three";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
@@ -23,7 +23,7 @@ import { axes, HOME } from "@/view/orbit";
 import { useView } from "@/view/view";
 
 import { quickArrows } from "./arrows";
-import { putAt } from "./mode";
+import { cancelQuick, putAt } from "./mode";
 import { isQuick, useQuick } from "./state";
 
 const [WIDTH, HEIGHT] = [800, 600];
@@ -309,6 +309,12 @@ test("Esc without a place puts it away, and with one keeps it", () => {
   press("Escape");
   expect(isQuick()).toBe(false);
   expect(openFile()).toBe(base);
+  start("quickBox");
+  type("Width", "55");
+  press("Escape");
+  expect(draft().width).toBe("55");
+  expect(useWindow.getState().notice).toBe("Click a plane or a flat face.");
+  act(cancelQuick);
   start("quickCylinder");
   click([20, 0]);
   click([0, 20]);
@@ -330,6 +336,18 @@ test("what is wrong is said at the size that it is about", async () => {
   press("Enter");
   expect(isQuick()).toBe(true);
   expect(useWindow.getState().notice).toBe("No such name.");
+  // A formula that can't be worked out is said about the sketch, which nobody has seen yet.
+  answer = solidsWith([
+    { where: `${at}/sketch-2`, message: "d1: The formula stops too early." },
+    { where: `${at}/extrude-1/sketch`, message: 'Sketch "sketch-2" has a problem.' },
+  ]);
+  type("Depth", "20");
+  type("Width", "wall *");
+  // The engine isn't asked twice in a row.
+  await waitFor(() => expect(box("Width").getAttribute("aria-invalid")).toBe("true"));
+  expect(box("Depth").getAttribute("aria-invalid")).not.toBe("true");
+  press("Enter");
+  expect(useWindow.getState().notice).toBe("The formula stops too early.");
 });
 
 test("a variable that gets another name does so here too", () => {

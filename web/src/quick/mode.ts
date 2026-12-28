@@ -142,7 +142,7 @@ export function escapeQuick() {
   const { draft } = get();
   if (!draft) return false;
   say("");
-  if (draft.spot) finishQuick();
+  if (draft.isTouched) finishQuick();
   else cancelQuick();
   return true;
 }
