@@ -267,6 +267,23 @@ def test_handles_follow_when_a_variable_turns_the_line(sketch: Sketch):
         assert abs(way * way * a.conjugate() - b) < 1e-5
 
 
+def test_two_curves_that_are_in_place_already_can_be_tied(sketch: Sketch):
+    """Their points say nothing new then, but one still gets the shape of the other."""
+    one = sketch.conic((10, 0), (0, 20), (10, 20), 0.5)
+    other = sketch.conic((-10, 0), (0, 20), (-10, 20), 0.6)
+    assert not sketch.loose
+
+    def fullness() -> list[float]:
+        return [it.rho for it in sketch.data.shapes if isinstance(it, ft.Conic)]
+
+    sketch.symmetric(one.conic_id, other.conic_id, about="y-axis")
+    assert fullness() == [0.5, 0.5]
+    sketch.set_rho(other.conic_id, 0.7)
+    assert fullness() == [0.7, 0.7]
+    with pytest.raises(SketchError, match="holds that already"):
+        sketch.symmetric(one.conic_id, other.conic_id, about="y-axis")
+
+
 def test_a_row_of_images_all_follow(sketch: Sketch):
     shape = sketch.path([ecad.PathPoint(20, 5, ahead=(9, 6)), (40, 30)])
     second = sketch.mirror(shape, "y-axis")

@@ -37,6 +37,7 @@ import {
   shiftBy,
   takeHold,
 } from "./mode";
+import { isGrounded, useJoints } from "./joined";
 import type { Typed } from "./mode";
 import { cornersOf, howFar, middleOf, WAYS } from "./shift";
 import { placingOf, pointIn } from "./placing";
@@ -52,7 +53,7 @@ const REACH = 14; // how wide the lines are for the mouse, in pixels
 const STEP = 15; // degrees that a ring stops at
 const ASIDE = 20; // pixels between the part and the box
 const FOOTER = 40; // pixels for what is said along the bottom
-const [WIDTH, HEIGHT] = [252, 116]; // about as big as the box gets
+const [WIDTH, HEIGHT] = [252, 154]; // about as big as the box gets
 
 const STROKES: Record<Axis, string> = {
   X: "stroke-axis-x",
@@ -113,12 +114,26 @@ function Controls() {
       aria-label="Move part"
       className="pointer-events-none absolute inset-0 overflow-clip"
     >
-      {element && part && <Beside key={part.solid.id} part={part} element={element} />}
+      {element && part && <Beside key={part.solid.id} {...{ part, parts, element }} />}
     </section>
   );
 }
 
-function Beside({ part, element }: { part: ShownPart; element: HTMLElement }) {
+const boundsOf = (spots: Pixel[]) => ({
+  left: Math.min(...spots.map(({ x }) => x)),
+  right: Math.max(...spots.map(({ x }) => x)),
+  top: Math.min(...spots.map(({ y }) => y)),
+  bottom: Math.max(...spots.map(({ y }) => y)),
+});
+
+interface BesideProps {
+  part: ShownPart;
+  parts: ShownPart[];
+  element: HTMLElement;
+}
+
+function Beside({ part, parts, element }: BesideProps) {
+  const joined = useJoints((state) => state.isLoose);
   useView(); // The view moving is what moves these.
   const drag = useMove((state) => state.drag);
   const panel = usePanelIn(element);
@@ -127,26 +142,33 @@ function Beside({ part, element }: { part: ShownPart; element: HTMLElement }) {
   const middle = pointIn(placingOf(place), middleOf(drawn));
   // During a drag the box stays where it is, or it would jump from side to side.
   const rest = drag ? drag.start : place;
-  const spots = [...cornersOf(drawn, rest), pointIn(placingOf(rest), middleOf(drawn))].map((at) =>
-    pixelOf(at, lens),
-  );
-  const center = spots.at(-1)!;
+  const center = pixelOf(pointIn(placingOf(rest), middleOf(drawn)), lens);
   // The arrows can stick out of a small part.
-  const across = [...spots.map(({ x }) => x), center.x - LONG, center.x + LONG];
-  const down = [...spots.map(({ y }) => y), center.y - LONG, center.y + LONG];
-  const bounds = {
-    left: Math.min(...across),
-    right: Math.max(...across),
-    top: Math.min(...down),
-    bottom: Math.max(...down),
-  };
+  const reach = [center.x - LONG, center.x + LONG].map((x, i) => ({
+    x,
+    y: center.y + (i ? LONG : -LONG),
+  }));
+  const own = [...cornersOf(drawn, rest).map((at) => pixelOf(at, lens)), ...reach];
   const size = { width: WIDTH, height: HEIGHT };
   const view = { width: lens.width, height: lens.height - FOOTER };
-  const box = keepClear(placeBeside(bounds, size, view, ASIDE), size, panel, view);
+  // Parts with joints move together, so it stays off all of them if there is room for that.
+  const together = parts.filter(({ solid }) => joined.has(solid.id));
+  const all = together.flatMap((it) =>
+    cornersOf(it.drawn, drag?.joined ? drag.joined.from(it.solid.id) : it.place).map((at) =>
+      pixelOf(at, lens),
+    ),
+  );
+  const whole = boundsOf([...own, ...(joined.has(part.solid.id) ? all : [])]);
+  const beside = placeBeside(whole, size, view, ASIDE);
+  const isOff =
+    beside.y >= whole.bottom || beside.x >= whole.right || beside.x + WIDTH <= whole.left;
+  const spot = isOff ? beside : placeBeside(boundsOf(own), size, view, ASIDE);
+  const box = keepClear(spot, size, panel, view);
   return (
     <>
       {drag?.handle.kind !== "part" && <Handles {...{ part, element, lens, middle }} />}
-      <MoveBox part={part} place={box} />
+      {/* What moves along would go behind it, and the amounts say little then. */}
+      {!(drag?.joined && drag.handle.kind === "part") && <MoveBox part={part} place={box} />}
     </>
   );
 }
@@ -349,7 +371,22 @@ function Handle({
 
 // The box
 
+/** What joints do to where a part can go. */
+function JointLine({ part }: { part: string }) {
+  const isLoose = useJoints((state) => state.isLoose.get(part));
+  const document = useCurrentDocument();
+  if (isLoose === undefined) return null;
+  const said = isGrounded(part, document)
+    ? "Grounded. What hangs on it comes along."
+    : isLoose
+      ? "Moves as its joints let it."
+      : "Its joints hold it in place.";
+  return <p className="text-small">{said}</p>;
+}
+
 const NOTHING: Typed = { X: "", Y: "", Z: "", angle: "" };
+
+const DRAWN = "It is where it was drawn.";
 
 function MoveBox({ part, place }: { part: ShownPart; place: Pixel }) {
   const { id } = part.solid;
@@ -365,6 +402,7 @@ function MoveBox({ part, place }: { part: ShownPart; place: Pixel }) {
     angle: inShort(drag.shift.angle),
   };
   const shown = now ?? typed;
+  const far = part.place && howFar(part.drawn, part.place);
   const isPlaced = useCurrentDocument()?.parts.some((it) => it.id === id && it.place);
 
   async function submit(event: FormEvent) {
@@ -434,10 +472,10 @@ function MoveBox({ part, place }: { part: ShownPart; place: Pixel }) {
         </fieldset>
       </div>
       <div className="flex min-h-7 items-center justify-between gap-2 text-small">
-        {part.place ? (
+        {isPlaced || far ? (
           <>
             <span className="whitespace-normal" title="How far it is from where it was drawn">
-              Moved {howFar(part.drawn, part.place)}
+              {far ? `Moved ${far}` : DRAWN}
             </span>
             {/* Where only joints hold it somewhere, there is nothing to put back. */}
             {isPlaced && (
@@ -449,9 +487,10 @@ function MoveBox({ part, place }: { part: ShownPart; place: Pixel }) {
             )}
           </>
         ) : (
-          "It is where it was drawn."
+          DRAWN
         )}
       </div>
+      <JointLine part={id} />
       {/* Enter needs a button to press. */}
       <button type="submit" hidden aria-label="Move" />
     </form>

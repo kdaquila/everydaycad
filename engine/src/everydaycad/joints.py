@@ -177,7 +177,8 @@ class Mechanism:
         ).reshape(-1, 3)
         moving = np.array([part not in self.still for part in range(count)], dtype=bool)
         self._columns = np.repeat(moving, 6)
-        self._moving = np.flatnonzero(moving)
+        self.moving = np.flatnonzero(moving)
+        """The parts that aren't in `still`, in the order of the columns of `rows`."""
 
     # Between places in the file and here
 
@@ -193,7 +194,16 @@ class Mechanism:
             for (w, a, b, c), at in zip(pose.turn, moved, strict=True)
         ]
 
+    def middle(self, part: int) -> Array:
+        """The middle of a part's joints, on the part as it was drawn."""
+        return self._middles[part]
+
     # Equations
+
+    def rows(self, pose: Pose) -> Array:
+        """How far off every equation gets as the parts move, 6 columns for each part
+        that can: 3 for moving it, and 3 for turning it."""
+        return self._rows(self._see(pose))
 
     def _see(self, pose: Pose) -> _Seen:
         ways = matrices(pose.turn)
@@ -227,6 +237,19 @@ class Mechanism:
         rows[r, self._a[j], 3:] = across
         rows[r, self._b[j], 3:] = -across
         return rows.reshape(first + second, -1)[:, self._columns]
+
+    def pulls(self, pose: Pose, tension: Array) -> tuple[Array, Array, Array]:
+        """What the joints pull on the parts with, for how much each equation holds: the
+        parts, the pulls, and where on the part, from its middle."""
+        seen = self._see(pose)
+        i, u = self._along
+        each = np.zeros((len(self.links), 3))
+        np.add.at(each, i, tension[: len(i), None] * seen.a[i, :, u])
+        return (
+            np.concatenate([self._a, self._b]),
+            np.concatenate([each, -each]),
+            np.concatenate([seen.a[:, :, 3], seen.b[:, :, 3]]),
+        )
 
     def _held(
         self, seen: _Seen, held: Mapping[tuple[int, Value], float]
@@ -289,20 +312,20 @@ class Mechanism:
     def moved(self, pose: Pose, step: Array) -> Pose:
         by = step.reshape(-1, 6)
         at, turn = pose.at.copy(), pose.turn.copy()
-        at[self._moving] += by[:, :3]
-        turned = multiply(quaternions(by[:, 3:] / self.size), turn[self._moving])
-        turn[self._moving] = turned / np.linalg.norm(turned, axis=1, keepdims=True)
+        at[self.moving] += by[:, :3]
+        turned = multiply(quaternions(by[:, 3:] / self.size), turn[self.moving])
+        turn[self.moving] = turned / np.linalg.norm(turned, axis=1, keepdims=True)
         return Pose(at, turn)
 
     def between(self, old: Pose, new: Pose) -> Array:
         """The step from one pose to another one close by."""
-        back = old.turn[self._moving] * np.array([1.0, -1, -1, -1])
-        turned = multiply(new.turn[self._moving], back)
+        back = old.turn[self.moving] * np.array([1.0, -1, -1, -1])
+        turned = multiply(new.turn[self.moving], back)
         turned = np.where(turned[:, :1] < 0, -turned, turned)
         long = np.linalg.norm(turned[:, 1:], axis=1, keepdims=True)
         angle = 2 * np.arctan2(long, turned[:, :1])
         way = turned[:, 1:] * np.where(long > 1e-9, angle / np.maximum(long, 1e-9), 2)
-        by = new.at[self._moving] - old.at[self._moving]
+        by = new.at[self.moving] - old.at[self.moving]
         return np.concatenate([by, self.size * way], axis=1).ravel()
 
     # Solving
@@ -354,7 +377,7 @@ class Mechanism:
             stuck = 0 if best is None or gap < 0.9 * best[1] else stuck + 1
             if best is None or gap < best[1]:
                 best = pose, gap
-            if gap <= TOGETHER or stuck == 5 or not len(self._moving):
+            if gap <= TOGETHER or stuck == 5 or not len(self.moving):
                 break
             rows = self._rows(seen)
             rows = np.concatenate([rows, *held_rows])
@@ -385,7 +408,7 @@ class Mechanism:
                 return there
         chance = np.random.default_rng(1)
         for far in (0.1, 0.3, 1):
-            step = chance.normal(0, far * self.size, 6 * len(self._moving))
+            step = chance.normal(0, far * self.size, 6 * len(self.moving))
             if there := self.settle(self.moved(mated, step)):
                 return there
         return None
@@ -451,12 +474,12 @@ class Mechanism:
         at = np.array(goal.moved) + matrix(turn) @ self._middles[part]
         wanted = Pose(pose.at.copy(), pose.turn.copy())
         wanted.at[part], wanted.turn[part] = at, turn
-        own = 6 * int(np.flatnonzero(self._moving == part)[0])
+        own = 6 * int(np.flatnonzero(self.moving == part)[0])
 
         def left(now: Pose) -> Array:
-            wanted.at[self._moving], wanted.turn[self._moving] = (
-                now.at[self._moving],
-                now.turn[self._moving],
+            wanted.at[self.moving], wanted.turn[self.moving] = (
+                now.at[self.moving],
+                now.turn[self.moving],
             )
             wanted.at[part], wanted.turn[part] = at, turn
             return self.between(now, wanted)[own : own + 6]
@@ -630,8 +653,10 @@ class Mechanism:
     @one_thread
     def freedom(self, pose: Pose) -> Freedom:
         """How much can still move, for parts that are together."""
-        if not len(self._moving):
+        if not len(self.moving):
             return Freedom(0, [], [], list(range(len(self.links))))
+        if not self.in_loops():
+            return self._freedom_of_tree()
         # Some positions, such as a straight arm, seem to have more freedom than there
         # is. What has moved a bit shows the real number.
         here = _Split.of(self._rows(self._see(pose)))
@@ -639,7 +664,7 @@ class Mechanism:
         if here.free.shape[1]:
             found += [
                 (there, _Split.of(self._rows(self._see(there))))
-                for there in self._nearby(pose, here.free)
+                for there in self.nearby(pose, here.free)
             ]
         most = max(split.rank for _, split in found)
         there = [(at, split) for at, split in found if split.rank == most]
@@ -667,7 +692,30 @@ class Mechanism:
             there[0][1].idle(self._owner, len(self.links)),
         )
 
-    def _nearby(self, pose: Pose, free: Array) -> list[Pose]:
+    def _freedom_of_tree(self) -> Freedom:
+        """Without loops no joint gets in the way of another, so nothing has to be
+        solved. That matters for long chains."""
+        held = set(self.still)
+        rigid = [link for link in self.links if link.kind == "rigid"]
+        waiting = list(held)
+        while waiting:
+            part = waiting.pop()
+            for link in rigid:
+                if part in (link.a, link.b):
+                    fresh = {link.a, link.b} - held
+                    held |= fresh
+                    waiting += fresh
+        return Freedom(
+            len(self.moving) * 6 - len(self._owner),
+            [part for part in range(self.count) if part not in held],
+            [it for it, link in enumerate(self.links) if link.kind != "rigid"],
+            [],
+        )
+
+    def nearby(self, pose: Pose, free: Array) -> list[Pose]:
+        """Some places close by, along the ways that are free."""
+        if not free.shape[1]:
+            return []
         chance = np.random.default_rng(1)
         found: list[Pose] = []
         for _ in range(4):
@@ -689,7 +737,7 @@ class Mechanism:
         """The fewest joints that can't all be met: without any one of them, the rest
         can. Later ones are kept for last, so the newest is among them if it is to
         blame."""
-        needed = self._in_loops()
+        needed = self.in_loops()
         size = max(1, len(needed) // 2)
         while True:
             at = 0
@@ -710,13 +758,26 @@ class Mechanism:
         fewer._keep_middles(self)
         return fewer
 
+    def afloat(self) -> "Mechanism":
+        """The same, with nothing that stays."""
+        same = Mechanism(self.count, self.links, ())
+        same._keep_middles(self)
+        return same
+
+    def sized(self, least: float) -> "Mechanism":
+        """The same, with a turn that counts as the movement at least this far away. A
+        pose of one fits the other."""
+        same = self.only(range(len(self.links)))
+        same.size = max(self.size, least)
+        return same
+
     def _keep_middles(self, other: "Mechanism") -> None:
         by = self._middles - other._middles
         self._sits_a[:, :, 3] += by[self._a]
         self._sits_b[:, :, 3] += by[self._b]
         self._middles, self.size = other._middles, other.size
 
-    def _in_loops(self) -> list[int]:
+    def in_loops(self) -> list[int]:
         """The joints left after taking off every loose end. Those always fit."""
         ends = [
             tuple(-1 if part in self.still else part for part in (link.a, link.b))
@@ -773,13 +834,34 @@ def _least(rows: Array, wanted: Array, give: Array) -> Array:
     that say the same twice, or nearly, do no harm."""
     count, width = rows.shape
     if count <= width:
-        both = rows @ rows.T
+        both = least_square(rows)
         both[np.diag_indices(count)] += give
         return rows.T @ np.linalg.solve(both, wanted)
     scaled = rows / give[:, None]
     both = rows.T @ scaled
     both[np.diag_indices(width)] += 1
     return np.linalg.solve(both, scaled.T @ wanted)
+
+
+def least_square(rows: Array) -> Array:
+    """`rows @ rows.T`. Each row is about two parts at most, so with many parts nearly
+    all of it is 0, and this only works out the rest."""
+    count, width = rows.shape
+    if width < 150:
+        return rows @ rows.T
+    both = np.zeros((count, count))
+    by_part = rows.reshape(count, -1, 6)
+    row, part = np.nonzero(by_part.any(axis=2))
+    order = np.argsort(part, kind="stable")
+    row, part = row[order], part[order]
+    ends = np.flatnonzero(np.diff(part, append=-1)) + 1
+    start = 0
+    for end in ends:
+        own = row[start:end]
+        some = by_part[own, part[start]]
+        both[own[:, None], own] += some @ some.T
+        start = end
+    return both
 
 
 # Turns

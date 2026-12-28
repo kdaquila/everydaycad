@@ -5,14 +5,14 @@ from math import pi, radians, sqrt, tan
 from typing import IO, Any
 
 import pytest
-from build123d import GeomType, Vertex, export_step, import_step
+from build123d import Edge, GeomType, Vertex, export_step, import_step
 from test_blend_names import rod
 from test_naming_trials import box
 
 import everydaycad as ecad
 from everydaycad import helper
 from everydaycad.api import Extrude, Part
-from everydaycad.blend import Group, NotBlended, _helper, blend
+from everydaycad.blend import Group, NotBlended, _helper, bend_after, blend
 from everydaycad.format import parse, to_text
 from everydaycad.measure import volume
 from everydaycad.naming import combine
@@ -543,3 +543,50 @@ def test_a_half_turn_has_no_edge_on_the_axis():
     step.remove()
     part.fillet("knob/l2 & knob/start", 1, name="Soft")
     assert "nothing tells them apart" in problem(model)[1]
+
+
+@pytest.mark.parametrize("is_turned", [False, True])
+def test_a_small_bend_is_named(is_turned: bool):
+    """It is easily missed, and is why a fillet that looks easy can't be done."""
+
+    def line(a: tuple[float, float], b: tuple[float, float]) -> Edge:
+        return Edge.make_line(*((b, a) if is_turned else (a, b)))
+
+    side = Edge.make_line((0, 0), (10, 0))
+    others = {
+        "square": line((0, 0), (0, 5)),
+        "straight on": line((10, 0), (20, 0)),
+        "back": line((10, 0), (0, 0.5)),
+        "elsewhere": line((10, 1), (20, 1.5)),
+    }
+    assert bend_after(side, others.items()) == ""
+    others["bent"] = line((10, 0), (20, 0.5))
+    said = bend_after(side, others.items())
+    assert '"bent" with a small bend, of 2.9 degrees' in said
+
+
+@pytest.mark.parametrize(
+    ("rise", "high", "size", "is_said"),
+    [
+        (1, 10, 1, True),
+        (5, 10, 12, False),  # Too high for the part, and just as much without a bend.
+    ],
+)
+def test_a_small_bend_is_said_where_it_matters(
+    rise: float, high: float, size: float, is_said: bool
+):
+    model = ecad.new("Bent")
+    part = model.add_part("Part")
+    sketch = part.add_sketch("Outline")
+    outline = [(0, 0), (20, 0), (40, rise), (40, 30), (0, 30)]
+    lines = sketch.path(outline, closed=True).shapes
+    slab = part.extrude(sketch, high, name="Slab")
+    part.fillet(f"{slab.side(lines[0])} & {slab.top}", size, name="Soft")
+    assert ("with a small bend" in problem(model)[1]) == is_said
+
+
+def test_a_small_bend_is_not_blamed_for_the_other_edges():
+    assert NotBlended("failed", 0, 0, None).is_hopeless(1)
+    together = NotBlended("failed", 0, 0, None)
+    together.alone = True
+    assert not together.is_hopeless(1)

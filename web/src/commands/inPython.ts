@@ -119,7 +119,7 @@ export const COMMANDS: Record<CommandId, InPython> = {
   rattle: ["Sketch.freedoms", "Sketch.sway", "Sketch.loose"],
   material: ["Part.material", "Part.color"],
   newVariable: ["Model.set_variable"],
-  movePart: ["Part.move", "Part.turn", "Part.place"],
+  movePart: ["Part.move", "Part.turn", "Part.place", "Part.drag"],
   putBack: ["Part.put_back"],
   joint: [
     "Model.add_rigid",

@@ -1,9 +1,10 @@
 import { Vector3 } from "three";
 
 import type { PartPlace } from "@/format";
+import type { PartShift } from "@/server/messages";
 import type { Solid } from "@/server/shapes";
 
-import { moving, type Placing, placingOf, pointIn, andThen, turning } from "./placing";
+import { andThen, moving, type Placing, placingOf, pointIn, turning, writtenOf } from "./placing";
 import type { Axis, Shift } from "./state";
 
 /* How far a part goes, and around what. Nothing here knows about the window. */
@@ -53,19 +54,54 @@ export function shifted(drawn: Solid, place: PartPlace | undefined, shift: Shift
   return andThen(andThen(from, turned), moving(...shift.by));
 }
 
+/** How far a part went from one place to another, as far as a shift around this axis can say it. */
+export function shiftTo(
+  drawn: Solid,
+  from: PartPlace | undefined,
+  to: PartPlace | undefined,
+  { around, angle: near }: Pick<Shift, "around" | "angle">,
+): Shift {
+  const [before, now] = [placingOf(from), placingOf(to)];
+  const middle = middleOf(drawn);
+  const by = pointIn(now, middle).sub(pointIn(before, middle)).toArray();
+  const { x, y, z, w } = now.turn.clone().multiply(before.turn.clone().conjugate());
+  const angle =
+    (2 * Math.atan2(new Vector3(x, y, z).dot(new Vector3(...WAYS[around])), w)) / RADIAN;
+  // It can have gone round more than once.
+  return { by, angle: angle + 360 * Math.round((near - angle) / 360), around };
+}
+const RADIAN = Math.PI / 180;
+
+/** The shift that takes a part from one place to another, around whatever line that needs. */
+export function wholeShift(
+  drawn: Solid,
+  from: PartPlace | undefined,
+  to: PartPlace | undefined,
+): Required<PartShift> {
+  const [before, now] = [placingOf(from), placingOf(to)];
+  const middle = middleOf(drawn);
+  const [x, y, z] = pointIn(now, middle).sub(pointIn(before, middle)).toArray();
+  const turn = now.turn.clone().multiply(before.turn.clone().conjugate());
+  const { angle = 0, around = WAYS.Z } = writtenOf({ turn, moved: new Vector3() })?.turned ?? {};
+  return { x, y, z, angle, around };
+}
+
 const inShort = (value: number) => String(Math.round(value * 100) / 100 + 0);
 
-/** How far a part is from where it was drawn, such as "by 5, 0, 2.5 mm, 30° around Z". */
+/**
+ * How far a part is from where it was drawn, such as "by 5, 0, 2.5 mm, 30° around Z". Nothing if that
+ * is too little to say.
+ */
 export function howFar(drawn: Solid, place: PartPlace): string {
   const middle = middleOf(drawn);
   const by = pointIn(placingOf(place), middle).sub(middle).toArray().map(inShort);
   const { angle = 0, around = [0, 0, 1] } = place.turned ?? {};
   const [name] = Object.entries(WAYS).find(([, way]) =>
-    way.every((each, i) => each === around[i]),
+    way.every((each, i) => Math.abs(each - around[i]!) < 1e-6),
   ) ?? ["a slanted line"];
   return [
     by.some((each) => each !== "0") && `by ${by.join(", ")} mm`,
-    place.turned && `${inShort(angle)}° around ${name}`,
+    inShort(angle) !== "0" && `${inShort(angle)}° around ${name}`,
   ]
     .filter(Boolean)
     .join(", ");

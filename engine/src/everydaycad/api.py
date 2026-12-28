@@ -1330,6 +1330,7 @@ class Model:
         path = Path(path)
         if path.suffix.lower() != ".png":
             raise ValueError("A picture's name has to end in .png.")
+        _check_folder(path)
         if isinstance(close_up, Part):
             self._these([close_up])  # refuses one from another model
         shown = self._these(parts)
@@ -1480,6 +1481,7 @@ class Model:
         kind = KINDS.get(path.suffix.lower())
         if kind is None:
             raise ValueError("The name of an export has to end in .step, .stl or .glb.")
+        _check_folder(path)
         exported = export(
             self,
             kind,
@@ -1521,6 +1523,7 @@ class Model:
         if path is not None and not str(path).endswith(SUFFIX):
             raise ValueError(f"The file's name has to end in {SUFFIX}.")
         target = Path(path if path is not None else self.path or "")
+        _check_folder(target)
         in_place = self.path is not None and (
             path is None or target.resolve() == self.path.resolve()
         )
@@ -1574,7 +1577,7 @@ class Model:
         self.path = target
         seen = Seen(target.absolute(), saved.data, saved.time)
         self._remember(seen)
-        self._warn(saved, ours, base)
+        self._warn(saved, ours, base, "theirs" in (choose or {}).values())
         return target
 
     def _save_pictures(self, folder: Path) -> None:
@@ -1666,7 +1669,11 @@ class Model:
         self._is_gone = False
 
     def _warn(
-        self, saved: saving.Saved, ours: ft.EcadFile, base: ft.EcadFile | None
+        self,
+        saved: saving.Saved,
+        ours: ft.EcadFile,
+        base: ft.EcadFile | None,
+        has_theirs: bool,
     ) -> None:
         """The file is saved by now, so trouble here is only a warning."""
         name = saved.path.name
@@ -1677,10 +1684,12 @@ class Model:
         ]
         who = saving.and_list(names) or "someone else"
         if saved.came_in:
-            said.append(
-                f"{name} was changed by {who} while you worked. That is in it too now, "
-                "and in this model:" + "".join(f"\n  {it}" for it in saved.came_in)
-            )
+            about = f"{name} was changed by {who} while you worked. That is in it too "
+            about += "now, and in this model:"
+            if has_theirs:  # Those can be from before this model was opened.
+                about = f'{name} has what you chose "theirs" for, and whatever else '
+                about += "others changed while you worked. So in this model:"
+            said.append(about + "".join(f"\n  {it}" for it in saved.came_in))
         said += apart.in_words(saved.renamed)
         if saved.theirs and base:
             said += shared_parts(base, ours, saved.theirs, saved.file)
@@ -1964,6 +1973,27 @@ class Part:
             angle, around = turned
             turn = turning(self._degrees(angle), _way(around))
         self._put(turn.then(moving(self._lengths(moved))))
+
+    def drag(self, at: tuple[Size, Size, Size], to: tuple[Size, Size, Size]) -> float:
+        """Pull a spot of the part to another place, as the mouse does in the app. Both
+        are points in the document, and `at` is where the spot is now.
+
+        What is joined to it comes along, and all of it moves as little as it can. If
+        the joints don't let it get there, it goes as near as it can. Gives back how far
+        off it still is, in mm."""
+        start, end = self._lengths(at), self._lengths(to)
+        if not any(self.id in joint.parts for joint in self._home.joints):
+            by = moving([b - a for a, b in zip(start, end, strict=True)])
+            self._put(self._placing.then(by))
+            return 0.0
+        self._check_here()
+        spot = self._placing.undone.point(start)
+        grip = self._model._assembly(self._home).hold(self.id, spot)
+        for _ in range(MOST_PULLS):
+            if grip.pull(end):
+                break
+        self._model._write_places(self._home, grip.placings)
+        return grip.off
 
     def put_back(self) -> None:
         """Put it back where it was drawn."""
@@ -3778,6 +3808,13 @@ def _places(
     return places
 
 
+def _check_folder(path: Path) -> None:
+    """A folder isn't made without a word, as its name may be a slip."""
+    if not path.parent.is_dir():
+        message = f'There is no folder "{path.parent}" for {path.name}. Make it first, '
+        raise FileNotFoundError(f"{message}or use another one. Nothing was written.")
+
+
 def _half(angle: Size | None) -> Size:
     """How far the sides of a cone lean, which is half of its angle."""
     if angle is None:
@@ -4852,6 +4889,17 @@ class Sketch(Step[ft.Sketch]):
             "Use dimension to add one, and set_dimension to change it.",
         )
 
+    @property
+    def places(self) -> dict[str, tuple[float, float]]:
+        """Where each point is now, by its id, with every size and variable as it is.
+
+        `data.points` only has where they were when the sketch was last drawn or moved.
+        """
+        at = self._motion().start.points
+        return {
+            it.id: (_tidy(at[it.id][0]), _tidy(at[it.id][1])) for it in self.data.points
+        }
+
     def shape(self, id: str) -> ft.Shape:
         """The line, arc, circle or curve with this id, or the only one of this name."""
         shapes = {shape.id: shape for shape in self.data.shapes}
@@ -5067,7 +5115,10 @@ class Sketch(Step[ft.Sketch]):
     ) -> Edited:
         """Pull at the handle at one end of a curve. `to` is how far it reaches out
         from the point there. The handle across that point follows if the two are in
-        line, and an "automatic" point becomes a "smooth" one."""
+        line, and an "automatic" point becomes a "smooth" one.
+
+        A formula is only worked out once here, so the handle doesn't follow when a
+        variable changes. The points of a `conic` do."""
         if end not in {"start", "end"}:
             raise ValueError(f'end has to be "start" or "end", not "{end}".')
         id, place = self.shape(curve).id, self._motion().start
@@ -5313,7 +5364,9 @@ class Sketch(Step[ft.Sketch]):
         return self._tie_on_purpose("perpendicular", a, b)
 
     def symmetric(self, a: str, b: str, about: str) -> str:
-        """Mirror two points, lines, circles or arcs across a line, or an axis."""
+        """Mirror two points, lines, circles, arcs, curves or conics across a line, or
+        an axis. The second of two curves gets the shape of the first, and after that
+        each follows the other. `mirror` draws the second one for you."""
         items = self._outside_by_id(a), self._outside_by_id(b)
         about = self._outside_by_id(about)
         id = self._new_id("c")
@@ -5855,8 +5908,8 @@ class Sketch(Step[ft.Sketch]):
     @_many_ids
     def arc(
         self,
-        start: tuple[Size, Size],
-        end: tuple[Size, Size],
+        start: tuple[Size, Size] | str,
+        end: tuple[Size, Size] | str,
         radius: Size,
         *,
         long: bool = False,
@@ -5865,9 +5918,9 @@ class Sketch(Step[ft.Sketch]):
 
         Swap the two to bend it the other way. `long` goes the long way round, which is
         more than half a circle. For exactly half, the radius is half the distance
-        between the ends.
+        between the ends. The id of a corner that is already there does for an end too.
         """
-        a, b = self._spot(start), self._spot(end)
+        a, b = self._spots(start, end)
         r = _above_zero(self._model, "The radius", radius)
         across = math.dist(a, b)
         if across == 0:
@@ -5875,25 +5928,27 @@ class Sketch(Step[ft.Sketch]):
         if r < across / 2 - 1e-6:
             message = f"The ends are {across:g} mm apart, so the radius has to be at"
             raise ValueError(f"{message} least {across / 2:g} mm.")
+        self._settle(start, end)
         # The center is on the left of the way from start to end, or for a long arc on
         # the right.
         off = math.sqrt(max(0, r**2 - (across / 2) ** 2)) / across
         off = -off if long else off
         dx, dy = b[0] - a[0], b[1] - a[1]
-        first, last = self._point(*a), self._point(*b)
+        first, last = self._joined(start, a), self._joined(end, b)
         center = self._point((a[0] + b[0]) / 2 - dy * off, (a[1] + b[1]) / 2 + dx * off)
         id = self._arc(center, first, last)
         radius_id = self._dimension("radius", [id], radius)
-        self._place(first, start)
-        self._place(last, end)
+        for point, at in ((first, start), (last, end)):
+            if not isinstance(at, str):
+                self._place(point, at)
         return Arc(id, first, last, center, radius_id)
 
     @_many_ids
     def conic(
         self,
-        start: tuple[Size, Size],
-        end: tuple[Size, Size],
-        corner: tuple[Size, Size],
+        start: tuple[Size, Size] | str,
+        end: tuple[Size, Size] | str,
+        corner: tuple[Size, Size] | str,
         rho: float = 0.5,
     ) -> Conic:
         """Add part of an ellipse, parabola or hyperbola from `start` to `end`.
@@ -5901,9 +5956,11 @@ class Sketch(Step[ft.Sketch]):
         It leaves both of them towards `corner`, so it goes on smoothly from a line that
         points there. `rho` is how far it goes towards the corner, from 0.01 to 0.99,
         measured from halfway between the ends: less than 0.5 is an ellipse, 0.5 a
-        parabola and more a hyperbola.
+        parabola and more a hyperbola. The id of a corner that is already there does for
+        any of the three points too.
         """
-        places = [self._spot(it) for it in (start, end, corner)]
+        given = (start, end, corner)
+        places = self._spots(*given)
         (ax, ay), (bx, by), (cx, cy) = places
         long = math.dist(*places[:2])
         if long < 1e-5:
@@ -5912,13 +5969,15 @@ class Sketch(Step[ft.Sketch]):
             message = "The corner is in line with both ends, so there is no curve."
             raise ValueError(f"{message} Move it to one side.")
         _check_rho(rho)
-        ids = [self._point(*place) for place in places]
+        self._settle(*given)
+        ids = [self._joined(*pair) for pair in zip(given, places, strict=True)]
         id = self._new_id("k")
         ends = dict(zip(("start", "end", "corner"), ids, strict=True))
         conic = _make(ft.Conic, id=id, kind="conic", **ends, rho=rho)
         self.data.shapes.append(conic)
-        for point, at in zip(ids, (start, end, corner), strict=True):
-            self._place(point, at)
+        for point, at in zip(ids, given, strict=True):
+            if not isinstance(at, str):
+                self._place(point, at)
         return Conic(id, *ids)
 
     @_many_ids
@@ -6023,16 +6082,10 @@ class Sketch(Step[ft.Sketch]):
         """
         if len(points) < 2:
             raise ValueError("A path needs more points than that.")
-        there = {point.id: point for point in self.data.points}
+        self._check_corners(points)
         given: list[PathPoint | str] = []
         for point in points:
-            if isinstance(point, str):
-                if point not in there:
-                    raise ValueError(f'Sketch "{self.id}" has no point "{point}".')
-                if there[point].type != "corner":
-                    raise ValueError(f"{point} is {there[point].type}, not a corner.")
-                given.append(point)
-            elif isinstance(point, PathPoint):
+            if isinstance(point, str | PathPoint):
                 given.append(point)
             else:
                 given.append(PathPoint(*point, type="corner"))
@@ -6111,6 +6164,33 @@ class Sketch(Step[ft.Sketch]):
     def _spot(self, at: tuple[Size, Size]) -> tuple[float, float]:
         x, y = at
         return self._length(x), self._length(y)
+
+    def _check_corners(self, points: Iterable[object]) -> None:
+        """Those that are ids have to be corners that are there."""
+        there = {point.id: point for point in self.data.points}
+        for point in points:
+            if isinstance(point, str):
+                if point not in there:
+                    raise ValueError(f'Sketch "{self.id}" has no point "{point}".')
+                if there[point].type != "corner":
+                    raise ValueError(f"{point} is {there[point].type}, not a corner.")
+
+    def _spots(self, *points: tuple[Size, Size] | str) -> list[tuple[float, float]]:
+        """Where points are, also those that are there already."""
+        self._check_corners(points)
+        places = self.places if any(isinstance(it, str) for it in points) else {}
+        return [places[it] if isinstance(it, str) else self._spot(it) for it in points]
+
+    def _settle(self, *points: tuple[Size, Size] | str) -> None:
+        """Write down where everything is now if some of these are there already, as
+        solving starts from what is written. From old places, an arc could bend the
+        other way."""
+        if any(isinstance(it, str) for it in points):
+            self._put(self._motion().start)
+
+    def _joined(self, given: tuple[Size, Size] | str, at: tuple[float, float]) -> str:
+        """The point that is there already, or a new one."""
+        return given if isinstance(given, str) else self._point(*at)
 
     def _arc(self, center: str, start: str, end: str) -> str:
         """It goes counter-clockwise from start to end."""

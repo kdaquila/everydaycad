@@ -182,7 +182,7 @@ def test_a_clash_in_a_script_shows_both_and_saves_nothing(path: Path):
     assert path.read_bytes() == before
     assert history(path)[-1].unused  # but the script's version is kept
 
-    with pytest.warns(UserWarning):
+    with pytest.warns(UserWarning, match='you chose "theirs" for'):
         model.save(choose={"variables/length/value": "theirs"})
     assert values(path)["length"] == 90
 
@@ -416,7 +416,11 @@ def test_renaming_a_file_that_was_replaced_by_the_same_contents(path: Path):
 
 @pytest.mark.parametrize(
     ("to", "is_error"),
-    [("lid.ecad.json", False), ("lid.ecad.json", True), ("Hinge.ecad.json", False)],
+    [
+        dormant("lid.ecad.json", False),
+        ("lid.ecad.json", True),
+        ("Hinge.ecad.json", False),
+    ],
 )
 def test_renaming_that_is_cut_off_anywhere_is_finished_later(
     path: Path,

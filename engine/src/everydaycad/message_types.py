@@ -1047,6 +1047,73 @@ class TrimCut(BaseModel):
     """
 
 
+type JointedDocument = dict[str, Any]
+"""
+A document as the page has it, with its parts where the view has them. Its steps can be left empty. Python checks it.
+"""
+
+
+class JointsLooked(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["joints_looked"]
+    reply_to: int
+    freedoms: int
+    """
+    In how many ways the parts with joints can move, each apart from the others.
+    """
+    loose: list[str]
+    """
+    The parts with joints that can move.
+    """
+    grounded: list[str]
+    """
+    The parts that stay when joints move the others.
+    """
+
+
+class PartHeld(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["part_held"]
+    reply_to: int
+
+
+class Ray(BaseModel):
+    """
+    The line into the picture under the mouse. The held spot goes as near to it as it can.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    from_: Annotated[Place, Field(alias="from")]
+    way: Place
+
+
+class PartShift(BaseModel):
+    """
+    How far the held spot goes from where it was before the drag, in mm, and how far the part turns. What is left out goes wherever the joints take it.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    x: float | None = None
+    y: float | None = None
+    z: float | None = None
+    around: Place | None = None
+    """
+    The way that it turns around.
+    """
+    angle: float | None = None
+    """
+    In degrees.
+    """
+
+
 class Problem(BaseModel):
     """
     Something to fix, in plain words.
@@ -1483,32 +1550,32 @@ class Trimmed(BaseModel):
     """
 
 
-type PageMessage = (
-    Open
-    | Save
-    | RenameFile
-    | Measure
-    | Preview
-    | Export
-    | StopExport
-    | ListVersions
-    | GetVersion
-    | NameVersion
-    | ShowVersion
-    | Look
-    | Grab
-    | Pull
-    | Shift
-    | HoldTurn
-    | Turn
-    | Rattle
-    | Sway
-    | WorkOut
-    | Trim
-)
-"""
-From the page. Each one gets exactly one reply, which carries its id in reply_to.
-"""
+class PullPart(BaseModel):
+    """
+    Bring the part that is held as near to where it should go as its joints allow, by either of the two. Send the next one after the reply. The reply is part_pulled or failed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["pull_part"]
+    id: int
+    ray: Ray | None = None
+    """
+    The line into the picture under the mouse. The held spot goes as near to it as it can.
+    """
+    shift: PartShift | None = None
+
+
+class PartAt(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: str
+    place: PartPlace | None = None
+    """
+    Left out if that is where it was drawn.
+    """
 
 
 class PlacedPart(BaseModel):
@@ -1523,6 +1590,17 @@ class PlacedPart(BaseModel):
     place: PartPlace | None = None
     """
     Where it is. Left out if that is where it was drawn.
+    """
+
+
+class JointSeat(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: str
+    on: tuple[SketchPlane, SketchPlane]
+    """
+    Its place on the first and on the second part, as those were drawn.
     """
 
 
@@ -1582,6 +1660,94 @@ class TurnHeld(BaseModel):
     fix: TurnFix | None = None
 
 
+class LookJoints(BaseModel):
+    """
+    Ask what the joints of a document leave free. The reply is joints_looked or failed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["look_joints"]
+    id: int
+    document: JointedDocument
+    seats: list[JointSeat]
+
+
+class HoldPart(BaseModel):
+    """
+    Take hold of a part that has joints, to drag it. The page's last drag of a part ends. Sent again during a drag if something else changed the document, with the parts where the drag has them. The reply is part_held or failed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["hold_part"]
+    id: int
+    document: JointedDocument
+    seats: list[JointSeat]
+    part: str
+    at: Place
+    """
+    What is held, on the part as it was drawn: the spot under the mouse, or the middle that it turns around.
+    """
+    start: PartPlace | None = None
+    """
+    Where the part was before the drag, as amounts count from there. Left out if that is where it was drawn.
+    """
+
+
+class PartPulled(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["part_pulled"]
+    reply_to: int
+    places: list[PartAt]
+    """
+    All parts that hang together with the held one. They belong together, so write all of them down at the end.
+    """
+    off: float
+    """
+    How far it still is from where it should go, in mm.
+    """
+    is_there: bool
+    """
+    Whether it is as near as it gets. If not, the same pull again brings it closer.
+    """
+
+
+type PageMessage = (
+    Open
+    | Save
+    | RenameFile
+    | Measure
+    | Preview
+    | Export
+    | StopExport
+    | ListVersions
+    | GetVersion
+    | NameVersion
+    | ShowVersion
+    | Look
+    | Grab
+    | Pull
+    | Shift
+    | HoldTurn
+    | Turn
+    | Rattle
+    | Sway
+    | WorkOut
+    | Trim
+    | LookJoints
+    | HoldPart
+    | PullPart
+)
+"""
+From the page. Each one gets exactly one reply, which carries its id in reply_to.
+"""
+
+
 class Shapes(BaseModel):
     """
     The solids of the open file, sent each time they have been rebuilt. This is a binary message. It starts with the length of this JSON, as 4 bytes, and the JSON itself, filled up with spaces so that the numbers after it start at a multiple of 4. The numbers follow part by part: the points and then the normals of its faces (3 floats each), the triangles (3 whole numbers each, counting points from 0 in each part), and the points along its edges (3 floats each). Every number takes 4 bytes, the lowest byte first.
@@ -1626,6 +1792,10 @@ class Shapes(BaseModel):
     """
     The parts that joints put somewhere else than the file says, such as after a size changed. Left out if there are none.
     """
+    joints: list[JointSeat] | None = None
+    """
+    Where every joint sits whose places were found. The others hold nothing. Left out if there are none.
+    """
     problems: Problems
     """
     Everything wrong with the file, steps that couldn't be built included. The parts are built without those steps.
@@ -1663,6 +1833,9 @@ type ServerMessage = (
     | Swayed
     | WorkedOut
     | Trimmed
+    | JointsLooked
+    | PartHeld
+    | PartPulled
 )
 """
 From the server: replies, and news it sends by itself.

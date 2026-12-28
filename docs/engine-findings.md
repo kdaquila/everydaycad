@@ -353,6 +353,15 @@ One mistake is left, and it isn't about reuse: an add that changes nothing is ac
 - **It never drifts.** A changed size writes nothing. The parts are put together from the places in the file each time, so after 40 changes back and forth every digit was the same.
 - **Sizes a rounding apart** leave a small gap instead of a clash, up to 0.01 mm. A four-bar like that still has its one freedom, and stays where it is when solved again.
 
+**Dragging in the app** was built for [issue 126](https://github.com/kdaquila/everydaycad/issues/126), in `dragging.py`. From a move of the mouse to the picture that shows it, with real mouse input in a browser on the same PC, whose graphics are built in:
+
+| | Median | Slowest 5% |
+|---|---|---|
+| Walking legs, 14 parts with solids, in loops | 36 ms | 49 ms |
+| Chain of 10 parts | 16 ms | 25 ms |
+| Chain of 30 parts | 40 ms | 52 ms |
+| Chain of 100 parts | 155 ms | 240 ms |
+
 What follows is the trial from before that. A trial for [issue 42](https://github.com/kdaquila/everydaycad/issues/42), measured on 2026-12-27 on the same PC. The scripts are in [experiments/joints](../experiments/joints/).
 
 **Recommendation: a small solver of our own, in Python with NumPy, and no new dependency.** Every part has a position and a turn, and every joint is a few equations between two parts. A drag moves along what the joints leave free, by as little as possible, and then puts the parts exactly together again. The trial's version is about 530 lines.

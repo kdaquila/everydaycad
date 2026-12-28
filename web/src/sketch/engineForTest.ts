@@ -4,19 +4,23 @@ import { createInterface } from "node:readline";
 
 import { useServer } from "@/server/store";
 
-/* The real engine, answering what the page asks about a sketch, without a server in between. */
+/* The real engine, answering what the page asks about a sketch or joints, without a server in between. */
 
 const engine = path.resolve(import.meta.dirname, "../../../engine");
 const SCRIPT = `
 import sys
 from pydantic import TypeAdapter
 from everydaycad.format import FormatError
-from everydaycad.sketch_desk import Question, SketchDesk
-desk, questions = SketchDesk(), TypeAdapter(Question)
+from everydaycad import joint_desk, sketch_desk
+sketches, joints = sketch_desk.SketchDesk(), joint_desk.JointDesk()
+about_joints = joint_desk.Question.__value__
+questions = TypeAdapter(sketch_desk.Question | joint_desk.Question)
 print("ready", flush=True)
 for line in sys.stdin:
     try:
-        print(desk.answer(questions.validate_json(line)).model_dump_json(exclude_none=True), flush=True)
+        question = questions.validate_json(line)
+        desk = joints if isinstance(question, about_joints) else sketches
+        print(desk.answer(question).model_dump_json(exclude_none=True), flush=True)
     except FormatError as error:
         print(TypeAdapter(str).dump_json(str(error)).decode(), flush=True)
 `;
@@ -51,15 +55,14 @@ export async function useEngine() {
     if (exitCode !== undefined) throw new Error(`The engine stopped with ${exitCode}.`);
   }
   const { stdin } = python;
-  useServer.setState({
-    askSketch: async (kind, question) => {
-      const reply = await new Promise<string>((resolve) => {
-        waiting.push(resolve);
-        stdin.write(`${JSON.stringify({ ...question, kind, id: 1 })}\n`);
-      });
-      return JSON.parse(reply);
-    },
-  });
+  const ask = async (kind: string, question: object) => {
+    const reply = await new Promise<string>((resolve) => {
+      waiting.push(resolve);
+      stdin.write(`${JSON.stringify({ ...question, kind, id: 1 })}\n`);
+    });
+    return JSON.parse(reply);
+  };
+  useServer.setState({ askSketch: ask, askJoints: ask });
 }
 
 const wait = (time: number) => new Promise((done) => setTimeout(done, time));

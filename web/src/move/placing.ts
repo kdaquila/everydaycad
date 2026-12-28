@@ -35,11 +35,18 @@ export const moving = (...by: Triple): Placing => ({
   moved: new Vector3(...by),
 });
 
+/** What each place came to, as every part is asked for its place many times during a drag. */
+const known = new WeakMap<PartPlace, Placing>();
+
 export function placingOf(place: PartPlace | undefined): Placing {
   if (!place) return DRAWN;
+  const last = known.get(place);
+  if (last) return last;
   const { moved = [0, 0, 0], turned } = place;
   const turn = turned ? turning(turned.angle, turned.around).turn : DRAWN.turn;
-  return { turn, moved: new Vector3(...moved) };
+  const placing = { turn, moved: new Vector3(...moved) };
+  known.set(place, placing);
+  return placing;
 }
 
 /** What it does to a part. Rounding errors are gone, so a quarter turn keeps flat things flat. */
@@ -94,6 +101,12 @@ export function writtenOf(placing: Placing): PartPlace | undefined {
   const turned = turnedBy(placing);
   if (!turned && Math.max(...moved.map(Math.abs)) < 1e-9) return undefined;
   return { ...(moved.some(Boolean) && { moved }), ...(turned && { turned }) };
+}
+
+/** Whether two places are the same but for rounding errors. */
+export function isNear(one: PartPlace | undefined, other: PartPlace | undefined) {
+  const [a, b] = [placingOf(one), placingOf(other)];
+  return a.moved.distanceTo(b.moved) < 1e-6 && Math.abs(a.turn.dot(b.turn)) > 1 - 1e-14;
 }
 
 /** Whether a part isn't where it was drawn. By hand, someone may write a place that says nothing. */
