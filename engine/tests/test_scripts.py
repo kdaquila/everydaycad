@@ -35,6 +35,7 @@ def test_every_script_has_a_test():
         "change_a_file.py",
         "four_bar.py",
         "knob.py",
+        "walker.py",
     }
 
 
@@ -107,6 +108,24 @@ def test_the_four_bar(
     assert example.problems == []
     for part, same in zip(example.parts.values(), made.parts.values(), strict=True):
         assert part.moved == pytest.approx(same.moved)
+        same._part.place = part._part.place
+    assert format.to_text(example.file) == format.to_text(made.file)
+
+
+def test_the_walker(
+    play: Callable[[str, Path], None],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+):
+    play("walker.py", tmp_path)
+    assert capsys.readouterr().out.splitlines() == ["Ways to move: 1", "Problems: 0"]
+    assert (tmp_path / "walker.png").exists()
+    # The app starts with what the script makes, so nothing jumps at the first drag.
+    made = ecad.open(tmp_path / "walker.ecad.json")
+    example = ecad.open(SCRIPTS.parent / "walker.ecad.json")
+    assert example.problems == []
+    for part, same in zip(example.parts.values(), made.parts.values(), strict=True):
+        assert part.moved == pytest.approx(same.moved, abs=1e-6)
         same._part.place = part._part.place
     assert format.to_text(example.file) == format.to_text(made.file)
 
