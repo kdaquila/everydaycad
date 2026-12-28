@@ -121,26 +121,26 @@ def list_folder(folder: Path) -> Listing:
 def _is_hidden(entry: "os.DirEntry[str]") -> bool:
     if entry.name.startswith("."):
         return True
-    if sys.platform != "win32":
-        return False
-    return bool(
-        entry.stat(follow_symlinks=False).st_file_attributes
-        & stat.FILE_ATTRIBUTE_HIDDEN
-    )
+    if sys.platform == "win32":
+        attributes = entry.stat(follow_symlinks=False).st_file_attributes
+        return bool(attributes & stat.FILE_ATTRIBUTE_HIDDEN)
+    return False
 
 
 def usual_places() -> list[tuple[str, Path]]:
     """Where people keep their files, by what to call each."""
     home = Path.home()
     documents = _documents(home)
-    named = [("EverydayCAD", documents / "EverydayCAD"), ("Documents", documents)]
+    named = [("EverydayCAD", documents / "EverydayCAD")]
+    if documents != home:  # On Linux it can be the home folder itself.
+        named += [("Documents", documents)]
     named += [("Home", home)]
     places = [(name, path) for name, path in named if path.is_dir()]
     if sys.platform == "win32":  # Without looking at them, as one can be slow.
         places += [(drive.rstrip("\\"), Path(drive)) for drive in os.listdrives()]
     else:
         places += [("Computer", Path("/"))]
-    # On Linux, Documents can be the home folder itself.
+    # Each only once, as Documents can be a whole drive.
     return list({path: (name, path) for name, path in reversed(places)}.values())[::-1]
 
 

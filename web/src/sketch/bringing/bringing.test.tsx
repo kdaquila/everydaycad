@@ -110,7 +110,7 @@ async function click(at: Position) {
 test("a drawing goes into the open sketch as one piece, and one undo takes it back", async () => {
   await startSketch();
   await put();
-  expect(fetch).toHaveBeenCalledWith("/drawings?name=plate.dxf", expect.anything());
+  expect(fetch).toHaveBeenCalledWith("/drawings?name=plate.dxf&folder=folder", expect.anything());
   expect(panel()?.textContent).toContain("4 lines, 1 circle");
   expect(panel()?.textContent).toContain("Left out: 2 texts.");
   expect([field("Width").value, field("Height").value]).toEqual(["40", "20"]);

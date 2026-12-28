@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import shutil
+import subprocess
 import sys
 import threading
 from collections.abc import Awaitable, Callable
@@ -277,11 +278,8 @@ def test_only_tells_names_of_folders_and_of_files_it_can_open(tmp_path: Path):
 @pytest.mark.skipif(sys.platform != "win32", reason="Only Windows has these.")
 def test_leaves_out_what_windows_hides(tmp_path: Path):
     async def test(computer: Computer) -> None:
-        import ctypes
-
         (tmp_path / "hidden").mkdir()
-        hidden = 2
-        ctypes.windll.kernel32.SetFileAttributesW(str(tmp_path / "hidden"), hidden)
+        subprocess.run(["attrib", "+h", str(tmp_path / "hidden")], check=True)
         assert "hidden" not in (await computer.list(tmp_path))["folders"]
         assert (await computer.list(tmp_path / "hidden"))["kind"] == "lists"
 
