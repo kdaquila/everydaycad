@@ -12,6 +12,7 @@ from test_pipeline import person_sets
 from test_server import Browser, ask, run
 
 import everydaycad as ecad
+from everydaycad import format
 from everydaycad.disk import patiently
 
 SCRIPTS = Path(__file__).parents[2] / "examples" / "scripts"
@@ -28,7 +29,7 @@ def play(monkeypatch: pytest.MonkeyPatch) -> Callable[[str, Path], None]:
 
 def test_every_script_has_a_test():
     names = {path.name for path in SCRIPTS.glob("*.py")}
-    assert names == {"bracket.py", "knob.py", "change_a_file.py"}
+    assert names == {"bracket.py", "knob.py", "four_bar.py", "change_a_file.py"}
 
 
 def test_the_bracket(
@@ -63,6 +64,31 @@ def test_the_knob(
     ]
     names = {path.name for path in tmp_path.iterdir() if path.is_file()}
     assert names == {"knob.ecad.json", "knob.png", "knob-inside.png", "knob.stl"}
+
+
+def test_the_four_bar(
+    play: Callable[[str, Path], None],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+):
+    play("four_bar.py", tmp_path)
+    assert capsys.readouterr().out.splitlines() == [
+        "Ways to move: 1",
+        "The rocker swings from 86.2 to 146.4 degrees",
+        "Rocker with a longer rod: 87.0",
+        "Problems: 0",
+    ]
+    names = {path.name for path in tmp_path.iterdir() if path.is_file()}
+    pictures = {"four-bar.png", "four-bar-longer.png"}
+    assert names == {"four-bar.ecad.json", "four-bar.glb", *pictures}
+    # What is in the examples is what it makes, but for the last digits.
+    made = ecad.open(tmp_path / "four-bar.ecad.json")
+    example = ecad.open(SCRIPTS.parent / "four-bar.ecad.json")
+    assert example.problems == []
+    for part, same in zip(example.parts.values(), made.parts.values(), strict=True):
+        assert part.moved == pytest.approx(same.moved)
+        same._part.place = part._part.place
+    assert format.to_text(example.file) == format.to_text(made.file)
 
 
 @pytest.mark.parametrize("is_same_thing", [False, True])
