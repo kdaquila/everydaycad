@@ -47,8 +47,8 @@ const { getState: get, setState: set } = useSketch;
 
 // Starting
 
-/** The tool to go on with once there is a sketch. */
-let toolAfterwards: string | undefined;
+/** Whether an imported drawing waits for a plane, to go in the sketch that starts there. */
+let isForDrawing = false;
 
 export const PICK_ONE = "Pick a plane or a flat face.";
 
@@ -102,11 +102,14 @@ export const whyNotStart = () =>
   whyNotBesideDeleting() ??
   whyNotBesideSection();
 
-/** Starts on the plane or face that is selected, or else asks for one. */
-export function startSketch(tool?: string) {
-  // An imported drawing that waits for a plane goes in the sketch that this starts.
-  if (get().isPicking && toolAfterwards === BRING && tool === undefined) return;
-  toolAfterwards = tool;
+/**
+ * Starts on the plane or face that is selected, or else asks for one. An imported drawing can go in
+ * it right away.
+ */
+export function startSketch(withDrawing = false) {
+  // A drawing that waits for a plane already goes in the sketch that this starts.
+  if (get().isPicking && isForDrawing && !withDrawing) return;
+  isForDrawing = withDrawing;
   const { selected } = useSelection.getState();
   const made = madePlanes().find(({ id }) => id === selectedStep());
   if (made) {
@@ -124,7 +127,7 @@ export function startSketch(tool?: string) {
 }
 
 export function stopPicking() {
-  toolAfterwards = undefined;
+  isForDrawing = false;
   set({ isPicking: false, aimed: undefined });
   useWindow.setState({ hovered: "" });
 }
@@ -137,12 +140,12 @@ export const startOnPlane = (on: string) => {
 };
 
 export function sketchOn({ on, part, place }: Start) {
-  const tool = toolAfterwards;
+  const withDrawing = isForDrawing;
   stopPicking();
   const id = files.addSketch(on, part);
   if (!id) return;
   enter({ id, place });
-  if (tool) startTool(tool);
+  if (withDrawing) startTool(BRING);
 }
 
 /** Why a sketch that is already there can't be opened, or nothing. */
@@ -252,12 +255,8 @@ export function hasTurnedAway() {
 
 // Drawing
 
-/** Starts a drawing tool, first asking for a plane or face if no sketch is open. */
+/** Starts a tool in the open sketch. */
 export function startTool(id: string) {
-  if (!get().open) {
-    startSketch(id);
-    return;
-  }
   stopTool();
   toolCalled(get().tool)?.leave?.();
   set({ tool: id });
