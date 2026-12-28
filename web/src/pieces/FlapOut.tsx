@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { type ReactNode, type RefObject, useRef } from "react";
+import { type ReactNode, useRef } from "react";
 
 import {
   DropdownMenu,
@@ -28,7 +28,7 @@ export function FlapOut({
   inUse?: string;
   side?: "left" | "right";
   /** What it opens beside. Without this, that is its own row. */
-  panel?: RefObject<HTMLElement | null>;
+  panel?: () => Element | null | undefined;
   children: ReactNode;
 }) {
   const row = useRef<HTMLButtonElement>(null);
@@ -37,7 +37,7 @@ export function FlapOut({
     contextElement: row.current ?? undefined,
     getBoundingClientRect() {
       const { top, height } = row.current!.getBoundingClientRect();
-      const { left, width } = (panel?.current ?? row.current!).getBoundingClientRect();
+      const { left, width } = (panel?.() ?? row.current!).getBoundingClientRect();
       return new DOMRect(left, top, width, height);
     },
   });

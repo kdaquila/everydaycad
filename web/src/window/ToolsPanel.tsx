@@ -1,4 +1,4 @@
-import { type RefObject, useRef } from "react";
+import { useRef } from "react";
 
 import { commandOf } from "@/commands/commands";
 import { TOOL_SECTIONS, type ToolSection } from "@/commands/toolPlaces";
@@ -16,7 +16,7 @@ function SectionFlapOut({
   panel,
 }: {
   section: ToolSection;
-  panel: RefObject<HTMLElement | null>;
+  panel: () => Element | null | undefined;
 }) {
   const place = useWindow((state) => placeOf("tools", state));
   const inUse = useAnswer(() => flapOut.map(commandOf).find(({ isOn }) => isOn?.())?.name);
@@ -40,10 +40,12 @@ function SectionFlapOut({
 
 /** The most used tools, and the others behind a row that opens beside them. The rest are in the menus. */
 export function ToolsPanel() {
-  const panel = useRef<HTMLDivElement>(null);
+  const tools = useRef<HTMLDivElement>(null);
+  /** The box that scrolls, so that a flap-out stays clear of its scrollbar. */
+  const panel = () => tools.current?.parentElement;
   return (
     <div
-      ref={panel}
+      ref={tools}
       className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,10rem),1fr))] gap-x-3 px-2 pb-3"
     >
       {TOOL_SECTIONS.map((section) => (
