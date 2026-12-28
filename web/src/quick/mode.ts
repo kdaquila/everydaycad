@@ -90,7 +90,9 @@ export function putAt(spot: Spot) {
   // As with Extrude, what isn't on a part is most likely the next one.
   const operation = draft.isOperationChosen ? draft.operation : own ? "add" : "new";
   const part = own?.id ?? draft.part;
-  choose({ spot, operation, part, reverse: usual({ operation, spot }) });
+  // Whoever turned it round before meant that for here too.
+  const reverse = usual({ operation, spot }) !== isTurned(draft);
+  choose({ spot, operation, part, reverse });
 }
 
 export function chooseOperation(operation: Extrude["operation"]) {

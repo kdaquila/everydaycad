@@ -33,9 +33,9 @@ function spotAt(
   const { x, y } = pixelIn(element, mouse);
   const ray = rayAt(lens, x, y);
   const { pose } = useView.getState();
-  const land = (on: string, home: string | undefined, plane: Plane) => {
+  const land = (on: string, home: string | undefined, plane: Plane, far = Infinity) => {
     const hit = meet(plane, ray);
-    if (!hit || hit.distance > FAR * pose.distance) return undefined;
+    if (!hit || hit.distance > far) return undefined;
     const solid = savedSolids().find(({ id }) => id === home);
     const how = {
       isOn: useSketch.getState().isSnapping !== Boolean(mouse.ctrlKey),
@@ -67,7 +67,7 @@ function spotAt(
   }
   // A plane goes on for ever, but a face ends.
   const isFace = now && placeIsFace(now);
-  return now && plane && !isFace ? land(now.on, now.home, plane) : undefined;
+  return now && plane && !isFace ? land(now.on, now.home, plane, FAR * pose.distance) : undefined;
 }
 
 const placeIsFace = ({ on, home }: Spot) =>

@@ -19,10 +19,11 @@ import { openFile, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
 import { lensOf } from "@/view/lens";
-import { HOME } from "@/view/orbit";
+import { axes, HOME } from "@/view/orbit";
 import { useView } from "@/view/view";
 
 import { quickArrows } from "./arrows";
+import { putAt } from "./mode";
 import { isQuick, useQuick } from "./state";
 
 const [WIDTH, HEIGHT] = [800, 600];
@@ -241,6 +242,30 @@ test("on a face it adds to that part, and a cut goes into it", () => {
   expect(drawn()).toMatchObject({ on: "plate/top", part: "plate" });
   expect(pushed()).toMatchObject({ operation: "cut", part: "plate", reverse: true });
   expect(openFile()!.documents[0]!.parts).toHaveLength(1);
+});
+
+test("it stays turned round when it goes somewhere else", () => {
+  start("quickBox");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Go the opposite way" }));
+  act(() => putAt({ on: "XY", at: [6, -6] }));
+  expect(draft()).toMatchObject({ spot: { on: "XY" }, reverse: true });
+  act(() => putAt({ on: "plate/top", home: "plate", at: [5, 5] }));
+  expect(draft()).toMatchObject({ operation: "add", reverse: true });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Go the opposite way" }));
+  fireEvent.click(button("Cut"));
+  expect(draft().reverse).toBe(true);
+  act(() => putAt({ on: "XY", at: [5, 5] }));
+  expect(draft().reverse).toBe(false);
+});
+
+test("a face can be clicked however far away it is", () => {
+  start("quickBox");
+  // Close to a place that is far in front of the face.
+  const target = new Vector3(7, 7, 10).addScaledVector(axes(HOME).back, 40);
+  const pose = { ...HOME, target, distance: 2 };
+  act(() => useView.setState({ pose }));
+  click([7, 7], 10);
+  expect(draft().spot).toMatchObject({ on: "plate/top", home: "plate" });
 });
 
 test("a new part on a face leaves the other part as it is", () => {
