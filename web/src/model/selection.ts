@@ -9,11 +9,12 @@ import { currentDocument, useFile } from "@/state/file";
 import { fits } from "./fits";
 import { shownParts } from "./open";
 
-/** Something you can select. Its name is the engine's, or the id of a step, joint or link. */
+/** Something you can select. Its name is the engine's, or the id of a step, joint, rigid group or link. */
 export type Picked =
   | Thing
   | { kind: "step"; part: string; name: string }
   | { kind: "joint"; part: string; name: string }
+  | { kind: "rigid_group"; part: string; name: string }
   | { kind: "link"; part: string; name: string };
 
 interface Selection {
@@ -60,6 +61,7 @@ function findAgain(thing: Picked, solid: Solid | undefined): Picked[] {
     part: [],
     step: [],
     joint: [],
+    rigid_group: [],
     link: [],
   }[thing.kind];
   const [found, ...others] = list.filter((each) => fits(thing.name, each, faces));
@@ -72,10 +74,13 @@ function refresh() {
   if (!selected.length && !hovered) return;
   const solids = new Map(shownParts().map(({ solid }) => [solid.id, solid]));
   // Parts and steps are also in the list when they have no shape yet.
-  const { steps = [], parts = [], joints = [], links = [] } = currentDocument() ?? {};
+  const document = currentDocument();
+  const { steps = [], parts = [], joints = [], rigid_groups = [], links = [] } = document ?? {};
   const keep = (thing: Picked) => {
     if (thing.kind === "step") return steps.some(({ id }) => id === thing.name) ? [thing] : [];
     if (thing.kind === "joint") return joints.some(({ id }) => id === thing.name) ? [thing] : [];
+    if (thing.kind === "rigid_group")
+      return rigid_groups.some(({ id }) => id === thing.name) ? [thing] : [];
     if (thing.kind === "link") return links.some(({ id }) => id === thing.name) ? [thing] : [];
     if (thing.kind === "part") return parts.some(({ id }) => id === thing.part) ? [thing] : [];
     return findAgain(thing, solids.get(thing.part));
@@ -95,7 +100,10 @@ useServer.subscribe((now, before) => {
     const follow = (thing: Picked) => ({
       ...withNewIds({ part: thing.part }, document, ids),
       name:
-        thing.kind === "step" || thing.kind === "joint" || thing.kind === "link"
+        thing.kind === "step" ||
+        thing.kind === "joint" ||
+        thing.kind === "rigid_group" ||
+        thing.kind === "link"
           ? newIdOf(ids, "documents", old, `${thing.kind}s`, thing.name)
           : withNewIds({ on: thing.name }, document, ids).on,
     });

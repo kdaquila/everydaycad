@@ -9,6 +9,7 @@ import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
 import { isDrilling, useHole, whyNotBesideHole } from "@/hole/state";
 import { isQuick, useQuick, whyNotBesideQuick } from "@/quick/state";
 import { isJointing, useJoint, whyNotBesideJoint } from "@/joint/state";
+import { isGrouping, useGrouping } from "@/grouping/state";
 import { isLinking, useLinking } from "@/linking/state";
 import { isSame } from "@/isSame";
 import { places, type ShownPart, shownParts } from "@/model/open";
@@ -31,7 +32,7 @@ import {
   arrivedWithin,
   hold,
   holdAgain,
-  isGrounded,
+  isStaying,
   isJoined,
   pullTo,
   type Reached,
@@ -207,7 +208,7 @@ export function dragTo(change: Partial<Shift>) {
 }
 
 /** Whether a drag of this part itself follows the mouse freely, as far as its joints let it. */
-export const isLoose = (part: string) => isJoined(part) && !isGrounded(part);
+export const isLoose = (part: string) => isJoined(part) && !isStaying(part);
 
 /** Brings the held spot under the mouse, which is anywhere along this line. */
 export const dragUnder = ({ from, way }: { from: Vector3; way: Vector3 }) =>
@@ -447,6 +448,7 @@ useHole.subscribe(stopFor(isDrilling));
 useQuick.subscribe(stopFor(isQuick));
 useJoint.subscribe(stopFor(isJointing));
 useLinking.subscribe(stopFor(isLinking));
+useGrouping.subscribe(stopFor(isGrouping));
 useDeleting.subscribe(stopFor(isDeleting));
 useSection.subscribe(stopFor(isSectioning));
 useExport.subscribe(stopFor(() => useExport.getState().draft !== undefined));

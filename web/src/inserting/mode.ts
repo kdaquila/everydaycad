@@ -4,6 +4,7 @@ import { listed } from "@/deleting/words";
 import { useExport } from "@/export/state";
 import { holdPreview } from "@/extrude/look";
 import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
+import { isGrouping, useGrouping } from "@/grouping/state";
 import { isDrilling, useHole, whyNotBesideHole } from "@/hole/state";
 import { isQuick, useQuick, whyNotBesideQuick } from "@/quick/state";
 import { isJointing, useJoint, whyNotBesideJoint } from "@/joint/state";
@@ -36,7 +37,7 @@ const { getState: get, setState: set } = useInsert;
 
 // Starting
 
-function whyNotNow() {
+export function whyNotNow() {
   if (files.whyNoDocument()) return files.whyNoDocument();
   if (useSketch.getState().open) return "Finish the sketch first.";
   if (isPlacing()) return whyNotBesidePlacing();
@@ -210,6 +211,7 @@ useHole.subscribe(stopFor(isDrilling));
 useQuick.subscribe(stopFor(isQuick));
 useJoint.subscribe(stopFor(isJointing));
 useLinking.subscribe(stopFor(isLinking));
+useGrouping.subscribe(stopFor(isGrouping));
 useDeleting.subscribe(stopFor(isDeleting));
 useSection.subscribe(stopFor(isSectioning));
 useExport.subscribe(stopFor(() => useExport.getState().draft !== undefined));

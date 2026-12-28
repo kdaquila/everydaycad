@@ -34,6 +34,9 @@ import { startQuick, whyNotQuick } from "@/quick/mode";
 import { useQuick, whyNotBesideQuick } from "@/quick/state";
 import { startJoint, startRelationship, whyNotJoint, whyNotRelationship } from "@/joint/mode";
 import { isJointing, isRelating, whyNotBesideJoint } from "@/joint/state";
+import { isGroundOn, switchGround, whyNotGround } from "@/grouping/ground";
+import { startRigidGroup, whyNotRigidGroup } from "@/grouping/mode";
+import { isGrouping } from "@/grouping/state";
 import { startLink, whyNotLink } from "@/linking/mode";
 import { isLinking } from "@/linking/state";
 import { isNoting } from "@/notes/state";
@@ -802,6 +805,26 @@ const list = [
     isOn: isLinking,
     whyNot: whyNotLink,
     run: startLink,
+  },
+  {
+    id: "rigidGroup",
+    name: "Rigid group",
+    menu: "Assemble",
+    icon: "rigidGroup",
+    help: "Holds parts together as one, just as they are now.",
+    isOn: isGrouping,
+    whyNot: whyNotRigidGroup,
+    run: startRigidGroup,
+  },
+  {
+    id: "ground",
+    name: "Ground",
+    menu: "Assemble",
+    icon: "ground",
+    help: "Says which parts stay still when joints move the others. Without this, the first part does.",
+    isOn: isGroundOn,
+    whyNot: whyNotGround,
+    run: switchGround,
   },
   {
     id: "insertPart",

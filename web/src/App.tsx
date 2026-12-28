@@ -12,6 +12,7 @@ import { ExtrudeTool } from "@/extrude/ExtrudeTool";
 import { HoleTool } from "@/hole/HoleTool";
 import { QuickTool } from "@/quick/QuickTool";
 import { JointTool } from "@/joint/JointTool";
+import { GroupTool } from "@/grouping/GroupTool";
 import { LinkTool } from "@/linking/LinkTool";
 import { unfinishedInFile } from "@/leaving/leaving";
 import { LeavingDialog } from "@/leaving/LeavingDialog";
@@ -121,6 +122,7 @@ export function App() {
       <QuickTool />
       <JointTool />
       <LinkTool />
+      <GroupTool />
       <SectionTool />
       <DeleteTool />
       <ExportTool />

@@ -1,4 +1,4 @@
-import type { EcadDocument, EcadFile, Part, Step } from "@/format";
+import type { EcadDocument, EcadFile, Part, RigidGroup, Step } from "@/format";
 import { isSame } from "@/isSame";
 import type { PlacedPart } from "@/server/messages";
 
@@ -21,6 +21,9 @@ export interface Removal {
   freed: string[];
   /** Those that were asked to go, and those of the parts. */
   joints: string[];
+  /** Rigid groups that were asked to go, and those with fewer than two parts left. Others only lose
+   * the parts that go. */
+  groups: string[];
   /** Motion Links that were asked to go, and those of the joints. */
   links: string[];
   notes: string[];
@@ -66,7 +69,13 @@ export function needing({ steps }: EcadDocument, gone: Iterable<string>): Set<st
 /** What goes when these steps and parts are taken out. */
 export function planRemoval(
   document: EcadDocument,
-  asked: { steps?: string[]; parts?: string[]; joints?: string[]; links?: string[] },
+  asked: {
+    steps?: string[];
+    parts?: string[];
+    joints?: string[];
+    groups?: string[];
+    links?: string[];
+  },
 ): Removal {
   const parts = new Set(asked.parts);
   const inside = document.steps.filter(({ part }) => part !== undefined && parts.has(part));
@@ -94,6 +103,13 @@ export function planRemoval(
     dependents: those((id) => going.has(id) && !wanted.has(id)),
     freed: those((id) => freed.has(id)),
     joints,
+    groups: (document.rigid_groups ?? [])
+      .filter((it) => {
+        const left = new Set(it.parts.filter((id) => !parts.has(id)));
+        const isHurt = it.parts.some((id) => parts.has(id));
+        return asked.groups?.includes(it.id) || (isHurt && left.size < 2);
+      })
+      .map(idOf),
     links: (document.links ?? [])
       .filter((it) => asked.links?.includes(it.id) || it.joints.some((id) => joints.includes(id)))
       .map(idOf),
@@ -162,11 +178,16 @@ export function carryOut(
   withDependents: boolean,
 ): EcadFile {
   const gone = new Set([...removal.steps, ...(withDependents ? removal.dependents : [])]);
+  const lose = (group: RigidGroup) =>
+    group.parts.some((id) => removal.parts.includes(id))
+      ? { ...group, parts: group.parts.filter((id) => !removal.parts.includes(id)) }
+      : group;
   return {
     ...file,
     documents: file.documents.map((document) => {
       if (document.id !== documentId) return document;
-      const { links: tied, notes: before, ...rest } = document;
+      const { rigid_groups: held, links: tied, notes: before, ...rest } = document;
+      const groups = held && without(held, removal.groups).map(lose);
       const links = tied && without(tied, removal.links);
       const notes = before && without(before, removal.notes);
       return {
@@ -176,6 +197,7 @@ export function carryOut(
           .filter(({ id }) => !gone.has(id))
           .map((step) => (removal.freed.includes(step.id) ? withoutPart(step) : step)),
         joints: without(document.joints, removal.joints),
+        ...(groups?.length && { rigid_groups: groups }),
         ...(links?.length && { links }),
         ...(notes?.length && { notes }),
       };

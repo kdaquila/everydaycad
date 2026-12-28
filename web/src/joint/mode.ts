@@ -2,6 +2,7 @@ import { isBlending, whyNotBesideBlend } from "@/blend/state";
 import { isDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadFile, Joint } from "@/format";
+import { listed } from "@/deleting/words";
 import { isDrilling, whyNotBesideHole } from "@/hole/state";
 import { isQuick, whyNotBesideQuick } from "@/quick/state";
 import { isSame } from "@/isSame";
@@ -22,6 +23,7 @@ import {
   valueProblem,
   withNewIds,
 } from "@/state/edits";
+import { groupsWith } from "@/state/bodies";
 import * as files from "@/state/file";
 import { hasDraft, say, useWindow } from "@/state/window";
 
@@ -296,7 +298,7 @@ export function askFor(draft: Draft) {
 
 const typedProblem = (draft: Draft) => Object.values(problemsIn(draft)).find(Boolean);
 
-askWhen((draft) => !askFor(draft) && !typedProblem(draft));
+askWhen((draft) => !askFor(draft) && !heldTogether(draft) && !typedProblem(draft));
 
 /** Why the engine can't say where the parts go. */
 function whyNotAsked() {
@@ -305,11 +307,22 @@ function whyNotAsked() {
   return engine === "failed" ? "The engine isn't running, so it can't place the parts." : undefined;
 }
 
+/** Nothing between parts that rigid groups hold together can move, so a joint there does nothing. */
+export function heldTogether({ sides: [one, two], kind }: Draft) {
+  const document = files.currentDocument();
+  if (!document || !one || !two) return undefined;
+  const groups = groupsWith(document, [one.part, two.part]).map(({ name }) => name);
+  if (!groups.length) return undefined;
+  const what = isRelated(kind) ? "relationship" : "joint";
+  return `${listed(groups)} ${groups.length > 1 ? "hold" : "holds"} these parts together, so a ${what} between them can't move. Take one of them out of the group first.`;
+}
+
 /** What the engine hasn't looked at yet doesn't hold it up. */
 export function whyNotDone(draft: Draft) {
   const { look } = get();
   return (
     askFor(draft) ??
+    heldTogether(draft) ??
     typedProblem(draft) ??
     whyNotAsked() ??
     (isLooked(look) ? look?.problem : undefined)

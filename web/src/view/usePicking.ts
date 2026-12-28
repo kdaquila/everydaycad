@@ -15,6 +15,8 @@ import { aimStart, clickStart } from "@/quick/pickStart";
 import { isQuick, useQuick } from "@/quick/state";
 import { aimPlace, clickPlace } from "@/joint/pickPlace";
 import { isJointing, useJoint } from "@/joint/state";
+import { togglePart } from "@/grouping/mode";
+import { isGrouping, useGrouping } from "@/grouping/state";
 import { choosePart } from "@/linking/mode";
 import { isLinking, useLinking } from "@/linking/state";
 import { chooseShown, isPickingAgain } from "@/model/pickAgain";
@@ -77,6 +79,9 @@ function clickLinked(element: HTMLElement, mouse: { x: number; y: number }) {
   if (part !== undefined) choosePart(part);
 }
 
+const clickGrouped = (element: HTMLElement, mouse: { x: number; y: number }) =>
+  togglePart(partAt(element, mouse)?.part);
+
 /** What has the mouse instead of the selection, for tools that pick more than parts. */
 function takerOf() {
   const { draft } = useExtrude.getState();
@@ -94,6 +99,7 @@ function takerOf() {
   if (isQuick()) return { aim: aimStart, click: clickStart };
   if (isJointing()) return { aim: aimPlace, click: clickPlace };
   if (isLinking()) return { aim: aimPart, click: clickLinked };
+  if (isGrouping()) return { aim: aimPart, click: clickGrouped };
   if (isMoving()) return { aim: aimPart, click: clickPart };
   if (isPickingAreas()) return { aim: aimArea, click: clickArea };
   return isPlacing() ? { aim: aimBase, click: clickBase } : undefined;
@@ -213,6 +219,9 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     const stopJoint = useJoint.subscribe((now, before) => {
       if (now.draft !== before.draft || now.look !== before.look) look();
     });
+    const stopGrouping = useGrouping.subscribe((now, before) => {
+      if (now.draft !== before.draft) look();
+    });
     const stopLinking = useLinking.subscribe((now, before) => {
       if (now.draft !== before.draft) look();
     });
@@ -225,6 +234,7 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
       stopQuick();
       stopJoint();
       stopLinking();
+      stopGrouping();
       stopSection();
       stopMove();
       stopExtrude();
