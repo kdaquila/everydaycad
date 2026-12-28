@@ -257,7 +257,7 @@ def test_changing_and_removing(model: Model, base: Part, tmp_path: Path):
         "by": "Claude",
     }
     again = ecad.open(path)
-    [found] = again.parts["base"].notes
+    [found] = again.parts["base"].notes.values()
     assert (found.text, found.by, found.done) == ("rounder here", "Claude", False)
     found.text = "rounder, 3 mm"
     found.done = True
@@ -267,7 +267,7 @@ def test_changing_and_removing(model: Model, base: Part, tmp_path: Path):
         'Note "rounder, 3 mm" is done.',
     ]
     found.remove()
-    assert again.parts["base"].notes == []
+    assert not again.parts["base"].notes
     with pytest.raises(ValueError, match="isn't in this model"):
         found.remove()
     model.file.based_on = again.file.based_on

@@ -23,9 +23,9 @@ def test_a_copied_document_stands_by_itself():
     model = box()
     copy = model.documents["Box"].duplicate("Lid")
     assert [*model.documents] == ["box", "lid"]
-    assert [(part.id, part.volume) for part in copy.parts] == [("box-2", 8000)]
-    assert [step.id for step in copy.steps] == ["outline-2", "box-2"]
-    copy.parts[0].remove("remove")
+    assert [(part.id, part.volume) for part in copy.parts.values()] == [("box-2", 8000)]
+    assert [*copy.steps] == ["outline-2", "box-2"]
+    copy.parts["Box"].remove("remove")
     assert model.parts["box"].volume == 8000
     assert model.problems == []
 
@@ -99,7 +99,7 @@ def test_an_empty_note_takes_it_away():
     sketch.set_dimension(size.id, 6)
     assert size.note == "Tight"
     sketch.set_dimension(size.id, 6, note="")
-    assert size.note is None
+    assert not size.note
     format.to_text(model.file)
 
 
@@ -107,7 +107,7 @@ def test_steps_come_as_what_they_are():
     model = box()
     part = model.parts["box"]
     part.fillet("box/l1 & box/top", 1)
-    kinds = [type(step) for step in part.steps]
+    kinds = [type(step) for step in part.steps.values()]
     assert kinds == [Sketch, Extrude, Fillet]
     assert [type(step) for step in model.steps.values()] == kinds
     step = model.steps["box"]
@@ -136,8 +136,30 @@ def test_an_extrude_can_be_changed_into_a_cut_and_back():
     cut.operation = "cut"
     assert not cut.keep_lines
     other = model.add_part("Other")
-    cut.put_in(other)
-    assert other.steps[-1].id == cut.id
+    with pytest.raises(ValueError, match="nothing to add to or cut"):
+        cut.put_in(other)
+    lid = other.add_sketch("Lid")
+    lid.rectangle(5, 5)
+    other.extrude(lid, 2)
+    with pytest.raises(ValueError, match="nothing to add to or cut"):
+        cut.put_in(other)  # made after the cut
+    late = part.add_sketch("Late")
+    late.rectangle(1, 1)
+    last = part.cut(late)
+    last.put_in(other)
+    assert [*other.steps][-1] == last.id
+    assert other.volume == 48
+    made = model.extrudes["box"]
+    for change in (
+        lambda: made.put_in(other),
+        lambda: setattr(made, "operation", "cut"),
+        lambda: setattr(cut, "operation", "new"),
+        lambda: setattr(cut, "reverse", "yes"),
+    ):
+        text = format.to_text(model.file)
+        with pytest.raises(ValueError, match=r"makes part|is a step|True or False"):
+            change()
+        assert format.to_text(model.file) == text
     with pytest.raises(ValueError, match="isn't in the same document"):
         cut.put_in(box().parts["box"])
 
@@ -213,3 +235,98 @@ def test_not_finding_something_is_one_kind_of_error():
     ):
         with pytest.raises(ecad.NotFound, match="no "):
             look()
+
+
+def test_a_pin_that_becomes_a_hole_goes_into_the_face():
+    model = box()
+    part = model.parts["box"]
+    outline = part.add_sketch("Pin", on=model.extrudes["box"].top)
+    outline.rectangle(2, 2, at=(5, 5))
+    pin = part.extrude(outline, 5)
+    assert part.volume == 8020
+    pin.operation = "cut"
+    assert part.volume == 7980
+    pin.operation = "add"
+    assert part.volume == 8020
+    # Whoever turned it round meant that.
+    pin.reverse = True
+    pin.operation = "cut"
+    assert pin.reverse
+
+
+def test_a_formula_can_place_a_point_of_a_path():
+    model = box()
+    part = model.add_part("Wedge")
+    sketch = part.add_sketch("Side")
+    sketch.path([(0, 0), ("wide", 0), ("wide", "wide / 2")], closed=True)
+    part.extrude(sketch, 1)
+    assert part.volume == 100
+    model.set_variable("wide", 40)
+    assert part.volume == 400
+    assert model.work_out("wide / 4 + 1") == 11
+    with pytest.raises(ecad.FormulaError):
+        sketch.path([(0, 0), ("wdie", 0)])
+    assert len(sketch.data.points) == 3
+
+
+def test_a_face_can_be_what_an_extrude_goes_up_to():
+    model = box()
+    lid = model.add_part("Lid")
+    sketch = lid.add_sketch("Lid outline")
+    sketch.rectangle(5, 5, at=(30, 0))
+    step = lid.extrude(sketch, up_to=model.parts["box"].face("box/top"))
+    assert lid.volume == 1000
+    step.resize(up_to=model.parts["box"].face("box/top"))
+    assert lid.volume == 1000
+
+
+def test_a_removed_sketch_takes_nothing_more():
+    model = box()
+    sketch = model.add_sketch("Spare")
+    circle = sketch.circle(5)
+    sketch.remove()
+    for change in (
+        lambda: sketch.point((1, 1)),
+        lambda: sketch.path([(0, 0), (1, 1)]),
+        lambda: sketch.rename_shape(circle.circle_id, "rim"),
+        lambda: sketch.put_on("XZ"),
+        lambda: sketch.drag(circle.circle_id, (3, 3)),
+    ):
+        with pytest.raises(ValueError, match="any more"):
+            change()
+
+
+def test_renaming_follows_a_file_that_was_renamed(tmp_path: Path):
+    model = box()
+    model.save(tmp_path / "box.ecad.json")
+    other = ecad.open(tmp_path / "box.ecad.json")
+    model.rename_file("case")
+    assert other.rename_file("crate") == tmp_path / "crate.ecad.json"
+    assert [path.name for path in tmp_path.glob("*.json")] == ["crate.ecad.json"]
+    assert model.rename_file("crate").name == "crate.ecad.json"
+
+
+def test_one_change_can_be_undone_without_losing_later_ones(tmp_path: Path):
+    path = tmp_path / "box.ecad.json"
+    model = box()
+    model.set_variable("deep", 1)
+    model.save(path, by="A")
+    other = ecad.open(path)
+    other.set_variable("deep", 2)
+    other.save(by="B", note="Deeper")
+    model = ecad.open(path)
+    model.set_variable("wide", 50)
+    model.save(by="A")
+    [change] = [version for version in ecad.history(path) if version.by == ["B"]]
+    change.undo().save(by="A")
+    assert dict(ecad.open(path).variables) == {"wide": 50, "deep": 1}
+
+    model = ecad.open(path)
+    model.set_variable("wide", 60)
+    model.save(by="A")
+    [_, _, wider, *_] = ecad.history(path)
+    with pytest.raises(ecad.ConflictError, match="variables/wide/value"):
+        wider.undo()
+    first = ecad.history(path)[-1]
+    with pytest.raises(ecad.MissingVersion):
+        first.undo()

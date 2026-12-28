@@ -148,7 +148,9 @@ def _halves(sketch: Sketch, places: Places, curve: Curve, at: Spot) -> _Halves |
     out = handle_of(sketch, there, (curve, "start"))
     back = handle_of(sketch, there, (curve, "end"))
     t = Bent((start, start + out, end + back, end)).nearest(complex(*at))
-    if t * abs(end - start) < 1e-6 or (1 - t) * abs(end - start) < 1e-6:
+    # Not the way between the ends, as a curve can come back to where it started.
+    long = abs(out) + abs(end + back - start - out) + abs(back)
+    if min(t, 1 - t) * long < 1e-6:
         return None
     a = start + out * t
     middle = start + out + (end + back - start - out) * t
@@ -242,7 +244,8 @@ def close_gap(sketch: Sketch, places: Places, id: str) -> tuple[Sketch, str, str
     if len(ends) != 2 or any(
         isinstance(it, Arc | Circle) and id in points_of(it) for it in sketch.shapes
     ):
-        raise SketchError(f"{id} isn't between two lines or curves, and nothing else.")
+        message = f"{id} isn't between two lines or curves, and nothing else."
+        raise SketchError(f"{message} To delete it, use remove_items.")
     a, b = ends
     first, other = a[0], b[0]
     assert isinstance(first, Line | Curve)

@@ -20,12 +20,13 @@ from typing import Any
 
 from build123d import Edge, Face, Vertex
 
+from everydaycad.format import NotFound
 from everydaycad.naming import NamedSolid
 
 AND = " & "
 
 
-class NameLost(ValueError):
+class NameLost(NotFound):
     """A name that doesn't fit exactly one face, edge or corner."""
 
 

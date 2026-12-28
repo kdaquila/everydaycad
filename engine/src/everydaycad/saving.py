@@ -842,6 +842,21 @@ def _know_file(home: Home, version: Version, path: Path) -> Version:
     return home.write(version.model_copy(update={"file_id": file_id}))
 
 
+def where_now(path: Path, known: set[str]) -> Path:
+    """The same file, or what it is called now. For `known`, see `find_renamed`."""
+    home = Home(path.parent)
+    if not home.path.is_dir():
+        return path
+    with home.locked():
+        recover(home)
+        data = read_if_there(path)
+        if data is None:
+            return find_renamed(home, path.name, known) or path
+        if sha256(data) in known:
+            return path
+        return went_on_as(home, path.name, known) or path
+
+
 def find_renamed(home: Home, name: str, known: set[str]) -> Path | None:
     """Where a file is now that had this name, if there is none with it. `known` has
     hashes of what it held: only a file that held one of those too is the same one."""

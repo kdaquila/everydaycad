@@ -38,7 +38,7 @@ step = bracket.extrude(rib, 2, back=2, name="Rib")
 assert not model.problems, model.problems
 print(f"{bracket.volume / before - 1:.0%} more steel, with {len(lines)} sides of a rib")
 
-for note in bracket.notes:
+for note in bracket.notes.values():
     if "20 kg" in note.text:
         note.text += " It has a rib now."
         note.done = True

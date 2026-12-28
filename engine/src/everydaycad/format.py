@@ -16,7 +16,7 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from itertools import count, pairwise
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, override
 from uuid import uuid4
 
 from pydantic import ValidationError
@@ -95,6 +95,14 @@ class Problem:
 
     def __str__(self) -> str:
         return f"{self.where}: {self.message}" if self.where else self.message
+
+
+class NotFound(KeyError, ValueError):
+    """Nothing, or more than one thing, has this id or name."""
+
+    @override
+    def __str__(self) -> str:
+        return str(self.args[0])
 
 
 class FormatError(ValueError):

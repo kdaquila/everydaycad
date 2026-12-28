@@ -37,7 +37,7 @@ export const COMMANDS: Record<CommandId, InPython> = {
   undo: ["history", "PastVersion.open"],
   redo: ["history", "PastVersion.open"],
   delete: ["Step.remove", "Part.remove", "Joint.remove", "Note.remove", "Sketch.remove_items"],
-  dissolve: ["Sketch.close_gap"],
+  dissolve: ["Sketch.close_gap", "Sketch.remove_items"],
   rename: ["Step.rename", "Part.rename", "Joint.rename"],
   group: ["Step.group"],
   ungroup: ["Step.group"],
@@ -215,7 +215,7 @@ export const SKETCH_EDITS: Record<Making<typeof reshape, Reshaped>, InPython> = 
   bendOrStraighten: ["Sketch.bend", "Sketch.straighten"],
   switchConstruction: ["Sketch.set_construction"],
   remove: ["Sketch.remove_items"],
-  dissolve: ["Sketch.close_gap"],
+  dissolve: ["Sketch.close_gap", "Sketch.remove_items"],
   split: ["Sketch.split"],
 };
 
@@ -237,6 +237,6 @@ export const ELSEWHERE: Record<string, InPython> = {
   "see what a removal takes along": ["Step.dependents", "Part.dependents"],
   "go back to a version": ["PastVersion.open", "Model.save"],
   "choose between two changes": ["ConflictError", "Model.save(choose)"],
-  "undo what someone else did": ["history", "PastVersion.open"],
+  "undo what someone else did": ["history", "PastVersion.undo", "Model.save"],
   "give a version a name": ["PastVersion.rename"],
 };

@@ -73,7 +73,7 @@ def type_of(sketch: Sketch, id: str) -> PointType:
     type = next(point.type for point in sketch.points if point.id == id)
     if type != "corner":
         return type
-    has_handle = any(own_handle(end) for end in ends_at(sketch, id))
+    has_handle = any(own_handle(end) is not None for end in ends_at(sketch, id))
     return "free" if has_handle else "corner"
 
 

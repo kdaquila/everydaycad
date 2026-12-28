@@ -101,6 +101,29 @@ class PastVersion:
         model.path = self.path
         return model
 
+    def undo(self, *, choose: Mapping[str, Side] | None = None) -> Model:
+        """The file as it is now, without what this version changed. Save it after.
+
+        What came later stays. If that changed the same things, this raises
+        ConflictError. In `choose`, "ours" is without the change, and "theirs" is as it
+        is now.
+        """
+        kept = [version for version in history(self.path) if not version.is_unused]
+        ids = [version.id for version in kept]
+        if self.id not in ids:
+            raise MissingVersion("The file never had this version, or it isn't kept.")
+        before = kept[ids.index(self.id) + 1 :][:1]
+        if not before:
+            raise MissingVersion("What was there before this version isn't kept.")
+        seen = look(self.path)
+        now = format.parse(seen.data)[0]
+        file, conflicts = merge([self._read()], before[0]._read(), now, choose)
+        if file is None:
+            raise ConflictError(conflicts)
+        model = Model(file, seen)
+        model.path = self.path
+        return model
+
     def sides(self) -> tuple[Model, Model]:
         """What was combined into this one: what they had, and what the others had.
 

@@ -98,3 +98,11 @@ def test_a_label_can_be_put_somewhere_and_back():
     sketch.set_label(size, None)
     assert dimension.label is None
     assert model.problems == []
+
+
+def test_a_curve_that_comes_back_to_its_start_can_be_split():
+    sketch = ecad.new("Leaf").add_part("Leaf").add_sketch("Outline")
+    start = ecad.PathPoint(0, 0, ahead=(20, 0), type="free")
+    end = ecad.PathPoint(0, 0, behind=(0, 20), type="free")
+    curve = sketch.path([start, end]).shapes[0]
+    assert len(sketch.split(curve, (6, 6)).shapes) == 2
