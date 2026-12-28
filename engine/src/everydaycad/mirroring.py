@@ -22,6 +22,7 @@ from everydaycad.format_types import (
     Sketch,
     SymmetryConstraint,
 )
+from everydaycad.projecting import keep_projected
 from everydaycad.relations import AXIS_ENDS, ORIGIN, SketchError, segments
 
 type Places = Mapping[str, complex]
@@ -211,15 +212,18 @@ def keep_mirrored(sketch: Sketch, places: Places, lead: Collection[str] = ()) ->
     go with it. The first of the two leads, unless only the second is in `lead`.
 
     `places` can have what is outside too, as `|0` and `|1`. A curve that is mirrored
-    across anything else keeps the handles that it has.
+    across anything else keeps the handles that it has. The handles of what is projected
+    come from its edge, and that leads too.
     """
+    sketch = keep_projected(sketch, places)
+    projected = [it.items[0] for it in sketch.constraints if it.kind == "projected"]
     curves = {shape.id for shape in sketch.shapes if isinstance(shape, Curve)}
     waiting = [
         rule
         for rule in sketch.constraints
         if isinstance(rule, SymmetryConstraint) and curves.issuperset(rule.items)
     ]
-    done = set(lead)
+    done = {*lead, *projected}
     while waiting:
         # One that is right already comes first, so that it reaches all of a row.
         rule = next((it for it in waiting if done & {*it.items}), waiting[0])

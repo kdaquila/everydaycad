@@ -133,7 +133,7 @@ def test_a_loop_is_cut_off_and_the_rest_stays_joined():
     )
     curve = flat.read_shapes(sketch.data, place(sketch))["s1"]
     top = curve.at(0.5)
-    ids = NewIds(("p8", "p9"), "s9", ("c8", "c9"))
+    ids = NewIds(("p8", "p9"), "s9", ("c7", "c8", "c9"))
     spot = (top.real, top.imag)
     found = trim(sketch.data, [], {}, "s1", spot, ids)
     assert found

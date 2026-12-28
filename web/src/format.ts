@@ -242,11 +242,11 @@ export interface LevelConstraint {
   items: [SketchReference] | [SketchReference, SketchReference];
 }
 /**
- * Ties two things together. Coincident also covers a point on a line, and two lines in line. Midpoint takes the point first, then the line.
+ * Ties two things together. Coincident also covers a point on a line, and two lines in line. Midpoint takes the point first, then the line. Projected takes a line, arc, circle or curve first, then an edge that an earlier step made. The shape is where that edge is, seen straight from above the sketch, ends and all. A line or curve goes the way it is drawn.
  */
 export interface PairConstraint {
   id: ItemId;
-  kind: "coincident" | "midpoint" | "tangent" | "equal" | "parallel" | "perpendicular";
+  kind: "coincident" | "midpoint" | "tangent" | "equal" | "parallel" | "perpendicular" | "projected";
   /**
    * @minItems 2
    * @maxItems 2

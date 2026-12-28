@@ -763,6 +763,13 @@
         "length": { "type": "number" },
         "radius": { "type": "number" },
         "center": { "$ref": "#/$defs/Place", "description": "Of a circle, or part of one." },
+        "poles": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Place" },
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "Of a curve that a sketch could draw as one: its ends, with its handles in between."
+        },
         "closed": { "type": "boolean", "description": "Whether it goes all the way round." },
         "names": {
           "type": "array",
@@ -1009,7 +1016,7 @@
     },
     "OutsideShape": {
       "type": "object",
-      "description": "Something outside a sketch that it is tied to, as seen in the sketch: a point, a line between two points, or a circle around one point. Nothing can move it.",
+      "description": "Something outside a sketch that it is tied to, as seen in the sketch: a point, a line between two points, or a circle around one point. Of a projected edge, it is all of it: the ends of a line, the ends of a curve with its two handles in between, or for part of a circle its center, start and end, going counter-clockwise. Nothing can move it.",
       "additionalProperties": false,
       "required": ["points"],
       "properties": {
@@ -1019,17 +1026,17 @@
             "$ref": "#/$defs/Spot"
           },
           "minItems": 1,
-          "maxItems": 2
+          "maxItems": 4
         },
         "radius": {
           "type": "number",
-          "description": "Of a circle."
+          "description": "Of a circle, or part of one."
         }
       }
     },
     "Outside": {
       "type": "object",
-      "description": "What the sketch is tied to outside it, by the names that its constraints and dimensions use. One that is tied to anything else out there is left out.",
+      "description": "What the sketch is tied to outside it, by the names that its constraints and dimensions use. An edge that is projected has |whole after its name. One that is tied to anything else out there is left out.",
       "additionalProperties": {
         "$ref": "#/$defs/OutsideShape"
       }
@@ -1554,8 +1561,8 @@
         "constraints": {
           "type": "array",
           "items": { "type": "string" },
-          "minItems": 2,
-          "maxItems": 2
+          "minItems": 3,
+          "maxItems": 3
         }
       }
     },

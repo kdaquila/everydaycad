@@ -57,7 +57,8 @@ class NewIds:
 
     points: tuple[str, str]
     shape: str
-    constraints: tuple[str, str]
+    constraints: tuple[str, str, str]
+    """Two for the new ends, and one for a round edge that was projected."""
 
 
 @dataclass(frozen=True)
@@ -142,7 +143,7 @@ def trim(
         if it.radius is None and len(it.points) == 2
     }
     work = _Trimmer(
-        sketch, solved, shape, flat, before, after, new_ids, picks or {}, lines
+        sketch, solved, shape, flat, before, after, new_ids, picks or {}, lines, outside
     )
     result = work.trim(keep_start)
     # Never hand over what can't be solved, or what jumps when it is.
@@ -226,6 +227,7 @@ class _Trimmer:
     picks: Picks
     lines: set[str]
     """Everything straight, also outside the sketch."""
+    outside: Outside
 
     def trim(self, keep_start: bool) -> Trimmed:
         result = self._cut([self.shape.id, self.new_ids.shape])
@@ -265,7 +267,12 @@ class _Trimmer:
         constraints = [
             kept
             for rule in old.constraints
-            if (kept := self._constraint_after(rule, reached, is_split))
+            for kept in (
+                self._still_on(rule)
+                if rule.kind == "projected" and rule.items[0] == own.id
+                else [self._constraint_after(rule, reached, is_split)]
+            )
+            if kept
         ]
         dimensions = [
             kept
@@ -459,6 +466,18 @@ class _Trimmer:
         )
 
     # What refers to them
+
+    def _still_on(self, rule: Constraint) -> list[Constraint]:
+        """What is left of a projected edge isn't all of it, but still lies on it."""
+        edge = self.outside.get(rule.items[1])
+        items = (rule.items[0], rule.items[1])
+        if edge is None or edge.is_point or isinstance(self.shape, Curve):
+            return []
+        on = PairConstraint(id=rule.id, kind="coincident", items=items)
+        if edge.radius is None:
+            return [on]
+        size = self.new_ids.constraints[2]
+        return [on, PairConstraint(id=size, kind="equal", items=items)]
 
     def _constraint_after(
         self, rule: Constraint, reached: set[str], is_split: bool

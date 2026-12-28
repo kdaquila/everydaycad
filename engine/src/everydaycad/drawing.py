@@ -19,7 +19,13 @@ from numpy.typing import NDArray
 from everydaycad import message_types as mt
 from everydaycad.measure import Exact, Measured, measure, tidy, triple, volume
 from everydaycad.naming import NamedSolid
-from everydaycad.places import SketchPlace, cylinder_axis, face_center, face_plane
+from everydaycad.places import (
+    SketchPlace,
+    cubic,
+    cylinder_axis,
+    face_center,
+    face_plane,
+)
 from everydaycad.rebuild import SketchResult
 from everydaycad.shapes import NameLost
 from everydaycad.solver import SketchError
@@ -115,6 +121,9 @@ def draw(id: str, solid: NamedSolid) -> Drawing:
                 length=edge.length,
                 radius=edge.radius,
                 center=edge.center,
+                poles=[triple(pole) for pole in poles]
+                if (poles := cubic(edge.exact))
+                else None,
                 closed=not edge.ends,
                 names=found.points,
                 faces=found.faces,

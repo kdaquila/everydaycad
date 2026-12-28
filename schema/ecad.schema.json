@@ -1117,7 +1117,7 @@
     },
     "PairConstraint": {
       "type": "object",
-      "description": "Ties two things together. Coincident also covers a point on a line, and two lines in line. Midpoint takes the point first, then the line.",
+      "description": "Ties two things together. Coincident also covers a point on a line, and two lines in line. Midpoint takes the point first, then the line. Projected takes a line, arc, circle or curve first, then an edge that an earlier step made. The shape is where that edge is, seen straight from above the sketch, ends and all. A line or curve goes the way it is drawn.",
       "additionalProperties": false,
       "required": ["id", "kind", "items"],
       "properties": {
@@ -1126,7 +1126,15 @@
         },
         "kind": {
           "type": "string",
-          "enum": ["coincident", "midpoint", "tangent", "equal", "parallel", "perpendicular"]
+          "enum": [
+            "coincident",
+            "midpoint",
+            "tangent",
+            "equal",
+            "parallel",
+            "perpendicular",
+            "projected"
+          ]
         },
         "items": {
           "type": "array",

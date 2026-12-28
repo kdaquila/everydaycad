@@ -3603,13 +3603,13 @@ class Sketch(Step[ft.Sketch]):
         self._check_here()
         old = self.shape(shape)
 
-        def new_ids(prefix: str) -> tuple[str, str]:
-            first = self._new_id(prefix)
-            file, data = self._model.file, self.data
-            return first, format.new_item_id(file, data, prefix, [first])
-
         letter = {"line": "l", "arc": "a", "circle": "a", "curve": "s"}[old.kind]
-        ids = NewIds(new_ids("p"), self._new_id(letter), new_ids("c"))
+        new_id = format.item_ids(self._model.file, self.data)
+        ids = NewIds(
+            (new_id("p"), new_id("p")),
+            new_id(letter),
+            (new_id("c"), new_id("c"), new_id("c")),
+        )
         steps = {
             step.id: step
             for step in self._home.steps
@@ -3712,6 +3712,7 @@ class Sketch(Step[ft.Sketch]):
         change: Callable[[ft.Sketch, bending.Places, str], ft.Sketch],
     ) -> Edited:
         id, place = self.shape(shape).id, self._motion().start
+        self._check_own(id)
         new = change(self.data, _complex(place), id)
         return self._edit(new, place, [id], None)
 
@@ -3725,6 +3726,8 @@ class Sketch(Step[ft.Sketch]):
             raise ValueError(f'There is no point type "{type}".')
         place = self._motion().start
         lead = [shape.id for shape, _ in bending.ends_at(self.data, point)]
+        for id in lead:
+            self._check_own(id)
         new = bending.set_type(self.data, _complex(place), point, type)
         new = keep_mirrored(new, _complex(place), lead)
         shapes = [shape.id for shape, _ in bending.ends_at(new, point)]
@@ -3739,10 +3742,19 @@ class Sketch(Step[ft.Sketch]):
         if end not in {"start", "end"}:
             raise ValueError(f'end has to be "start" or "end", not "{end}".')
         id, place = self.shape(curve).id, self._motion().start
+        self._check_own(id)
         way = complex(*self._spot(to))
         new = bending.set_handle(self.data, _complex(place), id, end, way)
         new = keep_mirrored(new, _complex(place), [id])
         return self._edit(new, place, [id], None)
+
+    def _check_own(self, id: str) -> None:
+        from everydaycad.projecting import edge_of
+        from everydaycad.relations import SketchError
+
+        if edge := edge_of(self.data, id):
+            message = f"{id} is projected from {edge}, so it has the shape of that."
+            raise SketchError(f"{message} Take out that constraint first.")
 
     def set_construction(self, *shapes: str, construction: bool = True) -> Edited:
         """Make these lines, arcs, circles and curves only guide others, or not any more
@@ -4260,6 +4272,65 @@ class Sketch(Step[ft.Sketch]):
             raise
         images = [_with_ids(thing, ids) for thing in these]
         return images[0] if is_one else images
+
+    @overload
+    def project(self, edges: "Edged") -> str: ...
+    @overload
+    def project(self, edges: "Iterable[Edged]") -> list[str]: ...
+    def project(self, edges: "Edged | Iterable[Edged]") -> str | list[str]:
+        """Add edges of earlier parts as shapes of this sketch, seen straight from above
+        it, and give back their ids. They follow the part when it changes.
+
+        A straight edge becomes a line, a round one that lies flat a circle or an arc,
+        and one along a curve of a sketch a curve. Raises `SketchError` for anything
+        else, and then nothing changes. A `projected` constraint holds each of them. If
+        that is taken out, it is a shape by itself.
+        """
+        from everydaycad.measure import Edge
+        from everydaycad.projecting import add_projected
+        from everydaycad.relations import SketchError
+
+        self._check_here()
+        names = _edges(self._home, edges)
+        there = {
+            rule.items[1] for rule in self.data.constraints if rule.kind == "projected"
+        }
+        for name in names:
+            if name in there:
+                raise SketchError(f"{name} is in this sketch already.")
+        seen = self._all_of(names)
+        new_id = format.item_ids(self._model.file, self.data)
+        ids = [add_projected(self.data, it, seen[it], new_id).id for it in names]
+        return ids[0] if isinstance(edges, str | Edge) else ids
+
+    def _all_of(self, edges: Sequence[str]) -> "Outside":
+        """These edges as the sketch sees them. A rebuild only looks for what is
+        mentioned, so this mentions them for a moment."""
+        from everydaycad.relations import SketchError
+
+        new_id = format.item_ids(self._model.file, self.data)
+        rules = {
+            name: ft.PairConstraint.model_construct(
+                id=new_id("c"),
+                kind="coincident",
+                items=("origin", f"{name}{format.WHOLE}"),
+            )
+            for name in edges
+        }
+        own = self.data.constraints
+        self.data.constraints = [*own, *rules.values()]
+        try:
+            outside = self._outside()
+            problems = self._model.problems
+        finally:
+            self.data.constraints = own
+        for name, rule in rules.items():
+            if f"{name}{format.WHOLE}" in outside:
+                continue
+            where = f"steps/{self.id}/constraints/{rule.id}"
+            wrong = [p.message for p in problems if where in p.where]
+            raise SketchError(" ".join(wrong) or f'"{name}" can\'t be found.')
+        return {name: outside[f"{name}{format.WHOLE}"] for name in edges}
 
     def _go(
         self,
