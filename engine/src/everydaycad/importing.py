@@ -119,8 +119,10 @@ class ImportedSolid:
         alike_edges = {
             raw
             for found in find_shapes(solid).edges
-            if not found.lasting
-            for raw in solid.raw_edges_in[found.shape]
+            # The pieces of a split edge had names of their own before they were one.
+            if not found.lasting or len(found.pieces) > 1
+            for piece, _ in found.pieces
+            for raw in solid.raw_edges_in[piece]
         }
         edges = [(edge, name) for edge, name in self.edges if name]
         return faces, [(edge, name) for edge, name in edges if edge in alike_edges]

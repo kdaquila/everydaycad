@@ -15,7 +15,7 @@ def box(name: str = "Box") -> ecad.Model:
     part = model.add_part(name)
     outline = part.add_sketch("Outline")
     outline.rectangle("wide", "wide / 2")
-    part.extrude(outline, "wide * 2")
+    part.extrude(outline, "wide * 2", name="Box")
     return model
 
 
@@ -106,7 +106,7 @@ def test_an_empty_note_takes_it_away():
 def test_steps_come_as_what_they_are():
     model = box()
     part = model.parts["box"]
-    part.fillet("box/l1 & box/top", 1)
+    part.fillet("box/l1 & box/top", 1, name="Box fillet")
     kinds = [type(step) for step in part.steps.values()]
     assert kinds == [Sketch, Extrude, Fillet]
     assert [type(step) for step in model.steps.values()] == kinds
@@ -124,7 +124,7 @@ def test_an_extrude_can_be_changed_into_a_cut_and_back():
     part = model.parts["box"]
     hole = part.add_sketch("Hole", on="XY")
     hole.rectangle(5, 5)
-    cut = part.cut(hole)
+    cut = part.cut(hole, name="Box cut")
     assert part.volume == 8000 - 25 * 40
     with pytest.raises(ValueError, match="Only a cut goes through all"):
         cut.operation = "add"
@@ -140,12 +140,12 @@ def test_an_extrude_can_be_changed_into_a_cut_and_back():
         cut.put_in(other)
     lid = other.add_sketch("Lid")
     lid.rectangle(5, 5)
-    other.extrude(lid, 2)
+    other.extrude(lid, 2, name="Other")
     with pytest.raises(ValueError, match="nothing to add to or cut"):
         cut.put_in(other)  # made after the cut
     late = part.add_sketch("Late")
     late.rectangle(1, 1)
-    last = part.cut(late)
+    last = part.cut(late, name="Box cut")
     last.put_in(other)
     assert [*other.steps][-1] == last.id
     assert other.volume == 48
@@ -242,7 +242,7 @@ def test_a_pin_that_becomes_a_hole_goes_into_the_face():
     part = model.parts["box"]
     outline = part.add_sketch("Pin", on=model.extrudes["box"].top)
     outline.rectangle(2, 2, at=(5, 5))
-    pin = part.extrude(outline, 5)
+    pin = part.extrude(outline, 5, name="Box add")
     assert part.volume == 8020
     pin.operation = "cut"
     assert part.volume == 7980
@@ -274,7 +274,7 @@ def test_a_face_can_be_what_an_extrude_goes_up_to():
     lid = model.add_part("Lid")
     sketch = lid.add_sketch("Lid outline")
     sketch.rectangle(5, 5, at=(30, 0))
-    step = lid.extrude(sketch, up_to=model.parts["box"].face("box/top"))
+    step = lid.extrude(sketch, up_to=model.parts["box"].face("box/top"), name="Lid")
     assert lid.volume == 1000
     step.resize(up_to=model.parts["box"].face("box/top"))
     assert lid.volume == 1000

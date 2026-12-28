@@ -43,6 +43,7 @@ This is the topological naming problem (TNP): after an edit, a reference to a fa
 - Calling `nanocct` directly for these steps gives the same results without the private attribute, and fills the extrude gap.
 - **Split faces:** each piece is named by what it touches, such as "the top, near the left side". If a name no longer fits exactly one face, the app flags the step that uses it and asks which face was meant. It never guesses.
 - An early version of that rule did pick a wrong face, when the piece it wanted had been cut away. The fix: a lone remaining piece only counts if it still touches something the name mentions.
+- **A seam can split an edge.** Where the seam of a round face comes out in the middle of an edge, Open CASCADE has two edges with the same two faces beside them. `whole.py` makes them one again, for names, measuring, drawing and picking. Only the steps still see the pieces. A name such as `disc/o1 & slot/bottom[near slot/l1]` has to be true for one piece, as files from before that go by it, and as another edge can touch what two pieces touch together.
 - **Random IDs (UUIDs) don't replace this.** Every rebuild makes new faces, so something still has to work out which new face gets which ID. They could work for steps and sketch lines, which are saved in the file.
 
 ### Names for the tools still to build

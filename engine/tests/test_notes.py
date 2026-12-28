@@ -85,10 +85,10 @@ def leaning_plate(tilt: float) -> tuple[Model, Part]:
     plane = part.add_plane("Tilted", "XY", toward_x="tilt")
     outline = part.add_sketch("Outline", on=plane)
     outline.rectangle(60, 40, at=(0, 0))
-    part.extrude(outline, 10)
+    part.extrude(outline, 10, name="Plate")
     hole = part.add_sketch("Hole outline", on=plane)
     hole.circle(6, at=(30, 20))
-    part.cut(hole)
+    part.cut(hole, name="Plate cut")
     return model, part
 
 
@@ -126,7 +126,7 @@ def test_a_spot_on_a_peg_leans_along_and_keeps_its_side():
     plane = part.add_plane("Tilted", "XY", toward_x="tilt")
     outline = part.add_sketch("Outline", on=plane)
     outline.circle(20, at=(0, 0))
-    part.extrude(outline, 30)
+    part.extrude(outline, 30, name="Peg")
     note = part.add_note("here", "peg/o1", (10, 0, 14))
     for tilt in (30, -30):
         model.set_variable("tilt", f"{tilt} deg")
@@ -155,10 +155,10 @@ def test_a_click_just_past_a_curve_still_counts():
     part = model.add_part("Ring")
     outline = part.add_sketch("Outline")
     outline.rectangle(100, 100, at=(0, 0))
-    part.extrude(outline, 10)
+    part.extrude(outline, 10, name="Ring")
     hole = part.add_sketch("Hole outline")
     hole.circle(60, at=(50, 50))
-    part.cut(hole)
+    part.cut(hole, name="Ring cut")
     note = part.add_note("here", "ring/top", (50, 85, 10))
     note.data.spot.offset = [0, 29.97, 0]  # The hole is drawn with straight pieces.
     assert near(note.at, 50, 80, 10)

@@ -129,7 +129,7 @@ export function HoleTool() {
   const { kind, screw, fit, goes, distance } = draft;
   return (
     <ToolPanel
-      title="Hole"
+      title="Quick hole"
       whyNotOk={whyNotDone(draft)}
       onOk={finishHole}
       onCancel={() => {

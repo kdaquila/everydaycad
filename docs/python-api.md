@@ -33,12 +33,12 @@ model.set_variable("pin", 6, note="Loose fit for an M5 bolt")
 base = model.add_part("Base")
 outline = base.add_sketch("Base outline")
 outline.rectangle("length", 40)
-base_plate = base.extrude(outline, 4)
+base_plate = base.extrude(outline, 4, name="Base")
 
 arm = model.add_part("Arm")
 outline = arm.add_sketch("Arm outline", on=base_plate.top)
 outline.rectangle(20, 70, at=("length - 20", 0))
-arm_plate = arm.extrude(outline, 4)
+arm_plate = arm.extrude(outline, 4, name="Arm")
 
 # One hole in each, in line. A cut goes all the way through unless you give a distance.
 for part, plate in ((base, base_plate), (arm, arm_plate)):
@@ -163,13 +163,13 @@ The same as data: `both.files`, `both.started_from`, `both.ours`, `both.theirs`,
   - `ecad.Width(4, out=2)` works for any outline: 4 mm deep, and 2 mm further out on every side. Less than 0 moves it in. Holes in the outline do the opposite.
   - `step.taper = 5` and `step.widths = [...]` change them, and `None` takes either away. One that was in `step.widths` keeps its id, and so the names of its faces: `step.widths = [replace(step.widths[0], depth=8)]`, with `replace` from `dataclasses`.
   - If the outline closes up or runs into itself on the way, `model.problems` says so, and how far it can go.
-- `part.hole(plate.top, (15, 20), 6.6)` is a quick way to a sketch with a circle and a cut all the way through. Give a list of places for several holes, and a depth as the fourth value: `part.hole(plate.top, [(15, 20), (45, 20)], 6.6, 12)`.
+- `part.hole(plate.top, (15, 20), 6.6)` is Quick hole in the app: a shortcut for a sketch with a circle and a cut of it, all the way through. Give a list of places for several holes, and a depth as the fourth value: `part.hole(plate.top, [(15, 20), (45, 20)], 6.6, 12)`.
   - `counterbore=(11, 6.4)` is a diameter and a depth. `countersink=13.71` is the diameter at the face, with an `angle` of 90 degrees unless you give another.
   - `ecad.screw("M6")` has the sizes for a metric screw, from M2 to M12: `close`, `normal` and `loose` for the hole, `counterbore` for a socket head, and `countersink` for a flat one. So `m6 = ecad.screw("M6")`, and then `part.hole(plate.top, (15, 20), m6.normal, counterbore=m6.counterbore)`. The file only gets the numbers. M2 and M2.5 have no `counterbore`, as published sizes differ.
   - It gives back the cut, and `model.sketches[cut.data.sketch]` is the sketch. The first circle has the diameter, and the others are kept equal to it. Nothing in the file says that it was a hole.
 - Shapes never join because they touch or line up, only when you extrude into the same part. Flush faces then become one. `extrude(sketch, 8, keep_lines=True)` keeps the line where the new shape meets the part, and so a face on each side of it. A later add that is flush with both sides, past the end of the line, joins them, unless it has `keep_lines` too.
 - Where lines cross, or for only some of a sketch, say which [areas](#areas-of-a-sketch) to take: `extrude(sketch, 5, areas=[sketch.area_at((5, 5))])`. `cut` has `areas` too.
-- Every distance can be a formula, such as `"thickness + 0.4"`. `extrude` and `cut` take a `name` for the step. Without one, the first has the name of its part, and later ones are called "Plate add" and "Plate cut".
+- Every distance can be a formula, such as `"thickness + 0.4"`. Every step takes a `name`, and its faces go by that. Without one it is named after its tool, as in the app: "Extrude 1", "Extrude 2", "Revolve 1", "Fillet 1". That is so whether it makes a part, adds or cuts, so `cut` gives an "Extrude" too, and `hole` a "Sketch" and an "Extrude". So give a name to what you want to find again.
 - A place, such as `at=("length - 20", 10)`, is kept as distances from the origin, and those have no side. So a formula for a place can't go from above zero to below it when a variable changes: that is a problem in `model.problems`.
 - A hinge's `limits` are in degrees, counted from where the part is built. `direction` is the way its axis points, and positive angles turn by the right-hand rule. The arm never goes past them.
 
@@ -384,7 +384,7 @@ model.set_variable("wide", 60)
 box = model.add_part("Box")
 outline = box.add_sketch("Outline")
 outline.rectangle("wide", 40)
-box.extrude(outline, 20)
+box.extrude(outline, 20, name="Box")
 
 # Try something else beside the first one, with the same variables.
 second = model.documents["Box"].duplicate("Taller box")
@@ -499,7 +499,7 @@ sketch.vertical(right)
 
 sketch.dimension(bottom, value="length")
 sketch.dimension(bottom, slope, value=30)  # Two lines that cross: an angle.
-solid = part.extrude(sketch, 10)
+solid = part.extrude(sketch, 10, name="Wedge")
 
 hole = part.add_sketch("Hole", on=solid.top)
 pin = hole.circle(6, at=(60, 12))
@@ -651,6 +651,7 @@ In a file you opened, `model.extrudes["base"].top` does the same. Faces that end
 - A name that no longer fits exactly one thing raises an error that lists what there is instead. It never picks one for you.
 - A sketch on a face that is lost is a problem in `model.problems`, and its `choices` are the faces it can go on at that step, with the likeliest first. Look at what was meant, then move it: `sketch.put_on("plate/top[near plate/l4]")`. The app asks the person the same thing.
 - If nothing tells two pieces apart, they are only counted, such as `(1 of 2)`. These have `lasting=False` and can't be looked up.
+- A round face has a seam, a line along it where its circle starts and ends. An edge that crosses it is still one edge with one name. In `exact.edges()` of a face, and in `solid`, Open CASCADE has it in pieces.
 - `ecad.angle(a, b)` is between straight edges or flat faces, from 0 to 90 degrees, and None for anything else.
 - The `center` of a hole's face is on its wall. For the middle of a hole, take the `center` of its edge.
 - For anything else, use build123d. `exact` on a face, edge or corner is its build123d shape, and `solid` on a part is the whole part.

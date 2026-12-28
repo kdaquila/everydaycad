@@ -16,7 +16,7 @@ def plate() -> tuple[ecad.Model, Part]:
     part = model.add_part("Plate")
     outline = part.add_sketch("Outline")
     outline.rectangle(60, 40)
-    part.extrude(outline, 20)
+    part.extrude(outline, 20, name="Plate")
     return model, part
 
 
@@ -34,13 +34,22 @@ def rod(diameter: float, height: float) -> float:
 def test_three_kinds():
     _, part = plate()
     m6 = ecad.screw("M6")
-    cut = part.hole("plate/top", (15, 20), m6.normal)
+    cut = part.hole("plate/top", (15, 20), m6.normal, name="Plate cut")
     assert gone(part) == pytest.approx(rod(6.6, 20))
     cut.remove()
-    cut = part.hole("plate/top", (15, 20), m6.normal, counterbore=m6.counterbore)
+    cut = part.hole(
+        "plate/top", (15, 20), m6.normal, counterbore=m6.counterbore, name="Plate cut"
+    )
     assert gone(part) == pytest.approx(rod(6.6, 20 - 6.4) + rod(11, 6.4))
     cut.remove()
-    part.hole("plate/top", (15, 20), m6.normal, 15, countersink=m6.countersink)
+    part.hole(
+        "plate/top",
+        (15, 20),
+        m6.normal,
+        15,
+        countersink=m6.countersink,
+        name="Plate cut",
+    )
     high = (13.71 - 6.6) / 2
     cone = pi * high * (6.855**2 + 6.855 * 3.3 + 3.3**2) / 3
     assert gone(part) == pytest.approx(rod(6.6, 15 - high) + cone)
@@ -65,7 +74,7 @@ def test_several_share_one_size():
 def test_what_it_leaves_is_ordinary():
     model, part = plate()
     before = len(part.steps)
-    part.hole("plate/top", (15, 20), 5, countersink=10, angle=82)
+    part.hole("plate/top", (15, 20), 5, countersink=10, angle=82, name="Plate cut")
     sketch, cut = list(part.steps.values())[before:]
     assert isinstance(sketch.data, ft.Sketch)
     assert isinstance(cut.data, ft.Extrude)
@@ -99,7 +108,7 @@ def test_what_is_wrong_adds_nothing():
 def test_an_angle_can_be_a_formula():
     model, part = plate()
     model.set_variable("head", "90 deg")
-    part.hole("plate/top", (15, 20), 6, countersink=12, angle="head")
+    part.hole("plate/top", (15, 20), 6, countersink=12, angle="head", name="Plate cut")
     cone = pi * 3 * (6**2 + 6 * 3 + 3**2) / 3
     assert gone(part) == pytest.approx(rod(6, 17) + cone)
 
@@ -122,3 +131,40 @@ def test_screws():
         last = now
     with pytest.raises(ecad.NotFound, match=r"There are for M2, M2\.5"):
         ecad.screw("M7")
+
+
+def test_steps_without_a_name_are_named_after_their_tool():
+    """As in the app, whatever they do. They count on together in each document."""
+    model = ecad.new("Test")
+    part = model.add_part("Extrude 3")  # The name of a part is taken too.
+    outline = part.add_sketch("Outline")
+    outline.rectangle(60, 40)
+    slab = part.extrude(outline, 20)
+    around = part.add_sketch("Around", on="XZ")
+    around.rectangle(5, 30)
+    part.revolve(around, "Z")
+    part.hole(slab.top, (15, 20), 5)
+    cut = part.cut(outline, 1)
+    part.revolve(around, "Z", 90, cut=True)
+    part.fillet("extrude-1/p2", 2)
+    part.chamfer("extrude-1/p3", 2)
+    named = {step.id: step.name for step in model.steps.values()}
+    assert named == {
+        "outline": "Outline",
+        "extrude-1": "Extrude 1",
+        "around": "Around",
+        "revolve-1": "Revolve 1",
+        "sketch-1": "Sketch 1",
+        "extrude-2": "Extrude 2",
+        "extrude-4": "Extrude 4",
+        "revolve-2": "Revolve 2",
+        "fillet-1": "Fillet 1",
+        "chamfer-1": "Chamfer 1",
+    }
+    cut.operation = "add"
+    assert cut.name == "Extrude 4"
+
+    other = model.add_part("Lid", document=model.add_document("Other"))
+    sketch = other.add_sketch("Lid outline")
+    sketch.circle(5)
+    assert other.extrude(sketch, 2).name == "Extrude 1"

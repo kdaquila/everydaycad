@@ -114,7 +114,9 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - Extrude, Revolve, Sweep and Loft all start with the same choice: Add, Cut or New part. The panel shows only what fits that choice, with the rest under More.
 - Sweep can follow a helix.
 - Box, Cylinder, Sphere, Pipe and Coil are shortcuts that leave ordinary sketches and steps.
-- Extrude can do all that Hole does: under More it can taper, and have other widths on the way. Hole is a quick way there, and leaves an ordinary sketch and an ordinary Extrude. Thread does the outside of rods. Threads can be marked or really modeled. Whether they also become an option of Extrude is still open.
+- A step is named after its tool, whatever it does: Extrude 1, Extrude 2, Revolve 1. So a cut made with Extrude is an Extrude too, and its name stays right when it changes from Add to Cut. The icon in the outline shows whether it cuts.
+- "Quick" is the prefix of every tool that only runs other tools for you, such as Quick hole. They stand among the other tools, under no heading of their own.
+- Extrude can do all that Quick hole does: under More it can taper, and have other widths on the way. Quick hole is a shortcut to there, and leaves an ordinary sketch and an ordinary Extrude. Thread does the outside of rods. Threads can be marked or really modeled. Whether they also become an option of Extrude is still open.
 - Shapes never join because they touch or line up. They only join when someone chooses to, with Add or Combine.
 - Faces that end up flush after an Add become one, unless you choose to keep the line where the shapes meet.
 - Fillet, Chamfer, Shell, Combine and Move/Copy.

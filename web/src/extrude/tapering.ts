@@ -12,7 +12,7 @@ import type { Draft, TypedWidth } from "./state";
 /** The steepest that a side can lean. `format.py` has the same. */
 const STEEPEST = 89;
 
-/** How wide the picked areas are, if all of them are plain circles. */
+/** How wide the picked areas are, if all of them are plain circles. They can differ. */
 export function roundness() {
   const { picking } = useAreas.getState();
   const sketch = sketchIn(currentDocument(), picking?.sketch);
@@ -23,11 +23,9 @@ export function roundness() {
     return !others.length && outlines.length === 1 && shape?.kind === "circle";
   });
   if (!areas.length || !isRound) return undefined;
-  const across = areas.map(({ outlines: [outside = []] }) => {
-    const along = outside.map(([x]) => x);
-    return Math.max(...along) - Math.min(...along);
-  });
-  return Math.max(...across);
+  // Not from the points of the outline, which can miss its outermost places.
+  const across = areas.map(({ size }) => 2 * Math.sqrt(size / Math.PI));
+  return { widest: Math.max(...across), narrowest: Math.min(...across) };
 }
 
 /** How a width can say how wide it is. Circles can do it by their diameter. */
@@ -99,3 +97,45 @@ export const whyNotWidths = ({ taper, widths }: Draft) =>
   [taperProblem(taper), ...widths.flatMap((width) => Object.values(problemsOf(width)))].find(
     Boolean,
   );
+
+// How deep what is as drawn gets, after the widths.
+
+/** The sizes that this depends on. */
+export const sizesOf = ({ distance, widths }: Draft) => [
+  distance,
+  ...widths.flatMap(({ depth, out = "", diameter = "", taper }) => [depth, out, diameter, taper]),
+];
+
+/**
+ * What the widths leave of the distance, which is less than 0 if they are too deep. Nothing while
+ * nobody knows. `worth` says what a size comes to. The engine works it out in the same way, in
+ * `tapering.py`.
+ */
+export function depthLeft(
+  { distance, widths }: Draft,
+  worth: (typed: string) => number | undefined,
+): number | undefined {
+  const across = roundness();
+  /** How far out a width starts. What is as drawn comes after the last one. */
+  const startOf = (width: TypedWidth | undefined) => {
+    if (!width) return 0;
+    if (width.diameter === undefined) return width.out?.trim() ? worth(width.out) : 0;
+    const wide = worth(width.diameter);
+    // For circles that aren't the same size, it isn't the same for all of them.
+    if (wide === undefined || !across || across.widest - across.narrowest > 1e-4) return undefined;
+    return (wide - across.widest) / 2;
+  };
+  let left = worth(distance);
+  widths.forEach((width, index) => {
+    let deep = width.depth.trim() ? worth(width.depth) : undefined;
+    if (!width.depth.trim()) {
+      // It goes on until its taper gets it to the next one.
+      const [start, end] = [startOf(width), startOf(widths[index + 1])];
+      const taper = worth(width.taper);
+      if (start !== undefined && end !== undefined && taper && Math.abs(taper) <= STEEPEST)
+        deep = (start - end) / Math.tan((taper * Math.PI) / 180);
+    }
+    left = left === undefined || deep === undefined || deep <= 0 ? undefined : left - deep;
+  });
+  return left;
+}

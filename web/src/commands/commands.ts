@@ -560,7 +560,7 @@ const list = [
     name: "Edit extrude",
     menu: "Create",
     icon: "extrude",
-    help: "Opens the extrude or cut that is selected in the list. Double-clicking it does the same.",
+    help: "Opens the extrude that is selected in the list. Double-clicking it does the same.",
     whyNot: () => whyNotEditExtrude(selectedStep(), "extrude"),
     run: () => editExtrude(selectedStep()),
   },
@@ -600,10 +600,10 @@ const list = [
 
   {
     id: "hole",
-    name: "Hole",
+    name: "Quick hole",
     menu: "Modify",
     icon: "hole",
-    help: "Makes holes where you click, for a screw or in any size.",
+    help: "Makes holes where you click, for a screw or in any size. It's a shortcut for sketching a circle and cutting it out with Extrude.",
     isOn: isDrilling,
     whyNot: whyNotHole,
     run: startHole,

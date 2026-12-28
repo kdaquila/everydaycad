@@ -87,13 +87,14 @@ const cut: Extrude = {
 
 const area: AreaShape = {
   around: ["o1"],
-  size: 100,
+  size: 78.539816,
+  // Roughly, and not up to 5, as when a line ends on the circle.
   outlines: [
     [
-      [-5, -5],
-      [5, -5],
-      [5, 5],
-      [-5, 5],
+      [-4.9, -4.9],
+      [4.9, -4.9],
+      [4.9, 4.9],
+      [-4.9, 4.9],
     ],
   ],
   is_in_whole: true,
@@ -217,11 +218,28 @@ test("a cut from a face goes into the part, and through everything only when it 
   pick("Goes", "all");
   press("Enter");
   expect(last()).toMatchObject({
-    name: "Cut 1",
+    name: "Extrude 1",
     operation: "cut",
     reverse: true,
     extent: { kind: "all" },
   });
+});
+
+test("steps count on together", () => {
+  open(withStep({ ...cut, id: "extrude-1", name: "Extrude 1", operation: "add" }));
+  start();
+  fireEvent.click(button("Cut"));
+  press("Enter");
+  expect(last()).toMatchObject({ id: "extrude-2", name: "Extrude 2", operation: "cut" });
+});
+
+test.each(["Cut 1", "Extrude 1"])("%s keeps its name when it changes to Add", (name) => {
+  open(withStep({ ...cut, name }));
+  pickStep("cut");
+  run("editExtrude");
+  fireEvent.click(button("Add"));
+  press("Enter");
+  expect(last()).toMatchObject({ id: "cut", name, operation: "add" });
 });
 
 test("going back to Add drops what only a cut can do", () => {
@@ -247,15 +265,11 @@ test("More has the other side, the opposite way and the lines", () => {
   });
 });
 
+const group = (name: string) => screen.getByRole("group", { name });
+const inGroup = (name: string, field: string) =>
+  within(group(name)).getByRole<HTMLInputElement>("textbox", { name: new RegExp(`^${field}`) });
 /** A field of a width, by its number. */
-const ofWidth = (number: number, name: string) =>
-  within(screen.getByRole("group", { name: `Width ${number}` })).getByRole<HTMLInputElement>(
-    "textbox",
-    { name: new RegExp(`^${name}`) },
-  );
-/** The one of the extrude itself comes first. */
-const typeTaper = (value: string) =>
-  typeIn(screen.getAllByRole("textbox", { name: /^Taper/ })[0]!, value);
+const ofWidth = (number: number, name: string) => inGroup(`Width ${number}`, name);
 const typeIn = (field: HTMLElement, value: string) =>
   fireEvent.change(field, { target: { value } });
 
@@ -298,7 +312,7 @@ test("other outlines are moved out, which the panel explains", () => {
   open({ ...base, documents: [{ ...document!, steps: document!.steps.map(swap) }] });
   start();
   fireEvent.click(button("More"));
-  typeTaper("3");
+  type("Taper", "3");
   fireEvent.click(button("Add a width"));
   expect(panelOf().textContent).toContain("Holes in it do the opposite.");
   typeIn(ofWidth(1, "Out by"), "-1");
@@ -338,11 +352,79 @@ test("a step with widths opens with them, and changes only what was changed", ()
   pickStep("plate");
   run("editExtrude");
   type("Distance", "4");
-  typeTaper("0");
   fireEvent.click(button("Remove width 1"));
   fireEvent.click(button("Remove width 1"));
+  type("Taper", "0");
   press("Enter");
   expect(steps()[1]).toEqual({ ...plate, extent: { kind: "distance", distance: 4 } });
+});
+
+test("with widths, what goes on as drawn is the last of the pieces", () => {
+  start();
+  fireEvent.click(button("More"));
+  type("Taper", "3");
+  expect(screen.queryByRole("group", { name: "As drawn" })).toBeNull();
+  fireEvent.click(button("Add a width"));
+  fireEvent.click(button("Add a width"));
+  const [first, second, add, rest] = [
+    group("Width 1"),
+    group("Width 2"),
+    button("Add a width"),
+    group("As drawn"),
+  ];
+  const all = [...panelOf().querySelectorAll("fieldset, button, input")];
+  const order = [first, second, add, rest].map((each) => all.indexOf(each));
+  expect(order).toEqual(order.toSorted((a, b) => a - b));
+  const fields = within(panelOf()).getAllByRole("textbox", { name: /^Taper/ });
+  expect(fields).toHaveLength(3); // None for the whole extrude.
+  expect(inGroup("As drawn", "Taper").value).toBe("3");
+
+  expect(rest.textContent).not.toContain("on the back too");
+  type("Also back", "2");
+  expect(rest.textContent).toContain("This taper is on the back too.");
+
+  typeIn(inGroup("As drawn", "Taper"), "4");
+  fireEvent.click(button("Remove width 1"));
+  fireEvent.click(button("Remove width 1"));
+  expect(box("Taper").value).toBe("4");
+  press("Enter");
+  expect(last()).toMatchObject({ taper: 4 });
+});
+
+const depth = () => group("As drawn").querySelector("label")!.textContent;
+
+test("as drawn shows how deep the widths leave it", async () => {
+  const { askSketch } = useServer.getState();
+  useServer.setState({
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Only this question is asked.
+    askSketch: ((_: string, { formulas }: { formulas: string[] }) =>
+      Promise.resolve({
+        results: formulas.map((formula) => ({ value: formula === "height" ? 25 : undefined })),
+      })) as unknown as ReturnType<typeof useServer.getState>["askSketch"],
+  });
+  start();
+  fireEvent.click(button("Cut"));
+  fireEvent.click(button("More"));
+  fireEvent.click(button("Add a width"));
+  expect(depth()).toBe("Depth7 mm"); // Of 10, with 3 for the width.
+  fireEvent.click(button("Add a width"));
+  expect(depth()).toBe("Depth4 mm");
+  typeIn(ofWidth(1, "Depth"), "7");
+  expect(depth()).toBe("DepthNothing left");
+  // The second is 14 wide and the first 18, so 45 degrees take 2 mm to get there.
+  typeIn(ofWidth(1, "Depth"), "");
+  expect(depth()).toBe("DepthWhat is left");
+  typeIn(ofWidth(1, "Diameter"), "18");
+  typeIn(ofWidth(1, "Taper"), "45");
+  expect(depth()).toBe("Depth5 mm");
+  type("Distance", "height");
+  await settle();
+  expect(depth()).toBe("Depth20 mm");
+  pick("Goes", "next");
+  expect(depth()).toBe("DepthUp to the next face");
+  pick("Goes", "all");
+  expect(depth()).toBe("DepthThrough all");
+  act(() => useServer.setState({ askSketch }));
 });
 
 test("what is wrong with a width is said at its field", async () => {
@@ -357,7 +439,7 @@ test("what is wrong with a width is said at its field", async () => {
   expect(panelOf().textContent).toContain("It closes up.");
   press("Enter");
   expect(notice()).toBe("It closes up.");
-  typeTaper("95");
+  typeIn(inGroup("As drawn", "Taper"), "95");
   expect(panelOf().textContent).toContain("It can be 89 at most.");
 });
 

@@ -8,6 +8,8 @@ interface Named {
   faces?: number[];
   /** The faces next to it. */
   beside: number[];
+  /** The same for each piece of an edge that a seam splits. */
+  pieces?: number[][];
 }
 
 /**
@@ -17,8 +19,11 @@ interface Named {
 export function fits(name: string, thing: Named, faces: Face[]) {
   const [, base = name, near] = /^(.+)\[near (.+)\]$/.exec(name) ?? [];
   const namesOf = (place: number) => faces[place]?.names ?? [];
-  const beside = new Set(near && thing.beside.flatMap(namesOf));
-  if (near && !near.split(", ").every((each) => beside.has(each))) return false;
+  const isNear = (places: number[]) => {
+    const beside = new Set(places.flatMap(namesOf));
+    return near!.split(", ").every((each) => beside.has(each));
+  };
+  if (near && !(thing.pieces ?? [thing.beside]).some(isNear)) return false;
   if (thing.names?.includes(base)) return true;
   const meeting = base.split(" & ");
   const sides = (thing.faces ?? []).map(namesOf);

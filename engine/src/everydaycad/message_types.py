@@ -1503,6 +1503,10 @@ class EdgeShape(BaseModel):
     """
     The others at its ends.
     """
+    pieces: list[FacePlaces] | None = None
+    """
+    Only if the seam of a round face splits it: the others at the ends of each piece. What tells the edge apart has to be true for one of them.
+    """
 
 
 class CornerShape(BaseModel):
@@ -1518,6 +1522,10 @@ class CornerShape(BaseModel):
     beside: FacePlaces
     """
     The others at the far ends of its edges.
+    """
+    on_seam: bool | None = None
+    """
+    Whether only a seam makes it, in the middle of an edge. It is only there for the names in older files, and can't be picked.
     """
 
 

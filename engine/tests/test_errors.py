@@ -33,7 +33,7 @@ def plate() -> tuple[ecad.Model, Any, Any]:
     part = model.add_part("Plate")
     sketch = part.add_sketch("Base", on="XY")
     sketch.rectangle(60, 40)
-    part.extrude(sketch, "thick")
+    part.extrude(sketch, "thick", name="Plate")
     return model, part, sketch
 
 
@@ -283,7 +283,9 @@ def test_what_goes_past_the_checks_works(tmp_path: Path):
     assert ecad.open(entry).problems == []  # type: ignore[bad-argument-type]
     assert "Plate" in model.parts and "Plat" not in model.parts
     assert model.parts.get("Plat") is None
-    part.fillet((edge for edge in ["plate/p1", "plate/p2"]), radius=2)
+    part.fillet(
+        (edge for edge in ["plate/p1", "plate/p2"]), radius=2, name="Plate fillet"
+    )
     sketch.circle(5, at=[10, 10])
     part.color = "#c0392b"
     part.color = None
@@ -294,10 +296,29 @@ def test_what_goes_past_the_checks_works(tmp_path: Path):
 def test_holes_in_every_form():
     model, part, _ = plate()
     m6 = ecad.screw("M6")
-    part.hole("plate/top", np.array([10.0, 10]), m6.normal, counterbore=[11, 3])
-    part.hole("plate/top", np.array([[30.0, 10], [45, 10]]), 3, 2, countersink=None)
-    part.hole("plate/top", ((x, 30) for x in (10, 25)), 3, countersink=m6.countersink)
-    part.hole(model.extrudes["plate"].top, [45, 30], "thick")
+    part.hole(
+        "plate/top",
+        np.array([10.0, 10]),
+        m6.normal,
+        counterbore=[11, 3],
+        name="Plate cut",
+    )
+    part.hole(
+        "plate/top",
+        np.array([[30.0, 10], [45, 10]]),
+        3,
+        2,
+        countersink=None,
+        name="Plate cut",
+    )
+    part.hole(
+        "plate/top",
+        ((x, 30) for x in (10, 25)),
+        3,
+        countersink=m6.countersink,
+        name="Plate cut",
+    )
+    part.hole(model.extrudes["plate"].top, [45, 30], "thick", name="Plate cut")
     assert model.problems == []
 
 

@@ -24,7 +24,7 @@ class Plate:
         base.dimension(self.outline.shapes[0], value="wide")
         self.hole = base.circle(10, at=(20, 20))
         self.base = base
-        self.plate = self.part.extrude(base, 10)
+        self.plate = self.part.extrude(base, 10, name="Plate")
         self.top: Sketch = self.part.add_sketch("Top", on=self.plate.top)
 
     def edge(self, item: str, face: str = "top") -> str:
@@ -77,7 +77,7 @@ def test_edges_close_off_an_area_together(plate: Plate):
     assert len(plate.top.project(edges)) == 4
     [area] = plate.top.areas
     assert area.size == pytest.approx(4000)
-    lid = plate.part.extrude(plate.top, 5)
+    lid = plate.part.extrude(plate.top, 5, name="Plate add")
     assert plate.model.problems == []
     plate.model.set_variable("wide", 100)
     assert plate.model.problems == []
