@@ -18,6 +18,10 @@ type Thing = Plane | Axis | Vector
 
 NEEDS_FLAT = "An offset is measured from something flat, and neither side is. Set it to"
 NO_DIRECTION = "A point has no direction. Pick a face, an edge or an axis instead."
+NO_MIDDLE = (
+    "Nothing here is halfway between two things. Give two flat ones for one side, or"
+    " use align."
+)
 NOT_ROUND = "One side has to be a round face, or there is nothing that could touch."
 SMALL = 1e-9
 

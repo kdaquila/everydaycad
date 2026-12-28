@@ -165,7 +165,7 @@ from everydaycad.reach import (
     push_to_face,
     push_to_next,
 )
-from everydaycad.relating import Side, aligned, angled, touching
+from everydaycad.relating import NO_MIDDLE, Side, aligned, angled, touching
 from everydaycad.relations import inside
 from everydaycad.revolve import (
     ALMOST,
@@ -593,8 +593,12 @@ class _Builder:
         if len(problems) > before:
             return
         both = sides[0], sides[1]
+        is_flat = any(isinstance(side.thing, Plane) for side in both)
+        has_middle = any(side.between for side in joint.sides)
         try:
             match joint.kind:
+                case "center" if is_flat and not has_middle:
+                    raise NoPlace(NO_MIDDLE)
                 case "angle":
                     tied = angled(both, joint.reverse, value)
                 case "tangent":

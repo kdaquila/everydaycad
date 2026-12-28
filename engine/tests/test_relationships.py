@@ -308,6 +308,19 @@ def test_what_can_not_be_is_refused_and_changes_nothing(message: str):
 # The file
 
 
+def test_messages_call_it_a_relationship():
+    model, base, lid = plates()
+    model.set_variable("gap", 2)
+    faces = base.face("base/top"), lid.face("lid/bottom")
+    model.add_align("Down", base, lid, faces, offset="gap")
+    with pytest.raises(ValueError, match='used by relationship "down"'):
+        model.remove_variable("gap")
+    with pytest.raises(ValueError, match="A relationship needs two different parts"):
+        model.add_align("Self", base, base, faces)
+    with pytest.raises(ValueError, match="halfway between two things"):
+        model.add_center("Middle", base, lid, faces)
+
+
 def test_it_is_easy_to_read_in_the_file_and_comes_back(tmp_path: Path):
     model, base, lid = plates()
     model.add_align(

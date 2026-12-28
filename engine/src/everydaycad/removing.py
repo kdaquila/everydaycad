@@ -146,11 +146,12 @@ def named(document: EcadDocument, removal: Removal) -> list[str]:
     notes = [it for it in document.notes or [] if it.id in removal.notes]
     return [
         *(f'step "{id}"' for id in removal.dependents),
-        *(f'{_word(joint)} "{joint.id}"' for joint in joints),
+        *(f'{word(joint)} "{joint.id}"' for joint in joints),
         *(f'link "{link.id}"' for link in links),
         *(f'note "{note.id}"' for note in notes),
     ]
 
 
-def _word(joint: Joint) -> str:
+def word(joint: Joint) -> str:
+    """What to call it."""
     return "relationship" if joint.kind in format.RELATED else "joint"

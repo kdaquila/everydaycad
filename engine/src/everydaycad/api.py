@@ -1246,7 +1246,7 @@ class Model:
     ) -> "Relationship":
         from everydaycad.assembling import is_nearer_reversed
 
-        self._check_joined(*parts)
+        self._check_joined(*parts, "A relationship")
         home = parts[0]._home
         if not isinstance(on, tuple) or len(on) != 2:
             message = "Give one thing on each part, such as"
@@ -1299,14 +1299,16 @@ class Model:
             raise ValueError(f"{message} the other side.")
         return _make(ft.Limits, min=limits[0], max=limits[1])
 
-    def _check_joined(self, first: "Part", second: "Part") -> None:
+    def _check_joined(
+        self, first: "Part", second: "Part", what: str = "A joint"
+    ) -> None:
         for part in (first, second):
             if part._model is not self or not part._is_here():
                 raise ValueError(f'Part "{part.id}" isn\'t in this model.')
         if first._home is not second._home:
             raise ValueError("Both parts have to be in the same document.")
         if first.id == second.id:
-            raise ValueError("A joint needs two different parts.")
+            raise ValueError(f"{what} needs two different parts.")
 
     def _add_joint(
         self,

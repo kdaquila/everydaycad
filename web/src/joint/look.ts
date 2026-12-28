@@ -77,7 +77,12 @@ async function ask(file: EcadFile, { joints: seats = [], links, problems }: Soli
     ? document.joints.find(({ id }) => id === draft.id)!
     : document.joints.at(-1)!;
   const path = `documents/${document.id}/joints`;
-  const own = problems.filter(({ where }) => where.startsWith(`${path}/${joint.id}/`));
+  const isPlaced = seats.some(({ id }) => id === joint.id);
+  // One about all of it is only in the way if it has no place. Otherwise it clashes with others.
+  const own = problems.filter(
+    ({ where }) =>
+      where.startsWith(`${path}/${joint.id}/`) || (!isPlaced && where === `${path}/${joint.id}`),
+  );
   if (own.length) return { file, problem: textOf(own), warnings: [] };
   const placeOf = savedPlaces();
   const parts = document.parts.map((part) => ({ ...part, place: placeOf(part.id) }));

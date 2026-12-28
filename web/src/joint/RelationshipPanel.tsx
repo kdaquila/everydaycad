@@ -47,7 +47,7 @@ function Slots({ draft }: { draft: Draft }) {
                 label={`${label} to`}
                 empty="Click the face opposite"
                 pick={side?.other}
-                part={undefined}
+                part={side?.part}
               />
             )}
           </div>

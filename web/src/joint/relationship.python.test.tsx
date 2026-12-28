@@ -19,7 +19,7 @@ import { select, useSelection } from "@/model/selection";
 
 import { choiceOf } from "./choice";
 import { isLooked } from "./look";
-import { choose, chooseKind, editJoint, escapeJoint, flipOver, whyNotDone } from "./mode";
+import { change, choose, chooseKind, editJoint, escapeJoint, flipOver, whyNotDone } from "./mode";
 import { hasOffset, isRelationship, relationshipOf } from "./relating";
 import { type RelatedKind, useJoint } from "./state";
 
@@ -67,7 +67,9 @@ const faceIn = ({ on, between }: RelationshipSide) =>
   FACES[(on ?? between?.[0] ?? "").split("/")[1] ?? ""];
 const joints = () => currentDocument()!.joints.filter(isRelationship);
 
-const isThere = ({ sides }: Relationship) => sides.every(faceIn);
+const TOO_FAR = "An angle goes from 0 to 180. Use reverse for the other side.";
+const isRefused = ({ angle }: Relationship) => typeof angle === "number" && angle < 0;
+const isThere = (it: Relationship) => it.sides.every(faceIn) && !isRefused(it);
 
 function seatOf({ id, kind, sides, offset = 0, angle, reverse }: Relationship): JointSeat {
   const [a, b] = [faceIn(sides[0])!, faceIn(sides[1])!];
@@ -94,9 +96,9 @@ function build({ documents }: EcadFile): Solids {
     sketches: [],
     problems: all
       .filter((it) => !isThere(it))
-      .map(({ id }) => ({
-        where: `documents/d/joints/${id}/sides/item 2/on`,
-        message: "It is gone.",
+      .map((it) => ({
+        where: `documents/d/joints/${it.id}${isRefused(it) ? "" : "/sides/item 2/on"}`,
+        message: isRefused(it) ? TOO_FAR : "It is gone.",
         choices: [],
       })),
     joints: all.filter(isThere).map(seatOf),
@@ -285,4 +287,11 @@ test("an origin axis is a line, so it keeps which way round it is", () => {
   const choice = choiceOf(made, isLine);
   expect(hasOffset(choice)).toBe(false);
   expect(relationshipOf({ ...choice, before: made }, "it", "It")).toEqual(made);
+});
+
+test("what the engine has against all of it is in the panel", async () => {
+  await begin("angle", "base/top", "lid/top");
+  act(() => change({ angle: "-30" }));
+  await answered();
+  expect(screen.getAllByText(TOO_FAR)).not.toHaveLength(0);
 });

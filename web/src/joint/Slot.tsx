@@ -22,7 +22,7 @@ export function Slot({
   label: string;
   empty: string;
   pick?: Taken;
-  /** Shown if only the part counts. */
+  /** Where it is. Shown by itself if only the part counts. */
   part?: string;
 }) {
   const document = useCurrentDocument();
