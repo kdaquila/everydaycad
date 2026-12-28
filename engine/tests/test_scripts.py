@@ -38,6 +38,7 @@ def test_every_script_has_a_test():
         "four_bar.py",
         "hammer.py",
         "knob.py",
+        "scissors.py",
         "walker.py",
     }
 
@@ -116,6 +117,7 @@ def test_the_four_bar(
     assert format.to_text(example.file) == format.to_text(made.file)
 
 
+@pytest.mark.dormant  # `test_inserting.py` has copies, and joints on them.
 def test_the_scissors(
     play: Callable[[str, Path], None],
     tmp_path: Path,
