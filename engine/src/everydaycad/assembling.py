@@ -434,8 +434,26 @@ class Assembly:
         group, number = found
         return _shown(group.mechanism.value(group.pose, number, what), what)
 
-    def drive(self, joint: str, wanted: Mapping[Value, float]) -> dict[str, Placing]:
-        """Where parts are once a joint is at an angle, in degrees, or a distance."""
+    def counts(self, joint: str) -> bool:
+        """Whether full turns of a joint matter, as a Motion Link ties how far it turns
+        and nothing stops it within one."""
+        low, high = self._limits.get(joint, {}).get("angle", (-math.inf, math.inf))
+        if high - low < 360 - 1e-9 or not (found := self._joint(joint)):
+            return False
+        group, _ = found
+        return joint in self._turns(group, group.pose)
+
+    def _turns(self, group: _Group, pose: Pose) -> dict[str, float]:
+        """How far joints turned to get there, in degrees. Only those that a Motion Link
+        turns."""
+        turns = group.mechanism.turns(group.pose, pose)
+        return {group.joints[it].id: math.degrees(by) for it, by in turns.items()}
+
+    def drive(
+        self, joint: str, wanted: Mapping[Value, float]
+    ) -> tuple[dict[str, Placing], dict[str, float]]:
+        """Where parts are once a joint is at an angle, in degrees, or a distance, and
+        how far each joint turned that a Motion Link turns."""
         if not (found := self._joint(joint)):
             raise Stuck(f'Joint "{joint}" has a problem. Fix that first.')
         group, number = found
@@ -459,7 +477,7 @@ class Assembly:
             message += " limits hold it."
             raise Stuck(f"{message} Nothing was moved.")
         placings = {id: self.placings[id] for id in group.parts}
-        return placings | self.read(group, pose)
+        return placings | self.read(group, pose), self._turns(group, pose)
 
     # What is free
 
@@ -856,6 +874,13 @@ class Grip:
             group.mechanism,
             self._drag.pose if self._drag else group.pose,
         )
+
+    @property
+    def turns(self) -> dict[str, float]:
+        """How far each joint turned that a Motion Link turns, in degrees."""
+        if self._is_free or not self._drag:
+            return {}
+        return self._assembly._turns(self._groups[0], self._drag.pose)
 
     @property
     def places(self) -> dict[str, PartPlace | None]:

@@ -985,6 +985,11 @@ class Mechanism:
                     found |= {it.first, it.second}
         return (number, "distance") in found
 
+    def turns(self, old: Pose, new: Pose) -> dict[int, float]:
+        """How far each joint turned that a Motion Link turns, with full turns."""
+        by = self._see(new).angles - self._see(old).angles
+        return {number: float(by[slot]) for number, slot in self._slots.items()}
+
     def gone(
         self, old: Pose, new: Pose, number: int, by: Mapping[Value, float]
     ) -> dict[Value, float]:

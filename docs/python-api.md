@@ -368,7 +368,7 @@ print(lever.moved[2])  # 23.0
 - **`limits`** are the lowest and the highest angle in degrees, for every joint that has an `angle`: `limits=(-90, 90)`. **`slide_limits`** are the same for a `distance`, in mm, and one of the two can be None: `slide_limits=(0, None)`. All of them can be formulas. Set them later with `pin.limits = (0, 45)`, or None to take them away.
 - Nothing goes past a limit. `drag` slides along it, and never jumps from one end to the other, even if they are nearly a full turn apart. Everything else that wants to go further raises `Stuck`. A joint that is outside new limits goes to the nearest one. If others hold it outside, that is in `model.problems`. Limits that are 360 degrees or more apart don't stop anything.
 - `drive` leaves every other joint at its angle and distance, so a chain can be posed one joint at a time. Only joints in a loop with the driven one change with it.
-- `joint.angle` and `joint.distance` say where a joint is now. 0 is where x and z of both places line up. With limits, `angle` is within those, so with `(0, 270)` it can be 200. Without, it is from -180 to 180.
+- `joint.angle` and `joint.distance` say where a joint is now. 0 is where x and z of both places line up. With limits, `angle` is within those, so with `(0, 270)` it can be 200. Without, it is from -180 to 180, unless a Motion Link counts its turns.
 - `document.loose()` says what is left free. `count` is in how many ways it can move, 0 if everything is held. `idle` has the joints that do nothing, as others hold all of it already. `clashing` has those that can't all be met.
 - Joints that clash are in `model.problems`, and so is one that lost the face or edge it sits on. Until that is fixed, that joint holds nothing. Sizes that are a rounding apart still fit: up to 0.01 mm at each joint, and about 0.01 degrees.
 
@@ -404,6 +404,8 @@ print(round(big.angle, 6))  # -45.0
 - `reverse=True` lets the second go the opposite way, as two gears that touch do if both axles point the same way.
 - For a joint that both turns and slides, `moves` says which of the two is meant: `moves=("turn", "slide")`. The same cylindrical joint twice is a screw: `model.add_motion_link("Thread", screw, screw, 1.5)` has a pitch of 1.5 mm.
 - **It counts from where the parts are when it is made,** and nothing moves then. To mesh gears, drive them where they fit first and then link them. The same goes for a new ratio: it counts from where they are now.
+- **Full turns count** for a joint whose turning is linked, in `drive` and in `angle`. So `for angle in range(0, 721, 10): small.drive(angle=angle)` is two turns, and `small.angle` is 720 then. The file has no number of turns, so after opening it, `angle` starts between -180 and 180 again.
+- Limits that are a full turn or more apart don't stop a linked joint either.
 - A limit of one joint stops the other too. `drive` and `move` raise `Stuck` then, and `drag` goes as far as it can.
 - Change it with `gears.ratio = 0.25`, `gears.reverse = False`, `gears.rename("Low gear")` and `gears.remove()`. `model.links` finds them. A joint that is removed takes its links along.
 - A link that contradicts the others raises `ValueError` and isn't added, such as the last one of a ring of gears whose ratios don't come out at 1. If that comes from something that changed later, it is in `model.problems`, and that link does nothing until it is mended.

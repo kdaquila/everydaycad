@@ -209,18 +209,18 @@ def test_gears_in_python():
     pin.drive(angle=90)
     assert axle.angle == close(-45)
     pin.drive(angle=90 + 720)  # Two turns more.
-    assert (pin.angle, axle.angle) == (close(90), close(-45))
+    assert (pin.angle, axle.angle) == (close(810), close(-405))
     model.set_variable("teeth", 80)  # Nothing moves until the next time.
-    assert (pin.angle, axle.angle) == (close(90), close(-45))
-    pin.drive(angle=100)
-    assert axle.angle == close(-65)
+    assert (pin.angle, axle.angle) == (close(810), close(-405))
+    pin.drive(angle=820)
+    assert axle.angle == close(-425)
     axle.limits = (-70, 70)
     with pytest.raises(Stuck):
         pin.drive(angle=130)
     assert not model.problems
     link.reverse, link.ratio = False, 1
     axle.drive(angle=-60)
-    assert pin.angle == close(105)
+    assert pin.angle == close(825)
 
 
 @pytest.mark.parametrize("change", [{"ratio": 3}, {"reverse": True}])
@@ -239,6 +239,35 @@ def test_a_new_ratio_leaves_the_parts_where_the_joints_have_them(
     assert (pin.angle, axle.angle) == (close(30), close(60))
 
 
+@pytest.mark.parametrize("ratio", [-0.5, 7.3])
+def test_turning_step_by_step_counts_full_turns(ratio: float):
+    model = machine()
+    pin, axle = model.joints["Pin"], model.joints["Axle"]
+    model.add_motion_link("Gears", pin, axle, ratio)
+    for angle in [*range(0, 800, 70), *range(800, -500, -70)]:
+        pin.drive(angle=angle)
+        assert (pin.angle, axle.angle) == (close(angle), close(ratio * angle))
+    pin.drive(angle=-180)
+    pin.drive(angle=-185)
+    assert axle.angle == close(-185 * ratio)
+    # It goes on from there by its own angle, by the other one, and by hand.
+    pin.drive(angle=(pin.angle or 0) - 300)
+    axle.drive(angle=(axle.angle or 0) - 300)
+    at = -485 - 300 / ratio
+    assert (pin.angle, axle.angle) == (close(at), close(at * ratio))
+    was = math.radians(at)
+    spot = (60 + 10 * math.cos(was), 10 * math.sin(was), 0)
+    for by in (20, 40):
+        there = was + math.radians(by)
+        goal = (60 + 10 * math.cos(there), 10 * math.sin(there), 0)
+        model.parts["Small"].drag(spot, goal)
+        spot = goal
+    assert (pin.angle, axle.angle) == (
+        close(at + 40, abs=1e-2),
+        close((at + 40) * ratio, abs=0.1),
+    )
+
+
 def test_a_rack_and_a_screw_in_python():
     model = machine()
     pin, rail, thread = (model.joints[it] for it in ("Pin", "Rail", "Thread"))
@@ -246,7 +275,7 @@ def test_a_rack_and_a_screw_in_python():
     pin.drive(angle=180)
     assert rail.distance == close(20)
     rail.drive(distance=-100)
-    assert abs(pin.angle or 0) == close(180)  # Three turns back.
+    assert pin.angle == close(-900)  # Three turns back.
     model.add_motion_link("Thread pitch", thread, thread, 1.5)
     thread.drive(angle=360 * 4)
     assert thread.distance == close(6)

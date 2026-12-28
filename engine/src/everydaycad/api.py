@@ -361,6 +361,9 @@ class Model:
         """Files to import from that `save` still has to put beside the file."""
         self._in_place: dict[str, tuple[Placing, Measured]] = {}
         self._assembled: dict[str, tuple[object, Assembly]] = {}
+        self._counted: dict[tuple[str, str], float] = {}
+        """The angle that a joint was last brought to, by document and joint, with full
+        turns. Only for those that a Motion Link turns, and not in the file."""
 
     # What is in it. Each of these finds things by id, or by name.
 
@@ -1326,6 +1329,26 @@ class Model:
         if is_built:  # Moving parts builds nothing again.
             self._built_from = self._contents()
 
+    def _angle(self, home: ft.EcadDocument, joint: str) -> float | None:
+        """Where a joint is, in degrees. If a Motion Link turns it, full turns count."""
+        assembly = self._assembly(home)
+        value = assembly.value(joint, "angle")
+        last = self._counted.get((home.id, joint))
+        if value is None or last is None or not assembly.counts(joint):
+            return value
+        return value + 360 * round((last - value) / 360)
+
+    def _go_on(
+        self,
+        home: ft.EcadDocument,
+        placings: Mapping[str, Placing],
+        turns: Mapping[str, float],
+    ) -> None:
+        """Bring parts to where joints take them, which turn by this many degrees."""
+        for joint, by in turns.items():
+            self._counted[home.id, joint] = (self._angle(home, joint) or 0) + by
+        self._write_places(home, placings)
+
     def _document(self, document: "Document | str | None") -> ft.EcadDocument:
         if document is None:
             if len(self.file.documents) == 1:
@@ -2277,7 +2300,7 @@ class Part:
         for _ in range(MOST_PULLS):
             if grip.pull(end):
                 break
-        self._model._write_places(self._home, grip.placings)
+        self._model._go_on(self._home, grip.placings, grip.turns)
         return grip.off
 
     def put_back(self) -> None:
@@ -3233,7 +3256,10 @@ class Joint:
     @property
     def angle(self) -> float | None:
         """How far the second part is turned from the first, from -180 to 180 degrees,
-        or within its limits. None for a joint without one angle, or with a problem."""
+        or within its limits. None for a joint without one angle, or with a problem.
+
+        If a Motion Link ties how far it turns, full turns count, so this can be 720.
+        They aren't in the file, so after opening it starts within one turn again."""
         return self._value("angle")
 
     @property
@@ -3250,7 +3276,10 @@ class Joint:
     def _value(self, what: "Value") -> float | None:
         if what not in self._values():
             return None
-        value = self._model._assembly(self._home).value(self.id, what)
+        if what == "angle":
+            value = self._model._angle(self._home, self.id)
+        else:
+            value = self._model._assembly(self._home).value(self.id, what)
         return None if value is None else _tidy(value)
 
     def drive(self, *, angle: Size | None = None, distance: Size | None = None) -> None:
@@ -3258,8 +3287,8 @@ class Joint:
         hangs together comes along, and stays there.
 
         If its limits or other joints don't let it get there, this raises and nothing
-        moves. With a Motion Link, full turns count: from 0 to 720 degrees is two turns,
-        and what is linked to it goes all that way.
+        moves. With a Motion Link, full turns count, here and in `angle`: from 0 to 720
+        degrees is two turns, and what is linked to it goes all that way.
         """
         self._check_here()
         formulas = Formulas(self._model.file.variables)
@@ -3273,8 +3302,11 @@ class Joint:
         for what in wanted:
             if what not in self._values():
                 raise ValueError(f"A {self.kind} joint has no {what} to set.")
-        placings = self._model._assembly(self._home).drive(self.id, wanted)
-        self._model._write_places(self._home, placings)
+        assembly = self._model._assembly(self._home)
+        if "angle" in wanted:  # The assembly itself starts within one turn.
+            counted = self._model._angle(self._home, self.id) or 0
+            wanted["angle"] -= counted - (assembly.value(self.id, "angle") or 0)
+        self._model._go_on(self._home, *assembly.drive(self.id, wanted))
 
     def remove(self) -> None:
         """Take it out, with its Motion Links. The parts stay where they are."""
@@ -3285,6 +3317,7 @@ class Joint:
         home.links = [it for it in home.links or [] if it not in gone] or None
         joints = home.joints
         joints[:] = [joint for joint in joints if joint is not self.data]
+        self._model._counted.pop((home.id, self.id), None)
 
     def _check_here(self) -> None:
         here = self._home in self._model.file.documents
