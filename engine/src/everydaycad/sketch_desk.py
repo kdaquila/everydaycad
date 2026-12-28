@@ -81,7 +81,7 @@ class SketchDesk:
                 case mt.Trim():
                     return _trim(message)
         except SketchError as error:
-            raise FormatError(Problem("", str(error))) from error
+            raise FormatError(Problem("", error.plain)) from error
 
     def _grab(self, message: mt.Grab) -> mt.Grabbed:
         self._drag = None  # If this one fails, the last one mustn't go on.
@@ -157,7 +157,7 @@ def _look(message: mt.Look) -> mt.Looked:
         sketch, variables, outside = _read(message)
         motion = try_new(sketch, message.new or [], variables, outside)
     except SketchError as error:
-        looked.problem = str(error)
+        looked.problem = error.plain
         looked.clashing = error.clashing
     else:
         looked.freedoms = motion.freedoms

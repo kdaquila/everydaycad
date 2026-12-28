@@ -84,6 +84,14 @@ const otherProblems = () =>
     [...each.children].map(({ textContent }) => textContent),
   );
 
+test("a problem with a variable is under its name, without its place in the file", () => {
+  const message = "There is no variable called \u201cnope\u201d.";
+  const problem = { where: "variables/width/value", place: "Variable width", message };
+  useServer.setState({ solids: { ...useServer.getState().solids!, problems: [problem] } });
+  render(<PartsList />);
+  expect(otherProblems()).toEqual([["Variable width", message]]);
+});
+
 test("a problem in another document says where it is, and a click goes there", () => {
   const lid = {
     ...file.documents[0]!,

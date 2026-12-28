@@ -521,11 +521,9 @@ function OtherProblems({ document, problems }: { document?: EcadDocument; proble
   if (!others.length && !elsewhere.size) return null;
   return (
     <section aria-label="Other problems" className="px-2 py-1.5 text-small">
-      {others.map(({ where, message }) => (
+      {others.map(({ where, place, message }) => (
         <p key={`${where} ${message}`} className="mb-1.5">
-          {where && (
-            <span className="block text-muted">{where.split("/").slice(-2).join(" ")}</span>
-          )}
+          {place && <span className="block text-muted">{place}</span>}
           <span className="text-error-text">{message}</span>
         </p>
       ))}

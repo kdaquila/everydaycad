@@ -107,6 +107,8 @@ HINTS = {
     ("extrude", "operation"): "The first extrude makes the part, and later ones add to "
     "it. To take away, use cut.",
     ("extrude", "cut"): "To take away, use part.cut.",
+    ("hole", "through"): "Without a depth it goes all the way through.",
+    ("hole", "radius"): "A hole goes by its diameter, which is twice that.",
     ("extrude", "both"): BOTH,
     ("extrude", "symmetric"): BOTH,
     ("cut", "both"): BOTH,
@@ -496,6 +498,8 @@ class _Rules:
             return f'Did you mean "{near}"?' if near else ""
         if name == "direction" and isinstance(value, str) and value.upper() in AXES:
             return f'For "{value}" that is {AXES[value.upper()]}.'
+        if "Size" in kind.names and type(value).__name__ == "Screw":
+            return "Pick one of its sizes, such as its .normal."
         is_place = "tuple" in kind.names and "str" not in kind.names
         if is_place and type(value).__name__ == "Point":
             return "To use where it is, pass its .at."
@@ -522,7 +526,7 @@ class _Rules:
             return f"Pass x and y by themselves: {self.called}({x}, {y})."
         if several and kind.count and len(several) != kind.count:
             return f"It takes {kind.count}, not {len(several)}."
-        if several and not {"list", "tuple"} & kind.names:
+        if any(map(kind.fits, several)) and not {"list", "tuple"} & kind.names:
             return "Pass one, not a list."
         if "list" in kind.names:
             value = next((it for it in several if isinstance(it, str)), value)

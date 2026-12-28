@@ -96,12 +96,14 @@ def look_at(
     # The steps that make what is outside aren't here either.
     fine = outside_fields(alone, here)
     wrong = [
-        str(problem).replace(f"{here}/", "")
+        problem
         for problem in check(file)
         if problem.where.startswith("documents/") and problem.where not in fine
     ]
     if wrong:
-        raise SketchError("\n".join(wrong))
+        said = "\n".join(str(problem).replace(f"{here}/", "") for problem in wrong)
+        plain = " ".join(dict.fromkeys(problem.message for problem in wrong))
+        raise SketchError(said, plain=plain)
     return Motion(with_outside(sketch, outside or {}), Formulas(variables))
 
 

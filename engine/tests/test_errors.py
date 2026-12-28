@@ -17,6 +17,7 @@ import pytest
 import everydaycad as ecad
 from everydaycad import closest, format
 from everydaycad.format import FormatError, parse, to_text
+from everydaycad.motion import look_at
 
 BRACKET = Path(__file__).parents[2] / "examples" / "bracket.ecad.json"
 
@@ -184,6 +185,26 @@ def test_what_goes_past_the_checks_works(tmp_path: Path):
     part.color = None
     assert hasattr(part, "color") and not hasattr(part, "colour")
     assert model.problems == []
+
+
+def test_holes_in_every_form():
+    model, part, _ = plate()
+    m6 = ecad.screw("M6")
+    part.hole("plate/top", np.array([10.0, 10]), m6.normal, counterbore=[11, 3])
+    part.hole("plate/top", np.array([[30.0, 10], [45, 10]]), 3, 2, countersink=None)
+    part.hole("plate/top", ((x, 30) for x in (10, 25)), 3, countersink=m6.countersink)
+    part.hole(model.extrudes["plate"].top, [45, 30], "thick")
+    assert model.problems == []
+
+
+def test_the_page_gets_no_places_in_the_file():
+    """There the field is the one that someone just typed in."""
+    _, _, sketch = plate()
+    sketch.data.dimensions[0].value = "nope + 1"
+    with pytest.raises(ecad.SketchError) as error:
+        look_at(sketch.data, [])
+    assert "Step Base (dimensions/d1/value): There is no var" in str(error.value)
+    assert error.value.plain.startswith('There is no variable called "nope".')
 
 
 def test_errors_that_were_there_before_still_fit():
