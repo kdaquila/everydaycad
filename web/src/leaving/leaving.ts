@@ -32,6 +32,8 @@ import { CALLED, usePlane } from "@/plane/state";
 import { afterAdding } from "@/sketch/adding";
 import { finishSketch } from "@/sketch/mode";
 import { useSketch } from "@/sketch/state";
+import { askToSave } from "@/state/askToSave";
+import { emptyDraft, hasUnsavedDraft } from "@/state/file";
 import { cancelTool, finishTool, hasDraft, say, useWindow, whyNotFinish } from "@/state/window";
 
 /*
@@ -177,7 +179,11 @@ export interface Move {
 }
 
 /** The move that waits for an answer, and what it would lose. */
-export const useLeaving = create<{ asking?: Move & { what: string } }>(() => ({}));
+export const useLeaving = create<{
+  asking?: Move & { what: string };
+  /** The one that waits because it would lose the open draft. */
+  losing?: Move;
+}>(() => ({}));
 const { getState: get, setState: set } = useLeaving;
 
 export const lostBy = ({ isOtherFile }: Move) => (isOtherFile ? unfinishedInFile() : unfinished());
@@ -186,6 +192,7 @@ export const lostBy = ({ isOtherFile }: Move) => (isOtherFile ? unfinishedInFile
 export function whenFinished(move: Move) {
   const lost = lostBy(move);
   if (lost) set({ asking: { ...move, what: lost.what } });
+  else if (move.isOtherFile && hasUnsavedDraft()) set({ losing: move });
   else move.go();
 }
 
@@ -206,9 +213,23 @@ export function leaveFor(move: Move) {
 
 /** Stays where it is, with everything as it was. */
 export function stay() {
-  const { asking } = get();
-  set({ asking: undefined });
+  const { asking, losing } = get();
+  set({ asking: undefined, losing: undefined });
   asking?.stay?.();
+  losing?.stay?.();
+}
+
+/** Saves the draft first, or throws it away, and goes on. */
+export async function goOnWithoutDraft(isKept: boolean) {
+  const { losing } = get();
+  if (!losing) return;
+  set({ losing: undefined });
+  if (!isKept) emptyDraft();
+  else if (!(await askToSave())) {
+    losing.stay?.();
+    return;
+  }
+  whenFinished(losing);
 }
 
 /** Throws it away, or finishes it first, and goes on. */

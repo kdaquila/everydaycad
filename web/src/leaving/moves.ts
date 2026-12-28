@@ -1,22 +1,28 @@
 import type { EcadDocument, EcadFile } from "@/format";
+import { isDraft } from "@/server/drafts";
 import { type OutsideNews, useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
 import {
-  createFile,
   currentDocument,
   duplicateDocument,
+  emptyDraft,
+  hasUnsavedDraft,
   isLastChange,
   newDocument,
+  leaveFile,
   openAnother,
   openDocument,
+  openDraft,
   openFile,
   redoShows,
   shortName,
   undoNews,
   undoShows,
 } from "@/state/file";
+import { addressOf } from "@/state/address";
 import { removeDocument, say } from "@/state/window";
 
+import { browser } from "./folders";
 import { leaveFor, unfinished, unfinishedInFile, whenFinished } from "./leaving";
 
 /* Every way to another document or file. Go through these, so that nothing unfinished is lost. */
@@ -41,12 +47,37 @@ export function dropDocument(id: string) {
 
 export function showFile(name: string, stay?: () => void) {
   if (name === useServer.getState().name) return;
-  const doing = `Opening ${shortName(name)}`;
-  leaveFor({ doing, go: () => openAnother(name), stay, isOtherFile: true });
+  const { folder } = useServer.getState();
+  const go = () => {
+    // A draft that was saved first can have taken the page to another folder.
+    if (useServer.getState().folder === folder) openAnother(name);
+    else leaveFile(name, () => browser.load(addressOf(folder, name)));
+  };
+  leaveFor({ doing: `Opening ${shortName(name)}`, go, stay, isOtherFile: true });
 }
 
-export const makeFile = (name: string) =>
-  leaveFor({ doing: "Making a new file", go: () => createFile(name), isOtherFile: true });
+/** Starts with an empty draft. If one with work in it is still there, it shows that instead. */
+export function startDraft() {
+  const { name } = useServer.getState();
+  if (isDraft(name) && !hasUnsavedDraft() && !isUnfinished()) {
+    say("This draft is still empty.");
+    return;
+  }
+  leaveFor({ doing: "Starting a new draft", go: goToDraft, isOtherFile: true });
+}
+
+function goToDraft() {
+  if (isDraft(useServer.getState().name)) {
+    emptyDraft();
+    return;
+  }
+  openDraft();
+  const stop = useServer.subscribe((now, before) => {
+    if (now.opening === null || now.name !== before.name) stop();
+    if (now.name !== before.name && hasUnsavedDraft(now))
+      say("This draft was still open. Save it or throw it away to start an empty one.");
+  });
+}
 
 /** Whether something here isn't in the file yet, or a sketch is open. */
 export const isUnfinished = () =>

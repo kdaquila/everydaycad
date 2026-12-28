@@ -10,7 +10,7 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { startBrowsing } from "@/leaving/browsing";
-import { makeFile, showFile } from "@/leaving/moves";
+import { showFile, startDraft } from "@/leaving/moves";
 import { Icon } from "@/pieces/Icon";
 import { TextField } from "@/pieces/fields";
 import { useServer } from "@/server/store";
@@ -52,11 +52,14 @@ function FileList() {
         ))}
         <CommandItem
           forceMount
-          value="New file…"
-          onSelect={() => useWindow.setState({ fileDialog: "new" })}
+          value="New draft"
+          onSelect={() => {
+            close();
+            startDraft();
+          }}
         >
           <Icon name="plus" />
-          New file…
+          New draft
         </CommandItem>
         <CommandItem forceMount value="Look in another folder…" onSelect={startBrowsing}>
           <Icon name="folder" />
@@ -67,29 +70,28 @@ function FileList() {
   );
 }
 
-/** Asks for a name. `give` can still give back why the file can't have it. */
-function NameForm({
-  old,
-  action,
-  give,
-}: {
-  old?: string;
-  action: string;
-  give: (name: string) => string | undefined | Promise<string | undefined>;
-}) {
-  const [name, setName] = useState(old ? shortName(old) : "");
+function RenameForm() {
+  // It can get another name from someone else meanwhile, so this remembers which one it was.
+  const [old] = useState(() => useServer.getState().name ?? "");
+  const [name, setName] = useState(shortName(old));
   const [refused, setRefused] = useState<{ name: string; why: string }>();
   const isBusy = useRef(false);
-  const unusable = fileNameProblem(name, old);
+  const files = useServer((server) => server.files) ?? [];
+  const others = files.filter((file) => file !== old);
+  const unusable = fileNameProblem(name, others);
   const problem = unusable ?? (refused?.name === name ? refused.why : undefined);
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => form.current?.querySelector("input")?.select(), []);
+  const give = () =>
+    useServer.getState().name === old
+      ? renameFile(name)
+      : "This file has another name since. Close this, and start again.";
   const submit = async () => {
     // What was in the way can be over by now, so a name that was refused can be tried again.
     if (unusable) say(unusable);
     if (unusable || isBusy.current) return;
     isBusy.current = true;
-    const why = await give(name);
+    const why = await give();
     isBusy.current = false;
     // Esc may have closed it, and another window can be open by now.
     if (form.current && why) setRefused({ name, why });
@@ -112,49 +114,32 @@ function NameForm({
         onChange={setName}
       />
       <Button type="submit" variant="link" className="self-end" aria-disabled={Boolean(unusable)}>
-        {action}
+        Rename file
       </Button>
     </form>
   );
 }
 
-function RenameForm() {
-  // It can get another name from someone else meanwhile, so this remembers which one it was.
-  const [old] = useState(() => useServer.getState().name ?? undefined);
-  const give = (name: string) =>
-    useServer.getState().name === old
-      ? renameFile(name)
-      : "This file has another name since. Close this, and start again.";
-  return <NameForm old={old} action="Rename file" give={give} />;
-}
-
-const makeNew = (name: string) => {
-  close(); // It can ask about something unfinished first.
-  makeFile(name);
-  return undefined;
-};
-
 const TITLES = {
   open: "Open file",
-  new: "New file",
   rename: "Rename file",
   elsewhere: "Open from another folder",
+  save: "Save draft",
 };
 
-/** Opens a file from the folder or from another one, makes a new one, or gives the open one another name. */
+/** Opens a file from the folder or from another one, saves a draft, or gives the open file another name. */
 export function FileDialog() {
   const dialog = useWindow((state) => state.fileDialog);
   return (
     <CommandDialog
       title={TITLES[dialog ?? "open"]}
-      isWide={dialog === "elsewhere"}
+      isWide={dialog === "elsewhere" || dialog === "save"}
       open={dialog !== undefined}
       onOpenChange={(isOpen) => !isOpen && close()}
     >
-      {dialog === "new" && <NameForm action="Create file" give={makeNew} />}
       {dialog === "rename" && <RenameForm />}
       {dialog === "open" && <FileList />}
-      {dialog === "elsewhere" && <FolderBrowser />}
+      {(dialog === "elsewhere" || dialog === "save") && <FolderBrowser key={dialog} />}
     </CommandDialog>
   );
 }

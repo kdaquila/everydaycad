@@ -144,7 +144,7 @@ export function VariablesPanel() {
   const variables = useVariables();
   const isOpen = useServer(({ file }) => file !== null);
   const results = useWorkedOut(variables.map(({ name }) => name));
-  if (!isOpen) return <EmptyState title="No file open">Open one to see its variables.</EmptyState>;
+  if (!isOpen) return null;
   return (
     <div className="px-2.5 pb-3">
       {variables.length ? (

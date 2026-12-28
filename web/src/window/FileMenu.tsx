@@ -8,12 +8,14 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { commandOf } from "@/commands/commands";
+import { commandOf, runCommand } from "@/commands/commands";
+import { Button } from "@/components/ui/button";
 import { openRecent } from "@/leaving/folders";
 import { Icon } from "@/pieces/Icon";
 import { MenuAction } from "@/pieces/MenuAction";
+import { isDraft } from "@/server/drafts";
 import { useServer } from "@/server/store";
-import { shortName } from "@/state/file";
+import { hasUnsavedDraft, shortName } from "@/state/file";
 import { recentFiles } from "@/state/recent";
 
 import { CommandMenuItem } from "./CommandMenuItem";
@@ -44,6 +46,20 @@ const Path = ({ path }: { path: string }) => (
   <span className="block max-w-80 wrap-anywhere">In {path}</span>
 );
 
+/** Stands out once there is work that would be lost. */
+function SaveDraft() {
+  const hasWork = useServer(hasUnsavedDraft);
+  return (
+    <Button
+      variant={hasWork ? "main" : "link"}
+      className="ml-1 h-5 px-2"
+      onClick={() => runCommand(commandOf("save"))}
+    >
+      Save
+    </Button>
+  );
+}
+
 /** The names of the open file and its folder, and whether it is saved. Click it to rename it or to open another. */
 export function FileMenu() {
   const name = useServer((server) => server.name);
@@ -54,18 +70,22 @@ export function FileMenu() {
   const isStuck = useServer(
     ({ saved, stuck, connection }) => !saved && (stuck || connection !== "connected"),
   );
+  const inFolder = folder ? `, in the folder ${folder}` : "";
   const shown = useRef<HTMLSpanElement>(null);
   const [isCut, setIsCut] = useState(false);
-  const title = name
-    ? shortName(name)
-    : opening
-      ? `Opening ${shortName(opening)}…`
-      : "No file open";
+  const isUnsaved = isDraft(name);
+  const title = isUnsaved
+    ? "Unsaved draft"
+    : name
+      ? shortName(name)
+      : opening && !isDraft(opening)
+        ? `Opening ${shortName(opening)}…`
+        : "Opening…";
 
   useEffect(() => {
     // The usual folder is called EverydayCAD too. Once is enough.
-    const parts = name ? [shortName(name), folder ?? "", "EverydayCAD"] : ["EverydayCAD"];
-    document.title = [...new Set(parts)].filter(Boolean).join(" - ");
+    const parts = isDraft(name) ? ["Unsaved draft"] : name ? [shortName(name), folder ?? ""] : [];
+    document.title = [...new Set([...parts, "EverydayCAD"])].filter(Boolean).join(" - ");
   }, [name, folder]);
 
   /** Only a name that doesn't fit needs a card with all of it. */
@@ -81,7 +101,7 @@ export function FileMenu() {
           <TooltipTrigger
             render={
               <DropdownMenuTrigger
-                aria-label={`${name ? `File: ${title}` : title}${folder ? `, in the folder ${folder}` : ""}`}
+                aria-label={isUnsaved ? title : `${name ? `File: ${title}` : title}${inFolder}`}
                 className="flex h-full min-w-0 items-center gap-1 rounded-control pr-1 pl-2.5 font-semibold hover:bg-raised aria-expanded:bg-raised"
                 onPointerEnter={measure}
                 onFocus={measure}
@@ -89,7 +109,7 @@ export function FileMenu() {
             }
           >
             {/* Which folder is open. In a small window, only the menu has room to say it. */}
-            {folder && (
+            {folder && !isUnsaved && (
               <span className="flex min-w-0 shrink-9 font-normal text-muted max-sm:hidden">
                 <span className="max-w-50 truncate">{folder}</span>
                 <span className="pl-1">/</span>
@@ -107,7 +127,7 @@ export function FileMenu() {
           )}
         </Tooltip>
         <DropdownMenuContent sideOffset={2}>
-          {name && <CommandMenuItem command={commandOf("renameFile")} />}
+          {name && <CommandMenuItem command={commandOf(isUnsaved ? "save" : "renameFile")} />}
           {name && <DropdownMenuSeparator />}
           <DropdownMenuGroup label={path ? <Path path={path} /> : undefined}>
             <CommandMenuItem command={commandOf("open")} />
@@ -117,7 +137,10 @@ export function FileMenu() {
           <RecentFiles />
         </DropdownMenuContent>
       </DropdownMenu>
-      {name && <span className="shrink-0 text-muted">{isStuck ? "Not saved" : "Saved"}</span>}
+      {isUnsaved && <SaveDraft />}
+      {name && !isUnsaved && (
+        <span className="shrink-0 text-muted">{isStuck ? "Not saved" : "Saved"}</span>
+      )}
     </div>
   );
 }

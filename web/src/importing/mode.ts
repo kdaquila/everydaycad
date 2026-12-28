@@ -13,6 +13,8 @@ import { useInsert } from "@/inserting/state";
 import { isNoting, useNotes } from "@/notes/state";
 import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
 import { isSectioning, useSection, whyNotBesideSection } from "@/section/state";
+import { askToSave } from "@/state/askToSave";
+import { isDraft } from "@/server/drafts";
 import { inFolder } from "@/server/inFolder";
 import { useServer } from "@/server/store";
 import { stopPicking } from "@/sketch/mode";
@@ -144,6 +146,8 @@ export async function putImport(file: File) {
     say("Finish the sketch first. Only the lines of a DXF or SVG file can go into it.");
     return;
   }
+  const why = "A STEP file is kept in a folder beside yours, so save the draft first.";
+  if (!isLines && isDraft(useServer.getState().name) && !(await askToSave(why))) return;
   if (!get().draft) {
     const problem = whyNotImport();
     if (problem) {

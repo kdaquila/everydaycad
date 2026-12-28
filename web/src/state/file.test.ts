@@ -165,13 +165,12 @@ test("a row keeps its key when its variable changes, here or elsewhere, and when
 });
 
 test("a new file needs a usable name of its own", () => {
-  useServer.setState({ files: ["Plate.ecad.json"] });
+  const others = ["Plate.ecad.json"];
 
-  expect(fileNameProblem("plate")).toContain("already");
-  expect(fileNameProblem("plate.ecad.json")).toContain("already");
-  expect(fileNameProblem("test")).toContain("already"); // Open, though not in the folder.
-  expect(fileNameProblem("a/b")).toContain("Leave out");
-  expect(fileNameProblem("plate 2")).toBeUndefined();
+  expect(fileNameProblem("plate", others)).toContain("already");
+  expect(fileNameProblem("plate.ecad.json", others)).toContain("already");
+  expect(fileNameProblem("a/b", others)).toContain("Leave out");
+  expect(fileNameProblem("plate 2", others)).toBeUndefined();
 });
 
 test("a version that is only in the page is saved before going to another file", () => {

@@ -13,6 +13,7 @@ import { EmptyState } from "@/pieces/EmptyState";
 import { Icon } from "@/pieces/Icon";
 import { MenuAction } from "@/pieces/MenuAction";
 import type { PastVersion, Versions } from "@/server/messages";
+import { isDraft } from "@/server/drafts";
 import { useServer } from "@/server/store";
 import { goBackTo } from "@/state/file";
 import { capital, sumUp, whoMade } from "@/state/who";
@@ -183,7 +184,7 @@ function useVersions(count: number) {
   // A new version on disk, or a new name for one, is a reason to ask again.
   const question = JSON.stringify([name, revision, count, again]);
   useEffect(() => {
-    if (!isSeen || !name || connection !== "connected") return undefined;
+    if (!isSeen || !name || isDraft(name) || connection !== "connected") return undefined;
     let isWanted = true;
     const { listVersions } = useServer.getState();
     void listVersions(count).then((found) => isWanted && setAnswer({ to: question, found }));
@@ -204,7 +205,14 @@ export function HistoryPanel() {
   const [count, setCount] = useState(AT_ONCE);
   const { answer, askAgain } = useVersions(count);
   const isOpen = useServer(({ file }) => file !== null);
-  if (!isOpen) return <EmptyState title="No file open">Open one to see its history.</EmptyState>;
+  const isUnsaved = useServer((server) => isDraft(server.name));
+  if (!isOpen) return null;
+  if (isUnsaved)
+    return (
+      <EmptyState title="No history yet">
+        It starts when you save the draft. Until then, agents and Python can't see it either.
+      </EmptyState>
+    );
   if (answer === undefined) return <p className="px-3 py-2 text-muted">Looking it up…</p>;
   if (!answer) return <EmptyState title="The history can't be read">It may work later.</EmptyState>;
   if (!answer.versions.length)

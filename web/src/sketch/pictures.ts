@@ -2,6 +2,8 @@ import { SRGBColorSpace, type Texture, TextureLoader } from "three";
 import { create } from "zustand";
 
 import type { Picture, Position, Sketch } from "@/format";
+import { askToSave } from "@/state/askToSave";
+import { isDraft } from "@/server/drafts";
 import { inFolder } from "@/server/inFolder";
 import { useServer } from "@/server/store";
 import { changeSketch } from "@/state/file";
@@ -147,6 +149,8 @@ function placeInView({ width, height }: Kept): Pick<Picture, "at" | "size"> {
 export async function putPicture(file: File) {
   const id = useSketch.getState().open?.id;
   if (!id) return;
+  const why = "A picture is kept in a folder beside your file, so save the draft first.";
+  if (isDraft(useServer.getState().name) && !(await askToSave(why))) return;
   const kept = await send(file);
   if (typeof kept === "string") {
     say(kept);

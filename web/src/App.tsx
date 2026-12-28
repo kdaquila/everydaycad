@@ -15,7 +15,7 @@ import { QuickTool } from "@/quick/QuickTool";
 import { JointTool } from "@/joint/JointTool";
 import { LinkTool } from "@/linking/LinkTool";
 import { unfinishedInFile } from "@/leaving/leaving";
-import { LeavingDialog } from "@/leaving/LeavingDialog";
+import { DraftDialog, LeavingDialog } from "@/leaving/LeavingDialog";
 import { MoveControls } from "@/move/MoveControls";
 import { NotePins } from "@/notes/NotePins";
 import { NoteTool } from "@/notes/NoteTool";
@@ -26,6 +26,7 @@ import { isAdding } from "@/sketch/adding";
 import { useSizing } from "@/sketch/dimensions/sizing";
 import { SketchOverlay } from "@/sketch/SketchOverlay";
 import { SketchPanel } from "@/sketch/SketchPanel";
+import { hasUnsavedDraft } from "@/state/file";
 import { useWindow } from "@/state/window";
 import { ViewCube } from "@/view/ViewCube";
 import { Viewport } from "@/view/Viewport";
@@ -49,7 +50,9 @@ function askBeforeLeaving(event: BeforeUnloadEvent) {
   const isTyping = unfinishedInFile() !== undefined || hasUnusableText();
   // A size that was just typed is tried first, and saved after that.
   const isTrying = isAdding() || useSizing.getState().box !== undefined;
-  if (isTyping || isTrying || !useServer.getState().saved) event.preventDefault();
+  // The server keeps a draft while it runs, but nobody finds it there after closing the page for good.
+  if (isTyping || isTrying || !useServer.getState().saved || hasUnsavedDraft())
+    event.preventDefault();
 }
 
 export function App() {
@@ -131,6 +134,7 @@ export function App() {
       <SidesDialog />
       <LayoutDialog />
       <LeavingDialog />
+      <DraftDialog />
     </TooltipProvider>
   );
 }
