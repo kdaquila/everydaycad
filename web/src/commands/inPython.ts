@@ -121,7 +121,15 @@ export const COMMANDS: Record<CommandId, InPython> = {
   newVariable: ["Model.set_variable"],
   movePart: ["Part.move", "Part.turn", "Part.place"],
   putBack: ["Part.put_back"],
-  joint: ["Model.add_revolute"],
+  joint: [
+    "Model.add_rigid",
+    "Model.add_revolute",
+    "Model.add_slider",
+    "Model.add_cylindrical",
+    "Model.add_pin_slot",
+    "Model.add_planar",
+    "Model.add_ball",
+  ],
   insertPart: NOT_BUILT,
 
   front: ["Model.picture(view)"],
@@ -218,6 +226,7 @@ export const FILE_EDITS: Record<
   changeVariable: ["Model.set_variable", "Model.rename_variable"],
   removeVariable: ["Model.remove_variable"],
   carryOut: ["Step.remove", "Part.remove", "Step.dependents"],
+  settled: ["Document.settle"],
 };
 
 type Reshaped = Sketch | { sketch: Sketch };

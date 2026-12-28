@@ -11,7 +11,7 @@ Results of [issue 7, "Prove the engine"](https://github.com/kdaquila/everydaycad
 | planegcs for constraints | **Confirmed for checking a sketch, not for dragging**: too slow on big slanted sketches |
 | Our own small solver for dragging | **Built**, for every constraint between points, lines, arcs and circles |
 | Dragging one freedom at a time, plus Rattle | **Confirmed by hand**: the user tried the test page and loved both |
-| Our own small solver for joints | **Recommended after a trial**, not built: see [Joints between parts](#joints-between-parts) |
+| Our own small solver for joints | **Built**, for all seven kinds: see [Joints between parts](#joints-between-parts) |
 | Local server while dragging | **Confirmed by measurement**, about 1 ms of overhead, and by hand: the lag on the 212-constraint sketch was gone once it was simplified first |
 | One npm command to start | **Confirmed on Windows**, if uv is already installed |
 
@@ -340,7 +340,20 @@ One mistake is left, and it isn't about reuse: an add that changes nothing is ac
 
 ## Joints between parts
 
-A trial for [issue 42](https://github.com/kdaquila/everydaycad/issues/42), measured on 2026-12-27 on the same PC. Nothing of it is in the app. The scripts are in [experiments/joints](../experiments/joints/).
+**Built** for [issue 125](https://github.com/kdaquila/everydaycad/issues/125), in `joints.py` and `assembling.py`, measured on 2026-12-28 on the same PC. `uv run python tests/joint_speed.py`, from the `engine` folder, measures it again:
+
+| | One small move | Everything after a size changed | What is still free |
+|---|---|---|---|
+| Linkage of 10 parts, with loops | 1.3 ms | 4 ms | 6 ms |
+| Chain of 10 parts | 1.3 ms | 3 ms | 6 ms |
+| Chain of 100 parts | 35 ms, 47 ms for the slowest 5% | 29 ms | 875 ms |
+
+- **A single mechanism of 100 parts is too slow to drag at 60 pictures a second.** It solves for all its parts at once, though each only touches a few. Using that is the first thing to try. Mechanisms that only share a grounded part are solved apart, so many small ones are fine.
+- **It has to run on one thread.** With NumPy's own threads, one solve for 100 parts took 2.2 s here instead of 12 ms, as they wait for each other. `one_thread` in `equations.py` sees to that.
+- **It never drifts.** A changed size writes nothing. The parts are put together from the places in the file each time, so after 40 changes back and forth every digit was the same.
+- **Sizes a rounding apart** leave a small gap instead of a clash, up to 0.01 mm. A four-bar like that still has its one freedom, and stays where it is when solved again.
+
+What follows is the trial from before that. A trial for [issue 42](https://github.com/kdaquila/everydaycad/issues/42), measured on 2026-12-27 on the same PC. The scripts are in [experiments/joints](../experiments/joints/).
 
 **Recommendation: a small solver of our own, in Python with NumPy, and no new dependency.** Every part has a position and a turn, and every joint is a few equations between two parts. A drag moves along what the joints leave free, by as little as possible, and then puts the parts exactly together again. The trial's version is about 530 lines.
 

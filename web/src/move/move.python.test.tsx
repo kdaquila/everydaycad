@@ -144,6 +144,26 @@ test("Esc during a drag puts the part where it was, and the next Esc ends the to
   expect(useMove.getState().isOn).toBe(false);
 });
 
+test("a part is where joints put it, until the file says something new", () => {
+  const { solids } = useServer.getState();
+  const drawn = shownHeight()!;
+  const placed = [{ id: "box", place: { moved: [0, 0, 6] as [number, number, number] } }];
+  act(() => useServer.setState({ solids: { ...solids!, placed } }));
+  expect(shownHeight()).toBe(drawn + 6);
+  // A drag goes on from there. The file has no place that it could be put back from.
+  run("movePart");
+  expect(screen.queryByRole("button", { name: "Put back" })).toBeNull();
+  mouse("pointerDown", 10, 5);
+  mouse("pointerMove", 20, 5);
+  expect(useMove.getState().moving?.box?.moved).toEqual([10, 0, 6]);
+  mouse("pointerUp", 20, 5);
+  expect(placeOf("box")).toEqual({ moved: [10, 0, 6] });
+  act(() => placeParts({ box: { moved: [0, 0, 7] } }));
+  expect(shownHeight()).toBe(drawn + 7);
+  act(() => placeParts({ box: undefined }));
+  expect(shownHeight()).toBe(drawn + 6);
+});
+
 test("dragging it back to where it started changes nothing", () => {
   // As someone may write it: the same turn has other numbers when it is worked out.
   act(() => placeParts({ box: { turned: { angle: 360 + 90, around: [0, 0, 2] } } }));

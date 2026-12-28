@@ -5,7 +5,7 @@ import { isImporting, useImport } from "@/importing/state";
 import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
 import { isDrilling, useHole, whyNotBesideHole } from "@/hole/state";
 import { isSame } from "@/isSame";
-import { shownParts } from "@/model/open";
+import { places, shownParts } from "@/model/open";
 import { isPickingAgain, usePickAgain } from "@/model/pickAgain";
 import { hover, type Picked, select, useSelection } from "@/model/selection";
 import { isNoting, useNotes } from "@/notes/state";
@@ -100,9 +100,10 @@ export function escapeMove() {
 /** Takes hold of a part. Nothing is in the file until `letGo`. */
 export function takeHold(part: string, handle: Handle) {
   const before = partIn(part)?.place;
+  const start = places()(part);
   const around = handle.kind === "turn" ? handle.axis : get().around;
   const shift: Shift = { by: [0, 0, 0], angle: 0, around };
-  set({ drag: { part, before, handle, shift }, moving: { [part]: before }, around });
+  set({ drag: { part, before, start, handle, shift }, moving: { [part]: start }, around });
 }
 
 const isNothing = ({ by, angle }: Shift) => !angle && by.every((each) => !each);
@@ -115,7 +116,7 @@ export function dragTo(change: Partial<Shift>) {
   const shift = { ...drag.shift, ...change };
   if (isSame(shift, drag.shift)) return;
   // Back at the start is no change, also if the file has the same place in other numbers.
-  const place = isNothing(shift) ? drag.before : writtenOf(shifted(drawn, drag.before, shift));
+  const place = isNothing(shift) ? drag.start : writtenOf(shifted(drawn, drag.start, shift));
   set({ drag: { ...drag, shift }, moving: { [drag.part]: place } });
 }
 
@@ -177,7 +178,8 @@ export async function shiftBy(part: string, typed: Typed, around: Axis) {
     return false;
   }
   const shift: Shift = { by: [Number(x), Number(y), Number(z)], angle: Number(angle), around };
-  if (!isNothing(shift)) files.placeParts({ [part]: writtenOf(shifted(drawn, before, shift)) });
+  const start = places()(part);
+  if (!isNothing(shift)) files.placeParts({ [part]: writtenOf(shifted(drawn, start, shift)) });
   return true;
 }
 

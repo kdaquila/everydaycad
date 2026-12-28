@@ -79,6 +79,14 @@ export type Extent = DistanceExtent | FaceExtent | OpenExtent;
  * How far a revolve turns.
  */
 export type RevolveExtent = FullExtent | AngleExtent;
+export type Joint = Revolute | OtherJoint;
+/**
+ * Where the joint sits. Two places are one on each part, in the order of parts, and the joint brings them together. One place is shared by both parts, as they were drawn. Each is found on the parts as they were drawn, and goes along with its part from there. A face, edge or corner has to be on the part itself. z is the line that a joint turns around and slides along, except that a pin-slot slides along the x of the first place. Angles count from x to x.
+ *
+ * @minItems 1
+ * @maxItems 2
+ */
+export type JointPlaces = [UcsPlace] | [UcsPlace, UcsPlace];
 
 /**
  * An EverydayCAD file (.ecad.json). Lengths are in millimetres and angles in degrees.
@@ -121,7 +129,7 @@ export interface EcadDocument {
    * In the order they are carried out.
    */
   steps: Step[];
-  joints: Revolute[];
+  joints: Joint[];
   /**
    * Remarks pinned to spots on the parts, for people and agents. They build nothing. Left out when there are none.
    */
@@ -139,10 +147,14 @@ export interface Part {
    */
   color?: string;
   place?: PartPlace;
+  /**
+   * Whether it stays where it is when joints move the others. If no part of the document says true, the first part is grounded, unless it says false.
+   */
+  grounded?: boolean;
   note?: string;
 }
 /**
- * Where a part is, seen from where its steps drew it: first turned, then moved. It changes no solid: steps, sketches and names go by the part as it was drawn. Left out for a part that is where it was drawn.
+ * Where a part is, seen from where its steps drew it: first turned, then moved. It changes no solid: steps, sketches and names go by the part as it was drawn. If the joints don't fit there, such as after a size changed, the parts are put together starting from here. Left out for a part that is where it was drawn.
  */
 export interface PartPlace {
   /**
@@ -863,7 +875,7 @@ export interface Import {
   solid: string;
 }
 /**
- * A hinge. The second part turns around a line fixed to the first.
+ * A hinge. The second part turns around a line fixed to the first. It has either places, or a line in plain numbers: at and direction.
  */
 export interface Revolute {
   id: Id;
@@ -875,28 +887,44 @@ export interface Revolute {
    * @maxItems 2
    */
   parts: [Id, Id];
+  places?: JointPlaces;
   /**
    * A point on the line, in the document, with the parts as they were drawn.
    *
    * @minItems 3
    * @maxItems 3
    */
-  at: [Size, Size, Size];
+  at?: [Size, Size, Size];
   /**
    * Which way the line points, with the parts as they were drawn. Its length doesn't matter, but it can't be zero.
    *
    * @minItems 3
    * @maxItems 3
    */
-  direction: [number, number, number];
+  direction?: [number, number, number];
   limits?: Limits;
 }
 /**
- * How far a joint can turn from where the parts were drawn.
+ * How far a hinge can turn, from where the x of both places line up. For a hinge in plain numbers, that is how the parts were drawn.
  */
 export interface Limits {
   min: Size;
   max: Size;
+}
+/**
+ * Holds two parts together, apart from the ways that its kind leaves free. rigid leaves none. slider slides along z. cylindrical slides along z and turns around it. pin-slot turns around z and slides along the x of the first place. planar slides along x and y, and turns around z. ball turns every way around one point.
+ */
+export interface OtherJoint {
+  id: Id;
+  name: string;
+  kind: "rigid" | "slider" | "cylindrical" | "pin-slot" | "planar" | "ball";
+  note?: string;
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  parts: [Id, Id];
+  places: JointPlaces;
 }
 /**
  * Something to say about one spot, such as "rounder here".

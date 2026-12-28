@@ -67,10 +67,12 @@ if TYPE_CHECKING:
     from build123d import Plane as ExactPlane
 
     from everydaycad.areas import SketchAreas
+    from everydaycad.assembling import Assembly, Loose
     from everydaycad.cutaway import Axis as CutAxis
     from everydaycad.cutaway import Cut
     from everydaycad.effects import Effects
     from everydaycad.importing import Contents, ImportedSolid
+    from everydaycad.joints import Value
     from everydaycad.looks import Light
     from everydaycad.measure import Corner, Edge, Exact, Face, Measured
     from everydaycad.measure import Place as Spot
@@ -231,6 +233,13 @@ def _source(seen: Seen) -> ft.BasedOn:
     return ft.BasedOn(file=seen.path.name, sha256=sha256(seen.data))
 
 
+WITHOUT_SLIDING = {
+    "slider": "rigid",
+    "cylindrical": "revolute",
+    "pin-slot": "revolute",
+    "planar": "revolute",
+}
+
 type Flat = "str | Plane | Ucs | Face"
 """Something flat: "XY", "XZ", "YZ", a face, a plane or a UCS."""
 type Straight = "str | Axis | Ucs | Edge | Face"
@@ -285,6 +294,33 @@ class UcsWords(TypedDict, total=False):
     offset: tuple[Size, Size, Size]
 
 
+@dataclass(frozen=True)
+class JointPlace:
+    """Where a joint sits on a part, when a face or an edge alone doesn't say enough.
+
+    It works like `Part.add_ucs`: `at` is a point, and `z` and `x` are what its z and x
+    go by. `reverse` turns it over, `turn` is in degrees around z, and `offset` moves it
+    along its own x, y and z. A joint turns around z and slides along it.
+
+    Without a `JointPlace`, z goes by what the joint sits on: the way a flat face faces,
+    or along an edge or the axis of a round one. A point or a corner has no way of its
+    own, so there z is the Z of the document.
+    """
+
+    at: "Spotted"
+    _: KW_ONLY
+    z: "Flat | Straight | None" = None
+    x: "Flat | Straight | None" = None
+    reverse: bool = False
+    turn: Size = 0
+    offset: tuple[Size, Size, Size] = (0, 0, 0)
+
+
+type Seated = "JointPlace | Spotted"
+"""Where a joint sits: a face, an edge, a corner, a point, a plane, a UCS, or a
+`JointPlace` made of those."""
+
+
 class CutWords(TypedDict, total=False):
     """A cut along something flat, for `Model.picture`."""
 
@@ -318,6 +354,8 @@ class Model:
             self._remember(seen)
         self._folder = folder
         self._built: tuple[tuple[object, ...], Rebuild] | None = None
+        self._built_from: tuple[object, ...] | None = None
+        """What there was when it was last built, to see that nothing changed."""
         self._memory = memory
         self._measured: dict[str, Measured] = {}
         self._pictures: dict[str, bytes] = {}
@@ -325,6 +363,7 @@ class Model:
         self._imports: dict[str, bytes] = {}
         """Files to import from that `save` still has to put beside the file."""
         self._in_place: dict[str, tuple[Placing, Measured]] = {}
+        self._assembled: dict[str, tuple[object, Assembly]] = {}
 
     # What is in it. Each of these finds things by id, or by name.
 
@@ -829,41 +868,252 @@ class Model:
         name: str,
         fixed: "Part",
         turning: "Part",
+        on: "Seated | tuple[Seated, Seated] | None" = None,
         *,
-        at: tuple[Size, Size, Size],
-        direction: tuple[float, float, float],
+        flip: bool | None = None,
+        at: tuple[Size, Size, Size] | None = None,
+        direction: tuple[float, float, float] | None = None,
         limits: tuple[Size, Size] | None = None,
         note: str | None = None,
     ) -> "Joint":
-        """Add a hinge through the point `at`. It is stored, but moves nothing yet.
+        """Add a hinge. The parts turn around the z of the places it sits on.
 
-        `at` and `direction` are for the parts as they were drawn. So measure those
-        before you move the parts."""
-        for part in (fixed, turning):
-            if part._model is not self or not part._is_here():
-                raise ValueError(f'Part "{part.id}" isn\'t in this model.')
-        if fixed._home is not turning._home:
-            raise ValueError("Both parts have to be in the same document.")
-        if fixed.id == turning.id:
-            raise ValueError("A joint needs two different parts.")
+        `on` is one place on each part, such as `(base.edge("..."), arm.edge("..."))`
+        for the rims of two holes. The parts are put together there: a grounded part
+        stays, and so does the first one if neither is. Two flat faces meet face to
+        face. `flip` turns the second place over, or with `flip=False` leaves
+        two faces looking the same way. A single place, such as a UCS, is shared by both
+        parts as they were drawn.
+
+        `limits` are in degrees, from where the x of both places line up. They go in the
+        file and in exports, but nothing here keeps to them yet.
+
+        `at` and `direction` say where the hinge is in plain numbers, in place of `on`.
+        Those are for the parts as they were drawn, so they are refused once one of the
+        parts is somewhere else.
+        """
+        self._check_joined(fixed, turning)
+        line = (at, direction)
+        if (on is None) == (line == (None, None)) or (on is None and None in line):
+            raise ValueError(
+                "Say where the hinge is: with on, or with at and direction."
+            )
         formulas = Formulas(self.file.variables)
-        for size in at:
+        for size in at or ():
             formulas.length(size)
         for size in limits or ():
             formulas.angle(size)
-        joint = _make(
+        if at and not (fixed._placing.is_drawn and turning._placing.is_drawn):
+            message = (
+                "at and direction are for the parts as they were drawn, and one of"
+            )
+            message += " these was moved. Use on, with a face or an edge of each part."
+            raise ValueError(message)
+        return self._add_joint(
             ft.Revolute,
-            id=format.new_id(self.file, "joint", name),
-            name=name,
-            kind="revolute",
-            note=note,
-            parts=(fixed.id, turning.id),
+            "revolute",
+            name,
+            (fixed, turning),
+            on,
+            flip,
+            note,
             at=at,
             direction=direction,
             limits=_make(ft.Limits, min=limits[0], max=limits[1]) if limits else None,
         )
-        fixed._home.joints.append(joint)
-        return Joint(self, joint, fixed._home)
+
+    def add_rigid(
+        self,
+        name: str,
+        first: "Part",
+        second: "Part",
+        on: "Seated | tuple[Seated, Seated]",
+        *,
+        flip: bool | None = None,
+        note: str | None = None,
+    ) -> "Joint":
+        """Hold two parts together as one. `on` and `flip` are as in `add_revolute`,
+        and x, y and z of both places line up."""
+        return self._add_other("rigid", name, (first, second), on, flip, note)
+
+    def add_slider(
+        self,
+        name: str,
+        first: "Part",
+        second: "Part",
+        on: "Seated | tuple[Seated, Seated]",
+        *,
+        flip: bool | None = None,
+        note: str | None = None,
+    ) -> "Joint":
+        """Let two parts slide along the z of the places it sits on, without turning.
+        `on` and `flip` are as in `add_revolute`."""
+        return self._add_other("slider", name, (first, second), on, flip, note)
+
+    def add_cylindrical(
+        self,
+        name: str,
+        first: "Part",
+        second: "Part",
+        on: "Seated | tuple[Seated, Seated]",
+        *,
+        flip: bool | None = None,
+        note: str | None = None,
+    ) -> "Joint":
+        """Let two parts slide along z and turn around it, as a rod in a sleeve does.
+        `on` and `flip` are as in `add_revolute`."""
+        return self._add_other("cylindrical", name, (first, second), on, flip, note)
+
+    def add_pin_slot(
+        self,
+        name: str,
+        slotted: "Part",
+        pinned: "Part",
+        on: "Seated | tuple[Seated, Seated]",
+        *,
+        flip: bool | None = None,
+        note: str | None = None,
+    ) -> "Joint":
+        """Let a pin turn around z, and slide along the x of the first place, which is
+        the one with the slot. `on` and `flip` are as in `add_revolute`. To say which
+        way the slot goes, use `JointPlace(at, z=face, x=edge)`."""
+        return self._add_other("pin-slot", name, (slotted, pinned), on, flip, note)
+
+    def add_planar(
+        self,
+        name: str,
+        first: "Part",
+        second: "Part",
+        on: "Seated | tuple[Seated, Seated]",
+        *,
+        flip: bool | None = None,
+        note: str | None = None,
+    ) -> "Joint":
+        """Let two parts slide over each other every way, and turn around z, as a book
+        on a table does. `on` and `flip` are as in `add_revolute`."""
+        return self._add_other("planar", name, (first, second), on, flip, note)
+
+    def add_ball(
+        self,
+        name: str,
+        first: "Part",
+        second: "Part",
+        on: "Seated | tuple[Seated, Seated]",
+        *,
+        note: str | None = None,
+    ) -> "Joint":
+        """Let two parts turn every way around one point. `on` is as in
+        `add_revolute`."""
+        return self._add_other("ball", name, (first, second), on, False, note)
+
+    def _add_other(
+        self,
+        kind: str,
+        name: str,
+        parts: "tuple[Part, Part]",
+        on: "Seated | tuple[Seated, Seated]",
+        flip: bool | None,
+        note: str | None,
+    ) -> "Joint":
+        self._check_joined(*parts)
+        return self._add_joint(ft.OtherJoint, kind, name, parts, on, flip, note)
+
+    def _check_joined(self, first: "Part", second: "Part") -> None:
+        for part in (first, second):
+            if part._model is not self or not part._is_here():
+                raise ValueError(f'Part "{part.id}" isn\'t in this model.')
+        if first._home is not second._home:
+            raise ValueError("Both parts have to be in the same document.")
+        if first.id == second.id:
+            raise ValueError("A joint needs two different parts.")
+
+    def _add_joint(
+        self,
+        model: type[ft.Joint],
+        kind: str,
+        name: str,
+        parts: "tuple[Part, Part]",
+        on: "Seated | tuple[Seated, Seated] | None",
+        flip: bool | None,
+        note: str | None,
+        **more: object,
+    ) -> "Joint":
+        home = parts[0]._home
+        joint = _make(
+            model,
+            id=format.new_id(self.file, "joint", name),
+            name=name,
+            kind=kind,
+            note=note,
+            parts=tuple(part.id for part in parts),
+            places=None if on is None else _joint_places(self, parts, on, flip),
+            **more,
+        )
+        home.joints.append(joint)
+        here = f"documents/{home.id}/joints/{joint.id}/"
+        for problem in format.check(self.file):
+            if problem.where.startswith(here):
+                home.joints.remove(joint)
+                raise ValueError(f"{problem.message} Nothing was added.")
+        if joint.places:
+            # Two parts that nothing grounds could both move. The first one stays.
+            made = self._assembly(home, hold=parts[0].id)
+            all_of_it = made.together_with(parts[0].id)
+            if len(joint.places) == 2:
+                made = self._meeting(home, joint, parts[0].id) or made
+            self._write_places(home, {id: made.placings[id] for id in all_of_it})
+        return Joint(self, joint, home)
+
+    def _meeting(
+        self, home: ft.EcadDocument, joint: ft.Joint, hold: str
+    ) -> "Assembly | None":
+        """The parts with the two places of a new joint in one spot, also if it could
+        slide. None if it can't slide, or if other joints don't let them meet."""
+        from everydaycad.assembling import Assembly
+
+        if joint.kind not in WITHOUT_SLIDING:
+            return None
+        still = joint.model_copy(update={"kind": WITHOUT_SLIDING[joint.kind]})
+        joints = [still if it is joint else it for it in home.joints]
+        trial = home.model_copy(update={"joints": joints})
+        made = Assembly(trial, self.rebuild().joints, self._memory, hold)
+        return None if made.problems else made
+
+    def _assembly(self, home: ft.EcadDocument, hold: str | None = None) -> "Assembly":
+        """Where the joints of a document put its parts."""
+        from everydaycad.assembling import Assembly
+
+        built = self.rebuild()
+        if not self._built or built is not self._built[1]:
+            raise BuildError(built.problems)  # The file itself isn't right.
+        places = [
+            (part.id, part.grounded, part.place and part.place.model_dump_json())
+            for part in home.parts
+        ]
+        key = (self._built[0], places, hold)
+        known = self._assembled.get(home.id)
+        if known is None or known[0] != key:
+            known = key, Assembly(home, built.joints, self._memory, hold)
+            self._assembled[home.id] = known
+        return known[1]
+
+    def _keep_places(self, home: ft.EcadDocument) -> None:
+        """Write down where the joints put the parts, in case they aren't there now.
+        While something else is wrong with the file, nobody knows, so they stay."""
+        built = self.rebuild()
+        is_known = self._built is not None and built is self._built[1]
+        if is_known and not _joins_as_drawn(home):
+            self._write_places(home, self._assembly(home).placings)
+
+    def _write_places(
+        self, home: ft.EcadDocument, placings: Mapping[str, Placing]
+    ) -> None:
+        is_built = self._built_from == self._contents()
+        for part in home.parts:
+            if part.id in placings:
+                part.place = placings[part.id].written()
+        if is_built:  # Moving parts builds nothing again.
+            self._built_from = self._contents()
 
     def _document(self, document: "Document | str | None") -> ft.EcadDocument:
         if document is None:
@@ -885,6 +1135,9 @@ class Model:
         from everydaycad.memory import Memory
         from everydaycad.rebuild import Rebuild, rebuild
 
+        now = self._contents()
+        if self._built and self._built_from == now:
+            return self._built[1]
         try:
             text = format.to_text(self.file)
             parts = [part for home in self.file.documents for part in home.parts]
@@ -892,15 +1145,21 @@ class Model:
             if (
                 grouped
                 or self.notes
-                or any(part.material or part.color or part.place for part in parts)
+                or any(
+                    part.material
+                    or part.color
+                    or part.place
+                    or part.grounded is not None
+                    for part in parts
+                )
             ):
                 # They build nothing, so what is built can stay.
                 text = format.to_text(_only_shapes(self.file))
         except FormatError as error:
             return Rebuild(problems=list(error.problems))
         files = self._import_files
-        now = (text, files.stamps(imports.used_in(self.file)))
-        if self._built is None or self._built[0] != now:
+        key = (text, files.stamps(imports.used_in(self.file)))
+        if self._built is None or self._built[0] != key:
             self._memory = self._memory or Memory()
             file, found = format.parse(text)
             built = rebuild(file, memory=self._memory, found=found, imports=files)
@@ -915,22 +1174,40 @@ class Model:
                 axes=_Copies(built.axes, deepcopy),
                 points=_Copies(built.points, deepcopy),
                 ucs=_Copies(built.ucs, deepcopy),
+                joints=_Copies(built.joints, deepcopy),
             )
-            self._built = (now, copies)
+            self._built = (key, copies)
             self._measured = {}
             self._in_place = {}
+        self._built_from = now
         return self._built[1]
+
+    def _contents(self) -> tuple[object, ...]:
+        """All that is in the file, and which imported files are there, for comparing.
+        Much quicker than its text."""
+        files = self._import_files.stamps(imports.used_in(self.file))
+        return repr(self.file.model_dump(warnings=False)), files
 
     @property
     def problems(self) -> list[Problem]:
         """What is wrong with the model, if anything. A note that has lost its spot, and
         isn't done yet, is a problem too."""
-        problems = self.rebuild().problems
+        built = self.rebuild()
+        problems = built.problems
         homes = self.file.documents
-        if not any(home.notes or any(it.place for it in home.parts) for home in homes):
+        if not any(
+            home.notes or home.joints or any(it.place for it in home.parts)
+            for home in homes
+        ):
             return list(problems)
         builds = format.check(_only_shapes(self.file))
         written = [it for it in format.check(self.file) if it not in builds]
+        unmet = [
+            problem
+            for home in homes
+            if self._built and built is self._built[1] and not _joins_as_drawn(home)
+            for problem in self._assembly(home).problems
+        ]
         from everydaycad.spots import find_notes
 
         lost = [
@@ -939,7 +1216,7 @@ class Model:
             for problem in find_notes(document, self._measure, problems)[1]
         ]
         lost = [it for it in lost if it.where not in {each.where for each in written}]
-        return [*problems, *written, *lost]
+        return format.in_words(self.file, [*problems, *written, *unmet, *lost])
 
     def _with_notes(self) -> "Rebuild":
         """How it is built, with what is wrong with notes among the problems."""
@@ -973,6 +1250,9 @@ class Model:
             inside = [f'step "{s.id}"' for s in home.steps if s.part in parts]
             others = [it for it in removing.named(home, removal) if it not in inside]
             _refuse_if_used(what, [*inside, *others])
+        # A joint that goes lets go of its parts, and they stay where they are.
+        places = [(part, part.place) for part in home.parts]
+        self._keep_places(home)
         before = self._with_notes()
         old = home.model_copy(
             update={
@@ -988,10 +1268,14 @@ class Model:
         changed = {part for id, part in in_parts.items() if id in gone and part}
         effects = self._effects(before, home, changed)
         # A note that loses its spot is told about, but is no reason to stop.
-        steps_broken = [it for it in effects.broken if "/steps/" in it.where]
+        steps_broken = [
+            it for it in effects.broken if re.search("/(steps|joints)/", it.where)
+        ]
         if dependents == "refuse" and steps_broken:
             home.parts[:], home.steps[:] = old.parts, old.steps
             home.joints[:], home.notes = old.joints, old.notes
+            for part, place in places:
+                part.place = place
             said = "\n".join(map(str, steps_broken))
             raise ValueError(
                 f"{what} can't go without breaking something else.\n{said}"
@@ -1517,6 +1801,28 @@ class Document:
         """Its steps, in the order in which they are built."""
         return _steps(self._model, self.data, self.data.steps)
 
+    @property
+    def joints(self) -> Lookup["Joint"]:
+        found = {it.id: Joint(self._model, it, self.data) for it in self.data.joints}
+        return Lookup("joint", found, {id: it.name for id, it in found.items()})
+
+    def loose(self) -> "Loose":
+        """What the joints leave free: in how many ways it can still move (`count`), the
+        ids of the `parts` and `joints` that can, the joints that do nothing (`idle`)
+        and those that can't all be met (`clashing`). Parts without joints don't count.
+        """
+        self._check_here()
+        return self._model._assembly(self.data).loose()
+
+    def settle(self) -> None:
+        """Write down where the parts are, after a changed size moved some of them.
+
+        The file is right without this, as they are put together from it each time. It
+        is for other programs that read `place` from the file themselves.
+        """
+        self._check_here()
+        self._model._keep_places(self.data)
+
     def duplicate(self, name: str | None = None) -> "Document":
         """Put a copy right after it, with all that is in it. The copy has ids of its
         own, and goes by the same variables."""
@@ -1663,15 +1969,42 @@ class Part:
         self._put(DRAWN)
 
     @property
+    def grounded(self) -> bool:
+        """Whether it stays where it is when joints move the others. The first part of a
+        document does, until another part is grounded or this is set to False. Setting
+        it to True on two parts grounds both. You can still move it yourself."""
+        return self.id in format.grounded(self._home)
+
+    @grounded.setter
+    def grounded(self, grounded: bool) -> None:
+        self._check_here()
+        self._model._keep_places(self._home)  # Others can be the ones to move now.
+        others = [it for it in self._home.parts if it is not self._part]
+        is_first = self._home.parts[0] is self._part
+        if _yes(grounded):
+            self._part.grounded = True
+        else:  # The first one is grounded unless something says that it isn't.
+            is_said = any(it.grounded for it in others)
+            self._part.grounded = False if is_first and not is_said else None
+
+    @property
     def _placing(self) -> Placing:
         where = f"documents/{self._home.id}/parts/{self.id}/place"
         if wrong := format.place_problem(self._part, where):
             raise BuildError(format.in_words(self._model.file, [wrong]))
-        return Placing.of(self._part.place)
+        if _joins_as_drawn(self._home):
+            return Placing.of(self._part.place)
+        return self._model._assembly(self._home).placings[self.id]
 
     def _put(self, placing: Placing) -> None:
+        """What is joined to it comes along. If the joints don't let it, this raises,
+        and nothing moves."""
         self._check_here()
-        self._part.place = placing.written()
+        if any(self.id in joint.parts for joint in self._home.joints):
+            assembly = self._model._assembly(self._home)
+            self._model._write_places(self._home, assembly.put(self.id, placing))
+        else:
+            self._part.place = placing.written()
 
     def _lengths(self, sizes: tuple[Size, Size, Size]) -> "Place3":
         length = Formulas(self._model.file.variables).length
@@ -2485,12 +2818,86 @@ class Joint:
 
     @property
     def parts(self) -> tuple[Part, Part]:
-        """The part that stays, and the one that moves."""
+        """The first and the second part. In a hinge, angles say how far the second one
+        turned from the first."""
         fixed, moving = self.data.parts
         return self._model.parts[fixed], self._model.parts[moving]
 
-    def remove(self) -> None:
+    @property
+    def kind(self) -> str:
+        """Such as "revolute" or "pin-slot"."""
+        return self.data.kind
+
+    @property
+    def limits(self) -> tuple[Size, Size] | None:
+        """How far a hinge can turn, in degrees. Nothing here keeps to them yet."""
+        limits = self.data.limits if isinstance(self.data, ft.Revolute) else None
+        return (limits.min, limits.max) if limits else None
+
+    @limits.setter
+    def limits(self, limits: tuple[Size, Size] | None) -> None:
         self._check_here()
+        if not isinstance(self.data, ft.Revolute):
+            raise ValueError("Only a hinge has limits yet.")
+        if limits is None:
+            self.data.limits = None
+            return
+        for size in limits:
+            Formulas(self._model.file.variables).angle(size)
+        self.data.limits = _make(ft.Limits, min=limits[0], max=limits[1])
+
+    @property
+    def angle(self) -> float | None:
+        """How far the second part is turned from the first, from -180 to 180 degrees.
+        None for a joint without one angle, or with a problem."""
+        return self._value("angle")
+
+    @property
+    def distance(self) -> float | None:
+        """How far the second part has slid from the first, in mm. None for a joint that
+        doesn't slide one way, or has a problem."""
+        return self._value("distance")
+
+    def _values(self) -> "list[Value]":
+        from everydaycad.joints import ANGLE, SLIDE
+
+        there: list[tuple[Value, bool]] = [
+            ("angle", self.data.kind in ANGLE),
+            ("distance", self.data.kind in SLIDE),
+        ]
+        return [what for what, is_there in there if is_there]
+
+    def _value(self, what: "Value") -> float | None:
+        if what not in self._values():
+            return None
+        value = self._model._assembly(self._home).value(self.id, what)
+        return None if value is None else _tidy(value)
+
+    def drive(self, *, angle: Size | None = None, distance: Size | None = None) -> None:
+        """Turn or slide the joint to this angle in degrees, or distance in mm. All that
+        hangs together comes along, and stays there.
+
+        If other joints don't let it get there, this raises and nothing moves.
+        """
+        self._check_here()
+        formulas = Formulas(self._model.file.variables)
+        wanted: dict[Value, float] = {}
+        if angle is not None:
+            wanted["angle"] = formulas.angle(angle)
+        if distance is not None:
+            wanted["distance"] = formulas.length(distance)
+        if not wanted:
+            raise ValueError("Say where to: with angle, distance, or both.")
+        for what in wanted:
+            if what not in self._values():
+                raise ValueError(f"A {self.kind} joint has no {what} to set.")
+        placings = self._model._assembly(self._home).drive(self.id, wanted)
+        self._model._write_places(self._home, placings)
+
+    def remove(self) -> None:
+        """Take it out. The parts stay where they are."""
+        self._check_here()
+        self._model._keep_places(self._home)
         joints = self._home.joints
         joints[:] = [joint for joint in joints if joint is not self.data]
 
@@ -2498,6 +2905,85 @@ class Joint:
         here = self._home in self._model.file.documents
         if not here or not any(joint is self.data for joint in self._home.joints):
             raise ValueError(f'Joint "{self.id}" isn\'t in this model any more.')
+
+
+def _joins_as_drawn(home: ft.EcadDocument) -> bool:
+    """Whether every joint plainly fits, without looking at any solid: all parts are
+    where they were drawn, and each joint is one place that both parts share there."""
+    return not home.joints or not (
+        any(part.place for part in home.parts)
+        or any(len(joint.places or ()) == 2 for joint in home.joints)
+    )
+
+
+def _joint_places(
+    model: Model,
+    parts: tuple[Part, Part],
+    on: "Seated | tuple[Seated, Seated]",
+    flip: bool | None,
+) -> list[ft.UcsPlace]:
+    """Where a joint sits, as the file has it."""
+    from everydaycad.measure import Face
+
+    def found(thing: "Seated", part: Part) -> "Seated":
+        """The thing itself, if this is the name of a face or an edge."""
+        if not isinstance(thing, str):
+            return thing
+        match format.kind_of(part._home, format.with_ids(part._home, thing)):
+            case "face":
+                return part._drawn().face(thing)
+            case "edge" if thing.partition("[")[0].count(" & ") < 2:
+                return part._drawn().edge(thing)
+            case _:
+                return thing
+
+    home = parts[0]._home
+    if not isinstance(on, tuple):
+        if flip:
+            raise ValueError("There is only one place here, so nothing to flip.")
+        thing: Seated = on
+        if isinstance(on, str):  # It can be on either part.
+            id = on.partition("/")[0]
+            maker = next((step for step in home.steps if step.id == id), None)
+            thing = found(on, parts[bool(maker and maker.part == parts[1].id)])
+        return [_joint_place(model, home, thing)]
+    if len(on) != 2:
+        raise ValueError(f"A joint sits on one place, or on two, and not on {len(on)}.")
+    first, second = (found(it, part) for it, part in zip(on, parts, strict=True))
+    if flip is None:
+        flip = all(
+            isinstance(it, Face) and it.kind == "plane" for it in (first, second)
+        )
+    places = [_joint_place(model, home, it) for it in (first, second)]
+    if flip:
+        places[1].reverse = not places[1].reverse
+    return places
+
+
+def _joint_place(model: Model, home: ft.EcadDocument, thing: "Seated") -> ft.UcsPlace:
+    if isinstance(thing, JointPlace):
+        words = UcsWords(reverse=_yes(thing.reverse), turn=thing.turn)
+        if thing.z is not None:
+            words["z"] = thing.z
+        if thing.x is not None:
+            words["x"] = thing.x
+        words["offset"] = thing.offset
+        return _ucs(model, home, thing.at, words)
+    if isinstance(thing, Axis) or (isinstance(thing, str) and thing.endswith("/axis")):
+        raise ValueError(
+            "An axis goes on for ever, so say where on it: JointPlace(point, z=axis)."
+        )
+    at = _ref(home, thing)
+    is_in_sketch = any(
+        isinstance(step, ft.Sketch) and step.id == at.on.partition("/")[0]
+        for step in home.steps
+    )
+    has_way = (
+        at.kind == "middle"
+        or (at.kind == "center" and not is_in_sketch)
+        or (at.kind == "point" and at.on.endswith(("/plane", "/ucs")))
+    )
+    return _make(ft.UcsPlace, at=at, z=at.on if has_way else None)
 
 
 def _way(around: Around) -> "Place3":

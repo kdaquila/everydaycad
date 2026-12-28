@@ -820,7 +820,7 @@ export function newWidthId(document: EcadDocument, others: string[]) {
   const taken = new Set(others);
   for (const step of document.steps)
     if (step.kind === "extrude") for (const { id } of step.widths ?? []) taken.add(id);
-  mapText([document.steps, document.notes ?? []], (text, field) => {
+  mapText([document.steps, document.joints, document.notes ?? []], (text, field) => {
     if (GEOMETRY.has(field)) for (const [, id] of text.matchAll(TAGGED)) taken.add(id!);
     return text;
   });

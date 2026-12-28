@@ -813,9 +813,31 @@ class Import(BaseModel):
     """
 
 
+type JointPlaces = Annotated[list[UcsPlace], Field(max_length=2, min_length=1)]
+"""
+Where the joint sits. Two places are one on each part, in the order of parts, and the joint brings them together. One place is shared by both parts, as they were drawn. Each is found on the parts as they were drawn, and goes along with its part from there. A face, edge or corner has to be on the part itself. z is the line that a joint turns around and slides along, except that a pin-slot slides along the x of the first place. Angles count from x to x.
+"""
+
+
+class OtherJoint(BaseModel):
+    """
+    Holds two parts together, apart from the ways that its kind leaves free. rigid leaves none. slider slides along z. cylindrical slides along z and turns around it. pin-slot turns around z and slides along the x of the first place. planar slides along x and y, and turns around z. ball turns every way around one point.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Id
+    name: Annotated[str, Field(min_length=1)]
+    kind: Literal["rigid", "slider", "cylindrical", "pin-slot", "planar", "ball"]
+    note: str | None = None
+    parts: tuple[Id, Id]
+    places: JointPlaces
+
+
 class Limits(BaseModel):
     """
-    How far a joint can turn from where the parts were drawn.
+    How far a hinge can turn, from where the x of both places line up. For a hinge in plain numbers, that is how the parts were drawn.
     """
 
     model_config = ConfigDict(
@@ -848,7 +870,7 @@ class Note(BaseModel):
 
 class PartPlace(BaseModel):
     """
-    Where a part is, seen from where its steps drew it: first turned, then moved. It changes no solid: steps, sketches and names go by the part as it was drawn. Left out for a part that is where it was drawn.
+    Where a part is, seen from where its steps drew it: first turned, then moved. It changes no solid: steps, sketches and names go by the part as it was drawn. If the joints don't fit there, such as after a size changed, the parts are put together starting from here. Left out for a part that is where it was drawn.
     """
 
     model_config = ConfigDict(
@@ -980,7 +1002,7 @@ How far an extrude goes.
 
 class Revolute(BaseModel):
     """
-    A hinge. The second part turns around a line fixed to the first.
+    A hinge. The second part turns around a line fixed to the first. It has either places, or a line in plain numbers: at and direction.
     """
 
     model_config = ConfigDict(
@@ -991,11 +1013,12 @@ class Revolute(BaseModel):
     kind: Literal["revolute"]
     note: str | None = None
     parts: tuple[Id, Id]
-    at: tuple[Size, Size, Size]
+    places: JointPlaces | None = None
+    at: tuple[Size, Size, Size] | None = None
     """
     A point on the line, in the document, with the parts as they were drawn.
     """
-    direction: tuple[float, float, float]
+    direction: tuple[float, float, float] | None = None
     """
     Which way the line points, with the parts as they were drawn. Its length doesn't matter, but it can't be zero.
     """
@@ -1018,6 +1041,10 @@ class Part(BaseModel):
     Its own color, instead of the one its material has. Red, green and blue, as written for a screen, such as #c0392b.
     """
     place: PartPlace | None = None
+    grounded: bool | None = None
+    """
+    Whether it stays where it is when joints move the others. If no part of the document says true, the first part is grounded, unless it says false.
+    """
     note: str | None = None
 
 
@@ -1177,7 +1204,7 @@ class Revolve(BaseModel):
     """
 
 
-type Joint = Revolute
+type Joint = Annotated[Revolute | OtherJoint, Field(discriminator="kind")]
 
 
 type Step = Annotated[

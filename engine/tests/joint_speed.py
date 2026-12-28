@@ -1,0 +1,102 @@
+"""How long joints take: `uv run python tests/joint_speed.py`
+
+A linkage of 10 parts with several loops, and chains in which each part hangs on the one
+before. A move goes on from the last one, as in a drag. No solids are built for this.
+"""
+
+import math
+import statistics
+import time
+from collections.abc import Callable
+
+import numpy as np
+
+from everydaycad.joints import Frame, Link, Mechanism
+from everydaycad.placing import DRAWN
+
+UP = np.eye(3)
+
+
+def frame(x: float, y: float = 0) -> Frame:
+    return Frame(np.array([x, y, 0.0]), UP)
+
+
+def hinge(a: int, b: int, on_a: Frame, on_b: Frame) -> Link:
+    return Link(f"h{a}-{b}", "revolute", a, b, on_a, on_b)
+
+
+def chain(count: int) -> Mechanism:
+    links = [hinge(i, i + 1, frame(20 * i), frame(20 * i)) for i in range(count - 1)]
+    return Mechanism(count, links, {0})
+
+
+def linkage(first: int = 1) -> list[Link]:
+    """Nine parts on part 0: a four-bar, and two more pairs that it drives."""
+    a, b, c, d, e, f, g, h, i = range(first, first + 9)
+    y = 100.0 * first
+    return [
+        hinge(0, a, frame(0, y), frame(0, y)),
+        hinge(a, b, frame(0, y + 30), frame(0, y + 30)),
+        hinge(b, c, frame(90, y + 60), frame(90, y + 60)),
+        hinge(c, 0, frame(100, y), frame(100, y)),
+        hinge(c, d, frame(95, y + 30), frame(95, y + 30)),
+        hinge(d, e, frame(180, y + 40), frame(180, y + 40)),
+        hinge(e, 0, frame(190, y), frame(190, y)),
+        hinge(e, f, frame(185, y + 20), frame(185, y + 20)),
+        hinge(f, g, frame(260, y + 30), frame(260, y + 30)),
+        hinge(g, 0, frame(270, y), frame(270, y)),
+        hinge(g, h, frame(265, y + 15), frame(265, y + 15)),
+        hinge(h, i, frame(340, y + 20), frame(340, y + 20)),
+        hinge(i, 0, frame(350, y), frame(350, y)),
+    ]
+
+
+def timed[T](work: Callable[[], T]) -> tuple[T, float]:
+    start = time.perf_counter()
+    result = work()
+    return result, 1000 * (time.perf_counter() - start)
+
+
+def measure(name: str, mechanism: Mechanism, turns: int, moves: int) -> None:
+    """`turns` is the joint that is turned, by 1 degree a time."""
+    pose = start = mechanism.pose([DRAWN] * mechanism.count)
+    free, freedom = timed(lambda: mechanism.freedom(start))
+    now = mechanism.value(start, turns, "angle")
+    times: list[float] = []
+    gap = 0.0
+    for step in range(1, moves + 1):
+        goal = now + math.radians(step)
+        there, took = timed(
+            lambda pose=pose, goal=goal: mechanism.settle(
+                pose, {(turns, "angle"): goal}
+            )
+        )
+        times.append(took)
+        assert there, "It got stuck."
+        pose = there
+        gap = max(gap, mechanism.gap(pose))
+    by = np.array([0.4, 0.3, 0])
+    links = [
+        Link(it.id, it.kind, it.a, it.b, it.on_a, Frame(it.on_b.at + by, it.on_b.ways))
+        for it in mechanism.links
+    ]
+    resized = Mechanism(mechanism.count, links, set(mechanism.still))
+    there, again = timed(lambda: resized.together(start))
+    slowest = statistics.quantiles(times, n=20)[-1]
+    print(
+        f"{name:15} {free.count:3} free | a move {statistics.median(times):6.1f} ms, "
+        f"slowest 5% {slowest:6.1f} ms, gap {gap:.0e} mm | after a size changed "
+        f"{again:6.1f} ms{'' if there else ' (clash)'} | what is free "
+        f"{freedom:6.1f} ms",
+        flush=True,
+    )
+
+
+if __name__ == "__main__":
+    warm = Mechanism(10, linkage(), {0})
+    warm.freedom(warm.pose([DRAWN] * 10))
+    measure("Linkage of 10", warm, 0, 60)
+    measure("Chain of 10", chain(10), 0, 60)
+    # Parts that only hang together through what is grounded are solved apart, so ten
+    # linkages on one base are as quick as one. This is the worst case.
+    measure("Chain of 100", chain(100), 0, 20)

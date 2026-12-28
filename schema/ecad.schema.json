@@ -228,6 +228,10 @@
         "place": {
           "$ref": "#/$defs/PartPlace"
         },
+        "grounded": {
+          "type": "boolean",
+          "description": "Whether it stays where it is when joints move the others. If no part of the document says true, the first part is grounded, unless it says false."
+        },
         "note": {
           "type": "string"
         }
@@ -235,7 +239,7 @@
     },
     "PartPlace": {
       "type": "object",
-      "description": "Where a part is, seen from where its steps drew it: first turned, then moved. It changes no solid: steps, sketches and names go by the part as it was drawn. Left out for a part that is where it was drawn.",
+      "description": "Where a part is, seen from where its steps drew it: first turned, then moved. It changes no solid: steps, sketches and names go by the part as it was drawn. If the joints don't fit there, such as after a size changed, the parts are put together starting from here. Left out for a part that is where it was drawn.",
       "additionalProperties": false,
       "properties": {
         "moved": {
@@ -1798,13 +1802,65 @@
       }
     },
     "Joint": {
-      "$ref": "#/$defs/Revolute"
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Revolute"
+        },
+        {
+          "$ref": "#/$defs/OtherJoint"
+        }
+      ],
+      "discriminator": {
+        "propertyName": "kind"
+      }
+    },
+    "JointPlaces": {
+      "type": "array",
+      "description": "Where the joint sits. Two places are one on each part, in the order of parts, and the joint brings them together. One place is shared by both parts, as they were drawn. Each is found on the parts as they were drawn, and goes along with its part from there. A face, edge or corner has to be on the part itself. z is the line that a joint turns around and slides along, except that a pin-slot slides along the x of the first place. Angles count from x to x.",
+      "items": {
+        "$ref": "#/$defs/UcsPlace"
+      },
+      "minItems": 1,
+      "maxItems": 2
+    },
+    "OtherJoint": {
+      "type": "object",
+      "description": "Holds two parts together, apart from the ways that its kind leaves free. rigid leaves none. slider slides along z. cylindrical slides along z and turns around it. pin-slot turns around z and slides along the x of the first place. planar slides along x and y, and turns around z. ball turns every way around one point.",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "parts", "places"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["rigid", "slider", "cylindrical", "pin-slot", "planar", "ball"]
+        },
+        "note": {
+          "type": "string"
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "places": {
+          "$ref": "#/$defs/JointPlaces"
+        }
+      }
     },
     "Revolute": {
       "type": "object",
-      "description": "A hinge. The second part turns around a line fixed to the first.",
+      "description": "A hinge. The second part turns around a line fixed to the first. It has either places, or a line in plain numbers: at and direction.",
       "additionalProperties": false,
-      "required": ["id", "name", "kind", "parts", "at", "direction"],
+      "required": ["id", "name", "kind", "parts"],
       "properties": {
         "id": {
           "$ref": "#/$defs/Id"
@@ -1827,6 +1883,9 @@
           },
           "minItems": 2,
           "maxItems": 2
+        },
+        "places": {
+          "$ref": "#/$defs/JointPlaces"
         },
         "at": {
           "type": "array",
@@ -1853,7 +1912,7 @@
     },
     "Limits": {
       "type": "object",
-      "description": "How far a joint can turn from where the parts were drawn.",
+      "description": "How far a hinge can turn, from where the x of both places line up. For a hinge in plain numbers, that is how the parts were drawn.",
       "additionalProperties": false,
       "required": ["min", "max"],
       "properties": {

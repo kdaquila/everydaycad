@@ -398,7 +398,11 @@ export const groupSteps = (ids: string[], group: string | undefined) =>
 
 /** Takes out steps and parts, as was worked out and shown before. */
 export const carryOut = (removal: Removal, withDependents: boolean) =>
-  change((file) => removing.carryOut(file, currentDocument()?.id ?? "", removal, withDependents));
+  change((file) => {
+    const id = currentDocument()?.id ?? "";
+    const { placed = [] } = useServer.getState().solids ?? {};
+    return removing.carryOut(removing.settled(file, id, placed), id, removal, withDependents);
+  });
 
 export const removeStep = (id: string) => change((file) => edits.removeStep(file, id));
 

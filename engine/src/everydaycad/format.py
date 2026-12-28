@@ -57,6 +57,7 @@ from everydaycad.format_types import (
     PointRef,
     PointStep,
     PolygonConstraint,
+    Revolute,
     Revolve,
     Sketch,
     SquareAxis,
@@ -104,6 +105,10 @@ class Problem:
             return self.message
         at = f"{self.place} ({self.where})" if self.place else self.where
         return f"{at}: {self.message}"
+
+
+class Stuck(ValueError):
+    """Joints don't let a part, or another joint, go somewhere."""
 
 
 class NotFound(KeyError, ValueError):
@@ -613,7 +618,7 @@ def width_ids(document: EcadDocument) -> set[str]:
     width can't have one of these, or that name would come to mean another face."""
     texts = [
         text
-        for thing in (*document.steps, *(document.notes or []))
+        for thing in _with_mentions(document)
         for _, key, text in strings(thing.model_dump(warnings=False))
         if key in GEOMETRY
     ]
@@ -840,10 +845,7 @@ class _Checker:
             yield from self.point(place, here)
             return
         if isinstance(place, UcsPlace):
-            yield from self.point(place.at, f"{here}/at")
-            for name, on in (("z", place.z), ("x", place.x)):
-                if on is not None:
-                    yield from self.direction(on, f"{here}/{name}")
+            yield from self.ucs(place, here)
             return
         match place:
             case MiddlePlace() | MeetingAxis():
@@ -872,6 +874,12 @@ class _Checker:
                 if isinstance(source, (Sketch, *MARKERS)) or self._is_edge(place.on):
                     message = f'"{place.on}" isn\'t a round face. Pick another.'
                     yield Problem(f"{here}/on", message)
+
+    def ucs(self, place: UcsPlace, here: str) -> Iterator[Problem]:
+        yield from self.point(place.at, f"{here}/at")
+        for name, on in (("z", place.z), ("x", place.x)):
+            if on is not None:
+                yield from self.direction(on, f"{here}/{name}")
 
     def _lean(self, place: LeanPlace, here: str) -> Iterator[Problem]:
         yield from self._wrong_kind(place.on, f"{here}/on", "plane", "ucs")
@@ -978,20 +986,66 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
             yield wrong
 
     for joint in document.joints:
-        here = f"{path}/joints/{joint.id}"
-        for part in joint.parts:
-            if part not in parts:
-                message = f'There is no part "{part}". {_no_part(part, document)}'
-                yield Problem(f"{here}/parts", message)
-        if joint.parts[0] == joint.parts[1]:
-            yield Problem(f"{here}/parts", "A joint needs two different parts.")
-        if not any(joint.direction):
-            message = "This points nowhere. At least one number can't be 0."
-            yield Problem(f"{here}/direction", message)
-        if joint.limits:
-            low, high = joint.limits.min, joint.limits.max
-            if not isinstance(low, str) and not isinstance(high, str) and low > high:
-                yield Problem(f"{here}/limits", "min is more than max. Swap them.")
+        yield from _check_joint(document, checker, joint, f"{path}/joints/{joint.id}")
+
+
+def _check_joint(
+    document: EcadDocument, checker: _Checker, joint: Joint, here: str
+) -> Iterator[Problem]:
+    parts = {part.id for part in document.parts}
+    for part in joint.parts:
+        if part not in parts:
+            message = f'There is no part "{part}". {_no_part(part, document)}'
+            yield Problem(f"{here}/parts", message)
+    if joint.parts[0] == joint.parts[1]:
+        yield Problem(f"{here}/parts", "A joint needs two different parts.")
+
+    steps = {step.id: step for step in document.steps}
+    places = joint.places or []
+    for number, place in enumerate(places, 1):
+        there = f"{here}/places/item {number}"
+        own = joint.parts if len(places) == 1 else (joint.parts[number - 1],)
+        for where, key, text in strings(place.model_dump(warnings=False), there):
+            if key not in GEOMETRY:
+                continue
+            yield from _check_name(document, text, where)
+            for id in steps_used(key, text):
+                step = steps.get(id)
+                if step is None:
+                    near = instead(id, [it for it in steps if steps[it].part in own])
+                    yield Problem(where, f'There is no step "{id}". {near}')
+                elif builds(step) and step.part not in own:
+                    message = f'"{text}" is on part "{step.part}". This side of the'
+                    names = '" or "'.join(own)
+                    message += f' joint is part "{names}". Pick something on that.'
+                    yield Problem(where, message)
+        yield from checker.ucs(place, there)
+
+    if not isinstance(joint, Revolute):
+        return
+    is_plain = joint.at is not None and joint.direction is not None
+    is_mixed = joint.at is not None or joint.direction is not None
+    if places and is_mixed:
+        message = "Give its places, or a line with at and direction, but not both."
+        yield Problem(here, message)
+    elif not places and not is_plain:
+        message = "This joint is nowhere. Give it places, or both at and direction."
+        yield Problem(here, message)
+    if joint.direction is not None and not any(joint.direction):
+        message = "This points nowhere. At least one number can't be 0."
+        yield Problem(f"{here}/direction", message)
+    if joint.limits:
+        low, high = joint.limits.min, joint.limits.max
+        if not isinstance(low, str) and not isinstance(high, str) and low > high:
+            yield Problem(f"{here}/limits", "min is more than max. Swap them.")
+
+
+def grounded(document: EcadDocument) -> list[str]:
+    """The parts that stay where they are when joints move the others."""
+    chosen = [part.id for part in document.parts if part.grounded]
+    if chosen or not document.parts or document.parts[0].grounded is False:
+        return chosen
+    return [document.parts[0].id]
 
 
 def _no_part(id: str, document: EcadDocument) -> str:

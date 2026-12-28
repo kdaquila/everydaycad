@@ -16,7 +16,7 @@ from everydaycad import format
 from everydaycad.api import Model, Part
 from everydaycad.changes import compare
 from everydaycad.drawing import draw
-from everydaycad.format_types import EcadFile, Limits, PartPlace, Turn
+from everydaycad.format_types import EcadFile, PartPlace, Turn
 from everydaycad.merge import merge
 from everydaycad.message_types import Measure, Measured, Thing
 from everydaycad.placing import Placing
@@ -221,6 +221,7 @@ def in_the_world(glb: Glb, part: str) -> np.ndarray:
 
 def test_gltf_turns_the_node_and_leaves_the_mesh(tmp_path: Path):
     model = ecad.open(PLATES)
+    model.joints["Pin"].remove()
     base, arm = model.parts["base"], model.parts["arm"]
     drawn = Glb(model.export(tmp_path / "drawn.glb"))
     assert not any("rotation" in node for node in drawn.nodes)
@@ -241,8 +242,7 @@ def test_gltf_turns_the_node_and_leaves_the_mesh(tmp_path: Path):
 def test_a_hinge_that_moves_with_its_parts_stays_the_same(tmp_path: Path):
     model = ecad.open(PLATES)
     drawn = Glb(model.export(tmp_path / "drawn.glb"))
-    for part in model.parts.values():
-        part.turn(30, "Y", about=(1, 2, 3))
+    model.parts["base"].turn(30, "Y", about=(1, 2, 3))  # The arm comes along.
     placed = Glb(model.export(tmp_path / "placed.glb"))
     assert "rotation" not in placed.parts["arm"]
     assert placed.parts["arm"]["translation"] == close(
@@ -252,12 +252,10 @@ def test_a_hinge_that_moves_with_its_parts_stays_the_same(tmp_path: Path):
 
 def test_hinge_limits_count_from_where_the_part_is(tmp_path: Path):
     model = ecad.open(PLATES)
-    joint = model.file.documents[0].joints[0]
-    joint.limits = Limits(min=-90, max=90)
-    at = tuple(float(model.work_out(str(it))) for it in joint.at)
-    model.parts["arm"].turn(30, joint.direction, about=(at[0], at[1], at[2]))
-    for part in model.parts.values():
-        part.turn(50, (1, 2, 3))
+    [joint] = next(iter(model.documents.values())).joints.values()
+    joint.limits = (-90, 90)
+    joint.drive(angle=30)
+    model.parts["base"].turn(50, (1, 2, 3))
     hinge = Glb(model.export(tmp_path / "a.glb")).parts["arm"]["extras"]["hinge"]
     assert (hinge["min"], hinge["max"]) == close((-120, 60))
 
@@ -279,12 +277,12 @@ def test_a_file_without_moved_parts_is_saved_as_before(tmp_path: Path):
     model = ecad.open(PLATES)
     before = format.to_text(model.file)
     assert before == PLATES.read_text(encoding="utf-8")
-    model.parts["arm"].move((1, 2, 3))
+    model.parts["base"].move((1, 2, 3))  # The arm comes along.
     text = format.to_text(model.file)
-    assert '"place": { "moved": [1, 2, 3] }' in text
+    assert text.count('"place": { "moved": [1, 2, 3] }') == 2
     file, problems = format.parse(text.encode())
     assert not problems and Model(file).parts["arm"].moved == (1, 2, 3)
-    model.parts["arm"].put_back()
+    model.parts["base"].put_back()
     assert format.to_text(model.file) == before
 
 
@@ -327,7 +325,15 @@ def test_the_sentences():
 
 
 def test_where_a_part_is_counts_as_one_value():
-    file, _ = format.read(PLATES)
+    def placed(place: PartPlace | None, part: str = "arm") -> EcadFile:
+        """Without the joint, which would tie the places of the two together."""
+        file, _ = format.read(PLATES)
+        file.documents[0].joints.clear()
+        [found] = [it for it in file.documents[0].parts if it.id == part]
+        found.place = place
+        return file
+
+    file = placed(None)
     moved = PartPlace(moved=(12, 0, 0))
     turned = PartPlace(turned=Turn(angle=30, around=(0, 0, 1)))
     both, conflicts = merge(file, placed(moved), placed(turned, "base"))
@@ -341,6 +347,7 @@ def test_where_a_part_is_counts_as_one_value():
 def test_the_page_gets_the_part_as_drawn_and_measures_it_in_place():
     def tried(z: float) -> tuple[bytes, float | None]:
         model = ecad.open(PLATES)
+        model.joints["Pin"].remove()
         model.parts["arm"].add_note("here", "arm/top")
         model.parts["arm"].move((0, 0, z))
         build = Build("a.ecad.json", "r", format.to_text(model.file).encode())
