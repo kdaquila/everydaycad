@@ -1,14 +1,16 @@
-import type { EcadDocument, EcadFile } from "@/format";
+import type { EcadDocument, EcadFile, Joint } from "@/format";
 import { makeAsker } from "@/model/asking";
 import { savedPlaces } from "@/model/open";
-import type { Problem } from "@/server/messages";
+import type { Places } from "@/move/state";
+import type { PartAt, Problem } from "@/server/messages";
 import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
 import { newId, putJoint } from "@/state/edits";
 import * as files from "@/state/file";
+import { isSame } from "@/isSame";
 
-import { isOnSame, jointOf } from "./choice";
+import { isOnSame, isSettled, jointOf } from "./choice";
 import { type Draft, type Look, useJoint } from "./state";
 
 /*
@@ -34,7 +36,7 @@ export function jointNow(draft: Draft, file: EcadFile) {
   return jointOf(draft, draft.id ?? newId(file, "joint", name), name);
 }
 
-let last: { draft: Draft; file: EcadFile; made?: EcadFile } | undefined;
+let last: { draft: Draft; file: EcadFile; joint?: Joint; made?: EcadFile } | undefined;
 let isReady: (draft: Draft) => boolean = () => false;
 /** Set by `mode.ts`, which knows what can still be wrong. */
 export const askWhen = (check: (draft: Draft) => boolean) => (isReady = check);
@@ -47,7 +49,10 @@ function wanted() {
   if (!draft || !file || useBuilt.getState().file !== file) return undefined;
   if (last?.draft === draft && last.file === file) return last.made;
   const joint = isReady(draft) ? jointNow(draft, file) : undefined;
-  last = { draft, file, made: joint && putJoint(file, draft.documentId, joint) };
+  // Only its sliders were moved, or something was typed that says the same.
+  const isKnown = last?.file === file && joint !== undefined && isSame(joint, last.joint);
+  const made = isKnown ? last?.made : joint && putJoint(file, draft.documentId, joint);
+  last = { draft, file, joint, made };
   return last.made;
 }
 
@@ -67,31 +72,45 @@ async function ask(file: EcadFile, { joints: seats = [], problems }: Solids): Pr
   const path = `documents/${document.id}/joints`;
   const own = problems.filter(({ where }) => where.startsWith(`${path}/${joint.id}/`));
   if (own.length) return { file, problem: textOf(own), warnings: [] };
-  if (!joint.places) return { file, warnings: [] }; // Its line is where it was.
   const placeOf = savedPlaces();
   const parts = document.parts.map((part) => ({ ...part, place: placeOf(part.id) }));
   const was = useServer.getState().solids?.joints?.find(({ id }) => id === draft.id)?.on;
   const there = new Set(document.joints.map(({ id }) => id));
+  const { to } = draft;
   const reply = await useServer.getState().askJoints("meet_joint", {
     document: { ...document, parts, steps: [], notes: [] },
     seats: seats.filter(({ id }) => there.has(id)),
     joint: joint.id,
-    stays: draft.stays,
+    // One that isn't put anywhere else keeps the places that it has.
+    stays: draft.stays && !isSettled(draft),
     ...(was && isOnSame(draft) && { was }),
+    ...(to && { to }),
   });
   if (typeof reply === "string") return { file, problem: reply, warnings: [] };
-  if (draft.stays) return { file, sits: reply.places, warnings: [] };
-  const places = Object.fromEntries(reply.parts.map(({ id, place }) => [id, place]));
-  return { file, places, warnings: reply.problems.map(({ message }) => message) };
+  const { turns, slides } = seats.find(({ id }) => id === joint.id) ?? {};
+  return {
+    file,
+    places: reply.parts.length ? placesFrom(reply.parts) : undefined,
+    sits: reply.places,
+    warnings: reply.problems.map(({ message }) => message),
+    at: reply.at,
+    turns,
+    slides,
+    to,
+  };
 }
+
+export const placesFrom = (parts: PartAt[]): Places =>
+  Object.fromEntries(parts.map(({ id, place }) => [id, place]));
 
 const asker = makeAsker(wanted, (file, answer) => {
   if (typeof answer === "string") {
-    set({ look: { file, problem: answer, warnings: [] } });
+    set({ look: { file, problem: answer, warnings: [] }, slid: undefined, play: undefined });
     return;
   }
   void ask(file, answer).then((found) => {
-    if (wanted() === file) set({ look: found });
+    // It knows of the sliders as well, so what they did since the last one is in it.
+    if (wanted() === file) set({ look: found, slid: undefined, play: undefined });
   });
 });
 
@@ -99,7 +118,8 @@ const asker = makeAsker(wanted, (file, answer) => {
 function look() {
   const { draft } = get();
   if (!draft) asker.forget();
-  else if (last?.draft === draft && last.made === undefined && get().look) set({ look: undefined });
+  else if (last?.draft === draft && last.made === undefined && get().look)
+    set({ look: undefined, slid: undefined, play: undefined });
   asker.ask();
 }
 
@@ -112,7 +132,7 @@ useServer.subscribe((now, before) => {
   if (now.connection === before.connection) return;
   // Whatever was on its way when it dropped never gets an answer.
   asker.forget();
-  if (get().draft) set({ look: undefined });
+  if (get().draft) set({ look: undefined, slid: undefined, play: undefined });
   look();
 });
 useBuilt.subscribe(look);

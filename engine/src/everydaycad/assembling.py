@@ -206,13 +206,11 @@ class Assembly:
     def _report_past(self, group: _Group) -> None:
         for number, what in group.mechanism.past(group.pose, FITS):
             joint = group.joints[number]
-            field, unit = (
-                ("limits", "°") if what == "angle" else ("slide_limits", " mm")
-            )
+            unit = "°" if what == "angle" else " mm"
             now = _shown(group.mechanism.value(group.pose, number, what), what)
             message = f"The other joints hold this one at {now:.4g}{unit}, which is"
             message += " outside its limits. Change those, or what holds it."
-            where = f"documents/{self.document.id}/joints/{joint.id}/{field}"
+            where = f"documents/{self.document.id}/joints/{joint.id}"
             self.problems.append(Problem(where, message))
 
     # New and changed joints
@@ -399,7 +397,9 @@ class Swing:
     def to(self, wanted: Mapping[Value, float], is_play: bool = False) -> bool:
         """Bring it to an angle in degrees, or a distance, or as far as it goes. What
         is only played is forgotten by the next one that isn't. Whether it got there."""
-        pose, now = self._now if is_play else self._kept
+        if not is_play:
+            self._now = self._kept
+        pose, now = self._now
         goal: dict[Value, float] = {}
         for what, value in wanted.items():
             if what not in now:

@@ -29,15 +29,28 @@ import {
   choiceOf,
   type Field,
   FIELDS,
+  ENDS,
   flipFor,
   FRESH,
   hasTurn,
   isAmong,
   isChanged,
+  isOnSame,
+  waysOf,
   withPick,
 } from "./choice";
 import { askWhen, isLooked, jointNow } from "./look";
-import { type Choice, type Draft, isJointing, type Kind, type Side, useJoint } from "./state";
+import { isSliding } from "./slide";
+import {
+  type Choice,
+  type Draft,
+  isJointing,
+  joinedPlaces,
+  type Kind,
+  type Side,
+  useJoint,
+  type Way,
+} from "./state";
 
 /*
  * Making a joint between two parts, and changing one. The view shows where the parts go, and nothing
@@ -79,6 +92,8 @@ function begin(choice: Choice, more: Partial<Draft> = {}) {
     draft: { ...choice, slot: 0, documentId, ...more, start: choice },
     aimed: undefined,
     look: undefined,
+    slid: undefined,
+    play: undefined,
     isFinishing: false,
   });
 }
@@ -132,7 +147,12 @@ export function editJoint(id: string | undefined, lost: string[] = []) {
 
 export function change(chosen: Partial<Draft>) {
   const { draft } = get();
-  if (draft) set({ draft: { ...draft, ...chosen }, isFinishing: false });
+  if (!draft) return;
+  const next = { ...draft, ...chosen };
+  // How far it was slid says nothing about another kind, or somewhere else.
+  const isOther = next.kind !== draft.kind || next.stays !== draft.stays;
+  if (isOther || !isOnSame({ ...next, start: draft })) next.to = chosen.to;
+  set({ draft: next, play: undefined, isFinishing: false });
 }
 
 export function choose(pick: Taken | string) {
@@ -191,6 +211,7 @@ export function unpick(slot: Draft["slot"]) {
 // What is wrong
 
 const NAMES = ["at", "z", "x"] as const;
+const PLACED = ["offset", "turn", "x", "y"] as const;
 
 /** Whether something that was picked is gone. It comes back if that does. */
 export const isLost = (pick: Taken) => pick.isGone === true || !isInFile(pick);
@@ -203,8 +224,19 @@ export const lostIn = (side: Side) =>
   });
 
 export function problemsIn(draft: Draft): Partial<Record<Field, string>> {
-  const shown = FIELDS.filter((name) => name !== "turn" || hasTurn(draft));
-  return Object.fromEntries(shown.map((name) => [name, valueProblem(draft[name])]));
+  const shown = PLACED.filter((name) => name !== "turn" || hasTurn(draft));
+  const placed = shown.map((name) => [name, valueProblem(draft[name])]);
+  const ends = waysOf(draft.kind).map((way) => [ENDS[way][1], limitsProblem(draft, way)]);
+  return Object.fromEntries([...placed, ...ends]);
+}
+
+/** What is wrong with where it stops, as far as that shows without working out formulas. */
+function limitsProblem(draft: Draft, way: Way) {
+  const [least, most] = ENDS[way].map((field) => draft[field].trim());
+  if (way === "angle" && !least !== !most)
+    return "Give both. A turn that only stops one way comes round to the other side.";
+  if (least && most && Number(least) > Number(most)) return "The lowest one comes first.";
+  return undefined;
 }
 
 /** What is still to be picked, in a few words. */
@@ -251,7 +283,14 @@ export const whyNotYet = (draft: Draft) =>
 
 export function cancelJoint() {
   if (!isJointing()) return;
-  set({ draft: undefined, aimed: undefined, look: undefined, isFinishing: false });
+  set({
+    draft: undefined,
+    aimed: undefined,
+    look: undefined,
+    slid: undefined,
+    play: undefined,
+    isFinishing: false,
+  });
   hover(null);
   useWindow.setState({ hovered: "" });
 }
@@ -266,6 +305,8 @@ function leaveOn(id: string) {
 
 /** If the engine is still at it, it is done as soon as that has an answer. */
 export function finishJoint() {
+  // What plays was only to look at.
+  if (get().play) set({ play: undefined });
   const { draft, look } = get();
   const file = files.openFile();
   if (!draft || !file) return;
@@ -281,15 +322,16 @@ export function finishJoint() {
     return;
   }
   const joint = jointNow(draft, file);
-  if (!joint || !look || !isLooked(look)) {
+  if (!joint || !look || !isLooked(look) || isSliding()) {
     set({ isFinishing: true });
     return;
   }
   const [first, second] = look.sits ?? [];
   const sits = first && { places: second ? [first, second] : [first] };
+  const places = joinedPlaces(get()) ?? {};
   cancelJoint(); // First, or it would follow its own change.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Every kind can have places.
-  files.putJoint({ ...joint, ...sits } as Joint, look.places ?? {});
+  files.putJoint({ ...joint, ...sits } as Joint, places);
   leaveOn(joint.id);
   say(look.warnings.join(" "));
 }
@@ -307,8 +349,9 @@ export function escapeJoint() {
   return true;
 }
 
-useJoint.subscribe(({ look, isFinishing }, before) => {
-  if (isFinishing && look !== before.look && isLooked(look)) finishJoint();
+useJoint.subscribe(({ look, slid, isFinishing }, before) => {
+  const isNew = look !== before.look || slid !== before.slid;
+  if (isFinishing && isNew && isLooked(look) && !isSliding()) finishJoint();
 });
 
 // Keeping up with the file

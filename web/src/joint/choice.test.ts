@@ -3,7 +3,15 @@ import { expect, test } from "vite-plus/test";
 import type { Joint } from "@/format";
 import type { Taken } from "@/plane/state";
 
-import { choiceOf, FRESH, jointOf, losesFormulas, withPick } from "./choice";
+import {
+  choiceOf,
+  FRESH,
+  isChanged,
+  jointOf,
+  losesFormulas,
+  losesLimits,
+  withPick,
+} from "./choice";
 import type { Draft } from "./state";
 
 const noLine = () => false;
@@ -51,16 +59,46 @@ test.each<[string, Joint]>([
   ],
   ["one shared place", { ...both, kind: "ball", places: [top("a")] }],
   ["a slot", { ...both, kind: "pin-slot", places: [{ ...top("a"), x: "a/side" }, top("b")] }],
+  [
+    "a rod in a sleeve that stops",
+    {
+      ...both,
+      kind: "cylindrical",
+      places: [top("a"), top("b")],
+      limits: { min: -90, max: "swing" },
+      slide_limits: { min: 0 },
+    },
+  ],
   ["a hinge in numbers", { ...both, kind: "revolute", at: [1, 2, 3], direction: [0, 0, 1] }],
 ])("%s is read and written without a change", (_, joint) => {
   const choice = choiceOf(joint, noLine);
-  const draft = { ...fresh, ...choice, id: "j", before: joint };
-  expect(jointOf(draft, "j", "Other")).toEqual(joint);
+  // Once as it is read, and once put together from all that was read.
+  for (const start of [choice, FRESH])
+    expect(jointOf({ ...fresh, ...choice, start, before: joint }, "j", "Other")).toEqual(joint);
 });
 
-test("the limits of a hinge go once it is another kind", () => {
+test("limits stay with another kind that can have them, and go with one that can't", () => {
   const draft = { ...fresh, ...choiceOf(hinge, noLine), before: hinge };
   expect(jointOf({ ...draft, kind: "slider" }, "j", "")).not.toHaveProperty("limits");
+  expect(jointOf({ ...draft, kind: "planar" }, "j", "")).toMatchObject({ limits: hinge.limits });
+  expect(losesLimits({ before: hinge, kind: "slider" })).toBe(true);
+  expect(losesLimits({ before: hinge, kind: "planar" })).toBe(false);
+});
+
+test("other limits leave the places of a joint as they are, also if its parts stay", () => {
+  const second = { ...top("b"), turn: 40, offset: [0, 0, "gap"] as [number, number, string] };
+  const joint: Joint = { ...both, kind: "revolute", places: [top("a"), second] };
+  const start = choiceOf(joint, noLine);
+  const draft: Draft = { ...fresh, ...start, start, id: "j", before: joint };
+  expect(draft.stays).toBe(true);
+  const limits = { leastTurn: "0", mostTurn: "45" };
+  expect(jointOf({ ...draft, ...limits }, "j", "")).toEqual({
+    ...joint,
+    limits: { min: 0, max: 45 },
+  });
+  expect(isChanged(draft)).toBe(false);
+  expect(isChanged({ ...draft, ...limits })).toBe(true);
+  expect(isChanged({ ...draft, to: { angle: 3 } })).toBe(true);
 });
 
 test("two flat faces go against each other, and an edge doesn't", () => {

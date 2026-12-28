@@ -6,7 +6,7 @@ import { isBlending, useBlend } from "@/blend/state";
 import { isExtruding, useExtrude } from "@/extrude/state";
 import type { EcadDocument, EcadFile, Part, PartPlace } from "@/format";
 import { isDrilling, useHole } from "@/hole/state";
-import { useJoint } from "@/joint/state";
+import { joinedPlaces, useJoint } from "@/joint/state";
 import { placedSolid } from "@/move/placedSolid";
 import { type Places, useMove } from "@/move/state";
 import { isPlacing, usePlane } from "@/plane/state";
@@ -96,7 +96,7 @@ const AS_DRAWN: PlaceOf = () => undefined;
 export function usePlaces(): PlaceOf {
   const document = useCurrentDocument();
   const dragged = useMove((state) => state.moving);
-  const joined = useJoint((state) => state.look?.places);
+  const joined = useJoint(joinedPlaces);
   const moving = dragged ?? joined;
   const placed = useServer((state) => state.solids?.placed);
   const asDrawn = useAsDrawn();
@@ -121,7 +121,7 @@ export const places = (): PlaceOf =>
     ? AS_DRAWN
     : placesIn(
         currentDocument(),
-        useMove.getState().moving ?? useJoint.getState().look?.places,
+        useMove.getState().moving ?? joinedPlaces(useJoint.getState()),
         useServer.getState().solids?.placed,
       );
 

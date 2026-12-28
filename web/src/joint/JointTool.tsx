@@ -13,7 +13,7 @@ import { useServer } from "@/server/store";
 import { useCurrentDocument } from "@/state/file";
 import { say } from "@/state/window";
 
-import { type Field, hasTurn, isChanged, KINDS, losesFormulas } from "./choice";
+import { hasTurn, isChanged, isSettled, KINDS, losesFormulas, losesLimits } from "./choice";
 import { isLooked } from "./look";
 import {
   askFor,
@@ -28,6 +28,7 @@ import {
   unpick,
   whyNotDone,
 } from "./mode";
+import { Movement } from "./Movement";
 import { type Draft, type Kind, type Side, useJoint } from "./state";
 
 const KIND_OPTIONS = Object.entries(KINDS).map(([kind, { name }]) => [kind, name] as const);
@@ -140,14 +141,15 @@ function Slots({ draft }: { draft: Draft }) {
   );
 }
 
-const LABELS: Record<Field, [string, string?]> = {
+type Placed = "offset" | "turn" | "x" | "y";
+const LABELS: Record<Placed, [string, string?]> = {
   offset: ["Offset"],
   turn: ["Turn", "°"],
   x: ["Move x"],
   y: ["Move y"],
 };
 
-function Fields({ draft, names }: { draft: Draft; names: Field[] }) {
+function Fields({ draft, names }: { draft: Draft; names: Placed[] }) {
   const problems = problemsIn(draft);
   return names.map((name) => {
     const [label, unit] = LABELS[name];
@@ -176,7 +178,6 @@ function Outcome({ draft }: { draft: Draft }) {
   useServer((state) => state.solids);
   const asked = askFor(draft);
   const problem = !asked && isLooked(look) ? look?.problem : undefined;
-  const { limits } = draft.before?.kind === "revolute" ? draft.before : {};
   return (
     // Always here, because screen readers only notice changes to something that already was.
     <output className="flex flex-col gap-1.5 text-small wrap-anywhere text-muted empty:hidden">
@@ -189,13 +190,15 @@ function Outcome({ draft }: { draft: Draft }) {
             {message}
           </p>
         ))}
-      {isChanged(draft) && losesFormulas(draft) && (
+      {isChanged(draft) && !isSettled(draft) && losesFormulas(draft) && (
         <p className="text-warning">
           The formulas that place the second part become plain numbers with this change.
         </p>
       )}
-      {limits && draft.kind !== "revolute" && (
-        <p className="text-warning">Its limits go, as only a revolute joint has those.</p>
+      {losesLimits(draft) && (
+        <p className="text-warning">
+          Some of its limits go, as a {KINDS[draft.kind].name.toLowerCase()} joint can't have those.
+        </p>
       )}
     </output>
   );
@@ -259,6 +262,7 @@ function Panel({ draft }: { draft: Draft }) {
           </div>
         </>
       )}
+      <Movement draft={draft} />
       <Outcome draft={draft} />
     </>
   );

@@ -171,7 +171,7 @@ The same as data: `both.files`, `both.started_from`, `both.ours`, `both.theirs`,
 - Where lines cross, or for only some of a sketch, say which [areas](#areas-of-a-sketch) to take: `extrude(sketch, 5, areas=[sketch.area_at((5, 5))])`. `cut` has `areas` too.
 - Every distance can be a formula, such as `"thickness + 0.4"`. `extrude` and `cut` take a `name` for the step. Without one, the first has the name of its part, and later ones are called "Plate add" and "Plate cut".
 - A place, such as `at=("length - 20", 10)`, is kept as distances from the origin, and those have no side. So a formula for a place can't go from above zero to below it when a variable changes: that is a problem in `model.problems`.
-- A hinge's `limits` are in degrees, counted from where the part is built. `direction` is the way its axis points, and positive angles turn by the right-hand rule.
+- A hinge's `limits` are in degrees, counted from where the part is built. `direction` is the way its axis points, and positive angles turn by the right-hand rule. The arm never goes past them.
 
 ## Areas of a sketch
 
@@ -365,8 +365,10 @@ print(lever.moved[2])  # 23.0
 - **What stays** is the first part of the document, until you set `part.grounded = True` on others. If you move a grounded part, what hangs on it comes along.
 - `move`, `turn`, `place`, `put_back` and `drive` go where the joints let them, with all that hangs together. Otherwise they raise `Stuck` and nothing moves.
 - `part.drag(at, to)` pulls a spot of the part to another place, as the mouse does in the app. What hangs on it comes along, and moves as little as it can. If the joints don't let it get there, it goes as near as it can. A grounded part goes straight there instead, and stops where another grounded part holds it back. It gives back how far off that is, in mm.
+- **`limits`** are the lowest and the highest angle in degrees, for every joint that has an `angle`: `limits=(-90, 90)`. **`slide_limits`** are the same for a `distance`, in mm, and one of the two can be None: `slide_limits=(0, None)`. All of them can be formulas. Set them later with `pin.limits = (0, 45)`, or None to take them away.
+- Nothing goes past a limit. `drag` slides along it, and everything else that wants to go further raises `Stuck`. A joint that is outside new limits goes to the nearest one. If others hold it outside, that is in `model.problems`. Limits that are 360 degrees or more apart don't stop anything.
 - `drive` leaves every other joint at its angle and distance, so a chain can be posed one joint at a time. Only joints in a loop with the driven one change with it.
-- `joint.angle` and `joint.distance` say where a joint is now. 0 is where x and z of both places line up. **Nothing keeps to `limits` yet**, but they are in the file and in exports.
+- `joint.angle` and `joint.distance` say where a joint is now. 0 is where x and z of both places line up. With limits, `angle` is within those, so with `(0, 270)` it can be 200. Without, it is from -180 to 180.
 - `document.loose()` says what is left free. `count` is in how many ways it can move, 0 if everything is held. `idle` has the joints that do nothing, as others hold all of it already. `clashing` has those that can't all be met.
 - Joints that clash are in `model.problems`, and so is one that lost the face or edge it sits on. Until that is fixed, that joint holds nothing. Sizes that are a rounding apart still fit: up to 0.01 mm at each joint, and about 0.01 degrees.
 

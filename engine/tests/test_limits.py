@@ -256,7 +256,7 @@ def test_what_holds_a_joint_outside_its_limits_is_named():
     model.add_rigid("Glue", model.parts["base"], model.parts["arm"], ON, stay=True)
     model.joints["Pin"].limits = (-10, 10)
     [problem] = model.problems
-    assert problem.where == "documents/arm/joints/pin/limits"
+    assert problem.where == "documents/arm/joints/pin"
     assert "holds this one at 60°" in problem.message.replace("joints hold", "holds")
 
 

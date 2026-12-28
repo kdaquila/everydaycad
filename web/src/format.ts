@@ -933,7 +933,7 @@ export interface Revolute {
   limits?: Limits;
 }
 /**
- * Where a joint stops. It counts from where the two places meet with x and z lined up. For a hinge in plain numbers, that is how the parts were drawn. Without min or max, it goes on that way for ever.
+ * Where a joint stops. It counts from where the two places meet with x and z lined up. For a hinge in plain numbers, that is how the parts were drawn. A slide can have only one of the two. A turn needs both, as it would come round to the other side. From one to the other a full turn or more, it never stops.
  */
 export interface Limits {
   min?: Size;

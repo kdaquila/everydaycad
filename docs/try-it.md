@@ -104,4 +104,4 @@ The point is to find out whether this is the right direction, before more is bui
 - Did your changes and the agent's ever get in each other's way? Was the message in the app enough to know what happened?
 - Is this how you would want to go from a model to a picture, and to something that moves?
 
-The hinge is in the Outline, under Joints. Select it to see its line in the view, or double-click it to change it. **Not there yet:** its limits can't be changed there. To start over, delete the `hinge` folder.
+The hinge is in the Outline, under Joints. Select it to see its line in the view, or double-click it to change it. The panel has its limits, a slider, and a button that plays it. To start over, delete the `hinge` folder.

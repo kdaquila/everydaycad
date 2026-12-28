@@ -1,10 +1,10 @@
-import type { Joint, JointPlaces, UcsPlace } from "@/format";
+import type { Joint, JointPlaces, Limits, UcsPlace } from "@/format";
 import { isSame } from "@/isSame";
 import { directionOf, picksIn, spotIn, typedIn } from "@/plane/reading";
 import type { Taken } from "@/plane/state";
 import { tidyPlace, toSize } from "@/state/edits";
 
-import type { Choice, Draft, Kind, Side } from "./state";
+import type { Choice, Draft, Kind, Side, Way } from "./state";
 
 /* What is chosen in the panel, read from a joint in the file and written to it again. */
 
@@ -18,10 +18,17 @@ export const FRESH: Choice = {
   offset: "0",
   turn: "0",
   reverse: false,
+  leastTurn: "",
+  mostTurn: "",
+  leastSlide: "",
+  mostSlide: "",
 };
 
 /** The fields that can be typed in. */
-export const FIELDS = ["offset", "turn", "x", "y"] as const;
+export const FIELDS = [
+  ...(["offset", "turn", "x", "y"] as const),
+  ...(["leastTurn", "mostTurn", "leastSlide", "mostSlide"] as const),
+] as const;
 export type Field = (typeof FIELDS)[number];
 
 /** What each kind is called, and what it leaves free. z is blue in the view, and x is red. */
@@ -43,6 +50,19 @@ export const KINDS: Record<Kind, { name: string; says: string }> = {
   },
   ball: { name: "Ball", says: "Turns every way around one point." },
 };
+
+/** The kinds that turn around one line, and those that slide one way. `format.py` has the same. */
+const TURNS: Kind[] = ["revolute", "cylindrical", "pin-slot", "planar"];
+const SLIDES: Kind[] = ["slider", "cylindrical", "pin-slot"];
+/** How a kind can move with a slider, and have limits. */
+export const waysOf = (kind: Kind): Way[] => [
+  ...(TURNS.includes(kind) ? (["angle"] as const) : []),
+  ...(SLIDES.includes(kind) ? (["distance"] as const) : []),
+];
+export const ENDS = {
+  angle: ["leastTurn", "mostTurn"],
+  distance: ["leastSlide", "mostSlide"],
+} as const satisfies Record<Way, Field[]>;
 
 /** Whether the turn says anything. A hinge goes on turning, and a ball too. */
 export const hasTurn = ({ kind, turn }: Choice) =>
@@ -68,6 +88,21 @@ function sideOf(
   return { part, ...Object.fromEntries(picks) };
 }
 
+/** What a joint in the file says about where it stops. */
+const limitsIn = (joint: Joint): Partial<Record<Way, Limits>> => ({
+  angle: joint.limits,
+  distance: joint.kind === "revolute" ? undefined : joint.slide_limits,
+});
+
+const typedEnds = ({ min, max }: Limits = {}) => [min, max].map((end) => String(end ?? ""));
+
+function endsIn(joint: Joint) {
+  const { angle, distance } = limitsIn(joint);
+  const [leastTurn = "", mostTurn = ""] = typedEnds(angle);
+  const [leastSlide = "", mostSlide = ""] = typedEnds(distance);
+  return { leastTurn, mostTurn, leastSlide, mostSlide };
+}
+
 /** `lost` has the fields of each place that name something the engine couldn't find. */
 export function choiceOf(
   joint: Joint,
@@ -79,7 +114,7 @@ export function choiceOf(
   if (!places) {
     const { at, direction } = joint.kind === "revolute" ? joint : {};
     const sides: Choice["sides"] = [{ part: first }, { part: second }];
-    return { ...FRESH, kind, sides, stays: true, plain: { at, direction } };
+    return { ...FRESH, kind, sides, stays: true, plain: { at, direction }, ...endsIn(joint) };
   }
   const [own, other] = places;
   const { x, y, offset, turn, reverse } = typedIn(own);
@@ -99,10 +134,39 @@ export function choiceOf(
     offset,
     turn,
     reverse,
+    ...endsIn(joint),
   };
 }
 
 // To the file
+
+/** Where it stops, for the ways that its kind can move. */
+function limitsOf(
+  choice: Choice,
+): Pick<Extract<Joint, { slide_limits?: Limits }>, "limits" | "slide_limits"> {
+  const [angle, distance] = (["angle", "distance"] as const).map((way): Limits | undefined => {
+    const [min, max] = ENDS[way].map((field) => choice[field].trim());
+    if (!waysOf(choice.kind).includes(way) || (!min && !max)) return undefined;
+    return { ...(min && { min: toSize(min) }), ...(max && { max: toSize(max) }) };
+  });
+  return { ...(angle && { limits: angle }), ...(distance && { slide_limits: distance }) };
+}
+
+/** The ways in which the joint in the file has limits that this kind can't have. */
+export const losesLimits = ({ before, kind }: Pick<Draft, "before" | "kind">) =>
+  before !== undefined &&
+  (["angle", "distance"] as const).some(
+    (way) => limitsIn(before)[way] && !waysOf(kind).includes(way),
+  );
+
+/**
+ * Whether it sits just as in the file. Then its places stay as they are, so 0 stays where it was,
+ * also for a joint that leaves its parts where they are.
+ */
+export const isSettled = (draft: Choice & Pick<Draft, "before" | "start">) =>
+  draft.before !== undefined &&
+  draft.kind === draft.start.kind &&
+  isSame(placeIn(draft), placeIn(draft.start));
 
 const typedOf = ({ x, y, offset, turn }: Choice): Pick<UcsPlace, "turn" | "offset"> => ({
   turn: toSize(turn),
@@ -122,7 +186,7 @@ const placeOf = ({ at, z, x }: Side, more: Partial<UcsPlace>): UcsPlace | undefi
  * The joint, or nothing while something has to be picked. For parts that stay, the second place only
  * has what it is measured from, until the engine says the rest.
  */
-export function jointOf(draft: Choice & Pick<Draft, "before">, id: string, name: string) {
+export function jointOf(draft: Choice & Pick<Draft, "before" | "start">, id: string, name: string) {
   const { kind, sides, stays, flip, plain, before, reverse } = draft;
   const [one, two] = sides;
   if (!one || !two) return undefined;
@@ -132,15 +196,18 @@ export function jointOf(draft: Choice & Pick<Draft, "before">, id: string, name:
     ...(before?.note !== undefined && { note: before.note }),
     parts: [one.part, two.part] satisfies Joint["parts"],
   };
-  const limits =
-    before?.kind === "revolute" && before.limits ? { limits: before.limits } : undefined;
+  const limits = limitsOf(draft);
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The kind is what it was.
+  if (before?.places && isSettled(draft))
+    return { ...more, kind, places: before.places, ...limits } as Joint;
   if (plain && !one.at)
     return kind === "revolute" ? ({ ...more, kind, ...plain, ...limits } as Joint) : undefined;
   const first = placeOf(one, { ...typedOf(draft), reverse });
   const second = placeOf(two, { reverse: !stays && flip });
   if (!first || (!second && !stays)) return undefined;
   const places: JointPlaces = second ? [first, second] : [first];
-  return kind === "revolute" ? { ...more, kind, places, ...limits } : { ...more, kind, places };
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Every kind has its own limits.
+  return { ...more, kind, places, ...limits } as Joint;
 }
 
 /**
@@ -152,8 +219,8 @@ export const losesFormulas = ({ before }: Pick<Draft, "before">) => {
   return [turn, ...(offset ?? [])].some((size) => typeof size === "string");
 };
 
-export const isChanged = ({ start, ...draft }: Draft) =>
-  !isSame(contentOf(draft), contentOf(start));
+export const isChanged = ({ start, to, ...draft }: Draft) =>
+  to !== undefined || !isSame(contentOf(draft), contentOf(start));
 
 /** Whether it still sits on what it sat on when it was opened. */
 export const isOnSame = ({ sides, start }: Draft) => isSame(sides.map(bare), start.sides.map(bare));
@@ -161,11 +228,14 @@ export const isOnSame = ({ sides, start }: Draft) => isSame(sides.map(bare), sta
 const bare = (side: Side | undefined) =>
   side && [side.part, ...[side.at, side.z, side.x].map((pick) => pick && [pick.at, pick.on])];
 
-/** Without what doesn't make a difference in the file. */
-function contentOf({ kind, sides, stays, flip, x, y, offset, turn, reverse, plain }: Choice) {
+/** Where it sits, without what doesn't make a difference in the file. */
+function placeIn({ sides, stays, flip, x, y, offset, turn, reverse, plain }: Choice) {
   const typed = [x, y, offset, turn].map((each) => each.trim());
-  return [kind, ...sides.map(bare), stays, !stays && flip, ...typed, reverse, plain];
+  return [...sides.map(bare), stays, !stays && flip, ...typed, reverse, plain];
 }
+
+/** All that makes a difference in the file. */
+const contentOf = (choice: Choice) => [choice.kind, ...placeIn(choice), limitsOf(choice)];
 
 // Picking
 

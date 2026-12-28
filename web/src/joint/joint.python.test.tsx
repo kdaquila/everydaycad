@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "vite-p
 
 import { App } from "@/App";
 import { commandOf, runCommand } from "@/commands/commands";
-import type { EcadFile, Joint, PartPlace, Sketch, UcsPlace } from "@/format";
+import type { EcadFile, Joint, PartPlace, Size, Sketch, UcsPlace } from "@/format";
 import { spotOf } from "@/plane/bases";
 import type { Taken } from "@/plane/state";
 import { showDocument } from "@/leaving/moves";
@@ -29,7 +29,8 @@ import {
   unpick,
   whyNotDone,
 } from "./mode";
-import { type Kind, useJoint } from "./state";
+import { isSliding, stopPlay, tidied } from "./slide";
+import { joinedPlaces, type Kind, useJoint } from "./state";
 
 /* The panel with the real engine behind it, which says where the parts go. */
 
@@ -78,6 +79,8 @@ function seatOf(place: UcsPlace): SketchPlane {
   return { at: [x, y, z + up], x: [1, 0, 0], y: [0, place.reverse ? -1 : 1, 0] };
 }
 
+const numberIn = (size: Size | undefined) => (typeof size === "number" ? size : undefined);
+
 /** Builds only joints. Those on something that isn't there are a problem, as in the engine. */
 function build(built: EcadFile): Solids {
   const { joints } = built.documents[0]!;
@@ -93,9 +96,18 @@ function build(built: EcadFile): Solids {
         message: "It is gone.",
         choices: [],
       })),
-    joints: joints.filter(isThere).map(({ id, places }) => {
-      const [first, second = first] = places!;
-      return { id, on: [seatOf(first), seatOf(second)] };
+    joints: joints.filter(isThere).map((joint) => {
+      const [first, second = first] = joint.places!;
+      const slides = joint.kind === "revolute" ? undefined : joint.slide_limits;
+      const [turned, slid] = [joint.limits, slides].map(
+        (ends) => ends && { min: numberIn(ends.min), max: numberIn(ends.max) },
+      );
+      return {
+        id: joint.id,
+        on: [seatOf(first), seatOf(second)],
+        ...(turned && { turns: turned }),
+        ...(slid && { slides: slid }),
+      };
     }),
   };
 }
@@ -301,6 +313,89 @@ test("a slider that is opened stays as far out as it is", async () => {
   await type("Offset", "1");
   await press("OK");
   expect(armAt()?.moved?.[2]).toBeCloseTo(z + 51);
+});
+
+const slide = async (name: string, to: number) => {
+  fireEvent.change(screen.getByRole("slider", { name }), { target: { value: String(to) } });
+  await act(async () => {
+    do await settled();
+    while (isSliding());
+  });
+};
+const armNow = () => joinedPlaces(useJoint.getState())?.arm;
+
+test("limits stop the slider, and OK keeps where it is as one step to undo", async () => {
+  await begin("slider");
+  await type("Lowest distance", "0");
+  await type("Highest distance", "30");
+  const start = armNow()!.moved![2];
+  await slide("Distance", 20);
+  // The second part is turned over, so along z of the first one is up all the same.
+  expect(Math.abs(armNow()!.moved![2] - start)).toBeCloseTo(20);
+  await slide("Distance", 500);
+  const far = armNow()!.moved![2];
+  expect(Math.abs(far - start)).toBeCloseTo(30);
+  expect(openFile()).toBe(file);
+  // A change to something else leaves it there.
+  await type("Highest distance", "25");
+  expect(Math.abs(armNow()!.moved![2] - start)).toBeCloseTo(25);
+  await press("OK");
+  expect(joints()[0]).toMatchObject({ slide_limits: { min: 0, max: 25 } });
+  expect(Math.abs(armAt()!.moved![2] - start)).toBeCloseTo(25);
+  expect(undos()).toBe(1);
+
+  // Only the slider, and nothing else.
+  await answered();
+  act(() => editJoint("joint-1"));
+  await answered();
+  await slide("Distance", 5);
+  await press("OK");
+  expect(Math.abs(armAt()!.moved![2] - start)).toBeCloseTo(5);
+  expect(undos()).toBe(2);
+});
+
+test("limits that can't be are said before OK", async () => {
+  await begin("revolute");
+  await type("Lowest angle", "20");
+  expect(screen.getAllByText(/both/)).not.toEqual([]);
+  await type("Highest angle", "10");
+  expect(screen.getAllByText(/lowest one comes first/)).not.toEqual([]);
+  await press("OK");
+  expect(joints()).toEqual([]);
+  await type("Highest angle", "50");
+  // It starts inside them.
+  expect(useJoint.getState().look?.at?.angle).toBeCloseTo(20);
+  await type("Highest angle", "380");
+  expect(screen.getByText(/all the way round/)).toBeTruthy();
+});
+
+test("playing shows how it moves, and stopping puts everything back", async () => {
+  await begin("revolute");
+  await slide("Angle", 40);
+  const kept = armNow();
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    await expect.poll(() => useJoint.getState().play?.at?.angle ?? 0).toBeGreaterThan(41);
+  });
+  expect(armNow()).not.toEqual(kept);
+  expect(openFile()).toBe(file);
+  fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+  expect(armNow()).toEqual(kept);
+  // OK while it plays keeps what the slider did.
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    await expect.poll(() => useJoint.getState().play?.places).toBeDefined();
+  });
+  await press("OK");
+  expect(armAt()).toEqual(kept);
+  act(stopPlay);
+});
+
+test("a slider goes to round numbers, and to both ends", () => {
+  const track = { min: -22.5, max: 90.3, step: 1, isEndless: false };
+  expect([-22.4, 0.2, 44.6, 90.2].map((each) => tidied(each, track))).toEqual([
+    -22.5, 0, 44.5, 90.3,
+  ]);
 });
 
 test("the way of a slot goes with the slot", async () => {
