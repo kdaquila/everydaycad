@@ -32,7 +32,7 @@ function DistanceArrow() {
 /** An arrow to drag, over everything else. `useArrowMouse` does the dragging. */
 export function DragArrow({ arrow }: { arrow: Arrow }) {
   const far = useView((view) => view.pose.distance);
-  const isLit = useArrow(({ isAimed, isHeld }) => isAimed || isHeld);
+  const isLit = useArrow(({ isAimed, isHeld, name }) => (isAimed || isHeld) && name === arrow.name);
   const turned = useMemo(
     () => new Quaternion().setFromUnitVectors(UP, arrow.tip.clone().sub(arrow.start).normalize()),
     [arrow],

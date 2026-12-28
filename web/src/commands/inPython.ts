@@ -94,6 +94,8 @@ export const COMMANDS: Record<CommandId, InPython> = {
   ],
   sweep: NOT_BUILT,
   loft: NOT_BUILT,
+  quickBox: ["Sketch.rectangle", "Part.extrude", "Part.cut"],
+  quickCylinder: ["Sketch.circle", "Part.extrude", "Part.cut"],
   note: ["Part.add_note"],
   hole: ["Part.hole", "screw"],
   fillet: ["Part.fillet"],

@@ -16,6 +16,8 @@ import { escapeExtrude, finishExtrude } from "@/extrude/mode";
 import { isExtruding } from "@/extrude/state";
 import { escapeHole, finishHole } from "@/hole/mode";
 import { isDrilling } from "@/hole/state";
+import { escapeQuick, finishQuick } from "@/quick/mode";
+import { isQuick } from "@/quick/state";
 import { escapeJoint, finishJoint } from "@/joint/mode";
 import { isJointing } from "@/joint/state";
 import { escapePickAgain, finishPickAgain, isPickingAgain } from "@/model/pickAgain";
@@ -118,6 +120,7 @@ export function onKeyDown(event: KeyboardEvent) {
         escapeExtrude() ||
         escapeBlend() ||
         escapeHole() ||
+        escapeQuick() ||
         escapeJoint() ||
         escapeNote() ||
         escapePlacing() ||
@@ -138,6 +141,7 @@ export function onKeyDown(event: KeyboardEvent) {
     isExtruding() ||
     isBlending() ||
     isDrilling() ||
+    isQuick() ||
     isJointing() ||
     isPlacing() ||
     isNoting() ||
@@ -157,6 +161,7 @@ export function onKeyDown(event: KeyboardEvent) {
     else if (isExtruding()) finishExtrude();
     else if (isBlending()) finishBlend();
     else if (isDrilling()) finishHole();
+    else if (isQuick()) finishQuick();
     else if (isJointing()) finishJoint();
     else if (isNoting()) finishNote();
     else if (isPlacing()) finishPlacing();

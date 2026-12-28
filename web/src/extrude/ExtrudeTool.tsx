@@ -75,7 +75,17 @@ function SketchRow({ draft, document }: { draft: Draft; document: EcadDocument }
 }
 
 /** Whether it adds, cuts or makes a part, and of which part. */
-function Operation({ draft, document }: { draft: Draft; document: EcadDocument }) {
+export function Operation({
+  draft,
+  document,
+  onChoose = chooseOperation,
+  onPart = (part) => choose({ part }),
+}: {
+  draft: Pick<Draft, "before" | "id" | "kind" | "operation" | "part">;
+  document: EcadDocument;
+  onChoose?: (operation: Extrude["operation"]) => void;
+  onPart?: (part: string) => void;
+}) {
   const parts = madeBefore(document, draft.id);
   return (
     <>
@@ -88,7 +98,7 @@ function Operation({ draft, document }: { draft: Draft; document: EcadDocument }
                 type="button"
                 aria-pressed={draft.operation === operation}
                 className="h-control flex-1 hover:bg-raised aria-disabled:text-unavailable aria-pressed:bg-accent aria-pressed:text-on-accent"
-                onClick={() => chooseOperation(operation)}
+                onClick={() => onChoose(operation)}
               >
                 {name}
               </button>
@@ -101,7 +111,7 @@ function Operation({ draft, document }: { draft: Draft; document: EcadDocument }
           label={draft.operation === "cut" ? "Out of" : "To"}
           value={draft.part ?? ""}
           options={parts.map(({ id, name }) => [id, name])}
-          onChange={(part) => choose({ part })}
+          onChange={onPart}
         />
       )}
     </>

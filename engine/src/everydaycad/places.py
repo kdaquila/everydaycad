@@ -142,16 +142,16 @@ def seen_from(plane: Plane, edge: Edge) -> Fixed | None:
     if edge.geom_type == GeomType.LINE:
         (ax, ay, az), (bx, by, bz) = there(edge @ 0), there(edge @ 1)
         if abs(bz - az) <= LEVEL * edge.length:
-            return _pointing((_tidy(ax), _tidy(ay)), (_tidy(bx), _tidy(by)))
+            return _pointing((_exact(ax), _exact(ay)), (_exact(bx), _exact(by)))
         t = az / (az - bz)
         if not -LEVEL <= t <= 1 + LEVEL:
             return None  # It ends before it gets there.
-        return Fixed([(_tidy(ax + t * (bx - ax)), _tidy(ay + t * (by - ay)))])
+        return Fixed([(_exact(ax + t * (bx - ax)), _exact(ay + t * (by - ay)))])
     if edge.geom_type == GeomType.CIRCLE:
         x, y, height = there(edge.arc_center)
         ends = [there(edge @ at)[2] for at in (0, 0.3, 0.7)]
         if all(abs(end - height) <= LEVEL * edge.radius for end in ends):
-            return Fixed([(_tidy(x), _tidy(y))], _tidy(edge.radius))
+            return Fixed([(_exact(x), _exact(y))], _exact(edge.radius))
     return None
 
 
@@ -181,7 +181,7 @@ def all_of(plane: Plane, edge: Edge) -> Fixed | str:
 
     def spot(point: Vector) -> Spot:
         way = point - plane.origin
-        return _tidy(way.dot(plane.x_dir)), _tidy(way.dot(plane.y_dir))
+        return _exact(way.dot(plane.x_dir)), _exact(way.dot(plane.y_dir))
 
     if edge.geom_type == GeomType.CIRCLE:
         flat = seen_from(plane, edge)
@@ -216,8 +216,8 @@ def seen_as_face(plane: Plane, face: Face) -> Fixed | None:
         if 1 - abs(axis.direction.dot(plane.z_dir)) > LEVEL**2:
             return None
         way = axis.position - plane.origin
-        center = _tidy(way.dot(plane.x_dir)), _tidy(way.dot(plane.y_dir))
-        return Fixed([center], _tidy(face.radius or 0))
+        center = _exact(way.dot(plane.x_dir)), _exact(way.dot(plane.y_dir))
+        return Fixed([center], _exact(face.radius or 0))
     if face.geom_type != GeomType.PLANE:
         return None
     out = face.normal_at()
@@ -232,8 +232,8 @@ def seen_as_face(plane: Plane, face: Face) -> Fixed | None:
     ]
     a, b = (foot + along * far - plane.origin for far in (min(reach), max(reach)))
     return _pointing(
-        (_tidy(a.dot(plane.x_dir)), _tidy(a.dot(plane.y_dir))),
-        (_tidy(b.dot(plane.x_dir)), _tidy(b.dot(plane.y_dir))),
+        (_exact(a.dot(plane.x_dir)), _exact(a.dot(plane.y_dir))),
+        (_exact(b.dot(plane.x_dir)), _exact(b.dot(plane.y_dir))),
     )
 
 
@@ -248,6 +248,13 @@ def _pointing(a: Spot, b: Spot) -> Fixed:
 def _tidy(value: float) -> float:
     """Without rounding error, as new points snap to these."""
     return round(value, 6) + 0.0
+
+
+def _exact(value: float) -> float:
+    """Without rounding error, but far finer than what solving has to meet (`MET` in
+    `solver.py`). Nothing can move these, so an arc whose ends are rounded off its
+    circle can't be solved."""
+    return round(value, 12) + 0.0
 
 
 # What steps make to build on: planes, axes and points. The schema says the rules in

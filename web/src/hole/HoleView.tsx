@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 
 import type { Position } from "@/format";
+import { useWorth } from "@/model/worth";
 import { useServer } from "@/server/store";
 import { around } from "@/sketch/lines";
 import { flat, OnPlane } from "@/sketch/Planes";
@@ -10,7 +11,6 @@ import { WideLine } from "@/view/WideLine";
 import { radiusOf } from "./choices";
 import { placeOn } from "./look";
 import { useHole } from "./state";
-import { useWorth } from "./worth";
 
 /** One hole, drawn on its face. Without a number for its size, that is only its middle. */
 function Ring({ at, radius, color }: { at: Position; radius?: number; color: string }) {

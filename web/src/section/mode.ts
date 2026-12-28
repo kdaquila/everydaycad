@@ -5,6 +5,7 @@ import { isDeleting, useDeleting, whyNotBesideDeleting } from "@/deleting/state"
 import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadFile } from "@/format";
 import { isDrilling, useHole, whyNotBesideHole } from "@/hole/state";
+import { isQuick, useQuick, whyNotBesideQuick } from "@/quick/state";
 import { isJointing, useJoint, whyNotBesideJoint } from "@/joint/state";
 import { onAsDrawn, shownParts } from "@/model/open";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
@@ -55,7 +56,13 @@ function whyNotOpen() {
   if (isNoting()) return "Finish the note first.";
   if (hasDraft()) return "Finish the new variable first.";
   if (usePickAgain.getState().chosen) return "Finish picking the face first.";
-  return whyNotBesideExtrude() ?? whyNotBesideBlend() ?? whyNotBesideHole() ?? whyNotBesideJoint();
+  return (
+    whyNotBesideExtrude() ??
+    whyNotBesideBlend() ??
+    whyNotBesideHole() ??
+    whyNotBesideQuick() ??
+    whyNotBesideJoint()
+  );
 }
 
 /** Turning it off is always possible, and so is going back to the last one. */
@@ -341,5 +348,6 @@ useNotes.subscribe(closeFor(isNoting));
 useExtrude.subscribe(closeFor(isExtruding));
 useBlend.subscribe(closeFor(isBlending));
 useHole.subscribe(closeFor(isDrilling));
+useQuick.subscribe(closeFor(isQuick));
 useJoint.subscribe(closeFor(isJointing));
 useDeleting.subscribe(closeFor(isDeleting));
