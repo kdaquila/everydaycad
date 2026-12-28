@@ -25,7 +25,7 @@ from build123d import Axis, Edge, Face, GeomType, Plane, Vector
 from pydantic import BaseModel
 
 from everydaycad.areas import AreaLost, FlatSketch, Region, SketchAreas
-from everydaycad.blend import Group, NotBlended, blend
+from everydaycad.blend import Group, NotBlended, bend_after, blend
 from everydaycad.closest import instead, quoted
 from everydaycad.faces import make_face
 from everydaycad.format import (
@@ -1506,7 +1506,14 @@ class _Blending:
         try:
             return blend(self.step.id, self.step.kind, part, groups, self.keep_going)
         except NotBlended as error:
-            refusal = WrongFields([self._explain(error, groups[error.group].size)])
+            wrong_one = self._explain(error, groups[error.group].size)
+            if error.is_hopeless(groups[error.group].size):
+                edge = groups[error.group].edges[error.edge]
+                named = ((it.name, it.shape) for it in shapes.edges)
+                wrong_one = replace(
+                    wrong_one, why=wrong_one.why + bend_after(edge, named)
+                )
+            refusal = WrongFields([wrong_one])
             refusal.ran_out_of_time = error.ran_out_of_time
             raise refusal from error
 

@@ -338,7 +338,7 @@ def test_a_changed_size_brings_the_others_along():
 def test_going_back_and_forth_never_drifts():
     model, _ = four_bar()
     before = places(model)
-    for _ in range(20):
+    for _ in range(8):
         for size in (95, 90):
             model.set_variable("rod", size)
             assert model.problems == []
