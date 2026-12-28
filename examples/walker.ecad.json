@@ -1,0 +1,2045 @@
+{
+  "version": 1,
+  "variables": [
+    { "name": "pin", "value": 4, "note": "Diameter of the pins" },
+    { "name": "bar", "value": 9, "note": "Width of the bars" },
+    { "name": "thickness", "value": 3 }
+  ],
+  "documents": [
+    {
+      "id": "walker",
+      "name": "Walker",
+      "parts": [
+        { "id": "frame", "name": "Frame", "color": "#8a8f98" },
+        { "id": "crank", "name": "Crank", "color": "#c0392b" },
+        { "id": "left-upper-rod", "name": "Left upper rod", "color": "#d9a441" },
+        { "id": "left-lower-rod", "name": "Left lower rod", "color": "#d9a441" },
+        { "id": "left-inner-link", "name": "Left inner link", "color": "#5d9c59" },
+        { "id": "left-outer-link", "name": "Left outer link", "color": "#5d9c59" },
+        { "id": "left-thigh", "name": "Left thigh", "color": "#3a78b5" },
+        { "id": "left-foot", "name": "Left foot", "color": "#3a78b5" },
+        { "id": "right-upper-rod", "name": "Right upper rod", "color": "#d9a441" },
+        { "id": "right-lower-rod", "name": "Right lower rod", "color": "#d9a441" },
+        { "id": "right-inner-link", "name": "Right inner link", "color": "#5d9c59" },
+        { "id": "right-outer-link", "name": "Right outer link", "color": "#5d9c59" },
+        { "id": "right-thigh", "name": "Right thigh", "color": "#3a78b5" },
+        { "id": "right-foot", "name": "Right foot", "color": "#3a78b5" }
+      ],
+      "steps": [
+        {
+          "id": "frame-layer",
+          "name": "Frame layer",
+          "kind": "plane",
+          "part": "frame",
+          "place": { "kind": "lean", "on": "XZ", "offset": "0 * thickness" }
+        },
+        {
+          "id": "frame-bar-1",
+          "name": "Frame bar 1",
+          "kind": "sketch",
+          "part": "frame",
+          "on": "frame-layer/plane",
+          "points": [
+            { "id": "p1", "at": [-38, -7.8] },
+            { "id": "p2", "at": [38, -7.8] },
+            { "id": "p3", "at": [-38, -12.3] },
+            { "id": "p4", "at": [38, -12.3] },
+            { "id": "p5", "at": [38, -3.3] },
+            { "id": "p6", "at": [-38, -3.3] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": "bar" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 38 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 7.8 },
+            { "id": "d4", "kind": "horizontal", "items": ["origin", "p2"], "value": 38 },
+            { "id": "d5", "kind": "vertical", "items": ["origin", "p2"], "value": 7.8 }
+          ]
+        },
+        {
+          "id": "frame-side-1",
+          "name": "Frame side 1",
+          "kind": "extrude",
+          "part": "frame",
+          "operation": "new",
+          "sketch": "frame-bar-1",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "frame-bar-2",
+          "name": "Frame bar 2",
+          "kind": "sketch",
+          "part": "frame",
+          "on": "frame-layer/plane",
+          "points": [
+            { "id": "p1", "at": [-38, -7.8] },
+            { "id": "p2", "at": [0, 0] },
+            { "id": "p3", "at": [-37.09518, -12.208095] },
+            { "id": "p4", "at": [0.90482, -4.408095] },
+            { "id": "p5", "at": [-0.90482, 4.408095] },
+            { "id": "p6", "at": [-38.90482, -3.391905] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] },
+            { "id": "c6", "kind": "coincident", "items": ["p2", "origin"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": "bar" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 38 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 7.8 }
+          ]
+        },
+        {
+          "id": "frame-side-2",
+          "name": "Frame side 2",
+          "kind": "extrude",
+          "part": "frame",
+          "operation": "add",
+          "sketch": "frame-bar-2",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "frame-bar-3",
+          "name": "Frame bar 3",
+          "kind": "sketch",
+          "part": "frame",
+          "on": "frame-layer/plane",
+          "points": [
+            { "id": "p1", "at": [0, 0] },
+            { "id": "p2", "at": [38, -7.8] },
+            { "id": "p3", "at": [-0.90482, -4.408095] },
+            { "id": "p4", "at": [37.09518, -12.208095] },
+            { "id": "p5", "at": [38.90482, -3.391905] },
+            { "id": "p6", "at": [0.90482, 4.408095] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] },
+            { "id": "c6", "kind": "coincident", "items": ["p1", "origin"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": "bar" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p2"], "value": 38 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p2"], "value": 7.8 }
+          ]
+        },
+        {
+          "id": "frame-side-3",
+          "name": "Frame side 3",
+          "kind": "extrude",
+          "part": "frame",
+          "operation": "add",
+          "sketch": "frame-bar-3",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "crank-layer",
+          "name": "Crank layer",
+          "kind": "plane",
+          "part": "crank",
+          "place": { "kind": "lean", "on": "XZ", "offset": "1 * thickness" }
+        },
+        {
+          "id": "crank-bar-1",
+          "name": "Crank bar 1",
+          "kind": "sketch",
+          "part": "crank",
+          "on": "crank-layer/plane",
+          "points": [
+            { "id": "p1", "at": [0, 0] },
+            { "id": "p2", "at": [-2.604723, 14.772116] },
+            { "id": "p3", "at": [4.431635, 0.781417] },
+            { "id": "p4", "at": [1.826912, 15.553533] },
+            { "id": "p5", "at": [-7.036358, 13.990699] },
+            { "id": "p6", "at": [-4.431635, -0.781417] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] },
+            { "id": "c6", "kind": "coincident", "items": ["p1", "origin"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": "bar" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p2"], "value": 2.6047226650039548 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p2"], "value": 14.772116295183121 }
+          ]
+        },
+        {
+          "id": "crank-side-1",
+          "name": "Crank side 1",
+          "kind": "extrude",
+          "part": "crank",
+          "operation": "new",
+          "sketch": "crank-bar-1",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "crank-holes",
+          "name": "Crank holes",
+          "kind": "sketch",
+          "part": "crank",
+          "on": "crank-layer/plane",
+          "points": [
+            { "id": "p1", "at": [0, 0] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 2 }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "coincident", "items": ["p1", "origin"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": "pin" }
+          ]
+        },
+        {
+          "id": "crank-cut",
+          "name": "Crank cut",
+          "kind": "extrude",
+          "part": "crank",
+          "operation": "cut",
+          "sketch": "crank-holes",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "frame-pin-1-2-start",
+          "name": "Frame pin 1-2 start",
+          "kind": "plane",
+          "part": "frame",
+          "place": { "kind": "lean", "on": "XZ", "offset": "1 * thickness" }
+        },
+        {
+          "id": "frame-pin-1-2",
+          "name": "Frame pin 1-2",
+          "kind": "sketch",
+          "part": "frame",
+          "on": "frame-pin-1-2-start/plane",
+          "points": [
+            { "id": "p1", "at": [0, 0] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 2 }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "coincident", "items": ["p1", "origin"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": "pin" }
+          ]
+        },
+        {
+          "id": "frame-pin-1-2-2",
+          "name": "Frame pin 1-2",
+          "kind": "extrude",
+          "part": "frame",
+          "operation": "add",
+          "sketch": "frame-pin-1-2",
+          "extent": { "kind": "distance", "distance": "1 * thickness" }
+        },
+        {
+          "id": "crank-pin-2-8-start",
+          "name": "Crank pin 2-8 start",
+          "kind": "plane",
+          "part": "crank",
+          "place": { "kind": "lean", "on": "XZ", "offset": "2 * thickness" }
+        },
+        {
+          "id": "crank-pin-2-8",
+          "name": "Crank pin 2-8",
+          "kind": "sketch",
+          "part": "crank",
+          "on": "crank-pin-2-8-start/plane",
+          "points": [
+            { "id": "p1", "at": [-2.604723, 14.772116] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 2 }
+          ],
+          "constraints": [],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": "pin" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 2.6047226650039548 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 14.772116295183121 }
+          ]
+        },
+        {
+          "id": "crank-pin-2-8-2",
+          "name": "Crank pin 2-8",
+          "kind": "extrude",
+          "part": "crank",
+          "operation": "add",
+          "sketch": "crank-pin-2-8",
+          "extent": { "kind": "distance", "distance": "6 * thickness" }
+        },
+        {
+          "id": "left-upper-rod-layer",
+          "name": "Left upper rod layer",
+          "kind": "plane",
+          "part": "left-upper-rod",
+          "place": { "kind": "lean", "on": "XZ", "offset": "2 * thickness" }
+        },
+        {
+          "id": "left-upper-rod-bar-1",
+          "name": "Left upper rod bar 1",
+          "kind": "sketch",
+          "part": "left-upper-rod",
+          "on": "left-upper-rod-layer/plane",
+          "points": [
+            { "id": "p1", "at": [-2.604723, 14.772116] },
+            { "id": "p2", "at": [-49.517298, 32.069811] },
+            { "id": "p3", "at": [-1.04793, 18.994248] },
+            { "id": "p4", "at": [-47.960506, 36.291943] },
+            { "id": "p5", "at": [-51.074091, 27.847679] },
+            { "id": "p6", "at": [-4.161515, 10.549984] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": "bar" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 2.6047226650039548 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 14.772116295183121 },
+            { "id": "d4", "kind": "horizontal", "items": ["origin", "p2"], "value": 49.51729830656649 },
+            { "id": "d5", "kind": "vertical", "items": ["origin", "p2"], "value": 32.06981113220328 }
+          ]
+        },
+        {
+          "id": "left-upper-rod-side-1",
+          "name": "Left upper rod side 1",
+          "kind": "extrude",
+          "part": "left-upper-rod",
+          "operation": "new",
+          "sketch": "left-upper-rod-bar-1",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "left-upper-rod-holes",
+          "name": "Left upper rod holes",
+          "kind": "sketch",
+          "part": "left-upper-rod",
+          "on": "left-upper-rod-layer/plane",
+          "points": [
+            { "id": "p1", "at": [-2.604723, 14.772116] },
+            { "id": "p2", "at": [-49.517298, 32.069811] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 2 },
+            { "id": "o2", "kind": "circle", "center": "p2", "radius": 2 }
+          ],
+          "constraints": [],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": "pin" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 2.6047226650039548 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 14.772116295183121 },
+            { "id": "d4", "kind": "diameter", "items": ["o2"], "value": "pin" },
+            { "id": "d5", "kind": "horizontal", "items": ["origin", "p2"], "value": 49.51729830656649 },
+            { "id": "d6", "kind": "vertical", "items": ["origin", "p2"], "value": 32.06981113220328 }
+          ]
+        },
+        {
+          "id": "left-upper-rod-cut",
+          "name": "Left upper rod cut",
+          "kind": "extrude",
+          "part": "left-upper-rod",
+          "operation": "cut",
+          "sketch": "left-upper-rod-holes",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "left-lower-rod-layer",
+          "name": "Left lower rod layer",
+          "kind": "plane",
+          "part": "left-lower-rod",
+          "place": { "kind": "lean", "on": "XZ", "offset": "4 * thickness" }
+        },
+        {
+          "id": "left-lower-rod-bar-1",
+          "name": "Left lower rod bar 1",
+          "kind": "sketch",
+          "part": "left-lower-rod",
+          "on": "left-lower-rod-layer/plane",
+          "points": [
+            { "id": "p1", "at": [-2.604723, 14.772116] },
+            { "id": "p2", "at": [-22.407982, -43.874631] },
+            { "id": "p3", "at": [-6.868218, 16.211772] },
+            { "id": "p4", "at": [-26.671477, -42.434975] },
+            { "id": "p5", "at": [-18.144487, -45.314286] },
+            { "id": "p6", "at": [1.658773, 13.332461] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": "bar" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 2.6047226650039548 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 14.772116295183121 },
+            { "id": "d4", "kind": "horizontal", "items": ["origin", "p2"], "value": 22.40798194972454 },
+            { "id": "d5", "kind": "vertical", "items": ["origin", "p2"], "value": 43.87463060268094 }
+          ]
+        },
+        {
+          "id": "left-lower-rod-side-1",
+          "name": "Left lower rod side 1",
+          "kind": "extrude",
+          "part": "left-lower-rod",
+          "operation": "new",
+          "sketch": "left-lower-rod-bar-1",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "left-lower-rod-holes",
+          "name": "Left lower rod holes",
+          "kind": "sketch",
+          "part": "left-lower-rod",
+          "on": "left-lower-rod-layer/plane",
+          "points": [
+            { "id": "p1", "at": [-2.604723, 14.772116] },
+            { "id": "p2", "at": [-22.407982, -43.874631] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 2 },
+            { "id": "o2", "kind": "circle", "center": "p2", "radius": 2 }
+          ],
+          "constraints": [],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": "pin" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 2.6047226650039548 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 14.772116295183121 },
+            { "id": "d4", "kind": "diameter", "items": ["o2"], "value": "pin" },
+            { "id": "d5", "kind": "horizontal", "items": ["origin", "p2"], "value": 22.40798194972454 },
+            { "id": "d6", "kind": "vertical", "items": ["origin", "p2"], "value": 43.87463060268094 }
+          ]
+        },
+        {
+          "id": "left-lower-rod-cut",
+          "name": "Left lower rod cut",
+          "kind": "extrude",
+          "part": "left-lower-rod",
+          "operation": "cut",
+          "sketch": "left-lower-rod-holes",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "left-inner-link-layer",
+          "name": "Left inner link layer",
+          "kind": "plane",
+          "part": "left-inner-link",
+          "place": { "kind": "lean", "on": "XZ", "offset": "2 * thickness" }
+        },
+        {
+          "id": "left-inner-link-bar-1",
+          "name": "Left inner link bar 1",
+          "kind": "sketch",
+          "part": "left-inner-link",
+          "on": "left-inner-link-layer/plane",
+          "points": [
+            { "id": "p1", "at": [-38, -7.8] },
+            { "id": "p2", "at": [-22.407982, -43.874631] },
+            { "id": "p3", "at": [-42.130683, -9.585346] },
+            { "id": "p4", "at": [-26.538665, -45.659976] },
+            { "id": "p5", "at": [-18.277299, -42.089285] },
+            { "id": "p6", "at": [-33.869317, -6.014654] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": "bar" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 38 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 7.8 },
+            { "id": "d4", "kind": "horizontal", "items": ["origin", "p2"], "value": 22.40798194972454 },
+            { "id": "d5", "kind": "vertical", "items": ["origin", "p2"], "value": 43.87463060268094 }
+          ]
+        },
+        {
+          "id": "left-inner-link-side-1",
+          "name": "Left inner link side 1",
+          "kind": "extrude",
+          "part": "left-inner-link",
+          "operation": "new",
+          "sketch": "left-inner-link-bar-1",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "left-inner-link-holes",
+          "name": "Left inner link holes",
+          "kind": "sketch",
+          "part": "left-inner-link",
+          "on": "left-inner-link-layer/plane",
+          "points": [
+            { "id": "p1", "at": [-38, -7.8] },
+            { "id": "p2", "at": [-22.407982, -43.874631] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 2 },
+            { "id": "o2", "kind": "circle", "center": "p2", "radius": 2 }
+          ],
+          "constraints": [],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": "pin" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 38 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 7.8 },
+            { "id": "d4", "kind": "diameter", "items": ["o2"], "value": "pin" },
+            { "id": "d5", "kind": "horizontal", "items": ["origin", "p2"], "value": 22.40798194972454 },
+            { "id": "d6", "kind": "vertical", "items": ["origin", "p2"], "value": 43.87463060268094 }
+          ]
+        },
+        {
+          "id": "left-inner-link-cut",
+          "name": "Left inner link cut",
+          "kind": "extrude",
+          "part": "left-inner-link",
+          "operation": "cut",
+          "sketch": "left-inner-link-holes",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "left-outer-link-layer",
+          "name": "Left outer link layer",
+          "kind": "plane",
+          "part": "left-outer-link",
+          "place": { "kind": "lean", "on": "XZ", "offset": "2 * thickness" }
+        },
+        {
+          "id": "left-outer-link-bar-1",
+          "name": "Left outer link bar 1",
+          "kind": "sketch",
+          "part": "left-outer-link",
+          "on": "left-outer-link-layer/plane",
+          "points": [
+            { "id": "p1", "at": [-77.167432, -16.397808] },
+            { "id": "p2", "at": [-58.40137, -51.041638] },
+            { "id": "p3", "at": [-81.124214, -18.54114] },
+            { "id": "p4", "at": [-62.358153, -53.18497] },
+            { "id": "p5", "at": [-54.444588, -48.898306] },
+            { "id": "p6", "at": [-73.210649, -14.254476] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": "bar" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 77.16743152858626 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 16.39780829360057 },
+            { "id": "d4", "kind": "horizontal", "items": ["origin", "p2"], "value": 58.4013702764481 },
+            { "id": "d5", "kind": "vertical", "items": ["origin", "p2"], "value": 51.04163812058417 }
+          ]
+        },
+        {
+          "id": "left-outer-link-side-1",
+          "name": "Left outer link side 1",
+          "kind": "extrude",
+          "part": "left-outer-link",
+          "operation": "new",
+          "sketch": "left-outer-link-bar-1",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "left-outer-link-holes",
+          "name": "Left outer link holes",
+          "kind": "sketch",
+          "part": "left-outer-link",
+          "on": "left-outer-link-layer/plane",
+          "points": [
+            { "id": "p1", "at": [-77.167432, -16.397808] },
+            { "id": "p2", "at": [-58.40137, -51.041638] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 2 },
+            { "id": "o2", "kind": "circle", "center": "p2", "radius": 2 }
+          ],
+          "constraints": [],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": "pin" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 77.16743152858626 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 16.39780829360057 },
+            { "id": "d4", "kind": "diameter", "items": ["o2"], "value": "pin" },
+            { "id": "d5", "kind": "horizontal", "items": ["origin", "p2"], "value": 58.4013702764481 },
+            { "id": "d6", "kind": "vertical", "items": ["origin", "p2"], "value": 51.04163812058417 }
+          ]
+        },
+        {
+          "id": "left-outer-link-cut",
+          "name": "Left outer link cut",
+          "kind": "extrude",
+          "part": "left-outer-link",
+          "operation": "cut",
+          "sketch": "left-outer-link-holes",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "left-thigh-layer",
+          "name": "Left thigh layer",
+          "kind": "plane",
+          "part": "left-thigh",
+          "place": { "kind": "lean", "on": "XZ", "offset": "3 * thickness" }
+        },
+        {
+          "id": "left-thigh-bar-1",
+          "name": "Left thigh bar 1",
+          "kind": "sketch",
+          "part": "left-thigh",
+          "on": "left-thigh-layer/plane",
+          "points": [
+            { "id": "p1", "at": [-38, -7.8] },
+            { "id": "p2", "at": [-49.517298, 32.069811] },
+            { "id": "p3", "at": [-33.676767, -6.551136] },
+            { "id": "p4", "at": [-45.194066, 33.318675] },
+            { "id": "p5", "at": [-53.840531, 30.820947] },
+            { "id": "p6", "at": [-42.323233, -9.048864] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": "bar" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 38 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 7.8 },
+            { "id": "d4", "kind": "horizontal", "items": ["origin", "p2"], "value": 49.51729830656649 },
+            { "id": "d5", "kind": "vertical", "items": ["origin", "p2"], "value": 32.06981113220328 }
+          ]
+        },
+        {
+          "id": "left-thigh-side-1",
+          "name": "Left thigh side 1",
+          "kind": "extrude",
+          "part": "left-thigh",
+          "operation": "new",
+          "sketch": "left-thigh-bar-1",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "left-thigh-bar-2",
+          "name": "Left thigh bar 2",
+          "kind": "sketch",
+          "part": "left-thigh",
+          "on": "left-thigh-layer/plane",
+          "points": [
+            { "id": "p1", "at": [-49.517298, 32.069811] },
+            { "id": "p2", "at": [-77.167432, -16.397808] },
+            { "id": "p3", "at": [-53.425977, 34.299661] },
+            { "id": "p4", "at": [-81.076111, -14.167959] },
+            { "id": "p5", "at": [-73.258753, -18.627658] },
+            { "id": "p6", "at": [-45.608619, 29.839962] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": "bar" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 49.51729830656649 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 32.06981113220328 },
+            { "id": "d4", "kind": "horizontal", "items": ["origin", "p2"], "value": 77.16743152858626 },
+            { "id": "d5", "kind": "vertical", "items": ["origin", "p2"], "value": 16.39780829360057 }
+          ]
+        },
+        {
+          "id": "left-thigh-side-2",
+          "name": "Left thigh side 2",
+          "kind": "extrude",
+          "part": "left-thigh",
+          "operation": "add",
+          "sketch": "left-thigh-bar-2",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "left-thigh-bar-3",
+          "name": "Left thigh bar 3",
+          "kind": "sketch",
+          "part": "left-thigh",
+          "on": "left-thigh-layer/plane",
+          "points": [
+            { "id": "p1", "at": [-77.167432, -16.397808] },
+            { "id": "p2", "at": [-38, -7.8] },
+            { "id": "p3", "at": [-76.20259, -20.793156] },
+            { "id": "p4", "at": [-37.035159, -12.195348] },
+            { "id": "p5", "at": [-38.964841, -3.404652] },
+            { "id": "p6", "at": [-78.132273, -12.002461] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": "bar" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 77.16743152858626 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 16.39780829360057 },
+            { "id": "d4", "kind": "horizontal", "items": ["origin", "p2"], "value": 38 },
+            { "id": "d5", "kind": "vertical", "items": ["origin", "p2"], "value": 7.8 }
+          ]
+        },
+        {
+          "id": "left-thigh-side-3",
+          "name": "Left thigh side 3",
+          "kind": "extrude",
+          "part": "left-thigh",
+          "operation": "add",
+          "sketch": "left-thigh-bar-3",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "left-thigh-holes",
+          "name": "Left thigh holes",
+          "kind": "sketch",
+          "part": "left-thigh",
+          "on": "left-thigh-layer/plane",
+          "points": [
+            { "id": "p1", "at": [-38, -7.8] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 2 }
+          ],
+          "constraints": [],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": "pin" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 38 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 7.8 }
+          ]
+        },
+        {
+          "id": "left-thigh-cut",
+          "name": "Left thigh cut",
+          "kind": "extrude",
+          "part": "left-thigh",
+          "operation": "cut",
+          "sketch": "left-thigh-holes",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "left-thigh-pin-2-3-start",
+          "name": "Left thigh pin 2-3 start",
+          "kind": "plane",
+          "part": "left-thigh",
+          "place": { "kind": "lean", "on": "XZ", "offset": "2 * thickness" }
+        },
+        {
+          "id": "left-thigh-pin-2-3",
+          "name": "Left thigh pin 2-3",
+          "kind": "sketch",
+          "part": "left-thigh",
+          "on": "left-thigh-pin-2-3-start/plane",
+          "points": [
+            { "id": "p1", "at": [-49.517298, 32.069811] },
+            { "id": "p2", "at": [-77.167432, -16.397808] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 2 },
+            { "id": "o2", "kind": "circle", "center": "p2", "radius": 2 }
+          ],
+          "constraints": [],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": "pin" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 49.51729830656649 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 32.06981113220328 },
+            { "id": "d4", "kind": "diameter", "items": ["o2"], "value": "pin" },
+            { "id": "d5", "kind": "horizontal", "items": ["origin", "p2"], "value": 77.16743152858626 },
+            { "id": "d6", "kind": "vertical", "items": ["origin", "p2"], "value": 16.39780829360057 }
+          ]
+        },
+        {
+          "id": "left-thigh-pin-2-3-2",
+          "name": "Left thigh pin 2-3",
+          "kind": "extrude",
+          "part": "left-thigh",
+          "operation": "add",
+          "sketch": "left-thigh-pin-2-3",
+          "extent": { "kind": "distance", "distance": "1 * thickness" }
+        },
+        {
+          "id": "left-foot-layer",
+          "name": "Left foot layer",
+          "kind": "plane",
+          "part": "left-foot",
+          "place": { "kind": "lean", "on": "XZ", "offset": "3 * thickness" }
+        },
+        {
+          "id": "left-foot-bar-1",
+          "name": "Left foot bar 1",
+          "kind": "sketch",
+          "part": "left-foot",
+          "on": "left-foot-layer/plane",
+          "points": [
+            { "id": "p1", "at": [-22.407982, -43.874631] },
+            { "id": "p2", "at": [-58.40137, -51.041638] },
+            { "id": "p3", "at": [-23.28677, -39.461272] },
+            { "id": "p4", "at": [-59.280159, -46.62828] },
+            { "id": "p5", "at": [-57.522582, -55.454996] },
+            { "id": "p6", "at": [-21.529194, -48.287989] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": "bar" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 22.40798194972454 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 43.87463060268094 },
+            { "id": "d4", "kind": "horizontal", "items": ["origin", "p2"], "value": 58.4013702764481 },
+            { "id": "d5", "kind": "vertical", "items": ["origin", "p2"], "value": 51.04163812058417 }
+          ]
+        },
+        {
+          "id": "left-foot-side-1",
+          "name": "Left foot side 1",
+          "kind": "extrude",
+          "part": "left-foot",
+          "operation": "new",
+          "sketch": "left-foot-bar-1",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "left-foot-bar-2",
+          "name": "Left foot bar 2",
+          "kind": "sketch",
+          "part": "left-foot",
+          "on": "left-foot-layer/plane",
+          "points": [
+            { "id": "p1", "at": [-58.40137, -51.041638] },
+            { "id": "p2", "at": [-5.361849, -89.81404] },
+            { "id": "p3", "at": [-61.057014, -54.674482] },
+            { "id": "p4", "at": [-8.017493, -93.446884] },
+            { "id": "p5", "at": [-2.706205, -86.181196] },
+            { "id": "p6", "at": [-55.745726, -47.408794] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": "bar" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 58.4013702764481 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 51.04163812058417 },
+            { "id": "d4", "kind": "horizontal", "items": ["origin", "p2"], "value": 5.361848715057835 },
+            { "id": "d5", "kind": "vertical", "items": ["origin", "p2"], "value": 89.81404006499326 }
+          ]
+        },
+        {
+          "id": "left-foot-side-2",
+          "name": "Left foot side 2",
+          "kind": "extrude",
+          "part": "left-foot",
+          "operation": "add",
+          "sketch": "left-foot-bar-2",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "left-foot-bar-3",
+          "name": "Left foot bar 3",
+          "kind": "sketch",
+          "part": "left-foot",
+          "on": "left-foot-layer/plane",
+          "points": [
+            { "id": "p1", "at": [-5.361849, -89.81404] },
+            { "id": "p2", "at": [-22.407982, -43.874631] },
+            { "id": "p3", "at": [-1.142923, -88.248579] },
+            { "id": "p4", "at": [-18.189057, -42.309169] },
+            { "id": "p5", "at": [-26.626907, -45.440092] },
+            { "id": "p6", "at": [-9.580774, -91.379501] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": "bar" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 5.361848715057835 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 89.81404006499326 },
+            { "id": "d4", "kind": "horizontal", "items": ["origin", "p2"], "value": 22.40798194972454 },
+            { "id": "d5", "kind": "vertical", "items": ["origin", "p2"], "value": 43.87463060268094 }
+          ]
+        },
+        {
+          "id": "left-foot-side-3",
+          "name": "Left foot side 3",
+          "kind": "extrude",
+          "part": "left-foot",
+          "operation": "add",
+          "sketch": "left-foot-bar-3",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "left-foot-pin-2-3-start",
+          "name": "Left foot pin 2-3 start",
+          "kind": "plane",
+          "part": "left-foot",
+          "place": { "kind": "lean", "on": "XZ", "offset": "2 * thickness" }
+        },
+        {
+          "id": "left-foot-pin-2-3",
+          "name": "Left foot pin 2-3",
+          "kind": "sketch",
+          "part": "left-foot",
+          "on": "left-foot-pin-2-3-start/plane",
+          "points": [
+            { "id": "p1", "at": [-58.40137, -51.041638] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 2 }
+          ],
+          "constraints": [],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": "pin" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 58.4013702764481 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 51.04163812058417 }
+          ]
+        },
+        {
+          "id": "left-foot-pin-2-3-2",
+          "name": "Left foot pin 2-3",
+          "kind": "extrude",
+          "part": "left-foot",
+          "operation": "add",
+          "sketch": "left-foot-pin-2-3",
+          "extent": { "kind": "distance", "distance": "1 * thickness" }
+        },
+        {
+          "id": "left-foot-pin-2-5-start",
+          "name": "Left foot pin 2-5 start",
+          "kind": "plane",
+          "part": "left-foot",
+          "place": { "kind": "lean", "on": "XZ", "offset": "2 * thickness" }
+        },
+        {
+          "id": "left-foot-pin-2-5",
+          "name": "Left foot pin 2-5",
+          "kind": "sketch",
+          "part": "left-foot",
+          "on": "left-foot-pin-2-5-start/plane",
+          "points": [
+            { "id": "p1", "at": [-22.407982, -43.874631] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 2 }
+          ],
+          "constraints": [],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": "pin" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 22.40798194972454 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 43.87463060268094 }
+          ]
+        },
+        {
+          "id": "left-foot-pin-2-5-2",
+          "name": "Left foot pin 2-5",
+          "kind": "extrude",
+          "part": "left-foot",
+          "operation": "add",
+          "sketch": "left-foot-pin-2-5",
+          "extent": { "kind": "distance", "distance": "3 * thickness" }
+        },
+        {
+          "id": "frame-pin-1-4-start",
+          "name": "Frame pin 1-4 start",
+          "kind": "plane",
+          "part": "frame",
+          "place": { "kind": "lean", "on": "XZ", "offset": "1 * thickness" }
+        },
+        {
+          "id": "frame-pin-1-4",
+          "name": "Frame pin 1-4",
+          "kind": "sketch",
+          "part": "frame",
+          "on": "frame-pin-1-4-start/plane",
+          "points": [
+            { "id": "p1", "at": [-38, -7.8] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 2 }
+          ],
+          "constraints": [],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": "pin" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 38 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 7.8 }
+          ]
+        },
+        {
+          "id": "frame-pin-1-4-2",
+          "name": "Frame pin 1-4",
+          "kind": "extrude",
+          "part": "frame",
+          "operation": "add",
+          "sketch": "frame-pin-1-4",
+          "extent": { "kind": "distance", "distance": "3 * thickness" }
+        },
+        {
+          "id": "right-upper-rod-layer",
+          "name": "Right upper rod layer",
+          "kind": "plane",
+          "part": "right-upper-rod",
+          "place": { "kind": "lean", "on": "XZ", "offset": "5 * thickness" }
+        },
+        {
+          "id": "right-upper-rod-bar-1",
+          "name": "Right upper rod bar 1",
+          "kind": "sketch",
+          "part": "right-upper-rod",
+          "on": "right-upper-rod-layer/plane",
+          "points": [
+            { "id": "p1", "at": [-2.604723, 14.772116] },
+            { "id": "p2", "at": [43.840976, 33.286896] },
+            { "id": "p3", "at": [-0.938393, 10.592003] },
+            { "id": "p4", "at": [45.507306, 29.106783] },
+            { "id": "p5", "at": [42.174646, 37.467009] },
+            { "id": "p6", "at": [-4.271053, 18.952229] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": "bar" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 2.6047226650039548 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 14.772116295183121 },
+            { "id": "d4", "kind": "horizontal", "items": ["origin", "p2"], "value": 43.840976212408805 },
+            { "id": "d5", "kind": "vertical", "items": ["origin", "p2"], "value": 33.28689568324765 }
+          ]
+        },
+        {
+          "id": "right-upper-rod-side-1",
+          "name": "Right upper rod side 1",
+          "kind": "extrude",
+          "part": "right-upper-rod",
+          "operation": "new",
+          "sketch": "right-upper-rod-bar-1",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "right-upper-rod-holes",
+          "name": "Right upper rod holes",
+          "kind": "sketch",
+          "part": "right-upper-rod",
+          "on": "right-upper-rod-layer/plane",
+          "points": [
+            { "id": "p1", "at": [-2.604723, 14.772116] },
+            { "id": "p2", "at": [43.840976, 33.286896] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 2 },
+            { "id": "o2", "kind": "circle", "center": "p2", "radius": 2 }
+          ],
+          "constraints": [],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": "pin" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 2.6047226650039548 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 14.772116295183121 },
+            { "id": "d4", "kind": "diameter", "items": ["o2"], "value": "pin" },
+            { "id": "d5", "kind": "horizontal", "items": ["origin", "p2"], "value": 43.840976212408805 },
+            { "id": "d6", "kind": "vertical", "items": ["origin", "p2"], "value": 33.28689568324765 }
+          ]
+        },
+        {
+          "id": "right-upper-rod-cut",
+          "name": "Right upper rod cut",
+          "kind": "extrude",
+          "part": "right-upper-rod",
+          "operation": "cut",
+          "sketch": "right-upper-rod-holes",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "right-lower-rod-layer",
+          "name": "Right lower rod layer",
+          "kind": "plane",
+          "part": "right-lower-rod",
+          "place": { "kind": "lean", "on": "XZ", "offset": "7 * thickness" }
+        },
+        {
+          "id": "right-lower-rod-bar-1",
+          "name": "Right lower rod bar 1",
+          "kind": "sketch",
+          "part": "right-lower-rod",
+          "on": "right-lower-rod-layer/plane",
+          "points": [
+            { "id": "p1", "at": [-2.604723, 14.772116] },
+            { "id": "p2", "at": [20.129443, -42.801903] },
+            { "id": "p3", "at": [-6.790233, 13.11939] },
+            { "id": "p4", "at": [15.943933, -44.454629] },
+            { "id": "p5", "at": [24.314954, -41.149177] },
+            { "id": "p6", "at": [1.580788, 16.424842] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": "bar" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 2.6047226650039548 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 14.772116295183121 },
+            { "id": "d4", "kind": "horizontal", "items": ["origin", "p2"], "value": 20.129443464617697 },
+            { "id": "d5", "kind": "vertical", "items": ["origin", "p2"], "value": 42.80190293563629 }
+          ]
+        },
+        {
+          "id": "right-lower-rod-side-1",
+          "name": "Right lower rod side 1",
+          "kind": "extrude",
+          "part": "right-lower-rod",
+          "operation": "new",
+          "sketch": "right-lower-rod-bar-1",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "right-lower-rod-holes",
+          "name": "Right lower rod holes",
+          "kind": "sketch",
+          "part": "right-lower-rod",
+          "on": "right-lower-rod-layer/plane",
+          "points": [
+            { "id": "p1", "at": [-2.604723, 14.772116] },
+            { "id": "p2", "at": [20.129443, -42.801903] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 2 },
+            { "id": "o2", "kind": "circle", "center": "p2", "radius": 2 }
+          ],
+          "constraints": [],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": "pin" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 2.6047226650039548 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 14.772116295183121 },
+            { "id": "d4", "kind": "diameter", "items": ["o2"], "value": "pin" },
+            { "id": "d5", "kind": "horizontal", "items": ["origin", "p2"], "value": 20.129443464617697 },
+            { "id": "d6", "kind": "vertical", "items": ["origin", "p2"], "value": 42.80190293563629 }
+          ]
+        },
+        {
+          "id": "right-lower-rod-cut",
+          "name": "Right lower rod cut",
+          "kind": "extrude",
+          "part": "right-lower-rod",
+          "operation": "cut",
+          "sketch": "right-lower-rod-holes",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "right-inner-link-layer",
+          "name": "Right inner link layer",
+          "kind": "plane",
+          "part": "right-inner-link",
+          "place": { "kind": "lean", "on": "XZ", "offset": "5 * thickness" }
+        },
+        {
+          "id": "right-inner-link-bar-1",
+          "name": "Right inner link bar 1",
+          "kind": "sketch",
+          "part": "right-inner-link",
+          "on": "right-inner-link-layer/plane",
+          "points": [
+            { "id": "p1", "at": [38, -7.8] },
+            { "id": "p2", "at": [20.129443, -42.801903] },
+            { "id": "p3", "at": [33.992149, -5.753753] },
+            { "id": "p4", "at": [16.121592, -40.755656] },
+            { "id": "p5", "at": [24.137295, -44.84815] },
+            { "id": "p6", "at": [42.007851, -9.846247] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": "bar" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 38 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 7.8 },
+            { "id": "d4", "kind": "horizontal", "items": ["origin", "p2"], "value": 20.129443464617697 },
+            { "id": "d5", "kind": "vertical", "items": ["origin", "p2"], "value": 42.80190293563629 }
+          ]
+        },
+        {
+          "id": "right-inner-link-side-1",
+          "name": "Right inner link side 1",
+          "kind": "extrude",
+          "part": "right-inner-link",
+          "operation": "new",
+          "sketch": "right-inner-link-bar-1",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "right-inner-link-holes",
+          "name": "Right inner link holes",
+          "kind": "sketch",
+          "part": "right-inner-link",
+          "on": "right-inner-link-layer/plane",
+          "points": [
+            { "id": "p1", "at": [38, -7.8] },
+            { "id": "p2", "at": [20.129443, -42.801903] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 2 },
+            { "id": "o2", "kind": "circle", "center": "p2", "radius": 2 }
+          ],
+          "constraints": [],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": "pin" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 38 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 7.8 },
+            { "id": "d4", "kind": "diameter", "items": ["o2"], "value": "pin" },
+            { "id": "d5", "kind": "horizontal", "items": ["origin", "p2"], "value": 20.129443464617697 },
+            { "id": "d6", "kind": "vertical", "items": ["origin", "p2"], "value": 42.80190293563629 }
+          ]
+        },
+        {
+          "id": "right-inner-link-cut",
+          "name": "Right inner link cut",
+          "kind": "extrude",
+          "part": "right-inner-link",
+          "operation": "cut",
+          "sketch": "right-inner-link-holes",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "right-outer-link-layer",
+          "name": "Right outer link layer",
+          "kind": "plane",
+          "part": "right-outer-link",
+          "place": { "kind": "lean", "on": "XZ", "offset": "5 * thickness" }
+        },
+        {
+          "id": "right-outer-link-bar-1",
+          "name": "Right outer link bar 1",
+          "kind": "sketch",
+          "part": "right-outer-link",
+          "on": "right-outer-link-layer/plane",
+          "points": [
+            { "id": "p1", "at": [77.983988, -10.848065] },
+            { "id": "p2", "at": [56.807416, -44.073248] },
+            { "id": "p3", "at": [74.189234, -8.429421] },
+            { "id": "p4", "at": [53.012662, -41.654604] },
+            { "id": "p5", "at": [60.602171, -46.491892] },
+            { "id": "p6", "at": [81.778742, -13.266709] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": "bar" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 77.98398805254979 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 10.848064863738141 },
+            { "id": "d4", "kind": "horizontal", "items": ["origin", "p2"], "value": 56.80741616481613 },
+            { "id": "d5", "kind": "vertical", "items": ["origin", "p2"], "value": 44.07324813010476 }
+          ]
+        },
+        {
+          "id": "right-outer-link-side-1",
+          "name": "Right outer link side 1",
+          "kind": "extrude",
+          "part": "right-outer-link",
+          "operation": "new",
+          "sketch": "right-outer-link-bar-1",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "right-outer-link-holes",
+          "name": "Right outer link holes",
+          "kind": "sketch",
+          "part": "right-outer-link",
+          "on": "right-outer-link-layer/plane",
+          "points": [
+            { "id": "p1", "at": [77.983988, -10.848065] },
+            { "id": "p2", "at": [56.807416, -44.073248] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 2 },
+            { "id": "o2", "kind": "circle", "center": "p2", "radius": 2 }
+          ],
+          "constraints": [],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": "pin" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 77.98398805254979 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 10.848064863738141 },
+            { "id": "d4", "kind": "diameter", "items": ["o2"], "value": "pin" },
+            { "id": "d5", "kind": "horizontal", "items": ["origin", "p2"], "value": 56.80741616481613 },
+            { "id": "d6", "kind": "vertical", "items": ["origin", "p2"], "value": 44.07324813010476 }
+          ]
+        },
+        {
+          "id": "right-outer-link-cut",
+          "name": "Right outer link cut",
+          "kind": "extrude",
+          "part": "right-outer-link",
+          "operation": "cut",
+          "sketch": "right-outer-link-holes",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "right-thigh-layer",
+          "name": "Right thigh layer",
+          "kind": "plane",
+          "part": "right-thigh",
+          "place": { "kind": "lean", "on": "XZ", "offset": "6 * thickness" }
+        },
+        {
+          "id": "right-thigh-bar-1",
+          "name": "Right thigh bar 1",
+          "kind": "sketch",
+          "part": "right-thigh",
+          "on": "right-thigh-layer/plane",
+          "points": [
+            { "id": "p1", "at": [38, -7.8] },
+            { "id": "p2", "at": [43.840976, 33.286896] },
+            { "id": "p3", "at": [42.455206, -8.433359] },
+            { "id": "p4", "at": [48.296182, 32.653537] },
+            { "id": "p5", "at": [39.385771, 33.920255] },
+            { "id": "p6", "at": [33.544794, -7.166641] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": "bar" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 38 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 7.8 },
+            { "id": "d4", "kind": "horizontal", "items": ["origin", "p2"], "value": 43.840976212408805 },
+            { "id": "d5", "kind": "vertical", "items": ["origin", "p2"], "value": 33.28689568324765 }
+          ]
+        },
+        {
+          "id": "right-thigh-side-1",
+          "name": "Right thigh side 1",
+          "kind": "extrude",
+          "part": "right-thigh",
+          "operation": "new",
+          "sketch": "right-thigh-bar-1",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "right-thigh-bar-2",
+          "name": "Right thigh bar 2",
+          "kind": "sketch",
+          "part": "right-thigh",
+          "on": "right-thigh-layer/plane",
+          "points": [
+            { "id": "p1", "at": [43.840976, 33.286896] },
+            { "id": "p2", "at": [77.983988, -10.848065] },
+            { "id": "p3", "at": [40.281705, 30.533427] },
+            { "id": "p4", "at": [74.424717, -13.601534] },
+            { "id": "p5", "at": [81.543259, -8.094596] },
+            { "id": "p6", "at": [47.400247, 36.040364] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": "bar" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 43.840976212408805 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 33.28689568324765 },
+            { "id": "d4", "kind": "horizontal", "items": ["origin", "p2"], "value": 77.98398805254979 },
+            { "id": "d5", "kind": "vertical", "items": ["origin", "p2"], "value": 10.848064863738141 }
+          ]
+        },
+        {
+          "id": "right-thigh-side-2",
+          "name": "Right thigh side 2",
+          "kind": "extrude",
+          "part": "right-thigh",
+          "operation": "add",
+          "sketch": "right-thigh-bar-2",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "right-thigh-bar-3",
+          "name": "Right thigh bar 3",
+          "kind": "sketch",
+          "part": "right-thigh",
+          "on": "right-thigh-layer/plane",
+          "points": [
+            { "id": "p1", "at": [77.983988, -10.848065] },
+            { "id": "p2", "at": [38, -7.8] },
+            { "id": "p3", "at": [78.32604, -6.361084] },
+            { "id": "p4", "at": [38.342052, -3.313019] },
+            { "id": "p5", "at": [37.657948, -12.286981] },
+            { "id": "p6", "at": [77.641936, -15.335046] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": "bar" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 77.98398805254979 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 10.848064863738141 },
+            { "id": "d4", "kind": "horizontal", "items": ["origin", "p2"], "value": 38 },
+            { "id": "d5", "kind": "vertical", "items": ["origin", "p2"], "value": 7.8 }
+          ]
+        },
+        {
+          "id": "right-thigh-side-3",
+          "name": "Right thigh side 3",
+          "kind": "extrude",
+          "part": "right-thigh",
+          "operation": "add",
+          "sketch": "right-thigh-bar-3",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "right-thigh-holes",
+          "name": "Right thigh holes",
+          "kind": "sketch",
+          "part": "right-thigh",
+          "on": "right-thigh-layer/plane",
+          "points": [
+            { "id": "p1", "at": [38, -7.8] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 2 }
+          ],
+          "constraints": [],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": "pin" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 38 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 7.8 }
+          ]
+        },
+        {
+          "id": "right-thigh-cut",
+          "name": "Right thigh cut",
+          "kind": "extrude",
+          "part": "right-thigh",
+          "operation": "cut",
+          "sketch": "right-thigh-holes",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "right-thigh-pin-5-6-start",
+          "name": "Right thigh pin 5-6 start",
+          "kind": "plane",
+          "part": "right-thigh",
+          "place": { "kind": "lean", "on": "XZ", "offset": "5 * thickness" }
+        },
+        {
+          "id": "right-thigh-pin-5-6",
+          "name": "Right thigh pin 5-6",
+          "kind": "sketch",
+          "part": "right-thigh",
+          "on": "right-thigh-pin-5-6-start/plane",
+          "points": [
+            { "id": "p1", "at": [43.840976, 33.286896] },
+            { "id": "p2", "at": [77.983988, -10.848065] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 2 },
+            { "id": "o2", "kind": "circle", "center": "p2", "radius": 2 }
+          ],
+          "constraints": [],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": "pin" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 43.840976212408805 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 33.28689568324765 },
+            { "id": "d4", "kind": "diameter", "items": ["o2"], "value": "pin" },
+            { "id": "d5", "kind": "horizontal", "items": ["origin", "p2"], "value": 77.98398805254979 },
+            { "id": "d6", "kind": "vertical", "items": ["origin", "p2"], "value": 10.848064863738141 }
+          ]
+        },
+        {
+          "id": "right-thigh-pin-5-6-2",
+          "name": "Right thigh pin 5-6",
+          "kind": "extrude",
+          "part": "right-thigh",
+          "operation": "add",
+          "sketch": "right-thigh-pin-5-6",
+          "extent": { "kind": "distance", "distance": "1 * thickness" }
+        },
+        {
+          "id": "right-foot-layer",
+          "name": "Right foot layer",
+          "kind": "plane",
+          "part": "right-foot",
+          "place": { "kind": "lean", "on": "XZ", "offset": "6 * thickness" }
+        },
+        {
+          "id": "right-foot-bar-1",
+          "name": "Right foot bar 1",
+          "kind": "sketch",
+          "part": "right-foot",
+          "on": "right-foot-layer/plane",
+          "points": [
+            { "id": "p1", "at": [20.129443, -42.801903] },
+            { "id": "p2", "at": [56.807416, -44.073248] },
+            { "id": "p3", "at": [19.973556, -47.299202] },
+            { "id": "p4", "at": [56.651529, -48.570547] },
+            { "id": "p5", "at": [56.963303, -39.575949] },
+            { "id": "p6", "at": [20.28533, -38.304604] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": "bar" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 20.129443464617697 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 42.80190293563629 },
+            { "id": "d4", "kind": "horizontal", "items": ["origin", "p2"], "value": 56.80741616481613 },
+            { "id": "d5", "kind": "vertical", "items": ["origin", "p2"], "value": 44.07324813010476 }
+          ]
+        },
+        {
+          "id": "right-foot-side-1",
+          "name": "Right foot side 1",
+          "kind": "extrude",
+          "part": "right-foot",
+          "operation": "new",
+          "sketch": "right-foot-bar-1",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "right-foot-bar-2",
+          "name": "Right foot bar 2",
+          "kind": "sketch",
+          "part": "right-foot",
+          "on": "right-foot-layer/plane",
+          "points": [
+            { "id": "p1", "at": [56.807416, -44.073248] },
+            { "id": "p2", "at": [10.711409, -90.88829] },
+            { "id": "p3", "at": [53.600906, -40.915987] },
+            { "id": "p4", "at": [7.5049, -87.731029] },
+            { "id": "p5", "at": [13.917919, -94.045551] },
+            { "id": "p6", "at": [60.013926, -47.230509] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": "bar" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 56.80741616481613 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 44.07324813010476 },
+            { "id": "d4", "kind": "horizontal", "items": ["origin", "p2"], "value": 10.71140937346397 },
+            { "id": "d5", "kind": "vertical", "items": ["origin", "p2"], "value": 90.88829013469571 }
+          ]
+        },
+        {
+          "id": "right-foot-side-2",
+          "name": "Right foot side 2",
+          "kind": "extrude",
+          "part": "right-foot",
+          "operation": "add",
+          "sketch": "right-foot-bar-2",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "right-foot-bar-3",
+          "name": "Right foot bar 3",
+          "kind": "sketch",
+          "part": "right-foot",
+          "on": "right-foot-layer/plane",
+          "points": [
+            { "id": "p1", "at": [10.711409, -90.88829] },
+            { "id": "p2", "at": [20.129443, -42.801903] },
+            { "id": "p3", "at": [15.127506, -91.753212] },
+            { "id": "p4", "at": [24.54554, -43.666824] },
+            { "id": "p5", "at": [15.713347, -41.936981] },
+            { "id": "p6", "at": [6.295313, -90.023369] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": "bar" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 10.71140937346397 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 90.88829013469571 },
+            { "id": "d4", "kind": "horizontal", "items": ["origin", "p2"], "value": 20.129443464617697 },
+            { "id": "d5", "kind": "vertical", "items": ["origin", "p2"], "value": 42.80190293563629 }
+          ]
+        },
+        {
+          "id": "right-foot-side-3",
+          "name": "Right foot side 3",
+          "kind": "extrude",
+          "part": "right-foot",
+          "operation": "add",
+          "sketch": "right-foot-bar-3",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "right-foot-pin-5-6-start",
+          "name": "Right foot pin 5-6 start",
+          "kind": "plane",
+          "part": "right-foot",
+          "place": { "kind": "lean", "on": "XZ", "offset": "5 * thickness" }
+        },
+        {
+          "id": "right-foot-pin-5-6",
+          "name": "Right foot pin 5-6",
+          "kind": "sketch",
+          "part": "right-foot",
+          "on": "right-foot-pin-5-6-start/plane",
+          "points": [
+            { "id": "p1", "at": [56.807416, -44.073248] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 2 }
+          ],
+          "constraints": [],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": "pin" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 56.80741616481613 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 44.07324813010476 }
+          ]
+        },
+        {
+          "id": "right-foot-pin-5-6-2",
+          "name": "Right foot pin 5-6",
+          "kind": "extrude",
+          "part": "right-foot",
+          "operation": "add",
+          "sketch": "right-foot-pin-5-6",
+          "extent": { "kind": "distance", "distance": "1 * thickness" }
+        },
+        {
+          "id": "right-foot-pin-5-8-start",
+          "name": "Right foot pin 5-8 start",
+          "kind": "plane",
+          "part": "right-foot",
+          "place": { "kind": "lean", "on": "XZ", "offset": "5 * thickness" }
+        },
+        {
+          "id": "right-foot-pin-5-8",
+          "name": "Right foot pin 5-8",
+          "kind": "sketch",
+          "part": "right-foot",
+          "on": "right-foot-pin-5-8-start/plane",
+          "points": [
+            { "id": "p1", "at": [20.129443, -42.801903] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 2 }
+          ],
+          "constraints": [],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": "pin" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 20.129443464617697 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 42.80190293563629 }
+          ]
+        },
+        {
+          "id": "right-foot-pin-5-8-2",
+          "name": "Right foot pin 5-8",
+          "kind": "extrude",
+          "part": "right-foot",
+          "operation": "add",
+          "sketch": "right-foot-pin-5-8",
+          "extent": { "kind": "distance", "distance": "3 * thickness" }
+        },
+        {
+          "id": "frame-pin-1-7-start",
+          "name": "Frame pin 1-7 start",
+          "kind": "plane",
+          "part": "frame",
+          "place": { "kind": "lean", "on": "XZ", "offset": "1 * thickness" }
+        },
+        {
+          "id": "frame-pin-1-7",
+          "name": "Frame pin 1-7",
+          "kind": "sketch",
+          "part": "frame",
+          "on": "frame-pin-1-7-start/plane",
+          "points": [
+            { "id": "p1", "at": [38, -7.8] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 2 }
+          ],
+          "constraints": [],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": "pin" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": 38 },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": 7.8 }
+          ]
+        },
+        {
+          "id": "frame-pin-1-7-2",
+          "name": "Frame pin 1-7",
+          "kind": "extrude",
+          "part": "frame",
+          "operation": "add",
+          "sketch": "frame-pin-1-7",
+          "extent": { "kind": "distance", "distance": "6 * thickness" }
+        }
+      ],
+      "joints": [
+        {
+          "id": "main-pin",
+          "name": "Main pin",
+          "kind": "revolute",
+          "parts": ["frame", "crank"],
+          "at": [0, 0, 0],
+          "direction": [0, 1, 0]
+        },
+        {
+          "id": "left-crank-pin",
+          "name": "Left crank pin",
+          "kind": "revolute",
+          "parts": ["crank", "left-upper-rod"],
+          "at": [-2.6047226650039548, 0, 14.772116295183121],
+          "direction": [0, 1, 0]
+        },
+        {
+          "id": "left-rod-pin",
+          "name": "Left rod pin",
+          "kind": "revolute",
+          "parts": ["left-upper-rod", "left-lower-rod"],
+          "at": [-2.6047226650039548, 0, 14.772116295183121],
+          "direction": [0, 1, 0]
+        },
+        {
+          "id": "left-knee",
+          "name": "Left knee",
+          "kind": "revolute",
+          "parts": ["left-upper-rod", "left-thigh"],
+          "at": [-49.51729830656649, 0, 32.06981113220328],
+          "direction": [0, 1, 0]
+        },
+        {
+          "id": "left-hip",
+          "name": "Left hip",
+          "kind": "revolute",
+          "parts": ["frame", "left-thigh"],
+          "at": [-38, 0, -7.8],
+          "direction": [0, 1, 0]
+        },
+        {
+          "id": "left-inner-hip",
+          "name": "Left inner hip",
+          "kind": "revolute",
+          "parts": ["frame", "left-inner-link"],
+          "at": [-38, 0, -7.8],
+          "direction": [0, 1, 0]
+        },
+        {
+          "id": "left-heel",
+          "name": "Left heel",
+          "kind": "revolute",
+          "parts": ["left-inner-link", "left-foot"],
+          "at": [-22.40798194972454, 0, -43.87463060268094],
+          "direction": [0, 1, 0]
+        },
+        {
+          "id": "left-rod-heel",
+          "name": "Left rod heel",
+          "kind": "revolute",
+          "parts": ["left-lower-rod", "left-foot"],
+          "at": [-22.40798194972454, 0, -43.87463060268094],
+          "direction": [0, 1, 0]
+        },
+        {
+          "id": "left-outer",
+          "name": "Left outer",
+          "kind": "revolute",
+          "parts": ["left-thigh", "left-outer-link"],
+          "at": [-77.16743152858626, 0, -16.39780829360057],
+          "direction": [0, 1, 0]
+        },
+        {
+          "id": "left-ankle",
+          "name": "Left ankle",
+          "kind": "revolute",
+          "parts": ["left-outer-link", "left-foot"],
+          "at": [-58.4013702764481, 0, -51.04163812058417],
+          "direction": [0, 1, 0]
+        },
+        {
+          "id": "right-crank-pin",
+          "name": "Right crank pin",
+          "kind": "revolute",
+          "parts": ["crank", "right-upper-rod"],
+          "at": [-2.6047226650039548, 0, 14.772116295183121],
+          "direction": [0, 1, 0]
+        },
+        {
+          "id": "right-rod-pin",
+          "name": "Right rod pin",
+          "kind": "revolute",
+          "parts": ["right-upper-rod", "right-lower-rod"],
+          "at": [-2.6047226650039548, 0, 14.772116295183121],
+          "direction": [0, 1, 0]
+        },
+        {
+          "id": "right-knee",
+          "name": "Right knee",
+          "kind": "revolute",
+          "parts": ["right-upper-rod", "right-thigh"],
+          "at": [43.840976212408805, 0, 33.28689568324765],
+          "direction": [0, 1, 0]
+        },
+        {
+          "id": "right-hip",
+          "name": "Right hip",
+          "kind": "revolute",
+          "parts": ["frame", "right-thigh"],
+          "at": [38, 0, -7.8],
+          "direction": [0, 1, 0]
+        },
+        {
+          "id": "right-inner-hip",
+          "name": "Right inner hip",
+          "kind": "revolute",
+          "parts": ["frame", "right-inner-link"],
+          "at": [38, 0, -7.8],
+          "direction": [0, 1, 0]
+        },
+        {
+          "id": "right-heel",
+          "name": "Right heel",
+          "kind": "revolute",
+          "parts": ["right-inner-link", "right-foot"],
+          "at": [20.129443464617697, 0, -42.80190293563629],
+          "direction": [0, 1, 0]
+        },
+        {
+          "id": "right-rod-heel",
+          "name": "Right rod heel",
+          "kind": "revolute",
+          "parts": ["right-lower-rod", "right-foot"],
+          "at": [20.129443464617697, 0, -42.80190293563629],
+          "direction": [0, 1, 0]
+        },
+        {
+          "id": "right-outer",
+          "name": "Right outer",
+          "kind": "revolute",
+          "parts": ["right-thigh", "right-outer-link"],
+          "at": [77.98398805254979, 0, -10.848064863738141],
+          "direction": [0, 1, 0]
+        },
+        {
+          "id": "right-ankle",
+          "name": "Right ankle",
+          "kind": "revolute",
+          "parts": ["right-outer-link", "right-foot"],
+          "at": [56.80741616481613, 0, -44.07324813010476],
+          "direction": [0, 1, 0]
+        }
+      ]
+    }
+  ]
+}
