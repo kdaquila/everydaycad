@@ -1,4 +1,4 @@
-"""Copies of some parts of a document, together with the joints between them.
+"""Copies of some parts of a document, together with the joints and groups between them.
 
 A part that is itself a copy of one in another document becomes one more copy of that
 one. Any other part gets steps of its own. So nothing here follows a part of the same
@@ -29,6 +29,7 @@ from everydaycad.format_types import (
     Relationship,
     RelationshipSide,
     Revolute,
+    RigidGroup,
     Size,
     Sketch,
     Step,
@@ -85,6 +86,8 @@ class Copies:
     steps: dict[str, str] = field(default_factory=dict)
     joints: dict[str, str] = field(default_factory=dict)
     links: dict[str, str] = field(default_factory=dict)
+    groups: dict[str, str] = field(default_factory=dict)
+    """Only those that the copies got for themselves, not those they were put in."""
     spots: dict[str, str] = field(default_factory=dict)
     """The coordinate systems that were added, by the joint whose copy needs them."""
 
@@ -94,19 +97,133 @@ def outside_joints(document: EcadDocument, parts: Collection[str]) -> list[Joint
     return [it for it in document.joints if parts_in(it, parts) == 1]
 
 
-def held_by_ground(document: EcadDocument, parts: Collection[str]) -> list[Joint]:
-    """Those of them by which these parts hang on what is grounded, in the end. What
-    only hangs on these parts would hang on two of them, if the copies had it too."""
-    reached = [it for it in format.grounded(document) if it not in parts]
+def outside_groups(document: EcadDocument, parts: Collection[str]) -> list[RigidGroup]:
+    """The rigid groups that hold some of these parts, and other ones too."""
+    return [
+        group
+        for group in document.rigid_groups or []
+        if 0 < sum(it in parts for it in group.parts) < len(group.parts)
+    ]
+
+
+def _reached(document: EcadDocument, parts: Collection[str]) -> list[str]:
+    """What stays, and all that hangs on that without these parts."""
+    order = [part.id for part in document.parts]
+    staying = format.staying(document)
+    reached = [it for it in order if it in staying and it not in parts]
     for id in reached:  # It gets longer on the way.
         for joint in document.joints:
             if id in joint.parts and not parts_in(joint, parts):
                 reached += [it for it in joint.parts if it not in reached]
+        for group in document.rigid_groups or []:
+            if id in group.parts:
+                others = [it for it in group.parts if it not in parts]
+                reached += [it for it in others if it not in reached]
+    return reached
+
+
+def _hanging_together(
+    document: EcadDocument, parts: Collection[str]
+) -> tuple[dict[str, str], dict[str, str]]:
+    """For each of these parts, what is the same for all that rigid groups make one
+    with it, and what is the same for all that hang together by joints as well."""
+    first = format.bodies(document)
+    body = {part.id: first[part.id] for part in document.parts if part.id in parts}
+    linked = body
+    for joint in document.joints:
+        if parts_in(joint, parts) == 2:
+            a, b = (linked[id] for id in joint.parts)
+            linked = {id: a if on == b else on for id, on in linked.items()}
+    return body, linked
+
+
+def grouped_with_ground(
+    document: EcadDocument, parts: Collection[str]
+) -> list[RigidGroup]:
+    """Those of them by which these parts hang on what is grounded, in the end. Copies
+    that hang together go with only one thing that moves, and with none if they go with
+    something that stays. They would keep it from moving otherwise."""
+    reached = _reached(document, parts)
+    staying = format.staying(document)
+    body, linked = _hanging_together(document, parts)
+    groups = [
+        (group, next(id for id in group.parts if id in parts))
+        for group in outside_groups(document, parts)
+        if any(id in reached for id in group.parts)
+    ]
+    goes_with: dict[str, str] = {}
+    for _, id in sorted(groups, key=lambda it: it[1] not in staying):
+        goes_with.setdefault(linked[id], body[id])
+    return [
+        group
+        for group, id in groups
+        if id in staying or goes_with[linked[id]] == body[id]
+    ]
+
+
+def held_by_ground(
+    document: EcadDocument, parts: Collection[str], groups: Collection[str] = ()
+) -> list[Joint]:
+    """The outside joints by which these parts hang on what is grounded, in the end.
+    What only hangs on these parts would hang on two of them, if the copies had it too.
+    Copies that are put in `groups` are held by those. The same joint somewhere else
+    would only keep the group from moving, and so would one on what hangs on them."""
+    reached = _reached(document, parts)
+    staying = format.staying(document)
+    body, linked = _hanging_together(document, parts)
+    into = {
+        id
+        for it in outside_groups(document, parts)
+        if it.id in groups
+        for id in it.parts
+        if id in parts
+    }
+    held = {body[id] for id in into}
+    moving = {linked[id] for id in into if id not in staying}
     return [
         joint
         for joint in outside_joints(document, parts)
         if any(it in reached for it in joint.parts)
+        and not any(
+            body[it] in held or linked[it] in moving
+            for it in joint.parts
+            if it in parts
+        )
     ]
+
+
+def _own_groups(
+    document: EcadDocument, parts: Collection[str], into: Collection[str]
+) -> list[tuple[RigidGroup, list[str]]]:
+    """The groups that the copies get for themselves, with which of these parts each is
+    for. What was one stays one, also if only something that isn't copied made it so."""
+    body, _ = _hanging_together(document, parts)
+    groups = document.rigid_groups or []
+    joined = [it for it in outside_groups(document, parts) if it.id in into]
+    others = [it for it in groups if it not in joined]
+    chosen = {it.id: [id for id in it.parts if id in parts] for it in groups}
+    found = {it.id: chosen[it.id] for it in others if len(chosen[it.id]) > 1}
+    for one in dict.fromkeys(body.values()):
+        own = [id for id, on in body.items() if on == one]
+        # What goes in groups with parts that stay is one there.
+        there = [id for it in joined for id in chosen[it.id] if body[id] == one]
+        sets = [
+            it
+            for it in (there, *(chosen[it.id] for it in others))
+            if it and body[it[0]] == one
+        ]
+        hosts = [it for it in others if chosen[it.id] and chosen[it.id][0] in own]
+        if not hosts:
+            continue
+        host = next((it for it in hosts if it.id in found), hosts[0])
+        with_host = {*chosen[host.id]}
+        while more := [
+            it for it in sets if with_host & {*it} and not with_host >= {*it}
+        ]:
+            with_host.update(*more)
+        if apart := [id for id in own if id not in with_host]:
+            found[host.id] = [*chosen[host.id], *apart]
+    return [(it, found[it.id]) for it in others if it.id in found]
 
 
 def duplicate(
@@ -117,10 +234,14 @@ def duplicate(
     outside: Collection[str],
     seats: Mapping[str, Seat],
     ties: Mapping[str, "Tie"],
+    into: Collection[str] = (),
 ) -> Copies:
     """Add copies of these parts, so far from the originals. All joints between them
-    come along, and of those to other parts the ones in `outside`. The places in the
-    file have to be where the parts are. Raises `CantFollow` before anything changes."""
+    come along, and of those to other parts the ones in `outside`. Rigid groups hold
+    the copies as they do the originals. The copies are put in those of `into`, along
+    with the parts there that aren't copied, and otherwise get groups of their own. The
+    places in the file have to be where the parts are. Raises `CantFollow` before
+    anything changes."""
     originals = [part for part in document.parts if part.id in parts]
     joints = [
         joint
@@ -133,7 +254,12 @@ def duplicate(
     owners = _steps_to_copy(document, parts, joints)
     steps = [step for step in document.steps if step.id in owners]
 
-    names = _new_names(document, originals, joints, links)
+    partly = {it.id for it in outside_groups(document, parts)}
+    joined = [it for it in document.rigid_groups or [] if it.id in partly & {*into}]
+    groups = _own_groups(document, parts, into)
+    own_groups = [group for group, _ in groups]
+
+    names = _new_names(document, originals, joints, links, own_groups)
     away: list[Revolute | OtherJoint] = []
     for joint in joints:
         if not any(by) or parts_in(joint, parts) == 2:
@@ -143,7 +269,7 @@ def duplicate(
         elif why := pulls_back(document, joint, parts, by, seats, ties):
             raise CantFollow(joint, why)
     spots = [joint for joint in away if _needs_spot(document, joint)]
-    copies = _new_ids(file, names, originals, steps, joints, links, spots)
+    copies = _new_ids(file, names, originals, steps, joints, links, own_groups, spots)
     leaning = _leaning(document, parts)
     places = {
         joint.id: _places_there(
@@ -156,6 +282,7 @@ def duplicate(
     lean = {id: copy for id, copy in copies.steps.items() if id in leaning}
     follow_leaning = _follower(Copies(steps=lean))
     held = {id for joint in joints if parts_in(joint, parts) == 2 for id in joint.parts}
+    held |= {id for _, own in groups for id in own}
     # A relationship fits where the copy is, so that can stay there all the same.
     tied = {
         id
@@ -164,7 +291,15 @@ def duplicate(
         for id in joint.parts
     }
     said = {part.id for part in originals if part.grounded}
-    grounded = {it for it in format.grounded(document) if it in (held | said) - tied}
+    # What holds one part of a group holds all of it.
+    body, _ = _hanging_together(document, parts)
+    tied |= {id for group in joined for id in group.parts}
+    hanging = {body[id] for id in tied if id in parts}
+    grounded = {
+        it
+        for it in format.grounded(document)
+        if it in parts and it in held | said and body[it] not in hanging
+    }
     new_parts: list[Part] = []
     for part in originals:
         copy = part.model_copy(deep=True)
@@ -226,6 +361,16 @@ def duplicate(
     document.joints += new_joints
     if new_links:
         document.links = [*(document.links or []), *new_links]
+    new_groups: list[RigidGroup] = []
+    for group, own_parts in groups:
+        copy = group.model_copy(deep=True)
+        copy.parts = [copies.parts[it] for it in own_parts]
+        copy.id, copy.name = copies.groups[group.id], names["group"][group.id]
+        new_groups.append(copy)
+    for group in joined:
+        group.parts += [copies.parts[it] for it in group.parts if it in parts]
+    if new_groups:
+        document.rigid_groups = [*(document.rigid_groups or []), *new_groups]
     _sort_names(file, document, [*new_steps, *new_joints])
     return copies
 
@@ -296,7 +441,7 @@ def _steps_in(thing: Step | UcsPlace | RelationshipSide) -> Iterator[str]:
 
 # Names and ids
 
-type Named = Literal["part", "joint", "link"]
+type Named = Literal["part", "joint", "link", "group"]
 type Names = dict[Named, dict[str, str]]
 
 
@@ -305,6 +450,7 @@ def _new_names(
     parts: Iterable[Part],
     joints: Iterable[Joint],
     links: Iterable[MotionLink],
+    groups: Iterable[RigidGroup],
 ) -> Names:
     """What the copies are called. All get the same number, so that Hammer 2 is on
     Shank 2, also if there was a Hammer 2 already. Those whose names only differ in
@@ -313,9 +459,10 @@ def _new_names(
         "part": {it.name for it in document.parts},
         "joint": {it.name for it in document.joints},
         "link": {it.name for it in document.links or []},
+        "group": {it.name for it in document.rigid_groups or []},
     }
-    copied: list[tuple[Named, Iterable[Part | Joint | MotionLink]]] = [
-        *(("part", parts), ("joint", joints), ("link", links))
+    copied: list[tuple[Named, Iterable[Part | Joint | MotionLink | RigidGroup]]] = [
+        *(("part", parts), ("joint", joints), ("link", links), ("group", groups))
     ]
     split = [
         (kind, thing.id, *_split(thing.name))
@@ -327,7 +474,7 @@ def _new_names(
     number = max((it[3] for it in alone), default=1) + 1
     while any(f"{base} {number}" in taken[kind] for kind, _, base, _ in alone):
         number += 1
-    names: Names = {"part": {}, "joint": {}, "link": {}}
+    names: Names = {"part": {}, "joint": {}, "link": {}, "group": {}}
     for kind, id, base, _ in alone:
         names[kind][id] = f"{base} {number}"
         taken[kind].add(names[kind][id])
@@ -354,6 +501,7 @@ def _new_ids(
     steps: Sequence[Step],
     joints: Iterable[Joint],
     links: Iterable[MotionLink],
+    groups: Iterable[RigidGroup],
     spots: Iterable[Joint],
 ) -> Copies:
     copies = Copies()
@@ -376,6 +524,8 @@ def _new_ids(
     next_joint, next_link = format.new_ids(file, "joint"), format.new_ids(file, "link")
     copies.joints.update({it.id: next_joint(names["joint"][it.id]) for it in joints})
     copies.links.update({it.id: next_link(names["link"][it.id]) for it in links})
+    next_group = format.new_ids(file, "group")
+    copies.groups.update({it.id: next_group(names["group"][it.id]) for it in groups})
     return copies
 
 

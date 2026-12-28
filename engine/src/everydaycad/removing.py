@@ -31,6 +31,9 @@ class Removal:
     stay, and aren't in a part any more."""
     joints: list[str]
     """Those of the parts that go. They go too."""
+    groups: list[str]
+    """The rigid groups that have fewer than two parts left. They go too. Others only
+    lose the parts that go."""
     links: list[str]
     """The Motion Links of the joints that go. They go too."""
     notes: list[str]
@@ -82,6 +85,11 @@ def plan(
         dependents=those(going - asked),
         freed=those(freed),
         joints=joints,
+        groups=[
+            it.id
+            for it in document.rigid_groups or []
+            if not {*parts}.isdisjoint(it.parts) and len({*it.parts} - {*parts}) < 2
+        ],
         links=[it.id for it in links_of(document, joints)],
         notes=[it.id for it in document.notes or [] if it.spot.part in parts],
     )
@@ -131,6 +139,11 @@ def carry_out(
     parts, joints = set(removal.parts), set(removal.joints)
     document.parts[:] = [part for part in document.parts if part.id not in parts]
     document.joints[:] = [joint for joint in document.joints if joint.id not in joints]
+    if document.rigid_groups:
+        groups = [it for it in document.rigid_groups if it.id not in removal.groups]
+        for group in groups:
+            group.parts = [id for id in group.parts if id not in parts]
+        document.rigid_groups = groups or None
     if document.links:
         links = set(removal.links)
         document.links = [it for it in document.links if it.id not in links] or None
@@ -142,11 +155,13 @@ def carry_out(
 def named(document: EcadDocument, removal: Removal) -> list[str]:
     """What else is affected, for a message, such as `step "hole"`."""
     joints = [it for it in document.joints if it.id in removal.joints]
+    groups = [it for it in document.rigid_groups or [] if it.id in removal.groups]
     links = [it for it in document.links or [] if it.id in removal.links]
     notes = [it for it in document.notes or [] if it.id in removal.notes]
     return [
         *(f'step "{id}"' for id in removal.dependents),
         *(f'{word(joint)} "{joint.id}"' for joint in joints),
+        *(f'rigid group "{group.id}"' for group in groups),
         *(f'link "{link.id}"' for link in links),
         *(f'note "{note.id}"' for note in notes),
     ]

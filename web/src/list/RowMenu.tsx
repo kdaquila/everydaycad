@@ -6,6 +6,8 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { MenuAction } from "@/pieces/MenuAction";
+import { isGroundOn } from "@/grouping/ground";
+import { editRigidGroup } from "@/grouping/mode";
 import { editJoint } from "@/joint/mode";
 import { editLink } from "@/linking/mode";
 import { showDocument } from "@/leaving/moves";
@@ -14,7 +16,7 @@ import { homesOf, insertOf } from "@/state/copies";
 import { currentDocument, openFile, useCurrentDocument } from "@/state/file";
 
 import { openerOf } from "./actions";
-import { jointKey, linkKey, partKey, partThing, rowsOf } from "./rows";
+import { jointKey, linkKey, partKey, partThing, rigidGroupKey, rowsOf } from "./rows";
 import { setFolded, useList } from "./state";
 
 /** Commands work on what is selected, and opening the menu selects its row. */
@@ -62,7 +64,12 @@ export function RowMenu() {
   const step = kind === "step" && document.steps.find(({ id }) => key === `step ${id}`);
   const joint = document.joints.find(({ id }) => key === jointKey(id));
   const link = document.links?.find(({ id }) => key === linkKey(id));
-  const editor = link ? () => editLink(link.id) : joint && (() => editJoint(joint.id));
+  const group = document.rigid_groups?.find(({ id }) => key === rigidGroupKey(id));
+  const editor = link
+    ? () => editLink(link.id)
+    : group
+      ? () => editRigidGroup(group.id)
+      : joint && (() => editJoint(joint.id));
   const open = step ? openerOf(step) : editor;
   const anchor = { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) };
   const made = document.parts.find(({ id }) => key === partKey(id))?.id;
@@ -98,6 +105,10 @@ export function RowMenu() {
         )}
         {kind === "part" && <CommandAction id="material" />}
         {kind === "part" && <CommandAction id="movePart" />}
+        {kind === "part" && (
+          <CommandAction id="ground" name={isGroundOn() ? "Unground" : "Ground"} />
+        )}
+        {kind === "part" && <CommandAction id="rigidGroup" />}
         {kind === "part" && <CommandAction id="duplicateWithJoints" />}
         {canPutBack && <CommandAction id="putBack" />}
         <DropdownMenuSeparator />

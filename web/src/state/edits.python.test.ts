@@ -685,6 +685,28 @@ screw = model.add_cylindrical("Screw", base, arm, ("base/top", "arm/top"))
 model.set_variable("pitch", 2)
 model.add_motion_link("Thread", screw, screw, "pitch")`;
 
+/** The example with a third part, and a rigid group of that and the arm. */
+const third: EcadFile = {
+  ...plates,
+  documents: plates.documents.map((document) => ({
+    ...document,
+    parts: [...document.parts, { id: "knob", name: "Knob" }],
+  })),
+};
+const grouped = edits.putRigidGroup(third, "two-plates", {
+  id: "handle",
+  name: "Handle",
+  parts: ["arm", "knob"],
+});
+const ofThree = edits.putRigidGroup(grouped, "two-plates", {
+  id: "handle",
+  name: "Handle",
+  parts: ["base", "arm", "knob"],
+});
+const groupedInPython = `
+arm, knob = model.parts["arm"], model.add_part("Knob")
+handle = model.add_rigid_group("Handle", [arm, knob])`;
+
 const changes: Record<string, [EcadFile, python?: string]> = {
   "a new file": [edits.newFile("Two plates"), 'model = ecad.new("Two plates")'],
   "new ids": [
@@ -1250,6 +1272,68 @@ model.rename_variable("pitch", "lead")`,
     carryOut(linked, "two-plates", planRemoval(linked.documents[0]!, { parts: ["arm"] }), true),
     `${linkedInPython}
 model.parts["arm"].remove("remove")`,
+  ],
+  "a rigid group, with another name and a copy": [
+    edits.duplicateDocument(
+      edits.renameRigidGroup(grouped, "two-plates", "handle", "Grip"),
+      "two-plates",
+    ),
+    `${groupedInPython}
+handle.rename("Grip")
+model.documents["two-plates"].duplicate()`,
+  ],
+  "a rigid group with other parts": [
+    edits.putRigidGroup(grouped, "two-plates", {
+      id: "handle",
+      name: "Handle",
+      parts: ["base", "knob"],
+    }),
+    `${groupedInPython}
+handle.parts = [model.parts["base"], knob]`,
+  ],
+  "a part of a rigid group of three, which only loses that": [
+    carryOut(ofThree, "two-plates", planRemoval(ofThree.documents[0]!, { parts: ["knob"] }), true),
+    `${groupedInPython}
+handle.parts = [model.parts["base"], arm, knob]
+knob.remove("remove")`,
+  ],
+  "a part of a rigid group of two, which takes the group along": [
+    carryOut(grouped, "two-plates", planRemoval(grouped.documents[0]!, { parts: ["knob"] }), true),
+    `${groupedInPython}
+knob.remove("remove")`,
+  ],
+  "a rigid group that is taken out": [
+    carryOut(
+      grouped,
+      "two-plates",
+      planRemoval(grouped.documents[0]!, { groups: ["handle"] }),
+      true,
+    ),
+    `${groupedInPython}
+handle.remove()`,
+  ],
+  "a part that is grounded, in place of the first one": [
+    edits.setGrounded(plates, "two-plates", ["arm"], true),
+    `
+model.parts["arm"].grounded = True`,
+  ],
+  "parts that are grounded and let go again": [
+    edits.setGrounded(
+      edits.setGrounded(third, "two-plates", ["base", "knob"], true),
+      "two-plates",
+      ["base", "knob"],
+      false,
+    ),
+    `
+base, knob = model.parts["base"], model.add_part("Knob")
+base.grounded = knob.grounded = True
+knob.grounded = False
+base.grounded = False`,
+  ],
+  "a first part that doesn't stay": [
+    edits.setGrounded(plates, "two-plates", ["base"], false),
+    `
+model.parts["base"].grounded = False`,
   ],
   "a new document, with another name, and one that is taken out": [
     edits.removeDocument(

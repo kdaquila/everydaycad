@@ -177,5 +177,11 @@ def _with_joints_between(parts: set[str], file: EcadFile) -> EcadFile:
         joints = [it for it in home.joints if parts.issuperset(it.parts)]
         ids = {it.id for it in joints}
         links = [it for it in home.links or [] if ids.issuperset(it.joints)] or None
-        documents.append(home.model_copy(update={"joints": joints, "links": links}))
+        groups = [
+            it.model_copy(update={"parts": own})
+            for it in home.rigid_groups or []
+            if len(own := [id for id in it.parts if id in parts]) > 1
+        ]
+        left = {"joints": joints, "links": links, "rigid_groups": groups or None}
+        documents.append(home.model_copy(update=left))
     return file.model_copy(update={"documents": documents})

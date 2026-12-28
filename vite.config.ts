@@ -102,8 +102,7 @@ export default defineConfig({
       },
       "engine:types": { command: `${engine} pyrefly check`, dependsOn: ["engine:install"] },
       // Two of them side by side on one machine. `test_server.py` takes as long as the others of its
-      // machine together. All new files go by their first letter. The two of the
-      // engine take equally long with the tests of motion in the second one.
+      // machine together. All new files go by their first letters: up to `test_mn`, and from `test_mo`.
       "engine:test:server": {
         command: `${pytest} tests/test_server.py --junitxml=../node_modules/.tmp/server-tests.xml`,
         dependsOn: ["engine:install"],
@@ -113,11 +112,11 @@ export default defineConfig({
         dependsOn: ["engine:install"],
       },
       "engine:test:1": {
-        command: `${pytest} --ignore=tests/test_importing.py "--ignore-glob=tests/test_[n-z]*.py" "--ignore-glob=tests/test_motion*.py" --junitxml=../node_modules/.tmp/engine-tests-1.xml`,
+        command: `${pytest} --ignore=tests/test_importing.py "--ignore-glob=tests/test_[n-z]*.py" "--ignore-glob=tests/test_m[o-z]*.py" --junitxml=../node_modules/.tmp/engine-tests-1.xml`,
         dependsOn: ["engine:install"],
       },
       "engine:test:2": {
-        command: `${pytest} --ignore=tests/test_server.py --ignore=tests/test_saving.py "--ignore-glob=tests/test_[!m-z]*.py" "--ignore-glob=tests/test_m[!o]*.py" "--ignore-glob=tests/test_mo[!t]*.py" --junitxml=../node_modules/.tmp/engine-tests-2.xml`,
+        command: `${pytest} --ignore=tests/test_server.py --ignore=tests/test_saving.py "--ignore-glob=tests/test_[!m-z]*.py" "--ignore-glob=tests/test_m[!o-z]*.py" --junitxml=../node_modules/.tmp/engine-tests-2.xml`,
         dependsOn: ["engine:install"],
       },
     },

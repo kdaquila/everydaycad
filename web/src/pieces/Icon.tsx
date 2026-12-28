@@ -210,6 +210,13 @@ const drawings = {
       <path d="M6.5 12.5h.01M6.5 6.5V8M6.5 17v1.5M.8 12.5H2M14.5 1.8v1.5M17.7 6.5h1.5" />
     </>
   ),
+  rigidGroup: (
+    <>
+      <path {...f} d="M3 3h8v8H3z" />
+      <path d="M9 11v6h8V9h-6" />
+    </>
+  ),
+  ground: <path d="M10 3v7M3.5 10h13M6 13.5h8M8.5 17h3" />,
   group: <path d="M3 5h5l2 2.5h7V16H3z" />,
   part: <path d={`${box}M3 7l7 4 7-4M10 11v7`} />,
   undo: <path d="M7 5L3 9l4 4M3 9h9a4 4 0 010 8H9" />,

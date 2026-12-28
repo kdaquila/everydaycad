@@ -35,7 +35,7 @@
     "Id": {
       "type": "string",
       "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
-      "description": "A permanent id, made from the name when the thing is created. Renaming never changes it. No two documents, parts, steps, joints or links in the file share one, but a part and a step can."
+      "description": "A permanent id, made from the name when the thing is created. Renaming never changes it. No two documents, parts, steps, joints, rigid groups or links in the file share one, but a part and a step can."
     },
     "ItemId": {
       "type": "string",
@@ -130,6 +130,13 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/Joint"
+          }
+        },
+        "rigid_groups": {
+          "type": "array",
+          "description": "Parts that are held together as one. Left out when there are none.",
+          "items": {
+            "$ref": "#/$defs/RigidGroup"
           }
         },
         "links": {
@@ -2071,6 +2078,31 @@
           },
           "minItems": 2,
           "maxItems": 2
+        }
+      }
+    },
+    "RigidGroup": {
+      "type": "object",
+      "description": "Holds parts together as one. They stay to each other as their places in the file have them, whatever moves one of them or changes its size. If one of them is grounded, all of them stay. Groups that share a part hold together as one. A joint between two parts of a group can't move, and does nothing while the group is there.",
+      "additionalProperties": false,
+      "required": ["id", "name", "parts"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "note": {
+          "type": "string"
+        },
+        "parts": {
+          "type": "array",
+          "description": "Two or more, in any order.",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
         }
       }
     },

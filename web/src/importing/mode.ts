@@ -6,6 +6,7 @@ import type { EcadDocument, Import } from "@/format";
 import { isDrilling, useHole, whyNotBesideHole } from "@/hole/state";
 import { isQuick, useQuick, whyNotBesideQuick } from "@/quick/state";
 import { isJointing, useJoint, whyNotBesideJoint } from "@/joint/state";
+import { isGrouping, useGrouping } from "@/grouping/state";
 import { isLinking, useLinking } from "@/linking/state";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { useDuplicate } from "@/duplicating/state";
@@ -372,6 +373,9 @@ useJoint.subscribe(() => {
 });
 useLinking.subscribe(() => {
   if (isLinking()) cancelImport();
+});
+useGrouping.subscribe(() => {
+  if (isGrouping()) cancelImport();
 });
 useDeleting.subscribe(() => {
   if (isDeleting()) cancelImport();

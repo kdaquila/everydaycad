@@ -116,6 +116,10 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - Which way round a new one goes is up to the engine (`draft.isNearest`): the page asks for `nearest`, and the answer has `flips`. OK writes that down. For an angle between two faces it never flips. Flip turns off `isNearest`, and picking something else turns it on again.
   - The answer also has `left`, which `leftInWords` turns into the sentence at the bottom.
   - The engine sends what a relationship holds as the `tie` of its seat. It has to go back with every question about joints, or the relationship is left out.
+- **Rigid group** is in `web/src/grouping/`. The selected parts are the ones in it, so the view and the list both pick them. `state/bodies.ts` says what groups make one and what stays, by the same rules as `format.py`. Ask it instead of looking at `grounded` or `rigid_groups` yourself.
+  - A group is selected as a `Picked` with the kind `rigid_group`. `Parts.tsx` lights up all of its parts.
+  - Making a group, and **Ground**, first write down where the joints have the parts, as both go by that. So they wait until the parts are built.
+  - Ground changes the selected parts at once, and has no panel. The mark for what stays is in the list, once something in the document can move.
 - **Motion link** ties two joints, in `web/src/linking/`. It is built like the Joint tool: `mode.ts`, `choice.ts`, and `look.ts`, which asks twice. A preview works out the ratio, and `try_link` says whether the joints can move like that.
   - A joint is picked in the list, or by a click on a part that moves by just one. While the panel is open, a joint that gets selected goes into the panel and isn't selected.
   - `play.ts` drives one of the two joints with `drive_joint`, and the engine moves the other. The places are only in `play`.
@@ -131,7 +135,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - Selecting goes through `model/selection.ts`, like everywhere else. A group isn't a thing of its own there: clicking it selects its steps.
 - It has to stay quick with 200 parts. Every row is remembered (`memo`), so give it things that stay the same object while nothing about it changes, and never look through all steps or problems for each row.
 - To let a new kind of step be opened from the list, add it to `openerOf`.
-- Motion links have a list under the joints, with the kind `link`. What goes for joints here goes for them too.
+- Motion links have a list under the joints, with the kind `link`, and rigid groups one under that, with the kind `rigid_group`. What goes for joints here goes for them too.
 - Joints have a list of their own under the steps, and relationships another one under that. A joint is selected as a `Picked` with the kind `joint`, so tools that take whatever is selected have to skip it.
 - What no row can show is above the list. Problems in another document are under its name, with the names of the things they are about, and a click goes there.
 
@@ -264,6 +268,7 @@ That question is in `web/src/leaving/`. `leaving.ts` knows what each panel would
 - It says which parts get steps of their own, and which are one more copy of a part in another document that they follow.
 - `state/duplicating.ts` makes the copies, the same way as `duplicating.py`, and `duplicating.python.test.ts` compares the two. It needs to know where the engine found the joints, so OK waits while the parts are being built.
 - A joint to a part that isn't copied has a box to tick. It is on if it leads to what is grounded. One that can't be made at the new place is off, with the reason. Relationships have the same boxes, but they come along unchanged. So one is off if it would pull the copy back, and that changes while the distance is typed.
+- A rigid group with parts that aren't copied has such a box too, above the joints. It puts the copies in that group. It is on if the group leads to what is grounded, and then the joints of those copies start out off, as the group holds them already. If it is off, two or more copies get a group of their own.
 - `freeSpot` in `choices.ts` finds the first distance: along the hinge if all those joints turn around the same axis, as keys on a rail do, and otherwise beside the parts, or above them if more relationships still hold there. It goes past everything in the way. A distance can be typed as a formula, but the copies keep only the number.
 
 **A DXF or SVG file** goes through the same command, but into a sketch. `web/src/sketch/bringing/` has that part.

@@ -65,6 +65,7 @@ from everydaycad.format_types import (
     RelationshipSide,
     Revolute,
     Revolve,
+    RigidGroup,
     Sketch,
     SquareAxis,
     SquarePlace,
@@ -78,7 +79,7 @@ from everydaycad.format_types import (
 )
 
 type Json = dict[str, Any]
-type Kind = Literal["document", "part", "step", "joint", "link", "note"]
+type Kind = Literal["document", "part", "step", "joint", "group", "link", "note"]
 
 # The first entry turns version 1 into version 2, and so on.
 UPGRADES: list[Callable[[Json], Json]] = []
@@ -382,6 +383,9 @@ def in_words(file: object, problems: Iterable[Problem]) -> list[Problem]:
             where = ("documents", home, "joints", str(_get(joint, "id")))
             kind = "relationship" if _get(joint, "kind") in RELATED else "joint"
             places[where] = f"{before}{kind} {_called(joint)}"
+        for group in _list(document, "rigid_groups"):
+            where = ("documents", home, "rigid_groups", str(_get(group, "id")))
+            places[where] = f"{before}rigid group {_called(group)}"
         for link in _list(document, "links"):
             where = ("documents", home, "links", str(_get(link, "id")))
             places[where] = f"{before}link {_called(link)}"
@@ -519,7 +523,7 @@ def check(file: EcadFile) -> list[Problem]:
     variables = [variable.name for variable in file.variables]
     problems = [
         Problem(id, f"More than one {kind} has this id. Give each its own.")
-        for kind in ("document", "part", "step", "joint", "link", "note")
+        for kind in ("document", "part", "step", "joint", "group", "link", "note")
         for id in _repeated(thing.id for thing in _things(file, kind))
     ]
     problems += [
@@ -554,7 +558,7 @@ def no_variable(name: str, there: Collection[str]) -> str:
 
 def _things(
     file: EcadFile, kind: Kind
-) -> Iterator[EcadDocument | Part | Step | Joint | MotionLink | Note]:
+) -> Iterator[EcadDocument | Part | Step | Joint | RigidGroup | MotionLink | Note]:
     for document in file.documents:
         match kind:
             case "document":
@@ -565,6 +569,8 @@ def _things(
                 yield from document.steps
             case "joint":
                 yield from document.joints
+            case "group":
+                yield from document.rigid_groups or []
             case "link":
                 yield from document.links or []
             case "note":
@@ -1114,6 +1120,8 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
 
     for joint in document.joints:
         yield from _check_joint(document, checker, joint, f"{path}/joints/{joint.id}")
+    for group in document.rigid_groups or []:
+        yield from _check_group(document, group, f"{path}/rigid_groups/{group.id}")
     for link in document.links or []:
         yield from _check_link(document, link, f"{path}/links/{link.id}")
 
@@ -1327,6 +1335,19 @@ def _check_relationship(joint: Relationship, here: str) -> Iterator[Problem]:
         yield Problem(f"{here}/offset", "Only align and tangent have an offset.")
 
 
+def _check_group(
+    document: EcadDocument, group: RigidGroup, here: str
+) -> Iterator[Problem]:
+    there = {part.id for part in document.parts}
+    for id in dict.fromkeys(group.parts):
+        if id not in there:
+            yield Problem(f"{here}/parts", _no_part(id, document))
+    if len({*group.parts}) < 2:
+        yield Problem(f"{here}/parts", "It needs at least two parts to hold together.")
+    for id in _repeated(group.parts):
+        yield Problem(f"{here}/parts", f'Part "{id}" is in it twice. Keep one.')
+
+
 def _check_link(
     document: EcadDocument, link: MotionLink, here: str
 ) -> Iterator[Problem]:
@@ -1384,6 +1405,40 @@ def grounded(document: EcadDocument) -> list[str]:
     if chosen or not document.parts or document.parts[0].grounded is False:
         return chosen
     return [document.parts[0].id]
+
+
+def bodies(document: EcadDocument) -> dict[str, str]:
+    """For every part, the first one of all that rigid groups hold together with it,
+    which is itself if none does. Groups that share a part hold together as one."""
+    order = [part.id for part in document.parts]
+    first = {id: id for id in order}
+    for group in document.rigid_groups or []:
+        held = {first[id] for id in group.parts if id in first}
+        if len(held) > 1:
+            least = min(held, key=order.index)
+            first = {id: least if on in held else on for id, on in first.items()}
+    return first
+
+
+def staying(document: EcadDocument) -> set[str]:
+    """The parts that stay where they are when joints move the others: the grounded
+    ones, and all that rigid groups hold together with one of those."""
+    first = bodies(document)
+    held = {first[id] for id in grounded(document)}
+    return {id for id, on in first.items() if on in held}
+
+
+def groups_with(document: EcadDocument, parts: Collection[str]) -> list[RigidGroup]:
+    """The rigid groups that hold these parts together: the one that has them all, or
+    all those that do it by sharing parts. Empty if nothing does."""
+    first = bodies(document)
+    if len({first.get(id, id) for id in parts}) > 1:
+        return []
+    groups = document.rigid_groups or []
+    if one := next((it for it in groups if {*parts} <= {*it.parts}), None):
+        return [one]
+    held = {first[id] for id in parts if id in first}
+    return [it for it in groups if any(first.get(id) in held for id in it.parts)]
 
 
 def _no_part(id: str, document: EcadDocument) -> str:
@@ -1852,13 +1907,16 @@ def item_ids(
     return next_id
 
 
-def _with_mentions(document: EcadDocument) -> Iterator[Step | Joint | Note]:
+def _with_mentions(
+    document: EcadDocument,
+) -> Iterator[Step | Joint | RigidGroup | Note]:
     yield from document.steps
     yield from document.joints
+    yield from document.rigid_groups or []
     yield from document.notes or []
 
 
-def _mentions(thing: Step | Joint | Note) -> Iterator[tuple[str, str]]:
+def _mentions(thing: Step | Joint | RigidGroup | Note) -> Iterator[tuple[str, str]]:
     """Every text in it that can hold the id of something else, with its field.
 
     Making an id goes through the whole file, and a script makes hundreds. Sketches and
@@ -1938,7 +1996,7 @@ def _repeated(names: Iterable[str]) -> list[str]:
 
 # Layout. Points, lines, constraints and so on get one line each.
 
-OPENED = {"", "documents", "steps", "joints", "links"}
+OPENED = {"", "documents", "steps", "joints", "rigid_groups", "links"}
 
 
 def _layout(value: object, key: str = "", indent: str = "") -> str:

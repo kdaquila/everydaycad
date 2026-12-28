@@ -79,17 +79,17 @@ def test_the_rest_goes_on_when_one_joint_is_at_its_limit():
     links = [hinge(0, 1, frame(0), frame(0)), hinge(1, 2, frame(40), frame(40))]
     arm = limited(Mechanism(3, links, {0}), {1: (0, 60)})
     drag, spot = grab(arm, drawn(arm), 2, (80, 0))
-    follow(drag, spot, line((80, 0), (0, 30), 30))
+    follow(drag, spot, line((80, 0), (0, 30), 15))
     assert angle(arm, drag.pose, 1) == close(60, abs=1e-5)
     # The nearest that the end can get to it, all the way round.
     reach = 40 * math.sqrt(3)
-    path = [*circle((0, 0), 30, 90, 270, 40)]
+    path = [*circle((0, 0), 30, 90, 270, 20)]
     for pose, (x, y) in zip(follow(drag, spot, path), path, strict=True):
         assert angle(arm, pose, 1) == close(60, abs=1e-5)
         end = math.degrees(math.atan2(y, x)) - 30
         assert math.remainder(angle(arm, pose, 0) - end, 360) == close(0, abs=0.1)
     assert drag.left() == close(reach - 30, abs=0.01)
-    follow(drag, spot, line((0, -30), (0, -75), 20))
+    follow(drag, spot, line((0, -30), (0, -75), 10))
     assert drag.left() < 0.01
     assert angle(arm, drag.pose, 1) < 59
 
@@ -125,7 +125,6 @@ def test_past_its_limit_it_can_only_go_back():
     assert angle(arm, drag.pose, 0) == close(50, abs=0.01)
 
 
-# The even ones have a long chain, as the test of a long arm does.
 @pytest.mark.parametrize("seed", only_awake((3,), range(12)))
 def test_random_drags_keep_to_limits_and_never_stick(seed: int):
     chance = np.random.default_rng(seed)

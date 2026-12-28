@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 type Id = Annotated[str, Field(pattern="^[a-z0-9]+(-[a-z0-9]+)*$")]
 """
-A permanent id, made from the name when the thing is created. Renaming never changes it. No two documents, parts, steps, joints or links in the file share one, but a part and a step can.
+A permanent id, made from the name when the thing is created. Renaming never changes it. No two documents, parts, steps, joints, rigid groups or links in the file share one, but a part and a step can.
 """
 
 
@@ -872,6 +872,23 @@ class RelationshipSide(BaseModel):
     """
 
 
+class RigidGroup(BaseModel):
+    """
+    Holds parts together as one. They stay to each other as their places in the file have them, whatever moves one of them or changes its size. If one of them is grounded, all of them stay. Groups that share a part hold together as one. A joint between two parts of a group can't move, and does nothing while the group is there.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Id
+    name: Annotated[str, Field(min_length=1)]
+    note: str | None = None
+    parts: list[Id]
+    """
+    Two or more, in any order.
+    """
+
+
 class MotionLink(BaseModel):
     """
     Ties the movement of one joint to that of another, such as two gears, a rack and its pinion, or a screw and its nut. It ties how far they move, counted from where the parts are in the file, and not where they are. So the parts fit it wherever they are, and nothing has to count full turns.
@@ -1373,6 +1390,10 @@ class EcadDocument(BaseModel):
     In the order they are carried out.
     """
     joints: list[Joint]
+    rigid_groups: list[RigidGroup] | None = None
+    """
+    Parts that are held together as one. Left out when there are none.
+    """
     links: list[MotionLink] | None = None
     """
     Joints that move together, such as two gears. Left out when there are none.

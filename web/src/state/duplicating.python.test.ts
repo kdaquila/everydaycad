@@ -8,7 +8,13 @@ import { expect, test } from "vite-plus/test";
 import type { EcadFile } from "@/format";
 import type { JointSeat } from "@/server/messages";
 
-import { duplicateParts, heldByGround, outsideJoints } from "./duplicating";
+import {
+  duplicateParts,
+  groupedWithGround,
+  heldByGround,
+  outsideGroups,
+  outsideJoints,
+} from "./duplicating";
 
 const script = `
 import json
@@ -139,6 +145,30 @@ model.add_align("Flat", sun, planet, ("sun/top", "planet/top"))
 tilt.angle = 40
 compare("around another one, and one with a problem", ["planet"], (-10, 10, 0))
 compare("where it is, with the one that has a problem", ["planet"], (0, 0, 0))
+
+model = ecad.new("Rail")
+frame, base, shaft, gear, blade, key = (
+    bar(model, name, 20 * at)
+    for at, name in enumerate(("Frame", "Base", "Shaft", "Gear", "Blade", "Key"))
+)
+model.add_rigid("Inside", shaft, gear, "shaft-plate/top")
+model.add_rigid_group("Stand", [frame, base])
+model.add_rigid_group("Rotor", [shaft, gear, blade], note="Pressed on")
+turning = model.add_revolute("Turning", base, shaft, at=(5, 45, 0), direction=(0, 0, 1))
+model.add_revolute("Hub", blade, key, at=(5, 85, 0), direction=(0, 0, 1))
+turning.drive(angle=20)
+compare("a whole group", ["shaft", "gear", "blade"], (0, 0, 30))
+compare("what holds the rest of a group", ["shaft", "gear"], (0, 0, 60))
+compare("some of a group that hangs on what stays", ["gear", "blade"], (0, 0, 90))
+compare("one of a group and what hangs on it", ["blade", "key"], (0, 0, 120))
+compare("some of a group, on their own", ["gear", "blade"], (0, 0, 150), outside=False)
+compare("some of a group, with everything", ["gear", "blade"], (0, 0, 180), outside=True)
+compare("one of a group that stays", ["base"], (0, 0, 210))
+compare("a group that stays, and what hangs on it", ["frame", "base", "shaft"], (0, 0, 240))
+compare("a group that stays, on its own", ["frame", "base"], (0, 0, 270), outside=False)
+model.add_rigid_group("Hoop", [key, model.parts["blade"], model.parts["base"]])
+compare("groups that share a part", ["shaft", "key"], (0, 0, 300))
+compare("groups that share a part, on their own", ["shaft", "key"], (0, 0, 330), outside=False)
 print(json.dumps(cases))
 `;
 
@@ -162,19 +192,30 @@ const inShort = (value: unknown): unknown =>
         : each,
   );
 
+const none = () => [];
+
 test("the page and the Python API make the same copies", () => {
   const output = execFileSync("uv", ["run", "--locked", "python", "-X", "utf8", "-c", script], {
     cwd: path.resolve(import.meta.dirname, "../../../engine"),
     encoding: "utf8",
+    maxBuffer: 2 ** 24,
   });
   const cases: Case[] = JSON.parse(output);
-  expect(cases.length).toBe(21);
+  expect(cases.length).toBe(32);
   for (const { name, before, after, seats, parts, by, outside } of cases) {
     const [document] = before.documents;
     const chosen = new Set(parts);
-    const asked = outside === null ? heldByGround : outside ? outsideJoints : () => [];
-    const kept = asked(document!, chosen).map(({ id }) => id);
-    const made = duplicateParts(before, document!.id, { parts: chosen, by, outside: kept, seats });
+    const groups = outside === null ? groupedWithGround : outside ? outsideGroups : none;
+    const into = groups(document!, chosen).map(({ id }) => id);
+    const asked = outside === null ? heldByGround : outside ? outsideJoints : none;
+    const kept = asked(document!, chosen, into).map(({ id }) => id);
+    const made = duplicateParts(before, document!.id, {
+      parts: chosen,
+      by,
+      outside: kept,
+      into,
+      seats,
+    });
     expect({ name, file: inShort(made?.file) }).toEqual({ name, file: inShort(after) });
   }
 }, 60_000);

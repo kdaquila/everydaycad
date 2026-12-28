@@ -11,6 +11,7 @@ import { useBringing } from "@/sketch/bringing/state";
 import { useHole } from "@/hole/state";
 import { useQuick } from "@/quick/state";
 import { useJoint } from "@/joint/state";
+import { useGrouping } from "@/grouping/state";
 import { useLinking } from "@/linking/state";
 import { usePickAgain } from "@/model/pickAgain";
 import { useSelection } from "@/model/selection";
@@ -44,6 +45,7 @@ export function useAnswer<Answer>(ask?: () => Answer) {
   useQuick(answer);
   useJoint(answer);
   useLinking(answer);
+  useGrouping(answer);
   useDeleting(answer);
   usePickAgain(answer);
   useExport(answer);

@@ -1,4 +1,4 @@
-import type { EcadDocument, Joint, MotionLink, Part, Step } from "@/format";
+import type { EcadDocument, Joint, MotionLink, Part, RigidGroup, Step } from "@/format";
 import { isRelationship } from "@/joint/relating";
 import type { Picked } from "@/model/selection";
 import { builds, usesOfStep } from "@/state/removing";
@@ -24,6 +24,7 @@ export interface Section {
 export const partKey = (id: string) => `part ${id}`;
 export const stepKey = (id: string) => `step ${id}`;
 export const jointKey = (id: string) => `joint ${id}`;
+export const rigidGroupKey = (id: string) => `rigid_group ${id}`;
 export const linkKey = (id: string) => `link ${id}`;
 export const groupKey = (part: string, name: string) => `group ${part} ${name}`;
 
@@ -68,6 +69,11 @@ export const partThing = (id: string): Picked => ({ kind: "part", part: id, name
 export const stepThing = ({ id, part = "" }: Step): Picked => ({ kind: "step", part, name: id });
 
 export const jointThing = ({ id }: Joint): Picked => ({ kind: "joint", part: "", name: id });
+export const rigidGroupThing = ({ id }: RigidGroup): Picked => ({
+  kind: "rigid_group",
+  part: "",
+  name: id,
+});
 export const linkThing = ({ id }: MotionLink): Picked => ({ kind: "link", part: "", name: id });
 
 const rowOf = (step: Step, parent?: string): Row => ({
@@ -110,7 +116,12 @@ export function rowsOf(document: EcadDocument): Row[] {
     things: [linkThing(link)],
     canFold: false,
   }));
-  return [...rows, ...joints, ...links];
+  const groups = (document.rigid_groups ?? []).map((group) => ({
+    key: rigidGroupKey(group.id),
+    things: [rigidGroupThing(group)],
+    canFold: false,
+  }));
+  return [...rows, ...joints, ...links, ...groups];
 }
 
 /** The rows that a row is folded under, from the nearest one. */

@@ -36,6 +36,8 @@ export function describe({ kind, part, name }: Picked, document: EcadDocument | 
   const partName = document?.parts.find(({ id }) => id === part)?.name ?? part;
   if (kind === "part") return partName;
   if (kind === "joint") return document?.joints.find(({ id }) => id === name)?.name ?? name;
+  if (kind === "rigid_group")
+    return document?.rigid_groups?.find(({ id }) => id === name)?.name ?? name;
   if (kind === "link") return document?.links?.find(({ id }) => id === name)?.name ?? name;
   if (kind === "edge") return `Edge of ${partName}`;
   if (kind === "corner") return `Corner of ${partName}`;

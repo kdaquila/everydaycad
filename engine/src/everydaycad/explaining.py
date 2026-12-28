@@ -429,9 +429,13 @@ def _own(step: Mapping[str, object], wanted: Set[str]) -> str:
 
 
 def _objects(
-    data: object, among: Sequence[str] = ("parts", "steps", "joints", "links")
+    data: object,
+    among: Sequence[str] = (
+        *("parts", "steps", "joints"),
+        *("rigid_groups", "links"),
+    ),
 ) -> list[dict[str, Any]]:
-    """Every part, step, joint and link of a file that may not fit the schema."""
+    """Every part, step, joint, group and link of a file that may not fit the schema."""
     documents = data.get("documents") if isinstance(data, dict) else None
     return [
         thing
