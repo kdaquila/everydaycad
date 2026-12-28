@@ -426,9 +426,9 @@ sketch.drag(half.points[1], (50, 5))  # The other side goes along.
 ```
 
 - `mirror(things, about)` takes a line of the sketch, `"x-axis"`, `"y-axis"` or the name of a straight edge of an earlier part. It gives back the same as it was given, with the ids of the image.
-- Points on the line are in both halves, so an open outline that ends there gets closed. What is its own mirror image stays as it is.
+- Points on the line are in both halves, so an open outline that ends there gets closed. What is its own mirror image stays as it is, and so does what has its image there already.
 - `symmetric` constraints hold the image. Drag either side and the other one follows, handles of curves and types of points too. Dimensions aren't copied, as the image has the same sizes already.
-- Only what moves goes along. Bending a line, adding a point, trimming or removing something is only on that side. Take the constraints out and the image is a shape by itself.
+- Only what moves goes along. Bending a line, or adding a point to one, is only on that side, and so is trimming or removing something. A mirrored curve that is trimmed stops following, and it has to be in one piece to be mirrored, so take its constraint out before you add a point to it. Take the constraints out and the image is a shape by itself.
 
 ## What is loose in a sketch
 

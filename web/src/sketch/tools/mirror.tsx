@@ -68,6 +68,8 @@ function press(spot: Spot) {
     if (line) void mirrorAcross(line.id);
     return line !== undefined;
   }
+  // Undo took away what was picked, so this starts over.
+  set({ isReady: false });
   const items = under(spot);
   if (!items.length) return false;
   const { selected } = useEditing.getState();

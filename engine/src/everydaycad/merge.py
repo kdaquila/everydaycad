@@ -26,7 +26,7 @@ from everydaycad.changes import (
     overlaps,
     rename_variables,
 )
-from everydaycad.format_types import EcadFile
+from everydaycad.format_types import Circle, Curve, EcadFile, Point, Sketch
 from everydaycad.formulas import Formulas
 
 type Side = Literal["ours", "theirs"]
@@ -81,7 +81,63 @@ def merge(
     bases = [base] if isinstance(base, EcadFile) else base
     if apart:
         ours, _ = set_apart(bases, ours, theirs)
-    return _Merge(bases, ours, theirs).result(choose or {})
+    return _Merge(*_with_one_image(bases, ours, theirs)).result(choose or {})
+
+
+def _with_one_image(
+    bases: Sequence[EcadFile], ours: EcadFile, theirs: EcadFile
+) -> tuple[list[EcadFile], EcadFile, EcadFile]:
+    """The same files, all with our handles and types of points for each curve that is a
+    mirror image in all of them. Those only follow the original, so they are never a
+    change of their own."""
+    every = [ours, theirs, *bases]
+    if not (shared := set.intersection(*(set(_images(file)) for file in every))):
+        return [*bases], ours, theirs
+    mine = {
+        (sketch.id, item.id): item
+        for sketch in _sketches(ours)
+        for item in (*sketch.shapes, *sketch.points)
+    }
+    found = [ours]
+    for file in every[1:]:
+        file = file.model_copy(deep=True)
+        for sketch in _sketches(file):
+            for item in (*sketch.shapes, *sketch.points):
+                if (key := (sketch.id, item.id)) not in shared:
+                    continue
+                own = mine[key]
+                if isinstance(item, Curve) and isinstance(own, Curve):
+                    item.start_handle = own.start_handle
+                    item.end_handle = own.end_handle
+                elif isinstance(item, Point) and isinstance(own, Point):
+                    item.type = own.type
+        found.append(file)
+    return found[2:], found[0], found[1]
+
+
+def _sketches(file: EcadFile) -> Iterator[Sketch]:
+    for document in file.documents:
+        yield from (step for step in document.steps if isinstance(step, Sketch))
+
+
+def _images(file: EcadFile) -> Iterator[tuple[str, str]]:
+    """The curves that mirror another one, and the points that only those have."""
+    for sketch in _sketches(file):
+        curves = {it.id: it for it in sketch.shapes if isinstance(it, Curve)}
+        images = {
+            rule.items[1]
+            for rule in sketch.constraints
+            if rule.kind == "symmetric" and curves.keys() >= {*rule.items}
+        }
+        others = {
+            point
+            for shape in sketch.shapes
+            if shape.id not in images and not isinstance(shape, Circle)
+            for point in (shape.start, shape.end)
+        }
+        for id in images:
+            ends = {curves[id].start, curves[id].end} - others
+            yield from ((sketch.id, item) for item in (id, *ends))
 
 
 def shared_parts(

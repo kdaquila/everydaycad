@@ -18,7 +18,7 @@ import { endsAt, type PointType, typeOf } from "@/sketch/handles";
 import { toPixel } from "@/sketch/plane";
 import { askAgain, resetLabel, switchedIn, switchKind } from "@/sketch/dimensions/sizing";
 import { lostIn } from "@/sketch/lost";
-import { keepMirrored } from "@/sketch/mirroring";
+import { asShown, keepMirrored } from "@/sketch/mirroring";
 import { pickRuleAgain } from "@/sketch/pickRule";
 import { KINDS, type Rule, rulesOf } from "@/sketch/rules";
 import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
@@ -167,7 +167,7 @@ export const changeType = (id: string, type: PointType) =>
   change((now) => {
     const { points } = solvedIn(now);
     const lead = endsAt(now, id).map(({ shape }) => shape.id);
-    return keepMirrored(setType(now, points, id, type), points, lead);
+    return keepMirrored(setType(asShown(now), points, id, type), points, lead);
   });
 
 function TypeActions({ sketch, id }: { sketch: Sketch; id: string }) {

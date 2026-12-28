@@ -3,7 +3,7 @@ import type { SketchPlace } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { solvedIn } from "@/sketch/built";
 import { lengthOf, minus, plus, type Side } from "@/sketch/handles";
-import { keepMirrored } from "@/sketch/mirroring";
+import { asShown, keepMirrored, leading } from "@/sketch/mirroring";
 import { startCopy } from "@/sketch/moving/copyDrag";
 import { aboutSketch, notePull, useSolving } from "@/sketch/solving";
 
@@ -178,6 +178,6 @@ function withPull(sketch: Sketch, hold: Hold & { kind: "handle" }, at: Position)
   const curve = sketch.shapes.find(({ id }) => id === hold.curve);
   const point = curve?.kind === "curve" && points.get(curve[hold.side]);
   if (!point) return sketch;
-  const pulled = setHandle(sketch, points, hold.curve, hold.side, minus(at, point));
-  return keepMirrored(pulled, points, [hold.curve]);
+  const pulled = setHandle(asShown(sketch), points, hold.curve, hold.side, minus(at, point));
+  return keepMirrored(pulled, points, leading(pulled, hold.curve, hold.side));
 }
