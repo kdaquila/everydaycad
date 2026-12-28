@@ -42,6 +42,7 @@ ON_WIDTH = re.compile(rf"([a-z0-9-]+)/(?:{format.TIP}\()?(?:{format.TAGGED.patte
 TOGETHER = {
     "dimensions": {"items", "value", "reverse"},
     "steps": {"sketch", "areas"},
+    "links": {"joints", "moves", "ratio", "reverse"},
     "shapes": {"start", "end", "center", "corner"},
 }
 
@@ -447,6 +448,19 @@ class _Merge:
                 a, b = ((*path[:2], "parts", id) for id in fields["parts"])
                 if not still & {a, b}:
                     root[find(a)] = find(b)
+        for there in things:
+            for path, fields in there.items():
+                if path[-2] != "links":
+                    continue
+                # What one joint moves, the other moves too.
+                joints = [(*path[:2], "joints", id) for id in fields["joints"]]
+                parts = {
+                    (*path[:2], "parts", id)
+                    for joint in joints
+                    for id in there.get(joint, {}).get("parts", ())
+                } - still
+                for part in parts:
+                    root[find(part)] = find(min(parts))
         groups: dict[Key, set[Key]] = {}
         for cell in moved:
             groups.setdefault(find(cell[:-1]), set()).add(cell)
@@ -598,7 +612,7 @@ class _Merge:
             for name in LISTS.get(kind, []):
                 here = (*path, name)
                 order = self._order(here, inside.get(here, set()), cells)
-                if order or name != "notes":
+                if order or name not in {"links", "notes"}:
                     fields[name] = [things[*here, id] for id in order]
         return things[()]
 
@@ -667,6 +681,8 @@ def _mentions(file: Snapshot, cell: Key, value: Any) -> Iterator[Key]:
             found += [("variables", name) for name in names]
         elif key in {"part", "parts"}:
             found.append((*document, "parts", text))
+        elif key == "joints":
+            found.append((*document, "joints", text))
         elif key == "original":
             found += file.parts_called(text)
         elif key == "around":

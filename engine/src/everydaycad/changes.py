@@ -22,7 +22,7 @@ type Fields = dict[str, Any]
 
 LISTS = {
     "": ["variables", "documents"],
-    "documents": ["parts", "steps", "joints", "notes"],
+    "documents": ["parts", "steps", "joints", "links", "notes"],
     "steps": ["points", "shapes", "constraints", "dimensions"],
 }
 
@@ -89,7 +89,7 @@ class Snapshot:
                 continue  # only a sketch has points
             order: list[str] = []
             self.orders[*path, name] = order
-            for item in fields.pop(name) or []:  # a file can leave out the notes
+            for item in fields.pop(name) or []:  # a file can leave out notes and links
                 id = item.pop("name" if name == "variables" else "id")
                 here = (*path, name, id)
                 if here in self.things:
@@ -246,6 +246,8 @@ class _Words:
                 if list_name == "steps":
                     called = {**format.CALLED, "insert": "inserted part"}
                     what = called.get(kind, kind)
+                if list_name == "links":
+                    what = "motion link"
                 name = f'{what} "{fields["name"]}"'
                 if self._names[path[:-1], fields["name"]] > 1:
                     name += f" ({id})"
@@ -295,6 +297,10 @@ class _Words:
                 )
             case "widths", _:
                 return " and ".join(map(self._width, value))
+            case "joints", _:
+                return " with ".join(value)
+            case "moves", _:
+                return " with ".join(value)
             case "places", list():
                 return " and ".join(map(self._place, value))
             case "picture", _:
@@ -421,6 +427,10 @@ class _Words:
                 if places := fields.get("places"):
                     text += f", {self._show('places', places)}"
                 return text
+            case "links":
+                ratio = self._show("ratio", fields["ratio"], self._unit(path, "ratio"))
+                words = f", {self._show('joints', fields['joints'])}, ratio {ratio}"
+                return words + (", the opposite way" if fields.get("reverse") else "")
             case "notes":
                 return f" on {self._show('spot', fields['spot'])}"
             case "steps" if fields["kind"] == "sketch":
@@ -538,6 +548,9 @@ class _Words:
             return f"Moved the label of {thing}."
         if field == "reverse" and path[-2] == "dimensions":
             return f"{_capital(thing)} now measures the angle beside it."
+        if field == "reverse" and path[-2] == "links":
+            way = "the opposite way" if b else "the same way"
+            return f"{_capital(thing)} now lets its joints go {way}."
         if field == "reverse":
             return f"{_capital(thing)} now goes the opposite way."
         if field == "construction":
@@ -704,6 +717,8 @@ def _unit(path: Key, field: str, fields: Fields) -> str:
         return " degrees"
     if field == "taper":
         return " degrees"
+    if field == "ratio":
+        return " mm per turn" if len({*fields["moves"]}) == 2 else ""
     if field == "end_size":
         return "%"
     return " mm" if field in {"value", "radius", "at", "slide_limits"} else ""
@@ -733,6 +748,8 @@ def _variable_units(file: Snapshot) -> dict[str, str]:
                     else:
                         inner = field not in {"limits", "value"}
                         unit = " mm" if inner else _unit(path, field, fields)
+                        if field == "ratio":
+                            unit = _unit(path, field, fields).removesuffix(" per turn")
                         if key in format.ANGLES:
                             unit = " degrees"
                         found.setdefault(name, set()).add(unit)

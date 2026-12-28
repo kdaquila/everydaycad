@@ -7,9 +7,10 @@ import { Button } from "@/components/ui/button";
 import { useDeleting } from "@/deleting/state";
 import { targetField } from "@/extrude/choices";
 import { editExtrude } from "@/extrude/mode";
-import type { EcadDocument, Joint, Part, Sketch, Step } from "@/format";
+import type { EcadDocument, Joint, MotionLink, Part, Sketch, Step } from "@/format";
 import { KINDS } from "@/joint/choice";
 import { editJoint } from "@/joint/mode";
+import { editLink } from "@/linking/mode";
 import {
   cursorIn,
   flaggedRows,
@@ -27,6 +28,8 @@ import {
   type Group,
   jointKey,
   jointThing,
+  linkKey,
+  linkThing,
   partKey,
   partThing,
   type Row,
@@ -38,7 +41,7 @@ import {
 } from "@/list/rows";
 import { setFolded, useList } from "@/list/state";
 import { showDocument } from "@/leaving/moves";
-import { jointOf, stepOf } from "@/model/effects";
+import { jointOf, linkOf, stepOf } from "@/model/effects";
 import { stepsIn } from "@/model/names";
 import { useProblems } from "@/model/open";
 import { startPickAgain } from "@/model/pickAgain";
@@ -61,7 +64,7 @@ import { pickRuleAgain } from "@/sketch/pickRule";
 import { rulesOf } from "@/sketch/rules";
 import { openSketch } from "@/sketch/state";
 import { isFromSketch, isMarker } from "@/state/edits";
-import { renameJoint, renamePart, renameStep, useCurrentDocument } from "@/state/file";
+import { renameJoint, renameLink, renamePart, renameStep, useCurrentDocument } from "@/state/file";
 import { isShown, useWindow } from "@/state/window";
 
 /** Steps that a selected face, edge or corner is named after. */
@@ -131,12 +134,15 @@ function byOwner(problems: Problem[]) {
     const step = stepOf(problem);
     const part = /^parts\/([^/]+)/.exec(problem.where)?.[1];
     const joint = jointOf(problem);
+    const link = linkOf(problem);
     const key =
-      step !== undefined
-        ? stepKey(step)
-        : joint !== undefined
-          ? jointKey(joint)
-          : part !== undefined && partKey(part);
+      link !== undefined
+        ? linkKey(link)
+        : step !== undefined
+          ? stepKey(step)
+          : joint !== undefined
+            ? jointKey(joint)
+            : part !== undefined && partKey(part);
     if (key) found.set(key, [...(found.get(key) ?? []), problem]);
   }
   return found;
@@ -311,6 +317,40 @@ const JointRow = memo(function JointRow({
   );
 });
 
+/** What a link ties, such as "Pin and Axle · 20 / 40". */
+const ratioOf = ({ moves: [one, two], ratio, reverse }: MotionLink) =>
+  `${one === two ? ratio : `${ratio} mm/turn`}${reverse ? ", opposite" : ""}`;
+
+const LinkRow = memo(function LinkRow({
+  link,
+  between,
+  problems,
+  isRenaming,
+  ...state
+}: RowState & { link: MotionLink; between: string; problems: Problem[] }) {
+  const { id, name } = link;
+  const [key, things] = [linkKey(id), [linkThing(link)]];
+  if (isRenaming)
+    return (
+      <RenameField name={name} onKeep={(typed) => renameLink(id, typed)} onClose={stopRename} />
+    );
+  const open = () => editLink(id);
+  return (
+    <ListRow
+      {...state}
+      icon="link"
+      name={name}
+      depth={0}
+      detail={`${between} · ${ratioOf(link)}`}
+      problems={messagesOf(problems)}
+      onClick={(event) => selectRow({ key, things }, event.shiftKey)}
+      onDoubleClick={open}
+      onContextMenu={(event) => openMenu(event, key, things)}
+      actions={<RowActions name={name} things={things} rowKey={key} onEdit={open} />}
+    />
+  );
+});
+
 /** A part, or a group of steps in it. As with the steps, it only gets things that stay the same. */
 const HeadingRow = memo(function HeadingRow({
   of,
@@ -372,7 +412,9 @@ function Flagged({ rows }: { rows: Row[] }) {
   const count = rows.length;
   if (!count) return null;
   const joints = rows.filter(({ things: [thing] }) => thing?.kind === "joint").length;
-  const what = joints === 0 ? "step" : joints === count ? "joint" : "thing";
+  const links = rows.filter(({ things: [thing] }) => thing?.kind === "link").length;
+  const alike = joints === count ? "joint" : links === count ? "motion link" : "thing";
+  const what = joints + links === 0 ? "step" : alike;
   return (
     <Button
       variant="link"
@@ -398,6 +440,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
   const isSeen = useWindow((state) => isShown("outline", state));
   const doomedParts = useDeleting((state) => state.deletion?.removal.parts);
   const doomedJoints = useDeleting((state) => state.deletion?.removal.joints);
+  const doomedLinks = useDeleting((state) => state.deletion?.removal.links);
   const { sections, rows, users, parts } = useMemo(
     () => ({
       sections: sectionsOf(document),
@@ -417,6 +460,8 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
     // Where a sketch or plane is used, wherever that is.
     ...[...chosen].flatMap((id) => users.get(id)?.map((step) => step.id) ?? []),
   ]);
+  const { links = [] } = document;
+  const joints = new Map(document.joints.map(({ id, name }) => [id, name]));
   const at = cursorIn(rows, selected, cursor)?.key;
   // Without one, Tab goes back to where you were.
   const current = at ?? (rows.find(({ key }) => key === cursor) ?? rows[0])?.key;
@@ -529,6 +574,27 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
           ))}
         </section>
       )}
+      {links.length > 0 && (
+        <section aria-label="Motion links">
+          <h3 className="px-2 py-1.5 text-small text-muted">Motion links</h3>
+          {links.map((link) => (
+            <LinkRow
+              key={link.id}
+              link={link}
+              between={[...new Set(link.joints)]
+                .map((id) => joints.get(id) ?? "a joint that is gone")
+                .join(" and ")}
+              problems={wrong.get(linkKey(link.id)) ?? NONE}
+              isSelected={selected.some((thing) => thing.kind === "link" && thing.name === link.id)}
+              isRelated={selected.some(
+                (thing) => thing.kind === "joint" && link.joints.includes(thing.name),
+              )}
+              isDoomed={doomedLinks?.includes(link.id) ?? false}
+              {...stateOf(linkKey(link.id))}
+            />
+          ))}
+        </section>
+      )}
       <Flagged rows={flaggedRows(rows, problems)} />
       <RowMenu />
     </>
@@ -547,12 +613,13 @@ function byPlace(documents: EcadDocument[]) {
 
 /** What a problem in another document is about, by the name that it has there. */
 function namesIn(document: EcadDocument) {
-  const { id, parts, steps, joints } = document;
+  const { id, parts, steps, joints, links = [] } = document;
   return new Map<string, string>([
     ...parts.map((part) => [`parts/${part.id}`, part.name] as const),
     ...parts.map((part) => [`documents/${id}/parts/${part.id}`, part.name] as const),
     ...steps.map((step) => [`documents/${id}/steps/${step.id}`, step.name] as const),
     ...joints.map((joint) => [`documents/${id}/joints/${joint.id}`, joint.name] as const),
+    ...links.map((link) => [`documents/${id}/links/${link.id}`, link.name] as const),
   ]);
 }
 
@@ -595,6 +662,7 @@ function OtherProblems({ document, problems }: { document?: EcadDocument; proble
     ...(document?.steps.map(({ id }) => `documents/${document.id}/steps/${id}`) ?? []),
     ...(document?.parts.map(({ id }) => `parts/${id}`) ?? []),
     ...(document?.joints.map(({ id }) => `documents/${document.id}/joints/${id}`) ?? []),
+    ...(document?.links?.map(({ id }) => `documents/${document.id}/links/${id}`) ?? []),
     // The list of notes shows these.
     ...(document?.notes?.map(({ id }) => `documents/${document.id}/notes/${id}`) ?? []),
   ]);

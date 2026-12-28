@@ -5,6 +5,7 @@ import type { EcadDocument, Part } from "@/format";
 import { isDrilling, useHole, whyNotBesideHole } from "@/hole/state";
 import { isQuick, useQuick, whyNotBesideQuick } from "@/quick/state";
 import { isJointing, useJoint, whyNotBesideJoint } from "@/joint/state";
+import { isLinking, useLinking } from "@/linking/state";
 import { useImport } from "@/importing/state";
 import { useInsert } from "@/inserting/state";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
@@ -52,7 +53,7 @@ export function whyNotExport() {
   if (isBlending()) return whyNotBesideBlend();
   if (isDrilling()) return whyNotBesideHole();
   if (isQuick()) return whyNotBesideQuick();
-  if (isJointing()) return whyNotBesideJoint();
+  if (whyNotBesideJoint()) return whyNotBesideJoint();
   if (isNoting()) return "Finish the note first.";
   if (isDeleting()) return whyNotBesideDeleting();
   if (isSectioning()) return whyNotBesideSection();
@@ -207,6 +208,9 @@ useQuick.subscribe(() => {
 });
 useJoint.subscribe(() => {
   if (isJointing()) cancelExport();
+});
+useLinking.subscribe(() => {
+  if (isLinking()) cancelExport();
 });
 useDeleting.subscribe(() => {
   if (isDeleting()) cancelExport();

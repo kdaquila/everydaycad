@@ -12,6 +12,9 @@ import { useQuick } from "@/quick/state";
 import { isChanged as isJointChanged } from "@/joint/choice";
 import { cancelJoint, finishJoint, whyNotYet } from "@/joint/mode";
 import { useJoint } from "@/joint/state";
+import { isChanged as isLinkChanged } from "@/linking/choice";
+import { cancelLink, finishLink, whyNotYet as whyNotLinked } from "@/linking/mode";
+import { useLinking } from "@/linking/state";
 import { cancelImport, finishImport, isTouched, whyNotReady } from "@/importing/mode";
 import { useImport } from "@/importing/state";
 import { cancelInsert, finishInsert, whyNotReady as whyNotInserted } from "@/inserting/mode";
@@ -84,6 +87,14 @@ export function unfinished(): Unfinished | undefined {
       whyNot: whyNotYet(joint),
       finish: finishJoint,
       drop: cancelJoint,
+    };
+  const { draft: link } = useLinking.getState();
+  if (link && isLinkChanged(link))
+    return {
+      what: "motion link",
+      whyNot: whyNotLinked(link),
+      finish: finishLink,
+      drop: cancelLink,
     };
   const { draft: placed } = usePlane.getState();
   if (placed && isChanged(placed))

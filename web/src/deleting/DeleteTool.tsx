@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef } from "react";
 
 import type { EcadDocument, Step } from "@/format";
-import { jointOf, stepOf } from "@/model/effects";
+import { jointOf, linkOf, stepOf } from "@/model/effects";
 import { Icon } from "@/pieces/Icon";
 import { iconOf } from "@/pieces/stepIcon";
 import { ToolPanel } from "@/pieces/ToolPanel";
@@ -11,7 +11,7 @@ import { useCurrentDocument } from "@/state/file";
 
 import { cancelDeleting, finishDeleting, setWithDependents } from "./mode";
 import { type Deletion, useDeleting } from "./state";
-import { whatGoes } from "./words";
+import { isAskedOne, whatGoes } from "./words";
 
 function Things({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -50,10 +50,18 @@ function StepLine({
   );
 }
 
-function JointLine({ name, why }: { name: string; why?: string }) {
+function JointLine({
+  name,
+  why,
+  icon = "joint",
+}: {
+  name: string;
+  why?: string;
+  icon?: "joint" | "link";
+}) {
   return (
     <li className="flex gap-2 py-0.5">
-      <Icon name="joint" />
+      <Icon name={icon} />
       <span className="min-w-0 wrap-anywhere">
         {name}
         {why && <span className="block text-small text-error-text">{why}</span>}
@@ -99,11 +107,13 @@ function Copies({ copies, documents }: Pick<Deletion, "copies"> & { documents: E
     const home = documents.find(({ id }) => id === documentId);
     const parts = home?.parts.filter(({ id }) => removal.parts.includes(id)) ?? [];
     const joints = home?.joints.filter(({ id }) => removal.joints.includes(id)) ?? [];
+    const links = home?.links?.filter(({ id }) => removal.links.includes(id)) ?? [];
     const steps = home?.steps.filter(({ id }) => removal.dependents.includes(id)) ?? [];
     return [
       ...parts.map(({ id, name }) => ({ id, name, icon: "part" as const, home })),
       ...steps.map((step) => ({ id: step.id, name: step.name, icon: iconOf(step), home })),
       ...joints.map(({ id, name }) => ({ id, name, icon: "joint" as const, home })),
+      ...links.map(({ id, name }) => ({ id, name, icon: "link" as const, home })),
     ];
   });
   if (!lines.length) return null;
@@ -137,7 +147,7 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
       const step = steps.get(id);
       return step ? [<StepLine key={id} step={step} document={document} />] : [];
     });
-  const isOne = asked.steps.length + asked.parts.length + asked.joints.length === 1;
+  const isOne = isAskedOne(deletion);
   const [it, needs] = isOne ? ["it", "Built on it"] : ["them", "Built on them"];
   // Those that stay have a problem by themselves, and are named already.
   const named = new Set([
@@ -160,6 +170,9 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
   const joints = document.joints.filter(
     ({ id }) => removal.joints.includes(id) && !asked.joints.includes(id),
   );
+  const links =
+    document.links?.filter(({ id }) => removal.links.includes(id) && !asked.links.includes(id)) ??
+    [];
   const notes = document.notes?.filter(({ id }) => removal.notes.includes(id)) ?? [];
   const parts = document.parts.filter(({ id }) => effects?.reshaped.includes(id));
   return (
@@ -201,6 +214,8 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
             const home = documents.find(({ id }) => id === where.split("/")[1]) ?? document;
             const joint = home.joints.find(({ id }) => id === jointOf(problem));
             if (joint) return <JointLine key={where} name={joint.name} why={message} />;
+            const link = home.links?.find(({ id }) => id === linkOf(problem));
+            if (link) return <JointLine key={where} name={link.name} why={message} icon="link" />;
             const step = home.steps.find(({ id }) => id === stepOf(problem));
             return step ? (
               <StepLine
@@ -218,10 +233,13 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
           })}
         </Things>
       )}
-      {joints.length + notes.length > 0 && (
+      {joints.length + links.length + notes.length > 0 && (
         <Things title="Goes too">
           {joints.map(({ id, name }) => (
             <JointLine key={id} name={name} />
+          ))}
+          {links.map(({ id, name }) => (
+            <JointLine key={`link ${id}`} name={name} icon="link" />
           ))}
           {notes.map(({ id, text }) => (
             <li key={id} className="flex gap-2 py-0.5">

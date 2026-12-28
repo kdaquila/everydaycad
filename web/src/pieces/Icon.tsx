@@ -202,6 +202,13 @@ const drawings = {
       <path d="M10 10V3M10 10l6 4M10 10l-6 4" />
     </>
   ),
+  link: (
+    <>
+      <circle cx="6.5" cy="12.5" r="4.5" />
+      <circle {...f} cx="14.5" cy="6.5" r="3.2" />
+      <path d="M6.5 12.5h.01M6.5 6.5V8M6.5 17v1.5M.8 12.5H2M14.5 1.8v1.5M17.7 6.5h1.5" />
+    </>
+  ),
   group: <path d="M3 5h5l2 2.5h7V16H3z" />,
   part: <path d={`${box}M3 7l7 4 7-4M10 11v7`} />,
   undo: <path d="M7 5L3 9l4 4M3 9h9a4 4 0 010 8H9" />,

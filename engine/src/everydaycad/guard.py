@@ -53,6 +53,8 @@ WORDS = {
     "Straight": STRAIGHT,
     "Spotted": 'a corner, an edge, a face, a point that was added, or "origin"',
     "Seated": "a face, an edge, a corner, a point, a plane, a UCS or a JointPlace",
+    "Joint": "the joint itself, as add_revolute gave it back",
+    "Move": '"turn" or "slide"',
     "JointPlace": "JointPlace(at, z=..., offset=(0, 0, 5))",
     "Edged": 'an edge, or its name, such as "plate/l1 & plate/top"',
     "Measurable": "a part, face, edge, corner, note or point",

@@ -51,6 +51,7 @@ from everydaycad.format_types import (
     MeetingAxis,
     MeetingPoint,
     MiddlePlace,
+    MotionLink,
     Note,
     NoteSpot,
     PairConstraint,
@@ -74,7 +75,7 @@ from everydaycad.format_types import (
 )
 
 type Json = dict[str, Any]
-type Kind = Literal["document", "part", "step", "joint", "note"]
+type Kind = Literal["document", "part", "step", "joint", "link", "note"]
 
 # The first entry turns version 1 into version 2, and so on.
 UPGRADES: list[Callable[[Json], Json]] = []
@@ -351,6 +352,9 @@ def in_words(file: object, problems: Iterable[Problem]) -> list[Problem]:
         for joint in _list(document, "joints"):
             where = ("documents", home, "joints", str(_get(joint, "id")))
             places[where] = f"{before}joint {_called(joint)}"
+        for link in _list(document, "links"):
+            where = ("documents", home, "links", str(_get(link, "id")))
+            places[where] = f"{before}link {_called(link)}"
         for note in _list(document, "notes"):
             where = ("documents", home, "notes", str(_get(note, "id")))
             text = str(_get(note, "text"))
@@ -397,12 +401,18 @@ TURNS = {"revolute", "cylindrical", "pin-slot", "planar"}
 """The kinds of joint with one angle, which can have `limits`."""
 SLIDES = {"slider", "cylindrical", "pin-slot"}
 """Those with one distance, which can have `slide_limits`."""
+VALUES: dict[Literal["turn", "slide"], Literal["angle", "distance"]] = {
+    "turn": "angle",
+    "slide": "distance",
+}
+"""What a joint is measured by, for what it does in a Motion Link."""
+NO_RATIO = "The ratio can't be 0, as nothing would move."
 TURNED_ROUND = "min is more than max. Swap them."
 ANGLES = {*LEANS, "angle", "turn", "taper"}
 WIDE = {"depth", "out", "diameter"}
 PERCENT = {"end_size"}
 SIZES = {
-    *("value", "distance", "back", "radius", "min", "max", "at", "offset"),
+    *("value", "distance", "back", "radius", "min", "max", "at", "offset", "ratio"),
     *WIDE,
     *PERCENT,
     *ANGLES,
@@ -477,7 +487,7 @@ def check(file: EcadFile) -> list[Problem]:
     variables = [variable.name for variable in file.variables]
     problems = [
         Problem(id, f"More than one {kind} has this id. Give each its own.")
-        for kind in ("document", "part", "step", "joint", "note")
+        for kind in ("document", "part", "step", "joint", "link", "note")
         for id in _repeated(thing.id for thing in _things(file, kind))
     ]
     problems += [
@@ -512,7 +522,7 @@ def no_variable(name: str, there: Collection[str]) -> str:
 
 def _things(
     file: EcadFile, kind: Kind
-) -> Iterator[EcadDocument | Part | Step | Joint | Note]:
+) -> Iterator[EcadDocument | Part | Step | Joint | MotionLink | Note]:
     for document in file.documents:
         match kind:
             case "document":
@@ -523,6 +533,8 @@ def _things(
                 yield from document.steps
             case "joint":
                 yield from document.joints
+            case "link":
+                yield from document.links or []
             case "note":
                 yield from document.notes or []
 
@@ -1059,6 +1071,8 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
 
     for joint in document.joints:
         yield from _check_joint(document, checker, joint, f"{path}/joints/{joint.id}")
+    for link in document.links or []:
+        yield from _check_link(document, link, f"{path}/links/{link.id}")
 
 
 # Copies of parts from other documents
@@ -1240,6 +1254,30 @@ def _check_joint(
     if joint.direction is not None and not any(joint.direction):
         message = "This points nowhere. At least one number can't be 0."
         yield Problem(f"{here}/direction", message)
+
+
+def _check_link(
+    document: EcadDocument, link: MotionLink, here: str
+) -> Iterator[Problem]:
+    joints = {joint.id: joint for joint in document.joints}
+    for id, what in zip(link.joints, link.moves, strict=True):
+        if id not in joints:
+            called = [it.id for it in document.joints if it.name == id]
+            message = f'There is no joint "{id}".'
+            if called:
+                message += f" That is a name. Use the id: {', '.join(called)}."
+            elif joints:
+                message += f" {instead(id, sorted(joints))}"
+            message += " Until then this link does nothing."
+            yield Problem(f"{here}/joints", message)
+        elif joints[id].kind not in (TURNS if what == "turn" else SLIDES):
+            does = "turn around one line" if what == "turn" else "slide one way"
+            message = f'Joint "{id}" is {joints[id].kind}, so it doesn\'t {does}.'
+            yield Problem(f"{here}/moves", f"{message} Pick another joint.")
+    if link.joints[0] == link.joints[1] and link.moves[0] == link.moves[1]:
+        yield Problem(f"{here}/joints", "This ties a joint to itself. Pick two.")
+    if link.ratio == 0:
+        yield Problem(f"{here}/ratio", NO_RATIO)
 
 
 def limits_of(joint: Joint) -> dict[str, Limits]:
@@ -1675,6 +1713,9 @@ def new_ids(file: EcadFile, kind: Kind) -> Callable[[str], str]:
 def _taken_ids(file: EcadFile, kind: Kind) -> set[str]:
     taken = {thing.id for thing in _things(file, kind)}
     # Something can still mention one that was deleted.
+    if kind == "joint":
+        links = (link for document in file.documents for link in document.links or [])
+        taken.update(id for link in links for id in link.joints)
     if kind in {"part", "step"}:
         for document in file.documents:
             for thing in _with_mentions(document):
@@ -1817,7 +1858,7 @@ def _repeated(names: Iterable[str]) -> list[str]:
 
 # Layout. Points, lines, constraints and so on get one line each.
 
-OPENED = {"", "documents", "steps", "joints"}
+OPENED = {"", "documents", "steps", "joints", "links"}
 
 
 def _layout(value: object, key: str = "", indent: str = "") -> str:

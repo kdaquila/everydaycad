@@ -129,3 +129,6 @@ export const stepOf = ({ where }: Problem) => /^documents\/[^/]+\/steps\/([^/]+)
 /** The joint that a problem is about. */
 export const jointOf = ({ where }: Problem) =>
   /^documents\/[^/]+\/joints\/([^/]+)/.exec(where)?.[1];
+
+/** The Motion Link that a problem is about. */
+export const linkOf = ({ where }: Problem) => /^documents\/[^/]+\/links\/([^/]+)/.exec(where)?.[1];

@@ -7,6 +7,7 @@ import type {
   Fillet,
   Joint,
   Material,
+  MotionLink,
   Note,
   NoteSpot,
   Sketch,
@@ -481,6 +482,21 @@ export const putJoint = (joint: Joint, places: Places) =>
 export const renameJoint = (id: string, typed: string) =>
   typed.trim() &&
   change((file) => edits.renameJoint(file, currentDocument()?.id ?? "", id, typed.trim()));
+
+export const linkIn = (document: EcadDocument | undefined, id: string | undefined) =>
+  document?.links?.find((link) => link.id === id);
+
+/** Adds or changes a Motion Link. It counts from where the parts are, so that is written down too. */
+export const putLink = (link: MotionLink) =>
+  change((file) => {
+    const id = currentDocument()?.id ?? "";
+    const { placed = [] } = useServer.getState().solids ?? {};
+    return edits.putLink(removing.settled(file, id, placed), id, link);
+  });
+
+export const renameLink = (id: string, typed: string) =>
+  typed.trim() &&
+  change((file) => edits.renameLink(file, currentDocument()?.id ?? "", id, typed.trim()));
 
 // Notes
 

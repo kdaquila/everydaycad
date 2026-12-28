@@ -14,7 +14,7 @@ the middle of its part. So all of them are in mm, and can be compared.
 import math
 from collections import deque
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import Literal
 
@@ -32,7 +32,10 @@ type Kind = Literal[
 type Value = Literal["angle", "distance"]
 type Ranges = Mapping[Value, tuple[float, float]]
 """From where to where a joint can go. One that is left out doesn't stop."""
-type Held = Mapping[tuple[int, Value], float]
+type Key = tuple[int, Value]
+"""One way that a joint can go, by its number."""
+type _Loop = tuple[list[int], int, list[int]]
+type Held = Mapping[Key, float]
 """Joints that are held at an angle or a distance."""
 
 TOGETHER = 1e-10
@@ -52,6 +55,9 @@ TIGHT = 1e-7
 SOFT = 1e-2
 """How much a pull gives way to the joints."""
 TURN = 0.2  # radians, how far a part turns at most in one step on its way
+SPIN = 2.5
+"""The same for a part that only spins about its own axis, as a gear does. That goes
+exactly right however far it is, but past half a turn nobody could count its turns."""
 TOUCH = 1e-6
 """mm. A stop that is this close is touched."""
 
@@ -101,11 +107,28 @@ class Link:
 
 
 @dataclass(frozen=True)
+class Motion:
+    """A Motion Link: while the first of these goes 1, the second goes `rate`, in
+    radians and mm. The parts can be anywhere when it starts, so it only ties how they
+    move from there."""
+
+    id: str
+    first: Key
+    second: Key
+    rate: float
+    apart: float = 0.0
+    """The second, less `rate` times the first. That is what stays the same."""
+
+
+@dataclass(frozen=True)
 class Pose:
     """Where every part is."""
 
     at: Array  # n x 3, the middle of each part's joints
     turn: Array  # n x 4, quaternions
+    angles: Array = field(default_factory=lambda: np.zeros(0))
+    """The angles of the joints that Motion Links turn, with full turns counted. They
+    can lag behind by less than half a turn, as they only say which turn it is."""
 
 
 @dataclass(frozen=True)
@@ -127,6 +150,8 @@ class _Seen:
     a: Array  # joints x 3 x 4
     b: Array
     apart: Array  # joints x 3, from its spot on the first part to that on the second
+    angles: Array
+    """As in the pose, and exactly right."""
 
 
 @dataclass(frozen=True)
@@ -179,10 +204,18 @@ class Mechanism:
     """Parts and the joints between them. Those in `still` don't move."""
 
     def __init__(
-        self, count: int, links: Sequence[Link], still: Collection[int]
+        self,
+        count: int,
+        links: Sequence[Link],
+        still: Collection[int],
+        motions: Sequence[Motion] = (),
+        slots: Mapping[int, int] | None = None,
     ) -> None:
+        """`slots` says where in the angles of a pose each joint is, for one that uses
+        the poses of another mechanism."""
         self.count = count
         self.links = list(links)
+        self.motions = list(motions)
         self.still = frozenset(still)
         self._a = np.array([link.a for link in links], dtype=int)
         self._b = np.array([link.b for link in links], dtype=int)
@@ -223,7 +256,11 @@ class Mechanism:
         ]
         self._along = np.array(along, dtype=int).reshape(-1, 2).T
         self._square = np.array(square, dtype=int).reshape(-1, 3).T
-        self._owner = np.array([number for number, *_ in (*along, *square)], dtype=int)
+        # Motion Links are numbered on after the joints.
+        linked = range(len(links), len(links) + len(motions))
+        self._owner = np.array(
+            [*(number for number, *_ in (*along, *square)), *linked], dtype=int
+        )
         # Which of x, y and z have to point the same way on both parts.
         self._lines_up = np.array(
             [[len(HOLDS[it.kind][1]) == 3] * 2 + [it.kind != "ball"] for it in links],
@@ -247,13 +284,137 @@ class Mechanism:
             if math.isfinite(end)
         ]
         """The stops: which joint, where, and which way is in."""
+        self._prepare_motions(slots)
+        self._size_up()
+
+    def _prepare_motions(self, slots: Mapping[int, int] | None) -> None:
+        motions = self.motions
+        keys = [*(it.first for it in motions), *(it.second for it in motions)]
+        if slots is None:
+            turning = dict.fromkeys(number for number, what in keys if what == "angle")
+            slots = {number: slot for slot, number in enumerate(turning)}
+        self._slots = dict(slots)
+        self._moving_along: dict[int, dict[int, _Loop]] = {}
+        self._turning = np.array(list(self._slots), dtype=int)
+        self._slot = np.array(list(self._slots.values()), dtype=int)
+        self._rate = np.array([it.rate for it in motions], dtype=float)
+        self._apart = np.array([it.apart for it in motions], dtype=float)
+        # Both ends of every link, first all the first ones: those that turn, and those
+        # that slide.
+        self._ends_turn = np.array(
+            [at for at, (_, what) in enumerate(keys) if what == "angle"], dtype=int
+        )
+        self._ends_slide = np.array(
+            [at for at, (_, what) in enumerate(keys) if what == "distance"], dtype=int
+        )
+        self._end_joint = np.array([number for number, _ in keys], dtype=int)
+        self._end_slot = np.array(
+            [self._slots[keys[it][0]] for it in self._ends_turn], dtype=int
+        )
+        self._end_way = np.array(
+            [SLIDE[self.links[keys[it][0]].kind] for it in self._ends_slide], dtype=int
+        )
+
+    def _size_up(self) -> None:
+        """How far away a turn of each part counts, which is `size` for most of them.
+
+        A gear or a screw can have to turn a lot for something else to move a little. As
+        that costs nothing, its turns count for less, so that they don't hold up what
+        they drive."""
+        self._sizes = np.full(self.count, self.size)
+        self._spins = np.zeros(self.count, dtype=bool)
+        """Those that only turn about one line, which goes through their middle."""
+        if not self.motions:
+            return
+        arms: dict[int, list[Array]] = {}
+        for number, link in enumerate(self.links):
+            arms.setdefault(link.a, []).append(self._sits_a[number][:, 3])
+            arms.setdefault(link.b, []).append(self._sits_b[number][:, 3])
+
+        def spinning(number: int) -> list[int]:
+            link = self.links[number]
+            sides = ((link.a, self._sits_a), (link.b, self._sits_b))
+            return [
+                part
+                for part, sits in sides
+                if part not in self.still
+                and np.abs(cross(np.array(arms[part]), sits[number][:, Z])).max() < 1e-6
+            ]
+
+        spins = {it: spinning(it) for it in self._slots}
+        self._spins[[part for parts in spins.values() for part in parts]] = True
+
+        def cost(key: Key) -> float:
+            number, what = key
+            link = self.links[number]
+            moving = [it for it in (link.a, link.b) if it not in self.still]
+            if what == "distance" or not moving:
+                return 1.0 if what == "distance" else self.size
+            return float(self._sizes[moving].min())
+
+        for _ in self.motions:  # A change can go all along a gear train.
+            for it in self.motions:
+                ways = (
+                    (it.first, it.second, abs(it.rate)),
+                    (it.second, it.first, 1 / abs(it.rate)),
+                )
+                for own, other, by in ways:
+                    if own[1] == "angle":
+                        for part in spins[own[0]]:
+                            least = max(by * cost(other), 1e-6 * self.size)
+                            self._sizes[part] = min(self._sizes[part], least)
+
+    def size_of(self, part: int) -> float:
+        """How far away a turn of this part counts, in mm."""
+        return float(self._sizes[part])
+
+    @property
+    def turn_sizes(self) -> Array:
+        """The same for all parts that move."""
+        return self._sizes[self.moving]
+
+    def share_of(self, step: Array, most: float = TURN) -> float:
+        """How much of a step to take, so that no part turns by more than `most`."""
+        turned = np.abs(step.reshape(-1, 6)[:, 3:]).max(axis=1) / self.turn_sizes
+        if self.motions:
+            turned = turned * np.where(self._spins[self.moving], most / SPIN, 1)
+        return min(1.0, most / max(float(turned.max(initial=0)), 1e-12))
 
     # Between places in the file and here
 
-    def pose(self, placings: Sequence[Placing]) -> Pose:
+    def pose(self, placings: Sequence[Placing], near: Pose | None = None) -> Pose:
+        """`near` is a pose close by, to count full turns on from."""
         turn = np.array([each.turn for each in placings], dtype=float).reshape(-1, 4)
         moved = np.array([each.moved for each in placings], dtype=float).reshape(-1, 3)
-        return Pose(moved + _turned(turn, self._middles), turn)
+        slots = max(self._slots.values(), default=-1) + 1
+        angles = near.angles if near else np.zeros(slots)
+        pose = Pose(moved + _turned(turn, self._middles), turn, angles)
+        return replace(pose, angles=self._see(pose).angles) if slots else pose
+
+    def tied(self, pose: Pose) -> "Mechanism":
+        """The same, with its Motion Links counting from this pose."""
+        if not self.motions:
+            return self
+        first, second = self._link_values(self._see(pose))
+        apart = (second - self._rate * first).tolist()
+        motions = [
+            replace(it, apart=by) for it, by in zip(self.motions, apart, strict=True)
+        ]
+        return self._with(self.links, self.still, motions)
+
+    def _with(
+        self,
+        links: Sequence[Link],
+        still: Collection[int],
+        motions: Sequence[Motion],
+        slots: Mapping[int, int] | None = None,
+    ) -> "Mechanism":
+        """One for the same parts, whose poses fit this one."""
+        made = Mechanism(
+            self.count, links, still, motions, self._slots if slots is None else slots
+        )
+        made._keep_middles(self)
+        return made
 
     def placings(self, pose: Pose) -> list[Placing]:
         moved = pose.at - _turned(pose.turn, self._middles)
@@ -277,17 +438,70 @@ class Mechanism:
         ways = matrices(pose.turn)
         a, b = ways[self._a] @ self._sits_a, ways[self._b] @ self._sits_b
         apart = pose.at[self._b] + b[:, :, 3] - pose.at[self._a] - a[:, :, 3]
-        return _Seen(a, b, apart)
+        angles = pose.angles
+        if len(self._turning):
+            x, on = b[self._turning, :, X], a[self._turning]
+            now = np.arctan2((on[:, :, Y] * x).sum(1), (on[:, :, X] * x).sum(1))
+            near = angles[self._slot]
+            angles = angles.copy()
+            angles[self._slot] = now + math.tau * np.round((near - now) / math.tau)
+        return _Seen(a, b, apart, angles)
 
     def _off(self, seen: _Seen) -> Array:
         """How far off every equation is, in mm."""
         (i, u), (j, v, w) = self._along, self._square
-        return np.concatenate(
-            [
-                (seen.a[i, :, u] * seen.apart[i]).sum(1),
-                self.size * (seen.a[j, :, v] * seen.b[j, :, w]).sum(1),
-            ]
-        )
+        off = [
+            (seen.a[i, :, u] * seen.apart[i]).sum(1),
+            self.size * (seen.a[j, :, v] * seen.b[j, :, w]).sum(1),
+        ]
+        if self.motions:
+            first, second = self._link_values(seen)
+            off.append(self._scale * (second - self._rate * first - self._apart))
+        return np.concatenate(off)
+
+    def _link_values(self, seen: _Seen) -> tuple[Array, Array]:
+        """Where the first and the second joints of the Motion Links are."""
+        values = np.empty(2 * len(self.motions))
+        values[self._ends_turn] = seen.angles[self._end_slot]
+        slides = self._end_joint[self._ends_slide]
+        ways = seen.a[slides, :, self._end_way]
+        values[self._ends_slide] = (ways * seen.apart[slides]).sum(1)
+        return values[: len(self.motions)], values[len(self.motions) :]
+
+    @cached_property
+    def _scale(self) -> Array:
+        """What brings each Motion Link to mm, as the other equations are."""
+        costs: list[float] = []
+        for number, what in (
+            key for it in self.motions for key in (it.first, it.second)
+        ):
+            link = self.links[number]
+            sizes = self._sizes[[link.a, link.b]].min()
+            costs.append(1.0 if what == "distance" else 1 / sizes)
+        first, second = np.array(costs).reshape(-1, 2).T
+        return 1 / np.maximum(second, np.abs(self._rate) * first)
+
+    def _link_rows(self, seen: _Seen) -> Array:
+        count = len(self.motions)
+        rows = np.zeros((count, self.count, 6))
+        share = np.concatenate([-self._rate * self._scale, self._scale])
+        at = self._ends_turn
+        joint = self._end_joint[at]
+        ways = seen.a[joint, :, Z] * share[at, None]
+        for side, sign in ((self._a[joint], -1), (self._b[joint], 1)):
+            by = sign * ways / self._sizes[side, None]
+            np.add.at(rows[:, :, 3:], (at % count, side), by)
+        at = self._ends_slide
+        if len(at):
+            joint = self._end_joint[at]
+            a, b = self._a[joint], self._b[joint]
+            ways = seen.a[joint, :, self._end_way] * share[at, None]
+            arm = seen.apart[joint] + seen.a[joint, :, 3]
+            on_a = cross(ways, arm) / self._sizes[a, None]
+            on_b = cross(seen.b[joint, :, 3], ways) / self._sizes[b, None]
+            np.add.at(rows, (at % count, a), np.concatenate([-ways, on_a], axis=1))
+            np.add.at(rows, (at % count, b), np.concatenate([ways, on_b], axis=1))
+        return rows
 
     def _rows(self, seen: _Seen) -> Array:
         """How that changes when the parts move that can."""
@@ -297,14 +511,17 @@ class Mechanism:
         ways, apart = seen.a[i, :, u], seen.apart[i]
         r = np.arange(first)
         rows[r, self._a[i], :3] = -ways
-        rows[r, self._a[i], 3:] = cross(ways, apart + seen.a[i, :, 3]) / self.size
+        size_a, size_b = self._sizes[self._a, None], self._sizes[self._b, None]
+        rows[r, self._a[i], 3:] = cross(ways, apart + seen.a[i, :, 3]) / size_a[i]
         rows[r, self._b[i], :3] = ways
-        rows[r, self._b[i], 3:] = cross(seen.b[i, :, 3], ways) / self.size
+        rows[r, self._b[i], 3:] = cross(seen.b[i, :, 3], ways) / size_b[i]
         r = np.arange(first, first + second)
         across = cross(seen.a[j, :, v], seen.b[j, :, w])
-        rows[r, self._a[j], 3:] = across
-        rows[r, self._b[j], 3:] = -across
-        return rows.reshape(first + second, -1)[:, self._columns]
+        rows[r, self._a[j], 3:] = across * (self.size / size_a[j])
+        rows[r, self._b[j], 3:] = -across * (self.size / size_b[j])
+        if self.motions:
+            rows = np.concatenate([rows, self._link_rows(seen)])
+        return rows.reshape(len(rows), -1)[:, self._columns]
 
     def pulls(
         self, pose: Pose, tension: Array, stops: Sequence[int] = ()
@@ -316,6 +533,11 @@ class Mechanism:
         i, u = self._along
         each = np.zeros((len(self.links), 3))
         np.add.at(each, i, tension[: len(i), None] * seen.a[i, :, u])
+        if len(at := self._ends_slide):
+            share = np.concatenate([-self._rate * self._scale, self._scale])[at]
+            joint, start = self._end_joint[at], len(i) + self._square.shape[1]
+            push = share * tension[start + at % len(self.motions)]
+            np.add.at(each, joint, push[:, None] * seen.a[joint, :, self._end_way])
         for stop, push in zip(stops, tension[len(tension) - len(stops) :], strict=True):
             (number, what), _, sign = self._ends[stop]
             if what == "distance":
@@ -336,16 +558,18 @@ class Mechanism:
             now = self._value(seen, number, what)
             if what == "angle":
                 off[row] = self.size * math.remainder(now - wanted, math.tau)
-                rows[row, a, 3:] = -seen.a[number, :, Z]
-                rows[row, b, 3:] = seen.a[number, :, Z]
+                turn = self.size * seen.a[number, :, Z]
+                rows[row, a, 3:] = -turn / self._sizes[a]
+                rows[row, b, 3:] = turn / self._sizes[b]
                 continue
             way = seen.a[number, :, SLIDE[self.links[number].kind]]
             arm_a, arm_b = seen.a[number, :, 3], seen.b[number, :, 3]
             off[row] = now - wanted
             rows[row, a, :3] = -way
-            rows[row, a, 3:] = np.cross(way, seen.apart[number] + arm_a) / self.size
+            rows[row, a, 3:] = np.cross(way, seen.apart[number] + arm_a)
+            rows[row, a, 3:] /= self._sizes[a]
             rows[row, b, :3] = way
-            rows[row, b, 3:] = np.cross(arm_b, way) / self.size
+            rows[row, b, 3:] = np.cross(arm_b, way) / self._sizes[b]
         return off, rows.reshape(len(held), -1)[:, self._columns]
 
     def _value(self, seen: _Seen, number: int, what: Value) -> float:
@@ -461,7 +685,8 @@ class Mechanism:
 
     def _gap(self, off: Array) -> float:
         """The most that an equation is off. Those of held joints come last."""
-        slides, count = self._along.shape[1], len(self._owner)
+        slides = self._along.shape[1]
+        count = slides + self._square.shape[1]
         turned = float(np.abs(off[slides:count]).max(initial=0))
         others = np.concatenate([off[:slides], off[count:]])
         return max(
@@ -479,9 +704,10 @@ class Mechanism:
         by = step.reshape(-1, 6)
         at, turn = pose.at.copy(), pose.turn.copy()
         at[self.moving] += by[:, :3]
-        turned = multiply(quaternions(by[:, 3:] / self.size), turn[self.moving])
+        ways = by[:, 3:] / self.turn_sizes[:, None]
+        turned = multiply(quaternions(ways), turn[self.moving])
         turn[self.moving] = turned / np.linalg.norm(turned, axis=1, keepdims=True)
-        return Pose(at, turn)
+        return Pose(at, turn, pose.angles)
 
     def between(self, old: Pose, new: Pose) -> Array:
         """The step from one pose to another one close by."""
@@ -492,7 +718,7 @@ class Mechanism:
         angle = 2 * np.arctan2(long, turned[:, :1])
         way = turned[:, 1:] * np.where(long > 1e-9, angle / np.maximum(long, 1e-9), 2)
         by = new.at[self.moving] - old.at[self.moving]
-        return np.concatenate([by, self.size * way], axis=1).ravel()
+        return np.concatenate([by, self.turn_sizes[:, None] * way], axis=1).ravel()
 
     # Solving
 
@@ -538,6 +764,7 @@ class Mechanism:
                 held_rows = [extra]
             gap = self._gap(off)
             stuck = 0 if best is None or gap < 0.9 * best[1] else stuck + 1
+            pose = replace(pose, angles=seen.angles)
             if best is None or gap < best[1]:
                 best = pose, gap
             if gap <= TOGETHER or stuck == 5 or not len(self.moving):
@@ -545,8 +772,7 @@ class Mechanism:
             rows = self._rows(seen)
             rows = np.concatenate([rows, *held_rows])
             step = _least(rows, -off, np.full(len(off), least**2))
-            most = np.abs(step.reshape(-1, 6)[:, 3:]).max() / self.size
-            pose = self.moved(pose, step * min(1, 0.5 / max(most, 1e-9)))
+            pose = self.moved(pose, step * self.share_of(step, 0.5))
             if near < np.abs(self.between(start, pose)).max():
                 break
         assert best
@@ -606,7 +832,7 @@ class Mechanism:
                     at[other] = at[part] + matrix(by) @ from_there
                     self._put_on(number, other, at, turn)
                     waiting.append(other)
-        return Pose(at, turn)
+        return Pose(at, turn, pose.angles)
 
     def _put_on(self, number: int, part: int, at: Array, turn: Array) -> None:
         """Bring one part to the other of a joint, turning it as little as can be."""
@@ -672,8 +898,7 @@ class Mechanism:
                 if not (more := stops.ahead(step, touching)):
                     break
                 touching += more
-            turned = np.abs(step.reshape(-1, 6)[:, 3:]).max() / self.size
-            step = step * min(1, TURN / max(turned, 1e-12))
+            step = step * self.share_of(step)
             share, hit = stops.reach(step)
             step = step * share
             long = float(np.linalg.norm(step))
@@ -711,17 +936,13 @@ class Mechanism:
         now: Mapping[Value, float] | None = None,
     ) -> tuple[Pose, float]:
         """The same, as far as it goes, and which share of the way that is. `now` is
-        where the joint is, for someone who counts its turns."""
-        rides, base = self._riding(number)
+        where the joint is, for someone who counts its turns. What Motion Links tie to
+        it goes along, all the way that the numbers say: from 0 to 720 is two turns."""
+        if self.motions and len(linked := self._linked_with(number)) > 0:
+            return self._reach_linked(pose, number, wanted, now, linked)
+        rides, base, loop = self._loop_of(number)
         link = self.links[number]
         a, b = (BASE if part in self.still else part for part in (link.a, link.b))
-        loop = [
-            it
-            for it, each in enumerate(self.links)
-            if all(p in self.still or rides[p] == p for p in (each.a, each.b))
-            and (base == BASE or self.still.isdisjoint((each.a, each.b)))
-            and not self.still.issuperset((each.a, each.b))
-        ]
         if a != b and loop == [number]:
             there = self._swing(pose, number, wanted, link.a if base == b else link.b)
             share = 1.0
@@ -735,6 +956,199 @@ class Mechanism:
                 return pose, 0.0
             there, share = inner._go(pose, loop.index(number), wanted, now)
         return self._carried(pose, there, rides), share
+
+    def screws(self, part: int) -> list[tuple[int, int, float]]:
+        """The joints that this part screws along, 1 if it is their second part or -1 if
+        it is the first, and how far one turn takes it, in mm."""
+        found: list[tuple[int, int, float]] = []
+        for it in self.motions:
+            number = it.first[0]
+            if it.second[0] != number:
+                continue
+            link = self.links[number]
+            if link.kind == "cylindrical" and part in (link.a, link.b):
+                rate = it.rate if it.first[1] == "angle" else 1 / it.rate
+                found.append((number, 1 if part == link.b else -1, rate * math.tau))
+        return found
+
+    def axis(self, pose: Pose, number: int) -> Array:
+        """The z of a joint."""
+        return self._see(pose).a[number, :, Z]
+
+    def is_tied(self, number: int) -> bool:
+        """Whether Motion Links tie the angle of this joint to its own distance, also by
+        way of other joints."""
+        found: set[Key] = {(number, "angle")}
+        for _ in self.motions:
+            for it in self.motions:
+                if it.first in found or it.second in found:
+                    found |= {it.first, it.second}
+        return (number, "distance") in found
+
+    def turns(self, old: Pose, new: Pose) -> dict[int, float]:
+        """How far each joint turned that a Motion Link turns, with full turns."""
+        by = self._see(new).angles - self._see(old).angles
+        return {number: float(by[slot]) for number, slot in self._slots.items()}
+
+    def gone(
+        self, old: Pose, new: Pose, number: int, by: Mapping[Value, float]
+    ) -> dict[Value, float]:
+        """How far a joint went that is tied to itself, besides what is in `by`."""
+        a, b = self._see(old), self._see(new)
+        slot = self._slots[number]
+        found: dict[Value, float] = {}
+        if "angle" not in by:
+            found["angle"] = float(b.angles[slot] - a.angles[slot])
+        if "distance" not in by:
+            was = self._value(a, number, "distance")
+            found["distance"] = self._value(b, number, "distance") - was
+        return found
+
+    def _loop_of(self, number: int) -> "_Loop":
+        """What `_riding` says, and the joints that are in a loop with this one, itself
+        among them."""
+        rides, base = self._riding(number)
+        loop = [
+            it
+            for it, each in enumerate(self.links)
+            if all(p in self.still or rides[p] == p for p in (each.a, each.b))
+            and (base == BASE or self.still.isdisjoint((each.a, each.b)))
+            and not self.still.issuperset((each.a, each.b))
+        ]
+        return rides, base, loop
+
+    def _linked_with(self, number: int) -> dict[int, _Loop]:
+        """All joints that move when this one does, by way of Motion Links and loops,
+        with what `_loop_of` says of each. Empty if no Motion Link is among those."""
+        if number in self._moving_along:
+            return self._moving_along[number]
+        found: dict[int, _Loop] = {}
+        waiting, is_linked = [number], False
+        while waiting:
+            at = waiting.pop()
+            if at in found:
+                continue
+            found[at] = self._loop_of(at)
+            waiting += found[at][2]
+            for it in self.motions:
+                joints = it.first[0], it.second[0]
+                if at in joints:
+                    is_linked = True
+                    waiting += joints
+        self._moving_along[number] = found if is_linked else {}
+        return self._moving_along[number]
+
+    def _reach_linked(
+        self,
+        pose: Pose,
+        number: int,
+        wanted: Mapping[Value, float],
+        now: Mapping[Value, float] | None,
+        linked: Mapping[int, _Loop],
+    ) -> tuple[Pose, float]:
+        now = now or {what: self.value(pose, number, what) for what in wanted}
+        by = {(number, what): value - now[what] for what, value in wanted.items()}
+        if any(loop != [it] for it, (_, _, loop) in linked.items()):
+            return self._reach_in_loops(pose, number, wanted, now, linked)
+        # Nothing is in a loop, so each joint can go in one go.
+        waiting = list(by)
+        while waiting:
+            at = waiting.pop()
+            for it in self.motions:
+                for own, other, rate in (
+                    (it.first, it.second, it.rate),
+                    (it.second, it.first, 1 / it.rate),
+                ):
+                    if own != at:
+                        continue
+                    if other not in by:
+                        by[other] = by[at] * rate
+                        waiting.append(other)
+                    elif abs(by[other] - by[at] * rate) > 1e-6 * max(1, abs(by[other])):
+                        return pose, 0.0  # Two that don't go together were asked for.
+        share = 1.0
+        seen = self._see(pose)
+        for (joint, what), go in by.items():
+            is_driven = joint == number and what in wanted
+            if is_driven or (joint, what) not in self._ranges:
+                continue
+            low, high = self._ranges[joint, what]
+            at = self._value(seen, joint, what)
+            room = max(0.0, high - at if go > 0 else at - low)
+            share = min(share, room / abs(go) if abs(go) > room else 1.0)
+        for joint, (rides, base, _) in linked.items():
+            seen, link = self._see(pose), self.links[joint]
+            goal = {
+                what: self._value(seen, joint, what) + share * go
+                for (it, what), go in by.items()
+                if it == joint
+            }
+            on_b = BASE if link.b in self.still else link.b
+            there = self._swing(pose, joint, goal, link.a if base == on_b else link.b)
+            pose = self._carried(pose, there, rides)
+            if joint in self._slots:
+                angles = seen.angles.copy()
+                angles[self._slots[joint]] += share * by.get((joint, "angle"), 0.0)
+                pose = replace(pose, angles=angles)
+        return pose, share
+
+    def _reach_in_loops(
+        self,
+        pose: Pose,
+        number: int,
+        wanted: Mapping[Value, float],
+        now: Mapping[Value, float],
+        linked: Collection[int],
+    ) -> tuple[Pose, float]:
+        """Joints that don't go along stay as they are. So what hangs on them is left
+        out, and those in between count as rigid."""
+        ends = [
+            tuple(BASE if part in self.still else part for part in (it.a, it.b))
+            for it in self.links
+        ]
+        left = {it for it, (a, b) in enumerate(ends) if a != b or it in linked}
+        rides = list(range(self.count))
+        while True:
+            times: dict[int, list[int]] = {}
+            for it in left:
+                for end in ends[it]:
+                    times.setdefault(end, []).append(it)
+            loose = [
+                (part, joints[0])
+                for part, joints in times.items()
+                if part != BASE and len(joints) == 1 and joints[0] not in linked
+            ]
+            if not loose:
+                break
+            part, it = loose[0]
+            a, b = ends[it]
+            rides[part] = b if part == a else a
+            left.remove(it)
+        for part in range(self.count):
+            while (on := rides[part]) != BASE and rides[on] != on:
+                rides[part] = rides[on]
+        kept = sorted(left)
+        links = [
+            self.links[it] if it in linked else self._as_rigid(pose, it) for it in kept
+        ]
+        inside = {part for it in links for part in (it.a, it.b)}
+        still = {part for part in range(self.count) if part not in inside} | self.still
+        place = {it: at for at, it in enumerate(kept)}
+        motions = [
+            renumbered(it, place) for it in self.motions if it.first[0] in linked
+        ]
+        slots = {place[it]: slot for it, slot in self._slots.items() if it in place}
+        inner = self._with(links, still, motions, slots)
+        there, share = inner._go(pose, place[number], wanted, now)
+        return self._carried(pose, there, rides), share
+
+    def _as_rigid(self, pose: Pose, number: int) -> Link:
+        """The joint as it is now, without any way to move."""
+        link, seen = self.links[number], self._see(pose)
+        back = matrix(pose.turn[link.b]).T
+        spot = pose.at[link.a] + seen.a[number, :, 3] - pose.at[link.b]
+        there = Frame(self._middles[link.b] + back @ spot, back @ seen.a[number, :, :3])
+        return replace(link, kind="rigid", on_b=there, limits={})
 
     def _riding(self, number: int) -> tuple[list[int], int]:
         """What each part moves along with when a joint is driven: itself if it is in a
@@ -787,7 +1201,7 @@ class Mechanism:
             at[part] = spot + matrix(q) @ (at[part] - spot)
             turned = multiply(q, turn[part])
             turn[part] = turned / np.linalg.norm(turned)
-        return Pose(at, turn)
+        return Pose(at, turn, pose.angles)
 
     def _spot(self, pose: Pose, seen: _Seen, number: int) -> Array:
         """Where a joint turns: at its place on the second part."""
@@ -807,7 +1221,7 @@ class Mechanism:
             at[part] = new.at[on] + matrix(by) @ (old.at[part] - old.at[on])
             turned = multiply(by, old.turn[part])
             turn[part] = turned / np.linalg.norm(turned)
-        return Pose(at, turn)
+        return Pose(at, turn, new.angles)
 
     def _go(
         self,
@@ -819,7 +1233,8 @@ class Mechanism:
         """Bit by bit, so that everything keeps to its side."""
         now = now or {what: self.value(pose, number, what) for what in wanted}
         whole = {what: value - now[what] for what, value in wanted.items()}
-        if "angle" in whole:  # More than once around ends in the same place.
+        if "angle" in whole and not self.motions:
+            # More than once around ends in the same place.
             whole["angle"] = math.fmod(whole["angle"], math.tau)
         most = max(
             abs(by) / (0.1 if what == "angle" else 0.1 * self.size)
@@ -852,24 +1267,14 @@ class Mechanism:
             return Freedom(0, [], [], list(range(len(self.links))))
         if not self.in_loops():
             return self._freedom_of_tree()
-        # Some positions, such as a straight arm, seem to have more freedom than there
-        # is. What has moved a bit shows the real number.
-        here = _Split.of(self._rows(self._see(pose)))
-        found = [(pose, here)]
-        if here.free.shape[1]:
-            found += [
-                (there, _Split.of(self._rows(self._see(there))))
-                for there in self.nearby(pose, here.free)
-            ]
-        most = max(split.rank for _, split in found)
-        there = [(at, split) for at, split in found if split.rank == most]
-        count = there[0][1].free.shape[1] if len(found) > 1 else 0
+        count, there = self._splits(pose)
         parts, links = np.zeros(self.count), np.zeros(len(self.links))
         for at, split in there if count else []:
             # At a dead point some parts stand still, so moving anywhere counts.
             ways = np.zeros((6 * self.count, split.free.shape[1]))
             ways[self._columns] = split.free
             by = ways.reshape(self.count, 6, -1)
+            by[:, 3:] *= (self.size / self._sizes)[:, None, None]
             parts = np.maximum(parts, np.abs(by).max(axis=(1, 2)))
             seen = self._see(at)
             turn = by[self._b, 3:] - by[self._a, 3:]
@@ -886,6 +1291,58 @@ class Mechanism:
             [int(it) for it in np.flatnonzero(links > 1e-4)],
             there[0][1].idle(self._owner, len(self.links)),
         )
+
+    def _splits(self, pose: Pose) -> tuple[int, list[tuple[Pose, "_Split"]]]:
+        """In how many ways it can move, and what is free here and close by. Some
+        positions, such as a straight arm, seem to have more freedom than there is. What
+        has moved a bit shows the real number."""
+        here = _Split.of(self._rows(self._see(pose)))
+        found = [(pose, here)]
+        if here.free.shape[1]:
+            found += [
+                (there, _Split.of(self._rows(self._see(there))))
+                for there in self.nearby(pose, here.free)
+            ]
+        most = max(split.rank for _, split in found)
+        there = [(at, split) for at, split in found if split.rank == most]
+        return there[0][1].free.shape[1] if len(found) > 1 else 0, there
+
+    def _can_go(self, pose: Pose, keys: Collection[Key]) -> set[Key]:
+        """Which of these can change."""
+        count, there = self._splits(pose)
+        return {
+            key
+            for key in keys
+            for at, split in (there if count else ())
+            if np.abs(self._held(self._see(at), {key: 0})[1] @ split.free).max() > 1e-4
+        }
+
+    @one_thread
+    def locking(self, pose: Pose) -> list[int]:
+        """The Motion Links, by their number among those, without which something could
+        move that can't now. The newest ones are to blame."""
+        found: list[int] = []
+        left = list(range(len(self.motions)))
+        joints = range(len(self.links))
+        while True:
+            now = self.only(joints, left)
+            _, knotted = now._knotted()
+            if not knotted:
+                return found
+            ends = {
+                it: {now.motions[it].first, now.motions[it].second} for it in knotted
+            }
+            can_go = now._can_go(pose, set().union(*ends.values()))
+            for at in reversed(knotted):
+                if can_go & ends[at]:
+                    continue
+                fewer = [it for it in left if it != left[at]]
+                if self.only(joints, fewer)._can_go(pose, ends[at]):
+                    found.append(left[at])
+                    left = fewer
+                    break
+            else:
+                return found
 
     def _freedom_of_tree(self) -> Freedom:
         """Without loops no joint gets in the way of another, so nothing has to be
@@ -916,6 +1373,7 @@ class Mechanism:
         for _ in range(4):
             step = free @ chance.normal(size=free.shape[1])
             step *= 0.05 * self.size / np.abs(step).max()
+            step *= self.share_of(step)
             for sign in (1, -1):
                 there = self.settle(self.moved(pose, sign * step))
                 if there is None:
@@ -931,14 +1389,15 @@ class Mechanism:
     def clashing(self, pose: Pose) -> list[int]:
         """The fewest joints that can't all be met: without any one of them, the rest
         can. Later ones are kept for last, so the newest is among them if it is to
-        blame."""
-        needed = self.in_loops()
+        blame. Motion Links are numbered on after the joints."""
+        joints, motions = self._knotted()
+        needed = [*joints, *(len(self.links) + it for it in motions)]
         size = max(1, len(needed) // 2)
         while True:
             at = 0
             while at < len(needed):
                 fewer = needed[:at] + needed[at + size :]
-                if self.only(fewer).together(pose) is None:
+                if self.without(fewer).together(pose) is None:
                     needed = fewer
                 else:
                     at += size
@@ -946,24 +1405,44 @@ class Mechanism:
                 return needed
             size //= 2
 
-    def only(self, numbers: Iterable[int]) -> "Mechanism":
-        """The same parts with fewer joints. A pose of one doesn't fit the other, unless
-        it is made with the same middles, so those stay."""
-        fewer = Mechanism(self.count, [self.links[it] for it in numbers], self.still)
-        fewer._keep_middles(self)
-        return fewer
+    def without(self, holding: Iterable[int]) -> "Mechanism":
+        """Only what is left of the joints and of the Motion Links after them."""
+        numbers, count = list(holding), len(self.links)
+        return self.only(
+            [it for it in numbers if it < count],
+            [it - count for it in numbers if it >= count],
+        )
+
+    def only(
+        self, numbers: Iterable[int], motions: Iterable[int] | None = None
+    ) -> "Mechanism":
+        """The same parts with fewer joints, and the Motion Links between those. A pose
+        of one doesn't fit the other, unless it is made with the same middles, so those
+        stay."""
+        numbers = list(numbers)
+        place = {it: at for at, it in enumerate(numbers)}
+        left = range(len(self.motions)) if motions is None else motions
+        return self._with(
+            [self.links[it] for it in numbers],
+            self.still,
+            [
+                renumbered(it, place)
+                for it in (self.motions[at] for at in left)
+                if it.first[0] in place and it.second[0] in place
+            ],
+            {place[it]: slot for it, slot in self._slots.items() if it in place},
+        )
 
     def afloat(self) -> "Mechanism":
         """The same, with nothing that stays."""
-        same = Mechanism(self.count, self.links, ())
-        same._keep_middles(self)
-        return same
+        return self._with(self.links, (), self.motions)
 
     def sized(self, least: float) -> "Mechanism":
         """The same, with a turn that counts as the movement at least this far away. A
         pose of one fits the other."""
-        same = self.only(range(len(self.links)))
+        same = self._with(self.links, self.still, self.motions)
         same.size = max(self.size, least)
+        same._size_up()
         return same
 
     def _keep_middles(self, other: "Mechanism") -> None:
@@ -971,23 +1450,46 @@ class Mechanism:
         self._sits_a[:, :, 3] += by[self._a]
         self._sits_b[:, :, 3] += by[self._b]
         self._middles, self.size = other._middles, other.size
+        self._sizes, self._spins = other._sizes, other._spins
 
     def in_loops(self) -> list[int]:
         """The joints left after taking off every loose end. Those always fit."""
+        return self._knotted()[0]
+
+    def _knotted(self) -> tuple[list[int], list[int]]:
+        """The same with the Motion Links that are left. Each of them can take one way
+        to move from a loose end, and if none is left over, it isn't loose any more."""
         ends = [
             tuple(-1 if part in self.still else part for part in (link.a, link.b))
             for link in self.links
         ]
         left = list(range(len(ends)))
+        tied = list(range(len(self.motions)))
+
+        def fits(number: int) -> bool:
+            own = [
+                {what for joint, what in (it.first, it.second) if joint == number}
+                for it in (self.motions[at] for at in tied)
+            ]
+            own = [ways for ways in own if ways]
+            return len(own) < 2 or (len(own) == 2 and len(set().union(*own)) == 2)
+
         while True:
             times: dict[int, int] = {}
             for number in left:
                 for end in ends[number]:
                     times[end] = times.get(end, 0) + 1
-            fewer = [n for n in left if all(times[end] > 1 for end in ends[n])]
+            fewer = [
+                n for n in left if all(times[end] > 1 for end in ends[n]) or not fits(n)
+            ]
             if fewer == left:
-                return left
+                return left, tied
             left = fewer
+            tied = [
+                at
+                for at in tied
+                if {self.motions[at].first[0], self.motions[at].second[0]} <= {*left}
+            ]
 
 
 @dataclass(frozen=True)
@@ -1036,6 +1538,12 @@ def _least(rows: Array, wanted: Array, give: Array) -> Array:
     both = rows.T @ scaled
     both[np.diag_indices(width)] += 1
     return np.linalg.solve(both, scaled.T @ wanted)
+
+
+def renumbered(motion: Motion, place: Mapping[int, int]) -> Motion:
+    """The same Motion Link where the joints have other numbers."""
+    (first, way), (second, other_way) = motion.first, motion.second
+    return replace(motion, first=(place[first], way), second=(place[second], other_way))
 
 
 def values_of(kind: str) -> list[Value]:

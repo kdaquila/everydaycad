@@ -190,6 +190,27 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - A part with `"grounded": true` stays, and joints move the others. If none has that, it is the first part of the document, unless that says `"grounded": false`.
   - A joint that names something that is gone is a problem, and holds nothing. The same goes for the last of several joints that can't all be met. A gap of up to 0.01 mm at each joint, or about 0.01 degrees, still fits.
   - A version from before these can't open a file with `places`, `grounded` or one of the new kinds. Older files stay as they were.
+- **Motion Links** are in a document's `links`, which is left out if there are none. Each ties how two joints move:
+
+  ```json
+  {
+    "id": "gears",
+    "name": "Gears",
+    "joints": ["small-axle", "big-axle"],
+    "moves": ["turn", "turn"],
+    "ratio": "20 / 40",
+    "reverse": true
+  }
+  ```
+
+  - `moves` says what is tied of each joint, in the order of `joints`: its `turn` or its `slide`. A `revolute` only turns and a `slider` only slides. A `cylindrical` and a `pin-slot` do both. A `planar` can turn. The others can't be linked.
+  - **`ratio` with two turns or two slides** is how far the second goes while the first goes 1. For gears, that is the teeth of the first over those of the second.
+  - **`ratio` with a turn and a slide** is how many mm the slide goes in one full turn, whichever of them comes first.
+  - `reverse` lets the second go the opposite way. Which way is forward comes from z of each joint, by the right-hand rule. A ratio can also be below 0, but not 0.
+  - The same cylindrical joint twice, as `turn` and `slide`, is a screw, and the ratio its pitch.
+  - **It counts from where the parts are in the file.** With a and b for how far the two joints have moved from there, b = ratio × a. For a turn and a slide, it is slide = ratio × turn / 360. So the file needs no number of full turns. Wherever the parts are left is where the next movement counts from.
+  - A link to a joint that is gone, or one that contradicts the others, is a problem of the link and does nothing. If several contradict each other, it is the last one.
+  - A version from before these can't open a file with `links`. Older files stay as they were.
 - **Areas** are what the lines of a sketch close off, cut up wherever they cross. An extrude or a revolve takes the ones in `areas`, each by the shapes around it: `"areas": [{ "around": ["l1", "l6", "-o1"] }]`.
   - The shapes are in order, walking round the outside with the area on the left. A minus sign means that the area is on the right of a line, going from its start to its end, or outside a circle. Which one comes first doesn't matter, but the order does: a band across a ring leaves two pieces with the same shapes around them, in another order.
   - Only the outside counts. So a hole can be added, moved or taken out, and the name stays. What is inside the hole is an area of its own.

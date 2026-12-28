@@ -21,6 +21,8 @@ export interface Removal {
   freed: string[];
   /** Those that were asked to go, and those of the parts. */
   joints: string[];
+  /** Motion Links that were asked to go, and those of the joints. */
+  links: string[];
   notes: string[];
 }
 
@@ -64,7 +66,7 @@ export function needing({ steps }: EcadDocument, gone: Iterable<string>): Set<st
 /** What goes when these steps and parts are taken out. */
 export function planRemoval(
   document: EcadDocument,
-  asked: { steps?: string[]; parts?: string[]; joints?: string[] },
+  asked: { steps?: string[]; parts?: string[]; joints?: string[]; links?: string[] },
 ): Removal {
   const parts = new Set(asked.parts);
   const inside = document.steps.filter(({ part }) => part !== undefined && parts.has(part));
@@ -83,13 +85,17 @@ export function planRemoval(
     [...(asked.steps ?? []), ...inside.map(({ id }) => id)].filter((id) => !freed.has(id)),
   );
   const those = (isIt: (id: string) => boolean) => document.steps.map(({ id }) => id).filter(isIt);
+  const joints = document.joints
+    .filter((it) => asked.joints?.includes(it.id) || it.parts.some((id) => parts.has(id)))
+    .map(idOf);
   return {
     parts: document.parts.map(({ id }) => id).filter((id) => parts.has(id)),
     steps: those((id) => wanted.has(id)),
     dependents: those((id) => going.has(id) && !wanted.has(id)),
     freed: those((id) => freed.has(id)),
-    joints: document.joints
-      .filter((it) => asked.joints?.includes(it.id) || it.parts.some((id) => parts.has(id)))
+    joints,
+    links: (document.links ?? [])
+      .filter((it) => asked.links?.includes(it.id) || it.joints.some((id) => joints.includes(id)))
       .map(idOf),
     notes: (document.notes ?? []).filter(({ spot }) => parts.has(spot.part)).map(idOf),
   };
@@ -160,7 +166,8 @@ export function carryOut(
     ...file,
     documents: file.documents.map((document) => {
       if (document.id !== documentId) return document;
-      const { notes: before, ...rest } = document;
+      const { links: tied, notes: before, ...rest } = document;
+      const links = tied && without(tied, removal.links);
       const notes = before && without(before, removal.notes);
       return {
         ...rest,
@@ -169,6 +176,7 @@ export function carryOut(
           .filter(({ id }) => !gone.has(id))
           .map((step) => (removal.freed.includes(step.id) ? withoutPart(step) : step)),
         joints: without(document.joints, removal.joints),
+        ...(links?.length && { links }),
         ...(notes?.length && { notes }),
       };
     }),
