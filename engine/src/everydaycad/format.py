@@ -13,7 +13,7 @@ import sys
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from itertools import count, pairwise
 from pathlib import Path
 from typing import Any, Literal, override
@@ -354,7 +354,17 @@ def in_words(file: object, problems: Iterable[Problem]) -> list[Problem]:
         found = next((places[path[:n]] for n in (4, 2) if path[:n] in places), "")
         return found[:1].upper() + found[1:]
 
-    return [replace(problem, place=place(problem.where)) for problem in problems]
+    return [
+        Problem(
+            _whole(it.where), _whole(it.message), it.choices, _whole(place(it.where))
+        )
+        for it in problems
+    ]
+
+
+def _whole(text: str) -> str:
+    """Without half characters, which can't be sent or printed."""
+    return text.encode("utf-8", "replace").decode()
 
 
 def _get(thing: object, name: str) -> object:

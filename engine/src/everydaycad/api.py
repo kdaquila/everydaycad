@@ -1805,12 +1805,18 @@ class Part:
                 lengths.length(value)
 
         name = f"{self.name} cut" if name is None else name
-        sketch = self.add_sketch(f"{name} outline", on)
-        first, *others = places
-        made = sketch.circle(diameter, first)
-        for place in others:
-            sketch._same_circle(made.circle_id, place)
-        return self.cut(sketch, depth, name=name, note=note, widths=widths)
+        steps = self._home.steps
+        before = len(steps)
+        try:
+            sketch = self.add_sketch(f"{name} outline", on)
+            first, *others = places
+            made = sketch.circle(diameter, first)
+            for place in others:
+                sketch._same_circle(made.circle_id, place)
+            return self.cut(sketch, depth, name=name, note=note, widths=widths)
+        except BaseException:
+            del steps[before:]
+            raise
 
     def _extrude(
         self,

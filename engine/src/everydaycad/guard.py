@@ -11,11 +11,20 @@ import os
 import sys
 import types
 import typing
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence, Set
+from collections.abc import (
+    Callable,
+    Collection,
+    Iterable,
+    Iterator,
+    Mapping,
+    MappingView,
+    Sequence,
+    Set,
+)
 from dataclasses import dataclass, is_dataclass
 from functools import partial, wraps
 from itertools import permutations
-from typing import Annotated, Literal, TypeAliasType, TypeVar, Union
+from typing import Annotated, Literal, TypeAliasType, TypeVar, Union, cast
 
 from everydaycad.closest import closest, quoted
 from everydaycad.format import NotFound
@@ -112,7 +121,7 @@ ALSO = {
     "translate": "move",
     "degrees": "angle",
 }
-ABOUT = "Its middle stays where it is, unless you give about=(x, y, z)."
+ABOUT = "It turns about its middle. For another place, use about=."
 ACROSS = 'Say what to mirror across: about="l1", or "x-axis" or "y-axis".'
 BOTH = "To go the other way as well, say how far: back=5."
 HINTS = {
@@ -154,6 +163,8 @@ CHANGES = {
 
 BRACKETS: tuple[type, ...] = (tuple, list)
 UNORDERED: tuple[type, ...] = (str, bytes, Mapping, Set)
+ONCE: tuple[type, ...] = (Iterator, MappingView)
+"""These have an order, but no places to look at."""
 PLAIN = (*BRACKETS, str, int, float, dict)
 NOT_GUARDED: tuple[type, ...] = (Exception, Mapping)
 
@@ -265,7 +276,7 @@ def _in_order(value: object) -> Sequence[object] | None:
     a Vector. What can only be gone through once is left alone."""
     if isinstance(value, BRACKETS):
         return value
-    if isinstance(value, UNORDERED) or not isinstance(value, Iterable):
+    if isinstance(value, (*UNORDERED, *ONCE)) or not isinstance(value, Iterable):
         return None
     try:
         return None if iter(value) is value else list(value)
@@ -398,6 +409,9 @@ class _Rules:
                 continue
             else:
                 kind = _kind(each.annotation, names)
+            if kind.names == {"bool"} and each.default is not each.empty:
+                # A script may pass on what it didn't get itself.
+                kind = _any_of([kind, _kind(None, names)])
             if each.kind is each.VAR_POSITIONAL:
                 self.rest, self.rest_name = kind, each.name
                 shown.append(f"*{each.name}")
@@ -457,6 +471,25 @@ class _Rules:
                 message += f", which is {words}" if words else ""
                 raise ArgumentError(f"{message}. It goes {self.how}.")
 
+    def settled(
+        self, args: tuple[object, ...], named: dict[str, object]
+    ) -> tuple[tuple[object, ...], dict[str, object]] | None:
+        """The same, with a tuple for each place that comes as something to go through,
+        such as `map(float, words)`. None if there is no such thing."""
+
+        def settle(name: str, value: object) -> object:
+            kind = self.kinds.get(name, ANYTHING)
+            is_place = "tuple" in kind.names and "list" not in kind.names
+            return tuple(value) if is_place and isinstance(value, ONCE) else value
+
+        places = zip(self.places, args, strict=False)
+        found = tuple(settle(name, value) for name, value in places)
+        by_name = {name: settle(name, value) for name, value in named.items()}
+        both = zip((*args, *named.values()), (*found, *by_name.values()), strict=False)
+        if len(args) > len(self.places) or all(old is new for old, new in both):
+            return None
+        return found, by_name
+
     def _wrong(
         self,
         name: str,
@@ -475,6 +508,9 @@ class _Rules:
         places = self.places[start : len(args)]
         if len(args) > len(self.places) or not 2 <= len(places) <= 5:
             return ""
+        given = zip(places, args[start:], strict=False)
+        if any(it is None and not self.kinds[place].fits(it) for place, it in given):
+            return ""  # It was to be something, and isn't.
         orders = permutations(range(len(places)))
         fitting = [
             order
@@ -516,11 +552,16 @@ class _Rules:
     def _hint(self, name: str, kind: Kind, value: object) -> str:
         """What to pass in place of this one."""
         if isinstance(value, str) and "Literal" in kind.names:
+            way = AXES.get(value[1:].upper()) if value.startswith("-") else None
+            if way and "tuple" in kind.names:
+                return f"For the other way, that is {tuple(-each for each in way)}."
             near = closest(value, [it for it in kind.words.split('"')[1::2]])
             return f'Did you mean "{near}"?' if near else ""
         if name == "direction" and isinstance(value, str) and value.upper() in AXES:
             return f'For "{value}" that is {AXES[value.upper()]}.'
-        if "Size" in kind.names and type(value).__name__ == "Screw":
+        if type(value).__name__ == "Screw" and hasattr(value, name) and name != "name":
+            return f"Pass its .{name}."
+        if type(value).__name__ == "Screw" and "Size" in kind.names:
             return "Pick one of its sizes, such as its .normal."
         is_place = "tuple" in kind.names and "str" not in kind.names
         if is_place and type(value).__name__ == "Point":
@@ -530,12 +571,17 @@ class _Rules:
         if "str" in kind.names and kind.names <= {"str"}:
             if self.owner == "Sketch" and _is_number(value) and "value" in self.kinds:
                 return f"Give a size by its name: value={value}."
+            if name == "about":
+                return ""
             if self.owner == "Sketch" and isinstance(value, tuple):
                 return 'For 0, 0 use "origin". Elsewhere, add sketch.point(...).'
             if type(value).__name__ in KNOWN_LATER:
                 return "Pass its .name."
             if ids := _ids_of(value):
                 return f"Pass one id of it: .{', .'.join(ids)}."
+            is_step = type(value).__module__ == "everydaycad.api"
+            if self.owner == "Sketch" and is_step:
+                return ""  # Only what is in the sketch has an id there.
             if isinstance(getattr(value, "id", None), str):
                 return "Pass its .id."
         several = list(_in_order(value) or [])
@@ -546,6 +592,10 @@ class _Rules:
         if self.name == "__init__" and name == "x" and len(several) == 2:
             x, y = several
             return f"Pass x and y by themselves: {self.called}({x}, {y})."
+        nested = [it for it in several if _in_order(it) is not None]
+        if kind.item and "tuple" in kind.item.names and nested:
+            odd = next((it for it in several if not kind.item.fits(it)), None)
+            return f"What doesn't fit is {shown(odd)}."
         if several and kind.count and len(several) != kind.count:
             return f"It takes {kind.count}, not {len(several)}."
         if any(map(kind.fits, several)) and not {"list", "tuple"} & kind.names:
@@ -616,8 +666,16 @@ def guarded[**P, R](method: Callable[P, R], owner: str = "") -> Callable[P, R]:
         nonlocal rules
         if rules is None:  # The types can name what comes further down in a module.
             rules = _Rules(inspect.unwrap(method), owner)
-        rules.check(args, named)
-        return method(*args, **named)
+        try:
+            rules.check(args, named)
+        except ArgumentError:
+            settled = rules.settled(args, named)
+            if settled is None:
+                raise
+        else:
+            return method(*args, **named)
+        rules.check(*settled)
+        return cast("Callable[..., R]", method)(*settled[0], **settled[1])
 
     return checked
 
@@ -683,7 +741,9 @@ def _no_attribute(self: object, name: str, can_set: bool = False) -> str:
     message = f'A {cls.__name__} has no "{name}"'
     message += " to set." if can_set else "."
     also = ALSO.get(name)
-    if near := closest(name, there) or (also if also in there else None):
+    # Such as `move`, which is far from `remove`.
+    alike = [it for it in there if it[0] == name[0].lower()]
+    if near := closest(name, alike) or (also if also in there else None):
         return f'{message} Did you mean "{near}"?'
     return f"{message} There is: {', '.join(sorted(there))}."
 

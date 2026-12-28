@@ -366,7 +366,9 @@ def _meant(spot: Spot, data: object) -> str:
         return f"That is a name. Use the id: {quoted(ids)}."
     if "Id" in names and (slug := "-".join(re.findall("[a-z0-9]+", value.lower()))):
         return f'It could be "{slug}".'
-    if names & {"FlatName", "StraightName", "DirectionName", "GeometryName"}:
+    flat_or_so = {"FlatName", "StraightName", "DirectionName", "GeometryName"}
+    # None of what a step makes by itself is an edge to round off.
+    if names & flat_or_so and "/edges/" not in f"{spot.where}/":
         for step in _objects(data, ("steps",)):
             if value in (step.get("id"), step.get("name")):
                 own = _own(step, names)

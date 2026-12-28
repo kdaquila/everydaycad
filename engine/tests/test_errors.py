@@ -199,7 +199,7 @@ def test_holes_in_every_form():
 
 
 def test_parts_move_in_every_form():
-    model, part, _ = plate()
+    _, part, _ = plate()
     part.move(np.array([1.0, 2, 3]))
     part.move((np.float64(1), "thick", 0))
     part.move(Vector(1, 2, 3))
@@ -222,6 +222,39 @@ def test_a_part_that_is_turned_around_nothing():
     _, problems = parse(json.dumps(document))
     assert [problem.place for problem in problems] == ["Part Plate"]
     assert "To turn it around z, give [0, 0, 1]." in problems[0].message
+
+
+def test_what_a_script_passes_on():
+    """What can only be gone through once, and None for what wasn't given."""
+    _, part, sketch = plate()
+    part.move(map(float, ["1", " 2", " 3"]))
+    part.turn(30, about=(n for n in (0, 0, 0)))
+    assert part.turned == (pytest.approx(30), pytest.approx((0, 0, 1)))
+    sketch.copy("l1", by=map(int, ["70", "0"]))
+    other = part.add_sketch("Other", on="plate/top")
+    other.circle(5, at=dict(x=20, y=20).values())
+    part.extrude(other, 5, reverse=None)
+    with pytest.raises(ecad.ArgumentError, match=r"three sizes .* It takes 3, not 2"):
+        part.move(map(float, ["1", "2"]))
+
+
+def test_a_hole_with_a_wrong_name_adds_nothing():
+    model, part, _ = plate()
+    before = to_text(model.file)
+    with pytest.raises(ValueError, match="name can't be empty"):
+        part.hole("plate/top", (9, 9), 3, name="")
+    assert to_text(model.file) == before
+
+
+def test_half_a_character_in_a_name_can_be_told():
+    model, *_ = plate()
+    text = to_text(model.file).replace('"name": "Base"', '"name": "a\\ud83d"')
+    with pytest.raises(FormatError) as error:
+        parse(text)
+    assert "has half a character in it" in str(error.value)
+    str(error.value).encode()
+    for problem in error.value.problems:
+        problem.place.encode()
 
 
 def test_the_page_gets_no_places_in_the_file():
