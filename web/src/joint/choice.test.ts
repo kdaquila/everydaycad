@@ -3,7 +3,7 @@ import { expect, test } from "vite-plus/test";
 import type { Joint } from "@/format";
 import type { Taken } from "@/plane/state";
 
-import { choiceOf, FRESH, jointOf, withPick } from "./choice";
+import { choiceOf, FRESH, jointOf, losesFormulas, withPick } from "./choice";
 import type { Draft } from "./state";
 
 const noLine = () => false;
@@ -79,4 +79,27 @@ test("a pin-slot asks for the way of the slot last, on the part that has it", ()
   expect(draft.slot).toBe(2);
   expect(withPick(draft, flat("b", "side"))).toMatch(/first part/);
   expect(after(draft, flat("a", "side")).sides[0]?.x?.on).toBe("a/side");
+});
+
+test("another first place starts without the turn over that the old one had", () => {
+  const joint: Joint = {
+    ...both,
+    kind: "rigid",
+    places: [{ ...top("a"), reverse: true }, top("b")],
+  };
+  const draft = { ...fresh, ...choiceOf(joint, noLine), id: "j", before: joint };
+  expect(after(draft, flat("b", "side")).reverse).toBe(true);
+  expect(after(draft, flat("a", "side")).reverse).toBe(false);
+});
+
+const withOffset = (size: number | string): Joint => ({
+  ...both,
+  kind: "rigid",
+  places: [top("a"), { ...top("b"), offset: [0, 0, size] }],
+});
+
+test("formulas of a second place are known, as they turn into numbers", () => {
+  expect(losesFormulas({ before: withOffset("gap") })).toBe(true);
+  expect(losesFormulas({ before: withOffset(4) })).toBe(false);
+  expect(losesFormulas({})).toBe(false);
 });

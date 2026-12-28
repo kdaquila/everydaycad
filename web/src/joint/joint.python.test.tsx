@@ -3,7 +3,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "vite-p
 
 import { App } from "@/App";
 import { commandOf, runCommand } from "@/commands/commands";
-import type { EcadFile, Joint, PartPlace, UcsPlace } from "@/format";
+import type { EcadFile, Joint, PartPlace, Sketch, UcsPlace } from "@/format";
+import { spotOf } from "@/plane/bases";
 import type { Taken } from "@/plane/state";
 import { showDocument } from "@/leaving/moves";
 import { boxForTest } from "@/section/solidsForTest";
@@ -306,4 +307,40 @@ test("something else that deletes the joint closes its panel", async () => {
   act(() => editJoint("joint-1"));
   act(() => useServer.setState({ file }));
   expect(useJoint.getState().draft).toBeUndefined();
+});
+
+test("a connection that drops while the engine is asked doesn't leave the panel stuck", async () => {
+  const { askJoints } = useServer.getState();
+  const gone = "There's no connection to the engine right now.";
+  useServer.setState({ askJoints: () => Promise.resolve(gone) });
+  act(() => {
+    runCommand(commandOf("joint"));
+    choose(top("base"));
+    choose(top("arm"));
+  });
+  await answered();
+  expect(useJoint.getState().look?.problem).toBe(gone);
+  act(() => useServer.setState({ connection: "lost", askJoints }));
+  act(() => useServer.setState({ connection: "connected" }));
+  await answered();
+  expect(useJoint.getState().look?.problem).toBeUndefined();
+  await press("OK");
+  expect(joints()).toHaveLength(1);
+});
+
+test("a sketch of a moved part is measured where the part is", () => {
+  const [document] = file.documents;
+  const drawn: Sketch = {
+    id: "drawn",
+    name: "Drawn",
+    kind: "sketch",
+    part: "arm",
+    on: "XY",
+    points: [{ id: "p1", at: [1, 2] }],
+    shapes: [],
+    constraints: [],
+    dimensions: [],
+  };
+  act(() => openForTest({ ...file, documents: [{ ...document!, steps: [drawn] }] }));
+  expect(spotOf({ on: "drawn/p1", as: "spot", at: "point" })?.toArray()).toEqual([81, 2, 0]);
 });

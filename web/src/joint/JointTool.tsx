@@ -13,7 +13,7 @@ import { useServer } from "@/server/store";
 import { useCurrentDocument } from "@/state/file";
 import { say } from "@/state/window";
 
-import { type Field, hasTurn, KINDS } from "./choice";
+import { type Field, hasTurn, isChanged, KINDS, losesFormulas } from "./choice";
 import { isLooked } from "./look";
 import {
   askFor,
@@ -188,6 +188,11 @@ function Outcome({ draft }: { draft: Draft }) {
             {message}
           </p>
         ))}
+      {isChanged(draft) && losesFormulas(draft) && (
+        <p className="text-warning">
+          The formulas that place the second part become plain numbers with this change.
+        </p>
+      )}
       {limits && draft.kind !== "revolute" && (
         <p className="text-warning">Its limits go, as only a revolute joint has those.</p>
       )}

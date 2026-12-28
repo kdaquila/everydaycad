@@ -23,6 +23,7 @@ import { WideLine } from "@/view/WideLine";
 import {
   itemIn,
   lineAt,
+  shownPlane,
   madeAxes,
   madePlanes,
   madePoints,
@@ -35,7 +36,6 @@ import type { Line } from "./maths";
 import { previewOf } from "./mode";
 import { directionOf, pickNext, spotIn } from "./reading";
 import { type Draft, type Taken, usePlane } from "./state";
-import { placeOf } from "@/sketch/built";
 
 /** How long the lines of a preview are, as a part of the distance from the camera. */
 const REACH = 0.13;
@@ -171,8 +171,8 @@ export function Mark({ pick, isPicked = false }: { pick: Taken; isPicked?: boole
   const { on } = pick;
   const axis = ORIGIN_AXES[on] ?? madeAxes().find((each) => each.on === on)?.line;
   const { sketch, shape } = itemIn(on) ?? {};
-  const place = sketch && placeOf(sketch);
-  const drawn = shape && place && linesOf(sketch).find(({ id }) => id === shape.id);
+  const plane = sketch && shownPlane(sketch);
+  const drawn = shape && plane && linesOf(sketch).find(({ id }) => id === shape.id);
   const spot = spotIn(pick);
   // Corners of parts are lit up along with edges and faces, while the mouse is on them.
   const isDot = pick.as === "spot" || (shape && shape.kind !== "line" && spot);
@@ -196,9 +196,7 @@ export function Mark({ pick, isPicked = false }: { pick: Taken; isPicked?: boole
           onTop
         />
       ) : (
-        drawn && (
-          <WideLine points={line(place.plane, ...drawn.points)} color={color} width={5} onTop />
-        )
+        drawn && <WideLine points={line(plane, ...drawn.points)} color={color} width={5} onTop />
       )}
       {isPicked &&
         outlineOf(on).map((points) => (

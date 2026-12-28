@@ -107,6 +107,10 @@ useJoint.subscribe((now, before) => {
   look();
 });
 useServer.subscribe((now, before) => {
-  if (now.connection !== before.connection) look();
+  if (now.connection === before.connection) return;
+  // Whatever was on its way when it dropped never gets an answer.
+  asker.forget();
+  if (get().draft) set({ look: undefined });
+  look();
 });
 useBuilt.subscribe(look);

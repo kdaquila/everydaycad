@@ -6,7 +6,7 @@ import { isSame } from "@/isSame";
 import { hover, type Picked, useSelection } from "@/model/selection";
 import { visibleSolids } from "@/section/shown";
 import { useWindow } from "@/state/window";
-import { placeOf, solvedIn } from "@/sketch/built";
+import { solvedIn } from "@/sketch/built";
 import { linesOf } from "@/sketch/lines";
 import { squareAt } from "@/sketch/originPlanes";
 import { meet, toSpace } from "@/sketch/plane";
@@ -26,6 +26,7 @@ import {
   pickMade,
   pickOf,
   pickOrigin,
+  shownPlane,
 } from "./bases";
 import { ends } from "./looks";
 import { choose } from "./mode";
@@ -66,11 +67,11 @@ function shownSketches() {
   const { selected } = useSelection.getState();
   const turned = turnedSketch(useExtrude.getState());
   return (document?.steps ?? []).flatMap((step) => {
-    const place =
+    const plane =
       step.kind === "sketch" && isShown(step, document!, selected, turned)
-        ? placeOf(step)
+        ? shownPlane(step)
         : undefined;
-    return step.kind === "sketch" && place ? [{ sketch: step, plane: place.plane }] : [];
+    return step.kind === "sketch" && plane ? [{ sketch: step, plane }] : [];
   });
 }
 

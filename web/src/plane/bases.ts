@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { Vector3 } from "three";
 
-import type { EcadDocument, PartPlace } from "@/format";
+import type { EcadDocument, PartPlace, Sketch } from "@/format";
 import { fits } from "@/model/fits";
 import { describe, stepsIn } from "@/model/names";
 import { places, shownParts, usePlaces } from "@/model/open";
@@ -123,23 +123,29 @@ export function itemIn(on: string, document = currentDocument()) {
   return sketch && (shape || point) ? { sketch, shape, point } : undefined;
 }
 
+/** The plane of a sketch where the view has it, which is along with its part. */
+export function shownPlane(sketch: Sketch): Plane | undefined {
+  const place = placeOf(sketch);
+  return place && placedPlane(place.plane, places()(sketch.part));
+}
+
 /** Where a line such as row/l1 is: the plane of its sketch, and its ends in there. */
 export function lineAt(on: string) {
   const { sketch, shape } = itemIn(on) ?? {};
-  const place = sketch && placeOf(sketch);
+  const place = sketch && shownPlane(sketch);
   if (!place || shape?.kind !== "line") return undefined;
   const { points } = solvedIn(sketch);
   const [start, end] = [points.get(shape.start), points.get(shape.end)];
-  return start && end ? { plane: place.plane, start, end } : undefined;
+  return start && end ? { plane: place, start, end } : undefined;
 }
 
 /** The center of a circle or arc such as row/c1, or a point such as row/p1. */
 function dotAt(on: string) {
   const { sketch, shape, point } = itemIn(on) ?? {};
-  const place = sketch && placeOf(sketch);
+  const place = sketch && shownPlane(sketch);
   const id = shape && "center" in shape ? shape.center : point?.id;
   const at = place && id !== undefined ? solvedIn(sketch).points.get(id) : undefined;
-  return place && at && { at: toSpace(place.plane, at), way: place.plane.out.clone() };
+  return place && at && { at: toSpace(place, at), way: place.out.clone() };
 }
 
 /** The only thing that a name fits, with its place in the list. */

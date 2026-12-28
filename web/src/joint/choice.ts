@@ -139,6 +139,15 @@ export function jointOf(draft: Choice & Pick<Draft, "before">, id: string, name:
   return kind === "revolute" ? { ...more, kind, places, ...limits } : { ...more, kind, places };
 }
 
+/**
+ * Whether the second place has formulas. For parts that stay, the engine measures that place again,
+ * which leaves plain numbers.
+ */
+export const losesFormulas = ({ before }: Pick<Draft, "before">) => {
+  const { turn, offset } = before?.places?.[1] ?? {};
+  return [turn, ...(offset ?? [])].some((size) => typeof size === "string");
+};
+
 export const isChanged = ({ start, ...draft }: Draft) =>
   !isSame(contentOf(draft), contentOf(start));
 
@@ -207,11 +216,14 @@ function put(draft: Draft, index: 0 | 1, side: Side): Partial<Draft> {
   const chosen: Choice["sides"] = index === 0 ? [next, rest] : [rest, next];
   const wasFacing = areFacing(draft);
   const isFacing = areFacing({ ...draft, sides: chosen });
+  // The panel doesn't show that the old place was turned over, so a new one starts without it.
+  const reverse = index === 0 ? false : draft.reverse;
   const isAgainst = id === undefined && wasFacing !== isFacing;
   const isDone = chosen.every((each) => each?.at);
   return {
     sides: chosen,
     plain: undefined,
+    reverse,
     flip: isAgainst ? !flip : flip,
     slot: !chosen[0]?.at ? 0 : !isDone ? 1 : kind === "pin-slot" && !chosen[0].x ? 2 : index,
   };
