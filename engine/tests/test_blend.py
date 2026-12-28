@@ -10,7 +10,7 @@ from test_blend_names import rod
 from test_naming_trials import box
 
 import everydaycad as ecad
-import everydaycad.blend as blend_module
+from everydaycad import helper
 from everydaycad.api import Extrude, Part
 from everydaycad.blend import Group, NotBlended, _helper, blend
 from everydaycad.format import parse, to_text
@@ -336,7 +336,7 @@ def test_a_helper_that_is_stopped_in_the_middle_gets_another_go(
     model, part, _ = plate()
     part.fillet("plate/p1", 2, name="Soft")
     assert model.problems == []
-    receive, stopped = blend_module._receive, 0
+    receive, stopped = helper._receive, 0
 
     def stop_once(stream: IO[bytes]) -> Any:
         nonlocal stopped
@@ -345,7 +345,7 @@ def test_a_helper_that_is_stopped_in_the_middle_gets_another_go(
             _helper._process.kill()
         return receive(stream)
 
-    monkeypatch.setattr(blend_module, "_receive", stop_once)
+    monkeypatch.setattr(helper, "_receive", stop_once)
     part.fillet("plate/p2", 2, name="Other")
     assert model.problems == []
     assert stopped == 1

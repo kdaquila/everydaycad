@@ -36,7 +36,7 @@ def needing(document: EcadDocument, gone: Iterable[str]) -> set[str]:
     makes = {
         step.part: step.id
         for step in reversed(document.steps)
-        if isinstance(step, format.FROM_SKETCH) and step.operation == "new"
+        if format.makes_part(step)
     }
     uses = {step.id: format.uses(step) for step in document.steps}
     before = -1

@@ -12,7 +12,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
-from everydaycad import disk, format, pictures, saving
+from everydaycad import disk, format, imports, pictures, saving
 from everydaycad import message_types as mt
 from everydaycad.disk import read_if_there
 from everydaycad.format import FormatError, parse, to_text
@@ -127,6 +127,15 @@ class Folder:
         name, seen = pictures.name_for(called, data)
         pictures.keep(self.path, name, data)
         return name, seen
+
+    # Files that parts are imported from
+
+    def imported(self, name: str) -> bytes:
+        """One that is there already."""
+        return imports.ImportFiles(self.path).load(name)
+
+    def keep_import(self, name: str, data: bytes) -> None:
+        imports.keep(self.path, name, data)
 
     # Opening
 

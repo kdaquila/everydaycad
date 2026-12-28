@@ -403,6 +403,9 @@ class _Words:
                     extent += f", with widths {self._show('widths', fields['widths'])}"
                 verb = how[fields["operation"]]
                 return f", which {verb} part {fields['part']}, {extent}"
+            case "steps" if fields["kind"] == "import":
+                part, file = fields["part"], fields["file"]
+                return f', which makes part {part} of "{fields["solid"]}" in {file}'
             case "steps":
                 return f", {self._show('groups', fields['groups'])}"
             case "parts" if fields.get("place"):

@@ -58,6 +58,7 @@ from everydaycad.format_types import (
     FaceExtent,
     Fillet,
     FilletGroup,
+    Import,
     Joint,
     LeanPlace,
     Line,
@@ -80,6 +81,8 @@ from everydaycad.format_types import (
     UcsStep,
 )
 from everydaycad.formulas import TOKEN, FormulaError, Formulas
+from everydaycad.importing import READER
+from everydaycad.imports import ImportFiles, NotImported
 from everydaycad.memory import (
     Candidates,
     Key,
@@ -247,6 +250,7 @@ def rebuild(
     is_outdated: Callable[[], bool] = lambda: False,
     memory: Memory | None = None,
     found: Iterable[Problem] | None = None,
+    imports: ImportFiles | None = None,
 ) -> Rebuild:
     """Build everything in a file.
 
@@ -254,14 +258,16 @@ def rebuild(
     If it says yes, this raises `Outdated`.
     `memory` is what earlier builds made. Without it, everything is built from scratch,
     and the result is the same. `found` is what `check` said, if it was asked already.
+    `imports` finds the files that parts are imported from. Without it, none is there.
     """
+    imports = imports or ImportFiles()
     problems = check(file) if found is None else list(found)
     memory = Memory() if memory is None else memory
     try:
-        return _rebuild(file, is_outdated, memory, problems)
+        return _rebuild(file, is_outdated, memory, problems, imports)
     except _Astray:
         memory.forget()
-        return _rebuild(file, is_outdated, memory, problems)
+        return _rebuild(file, is_outdated, memory, problems, imports)
 
 
 def _rebuild(
@@ -269,6 +275,7 @@ def _rebuild(
     is_outdated: Callable[[], bool],
     memory: Memory,
     found: list[Problem],
+    imports: ImportFiles,
 ) -> Rebuild:
     result = Rebuild(problems=list(found))
     formulas = Formulas(file.variables)
@@ -278,7 +285,7 @@ def _rebuild(
         except FormulaError as error:
             problem = Problem(f"variables/{variable.name}", str(error))
             result.problems.append(problem)
-    bench = _Bench(memory)
+    bench = _Bench(memory, imports)
     for document in file.documents:
         _Builder(document, formulas, result, bench, is_outdated).build()
         for joint in document.joints:
@@ -329,8 +336,9 @@ class _Made:
 class _Bench:
     """The parts as they are at this point in a build, for all documents."""
 
-    def __init__(self, memory: Memory) -> None:
+    def __init__(self, memory: Memory, imports: ImportFiles) -> None:
         self.memory = memory
+        self.imports = imports
         self.parts: dict[str, _Made] = {}
         self.sketch_keys: dict[str, Key] = {}
         self._held: dict[Key, NamedSolid] = {}
@@ -588,6 +596,8 @@ class _Builder:
                 self._make(step, _Revolving, axis, axis_key(axis))
             case Fillet() | Chamfer():
                 self._blend(step)
+            case Import():
+                self._import(step)
 
     def _text(self, step: Step) -> Key:
         """Stands for all that a step says, and what each variable in it comes to."""
@@ -1048,9 +1058,23 @@ class _Builder:
         if refused:
             raise WrongFields(refused.wrong)
 
+    def _import(self, step: Import) -> None:
+        try:
+            # What came of it isn't remembered here, as the file can come back.
+            contents = READER.contents(step.file, self._bench.imports, self._keep_going)
+        except NotImported as error:
+            raise WrongFields([Wrong("file", str(error))]) from error
+        solid = contents.solid(step.solid)
+        if solid is None:
+            there = and_more([it.solid for it in contents.solids])
+            message = f'There is no "{step.solid}" in this file any more. There is: '
+            raise WrongFields([Wrong("solid", f"{message}{there}. Pick one.")])
+        key = key_of(self._text(step), contents.sha256)
+        self._change(step, key, None, lambda _: solid.named(step.id))
+
     def _change(
         self,
-        step: FromSketch | Fillet | Chamfer,
+        step: FromSketch | Fillet | Chamfer | Import,
         key: Key,
         before: _Made | None,
         build: Callable[[NamedSolid | None], NamedSolid],
@@ -1467,6 +1491,11 @@ class _Blending:
         else:
             message += ". Try another size, or another edge."
         return Wrong(f"{here}/{size_name}", message)
+
+
+def and_more(names: Sequence[str], most: int = 20) -> str:
+    more = f" and {len(names) - most} more" if names[most:] else ""
+    return ", ".join(names[:most]) + more
 
 
 def _a_little_less(size: float) -> str:

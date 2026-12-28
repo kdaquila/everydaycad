@@ -96,7 +96,7 @@ class PastVersion:
         """
         file = self._read()
         if not self.path.exists():
-            return Model(file)
+            return Model(file, folder=self.path.parent)
         model = Model(file, look(self.path))
         model.path = self.path
         return model
@@ -137,7 +137,11 @@ class PastVersion:
             theirs = home.contents(sides.theirs) if sides else None
         if ours is None or theirs is None:
             raise MissingVersion("What this was combined from isn't in the history.")
-        return Model(format.parse(ours)[0]), Model(format.parse(theirs)[0])
+        folder = self.path.parent
+        return (
+            Model(format.parse(ours)[0], folder=folder),
+            Model(format.parse(theirs)[0], folder=folder),
+        )
 
     def rename(self, name: str) -> None:
         """Give this version a name. One with a name is never cleaned up."""
@@ -371,7 +375,9 @@ def _new_problems(model: Model, *sides: EcadFile) -> list[str]:
     """What can't be built any more, though both sides could be."""
     problems = model.problems
     if problems:
-        known = [p for side in sides for p in Model(side).problems]
+        known = [
+            p for side in sides for p in Model(side, folder=model._beside).problems
+        ]
         problems = [problem for problem in problems if problem not in known]
     # A note that has lost its spot is worth knowing, but builds nothing.
     return [

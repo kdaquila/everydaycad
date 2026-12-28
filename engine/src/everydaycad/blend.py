@@ -12,19 +12,11 @@ between those can be in Open CASCADE's way, though nobody sees them. Then it is 
 the joined shape, and the lines are put back afterwards.
 """
 
-import atexit
-import json
-import os
-import subprocess
-import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from contextlib import suppress
 from dataclasses import dataclass
 from io import BytesIO
-from pathlib import Path
-from threading import Lock, Timer
 from time import monotonic
-from typing import IO, Any, Literal
+from typing import Literal
 
 from build123d import Compound, Edge, Face, Solid, Vertex
 from nanocct import TopoDS
@@ -40,6 +32,7 @@ from nanocct.NCollection import NCollection_List
 from nanocct.TopAbs import TopAbs_ShapeEnum
 from nanocct.TopExp import TopExp
 
+from everydaycad.helper import Helper, TookTooLong
 from everydaycad.naming import NamedSolid, carry_out, pass_on
 
 type Kind = Literal["fillet", "chamfer"]
@@ -67,7 +60,6 @@ BUDGET = 4  # seconds to find out which edge it is
 PATIENCE = 3
 """Seconds that one may take, and a bit more for a large part. Nearly all take a few
 hundredths of a second."""
-STARTING = 60  # seconds that the other process may take to start
 
 
 @dataclass(frozen=True)
@@ -420,108 +412,8 @@ def _handed_on(
 # Asking the other process
 
 
-class TookTooLong(Exception):
-    pass
-
-
-class _Helper:
-    """The process that calls Open CASCADE. It is started again when it crashes."""
-
-    def __init__(self) -> None:
-        self._process: subprocess.Popen[bytes] | None = None
-        self._is_ready = False
-        self._lock = Lock()
-
-    def prepare(self) -> None:
-        """Start it already, without waiting for it."""
-        with self._lock:
-            if not self._process:
-                self._process = self._start()
-
-    def ask(self, job: dict[str, Any], data: bytes) -> tuple[dict[str, Any], bytes]:
-        """Raises `EOFError` if it crashed, or `TookTooLong`."""
-        with self._lock:
-            if self._process and self._process.poll() is not None:
-                self.stop()  # It died while there was nothing to do.
-            process = self._wait_for_start()
-            started = monotonic()
-            try:
-                assert process.stdin and process.stdout
-                line = json.dumps({**job, "size": len(data)}).encode()
-                process.stdin.write(line + b"\n" + data)
-                process.stdin.flush()
-                return _receive(process.stdout)
-            except BaseException as error:  # Even Ctrl+C, as its reply may still come.
-                self.stop()
-                if not isinstance(error, OSError | EOFError):
-                    raise
-                if monotonic() - started >= job["seconds"]:
-                    raise TookTooLong from error
-                raise EOFError from error
-
-    def _start(self) -> subprocess.Popen[bytes]:
-        self._is_ready = False
-        # With -P, the files beside it can't be taken for libraries of the same name.
-        # In a session of its own, Ctrl+C in the terminal doesn't reach it.
-        return subprocess.Popen(
-            [sys.executable, "-P", str(Path(__file__).with_name("blending.py"))],
-            start_new_session=True,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-
-    def _wait_for_start(self) -> subprocess.Popen[bytes]:
-        process = self._process = self._process or self._start()
-        if self._is_ready:
-            return process
-        assert process.stdout
-        limit = Timer(STARTING, process.kill)
-        limit.start()
-        try:
-            _receive(process.stdout)
-        except EOFError as error:
-            self.stop()
-            message = "the part of EverydayCAD that rounds edges doesn't start"
-            raise RuntimeError(message) from error
-        finally:
-            limit.cancel()
-        self._is_ready = True
-        return process
-
-    def stop(self) -> None:
-        process, self._process = self._process, None
-        if process:
-            process.kill()
-            for stream in (process.stdin, process.stdout):
-                with suppress(OSError):
-                    if stream:
-                        stream.close()
-            process.wait()
-
-    def forget(self) -> None:
-        """In a copy of this process, which can't share the other one."""
-        self._process = None
-        self._lock = Lock()
-
-
-def _receive(stream: IO[bytes]) -> tuple[dict[str, Any], bytes]:
-    line = stream.readline()
-    if not line.endswith(b"\n"):
-        raise EOFError
-    header = json.loads(line)
-    data = stream.read(header["size"])
-    if len(data) < header["size"]:
-        raise EOFError
-    return header, data
-
-
-_helper = _Helper()
-atexit.register(_helper.stop)
+_helper = Helper("blending.py", "rounds edges")
 prepare = _helper.prepare
-if hasattr(os, "register_at_fork"):
-    os.register_at_fork(after_in_child=_helper.forget)
 
 
 def _ask(kind: Kind, shape: Solid | Compound, groups: Iterable[Group]) -> _Yes | _No:

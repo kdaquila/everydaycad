@@ -38,6 +38,7 @@ from everydaycad.format_types import (
     FaceExtent,
     Fillet,
     FilletGroup,
+    Import,
     Joint,
     LeanPlace,
     LevelConstraint,
@@ -312,6 +313,11 @@ def _plain(detail: ErrorDetails) -> str:
                 "should be the name of a PNG, JPEG or WebP file in the folder called "
                 "pictures, without any folder in it"
             )
+        case "string_pattern_mismatch" if detail["loc"][-2:] == ("import", "file"):
+            return (
+                "should be the name of a STEP file in the folder called imports, "
+                "without any folder in it, such as motor-3f9a1c2b.step"
+            )
         case "string_pattern_mismatch":
             return (
                 f'"{detail["input"]}" isn\'t written the right way. Ids look like '
@@ -565,6 +571,13 @@ def builds(step: Step) -> bool:
     return not isinstance(step, (Sketch, *MARKERS))
 
 
+def makes_part(step: Step) -> bool:
+    """Whether this is what a part starts with."""
+    return isinstance(step, Import) or (
+        isinstance(step, FROM_SKETCH) and step.operation == "new"
+    )
+
+
 def not_an_axis(item: str) -> str:
     """Why a step can't go by the axis of a sketch, as it has no ends to draw."""
     return (
@@ -586,6 +599,8 @@ def kind_of(document: EcadDocument, name: str) -> Literal["face", "edge"] | None
     made = steps.get(id)
     if isinstance(made, (Fillet, Chamfer)):
         return "face"
+    if isinstance(made, Import):
+        return "edge" if item.startswith("edge ") else "face"
     sketch = steps.get(made.sketch) if isinstance(made, FROM_SKETCH) else None
     if not isinstance(made, FROM_SKETCH) or not isinstance(sketch, Sketch):
         return None
@@ -601,13 +616,20 @@ def kind_of(document: EcadDocument, name: str) -> Literal["face", "edge"] | None
     return "face" if item in faces else None
 
 
+WITH_PLACE = re.compile(r".+ at( -?[0-9.]+){3} size [0-9.]+")
+"""A name that an import gives a face when its surface alone isn't enough, such as
+`flat z 4 at 10 20 4 size 25`."""
+
+
 def age(name: str, steps: Sequence[str]) -> tuple[int, bool, str]:
     """Sorts the names of faces and edges by the step that made them, given all steps in
-    order, and those with an id before those that people gave."""
+    order, and those with an id before those that people gave. The longest name that an
+    import gave comes first, as it only gives one where the others don't do."""
     step, _, own = name.partition("/")
     place = steps.index(step) if step in steps else -1
     has_id = re.fullmatch("top|bottom|start|end|[a-z]+[0-9]+", own)
-    return place, not (has_id or TAGGED.fullmatch(own)), name
+    is_best = has_id or TAGGED.fullmatch(own) or WITH_PLACE.fullmatch(own)
+    return place, not is_best, name
 
 
 def in_order(text: str, steps: Sequence[str]) -> str:
@@ -833,6 +855,11 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
             if step.part in made:
                 message = f'Part "{step.part}" is already made. Use "add" instead.'
                 yield Problem(f"{here}/operation", message)
+            made.add(step.part)
+        elif isinstance(step, Import):
+            if step.part in made:
+                message = f'Part "{step.part}" is already made, and an import makes a '
+                yield Problem(f"{here}/part", f"{message}part of its own.")
             made.add(step.part)
         elif builds(step) and step.part not in made:
             message = f'No earlier step makes part "{step.part}".'

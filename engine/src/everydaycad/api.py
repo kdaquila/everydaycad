@@ -41,6 +41,7 @@ from everydaycad import (
     apart,
     bending,
     format,
+    imports,
     pictures,
     removing,
     renaming,
@@ -51,6 +52,7 @@ from everydaycad import format_types as ft
 from everydaycad.format import FormatError, NotFound, Problem
 from everydaycad.format_types import Size
 from everydaycad.formulas import Formulas
+from everydaycad.imports import ImportFiles
 from everydaycad.kept import SUFFIX, Author, Seen, Source, look, sha256
 from everydaycad.merge import Side, shared_parts
 from everydaycad.mirroring import keep_mirrored, leading
@@ -65,6 +67,7 @@ if TYPE_CHECKING:
     from everydaycad.cutaway import Axis as CutAxis
     from everydaycad.cutaway import Cut
     from everydaycad.effects import Effects
+    from everydaycad.importing import Contents, ImportedSolid
     from everydaycad.looks import Light
     from everydaycad.measure import Corner, Edge, Exact, Face, Measured
     from everydaycad.measure import Place as Spot
@@ -273,7 +276,10 @@ class Model:
         file: ft.EcadFile,
         seen: Seen | None = None,
         memory: "Memory | None" = None,
+        folder: Path | None = None,
     ) -> None:
+        """`folder` is where its pictures and imported files are, if it isn't in a file
+        itself."""
         self.file = file
         self.path = seen.path if seen else None
         """The file this was opened from, or last saved as."""
@@ -286,11 +292,14 @@ class Model:
         self._is_gone = False
         if seen:
             self._remember(seen)
-        self._built: tuple[str, Rebuild] | None = None
+        self._folder = folder
+        self._built: tuple[tuple[object, ...], Rebuild] | None = None
         self._memory = memory
         self._measured: dict[str, Measured] = {}
         self._pictures: dict[str, bytes] = {}
         """Pictures to trace that `save` still has to put beside the file."""
+        self._imports: dict[str, bytes] = {}
+        """Files to import from that `save` still has to put beside the file."""
         self._in_place: dict[str, tuple[Placing, Measured]] = {}
 
     # What is in it. Each of these finds things by id, or by name.
@@ -362,6 +371,11 @@ class Model:
     @property
     def chamfers(self) -> Lookup["Chamfer"]:
         return self._find("chamfer", Chamfer)
+
+    @property
+    def imports(self) -> Lookup["Import"]:
+        """Everything that comes from another CAD program, one for each solid."""
+        return self._find("import", Import)
 
     def _find[T: "AnyStep"](self, what: str, kind: type[T]) -> Lookup[T]:
         found = {
@@ -464,6 +478,130 @@ class Model:
         part = _make(ft.Part, id=id, name=name, **look, note=note)
         home.parts.append(part)
         return Part(self, part, home)
+
+    def import_file(
+        self, path: str | Path, *, document: "Document | str | None" = None
+    ) -> list["Part"]:
+        """Bring in what another CAD program made: a STEP file, up to 50 MB.
+
+        Every solid becomes a part, where the file has it and at the right size, with
+        its name, color and material if there are any. Those are yours to change after
+        that. A solid without a name is called after the file. A file that can't be used
+        raises `ValueError` and changes nothing, and what is left out or broken in it
+        gives a warning.
+
+        Everything works on such a part as on any other, but how it was made isn't in
+        the file. Its faces are named after what they are and where, such as
+        `motor/flat z 4` and `motor/hole z 20 10 d 8`. See `update_import` for a newer
+        version of the file. `save` copies it into a folder called `imports` beside the
+        file.
+        """
+        home = self._document(document)
+        name, contents = self._read_import(path)
+        return [self._add_import(home, name, path, it) for it in contents.solids]
+
+    def _read_import(self, path: str | Path) -> tuple[str, "Contents"]:
+        from everydaycad.importing import READER
+
+        path = Path(path)
+        data = imports.KEPT.load(path)
+        name = imports.name_for(path.name, data)
+        contents = READER.contents(name, ImportFiles(held={name: data}))
+        self._imports[name] = data
+        for text in contents.warnings():
+            warnings.warn(f"{path.name}: {text}", stacklevel=3)
+        return name, contents
+
+    def _add_import(
+        self,
+        home: ft.EcadDocument,
+        file: str,
+        path: str | Path,
+        solid: "ImportedSolid",
+    ) -> "Part":
+        name = solid.name or " ".join(Path(path).stem.split()) or "Import"
+        part = _make(
+            ft.Part,
+            id=format.new_id(self.file, "part", name),
+            name=name,
+            material=solid.material,
+            color=solid.color,
+        )
+        step = _make(
+            ft.Import,
+            id=format.new_id(self.file, "step", name),
+            name=name,
+            kind="import",
+            part=part.id,
+            file=file,
+            solid=solid.solid,
+        )
+        home.parts.append(part)
+        home.steps.append(step)
+        return Part(self, part, home)
+
+    def update_import(self, old: "Part | Import", path: str | Path) -> "Updated":
+        """Put a newer version of a file in place of the one that this part came from.
+
+        This is for every part that came from that file. Each keeps its id, its name and
+        look, where you moved it to and all that was built on it, and gets the shape of
+        the solid with the same name in the new file. If each file has only one solid,
+        the name doesn't matter. Solids that the old file didn't have become new parts.
+
+        A face keeps its name if one still lies on the same surface, whatever its
+        outline is now. What was built on a face that moved, or on a hole that has
+        another size, has a problem after this, and so does a part whose solid is gone.
+        Nothing is ever guessed. Look at what this gives back, and see `Import.solid`.
+        """
+        from everydaycad.importing import READER
+
+        if old._model is not self:
+            raise ValueError(f'"{old.id}" isn\'t in this model.')
+        old._check_here()
+        home = old._home
+        steps = [step for step in home.steps if isinstance(step, ft.Import)]
+        source = old.data if isinstance(old, Import) else None
+        source = source or next((it for it in steps if it.part == old.id), None)
+        if source is None:
+            raise ValueError(f'Part "{old.id}" wasn\'t imported.')
+        ours = [step for step in steps if step.file == source.file]
+        try:
+            before = READER.contents(source.file, self._import_files)
+            known = {it.solid for it in before.solids}
+        except imports.NotImported:  # Then only those in use are known.
+            known = {step.solid for step in ours}
+        file, contents = self._read_import(path)
+        there = {it.solid for it in contents.solids}
+        if len(known) == len(there) == 1:
+            renamed = dict(zip(known, there, strict=True))
+        else:
+            renamed = {name: name for name in known}
+        built = self._with_notes()
+        for step in ours:
+            step.file = file
+            step.solid = renamed.get(step.solid, step.solid)
+        new = [it for it in contents.solids if it.solid not in renamed.values()]
+        new = [it for it in new if it.solid not in {step.solid for step in ours}]
+        added = [self._add_import(home, file, path, it) for it in new]
+        parts = {step.part for step in ours}
+        effects = self._effects(built, home, parts)
+        return Updated(
+            parts=[step.part for step in ours if step.solid in there],
+            added=[part.id for part in added],
+            lost=[step.part for step in ours if step.solid not in there],
+            moved=effects.moved,
+            reshaped=effects.reshaped,
+            broken=effects.broken,
+        )
+
+    @property
+    def _beside(self) -> Path | None:
+        """The folder that its pictures and imported files are in."""
+        return self.path.resolve().parent if self.path else self._folder
+
+    @property
+    def _import_files(self) -> ImportFiles:
+        return ImportFiles(self._beside, self._imports)
 
     def add_sketch(
         self,
@@ -691,10 +829,12 @@ class Model:
                 text = format.to_text(_only_shapes(self.file))
         except FormatError as error:
             return Rebuild(problems=list(error.problems))
-        if self._built is None or self._built[0] != text:
+        files = self._import_files
+        now = (text, files.stamps(imports.used_in(self.file)))
+        if self._built is None or self._built[0] != now:
             self._memory = self._memory or Memory()
             file, found = format.parse(text)
-            built = rebuild(file, memory=self._memory, found=found)
+            built = rebuild(file, memory=self._memory, found=found, imports=files)
             # A script can change anything it gets, so it gets copies. Otherwise its
             # changes would be in what is remembered, and in every later rebuild.
             copies = replace(
@@ -707,7 +847,7 @@ class Model:
                 points=_Copies(built.points, deepcopy),
                 ucs=_Copies(built.ucs, deepcopy),
             )
-            self._built = (text, copies)
+            self._built = (now, copies)
             self._measured = {}
             self._in_place = {}
         return self._built[1]
@@ -1039,6 +1179,7 @@ class Model:
             file.based_on = self._source
         format.to_text(file)  # refuses bad data before any writing
         self._save_pictures(target.resolve().parent)
+        self._save_imports(target.resolve().parent)
         others = self._seen[1:] if in_place else self._seen
         request = saving.Request(
             path=target.resolve(),
@@ -1102,7 +1243,22 @@ class Model:
                 warnings.warn(message, stacklevel=4)
 
     def _find_picture(self, name: str) -> Path | None:
-        return pictures.find(self.path.resolve().parent, name) if self.path else None
+        return pictures.find(self._beside, name) if self._beside else None
+
+    def _save_imports(self, folder: Path) -> None:
+        """The same for files that parts are imported from."""
+        for name in imports.used_in(self.file):
+            if data := self._imports.get(name):
+                imports.keep(folder, name, data)
+                continue
+            found = imports.KEPT.find(self._beside, name) if self._beside else None
+            if found is None or imports.KEPT.find(folder, name):
+                continue
+            try:
+                imports.keep(folder, name, self._import_files.load(name))
+            except (imports.NotImported, OSError) as error:
+                message = f"The imported file {name} wasn't copied along. {error}"
+                warnings.warn(message, stacklevel=4)
 
     def rename_file(self, name: str) -> Path:
         """Give the file you opened or saved another name, in the same folder, and
@@ -1178,7 +1334,7 @@ class Model:
         if saved.theirs and base:
             said += shared_parts(base, ours, saved.theirs, saved.file)
             if problems := self.problems:
-                sides = (Model(ours), Model(saved.theirs))
+                sides = [Model(it, folder=self._beside) for it in (ours, saved.theirs)]
                 known = [problem for side in sides for problem in side.problems]
                 said += [
                     f"Can't be built together. {problem}"
@@ -1911,7 +2067,7 @@ class Part:
 
     def _has_steps(self) -> bool:
         return any(
-            isinstance(step, format.FROM_SKETCH) and step.part == self.id
+            isinstance(step, (*format.FROM_SKETCH, ft.Import)) and step.part == self.id
             for step in self._home.steps
         )
 
@@ -2482,7 +2638,7 @@ class Step[T: ft.Step]:
 
 
 type AnyStep = (
-    Sketch | Plane | Axis | Point | Ucs | Extrude | Revolve | Fillet | Chamfer
+    Sketch | Plane | Axis | Point | Ucs | Extrude | Revolve | Fillet | Chamfer | Import
 )
 type Operation = Literal["new", "add", "cut"]
 
@@ -2499,6 +2655,7 @@ def _step(model: Model, data: ft.Step, home: ft.EcadDocument) -> AnyStep:
         "revolve": Revolve,
         "fillet": Fillet,
         "chamfer": Chamfer,
+        "import": Import,
     }
     return kinds[data.kind](model, data, home)
 
@@ -3156,11 +3313,7 @@ class _FromSketch[T: format.FromSketch](Step[T]):
             message = f'This is what makes part "{self.data.part}", so it has to stay'
             raise ValueError(f"{message} there.")
         before = itertools.takewhile(lambda it: it is not self.data, self._home.steps)
-        if not any(
-            isinstance(step, format.FROM_SKETCH)
-            and (step.operation, step.part) == ("new", part.id)
-            for step in before
-        ):
+        if not any(format.makes_part(step) and step.part == part.id for step in before):
             message = f'Nothing before this step makes part "{part.id}", so there is'
             raise ValueError(f"{message} nothing to add to or cut.")
         self.data.part = part.id
@@ -3481,6 +3634,42 @@ class Chamfer(_Blend[ft.Chamfer]):
                 )
 
 
+class Import(Step[ft.Import]):
+    """A solid from another CAD program. See `Model.import_file`."""
+
+    @property
+    def file(self) -> str:
+        """What the file is called in the folder `imports`."""
+        return self.data.file
+
+    @property
+    def solid(self) -> str:
+        """What it is called in the file. Set this to use another solid of it."""
+        return self.data.solid
+
+    @solid.setter
+    def solid(self, solid: str) -> None:
+        self._check_here()
+        if solid not in (there := self.solids):
+            message = f'There is no "{solid}" in this file. There is: '
+            raise NotFound(f"{message}{', '.join(there)}.")
+        self.data.solid = solid
+
+    @property
+    def solids(self) -> list[str]:
+        """What every solid in the file is called."""
+        from everydaycad.importing import READER
+
+        contents = READER.contents(self.file, self._model._import_files)
+        return [it.solid for it in contents.solids]
+
+    @property
+    def is_missing(self) -> bool:
+        """Whether the file isn't in the folder `imports`. Put it back there, or use
+        `Model.update_import`."""
+        return self._model._import_files.stamp(self.file) is None
+
+
 @dataclass(frozen=True)
 class Area:
     """An area that the lines of a sketch close off."""
@@ -3662,6 +3851,25 @@ class Removed:
     up to a face that moved."""
     broken: list[Problem]
     """What is wrong now and wasn't before. It is in `model.problems` too."""
+
+
+@dataclass(frozen=True)
+class Updated:
+    """What a newer version of an imported file did. All of these are ids."""
+
+    parts: list[str]
+    """Those that came from the old file, and now have the shape in the new one."""
+    added: list[str]
+    """New parts, for solids that the old file didn't have."""
+    lost: list[str]
+    """Parts whose solid isn't in the new file. Set `Import.solid`, or remove them."""
+    moved: list[str]
+    """Sketches, planes, axes, points and UCSs that are somewhere else now."""
+    reshaped: list[str]
+    """Other parts that have another shape now."""
+    broken: list[Problem]
+    """What is wrong now and wasn't before, such as a sketch on a face that is gone. It
+    is in `model.problems` too."""
 
 
 @dataclass(frozen=True)
