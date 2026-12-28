@@ -468,13 +468,13 @@ def _different(
         for document in (ours, theirs)
     )
     shared = mine.keys() & others.keys()
-    copies = [
-        step
+    found: set[Path] = {
+        path
         for step in ours.steps
         if isinstance(step, ft.Insert) and step.original in apart
-    ]
-    of_apart = {("steps", step.id) for step in copies}
-    found: set[Path] = shared & {*of_apart, *(("parts", it.part) for it in copies)}
+        for path in (("steps", step.id), ("parts", step.part))
+        if path in shared
+    }
     for path in shared:
         kind, id = path
         if kind == "parts":
