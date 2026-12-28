@@ -102,6 +102,16 @@ export function usePlaces(): PlaceOf {
   );
 }
 
+/** The parts that aren't where they were drawn, once nothing asks for them to be there. */
+export function useMovedParts(): Part[] {
+  const document = useCurrentDocument();
+  const placed = useServer((state) => state.solids?.placed);
+  return useMemo(() => {
+    const placeOf = placesIn(document, undefined, placed);
+    return document?.parts.filter(({ id }) => placeOf(id)) ?? [];
+  }, [document, placed]);
+}
+
 export const places = (): PlaceOf =>
   isAsDrawn()
     ? AS_DRAWN

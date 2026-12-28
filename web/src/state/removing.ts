@@ -1,4 +1,6 @@
-import type { EcadDocument, EcadFile, Step } from "@/format";
+import type { EcadDocument, EcadFile, Part, Step } from "@/format";
+import { isSame } from "@/isSame";
+import type { PlacedPart } from "@/server/messages";
 
 import { GEOMETRY, isFromSketch, isMarker, STEPS, stepsNamedIn, textsIn } from "./edits";
 
@@ -98,6 +100,27 @@ const idOf = ({ id }: { id: string }) => id;
 
 const without = <Thing extends { id: string }>(things: Thing[], ids: string[]) =>
   ids.length ? things.filter(({ id }) => !ids.includes(id)) : things;
+
+/**
+ * With the places that joints put parts in, where the file doesn't have those yet. Once a joint is
+ * gone nothing else says where its parts were.
+ */
+export function settled(file: EcadFile, documentId: string, placed: PlacedPart[]): EcadFile {
+  const solved = new Map(placed.map((it) => [it.id, it]));
+  const settle = (part: Part): Part => {
+    const now = solved.get(part.id);
+    if (!now || !isSame(now.was, part.place)) return part;
+    const { place: _, ...rest } = part;
+    return now.place ? { ...rest, place: now.place } : rest;
+  };
+  if (!placed.length) return file;
+  return {
+    ...file,
+    documents: file.documents.map((document) =>
+      document.id === documentId ? { ...document, parts: document.parts.map(settle) } : document,
+    ),
+  };
+}
 
 /** Takes it all out. Without the dependents, those stay, with a problem to fix. */
 export function carryOut(

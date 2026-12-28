@@ -843,8 +843,8 @@ class Model:
             **more,
         )
         home.joints.append(joint)
-        here = f"documents/{home.id}/joints/{joint.id}/places"
-        for problem in format.check(self.file) if joint.places else []:
+        here = f"documents/{home.id}/joints/{joint.id}/"
+        for problem in format.check(self.file):
             if problem.where.startswith(here):
                 home.joints.remove(joint)
                 raise ValueError(f"{problem.message} Nothing was added.")
@@ -891,8 +891,11 @@ class Model:
         return known[1]
 
     def _keep_places(self, home: ft.EcadDocument) -> None:
-        """Write down where the joints put the parts, in case they aren't there now."""
-        if not _joins_as_drawn(home):
+        """Write down where the joints put the parts, in case they aren't there now.
+        While something else is wrong with the file, nobody knows, so they stay."""
+        built = self.rebuild()
+        is_known = self._built is not None and built is self._built[1]
+        if is_known and not _joins_as_drawn(home):
             self._write_places(home, self._assembly(home).placings)
 
     def _write_places(
@@ -1036,6 +1039,9 @@ class Model:
             inside = [f'step "{s.id}"' for s in home.steps if s.part in parts]
             others = [it for it in removing.named(home, removal) if it not in inside]
             _refuse_if_used(what, [*inside, *others])
+        # A joint that goes lets go of its parts, and they stay where they are.
+        places = [(part, part.place) for part in home.parts]
+        self._keep_places(home)
         before = self._with_notes()
         old = home.model_copy(
             update={
@@ -1057,6 +1063,8 @@ class Model:
         if dependents == "refuse" and steps_broken:
             home.parts[:], home.steps[:] = old.parts, old.steps
             home.joints[:], home.notes = old.joints, old.notes
+            for part, place in places:
+                part.place = place
             said = "\n".join(map(str, steps_broken))
             raise ValueError(
                 f"{what} can't go without breaking something else.\n{said}"
@@ -1746,6 +1754,7 @@ class Part:
     @grounded.setter
     def grounded(self, grounded: bool) -> None:
         self._check_here()
+        self._model._keep_places(self._home)  # Others can be the ones to move now.
         others = [it for it in self._home.parts if it is not self._part]
         is_first = self._home.parts[0] is self._part
         if _yes(grounded):

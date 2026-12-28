@@ -32,6 +32,9 @@ type Value = Literal["angle", "distance"]
 
 TOGETHER = 1e-10
 """mm. How well joints are met after solving, if the sizes fit exactly."""
+REACH = 50.0
+"""mm. A turn that is off counts as at least what it does this far away. Joints that sit
+in one spot say nothing about how big their parts are, and those are rarely smaller."""
 SAME = 1e-6
 """mm. Parts that are together this well are left exactly where they are."""
 FITS = 0.01
@@ -59,6 +62,9 @@ HOLDS: dict[Kind, tuple[tuple[int, ...], tuple[tuple[int, int], ...]]] = {
 }
 """What each joint holds: the directions of the first part's place along which the two
 stay together, and the pairs of directions, first and second part, that stay square."""
+
+BASE = -1
+"""Stands for all parts that stay, as those are like one."""
 
 ANGLE: Collection[Kind] = {"revolute", "cylindrical", "pin-slot", "planar"}
 SLIDE: dict[Kind, int] = {"slider": Z, "cylindrical": Z, "pin-slot": X}
@@ -262,7 +268,17 @@ class Mechanism:
         seen = self._see(pose)
         if self._is_reversed(seen):
             return 2 * self.size
-        return float(np.abs(self._off(seen)).max(initial=0))
+        return self._gap(self._off(seen))
+
+    def _gap(self, off: Array) -> float:
+        """The most that an equation is off. Those of held joints come last."""
+        slides, count = self._along.shape[1], len(self._owner)
+        turned = float(np.abs(off[slides:count]).max(initial=0))
+        others = np.concatenate([off[:slides], off[count:]])
+        return max(
+            float(np.abs(others).max(initial=0)),
+            turned * max(1.0, REACH / self.size),
+        )
 
     def _is_reversed(self, seen: _Seen) -> bool:
         """Whether something points the opposite way of what it has to line up with. The
@@ -334,7 +350,7 @@ class Mechanism:
                 more, extra = self._held(seen, held)
                 off = np.concatenate([off, more])
                 held_rows = [extra]
-            gap = float(np.abs(off).max(initial=0))
+            gap = self._gap(off)
             stuck = 0 if best is None or gap < 0.9 * best[1] else stuck + 1
             if best is None or gap < best[1]:
                 best = pose, gap
@@ -480,10 +496,113 @@ class Mechanism:
     def drive(
         self, pose: Pose, number: int, wanted: Mapping[Value, float]
     ) -> Pose | None:
-        """Bring a joint to an angle, in radians, or a distance. It goes there bit by
-        bit, so what hangs on it keeps to its side. None if it can't get there."""
+        """Bring a joint to an angle, in radians, or a distance. All that hangs on it
+        comes along as one piece, so other joints stay as they are. Only those in a loop
+        with it have to move too. None if it can't get there."""
+        rides, base = self._riding(number)
+        link = self.links[number]
+        a, b = (BASE if part in self.still else part for part in (link.a, link.b))
+        loop = [
+            it
+            for it, each in enumerate(self.links)
+            if all(p in self.still or rides[p] == p for p in (each.a, each.b))
+            and (base == BASE or self.still.isdisjoint((each.a, each.b)))
+            and not self.still.issuperset((each.a, each.b))
+        ]
+        if a != b and loop == [number]:
+            there = self._swing(pose, number, wanted, link.a if base == b else link.b)
+        else:
+            inside = {part for it in loop for part in (self._a[it], self._b[it])}
+            still = {p for p in range(self.count) if p not in inside or p == base}
+            links = [self.links[it] for it in loop]
+            inner = Mechanism(self.count, links, still | self.still)
+            inner._keep_middles(self)
+            if number not in loop:  # Between two parts that both stay.
+                return None
+            there = inner._go(pose, loop.index(number), wanted)
+        return None if there is None else self._carried(pose, there, rides)
+
+    def _riding(self, number: int) -> tuple[list[int], int]:
+        """What each part moves along with when a joint is driven: itself if it is in a
+        loop with that joint, and otherwise the part of the loop that it hangs on. Then
+        the same for the base, which all still parts are together."""
+        ends = [
+            tuple(BASE if part in self.still else part for part in (it.a, it.b))
+            for it in self.links
+        ]
+        beside: dict[int, set[int]] = {it: set() for it in (BASE, *range(self.count))}
+        for a, b in ends:
+            beside[a].add(b)
+            beside[b].add(a)
+        first, second = ends[number]
+        on = {it: it for it in beside}
+        for cut in beside:
+            # What can't get to the joint without this one hangs on it.
+            start = second if cut == first else first
+            reached, waiting = {cut, start}, [start]
+            while waiting:
+                fresh = beside[waiting.pop()] - reached
+                reached |= fresh
+                waiting += fresh
+            on |= {it: cut for it in beside if it not in reached and on[it] == it}
+
+        def end(it: int) -> int:
+            while on[it] != it:
+                it = on[it]
+            return it
+
+        return [end(it) for it in range(self.count)], end(BASE)
+
+    def _swing(
+        self, pose: Pose, number: int, wanted: Mapping[Value, float], part: int
+    ) -> Pose:
+        """Move one of the two parts of a joint, in one go."""
+        seen = self._see(pose)
+        by = {
+            what: value - self._value(seen, number, what)
+            for what, value in wanted.items()
+        }
+        sign = 1 if part == self.links[number].b else -1
+        z, spot = seen.a[number, :, Z], self._spot(pose, seen, number)
+        q = quaternions(z * by.get("angle", 0.0) * sign)
+        at, turn = pose.at.copy(), pose.turn.copy()
+        if slide := by.get("distance"):
+            at[part] += seen.a[number, :, SLIDE[self.links[number].kind]] * slide * sign
+            spot = spot + (at[part] - pose.at[part]) * (sign == 1)
+        if "angle" in by:
+            at[part] = spot + matrix(q) @ (at[part] - spot)
+            turned = multiply(q, turn[part])
+            turn[part] = turned / np.linalg.norm(turned)
+        return Pose(at, turn)
+
+    def _spot(self, pose: Pose, seen: _Seen, number: int) -> Array:
+        """Where a joint turns: at its place on the second part."""
+        return pose.at[self._b[number]] + seen.b[number, :, 3]
+
+    def _carried(self, old: Pose, new: Pose, rides: Sequence[int]) -> Pose:
+        """Take along what hangs on the parts that moved."""
+        at, turn = new.at.copy(), new.turn.copy()
+        for part, on in enumerate(rides):
+            if on in (part, BASE) or part in self.still:
+                continue
+            if (old.at[on] == new.at[on]).all() and (
+                old.turn[on] == new.turn[on]
+            ).all():
+                continue
+            by = multiply(new.turn[on], old.turn[on] * [1, -1, -1, -1])
+            at[part] = new.at[on] + matrix(by) @ (old.at[part] - old.at[on])
+            turned = multiply(by, old.turn[part])
+            turn[part] = turned / np.linalg.norm(turned)
+        return Pose(at, turn)
+
+    def _go(
+        self, pose: Pose, number: int, wanted: Mapping[Value, float]
+    ) -> Pose | None:
+        """Bit by bit, so that everything keeps to its side."""
         now = {what: self.value(pose, number, what) for what in wanted}
         whole = {what: value - now[what] for what, value in wanted.items()}
+        if "angle" in whole:  # More than once around ends in the same place.
+            whole["angle"] = math.fmod(whole["angle"], math.tau)
         most = max(
             abs(by) / (0.1 if what == "angle" else 0.1 * self.size)
             for what, by in whole.items()

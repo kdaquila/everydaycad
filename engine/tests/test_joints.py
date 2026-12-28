@@ -1,5 +1,6 @@
 """Joints: the solver, the file, and Python."""
 
+import itertools
 import json
 import math
 from collections.abc import Callable
@@ -585,3 +586,64 @@ def test_old_hinges_mean_what_they_did():
         found = {(it.kind, it.angle) for it in model.joints.values()}
         assert found == {("revolute", 0)}
         assert places(model) == [None] * len(model.parts)
+
+
+def chain(first: float | str = 50) -> tuple[Model, list[Part], list[Joint]]:
+    """Three bars, each hinged on the one before."""
+    model = ecad.new("Arm")
+    if isinstance(first, str):
+        model.set_variable(first, 50)
+    parts = [bar(model, "Base", first), bar(model, "Upper", 80), bar(model, "Hand", 20)]
+    joints = [
+        pinned(model, f"J{at}", rim(a, 2, "top"), rim(b, 1))
+        for at, (a, b) in enumerate(itertools.pairwise(parts))
+    ]
+    return model, parts, joints
+
+
+def test_driving_one_joint_leaves_the_others_as_they_are():
+    _, parts, (first, second) = chain()
+    first.drive(angle=30)
+    second.drive(angle=40)
+    first.drive(angle=-50)
+    assert [first.angle, second.angle] == close([-50, 40])
+    first.drive(angle=1e6)  # As quick as any other.
+    assert [first.angle, second.angle] == close([-80, 40])
+    # Whatever stays, a joint can be the one that moves its first part.
+    parts[2].grounded = True
+    place = parts[2].moved
+    first.drive(angle=10)
+    assert [first.angle, second.angle] == close([10, 40]) and parts[2].moved == place
+    assert max(off(first), off(second)) < 1e-9
+
+
+def test_what_hangs_on_a_loop_comes_along_as_it_is():
+    model, parts = four_bar()
+    arm = bar(model, "Arm", 20)
+    # Its first circle is o3, as the joints mention an o1 and an o2.
+    hung = pinned(model, "Hung", rim(parts[3], 2, "top"), rim(arm, 3))
+    hung.drive(angle=25)
+    model.joints["o"].drive(angle=100)
+    assert (hung.angle, model.joints["o"].angle) == close((25, 100))
+    assert max(map(off, model.joints.values())) < 1e-6
+
+
+def test_parts_stay_put_when_something_that_held_them_changes():
+    def after(change: Callable[[Model], object]) -> list[float]:
+        model, _, _ = chain("long")
+        model.set_variable("long", 90)
+        change(model)
+        return [part.moved[0] for part in model.parts.values()][-2:]
+
+    assert after(lambda model: model.parts["base"].remove("remove")) == close([90, 170])
+    ground = after(lambda model: setattr(model.parts["upper"], "grounded", True))
+    assert ground == close([90, 170])
+
+
+def test_a_turn_that_is_off_is_no_rounding():
+    model = ecad.new("Tilt")
+    a, b = bar(model, "A", 40), bar(model, "B", 40)
+    model.add_rigid("R", a, b, (flat(a, "top"), flat(b, "bottom")))
+    turned = JointPlace(flat(a, "top"), turn=0.5)
+    model.add_rigid("S", a, b, (turned, flat(b, "bottom")))
+    assert [it.where for it in model.problems] == ["documents/tilt/joints/s"]

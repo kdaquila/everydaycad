@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { alongLine } from "@/extrude/arrow";
 import { type ShownPart, useShownParts } from "@/model/open";
+import { useCurrentDocument } from "@/state/file";
 import { useSelection } from "@/model/selection";
 import { isSame } from "@/isSame";
 import { type Pixel, placeBeside } from "@/pieces/beside";
@@ -364,6 +365,7 @@ function MoveBox({ part, place }: { part: ShownPart; place: Pixel }) {
     angle: inShort(drag.shift.angle),
   };
   const shown = now ?? typed;
+  const isPlaced = useCurrentDocument()?.parts.some((it) => it.id === id && it.place);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -437,11 +439,14 @@ function MoveBox({ part, place }: { part: ShownPart; place: Pixel }) {
             <span className="whitespace-normal" title="How far it is from where it was drawn">
               Moved {howFar(part.drawn, part.place)}
             </span>
-            <Tip name="Put back" help="Puts the part back where its steps drew it.">
-              <Button variant="link" className="h-auto px-0" onClick={putBack}>
-                Put back
-              </Button>
-            </Tip>
+            {/* Where only joints hold it somewhere, there is nothing to put back. */}
+            {isPlaced && (
+              <Tip name="Put back" help="Puts the part back where its steps drew it.">
+                <Button variant="link" className="h-auto px-0" onClick={putBack}>
+                  Put back
+                </Button>
+              </Tip>
+            )}
           </>
         ) : (
           "It is where it was drawn."

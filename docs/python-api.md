@@ -359,9 +359,10 @@ print(lever.moved[2])  # 23.0
 - Joints go by the names of faces and edges, so they follow when sizes change. The parts are put together again each time, starting from where the file has them, so that never drifts. `document.settle()` writes the new places in the file. Nothing needs that but other programs that read `place` from it.
 - **What stays** is the first part of the document, until you set `part.grounded = True` on others. If you move a grounded part, what hangs on it comes along.
 - `move`, `turn`, `place`, `put_back` and `drive` go where the joints let them, with all that hangs together. Otherwise they raise `Stuck` and nothing moves.
+- `drive` leaves every other joint at its angle and distance, so a chain can be posed one joint at a time. Only joints in a loop with the driven one change with it.
 - `joint.angle` and `joint.distance` say where a joint is now. 0 is where x and z of both places line up. **Nothing keeps to `limits` yet**, but they are in the file and in exports.
 - `document.loose()` says what is left free. `count` is in how many ways it can move, 0 if everything is held. `idle` has the joints that do nothing, as others hold all of it already. `clashing` has those that can't all be met.
-- Joints that clash are in `model.problems`, and so is one that lost the face or edge it sits on. Until that is fixed, that joint holds nothing. Sizes that are up to 0.01 mm apart, such as from rounding, still fit.
+- Joints that clash are in `model.problems`, and so is one that lost the face or edge it sits on. Until that is fixed, that joint holds nothing. Sizes that are a rounding apart still fit: up to 0.01 mm at each joint, and about 0.01 degrees.
 
 ## Documents and the name of the file
 

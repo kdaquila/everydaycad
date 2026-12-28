@@ -224,6 +224,7 @@ export const FILE_EDITS: Record<
   changeVariable: ["Model.set_variable", "Model.rename_variable"],
   removeVariable: ["Model.remove_variable"],
   carryOut: ["Step.remove", "Part.remove", "Step.dependents"],
+  settled: ["Document.settle"],
 };
 
 type Reshaped = Sketch | { sketch: Sketch };

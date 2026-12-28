@@ -150,8 +150,9 @@ test("a part is where joints put it, until the file says something new", () => {
   const placed = [{ id: "box", place: { moved: [0, 0, 6] as [number, number, number] } }];
   act(() => useServer.setState({ solids: { ...solids!, placed } }));
   expect(shownHeight()).toBe(drawn + 6);
-  // A drag goes on from there.
+  // A drag goes on from there. The file has no place that it could be put back from.
   run("movePart");
+  expect(screen.queryByRole("button", { name: "Put back" })).toBeNull();
   mouse("pointerDown", 10, 5);
   mouse("pointerMove", 20, 5);
   expect(useMove.getState().moving?.box?.moved).toEqual([10, 0, 6]);
