@@ -199,7 +199,8 @@ export async function startPlay(way: Way) {
     const { at: values, places, isThere } = reached;
     const last = at;
     at = values[way] ?? at;
-    if (!isThere || (to !== next && to === at)) forth = -forth;
+    // At an end, or where something else stops it.
+    if (!isThere || to !== next) forth = -forth;
     blocked = isThere || Math.abs(at - last) > 1e-3 * speed * seconds ? 0 : blocked + 1;
     if (blocked === 3) {
       stopPlay();

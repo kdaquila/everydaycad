@@ -391,6 +391,27 @@ test("playing shows how it moves, and stopping puts everything back", async () =
   act(stopPlay);
 });
 
+test("playing goes to and fro between the limits", async () => {
+  await begin("revolute");
+  await type("Lowest angle", "-7");
+  await type("Highest angle", "11");
+  const seen: number[] = [];
+  // Up to one end, all the way down to the other, and up again.
+  const isBack = () => {
+    const lowest = seen.findIndex((each) => each < -6.99);
+    return lowest > 0 && seen.slice(lowest).some((each) => each > 0);
+  };
+  const stop = useJoint.subscribe(({ play }) => play?.at && seen.push(play.at.angle!));
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    await expect.poll(isBack, { timeout: 10_000 }).toBe(true);
+  });
+  stop();
+  act(stopPlay);
+  expect(Math.max(...seen)).toBeCloseTo(11);
+  expect(Math.min(...seen)).toBeCloseTo(-7);
+});
+
 test("a slider goes to round numbers, and to both ends", () => {
   const track = { min: -22.5, max: 90.3, step: 1, isEndless: false };
   expect([-22.4, 0.2, 44.6, 90.2].map((each) => tidied(each, track))).toEqual([

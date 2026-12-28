@@ -43,9 +43,10 @@ function LimitFields({ draft, way }: { draft: Draft; way: Way }) {
   const problem = problemsIn(draft)[high];
   const field = (name: typeof low | typeof high, label: string) => (
     <Input
+      className="px-1.5"
       aria-label={label}
       aria-invalid={Boolean(problem)}
-      placeholder="no limit"
+      placeholder="any"
       value={draft[name]}
       onChange={({ target }) => change({ [name]: target.value })}
     />
