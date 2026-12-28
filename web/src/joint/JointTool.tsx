@@ -1,14 +1,10 @@
-import { cn } from "cn";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { NumberField, SelectField } from "@/pieces/fields";
-import { Icon } from "@/pieces/Icon";
 import { Tip } from "@/pieces/Tip";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
-import { nameOf } from "@/plane/bases";
-import type { Taken } from "@/plane/state";
 import { useServer } from "@/server/store";
 import { useCurrentDocument } from "@/state/file";
 import { say } from "@/state/window";
@@ -33,76 +29,18 @@ import {
   flipOver,
   isLost,
   problemsIn,
-  unpick,
   whyNotDone,
 } from "./mode";
 import { Movement } from "./Movement";
+import { isRelated } from "./relating";
+import { RelationshipPanel } from "./RelationshipPanel";
+import { Slot } from "./Slot";
 import { type Draft, type Kind, type Side, useJoint } from "./state";
 
-const KIND_OPTIONS = Object.entries(KINDS).map(([kind, { name }]) => [kind, name] as const);
 const isKind = (kind: string): kind is Kind => kind in KINDS;
-
-/** One thing that has to be picked. The next click is for the one that is lit up. */
-function Slot({
-  draft,
-  slot,
-  label,
-  empty,
-  pick,
-  part,
-}: {
-  draft: Draft;
-  slot: Draft["slot"];
-  label: string;
-  empty: string;
-  pick?: Taken;
-  /** Shown if only the part counts. */
-  part?: string;
-}) {
-  const document = useCurrentDocument();
-  const isNext = draft.slot === slot;
-  const home = document?.parts.find(({ id }) => id === part)?.name;
-  const name = pick ? nameOf(pick, document) : home;
-  return (
-    <div className={cn("rounded-control px-1.5 py-1", isNext && "bg-selected-row")}>
-      <div className="grid grid-cols-[72px_minmax(0,1fr)] items-start gap-2">
-        <button
-          type="button"
-          aria-label={`Pick ${label.toLowerCase()}`}
-          aria-pressed={isNext}
-          className="flex h-control items-center rounded-control text-left text-muted hover:text-text"
-          onClick={() => change({ slot })}
-        >
-          {label}
-        </button>
-        {name === undefined ? (
-          <span className="flex min-h-control items-center text-muted">{empty}</span>
-        ) : (
-          <div className="flex items-start gap-1.5">
-            <p className="min-w-0 flex-1 wrap-anywhere">
-              {name}
-              {pick && isLost(pick) ? (
-                <span className="block text-small text-error-text">Gone. Pick something else.</span>
-              ) : (
-                <span className="block text-small text-muted">
-                  {pick ? (home ? `On ${home}` : pick.on) : "The whole part"}
-                </span>
-              )}
-            </p>
-            <button
-              type="button"
-              aria-label={`Take out ${name}`}
-              className="flex size-control shrink-0 items-center justify-center rounded-control text-muted hover:bg-raised hover:text-text"
-              onClick={() => unpick(slot)}
-            >
-              <Icon name="close" />
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
+const KIND_OPTIONS = Object.entries(KINDS).flatMap(([kind, { name }]) =>
+  isKind(kind) && !isRelated(kind) ? [[kind, name] as const] : [],
+);
 
 /** What was clicked, which is what z goes by if that is the same thing. */
 const clicked = (side: Side | undefined, isSecond = false) => {
@@ -293,7 +231,7 @@ export function JointTool() {
   return (
     <ToolPanel
       key={draft.id ?? "new"}
-      title={name ?? "New joint"}
+      title={name ?? (isRelated(draft.kind) ? "New relationship" : "New joint")}
       whyNotOk={whyNotDone(draft)}
       onOk={finishJoint}
       onCancel={() => {
@@ -304,7 +242,7 @@ export function JointTool() {
       keepsFocus
       scrolls
     >
-      <Panel draft={draft} />
+      {isRelated(draft.kind) ? <RelationshipPanel draft={draft} /> : <Panel draft={draft} />}
     </ToolPanel>
   );
 }

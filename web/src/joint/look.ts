@@ -11,6 +11,7 @@ import * as files from "@/state/file";
 import { isSame } from "@/isSame";
 
 import { isOnSame, isSettled, jointOf } from "./choice";
+import { isRelated, RELATIONSHIPS } from "./relating";
 import { type Draft, type Look, useJoint } from "./state";
 
 /*
@@ -21,18 +22,19 @@ import { type Draft, type Look, useJoint } from "./state";
 const { getState: get, setState: set } = useJoint;
 
 /** The first of "Joint 1", "Joint 2" and so on that nothing in the list has yet. */
-function nextName({ parts, steps, joints }: EcadDocument) {
+function nextName({ parts, steps, joints }: EcadDocument, what: string) {
   const taken = new Set([...parts, ...steps, ...joints].map(({ name }) => name));
   let number = 1;
-  while (taken.has(`Joint ${number}`)) number++;
-  return `Joint ${number}`;
+  while (taken.has(`${what} ${number}`)) number++;
+  return `${what} ${number}`;
 }
 
 /** The joint of this draft as far as it is known, or nothing while something has to be picked. */
 export function jointNow(draft: Draft, file: EcadFile) {
   const document = file.documents.find(({ id }) => id === draft.documentId);
   if (!document) return undefined;
-  const name = nextName(document);
+  const { kind } = draft;
+  const name = nextName(document, isRelated(kind) ? RELATIONSHIPS[kind].name : "Joint");
   return jointOf(draft, draft.id ?? newId(file, "joint", name), name);
 }
 
@@ -86,6 +88,7 @@ async function ask(file: EcadFile, { joints: seats = [], links, problems }: Soli
     stays: draft.stays && !isSettled(draft),
     ...(was && isOnSame(draft) && { was }),
     ...(to && { to }),
+    ...(isRelated(draft.kind) && draft.isNearest && { nearest: true }),
   });
   if (typeof reply === "string") return { file, problem: reply, warnings: [] };
   const { turns, slides } = seats.find(({ id }) => id === joint.id) ?? {};
@@ -93,8 +96,13 @@ async function ask(file: EcadFile, { joints: seats = [], links, problems }: Soli
     file,
     places: reply.parts.length ? placesFrom(reply.parts) : undefined,
     sits: reply.places,
-    warnings: reply.problems.map(({ message }) => message),
+    warnings: reply.problems.map(({ where, message }) => {
+      const other = document.joints.find(({ id }) => where === `${path}/${id}`);
+      return other && other !== joint ? `${other.name}: ${message}` : message;
+    }),
     at: reply.at,
+    left: reply.left,
+    flips: reply.flips,
     turns,
     slides,
     to,
