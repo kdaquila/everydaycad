@@ -57,6 +57,8 @@ class Build:
     data: bytes
     imports: tuple[ImportStamp | None, ...] = ()
     """Changes when a file does that parts are imported from."""
+    folder: Path | None = None
+    """Where those are looked for. All folders share one worker."""
 
 
 @dataclass(frozen=True)
@@ -65,6 +67,7 @@ class Built:
     revision: str
     message: bytes
     imports: tuple[ImportStamp | None, ...] = ()
+    folder: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -91,6 +94,7 @@ class Export:
     asker: int
     ask: mt.Export
     data: bytes
+    folder: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -148,6 +152,7 @@ class Compare:
 
     asker: int
     files: Versions
+    folder: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -173,6 +178,7 @@ class Draw:
     asker: int
     id: int
     looks: tuple[Look, ...]
+    folder: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -223,12 +229,10 @@ class Worker:
         load: Callable[[], None],
         hear: Callable[[News], None],
         is_wanted: Callable[[Job], bool],
-        folder: Path | None = None,
     ) -> None:
         self._load = load
         self._hear = hear
         self._is_wanted = is_wanted
-        self._folder = folder
         self._imported: set[str] = set()  # files that the process has read by now
         self._waiting: list[tuple[float, Job]] = []  # with when each was given
         self._stopped: Build | None = None  # the last one that took too long
@@ -253,7 +257,7 @@ class Worker:
         self._imported.clear()
         context = multiprocessing.get_context("spawn")
         ours, theirs = context.Pipe()
-        args = (theirs, self._load, self._folder)
+        args = (theirs, self._load)
         process = context.Process(target=work, args=args, daemon=True)
         try:
             await asyncio.to_thread(process.start)
@@ -363,6 +367,16 @@ class Worker:
         return None
 
 
+def _folder_of(job: Job) -> Path | None:
+    match job:
+        case Question() | Preview():
+            return job.build.folder
+        case Import():  # It brings the file along.
+            return None
+        case _:
+            return job.folder
+
+
 def _imports_in(job: Job) -> tuple[str, ...]:
     match job:
         case Build() | Export():
@@ -415,7 +429,11 @@ def not_exported(
 def _failed(build: Build, what: str) -> Built:
     problem = Problem("", f"Building this file {what}")
     message = pack(build, [], [problem])
-    return Built(build.name, build.revision, message, build.imports)
+    return _built(build, message)
+
+
+def _built(build: Build, message: bytes) -> Built:
+    return Built(build.name, build.revision, message, build.imports, build.folder)
 
 
 def to_messages(problems: Iterable[Problem]) -> list[mt.Problem]:
@@ -502,7 +520,7 @@ def _binary(message: Shapes | mt.Exported, *data: bytes) -> bytes:
 # In the other process
 
 
-def work(pipe: Pipe, load: Callable[[], None], folder: Path | None = None) -> None:
+def work(pipe: Pipe, load: Callable[[], None]) -> None:
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # The server stops this process.
     with suppress(OSError):  # The server is gone.
         error = None
@@ -516,7 +534,7 @@ def work(pipe: Pipe, load: Callable[[], None], folder: Path | None = None) -> No
             from everydaycad.blend import prepare
 
             prepare()  # Or the first fillet would wait for this.
-            _Desk(pipe, folder).work()
+            _Desk(pipe).work()
 
 
 @dataclass(frozen=True)
@@ -531,9 +549,9 @@ class _Ready:
 class _Desk:
     """Does the jobs one by one."""
 
-    def __init__(self, pipe: Pipe, folder: Path | None = None) -> None:
+    def __init__(self, pipe: Pipe) -> None:
         self._pipe = pipe
-        self._imports = ImportFiles(folder)
+        self._imports = ImportFiles()  # Those of the job under way.
         self._jobs = Queue[Job]()
         self._is_dropped = False
         self._ready: dict[Build, _Ready] = {}
@@ -548,6 +566,7 @@ class _Desk:
     def _do(self, job: Job) -> Reply:
         from everydaycad.rebuild import Outdated
 
+        self._imports = ImportFiles(_folder_of(job))
         try:
             if isinstance(job, Build):
                 return self._build(job)
@@ -742,7 +761,7 @@ class _Desk:
             links,
             reply_to,
         )
-        return Built(build.name, build.revision, message, build.imports)
+        return _built(build, message)
 
     def _measure(self, question: Question) -> Answer:
         from everydaycad.measure import Exact, angle, distance, in_place
