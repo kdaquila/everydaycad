@@ -7,7 +7,7 @@ import json
 import ntpath
 import os
 import time
-from collections.abc import Generator, Iterable
+from collections.abc import Callable, Generator, Iterable
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,6 +23,10 @@ from everydaycad.merge import shared_parts
 from everydaycad.worker import Look
 
 YOU = Author(kind="you")
+HAS_HISTORY = (
+    "A file that is gone had this name, and its history is still kept. "
+    "Use another name."
+)
 PATIENCE = 3  # seconds. The page tries again after this.
 
 type Stamp = tuple[int, ...]
@@ -164,7 +168,7 @@ class Folder:
             reply_to=message.id,
             name=now.name,
             revision=sha256(now.data),
-            file=_content(file),
+            file=content(file),
             problems=plain(problems),
         )
         if known and known != opened.revision:
@@ -220,7 +224,7 @@ class Folder:
             kind="changed",
             name=now.name,
             revision=sha256(now.data),
-            file=_content(file),
+            file=content(file),
             problems=plain(problems),
         )
         if known and (news := self._news(now, known)):
@@ -235,7 +239,7 @@ class Folder:
         before = self._home.contents(known)
         changes = saving.sentences(before, now.data) if before is not None else []
         by, note = saving.who_since(self._home.of(now.name), known)
-        return _said(by, note, changes) if by or changes else None
+        return said(by, note, changes) if by or changes else None
 
     # Saving
 
@@ -272,58 +276,30 @@ class Folder:
                 raise NotNow(is_clash=is_clash) from None
             return self._save_beside(message, file)
         self._held[saved.path.name] = saved.data
-        reply = mt.Saved(
-            kind="saved",
-            reply_to=message.id,
-            name=saved.path.name,
-            revision=sha256(saved.data),
-            problems=plain(parse(saved.data)[1]),
-        )
-        if to_text(file).encode() != saved.data:
-            reply.file = _content(saved.file)
-        came_in = [*saved.came_in]
-        if message.aside:
-            came_in.clear()
-            shown = self._home.contents(message.seen or "")
-            if shown and request.base and saved.ours:
-                # What the page shows, with only this change made to it.
-                page = parse(shown)[0]
-                before, _ = saving.settle(request.base, saved.ours, page, "ours")
-                came_in = saving.what_changed(before, saved.mine or saved.file)
-                if came_in:
-                    reply.before = _content(before)
-                    shows, _ = saving.settle(request.base, saved.ours, page, "theirs")
-                    if shows != before:
-                        reply.shown = _content(shows)
-        if came_in:
-            reply.news = _said(saved.by, saved.note, came_in)
-        if saved.renamed:
-            reply.renamed = [
-                mt.NewId(where=list(where), id=id)
-                for where, id in saved.renamed.items()
-            ]
-        if saved.clashes and saved.mine:
-            reply.clash = mt.Clash(
-                mine=_all(change for clash in saved.clashes for change in clash.ours),
-                theirs=_all(
-                    change for clash in saved.clashes for change in clash.theirs
-                ),
-                file=_content(saved.mine),
-                by=_authors(saved.by),
-            )
-        if saved.combined:
-            reply.combined = saved.combined
-        warnings: list[str] = []
-        if saved.theirs and saved.ours and request.base:
-            warnings += shared_parts(request.base, saved.ours, saved.theirs, saved.file)
-        if not saved.is_kept:
-            warnings.append(
-                "The history of this folder can't be written, so there is no going "
-                "back to this version later."
-            )
-        if warnings:
-            reply.warning = " ".join(warnings)
+        base = request.base
+        name = saved.path.name
+        reply = saved_reply(message, name, base, saved, self._home.contents)
         return reply, saved.data
+
+    def keep_draft(self, name: str, file: EcadFile) -> bytes:
+        """Make a file of a draft. Its history starts with this. Never touches a file
+        that is there, or the history of one that was."""
+        if not is_allowed(name):
+            raise _refusal("This name can't be used for a file. Try another one.")
+        path = self.path / name
+        try:
+            if path.is_symlink() or path.exists():
+                raise saving.Taken
+            with self._history(name) as home:
+                if home and home.versions(name):
+                    raise saving.HasHistory
+            saved = saving.save(saving.Request(path, file, YOU), PATIENCE)
+        except saving.Taken:
+            raise _refusal("There's already a file with this name.") from None
+        except saving.HasHistory:
+            raise _refusal(HAS_HISTORY) from None
+        self._held[name] = saved.data
+        return saved.data
 
     def rename(self, message: mt.RenameFile) -> mt.FileRenamed:
         """Give a file another name. If it can't have that one, nothing changes."""
@@ -341,8 +317,7 @@ class Folder:
         except saving.Taken:
             raise _refusal("There's already a file with this name.") from None
         except saving.HasHistory:
-            problem = "A file that is gone had this name, and its history is still"
-            raise _refusal(f"{problem} kept. Use another name.") from None
+            raise _refusal(HAS_HISTORY) from None
         except saving.CannotKeep:
             problem = (
                 "The history of this folder can't be written, so it can't go along."
@@ -414,7 +389,7 @@ class Folder:
     def version(self, message: mt.GetVersion) -> mt.VersionContents:
         with self._history(message.name) as home:
             _, data = self._find(home, message.name, message.version)
-        file = _content(parse(data)[0])
+        file = content(parse(data)[0])
         return mt.VersionContents(
             kind="version_contents", reply_to=message.id, file=file
         )
@@ -452,6 +427,66 @@ class Folder:
         return tuple(looks)
 
 
+def saved_reply(
+    message: mt.Save,
+    name: str,
+    base: EcadFile | None,
+    saved: saving.Saved,
+    contents: Callable[[str], bytes | None],
+) -> mt.Saved:
+    """What to tell the page after a save. `contents` finds an old version by hash."""
+    file, _ = parse(json.dumps(message.file))
+    reply = mt.Saved(
+        kind="saved",
+        reply_to=message.id,
+        name=name,
+        revision=sha256(saved.data),
+        problems=plain(parse(saved.data)[1]),
+    )
+    if to_text(file).encode() != saved.data:
+        reply.file = content(saved.file)
+    came_in = [*saved.came_in]
+    if message.aside:
+        came_in.clear()
+        shown = contents(message.seen or "")
+        if shown and base and saved.ours:
+            # What the page shows, with only this change made to it.
+            page = parse(shown)[0]
+            before, _ = saving.settle(base, saved.ours, page, "ours")
+            came_in = saving.what_changed(before, saved.mine or saved.file)
+            if came_in:
+                reply.before = content(before)
+                shows, _ = saving.settle(base, saved.ours, page, "theirs")
+                if shows != before:
+                    reply.shown = content(shows)
+    if came_in:
+        reply.news = said(saved.by, saved.note, came_in)
+    if saved.renamed:
+        reply.renamed = [
+            mt.NewId(where=list(where), id=id) for where, id in saved.renamed.items()
+        ]
+    if saved.clashes and saved.mine:
+        reply.clash = mt.Clash(
+            mine=_all(change for clash in saved.clashes for change in clash.ours),
+            theirs=_all(change for clash in saved.clashes for change in clash.theirs),
+            file=content(saved.mine),
+            by=_authors(saved.by),
+        )
+    if saved.combined:
+        reply.combined = saved.combined
+    warnings: list[str] = []
+    if saved.theirs and saved.ours and base:
+        warnings += shared_parts(base, saved.ours, saved.theirs, saved.file)
+    if not saved.is_kept:
+        warnings.append(
+            "The history of this folder can't be written, so there is no going "
+            "back to this version later."
+        )
+    if warnings:
+        reply.warning = " ".join(warnings)
+    return reply
+
+
 def is_allowed(name: str) -> bool:
     """A plain, visible name with no folder in it, that works on Windows and Linux."""
     return (
@@ -482,7 +517,7 @@ def _stamp(path: str | Path) -> Stamp:
     return stat.st_mtime_ns, stat.st_size, stat.st_ino
 
 
-def _content(file: EcadFile) -> dict[str, object]:
+def content(file: EcadFile) -> dict[str, object]:
     return file.model_dump(exclude_defaults=True)
 
 
@@ -497,7 +532,7 @@ def _authors(by: Iterable[Author]) -> list[mt.Author]:
     return [mt.Author(kind=it.kind, name=it.name or None) for it in by]
 
 
-def _said(by: Iterable[Author], note: str, changes: list[str]) -> mt.News:
+def said(by: Iterable[Author], note: str, changes: list[str]) -> mt.News:
     return mt.News(by=_authors(by), note=note or None, changes=changes)
 
 

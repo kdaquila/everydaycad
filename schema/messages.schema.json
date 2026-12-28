@@ -10,6 +10,7 @@
         { "$ref": "#/$defs/Open" },
         { "$ref": "#/$defs/Save" },
         { "$ref": "#/$defs/RenameFile" },
+        { "$ref": "#/$defs/SaveDraft" },
         { "$ref": "#/$defs/Measure" },
         { "$ref": "#/$defs/Preview" },
         { "$ref": "#/$defs/Export" },
@@ -56,6 +57,7 @@
         { "$ref": "#/$defs/NotExported" },
         { "$ref": "#/$defs/Renamed" },
         { "$ref": "#/$defs/FileRenamed" },
+        { "$ref": "#/$defs/DraftSaved" },
         { "$ref": "#/$defs/Versions" },
         { "$ref": "#/$defs/VersionContents" },
         { "$ref": "#/$defs/VersionNamed" },
@@ -79,7 +81,7 @@
     },
     "FileName": {
       "type": "string",
-      "description": "The name of a file in the server's folder, such as bracket.ecad.json."
+      "description": "The name of a file in the server's folder, such as bracket.ecad.json. Or the name of a draft, such as draft:1a2b, which is only in the server's memory. Opening draft: gives the one there is, or an empty one."
     },
     "Revision": {
       "type": "string",
@@ -1012,6 +1014,34 @@
         "kind": { "const": "file_renamed" },
         "reply_to": { "type": "integer" },
         "name": { "$ref": "#/$defs/FileName", "description": "What it is called now." }
+      }
+    },
+    "SaveDraft": {
+      "type": "object",
+      "description": "Make a file of a draft, in any folder that the person at the app picked. It never takes the place of another file. The reply is draft_saved or failed.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "name", "path", "to"],
+      "properties": {
+        "kind": { "const": "save_draft" },
+        "id": { "type": "integer" },
+        "name": { "$ref": "#/$defs/FileName", "description": "The draft." },
+        "path": { "type": "string", "description": "The folder, as a whole path." },
+        "to": { "$ref": "#/$defs/FileName", "description": "What to call the file." }
+      }
+    },
+    "DraftSaved": {
+      "type": "object",
+      "description": "The draft is an ordinary file now. Every page that knows the draft hears this, and one that comes back to it later. A page goes on with the file, in its folder.",
+      "additionalProperties": false,
+      "required": ["kind", "name", "to", "folder", "called", "path"],
+      "properties": {
+        "kind": { "const": "draft_saved" },
+        "reply_to": { "type": "integer", "description": "Only for the page that asked for it." },
+        "name": { "$ref": "#/$defs/FileName", "description": "The draft." },
+        "to": { "$ref": "#/$defs/FileName", "description": "The file." },
+        "folder": { "type": "string", "description": "The same three as in files." },
+        "called": { "type": "string" },
+        "path": { "type": "string" }
       }
     },
     "ListVersions": {
