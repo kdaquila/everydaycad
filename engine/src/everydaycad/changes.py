@@ -474,7 +474,8 @@ class _Words:
     def changed(self, path: Key, inside: str = "") -> Iterator[Change]:
         """The fields of one thing. `inside` says which sketch it is in."""
         before, after = self.old.things[path], self.new.things[path]
-        if before.get("kind") != after.get("kind"):
+        is_other_kind = before.get("kind") != after.get("kind")
+        if is_other_kind:
             was, now = self.thing(path, before), self.thing(path, after)
             text = f"{_capital(was)}{inside} is now {now}."
             where = ("/".join((*path, "kind")),)
@@ -484,8 +485,8 @@ class _Words:
             # Another kind of thing can have other fields.
             a, b = before.get(field), after.get(field)
             if a != b and field != "kind" and (a or b or None not in (a, b)):
-                if field == "groups" and self._show(field, a) == self._show(field, b):
-                    continue  # A fillet became a chamfer, with the same sizes.
+                if is_other_kind and self._show(field, a) == self._show(field, b):
+                    continue  # A fillet that is a chamfer now, by the same sizes.
                 kind = "renamed" if field == "name" else "changed"
                 subject = thing
                 if field == "name" and path[-2] == "shapes":  # only by its id
