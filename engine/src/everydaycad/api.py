@@ -2548,8 +2548,9 @@ class Part:
 
         This is Quick hole in the app: a shortcut for a sketch with circles and a cut of
         it, and nothing more. Without a name, those are called as if you made them
-        yourself, such as "Sketch 1" and "Extrude 2". It gives back the cut, and `model.sketches[cut.data.sketch]` is the sketch. The
-        first circle has the diameter, and the others are kept equal to it.
+        yourself, such as "Sketch 1" and "Extrude 2". It gives back the cut, and
+        `model.sketches[cut.data.sketch]` is the sketch. The first circle has the
+        diameter, and the others are kept equal to it.
         """
         self._check_here()
         places = _places(at)
@@ -2576,7 +2577,9 @@ class Part:
             for value in place:
                 lengths.length(value)
 
-        outline = f"{name} outline" if name else _next_name(self._home, "Sketch")
+        outline = (
+            _next_name(self._home, "Sketch") if name is None else f"{name} outline"
+        )
         steps = self._home.steps
         before = len(steps)
         try:
@@ -2650,7 +2653,7 @@ class Part:
         group = _fillet_group(self._model, self._home, edges, radius)
         step = _make(
             ft.Fillet,
-            **self._blend_words("fillet", name or _next_name(self._home, "Fillet"), note),
+            **self._blend_words("fillet", name, note),
             groups=[group],
         )
         self._home.steps.append(step)
@@ -2670,13 +2673,16 @@ class Part:
         group = _chamfer_group(self._model, self._home, edges, distance)
         step = _make(
             ft.Chamfer,
-            **self._blend_words("chamfer", name or _next_name(self._home, "Chamfer"), note),
+            **self._blend_words("chamfer", name, note),
             groups=[group],
         )
         self._home.steps.append(step)
         return Chamfer(self._model, step, self._home)
 
-    def _blend_words(self, kind: str, name: str, note: str | None) -> dict[str, object]:
+    def _blend_words(
+        self, kind: str, name: str | None, note: str | None
+    ) -> dict[str, object]:
+        name = name or _next_name(self._home, kind.capitalize())
         id = format.new_id(self._model.file, "step", name)
         return {"id": id, "name": name, "kind": kind, "note": note, "part": self.id}
 
