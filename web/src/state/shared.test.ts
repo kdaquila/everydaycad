@@ -161,7 +161,8 @@ test("settling a clash after the file was deleted makes it again with everything
   const found = await clash();
   set("y", 77);
   await settled();
-  await rm(at());
+  // Windows refuses while the server reads it. Only a recursive rm tries again.
+  await rm(at(), { recursive: true, maxRetries: 10, retryDelay: 50 });
   await until(() => expect(state().notice?.kind).toBe("removed"));
   page.takeMine(found);
   await settled();
