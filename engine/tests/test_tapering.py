@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 import everydaycad as ecad
-from everydaycad import Width, format
+from everydaycad import Width, changes, format
 from everydaycad import format_types as ft
 from everydaycad.api import Extrude, Part, Sketch
 from everydaycad.measure import volume
@@ -382,7 +382,7 @@ def test_every_change_is_said_in_words():
     before = format.parse(format.to_text(model.file))[0]
     hole.set_widths([Width(5, diameter=11), Width(diameter=8, taper=45)])
     hole.set_taper(2)
-    text = "\n".join(map(str, ecad.changes.compare(before, model.file)))
+    text = "\n".join(map(str, changes.compare(before, model.file)))
     assert "taper" in text and "2 degrees" in text
     assert "diameter 11 mm for 5 mm" in text
     assert "diameter 8 mm with a taper of 45 degrees" in text
