@@ -9,6 +9,7 @@ import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { keepResult } from "./results.ts";
 import { forgetReports, readReports, written } from "./test-times.ts";
 import { endTree } from "./tree.ts";
 import { git, takeTurn } from "./turns.ts";
@@ -34,6 +35,7 @@ const [target, limit] = [seconds(budget.target), seconds(budget.limit)];
 
 await takeTurn();
 forgetReports();
+const head = git("rev-parse", "HEAD");
 const commit = git("rev-parse", "--short", "HEAD");
 const isCommitted = !git("status", "--porcelain");
 const contents = () =>
@@ -87,8 +89,8 @@ const problems = [
   ...(contents() === before ? [] : ["files changed while it ran"]),
 ];
 const at = isCommitted ? `At ${commit}.` : `NOT COMMITTED: at ${commit} with other changes.`;
-lines.push(
-  `CHECK ${problems.length ? `FAILED (${problems.join(", ")})` : "PASSED"}: ${counts}. Took ${written(took)} of ${budget.target}. ${at}`,
-);
+const result = `CHECK ${problems.length ? `FAILED (${problems.join(", ")})` : "PASSED"}: ${counts}. Took ${written(took)} of ${budget.target}. ${at}`;
+lines.push(result);
+if (isCommitted) keepResult(head, result);
 console.log(lines.join("\n"));
 process.exitCode = problems.length ? 1 : 0;

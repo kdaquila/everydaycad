@@ -1,0 +1,263 @@
+/**
+ * Tries `npm run finish` on bad cases, in throwaway clones with a made-up GitHub:
+ * `node --test tools/finish.test.ts`. By hand, after a change to it. Not part of the full check.
+ */
+
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { after, describe, test } from "node:test";
+import { pathToFileURL } from "node:url";
+
+const OWN = "1+someone@users.noreply.github.com";
+const SECRET = "someone.real@example.com";
+const tools = import.meta.dirname;
+const temporary = mkdtempSync(path.join(tmpdir(), "ecad-finish-"));
+after(() => rmSync(temporary, { recursive: true, force: true, maxRetries: 5 }));
+
+/** Takes the place of `gh`. Pull request 7 closes issue 3, whose parent is 1. */
+const fake = path.join(temporary, "fake-gh.mjs");
+writeFileSync(
+  fake,
+  `import child from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const real = child.execFileSync;
+const file = process.env.FAKE_GITHUB;
+child.execFileSync = (command, args, options) => {
+  if (command !== "gh") return real(command, args, options);
+  const state = JSON.parse(readFileSync(file, "utf8"));
+  if (args[0] === "pr") {
+    const main = real("git", ["ls-remote", "origin", "refs/heads/main"], { cwd: options.cwd, encoding: "utf8" });
+    if (main.startsWith(state.request.headRefOid)) state.request.state = "MERGED";
+    return JSON.stringify(state.request);
+  }
+  if (args[0] === "issue") {
+    writeFileSync(file, JSON.stringify({ ...state, closed: [...state.closed, args[2]] }));
+    return "";
+  }
+  const isClosed = state.closed.includes("3");
+  const parent = { number: 1, title: "All", state: "OPEN", subIssuesSummary: { total: 2, completed: 1 + isClosed } };
+  return JSON.stringify({ data: { repository: { issue: { state: isClosed ? "CLOSED" : "OPEN", parent } } } });
+};
+syncBuiltinESMExports();
+`,
+);
+
+const model = path.join(temporary, "model");
+let count = 0;
+
+/** A clone with one good commit on a branch, checked and passed. */
+function start() {
+  count += 1;
+  const folder = path.join(temporary, `case-${count}`);
+  // Made once, as starting git that often is slow.
+  if (count > 1) cpSync(model, folder, { recursive: true });
+  const clone = path.join(folder, "hidden_place", "everydaycad");
+  const global = path.join(folder, "gitconfig");
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    GIT_CONFIG_GLOBAL: global,
+    FAKE_GITHUB: path.join(folder, "github.json"),
+  };
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd: clone, env, encoding: "utf8", stdio: "pipe" }).trim();
+  const write = (file: string, text: string | Buffer) => {
+    mkdirSync(path.dirname(path.join(clone, file)), { recursive: true });
+    writeFileSync(path.join(clone, file), text);
+  };
+  const commit = (file: string, text: string | Buffer, message = "Change") => {
+    write(file, text);
+    git("add", "-A");
+    git("commit", "-qm", message);
+  };
+  const head = () => git("rev-parse", "HEAD");
+  const result = (line: string, of = head()) => {
+    const results = path.join(clone, ".git", "everydaycad-checks");
+    mkdirSync(results, { recursive: true });
+    writeFileSync(path.join(results, of), `${line}\n`, { flag: "a" });
+  };
+  const pass = () => result("CHECK PASSED: made up. Took 3:12 of 4:00.");
+  const finish = async (...args: string[]) => {
+    const request = {
+      title: "Something",
+      body: "Closes #3",
+      state: "OPEN",
+      isDraft: false,
+      baseRefName: "main",
+      headRefOid: head(),
+      closingIssuesReferences: [{ number: 3 }],
+    };
+    writeFileSync(env.FAKE_GITHUB ?? "", JSON.stringify({ request, closed: [] }));
+    const all = ["--import", pathToFileURL(fake).href, "tools/finish.ts", ...args];
+    const run = spawn(process.execPath, all, { cwd: clone, env });
+    let text = "";
+    run.stdout.on("data", (some) => (text += String(some)));
+    run.stderr.on("data", (some) => (text += String(some)));
+    const [status] = await once(run, "close");
+    return { status, text };
+  };
+  const main = () => git("ls-remote", "origin", "refs/heads/main").slice(0, 40);
+
+  const here = { clone, git, write, commit, head, result, pass, finish, main, env };
+  if (count > 1) return here;
+
+  mkdirSync(clone, { recursive: true });
+  writeFileSync(global, `[user]\n\tname = Real Name\n\temail = ${SECRET}\n`);
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", path.join(folder, "remote.git")]);
+  git("init", "-q", "-b", "main");
+  git("config", "user.name", "someone");
+  git("config", "user.email", OWN);
+  git("remote", "add", "origin", "../../remote.git");
+  cpSync(tools, path.join(clone, "tools"), {
+    recursive: true,
+    filter: (file) => file === tools || file.endsWith(".ts"),
+  });
+  commit("a.txt", "one\n", "First");
+  git("push", "-q", "origin", "main");
+  git("switch", "-qc", "work");
+  commit("a.txt", "two\n", "Second");
+  pass();
+  cpSync(folder, model, { recursive: true });
+  return here;
+}
+
+/** It has to refuse, both when looking and when told to land, and leave `main` alone. */
+async function refuses(here: ReturnType<typeof start>, why: RegExp) {
+  const before = here.main();
+  for (const args of [[], ["7"], ["7", "--land", here.head()]]) {
+    const { status, text } = await here.finish(...args);
+    assert.equal(status, 1, text);
+    assert.match(text, why);
+    assert.doesNotMatch(text, new RegExp(SECRET));
+  }
+  assert.equal(here.main(), before);
+}
+
+// Side by side, as each starts git many times.
+void describe("npm run finish", { concurrency: 5 }, () => {
+  void test("lands a good one, and closes its issue", async () => {
+    const here = start();
+    const before = here.main();
+    const look = await here.finish("7");
+    assert.equal(look.status, 0, look.text);
+    assert.match(look.text, /READY/);
+    assert.equal(here.main(), before, "looking changes nothing");
+    const land = await here.finish("7", "--land", here.head());
+    assert.equal(land.status, 0, land.text);
+    assert.equal(here.main(), here.head());
+    assert.match(land.text, /Issue 3 is closed[^]*LAST ONE/);
+    // Again, such as after GitHub was too slow.
+    assert.equal((await here.finish("7", "--land", here.head())).status, 0);
+  });
+
+  void test("refuses without a check, after a failed one, and with that of another commit", async () => {
+    const here = start();
+    here.commit("a.txt", "three\n");
+    await refuses(here, /No full check ran/);
+    here.result("CHECK FAILED (the errors are above): made up.");
+    await refuses(here, /last check failed/);
+    here.pass();
+    const { status, text } = await here.finish();
+    assert.equal(status, 0, text);
+    assert.match(text, /Of 2 checks of this commit, 1 failed/);
+    here.result("CHECK FAILED (files changed while it ran): made up.");
+    await refuses(here, /last check failed/);
+  });
+
+  void test("refuses changes that aren't committed", async () => {
+    const here = start();
+    here.write("b.txt", "new\n");
+    const { status, text } = await here.finish();
+    assert.equal(status, 1);
+    assert.match(text, /aren't committed/);
+  });
+
+  void test("refuses without the newest main", async () => {
+    const here = start();
+    const work = here.head();
+    here.git("switch", "-q", "main");
+    here.commit("c.txt", "from another\n");
+    here.git("push", "-q", "origin", "main");
+    here.git("switch", "-q", "work");
+    assert.equal(here.head(), work);
+    await refuses(here, /doesn't have the newest/);
+  });
+
+  void test("refuses another address, of the author or the committer", async () => {
+    for (const who of ["AUTHOR", "COMMITTER"]) {
+      const here = start();
+      here.env[`GIT_${who}_EMAIL`] = "other@example.com";
+      here.commit("a.txt", "three\n");
+      here.pass();
+      await refuses(here, /another address/);
+    }
+  });
+
+  void test("refuses private things, also if a later commit takes them out", async () => {
+    const places: [string, string | Buffer, string?][] = [
+      ["b.md", `Ask ${SECRET}.\n`],
+      ["b.md", "Ask Real Name.\n"],
+      ["b.md", "Run D:\\hidden_place\\everydaycad\\x.\n"],
+      ["b.json", '{"folder": "D:\\\\Hidden_Place\\\\x"}\n'],
+      ["b.md", "In projects/D--hidden-place-everydaycad.\n"],
+      ["hidden_place/b.md", "Fine.\n"],
+      ["b.png", Buffer.concat([Buffer.from([137, 80, 0, 10, 0]), Buffer.from(` ${SECRET} `)])],
+      ["b.md", "Fine.\n", `Change\n\nFor ${SECRET}`],
+    ];
+    const here = start();
+    const good = here.head();
+    for (const [file, text, message] of places) {
+      here.git("reset", "-q", "--hard", good);
+      here.commit(file, text, message);
+      here.git("rm", "-q", file);
+      here.git("commit", "-qm", "Take it out");
+      here.pass();
+      const { status, text: said } = await here.finish();
+      assert.equal(status, 1, `${file}: ${String(text)}`);
+      assert.match(said, /something private/);
+      assert.doesNotMatch(said, new RegExp(SECRET));
+    }
+  });
+
+  void test("refuses private things that were added while merging", async () => {
+    const here = start();
+    here.git("switch", "-q", "main");
+    here.commit("c.txt", "from another\n");
+    here.git("push", "-q", "origin", "main");
+    here.git("switch", "-q", "work");
+    here.git("merge", "-q", "--no-commit", "main");
+    here.commit("c.txt", `from ${SECRET}\n`, "Merge");
+    here.pass();
+    await refuses(here, /something private .* in c\.txt/);
+  });
+
+  void test("lands only the commit that was looked at", async () => {
+    const here = start();
+    const before = here.main();
+    const looked = here.head();
+    here.commit("a.txt", "three\n");
+    here.pass();
+    const { status, text } = await here.finish("7", "--land", looked);
+    assert.equal(status, 1);
+    assert.match(text, /Nothing was done/);
+    assert.equal(here.main(), before);
+  });
+
+  void test("shows changes to decisions, the budget and dependencies", async () => {
+    const here = start();
+    here.write("docs/decisions.md", "Now with Electron.\n");
+    here.write("test-budget.json", "{}\n");
+    here.commit("package.json", "{}\n");
+    here.pass();
+    const { status, text } = await here.finish();
+    assert.equal(status, 0, text);
+    assert.match(
+      text,
+      /\+Now with Electron[^]*wanted\? docs\/decisions.md, package.json, test-budget/,
+    );
+  });
+});

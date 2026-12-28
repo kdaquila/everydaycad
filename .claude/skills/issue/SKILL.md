@@ -1,0 +1,47 @@
+---
+name: issue
+description: How a GitHub issue of this repository is done, from start to pull request. Use it whenever you are told to do, fix, build or continue an issue ("do issue 12"), or to review your work or open a pull request here, before you do anything else.
+argument-hint: "[issue number]"
+---
+
+# Do an issue
+
+Go through all four parts, in order. The issue is the yes to do it, so don't wait for another one. `CLAUDE.md` has the rules for the check and the tests.
+
+## 1. Start
+
+- Read the issue with its comments, its parent, and `docs/decisions.md`. If someone else has a branch or an open pull request for it, stop and say so.
+- Set the issue and its parent to In progress right away:
+
+  ```bash
+  gh api graphql -f status=IS_kgAE -f issue="$(gh issue view 12 --json id --jq .id)" -f query='mutation($issue: ID!, $status: ID!) { setIssueStatus(input: {issueId: $issue, statusId: $status}) { issue { number status { name } } } }'
+  ```
+
+- Work on your own branch in your own worktree, never in the main folder. Merge `origin/main` in after a `git fetch`, then `npm ci`.
+
+## 2. Build
+
+- **Ask the user first** if it needs something else than `docs/decisions.md` says, or a new dependency. GPL is never fine.
+- Do what the issue asks. For other problems that you find, open an issue or mention them.
+- Write the app and the docs in plain words, and match what is there.
+- Add a test that fails without your change. Run only the tests of what you change.
+- Commit at every good point, with the issue's number in the message. Never change the name and address that the clone is set to.
+- If there is something to see, try it in the running app (`npm run dev`), the way a person would. `docs/try-it.md` helps. Stop only programs that you started.
+
+## 3. Review
+
+- Commit, then run the `code-review` skill that Claude Code has, as `medium origin/main...HEAD`.
+- For more than a small fix, then start one fresh agent. Tell it only the issue's number, the branch, and to find where the work doesn't do what the issue asks, by trying it. Not what you think of it, or where you have doubts.
+- Look into each finding yourself, and fix the real ones. Then run the tests of it, and try the app again.
+- Keep a list of what you didn't fix, and why.
+
+## 4. Pull request
+
+1. Merge `origin/main` in again. Never rebase or force-push.
+2. If `CLAUDE.md` asks for them here, run the dormant tests of what you changed, and `npm run check:package`.
+3. Commit everything, then `npm run check`, in the background. It keeps its result for `npm run finish`, so a commit after it needs a new check.
+4. `npm run finish`. It has to say `READY`. It also finds private things, which can't be taken back once they are pushed. If it finds some, take them out of the commits that have them, before anything is pushed.
+5. Push, and open the pull request. Say what it does and why, what the review found and what you left, and plainly **what you didn't test**. Fill in the template, with `Closes #12` and the last line of the check, copied whole.
+6. Set the issue to In review: the command above, with `IS_kgAI`. The parent stays In progress.
+
+Then stop. Merging is another step, `finish`, and only for who was told to. Report the link, the full commit, the line of the check, and what you didn't test.
