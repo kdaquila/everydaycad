@@ -234,7 +234,7 @@ Its faces have no sketch to be named after, so they are named after their surfac
 
 | In the newer file | Names |
 |---|---|
-| The face has another outline, or more holes in it | Hold |
+| The face has another outline, or more holes in it | Hold, unless the name already ends in `at … size …` |
 | Something was added or taken away elsewhere | Hold |
 | Another face was added on the same surface, such as a second post of the same height | Lost, as the short name fits both now |
 | The face moved, even by 0.01 mm | Lost, and so are its edges |
@@ -246,7 +246,7 @@ Its faces have no sketch to be named after, so they are named after their surfac
 
 Whatever used a lost name is a problem, and isn't built until you pick again.
 
-A name alone doesn't say where on its surface a face was. So when a newer file comes in, the app and `update_import` compare the two files. A name that would come to mean a face somewhere else gets the middle and size of the old face as well, such as `motor/flat z 14 at 10 10 14 size 64`, and no face has that name any more. **This needs the old file.** If it is missing, or if you change `file` in the text yourself, nothing is compared, so look closely at what was built on the part.
+A name alone doesn't say where on its surface a face was. So when a newer file comes in, the app and `update_import` compare the two files. A name whose face is gone, or that would come to mean a face somewhere else, gets the middle and size of the old face as well, such as `motor/flat z 14 at 10 10 14 size 64`. So it stays lost in later versions too, unless one has a face with exactly that surface, middle and size. Then the name is short again, and what used it works. **This needs the old file.** If it is missing, or if you change `file` in the text yourself, nothing is compared, so look closely at what was built on the part.
 
 Open CASCADE repairs small errors in a STEP file while it reads it, and doesn't say so. If a corner is a little off in the file, the part can have a slightly different shape than in the program that it came from.
 

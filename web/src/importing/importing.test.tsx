@@ -205,6 +205,28 @@ test("a name that would mean another face is lost instead", async () => {
   expect(openFile()).toEqual(withNote);
 });
 
+test("a comparison that failed is tried again with the file", async () => {
+  openForTest(withNote);
+  answers["kit.step"] = { name: NEW, solids: [solid("Motor"), solid("Arm")] };
+  const { fetch: usual } = globalThis;
+  let isDown = true;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (address: string) =>
+      isDown && address === "/imports/compare"
+        ? new Response("Not now.", { status: 503 })
+        : usual(address),
+    ),
+  );
+  await put("kit.step");
+  expect(panel()?.textContent).toContain("Pick the file again.");
+  expect(button("OK").ariaDisabled).toBe("true");
+  isDown = false;
+  await put("kit.step");
+  await press("OK");
+  expect(steps()[0]).toMatchObject({ file: NEW });
+});
+
 test("OK waits until the older file is known, as nothing is guessed", async () => {
   const { fetch: usual } = globalThis;
   let done: (() => void) | undefined;

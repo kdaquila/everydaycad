@@ -1,15 +1,16 @@
-"""Finds names that would come to mean another face when a newer STEP file replaces an
-older one.
+"""Keeps names from coming to mean another face when a newer STEP file replaces an older
+one.
 
 The name of an imported face says which plane or axis it lies on, but not where on it.
-So the top of one post can get the name that another one had, when they swap heights.
-Here both solids are there to compare. A name whose face is somewhere else now gets the
-middle and size of the old face as well. Nothing in the new file has that, so it is
-flagged like every other lost name.
+So the top of one post could get the name that another one had, when they swap heights.
+Here both solids are there to compare. A name whose face is gone, or somewhere else,
+gets the middle and size of the old face as well. Then it is flagged like every other
+lost name, also in the versions after this one. Only a face with exactly that surface,
+middle and size gives it its short name back.
 """
 
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from functools import cached_property
 
@@ -29,25 +30,31 @@ from everydaycad.shapes import find_shapes
 NEAR = 0.002  # mm. Names are in thousandths, so what shares one can be this far apart.
 LEAST = 0.01  # of the smaller one has to lie on the other
 
+SIZED = re.compile(r" at .* size ")
+
 type Thing = Face | Edge | Vertex
 
 
 def elsewhere(
     step: str,
-    before: ImportedSolid,
-    now: ImportedSolid,
+    before: ImportedSolid | None,
+    now: ImportedSolid | None,
     names: Iterable[str],
     keep_going: Callable[[], None] = lambda: None,
 ) -> dict[str, str]:
-    """What to call those of these names that mean something else in the new solid."""
+    """What to call those of these names that need another one, once `now` is what the
+    step makes. A solid is None if its file doesn't have it."""
     ours = [name for name in dict.fromkeys(names) if _own(step, name)]
-    if not ours:
+    if not ours or not (before or now):
         return {}
-    pair = _Pair(step, _Side(step, before), _Side(step, now))
-    return patiently(
-        lambda: {name: to for name in ours if (to := pair.pinned(name)) != name},
-        keep_going,
-    )
+    old = _Side(step, before) if before else None
+    new = _Side(step, now) if now else None
+
+    def find() -> dict[str, str]:
+        found = {name: _renamed(step, name, old, new) for name in ours}
+        return {name: to for name, to in found.items() if to != name}
+
+    return patiently(find, keep_going)
 
 
 def _own(step: str, name: str) -> list[str]:
@@ -80,42 +87,57 @@ class _Side:
         """The faces that have this name."""
         return [face for face, names in self._named.names.items() if name in names]
 
-    def longer(self, name: str, at: Thing) -> str:
+    def longer(self, name: str, at: Thing | None) -> str:
         """The name of a face with its middle and size, for the one nearest to this."""
         found = [
-            (face.distance_to(at), f"{self.step}/{names[-1]}")
+            (face.distance_to(at) if at else 0, f"{self.step}/{names[-1]}")
             for face, names in self.solid.faces
             if f"{self.step}/{names[0]}" == name
         ]
         return min(found)[1] if found else name
 
+    @cached_property
+    def shorter(self) -> dict[str, str]:
+        """The short name of each face, by its longer one."""
+        return {
+            f"{self.step}/{names[-1]}": f"{self.step}/{names[0]}"
+            for _, names in self.solid.faces
+        }
 
-@dataclass(frozen=True)
-class _Pair:
-    step: str
-    before: _Side
-    now: _Side
 
-    def pinned(self, name: str) -> str:
-        was, now = self.before.one(name), self.now.one(name)
-        if was and now:
-            if _is_same_place(was, now):
-                return name
-            base = re.sub(r"\[near .*\]$", "", name)
-            for own in _own(self.step, base):
-                if (longer := self.before.longer(own, was)) != own:
-                    return _replace(base, own, longer)
-            return name
-        # Later steps can be in the name too, so only its faces can be compared.
-        for own in _own(self.step, name):
-            old, new = self.before.on(own), self.now.on(own)
-            if old and new and not any(_is_same_place(a, b) for a in old for b in new):
-                return _replace(name, own, self.before.longer(own, old[0]))
+def _renamed(step: str, name: str, old: _Side | None, new: _Side | None) -> str:
+    if new and (back := _found_again(step, name, new)):
+        return back
+    if old is None:
         return name
+    was, now = old.one(name), new.one(name) if new else None
+    if was and now and _is_same_place(was, now):
+        return name
+    if was:
+        return _pinned(step, re.sub(r"\[near .*\]$", "", name), old, was)
+    # Later steps can be in the name too, so only its faces can be compared.
+    for own in _own(step, name):
+        faces, there = old.on(own), new.on(own) if new else []
+        if faces and not any(_is_same_place(a, b) for a in faces for b in there):
+            return _pinned(step, name, old, None)
+    return name
 
 
-def _replace(name: str, own: str, longer: str) -> str:
-    return NAME_PART.sub(lambda it: longer if it[0] == own else it[0], name)
+def _pinned(step: str, name: str, old: _Side, at: Thing | None) -> str:
+    longer = {own: old.longer(own, at) for own in _own(step, name)}
+    return _replace(name, longer)
+
+
+def _found_again(step: str, name: str, new: _Side) -> str | None:
+    """A name that was lost before, if each face in it is back exactly where it was."""
+    own = [each for each in _own(step, name) if SIZED.search(each)]
+    if not own or new.one(name) or any(each not in new.shorter for each in own):
+        return None
+    return _replace(name, new.shorter)
+
+
+def _replace(name: str, names: Mapping[str, str]) -> str:
+    return NAME_PART.sub(lambda it: names.get(it[0], it[0]), name)
 
 
 def _is_same_place(a: Thing, b: Thing) -> bool:

@@ -123,7 +123,8 @@ class Imported:
 
 @dataclass(frozen=True)
 class Swap:
-    """A step that gets a solid from a newer file, and the names that use it."""
+    """A step that gets a solid from a newer file, and the names that use it.
+    Its solid can be gone from either file."""
 
     step: str
     before: str
@@ -614,8 +615,7 @@ class _Desk:
             now = READER.contents(job.files.now, self._imports, keep_going)
             for swap in job.files.steps:
                 old, new = before.solid(swap.before), now.solid(swap.now)
-                if old and new:
-                    found |= elsewhere(swap.step, old, new, swap.names, keep_going)
+                found |= elsewhere(swap.step, old, new, swap.names, keep_going)
         except NotImported as error:
             return Answer(job.asker, Compared({}, str(error)))
         except Outdated:

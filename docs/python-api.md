@@ -931,7 +931,7 @@ print(done.added, done.lost, done.broken)  # [] [] []
 
 - This is for every part that came from that file. Each keeps its id, name, look and place, and all that was built on it. It gets the shape of the solid with the same name. If both files have only one solid, the name doesn't matter.
 - `parts` got a new shape, `added` are new parts, for solids that the old file didn't have, and `lost` are parts whose solid isn't there any more.
-- If a solid only has another name now, say so: `model.update_import(motor, "motor v2.step", {"motor": "Motor v2"})`. Or do it later: `model.imports["motor"].solid = "Motor v2"`. `solids` there lists what is in the file.
+- If a solid only has another name now, say so: `model.update_import(motor, "motor v2.step", {"motor": "Motor v2"})`. You can also do it later, with `model.imports["motor"].solid = "Motor v2"`. But by then that solid is a new part too, so remove that one, and only faces that are exactly the same keep what was built on them. `solids` there lists what is in the file.
 - **A face keeps its name if it is still on the same surface, and at least partly where it was**, whatever its outline is now. What was built on a face that moved, or on a hole that has another size, is in `broken` and in `model.problems`, with the faces to pick from. Nothing is guessed. That needs the old file in `imports`, to compare with. [What survives](file-format.md#imports) has it all in a table.
 - `model.imports["motor"].is_missing` says whether the STEP file isn't in `imports`. Put it back there, or use `update_import`.
 

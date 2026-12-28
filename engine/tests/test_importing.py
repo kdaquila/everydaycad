@@ -646,6 +646,26 @@ def test_a_name_never_moves_to_a_face_somewhere_else(make: Make):
     assert other.spot.on == "posts/flat z 4"
 
 
+def test_a_lost_name_stays_lost_until_its_face_is_back(make: Make):
+    model, part = imported(make("posts", plate((10, 14), (50, 10))))
+    note = part.add_note("The first post", on="posts/flat z 14")
+    for heights, is_lost in ((12, 10), True), ((12, 14), True), ((14, 10), False):
+        newer = plate(*zip((10, 50), heights, strict=True))
+        model.update_import(part, make("posts", newer))
+        assert bool(note.problem) == is_lost
+    assert note.on.name == "posts/flat z 14"
+
+
+def test_a_solid_that_is_picked_later_is_not_guessed_on(make: Make):
+    model, part = imported(make("posts", plate((10, 14), (50, 10))))
+    first = part.add_note("The first post", on="posts/flat z 14")
+    base = part.add_note("The bottom", on="posts/flat -z 0")
+    path = make("posts", plate((10, 10), (50, 14)), Sphere(1), labels=["New", "Ball"])
+    assert model.update_import(part, path).lost == ["posts"]
+    step_of(model, part).solid = "New"
+    assert first.problem and not base.problem
+
+
 def test_a_face_that_still_covers_its_old_place_keeps_its_name(make: Make):
     model, part = imported(make("posts", plate((10, 14))))
     part.fillet("posts/flat y 14 & posts/flat z 14", 1)

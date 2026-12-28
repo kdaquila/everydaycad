@@ -80,7 +80,14 @@ let reads = 0;
 async function read(called: string, asking: Promise<Found | string>) {
   reads += 1;
   const mine = reads;
-  patch({ called, isReading: true, problem: undefined, found: undefined, picks: {} });
+  patch({
+    called,
+    isReading: true,
+    problem: undefined,
+    found: undefined,
+    compared: undefined,
+    picks: {},
+  });
   const found = await asking;
   if (mine !== reads || !get().draft) return;
   patch({ isReading: false, ...(typeof found === "string" ? { problem: found } : { found }) });
@@ -161,14 +168,11 @@ function toCompare(draft: Draft) {
   if (!found || !replaces || !known || !document) return undefined;
   const { steps, solidOf } = planFor(document, draft);
   const names = [...new Set(namesIn(document))];
-  const there = new Set(found.solids.map(({ solid }) => solid));
   const swaps = steps.flatMap(({ id, solid: before }) => {
     const now = solidOf.get(id) ?? before;
     const isSame = found.name === replaces && now === before;
     const used = names.filter((name) => stepsNamedIn(name).includes(id));
-    return isSame || !there.has(now) || !used.length
-      ? []
-      : [{ step: id, before, now, names: used }];
+    return isSame || !used.length ? [] : [{ step: id, before, now, names: used }];
   });
   return swaps.length
     ? JSON.stringify({ before: replaces, now: found.name, steps: swaps })

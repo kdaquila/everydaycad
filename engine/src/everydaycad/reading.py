@@ -64,6 +64,7 @@ from nanocct.XCAFDoc import (
 
 SOLID = TopAbs_ShapeEnum.TopAbs_SOLID
 FACE = TopAbs_ShapeEnum.TopAbs_FACE
+VERTEX = TopAbs_ShapeEnum.TopAbs_VERTEX
 EDGE = TopAbs_ShapeEnum.TopAbs_EDGE
 COLORS = (XCAFDoc_ColorType.XCAFDoc_ColorSurf, XCAFDoc_ColorType.XCAFDoc_ColorGen)
 
@@ -217,7 +218,7 @@ class _Walk:
         shape = XCAFDoc_ShapeTool.GetShape_s(label)
         if shape.IsNull():
             return
-        self.is_hollow |= not TopExp_Explorer(shape, FACE).More()
+        self.is_hollow |= not TopExp_Explorer(shape, VERTEX).More()
         loose = TopExp_Explorer(shape, FACE, SOLID)
         while loose.More():
             self.loose += 1

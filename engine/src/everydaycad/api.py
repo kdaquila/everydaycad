@@ -624,11 +624,13 @@ class Model:
         A face keeps its name if it still lies on the same surface, and at least partly
         where it was, whatever its outline is now. What was built on a face that moved,
         or on a hole that has another size, has a problem after this, and so does a part
-        whose solid is gone.
-        Nothing is ever guessed, so look at what this gives back. If a solid has another
-        name now, say so in `solids`, by part: `{"motor": "Motor v2"}`. Or set
-        `Import.solid` later. If the old file is missing, there is nothing to compare
-        with, so look closely at what was built on the part.
+        whose solid is gone. Nothing is ever guessed, so look at what this gives back.
+
+        If a solid has another name now, say so in `solids`, by part:
+        `{"motor": "Motor v2"}`. You can set `Import.solid` later too, but then that
+        solid is a new part as well, and only faces that are exactly the same keep what
+        was built on them. If the old file is missing, there is nothing to compare with,
+        so look closely at what was built on the part.
         """
         from everydaycad.importing import READER
 
@@ -686,11 +688,10 @@ class Model:
         before: "ImportedSolid | None",
         now: "ImportedSolid | None",
     ) -> None:
-        """Names that would come to mean another face are lost instead."""
+        """Names that lost their face, or would come to mean another one, now say where
+        that was, so that they never fit anything else."""
         from everydaycad.elsewhere import elsewhere
 
-        if not before or not now:
-            return
         texts = format.strings(home.model_dump(warnings=False))
         names = [text for _, key, text in texts if key in format.GEOMETRY]
         lost = elsewhere(step.id, before, now, names)
