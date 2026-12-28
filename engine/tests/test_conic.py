@@ -269,3 +269,27 @@ def test_a_moved_solid_is_measured_the_same():
     assert measure.area(now.exact) == pytest.approx(side.area, rel=1e-6)
     assert now.center != side.center
     assert sketch.on == "XY" and sketch.data.shapes[0].id == conic.conic_id
+
+
+def test_curves_can_start_at_points_that_are_there():
+    model = ecad.new("Joined")
+    model.set_variable("size", 10)
+    sketch = model.add_part("Part").add_sketch("Outline")
+    first = sketch.conic(("size", 0), (0, "size"), ("size", "size"), ROUND)
+    model.set_variable("size", 20)
+    second = sketch.arc(first.end, ("-size", 0), "size")
+    corner = sketch.point((0, "-size"))
+    sketch.conic(second.end, first.start, corner)
+
+    assert second.start == first.end
+    assert conic(sketch, "k2").corner == corner
+    assert len(sketch.data.points) == 6  # Three, two of the arc, and the corner.
+    part = sketch._model.parts["part"]
+    part.extrude(sketch, 1)
+    parabola = 2 / 3 * 40 * 10
+    assert part.solid.volume == pytest.approx(math.pi * 400 / 2 + parabola, rel=1e-3)
+
+    with pytest.raises(ValueError, match='has no point "p99"'):
+        sketch.conic("p99", first.end, (3, 3))
+    with pytest.raises(ValueError, match="can't end where it starts"):
+        sketch.arc(first.end, first.end, 5)

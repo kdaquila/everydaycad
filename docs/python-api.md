@@ -140,7 +140,7 @@ The same as data: `both.files`, `both.started_from`, `both.ours`, `both.theirs`,
 - `path(points)` draws lines and curves from point to point, like the pen in the app: `leaf = sketch.path([(0, 0), ecad.PathPoint(30, 20, ahead=(0, 10)), (0, 40)], closed=True)`. `(x, y)` is a corner, and `PathPoint` bends the line through it. `closed=True` goes on to the first point again. `construction=True` makes guide lines.
   - `ahead` is the handle of the curve that leaves the point, measured from the point, and `behind` the one of the curve that arrives. With the type `"symmetric"`, which is the default, `ahead` is enough.
   - The other types are `"smooth"` (in line, each with its own length), `"free"`, and `"automatic"`, which works the handles out by itself.
-  - The id of a corner that is already there works as a point too, such as `leaf.points[0]`.
+  - The id of a corner that is already there works as a point too, such as `leaf.points[0]`. It does for the points of `arc` and `conic` as well, and what is drawn from it is joined to it.
   - A point with a formula in it is held there by dimensions, and follows. One with only numbers is loose, until you add constraints and sizes.
 - `trim("l1", at=(38, 0))` deletes the piece of a line, arc, circle, curve or conic that is nearest to `at`, between the places where something crosses or touches it. It's what a second click and Delete do in the app.
   - Each new end stays on what it was cut against, and nothing else moves. An end that was cut against a curve is left loose, as nothing can be held to a curve yet.

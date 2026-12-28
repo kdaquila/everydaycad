@@ -5761,8 +5761,8 @@ class Sketch(Step[ft.Sketch]):
     @_many_ids
     def arc(
         self,
-        start: tuple[Size, Size],
-        end: tuple[Size, Size],
+        start: tuple[Size, Size] | str,
+        end: tuple[Size, Size] | str,
         radius: Size,
         *,
         long: bool = False,
@@ -5771,9 +5771,9 @@ class Sketch(Step[ft.Sketch]):
 
         Swap the two to bend it the other way. `long` goes the long way round, which is
         more than half a circle. For exactly half, the radius is half the distance
-        between the ends.
+        between the ends. The id of a corner that is already there does for an end too.
         """
-        a, b = self._spot(start), self._spot(end)
+        a, b = self._spots(start, end)
         r = _above_zero(self._model, "The radius", radius)
         across = math.dist(a, b)
         if across == 0:
@@ -5786,20 +5786,21 @@ class Sketch(Step[ft.Sketch]):
         off = math.sqrt(max(0, r**2 - (across / 2) ** 2)) / across
         off = -off if long else off
         dx, dy = b[0] - a[0], b[1] - a[1]
-        first, last = self._point(*a), self._point(*b)
+        first, last = self._joined(start, a), self._joined(end, b)
         center = self._point((a[0] + b[0]) / 2 - dy * off, (a[1] + b[1]) / 2 + dx * off)
         id = self._arc(center, first, last)
         radius_id = self._dimension("radius", [id], radius)
-        self._place(first, start)
-        self._place(last, end)
+        for point, at in ((first, start), (last, end)):
+            if not isinstance(at, str):
+                self._place(point, at)
         return Arc(id, first, last, center, radius_id)
 
     @_many_ids
     def conic(
         self,
-        start: tuple[Size, Size],
-        end: tuple[Size, Size],
-        corner: tuple[Size, Size],
+        start: tuple[Size, Size] | str,
+        end: tuple[Size, Size] | str,
+        corner: tuple[Size, Size] | str,
         rho: float = 0.5,
     ) -> Conic:
         """Add part of an ellipse, parabola or hyperbola from `start` to `end`.
@@ -5807,9 +5808,11 @@ class Sketch(Step[ft.Sketch]):
         It leaves both of them towards `corner`, so it goes on smoothly from a line that
         points there. `rho` is how far it goes towards the corner, from 0.01 to 0.99,
         measured from halfway between the ends: less than 0.5 is an ellipse, 0.5 a
-        parabola and more a hyperbola.
+        parabola and more a hyperbola. The id of a corner that is already there does for
+        any of the three points too.
         """
-        places = [self._spot(it) for it in (start, end, corner)]
+        given = (start, end, corner)
+        places = self._spots(*given)
         (ax, ay), (bx, by), (cx, cy) = places
         long = math.dist(*places[:2])
         if long < 1e-5:
@@ -5818,13 +5821,14 @@ class Sketch(Step[ft.Sketch]):
             message = "The corner is in line with both ends, so there is no curve."
             raise ValueError(f"{message} Move it to one side.")
         _check_rho(rho)
-        ids = [self._point(*place) for place in places]
+        ids = [self._joined(*pair) for pair in zip(given, places, strict=True)]
         id = self._new_id("k")
         ends = dict(zip(("start", "end", "corner"), ids, strict=True))
         conic = _make(ft.Conic, id=id, kind="conic", **ends, rho=rho)
         self.data.shapes.append(conic)
-        for point, at in zip(ids, (start, end, corner), strict=True):
-            self._place(point, at)
+        for point, at in zip(ids, given, strict=True):
+            if not isinstance(at, str):
+                self._place(point, at)
         return Conic(id, *ids)
 
     @_many_ids
@@ -5929,16 +5933,10 @@ class Sketch(Step[ft.Sketch]):
         """
         if len(points) < 2:
             raise ValueError("A path needs more points than that.")
-        there = {point.id: point for point in self.data.points}
+        self._check_corners(points)
         given: list[PathPoint | str] = []
         for point in points:
-            if isinstance(point, str):
-                if point not in there:
-                    raise ValueError(f'Sketch "{self.id}" has no point "{point}".')
-                if there[point].type != "corner":
-                    raise ValueError(f"{point} is {there[point].type}, not a corner.")
-                given.append(point)
-            elif isinstance(point, PathPoint):
+            if isinstance(point, str | PathPoint):
                 given.append(point)
             else:
                 given.append(PathPoint(*point, type="corner"))
@@ -6017,6 +6015,26 @@ class Sketch(Step[ft.Sketch]):
     def _spot(self, at: tuple[Size, Size]) -> tuple[float, float]:
         x, y = at
         return self._length(x), self._length(y)
+
+    def _check_corners(self, points: Iterable[object]) -> None:
+        """Those that are ids have to be corners that are there."""
+        there = {point.id: point for point in self.data.points}
+        for point in points:
+            if isinstance(point, str):
+                if point not in there:
+                    raise ValueError(f'Sketch "{self.id}" has no point "{point}".')
+                if there[point].type != "corner":
+                    raise ValueError(f"{point} is {there[point].type}, not a corner.")
+
+    def _spots(self, *points: tuple[Size, Size] | str) -> list[tuple[float, float]]:
+        """Where points are, also those that are there already."""
+        self._check_corners(points)
+        places = self.places if any(isinstance(it, str) for it in points) else {}
+        return [places[it] if isinstance(it, str) else self._spot(it) for it in points]
+
+    def _joined(self, given: tuple[Size, Size] | str, at: tuple[float, float]) -> str:
+        """The point that is there already, or a new one."""
+        return given if isinstance(given, str) else self._point(*at)
 
     def _arc(self, center: str, start: str, end: str) -> str:
         """It goes counter-clockwise from start to end."""
