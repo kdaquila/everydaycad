@@ -413,6 +413,34 @@ test("without a file, tools that need one say so", () => {
   expect(screen.queryByRole("button", { name: /Current document/ })).toBeNull();
 });
 
+test("without a file, the view offers a new one and those that are there", async () => {
+  const asked: string[] = [];
+  const { open } = useServer.getState();
+  const files = ["bracket.ecad.json", "plate.ecad.json"];
+  expect(screen.queryByRole("region", { name: "Start" })).toBeNull();
+  act(() => useServer.setState({ name: null, file: null, files, open: (it) => asked.push(it) }));
+  const offer = within(screen.getByRole("region", { name: "Start" }));
+
+  // The keyboard is there already.
+  await user.keyboard("{Enter}");
+  await user.type(await screen.findByLabelText("File name"), "{Escape}");
+  await waitFor(() => expect(screen.queryByLabelText("File name")).toBeNull());
+  act(() => offer.getByRole("button", { name: "New file…" }).focus());
+  await user.tab();
+  await user.tab();
+  await user.keyboard("{Enter}");
+  expect(asked).toEqual(["plate.ecad.json"]);
+
+  act(() => useServer.setState({ files: [] }));
+  expect(offer.getByText("There are no files in this folder yet.")).toBeDefined();
+  act(() => useServer.setState({ files: null }));
+  expect(offer.getByText("Looking for files…")).toBeDefined();
+  // Not while one is on its way, such as the one in the address.
+  act(() => useServer.setState({ opening: "plate.ecad.json" }));
+  expect(screen.queryByRole("region", { name: "Start" })).toBeNull();
+  act(() => useServer.setState({ opening: null, open }));
+});
+
 test("after the file window closes, shortcuts reach the view", async () => {
   act(() => screen.getByRole("menuitem", { name: "File" }).focus());
   await user.keyboard("{Enter}");

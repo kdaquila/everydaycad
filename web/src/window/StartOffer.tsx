@@ -1,0 +1,59 @@
+import { useEffect, useRef } from "react";
+
+import { commandOf, runCommand } from "@/commands/commands";
+import { Button } from "@/components/ui/button";
+import { showFile } from "@/leaving/moves";
+import { Icon } from "@/pieces/Icon";
+import { ListRow } from "@/pieces/ListRow";
+import { useServer } from "@/server/store";
+import { shortName } from "@/state/file";
+
+function Offer() {
+  const files = useServer((state) => state.files);
+  const newFile = commandOf("newFile");
+  const button = useRef<HTMLButtonElement>(null);
+  // Enter makes the first file, and Tab goes on to the others.
+  useEffect(() => {
+    if (document.activeElement === document.body) button.current?.focus();
+  }, []);
+  return (
+    <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-2">
+      <section
+        aria-label="Start"
+        className="pointer-events-auto flex max-h-full w-72 max-w-full flex-col rounded-float bg-float p-2 shadow-float"
+      >
+        <Button
+          ref={button}
+          variant="main"
+          className="h-tool w-full"
+          onClick={() => runCommand(newFile)}
+        >
+          <Icon name={newFile.icon} />
+          {newFile.name}
+        </Button>
+        {files?.length ? (
+          <>
+            <h2 className="px-2 pt-3 pb-1 text-small text-muted">Files in this folder</h2>
+            <ul className="min-h-0 overflow-y-auto">
+              {files.map((name) => (
+                <li key={name}>
+                  <ListRow icon="file" name={shortName(name)} onClick={() => showFile(name)} />
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <p className="px-2 pt-3 pb-1 text-center text-small text-muted">
+            {files ? "There are no files in this folder yet." : "Looking for files…"}
+          </p>
+        )}
+      </section>
+    </div>
+  );
+}
+
+/** In the middle of the view while no file is open: a new one, or one that is there. */
+export function StartOffer() {
+  const isNeeded = useServer(({ file, opening }) => file === null && opening === null);
+  return isNeeded && <Offer />;
+}

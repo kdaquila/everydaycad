@@ -7,6 +7,7 @@ import { hover, type Picked, select, useSelection } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
 import { useServer } from "@/server/store";
 import type { Solid, Solids } from "@/server/shapes";
+import { currentDocument, openDocument } from "@/state/file";
 import { useWindow } from "@/state/window";
 
 import { Footer } from "./Footer";
@@ -75,6 +76,53 @@ test("every problem of a step is shown on it, and the rest above the list", () =
   expect(screen.getByRole("region", { name: "Other problems" }).textContent).toBe(
     "Something else.",
   );
+});
+
+/** Each one above the list, line by line. */
+const otherProblems = () =>
+  [...screen.getByRole("region", { name: "Other problems" }).children].map((each) =>
+    [...each.children].map(({ textContent }) => textContent),
+  );
+
+test("a problem in another document says where it is, and a click goes there", () => {
+  const lid = {
+    ...file.documents[0]!,
+    id: "lid",
+    name: "Lid",
+    steps: [],
+    parts: [
+      {
+        id: "disc",
+        name: "Disc",
+      },
+    ],
+  };
+  const empty = { id: "new", name: "New", parts: [], steps: [], joints: [] };
+  const problems = [
+    ...solids.problems,
+    { where: "documents/d/steps/arm/start", message: "No size." }, // said once for each step
+    { where: "parts/disc", message: "This part can't be drawn." },
+    { where: "documents/gone/steps/old", message: "Of a document that was just deleted." },
+  ];
+  useServer.setState({
+    file: { ...file, documents: [...file.documents, lid, empty] },
+    solids: { ...solids, problems },
+  });
+  openDocument("new");
+  render(<PartsList />);
+  expect(otherProblems()).toEqual([
+    ["Something else."],
+    ["In D", "Arm: This sketch isn't closed.", "Arm: No size."],
+    ["In Lid", "Disc: This part can't be drawn."],
+  ]);
+
+  fireEvent.click(screen.getByRole("button", { name: /^In D/ }));
+  expect(currentDocument()?.id).toBe("d");
+  expect(row("Arm ?This").textContent).toBe("Arm!This sketch isn't closed.No size.");
+  expect(otherProblems()).toEqual([
+    ["Something else."],
+    ["In Lid", "Disc: This part can't be drawn."],
+  ]);
 });
 
 test("Esc clears the selection", () => {

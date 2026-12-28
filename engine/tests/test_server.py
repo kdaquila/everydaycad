@@ -1148,7 +1148,35 @@ def said(head: Message) -> list[str]:
     return [problem["message"] for problem in head["problems"]]
 
 
-def test_a_slow_rebuild_never_holds_up_saving(tmp_path: Path):
+class DiskTime:
+    """When the server was busy with the files in its folder."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.spans: list[tuple[float, float]] = []
+        for name in ("look", "now", "news", "save", "settle"):
+            monkeypatch.setattr(Folder, name, self._timed(getattr(Folder, name)))
+
+    def _timed(self, action: Callable[..., Any]) -> Callable[..., Any]:
+        def timed(*args: Any, **more: Any) -> Any:
+            start = time.perf_counter()
+            try:
+                return action(*args, **more)
+            finally:
+                self.spans.append((start, time.perf_counter()))
+
+        return timed
+
+    def between(self, start: float, end: float) -> float:
+        """How much of this time it was. The server's lock keeps them from overlapping."""
+        parts = (min(end, b) - max(start, a) for a, b in self.spans)
+        return sum(part for part in parts if part > 0)
+
+
+def test_a_slow_rebuild_never_holds_up_saving(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    disk = DiskTime(monkeypatch)
+
     async def test(browser: Browser) -> None:
         page = await Showing.open(browser)
         head = await page.shapes()
@@ -1156,11 +1184,16 @@ def test_a_slow_rebuild_never_holds_up_saving(tmp_path: Path):
         assert [part["id"] for part in head["parts"]] == ["plate"]
 
         # Saving goes on while a build is busy, and that build gives way.
-        slowest = 0.0
         for size in (NEVER_ENDS, 71, NEVER_ENDS, 72, 73):
-            slowest = max(slowest, await page.widen(size))
+            start = time.perf_counter()
+            took = await page.widen(size)
+            on_disk = disk.between(start, start + took)
+            assert 0 < on_disk  # or it isn't measured any more
+            # The disk can be slow by itself. A build would hold it up for `PATIENCE`.
+            assert took - on_disk < 1, (
+                f"Saving {size} took {took:.2f} s, and {on_disk:.2f} s of that was disk"
+            )
             await asyncio.sleep(0.05 if size == NEVER_ENDS else 0)
-        assert slowest < 1
         assert width_of(await page.shapes()) == 73
 
     run(tmp_path, test, strange_engine)
