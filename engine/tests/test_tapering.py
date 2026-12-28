@@ -1,7 +1,7 @@
 """Extrudes whose width changes along the way. Each volume is worked out by hand."""
 
 import json
-from math import acos, pi, radians, sqrt, tan
+from math import acos, atan2, hypot, pi, radians, sqrt, tan
 from pathlib import Path
 from typing import Any
 
@@ -521,33 +521,140 @@ def test_names_on_a_width_sort_like_the_others():
     assert format.in_order(text, ["hole"]) == "soft/side(hole/ledge(w1)+hole/o9)"
 
 
-@pytest.mark.parametrize("change", ["taper", "widths"])
-def test_a_curve_without_a_handle_is_only_a_problem_of_its_step(change: str):
-    """As the pen makes it when a corner goes on into a curve. It can't be moved, and
-    the rest of the file has to be built all the same."""
-    model = ecad.new("Test")
-    part = model.add_part("Leaf")
-    sketch = part.add_sketch("Outline")
-    round_one = ecad.PathPoint(40, 0, ahead=(8, 8))
-    path = sketch.path([(0, 0), round_one, (40, 40), (0, 40)], closed=True)
-    made = part.extrude(sketch, 20)
-    other = model.add_part("Other")
-    beside = other.add_sketch("Beside")
-    beside.rectangle(5, 5, at=(90, 0))
-    other.extrude(beside, 2)
-    straight = part.volume
-    setattr(made, change, 2 if change == "taper" else [Width(4, out=0.2)])
-    where, message = problem(model)
-    assert where.startswith("leaf/")
-    assert "has no handle at one of its ends" in message
-    assert other.volume == 50
+# Curves without a handle in a corner
 
-    first, second = path.shapes[:2]
-    sketch.set_handle(first, "start", (5, 0))
-    sketch.set_handle(second, "end", (0, -5))
-    assert model.problems == []
-    assert part.solid.is_valid
-    assert part.volume != straight
+
+def arch(sketch: Sketch, handle: float = 0) -> None:
+    """Straight sides that go on into two curves, as the pen draws it. 40 wide, with
+    sides of 20, and its top at 40. The curves start toward the end of the other
+    handle, 8 in and 20 up."""
+    way = handle * 8 / hypot(8, 20), handle * 20 / hypot(8, 20)
+    right: Any = (40, 20)
+    left: Any = (0, 20)
+    if handle:
+        right = ecad.PathPoint(40, 20, ahead=(-way[0], way[1]), type="free")
+        left = ecad.PathPoint(0, 20, behind=way, type="free")
+    top = ecad.PathPoint(20, 40, ahead=(-12, 0))
+    sketch.path([(0, 0), (40, 0), right, top, left], closed=True)
+
+
+ARCH = 1344  # its area
+CURVE = 29.728137269  # how long one of its curves is, added up from 200,000 pieces
+TURN = atan2(8, 20)  # at the corner where a curve starts
+
+
+def wider_arch(high: float, taper: float) -> float:
+    """What moves out adds its length, the corners, and what the curves turn."""
+    lean = tan(radians(taper))
+    corners = 2 * tan(pi / 4) + 2 * tan(TURN / 2) + (pi / 2 - TURN)
+    around = 80 + 2 * CURVE
+    return ARCH * high + around * lean * high**2 / 2 + corners * lean**2 * high**3 / 3
+
+
+def new_arch(high: float, handle: float = 0) -> tuple[ecad.Model, Part, Extrude]:
+    model = ecad.new("Test")
+    part = model.add_part("Arch")
+    sketch = part.add_sketch("Outline")
+    arch(sketch, handle)
+    return model, part, part.extrude(sketch, high)
+
+
+def test_an_arch_whose_curves_start_in_a_corner():
+    model, part, step = new_arch(100)
+    before = names(part)
+    corner = part.edge("arch/l2 & arch/s1").name
+    assert size(part) == near(ARCH * 100)
+    step.taper = -5
+    assert size(part) == near(wider_arch(100, 5))
+    assert names(part) == before
+    assert part.edge("arch/l2 & arch/s1").name == corner
+    step.taper = 5
+    # The arch is what all its tangents have in common. This was added up from those,
+    # each moved in.
+    assert size(part) == near(82520.5867)
+    assert names(part) == before
+    assert part.edge("arch/l2 & arch/s1").name == corner
+    step.taper = 7
+    where, what = problem(model)
+    assert where == "arch/taper"
+    # Its top has a radius of 1.5 * 12² / 20, and then nothing is round there.
+    assert "87.8 mm" in what and 10.8 / tan(radians(7)) == pytest.approx(
+        87.96, abs=0.01
+    )
+
+
+def test_an_arch_with_widths_that_goes_both_ways():
+    _, part, step = new_arch(10)
+    step.resize(10, back=6)
+    step.taper = -10
+    assert size(part) == near(wider_arch(10, 10) + wider_arch(6, 10))
+    assert "s1(back)" in names(part)
+    step.taper = None
+    step.resize(10)
+    step.widths = [Width(4, out=2)]
+    moved = ARCH + 2 * (80 + 2 * CURVE)
+    moved += 4 * (2 + 2 * tan(TURN / 2) + pi / 2 - TURN)
+    assert size(part) == near(ARCH * 6 + moved * 4)
+
+
+def test_an_arch_as_a_hole():
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    sketch = part.add_sketch("Outline")
+    sketch.rectangle(80, 80, at=(-20, -20))
+    arch(sketch)
+    part.extrude(sketch, 20, taper=5)  # The hole gets wider.
+    assert size(part) == near(block(80, 80, 20, 5) - wider_arch(20, 5))
+
+
+def test_a_corner_with_a_tight_curve_goes_as_wide_as_the_rest():
+    _, part, step = new_arch(100, handle=0.05)
+    step.taper = -5
+    assert size(part) == pytest.approx(wider_arch(100, 5), rel=1e-3)
+
+
+def test_a_curve_that_bends_out_right_at_a_corner():
+    """When this gets wider, the corner opens, but the curve folds over right beside it.
+    What folds is cut off, so there is a flat bit between the two."""
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    sketch = part.add_sketch("Outline")
+    end = ecad.PathPoint(40, 40, behind=(-10, -20), type="free")
+    sketch.path([(0, 0), (40, 0), end, (0, 40)], closed=True)
+    step = part.extrude(sketch, 10, taper=5)
+    # Added up from the area that is far enough from all of the outline.
+    assert size(part) == pytest.approx(14106.4013, rel=1e-6)
+    step.taper = -5
+    assert size(part) == pytest.approx(15517.8334, rel=1e-5)
+    flat = [it for it in part.faces if it.name.startswith("part/s1[")]
+    assert len(flat) == 2
+
+
+def test_an_arc_beside_a_curve_without_a_handle():
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    sketch = part.add_sketch("Outline")
+    sketch.arc((40, 0), (40, 20), 12)
+    top = ecad.PathPoint(20, 40, ahead=(-12, 0))
+    sketch.path([(40, 20), top, (0, 20), (0, 0), (40, 0)])
+    step = part.extrude(sketch, 10, taper=-5)
+    # Both added up from an outline of thousands of short lines, each moved.
+    assert size(part) == pytest.approx(14829.780, rel=1e-5)
+    step.taper = 5
+    assert size(part) == pytest.approx(13577.826, rel=1e-5)
+    step.resize(10, back=5)  # Then the arc as drawn has another kind of face each way.
+    assert size(part) > 0
+
+
+def test_one_width_that_starts_wider_and_ends_narrower():
+    """The corner opens on one side of the outline as drawn, and closes on the other."""
+    model, part, step = new_arch(20)
+    step.widths = [Width(10, out=1, taper=20)]
+    where, what = problem(model)
+    assert where == "arch/widths"
+    assert "from wider than the sketch to narrower" in what
+    step.widths = [Width(10, out=1, taper=5)]
+    assert size(part) > 0
 
 
 def test_a_width_that_is_not_there_is_not_found():

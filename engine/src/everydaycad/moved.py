@@ -47,8 +47,7 @@ PIECES = 16  # of a curve, to see what it runs into
 TINY = 1e-6  # mm. The straight bit beside a curve is there from this length on.
 OPENS = 1e-4  # radians. Less than this, and it doesn't matter how a side goes on.
 FIRST = 0.02  # of a curve, how far a corner at an end without a handle is moved first
-NEAR = 1e-3  # of a curve. This near to such an end, how a corner moves is known.
-NEAREST = 3e-5  # of a curve. Nearer than this, rounding hides where the sides cross.
+NEAR = 3e-4  # of a curve. This near to such an end, it is known how a corner moves.
 
 type Ends = tuple[float, float]
 
@@ -138,7 +137,7 @@ class Stretch:
         """`t` is a place on the shape before it was moved."""
         shape, end = self.run.shape, self.within(t)
         if end != t:
-            return self.at(end, by) + self.way(end, by) * (t - end)
+            return self.at(end, by) + self.way(t, by) * (t - end)
         if isinstance(shape, Round):  # exact, however far round it is
             radius = shape.radius + by * self.side
             return shape.center + cmath.rect(radius, shape.angle + shape.turn * t)
@@ -158,8 +157,15 @@ class Stretch:
                     return math.copysign(math.inf, more) if more else 0
                 return 1 + more / pace
 
+    @cached_property
+    def pace(self) -> float:
+        """How many mm it goes on straight for each 1 that its places go up."""
+        shape = self.run.shape
+        return max(abs(b - a) for a, b in pairwise(shape.hull(0, 1)))
+
     def way(self, t: float, by: float) -> complex:
-        t = self.within(t)
+        if self.within(t) != t:
+            return self._heading(self.within(t))[0] * self.pace
         if any(self.bare):
             heading, turns = self._heading(t)
             return self.run.shape.way(t) + heading * (by * self.side * turns)
@@ -178,16 +184,11 @@ class Stretch:
         a, b, c, d = shape.poles
         return 6 * abs((b - d) if end else (c - a)), abs(self._heading(end)[1])
 
-    def past(self, end: int, lean: float, by: float) -> float:
-        """The place past one of its ends that is `lean` for each mm it moved, going on
-        straight."""
+    def past(self, end: int, length: float) -> float:
+        """The place that is this far past one of its ends, going on straight."""
         t = (self.run.t0, self.run.t1)[end]
-        if self.bare[end]:  # the same at any distance, so also at 0
-            length, pace = lean, abs(self.way(t, 1))
-        else:
-            length, pace = lean * abs(by), abs(self.way(t, by))
-        if not pace:
-            raise _Stuck
+        shape = self.run.shape
+        pace = abs(shape.way(0)) if isinstance(shape, Straight) else self.pace
         return t + length / pace * (1 if end else -1)
 
     def moved(self, t0: float, t1: float, by: float) -> Iterator[Flat]:
@@ -340,10 +341,6 @@ class MovingLoop:
         out: how far out that is, and where the corner is by then."""
         self._ends: dict[float, list[Ends]] = {}
         self._ends[0.0] = [(it.run.t0, it.run.t1) for it in self.stretches]
-        if any(it.goes_straight for it in self.corners):
-            found = self._follow(self._ends[0.0], 0, 0)
-            assert found  # Nothing has to be found, as only what is straight changes.
-            self._ends[0.0] = found
         self._known = [0.0]
         """Where the ends can be followed from, in order."""
 
@@ -431,23 +428,30 @@ class MovingLoop:
         return self._ends[by]
 
     def _keep(self, by: float, ends: list[Ends]) -> None:
+        if by not in self._ends:
+            insort(self._known, by)
         self._ends[by] = ends
-        insort(self._known, by)
 
     def _find_ends(self, by: float) -> list[Ends]:
         # From the nearest one that is known, as the corners only move a bit from there.
         # On the way it is always the same corner, and not another place they cross.
-        if any(it.starts_bare for it in self.corners):
+        starts_bare = any(it.starts_bare for it in self.corners)
+        if starts_bare:
             self._begin()
         place = bisect(self._known, by)
         near = self._known[max(place - 1, 0) : place + 1]
         at = min(near, key=lambda it: abs(it - by))
         ends, step, tries = self._ends[at], by - at, 0
+        if starts_bare:  # The first steps have to be tiny, and later ones not.
+            step = max(-abs(at), min(step, abs(at)))
         while at != by:
             goal = by if abs(by - at) <= abs(step) * (1 + 1e-9) else at + step
             found = self._follow(ends, at, goal)
             if found:
                 ends, at = found, goal
+                if starts_bare:
+                    self._keep(at, ends)
+                    step *= 2
             else:
                 step, tries = step / 2, tries + 1
                 if tries > 30:
@@ -462,13 +466,11 @@ class MovingLoop:
                 continue
             one, other, sides = corner.before, corner.after, corner.ends
             if corner.goes_straight:
-                lean = math.tan(abs(corner.turn) / 2)
+                length = abs(by) * math.tan(abs(corner.turn) / 2)
                 settled = [
-                    it.past(end, lean, by)
+                    it.past(end, length)
                     for it, end in zip((one, other), sides, strict=True)
                 ]
-            elif not by:
-                continue
             elif near := self._near(index, by):
                 settled = near
             else:
@@ -491,37 +493,24 @@ class MovingLoop:
         """
         if self._nearest:
             return
-        bare = {at: it for at, it in enumerate(self.corners) if it.starts_bare}
-        by = self.only * min(_cut_off_at(it, FIRST) for it in bare.values())
-        for _ in range(12):
-            places = {
-                at: _first_place(it, by, self._turn(it)) for at, it in bare.items()
-            }
-            if all(places.values()):
-                break
-            by /= 3
-        else:
-            raise _Stuck
-        begun = [[*pair] for pair in self._ends[0.0]]
-        nearest: dict[int, tuple[float, tuple[float, float]]] = {}
-        for index, corner in bare.items():
-            place = places[index]
-            assert place
-            sides = corner.ends
-            begun[index - 1][sides[0]], begun[index][sides[1]] = place
-            at, goal = by, self.only * _cut_off_at(corner, NEAREST)
-            while abs(at) > abs(goal):
-                nearer = max(at / 2, goal, key=abs)
-                turn = self._turn(corner)
-                found = _settle(corner.before, corner.after, *place, nearer, turn)
-                if not found:  # The two are too much in line there.
-                    if abs(at) > _cut_off_at(corner, NEAR):
-                        raise _Stuck
-                    break
-                at, place = nearer, found
-            nearest[index] = at, place
-        self._nearest = nearest
-        found = self._follow([(low, high) for low, high in begun], 0, by)
+        for index, corner in enumerate(self.corners):
+            if not corner.starts_bare:
+                continue
+            by, turn = self.only * _cut_off_at(corner, FIRST), self._turn(corner)
+            goal = self.only * _cut_off_at(corner, _near(corner))
+            place = _first_place(corner, by, turn)
+            while not place and abs(by) > abs(goal):
+                by /= 3
+                place = _first_place(corner, by, turn)
+            while place and abs(by) > abs(goal):
+                by = max(by / 2, goal, key=abs)
+                place = _settle(corner.before, corner.after, *place, by, turn)
+            if not place:
+                self._nearest = {}
+                raise _Stuck
+            self._nearest[index] = by, place
+        by = min((at for at, _ in self._nearest.values()), key=abs) / 2
+        found = self._follow(self._ends[0.0], 0, by)
         if not found:
             self._nearest = {}
             raise _Stuck
@@ -608,6 +597,17 @@ def _settle(
     # ways. So this tells whether it is still the same corner.
     now = cross(one.way(s, by) * one.side, other.way(t, by) * other.side)
     return (s, t) if now * turn > 0 else None
+
+
+def _near(corner: Corner) -> float:
+    """How much of a curve is cut off when the corner can be worked out. Nearer to its
+    end, the two sides are so much in line that rounding hides where they cross."""
+    found = [NEAR]
+    for stretch, end in zip((corner.before, corner.after), corner.ends, strict=True):
+        if stretch.bare[end]:
+            pace, turns = stretch.first_pace(end)
+            found.append(math.cbrt(1e-10 / (pace * turns)))
+    return min(max(found), FIRST / 2)
 
 
 def _cut_off_at(corner: Corner, part: float) -> float:
