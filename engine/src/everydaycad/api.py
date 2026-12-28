@@ -3351,6 +3351,7 @@ class MotionLink:
     def ratio(self, ratio: Size) -> None:
         self._check_here()
         self._model._ratio(self.data, ratio)
+        self._model._keep_places(self._home)
         self.data.ratio = ratio
 
     @property
@@ -3361,6 +3362,7 @@ class MotionLink:
     @reverse.setter
     def reverse(self, reverse: bool) -> None:
         self._check_here()
+        self._model._keep_places(self._home)
         self.data.reverse = reverse
 
     def remove(self) -> None:

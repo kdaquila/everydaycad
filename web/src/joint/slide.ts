@@ -80,13 +80,31 @@ export const valuesNow = ({
 }: Pick<ReturnType<typeof get>, "look" | "slid" | "play">): JointValues =>
   play?.at ?? slid?.at ?? look?.at ?? {};
 
-/** The angle that a slider shows, for one that was counted past a full turn. */
-export const withinTurn = (angle: number) => angle - 360 * Math.round(angle / 360);
+/** How many full turns it is past what the slider shows. Right at an end, it is on this side of it. */
+const turnsOf = (angle: number) =>
+  Math.sign(angle) * Math.max(0, Math.ceil(Math.abs(angle) / 360 - 0.5 - 1e-6));
 
-/** Whether a Motion Link ties how far this joint turns to how far it slides, as in a screw. */
-const isScrew = ({ id }: Draft) =>
-  id !== undefined &&
-  currentDocument()?.links?.some(({ joints }) => joints.every((each) => each === id));
+/** The angle that a slider shows, for one that was counted past a full turn. */
+export const withinTurn = (angle: number) => angle - 360 * turnsOf(angle);
+
+/** Whether Motion Links tie how far this joint turns to how far it slides, as in a screw. */
+function isScrew({ id }: Draft) {
+  const links = currentDocument()?.links ?? [];
+  const found = new Set([`turn ${id}`]);
+  for (const _ of links)
+    for (const { joints, moves } of links) {
+      const ends = [`${moves[0]} ${joints[0]}`, `${moves[1]} ${joints[1]}`];
+      if (ends.some((end) => found.has(end))) for (const end of ends) found.add(end);
+    }
+  return found.has(`slide ${id}`);
+}
+
+/** The angle that a slider means. A screw that was slid along has made full turns, and keeps them. */
+function counted(value: number) {
+  const turns = turnsOf(valuesNow({ ...get(), play: undefined }).angle ?? 0);
+  // The very end would already be the next turn.
+  return turns ? Math.min(Math.max(value, -179.99), 179.99) + 360 * turns : value;
+}
 
 // Moving it
 
@@ -139,12 +157,15 @@ async function follow() {
 
 /** Puts a slider somewhere. */
 export function slideTo(way: Way, value: number) {
-  const { draft } = get();
+  const { draft, look } = get();
   if (!draft) return;
   // What a screw is told last is what counts, as both go together.
-  const others = isScrew(draft) ? {} : draft.to;
+  const isTied = isScrew(draft);
+  const others = isTied ? {} : draft.to;
+  const isRound = way === "angle" && look && trackOf(draft, look, way)?.isEndless;
+  const to = isTied && isRound ? counted(value) : value;
   set({
-    draft: { ...draft, to: { ...others, [way]: value } },
+    draft: { ...draft, to: { ...others, [way]: to } },
     play: undefined,
     isFinishing: false,
   });

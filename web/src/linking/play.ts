@@ -48,8 +48,9 @@ export async function startPlay() {
     if (isMine()) stopPlay();
     return;
   }
-  const first = start.at[way] ?? 0;
-  let at = first;
+  let at = start.at[way] ?? 0;
+  // Both ways, as from a stop it can only go back.
+  const [low, high] = [at - far, at + far];
   let forth = 1;
   let blocked = 0;
   let before = await nextFrame();
@@ -59,10 +60,7 @@ export async function startPlay() {
     before = now;
     if (!isMine()) return;
     const by = speed * seconds;
-    const to = Math.min(
-      first + far,
-      Math.max(first - (far === Infinity ? far : 0), at + forth * by),
-    );
+    const to = Math.min(high, Math.max(low, at + forth * by));
     const reply = await drive({ [way]: to });
     if (!isMine()) return;
     if (!reply || typeof reply === "string") {
@@ -72,7 +70,7 @@ export async function startPlay() {
     }
     const last = at;
     at = reply.at[way] ?? at;
-    if (!reply.is_there || to === first + far || (to === first && forth < 0)) forth = -forth;
+    if (!reply.is_there || to === low || to === high) forth = -forth;
     blocked = Math.abs(at - last) > 1e-3 * by ? 0 : blocked + 1;
     if (blocked === 3) {
       stopPlay();

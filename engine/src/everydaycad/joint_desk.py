@@ -191,8 +191,13 @@ def _meet(message: mt.MeetJoint) -> tuple[mt.JointMet, Swing | None]:
 def _try_link(message: mt.TryLink) -> tuple[mt.JointMet, Swing | None]:
     """What is wrong with a Motion Link, and a joint of it to play it with: the one that
     turns, if one does."""
-    assembly = _assembly(message)
-    document = assembly.document
+    document = _document(message)
+    # Of several that contradict each other, the last one is to blame. That has to be the
+    # one that is being changed, or OK would break another.
+    links = sorted(document.links or [], key=lambda it: it.id == message.link)
+    document = document.model_copy(update={"links": links})
+    seats, limits = _seats(message, document), _limits(message)
+    assembly = Assembly(document, seats, limits, rates=_rates(message))
     link = next((it for it in document.links or [] if it.id == message.link), None)
     if link is None:
         raise _wrong("That link isn't there any more.")
@@ -284,7 +289,7 @@ def _rates(message: About) -> dict[str, float]:
     return {it.id: it.rate for it in message.links or []}
 
 
-def _assembly(message: mt.LookJoints | mt.TryLink | mt.HoldPart) -> Assembly:
+def _assembly(message: mt.LookJoints | mt.HoldPart) -> Assembly:
     document = _document(message)
     seats = _seats(message, document)
     return Assembly(document, seats, _limits(message), rates=_rates(message))

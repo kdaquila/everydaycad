@@ -232,6 +232,60 @@ test("the slider of one joint moves the other one, from one end to the other", a
   }
 });
 
+test("play goes back from where a joint stops", async () => {
+  const stopped = structuredClone(file);
+  const [home] = stopped.documents;
+  home!.links = [
+    { id: "l", name: "L", joints: ["pin", "rail"], moves: ["turn", "slide"], ratio: 40 },
+  ];
+  openForTest(stopped);
+  const solids = build(stopped);
+  // It is at 0, and can't go on from there.
+  const joints = solids.joints!.map((seat) =>
+    seat.id === "rail" ? { ...seat, slides: { max: 0 } } : seat,
+  );
+  const atStop = { ...solids, joints };
+  useServer.setState({ solids: atStop, showPreview: () => Promise.resolve(atStop) });
+  act(() => editLink("l"));
+  await act(async () => {
+    for (let tries = 0; isWaiting() && tries < 100; tries++) await settled();
+  });
+  fireEvent.click(panel().getByRole("button", { name: "Play" }));
+  await act(async () => {
+    for (let tries = 0; turned(places()("small")) > -5 && tries < 500; tries++) await settled();
+  });
+  expect(turned(places()("small"))).toBeLessThan(-5);
+  fireEvent.click(panel().getByRole("button", { name: "Stop" }));
+});
+
+test("the angle slider of a screw keeps the full turns that it was slid by", async () => {
+  const threaded = structuredClone(file);
+  const [home] = threaded.documents;
+  home!.joints[0] = { ...home!.joints[0]!, kind: "cylindrical" } as Joint;
+  home!.links = [
+    { id: "l", name: "L", joints: ["pin", "pin"], moves: ["turn", "slide"], ratio: 5 },
+  ];
+  openForTest(threaded);
+  const solids = { ...build(threaded), links: [{ id: "l", rate: 5 }] };
+  useServer.setState({ solids, showPreview: () => Promise.resolve(solids) });
+  act(() => editJoint("pin"));
+  await act(async () => {
+    for (let tries = 0; isWaiting() && tries < 100; tries++) await settled();
+  });
+  const slideThere = async (way: "angle" | "distance", value: number, distance: number) => {
+    act(() => slideTo(way, value));
+    const now = () => useJoint.getState().slid?.at?.distance ?? 0;
+    await act(async () => {
+      for (let tries = 0; Math.abs(now() - distance) > 0.01 && tries < 200; tries++)
+        await settled();
+    });
+    expect(now()).toBeCloseTo(distance);
+  };
+  await slideThere("distance", 21, 21); // 4 turns and 72 degrees.
+  await slideThere("angle", 90, 21.25);
+  await slideThere("angle", -90, 18.75);
+});
+
 test("a joint takes its links with it, and says so first", async () => {
   await makeGears();
   pick("pin");

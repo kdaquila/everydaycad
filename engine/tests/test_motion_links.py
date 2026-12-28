@@ -223,6 +223,22 @@ def test_gears_in_python():
     assert pin.angle == close(105)
 
 
+@pytest.mark.parametrize("change", [{"ratio": 3}, {"reverse": True}])
+def test_a_new_ratio_leaves_the_parts_where_the_joints_have_them(
+    change: dict[str, object],
+):
+    model = machine()
+    pin, axle = model.joints["Pin"], model.joints["Axle"]
+    link = model.add_motion_link("Gears", pin, axle, 2)
+    # The file is behind: the joint only allows another angle by now.
+    pin.limits = (30, 60)
+    was = pin.angle, axle.angle
+    assert was == (close(30), close(60))
+    for name, value in change.items():
+        setattr(link, name, value)
+    assert (pin.angle, axle.angle) == (close(30), close(60))
+
+
 def test_a_rack_and_a_screw_in_python():
     model = machine()
     pin, rail, thread = (model.joints[it] for it in ("Pin", "Rail", "Thread"))
@@ -368,6 +384,46 @@ def test_the_page_tries_a_link_and_plays_it():
         assert reply.is_there
         assert reply.at.angle == close(angle)
         assert {it.id for it in reply.parts} >= {"small", "big"}
+
+
+def test_a_link_that_is_changed_gets_the_blame_and_not_a_newer_one():
+    model = machine()
+    pin, axle = model.joints["Pin"], model.joints["Axle"]
+    model.add_motion_link("Older", pin, axle, 2)
+    model.add_motion_link("Newer", axle, pin, 0.5)
+    hand, rates = hand_with(model)
+    ask = {"kind": "try_link", "id": 1, "document": hand.sent(), "seats": hand.seats}
+    rates[0]["rate"] = 3
+    reply = hand.desk.answer(
+        mt.TryLink.model_validate({**ask, "links": rates, "link": "older"})
+    )
+    assert isinstance(reply, mt.JointMet)
+    [problem] = reply.problems
+    assert problem.where.endswith("/links/older")
+    assert '"Newer"' in problem.message
+
+
+def test_a_screw_by_way_of_another_joint_follows_the_last_slider():
+    model = machine()
+    pin, thread = model.joints["Pin"], model.joints["Thread"]
+    model.add_motion_link("Turn", thread, pin, 1, moves=("turn", "turn"))
+    model.add_motion_link("Pull", pin, thread, 5, moves=("turn", "slide"))
+    hand, rates = hand_with(model)
+    seat = next(it for it in hand.seats if it.id == "thread")
+    met(hand, links=rates, joint="thread", was=seat.on)
+    for to, at in (
+        ({"angle": 90}, (90, 1.25)),
+        ({"angle": 90, "distance": 5}, (360, 5)),
+        ({"distance": 22.5}, (1620, 22.5)),
+    ):
+        reply = hand.desk.answer(
+            mt.DriveJoint.model_validate(
+                {"kind": "drive_joint", "id": 2, "to": to, "is_play": False}
+            )
+        )
+        assert isinstance(reply, mt.JointDriven)
+        assert reply.is_there
+        assert (reply.at.angle, reply.at.distance) == (close(at[0]), close(at[1]))
 
 
 def test_the_slider_of_a_linked_joint_moves_the_other_one():

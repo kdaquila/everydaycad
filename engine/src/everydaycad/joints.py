@@ -963,7 +963,7 @@ class Mechanism:
         found: list[tuple[int, int, float]] = []
         for it in self.motions:
             number = it.first[0]
-            if not self.is_tied(number) or it.second[0] != number:
+            if it.second[0] != number:
                 continue
             link = self.links[number]
             if link.kind == "cylindrical" and part in (link.a, link.b):
@@ -976,8 +976,14 @@ class Mechanism:
         return self._see(pose).a[number, :, Z]
 
     def is_tied(self, number: int) -> bool:
-        """Whether a Motion Link ties the angle of this joint to its own distance."""
-        return any(it.first[0] == it.second[0] == number for it in self.motions)
+        """Whether Motion Links tie the angle of this joint to its own distance, also by
+        way of other joints."""
+        found: set[Key] = {(number, "angle")}
+        for _ in self.motions:
+            for it in self.motions:
+                if it.first in found or it.second in found:
+                    found |= {it.first, it.second}
+        return (number, "distance") in found
 
     def gone(
         self, old: Pose, new: Pose, number: int, by: Mapping[Value, float]
