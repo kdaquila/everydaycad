@@ -98,6 +98,7 @@ export function RowMenu() {
         )}
         {kind === "part" && <CommandAction id="material" />}
         {kind === "part" && <CommandAction id="movePart" />}
+        {kind === "part" && <CommandAction id="duplicateWithJoints" />}
         {canPutBack && <CommandAction id="putBack" />}
         <DropdownMenuSeparator />
         <CommandAction id="delete" />

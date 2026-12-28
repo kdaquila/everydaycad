@@ -2,6 +2,7 @@ import type { Vector3 } from "three";
 
 import { isBlending, useBlend, whyNotBesideBlend } from "@/blend/state";
 import { isDeleting, useDeleting, whyNotBesideDeleting } from "@/deleting/state";
+import { isDuplicating, useDuplicate } from "@/duplicating/state";
 import { useExport } from "@/export/state";
 import { isImporting, useImport } from "@/importing/state";
 import { isInserting, useInsert } from "@/inserting/state";
@@ -286,7 +287,10 @@ const LENGTH = "That isn't a length.";
 const ANGLE = "That isn't an angle.";
 
 /** What a formula comes to now, or why it can't be used. The part keeps only that number. */
-async function numberFor(typed: string, isAngle: boolean): Promise<number | undefined | string> {
+export async function numberFor(
+  typed: string,
+  isAngle: boolean,
+): Promise<number | undefined | string> {
   const text = typed.trim();
   if (!text) return undefined;
   const size = edits.toSize(text);
@@ -452,4 +456,5 @@ useSection.subscribe(stopFor(isSectioning));
 useExport.subscribe(stopFor(() => useExport.getState().draft !== undefined));
 useImport.subscribe(stopFor(isImporting));
 useInsert.subscribe(stopFor(isInserting));
+useDuplicate.subscribe(stopFor(isDuplicating));
 usePickAgain.subscribe(stopFor(isPickingAgain));

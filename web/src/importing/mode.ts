@@ -8,6 +8,7 @@ import { isQuick, useQuick, whyNotBesideQuick } from "@/quick/state";
 import { isJointing, useJoint, whyNotBesideJoint } from "@/joint/state";
 import { isLinking, useLinking } from "@/linking/state";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
+import { useDuplicate } from "@/duplicating/state";
 import { useInsert } from "@/inserting/state";
 import { isNoting, useNotes } from "@/notes/state";
 import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
@@ -384,5 +385,8 @@ usePickAgain.subscribe(({ where }) => {
   if (where) cancelImport();
 });
 useInsert.subscribe(({ draft }) => {
+  if (draft) cancelImport();
+});
+useDuplicate.subscribe(({ draft }) => {
   if (draft) cancelImport();
 });

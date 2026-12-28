@@ -69,7 +69,9 @@ export function heldByGround(document: EcadDocument, parts: Set<string>) {
     for (const joint of document.joints)
       if (joint.parts.includes(id) && !countIn(joint, parts))
         for (const part of joint.parts) reached.add(part);
-  return outsideJoints(document, parts).filter((joint) => joint.parts.some((it) => reached.has(it)));
+  return outsideJoints(document, parts).filter((joint) =>
+    joint.parts.some((it) => reached.has(it)),
+  );
 }
 
 const stepsIn = (thing: object) =>
@@ -119,6 +121,8 @@ type Kind = keyof Copied;
 const KINDS: Kind[] = ["part", "joint", "link"];
 type Names = Record<Kind, Map<string, string>>;
 
+const namesOf = (things: { name: string }[]) => new Set(things.map(({ name }) => name));
+
 function splitName(name: string): [base: string, number: number] {
   const [, base, number] = /^(.*[^ ]) +([0-9]{1,6})$/s.exec(name) ?? [];
   return base === undefined ? [name, 1] : [base, Number(number)];
@@ -130,7 +134,6 @@ function splitName(name: string): [base: string, number: number] {
  * get the next free one.
  */
 function newNames({ parts, joints, links = [] }: EcadDocument, copied: Copied): Names {
-  const namesOf = (things: { name: string }[]) => new Set(things.map(({ name }) => name));
   const taken = { part: namesOf(parts), joint: namesOf(joints), link: namesOf(links) };
   const split = KINDS.flatMap((kind) =>
     copied[kind].map(({ id, name }) => {
@@ -241,7 +244,7 @@ function seatOf({ at, x, y }: SketchPlane): Seat {
 }
 
 const AXES = ["X", "Y", "Z"] as const;
-const WAYS = [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)];
+const WAYS: Seat["ways"] = [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)];
 
 /**
  * This spot without anything on a part, like `measured_from_origin` in Python. Nothing if its z leans,
@@ -249,7 +252,7 @@ const WAYS = [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)];
  */
 function fromOrigin({ at, ways }: Seat, kind: Joint["kind"]): UcsPlace | undefined {
   // Only the point of a ball matters.
-  const [x, y, z] = kind === "ball" ? (WAYS as Seat["ways"]) : ways;
+  const [x, y, z] = kind === "ball" ? WAYS : ways;
   for (const [number, own] of WAYS.entries()) {
     if (own.clone().cross(z).length() > 1e-6) continue;
     const [one, two] = [WAYS[(number + 1) % 3]!, WAYS[(number + 2) % 3]!];
@@ -329,7 +332,8 @@ export interface Wanted {
 
 /**
  * Adds copies of these parts, with all joints between them. The places in the file have to be where
- * the parts are. A joint that can't be made there stays out.
+ * the parts are. A joint that can't be made there stays out. `ids` has the new id of all that was
+ * copied, by the old one.
  */
 export function duplicateParts(file: EcadFile, documentId: string, wanted: Wanted) {
   const document = file.documents.find(({ id }) => id === documentId);
@@ -368,10 +372,11 @@ export function duplicateParts(file: EcadFile, documentId: string, wanted: Wante
   const held = new Set(joints.flatMap((it) => (countIn(it, parts) === 2 ? it.parts : [])));
   const tied = new Set(joints.flatMap((it) => (countIn(it, parts) === 1 ? it.parts : [])));
   const still = new Set(grounded(document).filter((id) => held.has(id) && !tied.has(id)));
-  const newParts = copied.part.map(({ place, grounded: _, ...part }): Part => {
+  const newParts = copied.part.map((part): Part => {
+    const { grounded: _grounded, place, ...rest } = part;
     const there = movedPlace(place, by);
     return {
-      ...part,
+      ...rest,
       id: get("part", part.id),
       name: names.part.get(part.id)!,
       ...(there && { place: there }),
@@ -440,9 +445,6 @@ export function duplicateParts(file: EcadFile, documentId: string, wanted: Wante
       steps: [...document.steps, ...newSteps.map(sorted)],
       joints: [...document.joints, ...newJoints.map(sorted)],
     }),
-    parts: newParts.map(({ id }) => id),
-    steps: newSteps.map(({ id }) => id),
-    joints: newJoints.map(({ id }) => id),
-    links: newLinks.map(({ id }) => id),
+    ids,
   };
 }
