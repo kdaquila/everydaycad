@@ -19,7 +19,7 @@ import { type NewId, newIdOf, renamedVariables, renameInFormulas, withNewIds } f
 import * as files from "@/state/file";
 import { hasDraft, say, useWindow } from "@/state/window";
 
-import { fileWith, groupsOf, PICK_EDGES, usedGroups, whyNotReady } from "./choices";
+import { fileWith, groupsOf, PICK_EDGES, usedGroups, whyNotKind, whyNotReady } from "./choices";
 import { edgeCalled, problemNow } from "./look";
 import {
   type Draft,
@@ -54,11 +54,11 @@ function whyNotNow() {
 export const whyNotBlend = () =>
   whyNotNow() ?? (shownParts().length ? undefined : "There's no part with edges yet.");
 
-/** Starts with the edges that are selected. */
-export function startBlend(kind: Kind) {
+/** Starts with the edges that are selected, and rounds them unless that is switched. */
+export function startBlend() {
   const { selected } = useSelection.getState();
   begin({
-    kind,
+    kind: "fillet",
     documentId: files.currentDocument()?.id ?? "",
     groups: [{ edges: [], size: SIZE }],
     active: 0,
@@ -126,6 +126,16 @@ function choose(chosen: Partial<Draft>) {
 
 const withGroup = ({ groups }: Draft, place: number, change: Partial<Group>) =>
   groups.map((group, at) => (at === place ? { ...group, ...change } : group));
+
+/** Rounds or bevels. The edges stay, and so do the sizes, as both take about the same room. */
+export function chooseKind(kind: Kind) {
+  const { draft } = get();
+  if (!draft || draft.kind === kind) return;
+  // What was said may be about the other kind.
+  say(whyNotKind(draft, kind) ?? "");
+  // That alone is nothing to keep, so it doesn't count as touched.
+  if (!whyNotKind(draft, kind)) set({ draft: { ...draft, kind } });
+}
 
 export function chooseSize(place: number, size: string) {
   const { draft } = get();
