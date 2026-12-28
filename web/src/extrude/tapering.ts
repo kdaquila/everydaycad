@@ -23,10 +23,8 @@ export function roundness() {
     return !others.length && outlines.length === 1 && shape?.kind === "circle";
   });
   if (!areas.length || !isRound) return undefined;
-  const across = areas.map(({ outlines: [outside = []] }) => {
-    const along = outside.map(([x]) => x);
-    return Math.max(...along) - Math.min(...along);
-  });
+  // Not from the points of the outline, which can miss its outermost places.
+  const across = areas.map(({ size }) => 2 * Math.sqrt(size / Math.PI));
   return { widest: Math.max(...across), narrowest: Math.min(...across) };
 }
 
@@ -124,7 +122,7 @@ export function depthLeft(
     if (width.diameter === undefined) return width.out?.trim() ? worth(width.out) : 0;
     const wide = worth(width.diameter);
     // For circles that aren't the same size, it isn't the same for all of them.
-    if (wide === undefined || !across || across.widest - across.narrowest > 1e-6) return undefined;
+    if (wide === undefined || !across || across.widest - across.narrowest > 1e-4) return undefined;
     return (wide - across.widest) / 2;
   };
   let left = worth(distance);

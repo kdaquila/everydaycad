@@ -87,13 +87,14 @@ const cut: Extrude = {
 
 const area: AreaShape = {
   around: ["o1"],
-  size: 100,
+  size: 78.539816,
+  // Roughly, and not up to 5, as when a line ends on the circle.
   outlines: [
     [
-      [-5, -5],
-      [5, -5],
-      [5, 5],
-      [-5, 5],
+      [-4.9, -4.9],
+      [4.9, -4.9],
+      [4.9, 4.9],
+      [-4.9, 4.9],
     ],
   ],
   is_in_whole: true,
