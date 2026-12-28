@@ -445,13 +445,14 @@ def test_too_many_solids(monkeypatch: pytest.MonkeyPatch, make: Make):
 def test_one_that_takes_too_long_is_stopped(
     monkeypatch: pytest.MonkeyPatch, make: Make
 ):
-    data = make("slow", block(), Sphere(4)).read_bytes()
+    many = [Pos(x * 50, 0, 0) * block() for x in range(12)]
+    data = make("slow", *many).read_bytes()
     importing.read_step(data)  # so that the helper is there
-    monkeypatch.setattr(importing, "PATIENCE", 0.001)
+    monkeypatch.setattr(importing, "PATIENCE", 0.02)
     with pytest.raises(NotImported, match="seconds to read"):
         importing.read_step(data)
     monkeypatch.undo()
-    assert len(importing.read_step(data).solids) == 2
+    assert len(importing.read_step(data).solids) == 12
 
 
 def test_nobody_has_to_wait_for_it(monkeypatch: pytest.MonkeyPatch, make: Make):

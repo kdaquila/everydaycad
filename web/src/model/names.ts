@@ -35,7 +35,7 @@ export function describe({ kind, part, name }: Picked, document: EcadDocument | 
   if (kind === "step" || isMarker(step)) return step?.name ?? name;
   if (step?.kind === "import") {
     const what = SURFACES.find(([start]) => start.test(tagged ?? ""))?.[1] ?? "Curved face";
-    return `${what} of ${step.name}`;
+    return `${what} of ${partName}`;
   }
   const made = isFromSketch(step) ? step : undefined;
   const isCut = made?.operation === "cut";

@@ -480,6 +480,48 @@ except ecad.SketchError:
   return found;
 }
 
+/** What is in a file from another program, and in a newer version of it. */
+const kit: edits.FoundSolid[] = [
+  { name: "Motor", solid: "Motor", color: "#ff0000", material: "steel" },
+  { name: "Motor", solid: "Motor at 0 0 9", color: null, material: null },
+  { name: "", solid: "solid", color: null, material: null },
+];
+const newerKit: edits.FoundSolid[] = [
+  { name: "Motor", solid: "Motor", color: null, material: null },
+  { name: "Rotor", solid: "Rotor", color: null, material: "brass" },
+  { name: "Arm", solid: "Arm", color: null, material: null },
+];
+const [only] = kit;
+if (!only) throw new Error("There is no solid.");
+const alone = { ...only, name: "Old name", solid: "Old name" };
+const imported = (solids: edits.FoundSolid[]) =>
+  edits.addImports(plates, "two-plates", { file: "kit-0a1b2c3d.step", called: "My kit", solids });
+const update = (solids: edits.FoundSolid[], newer: edits.FoundSolid[], picks = {}) =>
+  edits.updateImports(imported(solids), "two-plates", {
+    from: "kit-0a1b2c3d.step",
+    file: "kit-4e5f6a7b.step",
+    called: "Newer kit",
+    solids: newer,
+    known: solids.map(({ solid }) => solid),
+    picks,
+  });
+/** Without files, as reading those is the server's work in the app. */
+const importing = (files: Record<string, edits.FoundSolid[]>) => `
+from types import SimpleNamespace
+files = {
+    file: SimpleNamespace(
+        solids=[SimpleNamespace(**solid) for solid in solids],
+        warnings=lambda: [],
+        solid=lambda called: None,
+    )
+    for file, solids in json.loads(${JSON.stringify(JSON.stringify(files))}).items()
+}
+import everydaycad.importing as importing
+importing.READER = SimpleNamespace(contents=lambda name, *_: files[name])
+names = {"My  kit.step": "kit-0a1b2c3d.step", "Newer kit.STP": "kit-4e5f6a7b.step"}
+model._read_import = lambda path: (names[path], files[names[path]])
+model.import_file("My  kit.step")`;
+
 /** Each change made here, and in Python. Without Python, the result only has to make sense. */
 const changes: Record<string, [EcadFile, python?: string]> = {
   "a new file": [edits.newFile("Two plates"), 'model = ecad.new("Two plates")'],
@@ -704,6 +746,17 @@ model.parts["base"].revolve(
 step.resize(90)
 step.turn_around("Y")
 step.pick_areas([["l1", "l2", "l3", "l4"]])`,
+  ],
+  "parts from another program": [imported(kit), importing({ "kit-0a1b2c3d.step": kit })],
+  "a newer version of what was imported": [
+    update(kit, newerKit, { "my-kit": "Rotor" }),
+    `${importing({ "kit-0a1b2c3d.step": kit, "kit-4e5f6a7b.step": newerKit })}
+model.update_import(model.parts["motor"], "Newer kit.STP", {"my-kit": "Rotor"})`,
+  ],
+  "a newer version with its only solid renamed": [
+    update([alone], [only]),
+    `${importing({ "kit-0a1b2c3d.step": [alone], "kit-4e5f6a7b.step": [only] })}
+model.update_import(model.parts["old-name"], "Newer kit.STP")`,
   ],
   "a sketch on a plane": [
     edits.addSketch(plates, "two-plates", { name: "Sketch 1", on: "XZ" }),
