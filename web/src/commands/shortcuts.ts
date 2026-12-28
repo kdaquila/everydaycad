@@ -156,6 +156,8 @@ export function onKeyDown(event: KeyboardEvent) {
   const command = byKey.get(key);
   // Ctrl+S is ours even while typing, or the browser would offer to save the page.
   if (!command || (isBusy && command.id !== "save")) return;
+  // Words that are selected on the page are for the browser to copy.
+  if (command.id === "copy" && getSelection()?.toString()) return;
   // Space presses the button that has the focus.
   if (key === "Space" && isOnButton) return;
   event.preventDefault();

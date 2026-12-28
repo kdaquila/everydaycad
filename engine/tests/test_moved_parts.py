@@ -372,3 +372,36 @@ def test_the_page_gets_the_exact_middle(model: Model):
     disc.extrude(outline, 10)
     drawing = draw("disc", model.rebuild().parts["disc"])
     assert tuple(drawing.part.middle) == (10, 10, 5) == disc._middle()
+
+
+def test_holes_and_mirrored_sketches_go_on_a_moved_part_as_drawn(tmp_path: Path):
+    def made(moved: bool) -> Model:
+        model = ecad.new("Slab")
+        slab = model.add_part("Slab")
+        outline = slab.add_sketch("Outline")
+        outline.rectangle(40, 20, at=(-20, -10))
+        top = slab.extrude(outline, 10, name="Slab").top
+        if moved:
+            slab.turn(30, (1, 2, 3))
+            slab.move((100, 0, 5))
+        slab.hole(top, (5, 5), 3, counterbore=(6, 2))
+        sketch = slab.add_sketch("Bosses", on=top)
+        boss = sketch.circle(4, at=(15, -5))
+        sketch.mirror(boss, "y-axis")
+        other = slab.add_sketch("Others", on=slab.face("slab/bottom"))
+        sketch.copy(boss, by=(0, 0), to=other)
+        slab.extrude(sketch, 2)
+        return model
+
+    drawn, moved = made(False), made(True)
+    assert not moved.problems
+    slab, twin = moved.parts["slab"], drawn.parts["slab"]
+    assert slab.volume == close(twin.volume, rel=1e-12)
+    where = slab._placing
+    names = [face.name for face in twin.faces]
+    assert [face.name for face in slab.faces] == names
+    for name in names:
+        there = where.point(twin.face(name).center)
+        assert slab.face(name).center == close(there, abs=2e-6)  # both are rounded
+    slab.put_back()
+    assert format.to_text(moved.file) == format.to_text(drawn.file)

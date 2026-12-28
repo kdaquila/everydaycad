@@ -48,7 +48,7 @@ export const changePoint = (sketch: Sketch, id: string, next: Partial<Point>): S
 });
 
 /** A corner is what a point is without a type, so the file leaves that out. */
-function withType(sketch: Sketch, id: string, type: PointType): Sketch {
+export function withType(sketch: Sketch, id: string, type: PointType): Sketch {
   if (type !== "corner") return changePoint(sketch, id, { type });
   return {
     ...sketch,
@@ -60,7 +60,7 @@ function withType(sketch: Sketch, id: string, type: PointType): Sketch {
   };
 }
 
-function withHandle(curve: Curve, side: Side, handle: Position | undefined): Curve {
+export function withHandle(curve: Curve, side: Side, handle: Position | undefined): Curve {
   const { [handleField(side)]: _, ...rest } = curve;
   if (!handle || lengthOf(handle) < NOTHING) return rest;
   return { ...rest, [handleField(side)]: tidySpot(handle) };
@@ -147,6 +147,13 @@ const withoutPolygon = (sketch: Sketch, side: string): Sketch => ({
   ),
 });
 const isHeld = (sketch: Sketch, id: string) => isTied(withoutPolygon(sketch, id), id);
+
+/** Whether something holds the shape of a curve. A mirror image just follows. */
+const isShaped = (sketch: Sketch, id: string) =>
+  isTied(
+    { ...sketch, constraints: sketch.constraints.filter(({ kind }) => kind !== "symmetric") },
+    id,
+  );
 
 // Lines and curves
 
@@ -278,7 +285,7 @@ export const TYPES: { type: PointType; name: string; help: string }[] = [
 export function whyNotType(sketch: Sketch, id: string, type: PointType) {
   if (type === typeOf(sketch, id)) return undefined;
   const ends = endsAt(sketch, id);
-  if (ends.some(({ shape }) => shape.kind === "curve" && isTied(sketch, shape.id)))
+  if (ends.some(({ shape }) => shape.kind === "curve" && isShaped(sketch, shape.id)))
     return "A constraint or dimension holds the curve here. Delete that first.";
   if (type === "corner") return undefined;
   if (type !== "free" && ends.length > 2) return "Only works where no more than two lines meet.";

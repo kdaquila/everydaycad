@@ -4,6 +4,7 @@ import type { Curve, Position, Sketch } from "@/format";
 import { solvedIn } from "@/sketch/built";
 import { type End, endsAt, handleAt, lengthOf, minus, NOTHING, plus } from "@/sketch/handles";
 import { linesOf } from "@/sketch/lines";
+import { keepMirrored } from "@/sketch/mirroring";
 import { openSketch, useSketch } from "@/sketch/state";
 import { useServer } from "@/server/store";
 import { newItemIdOf } from "@/state/edits";
@@ -122,9 +123,10 @@ export interface Handle extends End<Curve> {
 }
 
 /** The handles to show: of the curves that are selected, and those at a point that is. */
-export function handlesShown(sketch: Sketch, selected: string[]): Handle[] {
+export function handlesShown(saved: Sketch, selected: string[]): Handle[] {
   const those = new Set(selected);
-  const { points } = solvedIn(sketch);
+  const { points } = solvedIn(saved);
+  const sketch = keepMirrored(saved, points);
   return sketch.shapes.flatMap((shape) =>
     shape.kind === "curve"
       ? (["start", "end"] as const).flatMap((side): Handle[] => {

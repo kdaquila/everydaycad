@@ -120,6 +120,12 @@ def _is_held(sketch: Sketch, id: str) -> bool:
     return is_tied(without_polygon(sketch, id), id)
 
 
+def _is_shaped(sketch: Sketch, id: str) -> bool:
+    """Whether something holds the shape of a curve. A mirror image just follows."""
+    rules = [rule for rule in sketch.constraints if rule.kind != "symmetric"]
+    return is_tied(sketch.model_copy(update={"constraints": rules}), id)
+
+
 def _to_curve(sketch: Sketch, line: Line) -> Sketch:
     curve = Curve(
         id=line.id,
@@ -253,7 +259,7 @@ def set_type(sketch: Sketch, places: Places, id: str, type: PointType) -> Sketch
         if isinstance(shape, Line) and not _is_held(sketch, shape.id)
     }
     for shape, _ in ends:
-        if isinstance(shape, Curve) and is_tied(sketch, shape.id):
+        if isinstance(shape, Curve) and _is_shaped(sketch, shape.id):
             message = f"A constraint or dimension holds {shape.id}, a curve at {id}."
             raise SketchError(f"{message} Take that out first.")
     if type != "corner":

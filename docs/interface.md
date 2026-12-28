@@ -150,6 +150,7 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 - Lines, points and icons always win over a middle. A tool that needs presses inside a shape gets them, as middles only work while no tool is in use.
 - `MoveControls.tsx` is the box to type in and the round handle, beside whatever is selected. `state.ts` asks the engine and saves.
 - Exact amounts are `shift` and turning is `hold_turn` and `turn` in `messages.schema.json`. Both keep the selection rigid (`body.py`), unlike a drag, which follows one freedom.
+- `clipboard.ts` is Copy and Paste. What was copied stays in the page, as its formulas only mean something in the same file. It is forgotten once another file opens.
 - `clear.ts` keeps the box, the round handle and the size field off the sketch's panel, and the first two off labels too.
 - `hold_turn` also says what would let something turn that can't (`turning.py`). `withFix` in `pieces.ts` makes that change. `turnAlong` turns what the engine doesn't know about: the handles of curves, and labels that someone placed.
 - `withCopy`, `withFix` and `turnAlong` do the same as Python, and `edits.python.test.ts` checks it. **A new kind of constraint, dimension or shape has to be handled in both.**
@@ -163,6 +164,7 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 - `ConstraintIcons.tsx` draws the icons, and `iconPlaces.ts` finds a free place for each. Where there is none it becomes a small dot, which grows when you hover over it or select it. Labels of dimensions can be handed to `placeIcons` as things to stay clear of.
 - `rattle.ts` plays the freedoms. It only changes what is shown, so stopping has nothing to put back in the file.
 - `SolvingRows.tsx` is the part of the sketch's panel with the ways to move, Rattle and the solver indicator. The indicator is a gray dot, and turns orange with a time beside it when solving is slow.
+- `mirroring.ts` makes a mirror image, for the tool in `tools/mirror.tsx`. Constraints hold it, but nothing solves the handles of curves. So `keepMirrored` gives a mirrored curve the handles of the other one. Call it after changing handles or point types, with the curves that were changed. `mirroring.py` does the same.
 - `outside.ts` finds the edges and faces of earlier steps that a constraint or dimension can use. It works out how the sketch sees them by the same rules as `places.py`, and `outside.python.test.ts` checks that the two agree.
 - `axes.ts` has the sketch's two axes, which are lines without ends. The same rules for what can't go with one are in `format.py`. `pickUnder` in `tools/constraints/picking.tsx` says what wins under the mouse: points of the sketch, the origin, its lines, edges of parts, the axes, and then faces.
 - `lost.ts` says which constraints and dimensions lost what they were tied to. `pickRule.ts` and `tools/pickAgain.tsx` tie one to something else.

@@ -60,8 +60,10 @@ import {
   settleTool,
 } from "@/sketch/mode";
 import { startRattle, stopRattle, useRattle } from "@/sketch/rattle";
+import { copySelected, paste, whyNotCopy, whyNotPaste } from "@/sketch/moving/clipboard";
 import { useSketch } from "@/sketch/state";
 import { constrainSelected } from "@/sketch/tools/constraints";
+import { startMirror } from "@/sketch/tools/mirror";
 import type { ToolId } from "@/sketch/tools/constraints/pairing";
 import { drawingTools, toolCalled } from "@/sketch/tools";
 import {
@@ -316,6 +318,27 @@ const list = [
     keys: ["Ctrl+Y", "Ctrl+Shift+Z"],
     whyNot: () => (canRedo() ? whyNotRedoYet() : "There's nothing to redo."),
     run: redo,
+  },
+  {
+    id: "copy",
+    name: "Copy",
+    menu: "Edit",
+    icon: "copy",
+    keys: ["Ctrl+C"],
+    help: "Copies what is selected in a sketch, with the constraints and dimensions inside it.",
+    startsGroup: true,
+    whyNot: whyNotCopy,
+    run: copySelected,
+  },
+  {
+    id: "paste",
+    name: "Paste",
+    menu: "Edit",
+    icon: "paste",
+    keys: ["Ctrl+V"],
+    help: "Puts what you copied in the open sketch. That can be another one than it came from.",
+    whyNot: whyNotPaste,
+    run: () => void paste(),
   },
   {
     id: "delete",
@@ -573,7 +596,17 @@ const list = [
   },
   later({ id: "shell", name: "Shell", menu: "Modify", icon: "shell" }),
   later({ id: "pattern", name: "Pattern", menu: "Modify", icon: "pattern", startsGroup: true }),
-  later({ id: "mirror", name: "Mirror", menu: "Modify", icon: "mirror" }),
+  {
+    id: "mirror",
+    name: "Mirror",
+    menu: "Modify",
+    icon: "mirror",
+    help: "Copies shapes of a sketch to the other side of a line, and keeps both sides alike.",
+    whyNot: () =>
+      whyNotSketching() && "Open a sketch first. Mirroring a whole part isn't built yet.",
+    isOn: () => useSketch.getState().tool === "mirror",
+    run: startMirror,
+  },
   {
     id: "dimension",
     name: "Dimension",

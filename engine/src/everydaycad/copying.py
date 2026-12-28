@@ -21,15 +21,21 @@ def points_of(shape: Shape) -> list[str]:
 
 
 def add_copy(
-    sketch: Sketch, items: Sequence[str], by: Spot, new_id: Callable[[str], str]
+    sketch: Sketch,
+    items: Sequence[str],
+    by: Spot,
+    new_id: Callable[[str], str],
+    into: Sketch | None = None,
 ) -> dict[str, str]:
     """Add a copy of these points and shapes, shifted by this much. Gives back the new
     id for each old one.
 
     Constraints and dimensions that are all about them come along. Ties to anything else
     don't, and neither do names, as those have to say which one is meant. `new_id` makes
-    an id with this prefix that the sketch doesn't have yet.
+    an id with this prefix that the sketch doesn't have yet. The copy can go `into`
+    another sketch.
     """
+    into = into or sketch
     shapes = [shape for shape in sketch.shapes if shape.id in items]
     mine = {*items, *(id for shape in shapes for id in points_of(shape))}
     for rule in sketch.constraints:
@@ -47,11 +53,11 @@ def add_copy(
         x, y = point.at
         at = (round(x + by[0], 6), round(y + by[1], 6))
         copy = point.model_copy(update={"id": follow(point.id), "at": at})
-        sketch.points.append(copy)
+        into.points.append(copy)
     for shape in shapes:
         ends = {end: ids[getattr(shape, end)] for end in ENDS if hasattr(shape, end)}
         update = {"id": follow(shape.id), "name": None, **ends}
-        sketch.shapes.append(shape.model_copy(update=update))
+        into.shapes.append(shape.model_copy(update=update))
     for rule in list(sketch.constraints):
         about: dict[str, str] = {}
         if isinstance(rule, SymmetryConstraint):
@@ -62,11 +68,11 @@ def add_copy(
             continue
         update: dict[str, object] = {name: ids[id] for name, id in about.items()}
         update |= {"id": follow(rule.id), "items": _alike(rule.items, ids)}
-        sketch.constraints.append(rule.model_copy(update=update))
+        into.constraints.append(rule.model_copy(update=update))
     for size in list(sketch.dimensions):
         if ids.keys() >= set(size.items):
             update = {"id": follow(size.id), "items": _alike(size.items, ids)}
-            sketch.dimensions.append(size.model_copy(update=update))
+            into.dimensions.append(size.model_copy(update=update))
     return ids
 
 

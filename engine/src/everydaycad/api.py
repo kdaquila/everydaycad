@@ -44,6 +44,7 @@ from everydaycad.format_types import Size
 from everydaycad.formulas import Formulas
 from everydaycad.kept import SUFFIX, Author, Seen, Source, look, sha256
 from everydaycad.merge import Side, shared_parts
+from everydaycad.mirroring import keep_mirrored, leading
 from everydaycad.placing import AXES, DRAWN, Placing, moving, turning
 
 if TYPE_CHECKING:
@@ -3891,7 +3892,7 @@ class Sketch(Step[ft.Sketch]):
         place = self._motion().start
         id, spot = self.shape(shape).id, self._spot(at)
         new, point, second = reshape.split(
-            self.data, place.points, id, spot, self._new_id_in
+            self._as_shown(place), place.points, id, spot, self._new_id_in
         )
         from everydaycad.areas import find_areas
         from everydaycad.relations import Place, SketchError
@@ -3919,7 +3920,9 @@ class Sketch(Step[ft.Sketch]):
         taking them. Raises `SketchError` if it can't be done. Then nothing changes."""
         _ = self.point_name(point)  # says so if it isn't there
         place = self._motion().start
-        new, kept, gone, same_way = reshape.close_gap(self.data, place.points, point)
+        new, kept, gone, same_way = reshape.close_gap(
+            self._as_shown(place), place.points, point
+        )
         return self._edit(
             new,
             place,
@@ -3943,7 +3946,7 @@ class Sketch(Step[ft.Sketch]):
         change: Callable[[ft.Sketch, bending.Places, str], ft.Sketch],
     ) -> Edited:
         id, place = self.shape(shape).id, self._motion().start
-        new = change(self.data, _complex(place), id)
+        new = change(self._as_shown(place), _complex(place), id)
         return self._edit(new, place, [id], None)
 
     def set_point_type(self, point: str, type: PointType) -> Edited:
@@ -3955,7 +3958,9 @@ class Sketch(Step[ft.Sketch]):
         if type not in {"corner", "automatic", "symmetric", "smooth", "free"}:
             raise ValueError(f'There is no point type "{type}".')
         place = self._motion().start
-        new = bending.set_type(self.data, _complex(place), point, type)
+        lead = [shape.id for shape, _ in bending.ends_at(self.data, point)]
+        new = bending.set_type(self._as_shown(place), _complex(place), point, type)
+        new = keep_mirrored(new, _complex(place), lead)
         shapes = [shape.id for shape, _ in bending.ends_at(new, point)]
         return self._edit(new, place, shapes, None)
 
@@ -3969,7 +3974,8 @@ class Sketch(Step[ft.Sketch]):
             raise ValueError(f'end has to be "start" or "end", not "{end}".')
         id, place = self.shape(curve).id, self._motion().start
         way = complex(*self._spot(to))
-        new = bending.set_handle(self.data, _complex(place), id, end, way)
+        new = bending.set_handle(self._as_shown(place), _complex(place), id, end, way)
+        new = keep_mirrored(new, _complex(place), leading(new, id, end))
         return self._edit(new, place, [id], None)
 
     def set_construction(self, *shapes: str, construction: bool = True) -> Edited:
@@ -3992,7 +3998,13 @@ class Sketch(Step[ft.Sketch]):
         gone = [id if id in there else self.shape(id).id for id in ids]
         built = self._model.rebuild().sketches.get(self.id)
         place = built.solved if built else None
-        return self._edit(reshape.remove(self.data, gone), place, [], None)
+        now = self._as_shown(place) if place else self.data
+        return self._edit(reshape.remove(now, gone), place, [], None)
+
+    def _as_shown(self, place: "Place") -> ft.Sketch:
+        """With the handles that mirrored curves have there, which can be other ones
+        than were written."""
+        return keep_mirrored(self.data, _complex(place))
 
     def _edit(
         self,
@@ -4398,32 +4410,98 @@ class Sketch(Step[ft.Sketch]):
         return fix.remove
 
     @overload
-    def copy[T: Drawn](self, things: T, by: tuple[Size, Size] = (0, 0)) -> T: ...
+    def copy[T: Drawn](
+        self, things: T, by: tuple[Size, Size] = (0, 0), *, to: "Sketch | None" = None
+    ) -> T: ...
     @overload
     def copy[T: Drawn](
-        self, things: Iterable[T], by: tuple[Size, Size] = (0, 0)
+        self,
+        things: Iterable[T],
+        by: tuple[Size, Size] = (0, 0),
+        *,
+        to: "Sketch | None" = None,
     ) -> list[T]: ...
     def copy(
-        self, things: Drawn | Iterable[Drawn], by: tuple[Size, Size] = (0, 0)
+        self,
+        things: Drawn | Iterable[Drawn],
+        by: tuple[Size, Size] = (0, 0),
+        *,
+        to: "Sketch | None" = None,
     ) -> Drawn | list[Drawn]:
         """Add a copy of them, this much further along x and y. Gives back the same as
         `things`, with the new ids.
 
         The constraints and dimensions inside them come along. Ties to anything else
-        don't, not even to the origin, so the copy can move.
+        don't, not even to the origin, so the copy can move. It can go `to` another
+        sketch of the same model, where it has the same x and y.
         """
         from everydaycad.copying import add_copy
 
         self._check_here()
+        target = to or self
+        target._check_here()
+        if target._model is not self._model:
+            raise ValueError("That sketch is in another model, not in this one.")
         x, y = self._spot(by)
         these, is_one = _each(things)
         motion = self._motion()
         items = _all_ids(these)
         motion.body(items)  # This says so if one of them isn't there.
         self._put(motion.start)
-        ids = add_copy(self.data, items, (x, y), self._new_id)
+        ids = add_copy(self.data, items, (x, y), target._new_id, target.data)
         copies = [_with_ids(thing, ids) for thing in these]
         return copies[0] if is_one else copies
+
+    @overload
+    def mirror[T: Drawn](self, things: T, about: str) -> T: ...
+    @overload
+    def mirror[T: Drawn](self, things: Iterable[T], about: str) -> list[T]: ...
+    def mirror(
+        self, things: Drawn | Iterable[Drawn], about: str
+    ) -> Drawn | list[Drawn]:
+        """Add the mirror image of them across a line, an axis or a straight edge of an
+        earlier part, and keep it that way. Gives back the same as `things`, with the
+        ids of the image.
+
+        Points on the line are in both, so half of an outline gets closed. What is its
+        own mirror image stays as it is. The symmetry constraints that hold the image
+        can be taken out again, and then it is a shape by itself.
+        """
+        from everydaycad.mirroring import add_mirrored
+        from everydaycad.relations import SketchError
+
+        self._check_here()
+        these, is_one = _each(things)
+        if not these:
+            raise SketchError("There is nothing to mirror.")
+        # A name works too, as in `shape`.
+        points = {point.id for point in self.data.points}
+        items = [id if id in points else self.shape(id).id for id in _all_ids(these)]
+        if "/" in about:
+            about = self._outside_by_id(about)
+        elif about not in format.SKETCH_AXES:
+            about = self.shape(about).id
+            if not isinstance(self.shape(about), ft.Line):
+                raise SketchError(f"{about} isn't a line, so nothing mirrors in it.")
+        before = self.data.model_copy(deep=True)
+        try:
+            outside = self._outside_with(about) if "/" in about else {}
+            self._put(self._motion().start)
+            places = {
+                f"{name}|{n}": complex(*at)
+                for name, it in outside.items()
+                for n, at in enumerate(it.points)
+            }
+            places |= {point.id: complex(*point.at) for point in self.data.points}
+            new_id = format.item_ids(self._model.file, self.data)
+            ids = add_mirrored(self.data, places, items, about, new_id)
+            self._put(self._motion().start)
+        except BaseException:
+            for name in ("points", "shapes", "constraints"):
+                setattr(self.data, name, getattr(before, name))
+            raise
+        images = [_with_ids(thing, ids) for thing in these]
+        return images[0] if is_one else images
 
     def _go(
         self,
@@ -4438,7 +4516,8 @@ class Sketch(Step[ft.Sketch]):
 
         self._check_here()
         angle = math.radians(degrees)
-        body = self._motion().body(items, about)
+        motion = self._motion()
+        body = motion.body(items, about)
         if not body.go(angle, by):
             held = body.held_by(angle, by)
             rules = (*self.data.constraints, *self.data.dimensions)
@@ -4451,10 +4530,14 @@ class Sketch(Step[ft.Sketch]):
             what = "move" if by else "turn"
             message = f"This can't {what} that far. {why} Nothing was changed."
             raise SketchError(message, held)
-        self._put(body.place)
+        shown = self._as_shown(motion.start)
+        self.data.points, self.data.shapes = shown.points, shown.shapes
+        self._put(body.place, follow=False)
         if angle:
             turn_along(self.data, items, angle)
         line_up_handles(self.data, body.place)
+        alike = keep_mirrored(self.data, _complex(body.place), items)
+        self.data.points, self.data.shapes = alike.points, alike.shapes
 
     def _motion(self) -> "Motion":
         from everydaycad.motion import look_at
@@ -4469,8 +4552,32 @@ class Sketch(Step[ft.Sketch]):
         place = self._model.rebuild().places.get(self.id)
         return place.outside if place else {}
 
-    def _put(self, place: "Place") -> None:
-        """Write down where everything is. What didn't move stays as it was written."""
+    def _outside_with(self, line: str) -> "Outside":
+        """The same, with an edge or face that nothing in the sketch is tied to yet."""
+        from everydaycad.relations import SketchError
+
+        # A rebuild only looks for what is mentioned.
+        rule = ft.PairConstraint(
+            id=self._new_id("c"),
+            kind="coincident",
+            items=("origin", line),
+        )
+        self.data.constraints.append(rule)
+        try:
+            outside = self._outside()
+            where = f"steps/{self.id}/constraints/{rule.id}"
+            wrong = [p.message for p in self._model.problems if where in p.where]
+        finally:
+            self.data.constraints.remove(rule)
+        if line not in outside:
+            raise SketchError(" ".join(wrong) or "That can't be found.")
+        if len(outside[line].points) != 2:
+            raise SketchError(f"{line} isn't straight, so nothing mirrors in it.")
+        return outside
+
+    def _put(self, place: "Place", *, follow: bool = True) -> None:
+        """Write down where everything is. What didn't move stays as it was written.
+        Curves that mirror others go along if they `follow`."""
         for point in self.data.points:
             x, y = place.points.get(point.id, point.at)  # one that is new is right
             if math.dist(point.at, (x, y)) > 1e-6:
@@ -4480,6 +4587,9 @@ class Sketch(Step[ft.Sketch]):
                 radius = place.radii[shape.id]
                 if abs(shape.radius - radius) > 1e-6:
                     shape.radius = _tidy(radius)
+        if follow:
+            alike = keep_mirrored(self.data, _complex(place))
+            self.data.points, self.data.shapes = alike.points, alike.shapes
 
     def _dimension_called(self, id: str) -> ft.Dimension:
         self._check_here()
