@@ -9,13 +9,15 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
-import { openTyped, pickElsewhere } from "@/leaving/folders";
+import { startBrowsing } from "@/leaving/browsing";
 import { makeFile, showFile } from "@/leaving/moves";
 import { Icon } from "@/pieces/Icon";
 import { TextField } from "@/pieces/fields";
 import { useServer } from "@/server/store";
 import { fileNameProblem, renameFile, shortName } from "@/state/file";
 import { say, useWindow } from "@/state/window";
+
+import { FolderBrowser } from "./FolderBrowser";
 
 const close = () => useWindow.setState({ fileDialog: undefined });
 
@@ -56,11 +58,7 @@ function FileList() {
           <Icon name="plus" />
           New file…
         </CommandItem>
-        <CommandItem
-          forceMount
-          value="Look in another folder…"
-          onSelect={() => void pickElsewhere()}
-        >
+        <CommandItem forceMount value="Look in another folder…" onSelect={startBrowsing}>
           <Icon name="folder" />
           Look in another folder…
         </CommandItem>
@@ -136,42 +134,6 @@ const makeNew = (name: string) => {
   return undefined;
 };
 
-/** Only on a computer without a window to pick a file in, such as a Linux without a desktop. */
-function PathForm() {
-  const [path, setPath] = useState("");
-  const [problem, setProblem] = useState<string>();
-  const submit = async () => {
-    const why = path.trim() ? await openTyped(path) : "Type where the file is.";
-    if (why) setProblem(why);
-    else close();
-  };
-  return (
-    <form
-      className="flex flex-col gap-2.5 p-1"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void submit();
-      }}
-    >
-      <p className="text-muted">
-        This computer has no window to pick a file in, so type where it is. A folder is fine too.
-      </p>
-      <TextField
-        label="File or folder"
-        value={path}
-        problem={problem}
-        onChange={(now) => {
-          setPath(now);
-          setProblem(undefined);
-        }}
-      />
-      <Button type="submit" variant="link" className="self-end">
-        Open
-      </Button>
-    </form>
-  );
-}
-
 const TITLES = {
   open: "Open file",
   new: "New file",
@@ -185,13 +147,14 @@ export function FileDialog() {
   return (
     <CommandDialog
       title={TITLES[dialog ?? "open"]}
+      isWide={dialog === "elsewhere"}
       open={dialog !== undefined}
       onOpenChange={(isOpen) => !isOpen && close()}
     >
       {dialog === "new" && <NameForm action="Create file" give={makeNew} />}
       {dialog === "rename" && <RenameForm />}
       {dialog === "open" && <FileList />}
-      {dialog === "elsewhere" && <PathForm />}
+      {dialog === "elsewhere" && <FolderBrowser />}
     </CommandDialog>
   );
 }

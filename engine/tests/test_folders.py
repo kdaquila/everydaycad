@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import sys
+import threading
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from unittest.mock import patch
@@ -22,8 +23,8 @@ from test_server import (
     with_width,
 )
 
+from everydaycad.browsing import path_from, usual_places
 from everydaycad.known_folders import KnownFolders, id_of
-from everydaycad.pick_file import NoWindow, pick_file
 from everydaycad.server import make_app
 
 
@@ -38,16 +39,7 @@ class Computer:
             folder.mkdir()
             (folder / NAME).write_text(BRACKET, encoding="utf-8", newline="\n")
         self.keep_in = home / "kept"
-        self.picks: Path | None = None  # in the window
-        self.asked = 0  # how often a window opened
-        self.has_window = True
         self.address = ""
-
-    async def pick_file(self, _start: Path) -> Path | None:
-        self.asked += 1
-        if not self.has_window:
-            raise NoWindow
-        return self.picks
 
     async def post(self, path: str, data: str = "") -> Message:
         headers = {"Origin": self.address}
@@ -56,8 +48,10 @@ class Computer:
         return json.loads(await reply.text())
 
     async def pick(self, path: Path) -> Message:
-        self.picks = path
-        return await self.post("/folders/pick")
+        return await self.post("/folders/open", str(path))
+
+    async def list(self, path: Path | str) -> Message:
+        return await self.post("/folders/list", str(path))
 
     async def look(self, id: str, file: str = NAME) -> Message:
         at = f"{self.address}/folders/{id}"
@@ -91,10 +85,7 @@ def run(home: Path, *tests: Callable[[Computer], Awaitable[None]]) -> None:
         finally:
             await runner.cleanup()
 
-    with (
-        patch("everydaycad.server.LOOK_EVERY", 0.05),
-        patch("everydaycad.server.pick_file", computer.pick_file),
-    ):
+    with patch("everydaycad.server.LOOK_EVERY", 0.05):
         for test in tests:
             asyncio.run(go(test))
 
@@ -158,9 +149,8 @@ def picture(at: Path) -> Path:
     return path
 
 
-def test_only_the_person_at_the_app_can_choose_a_folder(tmp_path: Path):
+def test_only_the_page_can_look_around_and_choose_a_folder(tmp_path: Path):
     async def test(computer: Computer) -> None:
-        computer.picks = computer.other / NAME
         ours = computer.address
         port = ours.rsplit(":", 1)[1]
         nobody: dict[str, str] = {}
@@ -168,28 +158,33 @@ def test_only_the_person_at_the_app_can_choose_a_folder(tmp_path: Path):
             nobody,  # Such as a script.
             {"Origin": "https://example.com"},
             {"Origin": "http://localhost:3000"},
+            {"Origin": f"http://localhost:{port}"},  # Not the address it asks.
+            {"Origin": f"https://127.0.0.1:{port}"},
             {"Origin": "null"},  # A file on the disk, or a page inside another one.
             {"Host": f"example.com:{port}", "Origin": f"http://example.com:{port}"},
+            {"Host": f"example.com:{port}"},
+            {"Host": f"127.0.0.1.example.com:{port}", "Origin": ours},
             {"Origin": ours, "Sec-Fetch-Site": "cross-site"},
             {"Origin": ours, "Sec-Fetch-Site": "same-site"},
         ):
-            for path in ("pick", "typed"):
+            for path in ("list", "places", "open"):
                 at = f"{ours}/folders/{path}"
                 data = str(computer.other)
                 reply = await computer.session.post(at, data=data, headers=headers)
                 assert reply.status == 403, (path, headers)
-        for path in ("pick", "typed"):  # A link or a picture can only do this.
+                assert "Access-Control-Allow-Origin" not in reply.headers
+                assert NAME not in await reply.text()
+            for method in ("OPTIONS", "PUT"):  # A browser asks this first for others.
+                reply = await computer.session.request(
+                    method, f"{ours}/folders/list", headers=headers
+                )
+                assert reply.status in {403, 405}
+        for path in ("list", "places", "open"):  # A link or a picture can only do this.
             reply = await computer.session.get(f"{ours}/folders/{path}")
             assert (await reply.json())["kind"] == "refused"
-        assert computer.asked == 0
 
-        # Even the page can't say where to go while there is a window for that.
-        reply = await computer.session.post(
-            f"{ours}/folders/typed", data=str(computer.other), headers={"Origin": ours}
-        )
-        assert reply.status == 403
-
-        # And it can't ask for a folder that nobody chose, whatever it calls it.
+        # A page can't work in a folder that nobody chose, also after looking in it.
+        assert (await computer.list(computer.other))["files"] == [NAME]
         id = id_of(computer.other.resolve())
         for guess in (id, str(computer.other), "../Zweite", "..", "%2e%2e", "0" * 16):
             quoted = guess.replace("%", "%25").replace("&", "%26").replace("#", "%23")
@@ -215,77 +210,156 @@ def test_what_can_not_be_opened_changes_nothing(tmp_path: Path):
         (other / ".hidden.ecad.json").write_text(BRACKET, encoding="utf-8")
         for path, why in (
             (other / "broken.ecad.json", "broken.ecad.json can't be opened."),
-            (other / "notes.txt", "There is no file notes.txt"),
+            (other / "notes.txt", "can't be found"),  # Doesn't say that it is there.
             (other / ".hidden.ecad.json", "There is no file"),
             (other / "gone.ecad.json", "There is no file"),
             (tmp_path / "gone" / NAME, "can't be found"),
             (other / NAME / NAME, "can't be"),
+            (other / "gone", "can't be found"),
+            ("other", "Type the whole path"),
+            ("", "Type the whole path"),
+            (f"{other}\0", "Type the whole path"),
         ):
-            refused = await computer.pick(path)
+            refused = await computer.post("/folders/open", str(path))
             assert refused["kind"] == "refused", path
             assert why in refused["problem"]
         assert (await computer.connect(id_of(other.resolve())))[1]["kind"] == (
             "no_folder"
         )
-        computer.picks = None
-        assert await computer.post("/folders/pick") == {"kind": "closed"}
         assert not (other / ".everydaycad").exists()
 
     run(tmp_path, test)
 
 
-def test_the_window_closes_when_nobody_waits_for_it(tmp_path: Path):
+def test_only_tells_names_of_folders_and_of_files_it_can_open(tmp_path: Path):
     async def test(computer: Computer) -> None:
-        opened, closed = asyncio.Queue[int](), asyncio.Queue[int]()
+        other = computer.other
+        (other / "secret plans.txt").write_text("nobody's business")
+        (other / ".hidden.ecad.json").write_text(BRACKET, encoding="utf-8")
+        for name in ("sub", "Älter", ".git", "folder.ecad.json"):
+            (other / name).mkdir()
+        (other / "sub" / "deep.ecad.json").write_text(BRACKET, encoding="utf-8")
+        assert await computer.list(other) == {
+            "kind": "lists",
+            "path": str(other),
+            "up": str(tmp_path),
+            "folders": ["folder.ecad.json", "sub", "Älter"],
+            "files": [NAME],
+            "isCut": False,
+        }
+        # Up and into a folder, however it is written.
+        around = await computer.list(f"{other}/sub/../../first/")
+        assert around["path"] == str(computer.first)
+        assert (await computer.list(tmp_path.anchor))["up"] is None
 
-        async def pick_file(_: Path) -> Path | None:
-            computer.asked += 1
-            mine = computer.asked
-            opened.put_nowait(mine)
-            try:
-                await asyncio.Event().wait()
-            finally:
-                closed.put_nowait(mine)
-            return None
+        # Looking leaves nothing behind.
+        assert not (other / ".everydaycad").exists()
 
-        with patch("everydaycad.server.pick_file", pick_file):
-            first = asyncio.create_task(computer.post("/folders/pick"))
-            assert await opened.get() == 1
-            # The server goes on working meanwhile.
-            ws, _ = await computer.connect()
-            assert (await ask(ws, kind="open", name=NAME))["kind"] == "opened"
-            # The window may be lost behind another, so asking again gives a new one.
-            second = asyncio.create_task(computer.post("/folders/pick"))
-            assert (await opened.get(), await closed.get()) == (2, 1)
-            assert await asyncio.wait_for(first, 5) == {"kind": "closed"}
-            second.cancel()  # As when the page is closed.
-            assert await asyncio.wait_for(closed.get(), 5) == 2
+        # It says the same of a file as of nothing.
+        for name in ("secret plans.txt", "nothing.txt"):
+            refused = await computer.list(other / name)
+            problem = f"The folder {other / name} can't be found."
+            assert refused == {"kind": "refused", "problem": problem, "isGone": False}
+        refused = await computer.list("sub")
+        assert "Type the whole path" in refused["problem"]
 
-    run(tmp_path, test)
-
-
-def test_without_a_window_a_path_can_be_typed(tmp_path: Path):
-    async def test(computer: Computer) -> None:
-        computer.has_window = False
-        assert await computer.post("/folders/pick") == {"kind": "no_window"}
-        for text, why in (
-            ("first", "Type the whole path"),
-            ("", "Type the whole path"),
-            (f"{computer.first}\0", "Type the whole path"),
-            (str(tmp_path / "gone" / "er"), "can't be found"),
-            (str(computer.other / "gone"), "There is no file gone"),
-        ):
-            refused = await computer.post("/folders/typed", text)
-            assert refused["kind"] == "refused", text
-            assert why in refused["problem"]
-        chosen = await computer.post("/folders/typed", f" {computer.other}\n")
+        # Opening a folder without a file.
+        chosen = await computer.pick(other / "sub")
         assert (chosen["kind"], chosen["file"]) == ("opens", None)
-        chosen = await computer.post("/folders/typed", str(computer.other / NAME))
-        assert chosen["file"] == NAME
         _, news = await computer.connect(chosen["folder"]["id"])
-        assert news["path"] == str(computer.other)
+        assert news["names"] == ["deep.ecad.json"]
+        recent = (await computer.post("/folders/places"))["recent"]
+        assert [each["name"] for each in recent] == ["sub", "first"]
 
     run(tmp_path, test)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Only Windows has these.")
+def test_leaves_out_what_windows_hides(tmp_path: Path):
+    async def test(computer: Computer) -> None:
+        import ctypes
+
+        (tmp_path / "hidden").mkdir()
+        hidden = 2
+        ctypes.windll.kernel32.SetFileAttributesW(str(tmp_path / "hidden"), hidden)
+        assert "hidden" not in (await computer.list(tmp_path))["folders"]
+        assert (await computer.list(tmp_path / "hidden"))["kind"] == "lists"
+
+    run(tmp_path, test)
+
+
+def test_a_drive_that_does_not_answer_holds_up_nothing(tmp_path: Path):
+    async def test(computer: Computer) -> None:
+        stuck = threading.Event()
+
+        def scandir(_: Path) -> None:
+            stuck.wait(20)
+
+        ws, _ = await computer.connect()
+        file = (await ask(ws, kind="open", name=NAME))["file"]
+        with (
+            patch("everydaycad.browsing.PATIENCE", 1),
+            patch("everydaycad.server.list_folder", scandir),
+        ):
+            # More than Python has threads for saving and the like.
+            looking = [
+                asyncio.create_task(computer.list(computer.other)) for _ in range(40)
+            ]
+            await asyncio.sleep(0.1)
+            changed = with_width(file, 81)
+            saved = await ask(ws, kind="save", name=NAME, file=changed, base=file)
+            assert saved["kind"] == "saved"
+            assert not any(each.done() for each in looking)
+            for refused in await asyncio.gather(*looking):
+                assert "it takes too long to answer" in refused["problem"]
+        stuck.set()
+        assert (await computer.list(computer.other))["files"] == [NAME]
+
+    run(tmp_path, test)
+
+
+def test_a_huge_folder_is_cut_short(tmp_path: Path):
+    for name in range(6):
+        (tmp_path / f"{name}").mkdir()
+
+    async def test(computer: Computer) -> None:
+        with patch("everydaycad.browsing.MOST", 5):
+            found = await computer.list(tmp_path)
+        assert (len(found["folders"]), found["isCut"]) == (5, True)
+        with patch("everydaycad.browsing.LONGEST", -1):
+            found = await computer.list(tmp_path)
+        assert (found["folders"], found["isCut"]) == ([], True)
+
+    run(tmp_path, test)
+
+
+def test_knows_the_usual_places(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("EVERYDAYCAD_DOCUMENTS", str(tmp_path))
+    places = usual_places()
+    assert places[0] == ("Documents", tmp_path)
+    assert ("Home", Path.home()) in places
+    (tmp_path / "EverydayCAD").mkdir()
+    assert usual_places()[0] == ("EverydayCAD", tmp_path / "EverydayCAD")
+    assert any(path == Path(tmp_path.anchor) for _, path in places)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows keeps it elsewhere.")
+def test_finds_documents_on_linux(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("EVERYDAYCAD_DOCUMENTS", raising=False)
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert [name for name, _ in usual_places()] == ["Home", "Computer"]
+    (tmp_path / "Dokumente").mkdir()
+    (tmp_path / ".config").mkdir()
+    dirs = tmp_path / ".config" / "user-dirs.dirs"
+    dirs.write_text('# Made by a program\nXDG_DOCUMENTS_DIR="$HOME/Dokumente"\n')
+    assert usual_places()[0] == ("Documents", tmp_path / "Dokumente")
+
+
+def test_reads_paths():
+    assert path_from("~") == Path.home()
+    for text in ("", " ", ".", "a/b", "../b", "a\0b", r"\\.\pipe\a", "//?/C:/a", "C:a"):
+        assert path_from(text) is None, text
 
 
 def test_a_folder_is_found_again_after_a_restart(tmp_path: Path):
@@ -369,38 +443,6 @@ def test_the_list_of_folders_copes_with_damage(tmp_path: Path):
     assert [path.name for path in tmp_path.iterdir()] == ["folders.json"]
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="Windows always has a window.")
-def test_asks_whatever_linux_has(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    for name in ("DISPLAY", "WAYLAND_DISPLAY", "XDG_CURRENT_DESKTOP"):
-        monkeypatch.delenv(name, raising=False)
-    with pytest.raises(NoWindow):
-        asyncio.run(pick_file(tmp_path))
-
-    monkeypatch.setenv("DISPLAY", ":987")  # There is none.
-    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
-    program = tmp_path / "zenity"
-    program.touch(0o755)
-    picked = tmp_path / "ä b.ecad.json"
-    program.write_text(f"#!/bin/sh\necho '{picked}'\n")
-    assert asyncio.run(pick_file(tmp_path)) == picked
-    program.write_text("#!/bin/sh\nexit 1\n")
-    assert asyncio.run(pick_file(tmp_path)) is None
-    program.write_text("#!/bin/sh\necho 'cannot open display: :987' >&2\nexit 1\n")
-    with pytest.raises(NoWindow):
-        asyncio.run(pick_file(tmp_path))
-
-    async def give_up() -> None:
-        note = tmp_path / "pid"
-        program.write_text(f"#!/bin/sh\necho $$ > '{note}'\nexec sleep 60\n")
-        with pytest.raises(TimeoutError):
-            await asyncio.wait_for(pick_file(tmp_path), 2)
-        await asyncio.sleep(0.1)
-        stat = Path(f"/proc/{note.read_text().strip()}/stat")
-        assert not stat.exists() or stat.read_text().split()[2] == "Z"
-
-    asyncio.run(give_up())
-
-
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows ignores these modes.")
 def test_a_folder_that_can_not_be_read_or_written(tmp_path: Path):
     async def test(computer: Computer) -> None:
@@ -416,6 +458,7 @@ def test_a_folder_that_can_not_be_read_or_written(tmp_path: Path):
             assert (await ask(ws, **save, base=file))["kind"] == "failed"
             computer.other.chmod(0o000)
             assert (await computer.look(chosen["folder"]["id"]))["kind"] == "refused"
+            assert "can't be read" in (await computer.list(computer.other))["problem"]
         finally:
             computer.other.chmod(0o700)
 

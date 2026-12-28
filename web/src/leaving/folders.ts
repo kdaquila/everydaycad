@@ -1,4 +1,3 @@
-import { inFolder } from "@/server/inFolder";
 import { useServer } from "@/server/store";
 import { addressOf } from "@/state/address";
 import { leaveFile, shortName } from "@/state/file";
@@ -9,30 +8,46 @@ import { leaveFor } from "./leaving";
 import { isUnfinished, showFile } from "./moves";
 
 /*
- * Going to a file in another folder. A web page isn't told where a file is that someone picks in the
- * browser's own window. So the server opens the system's window, and says which one was picked.
+ * Going to another folder, and looking for one. A web page isn't told where a file is that someone
+ * picks in the browser's own window. So the app has a window for it, and the server says what is in
+ * each folder.
  */
 
 interface Folder {
   id: string;
   name: string;
 }
-type Reply =
-  | { kind: "opens"; folder: Folder; file: string | null }
-  | { kind: "closed" }
-  /** This computer can't show such a window, so the path has to be typed. */
-  | { kind: "no_window" }
-  | { kind: "refused"; problem: string; isGone?: boolean };
+interface Refused {
+  kind: "refused";
+  problem: string;
+  isGone?: boolean;
+}
+type Reply = { kind: "opens"; folder: Folder; file: string | null } | Refused;
+
+/** What is in one folder. Files are only the ones that EverydayCAD can open. */
+export interface Listing {
+  kind: "lists";
+  path: string;
+  /** The folder that this one is in. */
+  up: string | null;
+  folders: string[];
+  files: string[];
+  /** Whether there is more than this. */
+  isCut: boolean;
+}
+
+/** Quick ways to go. */
+export type Places = Record<"usual" | "recent", { name: string; path: string }[]>;
 
 /** Loads the page again, for another folder. In an object, so that tests can replace it. */
 export const browser = { load: (address: string) => window.location.assign(address) };
 
-async function ask(address: string, sent?: RequestInit): Promise<Reply> {
+async function ask<T>(address: string, sent?: RequestInit): Promise<T | Refused> {
   try {
     const reply = await fetch(address, sent);
     if (!reply.ok) return { kind: "refused", problem: await reply.text() };
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The server says this.
-    return (await reply.json()) as Reply;
+    return (await reply.json()) as T;
   } catch {
     return {
       kind: "refused",
@@ -64,29 +79,48 @@ function goTo(folder: Folder, file: string | null) {
 /** Only the last one that was asked for counts. */
 let asked = 0;
 
+export const giveUp = () => void (asked += 1);
+
 async function goOn(asking: Promise<Reply>): Promise<Reply | undefined> {
-  asked += 1;
+  giveUp();
   const mine = asked;
   const reply = await asking;
   if (mine !== asked) return undefined;
-  if (reply.kind === "opens") goTo(reply.folder, reply.file);
+  if (reply.kind === "opens") {
+    if (useWindow.getState().fileDialog === "elsewhere")
+      useWindow.setState({ fileDialog: undefined });
+    goTo(reply.folder, reply.file);
+  }
   return reply;
 }
 
-/** Lets someone pick a file anywhere on this computer. */
-export async function pickElsewhere() {
-  useWindow.setState({ fileDialog: undefined });
-  say("Pick a file in the window that opens now.");
-  const reply = await goOn(ask(inFolder("/folders/pick"), { method: "POST" }));
-  if (reply?.kind === "closed") say("");
-  else if (reply?.kind === "refused") say(reply.problem);
-  else if (reply?.kind === "no_window") useWindow.setState({ fileDialog: "elsewhere" });
+/** Paths go in the body, as addresses end up in more places. */
+const post = <T>(address: string, body = "") => ask<T>(address, { method: "POST", body });
+
+export const listFolder = (path: string) => post<Listing>("/folders/list", path);
+
+export async function quickPlaces(): Promise<Places> {
+  const places = await post<Places & { kind: "places" }>("/folders/places");
+  return places.kind === "refused" ? { usual: [], recent: [] } : places;
 }
 
-/** Where there is no such window. Gives back why it didn't work, if it didn't. */
-export async function openTyped(path: string) {
-  const reply = await goOn(ask("/folders/typed", { method: "POST", body: path }));
+/** Opens a file or a folder anywhere on this computer. Gives back why it didn't work, if it didn't. */
+export async function openPath(path: string) {
+  const reply = await goOn(post<Reply>("/folders/open", path));
   return reply?.kind === "refused" ? reply.problem : undefined;
+}
+
+/** Whether this text is for a path, and not for a name. */
+export const isPath = (text: string) => /^\s*("|[/\\~]|[a-z]:)/i.test(text);
+
+/** Windows copies a path with quotes around it. */
+export const pathOf = (text: string) => text.trim().replace(/^"(.*?)"?$/, "$1");
+
+export const isFile = (path: string) => /\.ecad\.json$/i.test(path);
+
+export function joined(folder: string, name: string) {
+  const between = folder.startsWith("/") ? "/" : "\\";
+  return folder.endsWith(between) ? folder + name : folder + between + name;
 }
 
 export async function openRecent({ name, folder }: RecentFile) {
@@ -94,7 +128,7 @@ export async function openRecent({ name, folder }: RecentFile) {
     showFile(name);
     return;
   }
-  const reply = await goOn(ask(`/folders/${folder}?file=${encodeURIComponent(name)}`));
+  const reply = await goOn(ask<Reply>(`/folders/${folder}?file=${encodeURIComponent(name)}`));
   if (reply?.kind !== "refused") return;
   say(reply.problem);
   if (reply.isGone) forget({ name, folder });

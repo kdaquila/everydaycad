@@ -200,25 +200,29 @@ function answers(...replies: object[]) {
   const went = vi.spyOn(browser, "load").mockReturnValue();
   return { asked, went };
 }
-const pickElsewhere = async () => {
+
+/** Opens a file in another folder, by its path. */
+async function openElsewhere(path = "/there/lid.ecad.json") {
   await openMenu("File: test");
   await user.click(screen.getByRole("menuitem", { name: "Open from another folder…" }));
-};
+  await user.type(await screen.findByRole("combobox"), `${path}{Enter}`);
+}
+const PLACES = { usual: [], recent: [] };
 
 const startVariable = () =>
   act(() => useWindow.setState({ draft: { name: "wall", value: "", note: "" } }));
 
 test("goes to a file in another folder, once this one is saved and nothing is unfinished", async () => {
-  const { asked, went } = answers(ELSEWHERE, ELSEWHERE);
+  const { asked, went } = answers(PLACES, ELSEWHERE, PLACES, ELSEWHERE);
   const saved: (() => void)[] = [];
   act(() => useServer.setState({ leave: (_, go) => void saved.push(go) }));
   startVariable();
-  await pickElsewhere();
+  await openElsewhere();
   await user.click(await screen.findByRole("button", { name: "Stay here" }));
   expect(saved).toEqual([]);
   expect(useWindow.getState().draft?.name).toBe("wall");
 
-  await pickElsewhere();
+  await openElsewhere();
   await user.click(await screen.findByRole("button", { name: "Throw it away" }));
   // Something new was started while the file was still being saved.
   startVariable();
@@ -227,7 +231,8 @@ test("goes to a file in another folder, once this one is saved and nothing is un
   await user.click(await screen.findByRole("button", { name: "Throw it away" }));
   act(() => saved.shift()?.());
   expect(went).toHaveBeenCalledExactlyOnceWith("/?folder=1a2b#file=lid.ecad.json");
-  expect(asked).toEqual(["/folders/pick?folder=folder", "/folders/pick?folder=folder"]);
+  const lid = "/folders/open /there/lid.ecad.json";
+  expect(asked).toEqual(["/folders/places", lid, "/folders/places", lid]);
 });
 
 test("stays here when that can't be opened, and says why", async () => {
@@ -236,7 +241,7 @@ test("stays here when that can't be opened, and says why", async () => {
   openAs("test.ecad.json");
   const { asked, went } = answers(
     { kind: "refused", problem: "It is gone.", isGone: true },
-    { kind: "closed" },
+    PLACES,
     { ...ELSEWHERE, folder: { id: "another", name: "here" }, file: "test.ecad.json" },
   );
   await openMenu("File: test");
@@ -245,21 +250,7 @@ test("stays here when that can't be opened, and says why", async () => {
   expect(asked).toEqual(["/folders/folder?file=lid.ecad.json"]);
   expect(recentFiles()).toEqual([]);
 
-  await pickElsewhere();
-  await waitFor(() => expect(useWindow.getState().notice).toBe(""));
-  await pickElsewhere();
+  await openElsewhere();
   expect(await screen.findByText("test is open already.")).toBeDefined();
   expect(went).not.toHaveBeenCalled();
-});
-
-test("without a window to pick in, the path is typed", async () => {
-  const refused = { kind: "refused", problem: "There is no file lid." };
-  const { asked, went } = answers({ kind: "no_window" }, refused, ELSEWHERE);
-  await pickElsewhere();
-  await user.type(await screen.findByLabelText("File or folder"), "/my/lid{Enter}");
-  expect(await screen.findByText("There is no file lid.", { selector: "form *" })).toBeDefined();
-  await user.keyboard(".ecad.json{Enter}");
-  await waitFor(() => expect(went).toHaveBeenCalledOnce());
-  expect(asked.slice(1)).toEqual(["/folders/typed /my/lid", "/folders/typed /my/lid.ecad.json"]);
-  await waitFor(() => expect(screen.queryByLabelText("File or folder")).toBeNull());
 });

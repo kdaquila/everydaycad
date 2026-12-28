@@ -35,7 +35,7 @@ import { useQuick, whyNotBesideQuick } from "@/quick/state";
 import { startJoint, whyNotJoint } from "@/joint/mode";
 import { isJointing, whyNotBesideJoint } from "@/joint/state";
 import { startLink, whyNotLink } from "@/linking/mode";
-import { pickElsewhere } from "@/leaving/folders";
+import { startBrowsing } from "@/leaving/browsing";
 import { isLinking } from "@/linking/state";
 import { isNoting } from "@/notes/state";
 import { startNote, whyNotNote } from "@/notes/mode";
@@ -270,7 +270,7 @@ const list = [
     name: "Open from another folder…",
     menu: "File",
     icon: "folder",
-    run: () => void pickElsewhere(),
+    run: startBrowsing,
   },
   {
     id: "renameFile",

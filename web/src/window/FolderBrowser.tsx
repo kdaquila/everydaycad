@@ -1,0 +1,171 @@
+import { useRef } from "react";
+
+import { Button } from "@/components/ui/button";
+import {
+  Command,
+  CommandEmpty,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
+import {
+  browseTo,
+  browseUp,
+  openLine,
+  openThisFolder,
+  openTyped,
+  useBrowsing,
+} from "@/leaving/browsing";
+import { isFile, isPath, pathOf } from "@/leaving/folders";
+import { Icon } from "@/pieces/Icon";
+import { shortName } from "@/state/file";
+
+/** The list takes Enter from everything around it, so these keep it. */
+const OwnButton = (props: React.ComponentProps<typeof Button>) => (
+  <Button {...props} onKeyDown={(event) => event.key !== "Escape" && event.stopPropagation()} />
+);
+
+function PlaceButtons({ go }: { go: (path: string) => void }) {
+  const places = useBrowsing((state) => state.places);
+  const groups = [
+    { title: "Places", icon: "home", list: places.usual },
+    { title: "Recent folders", icon: "folder", list: places.recent },
+  ] as const;
+  return (
+    <nav
+      aria-label="Quick ways to go"
+      className="flex shrink-0 flex-col gap-2 overflow-y-auto max-sm:max-h-28 sm:w-44"
+    >
+      {groups.map(
+        ({ title, icon, list }) =>
+          list.length > 0 && (
+            <div key={title}>
+              <h2 className="px-2 py-1 text-small text-muted">{title}</h2>
+              <ul className="max-sm:flex max-sm:flex-wrap">
+                {list.map(({ name, path }) => (
+                  <li key={path} className="min-w-0">
+                    <OwnButton
+                      className="h-tool w-full justify-start gap-2 px-2"
+                      title={path}
+                      onClick={() => go(path)}
+                    >
+                      <Icon name={icon} />
+                      <span className="truncate">{name}</span>
+                    </OwnButton>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ),
+      )}
+    </nav>
+  );
+}
+
+const matches = (name: string, text: string) => name.toLowerCase().includes(text.toLowerCase());
+
+/** What is in the folder, or what a path leads to that someone types. */
+function Lines({ goOn }: { goOn: (go: () => void) => void }) {
+  const { listing, lines, text } = useBrowsing();
+  if (isPath(text)) {
+    const path = pathOf(text);
+    return (
+      <CommandItem value="typed" onSelect={() => goOn(() => openTyped(path))}>
+        <Icon name={isFile(path) ? "file" : "folder"} />
+        <span className="truncate">
+          {isFile(path) ? "Open" : "Go to"} {path}
+        </span>
+      </CommandItem>
+    );
+  }
+  const shown = lines
+    .map((line) => ({ line, name: line.isFolder ? line.name : shortName(line.name) }))
+    .filter(({ name }) => matches(name, text.trim()));
+  return (
+    <>
+      {shown.map(({ line, name }) => (
+        <CommandItem key={line.id} value={line.id} onSelect={() => goOn(() => openLine(line))}>
+          <Icon name={line.isFolder ? "folder" : "file"} />
+          <span className="truncate">{name}</span>
+        </CommandItem>
+      ))}
+      {listing && (
+        <CommandEmpty>
+          {lines.length
+            ? "Nothing here has that name."
+            : "There are no folders or EverydayCAD files in here."}
+        </CommandEmpty>
+      )}
+    </>
+  );
+}
+
+/** Goes through the folders of this computer, to open a file in one or to work in one. */
+export function FolderBrowser() {
+  const { listing, text, chosen, problem, busy } = useBrowsing();
+  const input = useRef<HTMLInputElement>(null);
+  /** After a click, the keyboard goes on in the list. */
+  const goOn = (go: () => void) => {
+    go();
+    input.current?.focus();
+  };
+  return (
+    <Command
+      label="Open from another folder"
+      loop
+      shouldFilter={false}
+      value={chosen}
+      onValueChange={(now) => useBrowsing.setState({ chosen: now })}
+      className="flex max-h-[min(--spacing(130),75vh)] flex-col"
+    >
+      <CommandInput
+        ref={input}
+        placeholder="Search here, or paste a path"
+        value={text}
+        onValueChange={(now) => useBrowsing.setState({ text: now, problem: undefined })}
+        onKeyDown={(event) => {
+          if (event.key !== "Backspace" || text || event.repeat) return;
+          event.preventDefault();
+          browseUp();
+        }}
+      />
+      <div className="mt-1.5 flex min-h-0 flex-1 gap-2 max-sm:flex-col">
+        <PlaceButtons go={(path) => goOn(() => void browseTo(path))} />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="flex items-center gap-1">
+            <OwnButton
+              size="icon"
+              aria-label="Up one folder"
+              aria-disabled={!listing?.up}
+              onClick={() => goOn(browseUp)}
+            >
+              <Icon name="up" />
+            </OwnButton>
+            <p className="min-w-0 text-small wrap-anywhere text-muted">{listing?.path}</p>
+          </div>
+          <CommandList className="mt-1 h-72 min-h-24 shrink scroll-py-1 overflow-y-auto outline-none">
+            <Lines goOn={goOn} />
+          </CommandList>
+          {listing?.isCut && (
+            <p className="px-2.5 pt-1 text-small text-muted">
+              There is more in this folder than fits here. Type a path to get to the rest.
+            </p>
+          )}
+        </div>
+      </div>
+      <div className="flex items-center gap-2 pt-2">
+        <output className="min-w-0 flex-1 px-2 wrap-anywhere">
+          {problem ?? (busy && <span className="text-muted">{busy}</span>)}
+        </output>
+        <OwnButton
+          variant="link"
+          className="shrink-0"
+          aria-disabled={!listing}
+          onClick={openThisFolder}
+        >
+          Work in this folder
+        </OwnButton>
+      </div>
+    </Command>
+  );
+}

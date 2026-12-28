@@ -16,6 +16,7 @@ import itertools
 import json
 import logging
 import math
+import sys
 import time
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
@@ -29,11 +30,12 @@ from aiohttp.typedefs import Handler
 from pydantic import Field, TypeAdapter, ValidationError
 
 from everydaycad import format, imports, linework, pictures, worker
+from everydaycad.browsing import aside, list_folder, path_from, usual_places
 from everydaycad.disk import Busy
 from everydaycad.folder import Folder, NoSuchFile, NotNow, Stamp, is_allowed, plain
 from everydaycad.format import FormatError
 from everydaycad.joint_desk import JointDesk
-from everydaycad.kept import same_name
+from everydaycad.kept import SUFFIX, same_name
 from everydaycad.known_folders import KnownFolders
 from everydaycad.message_types import (
     Changed,
@@ -75,7 +77,6 @@ from everydaycad.message_types import (
     Turn,
     WorkOut,
 )
-from everydaycad.pick_file import NoWindow, pick_file
 from everydaycad.sketch_desk import SketchDesk
 from everydaycad.worker import (
     Answer,
@@ -94,6 +95,7 @@ from everydaycad.worker import (
 PORT = 4870
 LOOK_EVERY = 0.25  # seconds
 REST_AFTER = 60  # seconds
+RECENT = 5  # folders
 TIDY_EVERY = 15  # seconds
 BIGGEST_MESSAGE = 64 * 1024 * 1024  # bytes, the same as in store.ts
 BUILT_PAGE = Path(__file__).parents[3] / "web" / "dist"
@@ -783,9 +785,9 @@ class NotThere(Exception):
 class Folders:
     """All folders that pages work in. The server is started for the first one.
 
-    A page names its folder by an id, and only gets one that the person at the app
-    chose: when starting the server, or in the system's own window, which no page can
-    fill in.
+    A page names its folder by an id. It only gets one that the person at the app chose,
+    when starting the server or in the page's window for that. That window can look
+    around the disk, so every request for it has to come from the app's own page.
     """
 
     def __init__(
@@ -795,9 +797,6 @@ class Folders:
         self._known = known
         self._engine = SharedEngine(load)
         self._started: dict[str, asyncio.Task[Server]] = {}
-        self._picking: asyncio.Task[Path | None] | None = None
-        # Only if this computer has no such window, the page may send a path instead.
-        self._can_type = False
 
     async def start(self, _app: web.Application) -> None:
         await asyncio.to_thread(self._known.add, self._first.path)
@@ -805,8 +804,6 @@ class Folders:
         self._engine.start()
 
     async def stop(self, _app: web.Application) -> None:
-        if self._picking:
-            self._picking.cancel()
         for server in self._engine.servers:
             await server.stop()
         await self._engine.stop()
@@ -845,7 +842,7 @@ class Folders:
 
     async def _folder(self, path: Path) -> Folder:
         try:
-            return await asyncio.to_thread(Folder, path)
+            return await aside(lambda: Folder(path))
         except (FileNotFoundError, NotADirectoryError):
             raise NotThere(f"The folder {path} can't be found.") from None
         except OSError as error:
@@ -853,10 +850,10 @@ class Folders:
 
     async def _server(self, folder: Folder) -> Server:
         try:
-            await asyncio.to_thread(folder.look)
+            await aside(folder.look)
             return await self._serve(folder)
         except NotADirectoryError:
-            raise NotThere(f"{folder.path} isn't a folder.") from None
+            raise NotThere(f"The folder {folder.path} can't be found.") from None
         except OSError as error:
             raise NotThere(_unreadable(folder.path, error)) from None
 
@@ -901,68 +898,72 @@ class Folders:
             name = await self._try(folder, request.query.get("file"))
         except NotThere as problem:
             return web.json_response(_refused(problem))
+        await asyncio.to_thread(self._known.add, folder.path)
         return web.json_response(_opens(folder, name))
 
-    async def pick(self, request: web.Request) -> web.StreamResponse:
-        """Let the person at this computer pick a file, in the system's own window.
-
-        The page only hears which one it was. Spaces are sent meanwhile, or the browser
-        would give up after a few minutes. They also show whether anyone still waits.
-        """
+    async def list(self, request: web.Request) -> web.StreamResponse:
+        """The folders and files in the folder with this path, for the page's window."""
         _only_from_page(request)
-        start = self._first.path
-        with suppress(NotThere):
-            start = (await self._find(request.query.get("folder"))).folder.path
-        reply = web.StreamResponse(headers={"Content-Type": "application/json"})
-        await reply.prepare(request)
-        if self._picking:  # It may be lost behind other windows. A new one is in front.
-            self._picking.cancel()
-        picking = self._picking = asyncio.create_task(pick_file(start))
         try:
-            while not picking.done():
-                await reply.write(b" ")
-                await asyncio.wait({picking}, timeout=1)
-        except ConnectionError:
-            return reply
-        finally:
-            picking.cancel()
-        await reply.write(json.dumps(await self._picked(picking)).encode())
-        return reply
-
-    async def _picked(self, picking: asyncio.Task[Path | None]) -> dict[str, object]:
-        try:
-            path = None if picking.cancelled() else picking.result()
-            if path is None:
-                return {"kind": "closed"}
-            return await self._choose(path.parent, path.name)
-        except NoWindow:
-            self._can_type = True
-            return {"kind": "no_window"}
+            path = await _path_in(request)
+            try:
+                found = await aside(lambda: list_folder(path))
+            except (FileNotFoundError, NotADirectoryError):
+                raise NotThere(f"The folder {path} can't be found.") from None
+            except OSError as error:
+                raise NotThere(_unreadable(path, error)) from None
         except NotThere as problem:
-            return _refused(problem)
-        except Exception as error:
-            log.exception("The window to pick a file didn't work.")
-            return _refused(NotThere(f"The window to pick a file didn't work: {error}"))
+            return web.json_response(_refused(problem))
+        up = None if path.parent == path else _shown(path.parent)
+        return web.json_response(
+            {
+                "kind": "lists",
+                "path": _shown(path),
+                "up": up,
+                "folders": found.folders,
+                "files": found.files,
+                "isCut": found.is_cut,
+            }
+        )
 
-    async def typed(self, request: web.Request) -> web.StreamResponse:
-        """The path of a file or a folder, where there is no window to pick one in."""
+    async def places(self, request: web.Request) -> web.StreamResponse:
+        """Quick ways to go in that window: the usual places and the recent folders."""
         _only_from_page(request)
-        if not self._can_type:
-            raise web.HTTPForbidden(text="Pick the file in the window instead.")
-        text = (await request.text()).strip()
         try:
-            path = Path(text).expanduser()
-            if "\0" in text or not path.is_absolute():
-                raise NotThere("Type the whole path, such as /home/me/parts.")
-            if await asyncio.to_thread(path.is_dir):
-                chosen = await self._choose(path, None)
-            else:
+            usual = await aside(usual_places)
+        except OSError:
+            usual = list[tuple[str, Path]]()
+        known = await asyncio.to_thread(self._known.all)
+        places = [path for _, path in usual]
+        recent = [path for path in known if path not in places][:RECENT]
+        return web.json_response(
+            {
+                "usual": [_quick(name, path) for name, path in usual],
+                "recent": [_quick(path.name or str(path), path) for path in recent],
+            }
+        )
+
+    async def open(self, request: web.Request) -> web.StreamResponse:
+        """Let pages work in the folder with this path, or in the one of this file."""
+        _only_from_page(request)
+        try:
+            path = await _path_in(request)
+            is_file = path.name.lower().endswith(SUFFIX) and not await self._is_folder(
+                path
+            )
+            if is_file:
                 chosen = await self._choose(path.parent, path.name)
-        except (OSError, RuntimeError):
-            chosen = _refused(NotThere("That path can't be read."))
+            else:
+                chosen = await self._choose(path, None)
         except NotThere as problem:
             chosen = _refused(problem)
         return web.json_response(chosen)
+
+    async def _is_folder(self, path: Path) -> bool:
+        try:
+            return await aside(path.is_dir)
+        except OSError as error:
+            raise NotThere(_unreadable(path, error)) from None
 
     async def _choose(self, path: Path, name: str | None) -> dict[str, object]:
         """The person at the app chose this one, so from now on pages may ask for it."""
@@ -977,7 +978,7 @@ class Folders:
         if not name:
             return None
         try:
-            return await asyncio.to_thread(folder.find, name)
+            return await aside(lambda: folder.find(name))
         except NoSuchFile:
             problem = f"There is no file {name} in {folder.path} that can be opened."
             raise NotThere(problem, is_gone=True) from None
@@ -986,6 +987,18 @@ class Folders:
             raise NotThere(f"{name} can't be opened. {why}") from None
         except OSError as error:
             raise NotThere(_unreadable(folder.path / name, error)) from None
+
+
+async def _path_in(request: web.Request) -> Path:
+    path = path_from(await request.text())
+    if path is None:
+        example = "C:\\my\\parts" if sys.platform == "win32" else "/home/me/parts"
+        raise NotThere(f"Type the whole path, such as {example}.")
+    return path
+
+
+def _quick(name: str, path: Path) -> dict[str, str]:
+    return {"name": _shown(name), "path": _shown(path)}
 
 
 def _unreadable(path: Path, error: OSError) -> str:
@@ -1049,8 +1062,9 @@ def make_app(
     app.on_startup.append(folders.start)
     app.on_shutdown.append(folders.stop)
     app.router.add_get("/ws", folders.connect)
-    app.router.add_post("/folders/pick", folders.pick)
-    app.router.add_post("/folders/typed", folders.typed)
+    app.router.add_post("/folders/list", folders.list)
+    app.router.add_post("/folders/places", folders.places)
+    app.router.add_post("/folders/open", folders.open)
     app.router.add_get("/folders/{id}", folders.look)
     inside = folders.inside
     app.router.add_get("/pictures/{name}", inside(Server.get_picture))

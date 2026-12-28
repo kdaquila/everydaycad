@@ -31,10 +31,14 @@ class KnownFolders:
     def find(self, id: str) -> Path | None:
         return self._mine.get(id) or self._read().get(id)
 
+    def all(self) -> list[Path]:
+        """The last one that was opened is the first."""
+        return list((self._read() or self._mine).values())
+
     def add(self, folder: Path) -> None:
         """Only call this for a folder that the person at the app chose."""
         id = id_of(folder)
-        self._mine[id] = folder
+        self._mine = {id: folder} | {k: v for k, v in self._mine.items() if k != id}
         others = self._read()
         if not self._file or next(iter(others), None) == id:
             return
