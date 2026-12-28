@@ -32,19 +32,19 @@ export default defineConfig({
     bail: false,
     cache: false,
     tasks: {
-      "check:all": {
+      "part:all": {
         command: "node --version",
-        dependsOn: ["check:page", "check:server", "check:engine", "check:package"],
+        dependsOn: ["part:page", "part:server", "part:engine", "part:package"],
       },
       // Each has its own machines on GitHub.
-      "check:page": { command: "node --version", dependsOn: ["web:test"] },
-      "check:server": {
+      "part:page": { command: "node --version", dependsOn: ["web:test"] },
+      "part:server": {
         command: "node --version",
         dependsOn: ["engine:test:server", "engine:test:saving"],
       },
-      "check:engine": { command: "node --version", dependsOn: ["engine:test:1", "engine:test:2"] },
+      "part:engine": { command: "node --version", dependsOn: ["engine:test:1", "engine:test:2"] },
       // All that isn't a test. GitHub runs `npm run check:package` on this machine too.
-      "check:package": {
+      "part:package": {
         command: "node --version",
         dependsOn: [
           "types:python",

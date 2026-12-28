@@ -18,7 +18,7 @@ const MOST_MINUTES = 12;
 const [part = "all"] = process.argv.slice(2);
 if (!process.env.GITHUB_ACTIONS) await takeTurn();
 forgetReports();
-const checks = spawn(`vp run --log grouped check:${part}`, {
+const checks = spawn(`vp run --log grouped part:${part}`, {
   cwd: root,
   shell: true,
   stdio: "inherit",
