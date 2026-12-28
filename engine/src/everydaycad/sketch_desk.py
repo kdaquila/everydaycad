@@ -289,7 +289,9 @@ def _read(
             or not all(map(math.isfinite, numbers))
             or (shape.radius is not None and shape.radius <= 0)
         ):
-            raise SketchError(f'"{name}" is not something outside that can be used.')
+            called = name.removesuffix(format.WHOLE)
+            wrong = f'"{called}" is not something outside that can be used.'
+            raise SketchError(wrong)
     outside = {
         name: Fixed(shape.points, shape.radius)
         for name, shape in (message.outside or {}).items()

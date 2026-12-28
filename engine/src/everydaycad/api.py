@@ -3796,6 +3796,15 @@ def _check_width(width: float) -> None:
         raise ValueError(f"width has to be more than 0, not {width}.")
 
 
+def _made_picture(**fields: Any) -> ft.Picture:
+    size, at = fields["size"], fields["at"]
+    if not all(map(math.isfinite, (*size, *at, fields["turn"]))):
+        raise ValueError("A picture needs ordinary numbers, and not inf or nan.")
+    if min(size) <= 0:
+        raise ValueError("The picture would get too small to see.")
+    return _make(ft.Picture, **fields)
+
+
 def _check_rho(rho: float) -> None:
     if not 0.01 <= rho <= 0.99:
         raise ValueError(f"rho has to be from 0.01 to 0.99, not {rho}.")
@@ -3896,8 +3905,7 @@ class Sketch(Step[ft.Sketch]):
             width = was.size[0]
         _check_width(width)
         height = round(width * seen.height / seen.width, 6)
-        made = _make(
-            ft.Picture,
+        made = _made_picture(
             file=name,
             at=at if at is not None else (was.at if was else (0, 0)),
             size=(width, height),
@@ -3923,8 +3931,7 @@ class Sketch(Step[ft.Sketch]):
         if width is not None:
             _check_width(width)
         size = was.size if width is None else (width, round(h * width / w, 6))
-        self.data.picture = _make(
-            ft.Picture,
+        self.data.picture = _made_picture(
             file=was.file,
             at=was.at if at is None else at,
             size=size,
@@ -3951,7 +3958,7 @@ class Sketch(Step[ft.Sketch]):
         )
         w, h = (round(size * by, 6) for size in was.size)
         fields = {**was.model_dump(), "at": (x, y), "size": (w, h)}
-        self.data.picture = _make(ft.Picture, **fields)
+        self.data.picture = _made_picture(**fields)
         return self.data.picture
 
     def remove_picture(self) -> None:
@@ -4776,11 +4783,20 @@ class Sketch(Step[ft.Sketch]):
             for rule in self.data.constraints
             if rule.kind == "projected"
         }
+        steps = [step.id for step in self._home.steps]
         for name in names:
             if "/" not in name:
                 such = "plate/l1 & plate/top"
                 message = f'"{name}" isn\'t an edge. An edge goes by the two faces'
                 raise SketchError(f'{message} beside it, such as "{such}".')
+            for step in dict.fromkeys(it.split("/")[0] for it in name.split(" & ")):
+                if step not in steps:
+                    hint = instead(step, steps)
+                    message = f'"{name}" can\'t be found. There is no step "{step}".'
+                    raise SketchError(f"{message} {hint}")
+                if steps.index(step) > steps.index(self.id):
+                    message = f'"{name}" is made after this sketch.'
+                    raise SketchError(f"{message} Project one that was made before it.")
             if _faces_of(name) in there:
                 raise SketchError(f"{name} is in this sketch already.")
             there.add(_faces_of(name))

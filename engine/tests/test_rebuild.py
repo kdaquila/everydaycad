@@ -510,7 +510,7 @@ def test_parts_with_the_same_name_keep_their_own_faces():
         assert leg.size == (10, 10, height + 5)
         [side] = [f for f in leg.faces if push.side(shape.right_line) in f.names]
         assert side.normal == (1, 0, 0)
-        with pytest.raises(ValueError, match='curve "l99"'):
+        with pytest.raises(ValueError, match='conic "l99"'):
             push.side("l99")
 
 

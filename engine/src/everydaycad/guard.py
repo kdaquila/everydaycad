@@ -126,13 +126,13 @@ ALSO = {
     "image": "trace",
     "add_picture": "trace",
     "add_image": "trace",
-    "opacity": "fade",
     "rotation": "turn",
-    "weight": "rho",
 }
 ABOUT = "It turns about its middle. For another place, use about=."
 ACROSS = 'Say what to mirror across: about="l1", or "x-axis" or "y-axis".'
 HIGH = "Give its width, and its height follows."
+FADE = "Use fade, which goes the other way: 1 - opacity."
+RHO = "Use rho, which is weight / (1 + weight)."
 BOTH = "To go the other way as well, say how far: back=5."
 HINTS = {
     ("cut", "through"): "Without a distance it goes all the way through.",
@@ -143,6 +143,10 @@ HINTS = {
     ("hole", "through"): "Without a depth it goes all the way through.",
     ("hole", "radius"): "A hole goes by its diameter, which is twice that.",
     ("turn", "center"): ABOUT,
+    ("trace", "opacity"): FADE,
+    ("place_picture", "opacity"): FADE,
+    ("conic", "weight"): RHO,
+    ("set_rho", "weight"): RHO,
     ("trace", "height"): HIGH,
     ("trace", "size"): HIGH,
     ("place_picture", "height"): HIGH,
@@ -497,7 +501,14 @@ class _Rules:
         def settle(name: str, value: object) -> object:
             kind = self.kinds.get(name, ANYTHING)
             is_place = "tuple" in kind.names and "list" not in kind.names
-            return tuple(value) if is_place and isinstance(value, ONCE) else value
+            if is_place and isinstance(value, ONCE):
+                return tuple(value)
+            of_places = kind.item and "tuple" in kind.item.names
+            if not of_places or not isinstance(value, BRACKETS):
+                return value
+            is_once = any(isinstance(it, ONCE) for it in value)
+            each = (tuple(it) if isinstance(it, ONCE) else it for it in value)
+            return list(each) if is_once else value
 
         places = zip(self.places, args, strict=False)
         found = tuple(settle(name, value) for name, value in places)
@@ -755,7 +766,8 @@ def _no_attribute(self: object, name: str, can_set: bool = False) -> str:
             if not callable(getattr(cls, it, None))
             and getattr(getattr(cls, it, None), "fset", True)
         ]
-    message = f'A {cls.__name__} has no "{name}"'
+    one = _a(cls.__name__)
+    message = f'{one[0].upper()}{one[1:]} has no "{name}"'
     message += " to set." if can_set else "."
     also = ALSO.get(name)
     # Such as `move`, which is far from `remove`.

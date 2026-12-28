@@ -337,7 +337,7 @@ def test_what_the_api_refuses():
         part.extrude(sketch, 1, areas=["l1"])
     with pytest.raises(ValueError, match="empty"):
         part.extrude(sketch, 1, areas=[])
-    with pytest.raises(ValueError, match="no line, arc, circle or curve"):
+    with pytest.raises(ValueError, match="no line, arc, circle, curve or conic"):
         part.extrude(sketch, 1, areas=[["l9"]])
     assert "plate" not in model.extrudes
 

@@ -273,6 +273,11 @@ def explain(spot: Spot, details: Sequence[ErrorDetails], data: object) -> str:
             return f"can't be empty. It has to be {_wanted(spot)}."
         case "json_invalid":
             return "is nested too deeply."
+        case "string_too_long":
+            most = detail.get("ctx", {}).get("max_length")
+            return (
+                f"has {len(str(spot.value))} characters, and can have at most {most}."
+            )
         case kind if kind in LIMITS:
             limit = next(iter(detail.get("ctx", {}).values()), 0)
             most = f"{LIMITS[kind]} {limit:g}"
@@ -301,7 +306,8 @@ def _wanted(spot: Spot) -> str:
         return VARIABLE
     if spot.field == "file" and "Picture" in around:
         return PICTURE
-    if spot.field == "size" and "Picture" in around:
+    is_pair = any(get_origin(it) is tuple for it in options(spot.wanted))
+    if spot.field == "size" and "Picture" in around and is_pair:
         return "how wide and how high it is, in mm, such as [120, 60]"
     if spot.field == "on" and "Sketch" in around:
         return CALLED["FlatName"]

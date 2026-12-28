@@ -106,6 +106,104 @@ IN_SCRIPTS: list[tuple[Mistake, list[str]]] = [
         lambda model, part, sketch: ecad.distance("plate/top", part),  # type: ignore[bad-argument-type]
         ['part.face("plate/top")'],
     ),
+    (
+        lambda model, part, sketch: part.hole((15, 20), "plate/top", 6),
+        ["on and at are the wrong way round", "hole(on, at, diameter, depth"],
+    ),
+    (
+        lambda model, part, sketch: part.hole("plate/top", (9, 9), ecad.screw("M6")),
+        ["diameter has to be a number", "such as its .normal"],
+    ),
+    (
+        lambda model, part, sketch: part.hole("plate/top", (9, 9), radius=3),
+        ["A hole goes by its diameter, which is twice that."],
+    ),
+    (
+        lambda model, part, sketch: ecad.screw("m6"),
+        ['no sizes for m6. Did you mean "M6"? There are for M2, '],
+    ),
+    (
+        lambda model, part, sketch: ecad.screw(6),  # type: ignore[bad-argument-type]
+        ["name has to be text, not 6."],
+    ),
+    (
+        lambda model, part, sketch: part.turn("Z", 30),
+        ["angle and around are the wrong way round"],
+    ),
+    (
+        lambda model, part, sketch: part.turn(30, "z"),
+        ['"X", "Y", "Z" or a direction, such as (1, 1, 0)', 'Did you mean "Z"?'],
+    ),
+    (
+        lambda model, part, sketch: part.place((1, 2, 3), 30),
+        ['an angle and what to turn around, such as (30, "Z"), not 30.'],
+    ),
+    (
+        lambda model, part, sketch: setattr(part, "moved", (1, 2, 3)),
+        ["moved of a Part can't be set. Use place(...)."],
+    ),
+    (
+        lambda model, part, sketch: sketch.mirror("l1", "y"),
+        ['curve or conic "y"', 'Or use "x-axis" or "y-axis".'],
+    ),
+    (
+        lambda model, part, sketch: sketch.mirror("l1", axis="y-axis"),
+        ['Say what to mirror across: about="l1"'],
+    ),
+    (
+        lambda model, part, sketch: part.turn(30, "-Z"),
+        ["For the other way, that is (0, 0, -1)."],
+    ),
+    (
+        lambda model, part, sketch: part.hole(
+            "plate/top", (9, 9), 6, countersink=ecad.screw("M6")
+        ),
+        ["Pass its .countersink."],
+    ),
+    (
+        lambda model, part, sketch: part.hole("plate/top", (9, 9), None, 5),
+        ["diameter has to be a number", "not None."],
+    ),
+    (
+        lambda model, part, sketch: part.hole("plate/top", [(1, 2), (5,)], 3),
+        ["What doesn't fit is (5,)."],
+    ),
+    (
+        lambda model, part, sketch: sketch.turn("l1", 30, center=(0, 0)),
+        ["For another place, use about=."],
+    ),
+    (
+        lambda model, part, sketch: model.extrudes["plate"].move((1, 2, 3)),
+        ['An Extrude has no "move". There is:'],
+    ),
+    (
+        lambda model, part, sketch: sketch.project("plate"),
+        ["isn't an edge. An edge goes by the two faces beside it"],
+    ),
+    (
+        lambda model, part, sketch: sketch.conic((0, 0), (9, 0), (5, 5), weight=1),
+        ['conic has no "weight". Use rho, which is weight / (1 + weight).'],
+    ),
+    (
+        lambda model, part, sketch: sketch.set_rho(0.5, "k1"),
+        ["conic and rho are the wrong way round"],
+    ),
+    (
+        lambda model, part, sketch: sketch.trace("side.png", height=60),
+        ["Give its width, and its height follows."],
+    ),
+    (
+        lambda model, part, sketch: sketch.project("Plate/l1 & Plate/top"),
+        ['There is no step "Plate". Did you mean "plate"?'],
+    ),
+    (
+        lambda model, part, sketch: sketch.project("plate/l1 & plate/top"),
+        ["is made after this sketch. Project one that was made before it."],
+    ),
+    (
+        lambda model, part, sketch: sketch.trace("side.png", 9, opacity=0.2),
+        ["Use fade, which goes the other way: 1 - opacity."],
+    ),
     # Names that aren't there
     (
         lambda model, part, sketch: part.extrude(sketch, depth=5),
@@ -249,7 +347,13 @@ def test_edges_curves_and_pictures_in_every_form(tmp_path: Path):
         sketch.place_picture(width=-5)
     with pytest.raises(ValueError, match="fade has to be at most 1, not 3"):
         sketch.place_picture(fade=3)
+    with pytest.raises(ValueError, match="ordinary numbers"):
+        sketch.scale_picture((0, 0), (1, 0), float("inf"))
+    with pytest.raises(ValueError, match="too small"):
+        sketch.place_picture(width=1e-9)
     assert to_text(model.file) == before
+    with pytest.raises(FormatError, match=r"has 134 characters.* at most 120"):
+        parse(before.replace(sketch.picture.file, f"{'a' * 130}.png"))
     text = before.replace(sketch.picture.file, "side.gif")
     with pytest.raises(FormatError, match=r"Over .*/picture/file\): .* a PNG, JPEG"):
         parse(text)
@@ -263,6 +367,7 @@ def test_what_a_script_passes_on():
     assert part.turned == (pytest.approx(30), pytest.approx((0, 0, 1)))
     sketch.copy("l1", by=map(int, ["70", "0"]))
     other = part.add_sketch("Other", on="plate/top")
+    other.path([map(float, ["50", "30"]), (55, 35)])
     other.circle(5, at=dict(x=20, y=20).values())
     part.extrude(other, 5, reverse=None)
     with pytest.raises(ecad.ArgumentError, match=r"three sizes .* It takes 3, not 2"):
