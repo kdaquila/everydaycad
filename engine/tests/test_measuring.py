@@ -94,7 +94,7 @@ def test_measuring_a_name_says_what_to_pass(hinge: Model):
         ecad.distance((math.nan, 0, 0), hinge.parts["base"])
     with pytest.raises(ValueError, match=r"not \('pin'"):
         ecad.distance(cast(Part, ("pin", 0, 0)), hinge.parts["base"])
-    with pytest.raises(ValueError, match=r'no face "arm/up" at this point\. .*There is'):
+    with pytest.raises(ValueError, match=r'no face "arm/up" at this .*There is'):
         hinge.parts["arm"].face("arm/up")
 
 

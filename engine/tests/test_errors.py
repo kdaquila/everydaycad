@@ -229,7 +229,9 @@ def test_bending_the_line_that_something_turns_around():
     part.revolve(side, side.line_name(line))
     assert model.problems == []
     side.bend(line)
-    assert f'"{line}" in sketch "side" is a curve now' in " ".join(map(str, model.problems))
+    assert f'"{line}" in sketch "side" is a curve now' in " ".join(
+        map(str, model.problems)
+    )
 
 
 def test_an_axis_outside_the_sketch_says_which_ones_fit():

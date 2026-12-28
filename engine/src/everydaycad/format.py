@@ -763,7 +763,7 @@ class _Checker:
         there = [shape.id for shape in step.shapes if isinstance(shape, fine)]
         if item not in there:
             names = {Line: "straight line", Arc: "arc", Circle: "circle"}
-            what = " or ".join(names[kind] for kind in fine)
+            what = quoted(names[kind] for kind in fine).replace('"', "")
             message = f'Sketch "{step.id}" has no {what} "{item}".'
             other = next((shape for shape in step.shapes if shape.id == item), None)
             if isinstance(other, Curve):

@@ -243,11 +243,12 @@ def _instance(wanted: type, called: str = "") -> Kind:
 def _any_of(kinds: Sequence[Kind]) -> Kind:
     checks = [kind.fits for kind in kinds]
     every = list(dict.fromkeys(kind.words for kind in kinds if kind.words))
-    words = " or ".join(every)
+    comma = "," if "," in "".join(every) else ""
+    words = f"{comma} or ".join(every)
     for each in every:
-        words = words.replace(f" or {LIST_OF} {each}", ", or a list of those")
+        words = words.replace(f"{comma} or {LIST_OF} {each}", ", or a list of those")
         for count in ("two", "three"):
-            many = f" or {count} things in brackets, each {each}"
+            many = f"{comma} or {count} things in brackets, each {each}"
             words = words.replace(many, f", or {count} of those in brackets")
     return Kind(
         lambda value: any(fits(value) for fits in checks),

@@ -358,7 +358,7 @@ def test_a_step_that_is_gone_says_what_else_fits(model: ecad.Model, rod: Extrude
     ("kind", "place", "message"),
     [
         ("plane", {"kind": "lean", "on": "hinge/axis"}, "An axis doesn't fit here"),
-        ("axis", {"kind": "along", "on": "outline/p1"}, "has no straight line or arc"),
+        ("axis", {"kind": "along", "on": "outline/p1"}, "has no straight line, arc"),
         ("axis", {"kind": "along", "on": "hinge/ucs"}, 'so write "hinge/axis"'),
         ("point", {"kind": "point", "on": "outline/l1"}, 'has no point "l1"'),
         ("point", {"kind": "point", "on": "slab/top"}, "corner, middle or center"),
@@ -425,7 +425,7 @@ def test_bad_words_are_refused(model: ecad.Model, part: Part, slab: Extrude):
             add()
     with pytest.raises(TypeError, match=r'has no "angel"\. Did you mean "angle"'):
         model.add_plane("A", touching="slab/l1", angel=3)  # type: ignore[unexpected-keyword]
-    with pytest.raises(TypeError, match="not int"):
+    with pytest.raises(TypeError, match=r"not 3\."):
         model.add_point("A", 3)  # type: ignore[bad-argument-type]
     assert [*model.planes, *model.axes, *model.points, *model.ucs] == []
     assert part.volume == pytest.approx(180_000)
