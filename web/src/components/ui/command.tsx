@@ -3,9 +3,14 @@ import { Command as CommandPrimitive } from "cmdk";
 
 export function CommandDialog({
   title,
+  isWide,
   children,
   ...props
-}: Omit<Dialog.Root.Props, "children"> & { title: string; children: React.ReactNode }) {
+}: Omit<Dialog.Root.Props, "children"> & {
+  title: string;
+  isWide?: boolean;
+  children: React.ReactNode;
+}) {
   return (
     <Dialog.Root {...props}>
       <Dialog.Portal>
@@ -13,7 +18,7 @@ export function CommandDialog({
         <Dialog.Popup
           // The view gets the keyboard back, not the menu's button that opened this.
           finalFocus={false}
-          className="fixed top-1/6 left-1/2 z-50 w-115 max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-float bg-float p-2 shadow-float outline-none"
+          className={`${isWide ? "top-1/12 w-170" : "top-1/6 w-115"} fixed left-1/2 z-50 max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-float bg-float p-2 shadow-float outline-none`}
         >
           <Dialog.Title className="sr-only">{title}</Dialog.Title>
           {children}

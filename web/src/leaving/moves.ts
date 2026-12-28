@@ -48,12 +48,16 @@ export function showFile(name: string, stay?: () => void) {
 export const makeFile = (name: string) =>
   leaveFor({ doing: "Making a new file", go: () => createFile(name), isOtherFile: true });
 
+/** Whether something here isn't in the file yet, or a sketch is open. */
+export const isUnfinished = () =>
+  useSketch.getState().open !== undefined || unfinishedInFile() !== undefined;
+
 /**
  * People can go on in this file until the other one is there. If they started something since, that
  * one has to wait, and opens once this is settled. Gives back whether it waits.
  */
 export function holdFile(name: string, stay: () => void) {
-  if (!useSketch.getState().open && !unfinishedInFile()) return false;
+  if (!isUnfinished()) return false;
   showFile(name, stay);
   return true;
 }

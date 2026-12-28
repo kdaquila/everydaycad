@@ -44,6 +44,7 @@
         { "$ref": "#/$defs/Conflict" },
         { "$ref": "#/$defs/Failed" },
         { "$ref": "#/$defs/Files" },
+        { "$ref": "#/$defs/NoFolder" },
         { "$ref": "#/$defs/Engine" },
         { "$ref": "#/$defs/Changed" },
         { "$ref": "#/$defs/Broken" },
@@ -332,7 +333,7 @@
       "type": "object",
       "description": "The files in the folder. Sent on connecting, and whenever the list changes.",
       "additionalProperties": false,
-      "required": ["kind", "release", "folder", "names"],
+      "required": ["kind", "release", "folder", "called", "path", "names"],
       "properties": {
         "kind": { "const": "files" },
         "release": {
@@ -341,9 +342,21 @@
         },
         "folder": {
           "type": "string",
-          "description": "Tells one folder from another, without saying where it is. The server can be started again for another one while a page is open."
+          "description": "Tells one folder from another. A page asks for its folder by this when it connects, so it always gets the same one."
         },
+        "called": { "type": "string", "description": "The folder's name." },
+        "path": { "type": "string", "description": "Where it is on this computer." },
         "names": { "type": "array", "items": { "$ref": "#/$defs/FileName" } }
+      }
+    },
+    "NoFolder": {
+      "type": "object",
+      "description": "Sent in place of anything else when the page's folder can't be opened, such as on a drive that is gone. The connection closes after it, and the page may try again.",
+      "additionalProperties": false,
+      "required": ["kind", "problem"],
+      "properties": {
+        "kind": { "const": "no_folder" },
+        "problem": { "type": "string" }
       }
     },
     "Engine": {

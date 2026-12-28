@@ -49,7 +49,8 @@ beforeEach(() => {
   store = createServerStore("ws://test");
   disconnect = store.getState().connect();
   socket().dispatchEvent(new Event("open"));
-  socket().hear({ kind: "files", release: version, folder: "home", names: [] });
+  const at = { folder: "home", called: "home", path: "/home" };
+  socket().hear({ kind: "files", release: version, ...at, names: [] });
   openFile("a.ecad.json");
 });
 afterEach(() => {

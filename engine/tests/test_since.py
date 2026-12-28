@@ -164,7 +164,7 @@ def test_taking_something_out_needs_an_upgrade():
     now = known() - {"Extrude.taper", "Extrude.taper > number"}
     before = dict.fromkeys(known(), "0.1")
 
-    with pytest.raises(NotSaid, match="was in release 0.1 and is gone"):
+    with pytest.raises(NotSaid, match=r"was in release 0\.1 and is gone"):
         updated(now, before, "0.2")
 
     after = updated(now | {"EcadFile.version = 2"}, before, "0.2")

@@ -1,53 +1,69 @@
 import { useServer } from "@/server/store";
 
 /*
- * The files that were opened last, in this folder and on this computer. The browser keeps them, like
- * the layouts. It is only a list of names, so what is no longer there is left out when it is shown.
+ * The files that were opened last on this computer, whatever folder they are in. The browser keeps
+ * them, like the layouts. It is only a list, so a file that is no longer there is left out when it is
+ * shown, or says so when it is picked.
  */
 
 export const RECENT = "everydaycad.recent";
 const SHOWN = 5;
-/** One more than that, as the open file is in it too, and some for files that are gone. */
-const KEPT = 12;
-const FOLDERS = 20;
+/** More than that, as the open file is in it too, and some that are gone. */
+const KEPT = 40;
+
+export interface RecentFile {
+  name: string;
+  /** What stands for its folder. */
+  folder: string;
+  /** What to call that folder. */
+  called: string;
+}
+
+const isRecent = (each: unknown): each is RecentFile =>
+  typeof each === "object" &&
+  each !== null &&
+  ["name", "folder", "called"].every((key) => typeof Reflect.get(each, key) === "string");
+
+const isSameFile = (a: RecentFile, b: Pick<RecentFile, "name" | "folder">) =>
+  a.name === b.name && a.folder === b.folder;
 
 /** Newest first. Whatever is kept can be damaged, so only what makes sense is used. */
-function read(): [folder: string, names: string[]][] {
+function read(): RecentFile[] {
   try {
     const kept: unknown = JSON.parse(localStorage.getItem(RECENT) ?? "[]");
-    return (Array.isArray(kept) ? kept : []).flatMap((each: unknown) => {
-      if (!Array.isArray(each)) return [];
-      const [folder, names]: unknown[] = each;
-      if (typeof folder !== "string" || !Array.isArray(names)) return [];
-      return [[folder, names.filter((name) => typeof name === "string")]];
-    });
+    return Array.isArray(kept) ? kept.filter(isRecent) : [];
   } catch {
     return [];
   }
 }
 
-const namesIn = (folder: string | null) => read().find(([each]) => each === folder)?.[1] ?? [];
-
-function remember(folder: string, name: string) {
-  const names = [name, ...namesIn(folder).filter((each) => each !== name)].slice(0, KEPT);
-  const others = read().filter(([each]) => each !== folder);
+function keep(files: RecentFile[]) {
   try {
-    localStorage.setItem(RECENT, JSON.stringify([[folder, names], ...others].slice(0, FOLDERS)));
+    localStorage.setItem(RECENT, JSON.stringify(files.slice(0, KEPT)));
   } catch {
     // The browser doesn't let us keep anything. Then there are no recent files.
   }
 }
 
+export const forget = (file: Pick<RecentFile, "name" | "folder">) =>
+  keep(read().filter((each) => !isSameFile(each, file)));
+
 /** Remembers every file that opens from now on. Also when the open one gets another name. */
 export const rememberFiles = () =>
-  useServer.subscribe(({ name, folder }, before) => {
-    if (name && folder && name !== before.name) remember(folder, name);
+  useServer.subscribe(({ name, file, folder, folderName }, before) => {
+    if (!name || !folder || name === before.name) return;
+    const isRenamed = before.name !== null && file !== null && file === before.file;
+    if (isRenamed && before.name) forget({ name: before.name, folder });
+    const opened = { name, folder, called: folderName ?? "" };
+    keep([opened, ...read().filter((each) => !isSameFile(each, opened))]);
   });
 
-/** The last few that are still there, without the open one. */
+/** The last few, without the open one. Those in this folder are only there if they still exist. */
 export function recentFiles() {
   const { files, folder, name } = useServer.getState();
-  return namesIn(folder)
-    .filter((each) => each !== name && files?.includes(each))
+  return read()
+    .filter((each) =>
+      each.folder === folder ? each.name !== name && files?.includes(each.name) : true,
+    )
     .slice(0, SHOWN);
 }

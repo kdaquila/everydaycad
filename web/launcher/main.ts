@@ -58,7 +58,15 @@ async function run() {
   try {
     const server = await keepPythonRunning(
       // -I keeps Python from picking up modules that happen to be in the way.
-      ["-m", "everydaycad.server", folder, "--page", path.join(inPackage, "web", "dist")],
+      [
+        "-m",
+        "everydaycad.server",
+        folder,
+        "--page",
+        path.join(inPackage, "web", "dist"),
+        "--keep-in",
+        userFolder(),
+      ],
       undefined,
       PORT,
       {

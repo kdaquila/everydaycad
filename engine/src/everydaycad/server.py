@@ -5,8 +5,9 @@ other is in `schema/messages.schema.json`. To add a message, put it there, run
 `npm run generate`, and answer it in `Server._answer`.
 
 It listens on this computer only, turns other websites away, and only touches the
-`.ecad.json` files directly inside its folder, and what is in `pictures` and `imports`
-there.
+`.ecad.json` files directly inside a folder, and what is in `pictures` and `imports`
+there. That is the folder it was started for, or one that the person at the app chose.
+Each page stays with one folder, which is in its address: `/ws?folder=<id>`.
 """
 
 import argparse
@@ -14,10 +15,12 @@ import asyncio
 import itertools
 import json
 import logging
+import math
+import sys
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from importlib.metadata import version
 from pathlib import Path
 from typing import Annotated, Literal
@@ -28,11 +31,13 @@ from aiohttp.typedefs import Handler
 from pydantic import Field, TypeAdapter, ValidationError
 
 from everydaycad import format, imports, linework, pictures, worker
+from everydaycad.browsing import aside, list_folder, path_from, usual_places
 from everydaycad.disk import Busy
 from everydaycad.folder import Folder, NoSuchFile, NotNow, Stamp, is_allowed, plain
 from everydaycad.format import FormatError
 from everydaycad.joint_desk import JointDesk
-from everydaycad.kept import same_name
+from everydaycad.kept import SUFFIX, same_name
+from everydaycad.known_folders import KnownFolders, id_of
 from everydaycad.message_types import (
     Changed,
     Conflict,
@@ -52,6 +57,7 @@ from everydaycad.message_types import (
     Measured,
     MeetJoint,
     NameVersion,
+    NoFolder,
     Open,
     PageMessage,
     Preview,
@@ -89,6 +95,8 @@ from everydaycad.worker import (
 
 PORT = 4870
 LOOK_EVERY = 0.25  # seconds
+REST_AFTER = 60  # seconds
+RECENT = 5  # folders
 TIDY_EVERY = 15  # seconds
 BIGGEST_MESSAGE = 64 * 1024 * 1024  # bytes, the same as in store.ts
 BUILT_PAGE = Path(__file__).parents[3] / "web" / "dist"
@@ -139,20 +147,55 @@ class Page:
                     await self.socket.send_str(message)
 
 
+class SharedEngine:
+    """The CAD engine. It is slow to start, so all folders share one."""
+
+    def __init__(self, load: Callable[[], None] | None) -> None:
+        self.status = Engine(kind="engine", status="loading")
+        self.numbers = itertools.count(1)
+        """For whoever waits to hear what is in a file to import from."""
+        self.servers: list[Server] = []
+        self.worker = Worker(load, self._hear, self._is_wanted) if load else None
+        self._working: asyncio.Task[None] | None = None
+
+    def start(self) -> None:
+        if self.worker:
+            self._working = asyncio.create_task(self.worker.run())
+        else:
+            self._hear(Loaded())
+
+    async def stop(self) -> None:
+        if self._working:
+            self._working.cancel()
+            await asyncio.wait([self._working])
+
+    def _is_wanted(self, job: Job) -> bool:
+        return any(server.is_wanted(job) for server in self.servers)
+
+    def _hear(self, news: News) -> None:
+        match news:
+            case Loaded(error=None):
+                self.status = Engine(kind="engine", status="ready")
+            case Loaded(error=error):
+                message = f"The CAD libraries didn't load: {error}"
+                self.status = Engine(kind="engine", status="failed", message=message)
+            case _:
+                pass
+        for server in self.servers:
+            server.hear(news)
+
+
 class Server:
-    def __init__(self, folder: Path, load_engine: Callable[[], None] | None) -> None:
-        self.folder = Folder(folder)
+    """Answers the pages that work in one folder."""
+
+    def __init__(self, folder: Folder, shared: SharedEngine) -> None:
+        self.folder = folder
         self.pages: set[Page] = set()
-        self.engine = Engine(kind="engine", status="loading")
-        self._worker = (
-            Worker(load_engine, self._hear, self._is_wanted, self.folder.path)
-            if load_engine
-            else None
-        )
+        self._shared = shared
+        self._worker = shared.worker
         # Who waits to hear what is in a file to import from, by a number of its own.
         self._reading: dict[int, asyncio.Future[worker.Imported]] = {}
         self._comparing: dict[int, asyncio.Future[worker.Compared]] = {}
-        self._numbers = itertools.count(1)
         # The last shapes of each file that a page has open.
         self._shapes: dict[str, Built] = {}
         # Held while files are read, written or compared, so that news and replies
@@ -160,21 +203,20 @@ class Server:
         self._lock = asyncio.Lock()
         self._stamps: dict[str, Stamp] = {}
         self._compared: dict[str, Stamp | None] = {}
+        self._left = time.monotonic()  # when the last page went
 
-    async def start(self, _app: web.Application) -> None:
+    @property
+    def engine(self) -> Engine:
+        return self._shared.status
+
+    async def start(self) -> None:
+        """Raises an OSError if the folder can't be read."""
         await asyncio.to_thread(self.folder.settle)
         self._stamps = await asyncio.to_thread(self.folder.look)
         self._watching = asyncio.create_task(self._watch())
-        if self._worker:
-            self._working = asyncio.create_task(self._worker.run())
-        else:
-            self._hear(Loaded())
 
-    async def stop(self, _app: web.Application) -> None:
+    async def stop(self) -> None:
         self._watching.cancel()
-        if self._worker:
-            self._working.cancel()
-            await asyncio.wait([self._working])
         for page in list(self.pages):
             await page.socket.close()
 
@@ -183,7 +225,7 @@ class Server:
     def _show(self, page: Page, name: str, revision: str, data: bytes) -> None:
         """Send a page the shapes of what it now has open, once they are built."""
         stamps = self._import_stamps(data)
-        page.showing = Build(name, revision, data, stamps)
+        page.showing = Build(name, revision, data, stamps, self.folder.path)
         built = self._shapes.get(name)
         now = (revision, stamps)
         page.is_drawn = built is not None and (built.revision, built.imports) == now
@@ -198,7 +240,7 @@ class Server:
         names = imports.named_in(data)
         return imports.ImportFiles(self.folder.path).stamps(names) if names else ()
 
-    def _is_wanted(self, job: Job) -> bool:
+    def is_wanted(self, job: Job) -> bool:
         if isinstance(job, worker.Import):
             return job.asker in self._reading
         if isinstance(job, worker.Compare):
@@ -220,20 +262,18 @@ class Server:
         page.preview = None  # It was for what was open before. A newer one may follow.
         asyncio.get_running_loop().call_soon(self._show, page, name, revision, data)
 
-    def _hear(self, news: News) -> None:
+    def hear(self, news: News) -> None:
         match news:
             case Loaded(error=None):
-                self.engine = Engine(kind="engine", status="ready")
                 self._tell_all(self.engine)
-            case Loaded(error=error):
+            case Loaded():
                 for waiting in self._reading.values():
                     if not waiting.done():
                         waiting.set_result(worker.Imported(problem=NO_ENGINE))
                 for waiting in self._comparing.values():
                     if not waiting.done():
                         waiting.set_result(worker.Compared({}, NO_ENGINE))
-                message = f"The CAD libraries didn't load: {error}"
-                self.engine = Engine(kind="engine", status="failed", message=message)
+                message = self.engine.message or ""
                 self._tell_all(self.engine)
                 for page in self.pages:
                     if page.preview:
@@ -242,7 +282,7 @@ class Server:
                     if page.export:
                         page.send(not_exported(page.export.ask.id, message))
                         page.export = None
-            case Built():
+            case Built() if news.folder == self.folder.path:
                 showing = {page.showing.name for page in self.pages if page.showing}
                 self._shapes[news.name] = news
                 for name in self._shapes.keys() - showing:
@@ -267,12 +307,17 @@ class Server:
                 for page in self.pages:
                     if id(page) == news.asker:
                         page.send(reply)
+            case _:  # For a page in another folder.
+                pass
 
     def _files(self) -> Files:
+        at = place_of(self.folder)
         return Files(
             kind="files",
             release=version("everydaycad"),
-            folder=self.folder.id,
+            folder=at.id,
+            called=at.name,
+            path=at.path,
             names=sorted(self._stamps),
         )
 
@@ -283,12 +328,15 @@ class Server:
     # Answering the page
 
     async def connect(self, request: web.Request) -> web.WebSocketResponse:
-        if "Origin" not in request.headers:  # Browsers always say where they come from.
-            raise web.HTTPForbidden(text="Only the EverydayCAD page can connect here.")
         socket = web.WebSocketResponse(
             timeout=1, compress=False, max_msg_size=BIGGEST_MESSAGE
         )
         await socket.prepare(request)
+        async with self._lock:
+            if self._is_resting():
+                with suppress(OSError):  # Then opening a file says what is wrong.
+                    await self._look_again()
+            self._left = math.inf
         page = Page(socket)
         page.send(self._files())
         page.send(self.engine)
@@ -321,6 +369,8 @@ class Server:
             await answering
         finally:
             self.pages.discard(page)
+            if not self.pages:
+                self._left = time.monotonic()
             for task in (delivery, answering, dragging):
                 task.cancel()
         return socket
@@ -340,6 +390,8 @@ class Server:
             return _failed(message.id, "invalid", *error.problems)
         except NoSuchFile as error:
             problem = f'There is no file called "{error}" in this folder.'
+            if not await self._is_there():
+                return _failed(message.id, "disk", format.Problem("", self._gone()))
             return _failed(message.id, "missing", format.Problem("", problem))
         except NotNow as error:
             problem = "The file can't be read any more."
@@ -352,7 +404,7 @@ class Server:
             problem = "Another program is busy with the files in this folder."
             return _failed(message.id, "disk", format.Problem("", problem))
         except OSError as error:
-            problem = f"The disk said no: {error.strerror or error}."
+            problem = await self._why(error)
             return _failed(message.id, "disk", format.Problem("", problem))
         except Exception as error:
             log.exception("Something went wrong while answering the page.")
@@ -383,7 +435,7 @@ class Server:
                 if not self._worker or self.engine.status == "failed":
                     return Previewed(kind="previewed", reply_to=message.id)
                 data = json.dumps(message.file).encode()
-                build = Build(message.name, "", data)
+                build = Build(message.name, "", data, folder=self.folder.path)
                 page.preview = worker.Preview(id(page), message.id, build)
                 self._worker.give(page.preview)
                 return None
@@ -391,7 +443,7 @@ class Server:
                 if not self._worker or self.engine.status == "failed":
                     return not_exported(message.id, "The CAD engine isn't running.")
                 data = json.dumps(message.file).encode()
-                page.export = worker.Export(id(page), message, data)
+                page.export = worker.Export(id(page), message, data, self.folder.path)
                 self._worker.give(page.export)
                 return None
             case StopExport():
@@ -407,7 +459,7 @@ class Server:
                 return await self._in_folder(self.folder.name_version, message)
             case ShowVersion():
                 looks = await self._in_folder(self.folder.sides, message)
-                page.pictures = Draw(id(page), message.id, looks)
+                page.pictures = Draw(id(page), message.id, looks, self.folder.path)
                 if not self._worker:
                     return without_pictures(page.pictures)
                 self._worker.give(page.pictures)
@@ -435,6 +487,17 @@ class Server:
                 | PullPart()
             ):
                 return await asyncio.to_thread(page.moving.answer, message)
+
+    async def _why(self, error: OSError) -> str:
+        if not await self._is_there():
+            return self._gone()
+        return f"The disk said no: {error.strerror or error}."
+
+    async def _is_there(self) -> bool:
+        return await asyncio.to_thread(self.folder.path.is_dir)
+
+    def _gone(self) -> str:
+        return f"The folder {place_of(self.folder).path} can't be found any more."
 
     async def _in_folder[M, R](self, action: Callable[[M], R], message: M) -> R:
         async with self._lock:
@@ -499,7 +562,6 @@ class Server:
     # Pictures
 
     async def get_picture(self, request: web.Request) -> web.StreamResponse:
-        _refuse_others(request)
         found = await asyncio.to_thread(self.folder.picture, request.match_info["name"])
         if found is None:
             raise web.HTTPNotFound(text="That picture isn't there.")
@@ -512,9 +574,7 @@ class Server:
         return web.Response(body=data, content_type=seen.media_type, headers=headers)
 
     async def add_picture(self, request: web.Request) -> web.StreamResponse:
-        _refuse_others(request)
-        if "Origin" not in request.headers:
-            raise web.HTTPForbidden(text="Only the EverydayCAD page can do this.")
+        _only_from_page(request)
         try:
             data = await request.read()
             async with self._lock:
@@ -526,7 +586,7 @@ class Server:
             why = str(error if is_ours else pictures.too_big())
             raise web.HTTPBadRequest(text=why) from None
         except OSError as error:
-            why = f"The disk said no: {error.strerror or error}."
+            why = await self._why(error)
             raise web.HTTPInternalServerError(text=why) from None
         size = {"width": seen.width, "height": seen.height}
         return web.json_response({"name": name, **size})
@@ -535,9 +595,7 @@ class Server:
 
     async def add_import(self, request: web.Request) -> web.StreamResponse:
         """Find out what is in a file, and keep it if there is something in it."""
-        _refuse_others(request)
-        if "Origin" not in request.headers:
-            raise web.HTTPForbidden(text="Only the EverydayCAD page can do this.")
+        _only_from_page(request)
         called = request.query.get("name", "")
         try:
             request = request.clone(client_max_size=imports.BIGGEST)
@@ -551,16 +609,14 @@ class Server:
         except imports.NotImported as error:
             raise web.HTTPBadRequest(text=str(error)) from None
         except OSError as error:
-            why = f"The disk said no: {error.strerror or error}."
+            why = await self._why(error)
             raise web.HTTPInternalServerError(text=why) from None
         return _found(name, found)
 
     async def read_drawing(self, request: web.Request) -> web.StreamResponse:
         """What lines are in a DXF or SVG file. Nothing is kept, as those go into the
         sketch itself."""
-        _refuse_others(request)
-        if "Origin" not in request.headers:
-            raise web.HTTPForbidden(text="Only the EverydayCAD page can do this.")
+        _only_from_page(request)
         called = request.query.get("name", "")
         try:
             request = request.clone(client_max_size=linework.BIGGEST)
@@ -574,7 +630,6 @@ class Server:
 
     async def get_import(self, request: web.Request) -> web.StreamResponse:
         """What is in one that was kept before."""
-        _refuse_others(request)
         name = request.match_info["name"]
         try:
             data = await asyncio.to_thread(self.folder.imported, name)
@@ -584,20 +639,18 @@ class Server:
 
     async def compare_imports(self, request: web.Request) -> web.StreamResponse:
         """What would mean another face after a newer file replaces an older one."""
-        _refuse_others(request)
-        if "Origin" not in request.headers:
-            raise web.HTTPForbidden(text="Only the EverydayCAD page can do this.")
+        _only_from_page(request)
         try:
             files = TO_COMPARE.validate_json(await request.read())
         except ValidationError:
             raise web.HTTPBadRequest(text="That can't be compared.") from None
         if not self._worker or self.engine.status == "failed":
             raise web.HTTPServiceUnavailable(text=NO_ENGINE)
-        number = next(self._numbers)
+        number = next(self._shared.numbers)
         waiting = asyncio.get_running_loop().create_future()
         self._comparing[number] = waiting
         try:
-            self._worker.give(worker.Compare(number, files))
+            self._worker.give(worker.Compare(number, files, self.folder.path))
             found: worker.Compared = await waiting
         finally:
             del self._comparing[number]
@@ -607,7 +660,7 @@ class Server:
     async def _look_in(self, name: str, data: bytes) -> worker.Imported:
         if not self._worker or self.engine.status == "failed":
             raise imports.NotImported(NO_ENGINE)
-        number = next(self._numbers)
+        number = next(self._shared.numbers)
         waiting = asyncio.get_running_loop().create_future()
         self._reading[number] = waiting
         try:
@@ -623,7 +676,7 @@ class Server:
     # Watching the folder
 
     async def _watch(self) -> None:
-        """Look at the folder a few times a second.
+        """Look at the folder a few times a second, while a page is there.
 
         This sees every way of changing a file, including replacing it, and needs no
         help from the operating system.
@@ -631,6 +684,8 @@ class Server:
         tidied = time.monotonic()
         while True:
             await asyncio.sleep(LOOK_EVERY)
+            if self._is_resting():
+                continue
             try:
                 async with self._lock:
                     await self._look_again()
@@ -638,9 +693,17 @@ class Server:
                         tidied = time.monotonic()
                         await asyncio.to_thread(self.folder.settle)
             except OSError:
-                pass  # Something is busy with the folder. Next time, then.
+                if self.pages and not await self._is_there():
+                    # They connect again, hear why that can't be, and try until it can.
+                    # Then they save what they still have.
+                    await asyncio.gather(*(page.socket.close() for page in self.pages))
+                # Else something is busy with the folder. Next time, then.
             except Exception:
                 log.exception("Something went wrong while looking for changed files.")
+
+    def _is_resting(self) -> bool:
+        """After a while without pages. By then, what a save swapped out is settled."""
+        return time.monotonic() > self._left + REST_AFTER
 
     async def _look_again(self) -> None:
         before = self._stamps
@@ -708,11 +771,284 @@ def _found(name: str, found: worker.Imported) -> web.Response:
     )
 
 
+@dataclass(frozen=True)
+class Place:
+    """A folder, for the page to show."""
+
+    id: str
+    name: str
+    path: str
+
+
+def place_of(folder: Folder) -> Place:
+    path = _shown(folder.path)
+    return Place(folder.id, _shown(folder.path.name) or path, path)
+
+
+def _shown(text: str | Path) -> str:
+    """On Linux a name can have bytes that aren't text."""
+    return str(text).encode("utf-8", "replace").decode()
+
+
+class NotThere(Exception):
+    """This folder or file can't be opened. The message says why."""
+
+    def __init__(self, problem: str, *, is_gone: bool = False) -> None:
+        super().__init__(_shown(problem))
+        self.is_gone = is_gone
+        """Whether it won't come back, unlike a folder on a drive that is away."""
+
+
+class Folders:
+    """All folders that pages work in. The server is started for the first one.
+
+    A page names its folder by an id. It only gets one that the person at the app chose,
+    when starting the server or in the page's window for that. That window can look
+    around the disk, so every request for it has to come from the app's own page.
+    """
+
+    def __init__(
+        self, first: Path, known: KnownFolders, load: Callable[[], None] | None
+    ) -> None:
+        self._first = first.resolve()
+        self._known = known
+        self._engine = SharedEngine(load)
+        self._started: dict[str, asyncio.Task[Server]] = {}
+
+    async def start(self, _app: web.Application) -> None:
+        try:
+            folder = await asyncio.to_thread(Folder, self._first)
+            await asyncio.to_thread(self._known.add, folder.path)
+            await self._serve(folder)
+        except OSError as error:  # Pages in other folders can still go on.
+            log.error(_unreadable(self._first, error))
+        self._engine.start()
+
+    async def stop(self, _app: web.Application) -> None:
+        for server in self._engine.servers:
+            await server.stop()
+        await self._engine.stop()
+
+    async def _serve(self, folder: Folder) -> Server:
+        """There is only one for each folder, so all its pages hear of each other."""
+        starting = self._started.get(folder.id)
+        if not starting:
+            starting = asyncio.create_task(self._start(folder))
+            self._started[folder.id] = starting
+        try:
+            return await asyncio.shield(starting)
+        except OSError:
+            if self._started.get(folder.id) is starting:
+                del self._started[folder.id]
+            raise
+
+    async def _start(self, folder: Folder) -> Server:
+        server = Server(folder, self._engine)
+        await server.start()
+        self._engine.servers.append(server)
+        return server
+
+    async def _find(self, id: str | None) -> Server:
+        """The one that a page asks for, or the first."""
+        path = self._first
+        if id is not None:
+            found = await asyncio.to_thread(self._known.find, id)
+            if found is None:
+                problem = (
+                    "EverydayCAD doesn't know this folder any more. Open it again."
+                )
+                raise NotThere(problem, is_gone=True)
+            path = found
+        folder = await self._folder(path)
+        if id not in {None, folder.id}:  # It was a link, and leads elsewhere by now.
+            raise NotThere(f"The folder {path} can't be found.")
+        return await self._server(folder)
+
+    async def _folder(self, path: Path) -> Folder:
+        try:
+            return await aside(lambda: Folder(path))
+        except (FileNotFoundError, NotADirectoryError):
+            raise NotThere(f"The folder {path} can't be found.") from None
+        except OSError as error:
+            raise NotThere(_unreadable(path, error)) from None
+
+    async def _server(self, folder: Folder) -> Server:
+        try:
+            await aside(folder.look)
+            return await self._serve(folder)
+        except NotADirectoryError:
+            raise NotThere(f"The folder {folder.path} can't be found.") from None
+        except OSError as error:
+            raise NotThere(_unreadable(folder.path, error)) from None
+
+    async def connect(self, request: web.Request) -> web.WebSocketResponse:
+        if "Origin" not in request.headers:  # Browsers always say where they come from.
+            raise web.HTTPForbidden(text="Only the EverydayCAD page can connect here.")
+        try:
+            server = await self._find(request.query.get("folder"))
+        except NotThere as problem:
+            socket = web.WebSocketResponse(timeout=1)
+            await socket.prepare(request)
+            message = NoFolder(kind="no_folder", problem=str(problem))
+            await socket.send_str(message.model_dump_json())
+            await socket.close()
+            return socket
+        return await server.connect(request)
+
+    def inside(
+        self, answer: Callable[[Server, web.Request], Awaitable[web.StreamResponse]]
+    ) -> Handler:
+        """For what a page asks about its folder."""
+
+        async def handler(request: web.Request) -> web.StreamResponse:
+            _refuse_others(request)
+            try:
+                server = await self._find(request.query.get("folder"))
+            except NotThere as problem:
+                raise web.HTTPNotFound(text=str(problem)) from None
+            return await answer(server, request)
+
+        return handler
+
+    # Going to another folder
+
+    async def look(self, request: web.Request) -> web.StreamResponse:
+        """Whether a page can go to this folder, and open this file there."""
+        _refuse_others(request)
+        try:
+            server = await self._find(request.match_info["id"])
+            # One of its own, as the server may be busy with the other in a thread.
+            folder = await self._folder(server.folder.path)
+            name = await self._try(folder, request.query.get("file"))
+        except NotThere as problem:
+            return web.json_response(_refused(problem))
+        await asyncio.to_thread(self._known.add, folder.path)
+        return web.json_response(_opens(folder, name))
+
+    async def list(self, request: web.Request) -> web.StreamResponse:
+        """The folders and files in the folder with this path, for the page's window."""
+        _only_from_page(request)
+        try:
+            path = await _path_in(request)
+            try:
+                found = await aside(lambda: list_folder(path))
+            except (FileNotFoundError, NotADirectoryError):
+                raise NotThere(f"The folder {path} can't be found.") from None
+            except OSError as error:
+                raise NotThere(_unreadable(path, error)) from None
+        except NotThere as problem:
+            return web.json_response(_refused(problem))
+        up = None if path.parent == path else _shown(path.parent)
+        return web.json_response(
+            {
+                "kind": "lists",
+                "path": _shown(path),
+                "up": up,
+                "folders": found.folders,
+                "files": found.files,
+                "isCut": found.is_cut,
+            }
+        )
+
+    async def places(self, request: web.Request) -> web.StreamResponse:
+        """Quick ways to go in that window: the usual places and the recent folders."""
+        _only_from_page(request)
+        try:
+            usual = await aside(usual_places)
+        except OSError:
+            usual = list[tuple[str, Path]]()
+        known = await asyncio.to_thread(self._known.all)
+        places = [path for _, path in usual]
+        recent = [path for path in known if path not in places][:RECENT]
+        return web.json_response(
+            {
+                "usual": [_quick(name, path) for name, path in usual],
+                "recent": [_quick(path.name or str(path), path) for path in recent],
+            }
+        )
+
+    async def open(self, request: web.Request) -> web.StreamResponse:
+        """Let pages work in the folder with this path, or in the one of this file."""
+        _only_from_page(request)
+        try:
+            path = await _path_in(request)
+            is_file = path.name.lower().endswith(SUFFIX) and not await self._is_folder(
+                path
+            )
+            if is_file:
+                chosen = await self._choose(path.parent, path.name)
+            else:
+                chosen = await self._choose(path, None)
+        except NotThere as problem:
+            chosen = _refused(problem)
+        return web.json_response(chosen)
+
+    async def _is_folder(self, path: Path) -> bool:
+        try:
+            return await aside(path.is_dir)
+        except OSError as error:
+            raise NotThere(_unreadable(path, error)) from None
+
+    async def _choose(self, path: Path, name: str | None) -> dict[str, object]:
+        """The person at the app chose this one, so from now on pages may ask for it."""
+        folder = await self._folder(path)
+        name = await self._try(folder, name)
+        await self._server(folder)
+        await asyncio.to_thread(self._known.add, folder.path)
+        return _opens(folder, name)
+
+    async def _try(self, folder: Folder, name: str | None) -> str | None:
+        """Raises `NotThere` if this file can't be opened."""
+        if not name:
+            return None
+        try:
+            return await aside(lambda: folder.find(name))
+        except NoSuchFile:
+            problem = f"There is no file {name} in {folder.path} that can be opened."
+            raise NotThere(problem, is_gone=True) from None
+        except FormatError as error:
+            why = " ".join(str(each) for each in error.problems)
+            raise NotThere(f"{name} can't be opened. {why}") from None
+        except OSError as error:
+            raise NotThere(_unreadable(folder.path / name, error)) from None
+
+
+async def _path_in(request: web.Request) -> Path:
+    path = path_from(await request.text())
+    if path is None:
+        example = "C:\\my\\parts" if sys.platform == "win32" else "/home/me/parts"
+        raise NotThere(f"Type the whole path, such as {example}.")
+    return path
+
+
+def _quick(name: str, path: Path) -> dict[str, str]:
+    return {"name": _shown(name), "path": _shown(path)}
+
+
+def _unreadable(path: Path, error: OSError) -> str:
+    return f"{path} can't be read: {error.strerror or error}."
+
+
+def _opens(folder: Folder, file: str | None) -> dict[str, object]:
+    return {"kind": "opens", "folder": asdict(place_of(folder)), "file": file}
+
+
+def _refused(problem: NotThere) -> dict[str, object]:
+    return {"kind": "refused", "problem": str(problem), "isGone": problem.is_gone}
+
+
 def _refuse_others(request: web.Request) -> None:
     """Another website can show a picture from here without saying who it is in Origin.
     Browsers say in this header that it is another one."""
     if request.headers.get("Sec-Fetch-Site", "none") not in {"none", "same-origin"}:
         raise web.HTTPForbidden(text="Only the EverydayCAD page can see this.")
+
+
+def _only_from_page(request: web.Request) -> None:
+    """For all that changes something. Browsers always send Origin with that."""
+    _refuse_others(request)
+    if "Origin" not in request.headers:
+        raise web.HTTPForbidden(text="Only the EverydayCAD page can do this.")
 
 
 # Starting and stopping
@@ -737,28 +1073,42 @@ async def only_our_page(request: web.Request, handler: Handler) -> web.StreamRes
 
 
 def make_app(
-    folder: Path, page: Path, load_engine: Callable[[], None] | None
+    folder: Path,
+    page: Path,
+    load_engine: Callable[[], None] | None,
+    keep_in: Path | None = None,
 ) -> web.Application:
     """`load_engine` runs in the process that builds the solids. Without it, nothing is
-    built, for tests that don't need it."""
-    server = Server(folder, load_engine)
+    built, for tests that don't need it. `keep_in` is where the list of folders is kept
+    that people chose."""
+    folders = Folders(folder, KnownFolders(keep_in), load_engine)
     app = web.Application(middlewares=[only_our_page], client_max_size=pictures.BIGGEST)
-    app.on_startup.append(server.start)
-    app.on_shutdown.append(server.stop)
-    app.router.add_get("/ws", server.connect)
-    app.router.add_get("/pictures/{name}", server.get_picture)
-    app.router.add_post("/pictures", server.add_picture)
-    app.router.add_get("/imports/{name}", server.get_import)
-    app.router.add_post("/imports", server.add_import)
-    app.router.add_post("/imports/compare", server.compare_imports)
-    app.router.add_post("/drawings", server.read_drawing)
+    app.on_startup.append(folders.start)
+    app.on_shutdown.append(folders.stop)
+    app.router.add_get("/ws", folders.connect)
+    app.router.add_post("/folders/list", folders.list)
+    app.router.add_post("/folders/places", folders.places)
+    app.router.add_post("/folders/open", folders.open)
+    app.router.add_get("/folders/{id}", folders.look)
+    inside = folders.inside
+    app.router.add_get("/pictures/{name}", inside(Server.get_picture))
+    app.router.add_post("/pictures", inside(Server.add_picture))
+    app.router.add_get("/imports/{name}", inside(Server.get_import))
+    app.router.add_post("/imports", inside(Server.add_import))
+    app.router.add_post("/imports/compare", inside(Server.compare_imports))
+    app.router.add_post("/drawings", inside(Server.read_drawing))
 
     async def index(_request: web.Request) -> web.StreamResponse:
         if not (page / "index.html").is_file():
             text = "The page isn't built yet. Run `npm run dev`, or build it first."
             return web.Response(status=404, text=text)
-        # Its name never changes, so the browser has to ask each time.
-        headers = {"Cache-Control": "no-cache"}
+        headers = {
+            # Its name never changes, so the browser has to ask each time.
+            "Cache-Control": "no-cache",
+            # Another website could show the page inside its own, and trick people into
+            # clicking in it.
+            "Content-Security-Policy": "frame-ancestors 'none'",
+        }
         return web.FileResponse(page / "index.html", headers=headers)
 
     app.router.add_get("/", index)
@@ -816,11 +1166,20 @@ def main() -> None:
         metavar="PORT",
         help="stop when the program listening on this local port hangs up",
     )
+    parser.add_argument(
+        "--keep-in",
+        type=Path,
+        metavar="FOLDER",
+        help="where to keep the list of folders that were opened from the page",
+    )
     options = parser.parse_args()
-    if not options.folder.is_dir():
+    # One that is known was there before. The server is then started again after a
+    # crash, and goes on for the pages in other folders.
+    known = KnownFolders(options.keep_in).find(id_of(options.folder.resolve()))
+    if not known and not options.folder.is_dir():
         parser.error(f"There is no folder called {options.folder}.")
     logging.basicConfig(format="%(message)s")
-    app = make_app(options.folder, options.page, load_cad_libraries)
+    app = make_app(options.folder, options.page, load_cad_libraries, options.keep_in)
     with suppress(KeyboardInterrupt):
         asyncio.run(serve(app, options.port, options.stop_with))
 

@@ -53,6 +53,8 @@ let elsewhere: Record<string, string>;
 /** What the server says about each file, by its name there or the one it is sent with. */
 let answers: Record<string, { name: string; solids: FoundSolid[]; warnings?: string[] } | string>;
 
+const COMPARE = "/imports/compare?folder=folder";
+
 beforeEach(() => {
   openForTest(file);
   useImport.setState(useImport.getInitialState(), true);
@@ -63,9 +65,11 @@ beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (address: string) => {
-      if (address === "/imports/compare")
+      if (address === COMPARE)
         return new Response(JSON.stringify({ names: elsewhere, problem: null }));
-      const name = decodeURIComponent(address.replace(/^\/imports(?:\/|\?name=)/, ""));
+      const name = decodeURIComponent(
+        address.replace(/^\/imports(?:\/|\?name=)|[?&]folder=folder$/g, ""),
+      );
       const answer = answers[name] ?? "That isn't here.";
       return typeof answer === "string"
         ? new Response(answer, { status: 400 })
@@ -114,7 +118,10 @@ test("each solid becomes a part, in one step", async () => {
     warnings: ["2 faces left out, as they aren't part of a solid."],
   };
   await put("Side plate.stp");
-  expect(fetch).toHaveBeenCalledWith("/imports?name=Side%20plate.stp", expect.anything());
+  expect(fetch).toHaveBeenCalledWith(
+    "/imports?name=Side%20plate.stp&folder=folder",
+    expect.anything(),
+  );
   expect(panel()?.textContent).toContain("2 new parts: Rod, Side plate");
   expect(panel()?.textContent).toContain("2 faces left out");
   expect(canUndo()).toBe(false);
@@ -190,7 +197,7 @@ test("a name that would mean another face is lost instead", async () => {
   answers["kit.step"] = { name: NEW, solids: [solid("Motor"), solid("Arm")] };
   elsewhere = { "motor/flat z 4": "motor/flat z 4 at 1 1 4 size 9" };
   await put("kit.step");
-  const asked = vi.mocked(fetch).mock.calls.find(([address]) => address === "/imports/compare");
+  const asked = vi.mocked(fetch).mock.calls.find(([address]) => address === COMPARE);
   const sent = asked?.[1]?.body;
   expect(typeof sent === "string" && JSON.parse(sent)).toEqual({
     before: OLD,
@@ -213,9 +220,7 @@ test("a comparison that failed is tried again with the file", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (address: string) =>
-      isDown && address === "/imports/compare"
-        ? new Response("Not now.", { status: 503 })
-        : usual(address),
+      isDown && address === COMPARE ? new Response("Not now.", { status: 503 }) : usual(address),
     ),
   );
   await put("kit.step");
@@ -231,7 +236,8 @@ test("OK waits until the older file is known, as nothing is guessed", async () =
   const { fetch: usual } = globalThis;
   let done: (() => void) | undefined;
   const slow = async (address: string) => {
-    if (address === `/imports/${OLD}`) await new Promise<void>((resolve) => (done = resolve));
+    if (address === `/imports/${OLD}?folder=folder`)
+      await new Promise<void>((resolve) => (done = resolve));
     return usual(address);
   };
   vi.stubGlobal("fetch", vi.fn(slow));

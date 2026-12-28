@@ -13,6 +13,7 @@ import { useInsert } from "@/inserting/state";
 import { isNoting, useNotes } from "@/notes/state";
 import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
 import { isSectioning, useSection, whyNotBesideSection } from "@/section/state";
+import { inFolder } from "@/server/inFolder";
 import { useServer } from "@/server/store";
 import { stopPicking } from "@/sketch/mode";
 import { bringIn } from "@/sketch/bringing/bringing";
@@ -82,7 +83,7 @@ export const stem = (called: string) =>
 
 async function ask<Answer = Found>(address: string, sent?: File): Promise<Answer | string> {
   try {
-    const reply = await fetch(address, sent && { method: "POST", body: sent });
+    const reply = await fetch(inFolder(address), sent && { method: "POST", body: sent });
     if (!reply.ok) return (await reply.text()) || "The server couldn't read that file.";
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The server says this.
     return (await reply.json()) as Answer;
@@ -241,7 +242,7 @@ async function compare() {
   comparing = asked;
   let compared: Omit<NonNullable<Draft["compared"]>, "asked">;
   try {
-    const reply = await fetch("/imports/compare", { method: "POST", body: asked });
+    const reply = await fetch(inFolder("/imports/compare"), { method: "POST", body: asked });
     if (!reply.ok) throw new Error(await reply.text());
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The server says this.
     compared = (await reply.json()) as typeof compared;

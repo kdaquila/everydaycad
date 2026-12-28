@@ -12,6 +12,8 @@ export function openForTest(file: EcadFile = newFile("Document 1")) {
     engine: "ready",
     files: [],
     folder: "folder",
+    folderName: null,
+    folderPath: null,
     name: "test.ecad.json",
     file,
     solids: { name: "test.ecad.json", revision: "", parts: [], sketches: [], problems: [] },

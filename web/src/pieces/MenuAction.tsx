@@ -8,6 +8,7 @@ export function MenuAction({
   icon,
   name,
   shortcut,
+  detail,
   help,
   whyNot,
   isOn,
@@ -15,6 +16,8 @@ export function MenuAction({
   onClick,
 }: TipText & {
   icon: IconName;
+  /** More about it, in small text at the end, such as the folder that a file is in. */
+  detail?: string;
   isOn?: boolean;
   tipSide?: "left" | "right";
   onClick: () => void;
@@ -26,6 +29,12 @@ export function MenuAction({
       <span className="ml-auto pl-3.5 text-small text-muted group-data-highlighted:text-current">
         {isOn && "✓ "}
         {shortcut}
+        {detail && (
+          <span className="block max-w-40 truncate">
+            <span className="sr-only">, in </span>
+            {detail}
+          </span>
+        )}
       </span>
     </DropdownMenuItem>
   );

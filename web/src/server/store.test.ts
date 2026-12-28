@@ -279,7 +279,7 @@ test("never saves into another folder that the server was started for", async ()
     folder = other;
     await write(wide(50));
     await startServer(port);
-    await until(() => expect(state().notice?.kind).toBe("elsewhere"));
+    await until(() => expect(state().notice?.kind).toBe("no-folder"));
     state().change(wide(3));
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(await onDisk()).toBe(50);
@@ -294,6 +294,61 @@ test("never saves into another folder that the server was started for", async ()
   await isSaved();
   expect(await onDisk()).toBe(3);
   expect(state().notice).toBeNull();
+});
+
+test("goes on in its own folder if the server that is started for another one knows it", async () => {
+  const other = await mkdtemp(path.join(tmpdir(), "ecad-other-"));
+  const known = await mkdtemp(path.join(tmpdir(), "ecad-known-"));
+  const start = async (at: string) => {
+    await python.stop();
+    const args = [at, "--port", `${port}`, "--keep-in", known];
+    python = await startPython(["tests/server_without_cad.py", ...args]);
+  };
+  try {
+    await writeFile(path.join(other, "a.ecad.json"), JSON.stringify(wide(50)));
+    await start(folder);
+    await until(() => expect(state().connection).toBe("connected"));
+    await start(other);
+    state().change(wide(2));
+    await isSaved();
+    expect(await onDisk()).toBe(2);
+    expect(width(JSON.parse(await readFile(path.join(other, "a.ecad.json"), "utf8")))).toBe(50);
+
+    // A page that asks for a folder that isn't known gets the server's own, with nothing open.
+    const page = createServerStore(`ws://127.0.0.1:${port}/ws`, "0123456789abcdef");
+    const stop = page.getState().connect();
+    page.getState().open("a.ecad.json");
+    await until(() => expect(page.getState().files).toEqual(["a.ecad.json"]));
+    expect(page.getState()).toMatchObject({ name: null, opening: null });
+    expect(page.getState().folder).not.toBe(state().folder);
+    expect(page.getState().notice).toMatchObject({ kind: "warning" });
+    stop();
+  } finally {
+    await python.stop();
+    await startServer(port);
+    for (const each of [other, known])
+      await rm(each, { recursive: true, maxRetries: 10, retryDelay: 50 });
+  }
+});
+
+test("saves everything before leaving for another folder", async () => {
+  const left = vi.fn<() => void>();
+  state().change(wide(2));
+  state().change(wide(3));
+  state().leave("b.ecad.json", left);
+  expect(left).not.toHaveBeenCalled();
+  expect(state().opening).toBe("b.ecad.json");
+  await until(() => expect(left).toHaveBeenCalledOnce());
+  expect(state()).toMatchObject({ saved: true, opening: null, name: "a.ecad.json" });
+  expect(await onDisk()).toBe(3);
+});
+
+test("leaves for a file with the same name in another folder", async () => {
+  const left = vi.fn<() => void>();
+  state().open("a.ecad.json"); // The answer is about this folder's file.
+  state().leave("a.ecad.json", left);
+  expect(left).not.toHaveBeenCalled();
+  await until(() => expect(left).toHaveBeenCalledOnce());
 });
 
 test("saves the current file before opening another", async () => {
@@ -502,7 +557,7 @@ test("a file that needs a newer release says so, and is left alone", async () =>
 });
 
 test("a page from another release saves what it has, and takes nothing in", async () => {
-  const other = createServerStore(`ws://127.0.0.1:${port}/ws`, "0.0.1");
+  const other = createServerStore(`ws://127.0.0.1:${port}/ws`, undefined, "0.0.1");
   // As if the page was open already, and changed something while the connection was down.
   const revision = state().revision;
   other.setState({ name: "a.ecad.json", file: wide(1), revision });
@@ -518,7 +573,7 @@ test("a page from another release saves what it has, and takes nothing in", asyn
   leave();
 
   // With nothing to save, it does nothing at all.
-  const idle = createServerStore(`ws://127.0.0.1:${port}/ws`, "0.0.1");
+  const idle = createServerStore(`ws://127.0.0.1:${port}/ws`, undefined, "0.0.1");
   idle.getState().open("a.ecad.json");
   const leaveToo = idle.getState().connect();
   await until(() => expect(idle.getState().isOutdated).toBe(true));
