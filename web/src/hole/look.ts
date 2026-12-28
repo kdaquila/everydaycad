@@ -14,6 +14,7 @@ import { currentDocument, openFile, useFile } from "@/state/file";
 
 import { fileWith } from "./choices";
 import { type Draft, type Sizes, useHole } from "./state";
+import { useWorth } from "./worth";
 
 /*
  * Lets the engine build what is in the panel, so that the view shows it before it is saved, and says
@@ -128,6 +129,7 @@ export function placeOn({ on, part }: Pick<Draft, "on" | "part">): Start | undef
 useHole.subscribe((now, was) => {
   if (now.draft !== was.draft) keepUp();
 });
+useWorth.subscribe(keepUp);
 useFile.subscribe(keepUp);
 useServer.subscribe((now, was) => {
   if (now.connection !== was.connection) {

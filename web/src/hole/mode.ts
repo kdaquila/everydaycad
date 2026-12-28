@@ -13,7 +13,7 @@ import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
 import { whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
 import { toSketch } from "@/sketch/plane";
-import { snap, tidy } from "@/sketch/snap";
+import { tidy } from "@/sketch/snap";
 import { isSketching, useSketch } from "@/sketch/state";
 import {
   type NewId,
@@ -25,10 +25,11 @@ import {
 } from "@/state/edits";
 import * as files from "@/state/file";
 import { hasDraft, say, useWindow } from "@/state/window";
-import { gridStep } from "@/view/orbit";
+import { halfHeight } from "@/view/orbit";
 import { useView } from "@/view/view";
 
 import { fileWith, whyNotReady } from "./choices";
+import { landOn } from "./landing";
 import { placeOn, problemNow, savedSolids } from "./look";
 import { screwsFor, sizesFor } from "./sizes";
 import {
@@ -77,16 +78,14 @@ function spotClicked(): Aimed | undefined {
   const { part, name: on } = thing;
   const start = savedSolids().includes(clicked.solid) ? placeOn({ on, part }) : undefined;
   if (thing.kind !== "face" || !start) return undefined;
-  const { at } = snap(
+  // About how much a pixel is, as the view fills most of the window.
+  const pixel = (2 * halfHeight(useView.getState().pose)) / window.innerHeight;
+  const { at } = landOn(
+    { solid: clicked.solid, face: on, plane: start.place.plane },
     toSketch(start.place.plane, clicked.spotted.place),
-    { points: [], lines: [] },
     {
       isOn: useSketch.getState().isSnapping,
-      step: {
-        size: gridStep(useView.getState().pose.distance),
-        shows: useWindow.getState().showGrid,
-      },
-      toPixel: ([x, y]) => ({ x, y }),
+      toPixel: ([x, y]) => ({ x: x / pixel, y: y / pixel }),
     },
   );
   return { on, part, at };
@@ -127,7 +126,7 @@ export function choose(chosen: Partial<Draft>) {
 }
 
 /** The head for a hole that isn't for a screw, so that there is something to see and to change. */
-function guessHead(diameter: string): Partial<Sizes> {
+function guessHead(diameter: string): Pick<Sizes, "headWidth" | "headDepth"> {
   const size = toSize(diameter);
   if (typeof size === "number")
     return { headWidth: String(tidy(Math.abs(size) * 2)), headDepth: String(Math.abs(size)) };
@@ -139,10 +138,18 @@ export function chooseKind(kind: Kind) {
   const { draft } = get();
   if (!draft || draft.kind === kind) return;
   const sizes = sizesFor({ ...draft, kind });
-  // What was typed stays.
-  const isTyped = !draft.screw && draft.headWidth && draft.headDepth;
   if (sizes || kind === "plain") choose({ kind, ...sizes });
-  else choose({ kind, screw: "", ...(!isTyped && guessHead(draft.diameter)) });
+  else {
+    const { headWidth, headDepth, screw } = draft;
+    const guess = guessHead(draft.diameter);
+    // What was typed stays.
+    choose({
+      kind,
+      screw: "",
+      headWidth: (!screw && headWidth) || guess.headWidth,
+      headDepth: (!screw && headDepth) || guess.headDepth,
+    });
+  }
 }
 
 /** Fills in the sizes for a screw. After that they are numbers like any other. */
@@ -165,7 +172,8 @@ export const screwOptions = ({ kind }: Draft): [string, string][] => [
   ...screwsFor(kind).map((name): [string, string] => [name, name]),
 ];
 
-const isAt = ([ax, ay]: Position, [bx, by]: Position) => Math.hypot(ax - bx, ay - by) < 1e-6;
+export const isSameSpot = ([ax, ay]: Position, [bx, by]: Position) =>
+  Math.hypot(ax - bx, ay - by) < 1e-6;
 
 export function addSpot({ on, part, at }: Aimed) {
   const { draft } = get();
@@ -177,7 +185,7 @@ export function addSpot({ on, part, at }: Aimed) {
     return;
   }
   const before = isOther ? [] : draft.spots;
-  if (before.some((spot) => isAt(spot, at))) return;
+  if (before.some((spot) => isSameSpot(spot, at))) return;
   choose({ on, part, spots: [...before, at] });
 }
 

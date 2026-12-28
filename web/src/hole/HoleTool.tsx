@@ -3,11 +3,12 @@ import { Icon } from "@/pieces/Icon";
 import { Tip } from "@/pieces/Tip";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
+import { useServer } from "@/server/store";
 import { useCurrentDocument } from "@/state/file";
 import { say } from "@/state/window";
 
 import { problemsIn } from "./choices";
-import { problemAt, problemNow, useLook } from "./look";
+import { placeOn, problemAt, problemNow, useLook } from "./look";
 import {
   cancelHole,
   choose,
@@ -21,6 +22,7 @@ import {
   whyNotDone,
 } from "./mode";
 import { type Draft, type Fit, type Kind, type Sizes, useHole } from "./state";
+import { useWorth } from "./worth";
 
 const KINDS: [Kind, string, string][] = [
   ["plain", "Plain", "The same width all the way."],
@@ -33,7 +35,11 @@ const FITS: [Fit, string][] = [
   ["loose", "Loose"],
 ];
 
-function Spots({ spots }: { spots: Draft["spots"] }) {
+function Spots({ draft }: { draft: Draft }) {
+  const { spots } = draft;
+  const problem = problemsIn(draft).spots;
+  useServer((state) => state.solids); // The face can be gone.
+  const isLost = spots.length > 0 && !placeOn(draft);
   return (
     <div className="grid grid-cols-[78px_minmax(0,1fr)] gap-2">
       <span className="pt-1 text-muted">Spots</span>
@@ -62,8 +68,13 @@ function Spots({ spots }: { spots: Draft["spots"] }) {
           </ul>
         )}
         <span className="py-1 text-muted">
-          {spots.length ? "Click to add more" : "Click a flat face"}
+          {isLost
+            ? "That face is gone. Click another one to start again."
+            : spots.length
+              ? "Click to add more"
+              : "Click a flat face"}
         </span>
+        {problem && <p className="text-small text-error-text">{problem}</p>}
       </div>
     </div>
   );
@@ -113,8 +124,9 @@ export function HoleTool() {
   const draft = useHole((state) => state.draft);
   const document = useCurrentDocument();
   useLook(); // What the engine found.
+  useWorth(); // And what formulas come to.
   if (!draft || !document) return null;
-  const { kind, screw, fit, goes, distance, spots } = draft;
+  const { kind, screw, fit, goes, distance } = draft;
   return (
     <ToolPanel
       title="Hole"
@@ -128,7 +140,7 @@ export function HoleTool() {
       keepsFocus
       scrolls
     >
-      <Spots spots={spots} />
+      <Spots draft={draft} />
       <ToolGroup label="Kind">
         {KINDS.map(([each, name, help]) => (
           <Tip key={each} name={name} help={help} side="bottom">

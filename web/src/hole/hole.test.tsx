@@ -16,7 +16,7 @@ import { useSketch } from "@/sketch/state";
 import { changeVariable } from "@/state/edits";
 import { openFile, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
-import { startingWindow, useWindow } from "@/state/window";
+import { say, startingWindow, useWindow } from "@/state/window";
 import { HOME } from "@/view/orbit";
 import { lensOf } from "@/view/lens";
 import { useView } from "@/view/view";
@@ -155,6 +155,7 @@ afterEach(() => {
 
 test("clicked spots become one sketch and one cut, and nothing says hole", async () => {
   start();
+  pick("Screw", "M3");
   expect(button("OK")).toHaveProperty("ariaDisabled", "true");
   click([3, 3]);
   click([7.1, 6.9]);
@@ -175,11 +176,11 @@ test("clicked spots become one sketch and one cut, and nothing says hole", async
         { id: "p2", at: [7, 7] },
       ],
       shapes: [
-        { id: "o1", kind: "circle", center: "p1", radius: 3.3 },
-        { id: "o2", kind: "circle", center: "p2", radius: 3.3 },
+        { id: "o1", kind: "circle", center: "p1", radius: 1.7 },
+        { id: "o2", kind: "circle", center: "p2", radius: 1.7 },
       ],
       constraints: [{ id: "c1", kind: "equal", items: ["o1", "o2"] }],
-      dimensions: [{ id: "d1", kind: "diameter", items: ["o1"], value: 6.6 }],
+      dimensions: [{ id: "d1", kind: "diameter", items: ["o1"], value: 3.4 }],
     },
     {
       id: "cut-1",
@@ -357,4 +358,88 @@ test("it closes with its document", () => {
   click([5, 5]);
   act(() => useServer.setState({ file: { ...base, documents: [] } }));
   expect(isDrilling()).toBe(false);
+});
+
+const worked: Record<string, number> = { bolt: 3, "bolt * 2": 6, "bolt - 3": 0 };
+
+/** Lets the engine work out formulas with `bolt`, which is 3. */
+function workOut() {
+  useServer.setState({
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Only this question is asked.
+    askSketch: ((_: string, { formulas }: { formulas: string[] }) =>
+      Promise.resolve({
+        results: formulas.map((formula) => ({ value: worked[formula] })),
+      })) as unknown as ReturnType<typeof useServer.getState>["askSketch"],
+  });
+}
+
+test("sizes are compared by what their formulas come to", async () => {
+  workOut();
+  start();
+  click([5, 5]);
+  fireEvent.click(button("Counterbore"));
+  type("Head width", "bolt * 2");
+  await settle();
+  expect(shown("It has to be wider than the hole.")).toHaveLength(1);
+  press("Enter");
+  expect(isDrilling()).toBe(true);
+  act(() => say(""));
+  type("Diameter", "bolt");
+  await settle();
+  expect(shown("It has to be wider than the hole.")).toHaveLength(0);
+  type("Diameter", "bolt - 3");
+  await settle();
+  expect(shown("It has to be more than 0.")).toHaveLength(1);
+});
+
+test("holes that touch say so, and can be made smaller", () => {
+  start();
+  type("Diameter", "4");
+  click([2, 5]);
+  click([6, 5]);
+  expect(shown("Two holes touch. Take one out, or make them smaller.")).toHaveLength(1);
+  press("Enter");
+  expect(isDrilling()).toBe(true);
+  act(() => say(""));
+  type("Diameter", "3.9");
+  expect(shown("Two holes touch. Take one out, or make them smaller.")).toHaveLength(0);
+  press("Enter");
+  expect(made()).toHaveLength(2);
+});
+
+test("a face that was clicked near a round edge starts at its center", () => {
+  click([2.12, 8.1], { ctrlKey: false });
+  start();
+  expect(draft().spots).toEqual([[2, 8]]);
+});
+
+test("a click that lands on a hole takes it out, also from just outside it", () => {
+  start();
+  type("Diameter", "0.1");
+  click([5, 5]);
+  // More than 8 pixels away, but the middle of the face reaches 13.
+  const { clientX, clientY } = onTop([5, 5]);
+  const mouse = { clientX: clientX + 10, clientY };
+  fireEvent.click(view(), { ...mouse, detail: 1 });
+  expect(draft().spots).toEqual([]);
+});
+
+test("a head width that was typed for a countersink stays for a counterbore", () => {
+  start();
+  type("Diameter", "6");
+  fireEvent.click(button("Countersink"));
+  type("Head width", "15");
+  fireEvent.click(button("Counterbore"));
+  expect([box("Head width").value, box("Head depth").value]).toEqual(["15", "6"]);
+});
+
+test("when the face is gone, a click on another one starts again", () => {
+  start();
+  click([5, 5]);
+  const solid = cube();
+  const faces = solid.faces.map((face, at) => (at ? face : { ...face, name: "plate/other" }));
+  act(() => useServer.setState({ solids: { ...solidsWith(), parts: [{ ...solid, faces }] } }));
+  expect(shown("That face is gone. Click another one to start again.")).toHaveLength(1);
+  click([3, 3]);
+  expect(draft()).toMatchObject({ on: "plate/other", spots: [[3, 3]] });
 });
