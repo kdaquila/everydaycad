@@ -81,6 +81,11 @@ class Snapshot:
                 order.append(id)
                 for group in item.get("groups", []):
                     group["edges"] = Unordered(group["edges"])
+                if widths := item.get("widths"):  # what is left out stays out
+                    item["widths"] = [
+                        {k: v for k, v in width.items() if v is not None}
+                        for width in widths
+                    ]
                 for field in ("extent", "place", "spot"):  # what is left out stays out
                     if value := item.get(field):
                         item[field] = {k: v for k, v in value.items() if v is not None}
@@ -248,6 +253,8 @@ class _Words:
                     + f" on {', '.join(g['edges'])}"
                     for g in value
                 )
+            case "widths", _:
+                return " and ".join(map(self._width, value))
             case "limits", {"min": low, "max": high}:
                 return self._show("value", [low, high], unit)
             case _, list():
@@ -260,6 +267,20 @@ class _Words:
                 return json.dumps(value, ensure_ascii=False)
             case _:
                 return str(value)
+
+    def _width(self, width: Fields) -> str:
+        """One width of an extrude."""
+        if "diameter" in width:
+            text = f"diameter {self._show('diameter', width['diameter'], ' mm')}"
+        else:
+            text = f"{self._show('out', width.get('out', 0), ' mm')} out"
+        if "depth" in width:
+            text += f" for {self._show('depth', width['depth'], ' mm')}"
+        if width.get("taper"):
+            text += (
+                f" with a taper of {self._show('taper', width['taper'], ' degrees')}"
+            )
+        return text
 
     def _place(self, place: Fields) -> str:
         """Where a plane, axis, point or UCS is."""
@@ -341,6 +362,13 @@ class _Words:
                 extent = self._show("extent", fields["extent"])
                 if "axis" in fields:
                     extent += f" around {fields['axis']}"
+                if fields.get("taper"):
+                    extent += (
+                        f", with a taper of {self._show('taper', fields['taper'])}"
+                    )
+                    extent += " degrees"
+                if fields.get("widths"):
+                    extent += f", with widths {self._show('widths', fields['widths'])}"
                 verb = how[fields["operation"]]
                 return f", which {verb} part {fields['part']}, {extent}"
             case "steps":
@@ -561,6 +589,8 @@ def _number(value: float) -> str:
 
 def _unit(path: Key, field: str, fields: Fields) -> str:
     if field == "limits" or (field == "value" and fields.get("kind") == "angle"):
+        return " degrees"
+    if field == "taper":
         return " degrees"
     return " mm" if field in {"value", "radius", "at"} else ""
 

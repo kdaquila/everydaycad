@@ -1274,6 +1274,18 @@
         "extent": {
           "$ref": "#/$defs/Extent"
         },
+        "taper": {
+          "$ref": "#/$defs/Size",
+          "description": "How much its sides lean, in degrees. More than 0 makes it narrower on the way from the sketch, and less than 0 wider. If it goes both ways, that is so on both sides. With widths, it starts after those."
+        },
+        "widths": {
+          "type": "array",
+          "description": "Other widths on the way, one after another from the sketch, for steps such as a counterbore. After the last one, it goes on with the outline as it is drawn. They are only on the side it goes to, not on the one of back.",
+          "items": {
+            "$ref": "#/$defs/Width"
+          },
+          "minItems": 1
+        },
         "reverse": {
           "type": "boolean",
           "default": false,
@@ -1283,6 +1295,34 @@
           "type": "boolean",
           "default": false,
           "description": "True to keep the lines where an add meets the part, so that flush faces stay apart. Left out, they become one face. It makes no difference to a new part or a cut."
+        }
+      }
+    },
+    "Width": {
+      "type": "object",
+      "description": "A piece of an extrude that is wider or narrower than its outline. Without out and diameter it starts as wide as the outline.",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ItemId",
+          "description": "Its faces are named after this, such as bolt/l1(w1)."
+        },
+        "depth": {
+          "$ref": "#/$defs/Size",
+          "description": "How deep this piece is by itself. Left out, it goes on until its taper gets it to the next width."
+        },
+        "out": {
+          "$ref": "#/$defs/Size",
+          "description": "How far the outline is moved out, all the way round. Less than 0 moves it in. Holes in the outline do the opposite, so out always means a bigger area."
+        },
+        "diameter": {
+          "$ref": "#/$defs/Size",
+          "description": "The same for circles, as a size of its own. Only out or diameter can be given."
+        },
+        "taper": {
+          "$ref": "#/$defs/Size",
+          "description": "As in the extrude. The width is that of the end nearest to the sketch."
         }
       }
     },

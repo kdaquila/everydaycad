@@ -7,7 +7,7 @@ distance, so what stopped it made the `top`, or the `bottom` if it went the othe
 Nothing here guesses. Either all of the outline gets there, or it is refused.
 """
 
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from math import atan2, cos, hypot, pi
 
@@ -73,6 +73,19 @@ class Push:
     def far(self) -> str:
         return f"{self.step}/{'bottom' if self.reverse else 'top'}"
 
+    def corners(self, length: float = 0) -> list[Vector]:
+        """Of a box around the widest that it gets, seen from the front, when it goes
+        this far."""
+        return _corners(self.start)
+
+    def toward(self, length: float) -> NamedSolid:
+        """This far, unless it closes up before. Then as far as it goes."""
+        return self.by(length)
+
+    def closes_before(self, length: float) -> float | None:
+        """Where it closes up, if it doesn't get this far."""
+        return None
+
     def by(self, length: float) -> NamedSolid:
         flat = self.flat
         return extrude(
@@ -106,12 +119,12 @@ def push_to_face(push: Push, target: Face) -> NamedSolid:
     """Up to a face. A flat or round one goes on past its edges, as far as it takes."""
     start, way, kind = push.start, push.way, target.geom_type
     if kind == GeomType.PLANE:
-        length, ends = _flat_ends(start, way, target)
+        length, ends = _all_the_way(push, lambda at: _flat_ends(at, way, target))
     elif kind == GeomType.CYLINDER:
-        length, ends = _round_ends(start, way, target)
+        length, ends = _all_the_way(push, lambda at: _round_ends(at, way, target))
     else:
         length, ends = _length_past(start, way, [target]), [target]
-    long = push.by(length)
+    long = push.toward(length)
     cuts = False
     for end in ends:
         started = _started(push, long, end)
@@ -121,6 +134,9 @@ def push_to_face(push: Push, target: Face) -> NamedSolid:
         # Past the near side of a cylinder there is no going on to the far one.
         if kind == GeomType.CYLINDER and end is not target and _touches(long, end):
             break
+    if far := push.closes_before(length):
+        message = f"With this taper, it closes up after about {far:.3g} mm, before it "
+        raise NotReached(message + "gets there. Make the taper smaller.")
     # Which of the two it is only matters for what to say.
     if not any(_touches(long, end) for end in ends):
         raise WrongFace(
@@ -138,7 +154,8 @@ def push_to_face(push: Push, target: Face) -> NamedSolid:
 
 def push_to_next(push: Push, parts: Sequence[NamedSolid]) -> list[NamedSolid]:
     """Through the open until it meets one of these parts, everywhere."""
-    long = push.by(_length_past(push.start, push.way, [part.raw for part in parts]))
+    far = _length_past(push.start, push.way, [part.raw for part in parts])
+    long = push.toward(far)
     work = BRepAlgoAPI_Cut()
     _do(work, [long.raw], [part.raw for part in parts])
     pieces = _pieces(work, push, long, _faces_of(parts))
@@ -146,6 +163,9 @@ def push_to_next(push: Push, parts: Sequence[NamedSolid]) -> list[NamedSolid]:
     if not started:
         message = "This starts inside a part, so there is no open space to fill. "
         raise NotReached(message + "Move the sketch, or turn it round.")
+    if any(it.is_open for it in started) and (closed := push.closes_before(far)):
+        message = f"With this taper, it closes up after about {closed:.3g} mm, before "
+        raise NotReached(message + "something stops it. Make the taper smaller.")
     if any(piece.is_open for piece in started):
         message = "Some of this misses everything, so nothing stops it there. Make the "
         message += "sketch smaller, turn it round, or go up to a flat face, which also "
@@ -160,7 +180,7 @@ def push_through_next(push: Push, part: NamedSolid) -> list[NamedSolid]:
     """Through the first of the part that it meets, until it is out again."""
     way = push.way
     length = _length_past(push.start, way, [part.raw])
-    long = push.by(length)
+    long = push.toward(length)
     work = BRepAlgoAPI_Common()
     _do(work, [long.raw], [part.raw])
     pieces = list(_pieces(work, push, long, _faces_of([part])))
@@ -261,13 +281,29 @@ def _pieces(
 # What a face is like where it goes on past its edges, and how far to push to get there
 
 
-def _flat_ends(start: Face, way: Vector, target: Face) -> tuple[float, list[Face]]:
+def _all_the_way(
+    push: Push, find: Callable[[list[Vector]], tuple[float, list[Face]]]
+) -> tuple[float, list[Face]]:
+    """How far to push, and what is there. What gets wider on the way may have to go
+    farther for that, and so gets wider still."""
+    length = 0.0
+    corners = push.corners()
+    while True:
+        far, ends = find(corners)
+        wider = push.corners(far)
+        if far <= length * (1 + 1e-9) or wider == corners:
+            return far, ends
+        length, corners = far, wider
+
+
+def _flat_ends(
+    corners: list[Vector], way: Vector, target: Face
+) -> tuple[float, list[Face]]:
     out = target.normal_at()
     rise = way.dot(out)
     if abs(rise) < LEVEL:
         raise _never()
     middle = target.center()
-    corners = _corners(start)
     far = max((middle - corner).dot(out) / rise for corner in corners)
     if far > FARTHEST:
         raise _never()
@@ -282,7 +318,9 @@ def _flat_ends(start: Face, way: Vector, target: Face) -> tuple[float, list[Face
     return length, [Face(made.Face())]
 
 
-def _round_ends(start: Face, way: Vector, target: Face) -> tuple[float, list[Face]]:
+def _round_ends(
+    corners: list[Vector], way: Vector, target: Face
+) -> tuple[float, list[Face]]:
     """The face itself, then each half of the whole cylinder that it is on one side of:
     the half that is met first, and the one that is met from the inside."""
     surface = BRepAdaptor_Surface(target.wrapped, True).Cylinder()
@@ -295,7 +333,6 @@ def _round_ends(start: Face, way: Vector, target: Face) -> tuple[float, list[Fac
     across = hypot(way.dot(x), way.dot(y))  # 0 if it goes along the cylinder
     if across < LEVEL:
         raise _never()
-    corners = _corners(start)
     apart = max(
         hypot((corner - base).dot(x), (corner - base).dot(y)) for corner in corners
     )
