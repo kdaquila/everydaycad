@@ -38,7 +38,7 @@ Go through all four parts, in order. The issue is the yes to do it, so don't wai
 ## 4. Pull request
 
 1. Merge `origin/main` in again, then `npm ci`. Never rebase or force-push.
-2. If `CLAUDE.md` asks for them here, run the dormant tests of what you changed, and `npm run check:package`.
+2. If `CLAUDE.md` asks for them here, run the dormant tests of what you changed, and `npm run check:package`. Once, here, and not after every fix, as they are heavy. A check, or dormant tests, that wait for their turn say so. Don't stop those of others.
 3. Commit everything, then `npm run check`, in the background. It keeps its result for `npm run finish`, so a commit after it needs a new check.
 4. Write the text of the pull request in a file outside the worktree. Say what it does and why, what the review found and what you left, and plainly **what you didn't test**. Fill in the template, with `Closes #12` and the last line of the check, copied whole. Any "close" or "fix" before a number closes that issue, also in "doesn't close #13", and in commit messages.
 5. `npm run finish -- --text <that file>`. It has to say `READY`. It also finds private things (it doesn't see the title, so look at that yourself), which can't be taken back once they are public. If it finds some, take them out of the commits that have them, before you push. Then push, and open the pull request with that file.

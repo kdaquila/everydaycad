@@ -7,6 +7,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
+import { cpus } from "node:os";
 import path from "node:path";
 
 import { keepResult } from "./results.ts";
@@ -41,6 +42,13 @@ const isCommitted = !git("status", "--porcelain");
 const contents = () =>
   git("rev-parse", "HEAD") + git("status", "--porcelain") + git("diff", "HEAD");
 const before = contents();
+/** Seconds that all processors have worked, for any program, and that they could have. */
+function work() {
+  const times = cpus().map((processor) => processor.times);
+  const busy = times.reduce((sum, { user, nice, sys }) => sum + user + nice + sys, 0) / 1000;
+  return { busy, all: busy + times.reduce((sum, { idle }) => sum + idle, 0) / 1000 };
+}
+const workBefore = work();
 const started = performance.now();
 const checks = spawn("vp run --log grouped check:all", {
   cwd: root,
@@ -68,6 +76,9 @@ const [status] = await once(checks, "exit");
 clearTimeout(patience);
 guard.stdin.end("done");
 const took = (performance.now() - started) / 1000;
+const workAfter = work();
+const worked = workAfter.busy - workBefore.busy;
+const share = Math.round((100 * worked) / (workAfter.all - workBefore.all));
 
 const { counts, slowest, areComplete } = readReports();
 // GitHub's machines are slower, and only checked by hand.
@@ -78,6 +89,7 @@ if (took > target)
     isOver
       ? `The tests take ${written(took)} and the limit is ${budget.limit}. This pull request has to bring them back to ${budget.target}, whoever wrote the slow ones.`
       : `The tests take ${written(took)} and the target is ${budget.target}. This pull request should bring them back to that, whoever wrote the slow ones. Over ${budget.limit} the check fails.`,
+    `The processors did ${written(worked)} minutes of work meanwhile, for the check and all else that ran. If that is far more than in other checks, something else slowed it down.`,
     "Make slow tests faster first. Then make dormant those that add the least. Delete none for being slow. CLAUDE.md has the rules.",
     "",
   );
@@ -89,7 +101,7 @@ const problems = [
   ...(contents() === before ? [] : ["files changed while it ran"]),
 ];
 const at = isCommitted ? `At ${commit}.` : `NOT COMMITTED: at ${commit} with other changes.`;
-const result = `CHECK ${problems.length ? `FAILED (${problems.join(", ")})` : "PASSED"}: ${counts}. Took ${written(took)} of ${budget.target}. ${at}`;
+const result = `CHECK ${problems.length ? `FAILED (${problems.join(", ")})` : "PASSED"}: ${counts}. Took ${written(took)} of ${budget.target}, with the computer ${share}% busy. ${at}`;
 lines.push(result);
 if (isCommitted) keepResult(head, result);
 console.log(lines.join("\n"));
