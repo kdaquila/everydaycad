@@ -43,7 +43,7 @@ from everydaycad.closest import closest, instead, is_typo
 from everydaycad.format import FormatError, NotFound, Problem
 from everydaycad.format_types import Size
 from everydaycad.formulas import Formulas
-from everydaycad.guard import guard_all
+from everydaycad.guard import ArgumentError, guard_all
 from everydaycad.kept import SUFFIX, Author, Seen, Source, look, sha256
 from everydaycad.merge import Side, shared_parts
 
@@ -120,6 +120,18 @@ class Lookup[T](Mapping[str, T]):
 
     def __setitem__(self, key: str, value: object) -> None:
         raise TypeError(f"This is only for looking things up. {self._hint}".strip())
+
+    # These two don't need the message, which takes a while in a big model.
+
+    @override
+    def __contains__(self, key: object) -> bool:
+        return key in self._things or (
+            sum(name == key for name in self._names.values()) == 1
+        )
+
+    @override
+    def get(self, key: str, default: Any = None) -> Any:
+        return self[key] if key in self else default  # noqa: SIM401
 
     @override
     def __iter__(self) -> Iterator[str]:
@@ -400,11 +412,11 @@ class Model:
                 variable.note = variable.note if note is None else changed.note
                 return
         others = [it.name for it in self.file.variables if is_typo(name, it.name)]
-        self.file.variables.append(changed)
         if others:
-            text = f'Added a new variable "{name}", next to "{others[0]}". If you '
+            text = f'This adds a new variable "{name}", next to "{others[0]}". If you '
             text += f'meant that one, use remove_variable("{name}") and set it instead.'
             warnings.warn(text, skip_file_prefixes=(HERE,))
+        self.file.variables.append(changed)
 
     def work_out(self, size: Size) -> float:
         """The number that a formula or a variable comes to, in mm or degrees."""
@@ -1846,9 +1858,11 @@ class Part:
         edge is meant. `by` is your name.
         """
         self._check_here()
-        if isinstance(on, str) and "/" in text and "/" not in on:
+        made_by = text.partition("/")[0] if "/" in text else ""
+        is_name = any(step.id == made_by for step in self._home.steps)
+        if isinstance(on, str) and is_name and "/" not in on:
             message = "text and on are the wrong way round"
-            raise ValueError(f"{message}. It goes add_note(text, on, at, by=).")
+            raise ArgumentError(f"{message}. It goes add_note(text, on, at, by=).")
         model, home = self._model, self._home
         note = _make(
             ft.Note,

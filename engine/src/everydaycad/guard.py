@@ -7,19 +7,31 @@ too big, or a name is there, is up to the method.
 """
 
 import inspect
+import os
 import sys
 import types
 import typing
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, is_dataclass
 from functools import partial, wraps
+from itertools import permutations
 from typing import Annotated, Literal, TypeAliasType, TypeVar, Union
 
 from everydaycad.closest import closest, quoted
+from everydaycad.format import NotFound
+from everydaycad.formulas import FormulaError
 
 
 class ArgumentError(TypeError, ValueError):
     """A method can't use what was passed to it."""
+
+
+class WrongSize(ArgumentError, FormulaError):
+    """Something else in place of a size, which has always been a FormulaError too."""
+
+
+class WrongName(ArgumentError, NotFound):
+    """Something else in place of an id, which has always been a NotFound too."""
 
 
 # What the types are called. Only those that need more than their name.
@@ -66,8 +78,6 @@ ALSO = {
     "amount": "distance",
     "to": "up_to",
     "until": "up_to",
-    "symmetric": "back",
-    "both": "back",
     "draft": "taper",
     "flip": "reverse",
     "reversed": "reverse",
@@ -90,28 +100,38 @@ ALSO = {
     "colour": "color",
     "force": "overwrite",
 }
+BOTH = "To go the other way as well, say how far: back=5."
 HINTS = {
     ("cut", "through"): "Without a distance it goes all the way through.",
     ("cut", "through_all"): "Without a distance it goes all the way through.",
     ("extrude", "operation"): "The first extrude makes the part, and later ones add to "
     "it. To take away, use cut.",
     ("extrude", "cut"): "To take away, use part.cut.",
+    ("extrude", "both"): BOTH,
+    ("extrude", "symmetric"): BOTH,
+    ("cut", "both"): BOTH,
+    ("cut", "symmetric"): BOTH,
     ("circle", "radius"): "A circle goes by its diameter, which is twice that.",
     ("circle", "r"): "A circle goes by its diameter, which is twice that.",
 }
-READ_ONLY = {
-    "id": "An id never changes.",
-    "name": 'Use rename("...").',
-    "on": "Use put_on(...).",
-    "sizes": "Use resize(...).",
-    "edges": "Use add_edges(...) and remove_edges(...).",
-    "areas": "Use pick_areas(...).",
-    "axis": "Use turn_around(...).",
-    "variables": "Use set_variable(name, value).",
-    "dimensions": "Use set_dimension(id, value).",
+CHANGES = {
+    "name": ["rename"],
+    "on": ["put_on", "pin"],
+    "at": ["place", "pin"],
+    "sizes": ["resize"],
+    "edges": ["add_edges"],
+    "areas": ["pick_areas"],
+    "axis": ["turn_around", "place"],
+    "around": ["turn_around"],
+    "origin": ["place"],
+    "part": ["put_in"],
+    "variables": ["set_variable"],
+    "dimensions": ["set_dimension"],
 }
+"""The methods that change what can't be set, if the class has them."""
 
 BRACKETS: tuple[type, ...] = (tuple, list)
+UNORDERED: tuple[type, ...] = (str, bytes, Mapping, Set)
 PLAIN = (*BRACKETS, str, int, float, dict)
 NOT_GUARDED: tuple[type, ...] = (Exception, Mapping)
 
@@ -128,6 +148,8 @@ class Kind:
     """The types it can have, by name."""
     count: int = 0
     """How many go in brackets, if they have to be that many."""
+    item: "Kind | None" = None
+    """What goes in the list."""
 
 
 @dataclass(frozen=True)
@@ -216,6 +238,19 @@ def _kind(annotation: object, names: _Names) -> Kind:
     return ANYTHING
 
 
+def _in_order(value: object) -> Sequence[object] | None:
+    """What is in a tuple, or in something that does as one, such as a numpy array or
+    a Vector. What can only be gone through once is left alone."""
+    if isinstance(value, BRACKETS):
+        return value
+    if isinstance(value, UNORDERED) or not isinstance(value, Iterable):
+        return None
+    try:
+        return None if iter(value) is value else list(value)
+    except TypeError:  # an array of numpy with a single number
+        return None
+
+
 def _is_called(name: str, value: object) -> bool:
     return any(it.__name__ == name for it in type(value).__mro__)
 
@@ -223,6 +258,12 @@ def _is_called(name: str, value: object) -> bool:
 def _is_size(value: object) -> bool:
     # Formulas says what is wrong with other numbers, such as those of numpy.
     return isinstance(value, str) or _is_number(value)
+
+
+def _is_yes_or_no(value: object) -> bool:
+    if type(value).__name__ in ("bool", "bool_"):  # the second one is of numpy
+        return True
+    return isinstance(value, int) and value in (0, 1)
 
 
 def _is_number(value: object) -> bool:
@@ -235,6 +276,10 @@ def _instance(wanted: type, called: str = "") -> Kind:
     fits: Fits = lambda value: isinstance(value, wanted)  # noqa: E731
     if wanted is float:
         fits = _is_number
+    elif wanted is bool:
+        fits = _is_yes_or_no
+    elif issubclass(wanted, os.PathLike):
+        fits = lambda value: isinstance(value, os.PathLike)  # noqa: E731
     elif wanted is int:
         fits = lambda value: hasattr(value, "__index__") and not isinstance(value, bool)  # noqa: E731
     return Kind(fits, words, frozenset({name}))
@@ -255,6 +300,7 @@ def _any_of(kinds: Sequence[Kind]) -> Kind:
         words,
         frozenset().union(*(kind.names for kind in kinds)),
         max(kind.count for kind in kinds),
+        next((kind.item for kind in kinds if kind.item), None),
     )
 
 
@@ -263,14 +309,17 @@ def _fixed(kinds: Sequence[Kind]) -> Kind:
     checks = [kind.fits for kind in kinds]
 
     def fits(value: object) -> bool:
+        items = _in_order(value)
         return (
-            isinstance(value, BRACKETS)
-            and len(value) == len(checks)
-            and all(check(each) for check, each in zip(checks, value, strict=True))
+            items is not None
+            and len(items) == len(checks)
+            and all(check(each) for check, each in zip(checks, items, strict=True))
         )
 
     count = {2: "two", 3: "three"}.get(len(kinds), str(len(kinds)))
-    if kinds[0].names <= {"Size", "float", "int"}:
+    if kinds[0].names == {"int"}:
+        words = f"{count} whole numbers in brackets, such as (10, 5)"
+    elif kinds[0].names <= {"Size", "float", "int"}:
         what = "sizes" if "Size" in kinds[0].names else "numbers"
         example = ", ".join(["10", "5", "0"][: len(kinds)])
         words = f"{count} {what} in brackets, such as ({example})"
@@ -287,7 +336,9 @@ def _several(kind: Kind) -> Kind:
         return not isinstance(value, BRACKETS) or all(map(kind.fits, value))
 
     words = f"{LIST_OF} {kind.words}" if kind.words else "a list"
-    return Kind(fits, words, frozenset({"list"} | (kind.names & {"Part", "Sketch"})))
+    return Kind(
+        fits, words, frozenset({"list"} | (kind.names & {"Part", "Sketch"})), item=kind
+    )
 
 
 def _mapping(key: Kind, item: Kind) -> Kind:
@@ -352,7 +403,8 @@ class _Rules:
             return
         for name, each in inside[0].__annotations__.items():
             each = each.__forward_arg__ if isinstance(each, typing.ForwardRef) else each
-            self.kinds[name] = _kind(each, names)
+            # A script may pass on what it didn't get itself.
+            self.kinds[name] = _any_of([_kind(each, names), _kind(None, names)])
             shown.append(f"{name}=")
 
     def check(self, args: tuple[object, ...], named: dict[str, object]) -> None:
@@ -390,28 +442,46 @@ class _Rules:
         args: tuple[object, ...],
         named: dict[str, object],
     ) -> ArgumentError:
-        for a, b in self._pairs(len(args)):
-            swapped = list(args)
-            swapped[a], swapped[b] = swapped[b], swapped[a]
-            if name in (self.places[a], self.places[b]) and all(
-                self.kinds[place].fits(each)
-                for place, each in zip(self.places, swapped, strict=False)
-            ):
-                first, second = self.places[a], self.places[b]
-                message = f"{first} and {second} are the wrong way round"
-                return ArgumentError(f"{message}. It goes {self.how}.")
+        message = self._other_order(args) if name in self.places[: len(args)] else ""
+        if message:
+            return ArgumentError(f"{message}. It goes {self.how}.")
         return self._misfit(name, self.kinds[name], value)
 
-    def _pairs(self, count: int) -> Iterable[tuple[int, int]]:
+    def _other_order(self, args: tuple[object, ...]) -> str:
+        """What to say if all of it fits in another order."""
         start = 1 if self.places[:1] == ["self"] else 0
-        count = min(count, len(self.places))
-        return ((a, b) for a in range(start, count) for b in range(a + 1, count))
+        places = self.places[start : len(args)]
+        if len(args) > len(self.places) or not 2 <= len(places) <= 5:
+            return ""
+        orders = permutations(range(len(places)))
+        fitting = [
+            order
+            for order in orders
+            if all(
+                self.kinds[place].fits(args[start + at])
+                for place, at in zip(places, order, strict=True)
+            )
+        ]
+        moved = (
+            [places[at] for at, now in enumerate(fitting[0]) if at != now]
+            if fitting
+            else []
+        )
+        if len(fitting) == 1 and len(moved) == 2:
+            return f"{moved[0]} and {moved[1]} are the wrong way round"
+        # With more than one, only the script's author knows which was meant.
+        return "These are in the wrong order" if fitting else ""
 
     def _misfit(self, name: str, kind: Kind, value: object) -> ArgumentError:
         words = self._words(name) or kind.words or "something else"
         message = f"{name} has to be {words}, not {shown(value)}."
         hint = self._hint(name, kind, value)
-        return ArgumentError(f"{message} {hint}".rstrip())
+        kinds = {"Size": WrongSize, "str": WrongName}
+        wrong = next(
+            (error for name, error in kinds.items() if kind.names <= {name, "None"}),
+            ArgumentError,
+        )
+        return wrong(f"{message} {hint}".rstrip())
 
     def _words(self, name: str) -> str:
         kind = self.kinds.get(name, self.rest or ANYTHING)
@@ -436,11 +506,13 @@ class _Rules:
                 return f"Give a size by its name: value={value}."
             if self.owner == "Sketch" and isinstance(value, tuple):
                 return 'For 0, 0 use "origin". Elsewhere, add sketch.point(...).'
+            if type(value).__name__ in KNOWN_LATER:
+                return "Pass its .name."
             if ids := _ids_of(value):
                 return f"Pass one id of it: .{', .'.join(ids)}."
             if isinstance(getattr(value, "id", None), str):
                 return "Pass its .id."
-        several = list(value) if isinstance(value, BRACKETS) else []
+        several = list(_in_order(value) or [])
         if "Spotted" in kind.names and any(map(_is_number, several)):
             return (
                 'Add a point there first, and pass that: add_point("Tip", (1, 2, 3)).'
@@ -455,17 +527,15 @@ class _Rules:
         if "list" in kind.names:
             value = next((it for it in several if isinstance(it, str)), value)
         if isinstance(value, str) and "/" in value and "Measurable" in kind.names:
-            what = ("face", "edge", "corner")[min(value.count(" & "), 2)]
-            home = value.partition("/")[0]
-            return (
-                f'Get it from its part, as in model.parts["{home}"].{what}("{value}").'
-            )
+            ways = (f'part.{it}("{value}")' for it in ("face", "edge", "corner"))
+            face, edge, corner = ways
+            which = (f"{face} or {edge}", edge, corner)[min(value.count(" & "), 2)]
+            return f"That is only its name. Get it from its part: {which}."
         if isinstance(value, str) and "str" not in kind.names:
             for one, many in (("Sketch", "sketches"), ("Part", "parts")):
                 if one in kind.names:
                     return f'By its id or name, that is model.{many}["{value}"].'
-        is_one = not isinstance(value, Iterable) or is_dataclass(value)
-        if "list" in kind.names and "tuple" not in kind.names and is_one:
+        if kind.item and "tuple" not in kind.names and kind.item.fits(value):
             return f"Give a list, even for one: {name}=[...]."
         return ""
 
@@ -548,6 +618,8 @@ def _set(self: object, name: str, value: object) -> None:
         if isinstance(there, property):
             if there.fset is None:
                 raise AttributeError(_read_only(self, name))
+        elif not cls.__module__.startswith("everydaycad."):
+            pass  # someone's own kind of it
         elif sys._getframe(1).f_code.co_name != "__init__":
             raise AttributeError(_no_attribute(self, name, can_set=True))
     object.__setattr__(self, name, value)
@@ -563,7 +635,10 @@ def _missing(self: object, name: str) -> object:
 
 
 def _read_only(self: object, name: str) -> str:
-    hint = READ_ONLY.get(name, "It follows from the rest of the model.")
+    ways = [it for it in CHANGES.get(name, []) if hasattr(type(self), it)]
+    hint = f"Use {ways[0]}(...)." if ways else "It follows from the rest of the model."
+    if name == "id":
+        hint = "An id never changes."
     return f"{name} of a {type(self).__name__} can't be set. {hint}"
 
 
@@ -591,9 +666,10 @@ def guard_all(module: str, made: Collection[type] = ()) -> None:
     hold data, just those in `made`, which scripts make themselves."""
     there = vars(sys.modules[module])
     for name, each in list(there.items()):
-        if name.startswith("_") or getattr(each, "__module__", "") != module:
+        if getattr(each, "__module__", "") != module:
             continue
         if isinstance(each, types.FunctionType):
-            there[name] = guarded(each)
+            if not name.startswith("_"):
+                there[name] = guarded(each)
         elif isinstance(each, type) and not issubclass(each, NOT_GUARDED):
             guard(each, makes=each in made)

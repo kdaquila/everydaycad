@@ -395,7 +395,7 @@ def test_one_edge_by_two_names():
 
 def test_a_script_can_pass_anything():
     model, part, _ = plate()
-    with pytest.raises(TypeError, match=r"not 5\. Give a list"):
+    with pytest.raises(TypeError, match=r"or a list of those, not 5\."):
         part.fillet(5, 1)  # pyrefly: ignore[bad-argument-type]
     soft = part.fillet(["plate/p1", "plate/p2"], 1)
     before = model.file.model_copy(deep=True)

@@ -95,7 +95,10 @@ class Formulas:
         elif isinstance(size, int | float):
             result = Quantity(size)
         else:
-            raise FormulaError("This has to be a number, or a formula in text.")
+            message = "This has to be a number, or a formula in text"
+            if hasattr(size, "__float__"):
+                message += f", not {type(size).__name__}. Write float(...) around it"
+            raise FormulaError(f"{message}.")
         if not math.isfinite(result.value):
             raise FormulaError("That doesn't work out to a number.")
         return result

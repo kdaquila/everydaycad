@@ -300,7 +300,7 @@ def test_a_picture_of_some_parts_keeps_their_colors(tmp_path: Path):
         model.picture(path, parts=[])
     with pytest.raises(ValueError, match="isn't in this model"):
         model.picture(path, parts=[ecad.new("Other").add_part("Base")])
-    with pytest.raises(TypeError, match=r'as in model\.parts\["arm"\]\.face'):
+    with pytest.raises(TypeError, match=r"from its part: part\.face"):
         model.picture(path, close_up=cast(ecad.api.Part, "arm/top"))
     with pytest.raises(ValueError, match="no variable"):
         model.picture(path, cut={"y": "depth"})

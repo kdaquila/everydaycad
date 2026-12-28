@@ -7,7 +7,7 @@ file knows. So what was expected is looked up in the types, and described from t
 import json
 import re
 import types
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal, TypeAliasType, Union, get_args, get_origin
 
@@ -248,8 +248,10 @@ def explain(spot: Spot, details: Sequence[ErrorDetails], data: object) -> str:
         case "union_tag_not_found":
             return f'needs a "kind". {_kind_of(spot)}'
         case "union_tag_invalid":
-            given = str(detail.get("ctx", {}).get("tag"))
+            given = _given_kind(spot.value)
             there = [kind for each in models(spot.wanted) for kind in kinds(each)]
+            if given is None:
+                return f'needs a "kind" in text. It is {quoted(there)}.'
             near = closest(given, there)
             meant = f' Did you mean "{near}"?' if near else ""
             return f'"{given}" should be one of these kinds: {quoted(there)}.{meant}'
@@ -268,6 +270,11 @@ def explain(spot: Spot, details: Sequence[ErrorDetails], data: object) -> str:
         return f"has {count}, and has to have at {most} {limit}: {wanted}."
     message = f"has to be {wanted}, not {shown(spot.value)}."
     return f"{message} {_meant(spot, data)}".rstrip()
+
+
+def _given_kind(value: object) -> str | None:
+    kind = value.get("kind") if isinstance(value, dict) else None
+    return kind if isinstance(kind, str) else None
 
 
 def _wanted(spot: Spot) -> str:
@@ -357,34 +364,43 @@ def _meant(spot: Spot, data: object) -> str:
     if "Id" in names and (slug := "-".join(re.findall("[a-z0-9]+", value.lower()))):
         return f'It could be "{slug}".'
     if names & {"FlatName", "StraightName", "DirectionName", "GeometryName"}:
-        for step in _objects(data):
-            if value in (step.get("id"), step.get("name")) and "kind" in step:
-                return f'Say what of that step you mean: "{step["id"]}/{_own(step)}".'
-    if {it for it in every if it in (float, bool)} and _reads_as(value):
+        for step in _objects(data, ("steps",)):
+            if value in (step.get("id"), step.get("name")):
+                own = _own(step, names)
+                hint = f'Say what of that step you mean: "{step["id"]}/{own}".'
+                return hint if own else ""
+    if float in every and re.fullmatch(r"-?\d+(\.\d+)?", value):
+        return "Leave out the quotes."
+    if bool in every and value in ("true", "false"):
         return "Leave out the quotes."
     return ""
 
 
-def _reads_as(text: str) -> bool:
-    return bool(re.fullmatch(r"-?\d+(\.\d+)?|true|false", text))
+def _own(step: Mapping[str, object], wanted: Set[str]) -> str:
+    """One thing that such a step makes, and that can go here, if that is sure."""
+    kind = str(step.get("kind"))
+    flat = {"extrude": "top", "plane": "plane", "ucs": "ucs"}
+    if kind in flat and wanted & {"FlatName", "GeometryName", "DirectionName"}:
+        return flat[kind]
+    if not wanted & {"StraightName", "DirectionName"}:
+        return ""
+    shapes = step.get("shapes")
+    for shape in shapes if isinstance(shapes, list) else []:
+        if isinstance(shape, dict) and shape.get("kind") == "line":
+            return str(shape.get("id", ""))
+    return "axis" if kind == "axis" else ""
 
 
-def _own(step: Mapping[str, object]) -> str:
-    """One thing that such a step makes."""
-    kind = step.get("kind")
-    own = {"extrude": "top", "revolve": "start", "sketch": "l1", "fillet": "side(...)"}
-    own["chamfer"] = own["fillet"]
-    return own.get(str(kind), str(kind))
-
-
-def _objects(data: object) -> list[dict[str, Any]]:
+def _objects(
+    data: object, among: Sequence[str] = ("parts", "steps", "joints")
+) -> list[dict[str, Any]]:
     """Every part, step and joint of a file that may not fit the schema."""
     documents = data.get("documents") if isinstance(data, dict) else None
     return [
         thing
         for document in (documents if isinstance(documents, list) else [])
         if isinstance(document, dict)
-        for key in ("parts", "steps", "joints")
+        for key in among
         if isinstance(things := document.get(key), list)
         for thing in things
         if isinstance(thing, dict) and "id" in thing
@@ -425,7 +441,9 @@ def not_json(error: ValueError) -> str:
         (said for start, said in SYNTAX.items() if error.msg.startswith(start)),
         error.msg[:1].lower() + error.msg[1:],
     )
-    if rest.startswith(("//", "/*", "#")):
+    if not error.msg.startswith(("Expecting", "Extra data")):
+        pass  # That is inside a text, where any of these can be.
+    elif rest.startswith(("//", "/*", "#")):
         why = 'JSON has no comments. Take it out, or put it in a "note" field'
     elif rest.startswith("'"):
         why = "text goes in double quotes, not single ones"
@@ -434,7 +452,7 @@ def not_json(error: ValueError) -> str:
         why = f"{found[1]} is Python. In JSON, {right[found[1]]}"
     elif not rest:
         why = "it stops too early. A closing bracket is missing"
-    line = error.doc.splitlines()[error.lineno - 1 : error.lineno]
+    line = error.doc.split("\n")[error.lineno - 1 : error.lineno]
     text = f" That line is: {line[0].strip()[:80]}" if line and line[0].strip() else ""
     place = f"line {error.lineno}, column {error.colno}"
     return f"This isn't valid JSON. At {place}, {why}.{text}"

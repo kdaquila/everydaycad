@@ -683,7 +683,7 @@ The person can pin a note to a spot in the app, such as "rounder here". `model.n
 
 All of them are in `ecad`, apart from `ValueError` and `AttributeError`. When an edit raises one, the model is as it was before.
 
-A problem says where it is by name and by its place in the file, then what is wrong, then what to do. The app shows the same words:
+A problem says where it is by name and by its place in the file, then what is wrong, then what to do. The app has the same words for the same problem:
 
 ```
 Plate, step Soft (documents/bracket/steps/soft/groups/item 1/edges/item 1): There is no edge "plate/top & plate/right" at this point. There is: plate/bottom & plate/l1, …

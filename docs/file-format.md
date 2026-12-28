@@ -176,7 +176,7 @@ Either way, each problem says where it is by name (`place`) and by its place in 
 Plate, step Hole outline (documents/bracket/steps/hole-outline/on): has to be "XY", "XZ", "YZ", or something flat that a step made, such as "plate/top", not "plate". Say what of that step you mean: "plate/top".
 ```
 
-Things in a list go by their `id` there, or by their number from 1 if they have none.
+Things in a list go by their `id` there, variables by their `name`, and what has neither by its number, from 1.
 
 ## Changing the format
 

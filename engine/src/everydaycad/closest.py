@@ -40,6 +40,14 @@ def is_typo(new: str, old: str) -> bool:
         return False  # `hole2` after `hole1`, or after `hole`
     if _plain(new) == _plain(old):
         return True
+    pieces = [new.split("_"), old.split("_")]
+    if len(pieces[0]) != len(pieces[1]):
+        return False
+    # `side_a` and `side_b` differ in a whole piece.
+    other = [(a, b) for a, b in zip(*pieces, strict=True) if a != b]
+    if len(other) != 1:
+        return False
+    new, old = other[0]
     if min(len(new), len(old)) < 4 or new[0] != old[0]:
         return False
     if f"{new}s" == old or new == f"{old}s":
@@ -48,7 +56,9 @@ def is_typo(new: str, old: str) -> bool:
     end = _same_start(new[start:][::-1], old[start:][::-1])
     a, b = new[start : len(new) - end], old[start : len(old) - end]
     if len(a) == len(b) == 1:
-        return len(new) >= 6
+        return len(new) >= 6 and end > 0
+    if len(a) == 1 and not b and not end:
+        return False  # one more letter at the end is likely meant
     return {len(a), len(b)} == {0, 1} or (len(a) == 2 and a == b[::-1])
 
 

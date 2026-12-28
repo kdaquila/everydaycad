@@ -255,8 +255,16 @@ def _fit_schema(data: Json) -> EcadFile:
 
 def _misfits(error: ValidationError, data: Json) -> list[Problem]:
     """What doesn't fit the schema, once for each place."""
-    if any(it["type"] == "json_invalid" for it in error.errors()):
-        return [Problem("", "The file is nested too deeply.")]
+    if invalid := [it for it in error.errors() if it["type"] == "json_invalid"]:
+        if "recursion" in invalid[0]["msg"]:
+            return [Problem("", "The file is nested too deeply.")]
+        # With half a character in a text, that is said already.
+        half = "The name of a field has half a character in it. Take it out."
+        return (
+            []
+            if any(_has_half(it) for *_, it in _values(data))
+            else [Problem("", half)]
+        )
     found: dict[str, tuple[explaining.Spot, list[Any]]] = {}
     for detail in error.errors():
         spot = explaining.find(data, EcadFile, detail)
@@ -287,11 +295,20 @@ def explain(error: ValidationError, made: Mapping[str, object] | None = None) ->
     return " ".join(f"{where} {message}" for where, message in found.items())
 
 
+def _has_half(value: object) -> bool:
+    """Whether it is text that can't be saved. JSON can hold half an emoji."""
+    return isinstance(value, str) and bool(re.search("[\ud800-\udfff]", value))
+
+
 def _unusable(data: Json) -> Iterator[Problem]:
     """Values that pydantic lets through, but the schema or JSON doesn't."""
     for where, _, value in _values(data):
         if value is None:
-            yield Problem(where, "can't be null. Give it a value, or leave it out.")
+            message = "can't be null. Give it a value, or leave the field out if it "
+            yield Problem(where, f"{message}isn't needed.")
+        elif _has_half(value):
+            message = "has half a character in it, such as \\ud800. Take it out, or "
+            yield Problem(where, f"{message}write the whole one.")
         elif isinstance(value, int | float) and not abs(value) <= sys.float_info.max:
             yield Problem(where, "is too big, or isn't a number.")
 
@@ -350,7 +367,8 @@ def _list(thing: object, name: str) -> list[object]:
 
 
 def _called(thing: object) -> object:
-    return _get(thing, "name") or _get(thing, "id")
+    named = [_get(thing, "name"), _get(thing, "id")]
+    return next((it for it in named if it and isinstance(it, str)), "without a name")
 
 
 # Checking the meaning, and making ids. Both go by field name, so a new kind of step

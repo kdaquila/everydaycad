@@ -5,11 +5,13 @@ has to be enough to put it right.
 """
 
 import json
+import os
 import warnings
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 
 import everydaycad as ecad
@@ -99,7 +101,7 @@ IN_SCRIPTS: list[tuple[Mistake, list[str]]] = [
     ),
     (
         lambda model, part, sketch: ecad.distance("plate/top", part),  # type: ignore[bad-argument-type]
-        ['model.parts["plate"].face("plate/top")'],
+        ['part.face("plate/top")'],
     ),
     # Names that aren't there
     (
@@ -128,7 +130,7 @@ IN_SCRIPTS: list[tuple[Mistake, list[str]]] = [
     ),
     (attribute("colour", "red"), ['no "colour" to set. Did you mean "color"?']),
     (attribute("color", 5), ["color has to be text, not 5."]),
-    (attribute("name", "Lid"), ['can\'t be set. Use rename("...")']),
+    (attribute("name", "Lid"), ["can't be set. Use rename(...)."]),
     (attribute("volume", 5), ["can't be set. It follows from"]),
     (lambda model, part, sketch: part.volum, ['Did you mean "volume"?']),
     (lambda model, part, sketch: part.nothing, ["There is: ", "extrude"]),
@@ -163,15 +165,47 @@ def test_a_mistake_in_a_script(mistake: Mistake, messages: list[str]):
     assert to_text(model.file) == before
 
 
-def test_what_goes_past_the_checks_works():
+def test_what_goes_past_the_checks_works(tmp_path: Path):
     """What the types allow, in the shapes that scripts have it."""
     model, part, sketch = plate()
+    anything: Any = model
+    anything.add_plane("A", "XY", between=None, offset=3)
+    anything.add_ucs("B", "origin", z=None, offset=np.array([1.0, 2, 3]))
+    sketch.circle(2, at=np.array([30.0, 10]))
+    sketch.path([(20, 5), (25, 5), (25, 8)], closed=np.bool_(True))
+    model.save(tmp_path / "plate.ecad.json", overwrite=1)  # type: ignore[bad-argument-type]
+    [entry] = [it for it in os.scandir(tmp_path) if it.name == "plate.ecad.json"]
+    assert ecad.open(entry).problems == []  # type: ignore[bad-argument-type]
+    assert "Plate" in model.parts and "Plat" not in model.parts
+    assert model.parts.get("Plat") is None
     part.fillet((edge for edge in ["plate/p1", "plate/p2"]), radius=2)
     sketch.circle(5, at=[10, 10])
     part.color = "#c0392b"
     part.color = None
     assert hasattr(part, "color") and not hasattr(part, "colour")
     assert model.problems == []
+
+
+def test_errors_that_were_there_before_still_fit():
+    _, _, sketch = plate()
+    with pytest.raises(ecad.FormulaError):
+        sketch.circle((1, 1))
+    with pytest.raises(ecad.NotFound):
+        sketch.shape(1)
+
+
+def test_every_method_that_a_message_names_is_there():
+    note = plate()[1].add_note("Glue this", "plate/top")
+    for thing, attribute, method in (
+        (note, "on", "pin"),
+        (note, "at", "pin"),
+        (plate()[0].add_axis("A", "X"), "axis", "place"),
+        (plate()[2], "on", "put_on"),
+    ):
+        with pytest.raises(AttributeError, match=f"{attribute} of a.*Use {method}"):
+            setattr(thing, attribute, "XY")
+    with pytest.raises(AttributeError, match="follows from the rest"):
+        plate()[1].edges = []
 
 
 def test_a_new_variable_that_looks_like_a_slip():
@@ -193,6 +227,9 @@ def test_a_new_variable_that_looks_like_a_slip():
         ("wallThick", "wall_thick", True),
         ("lenkth", "length", True),
         ("rails", "rail", False),
+        ("side_b", "side_a", False),
+        ("offset_y", "offset_x", False),
+        ("wall_in", "wall_on", False),
         ("hole2", "hole1", False),
         ("wide", "side", False),
         ("top", "top2", False),
@@ -316,6 +353,28 @@ def test_broken_json_says_where():
     text = '{\n  "version": 1,\n  "variables": [],\n}'
     with pytest.raises(FormatError, match=r"At line 3, column 18, there is a comma"):
         parse(text)
+
+
+def test_what_is_inside_a_text_is_not_explained_as_json():
+    with pytest.raises(FormatError, match="text has to stay on one line"):
+        parse('{"note": "one\n# two"}')
+
+
+def test_half_a_character_is_found():
+    file = json.loads(BRACKET.read_text(encoding="utf-8"))
+    file["documents"][0]["parts"][0]["name"] = "Pl\ud800"
+    with pytest.raises(FormatError, match="half a character") as error:
+        parse(json.dumps(file))
+    assert error.value.problems[0].where == "documents/bracket/parts/plate/name"
+
+
+@pytest.mark.parametrize("on", ["outline", "pin"])
+def test_no_name_is_made_up_for_what_has_nothing_flat(on: str):
+    file = json.loads(BRACKET.read_text(encoding="utf-8"))
+    step(file, "hole-outline")["on"] = on
+    with pytest.raises(FormatError) as error:
+        parse(json.dumps(file))
+    assert "of that step you mean" not in str(error.value)
 
 
 def test_steps_that_need_each_other():
