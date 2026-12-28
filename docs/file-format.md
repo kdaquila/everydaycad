@@ -369,12 +369,12 @@ Things in a list go by their `id` there, variables by their `name`, and what has
 
 Edit `schema/ecad.schema.json`, then run `npm run generate`. It remakes the Python and TypeScript types, and writes down in `engine/src/everydaycad/since.json` which release each new thing comes in. The checks fail if you forget. Commit that file too.
 
-That is all for a new field, a new kind of something, a new word to choose from, or another type of value. A file that uses it gets `needs` when it is saved.
+That is all for a new field that can be left out, a new kind of something, a new word to choose from, or another type of value. A file that uses it gets `needs` when it is saved.
 
 `npm run generate` stops and says so when it can't work out what a change means:
 
-- **A rule changed**, such as a higher limit, another pattern, or a field that can now be left out. The same goes for a new function or unit in formulas, and for what a constraint or dimension can hold. Add it to `BY_HAND` in `engine/src/everydaycad/since.py`, with a function that says whether a file uses it.
-- **Something is gone**, or older files don't fit any more. Raise `version` in the schema, and add a function to `UPGRADES` in `engine/src/everydaycad/format.py` that turns an older file into a new one. From then on, every file that is saved needs the new release.
+- **A rule changed**, such as a higher limit, another pattern, or a field that can now be left out. The same goes for a new function or unit in formulas, and for what a constraint or dimension that is there already can hold. Add it to `BY_HAND` in `engine/src/everydaycad/since.py`, with a function that says whether a file uses it.
+- **Something is gone**, or older files don't fit any more, such as when a new field is always needed. Raise `version` in the schema, and add a function to `UPGRADES` in `engine/src/everydaycad/format.py` that turns an older file into a new one. From then on, every file that is saved needs the new release.
 
 Nothing notices a change that is in neither the schema nor those lists, such as a new way to name a face. If older versions can't use a file with that, give it a line in `BY_HAND` as well, under any name with a colon in it, such as `"names: seam"`.
 

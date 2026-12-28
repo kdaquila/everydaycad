@@ -10,11 +10,20 @@ do after changing the format.
 """
 
 import json
+import re
 import sys
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
-from types import NoneType
-from typing import Annotated, Any, Literal, TypeAliasType, get_args, get_origin
+from types import NoneType, UnionType
+from typing import (
+    Annotated,
+    Any,
+    Literal,
+    TypeAliasType,
+    Union,
+    get_args,
+    get_origin,
+)
 
 from pydantic import BaseModel
 from pydantic.fields import FieldInfo
@@ -175,13 +184,15 @@ def _parts(
         yield f" > {inside}".removesuffix(" of "), rule, None
         for each in inner:
             yield from _parts(each, inside)
-    elif inner:  # one of several
+    elif origin in (Union, UnionType):
         for each in inner:
             yield from _parts(each, inside, limits)
     elif annotation in PLAIN:
         yield f" > {inside}{PLAIN[annotation]}", rule, None
-    elif annotation is not NoneType:
+    elif isinstance(annotation, type) and issubclass(annotation, BaseModel):
         yield f" > {inside}{annotation.__name__}", "", annotation
+    elif annotation is not NoneType:
+        raise NotSaid(f"since.py can't follow a field with {annotation} in it yet.")
 
 
 def _is_named_text(alias: TypeAliasType) -> bool:
@@ -217,16 +228,45 @@ class NotSaid(ValueError):
     """Something about the format has changed, and what that means has to be said."""
 
 
+def _came(rule: str, since: Facts) -> tuple[int, ...]:
+    """When what this rule is about came in. If that isn't known, it counts as old."""
+    what, _, said = rule.partition(": ")
+    if said == "is needed":
+        # Files that have the thing around this field may not have the field.
+        around = what.partition(".")[0] + "."
+        about = [fact for fact in since if fact.startswith(around)]
+    elif what == "items":
+        kind = f".kind = {said.split()[0]}"
+        about = [fact for fact in since if fact.endswith(kind)]
+    elif "." in what:
+        about = [what] if what in since else []
+    else:  # a named text, which came with the first field that has it
+        about = [
+            fact
+            for fact in since
+            if what in re.split(", | or ", fact.partition(": ")[2])
+        ]
+    return min((order(since[fact]) for fact in about), default=order(FIRST))
+
+
 def updated(now: set[str], since: Facts, upcoming: str) -> dict[str, str]:
     """`since.json` with what is new. Raises `NotSaid` for what nobody can work out."""
     new = {fact: upcoming for fact in now - since.keys()}
     after = {fact: since[fact] for fact in now & since.keys()} | new
     problems: list[str] = []
     for fact in sorted(new):
-        what, is_rule, _ = fact.partition(": ")
+        what, is_rule, rule = fact.partition(": ")
         # A rule about something that is new as well needs nothing more.
-        is_old = order(after.get(what, FIRST)) < order(upcoming)
-        if is_rule and is_old and fact not in BY_HAND:
+        is_old = _came(fact, {**since, **new}) < order(upcoming)
+        if not is_rule or not is_old or fact in BY_HAND:
+            continue
+        if rule == "is needed" and what in new:
+            problems.append(
+                f'"{what}" is new and always needed, so files without it can\'t be '
+                "opened any more. Let it be left out. Or add a version with an upgrade "
+                "in format.py."
+            )
+        else:
             problems.append(
                 f'"{fact}" is new, and can\'t be seen from the fields in a file. Add '
                 "it to BY_HAND in since.py, with what finds the files that use it. Or "

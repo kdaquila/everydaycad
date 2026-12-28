@@ -160,6 +160,32 @@ def test_a_changed_rule_has_to_be_said_by_hand(
     assert needed_by(file, later(start)) == "0.2"
 
 
+def test_a_new_field_that_is_always_needed_is_refused():
+    with pytest.raises(NotSaid, match=r'"Old\.tall" is new and always needed'):
+        later(changed_to("tall", float, ends="round"))
+
+
+def test_a_rule_that_came_with_something_new_needs_nothing_more():
+    now = known()
+    before = dict.fromkeys(now, "0.1")
+    seam = {"Extrude.seam", "Extrude.seam > text", "Extrude.seam > text: SeamName"}
+    named = "SeamName: pattern ^seam$"
+    kind = "PairConstraint.kind = concentric"
+
+    after = updated(now | seam | {named, kind, "items: concentric cc"}, before, "0.2")
+    assert after[named] == after["items: concentric cc"] == "0.2"
+
+    # The same about something that was there already.
+    for rule in (named.replace("SeamName", "Id"), "items: tangent xx"):
+        with pytest.raises(NotSaid, match="Add it to BY_HAND"):
+            updated(now | {rule}, before, "0.2")
+
+
+def test_a_type_that_cannot_be_followed_is_refused():
+    with pytest.raises(NotSaid, match="can't follow"):
+        known(changed_to("size", dict[str, float], ends="round"))
+
+
 def test_taking_something_out_needs_an_upgrade():
     now = known() - {"Extrude.taper", "Extrude.taper > number"}
     before = dict.fromkeys(known(), "0.1")
