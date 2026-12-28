@@ -431,6 +431,20 @@ Looked up on 2026-12-27, for Python 3.13:
 
 **Not tested:** limits, contacts that open, real CAD parts, drawing in the page, many mechanisms in one file, slower PCs, Linux, and MuJoCo after a change of sizes.
 
+## Imported STEP files
+
+Measured on 2026-12-28 for [issue 141](https://github.com/kdaquila/everydaycad/issues/141), on the same PC while other work ran on it. The file is a plate with 324 holes: 330 faces, 660 edges, 1.3 MB.
+
+| | Time |
+|---|---|
+| Picking the file in the app, until the panel shows what is in it | 1.7 s |
+| Opening a model with it in a new Python process, and building it. Loading the CAD libraries takes 3 s more | 3 to 5 s |
+| Building again after changing a boss on its top face | 0.24 to 0.39 s |
+| Building again after changing another part | 0.01 s |
+| `model.picture` of it, most of which is for its 42,000 short edge lines | 12 to 19 s |
+
+- **Big files hit the time limit.** A plate with 4,900 faces and a file of 20 MB would take 80 s, so it is stopped after 60 s. The next file is read as usual.
+
 ## Starting with npm
 
 `npx everydaycad <folder>` is built, and works from a locally packed copy. Nothing was published. [The README](../README.md#as-it-will-be-installed) says how to try it, and `npm run check:package` tests it on Windows and Linux.

@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 import pytest
+from build123d import Box, Pos, export_step
 
 from everydaycad.format import read, write
 
@@ -18,7 +19,7 @@ def test_the_python_api_examples(
     examples = re.findall(r"```python\n(.*?)```", page, re.DOTALL)
     first, second, areas, turned, placing, documents, holding, sizes, *others = examples
     moving, mirroring, projecting, checking, *others = others
-    rounding, planes, markers, exporting = others
+    rounding, planes, markers, importing, updating, exporting = others
     monkeypatch.chdir(tmp_path)
 
     def run(script: str) -> None:
@@ -49,6 +50,9 @@ def test_the_python_api_examples(
     run(mirroring)
     run(projecting)
     run(exporting)
+    for name, wide in (("motor", 40), ("motor v2", 50)):
+        export_step(Pos(0, 0, 20) * Box(wide, wide, 40), f"{name}.step")
+    run(importing + updating)
     run(documents)
     assert (tmp_path / "Shoe box.ecad.json").exists()
     assert (tmp_path / "plates.step").exists()

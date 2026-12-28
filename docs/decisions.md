@@ -140,6 +140,8 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - One Export: STEP, STL, 3MF, DXF, and glTF with parts named and pivoting at their joints.
 - One Import that goes by file type: STEP as solids, STL or OBJ as a mesh to look at, DXF or SVG as lines in a sketch.
 - Insert part places a part from another document in the same file.
+- An imported STEP file stays beside the file, in a folder called `imports`, as pictures do. The file only has its name and which solid each part is. Whoever moves the file has to take that folder along.
+- Faces of an imported part are named after what they are and where, such as `motor/flat z 4`. A newer version of the STEP file takes the place of the older one, and whatever was on a face that isn't there any more is flagged. Nothing is guessed.
 
 ## Left out on purpose
 

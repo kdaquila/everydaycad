@@ -262,6 +262,8 @@ test("faces are called what they are", () => {
   expect(face("flat z 4")).toBe("Flat face of Drive");
   expect(face("hole z 20 10 d 8")).toBe("Hole of Drive");
   expect(face("curved at 1 2 3 size 4")).toBe("Curved face of Drive");
+  const alone = { kind: "face", part: "", name: "motor/flat z 4" } as const;
+  expect(say(alone, currentDocument())).toBe("Flat face of Drive");
   const edge = { kind: "edge", part: "motor", name: "motor/edge at 0 0 0 size 4" } as const;
   expect(say(edge, currentDocument())).toBe("Edge of Drive");
 });

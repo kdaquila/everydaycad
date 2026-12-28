@@ -821,6 +821,42 @@ An `extrude` or `revolve` that adds nothing or doesn't touch the part, and a cut
 - An export has the material's name and look, for Blender, Godot, or your own program: `{part.id: part.material for part in model.parts.values()}` lists them too.
 - It is only a name and a look. For calculations, look up stiffness, density and the like by the name.
 
+## Importing from other programs
+
+A STEP file brings in the parts of another CAD program, to look at and build around:
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Gearbox")
+[motor] = model.import_file("motor.step")  # a part for each solid in it
+bracket = model.add_part("Bracket")
+sketch = bracket.add_sketch("Bracket outline", on=motor.face("motor/flat z 40"))
+sketch.circle(30, at=(0, 0))
+bracket.extrude(sketch, 5)
+model.save("gearbox.ecad.json")
+```
+
+- Every solid becomes a part, where the file has it and at the right size, also if the file is in inches. Its name, color and material come along if there are any, and are yours to change after that. A solid without a name is called after the file.
+- Sketches, holes, fillets, "up to face", notes, measuring and exporting work as on any other part. How it was made isn't in a STEP file, so there are no sizes to change.
+- Its faces are named after what they are and where, such as `motor/flat z 4` and `motor/hole z 20 10 d 8`. [All of them](file-format.md#imports) are in the file format. Take names from `part.faces`, and don't work them out yourself.
+- `save` copies the STEP file into a folder called `imports` beside the file. Take that along when you move or send the file.
+- What was left out, such as faces that no solid has, gives a warning. A solid that is broken in the file does too. It can be looked at, but building on it may not work.
+- A file that can't be used raises `ValueError` with what to do about it, and changes nothing. That is one that is empty, broken, over 50 MB, takes more than 60 seconds to read, only has surfaces, or points to other files.
+
+**A newer version** of the STEP file takes the place of the older one:
+
+```python
+done = model.update_import(motor, "motor v2.step")
+print(done.added, done.lost, done.broken)  # [] [] []
+```
+
+- This is for every part that came from that file. Each keeps its id, name, look and place, and all that was built on it. It gets the shape of the solid with the same name. If both files have only one solid, the name doesn't matter.
+- `parts` got a new shape, `added` are new parts, for solids that the old file didn't have, and `lost` are parts whose solid isn't there any more.
+- If a solid only has another name now, say so: `model.update_import(motor, "motor v2.step", {"motor": "Motor v2"})`. Or do it later: `model.imports["motor"].solid = "Motor v2"`. `solids` there lists what is in the file.
+- **A face keeps its name if it is still on the same surface**, whatever its outline is now. What was built on a face that moved, or on a hole that has another size, is in `broken` and in `model.problems`, with the faces to pick from. Nothing is guessed. [What survives](file-format.md#imports) has it all in a table.
+- `model.imports["motor"].is_missing` says whether the STEP file isn't in `imports`. Put it back there, or use `update_import`.
+
 ## Exporting to other programs
 
 How the name ends says what kind of file it is:
