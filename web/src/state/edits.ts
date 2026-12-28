@@ -11,6 +11,7 @@ import type {
   Part,
   PlaneStep,
   PointStep,
+  Position,
   Revolve,
   Size,
   Sketch,
@@ -601,6 +602,54 @@ export function addExtrude(
 ): EcadFile {
   const id = newId(file, "step", name);
   return addStep(file, documentId, solidFrom({ id, name, sketch }, push));
+}
+
+/** What a hole is before it is a sketch and a cut. */
+export interface Holes extends Pick<Extrude, "part" | "extent" | "widths"> {
+  /** The flat face they go into. */
+  on: string;
+  /** Their centers, in a sketch on that face. */
+  spots: Position[];
+  diameter: Size;
+  /** About half of that, for a start. A formula is worked out later. */
+  radius: number;
+  sketchName: string;
+  cutName: string;
+}
+
+/**
+ * Adds a sketch with a circle for each hole, and an ordinary cut of it. The first circle has the
+ * diameter, and the others are kept equal to it, so there is one size to change.
+ */
+export function addHoles(file: EcadFile, documentId: string, holes: Holes): EcadFile {
+  const { on, part, spots, diameter, radius, sketchName, cutName, extent, widths } = holes;
+  const added = addSketch(file, documentId, { name: sketchName, on, part });
+  const sketch = newId(file, "step", sketchName);
+  const drawn = changeSketch(added, sketch, (empty) => {
+    const newItem = itemIds(added, empty);
+    const points = spots.map((at) => ({ id: newItem("p"), at }));
+    const circles = points.map(({ id: center }) => ({
+      id: newItem("o"),
+      kind: "circle" as const,
+      center,
+      radius,
+    }));
+    const [first, ...others] = circles;
+    if (!first) return empty;
+    return {
+      ...empty,
+      points,
+      shapes: circles,
+      constraints: others.map(({ id }) => ({
+        id: newItem("c"),
+        kind: "equal" as const,
+        items: [first.id, id],
+      })),
+      dimensions: [{ id: newItem("d"), kind: "diameter", items: [first.id], value: diameter }],
+    };
+  });
+  const cut = { name: cutName, sketch, part, operation: "cut", extent, widths } as const;
+  return addExtrude(drawn, documentId, { ...cut, reverse: true });
 }
 
 /** `Omit` for each kind on its own. */

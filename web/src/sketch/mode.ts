@@ -3,6 +3,7 @@ import { Box2, MathUtils, Vector2, Vector3 } from "three";
 
 import { whyNotBesideBlend } from "@/blend/state";
 import { whyNotBesideExtrude } from "@/extrude/state";
+import { whyNotBesideHole } from "@/hole/state";
 import { shownParts } from "@/model/open";
 import { isSame } from "@/isSame";
 import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model/selection";
@@ -66,8 +67,11 @@ function drawnOutline({ edges }: Solid, face: number, plane: Plane) {
 }
 
 /** The face as something to start on, or why it can't be. */
-export function startOn(thing: Picked): Start | string {
-  const solid = shownParts().find((part) => part.solid.id === thing.part)?.solid;
+export function startOn(
+  thing: Picked,
+  solids = shownParts().map(({ solid: shown }) => shown),
+): Start | string {
+  const solid = solids.find(({ id }) => id === thing.part);
   const index = solid?.faces.findIndex(({ name }) => name === thing.name) ?? -1;
   const face = solid?.faces[index];
   if (thing.kind !== "face" || !solid || !face) return PICK_ONE;
@@ -89,6 +93,7 @@ export const whyNotStart = () =>
   (isNoting() ? "Finish the note first." : undefined) ??
   whyNotBesideExtrude() ??
   whyNotBesideBlend() ??
+  whyNotBesideHole() ??
   whyNotBesideDeleting() ??
   whyNotBesideSection();
 

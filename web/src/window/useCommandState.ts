@@ -4,6 +4,7 @@ import type { Command } from "@/commands/commands";
 import { useDeleting } from "@/deleting/state";
 import { useExport } from "@/export/state";
 import { useExtrude } from "@/extrude/state";
+import { useHole } from "@/hole/state";
 import { usePickAgain } from "@/model/pickAgain";
 import { useSelection } from "@/model/selection";
 import { useNotes } from "@/notes/state";
@@ -31,6 +32,7 @@ export function useAnswer<Answer>(ask?: () => Answer) {
   useAreas(answer);
   useExtrude(answer);
   useBlend(answer);
+  useHole(answer);
   useDeleting(answer);
   usePickAgain(answer);
   useExport(answer);
