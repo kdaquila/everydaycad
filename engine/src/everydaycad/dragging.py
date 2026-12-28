@@ -36,6 +36,7 @@ from everydaycad.joints import (
     Mechanism,
     Pose,
     Stops,
+    Value,
     cross,
     least_square,
     matrix,
@@ -324,7 +325,7 @@ class Drag:
             for _ in range(2):
                 if not turns:
                     break
-                goal = {"angle": now + turns * math.tau}
+                goal: dict[Value, float] = {"angle": now + turns * math.tau}
                 there, share = self.mechanism.reach(
                     self.pose, number, goal, {"angle": now}
                 )

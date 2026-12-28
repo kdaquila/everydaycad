@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Literal
 
 from everydaycad.api import BuildError, Model, Part
 from everydaycad.format import Problem, in_words
-from everydaycad.format_types import EcadFile
+from everydaycad.format_types import EcadDocument, EcadFile
 from everydaycad.looks import dressed, look_of
 
 if TYPE_CHECKING:
@@ -172,10 +172,10 @@ def _glb(model: Model, parts: Sequence[Part], *, is_all: bool) -> Exported:
 
 def _with_joints_between(parts: set[str], file: EcadFile) -> EcadFile:
     """A part that turns on one that isn't there stands by itself."""
-    documents = [
-        home.model_copy(
-            update={"joints": [j for j in home.joints if parts.issuperset(j.parts)]}
-        )
-        for home in file.documents
-    ]
+    documents: list[EcadDocument] = []
+    for home in file.documents:
+        joints = [it for it in home.joints if parts.issuperset(it.parts)]
+        ids = {it.id for it in joints}
+        links = [it for it in home.links or [] if ids.issuperset(it.joints)] or None
+        documents.append(home.model_copy(update={"joints": joints, "links": links}))
     return file.model_copy(update={"documents": documents})

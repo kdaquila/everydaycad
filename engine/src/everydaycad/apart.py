@@ -18,7 +18,7 @@ type Path = tuple[str, ...]
 type Renames = dict[Path, str]
 """New ids, by paths such as ("documents", "lid", "steps", "hole"). Those of points and
 lines go on with the likes of "points", "p1"."""
-type Item = ft.Part | ft.Step | ft.Joint | ft.Note
+type Item = ft.Part | ft.Step | ft.Joint | ft.MotionLink | ft.Note
 type InSketch = ft.Point | ft.Shape | ft.Constraint | ft.Dimension
 
 NUMBER = re.compile(r"-[0-9]+$")
@@ -27,7 +27,7 @@ ITEM_NAME = re.compile(r"(?<![a-z0-9/-])([a-z0-9-]+)/([a-z]+[0-9]+)(?![a-z0-9])"
 # In a sketch, these fields hold the ids of points and lines. A size can look like one.
 DRAWN_ON = {"start", "end", "center", "corner", "items", "about"}
 # With the same of these, two steps do the same job, and one of them is a choice.
-JOB = {"part", "parts", "original", "sketch", "around", "edges"}
+JOB = {"part", "parts", "joints", "moves", "original", "sketch", "around", "edges"}
 
 
 def set_apart(
@@ -95,22 +95,22 @@ def rename(file: ft.EcadFile, renames: Mapping[Path, str]) -> None:
     ordered = _rename_on_copies(file, renames)
     for document, steps_there in zip(file.documents, ordered, strict=True):
         here = ("documents", document.id)
-        parts, steps = (
+        parts, steps, joints = (
             {
                 path[-1]: new
                 for path, new in renames.items()
                 if path[:-1] == (*here, kind)
             }
-            for kind in ("parts", "steps")
+            for kind in ("parts", "steps", "joints")
         )
         _rename_drawn(
             document,
             {path[2:]: new for path, new in renames.items() if len(path) == 6},
             steps_there,
         )
-        other_name = _renamer(parts, steps)
+        other_name = _renamer(parts, steps, joints)
         for kind, item in _items(document):
-            if steps or parts:
+            if steps or parts or joints:
                 change_texts(item, other_name)
             item.id = renames.get((*here, kind, item.id), item.id)
         document.id = renames.get(here, document.id)
@@ -183,11 +183,13 @@ def _rename_on_copies(
 
 
 def _renamer(
-    parts: Mapping[str, str], steps: Mapping[str, str]
+    parts: Mapping[str, str], steps: Mapping[str, str], joints: Mapping[str, str]
 ) -> Callable[[str, str], str]:
     def other_name(key: str, text: str) -> str:
         if key in {"part", "parts"}:
             return parts.get(text, text)
+        if key == "joints":
+            return joints.get(text, text)
         if key == "sketch":
             return steps.get(text, text)
         if key in format.GEOMETRY:
@@ -427,6 +429,7 @@ def _items(document: ft.EcadDocument) -> Iterator[tuple[str, Item]]:
     yield from (("parts", part) for part in document.parts)
     yield from (("steps", step) for step in document.steps)
     yield from (("joints", joint) for joint in document.joints)
+    yield from (("links", link) for link in document.links or [])
     yield from (("notes", note) for note in document.notes or [])
 
 
@@ -513,6 +516,8 @@ def _uses(item: Item) -> Iterator[Path]:
     for _, key, text in format.strings(item.model_dump(mode="json")):
         if key in {"part", "parts"}:
             yield "parts", text
+        if key == "joints":
+            yield "joints", text
         yield from (("steps", step) for step in format.steps_used(key, text))
 
 
