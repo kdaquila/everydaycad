@@ -50,7 +50,7 @@ from everydaycad import (
 )
 from everydaycad import format_types as ft
 from everydaycad.apart import change_texts
-from everydaycad.closest import closest, instead, is_typo
+from everydaycad.closest import closest, instead, is_typo, quoted
 from everydaycad.format import FormatError, NotFound, Problem
 from everydaycad.format_types import Size
 from everydaycad.formulas import Formulas
@@ -430,6 +430,11 @@ class Model:
     def revolves(self) -> Lookup["Revolve"]:
         """Everything revolved, cuts included."""
         return self._find("revolve", Revolve)
+
+    @property
+    def sweeps(self) -> Lookup["Sweep"]:
+        """Everything swept along a path or a helix, cuts included."""
+        return self._find("sweep", Sweep)
 
     @property
     def fillets(self) -> Lookup["Fillet"]:
@@ -2872,6 +2877,66 @@ class Part:
             self._take_along(sketch)
         return Revolve(self._model, step, self._home)
 
+    def sweep(
+        self,
+        sketch: "Sketch",
+        path: "Alongs | Helix",
+        *,
+        cut: bool = False,
+        round_corners: bool = False,
+        name: str | None = None,
+        keep_lines: bool = False,
+        note: str | None = None,
+        areas: "Iterable[AreaName] | None" = None,
+    ) -> "Sweep":
+        """Move a sketch along a path, as for a pipe, a rail or a groove.
+
+        `path` is another sketch, for all that is drawn in it apart from construction
+        lines. Or it is one or a list of lines, arcs, circles and curves of sketches,
+        and edges, that meet end to end, in any order:
+        `[route.line_name("l1"), rise.line_name("a1")]`. The outline has to be at an end
+        of the path and square to it, or anywhere on one that is closed.
+
+        Sharp turns are cut at an angle, as in a picture frame. `round_corners` goes
+        round the outside instead. A turn can't be sharper than the outline has room
+        for.
+
+        For a coil or a thread, pass `Helix(around, pitch, turns=...)`. The outline is
+        beside the axis then, and in one plane with it.
+
+        The first step of a part makes it, and later ones add to it, or cut it with
+        `cut=True`. `keep_lines` and `areas` are as in `extrude`. Without a name it is
+        called "Sweep 1" and so on.
+        """
+        first = not self._has_steps()
+        if first and cut:
+            raise ValueError("There is nothing to cut yet.")
+        if keep_lines and (first or cut):
+            raise ValueError("Only an add has lines to keep.")
+        if round_corners and isinstance(path, Helix):
+            raise ValueError("A helix has no corners to round.")
+        self._check_sketch(sketch)
+        along = _sweep_path(self._model, self._home, path, round_corners)
+        if name is None:
+            name = _next_name(self._home, "Sweep")
+        step = _make(
+            ft.Sweep,
+            id=format.new_id(self._model.file, "step", name),
+            name=name,
+            kind="sweep",
+            note=note,
+            part=self.id,
+            operation="new" if first else "cut" if cut else "add",
+            sketch=sketch.id,
+            areas=None if areas is None else sketch._name_areas(areas),
+            path=along,
+            keep_lines=keep_lines,
+        )
+        self._home.steps.append(step)
+        if first:
+            self._take_along(sketch)
+        return Sweep(self._model, step, self._home)
+
     def _take_along(self, sketch: "Sketch") -> None:
         """What a part is made from is in that part, if it wasn't in one yet."""
         if sketch.data.part is None:
@@ -3082,7 +3147,7 @@ class Part:
         if blocking:
             raise BuildError(blocking)
         if self.id not in built.parts:
-            message = "Nothing makes it yet. Add an extrude or a revolve."
+            message = "Nothing makes it yet. Add an extrude, a revolve or a sweep."
             nothing = [Problem(f"parts/{self.id}", message)]
             nothing = format.in_words(self._model.file, nothing)
             raise BuildError(built.problems if self._has_steps() else nothing)
@@ -4032,6 +4097,7 @@ type AnyStep = (
     | Ucs
     | Extrude
     | Revolve
+    | Sweep
     | Fillet
     | Chamfer
     | Import
@@ -4050,6 +4116,7 @@ def _step(model: Model, data: ft.Step, home: ft.EcadDocument) -> AnyStep:
         "ucs": Ucs,
         "extrude": Extrude,
         "revolve": Revolve,
+        "sweep": Sweep,
         "fillet": Fillet,
         "chamfer": Chamfer,
         "import": Import,
@@ -4695,27 +4762,18 @@ class _FromSketch[T: format.FromSketch](Step[T]):
             raise ValueError(f'{message} "new".')
         if operation == "new":
             message = f'This is a step of part "{self.data.part}". To make a new part,'
-            raise ValueError(f"{message} extrude or revolve in that one.")
-        if operation != "cut" and self.data.extent.kind == "all":
-            raise ValueError("Only a cut goes through all. Give it a size with resize.")
-        if self.data.kind == "extrude":
-            on = self._model.sketches[self.data.sketch].on
-            if self.data.reverse == _usual_reverse(self.data.operation, on):
-                self.data.reverse = _usual_reverse(operation, on)
+            raise ValueError(f"{message} extrude, revolve or sweep in that one.")
+        data = self.data
+        if isinstance(data, ft.Extrude):
+            if operation != "cut" and data.extent.kind == "all":
+                message = "Only a cut goes through all. Give it a size with resize."
+                raise ValueError(message)
+            on = self._model.sketches[data.sketch].on
+            if data.reverse == _usual_reverse(data.operation, on):
+                data.reverse = _usual_reverse(operation, on)
         self.data.operation = operation
         if operation != "add":
             self.data.keep_lines = False
-
-    @property
-    def reverse(self) -> bool:
-        """Whether it goes the other way: against the way its sketch faces, or against
-        the right-hand rule."""
-        return self.data.reverse
-
-    @reverse.setter
-    def reverse(self, reverse: bool) -> None:
-        self._check_here()
-        self.data.reverse = _yes(reverse)
 
     @property
     def keep_lines(self) -> bool:
@@ -4764,7 +4822,22 @@ class _FromSketch[T: format.FromSketch](Step[T]):
         self.data.areas = None if areas is None else sketch._name_areas(areas)
 
 
-class Extrude(_FromSketch[ft.Extrude]):
+class _Turnable[T: ft.Extrude | ft.Revolve](_FromSketch[T]):
+    """Something that goes one way from its sketch, or the other."""
+
+    @property
+    def reverse(self) -> bool:
+        """Whether it goes the other way: against the way its sketch faces, or against
+        the right-hand rule."""
+        return self.data.reverse
+
+    @reverse.setter
+    def reverse(self, reverse: bool) -> None:
+        self._check_here()
+        self.data.reverse = _yes(reverse)
+
+
+class Extrude(_Turnable[ft.Extrude]):
     """Something extruded or cut, and the names of the faces it made."""
 
     @property
@@ -4883,7 +4956,7 @@ class Extrude(_FromSketch[ft.Extrude]):
         self.data.extent = extent or ft.OpenExtent(kind="all")
 
 
-class Revolve(_FromSketch[ft.Revolve]):
+class Revolve(_Turnable[ft.Revolve]):
     """Something turned around an axis, and the names of the faces it made."""
 
     @property
@@ -4912,6 +4985,170 @@ class Revolve(_FromSketch[ft.Revolve]):
         """Turn it around something else, as in `Part.revolve`."""
         self._check_here()
         self.data.axis = _name(self._home, around)
+
+
+@dataclass(frozen=True)
+class Helix:
+    """What a coil or a thread goes along. Pass it as the path of `Part.sweep`."""
+
+    around: "Straight"
+    """The axis: anything straight, as in `Part.revolve`. The sketch has to lie in one
+    plane with it, and beside it."""
+    pitch: Size
+    """How far it goes along the axis in one turn."""
+    turns: Size | None = None
+    """How many times it goes round, which doesn't have to be a whole number."""
+    _: KW_ONLY
+    height: Size | None = None
+    """How far it goes along the axis in all, in place of `turns`."""
+    left_handed: bool = False
+    """Most screws are right-handed."""
+    reverse: bool = False
+    """Whether it goes against the axis. It stays right-handed or left-handed."""
+
+
+type Alongs = "Sketch | Edge | str | Iterable[Edge | str]"
+
+
+def _sweep_path(
+    model: Model,
+    home: ft.EcadDocument,
+    path: Alongs | Helix,
+    round_corners: bool,
+    before: Sequence[ft.PathItem] = (),
+) -> ft.AlongPath | ft.HelixPath:
+    """As the file has it. What was in the path `before` keeps its id."""
+    if isinstance(path, Helix):
+        if (path.turns is None) == (path.height is None):
+            both = "" if path.turns is None else ", but not both"
+            raise ValueError(f"Say how far it goes with either turns or height{both}.")
+        _above_zero(model, "The pitch", path.pitch)
+        if path.height is not None:
+            _above_zero(model, "The height", path.height)
+        elif Formulas(model.file.variables).number(path.turns or 0) <= 0:
+            raise ValueError("There have to be more than 0 turns.")
+        return _make(
+            ft.HelixPath,
+            kind="helix",
+            axis=_name(home, path.around),
+            pitch=path.pitch,
+            turns=path.turns,
+            height=path.height,
+            left_handed=_yes(path.left_handed),
+            reverse=_yes(path.reverse),
+        )
+    from everydaycad.measure import Edge
+
+    if isinstance(path, Sketch):
+        drawn = [shape for shape in path.data.shapes if not shape.construction]
+        several = [f"{path.id}/{shape.id}" for shape in drawn]
+        if path._home is not home:
+            raise ValueError(f'Sketch "{path.id}" is in another document.')
+    else:
+        several = [path] if isinstance(path, str | Edge) else list(path)
+    if not several:
+        raise ValueError("Pass at least one line or edge to go along.")
+    names = [_name(home, each) for each in several]
+    if len({*names}) < len(names):
+        raise ValueError("The same line or edge is in the path twice.")
+    sketches = {step.id for step in home.steps if isinstance(step, ft.Sketch)}
+    for name in names:
+        in_sketch = name.partition("/")[0] in sketches
+        if not in_sketch and format.kind_of(home, name) == "face":
+            message = (
+                f'"{name}" isn\'t an edge or a line of a sketch, so nothing can go'
+            )
+            raise ValueError(f"{message} along it.")
+    kept = {item.on: item.id for item in before}
+    taken = format.width_ids(model.file, home)
+    free = (id for n in count(1) if (id := f"s{n}") not in taken)
+    items = [
+        _make(ft.PathItem, id=kept.get(name) or next(free), on=name) for name in names
+    ]
+    corners = "round" if _yes(round_corners) else "sharp"
+    return _make(ft.AlongPath, kind="along", items=items, corners=corners)
+
+
+class Sweep(_FromSketch[ft.Sweep]):
+    """Something swept along a path, and the names of the faces it made."""
+
+    @property
+    def start(self) -> str:
+        """The end at its sketch. After a closed path there is none."""
+        return f"{self.id}/start"
+
+    @property
+    def end(self) -> str:
+        """The other end."""
+        return f"{self.id}/end"
+
+    @property
+    def path(self) -> "tuple[str, ...] | Helix":
+        """What it goes along: the names of lines and edges, or a `Helix`."""
+        path = self.data.path
+        if isinstance(path, ft.AlongPath):
+            return tuple(item.on for item in path.items)
+        return Helix(
+            path.axis,
+            path.pitch,
+            path.turns,
+            height=path.height,
+            left_handed=path.left_handed,
+            reverse=path.reverse,
+        )
+
+    def follow(self, path: "Alongs | Helix") -> None:
+        """Go along something else, as in `Part.sweep`. What was in the path before
+        keeps the names of its faces. To change a helix, use `dataclasses.replace`."""
+        self._check_here()
+        old = self.data.path
+        before = old.items if isinstance(old, ft.AlongPath) else ()
+        is_round = self.round_corners and not isinstance(path, Helix)
+        self.data.path = _sweep_path(self._model, self._home, path, is_round, before)
+
+    @property
+    def round_corners(self) -> bool:
+        """Whether it goes round the outside of sharp turns, in place of cutting them at
+        an angle."""
+        path = self.data.path
+        return isinstance(path, ft.AlongPath) and path.corners == "round"
+
+    @round_corners.setter
+    def round_corners(self, round_corners: bool) -> None:
+        self._check_here()
+        if isinstance(self.data.path, ft.HelixPath):
+            raise ValueError("A helix has no corners to round.")
+        self.data.path.corners = "round" if _yes(round_corners) else "sharp"
+
+    @override
+    def side(
+        self, shape: str, along: "Edge | str | None" = None, to: "Edge | str" = ""
+    ) -> str:
+        """The side that a line, arc, circle or curve of its sketch made, by the id or
+        name of that. `along` says which piece of the path it is on, such as
+        "route/l1", and is only needed if there are several. With `to`, it is the one
+        that goes round the turn between those two, if turns are rounded."""
+        side, path = super().side(shape), self.data.path
+        if isinstance(path, ft.HelixPath):
+            if along is not None:
+                raise ValueError("Along a helix each line makes only one side.")
+            return side
+        there = [item.on for item in path.items]
+        if along is None:
+            if len(there) > 1:
+                message = f"Say which piece of the path it is on: {quoted(there)}."
+                raise ValueError(message)
+            return format.tagged(side, path.items[0].id)
+        ids = {item.on: item.id for item in path.items}
+        tags: list[str] = []
+        for each in (along, to) if to else (along,):
+            name = _name(self._home, each)
+            if name not in ids:
+                message = f'"{name}" isn\'t in the path of "{self.id}". There is: '
+                raise NotFound(f"{message}{quoted(there)}.")
+            tags.append(ids[name])
+        tags.sort(key=lambda id: (len(id), id))
+        return format.tagged(side, "-".join(tags))
 
 
 type Edged = "Edge | str"

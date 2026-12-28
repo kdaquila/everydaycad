@@ -176,9 +176,7 @@ def curve_in_space(
     each place along the shape is."""
     match shape:
         case Straight():
-            start, end = (
-                place_in_space(at, plane) for at in (shape.start, shape.end)
-            )
+            start, end = (place_in_space(at, plane) for at in (shape.start, shape.end))
             way = end - start
             line = Geom_Line(gp_Lin(_point(start), gp_Dir(*way)))
             return line, lambda t: t * way.length
@@ -203,9 +201,7 @@ def curve_in_space(
             for number, (pole, pull) in enumerate(zip(poles, pulls, strict=True), 1):
                 placed.SetValue(number, _point(place_in_space(pole, plane)))
                 weights.SetValue(number, pull)
-            curve = GeomConvert.CurveToBSplineCurve_s(
-                Geom_BezierCurve(placed, weights)
-            )
+            curve = GeomConvert.CurveToBSplineCurve_s(Geom_BezierCurve(placed, weights))
             # The same curve in more pieces. Open CASCADE measures each by itself, and
             # would be far off with one that hardly keeps one pace.
             for t in shape.steady():

@@ -28,6 +28,7 @@ from everydaycad.areas import AreaLost, FlatSketch, Region, SketchAreas
 from everydaycad.blend import Group, NotBlended, bend_after, blend
 from everydaycad.closest import instead, quoted
 from everydaycad.faces import make_face
+from everydaycad.flat import read_shapes
 from everydaycad.format import (
     CALLED,
     FROM_SKETCH,
@@ -56,6 +57,7 @@ from everydaycad.format import (
 )
 from everydaycad.format_types import (
     AlongAxis,
+    AlongPath,
     AngleExtent,
     Arc,
     AxisStep,
@@ -68,6 +70,7 @@ from everydaycad.format_types import (
     FaceExtent,
     Fillet,
     FilletGroup,
+    HelixPath,
     Import,
     Insert,
     Joint,
@@ -90,6 +93,7 @@ from everydaycad.format_types import (
     SquareAxis,
     SquarePlace,
     Step,
+    Sweep,
     ThroughAxis,
     ThroughPlace,
     TouchingPlace,
@@ -161,6 +165,7 @@ from everydaycad.reach import (
     heights,
     in_the_way,
     own_copy,
+    own_edge,
     push_through_next,
     push_to_face,
     push_to_next,
@@ -171,6 +176,7 @@ from everydaycad.revolve import (
     ALMOST,
     FULL,
     LEAST,
+    FlatAxis,
     Turn,
     behind,
     crosses,
@@ -187,6 +193,7 @@ from everydaycad.shapes import (
     find_shapes,
 )
 from everydaycad.solver import SketchError, SolvedSketch, solve
+from everydaycad.sweep import Helix, NotSwept, Piece, Seams, along, around, lay_path
 from everydaycad.tapering import (
     ScaledPush,
     Shape,
@@ -201,6 +208,7 @@ TARGET = "extent/face"
 """Where a step says which face it goes up to."""
 AXIS = "axis"
 """Where a step says what it turns around."""
+HELIX_AXIS = "path/axis"
 
 
 class Outdated(Exception):
@@ -521,6 +529,11 @@ class _Builder:
                     self._add_choices(step, here, TARGET, step.extent.face)
                 elif isinstance(step, Revolve):
                     self._add_choices(step, here, AXIS, step.axis)
+                elif isinstance(step, Sweep):
+                    path = step.path.model_dump(warnings=False)
+                    for where, key, text in strings(path, "path"):
+                        if key in GEOMETRY:
+                            self._add_choices(step, here, where, text)
                 elif isinstance(step, MARKERS):
                     place = step.place.model_dump(warnings=False)
                     for where, key, text in strings(place, "place"):
@@ -794,8 +807,10 @@ class _Builder:
             return ("flat", "round", "other")
         if isinstance(step, (Fillet, Chamfer)):
             return ("straight", "circle", "curved")
-        if field == AXIS:
+        if field in {AXIS, HELIX_AXIS}:
             return ("straight", "round")
+        if isinstance(step, Sweep):
+            return ("straight", "circle", "curved")
         if not isinstance(step, MARKERS):
             return ("flat",)
         place, spot = step.place, field.split("/")[1]
@@ -868,6 +883,13 @@ class _Builder:
             case Revolve():
                 axis = self._straight(step.axis, AXIS)
                 self._make(step, _Revolving, axis, axis_key(axis))
+            case Sweep():
+                if isinstance(step.path, HelixPath):
+                    axis = self._straight(step.path.axis, HELIX_AXIS)
+                    self._make(step, _Coiling, axis, axis_key(axis))
+                else:
+                    pieces, keys = self._path(step.path)
+                    self._make(step, _Sweeping, pieces, keys)
             case Fillet() | Chamfer():
                 self._blend(step)
             case Import():
@@ -1288,6 +1310,41 @@ class _Builder:
             raise PickAgain(field, on, message)
         return plane
 
+    def _path(self, path: AlongPath) -> tuple[list[Piece], Plain]:
+        """The lines and curves of a path, and what those are made from."""
+        pieces: list[Piece] = []
+        keys: list[Plain] = []
+        for item in path.items:
+            on = item.on
+            id, _, name = on.partition("/")
+            source = self._steps.get(id)
+            if isinstance(source, Sketch):
+                sketch = self._solved(id)
+                shape = read_shapes(source, sketch.solved, guides=True)[name]
+                pieces.append(Piece.of_shape(item.id, on, shape, sketch.plane))
+                keys.append((item.id, on, self._bench.sketch_keys[id]))
+                continue
+
+            field = f"path/items/{item.id}/on"
+            edge = self._look_up(
+                self._memory.edges,
+                on,
+                None,
+                lambda solids, on=on, field=field: self._whole_edge(on, field, solids),
+            )
+            pieces.append(Piece.of_edge(item.id, on, edge))
+            steps = set(steps_used("on", on))
+            near = tuple(made.key for _, made in self._made() if steps & made.steps)
+            keys.append((item.id, on, near))
+        return pieces, tuple(keys)
+
+    def _whole_edge(self, on: str, field: str, solids: list[NamedSolid]) -> Edge:
+        try:
+            edge, _ = find_edge(on, solids)
+        except NameLost as error:
+            raise self._lost(on, field, error) from error
+        return own_edge(edge)
+
     def _make[S: FromSketch, G](
         self, step: S, make: "type[_Making[S, G]]", given: G, given_key: Plain
     ) -> None:
@@ -1316,6 +1373,9 @@ class _Builder:
             assert isinstance(step.extent, FaceExtent)
             raise PickAgain(TARGET, step.extent.face, refused.why)
         if refused and refused.field == AXIS:
+            if isinstance(step, Sweep):
+                assert isinstance(step.path, HelixPath)
+                raise PickAgain(HELIX_AXIS, step.path.axis, refused.why)
             assert isinstance(step, Revolve)
             raise PickAgain(AXIS, step.axis, refused.why)
         if refused and refused.wrong:
@@ -1408,6 +1468,10 @@ class _Builder:
             except (WrongFace, _WrongAxis) as error:
                 at = AXIS if isinstance(error, _WrongAxis) else TARGET
                 refused = Refused(str(error), at)
+            except NotSwept as error:
+                where = f"path/items/{error.piece}"
+                wrong = (Wrong(where, str(error)),) if error.piece else ()
+                refused = Refused("" if wrong else str(error), wrong=wrong)
             except NotReached as error:
                 is_taper = isinstance(error, ClosesUp)
                 wrong = (Wrong("taper", str(error)),) if is_taper else ()
@@ -1789,13 +1853,7 @@ class _Revolving(_Making[Revolve, Axis]):
     def _pieces(self, part: NamedSolid | None) -> list[NamedSolid]:
         step, plane, areas = self.step, self.result.plane, self.result.areas
         turn = self._turn()
-        flat = lay_flat(self.given, plane)
-        if flat is None:
-            message = f'"{step.axis}" doesn\'t lie in the plane of the sketch. '
-            fitting = [name for name in AXES if lay_flat(AXES[name], plane)]
-            others = f"{quoted(fitting)}, or another" if fitting else "a"
-            message += f"Pick {others} line that does, or move the sketch."
-            raise _WrongAxis(message)
+        flat = _axis_in(plane, self.given, step.axis)
         regions = self._regions()
         if any(crosses(region, flat) for region in regions):
             message = "This crosses its axis, so it would run into itself. Keep all of "
@@ -1830,6 +1888,81 @@ class _Revolving(_Making[Revolve, Axis]):
         if angle > FULL + ALMOST:
             raise StepError("The angle can be 360 degrees at most.")
         return Turn(angle, extent.both_ways, self.step.reverse)
+
+
+@dataclass(frozen=True)
+class _Sweeping(_Making[Sweep, list[Piece]]):
+    """Along lines, curves and edges."""
+
+    MISSES = "This cut misses the part. Check where the sketch and the path are."
+
+    @override
+    def _pieces(self, part: NamedSolid | None) -> list[NamedSolid]:
+        step, areas, regions = self.step, self.result.areas, self._regions()
+        assert isinstance(step.path, AlongPath)
+        # All areas go from the same place, so that they stay beside each other.
+        at = sum(map(middle, regions)) / len(regions)
+        path = lay_path(self.given, self.result.plane, at)
+        is_rounded, called = step.path.corners == "round", self._called
+        found: list[NamedSolid] = []
+        for region in regions:
+            face = make_face(areas, region, path.plane, Seams(region, path))
+            found.append(
+                along(step.id, face, region, path, is_rounded=is_rounded, called=called)
+            )
+        return found
+
+
+@dataclass(frozen=True)
+class _Coiling(_Making[Sweep, Axis]):
+    """Along a helix."""
+
+    MISSES = "This cut misses the part. Check where the sketch and the axis are."
+
+    @override
+    def _pieces(self, part: NamedSolid | None) -> list[NamedSolid]:
+        step, plane, areas = self.step, self.result.plane, self.result.areas
+        assert isinstance(step.path, HelixPath)
+        flat = _axis_in(plane, self.given, step.path.axis)
+        helix, called = self._helix(step.path), self._called
+        return [
+            around(
+                step.id,
+                make_face(areas, region, plane),
+                region,
+                plane,
+                flat,
+                helix,
+                called=called,
+            )
+            for region in self._regions()
+        ]
+
+    def _helix(self, path: HelixPath) -> Helix:
+        pitch = self._above_zero("pitch", self.formulas.length(path.pitch))
+        if path.turns is not None:
+            turns = self._above_zero("turns", self.formulas.number(path.turns))
+        else:
+            assert path.height is not None  # `check` made sure
+            height = self._above_zero("height", self.formulas.length(path.height))
+            turns = height / pitch
+        return Helix(self.given, pitch, turns, path.left_handed, path.reverse)
+
+    def _above_zero(self, name: str, size: float) -> float:
+        if size <= 0:
+            raise WrongFields([Wrong(f"path/{name}", "This has to be more than 0.")])
+        return size
+
+
+def _axis_in(plane: Plane, axis: Axis, called: str) -> FlatAxis:
+    """An axis as it lies in the plane of a sketch."""
+    if flat := lay_flat(axis, plane):
+        return flat
+    message = f'"{called}" doesn\'t lie in the plane of the sketch. '
+    fitting = [name for name in AXES if lay_flat(AXES[name], plane)]
+    others = f"{quoted(fitting)}, or another" if fitting else "a"
+    message += f"Pick {others} line that does, or move the sketch."
+    raise _WrongAxis(message)
 
 
 @dataclass(frozen=True)

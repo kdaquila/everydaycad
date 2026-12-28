@@ -104,7 +104,12 @@ class Snapshot:
                         {k: v for k, v in width.items() if v is not None}
                         for width in widths
                     ]
-                for field in ("extent", "place", "spot"):  # what is left out stays out
+                for field in (
+                    "extent",
+                    "place",
+                    "spot",
+                    "path",
+                ):  # what is left out stays out
                     if value := item.get(field):
                         item[field] = {k: v for k, v in value.items() if v is not None}
                 if places := item.get("places"):  # those of a joint
@@ -302,6 +307,12 @@ class _Words:
                     + f" on {', '.join(g['edges'])}"
                     for g in value
                 )
+            case "path", {"kind": "helix"}:
+                return self._helix(value)
+            case "path", _:
+                along = ", ".join(item["on"] for item in value["items"])
+                turns = ", with rounded turns" if value["corners"] == "round" else ""
+                return f"along {along}{turns}"
             case "widths", _:
                 return " and ".join(map(self._width, value))
             case "joints", _:
@@ -339,6 +350,18 @@ class _Words:
                 return json.dumps(value, ensure_ascii=False)
             case _:
                 return str(value)
+
+    def _helix(self, path: Fields) -> str:
+        text = "left-handed " if path["left_handed"] else ""
+        text = f"a {text}helix around {path['axis']}"
+        if path["reverse"]:
+            text += ", the opposite way"
+        text += f", with a pitch of {self._show('pitch', path['pitch'], ' mm')}"
+        if "turns" in path:
+            return f"{text} and {self._show('turns', path['turns'])} turns"
+        return (
+            f"{text} and a height of {self._show('height', path.get('height'), ' mm')}"
+        )
 
     def _width(self, width: Fields) -> str:
         """One width of an extrude."""
@@ -492,6 +515,10 @@ class _Words:
                     extent += f", with widths {self._show('widths', fields['widths'])}"
                 verb = how[fields["operation"]]
                 return f", which {verb} part {fields['part']}, {extent}"
+            case "steps" if fields["kind"] == "sweep":
+                how = {"new": "makes", "add": "adds to", "cut": "cuts"}
+                verb = f"{how[fields['operation']]} part {fields['part']}"
+                return f", which {verb}, {self._show('path', fields['path'])}"
             case "steps" if fields["kind"] == "import":
                 part, file = fields["part"], fields["file"]
                 return f', which makes part {part} of "{fields["solid"]}" in {file}'
@@ -780,7 +807,7 @@ def _variable_units(file: Snapshot) -> dict[str, str]:
             for _, key, text in format.strings({field: value}):
                 if key not in format.SIZES or "(" in text:
                     continue
-                if key in format.PERCENT:  # which is only a number
+                if key in format.PERCENT | format.COUNTS:  # which are only numbers
                     continue
                 for term in re.split("[+-]", text):
                     name = term.strip()

@@ -74,6 +74,7 @@ WORDS = {
     "Edge": 'an edge, such as part.edge("plate/l1 & plate/top")',
     "Corner": "a corner, from part.corners",
     "Width": "Width(depth, diameter=...)",
+    "Helix": "Helix(around, pitch, turns=...)",
     "Path": "a path",
     "PathPoint": "PathPoint(x, y, ahead=(0, 10))",
     "str": "text",
@@ -141,6 +142,10 @@ FADE = "Use fade, which goes the other way: 1 - opacity."
 RHO = "Use rho, which is weight / (1 + weight)."
 BOTH = "To go the other way as well, say how far: back=5."
 HINTS = {
+    ("sweep", "operation"): "The first step makes the part, and later ones add to it. "
+    "To take away, use cut=True.",
+    ("sweep", "along"): 'Did you mean "path"?',
+    ("sweep", "corners"): "For rounded turns, use round_corners=True.",
     ("cut", "through"): "Without a distance it goes all the way through.",
     ("cut", "through_all"): "Without a distance it goes all the way through.",
     ("extrude", "operation"): "The first extrude makes the part, and later ones add to "
@@ -183,6 +188,7 @@ CHANGES = {
     "edges": ["add_edges"],
     "areas": ["pick_areas"],
     "axis": ["turn_around", "place"],
+    "path": ["follow"],
     "around": ["turn_around"],
     "origin": ["place"],
     "part": ["put_in"],

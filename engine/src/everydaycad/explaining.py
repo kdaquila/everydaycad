@@ -48,6 +48,7 @@ ID_LIKE = {
     "Curve": "s1",
     "Conic": "k1",
     "Width": "w1",
+    "PathItem": "s1",
     "Dimension": "d1",
     "LevelConstraint": "c1",
     "PairConstraint": "c1",
@@ -217,6 +218,7 @@ PLAIN = {str: "text", float: "a number", int: "a whole number", bool: "true or f
 EXAMPLES = {
     "Area": '{"around": ["o1"]}',
     "NoteSpot": '{"part": "plate", "kind": "face", "on": "plate/top"}',
+    "PathItem": '{"id": "s1", "on": "route/l1"}',
     "Variable": '{"name": "width", "value": 60}',
     "Width": '{"id": "w1", "depth": 4, "diameter": 11}',
 }

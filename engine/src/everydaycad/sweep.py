@@ -22,7 +22,7 @@ from itertools import pairwise
 from typing import NoReturn
 
 import numpy as np
-from build123d import Axis, Edge, Face, Plane, Shape, Solid, Vector, Vertex, Wire
+from build123d import Axis, Edge, Face, Plane, Shape, Solid, Vector, Wire
 from nanocct import TopoDS
 from nanocct.BRep import BRep_Builder, BRep_Tool
 from nanocct.BRepAlgoAPI import BRepAlgoAPI_Check
@@ -41,7 +41,6 @@ from nanocct.GeomAbs import GeomAbs_CurveType
 from nanocct.GeomAdaptor import GeomAdaptor_Curve
 from nanocct.GeomConvert import GeomConvert_CompCurveToBSplineCurve
 from nanocct.gp import gp_Ax3, gp_Dir, gp_Dir2d, gp_Pnt, gp_Pnt2d, gp_Vec
-from nanocct.TopAbs import TopAbs_Orientation
 
 from everydaycad.areas import Outline, Region
 from everydaycad.faces import FlatFace, curve_in_space
@@ -543,7 +542,9 @@ class Seams:
         """What is on the inside of every turn, or of as many as possible."""
         insides = [turn.inside for turn in self.path.turns]
         ways = [*insides, *(it * 1j for it in insides), *(it * -1j for it in insides)]
-        ways += [it / abs(it) for a in insides for b in insides if abs(it := a + b) > 0.1]
+        ways += [
+            it / abs(it) for a in insides for b in insides if abs(it := a + b) > 0.1
+        ]
 
         def worst(way: complex) -> tuple[int, float]:
             sides = [dot(way, it) for it in insides]
@@ -563,7 +564,8 @@ class Seams:
 
     def settle(self, place: complex) -> complex:
         return next(
-            (new for old, new in self._moved.items() if abs(old - place) <= TOUCH), place
+            (new for old, new in self._moved.items() if abs(old - place) <= TOUCH),
+            place,
         )
 
     def fit(self, shape: Flat, t0: float, t1: float) -> tuple[Flat, float, float]:
@@ -634,19 +636,20 @@ def _check_turns(path: Path, region: Region, *, is_rounded: bool) -> None:
             if number == last:
                 continue  # It is the other half of the first one.
             length, a = length + path.pieces[last].length, before.get(last, 0j)
-        if not piece.is_straight or not (a or b):
-            continue
         ways = [a + b, a, b] if is_rounded else [a + b]
+        if not piece.is_straight or not any(abs(way) > 1e-12 for way in ways):
+            continue
         lost = max(
             _reach(region, path.start, way / abs(way)) * abs(way)
             for way in ways
             if abs(way) > 1e-12
-        ) if any(abs(way) > 1e-12 for way in ways) else 0.0
+        )
         if lost > length - CLEAR:
             message = f'"{piece.called}" is too short for the sharp turns beside it. '
             message += f"It is {length:.4g} mm long, and they take {lost:.4g} mm off "
-            _refuse(message + "its inside. Make it longer, or the outline smaller.",
-                    piece)
+            _refuse(
+                message + "its inside. Make it longer, or the outline smaller.", piece
+            )
 
 
 def _points(outline: Outline) -> list[complex]:
@@ -771,7 +774,8 @@ class _Spine:
         self.wire = TopoDS.TopoDS_Wire()
         builder.MakeWire(self.wire)
         self.tags: list[tuple[TopoDS.TopoDS_Shape, str]] = []
-        """Its edges and corners, and what the sides that each makes have in brackets."""
+        """Its edges and corners, and what the sides that each makes have in
+        brackets."""
         pieces = path.pieces
         starts = [it.at(it.t0) for it in pieces]
         corners = [BRepBuilderAPI_MakeVertex(gp_Pnt(*at)).Vertex() for at in starts]
@@ -885,7 +889,6 @@ def _put_together(
                     long[edge] = [f"{step}/{tagged(id, *between)}"]
         return NamedSolid(solid, names, (step,), long)
 
-    outside, *holes = flat.face.wires()
     outer_wire = flat.face.outer_wire()
     holes = [wire for wire in flat.face.wires() if wire != outer_wire]
     outer = made(outer_wire)
@@ -1008,6 +1011,9 @@ def around(
 def _check_pitch(face: Face, region: Region, axis: FlatAxis, helix: Helix) -> None:
     """One turn has to stay clear of the next. In the plane through the axis, that is
     the outline again, moved by the pitch."""
+    if helix.turns > MOST_TURNS:
+        message = f"A helix can have {MOST_TURNS} turns at most, and this one has "
+        _refuse(f"{message}{helix.turns:.4g}.")
     if helix.turns < 1 - 1e-3:
         return
     level = FlatAxis(axis.at, axis.way * -1j)

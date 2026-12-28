@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, fields
 from hashlib import sha256
 from typing import TYPE_CHECKING
 
-from build123d import Axis, Face, Plane, Vector
+from build123d import Axis, Edge, Face, Plane, Vector
 
 from everydaycad.areas import FlatSketch
 from everydaycad.naming import NamedSolid
@@ -150,6 +150,8 @@ class Memory:
     """What planes on faces and edges are measured from."""
     targets: Shelf[Face] = field(default_factory=lambda: Shelf(20_000))
     """The faces that extrudes go up to."""
+    edges: Shelf[Edge] = field(default_factory=lambda: Shelf(20_000))
+    """Those that sweeps go along."""
     ways: Shelf[tuple[Plane | Axis, float]] = field(
         default_factory=lambda: Shelf(100_000)
     )

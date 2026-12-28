@@ -7,6 +7,7 @@ guide.md in this folder.
 from everydaycad.api import (
     Area,
     BuildError,
+    Helix,
     JointPlace,
     Model,
     Note,
@@ -42,6 +43,7 @@ __all__ = [
     "ConflictError",
     "FormatError",
     "FormulaError",
+    "Helix",
     "JointPlace",
     "MissingVersion",
     "Model",
