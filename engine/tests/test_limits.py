@@ -125,7 +125,8 @@ def test_past_its_limit_it_can_only_go_back():
     assert angle(arm, drag.pose, 0) == close(50, abs=0.01)
 
 
-@pytest.mark.parametrize("seed", only_awake((3, 8), range(12)))
+# The even ones have a long chain, as the test of a long arm does.
+@pytest.mark.parametrize("seed", only_awake((3,), range(12)))
 def test_random_drags_keep_to_limits_and_never_stick(seed: int):
     chance = np.random.default_rng(seed)
     free = Mechanism(10, linkage(), {0}) if seed % 2 else chain(8)

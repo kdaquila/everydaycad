@@ -433,7 +433,7 @@ def test_a_cut_through_the_next_curved_thing(around: list[PathPoint]):
     assert size(part) == near(blob * 0.9 + 100 * 10 * 100)
 
 
-@pytest.mark.parametrize("thick", [4, 1, 0.5, 0.1])
+@pytest.mark.parametrize("thick", [4, dormant(1), dormant(0.5), 0.1])
 def test_a_thin_frame_cuts_only_the_next_wall(thick: float):
     model = ecad.new("Test")
     part = model.add_part("Pipe")

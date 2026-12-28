@@ -557,8 +557,11 @@ test("a file that needs a newer release says so, and is left alone", async () =>
 });
 
 test("a page from another release saves what it has, and takes nothing in", async () => {
-  // As if the server was updated while this page had the file open.
-  store.setState({ isOutdated: true });
+  // As if the server was updated while this page had the file open. It says its release each time
+  // that the list of files changes, which is the same one here.
+  const stayOutdated = () => state().isOutdated || store.setState({ isOutdated: true });
+  store.subscribe(stayOutdated);
+  stayOutdated();
   await write(both(3, 1));
   state().change({ ...wide(1), variables: [...wide(1).variables, { name: "mine", value: 5 }] });
   await isSaved();

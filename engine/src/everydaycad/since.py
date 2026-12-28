@@ -76,7 +76,9 @@ def newest(since: Facts | None = None) -> str:
 def needed_by(file: EcadFile, since: Facts | None = None) -> str | None:
     """The oldest release that can open this, or None if every release can."""
     since = SINCE if since is None else since
-    newer = {fact for fact, release in since.items() if order(release) > order(FIRST)}
+    releases = {it for it in set(since.values()) if order(it) > order(FIRST)}
+    # This runs on every save, and nearly all of it is from the first release.
+    newer = releases and {fact for fact in since if since[fact] in releases}
     if not newer:
         return None
     used = newer.intersection(used_in(file, since))
