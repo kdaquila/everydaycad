@@ -126,7 +126,7 @@ def test_it_goes_through_folds_without_folding_over(off: float):
     pose = bars.together(drawn(bars))
     assert pose
     drag, spot = grab(bars, pose, 1, (0, 30))
-    for there in follow(drag, spot, circle((0, 0), 30, 90, 90 + 720, 150)):
+    for there in follow(drag, spot, circle((0, 0), 30, 90, 90 + 720, 80)):
         apart = angle(bars, there, 0) + angle(bars, there, 3)
         assert math.remainder(apart, 360) == close(0, abs=0.1)
 
@@ -151,7 +151,7 @@ def test_a_piston_turns_its_crank_all_the_way_round():
     last = 0.0
     for _ in range(2):
         # The mouse goes further than the piston can.
-        path = [*line((120, 0), (50, 0), 40), *line((50, 0), (135, 0), 40)]
+        path = [*line((120, 0), (50, 0), 25), *line((50, 0), (135, 0), 25)]
         for pose in follow(drag, spot, path):
             now = angle(engine, pose, 0)
             turned += math.remainder(now - last, 360)

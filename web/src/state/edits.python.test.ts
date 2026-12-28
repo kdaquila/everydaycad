@@ -1730,14 +1730,16 @@ const TO_MEND = [
 ];
 
 const script = `
-import json, sys
+import copy, gc, json, sys
 import everydaycad as ecad
 from everydaycad import format
 
+gc.disable()
+example = ecad.open(sys.argv[1])
 results = {}
 for name, (page, python) in json.load(sys.stdin).items():
     file, problems = format.parse(json.dumps(page))
-    scope = {"ecad": ecad, "json": json, "format": format, "model": ecad.open(sys.argv[1])}
+    scope = {"ecad": ecad, "json": json, "format": format, "model": copy.deepcopy(example)}
     if python is not None:
         exec(python, scope)
     ours, theirs = format.to_text(file), format.to_text(scope["model"].file)

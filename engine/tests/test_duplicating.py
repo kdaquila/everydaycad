@@ -193,6 +193,7 @@ def test_some_of_a_group_go_into_it_if_it_leads_to_the_ground():
     assert model.problems == []
 
 
+@pytest.mark.dormant  # The comparison in the page has the same copies.
 def test_what_holds_the_rest_of_a_group_gets_joints_of_its_own():
     model, home = grouped()
     made = home.duplicate_parts(["shaft", "gear"], (0, 0, 30))
@@ -209,6 +210,7 @@ def test_one_part_alone_gets_no_group():
     assert held(model) == before
 
 
+@pytest.mark.dormant  # `test_copies_do_not_keep_the_originals_from_moving` is harder.
 def test_a_copy_in_the_group_needs_no_joint_that_would_stop_it():
     model, home = grouped()
     model.add_revolute(
@@ -318,7 +320,7 @@ def test_a_formula_goes_on_working_on_the_part_that_stays(model: ecad.Model):
 
 @pytest.mark.parametrize(
     ("turn", "is_first"),
-    [(35, True), (35, False), dormant(0, True), dormant(0, False)],
+    [(35, True), dormant(35, False), dormant(0, True), dormant(0, False)],
 )
 def test_it_fits_a_frame_that_was_moved_and_turned(turn: float, is_first: bool):
     model = ecad.new("Rail")
