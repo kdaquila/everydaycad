@@ -8,8 +8,15 @@ export const DropdownMenuTrigger = MenuPrimitive.Trigger;
 export function DropdownMenuContent({
   sideOffset = 4,
   anchor,
+  side,
+  alignOffset,
+  collisionAvoidance,
   ...props
-}: MenuPrimitive.Popup.Props & Pick<MenuPrimitive.Positioner.Props, "sideOffset" | "anchor">) {
+}: MenuPrimitive.Popup.Props &
+  Pick<
+    MenuPrimitive.Positioner.Props,
+    "sideOffset" | "anchor" | "side" | "alignOffset" | "collisionAvoidance"
+  >) {
   const popup = useRef<HTMLDivElement>(null);
   return (
     <MenuPrimitive.Portal>
@@ -17,6 +24,9 @@ export function DropdownMenuContent({
         align="start"
         sideOffset={sideOffset}
         anchor={anchor}
+        side={side}
+        alignOffset={alignOffset}
+        collisionAvoidance={collisionAvoidance}
         className="z-40"
       >
         <MenuPrimitive.Popup

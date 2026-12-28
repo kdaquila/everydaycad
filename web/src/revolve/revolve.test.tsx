@@ -446,9 +446,7 @@ test("the commands open the kind that they are for", () => {
   expect(notice()).toBe("Select a revolve in the list first.");
   start("bare");
   expect(button(/^Extrude/).getAttribute("aria-pressed")).not.toBe("true");
-  expect(screen.getAllByRole("button", { name: /^Revolve/ })[0]!.getAttribute("aria-pressed")).toBe(
-    "true",
-  );
+  expect(button("More in Solid").getAttribute("aria-description")).toBe("Revolve is in use");
   run("plane");
   expect(notice()).toBe("Finish the revolve first.");
 });

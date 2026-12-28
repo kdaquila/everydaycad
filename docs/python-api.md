@@ -892,7 +892,7 @@ print(block.face("bridge-pin/top").center)  # (75.061296, 32.451967, 43.905795)
 
 ## Planes, axes, points and coordinate systems
 
-These are steps to build on, like the leaning planes above. They add nothing to the part by themselves, and they follow what they are placed by:
+These are reference geometry, like the leaning planes above: steps to build on or measure from. They add nothing to the part by themselves, and they follow what they are placed by:
 
 ```python
 import everydaycad as ecad

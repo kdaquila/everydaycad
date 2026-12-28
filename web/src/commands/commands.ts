@@ -157,7 +157,7 @@ const drawing = <const Id extends string>(
   run: () => startTool(command.id),
 });
 
-/** A tool that makes something to build on or measure from. */
+/** A tool that makes reference geometry: something to build on or measure from. */
 const placing = <const Id extends string>(
   kind: Kind,
   command: Omit<Command, "id" | "menu" | "run" | "whyNot" | "isOn"> & { id: Id },

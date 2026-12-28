@@ -32,6 +32,9 @@ export function ToolGroup({
   );
 }
 
+/** How a row of a vertical `ToolGroup` is laid out. */
+export const toolRow = "flex h-tool w-full items-center gap-2.5 px-2.5 text-left";
+
 type Props = Omit<ComponentProps<"button">, "name"> &
   TipText & {
     icon: IconName;
@@ -50,10 +53,10 @@ export function ToolButton({ icon, name, shortcut, help, whyNot, compact, isOn, 
         aria-label={name}
         aria-pressed={isOn}
         className={cn(
-          "flex items-center text-text hover:bg-raised aria-disabled:text-unavailable aria-pressed:bg-accent aria-pressed:text-on-accent",
+          "text-text hover:bg-raised aria-disabled:text-unavailable aria-pressed:bg-accent aria-pressed:text-on-accent",
           compact
-            ? "size-control justify-center text-muted hover:text-text"
-            : "h-tool w-full gap-2.5 px-2.5 text-left",
+            ? "flex size-control items-center justify-center text-muted hover:text-text"
+            : toolRow,
         )}
         {...props}
       >
