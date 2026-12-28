@@ -882,7 +882,7 @@ const list = [
     id: "zoomToFit",
     name: "Zoom to fit",
     menu: "View",
-    icon: "part",
+    icon: "fit",
     keys: ["Home"],
     run: zoomToFit,
   },

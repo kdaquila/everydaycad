@@ -66,7 +66,7 @@ export function FileMenu() {
   };
 
   return (
-    <div className="flex h-bar-line w-0 min-w-full items-center gap-1 max-lg:group-has-data-news/bar:min-w-36">
+    <div className="flex h-bar-line max-w-full min-w-0 items-center gap-1">
       <DropdownMenu>
         <Tooltip disableHoverablePopup>
           <TooltipTrigger

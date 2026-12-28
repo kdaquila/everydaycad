@@ -48,6 +48,7 @@
   --color-error-text: #ff9d97;
   --color-icon-fill: #6fb0ff;
   --color-icon-line: #a9d0ff;
+  --color-icon-shade: #1f5aa8;
 
   /* What a line in a sketch can do: nothing, still move, or moving right now. */
   --color-held: #ffffff;
