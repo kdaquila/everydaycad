@@ -6,6 +6,7 @@ from typing import IO, Any
 
 import pytest
 from build123d import Edge, GeomType, Vertex, export_step, import_step
+from dormant import dormant
 from test_blend_names import rod
 from test_naming_trials import box
 
@@ -504,7 +505,9 @@ def knob(inner: float, angle: float | None) -> tuple[ecad.Model, Part]:
     return model, part
 
 
-@pytest.mark.parametrize("angle", [None, 30, 90, 180, 270, 359])
+@pytest.mark.parametrize(
+    "angle", [None, dormant(30), 90, dormant(180), dormant(270), 359]
+)
 @pytest.mark.parametrize("inner", [0, 5])
 def test_the_rim_of_what_was_turned(inner: float, angle: float | None):
     """The seam of a full turn is in the way of nothing, and neither is the axis."""

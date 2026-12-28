@@ -528,8 +528,9 @@ def flat_places(
 @pytest.mark.parametrize(
     "kind",
     [
-        *("offset", "middle", "through", "square", "touching"),
-        *("leaning", "ucs", "leaning ucs"),
+        # The test of the sketch tools has the others awake.
+        *("offset", "through", "leaning", "ucs"),
+        *map(dormant, ("middle", "square", "touching", "leaning ucs")),
     ],
 )
 def test_from_every_kind_of_plane_up_to_a_face(kind: str):
@@ -600,8 +601,9 @@ def test_from_a_leaning_plane_up_to_a_round_face():
 @pytest.mark.parametrize(
     "kind",
     [
-        *("offset", "middle", "through", "square", "touching"),
-        *("leaning", "ucs", "leaning ucs"),
+        # The test of going up to a face has the others awake.
+        *("middle", "square", "touching", "leaning ucs"),
+        *map(dormant, ("offset", "through", "leaning", "ucs")),
     ],
 )
 def test_the_sketch_tools_on_every_kind_of_plane(kind: str):

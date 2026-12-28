@@ -1408,9 +1408,24 @@ def test_shows_a_version_that_is_not_saved(tmp_path: Path):
         await preview(204, CRASHES)
         reply = await answer(204)
         assert reply["problem"] == "Building this crashes the CAD engine."
-        await preview(205, 78)
+
+    run(tmp_path, test, strange_engine)
+
+
+@pytest.mark.dormant  # The tests of crashes while building have the engine come back.
+def test_shows_a_version_after_one_that_crashed(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        page = await Showing.open(browser)
+        await page.shapes()
+        for id, width in ((200, CRASHES), (201, 78)):
+            file = with_width(page.file, width)
+            message = {"kind": "preview", "id": id, "name": page.name, "file": file}
+            await page.ws.send_json(message)
+            if width == CRASHES:
+                page.last_id = id
+                assert "crashes" in (await page.reply())["problem"]
         head, _ = await shapes(page.ws)
-        assert width_of(head) == 78
+        assert (head["reply_to"], width_of(head)) == (201, 78)
 
     run(tmp_path, test, strange_engine)
 
@@ -1465,12 +1480,13 @@ def test_exports_what_the_page_has(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         head, data = await shapes(page.ws)
         assert (head["reply_to"], data[:4]) == (204, b"glTF")
 
-        await send(205, with_width(page.file, CRASHES), format="step", **both)
-        reply = await answer(205)
-        assert reply["about"] == "Exporting this crashes the CAD engine."
+        await send(205, page.file, format="step", parts=["gone"])
+        assert (await answer(205))["kind"] == "not_exported"
 
-        await send(206, page.file, format="step", parts=["gone"])
-        assert (await answer(206))["kind"] == "not_exported"
+        # Last, as the CAD libraries load again after it.
+        await send(206, with_width(page.file, CRASHES), format="step", **both)
+        reply = await answer(206)
+        assert reply["about"] == "Exporting this crashes the CAD engine."
 
     run(tmp_path, test, strange_engine)
 
