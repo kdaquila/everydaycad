@@ -3,6 +3,14 @@ import type { ReactNode } from "react";
 /* Our own drawings, 20 by 20. `f` is the part that gets the blue fill. */
 const f = { className: "fill-icon-fill stroke-icon-line" };
 const box = "M3 7l7-4 7 4v7l-7 4-7-4z";
+/** Lit from above, so that it looks solid without any lines. */
+const cube = (
+  <g className="stroke-none">
+    <path className="fill-icon-line" d="M3 7l7-4 7 4-7 4z" />
+    <path className="fill-icon-fill" d="M3 7l7 4v7l-7-4z" />
+    <path className="fill-icon-shade" d="M17 7l-7 4v7l7-4z" />
+  </g>
+);
 
 const drawings = {
   sketch: (
@@ -212,12 +220,20 @@ const drawings = {
       <path d="M10 11l7-4" />
     </>
   ),
-  wireframe: <path d={`${box}M3 7l7 4 7-4M10 11v7`} />,
-  shaded: <path {...f} d={box} />,
+  fit: (
+    <>
+      <path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4" />
+      <path {...f} d="M7 7h6v6H7z" />
+    </>
+  ),
+  wireframe: (
+    <path d="M3 7h10v10H3zM7 3h10v10H7zM3 7l4-4M13 7l4-4M13 17l4-4M3 17l4-4" strokeWidth="1.2" />
+  ),
+  shaded: cube,
   edges: (
     <>
-      <path {...f} d={box} />
-      <path className="stroke-icon-line" d="M3 7l7 4 7-4M10 11v7" />
+      {cube}
+      <path className="stroke-text" d={`${box}M3 7l7 4 7-4M10 11v7`} strokeWidth="1.2" />
     </>
   ),
   materials: (
