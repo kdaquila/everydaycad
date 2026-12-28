@@ -20,10 +20,11 @@ import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
 import { isSectioning, useSection, whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
 import { isSketching, useSketch } from "@/sketch/state";
-import type { EcadFile } from "@/format";
+import type { EcadFile, PartPlace } from "@/format";
 import type { Author, PartShift } from "@/server/messages";
 import type { Notice } from "@/server/store";
 import * as edits from "@/state/edits";
+import { bodiesIn } from "@/state/bodies";
 import * as files from "@/state/file";
 import { hasDraft, say, useWindow } from "@/state/window";
 import { quantityOf } from "@/state/workOut";
@@ -39,7 +40,7 @@ import {
   release,
   tryShift,
 } from "./joined";
-import { isMoved, isNear, placingOf, pointIn, undone, writtenOf } from "./placing";
+import { andThen, isMoved, isNear, placingOf, pointIn, undone, writtenOf } from "./placing";
 import { middleOf, shifted, shiftTo, WAYS, wholeShift } from "./shift";
 import {
   type Axis,
@@ -343,13 +344,14 @@ const CLOSE = 0.01;
 /** Moves a part exactly so far, with what its joints take along, or not at all. */
 async function shiftJoined({ solid: { id }, drawn }: ShownPart, shift: PartShift, why: string) {
   dropDrag();
-  const [document, from] = [files.currentDocument(), places()];
+  const [document, from, wasOn] = [files.currentDocument(), places(), isMoving()];
   const reached = await tryShift({ part: id, at: middleOf(drawn), start: from(id) }, shift);
   if (typeof reached === "string") {
     say(reached);
     return false;
   }
-  if (!isMoving() || files.currentDocument() !== document) {
+  // Putting back works from the list too, without this tool.
+  if (isMoving() !== wasOn || files.currentDocument() !== document) {
     say(CHANGED);
     return false;
   }
@@ -375,7 +377,14 @@ export const whyNotPutBack = () =>
 export function putBack() {
   keepEnding();
   dropDrag();
-  const parts = movedParts();
+  const document = files.currentDocument();
+  if (!document) return;
+  // What a rigid group holds together goes back as one, by the first of them that is selected.
+  const bodies = bodiesIn(document);
+  const moved = movedParts();
+  const parts = moved.filter(
+    (id) => moved.find((each) => bodies.get(each) === bodies.get(id)) === id,
+  );
   const names = parts.map(nameOf).join(", ");
   const [is, them] = parts.length > 1 ? ["are", "them"] : ["is", "it"];
   const done = `${names} ${is} back where the steps drew ${them}.`;
@@ -387,7 +396,16 @@ export function putBack() {
     void shiftJoined(shown, shift, why).then((isDone) => isDone && say(done));
     return;
   }
-  files.placeParts(Object.fromEntries(parts.map((id) => [id, undefined])));
+  const now = places();
+  const back = (id: string) => {
+    const by = undone(placingOf(now(id)));
+    return [...bodies].flatMap(([other, body]): [string, PartPlace | undefined][] =>
+      other !== id && body === bodies.get(id)
+        ? [[other, writtenOf(andThen(placingOf(now(other)), by))]]
+        : [],
+    );
+  };
+  files.placeParts(Object.fromEntries(parts.flatMap((id) => [[id, undefined], ...back(id)])));
   say(done);
 }
 

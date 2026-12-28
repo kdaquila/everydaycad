@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "vite-p
 import { App } from "@/App";
 import { commandOf, runCommand } from "@/commands/commands";
 import type { EcadDocument, EcadFile, Joint } from "@/format";
-import { heldTogether, startJoint } from "@/joint/mode";
+import { change, editJoint, finishJoint, heldTogether, startJoint, whyNotYet } from "@/joint/mode";
 import { useJoint } from "@/joint/state";
 import { select, useSelection } from "@/model/selection";
 import { tryShift } from "@/move/joined";
@@ -175,6 +175,42 @@ test("a joint between parts of one group isn't made, and it says why", () => {
     heldTogether({ ...draft!, sides: [{ part: one }, { part: two }] });
   expect(between("shaft", "gear")).toContain("Rigid group 1 holds these parts together");
   expect(between("shaft", "key")).toBeUndefined();
+});
+
+test("a joint that a group already holds can still be changed", async () => {
+  makeGroup("base", "shaft");
+  act(() => editJoint("pin"));
+  act(() => change({ leastTurn: "-20", mostTurn: "20" }));
+  await act(async () => {
+    for (let tries = 0; whyNotYet(useJoint.getState().draft!) && tries < 50; tries++)
+      await settled();
+  });
+  act(finishJoint);
+  expect(currentDocument()!.joints).toMatchObject([{ limits: { min: -20, max: 20 } }]);
+});
+
+const moved = (...at: [number, number, number]) => ({ moved: at });
+const placeOf = (id: string) => currentDocument()!.parts.find((it) => it.id === id)?.place;
+
+test.each([
+  ["shaft", "gear"],
+  ["base", "shaft", "gear"],
+])("putting %s and %s back keeps their group as it is", async (...selected) => {
+  const [home] = file.documents;
+  const at = [moved(1, 0, 0), moved(5, 0, 0), moved(9, 0, 0), moved(9, 7, 0)];
+  const parts = home!.parts.map((part, number) => ({ ...part, place: at[number] }));
+  const rigid_groups = [{ id: "g", name: "G", parts: ["shaft", "gear", "key"] }];
+  openForTest({ ...file, documents: [{ ...home!, parts, joints: [], rigid_groups }] });
+  built();
+  pick(...selected.filter(Boolean));
+  run("putBack");
+  await act(settled);
+  expect(PARTS.slice(1).map((name) => placeOf(name.toLowerCase()))).toEqual([
+    undefined,
+    moved(4, 0, 0),
+    moved(4, 7, 0),
+  ]);
+  expect(placeOf("base")).toEqual(selected.includes("base") ? undefined : moved(1, 0, 0));
 });
 
 test("a part is grounded in place of the first one, and let go again", () => {

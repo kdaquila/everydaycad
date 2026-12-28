@@ -307,10 +307,14 @@ function whyNotAsked() {
   return engine === "failed" ? "The engine isn't running, so it can't place the parts." : undefined;
 }
 
-/** Nothing between parts that rigid groups hold together can move, so a joint there does nothing. */
-export function heldTogether({ sides: [one, two], kind }: Draft) {
+/**
+ * Nothing between parts that rigid groups hold together can move, so a new joint there does nothing.
+ * One that was between them already can still be changed, or its limits could never be mended.
+ */
+export function heldTogether({ sides: [one, two], kind, before }: Draft) {
   const document = files.currentDocument();
   if (!document || !one || !two) return undefined;
+  if (before && [one, two].every(({ part }) => before.parts.includes(part))) return undefined;
   const groups = groupsWith(document, [one.part, two.part]).map(({ name }) => name);
   if (!groups.length) return undefined;
   const what = isRelated(kind) ? "relationship" : "joint";
