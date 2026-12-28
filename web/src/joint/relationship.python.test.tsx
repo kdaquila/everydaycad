@@ -274,13 +274,12 @@ test("Flip also works on a new one that the engine turned over by itself", async
 });
 
 test("an origin axis is a line, so it keeps which way round it is", () => {
-  const on = (name: string) => ({ on: name });
   const made: Relationship = {
     id: "it",
     name: "It",
     kind: "align",
     parts: ["base", "lid"],
-    sides: [on("Z"), on("lid/top & lid/left")],
+    sides: [{ on: "Z" }, { on: "lid/top & lid/left" }],
     reverse: true,
   };
   const choice = choiceOf(made, isLine);
