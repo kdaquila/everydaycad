@@ -66,7 +66,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 
 ## Sketching
 
-- Start on a face, or pick the XY, XZ or YZ plane. The document's origin and the face's outline are there to build on, for reference only.
+- Start with New sketch, on a face or on the XY, XZ or YZ plane, or open one with Edit sketch. Without an open sketch, the drawing tools are grey, like the constraints. The document's origin and the face's outline are there to build on, for reference only.
 - Leave with the check mark or Enter. "Back to sketch" appears at the top left when the view has turned away.
 - Snapping only helps with placing. Hold Ctrl to flip it.
 - Constraints are only added on purpose, with one exception: an end left by trimming stays attached to what it was cut against.

@@ -147,7 +147,7 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 - Sketch lines and edges win over the squares of the planes, and those win over faces. The squares of XY, XZ and YZ are only there while one can be picked, for a sketch or something new to place. Otherwise the view only has the axes (`view/Origin.tsx`).
 - A sketch on such a plane rolls the view (`roll` in `view/orbit.ts`), so that its x points right. The first turn levels it again.
 
-**A drawing tool** is a file of its own in `web/src/sketch/tools/`, so two people can each build one without touching the same files:
+**A drawing tool** only works in an open sketch, and is grey without one. It is a file of its own in `web/src/sketch/tools/`, so two people can each build one without touching the same files:
 
 1. Export a list called `tools`, of the type `DrawingTool` in `sketch/tools.ts`. The comments there say what each part of it is for.
 2. Give the tool the id of its command. It is found by itself, and the button, menu line and shortcut start working. Pen, Rectangle, Circle, Arc, Conic curve, Polygon, Slot and Point already have a command. The id `select` is for what the mouse does when no tool is in use. There can be only one of each.

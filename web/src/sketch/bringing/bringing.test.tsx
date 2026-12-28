@@ -160,7 +160,10 @@ test("asking for a new sketch while it waits for a plane keeps the drawing", asy
 test("a drawing that made way for another tool doesn't come back", async () => {
   await put();
   act(() => runCommand(commandOf("pen")));
+  expect(said()).toBe("Open a sketch first.");
   await press("XY plane");
+  expect(panel()).not.toBeNull();
+  act(() => runCommand(commandOf("pen")));
   expect(panel()).toBeNull();
   expect(useBringing.getState().draft).toBeUndefined();
   await put();

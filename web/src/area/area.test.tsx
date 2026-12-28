@@ -322,17 +322,24 @@ test("it ends when the step goes away", () => {
   expect(isPickingAreas()).toBe(false);
 });
 
-test.each(["sketch", "plane", "pen", "rectangle", "circle", "newVariable", "extrude"] as const)(
-  "%s has to wait, so nothing that was picked is lost",
-  (id) => {
-    begin();
-    click([2, 2]);
-    act(() => select({ kind: "step", part: "plate", name: "plate" }));
-    act(() => runCommand(commandOf(id)));
-    expect(notice()).toBe("Finish the extrude first.");
-    expect(picked()).toEqual([left.around]);
-  },
-);
+const EXTRUDING = "Finish the extrude first.";
+const NO_SKETCH = "Open a sketch first.";
+test.each([
+  ["sketch", EXTRUDING],
+  ["plane", EXTRUDING],
+  ["pen", NO_SKETCH],
+  ["rectangle", NO_SKETCH],
+  ["circle", NO_SKETCH],
+  ["newVariable", EXTRUDING],
+  ["extrude", EXTRUDING],
+] as const)("%s has to wait, so nothing that was picked is lost", (id, reason) => {
+  begin();
+  click([2, 2]);
+  act(() => select({ kind: "step", part: "plate", name: "plate" }));
+  act(() => runCommand(commandOf(id)));
+  expect(notice()).toBe(reason);
+  expect(picked()).toEqual([left.around]);
+});
 
 test("it ends picking a face, as only one of them can have the mouse", () => {
   act(() => startPickAgain("documents/d/steps/outline/on"));
