@@ -10,6 +10,7 @@ import { isSame as isSameData } from "@/isSame";
 import { usePlaces, useShownParts } from "@/model/open";
 import { usePickAgain } from "@/model/pickAgain";
 import { placingOf, pointIn } from "@/move/placing";
+import type { Bounds } from "@/pieces/ToolPanel";
 import { usePlane } from "@/plane/state";
 import { cutNow, useVisibleParts, type VisiblePart } from "@/section/shown";
 import { useSection } from "@/section/state";
@@ -234,13 +235,28 @@ function Pin({ note, number, pixel, view, isLeft, isHidden, isOn, draft }: PinPr
   );
 }
 
+/** Where the buttons over the view are, which would take the mouse from a pin under them. */
+function buttonsOver(element: HTMLElement): Bounds[] {
+  const view = element.getBoundingClientRect();
+  const buttons = element.parentElement?.querySelectorAll("[data-over-view]") ?? [];
+  return [...buttons].map((each) => {
+    const { left, right, top, bottom } = each.getBoundingClientRect();
+    return {
+      left: left - view.left,
+      right: right - view.left,
+      top: top - view.top,
+      bottom: bottom - view.top,
+    };
+  });
+}
+
 /** The pins in the last picture. There is only one view. */
 let drawn: ReadonlyMap<string, Stand> = new Map();
 
 /** Where to draw the pins. One that has to go to another side of its spot takes a few pictures. */
-function useGliding(flags: Flag[], view: Spot["view"]) {
+function useGliding(flags: Flag[], view: Spot["view"], buttons: Bounds[]) {
   const [, drawAgain] = useState({});
-  const wanted = standAside(flags, view);
+  const wanted = standAside(flags, view, buttons);
   const stands = new Map<string, Stand>();
   const pins = new Map<string, Spot["pixel"] & { isLeft: boolean }>();
   let isThere = true;
@@ -318,7 +334,7 @@ function Pins({ element, notes }: { element: HTMLElement; notes: Numbered[] }) {
   });
   const picked = at && pixel && !isAtPin ? flagOf(NEW, at, pixel, draft?.spot?.part) : undefined;
   const flags = picked ? [picked] : shown.map(({ flag }) => flag);
-  const pins = useGliding(flags, view);
+  const pins = useGliding(flags, view, buttonsOver(element));
   const pickedPin = pins.get(NEW);
   return (
     <>

@@ -33,13 +33,19 @@ export function keyOf(around: string[]) {
   return ways.toSorted()[0] ?? "";
 }
 
-/** Whether a place is inside an outline. */
-function isInside([x, y]: Position, outline: Position[]) {
+/** Whether a place is inside an outline. A drag asks this many thousand times, so it is a plain loop. */
+function isInside(spot: Position, outline: Position[]) {
+  const [x, y] = spot;
   let isIn = false;
-  outline.forEach(([ax, ay], index) => {
-    const [bx, by] = outline[(index || outline.length) - 1]!;
-    if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) isIn = !isIn;
-  });
+  let last = outline.at(-1);
+  for (const next of outline) {
+    if (!last) return false;
+    const ay = next[1];
+    const by = last[1];
+    if (ay > y !== by > y && x < ((last[0] - next[0]) * (y - ay)) / (by - ay) + next[0])
+      isIn = !isIn;
+    last = next;
+  }
   return isIn;
 }
 

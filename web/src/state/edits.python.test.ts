@@ -19,6 +19,7 @@ import { aroundSplit } from "../sketch/tools/editing/aroundSplit";
 import * as reshape from "../sketch/tools/editing/reshape";
 import { endsAt, handleAt, plus } from "../sketch/handles";
 import * as edits from "./edits";
+import { drawingsIn, letGo, type Linework, withLines } from "./linework";
 import { carryOut, planRemoval, settled } from "./removing";
 
 const root = path.resolve(import.meta.dirname, "../../..");
@@ -525,6 +526,62 @@ importing.READER = SimpleNamespace(contents=lambda name, *_: files[name])
 names = {"My  kit.step": "kit-0a1b2c3d.step", "Newer kit.STP": "kit-4e5f6a7b.step"}
 model._read_import = lambda path: (names[path], files[names[path]])
 model.import_file("My  kit.step")`;
+
+/** One of each kind of shape, as the server finds them in a file. */
+const gasket: Linework = {
+  name: "gasket",
+  points: [
+    [0, 0],
+    [10, 0],
+    [10, 1 / 3],
+    [5, 7],
+    [0, 7],
+    [2.0000005, 3],
+    [10, 7],
+    [5, 1 / 7],
+  ],
+  smooth: [3],
+  shapes: [
+    { kind: "line", start: 0, end: 1 },
+    { kind: "arc", start: 1, end: 2, center: 7 },
+    { kind: "conic", start: 2, end: 3, corner: 6, rho: Math.SQRT2 - 1 },
+    { kind: "curve", start: 3, end: 4, start_handle: [-1, 0], end_handle: [1 / 3, 2] },
+    { kind: "curve", start: 4, end: 0, start_handle: [-1, -2], end_handle: [-1, 2] },
+    { kind: "circle", center: 5, radius: 2 / 3 },
+  ],
+  box: [0, 0, 10, 7],
+  unit: "in",
+  likely: "in",
+  keeps_place: true,
+  warnings: [],
+};
+const placing = { scale: 25.4, shift: [-1 / 3, 200] as Position };
+const inSketch = (file: EcadFile, edit: (sketch: Sketch, file: EcadFile) => Sketch) =>
+  edits.changeSketch(file, "base-outline", (sketch) => edit(sketch, file));
+const broughtIn = (file = plates) =>
+  inSketch(file, (sketch) => withLines(file, sketch, gasket, placing).sketch);
+const broughtInPython = `
+from everydaycad import linework
+from everydaycad.copying import turn_along
+sketch = model.sketches["base-outline"]
+found = linework.Linework(**json.loads(${JSON.stringify(JSON.stringify(gasket))}))
+def bring_in():
+    return linework.add_lines(sketch.data, found, 25.4, (-1 / 3, 200), sketch._new_id)
+name, shapes = bring_in()
+`;
+const brought = broughtIn();
+const broughtShapes = (file: EcadFile) => {
+  const sketch = file.documents[0]?.steps.find(({ id }) => id === "base-outline");
+  if (sketch?.kind !== "sketch") throw new Error("The example has changed.");
+  return drawingsIn(sketch).get("gasket") ?? [];
+};
+const renamedDrawing = [
+  {
+    where: ["documents", "two-plates", "steps", "base-outline", "drawings", "gasket"],
+    id: "gasket 2",
+  },
+];
+const placesIn = (sketch: Sketch) => new Map(sketch.points.map(({ id, at }) => [id, at]));
 
 /** Each change made here, and in Python. Without Python, the result only has to make sense. */
 const changes: Record<string, [EcadFile, python?: string]> = {
@@ -1324,6 +1381,65 @@ model.steps["base-hole"].group = model.steps["base-hole-outline"].group = "Pin h
   "a line that is taken out": [
     edits.changeSketch(plates, "base-outline", (sketch) => reshape.remove(sketch, ["l3"])),
     'model.sketches["base-outline"].remove_items("l3")',
+  ],
+  "an imported drawing": [brought, broughtInPython],
+  "the same drawing again, under another name": [
+    broughtIn(brought),
+    `${broughtInPython}bring_in()`,
+  ],
+  "a drawing on a place that rounds to two sides": [
+    inSketch(
+      plates,
+      (sketch, file) =>
+        withLines(file, sketch, gasket, { scale: 1, shift: [1 / 128, -3 / 128] }).sketch,
+    ),
+    broughtInPython.replace("25.4, (-1 / 3, 200)", "1, (1 / 128, -3 / 128)"),
+  ],
+  "another name for a drawing, though a line has that id": [
+    edits.changeIds(brought, renamedDrawing),
+    `${broughtInPython}
+from everydaycad import apart
+ids = ${JSON.stringify(renamedDrawing)}
+apart.rename(model.file, {tuple(each["where"]): each["id"] for each in ids})`,
+  ],
+  "a drawing that is let go": [
+    inSketch(brought, (sketch) => letGo(sketch, "gasket")),
+    `${broughtInPython}sketch.let_go("gasket")`,
+  ],
+  "a copy of a whole drawing": [
+    inSketch(
+      brought,
+      (sketch, file) => withCopy(file, sketch, broughtShapes(brought), [300, 0]).sketch,
+    ),
+    `${broughtInPython}sketch.copy(shapes, by=(300, 0))`,
+  ],
+  "a copy of some of a drawing, which is loose": [
+    inSketch(
+      brought,
+      (sketch, file) => withCopy(file, sketch, broughtShapes(brought).slice(1, 4), [300, 0]).sketch,
+    ),
+    `${broughtInPython}sketch.copy(shapes[1:4], by=(300, 0))`,
+  ],
+  "the handles of a drawing that turns by one of its lines": [
+    inSketch(brought, (sketch) => turnAlong(sketch, broughtShapes(brought).slice(0, 1), 30)),
+    `import math
+${broughtInPython}turn_along(sketch.data, shapes[:1], math.radians(30))`,
+  ],
+  "a line of a drawing that is bent": [
+    inSketch(brought, (sketch) =>
+      reshape.bendOrStraighten(sketch, placesIn(sketch), broughtShapes(brought)[0]!),
+    ),
+    `${broughtInPython}sketch.bend(shapes[0])`,
+  ],
+  "a gap that is closed in a drawing": [
+    inSketch(brought, (sketch) => {
+      const curve = sketch.shapes.findLast(({ kind }) => kind === "curve");
+      const next =
+        curve?.kind === "curve" && reshape.dissolve(sketch, placesIn(sketch), curve.start);
+      if (!next || typeof next === "string") throw new Error(next || "There is no curve.");
+      return next;
+    }),
+    `${broughtInPython}sketch.close_gap(sketch.shape(shapes[4]).start)`,
   ],
   "a renamed variable": [
     edits.changeVariable(plates, length, { name: "long" }),

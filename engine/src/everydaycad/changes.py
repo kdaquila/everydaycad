@@ -584,13 +584,28 @@ class _Words:
                 yield self.added(path, f", to {name}")
 
         moved: list[Key] = []
+        held: dict[tuple[object, object], list[Key]] = {}
         for path in new:
             if path in self.old.things:
                 for change in self.changed(path, f" in {name}"):
                     if path[4] == "points" and change.where[0].endswith("/at"):
                         moved.append(path)
+                    elif path[4] == "shapes" and change.where[0].endswith("/drawing"):
+                        held.setdefault((change.before, change.after), []).append(path)
                     else:
                         yield change
+        for (was, now), paths in held.items():
+            where = tuple("/".join((*path, "drawing")) for path in paths)
+            what = _count(paths, self.new.things)
+            if len(paths) == 1:
+                what = self.thing(paths[0])
+            verb = "is" if len(paths) == 1 else "are"
+            text = f'{verb} no longer held as one piece in drawing "{was}"'
+            if now:
+                instead = f' instead of "{was}"' if was else ""
+                text = f'{verb} now held as one piece in drawing "{now}"{instead}'
+            text = f"{_capital(what)} in {name} {text}."
+            yield Change("changed", where, text, was, now)
         if moved:
             ids = [path[5] for path in moved]
             what = _and(ids) if len(ids) < 4 else f"{len(ids)} points"

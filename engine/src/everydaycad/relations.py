@@ -6,7 +6,7 @@ part built from a half-solved sketch looks right and isn't.
 """
 
 import math
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from itertools import pairwise
 from typing import Literal
@@ -21,6 +21,7 @@ from everydaycad.format_types import (
     Dimension,
     Line,
     PolygonConstraint,
+    Shape,
     Sketch,
     SymmetryConstraint,
 )
@@ -155,8 +156,18 @@ class CirclesTouch:
     """The centers are this many times each radius apart: 1, 1 when side by side."""
 
 
+@dataclass(frozen=True)
+class Held:
+    """The points of a drawing, which keep their places next to each other."""
+
+    points: dict[str, Spot]
+    """Where the file has them. Only how they lie next to each other counts."""
+    radii: dict[str, float]
+
+
 type Relation = (
-    Gap
+    Held
+    | Gap
     | Apart
     | Beside
     | OnCircle
@@ -214,14 +225,108 @@ def segments(sketch: Sketch) -> dict[str, Segment]:
     return AXES | {line.id: (line.start, line.end) for line in lines}
 
 
+ENDS = ("start", "end", "center", "corner")
+
+
+def points_of(shape: Shape) -> list[str]:
+    """Every point that a shape is drawn with."""
+    return [getattr(shape, end) for end in ENDS if hasattr(shape, end)]
+
+
+def with_drawings(sketch: Sketch, items: Iterable[str]) -> list[str]:
+    """These points and shapes, and all of each drawing that any of them belongs to, as
+    that goes along."""
+    items = list(dict.fromkeys(items))
+    held = [shape for shape in sketch.shapes if shape.drawing is not None]
+    mine = {*items}
+    touched: set[str | None] = set()
+    while True:
+        more = {
+            shape.drawing
+            for shape in held
+            if shape.id in mine or not mine.isdisjoint(points_of(shape))
+        }
+        if more == touched:
+            break
+        # Two drawings can have a point together, and then the other one goes along.
+        touched = more
+        for shape in held:
+            if shape.drawing in touched:
+                mine.update((shape.id, *points_of(shape)))
+    rest = [shape.id for shape in held if shape.drawing in touched]
+    return list(dict.fromkeys([*items, *rest]))
+
+
+def drawings(sketch: Sketch) -> list[Held]:
+    """Every drawing that is held as one piece."""
+    shapes: dict[str, list[Shape]] = {}
+    for shape in sketch.shapes:
+        if shape.drawing is not None:
+            shapes.setdefault(shape.drawing, []).append(shape)
+    if not shapes:
+        return []
+    place = drawn(sketch)
+    held: list[Held] = []
+    for mine in shapes.values():
+        points = {id: place.points[id] for shape in mine for id in points_of(shape)}
+        radii = {it.id: place.radii[it.id] for it in mine if it.id in place.radii}
+        held.append(Held(points, radii))
+    return held
+
+
+def ids_in(relation: Relation) -> set[str]:
+    """Every point, circle and arc that a relation is about, but not the centers."""
+    match relation:
+        case Held(points, radii):
+            return {*points, *radii}
+        case Gap(_, a, b) | Apart(a, b) | SameRadius(a, b) | CirclesTouch(a, b):
+            return {a, b}
+        case Beside(point, line) | Middle(point, line):
+            return {point, *line}
+        case OnCircle(point, circle):
+            return {point, circle}
+        case SameLength(a, b) | Turned(a, b):
+            return {*a, *b}
+        case Mirrored(a, b, line):
+            return {a, b, *line}
+        case Radius(circle):
+            return {circle}
+        case LineTouches(circle, line):
+            return {circle, *line}
+
+
 def relations(
     sketch: Sketch, formulas: Formulas, place: Place
 ) -> list[tuple[str, Relation]]:
     """Every relation, with the id of the constraint, dimension or arc it comes from.
+    A drawing has none.
 
     `place` decides which side things are on, wherever a constraint leaves that open.
+    What is all about one drawing is in `settled`, as solving changes nothing about it.
     """
-    return list(_Reader(sketch, formulas, place).read())
+    held = drawings(sketch)
+    inside = [ids_in(it) for it in held]
+    rules = _Reader(sketch, formulas, place).read()
+    return [("", it) for it in held] + [
+        (id, rule)
+        for id, rule in rules
+        if not any(mine.issuperset(ids_in(rule)) for mine in inside)
+    ]
+
+
+def settled(sketch: Sketch, formulas: Formulas) -> list[tuple[str, Relation]]:
+    """The relations that are all about one drawing. They are true or not, however
+    that moves."""
+    inside = [ids_in(it) for it in drawings(sketch)]
+    if not inside:
+        return []
+    rules = _Reader(sketch, formulas, drawn(sketch)).read()
+    arcs = {shape.id for shape in sketch.shapes if isinstance(shape, Arc)}
+    return [
+        (id, rule)
+        for id, rule in rules
+        if id not in arcs and any(mine.issuperset(ids_in(rule)) for mine in inside)
+    ]
 
 
 class _Reader:

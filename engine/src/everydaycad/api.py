@@ -4504,6 +4504,21 @@ class Edited:
     is in `model.problems` too."""
 
 
+@dataclass(frozen=True)
+class ImportedDrawing:
+    """What came in from a DXF or SVG file."""
+
+    name: str
+    """What the drawing is called in its sketch."""
+    shapes: list[str]
+    """The ids of its lines, arcs, circles, curves and conics."""
+    size: tuple[float, float]
+    """How wide and high it is, in mm."""
+    left_out: list[str]
+    """What a sketch can't hold, and what else there is to know. Each also gave a
+    warning."""
+
+
 type Drawn = str | Rectangle | Circle | Arc | Conic | Polygon | Slot | DrawnPath
 """What can be moved: an id, or what a method such as `rectangle` gave back."""
 
@@ -4752,6 +4767,117 @@ class Sketch(Step[ft.Sketch]):
             message = f'Sketch "{self.id}" has no picture. Add one with trace.'
             raise ValueError(message)
         return self.data.picture
+
+    # Drawings from other programs
+
+    @_many_ids
+    def import_file(
+        self,
+        path: str | Path,
+        *,
+        unit: Literal["mm", "cm", "m", "in", "ft", "px", "pt"] | None = None,
+        width: float | None = None,
+        height: float | None = None,
+        at: tuple[float, float] | None = None,
+    ) -> ImportedDrawing:
+        """Bring in the lines of a DXF or SVG file, up to 20 MB and 3000 shapes.
+
+        They become ordinary lines, arcs, circles, curves and conics, and ends that meet
+        are joined. All of them are one piece, that moves together and keeps its shape:
+        drag, turn, dimension or constrain any of it. `let_go` makes them loose.
+
+        It has the size that the file says. If the file doesn't say, or is wrong, give
+        the `unit` of its numbers, or how wide or high the drawing really is, in mm.
+        `scale_drawing` does it from any length you know. `at` is where the middle goes.
+        Without it, a DXF drawing stays where the file has it, unless that is far away,
+        and the middle of an SVG goes to 0, 0.
+
+        What can't come in, such as text and hatches, is in `left_out`, and gives a
+        warning. A file that can't be used raises `ValueError` and changes nothing.
+        """
+        from everydaycad.linework import UNITS, add_lines, read_file
+
+        path = Path(path)
+        lines = read_file(path)
+        wide, high = lines.size
+        given = [it for it in (unit, width, height) if it is not None]
+        if len(given) > 1:
+            raise ValueError("Give only one of unit, width and height.")
+        if width is not None or height is not None:
+            size = width if width is not None else height
+            real = wide if width is not None else high
+            assert size is not None
+            _check_width(size)
+            if real < 1e-9 * max(wide, high):
+                raise ValueError("It has no size that way. Give the other one.")
+            scale = size / real
+        elif unit is None and lines.unit is None:
+            message = f"{path.name} doesn't say how big it is, only that it is"
+            message = f"{message} {wide:g} by {high:g} of something. Say what, such as"
+            raise ValueError(f'{message} unit="{lines.likely}", or give its width.')
+        else:
+            scale = UNITS[unit or lines.likely]
+        x, y = lines.middle
+        if at is not None:
+            shift = at[0] - x * scale, at[1] - y * scale
+        elif lines.keeps_place:
+            shift = 0.0, 0.0
+        else:
+            shift = -x * scale, -y * scale
+        name, shapes = add_lines(self.data, lines, scale, shift, self._new_id)
+        for text in lines.warnings:
+            warnings.warn(f"{path.name}: {text}", skip_file_prefixes=(HERE,))
+        size = round(wide * scale, 6), round(high * scale, 6)
+        return ImportedDrawing(name, shapes, size, lines.warnings)
+
+    @property
+    def drawings(self) -> Lookup[list[str]]:
+        """The drawings that are held as one piece, each with the ids of its shapes."""
+        found: dict[str, list[str]] = {}
+        for shape in self.data.shapes:
+            if shape.drawing is not None:
+                found.setdefault(shape.drawing, []).append(shape.id)
+        return Lookup("drawing", found, {})
+
+    def let_go(self, drawing: str) -> None:
+        """Make all shapes of a drawing loose, so that each can be changed and moved by
+        itself."""
+        self._check_here()
+        shapes = self.drawings[drawing]
+        for shape in self.data.shapes:
+            if shape.id in shapes:
+                shape.drawing = None
+
+    def scale_drawing(
+        self,
+        drawing: str,
+        a: tuple[float, float],
+        b: tuple[float, float],
+        distance: float,
+    ) -> None:
+        """Give a drawing its real size. `a` and `b` are two places on it, as it lies in
+        the sketch now, that are really `distance` mm apart. `a` stays where it is.
+
+        If a constraint or dimension holds the size it has now, this raises a
+        `SketchError` and changes nothing."""
+        from everydaycad.linework import scale_shapes
+        from everydaycad.relations import SketchError
+
+        self._check_here()
+        shapes = self.drawings[drawing]
+        now = math.dist(a, b)
+        if now < 1e-6 or not distance > 0:
+            message = "Two different places are needed, and a distance above 0."
+            raise ValueError(message)
+        before = self.data.model_copy(deep=True)
+        scale_shapes(self.data, shapes, distance / now, a)
+        if self.data.constraints or self.data.dimensions:
+            try:
+                self._motion()
+            except SketchError:
+                self.data.points[:] = before.points
+                self.data.shapes[:] = before.shapes
+                raise
 
     @property
     def dimensions(self) -> Lookup[Size]:

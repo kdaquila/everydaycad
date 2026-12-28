@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-
 import { Button } from "@/components/ui/button";
 import type { Picture } from "@/format";
-import { LabelledRow, NumberField } from "@/pieces/fields";
+import { LabelledRow } from "@/pieces/fields";
+import { aboveZero, PlainNumber } from "@/pieces/PlainNumber";
 import { DEFAULT_FADE, pickPicture, scaled, widened, withPicture } from "@/sketch/pictures";
 import { useOpenSketch } from "@/sketch/state";
 import { changeSketch } from "@/state/file";
@@ -11,56 +10,6 @@ import { useTrace } from "./state";
 
 /** One that is faded all the way can't be found again. */
 const MOST_FADED = 0.95;
-
-/** A number that counts once the field is left, or with Enter. */
-function PlainNumber({
-  label,
-  unit,
-  value,
-  problemWith,
-  onDone,
-  isFirst,
-}: {
-  label: string;
-  unit: string;
-  value?: number;
-  problemWith?: (value: number) => string | undefined;
-  onDone: (value: number) => void;
-  /** Whether to type in it right away. */
-  isFirst?: boolean;
-}) {
-  const [typed, setTyped] = useState<string>();
-  const field = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (isFirst) field.current?.focus();
-  }, [isFirst]);
-  const shown = typed ?? (value === undefined ? "" : String(Math.round(value * 1000) / 1000));
-  const isEmpty = shown.trim() === "";
-  const problem = (now: number) =>
-    Number.isFinite(now) ? problemWith?.(now) : "Type a plain number.";
-  function finish() {
-    if (typed === undefined) return;
-    const now = Number(typed);
-    if (isEmpty) setTyped(undefined);
-    if (isEmpty || problem(now)) return;
-    setTyped(undefined);
-    if (now !== value) onDone(now);
-  }
-  return (
-    <NumberField
-      label={label}
-      unit={unit}
-      inputMode="decimal"
-      value={shown}
-      ref={field}
-      onChange={setTyped}
-      onBlur={finish}
-      problem={typed === undefined || isEmpty ? undefined : problem(Number(typed))}
-    />
-  );
-}
-
-const aboveZero = (value: number) => (value > 0 ? undefined : "This has to be more than 0.");
 
 function Controls({ sketch, picture }: { sketch: string; picture: Picture }) {
   const shown = useTrace((state) => state.shown);

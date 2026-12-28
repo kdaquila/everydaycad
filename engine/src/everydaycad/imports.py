@@ -43,6 +43,9 @@ def kind_of(called: str, data: bytes) -> Kind:
     """What kind of file this is. Its name says so, and what is in it has to fit."""
     ending = re.search(r"\.[^.\\/]*$", called)
     kind = KINDS.get(ending[0].lower()) if ending else None
+    if ending and ending[0].lower() in {".dxf", ".svg"}:
+        message = "A drawing goes into a sketch. Use `import_file` of the sketch."
+        raise NotImported(message)
     if kind is None:
         raise NotImported(f"Only {TAKES} can be imported so far.")
     if len(data) > BIGGEST:

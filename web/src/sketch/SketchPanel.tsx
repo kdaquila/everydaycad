@@ -1,10 +1,14 @@
 import { useEffect, useRef } from "react";
 
+import { useImport } from "@/importing/state";
 import { nameOf, useMadePlanes } from "@/plane/bases";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import { useCurrentDocument } from "@/state/file";
 
+import { BringPanel } from "./bringing/BringPanel";
+import { HeldDrawings } from "./bringing/HeldDrawings";
+import { BRING } from "./bringing/state";
 import { cancelSketch, finishSketch, PICK_ONE, startOnPlane, stopPicking } from "./mode";
 import { MissingPicture } from "./PictureView";
 import { ORIGIN_PLANES } from "./plane";
@@ -80,8 +84,12 @@ export function SketchPanel() {
   const Options = toolCalled(useSketch((state) => state.tool))?.Options;
   const document = useCurrentDocument();
   const sketch = useOpenSketch();
+  const isBusy = useImport((state) => state.draft !== undefined);
+  const isBringing = useSketch((state) => state.tool === BRING);
   if (isPicking) return <StartPanel />;
-  if (!sketch) return null;
+  // The import has a panel of its own, in the same place.
+  if (!sketch || isBusy) return null;
+  if (isBringing) return <BringPanel />;
   const { name, on, part = "" } = sketch;
   return (
     <ToolPanel key={sketch.id} title={name} onOk={onOk} onCancel={cancelSketch} keepsFocus>
@@ -91,6 +99,7 @@ export function SketchPanel() {
       </div>
       {Options && <Options />}
       <MissingPicture sketch={sketch} />
+      <HeldDrawings sketch={sketch} />
       <SolvingRows />
     </ToolPanel>
   );

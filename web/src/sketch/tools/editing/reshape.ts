@@ -78,10 +78,32 @@ export const itemsOf = (rule: Rule): string[] => [
 ];
 const refersTo = (rule: Rule, ids: Set<string>) => itemsOf(rule).some((item) => ids.has(item));
 
-/** All that hangs together with these through shapes, constraints and dimensions. */
+/** These, and all of each drawing that any of them belongs to, as that goes along. */
+export function withDrawings(sketch: Sketch, items: string[]): string[] {
+  const held = sketch.shapes.filter(({ drawing }) => drawing !== undefined);
+  const mine = new Set(items);
+  const touched = new Set<string | undefined>();
+  for (let count = -1; count !== touched.size;) {
+    count = touched.size;
+    for (const shape of held)
+      if ([shape.id, ...pointsOf(shape)].some((id) => mine.has(id))) touched.add(shape.drawing);
+    // Two drawings can have a point together, and then the other one goes along.
+    for (const shape of held)
+      if (touched.has(shape.drawing)) for (const id of [shape.id, ...pointsOf(shape)]) mine.add(id);
+  }
+  if (!touched.size) return items;
+  const more = held.filter(({ drawing }) => touched.has(drawing));
+  return [...new Set([...items, ...more.map(({ id }) => id)])];
+}
+
+/** All that hangs together with these through shapes, drawings, constraints and dimensions. */
 export function tiedTo(sketch: Sketch, ids: string[]) {
   const there = new Set([...sketch.points, ...sketch.shapes].map(({ id }) => id));
+  const drawings = new Map<string, string[]>();
+  for (const { id, drawing } of sketch.shapes)
+    if (drawing !== undefined) drawings.set(drawing, [...(drawings.get(drawing) ?? []), id]);
   const groups = [
+    ...drawings.values(),
     ...sketch.shapes.map((shape) => [shape.id, ...pointsOf(shape)]),
     ...[...sketch.constraints, ...sketch.dimensions].map(itemsOf),
   ].map((group) => group.filter((id) => there.has(id)));
@@ -158,10 +180,11 @@ const isShaped = (sketch: Sketch, id: string) =>
 
 // Lines and curves
 
-function toCurve(sketch: Sketch, { id, name, start, end, construction }: Line): Sketch {
+function toCurve(sketch: Sketch, { id, name, drawing, start, end, construction }: Line): Sketch {
   return replaceShape(withoutPolygon(sketch, id), {
     id,
     ...(name && { name }),
+    ...(drawing && { drawing }),
     kind: "curve",
     start,
     end,
@@ -169,10 +192,11 @@ function toCurve(sketch: Sketch, { id, name, start, end, construction }: Line): 
   });
 }
 
-function toLine(sketch: Sketch, { id, name, start, end, construction }: Curve): Sketch {
+function toLine(sketch: Sketch, { id, name, drawing, start, end, construction }: Curve): Sketch {
   return replaceShape(sketch, {
     id,
     ...(name && { name }),
+    ...(drawing && { drawing }),
     kind: "line",
     start,
     end,
@@ -501,9 +525,11 @@ export function dissolve(sketch: Sketch, places: Places, id: string): Sketch | s
     outer(b) && times(outer(b)!, 1 / (1 - share)),
   ];
   const { name, construction } = first;
+  const drawing = a.shape.drawing === b.shape.drawing ? first.drawing : undefined;
   const base = {
     id: first.id,
     ...(name && { name }),
+    ...(drawing && { drawing }),
     start: isForward ? from : to,
     end: isForward ? to : from,
     ...(construction && { construction }),

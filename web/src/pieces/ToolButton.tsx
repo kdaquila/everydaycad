@@ -8,16 +8,20 @@ import { Tip, type TipText } from "./Tip";
 export function ToolGroup({
   label,
   vertical,
+  isOverView,
   children,
 }: {
   label?: string;
   vertical?: boolean;
+  /** For a block over the 3D view, so that the pins of notes stay clear of it. */
+  isOverView?: boolean;
   children: ReactNode;
 }) {
   return (
     <div
       role={label && "group"}
       aria-label={label}
+      data-over-view={isOverView}
       className={cn(
         "flex overflow-hidden rounded-control bg-well",
         vertical && "flex-col divide-y divide-surface",

@@ -224,6 +224,31 @@ def test_a_file_that_breaks_goes_away_and_comes_back(tmp_path: Path):
     run(tmp_path, test)
 
 
+@pytest.mark.parametrize("how", ["open", "save"])
+def test_tells_when_a_file_that_came_back_is_deleted_at_once(tmp_path: Path, how: str):
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        patiently(browser.path.unlink)
+        assert (await news(ws))["kind"] == "removed"
+        await asyncio.sleep(0.2)  # It has looked at the folder without the file.
+
+        # All before it looks at the folder again.
+        with patch.object(Folder, "look", return_value={}):
+            if how == "open":
+                in_place(browser.path, BRACKET)
+                with patch.object(Folder, "look", return_value={NAME: (0, 0, 0)}):
+                    reply = await ask(ws, kind="open", name=NAME)
+            else:
+                file = opened["file"]
+                save = {"name": NAME, "file": file, "base": file, "make": True}
+                reply = await ask(ws, kind="save", **save)
+            assert reply["kind"] in {"opened", "saved"}
+            patiently(browser.path.unlink)
+        assert await news(ws) == {"kind": "removed", "name": NAME}
+
+    run(tmp_path, test)
+
+
 def test_never_saves_over_a_change_made_by_something_else(tmp_path: Path):
     async def test(browser: Browser) -> None:
         ws, opened = await browser.open()
@@ -1383,9 +1408,24 @@ def test_shows_a_version_that_is_not_saved(tmp_path: Path):
         await preview(204, CRASHES)
         reply = await answer(204)
         assert reply["problem"] == "Building this crashes the CAD engine."
-        await preview(205, 78)
+
+    run(tmp_path, test, strange_engine)
+
+
+@pytest.mark.dormant  # The tests of crashes while building have the engine come back.
+def test_shows_a_version_after_one_that_crashed(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        page = await Showing.open(browser)
+        await page.shapes()
+        for id, width in ((200, CRASHES), (201, 78)):
+            file = with_width(page.file, width)
+            message = {"kind": "preview", "id": id, "name": page.name, "file": file}
+            await page.ws.send_json(message)
+            if width == CRASHES:
+                page.last_id = id
+                assert "crashes" in (await page.reply())["problem"]
         head, _ = await shapes(page.ws)
-        assert width_of(head) == 78
+        assert (head["reply_to"], width_of(head)) == (201, 78)
 
     run(tmp_path, test, strange_engine)
 
@@ -1440,12 +1480,13 @@ def test_exports_what_the_page_has(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         head, data = await shapes(page.ws)
         assert (head["reply_to"], data[:4]) == (204, b"glTF")
 
-        await send(205, with_width(page.file, CRASHES), format="step", **both)
-        reply = await answer(205)
-        assert reply["about"] == "Exporting this crashes the CAD engine."
+        await send(205, page.file, format="step", parts=["gone"])
+        assert (await answer(205))["kind"] == "not_exported"
 
-        await send(206, page.file, format="step", parts=["gone"])
-        assert (await answer(206))["kind"] == "not_exported"
+        # Last, as the CAD libraries load again after it.
+        await send(206, with_width(page.file, CRASHES), format="step", **both)
+        reply = await answer(206)
+        assert reply["about"] == "Exporting this crashes the CAD engine."
 
     run(tmp_path, test, strange_engine)
 
@@ -1668,7 +1709,7 @@ def test_the_real_command(tmp_path: Path):
 
 
 # At 0.2 s, the process for the CAD libraries is only just starting.
-@pytest.mark.parametrize("after", [0, 0.2])
+@pytest.mark.parametrize("after", [dormant(0), 0.2])
 def test_stops_while_the_cad_libraries_load(tmp_path: Path, after: float):
     with socket.create_server(("127.0.0.1", 0)) as listener:
         port = str(listener.getsockname()[1])

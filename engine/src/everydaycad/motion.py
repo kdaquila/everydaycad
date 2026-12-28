@@ -11,7 +11,6 @@ from dataclasses import dataclass
 import numpy as np
 
 from everydaycad.body import Body
-from everydaycad.copying import points_of
 from everydaycad.equations import (
     Layout,
     Numbers,
@@ -40,14 +39,19 @@ from everydaycad.paths import REACH, STILL, THERE, TINY, Path, Spans, null, spot
 from everydaycad.relations import (
     AXES,
     AXIS_ENDS,
+    Held,
     Place,
     SketchError,
     Spot,
     centers,
+    drawings,
     inside,
     is_fixed,
+    points_of,
     relations,
     segments,
+    settled,
+    with_drawings,
 )
 from everydaycad.solver import CLOSE_ENOUGH, solve
 
@@ -189,6 +193,7 @@ def _slide(sketch: Sketch, rule: Constraint, outside: Outside) -> Iterator[Sketc
             continue
         joined = {point}
         shapes = [set(points_of(shape)) for shape in sketch.shapes]
+        shapes += [{*held.points} for held in drawings(sketch)]
         while more := [it for it in shapes if it & joined and not it <= joined]:
             joined = joined.union(*more)
         if target in joined:
@@ -265,7 +270,9 @@ class Motion:
         self._shapes = {shape.id: shape for shape in sketch.shapes}
         self._lines = segments(sketch)
         self.rules = relations(sketch, formulas, self.start)
+        self.settled = settled(sketch, formulas)
         rules = [rule for _, rule in self.rules]
+        self.drawings = [rule for rule in rules if isinstance(rule, Held)]
         self.layout = layout = Layout(self.start, centers(sketch))
         self.equations, _ = make(rules, layout, self.start)
         self.unknowns = np.zeros(self.equations.count)
@@ -481,7 +488,12 @@ class Motion:
     def _split(self, island: _Island) -> list[_Freedom]:
         """Freedoms that each move as few things as possible, close to each other."""
         found: list[_Freedom] = []
+        # All of a drawing goes by the same unknowns, and one of those will do.
+        unknown = self.equations.unknown
+        ones: dict[tuple[int, ...], str] = {}
         for id in self.moved(island.ways):
+            ones.setdefault(tuple(unknown[self.items[id]].tolist()), id)
+        for id in ones.values():
             handle = np.zeros((len(self.items[id]), self.layout.count))
             handle[range(len(self.items[id])), self.items[id]] = 1
             ways = self._narrow(_Hold(self, [island], handle, id, None))
@@ -623,9 +635,11 @@ class Motion:
         """The coordinates that have to stay as far apart as they are, for all of these
         to move without turning or changing size."""
         (first, *rest), radii = self._parts_of(items)
-        return [(first + axis, at + axis) for at in rest for axis in (0, 1)] + [
-            (self.layout.zero, at) for at in radii
-        ]
+        pairs = [(first + axis, at + axis) for at in rest for axis in (0, 1)]
+        pairs += [(self.layout.zero, at) for at in radii]
+        # Those that share an unknown do so already.
+        unknown = self.equations.unknown
+        return [(a, b) for a, b in pairs if unknown[a] != unknown[b]]
 
     def _slide(self, islands: Sequence[_Island]) -> Numbers:
         """Moving everything that hangs together along x, along y, or both."""
@@ -671,11 +685,12 @@ class Motion:
         return Drag(self, nearest, handle, items)
 
     def body(self, items: Sequence[str], about: Spot | None = None) -> Body:
-        """These as one piece, to move or turn by an exact amount."""
+        """These as one piece, to move or turn by an exact amount. All of a drawing
+        comes along with any of it."""
         if about is not None and not all(map(math.isfinite, about)):
             raise SketchError("That isn't a place in the sketch.")
         self._check_there(items)
-        points, radii = self._parts_of(items)
+        points, radii = self._parts_of(with_drawings(self.sketch, items))
         if not points:
             raise SketchError("There is nothing to move.")
         return Body(self, points, radii, about)

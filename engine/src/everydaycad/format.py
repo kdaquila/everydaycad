@@ -1434,7 +1434,7 @@ def item_ids(
     it for many at a time, while nothing else changes."""
     taken = {*also}
     for _, key, text in strings(sketch.model_dump(warnings=False)):
-        if key not in {"name", "note"}:
+        if key not in {"name", "note", "drawing"}:
             taken.update(ITEM_IN_NAME.findall(text))
     # Areas, notes and face names elsewhere can still mention a line that was deleted.
     for document in file.documents:
@@ -1444,10 +1444,11 @@ def item_ids(
                 if ("/" in text and key in GEOMETRY) or (is_ours and key == "around"):
                     taken.update(ITEM_IN_NAME.findall(text))
 
+    numbers: dict[str, count[int]] = {}
+
     def next_id(prefix: str) -> str:
-        id = next(id for n in count(1) if (id := f"{prefix}{n}") not in taken)
-        taken.add(id)
-        return id
+        after = numbers.setdefault(prefix, count(1))
+        return next(id for n in after if (id := f"{prefix}{n}") not in taken)
 
     return next_id
 

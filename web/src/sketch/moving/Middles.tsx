@@ -6,7 +6,7 @@ import { useBuilt } from "@/sketch/built";
 import { useEditing } from "@/sketch/tools/editing/editing";
 import { themeColor } from "@/view/themeColor";
 
-import { closedShapes, type Closed, fillings, otherAreas } from "./closed";
+import { closedShapes, type Closed, fillings, otherAreas, outermost } from "./closed";
 import { useMoving } from "./state";
 
 /** How each filling looks: its color, and how solid that is. */
@@ -34,17 +34,19 @@ function Filling({ outline, look }: { outline: Position[]; look: keyof typeof LO
   );
 }
 
-const isAll = ({ ids }: Closed, those: string[] | undefined) =>
-  those !== undefined && ids.every((id) => those.includes(id));
+const isAll = ({ ids }: Closed, those: ReadonlySet<string>) => ids.every((id) => those.has(id));
 
 /** The filled middles of closed shapes, to drag them by. They lie under the lines. */
 export function Middles({ sketch, isMoving }: { sketch: Sketch; isMoving: boolean }) {
   const built = useBuilt();
-  const aimed = useMoving((state) => state.aimed);
-  const selected = useEditing((state) => state.selected);
-  const { filled, all } = useMemo(
+  const aimedAt = useMoving((state) => state.aimed);
+  const chosen = useEditing((state) => state.selected);
+  const aimed = useMemo(() => new Set(aimedAt), [aimedAt]);
+  const selected = useMemo(() => new Set(chosen), [chosen]);
+  const { filled, inner, all } = useMemo(
     () => ({
       filled: fillings(sketch, isMoving),
+      inner: outermost(sketch),
       all: [...closedShapes(sketch), ...(isMoving ? [] : otherAreas(sketch))],
       // Not used here, but where things are and which areas there are comes from it.
       built,
@@ -57,6 +59,9 @@ export function Middles({ sketch, isMoving }: { sketch: Sketch; isMoving: boolea
         <Filling key={shape.key} outline={shape.outline} look="plain" />
       ))}
       {all.map((shape) => {
+        // What is in a selected shape is in its filling already.
+        const outer = inner.get(shape);
+        if (outer && isAll(outer, selected) && isAll(shape, selected)) return null;
         const look = isAll(shape, selected)
           ? "selected"
           : isAll(shape, aimed)

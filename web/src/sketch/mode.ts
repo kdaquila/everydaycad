@@ -29,6 +29,7 @@ import { axes, lookFrom, type Pose, rollTo } from "@/view/orbit";
 import { flyTo, heading, useView } from "@/view/view";
 
 import { afterAdding } from "./adding";
+import { BRING, cornersOf, useBringing } from "./bringing/state";
 import { type Place, placeOf, solvedIn, useBuilt } from "./built";
 import { escapeBox, keepBox, useSizing } from "./dimensions/sizing";
 import { linesOf } from "./lines";
@@ -99,6 +100,8 @@ export const whyNotStart = () =>
 
 /** Starts on the plane or face that is selected, or else asks for one. */
 export function startSketch(tool?: string) {
+  // An imported drawing that waits for a plane goes in the sketch that this starts.
+  if (get().isPicking && toolAfterwards === BRING && tool === undefined) return;
   toolAfterwards = tool;
   const { selected } = useSelection.getState();
   const made = madePlanes().find(({ id }) => id === selectedStep());
@@ -192,6 +195,8 @@ function boxOf(place: Place) {
     for (const line of linesOf(sketch)) line.points.forEach(add);
     for (const at of solvedIn(sketch).points.values()) add(at);
   }
+  const { draft } = useBringing.getState();
+  if (draft) cornersOf(draft).forEach(add);
   if (!box.isEmpty()) return box;
   // Nothing of its own yet, so show the parts it will have to fit.
   add([0, 0]);

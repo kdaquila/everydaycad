@@ -103,7 +103,7 @@ test("the command asks for a file, and nothing opens before there is one", async
     asked.push(`${this.type} ${this.accept}`);
   });
   act(() => runCommand(commandOf("import")));
-  expect(asked).toEqual(["file .step,.stp"]);
+  expect(asked).toEqual(["file .step,.stp,.dxf,.svg"]);
   expect(panel()).toBeNull();
 });
 

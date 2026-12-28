@@ -25,6 +25,7 @@ import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
 import { usePixel } from "@/sketch/usePixel";
 import { sayWhatLost, whatIf, whatLostBy, whoLost } from "@/sketch/shown";
 import { changeLines, currentDocument, useCurrentDocument } from "@/state/file";
+import { letGo } from "@/state/linework";
 import { say } from "@/state/window";
 import { lensOf } from "@/view/lens";
 
@@ -328,9 +329,16 @@ function PointMenu({ sketch, id }: { sketch: Sketch; id: string }) {
   );
 }
 
+/** Lets the lines of an imported drawing be changed one by one. */
+export function letGoOf(drawing: string) {
+  change((now) => letGo(now, drawing));
+  say(`The lines of ${drawing} are loose now. Ctrl+Z makes them one piece again.`);
+}
+
 function ShapeMenu({ sketch, menu: { id, along } }: { sketch: Sketch; menu: MenuAt }) {
   const shape = sketch.shapes.find((each) => each.id === id);
   if (!shape) return null;
+  const { drawing } = shape;
   function addPoint() {
     const [areas, lines] = [areasOf(sketch.id), linesOf(sketch)];
     let halves: ReturnType<typeof split>;
@@ -371,6 +379,14 @@ function ShapeMenu({ sketch, menu: { id, along } }: { sketch: Sketch; menu: Menu
         isOn={shape.construction === true}
         onClick={() => change((now) => switchConstruction(now, [id]))}
       />
+      {drawing !== undefined && (
+        <MenuAction
+          icon="group"
+          name={`Let go of ${drawing}`}
+          help="It is held as one piece. This makes its lines loose, so that each can be changed and moved by itself."
+          onClick={() => letGoOf(drawing)}
+        />
+      )}
       <DropdownMenuSeparator />
       <DeleteAction
         sketch={sketch}

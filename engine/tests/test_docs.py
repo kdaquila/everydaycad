@@ -4,6 +4,7 @@ import re
 import runpy
 from pathlib import Path
 
+import ezdxf
 import pytest
 from build123d import Box, Pos, export_step
 
@@ -24,7 +25,7 @@ def test_the_python_api_examples(
     first, second, areas, turned, placing, joining, documents, *others = examples
     holding, sizes, *others = others
     moving, mirroring, projecting, checking, *others = others
-    rounding, planes, markers, importing, updating, exporting = others
+    rounding, planes, markers, importing, updating, drawing, exporting = others
     monkeypatch.chdir(tmp_path)
 
     def run(script: str) -> None:
@@ -59,6 +60,12 @@ def test_the_python_api_examples(
     for name, wide in (("motor", 40), ("motor v2", 50)):
         export_step(Pos(0, 0, 20) * Box(wide, wide, 40), f"{name}.step")
     run(importing + updating)
+    dxf = ezdxf.new(units=4)
+    dxf.modelspace().add_lwpolyline([(0, 0), (90, 0), (0, 60)], close=True)
+    dxf.saveas("gasket.dxf")
+    # Its size and what was left out, which the page only says to look at.
+    exec(compile(drawing, "python-api.md", "exec"), {})
+    assert capsys.readouterr().out == "(90.0, 60.0) []\n"
     run(documents)
     assert (tmp_path / "Shoe box.ecad.json").exists()
     assert (tmp_path / "plates.step").exists()

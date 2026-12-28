@@ -90,6 +90,7 @@ def test_answering_notes(
     assert len([*tmp_path.glob("*.png")]) == 3
 
 
+@pytest.mark.dormant  # The app and the format are tested with the file it makes.
 def test_the_four_bar(
     play: Callable[[str, Path], None],
     tmp_path: Path,
@@ -131,9 +132,12 @@ def test_the_hammer(
     made = tmp_path / "hammer.ecad.json"
     assert made.read_bytes() == (SCRIPTS.parent / "hammer.ecad.json").read_bytes()
 
+
+@pytest.mark.dormant  # The sketch and size tests have each of these changes by itself.
+def test_changing_the_hammer():
     # Pulling at one side of the inner layer takes along its other side, and the layer
     # around it. Another size takes along the whole head.
-    model = ecad.open(made)
+    model = ecad.open(SCRIPTS.parent / "hammer.ecad.json")
     inner = model.sketches["Underfelt side"]
     felt = model.parts["felt"]
     before = felt.volume

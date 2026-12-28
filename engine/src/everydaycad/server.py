@@ -26,7 +26,7 @@ from aiohttp import WSMsgType, web
 from aiohttp.typedefs import Handler
 from pydantic import Field, TypeAdapter, ValidationError
 
-from everydaycad import format, imports, pictures, worker
+from everydaycad import format, imports, linework, pictures, worker
 from everydaycad.disk import Busy
 from everydaycad.folder import Folder, NoSuchFile, NotNow, Stamp, is_allowed, plain
 from everydaycad.format import FormatError
@@ -424,10 +424,10 @@ class Server:
     async def _open(self, page: Page, message: Open) -> ServerMessage:
         async with self._lock:
             if is_allowed(message.name):  # It may still come.
-                page.known[message.name] = None
+                self._now_knows(page, message.name, None)
             opened, data = await asyncio.to_thread(self.folder.open, message)
             self._follow(page, message.name, opened.name)
-            page.known[opened.name] = opened.revision
+            self._now_knows(page, opened.name, opened.revision)
             self._show_next(page, opened.name, opened.revision, data)
             return opened
 
@@ -437,7 +437,7 @@ class Server:
             name = reply.kept_as if isinstance(reply, Conflict) else reply.name
             if not isinstance(reply, Conflict):
                 self._follow(page, message.name, name)
-            page.known[name] = reply.revision
+            self._now_knows(page, name, reply.revision)
             self._show_next(page, name, reply.revision, data)
             return reply
 
@@ -451,7 +451,7 @@ class Server:
                     # If it hasn't heard of the newest contents yet, `_watch` tells it.
                     known, now = page.known[old], page.showing
                     self._follow(page, old, to)
-                    page.known[to] = known
+                    self._now_knows(page, to, known)
                     if now and now.name == old != to:
                         self._keep_shapes(old, to)
                         self._show(page, to, now.revision, now.data)
@@ -463,6 +463,13 @@ class Server:
         built = self._shapes.get(name)
         if built and now not in self._shapes:
             self._shapes[now] = worker.with_name(built, now)
+
+    def _now_knows(self, page: Page, name: str, revision: str | None) -> None:
+        """Remember what a page was told, and look at the file once more after that. If
+        it was gone and is gone again by then, its stamp looks as if nothing happened.
+        """
+        page.known[name] = revision
+        self._compared.pop(name, None)
 
     def _follow(self, page: Page, name: str, now: str) -> None:
         """Tell a page that a file it knows has another name, if it has."""
@@ -528,6 +535,23 @@ class Server:
             why = f"The disk said no: {error.strerror or error}."
             raise web.HTTPInternalServerError(text=why) from None
         return _found(name, found)
+
+    async def read_drawing(self, request: web.Request) -> web.StreamResponse:
+        """What lines are in a DXF or SVG file. Nothing is kept, as those go into the
+        sketch itself."""
+        _refuse_others(request)
+        if "Origin" not in request.headers:
+            raise web.HTTPForbidden(text="Only the EverydayCAD page can do this.")
+        called = request.query.get("name", "")
+        try:
+            request = request.clone(client_max_size=linework.BIGGEST)
+            data = await request.read()
+            lines = await asyncio.to_thread(linework.read_lines, called, data)
+        except web.HTTPRequestEntityTooLarge:
+            raise web.HTTPBadRequest(text=linework.WHY["size"]) from None
+        except linework.NotRead as error:
+            raise web.HTTPBadRequest(text=str(error)) from None
+        return web.json_response(asdict(lines))
 
     async def get_import(self, request: web.Request) -> web.StreamResponse:
         """What is in one that was kept before."""
@@ -635,7 +659,7 @@ class Server:
             is_open = page.showing is not None and page.showing.name == name
             known = page.known[name]
             self._follow(page, name, now.name)
-            page.known[now.name] = now.revision
+            self._now_knows(page, now.name, now.revision)
             is_new = known != now.revision
             can_be_shown = True
             if is_new:
@@ -708,6 +732,7 @@ def make_app(
     app.router.add_get("/imports/{name}", server.get_import)
     app.router.add_post("/imports", server.add_import)
     app.router.add_post("/imports/compare", server.compare_imports)
+    app.router.add_post("/drawings", server.read_drawing)
 
     async def index(_request: web.Request) -> web.StreamResponse:
         if not (page / "index.html").is_file():

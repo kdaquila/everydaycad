@@ -9,6 +9,8 @@ import { cancelHole, finishHole, whyNotDone as whyNotDrilled } from "@/hole/mode
 import { useHole } from "@/hole/state";
 import { cancelImport, finishImport, isTouched, whyNotReady } from "@/importing/mode";
 import { useImport } from "@/importing/state";
+import { cancelBringing, finishBringing, whyNotBring } from "@/sketch/bringing/bringing";
+import { isBringing, useBringing } from "@/sketch/bringing/state";
 import { cancelPickAgain, finishPickAgain, usePickAgain, whyNotPickAgain } from "@/model/pickAgain";
 import { cancelNote, finishNote, hasNewInNote, whyNotFinish as whyNotNoted } from "@/notes/mode";
 import { useNotes } from "@/notes/state";
@@ -78,6 +80,14 @@ export function unfinished(): Unfinished | undefined {
       whyNot: whyNotReady(imported),
       finish: finishImport,
       drop: cancelImport,
+    };
+  const { draft: drawing } = useBringing.getState();
+  if (drawing && isBringing())
+    return {
+      what: "import",
+      whyNot: whyNotBring(drawing),
+      finish: finishBringing,
+      drop: cancelBringing,
     };
   const picking = usePickAgain.getState();
   if (picking.chosen)

@@ -5,7 +5,7 @@ from collections.abc import Iterable
 from itertools import product
 
 import pytest
-from dormant import only_awake
+from dormant import dormant, only_awake
 
 import everydaycad as ecad
 from everydaycad.api import Part
@@ -51,7 +51,7 @@ def messages(model: ecad.Model) -> list[str]:
     return [problem.message for problem in rebuild(model.file).problems]
 
 
-@pytest.mark.parametrize("keep_lines", [False, True])
+@pytest.mark.parametrize("keep_lines", [False, dormant(True)])
 @pytest.mark.parametrize("back", [None, 5])
 @pytest.mark.parametrize(
     "loose",
@@ -80,7 +80,7 @@ def test_touching_at_a_corner_is_loose():
     assert messages(model) == [LOOSE]
 
 
-@pytest.mark.parametrize("keep_lines", [False, True])
+@pytest.mark.parametrize("keep_lines", [dormant(False), True])
 @pytest.mark.parametrize(
     ("boxes", "pieces"),
     [
@@ -237,7 +237,7 @@ def trial(dice: random.Random) -> tuple[str, list[str]] | None:
 
 
 @pytest.mark.parametrize("loose", [False, True])
-@pytest.mark.parametrize("seed", only_awake(range(5), range(20)))
+@pytest.mark.parametrize("seed", only_awake(range(2), range(20)))
 def test_random_blocks(seed: int, loose: bool):
     dice = random.Random(seed)
     while (found := trial(dice)) is None or (found[0] == LOOSE) != loose:

@@ -124,7 +124,10 @@ export interface Handle extends End<Curve> {
   to: Position;
 }
 
-/** The handles to show: of the curves that are selected, and those at a point that is. */
+/**
+ * The handles to show: of the curves that are selected, and those at a point that is. A drawing that is
+ * held as one piece keeps its shape, so it has none.
+ */
 export function handlesShown(saved: Sketch, selected: string[]): Handle[] {
   const those = new Set(selected);
   const { points } = solvedIn(saved);
@@ -132,7 +135,7 @@ export function handlesShown(saved: Sketch, selected: string[]): Handle[] {
   // One that is projected goes by its edge.
   const projected = projectedIn(saved);
   return sketch.shapes.flatMap((shape) =>
-    shape.kind === "curve" && !projected.has(shape.id)
+    shape.kind === "curve" && shape.drawing === undefined && !projected.has(shape.id)
       ? (["start", "end"] as const).flatMap((side): Handle[] => {
           if (!those.has(shape.id) && !those.has(shape[side])) return [];
           const from = points.get(shape[side]);
@@ -159,8 +162,8 @@ export function bulgesShown(saved: Sketch, selected: string[]): Bulge[] {
   const those = new Set(selected);
   const { points } = solvedIn(saved);
   return keepMirrored(saved, points).shapes.flatMap((shape): Bulge[] => {
-    if (shape.kind !== "conic" || ![shape.id, ...pointsOf(shape)].some((id) => those.has(id)))
-      return [];
+    if (shape.kind !== "conic" || shape.drawing !== undefined) return [];
+    if (![shape.id, ...pointsOf(shape)].some((id) => those.has(id))) return [];
     const ends = endsOf(points, shape);
     if (!ends) return [];
     const [start, , end] = ends;

@@ -47,6 +47,7 @@ export function pythonServer(): Plugin {
             "/ws": { target: python.address, ws: true },
             "/pictures": { target: python.address },
             "/imports": { target: python.address },
+            "/drawings": { target: python.address },
           },
         },
       };

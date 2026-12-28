@@ -5,8 +5,16 @@ import { spanOf } from "@/sketch/dimensions/geometry";
 import { handleField, minus, plus } from "@/sketch/handles";
 import { keepMirrored } from "@/sketch/mirroring";
 import { finder } from "@/sketch/where";
-import { itemsOf, pointsOf, tidySpot, tiedTo, writeDown } from "@/sketch/tools/editing/reshape";
+import {
+  itemsOf,
+  pointsOf,
+  tidySpot,
+  tiedTo,
+  withDrawings,
+  writeDown,
+} from "@/sketch/tools/editing/reshape";
 import { itemIds } from "@/state/edits";
+import { drawingsIn, freeName } from "@/state/linework";
 
 /* Changes to some of a sketch as one piece. `copying.py` and `turning.py` do the same in Python. */
 
@@ -60,13 +68,25 @@ export function withCopy(
   };
   const now = (old: string) => ids.get(old) ?? old;
 
+  // A drawing that is copied whole is one piece again. Some of it is loose.
+  const names = new Map<string, string>();
+  const taken = new Set(target.shapes.map(({ drawing }) => drawing));
+  for (const [name, all] of drawingsIn(sketch)) {
+    if (!all.every((id) => items.includes(id))) continue;
+    const free = freeName(taken, name);
+    taken.add(free);
+    names.set(name, free);
+  }
+
   const points = sketch.points
     .filter(({ id }) => mine.has(id))
     .map((point) => ({ ...point, id: follow(point.id), at: tidySpot(plus(point.at, by)) }));
   const shapes = sketch.shapes
     .filter(({ id }) => items.includes(id))
     .map((shape) => {
-      const { name: _, ...rest } = shape;
+      const { name: _, drawing: was, ...own } = shape;
+      const drawing = was === undefined ? undefined : names.get(was);
+      const rest = drawing === undefined ? own : { ...own, drawing };
       const id = follow(shape.id);
       if (rest.kind === "circle") return { ...rest, id, center: now(rest.center) };
       const ends = { id, start: now(rest.start), end: now(rest.end) };
@@ -106,9 +126,10 @@ export function withCopy(
 /**
  * Turns the handles of curves along with these, by an angle in degrees, and the labels of their
  * dimensions. Where two handles have to stay in line, the one of a curve that stays behind turns too.
+ * All of a drawing turns if some of it does.
  */
 export function turnAlong(sketch: Sketch, items: string[], degrees: number): Sketch {
-  const mine = withPoints(sketch, items);
+  const mine = withPoints(sketch, withDrawings(sketch, items));
   const inLine = new Set(
     sketch.points
       .filter(({ id, type }) => mine.has(id) && (type === "symmetric" || type === "smooth"))

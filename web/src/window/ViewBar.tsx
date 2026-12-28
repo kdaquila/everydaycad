@@ -50,7 +50,7 @@ export function ViewBar() {
       className="pointer-events-none! flex flex-wrap justify-end gap-2 *:pointer-events-auto"
     >
       {groups.map((ids) => (
-        <ToolGroup key={ids[0]}>
+        <ToolGroup key={ids[0]} isOverView>
           {ids.map((id) => (
             <CommandButton key={id} id={id} compact />
           ))}

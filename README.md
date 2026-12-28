@@ -1,4 +1,4 @@
-# <img src="assets/logo.svg" alt="" width="36" height="36" align="absmiddle"> EverydayCAD
+# <img src="web/src/logo.svg" alt="" width="36" height="36" align="absmiddle"> EverydayCAD
 
 A free, lightweight CAD app for hobbyists, with a modern interface and a Python API that AI agents can use too.
 
@@ -23,7 +23,7 @@ A free, lightweight CAD app for hobbyists, with a modern interface and a Python 
 
 ## Trying it
 
-You can draw sketches, extrude them, and round or bevel the edges. An AI agent can build parts too, and you can open and change them. STEP files from other CAD programs come in as parts to build around. [Try it](docs/try-it.md) walks you through that in about 15 minutes, up to a picture in Blender and a hinge that swings in Godot.
+You can draw sketches, extrude them, and round or bevel the edges. An AI agent can build parts too, and you can open and change them. STEP files from other CAD programs come in as parts to build around, and DXF and SVG drawings as lines in a sketch. [Try it](docs/try-it.md) walks you through that in about 15 minutes, up to a picture in Blender and a hinge that swings in Godot.
 
 `npm start` opens the app on the EverydayCAD folder in your Documents, and makes that folder the first time. Click New file to begin.
 

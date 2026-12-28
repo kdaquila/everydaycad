@@ -130,6 +130,7 @@ def _to_curve(sketch: Sketch, line: Line) -> Sketch:
     curve = Curve(
         id=line.id,
         name=line.name,
+        drawing=line.drawing,
         kind="curve",
         start=line.start,
         end=line.end,
@@ -142,6 +143,7 @@ def _to_line(sketch: Sketch, curve: Curve) -> Sketch:
     line = Line(
         id=curve.id,
         name=curve.name,
+        drawing=curve.drawing,
         kind="line",
         start=curve.start,
         end=curve.end,

@@ -172,6 +172,9 @@ function pickItemId(taken: Set<string>, prefix: string) {
   return `${prefix}${number}`;
 }
 
+/** Fields of a sketch that hold what someone typed, or the name of a file. */
+const WORDS_IN_SKETCH = new Set(["name", "note", "drawing"]);
+
 /** Every id in this sketch, and those still mentioned after what had them was deleted. */
 function takenItemIds(file: EcadFile, sketch: Sketch) {
   const taken = new Set<string>();
@@ -179,7 +182,7 @@ function takenItemIds(file: EcadFile, sketch: Sketch) {
     for (const [id] of text.matchAll(ITEM_IN_NAME)) taken.add(id);
     return text;
   };
-  mapText(sketch, (text, field) => (field === "name" || field === "note" ? text : take(text)));
+  mapText(sketch, (text, field) => (WORDS_IN_SKETCH.has(field) ? text : take(text)));
   // Areas and face names elsewhere can still mention a line that was deleted.
   for (const thing of file.documents.flatMap(({ steps, notes = [] }) => [...steps, ...notes])) {
     const isOnIt = "sketch" in thing && thing.sketch === sketch.id;
@@ -302,13 +305,19 @@ const IN_SKETCH = ["points", "shapes", "constraints", "dimensions"] as const;
 export const newItemIdOf = (ids: NewId[], document: string, sketch: string, item: string) =>
   ids.find(
     ({ where }) =>
-      where.length === 6 && where[1] === document && where[3] === sketch && where[5] === item,
+      where.length === 6 &&
+      where[1] === document &&
+      where[3] === sketch &&
+      where[4] !== "drawings" &&
+      where[5] === item,
   )?.id ?? item;
 
 /** A sketch with new ids for what is drawn in it. */
 export function withNewItems(sketch: Sketch, document: string, ids: NewId[]): Sketch {
   if (!ids.some(({ where }) => where.length === 6 && where[3] === sketch.id)) return sketch;
   const follow = (id: string) => newItemIdOf(ids, document, sketch.id, id);
+  const called = (name: string) =>
+    newIdOf(ids, "documents", document, "steps", sketch.id, "drawings", name);
   const change = <Item extends { id: string }>(items: Item[]) =>
     items.map((item) => {
       const next = mapText(item, (text, field) => (DRAWN_ON.has(field) ? follow(text) : text));
@@ -318,7 +327,10 @@ export function withNewItems(sketch: Sketch, document: string, ids: NewId[]): Sk
   return {
     ...sketch,
     points: change(sketch.points),
-    shapes: change(sketch.shapes),
+    // Drawings have names, which come along when someone else imported another one with that name.
+    shapes: change(sketch.shapes).map((shape) =>
+      shape.drawing === undefined ? shape : { ...shape, drawing: called(shape.drawing) },
+    ),
     constraints: change(sketch.constraints),
     dimensions: change(sketch.dimensions),
   };
@@ -470,6 +482,7 @@ function putIds(file: EcadFile, ids: NewId[]): EcadFile {
           document.id === where[1] &&
           step.id === where[3] &&
           step.kind === "sketch" &&
+          where[4] !== "drawings" &&
           IN_SKETCH.some((kind) => step[kind].some((item) => item.id === id)),
       );
     });

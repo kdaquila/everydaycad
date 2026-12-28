@@ -327,7 +327,7 @@ def test_everything_holds_whatever_moves(number: int, anchor: bool, times: int):
                 assert not flips(sketch, before, drag.place)
 
 
-@pytest.mark.parametrize("make", [slanted, straight, mixed])
+@pytest.mark.parametrize("make", [dormant(slanted), dormant(straight), mixed])
 def test_big_sketches(make: Callable[[], Drawing]):
     """Only that it is right. `solver_speed.py` says how fast it is."""
     drawing = make()
