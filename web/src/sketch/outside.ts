@@ -101,8 +101,8 @@ export function wholeFrom(plane: Plane, edge: Edge): OutsideShape | string {
       center[0] + radius * Math.cos(turn(at)),
       center[1] + radius * Math.sin(turn(at)),
     ];
-    const ends = [onCircle(first), onCircle(last)] as const;
-    return { ...flat, points: [center, ...(isBack ? ends.toReversed() : ends)] };
+    const [start, end] = isBack ? [last, first] : [first, last];
+    return { ...flat, points: [center, onCircle(start), onCircle(end)] };
   }
   const size = Math.max(...along.map(([x, y]) => Math.hypot(x - first[0], y - first[1])));
   if (size < SEEN_LEAST)

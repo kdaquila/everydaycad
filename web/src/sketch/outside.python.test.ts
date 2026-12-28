@@ -6,7 +6,6 @@ import path from "node:path";
 import { Vector3 } from "three";
 import { expect, test } from "vite-plus/test";
 
-import type { Position } from "@/format";
 import type { OutsideShape } from "@/server/messages";
 import { readShapes } from "@/server/shapes";
 
@@ -155,13 +154,12 @@ test("edges and faces are seen from a sketch as the engine sees them", () => {
         if (typeof all === "string") continue;
         count.wholes++;
         if (all.points.length === 4) count.curves++;
-        if (all.points.length === 3) {
-          count.arcs++;
-          // Otherwise the engine can't solve it, as nothing can move these.
-          const [[x, y], ...ends] = all.points as [Position, Position, Position];
-          for (const end of ends)
-            expect(Math.hypot(end[0] - x, end[1] - y)).toBeCloseTo(all.radius!, 9);
-        }
+        if (all.points.length === 3) count.arcs++;
+        // Nothing can move the ends of an arc, so the engine can't solve one that is off its circle.
+        const [center, ...ends] = all.points;
+        const off = ends.map((end) => Math.hypot(end[0] - center[0], end[1] - center[1]));
+        if (all.radius !== undefined && off.some((far) => Math.abs(far - all.radius!) > 1e-9))
+          wrong.push([`the ends of ${solid.id} ${edge.name}`, all]);
       }
     }
   }
