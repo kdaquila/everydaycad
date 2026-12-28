@@ -128,7 +128,8 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
   - **With other widths:** those stay as they are, and it goes from 100% after the last one to the end size at the end. A taper starts there too. If they leave nothing for that, it is refused.
 - Shapes never join because they touch or line up. They only join when someone chooses to, with Add or Combine.
 - Faces that end up flush after an Add become one, unless you choose to keep the line where the shapes meet.
-- Fillet, Chamfer, Shell, Combine and Move/Copy.
+- One Fillet / Chamfer tool, with a switch between the two that also works on a step that is there already. Both name their faces in the same way, so later steps still find them. In the file and in Python they are two kinds of step, and each is named after its kind: Fillet 1, Chamfer 1. That name changes along with the switch, unless someone gave it another one.
+- Shell, Combine and Move/Copy.
 - One Pattern tool for rows, circles and paths. Mirror is separate.
 - Plane, Axis and Point work from what you click.
 

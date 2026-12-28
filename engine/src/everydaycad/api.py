@@ -4519,6 +4519,20 @@ class _Blend[T: ft.Fillet | ft.Chamfer](Step[T]):
             if not self.data.groups[place].edges:
                 del self.data.groups[place]
 
+    def _turned(self, kind: type[ft.Fillet | ft.Chamfer], groups: list[Any]) -> Any:
+        """Put the other kind in the place of this one, and give back its data."""
+        self._check_here()
+        old = type(self.data).__name__
+        name = self.name
+        if re.fullmatch(rf"{old} \d+", name):  # Ours, and no longer right.
+            name = _next_name(self._home, kind.__name__)
+        fields = self.data.model_dump(warnings=False)
+        fields |= {"kind": kind.__name__.lower(), "name": name, "groups": groups}
+        made = _make(kind, **fields)
+        place = next(at for at, it in enumerate(self._home.steps) if it is self.data)
+        self._home.steps[place] = made
+        return made
+
     def _new(self, names: Iterable[str]) -> None:
         self._check_here()
         if twice := [name for name in names if name in self.edges]:
@@ -4563,6 +4577,12 @@ class Fillet(_Blend[ft.Fillet]):
                     ft.FilletGroup, edges=group.edges, radius=radius
                 )
 
+    def to_chamfer(self) -> "Chamfer":
+        """Bevel these edges instead, by the same sizes. Its id and the names of its
+        faces stay, so later steps still find them. Go on with what this gives back."""
+        groups = [{"edges": it.edges, "distance": it.radius} for it in self.data.groups]
+        return Chamfer(self._model, self._turned(ft.Chamfer, groups), self._home)
+
 
 class Chamfer(_Blend[ft.Chamfer]):
     """Bevelled edges. One step can have several sizes."""
@@ -4588,6 +4608,12 @@ class Chamfer(_Blend[ft.Chamfer]):
                 self.data.groups[at] = _make(
                     ft.ChamferGroup, edges=group.edges, distance=distance
                 )
+
+    def to_fillet(self) -> "Fillet":
+        """Round these edges instead, by the same sizes. Its id and the names of its
+        faces stay, so later steps still find them. Go on with what this gives back."""
+        groups = [{"edges": it.edges, "radius": it.distance} for it in self.data.groups]
+        return Fillet(self._model, self._turned(ft.Fillet, groups), self._home)
 
 
 class Import(Step[ft.Import]):

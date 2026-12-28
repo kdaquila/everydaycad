@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { App } from "@/App";
 import { commandOf, runCommand } from "@/commands/commands";
+import { searchCommands } from "@/commands/search";
 import type { EcadFile, Fillet, Step } from "@/format";
 import { usePreview } from "@/model/preview";
 import { select, useSelection } from "@/model/selection";
@@ -68,6 +69,12 @@ const rim: Fillet = {
     { edges: [BOTTOM], radius: "soft / 2" },
   ],
 };
+const spot = (id: string, name: string, on: string): Step => ({
+  id,
+  name,
+  kind: "point",
+  place: { kind: "center", on },
+});
 const withStep = (...steps: Step[]): EcadFile => ({
   ...base,
   documents: base.documents.map((each) => ({ ...each, steps: [...each.steps, ...steps] })),
@@ -83,7 +90,7 @@ const solidsWith = (problems: Problem[] = []): Solids => ({
 let looked: EcadFile[];
 let answer: Solids | string | null;
 
-const panel = (name = "Fillet") => screen.queryByRole("form", { name });
+const panel = (name = "Fillet / Chamfer") => screen.queryByRole("form", { name });
 const draft = () => useBlend.getState().draft!;
 const steps = () => openFile()!.documents[0]!.steps;
 const last = () => steps().at(-1);
@@ -158,9 +165,15 @@ test("F rounds the edges that are clicked, and shows it before it is saved", asy
   expect(openFile()).toEqual(base);
 });
 
+test("one tool does both, and is found by either name", () => {
+  for (const typed of ["fillet", "chamfer"])
+    expect(searchCommands(typed)[0]).toMatchObject({ id: "fillet", name: "Fillet / Chamfer" });
+});
+
 test("a chamfer starts with the edges that are selected", async () => {
   act(() => select({ kind: "edge", part: "plate", name: TOP }));
-  run("chamfer");
+  run("fillet");
+  fireEvent.click(button("Chamfer"));
   type("Distance", "1.5");
   press("Enter");
   expect(last()).toMatchObject({
@@ -168,6 +181,81 @@ test("a chamfer starts with the edges that are selected", async () => {
     name: "Chamfer 1",
     groups: [{ edges: [TOP], distance: 1.5 }],
   });
+});
+
+test("switching keeps the edges and their sizes, and the next one is a fillet again", () => {
+  press("f");
+  edge(TOP);
+  type("Radius", "soft * 3");
+  fireEvent.click(button("+ Another size"));
+  edge(BOTTOM);
+  fireEvent.click(button("Chamfer"));
+  expect(button("Chamfer")).toHaveProperty("ariaPressed", "true");
+  expect(boxes("Distance").map(({ value }) => value)).toEqual(["soft * 3", "soft * 3"]);
+  press("Enter");
+  expect(last()).toEqual({
+    id: "chamfer-1",
+    name: "Chamfer 1",
+    kind: "chamfer",
+    part: "plate",
+    groups: [
+      { edges: [TOP], distance: "soft * 3" },
+      { edges: [BOTTOM], distance: "soft * 3" },
+    ],
+  });
+  press("f");
+  expect(button("Fillet")).toHaveProperty("ariaPressed", "true");
+});
+
+test("an old one can be switched, and keeps its id, note and own name", async () => {
+  open(withStep(rim));
+  act(() => editBlend("rim"));
+  expect(button("Fillet")).toHaveProperty("ariaPressed", "true");
+  fireEvent.click(button("Chamfer"));
+  await settle();
+  await settle();
+  expect(usePreview.getState().preview?.step).toBe("rim");
+  press("Escape");
+  const { groups: _, ...others } = rim;
+  expect(last()).toEqual({
+    ...others,
+    kind: "chamfer",
+    groups: [
+      { edges: [TOP], distance: 1 },
+      { edges: [BOTTOM], distance: "soft / 2" },
+    ],
+  });
+  act(() => editBlend("rim"));
+  expect(button("Chamfer")).toHaveProperty("ariaPressed", "true");
+  act(() => void undo());
+  expect(button("Fillet")).toHaveProperty("ariaPressed", "true");
+  expect(last()).toEqual(rim);
+});
+
+test("one that still has the name of its tool gets the other one", () => {
+  open(withStep({ ...rim, name: "Fillet 3" }));
+  act(() => editBlend("rim"));
+  fireEvent.click(button("Chamfer"));
+  press("Enter");
+  expect(last()).toMatchObject({ id: "rim", name: "Chamfer 1", kind: "chamfer" });
+});
+
+test("switching stays when something else changes the step meanwhile", () => {
+  open(withStep(rim));
+  act(() => editBlend("rim"));
+  fireEvent.click(button("Chamfer"));
+  change(withStep({ ...rim, groups: [{ edges: [BOTTOM], radius: 3 }] }));
+  expect(draft()).toMatchObject({ kind: "chamfer", groups: [{ edges: [BOTTOM], size: "3" }] });
+});
+
+test("switching says what sits on a face of it and can move", () => {
+  const on = "rim/side(plate/l1+plate/top)";
+  open(withStep(rim, spot("a", "Middle", on), spot("b", "Rest", "plate/top")));
+  act(() => editBlend("rim"));
+  expect(panel("Rim")?.textContent).not.toContain("can end up");
+  fireEvent.click(button("Chamfer"));
+  expect(panel("Rim")?.textContent).toContain("Middle sits on a face that this makes");
+  expect(panel("Rim")?.textContent).not.toContain("Rest sits");
 });
 
 test("clicking an edge again leaves it out, also by an older name", () => {

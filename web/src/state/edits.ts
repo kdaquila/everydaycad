@@ -965,15 +965,21 @@ export function addRounds(
   return addStep(file, documentId, { id, name, part, ...rounds });
 }
 
-/** Changes the edges and sizes of a fillet or a chamfer. */
-export const changeRounds = (file: EcadFile, id: string, rounds: Rounds): EcadFile =>
+/**
+ * Changes the edges and sizes of a fillet or a chamfer, or turns it into the other one. Its id stays,
+ * and both name their faces after it in the same way, so what uses those still finds them.
+ */
+export const changeRounds = (
+  file: EcadFile,
+  id: string,
+  rounds: Rounds & { name?: string },
+): EcadFile =>
   changeSteps(file, (steps) =>
-    steps.map((step) => {
-      if (step.id !== id) return step;
-      if (step.kind === "fillet" && rounds.kind === "fillet") return { ...step, ...rounds };
-      if (step.kind === "chamfer" && rounds.kind === "chamfer") return { ...step, ...rounds };
-      return step;
-    }),
+    steps.map((step) =>
+      step.id === id && (step.kind === "fillet" || step.kind === "chamfer")
+        ? { ...step, ...rounds }
+        : step,
+    ),
   );
 
 /** Lets an extrude or a revolve take these areas of its sketch, each by the shapes around it. */

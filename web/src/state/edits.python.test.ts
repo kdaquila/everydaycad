@@ -860,6 +860,23 @@ fillet.add_edges("arm/p3", 2)`,
 bevel.remove_edges("arm/p1")
 bevel.resize("pin / 8")`,
   ],
+  "a fillet that was a chamfer": [
+    edits.changeRounds(
+      edits.addRounds(plates, "two-plates", {
+        kind: "chamfer",
+        name: "Chamfer 1",
+        part: "arm",
+        groups: [{ edges: ["arm/p1", "arm/p2"], distance: 1.5 }],
+      }),
+      "chamfer-1",
+      {
+        kind: "fillet",
+        name: "Fillet 1",
+        groups: [{ edges: ["arm/p1", "arm/p2"], radius: 1.5 }],
+      },
+    ),
+    `model.parts["arm"].chamfer(["arm/p1", "arm/p2"], 1.5, name="Chamfer 1").to_fillet()`,
+  ],
   "a revolve": [
     edits.addExtrude(plates, "two-plates", {
       name: "Revolve 1",

@@ -5,17 +5,19 @@ import type { EcadDocument } from "@/format";
 import { describeEdge } from "@/model/names";
 import { hover } from "@/model/selection";
 import { NumberField } from "@/pieces/fields";
+import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import { useServer } from "@/server/store";
 import { useCurrentDocument } from "@/state/file";
 import { say } from "@/state/window";
 
-import { NAMES, SIZE_NAMES, sizeProblem, usedGroups } from "./choices";
+import { isTurned, NAMES, sitsOn, SIZE_NAMES, sizeProblem, TOOL, usedGroups } from "./choices";
 import { type Trouble, useLook } from "./look";
 import {
   addSize,
   cancelBlend,
   chooseEdge,
+  chooseKind,
   chooseSize,
   finishBlend,
   pickAgain,
@@ -24,7 +26,28 @@ import {
   removeSize,
   whyNotDone,
 } from "./mode";
-import { type Draft, type Group, useBlend } from "./state";
+import { type Draft, type Group, type Kind, useBlend } from "./state";
+
+const KINDS: Kind[] = ["fillet", "chamfer"];
+
+/** The switch between the two, also for a step that is there already. */
+function KindSwitch({ kind }: { kind: Kind }) {
+  return (
+    <ToolGroup label="Round or bevel">
+      {KINDS.map((each) => (
+        <button
+          key={each}
+          type="button"
+          aria-pressed={kind === each}
+          className="h-control flex-1 hover:bg-raised aria-pressed:bg-accent aria-pressed:text-on-accent"
+          onClick={() => chooseKind(each)}
+        >
+          {NAMES[each]}
+        </button>
+      ))}
+    </ToolGroup>
+  );
+}
 
 interface EdgeProps {
   draft: Draft;
@@ -171,9 +194,10 @@ function GroupRows({ draft, document, group, at, troubles }: GroupProps) {
 
 const NONE: Trouble[] = [];
 
-/** What the engine says about it otherwise. */
-function Outcome() {
+/** What the engine says about it otherwise, and what moves without anything being wrong. */
+function Outcome({ draft, document }: { draft: Draft; document: EcadDocument }) {
   const { look, wanted } = useLook();
+  const moving = isTurned(draft) ? sitsOn(draft, document) : [];
   return (
     // Always here, because screen readers only notice changes to something that already was.
     <output className="flex flex-col gap-1.5 text-small wrap-anywhere empty:hidden">
@@ -183,6 +207,11 @@ function Outcome() {
       {look?.breaks.map(({ name, message }) => (
         <p key={name} className="text-warning">
           {name} won't work after this. {message}
+        </p>
+      ))}
+      {moving.map((name) => (
+        <p key={name} className="text-warning">
+          {name} sits on a face that this makes, and can end up somewhere else.
         </p>
       ))}
     </output>
@@ -200,8 +229,8 @@ export function BlendTool() {
   const troubles = look && look.file === wanted?.file ? look.troubles : NONE;
   return (
     <ToolPanel
-      key={`${draft.kind} ${draft.id}`}
-      title={name ?? NAMES[draft.kind]}
+      key={draft.id ?? ""}
+      title={name ?? TOOL}
       whyNotOk={whyNotDone(draft)}
       onOk={finishBlend}
       onCancel={() => {
@@ -211,6 +240,7 @@ export function BlendTool() {
       scrolls
       keepsFocus={!usedGroups(draft).length || draft.replacing !== undefined}
     >
+      <KindSwitch kind={draft.kind} />
       {draft.groups.map((group, at) => (
         <GroupRows
           // Their order is all that tells them apart.
@@ -230,7 +260,7 @@ export function BlendTool() {
       >
         + Another size
       </button>
-      <Outcome />
+      <Outcome draft={draft} document={document} />
     </ToolPanel>
   );
 }
