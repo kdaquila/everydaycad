@@ -46,7 +46,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - Its menu renames the file, opens another, and has the last few that were open. `state/recent.ts` keeps those in `localStorage`, for each folder, and leaves out the ones that are gone.
 - Renaming goes through `renameFile` in `state/file.ts`. The new name comes back as news, just as when something else renames the file. So whatever remembers the file's name has to follow `name` in the server store, and only let go of its work if `file` changed as well.
 - While no file is open, `StartOffer` in the middle of the view has New file and the files in the folder, so the page doesn't open the "Open file" window by itself. The panels only say that no file is open, and what they would show.
-- News (`NoticeBar`) is between the name and the buttons. In a window under 1024 px it goes on the first line, beside a shorter name. The logo is left out under 768 px. All of it fits down to 520 px.
+- News (`NoticeBar`) is between the name and the buttons. In a window under 1024 px it goes on the first line, beside a shorter name. The logo (`web/src/logo.svg`, also the icon of the browser's tab and in the README) is left out under 768 px. All of it fits down to 520 px.
 
 ## Parts and picking
 

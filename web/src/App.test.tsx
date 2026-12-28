@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import type { EcadFile, Variable } from "@/format";
@@ -42,6 +43,14 @@ const documents = () => openFile()?.documents ?? [];
 const variables = () => openFile()?.variables.map(({ name, value }) => `${name} = ${value}`);
 const openVariables = (...list: Variable[]) =>
   openForTest({ ...newFile("Document 1"), variables: list });
+
+test("the top bar and the browser tab show the same logo", () => {
+  const page = new DOMParser().parseFromString(readFileSync("index.html", "utf8"), "text/html");
+  const icon = page.querySelector("link[rel=icon]")?.getAttribute("href");
+
+  expect(icon).toBe("/src/logo.svg");
+  expect(document.querySelector("header > img")?.getAttribute("src")).toBe(`${icon}?no-inline`);
+});
 
 test("a grey tool can still be focused, and says why", async () => {
   const tool = screen.getByRole("button", { name: "Equal" });
