@@ -452,7 +452,7 @@ Each was dragged with 360 mouse moves. All stayed together to 0.0000000001 mm, c
 - **The file stays the same, byte for byte,** in all 180 tries, if parts that are together within 0.000001 mm are left alone.
 - **With one freedom, the way there doesn't matter.** After five different drags, setting the same joint to the same value gave the same positions to 0.0000000001 mm.
 - **With more freedoms it does,** as in a chain, which can reach one spot in many ways. So the file has to hold the position of every part, and not only the value of one joint.
-- **A position doesn't say how often something has turned.** For a Motion Link, the file also has to keep the number of full turns.
+- **A position doesn't say how often something has turned.** For a Motion Link, the file also has to keep the number of full turns. *When Motion Links were built (#129), that turned out not to be needed: a link ties how far the joints move from where the file has the parts, and not their angles. Turns are only counted while something moves.*
 - **Saved exactly flat in a fold,** the side it came from is lost. It then takes the way that moves the least.
 
 ### The libraries

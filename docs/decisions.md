@@ -128,6 +128,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - A UCS (user coordinate system) is a point with its own directions. Joints attach to it, and sketches can start on it. Ready-made ones appear while picking.
 - One Joint tool: Rigid, Revolute, Slider, Cylindrical, Pin-Slot, Planar and Ball. A switch says whether parts move into place or stay where they are.
 - The joint's panel has limits, offset, a slider and a play button. Motion Link ties movements together.
+- A Motion Link counts from where the parts are in the file, so nothing jumps when it is made or opened, and the file needs no number of turns.
 - Create Relationships (Align, Angle, Center, Tangent) removes freedom one step at a time.
 - Rigid Group, Ground, Duplicate With Joints, and dragging parts to move them.
 - Animation happens in Blender or a game engine.

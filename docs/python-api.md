@@ -372,6 +372,42 @@ print(lever.moved[2])  # 23.0
 - `document.loose()` says what is left free. `count` is in how many ways it can move, 0 if everything is held. `idle` has the joints that do nothing, as others hold all of it already. `clashing` has those that can't all be met.
 - Joints that clash are in `model.problems`, and so is one that lost the face or edge it sits on. Until that is fixed, that joint holds nothing. Sizes that are a rounding apart still fit: up to 0.01 mm at each joint, and about 0.01 degrees.
 
+### Motion Links: gears, racks and screws
+
+A Motion Link ties how one joint moves to how another one does. Turn or drag either of them, and the other goes along, for as many turns as you like.
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Gears")
+base = model.add_part("Base")
+parts = {}
+for name, x, size in (("Small", 0, 20), ("Big", 30, 40)):
+    parts[name] = model.add_part(name)
+    outline = parts[name].add_sketch(name)
+    outline.circle(size, at=(x, 0))
+    parts[name].extrude(outline, 5)
+plate = base.add_sketch("Plate")
+plate.rectangle(80, 60, at=(-20, -30))
+base.extrude(plate, 5, reverse=True)
+
+up = (0, 0, 1)
+small = model.add_revolute("Small axle", base, parts["Small"], at=(0, 0, 0), direction=up)
+big = model.add_revolute("Big axle", base, parts["Big"], at=(30, 0, 0), direction=up)
+gears = model.add_motion_link("Gears", small, big, "20 / 40", reverse=True)
+
+small.drive(angle=90)
+print(round(big.angle, 6))  # -45.0
+```
+
+- **`ratio`** is how far the second goes while the first goes 1. For gears, that is the teeth of the first over those of the second. If one turns and the other slides, as in a rack and pinion, it is how many mm the slide goes in one full turn, whichever of them is first. It can be a formula.
+- `reverse=True` lets the second go the opposite way, as two gears that touch do if both axles point the same way.
+- For a joint that both turns and slides, `moves` says which of the two is meant: `moves=("turn", "slide")`. The same cylindrical joint twice is a screw: `model.add_motion_link("Thread", screw, screw, 1.5)` has a pitch of 1.5 mm.
+- **It counts from where the parts are when it is made,** and nothing moves then. To mesh gears, drive them where they fit first and then link them. The same goes for a new ratio: it counts from where they are now.
+- A limit of one joint stops the other too. `drive` and `move` raise `Stuck` then, and `drag` goes as far as it can.
+- Change it with `gears.ratio = 0.25`, `gears.reverse = False`, `gears.rename("Low gear")` and `gears.remove()`. `model.links` finds them. A joint that is removed takes its links along.
+- A link that contradicts the others raises `ValueError` and isn't added, such as the last one of a ring of gears whose ratios don't come out at 1. If that comes from something that changed later, it is in `model.problems`, and that link does nothing until it is mended.
+
 ## Documents and the name of the file
 
 Most files have one document. The app shows each as a tab, and parts in different documents have nothing to do with each other, except for [copies](#copies-of-a-part-from-another-document).
