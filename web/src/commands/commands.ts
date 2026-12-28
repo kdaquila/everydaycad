@@ -40,6 +40,7 @@ import { isGroundOn, switchGround, whyNotGround } from "@/grouping/ground";
 import { startRigidGroup, whyNotRigidGroup } from "@/grouping/mode";
 import { isGrouping } from "@/grouping/state";
 import { startLink, whyNotLink } from "@/linking/mode";
+import { startBrowsing } from "@/leaving/browsing";
 import { isLinking } from "@/linking/state";
 import { isNoting } from "@/notes/state";
 import { startNote, whyNotNote } from "@/notes/mode";
@@ -266,6 +267,13 @@ const list = [
     menu: "File",
     icon: "file",
     run: () => useWindow.setState({ fileDialog: "open" }),
+  },
+  {
+    id: "openElsewhere",
+    name: "Open from another folder…",
+    menu: "File",
+    icon: "folder",
+    run: startBrowsing,
   },
   {
     id: "renameFile",

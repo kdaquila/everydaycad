@@ -6,6 +6,8 @@ import { createInterface } from "node:readline";
 
 import type { Plugin } from "vite-plus";
 
+import { userFolder } from "./launcher/install.ts";
+
 const root = path.resolve(import.meta.dirname, "..");
 
 export interface Python {
@@ -38,13 +40,17 @@ export function pythonServer(): Plugin {
       command === "serve" && mode !== "test" && !isPreview,
     async config() {
       const folder = path.resolve(root, process.env.EVERYDAYCAD_FOLDER ?? "examples");
-      python = await keepPythonRunning(["-m", "everydaycad.server", folder]);
+      const args = ["-m", "everydaycad.server", folder, "--keep-in", userFolder()];
+      python = await keepPythonRunning(args);
       console.log(`Opening and saving files in ${folder}`);
       return {
         server: {
+          // The same as in server.py: no other website can show the page inside its own.
+          headers: { "Content-Security-Policy": "frame-ancestors 'none'" },
           // As objects, since a plain address would change Host, and the server looks at that.
           proxy: {
             "/ws": { target: python.address, ws: true },
+            "/folders": { target: python.address },
             "/pictures": { target: python.address },
             "/imports": { target: python.address },
             "/drawings": { target: python.address },
@@ -117,8 +123,13 @@ export async function startPython(args: string[], program = throughUv): Promise<
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- It listens on a port.
   const { port } = lifeline.address() as AddressInfo;
 
+  const { EVERYDAYCAD_DOCUMENTS } = process.env;
   const python = spawn(program.command, [...program.args, ...args, "--stop-with", `${port}`], {
     cwd: program.cwd,
+    // It runs in another folder, so a path that isn't full would mean something else there.
+    env: EVERYDAYCAD_DOCUMENTS
+      ? { ...process.env, EVERYDAYCAD_DOCUMENTS: path.resolve(EVERYDAYCAD_DOCUMENTS) }
+      : process.env,
     stdio: ["ignore", "pipe", "inherit"],
   });
   const exited = new Promise<number | null>((resolve) => {

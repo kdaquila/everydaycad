@@ -9,6 +9,7 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
+import { startBrowsing } from "@/leaving/browsing";
 import { makeFile, showFile } from "@/leaving/moves";
 import { Icon } from "@/pieces/Icon";
 import { TextField } from "@/pieces/fields";
@@ -16,15 +17,19 @@ import { useServer } from "@/server/store";
 import { fileNameProblem, renameFile, shortName } from "@/state/file";
 import { say, useWindow } from "@/state/window";
 
+import { FolderBrowser } from "./FolderBrowser";
+
 const close = () => useWindow.setState({ fileDialog: undefined });
 
 function FileList() {
   const answer = useServer((server) => server.files);
   const files = answer ?? [];
   const current = useServer((server) => server.name);
+  const path = useServer((server) => server.folderPath);
   return (
     <Command label="Open file" loop>
       <CommandInput placeholder="Search files" />
+      {path && <p className="px-2.5 pt-2 text-small wrap-anywhere text-muted">In {path}</p>}
       <CommandList>
         <CommandEmpty>
           {!answer && "Looking for files…"}
@@ -52,6 +57,10 @@ function FileList() {
         >
           <Icon name="plus" />
           New file…
+        </CommandItem>
+        <CommandItem forceMount value="Look in another folder…" onSelect={startBrowsing}>
+          <Icon name="folder" />
+          Look in another folder…
         </CommandItem>
       </CommandList>
     </Command>
@@ -125,20 +134,27 @@ const makeNew = (name: string) => {
   return undefined;
 };
 
-const TITLES = { open: "Open file", new: "New file", rename: "Rename file" };
+const TITLES = {
+  open: "Open file",
+  new: "New file",
+  rename: "Rename file",
+  elsewhere: "Open from another folder",
+};
 
-/** Opens a file from the folder, makes a new one, or gives the open one another name. */
+/** Opens a file from the folder or from another one, makes a new one, or gives the open one another name. */
 export function FileDialog() {
   const dialog = useWindow((state) => state.fileDialog);
   return (
     <CommandDialog
       title={TITLES[dialog ?? "open"]}
+      isWide={dialog === "elsewhere"}
       open={dialog !== undefined}
       onOpenChange={(isOpen) => !isOpen && close()}
     >
       {dialog === "new" && <NameForm action="Create file" give={makeNew} />}
       {dialog === "rename" && <RenameForm />}
       {dialog === "open" && <FileList />}
+      {dialog === "elsewhere" && <FolderBrowser />}
     </CommandDialog>
   );
 }

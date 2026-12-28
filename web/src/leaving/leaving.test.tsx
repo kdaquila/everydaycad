@@ -277,7 +277,10 @@ test.each(Object.entries(ways))("%s asks first, and then does it", (_, go) => {
 });
 
 test("a recent file and a new one ask first too, and their windows don't get in the way", async () => {
-  localStorage.setItem(RECENT, JSON.stringify([["here", ["other.ecad.json"]]]));
+  localStorage.setItem(
+    RECENT,
+    JSON.stringify([{ name: "other.ecad.json", folder: "here", called: "" }]),
+  );
   act(() => useServer.setState({ folder: "here", files: ["other.ecad.json", "test.ecad.json"] }));
   act(panels.plane.begin);
   act(panels.plane.change);

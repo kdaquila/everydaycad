@@ -30,6 +30,7 @@ export const COMMANDS: Record<CommandId, InPython> = {
   deleteDocument: ["Document.remove"],
   newFile: ["new", "Model.save"],
   open: ["open"],
+  openElsewhere: ["open"],
   renameFile: ["Model.rename_file"],
   save: ["Model.save"],
   import: ["Model.import_file", "Model.update_import", "Sketch.import_file"],

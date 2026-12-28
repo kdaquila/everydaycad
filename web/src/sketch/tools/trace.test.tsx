@@ -87,7 +87,7 @@ test("a new picture goes behind the sketch, and one undo takes it away", async (
   expect(screen.getByRole("button", { name: "Pick a picture" })).toBeTruthy();
   answer('{"name":"side-1a2b3c4d.png","width":400,"height":100}');
   await act(() => putPicture(new File(["x"], "Side.png")));
-  expect(fetch).toHaveBeenCalledWith("/pictures?name=Side.png", expect.anything());
+  expect(fetch).toHaveBeenCalledWith("/pictures?name=Side.png&folder=folder", expect.anything());
   const [wide, high] = picture()!.size;
   expect(picture()).toMatchObject({ file: "side-1a2b3c4d.png", fade: 0.5 });
   expect(high).toBeCloseTo(wide / 4, 5);

@@ -25,10 +25,12 @@ A free, lightweight CAD app for hobbyists, with a modern interface and a Python 
 
 You can draw sketches, extrude them, and round or bevel the edges. An AI agent can build parts too, and you can open and change them. STEP files from other CAD programs come in as parts to build around, and DXF and SVG drawings as lines in a sketch. [Try it](docs/try-it.md) walks you through that in about 15 minutes, up to a picture in Blender and a hinge that swings in Godot.
 
-`npm start` opens the app on the EverydayCAD folder in your Documents, and makes that folder the first time. Click New file to begin.
+`npm start` opens the app on the EverydayCAD folder in your Documents, and makes that folder the first time. Look around first if you like, and click New file in the Outline or the File menu to begin.
 
 - `npm start C:\my\folder` opens another folder.
 - `npm start C:\my\folder\hinge.ecad.json` opens the folder that the file is in, with that file showing.
+
+**Open from another folder**, in the File menu, goes through the other folders of this computer while the app is running. It has quick ways to the usual places and to recent folders, and you can paste a path. The app then works in that folder, as if it had been started there. The name of the folder is in front of the name of the file. Another tab that is open stays in its own folder.
 
 ### As it will be installed
 
@@ -40,7 +42,7 @@ npx --package .\everydaycad-0.0.0.tgz everydaycad
 ```
 
 - It needs [Node](https://nodejs.org) 26 and [uv](https://docs.astral.sh/uv/), and says how to get uv if it's missing.
-- The first start sets up Python and the CAD libraries, about 240 MB to download and 570 MB on disk. They go in `%LOCALAPPDATA%\EverydayCAD` on Windows and `~/.local/share/everydaycad` on Linux. Set `EVERYDAYCAD_HOME` to use another folder, best an empty one. To uninstall, delete that folder. uv keeps its own copies of the downloads, and Python itself, which other projects may use too. `uv cache clean` removes the downloads.
+- The first start sets up Python and the CAD libraries, about 240 MB to download and 570 MB on disk. They go in `%LOCALAPPDATA%\EverydayCAD` on Windows and `~/.local/share/everydaycad` on Linux, with a list of the folders that you opened. Set `EVERYDAYCAD_HOME` to use another folder, best an empty one. To uninstall, delete that folder. uv keeps its own copies of the downloads, and Python itself, which other projects may use too. `uv cache clean` removes the downloads.
 - An install that was cut off is noticed and done again. A new version sets up its own Python, then removes the old one unless it is still running.
 - It uses port 4870, or another one if that is taken. Set `BROWSER` to `none` to only print the address.
 - Set `EVERYDAYCAD_DOCUMENTS` to have the EverydayCAD folder made somewhere other than in your Documents.
