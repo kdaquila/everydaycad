@@ -58,6 +58,7 @@ import {
 import { startRattle, stopRattle, useRattle } from "@/sketch/rattle";
 import { useSketch } from "@/sketch/state";
 import { constrainSelected } from "@/sketch/tools/constraints";
+import { startMirror } from "@/sketch/tools/mirror";
 import type { ToolId } from "@/sketch/tools/constraints/pairing";
 import { drawingTools, toolCalled } from "@/sketch/tools";
 import {
@@ -566,7 +567,17 @@ const list = [
   },
   later({ id: "shell", name: "Shell", menu: "Modify", icon: "shell" }),
   later({ id: "pattern", name: "Pattern", menu: "Modify", icon: "pattern", startsGroup: true }),
-  later({ id: "mirror", name: "Mirror", menu: "Modify", icon: "mirror" }),
+  {
+    id: "mirror",
+    name: "Mirror",
+    menu: "Modify",
+    icon: "mirror",
+    help: "Copies shapes of a sketch to the other side of a line, and keeps both sides alike.",
+    whyNot: () =>
+      whyNotSketching() && "Open a sketch first. Mirroring a whole part isn't built yet.",
+    isOn: () => useSketch.getState().tool === "mirror",
+    run: startMirror,
+  },
   {
     id: "dimension",
     name: "Dimension",

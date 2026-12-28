@@ -118,7 +118,7 @@ async function shiftNow(sketch: Sketch, items: string[], { x, y, turn }: Typed) 
   }
   dim();
   const { points, radii } = shifted.place;
-  const next = withPlaces(turnAlong(sketch, items, shifted.angle ?? 0), shifted.place);
+  const next = withPlaces(turnAlong(sketch, items, shifted.angle ?? 0), shifted.place, items);
   const moves = [...Object.keys(points), ...Object.keys(radii)];
   dropPiece();
   if (moves.length) changeSketch(sketch.id, () => withAllPlaces(next, moves));
@@ -145,7 +145,7 @@ async function follow(held: Held) {
     const { sketch, items } = held;
     const { points, radii } = turned.place;
     const moves = [...Object.keys(points), ...Object.keys(radii)];
-    const moving = withPlaces(turnAlong(sketch, items, turned.angle), turned.place);
+    const moving = withPlaces(turnAlong(sketch, items, turned.angle), turned.place, items);
     useEditing.setState({ moving, moves });
     set({ turning: { held, angle: turned.angle } });
   }

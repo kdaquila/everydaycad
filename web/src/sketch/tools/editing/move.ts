@@ -3,6 +3,7 @@ import type { SketchPlace } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { solvedIn } from "@/sketch/built";
 import { lengthOf, minus, plus, type Side } from "@/sketch/handles";
+import { keepMirrored } from "@/sketch/mirroring";
 import { startCopy } from "@/sketch/moving/copyDrag";
 import { aboutSketch, notePull, useSolving } from "@/sketch/solving";
 
@@ -45,8 +46,15 @@ export interface Drag {
   stop: () => void;
 }
 
-/** The sketch with these places in it, and with handles that follow. */
-export function withPlaces(sketch: Sketch, { points, radii }: SketchPlace): Sketch {
+/**
+ * The sketch with these places in it, and with handles that follow. Curves that mirror one in `lead`
+ * go by that one.
+ */
+export function withPlaces(
+  sketch: Sketch,
+  { points, radii }: SketchPlace,
+  lead: string[] = [],
+): Sketch {
   const places = {
     points: new Map(Object.entries(points)),
     radii: new Map(Object.entries(radii)),
@@ -56,7 +64,8 @@ export function withPlaces(sketch: Sketch, { points, radii }: SketchPlace): Sket
     places,
     new Set([...places.points.keys(), ...places.radii.keys()]),
   );
-  return settle(moved, solvedIn(moved).points);
+  const { points: now } = solvedIn(moved);
+  return keepMirrored(settle(moved, now), now, lead);
 }
 
 /**
@@ -168,5 +177,7 @@ function withPull(sketch: Sketch, hold: Hold & { kind: "handle" }, at: Position)
   const { points } = solvedIn(sketch);
   const curve = sketch.shapes.find(({ id }) => id === hold.curve);
   const point = curve?.kind === "curve" && points.get(curve[hold.side]);
-  return point ? setHandle(sketch, points, hold.curve, hold.side, minus(at, point)) : sketch;
+  if (!point) return sketch;
+  const pulled = setHandle(sketch, points, hold.curve, hold.side, minus(at, point));
+  return keepMirrored(pulled, points, [hold.curve]);
 }

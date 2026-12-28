@@ -230,7 +230,8 @@ def keep_mirrored(sketch: Sketch, places: Places, lead: Collection[str] = ()) ->
         done |= {a, b}
         if mirror := mirror_across(sketch, places, rule.about):
             sketch = _made_alike(sketch, places, mirror, a, b)
-    return sketch
+    # The next time nothing leads, and that shouldn't change anything.
+    return keep_mirrored(sketch, places) if lead else sketch
 
 
 def _made_alike(

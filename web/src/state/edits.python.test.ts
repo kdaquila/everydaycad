@@ -10,6 +10,7 @@ import type { EcadFile, Sketch } from "../format";
 import { type Corner, Draft } from "../sketch/tools/shapes/draft";
 import * as shapes from "../sketch/tools/shapes/shapes";
 import { type From, type Landing, place } from "../sketch/tools/editing/penPath";
+import { keepMirrored, withMirrored } from "../sketch/mirroring";
 import { turnAlong, withCopy, withFix } from "../sketch/moving/pieces";
 import { aroundSplit } from "../sketch/tools/editing/aroundSplit";
 import * as reshape from "../sketch/tools/editing/reshape";
@@ -336,6 +337,50 @@ except ecad.SketchError:
       );
       const halves = reshape.split(file, sketch, places, id, t);
       add(`${id} in two at ${t}`, halves?.sketch, `split("${id}", (${at.join()}))`);
+    }
+  }
+  return found;
+}
+
+/** The mirror image of these, and of a handle and a type that are changed on either side after that. */
+function mirrors(name: string, file: EcadFile, items: string[], about: string): typeof changes {
+  const found: typeof changes = {};
+  const [was] = file.documents[0]?.steps ?? [];
+  if (was?.kind !== "sketch") throw new Error("There is no sketch.");
+  const mirrored = withMirrored(file, was, items, about);
+  if (typeof mirrored === "string") throw new Error(mirrored);
+  const { sketch, ids } = mirrored;
+  const start = `model.file, _ = format.parse(${JSON.stringify(JSON.stringify(file))})
+sketch = model.sketches["sketch-1"]
+sketch.mirror(${JSON.stringify(items)}, "${about}")`;
+  const add = (what: string, next: Sketch, call = "") => {
+    found[`${name} across ${about}${what}`] = [
+      edits.changeSketch(file, was.id, () => next),
+      `${start}\n${call}`,
+    ];
+  };
+  add("", sketch);
+  const places = new Map(sketch.points.map(({ id, at }) => [id, at]));
+  for (const { id, kind, ...shape } of sketch.shapes) {
+    if (kind !== "curve" || !("start" in shape)) continue;
+    if (![...ids].some((pair) => pair[0] !== pair[1] && pair.includes(id))) continue;
+    for (const side of ["start", "end"] as const) {
+      const pulled = reshape.setHandle(sketch, places, id, side, [7, 3]);
+      const call = `sketch.set_handle("${id}", "${side}", (7, 3))`;
+      add(`, the ${side} of ${id}`, keepMirrored(pulled, places, [id]), call);
+      const point = shape[side];
+      const lead = endsAt(sketch, point).map((end) => end.shape.id);
+      for (const { type } of reshape.TYPES) {
+        const typed = reshape.setType(sketch, places, point, type);
+        add(
+          `, ${point} ${type}`,
+          keepMirrored(typed, places, lead),
+          `try:
+    sketch.set_point_type("${point}", "${type}")
+except ecad.SketchError:
+    pass`,
+        );
+      }
     }
   }
   return found;
@@ -820,6 +865,10 @@ cut.put_in(model.parts["arm"])`,
   ],
   ...bends("a leaf", leaf),
   ...bends("a wavy outline", wavy),
+  ...mirrors("a leaf", leaf, outline.slice(0, 1).concat("s1", "s2", "p4"), "y-axis"),
+  ...mirrors("a leaf", leaf, ["s1", "s2"], "l1"),
+  ...mirrors("a wavy outline", wavy, ["l1", "s1", "s2", "s3", "s4", "l2", "a1"], "x-axis"),
+  ...mirrors("an open curve", wavy, ["s3", "s2"], "l2"),
   "a new point in a sketch": [
     edits.changeSketch(plates, "base-outline", (sketch) => ({
       ...sketch,

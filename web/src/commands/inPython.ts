@@ -101,7 +101,7 @@ export const COMMANDS: Record<CommandId, InPython> = {
   ],
   shell: NOT_BUILT,
   pattern: NOT_BUILT,
-  mirror: NOT_BUILT,
+  mirror: ["Sketch.mirror"],
   dimension: ["Sketch.dimension", "Sketch.set_dimension", "Sketch.remove_dimension"],
   coincident: ["Sketch.coincident", "Sketch.midpoint"],
   level: ["Sketch.horizontal", "Sketch.vertical"],
@@ -215,6 +215,7 @@ const SOLVED = why("A step on the way in other changes. Python writes down where
 /** Every change to the lines of a sketch. */
 export const SKETCH_EDITS: Record<Making<typeof reshape, Reshaped>, InPython> = {
   changePoint: SOLVED,
+  withType: SOLVED,
   whereShown: SOLVED,
   writeDown: SOLVED,
   settle: SOLVED,

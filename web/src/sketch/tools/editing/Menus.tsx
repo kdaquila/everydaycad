@@ -14,10 +14,11 @@ import { Icon } from "@/pieces/Icon";
 import { MenuAction } from "@/pieces/MenuAction";
 import { watchOthers } from "@/sketch/afterwards";
 import { solvedIn } from "@/sketch/built";
-import { type PointType, typeOf } from "@/sketch/handles";
+import { endsAt, type PointType, typeOf } from "@/sketch/handles";
 import { toPixel } from "@/sketch/plane";
 import { askAgain, resetLabel, switchedIn, switchKind } from "@/sketch/dimensions/sizing";
 import { lostIn } from "@/sketch/lost";
+import { keepMirrored } from "@/sketch/mirroring";
 import { pickRuleAgain } from "@/sketch/pickRule";
 import { KINDS, type Rule, rulesOf } from "@/sketch/rules";
 import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
@@ -161,7 +162,11 @@ function change(edit: Parameters<typeof changeLines>[1], follow: Follow = asIs) 
 }
 
 export const changeType = (id: string, type: PointType) =>
-  change((now) => setType(now, solvedIn(now).points, id, type));
+  change((now) => {
+    const { points } = solvedIn(now);
+    const lead = endsAt(now, id).map(({ shape }) => shape.id);
+    return keepMirrored(setType(now, points, id, type), points, lead);
+  });
 
 function TypeActions({ sketch, id }: { sketch: Sketch; id: string }) {
   const now = typeOf(sketch, id);

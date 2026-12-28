@@ -2,6 +2,7 @@ import type { Position, Sketch } from "@/format";
 
 import { solvedIn } from "./built";
 import { handleAt } from "./handles";
+import { keepMirrored } from "./mirroring";
 
 const PIECES = 64; // in a whole circle, or a curve
 
@@ -45,8 +46,9 @@ function bend(from: Position, to: Position, out: Position, back: Position) {
 }
 
 /** The shapes of a sketch as lines, in the sketch's own x and y. */
-export function linesOf(sketch: Sketch, solved = solvedIn(sketch)): DrawnLine[] {
+export function linesOf(saved: Sketch, solved = solvedIn(saved)): DrawnLine[] {
   const { points, radii } = solved;
+  const sketch = keepMirrored(saved, points);
   return sketch.shapes.flatMap((shape): DrawnLine[] => {
     const line = { id: shape.id, isConstruction: shape.construction === true };
     if (shape.kind === "circle") {
