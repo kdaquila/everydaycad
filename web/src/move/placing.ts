@@ -95,3 +95,7 @@ export function writtenOf(placing: Placing): PartPlace | undefined {
   if (!turned && Math.max(...moved.map(Math.abs)) < 1e-9) return undefined;
   return { ...(moved.some(Boolean) && { moved }), ...(turned && { turned }) };
 }
+
+/** Whether a part isn't where it was drawn. By hand, someone may write a place that says nothing. */
+export const isMoved = ({ place }: { place?: PartPlace }) =>
+  place !== undefined && writtenOf(placingOf(place)) !== undefined;

@@ -29,6 +29,7 @@ class Placed implements Solid {
   readonly id: string;
   readonly key: string;
   readonly volume: number;
+  readonly middle: Triple;
   readonly triangles: Uint32Array;
   readonly #from: Solid;
   readonly #move: Matrix4;
@@ -42,6 +43,7 @@ class Placed implements Solid {
     this.id = from.id;
     this.key = `${from.key} ${key}`;
     this.volume = from.volume;
+    this.middle = pointIn(move, from.middle);
     this.triangles = from.triangles;
     this.#from = from;
     this.#move = move;

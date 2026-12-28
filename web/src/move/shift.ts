@@ -42,13 +42,8 @@ export function cornersOf(drawn: Solid, place: PartPlace | undefined) {
   );
 }
 
-/** The middle of a part as it was drawn. The view's numbers aren't exact, so this is rounded. */
-export function middleOf(drawn: Solid) {
-  const { least, most } = boxOf(drawn);
-  const middle = least.clone().add(most).divideScalar(2);
-  const [x, y, z] = middle.toArray().map((each) => Math.round(each * 1e4) / 1e4);
-  return new Vector3(x, y, z);
-}
+/** The middle of a part as it was drawn. */
+export const middleOf = (drawn: Solid) => new Vector3(...drawn.middle);
 
 /** Where a part goes from a place. It turns around its own middle. */
 export function shifted(drawn: Solid, place: PartPlace | undefined, shift: Shift): Placing {

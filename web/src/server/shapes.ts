@@ -11,7 +11,7 @@ export interface Edge extends EdgeShape {
 }
 
 /** A part as it is drawn. The points and normals of its faces have three numbers each. */
-export interface Solid extends Pick<PartShape, "id" | "key" | "volume" | "corners"> {
+export interface Solid extends Pick<PartShape, "id" | "key" | "volume" | "middle" | "corners"> {
   positions: Float32Array;
   normals: Float32Array;
   triangles: Uint32Array;
@@ -48,7 +48,7 @@ export function readShapes(
 
   return {
     ...rest,
-    parts: parts.map(({ id, key, volume, points, corners, faces, edges }) => {
+    parts: parts.map(({ id, key, volume, middle, points, corners, faces, edges }) => {
       let count = 0;
       const placed = faces.map((face) => {
         const start = count;
@@ -76,6 +76,7 @@ export function readShapes(
         id,
         key,
         volume,
+        middle,
         corners,
         faces: placed,
         positions: take(Float32Array, points),

@@ -16,7 +16,7 @@ import * as files from "@/state/file";
 import { hasDraft, say, useWindow } from "@/state/window";
 import { quantityOf } from "@/state/workOut";
 
-import { writtenOf } from "./placing";
+import { isMoved, writtenOf } from "./placing";
 import { shifted } from "./shift";
 import { type Axis, type Handle, isMoving, type Shift, useMove } from "./state";
 
@@ -102,6 +102,8 @@ export function takeHold(part: string, handle: Handle) {
   set({ drag: { part, before, handle, shift }, moving: { [part]: before }, around });
 }
 
+const isNothing = ({ by, angle }: Shift) => !angle && by.every((each) => !each);
+
 /** Moves it along with the mouse, counted from where it was before the drag. */
 export function dragTo(change: Partial<Shift>) {
   const { drag } = get();
@@ -109,15 +111,16 @@ export function dragTo(change: Partial<Shift>) {
   if (!drag || !drawn) return;
   const shift = { ...drag.shift, ...change };
   if (isSame(shift, drag.shift)) return;
-  const place = writtenOf(shifted(drawn, drag.before, shift));
+  // Back at the start is no change, also if the file has the same place in other numbers.
+  const place = isNothing(shift) ? drag.before : writtenOf(shifted(drawn, drag.before, shift));
   set({ drag: { ...drag, shift }, moving: { [drag.part]: place } });
 }
 
 export function letGo() {
-  const { moving } = get();
+  const { drag, moving } = get();
   // First, or it would notice its own change. The part stays there until the file has it there.
   set({ drag: undefined });
-  if (moving) files.placeParts(moving);
+  if (moving && drag && !isNothing(drag.shift)) files.placeParts(moving);
   set({ moving: undefined });
 }
 
@@ -171,7 +174,7 @@ export async function shiftBy(part: string, typed: Typed, around: Axis) {
     return false;
   }
   const shift: Shift = { by: [Number(x), Number(y), Number(z)], angle: Number(angle), around };
-  files.placeParts({ [part]: writtenOf(shifted(drawn, before, shift)) });
+  if (!isNothing(shift)) files.placeParts({ [part]: writtenOf(shifted(drawn, before, shift)) });
   return true;
 }
 
@@ -179,7 +182,7 @@ export async function shiftBy(part: string, typed: Typed, around: Axis) {
 
 /** The selected parts that were moved. */
 const movedParts = () =>
-  partsWith(useSelection.getState().selected).filter((id) => partIn(id)?.place);
+  partsWith(useSelection.getState().selected).filter((id) => isMoved(partIn(id) ?? {}));
 
 export const whyNotPutBack = () =>
   whyNotNow() ?? (movedParts().length ? undefined : "Select a part that was moved.");

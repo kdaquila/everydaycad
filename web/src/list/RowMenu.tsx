@@ -1,3 +1,4 @@
+import { isMoved } from "@/move/placing";
 import { commandOf, type CommandId, runCommand } from "@/commands/commands";
 import {
   DropdownMenu,
@@ -38,7 +39,7 @@ export function RowMenu() {
   const step = kind === "step" && document.steps.find(({ id }) => key === `step ${id}`);
   const open = step ? openerOf(step) : undefined;
   const anchor = { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) };
-  const isMoved = document.parts.some(({ id, place }) => place && key === partKey(id));
+  const canPutBack = document.parts.some((part) => isMoved(part) && key === partKey(part.id));
   const isFolded = folded.has(key);
   return (
     <DropdownMenu
@@ -68,7 +69,7 @@ export function RowMenu() {
         )}
         {kind === "part" && <CommandAction id="material" />}
         {kind === "part" && <CommandAction id="movePart" />}
-        {isMoved && <CommandAction id="putBack" />}
+        {canPutBack && <CommandAction id="putBack" />}
         <DropdownMenuSeparator />
         <CommandAction id="delete" />
       </DropdownMenuContent>

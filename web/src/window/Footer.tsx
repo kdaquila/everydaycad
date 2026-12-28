@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { isMoved } from "@/move/placing";
 import { useAreas } from "@/area/state";
 import { useBlend } from "@/blend/state";
 import { PICK_EDGES } from "@/blend/choices";
@@ -75,7 +76,7 @@ function Message() {
 /** Says why moved parts are somewhere else for now, so that nobody thinks that they jumped. */
 function AsDrawn() {
   const document = useCurrentDocument();
-  const moved = document?.parts.filter(({ place }) => place) ?? [];
+  const moved = document?.parts.filter(isMoved) ?? [];
   if (!useAsDrawn() || !moved[0]) return null;
   const isOne = moved.length === 1;
   return (

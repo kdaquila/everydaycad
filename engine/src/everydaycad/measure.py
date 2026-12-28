@@ -239,6 +239,11 @@ def volume(shape: cad.Solid | cad.Compound) -> float:
     return sum(map(_volume, shape.solids()))
 
 
+def middle(shape: cad.Solid | cad.Compound) -> Place:
+    """The middle of the box around a part, which it turns around."""
+    return triple(shape.bounding_box().center())
+
+
 def _volume(solid: cad.Solid) -> float:
     result = GProp_GProps()
     if _is_simple(solid):

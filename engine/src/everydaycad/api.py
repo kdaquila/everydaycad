@@ -616,7 +616,10 @@ class Model:
         limits: tuple[Size, Size] | None = None,
         note: str | None = None,
     ) -> "Joint":
-        """Add a hinge through the point `at`. It is stored, but moves nothing yet."""
+        """Add a hinge through the point `at`. It is stored, but moves nothing yet.
+
+        `at` and `direction` are for the parts as they were drawn. So measure those
+        before you move the parts."""
         for part in (fixed, turning):
             if part._model is not self or not part._is_here():
                 raise ValueError(f'Part "{part.id}" isn\'t in this model.')
@@ -1427,8 +1430,9 @@ class Part:
     def _middle(self) -> "Place3":
         """The middle of the box around it as it was drawn, and where that is now. So it
         is always the same spot on the part."""
-        x, y, z = self._drawn_solid.bounding_box().center()
-        return self._placing.point((x, y, z))
+        from everydaycad.measure import middle
+
+        return self._placing.point(middle(self._drawn_solid))
 
     @property
     def steps(self) -> Lookup["AnyStep"]:
@@ -2258,8 +2262,13 @@ def _exact(
             return thing.solid
         case Face() | Edge() | Corner():
             return thing.exact
-        case Note() | Point():
+        case Note():
             return thing.at
+        case Point():
+            part = thing.data.part
+            placing = thing._model.parts[part]._placing if part else DRAWN
+            x, y, z = placing.point(thing.at)
+            return _tidy(x), _tidy(y), _tidy(z)
         case (x, y, z):
             return length(x), length(y), length(z)
         case _:  # a script may pass a name

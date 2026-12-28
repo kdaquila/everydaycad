@@ -48,7 +48,7 @@ def read_options() -> argparse.Namespace:
         type=float,
         default=0,
         metavar="DEGREES",
-        help="turn every hinge this far from where it was built, within its limits",
+        help="turn every hinge this far from where it is, within its limits",
     )
     parser.add_argument("--width", type=int, default=1600)
     parser.add_argument("--height", type=int, default=1067)

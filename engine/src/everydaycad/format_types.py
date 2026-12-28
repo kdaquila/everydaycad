@@ -752,7 +752,7 @@ class Chamfer(BaseModel):
 
 class Limits(BaseModel):
     """
-    How far a joint can turn from where the parts were built.
+    How far a joint can turn from where the parts were drawn.
     """
 
     model_config = ConfigDict(
@@ -894,11 +894,11 @@ class Revolute(BaseModel):
     parts: tuple[Id, Id]
     at: tuple[Size, Size, Size]
     """
-    A point on the line, in the document.
+    A point on the line, in the document, with the parts as they were drawn.
     """
     direction: tuple[float, float, float]
     """
-    Which way the line points. Its length doesn't matter, but it can't be zero.
+    Which way the line points, with the parts as they were drawn. Its length doesn't matter, but it can't be zero.
     """
     limits: Limits | None = None
 

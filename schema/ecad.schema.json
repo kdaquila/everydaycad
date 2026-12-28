@@ -1701,7 +1701,7 @@
           },
           "minItems": 3,
           "maxItems": 3,
-          "description": "A point on the line, in the document."
+          "description": "A point on the line, in the document, with the parts as they were drawn."
         },
         "direction": {
           "type": "array",
@@ -1710,7 +1710,7 @@
           },
           "minItems": 3,
           "maxItems": 3,
-          "description": "Which way the line points. Its length doesn't matter, but it can't be zero."
+          "description": "Which way the line points, with the parts as they were drawn. Its length doesn't matter, but it can't be zero."
         },
         "limits": {
           "$ref": "#/$defs/Limits"
@@ -1719,7 +1719,7 @@
     },
     "Limits": {
       "type": "object",
-      "description": "How far a joint can turn from where the parts were built.",
+      "description": "How far a joint can turn from where the parts were drawn.",
       "additionalProperties": false,
       "required": ["min", "max"],
       "properties": {

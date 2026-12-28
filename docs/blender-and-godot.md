@@ -58,7 +58,7 @@ It is ordinary glTF 2.0: in meters, with Y up, so x, y, z in the app is x, z, -y
   | `id`, `name` | The joint's |
   | `fixed`, `moving` | The ids of the two parts |
   | `axis` | Which way the hinge points, in the file's own directions, for the parts as they were drawn. Positive angles turn by the right-hand rule. |
-  | `min`, `max` | In degrees from where the part was built. Both are missing if it turns freely. |
+  | `min`, `max` | In degrees from where the part is in the file, also if it was turned about its hinge before. Both are missing if it turns freely. |
 
 - **Materials** use only what every glTF program knows: a color, how metallic and how rough it is, and `alphaMode: BLEND` for clear acrylic. There are no textures.
   - One that comes from the part's material has its name, such as `brass`, and the same name in `extras.material`. Parts with the same material and color share it.

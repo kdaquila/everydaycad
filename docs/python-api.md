@@ -290,8 +290,8 @@ arm.put_back()
 - Sizes can be formulas, but the file keeps the numbers they come to. The part doesn't follow when a variable changes.
 - Nothing is built again, and the names of faces, edges and corners stay.
 - Measuring, `solid`, `overlaps`, `picture` and `export` go by where the part is now. `size` and `volume` are those of the part as drawn, so turning it changes neither.
-- Sketches, planes and extrudes that go up to a face use every part as it was drawn. So moving a part never changes a shape. `plane.exact`, `axis.at` and the like are as drawn too.
-- Joints don't hold parts together yet when one is moved.
+- Sketches, planes and extrudes that go up to a face use every part as it was drawn. So moving a part never changes a shape. `plane.exact`, `axis.at` and the like are as drawn too. But `distance`, `close_up` and `cut` use a point or plane where it is now, with its part.
+- Joints don't hold parts together yet when one is moved. `at` and `direction` of `add_revolute` are for the parts as they were drawn, so measure those before you move anything.
 
 ## Documents, joints and the name of the file
 

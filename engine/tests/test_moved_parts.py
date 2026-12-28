@@ -15,7 +15,8 @@ import everydaycad as ecad
 from everydaycad import format
 from everydaycad.api import Model, Part
 from everydaycad.changes import compare
-from everydaycad.format_types import EcadFile, PartPlace, Turn
+from everydaycad.drawing import draw
+from everydaycad.format_types import EcadFile, Limits, PartPlace, Turn
 from everydaycad.merge import merge
 from everydaycad.message_types import Measure, Measured, Thing
 from everydaycad.placing import Placing
@@ -228,7 +229,7 @@ def test_gltf_turns_the_node_and_leaves_the_mesh(tmp_path: Path):
     arm.turn(50, (1, 2, 3))
     placed = Glb(model.export(tmp_path / "placed.glb"))
     assert placed.data == drawn.data
-    assert placed.parts["arm"]["extras"] == drawn.parts["arm"]["extras"]
+    assert placed.parts["base"]["extras"] == drawn.parts["base"]["extras"]
     for part in (base, arm):
         exact = [
             Placing.of(part._part.place).point(it)
@@ -247,6 +248,28 @@ def test_a_hinge_that_moves_with_its_parts_stays_the_same(tmp_path: Path):
     assert placed.parts["arm"]["translation"] == close(
         drawn.parts["arm"]["translation"]
     )
+
+
+def test_hinge_limits_count_from_where_the_part_is(tmp_path: Path):
+    model = ecad.open(PLATES)
+    joint = model.file.documents[0].joints[0]
+    joint.limits = Limits(min=-90, max=90)
+    at = tuple(float(model.work_out(str(it))) for it in joint.at)
+    model.parts["arm"].turn(30, joint.direction, about=(at[0], at[1], at[2]))
+    for part in model.parts.values():
+        part.turn(50, (1, 2, 3))
+    hinge = Glb(model.export(tmp_path / "a.glb")).parts["arm"]["extras"]["hinge"]
+    assert (hinge["min"], hinge["max"]) == close((-120, 60))
+
+
+def test_a_point_goes_along_with_its_part(model: Model, box: Part):
+    point = box.add_point("Tip", at=(40, 20, 10))
+    apart = model.add_point("Apart", at=(40, 20, 10))
+    box.move((100, 0, 0))
+    assert ecad.distance(point, box) == 0
+    assert ecad.distance(apart, box) == 60
+    assert ecad.distance(point, apart) == 100
+    assert point.at == (40, 20, 10)
 
 
 # In the file
@@ -339,3 +362,13 @@ def test_the_page_gets_the_part_as_drawn_and_measures_it_in_place():
     size = int.from_bytes(drawn[:4], "little")
     assert json.loads(drawn[4 : 4 + size])["notes"]
     assert before is not None and after == close(before + 25)
+
+
+def test_the_page_gets_the_exact_middle(model: Model):
+    # The triangles of a disc don't reach its far sides, so their box is off.
+    disc = model.add_part("Disc")
+    outline = disc.add_sketch("Outline")
+    outline.circle(14, at=(10, 10))
+    disc.extrude(outline, 10)
+    drawing = draw("disc", model.rebuild().parts["disc"])
+    assert tuple(drawing.part.middle) == (10, 10, 5) == disc._middle()

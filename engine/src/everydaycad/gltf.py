@@ -11,6 +11,7 @@ and has no room for the hinges.
 """
 
 import json
+import math
 import struct
 from collections.abc import Iterator, Mapping
 from typing import Any
@@ -114,7 +115,7 @@ class _Writer:
             if part.material:
                 extras["material"] = part.material
             if joint:
-                extras["hinge"] = self._hinge(joint)
+                extras["hinge"] = self._hinge(joint, placing)
             nodes[part.id] = len(self._nodes)
             node: Json = {
                 "name": part.name,
@@ -131,19 +132,25 @@ class _Writer:
             holder.setdefault("children", []).append(nodes[id])
         return [node for id, node in nodes.items() if id not in holders]
 
-    def _hinge(self, joint: Joint) -> Json:
+    def _hinge(self, joint: Joint, placing: Placing) -> Json:
+        """`placing` is where the turning part is, seen from the part that holds it."""
         axis = np.array(joint.direction, dtype=float)
         axis /= np.abs(axis).max()  # first, as squaring a huge number is too much
+        axis /= np.linalg.norm(axis)
         hinge: Json = {
             "id": joint.id,
             "name": joint.name,
             "fixed": joint.parts[0],
             "moving": joint.parts[1],
-            "axis": _y_up(axis / np.linalg.norm(axis)).tolist(),
+            "axis": _y_up(axis).tolist(),
         }
         if joint.limits:
-            hinge["min"] = self._formulas.angle(joint.limits.min)
-            hinge["max"] = self._formulas.angle(joint.limits.max)
+            # They count from how the part was drawn, and a node turns on from now.
+            w, *way = placing.turn
+            now = math.degrees(2 * math.atan2(float(np.dot(way, axis)), w))
+            now = round(now - 360 * round(now / 360), 9)
+            hinge["min"] = self._formulas.angle(joint.limits.min) - now
+            hinge["max"] = self._formulas.angle(joint.limits.max) - now
         return hinge
 
     def _mesh(self, part: Part, place: int, pivot: Array) -> int:

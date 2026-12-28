@@ -52,6 +52,7 @@ export function boxForTest(
     id,
     key: `${id} ${[low, high, hollow].join()}`,
     volume: 1,
+    middle: [(low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (low[2] + high[2]) / 2],
     corners: [],
     edges: [],
     faces,

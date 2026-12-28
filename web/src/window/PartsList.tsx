@@ -1,5 +1,6 @@
 import { memo, type MouseEvent, useMemo } from "react";
 
+import { isMoved } from "@/move/placing";
 import { areasOf } from "@/area/areas";
 import { editBlend } from "@/blend/mode";
 import { Button } from "@/components/ui/button";
@@ -287,7 +288,7 @@ const HeadingRow = memo(function HeadingRow({
       name={name}
       isHeading={!group}
       mark={
-        "place" in of && of.place
+        "place" in of && isMoved(of)
           ? { icon: "move", name: "Moved from where it was drawn" }
           : undefined
       }

@@ -809,14 +809,14 @@ export interface Revolute {
    */
   parts: [Id, Id];
   /**
-   * A point on the line, in the document.
+   * A point on the line, in the document, with the parts as they were drawn.
    *
    * @minItems 3
    * @maxItems 3
    */
   at: [Size, Size, Size];
   /**
-   * Which way the line points. Its length doesn't matter, but it can't be zero.
+   * Which way the line points, with the parts as they were drawn. Its length doesn't matter, but it can't be zero.
    *
    * @minItems 3
    * @maxItems 3
@@ -825,7 +825,7 @@ export interface Revolute {
   limits?: Limits;
 }
 /**
- * How far a joint can turn from where the parts were built.
+ * How far a joint can turn from where the parts were drawn.
  */
 export interface Limits {
   min: Size;

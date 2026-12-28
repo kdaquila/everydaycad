@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 
+import { isMoved } from "@/move/placing";
 import { isBlending, useBlend } from "@/blend/state";
 import { isExtruding, useExtrude } from "@/extrude/state";
 import type { EcadDocument, Part, PartPlace } from "@/format";
@@ -63,7 +64,7 @@ export function onAsDrawn(tell: () => void) {
 
 /** Where they are, also while the view has them where they were drawn. */
 function placesIn(document: EcadDocument | undefined, moving: Places | undefined): PlaceOf {
-  const saved = new Map(document?.parts.map(({ id, place }) => [id, place]));
+  const saved = new Map(document?.parts.filter(isMoved).map(({ id, place }) => [id, place]));
   return (part = "") => (moving && part in moving ? moving[part] : saved.get(part));
 }
 

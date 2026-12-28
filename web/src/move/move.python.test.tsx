@@ -144,6 +144,20 @@ test("Esc during a drag puts the part where it was, and the next Esc ends the to
   expect(useMove.getState().isOn).toBe(false);
 });
 
+test("dragging it back to where it started changes nothing", () => {
+  // As someone may write it: the same turn has other numbers when it is worked out.
+  act(() => placeParts({ box: { turned: { angle: 360 + 90, around: [0, 0, 2] } } }));
+  const before = openFile();
+  run("movePart");
+  // It is turned around 0, 0, 0, so it lies from -10 to 0 and 0 to 20 now.
+  mouse("pointerDown", -5, 10);
+  mouse("pointerMove", 10, 10);
+  expect(useMove.getState().moving?.box?.moved).toEqual([15, 0, 0]);
+  mouse("pointerMove", -5, 10);
+  mouse("pointerUp", -5, 10);
+  expect(openFile()).toBe(before);
+});
+
 test("a part that is changed during a drag goes back, and says so", () => {
   run("movePart");
   mouse("pointerDown", 10, 5);
