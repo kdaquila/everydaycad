@@ -9,6 +9,7 @@ import { useHole } from "@/hole/state";
 import { PICK_START } from "@/quick/choices";
 import { useQuick } from "@/quick/state";
 import { askFor as askForPlace } from "@/joint/mode";
+import { isRelated } from "@/joint/relating";
 import { useJoint } from "@/joint/state";
 import { askFor as askForJoint } from "@/linking/mode";
 import { useLinking } from "@/linking/state";
@@ -81,7 +82,7 @@ function Message() {
     return quick.spot
       ? "Drag an arrow to change a size, or click somewhere else to move it."
       : PICK_START;
-  if (jointing) return askForPlace(jointing) ?? "Enter keeps the joint. ✗ cancels.";
+  if (jointing) return askForPlace(jointing) ?? `Enter keeps the ${isRelated(jointing.kind) ? "relationship" : "joint"}. ✗ cancels.`;
   if (linking) return askForJoint(linking) ?? "Enter keeps the link. ✗ cancels.";
   if (isPickingAreas) return "Click an area to take it, or to leave it out again.";
   if (isSectioning) return "Click a plane or a flat face to cut along.";

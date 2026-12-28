@@ -375,6 +375,17 @@ One mistake is left, and it isn't about reuse: an add that changes nothing is ac
 - **It never drifts.** A changed size writes nothing. The parts are put together from the places in the file each time, so after 40 changes back and forth every digit was the same.
 - **Sizes a rounding apart** leave a small gap instead of a clash, up to 0.01 mm. A four-bar like that still has its one freedom, and stays where it is when solved again.
 
+**Relationships** were built for [issue 131](https://github.com/kdaquila/everydaycad/issues/131), in `relating.py` and as more kinds of joint in `joints.py`. Measured on 2026-12-28, one solve and one whole pull of 2 degrees, before them, after them, and with two of them in place of every hinge:
+
+| | Before | After, with only joints | With only relationships |
+|---|---|---|---|
+| Linkage of 10 parts: a solve, a pull | 1.1 ms, 5.2 ms | 1.1 ms, 5.3 ms | 1.2 ms, 5.4 ms |
+| Chain of 10 parts: a solve, a pull | 1.1 ms, 18.7 ms | 1.1 ms, 18.6 ms | 1.1 ms, 25 ms |
+
+- **From anywhere at all, every kind goes together.** 40 random starts for each of the nine ways to hold, and 60 for boxes with two or three of them, found their place every time. The boxes took 4 to 8 ms, and 18 ms at most.
+- **Turning half a turn needs help.** Two faces that look exactly the wrong way give the solver no direction to turn. So it first lines the parts up by whole angles, only if there are relationships.
+- **A distance is always one equation,** above 0 when the two are apart. A relationship that can open would make that a stop, as limits are, in place of an equation.
+
 **Dragging in the app** was built for [issue 126](https://github.com/kdaquila/everydaycad/issues/126), in `dragging.py`. From a move of the mouse to the picture that shows it, with real mouse input in a browser on the same PC, whose graphics are built in:
 
 | | Median | Slowest 5% |

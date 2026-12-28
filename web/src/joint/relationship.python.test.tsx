@@ -67,23 +67,24 @@ const joints = () => currentDocument()!.joints.filter(isRelationship);
 
 const isThere = ({ sides }: Relationship) => sides.every(faceIn);
 
+function seatOf({ id, kind, sides, offset = 0, angle, reverse }: Relationship): JointSeat {
+  const [a, b] = [faceIn(sides[0])!, faceIn(sides[1])!];
+  const far = typeof offset === "number" ? offset : 8; // As gap * 2 is.
+  const [x, y, z] = a.at;
+  const [p, q, r] = b.y;
+  return {
+    id,
+    on: [
+      { ...a, at: [x, y, z + far] },
+      { ...b, y: reverse ? [-p, -q, -r] : b.y },
+    ],
+    tie: kind === "angle" ? { holds: "leaning", lean: Number(angle) } : { holds: "flush" },
+  };
+}
+
 /** What the engine finds for relationships between flat faces. */
 function build({ documents }: EcadFile): Solids {
   const all = documents[0]!.joints.filter(isRelationship);
-  const seatOf = ({ id, kind, sides, offset = 0, angle, reverse }: Relationship): JointSeat => {
-    const [a, b] = [faceIn(sides[0])!, faceIn(sides[1])!];
-    const far = typeof offset === "number" ? offset : 8; // As gap * 2 is.
-    const [x, y, z] = a.at;
-    const [p, q, r] = b.y;
-    return {
-      id,
-      on: [
-        { ...a, at: [x, y, z + far] },
-        { ...b, y: reverse ? [-p, -q, -r] : b.y },
-      ],
-      tie: kind === "angle" ? { holds: "leaning", lean: Number(angle) } : { holds: "flush" },
-    };
-  };
   return {
     name: "test.ecad.json",
     revision: "1",

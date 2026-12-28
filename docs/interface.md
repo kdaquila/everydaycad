@@ -106,6 +106,11 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - A joint can be outside of a limit that was just typed. It then goes to the nearest one, and the view shows that.
   - A joint that can't be met together with others is a warning, as in Python. One that names something that is gone can't be kept. "Pick again" in the list opens it at that place.
   - To add a field to a joint, put it in `Choice`, read it in `choiceOf`, write it in `jointOf`, and add it to `contentOf`, or a change of it alone isn't noticed.
+- **Relationship** is the same tool as Joint, with another panel. A relationship is a joint in the file and in the engine, so whatever takes `useJoint` or `joints` has both. `isRelated(kind)` and `isRelationship(joint)` tell them apart.
+  - `relating.ts` has what is different: what can be picked, `withRelatedPick`, and how it is written. A side is a whole face or line, or a point, and has no directions. For a center, a side can have two faces, and slots 2 and 3 are for the other one of each.
+  - Which way round a new one goes is up to the engine (`draft.isNearest`): the page asks for `nearest`, and the answer has `flips`. OK writes that down. Flip turns off `isNearest`, and picking something else turns it on again.
+  - The answer also has `left`, which `leftInWords` turns into the sentence at the bottom.
+  - The engine sends what a relationship holds as the `tie` of its seat. It has to go back with every question about joints, or the relationship is left out.
 - **Motion link** ties two joints, in `web/src/linking/`. It is built like the Joint tool: `mode.ts`, `choice.ts`, and `look.ts`, which asks twice. A preview works out the ratio, and `try_link` says whether the joints can move like that.
   - A joint is picked in the list, or by a click on a part that moves by just one. While the panel is open, a joint that gets selected goes into the panel and isn't selected.
   - `play.ts` drives one of the two joints with `drive_joint`, and the engine moves the other. The places are only in `play`.
@@ -122,7 +127,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - It has to stay quick with 200 parts. Every row is remembered (`memo`), so give it things that stay the same object while nothing about it changes, and never look through all steps or problems for each row.
 - To let a new kind of step be opened from the list, add it to `openerOf`.
 - Motion links have a list under the joints, with the kind `link`. What goes for joints here goes for them too.
-- Joints have a list of their own under the steps. A joint is selected as a `Picked` with the kind `joint`, so tools that take whatever is selected have to skip it.
+- Joints have a list of their own under the steps, and relationships another one under that. A joint is selected as a `Picked` with the kind `joint`, so tools that take whatever is selected have to skip it.
 - What no row can show is above the list. Problems in another document are under its name, with the names of the things they are about, and a click goes there.
 
 **Deleting** is in `web/src/deleting/`, and `state/removing.ts` works out what goes along, by the same rules as `removing.py`.
