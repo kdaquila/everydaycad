@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from math import atan2, cos, hypot, pi
 
-from build123d import Compound, Face, GeomType, Solid, Vector
+from build123d import Compound, Face, GeomType, Plane, Solid, Vector
 from nanocct import TopoDS
 from nanocct.BRepAdaptor import BRepAdaptor_Surface
 from nanocct.BRepAlgoAPI import (
@@ -106,6 +106,10 @@ class NotReached(ValueError):
     """What should stop it doesn't, or not everywhere."""
 
 
+class ClosesUp(NotReached):
+    """Its taper leaves nothing of it before it gets there."""
+
+
 class WrongFace(NotReached):
     """Another face has to be picked."""
 
@@ -125,18 +129,17 @@ def push_to_face(push: Push, target: Face) -> NamedSolid:
     else:
         length, ends = _length_past(start, way, [target]), [target]
     long = push.toward(length)
-    cuts = False
-    for end in ends:
-        started = _started(push, long, end)
-        if len(started) == 1 and started[0].is_stopped(push.way):
-            return started[0].solid
-        cuts = cuts or len(started) > 1
-        # Past the near side of a cylinder there is no going on to the far one.
-        if kind == GeomType.CYLINDER and end is not target and _touches(long, end):
-            break
+    found, cuts = _stopped_by(push, long, ends, target)
+    if not found and push.corners(length) != push.corners():
+        # Where a leaning side just happens to end on the edge of what stops it, Open
+        # CASCADE can miss that they meet. Then going on a bit farther helps.
+        longer = push.toward(length * 1.013 + 0.37)
+        found, _ = _stopped_by(push, longer, ends, target)
+    if found:
+        return found
     if far := push.closes_before(length):
         message = f"With this taper, it closes up after about {far:.3g} mm, before it "
-        raise NotReached(message + "gets there. Make the taper smaller.")
+        raise ClosesUp(message + "gets there. Make the taper smaller.")
     # Which of the two it is only matters for what to say.
     if not any(_touches(long, end) for end in ends):
         raise WrongFace(
@@ -152,6 +155,41 @@ def push_to_face(push: Push, target: Face) -> NamedSolid:
     raise WrongFace(message + "or pick another face.")
 
 
+def _stopped_by(
+    push: Push, long: NamedSolid, ends: Sequence[Face], target: Face
+) -> tuple[NamedSolid | None, bool]:
+    """The piece from the sketch to the first of these that stops all of it, and
+    whether one of them cut it up."""
+    cuts = False
+    for end in ends:
+        started = _started(push, long, end)
+        if len(started) == 1 and started[0].is_stopped(push.way):
+            return started[0].solid, cuts
+        cuts = cuts or len(started) > 1
+        # Past the near side of a cylinder there is no going on to the far one.
+        is_round = target.geom_type == GeomType.CYLINDER
+        if is_round and end is not target and _touches(long, end):
+            break
+    return None, cuts
+
+
+def heights(shape: Face | Solid | Compound, plane: Plane) -> tuple[float, float]:
+    """How far below and above a plane it goes."""
+    box = shape.moved(plane.location.inverse()).bounding_box()
+    return box.min.Z, box.max.Z
+
+
+def in_the_way(start: Face, way: Vector, solid: Solid | Compound) -> Compound | None:
+    """What of a solid is straight ahead of a face, this far."""
+    ahead = Solid(
+        TopoDS.Solid(BRepPrimAPI_MakePrism(own_copy(start).wrapped, _vec(way)).Shape())
+    )
+    work = BRepAlgoAPI_Common()
+    _do(work, [ahead], [solid])
+    found = _result(work)
+    return found if _has_volume(found) else None
+
+
 def push_to_next(push: Push, parts: Sequence[NamedSolid]) -> list[NamedSolid]:
     """Through the open until it meets one of these parts, everywhere."""
     far = _length_past(push.start, push.way, [part.raw for part in parts])
@@ -165,7 +203,7 @@ def push_to_next(push: Push, parts: Sequence[NamedSolid]) -> list[NamedSolid]:
         raise NotReached(message + "Move the sketch, or turn it round.")
     if any(it.is_open for it in started) and (closed := push.closes_before(far)):
         message = f"With this taper, it closes up after about {closed:.3g} mm, before "
-        raise NotReached(message + "something stops it. Make the taper smaller.")
+        raise ClosesUp(message + "something stops it. Make the taper smaller.")
     if any(piece.is_open for piece in started):
         message = "Some of this misses everything, so nothing stops it there. Make the "
         message += "sketch smaller, turn it round, or go up to a flat face, which also "

@@ -375,7 +375,10 @@ function inOrder(text: string, steps: string[]): string {
   const names = inside.map((each) => {
     const name = inOrder(each, steps);
     const slash = name.indexOf("/");
-    const isLate = !/^(?:top|bottom|start|end|[a-z]+[0-9]+)$/.test(name.slice(slash + 1));
+    const isLate =
+      !/^(?:top|bottom|start|end|[a-z]+[0-9]+|(?:[a-z]+[0-9]+|ledge)\((?:[a-z]+[0-9]+|back)\))$/.test(
+        name.slice(slash + 1),
+      );
     return { name, step: steps.indexOf(name.slice(0, slash)), isLate };
   });
   names.sort(

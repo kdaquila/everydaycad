@@ -7,6 +7,7 @@ that either answer gives a file that makes sense.
 """
 
 import json
+import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass, field
@@ -34,6 +35,8 @@ SIDES: tuple[Side, Side] = ("ours", "theirs")
 EVERYTHING = "everything"
 MISSING = object()
 UNSURE = object()
+# The step and the width in a name such as hole/o1(w1).
+ON_WIDTH = re.compile(rf"([a-z0-9-]+)/(?:{format.TAGGED.pattern})")
 # Fields that only mean something together. What one side does to the first can make
 # nonsense of what the other does to the second.
 TOGETHER = {
@@ -302,6 +305,29 @@ class _Merge:
                 removed = things & self.base.things.keys() - self.sides[other].things
                 if cell in self.changed[side] and removed:
                     yield {self.units[cell], *removed}
+        yield from self._lost_widths()
+
+    def _lost_widths(self) -> Iterator[set[Key]]:
+        """A width that one side took out, and what the other builds on its faces.
+
+        All widths of an extrude are one cell, so there is no thing to tie this to.
+        """
+        for side, other in (SIDES, SIDES[::-1]):
+            for cell in self.changed[side] & self.cells[side].keys():
+                if cell[2:3] == ("notes",):
+                    continue
+                strings = format.strings({cell[-1]: self.cells[side][cell]})
+                for _, key, text in strings:
+                    if key not in format.GEOMETRY:
+                        continue
+                    for step, _, width in ON_WIDTH.findall(text):
+                        widths = (*cell[:2], "steps", step, "widths")
+                        ours, theirs = (
+                            {it["id"] for it in cells.get(widths) or []}
+                            for cells in (self.cells[side], self.cells[other])
+                        )
+                        if width in ours - theirs and widths in self.changed[other]:
+                            yield {self.units[cell], self.units[widths]}
 
     def _half_changes(self) -> Iterator[set[Key]]:
         """Fields that belong together, with one changed by each side."""

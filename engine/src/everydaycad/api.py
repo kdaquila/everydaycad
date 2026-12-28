@@ -1444,7 +1444,7 @@ class Part:
             areas=None if areas is None else sketch._name_areas(areas),
             extent=extent,
             taper=taper,
-            widths=_widths(self._model, widths, set()),
+            widths=_widths(self._model, widths, format.width_ids(self._home)),
             reverse=reverse,
             keep_lines=keep_lines,
         )
@@ -2463,6 +2463,7 @@ def _widths(
             _above_zero(model, "The depth", width.depth)
         if width.diameter is not None:
             _above_zero(model, "The diameter", width.diameter)
+        Formulas(model.file.variables).length(width.out or 0)  # whether it works out
         _check_taper(model, width.taper)
         id = width.id or next(n for i in count(1) if (n := f"w{i}") not in taken)
         taken.add(id)

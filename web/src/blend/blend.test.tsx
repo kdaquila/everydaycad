@@ -326,6 +326,15 @@ test("it follows a renamed variable, new ids and changes by others", () => {
   expect(withNewIds({ on: name }, file.documents[0]!, [shape])).toEqual({
     on: "rim/corner(plate/l10+plate/l3+plate/top) & rim/side(plate/l10+plate/top)",
   });
+  const onWidth = { on: "rim/side(plate/l4+plate/ledge(w1))" };
+  expect(withNewIds(onWidth, file.documents[0]!, [shape])).toEqual({
+    on: "rim/side(plate/l10+plate/ledge(w1))",
+  });
+  const turned = { on: "rim/side(plate/ledge(w1)+plate/l4)" };
+  const last9 = { ...shape, id: "o9" };
+  expect(withNewIds(turned, file.documents[0]!, [last9]).on).toBe(
+    "rim/side(plate/ledge(w1)+plate/o9)",
+  );
 
   const [document] = openFile()!.documents;
   const theirs = document!.steps.map((step) =>

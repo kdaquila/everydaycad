@@ -12,6 +12,7 @@ from everydaycad import Width, changes, format
 from everydaycad import format_types as ft
 from everydaycad.api import Extrude, Part, Sketch
 from everydaycad.measure import volume
+from everydaycad.merge import SIDES, merge
 from everydaycad.rebuild import rebuild
 
 
@@ -267,6 +268,68 @@ def test_through_all_from_the_middle_goes_both_ways():
     assert size(part) == near(40 * 40 * 20 - 2 * cone(5, end, 10))
 
 
+def test_through_all_only_counts_what_is_in_the_way():
+    """The part is tall elsewhere, and by then the hole has closed up."""
+    model, part, _ = plate(10)
+    corner = part.add_sketch("Corner")
+    corner.rectangle(10, 10, at=(50, 30))
+    part.extrude(corner, 50, back=40)
+    hole = part.add_sketch("Hole")
+    hole.circle(6, at=(20, 20))
+    before = size(part)
+    part.cut(hole, taper=5)
+    end = 3 - 10 * tan(radians(5))
+    assert size(part) == near(before - cone(3, end, 10))
+    top = part.add_sketch("From the top", on="plate/top")
+    top.circle(6, at=(40, 20))
+    part.cut(top, taper=5, widths=[Width(2, diameter=8)])
+    end = 3 - 8 * tan(radians(5))
+    more = pi * 16 * 2 + cone(3, end, 8)
+    assert size(part) == near(before - cone(3, 3 - 10 * tan(radians(5)), 10) - more)
+    assert model.problems == []
+
+
+def test_widths_that_end_right_at_what_stops_them():
+    _, part, base = plate()
+    hole = part.cut(spot(part, base), 20, widths=[Width(20, diameter=11)])
+    by_distance = size(part), names(part)
+    hole.go(up_to=base.bottom)
+    assert (near(by_distance[0]), by_distance[1]) == (size(part), names(part))
+
+
+@pytest.mark.parametrize("is_round", [True, False])
+def test_a_face_that_cuts_through_a_width(is_round: bool):
+    model = ecad.new("Test")
+    roof = model.add_part("Roof")
+    front = roof.add_sketch("Front", on="XZ")
+    drawn = front.path([(-40, 20), (40, 40), (40, 60), (-40, 60)], closed=True)
+    above = roof.extrude(front, 50, back=50)
+    post = model.add_part("Post")
+    foot = post.add_sketch("Foot")
+    if is_round:
+        foot.circle(20)
+    else:
+        foot.rectangle(20, 20, at=(-10, -10))
+    under = above.side(drawn.shapes[0])
+    made = post.extrude(foot, up_to=under, widths=[Width(29, out=5)])
+    assert problem(model)[0] == "post/widths"
+    made.set_widths([Width(26, out=5)])
+    assert size(post) > 0
+
+
+def test_up_to_a_round_face_that_the_far_edge_just_touches():
+    model = ecad.new("Test")
+    rod = model.add_part("Rod")
+    end = rod.add_sketch("End", on="XZ")
+    end.circle(100, at=(0, 80))
+    side = rod.extrude(end, 60, back=60).side("o1")
+    post = model.add_part("Post")
+    foot = post.add_sketch("Foot")
+    foot.circle(20)
+    post.extrude(foot, up_to=side, taper=-30, widths=[Width(3, diameter=30)])
+    assert size(post) == pytest.approx(35505.7061, rel=1e-6)
+
+
 # What can't be done
 
 
@@ -336,6 +399,18 @@ def test_out_and_diameter_do_not_go_together():
         part.cut(spot(part, base), widths=[Width(5, out=2, diameter=11)])
 
 
+def test_closing_up_before_something_stops_it_is_about_the_taper():
+    model, _, _ = plate()
+    other = model.add_part("Other")
+    low = model.add_plane("Low", "XY", offset=-25)
+    under = other.add_sketch("Under", on=low)
+    under.circle(20, at=(20, 20))
+    step = other.extrude(under, up_to="next", taper=30)
+    assert problem(model)[0] == "other/taper"
+    step.go(up_to="plate/bottom")
+    assert problem(model)[0] == "other/taper"
+
+
 # Names last
 
 
@@ -400,3 +475,47 @@ def test_saved_opened_and_exported(tmp_path: Path):
     data = json.loads(path.read_text(encoding="utf-8"))
     [cut] = [it for it in data["documents"][0]["steps"] if "widths" in it]
     assert cut["widths"] == [{"id": "w1", "depth": 5, "diameter": 11}]
+
+
+def test_a_new_width_gets_an_id_of_its_own_in_the_document():
+    _, part, base = plate()
+    part.cut(spot(part, base), widths=[Width(5, diameter=11)])
+    more = part.add_sketch("More", on=base.top)
+    more.circle(6, at=(45, 20))
+    step = part.cut(more, widths=[Width(5, diameter=11)])
+    assert [it.id for it in step.widths] == ["w2"]
+
+
+def test_a_formula_that_does_not_work_out_is_refused_right_away():
+    _, part, base = plate()
+    with pytest.raises(ValueError, match="gone"):
+        part.cut(spot(part, base), widths=[Width(5, out="gone")])
+
+
+def test_merging_what_builds_on_a_width_that_is_gone():
+    model, part, base = plate()
+    part.cut(spot(part, base), widths=[Width(5, diameter=11)], name="Hole")
+    text = format.to_text(model.file)
+    old, ours, theirs = (format.parse(text)[0] for _ in range(3))
+    hole = next(it for it in ours.documents[0].steps if it.id == "hole")
+    assert isinstance(hole, ft.Extrude)
+    hole.widths = None
+    on = part.add_sketch("On ledge", on="hole/ledge(w1)")
+    on.circle(8, at=(20, 20))
+    theirs = model.file
+    for one, other in ((ours, theirs), (theirs, ours)):
+        merged, conflicts = merge(old, one, other)
+        assert merged is None and len(conflicts) == 1
+        key = conflicts[0].key
+        for side in SIDES:
+            merged, left = merge(old, one, other, {key: side})
+            assert merged and not left
+            has = {it.id for it in merged.documents[0].steps}
+            [step] = [it for it in merged.documents[0].steps if it.id == "hole"]
+            assert isinstance(step, ft.Extrude)
+            assert ("on-ledge" in has) == bool(step.widths)
+
+
+def test_names_on_a_width_sort_like_the_others():
+    text = "soft/side(hole/o9+hole/ledge(w1))"
+    assert format.in_order(text, ["hole"]) == "soft/side(hole/ledge(w1)+hole/o9)"
