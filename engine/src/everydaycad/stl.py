@@ -17,6 +17,8 @@ from nanocct.TopAbs import TopAbs_Orientation
 from nanocct.TopLoc import TopLoc_Location
 from numpy.typing import NDArray
 
+from everydaycad.placing import DRAWN, Placing
+
 type Fineness = Literal["coarse", "normal", "fine"]
 type Triangles = NDArray[np.float32]
 """Three corners for each triangle, counterclockwise from outside."""
@@ -36,8 +38,14 @@ class NotClosed(ValueError):
     """The triangles leave a gap."""
 
 
-def to_triangles(shape: Solid | Compound, fineness: Fineness | float) -> Triangles:
-    """The surface of a part. A number is how far the triangles may stray, in mm."""
+def to_triangles(
+    shape: Solid | Compound, fineness: Fineness | float, placing: Placing = DRAWN
+) -> Triangles:
+    """The surface of a part. A number is how far the triangles may stray, in mm.
+
+    `shape` is the part as it was drawn. It is moved to its place once it is triangles,
+    so that it has the same ones wherever it is, and stays closed.
+    """
     if isinstance(fineness, str):
         within, turn = FINENESS[fineness]
     else:
@@ -62,14 +70,22 @@ def to_triangles(shape: Solid | Compound, fineness: Fineness | float) -> Triangl
             order = order[:, ::-1]
         found.append(corners.astype(np.float32)[order])
     triangles = np.concatenate(found)
-    # A sliver can end up with two corners in the same place. Without it, the two
-    # triangles beside it meet there.
-    a, b, c = triangles[:, 0], triangles[:, 1], triangles[:, 2]
-    is_flat = (a == b).all(axis=1) | (b == c).all(axis=1) | (c == a).all(axis=1)
-    triangles = triangles[~is_flat]
+    triangles = _without_slivers(triangles)
     if not is_closed(triangles):
         raise NotClosed
-    return triangles
+    if placing.is_drawn:
+        return triangles
+    # Corners in the same place get the same numbers here, so they still meet.
+    exact = triangles.astype(np.float64) @ np.array(placing.matrix).T
+    return _without_slivers((exact + placing.moved).astype(np.float32))
+
+
+def _without_slivers(triangles: Triangles) -> Triangles:
+    """A sliver can end up with two corners in the same place. Without it, the two
+    triangles beside it meet there."""
+    a, b, c = triangles[:, 0], triangles[:, 1], triangles[:, 2]
+    is_flat = (a == b).all(axis=1) | (b == c).all(axis=1) | (c == a).all(axis=1)
+    return triangles[~is_flat]
 
 
 def is_closed(triangles: Triangles) -> bool:

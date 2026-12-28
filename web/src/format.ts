@@ -138,7 +138,37 @@ export interface Part {
    * Its own color, instead of the one its material has. Red, green and blue, as written for a screen, such as #c0392b.
    */
   color?: string;
+  place?: PartPlace;
   note?: string;
+}
+/**
+ * Where a part is, seen from where its steps drew it: first turned, then moved. It changes no solid: steps, sketches and names go by the part as it was drawn. Left out for a part that is where it was drawn.
+ */
+export interface PartPlace {
+  /**
+   * How far along x, y and z of the document, in mm. Left out if it is only turned.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  moved?: [number, number, number];
+  turned?: Turn;
+}
+/**
+ * One turn around a line through 0, 0, 0 of the document. Any way that a part can be turned is one such turn. Left out if the part is only moved.
+ */
+export interface Turn {
+  /**
+   * In degrees, counterclockwise when the line points at you.
+   */
+  angle: number;
+  /**
+   * Which way the line points, such as 0, 0, 1 for upright. Its length doesn't matter, but it can't be zero.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  around: [number, number, number];
 }
 /**
  * Flat shapes to build from.

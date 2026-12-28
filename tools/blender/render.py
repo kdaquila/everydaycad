@@ -70,8 +70,9 @@ def swing(part: bpy.types.Object, degrees: float) -> None:
     turn = min(max(degrees, hinge.get("min", -math.inf)), hinge.get("max", math.inf))
     x, y, z = hinge["axis"]
     axis = Vector((x, -z, y))  # Blender has Z up
-    part.rotation_mode = "QUATERNION"
-    part.rotation_quaternion = Matrix.Rotation(
+    part.rotation_mode = "QUATERNION"  # as the importer has it too
+    # After how it is turned already, for a part that was moved in the app.
+    part.rotation_quaternion @= Matrix.Rotation(
         math.radians(turn), 3, axis
     ).to_quaternion()
 
