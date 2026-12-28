@@ -1,6 +1,6 @@
 import type { Vector3 } from "three";
 
-import { turnedSketch, useExtrude } from "@/extrude/state";
+import { keptSketches, useExtrude } from "@/extrude/state";
 import type { Position } from "@/format";
 import { isSame } from "@/isSame";
 import { hover, type Picked, useSelection } from "@/model/selection";
@@ -62,13 +62,13 @@ export function closest<Thing>(things: { thing: Thing; off: number }[], reach: n
 type Seeker = Pick<Draft, "id" | "kind" | "picks">;
 
 /** The sketches in the view, with where they lie. */
-function shownSketches() {
+export function shownSketches() {
   const document = currentDocument();
   const { selected } = useSelection.getState();
-  const turned = turnedSketch(useExtrude.getState());
+  const kept = keptSketches(useExtrude.getState());
   return (document?.steps ?? []).flatMap((step) => {
     const plane =
-      step.kind === "sketch" && isShown(step, document!, selected, turned)
+      step.kind === "sketch" && isShown(step, document!, selected, kept)
         ? shownPlane(step)
         : undefined;
     return step.kind === "sketch" && plane ? [{ sketch: step, plane }] : [];

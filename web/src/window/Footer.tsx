@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useAreas } from "@/area/state";
 import { useBlend } from "@/blend/state";
 import { PICK_EDGES } from "@/blend/choices";
-import { useExtrude } from "@/extrude/state";
+import { goesRound, useExtrude } from "@/extrude/state";
 import { PICK_SPOT } from "@/hole/choices";
 import { useHole } from "@/hole/state";
 import { PICK_START } from "@/quick/choices";
@@ -29,6 +29,7 @@ import { useWindow } from "@/state/window";
 import { Readout } from "./Readout";
 import { ThingName } from "./ThingName";
 
+const USES = { extrude: "push", revolve: "turn", sweep: "sweep" };
 const LONG = 1000; // milliseconds. Most changes are built sooner, and need no message.
 
 /** Whether something has been going on for a while. */
@@ -67,14 +68,18 @@ function Message() {
   if (hovered) return <ThingName thing={hovered} />;
   if (said) return <span>{said}</span>;
   if (picking) return `${askFor(picking)} ${isChanged(picking) ? "✗" : "Esc"} cancels.`;
-  const isTurned = extruding?.kind === "revolve";
+  const isTurned = goesRound(extruding);
   if (extruding?.isPickingTarget)
     return isTurned
       ? "Click a line, an edge or an axis to turn around."
       : "Click the face that it goes up to.";
   if (extruding?.isPickingAbout) return "Click the point of the sketch that it scales about.";
   if (extruding && !extruding.sketch)
-    return `Click an area of the sketch to ${isTurned ? "turn" : "push"}.`;
+    return `Click an area of the sketch to ${USES[extruding.kind]}.`;
+  if (extruding?.isPickingPath)
+    return extruding.replacing === undefined
+      ? "Click lines, curves or edges to go along, or one of them to take it out."
+      : "Click the line, curve or edge that it goes along instead.";
   if (blending) return PICK_EDGES[blending.kind];
   if (drilling)
     return drilling.spots.length ? "Click more spots, or one of these to take it out." : PICK_SPOT;

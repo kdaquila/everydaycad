@@ -2,7 +2,7 @@ import { Vector3 } from "three";
 import { create } from "zustand";
 
 import { chooseTarget, TOO_LATE } from "@/extrude/mode";
-import { useExtrude } from "@/extrude/state";
+import { goesRound, useExtrude } from "@/extrude/state";
 import { isSame } from "@/isSame";
 import { hover, type Picked } from "@/model/selection";
 import { isAfter, nameOf, ORIGIN_AXES, pickOf, pickOrigin } from "@/plane/bases";
@@ -17,7 +17,7 @@ import { AXIS_SIZE, useView } from "@/view/view";
 
 import { liesIn } from "./plane";
 
-/* Picking what a revolve turns around, in the 3D view. */
+/* Picking what a revolve or a helix goes around, in the 3D view. */
 
 /** What a click would take. Edges and round faces are lit up by `hover` too. */
 export const useAimedAxis = create<{ aimed?: Taken }>(() => ({}));
@@ -28,7 +28,7 @@ export function aimAt(aimed: Taken | undefined) {
 
 // It can also be over, or be picked in the panel, while one is lit up.
 useExtrude.subscribe(({ draft }) => {
-  if (draft?.kind !== "revolve") aimAt(undefined);
+  if (!goesRound(draft)) aimAt(undefined);
 });
 
 /** Whether something straight lies in the plane of the sketch, as far as the view knows. */

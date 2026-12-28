@@ -71,7 +71,8 @@ export function AxisRow({ draft, document }: { draft: Draft; document: EcadDocum
       {isPickingTarget && <OriginAxes target={target} />}
       {lost && !target && (
         <p className="text-small wrap-anywhere text-error-text">
-          It turned around {lost}, which isn't there any more. Pick what it should be now.
+          It {draft.kind === "revolve" ? "turned" : "went"} around {lost}, which isn't there any
+          more. Pick what it should be now.
         </p>
       )}
       <Targets draft={draft} document={document} label="Axes" fits={isInPlane} />

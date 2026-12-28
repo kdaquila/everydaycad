@@ -24,6 +24,20 @@ export interface TypedWidth {
   taper: string;
 }
 
+/** What a sweep goes along. */
+export type Follows = "along" | "helix";
+
+/** How long a helix is: by how often it goes round, or by how high it gets. */
+export type Measures = "turns" | "height";
+
+/** One piece of a path. */
+export interface Piece {
+  /** As in the file. */
+  id: string;
+  /** A shape of a sketch or an edge, by its name. */
+  on: string;
+}
+
 /** What has been typed. Each can be a formula. */
 export interface Typed {
   distance: string;
@@ -36,9 +50,15 @@ export interface Typed {
   /** How big it ends, in percent of the sketch. */
   endSize: string;
   widths: TypedWidth[];
+  /** How far a helix goes along its axis in one turn. */
+  pitch: string;
+  /** How often a helix goes round. */
+  coils: string;
+  /** How far a helix goes along its axis in all. */
+  height: string;
 }
 
-/** The extrude, revolve or cut that is being made or changed. The areas it takes are in `useAreas`. */
+/** The extrude, revolve, sweep or cut that is being made or changed. The areas it takes are in `useAreas`. */
 export interface Draft extends Typed {
   kind: FromSketch["kind"];
   /** The step, if it is there already. */
@@ -54,7 +74,13 @@ export interface Draft extends Typed {
   part?: string;
   goes: Goes;
   turns: Turns;
-  /** The face that an extrude goes up to, or what a revolve turns around. */
+  follows: Follows;
+  /** The path of a sweep, in the order of picking. */
+  path: Piece[];
+  corners: "sharp" | "round";
+  measures: Measures;
+  leftHanded: boolean;
+  /** The face that an extrude goes up to, or what a revolve or a helix goes around. */
   target?: string;
   /** What that was, until it went away. */
   lost?: string;
@@ -65,6 +91,10 @@ export interface Draft extends Typed {
   /** As in the file. The panel shows whether it is the other way than usual. */
   reverse: boolean;
   keepsLines: boolean;
+  /** Whether a click in the view picks the path, instead of areas. */
+  isPickingPath: boolean;
+  /** The piece of the path that the next click is for, by its id. */
+  replacing?: string;
   /** Whether a click in the view picks the target, instead of areas. */
   isPickingTarget: boolean;
   /** Whether a click in the view picks the point to scale about. */
@@ -90,9 +120,21 @@ export function whyNotBesideExtrude() {
   return draft && `Finish the ${draft.kind} first.`;
 }
 
+/** Whether it goes around an axis. */
+export const goesRound = (draft: Pick<Draft, "kind" | "follows"> | undefined) =>
+  draft?.kind === "revolve" || (draft?.kind === "sweep" && draft.follows === "helix");
+
+/** Stands for every sketch that nothing is made of, beside the ids of other ones. */
+export const PATHS = "+paths";
+
 /**
- * The sketch whose lines stay in the view: the one that is being turned, as one of them can be the
- * axis, or one that a point is being picked of.
+ * The sketches whose lines stay in the view, by their ids, with spaces between them: the one that is
+ * being turned, as one of them can be the axis, one that a point is being picked of, and those that a
+ * sweep goes along or could go along.
  */
-export const turnedSketch = ({ draft }: ExtrudeState) =>
-  draft?.kind === "revolve" || draft?.isPickingAbout ? draft.sketch : undefined;
+export function keptSketches({ draft }: ExtrudeState) {
+  if (goesRound(draft) || draft?.isPickingAbout) return draft?.sketch;
+  if (draft?.kind !== "sweep") return undefined;
+  const homes = new Set(draft.path.map(({ on }) => on.split("/")[0]!));
+  return [...homes, ...(draft.isPickingPath ? [PATHS] : [])].join(" ");
+}

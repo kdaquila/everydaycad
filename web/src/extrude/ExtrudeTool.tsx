@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { AngleFields } from "@/revolve/AngleFields";
 import { AxisRow } from "@/revolve/AxisRow";
+import { SweepFields } from "@/sweep/SweepFields";
 import { AreaList } from "@/area/AreaList";
 import { useAreasOf, useIsUpToDate } from "@/area/areas";
 import { countGone } from "@/area/mode";
@@ -186,7 +187,7 @@ function More({ draft, document }: { draft: Draft; document: EcadDocument }) {
   const usual = usualReverse(draft, sketch);
   const isExtrude = kind === "extrude";
   const isPushed = isExtrude && goes === "distance";
-  // For a revolve that is with its angle.
+  // For a revolve or a helix that is with its size.
   const canTurn = isExtrude && canTurnRound(draft, sketch);
   const isNarrowing = Boolean(draft.narrowsBy === "taper" ? draft.taper : draft.endSize);
   const isUsed =
@@ -278,7 +279,7 @@ function Outcome() {
   );
 }
 
-/** The panel of the extrude, revolve or cut that is being made or changed. */
+/** The panel of the extrude, revolve, sweep or cut that is being made or changed. */
 export function ExtrudeTool() {
   const draft = useExtrude((state) => state.draft);
   const document = useCurrentDocument();
@@ -297,8 +298,8 @@ export function ExtrudeTool() {
         say("");
         cancelExtrude();
       }}
-      keepsFocus={!draft.sketch || hasTarget(draft)}
-      scrolls={draft.kind === "extrude"}
+      keepsFocus={!draft.sketch || hasTarget(draft) || draft.kind === "sweep"}
+      scrolls={draft.kind !== "revolve"}
     >
       <SketchRow draft={draft} document={document} />
       {!draft.sketch && (
@@ -310,6 +311,8 @@ export function ExtrudeTool() {
           <AxisRow draft={draft} document={document} />
           <AngleFields draft={draft} />
         </>
+      ) : draft.kind === "sweep" ? (
+        <SweepFields draft={draft} document={document} />
       ) : (
         <Extent draft={draft} document={document} />
       )}

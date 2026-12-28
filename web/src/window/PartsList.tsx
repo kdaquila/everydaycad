@@ -5,7 +5,7 @@ import { areasOf } from "@/area/areas";
 import { editBlend } from "@/blend/mode";
 import { Button } from "@/components/ui/button";
 import { useDeleting } from "@/deleting/state";
-import { targetField } from "@/extrude/choices";
+import { pieceAt, targetField } from "@/extrude/choices";
 import { editExtrude } from "@/extrude/mode";
 import type { EcadDocument, Joint, MotionLink, Part, Sketch, Step } from "@/format";
 import { KINDS } from "@/joint/choice";
@@ -91,6 +91,7 @@ const canPickAgain = ({ where, choices }: Problem, step: Step) =>
       ? where.endsWith("/original")
       : isFromSketch(step)
         ? where.endsWith(`/${targetField(step.kind)}`) ||
+          (pieceAt(where) !== undefined && Boolean(choices?.length)) ||
           (where.endsWith("/areas") && areasOf(step.sketch).length > 0)
         : Boolean(choices?.length) ||
           (isMarker(step) && LOST.test(where)) ||

@@ -18,6 +18,7 @@ import type {
   PointStep,
   Position,
   Revolve,
+  Sweep,
   Size,
   Sketch,
   Step,
@@ -54,6 +55,9 @@ export const SIZES = new Set([
   "turn",
   "taper",
   "end_size",
+  "pitch",
+  "height",
+  "turns",
   "depth",
   "out",
   "diameter",
@@ -807,7 +811,7 @@ export function toAreas(areas: string[][]): Extrude["areas"] {
 // Extrudes, revolves and cuts
 
 /** A step that makes something solid out of the areas of a sketch. */
-export type FromSketch = Extrude | Revolve;
+export type FromSketch = Extrude | Revolve | Sweep;
 
 /** Whether a part starts with this step. */
 export const makesPart = (step: Step): step is FromSketch | Import | Insert =>
@@ -816,33 +820,38 @@ export const makesPart = (step: Step): step is FromSketch | Import | Insert =>
   (isFromSketch(step) && step.operation === "new");
 
 export const isFromSketch = (step: Step | undefined): step is FromSketch =>
-  step?.kind === "extrude" || step?.kind === "revolve";
+  step?.kind === "extrude" || step?.kind === "revolve" || step?.kind === "sweep";
 
-/** What there is to choose about both. Without areas it takes the whole sketch. */
-type Chosen = Pick<Extrude, "part" | "operation" | "areas" | "reverse" | "keep_lines">;
-/** With an axis it is a revolve, and otherwise an extrude. */
+/** What there is to choose about all of them. Without areas it takes the whole sketch. */
+type Chosen = Pick<Extrude, "part" | "operation" | "areas" | "keep_lines">;
+/** With an axis it is a revolve, with a path a sweep, and otherwise an extrude. */
 export type Push = Chosen &
   (
-    | Pick<Extrude, "extent" | "taper" | "end_size" | "about" | "widths">
-    | Pick<Revolve, "axis" | "extent">
+    | Pick<Extrude, "extent" | "reverse" | "taper" | "end_size" | "about" | "widths">
+    | Pick<Revolve, "axis" | "extent" | "reverse">
+    | Pick<Sweep, "path">
   );
+
+const kindOf = (push: Push) => ("axis" in push ? "revolve" : "path" in push ? "sweep" : "extrude");
 
 /** The file leaves out what makes no difference, like the Python API does. */
 function solidFrom(
   step: Pick<Extrude, "id" | "name" | "note" | "sketch">,
-  { areas, reverse, keep_lines, ...push }: Push,
+  { areas, keep_lines, ...push }: Push,
 ): FromSketch {
   const more = {
     ...(areas && { areas }),
-    ...(reverse && { reverse }),
     ...(keep_lines && push.operation === "add" && { keep_lines }),
   };
-  return "axis" in push
-    ? { ...step, kind: "revolve", ...push, ...more }
-    : { ...step, kind: "extrude", ...push, ...more };
+  if ("path" in push) return { ...step, kind: "sweep", ...push, ...more };
+  const { reverse, ...rest } = push;
+  const way = reverse && { reverse };
+  return "axis" in rest
+    ? { ...step, kind: "revolve", ...rest, ...way, ...more }
+    : { ...step, kind: "extrude", ...rest, ...way, ...more };
 }
 
-/** Adds an extrude, a revolve or a cut at the end of a document's steps. */
+/** Adds an extrude, a revolve, a sweep or a cut at the end of a document's steps. */
 export function addExtrude(
   file: EcadFile,
   documentId: string,
@@ -927,38 +936,47 @@ export function extrudePart(
   return addExtrude(joined, documentId, { ...push, part, operation: "new" });
 }
 
-/** Changes everything that was chosen about an extrude, a revolve or a cut. */
+/** Changes everything that was chosen about an extrude, a revolve, a sweep or a cut. */
 export const changeExtrude = (file: EcadFile, id: string, push: Push): EcadFile =>
   changeSteps(file, (steps) => {
     const index = steps.findIndex((step) => step.id === id);
     const step = steps[index];
-    if (step?.kind !== ("axis" in push ? "revolve" : "extrude")) return steps;
-    const { areas: _a, reverse: _r, keep_lines: _k, ...same } = step;
-    const shape = { taper: 0, end_size: 0, about: "", widths: [] };
-    const { taper: _t, end_size: _e, about: _p, widths: _w, ...rest } = { ...shape, ...same };
+    if (!isFromSketch(step) || step.kind !== kindOf(push)) return steps;
+    const { areas: _a, keep_lines: _k, ...same } = step;
+    const { id: own, name, note, sketch, part, group } = same;
+    const rest = { id: own, name, ...(note && { note }), ...(group && { group }), sketch, part };
     return steps.with(index, solidFrom(rest, push));
   });
 
-/** What an extrude calls something on one of its widths, such as `l1(w1)`. As in `format.py`. */
-const TAGGED = /(?:[a-z]+[0-9]+|ledge)\(([a-z]+[0-9]+|back)\)/g;
+/**
+ * What a step calls something on one of its widths, such as `l1(w1)`, or along a piece of its path,
+ * such as `l1(s1)` or `l1(s1-s2)`. As in `format.py`.
+ */
+const TAGGED = /(?:[a-z]+[0-9]+|ledge)\(([a-z]+[0-9]+(?:-[a-z]+[0-9]+)?|back)\)/g;
 
 /**
- * An id for another width of an extrude. It is none that is in use, or that a name still mentions
- * after its width was deleted. `format.width_ids` finds the same ones.
+ * An id for another width of an extrude, or another piece of a path. It is none that is in use, or that
+ * a name still mentions after that was taken out. `format.width_ids` finds the same ones.
  */
-export function newWidthId(file: EcadFile, document: EcadDocument, others: string[]) {
+export function newWidthId(file: EcadFile, document: EcadDocument, others: string[], prefix = "w") {
   const taken = new Set(others);
   const take = (home: EcadDocument) =>
     mapText([home.steps, home.joints, home.notes ?? []], (text, field) => {
       // Another document can only mention them on copies of parts.
       if (GEOMETRY.has(field) && (home.id === document.id || isOnCopy(text)))
-        for (const [, id] of text.matchAll(TAGGED)) taken.add(id!);
+        for (const [, id] of text.matchAll(TAGGED))
+          for (const each of id!.split("-")) taken.add(each);
       return text;
     });
-  for (const step of document.steps)
-    if (step.kind === "extrude") for (const { id } of step.widths ?? []) taken.add(id);
+  for (const step of document.steps) for (const { id } of tagsOf(step)) taken.add(id);
   file.documents.forEach(take);
-  return pickItemId(taken, "w");
+  return pickItemId(taken, prefix);
+}
+
+/** The parts of a step that the names of its faces mention. */
+function tagsOf(step: Step): { id: string }[] {
+  if (step.kind === "extrude") return step.widths ?? [];
+  return step.kind === "sweep" && step.path.kind === "along" ? step.path.items : [];
 }
 
 // Fillets and chamfers

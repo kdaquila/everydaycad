@@ -22,6 +22,7 @@ import { SectionView } from "@/section/SectionView";
 import { useSection } from "@/section/state";
 import { useAimedAbout } from "@/extrude/pickAbout";
 import { useAimedAxis } from "@/revolve/pickAxis";
+import { useAimedPath } from "@/sweep/pickPath";
 import { SketchView } from "@/sketch/SketchView";
 import { useSketch } from "@/sketch/state";
 import { isPressTaken, useSketchMouse } from "@/sketch/useSketchMouse";
@@ -57,6 +58,7 @@ export function Viewport() {
   const isOverArea = useAreas((state) => state.aimed !== undefined);
   const isOverSketch = useAimed((state) => state.aimed !== undefined);
   const isOverAxis = useAimedAxis((state) => state.aimed !== undefined);
+  const isOverPath = useAimedPath((state) => state.aimed.length > 0);
   const isOverAbout = useAimedAbout((state) => state.aimed !== undefined);
   const isOverSpot = useHole((state) => state.aimed !== undefined);
   const isOverStartOfQuick = useQuick((state) => state.aimed !== undefined);
@@ -80,6 +82,7 @@ export function Viewport() {
           isOverStartOfQuick ||
           isOverPlace ||
           isOverAxis ||
+          isOverPath ||
           isOverAbout) &&
           "cursor-pointer",
         isDrawing && "cursor-crosshair",

@@ -12,7 +12,7 @@ import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
 import { currentDocument, openFile, useFile } from "@/state/file";
 
-import { fileWith, targetField } from "./choices";
+import { fileWith, pieceAt, targetField } from "./choices";
 import { useExtrude } from "./state";
 
 /*
@@ -56,7 +56,8 @@ function want(): LookState["wanted"] {
   const { draft } = useExtrude.getState();
   const [file, document] = [openFile(), currentDocument()];
   if (!draft || !file || !document || document.id !== draft.documentId) return undefined;
-  if (draft.isPickingTarget)
+  // Those of a step that is there already are picked from what was there before it.
+  if (draft.isPickingTarget || (draft.isPickingPath && draft.id))
     return draft.id ? { file: before(file, document.id, draft.id) } : undefined;
   return fileWith(draft, file, document);
 }
@@ -86,7 +87,7 @@ export function judge(file: EcadFile, problems: Problem[], step: string): Look {
     file,
     problem: own[0]?.message,
     at: own[0]?.where.slice(`${at}${step}/`.length),
-    choices: own.find(({ where }) => where.endsWith(`/${field}`))?.choices ?? [],
+    choices: own.find(({ where }) => where.endsWith(`/${field}`) || pieceAt(where))?.choices ?? [],
     breaks: othersIn(home, step).flatMap(({ id, name }) => {
       const found = problems.find((problem) => isAt(problem, id) && !known.has(problem.where));
       return found ? [{ name, message: found.message }] : [];

@@ -8,7 +8,7 @@ import { useArrow } from "@/extrude/arrow";
 import { chooseShown as chooseFace } from "@/extrude/mode";
 import { aimAbout, clickAbout } from "@/extrude/pickAbout";
 import { aimSketch, clickSketch } from "@/extrude/pickSketch";
-import { useExtrude } from "@/extrude/state";
+import { goesRound, useExtrude } from "@/extrude/state";
 import { aimSpot, clickSpot, type Mouse } from "@/hole/pickSpot";
 import { isDrilling, useHole } from "@/hole/state";
 import { aimStart, clickStart } from "@/quick/pickStart";
@@ -28,6 +28,7 @@ import { aimSection, clickSection } from "@/section/pickBase";
 import { visibleSolids } from "@/section/shown";
 import { isSectioning, useSection } from "@/section/state";
 import { aimAxis, clickAxis } from "@/revolve/pickAxis";
+import { aimPath, clickPath } from "@/sweep/pickPath";
 import { useServer } from "@/server/store";
 import { isSketching, useSketch } from "@/sketch/state";
 
@@ -84,11 +85,12 @@ function takerOf() {
   if (useArrow.getState().isAimed) return { aim: () => {}, click: () => {} };
   if (isSectioning()) return { aim: aimSection, click: clickSection };
   if (draft?.isPickingTarget)
-    return draft.kind === "revolve"
+    return goesRound(draft)
       ? { aim: aimAxis, click: clickAxis }
       : { aim: aimTarget, click: clickTarget };
   if (draft?.isPickingAbout) return { aim: aimAbout, click: clickAbout };
   if (draft && !draft.sketch) return { aim: aimSketch, click: clickSketch };
+  if (draft?.isPickingPath) return { aim: aimPath, click: clickPath };
   if (isBlending()) return { aim: aimEdge, click: clickEdge };
   if (isDrilling()) return { aim: aimSpot, click: clickSpot };
   if (isQuick()) return { aim: aimStart, click: clickStart };
@@ -197,7 +199,8 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
       const [draft, was] = [now.draft, before.draft];
       if (
         draft?.isPickingTarget !== was?.isPickingTarget ||
-        draft?.isPickingAbout !== was?.isPickingAbout
+        draft?.isPickingAbout !== was?.isPickingAbout ||
+        draft?.isPickingPath !== was?.isPickingPath
       )
         look();
     });

@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { Quaternion, Vector3 } from "three";
 
 import { AxisView } from "@/revolve/AxisView";
+import { PathView } from "@/sweep/PathView";
 import { Area } from "@/area/AreaView";
 import { useAreas } from "@/area/state";
 import { Dot } from "@/view/Parts";
@@ -15,7 +16,7 @@ import { WideLine } from "@/view/WideLine";
 import { type Arrow, arrowOf, useArrow } from "./arrow";
 import { pointsOf, useAimedAbout } from "./pickAbout";
 import { useAimed } from "./pickSketch";
-import { useExtrude } from "./state";
+import { goesRound, useExtrude } from "./state";
 
 const UP = new Vector3(0, 1, 0);
 
@@ -73,14 +74,17 @@ function AboutPoints() {
     ));
 }
 
-/** What an extrude or a revolve adds to the 3D view. The areas it takes are in `AreaView`. */
+/** What an extrude, a revolve or a sweep adds to the 3D view. The areas it takes are in `AreaView`. */
 export function ExtrudeView() {
   const isPicking = useExtrude(({ draft }) => draft && !draft.sketch);
-  const isTurned = useExtrude(({ draft }) => draft?.kind === "revolve");
+  const isTurned = useExtrude(({ draft }) => goesRound(draft));
+  const isSwept = useExtrude(({ draft }) => draft?.kind === "sweep");
   const aimed = useAimed((state) => state.aimed);
   if (!isPicking)
     return isTurned ? (
       <AxisView />
+    ) : isSwept ? (
+      <PathView />
     ) : (
       <>
         <DistanceArrow />

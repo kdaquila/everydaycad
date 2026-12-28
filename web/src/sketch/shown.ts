@@ -1,17 +1,32 @@
+import { PATHS } from "@/extrude/state";
 import type { EcadDocument, Sketch, Step } from "@/format";
 import type { Picked } from "@/model/selection";
 import { isFromSketch, isMarker, namesIn } from "@/state/edits";
 
 /** Whether another step was made from a sketch. */
-export const isUsed = (id: string, document: EcadDocument | undefined) =>
+const isOutline = (id: string, document: EcadDocument | undefined) =>
   document?.steps.some((step) => isFromSketch(step) && step.sketch === id) ?? false;
 
-/** Whether a plane, axis, point or UCS is measured from its lines, or a revolve turns around one. */
+/** Whether a sweep goes along lines of a sketch. */
+const isPath = (id: string, document: EcadDocument | undefined) =>
+  document?.steps.some(
+    (step) =>
+      step.kind === "sweep" &&
+      step.path.kind === "along" &&
+      step.path.items.some(({ on }) => on.startsWith(`${id}/`)),
+  ) ?? false;
+
+/** Whether another step was made from a sketch, or along it. */
+export const isUsed = (id: string, document: EcadDocument | undefined) =>
+  isOutline(id, document) || isPath(id, document);
+
+/** Whether a plane, axis, point or UCS is measured from its lines, or a revolve or a helix goes around one. */
 export const holdsOthers = (id: string, document: EcadDocument | undefined) =>
   document?.steps.some(
     (step) =>
       (isMarker(step) && namesIn(step.place).some((name) => name.startsWith(`${id}/`))) ||
-      (step.kind === "revolve" && step.axis.startsWith(`${id}/`)),
+      (step.kind === "revolve" && step.axis.startsWith(`${id}/`)) ||
+      (step.kind === "sweep" && step.path.kind === "helix" && step.path.axis.startsWith(`${id}/`)),
   ) ?? false;
 
 const listed = (steps: Step[]) => steps.map(({ name }) => name).join(" and ");
@@ -67,7 +82,7 @@ export const whoLost = (was: Sketch, document: EcadDocument | undefined) => {
 /** What can't work any more without the shapes that a sketch had, and hasn't in this document. */
 export function sayWhatLost(was: Sketch, document: EcadDocument | undefined): string {
   const { placed, emptied, others } = withoutShapes(was, document);
-  const use = emptied.some(({ kind }) => kind === "revolve") ? "use" : "push";
+  const use = emptied.some(({ kind }) => kind !== "extrude") ? "use" : "push";
   return [
     placed.length && `${listed(placed)} ${need(placed)} something else to be measured from now.`,
     emptied.length &&
@@ -91,15 +106,16 @@ export const whatLostBy = (after: Sketch, was: Sketch, document: EcadDocument | 
   document ? sayWhatLost(was, whatIf(after, document)) : "";
 
 /**
- * Whether a sketch that isn't open is in the view: nothing was made from it yet, it is selected, or it
- * is being turned, so that its lines can be the axis.
+ * Whether a sketch that isn't open is in the view: nothing was made from it yet, it is selected, or
+ * the tool that is open needs its lines. `kept` is from `keptSketches`.
  */
 export const isShown = (
   { id }: Sketch,
   document: EcadDocument,
   selected: Picked[],
-  turned: string | undefined,
+  kept: string | undefined,
 ) =>
-  id === turned ||
+  kept?.split(" ").includes(id) ||
+  (kept?.endsWith(PATHS) && !isOutline(id, document)) ||
   selected.some(({ kind, name }) => kind === "step" && name === id) ||
   !isUsed(id, document);
