@@ -194,7 +194,11 @@ function More({ draft, document }: { draft: Draft; document: EcadDocument }) {
         type="button"
         aria-expanded={isOpen}
         className="-mx-1 flex items-center gap-1 self-start rounded-control px-1 text-muted hover:text-text"
-        onClick={() => setIsOpen(!isOpen)}
+        onClick={() => {
+          setIsOpen(!isOpen);
+          // Its button goes away with the rest.
+          if (draft.isPickingAbout) choose({ isPickingAbout: false });
+        }}
       >
         <span className={cn("[&_svg]:size-3.5", !isOpen && "-rotate-90")}>
           <Icon name="down" />

@@ -26,13 +26,14 @@ from everydaycad.memory import Wrong
 from everydaycad.moved import CantMove, Moving
 from everydaycad.naming import NamedSolid
 from everydaycad.profile import SAME, Scaling, Section, build
-from everydaycad.reach import NotReached, Push
+from everydaycad.reach import Misses, NotReached, Push
 
 SHORT = 1e-5  # mm. If less than this is left after the widths, there is no rest.
 WITHOUT = 1e-4  # degrees. A taper of less than this is none.
 UNCHANGED = 1e-9  # of the size. An end size nearer to 100% than this is none.
 SETTLED = 1e-5  # mm. How well an end has to fit where its size was worked out for.
 TRIES = 20  # to find that. Nearly always the first one fits.
+FARTHER_ON = 6  # times to try that when something is not reached at all
 LEAST = 1e-4  # mm. A line that gets shorter than this counts as gone.
 FARTHER = 100  # how much smaller than its end size it can get past its end
 
@@ -415,33 +416,71 @@ def settle(
     with how it leans, but its end always lies in the outline at its end size. So
     pushing that outline straight on already gives the place, unless something is only
     in the way of one of the two.
+
+    A cut can have nothing of the part around its end, such as one that gets narrower
+    than a hole that is already there. Then it ends where it would without changing its
+    size.
     """
     plain = replace(push.shape, pieces=())
     straight = replace(push, shape=plain, first=push.shape.size, back=0)
+    is_free = False
     try:
         reach, _ = stop(straight)
     except NotReached as error:
+        is_free = isinstance(error, Misses)
         try:
             reach, _ = stop(replace(straight, shape=replace(plain, size=1), first=1))
         except NotReached:
             raise error from None
-    known: list[tuple[float, float]] = []  # where it was to end, and by how much not
-    for _ in range(TRIES):
-        if reach <= push.depth + SHORT:
-            message = "The widths go to where this ends or past it, so nothing is left "
-            message += "to get to its end size. Make them less deep, or go farther."
-            raise WrongWidth("widths", message)
+    if reach <= push.depth + SHORT:
+        raise _nothing_left()
+    if is_free:
         there = replace(push, reach=reach)
-        far, made = stop(there)
-        if abs(far - reach) < SETTLED:
+        return there, stop(there)[1]
+    return _settled(push, stop, reach)
+
+
+def _nothing_left() -> WrongWidth:
+    message = "The widths go to where this ends or past it, so nothing is left to get "
+    message += "to its end size. Make them less deep, or go farther."
+    return WrongWidth("widths", message)
+
+
+def _settled(
+    push: ScaledPush,
+    stop: Callable[[ScaledPush], tuple[float, list[NamedSolid]]],
+    reach: float,
+) -> tuple[ScaledPush, list[NamedSolid]]:
+    """Tries this place for its end first, and then what comes out of that."""
+    known: list[tuple[float, float]] = []  # where it was to end, and by how much not
+    near, far = push.depth, math.inf  # the end is between these
+    wrong: list[NotReached] = []
+    for _ in range(TRIES):
+        there = replace(push, reach=reach)
+        try:
+            end, made = stop(there)
+        except NotReached as error:
+            # It got too wide or closed up on the way. Farther on it leans less.
+            wrong.append(error)
+            if len(wrong) > FARTHER_ON:
+                raise wrong[0] from None
+            near = reach
+            known.clear()
+            reach = 2 * reach if far == math.inf else (reach + far) / 2
+            continue
+        if abs(end - reach) < SETTLED:
             return there, made
-        known.append((reach, far - reach))
-        reach = far
+        if end <= push.depth + SHORT:
+            raise _nothing_left()
+        known.append((reach, end - reach))
+        near, far = (reach, far) if end > reach else (near, reach)
+        reach = end
         if len(known) > 1:
             (a, off_a), (b, off_b) = known[-2:]
             if off_a != off_b:
-                guess = b - off_b * (b - a) / (off_b - off_a)
-                reach = guess if guess > push.depth else far
+                reach = b - off_b * (b - a) / (off_b - off_a)
+        if not near < reach < far:
+            reach = 2 * near if far == math.inf else (near + far) / 2
     message = "Where this ends keeps changing with its size, so its end size can't be "
     raise WrongWidth("end_size", message + "worked out. Go a distance instead.")
 

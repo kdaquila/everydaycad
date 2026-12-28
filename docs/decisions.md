@@ -124,7 +124,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - An end size is always reached right where the extrude ends:
   - **A distance:** at that distance. Going both ways, both ends have the end size, each at its own distance, and the sketch is 100%. A taper is on both sides too.
   - **Up to something:** at the farthest place of the end. For a flat end that is all of it. For a slanted or round one, the rest of the end is somewhere on the way, so it never goes past the end size.
-  - **Through all:** where it comes out of the part, on each side that it goes to.
+  - **Through all:** where it comes out of the part, on each side that it goes to. If it gets narrower than a hole that is already there, nothing is around its end. Then it is where the outline as drawn would come out.
   - **With other widths:** those stay as they are, and it goes from 100% after the last one to the end size at the end. A taper starts there too. If they leave nothing for that, it is refused.
 - Shapes never join because they touch or line up. They only join when someone chooses to, with Add or Combine.
 - Faces that end up flush after an Add become one, unless you choose to keep the line where the shapes meet.

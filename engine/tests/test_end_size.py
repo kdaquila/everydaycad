@@ -249,6 +249,50 @@ def test_up_to_a_slanted_face_the_farthest_place_has_that_size(percent: float):
     assert far(model, rod) == pytest.approx(farthest, abs=1e-5)
 
 
+def test_wider_than_the_face_leaves_room_for_at_the_sketch():
+    # At its end size, the outline at the sketch would be on both sides of the face.
+    model = ecad.new("Test")
+    wall = model.add_part("Wall")
+    outline = wall.add_sketch("Side", on="XZ")
+    outline.path([(-100, -50), (100, 150), (100, 300), (-100, 300)], closed=True)
+    under = wall.extrude(outline, 100, back=100).side("l1")
+    rod = model.add_part("Rod")
+    sketch = rod.add_sketch("Circle")
+    sketch.circle(40)
+    push = rod.extrude(sketch, up_to=under, end_size=300)
+    size(rod)
+    assert far(model, rod) == pytest.approx(110, abs=1e-4)  # 50, and the 60 of its end
+    push.resize(up_to="next")
+    size(rod)
+    assert far(model, rod) == pytest.approx(110, abs=1e-4)
+
+
+@pytest.mark.parametrize("up_to", [None, "next"])
+def test_a_cut_that_gets_narrower_than_a_hole(up_to: str | None):
+    """Nothing is around its end, so it ends where the sketch would come out."""
+    model = ecad.new("Test")
+    part = model.add_part("Plate")
+    base = part.add_sketch("Base")
+    base.rectangle(80, 60, at=(-40, -30))
+    plate = part.extrude(base, 20)
+    hole = part.add_sketch("Hole", on=plate.top)
+    hole.circle(19)
+    part.cut(hole)
+    before = size(part)
+    sketch = part.add_sketch("Sketch", on=plate.top)
+    sketch.circle(20)
+    cut = part.cut(sketch, end_size=90, up_to=up_to)
+    # From 10 mm to 9.5, which is halfway down.
+    gone = pi * 10 * (10**2 + 10 * 9.5 + 9.5**2) / 3 - pi * 9.5**2 * 10
+    assert before - size(part) == pytest.approx(gone, abs=1e-4)
+    if not up_to:
+        sketch_2 = part.add_sketch("Sink", on=plate.top)
+        sketch_2.circle(18)
+        cut.remove()
+        part.cut(sketch_2, end_size=90, widths=[Width(depth=3, diameter=30)])
+        assert before - size(part) == pytest.approx(pi * 3 * (15**2 - 9.5**2), abs=1e-4)
+
+
 def test_up_to_a_round_face():
     model = ecad.new("Test")
     bar = model.add_part("Bar")

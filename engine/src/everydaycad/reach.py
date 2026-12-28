@@ -110,6 +110,13 @@ class ClosesUp(NotReached):
     """Its taper leaves nothing of it before it gets there."""
 
 
+class Misses(NotReached):
+    """A cut that doesn't meet the part."""
+
+    def __init__(self) -> None:
+        super().__init__(MISSES)
+
+
 class WrongFace(NotReached):
     """Another face has to be picked."""
 
@@ -228,7 +235,7 @@ def push_through_next(push: Push, part: NamedSolid) -> list[NamedSolid]:
     _do(work, [long.raw], [part.raw])
     pieces = list(_pieces(work, push, long, _faces_of([part])))
     if not pieces:
-        raise NotReached(MISSES)
+        raise Misses
 
     def is_behind(piece: _Piece, other: _Piece) -> bool:
         """Whether some of this comes after the other one."""

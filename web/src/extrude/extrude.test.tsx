@@ -434,6 +434,9 @@ test("it scales about a point that is clicked, which goes along with the end siz
   fireEvent.click(about());
   expect(draft().isPickingAbout).toBe(true);
   expect(about().textContent).toBe("Click a point");
+  fireEvent.click(button("More"));
+  expect(draft().isPickingAbout).toBe(false);
+  fireEvent.click(button("More"));
   act(() => choose({ about: "boss/p1", isPickingAbout: false }));
   expect(about().textContent).toContain("Center in Boss");
   press("Enter");

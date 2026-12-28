@@ -148,6 +148,7 @@ from everydaycad.projecting import NOT_ALIKE, fits
 from everydaycad.reach import (
     MISSES,
     ClosesUp,
+    Misses,
     NotReached,
     Push,
     WrongFace,
@@ -1502,7 +1503,7 @@ class _Extruding(_Making[Extrude, _Stop]):
         def last(push: ScaledPush) -> tuple[float, list[NamedSolid]]:
             there = common(push.toward(most).raw, part.raw)
             if there is None:
-                raise NotReached(MISSES)
+                raise Misses
             return _farthest(there, push), []
 
         found: list[NamedSolid] = []
@@ -1517,8 +1518,11 @@ class _Extruding(_Making[Extrude, _Stop]):
             for each in pushes:
                 try:
                     reaches.append(settle(each, last)[0].reach)
-                except NotReached:
-                    reaches.append(None)  # Nothing of the part is on that side.
+                except Misses:
+                    # Only its widths can still meet the part on that side.
+                    far = low if each.reverse else high
+                    is_wide = each.widths and abs(far) > each.depth
+                    reaches.append(abs(far) if is_wide else None)
             if not any(reaches):
                 raise StepError(MISSES)
             # Where nothing is, it only has to be there.
