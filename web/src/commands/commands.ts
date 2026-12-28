@@ -34,6 +34,8 @@ import { startQuick, whyNotQuick } from "@/quick/mode";
 import { useQuick, whyNotBesideQuick } from "@/quick/state";
 import { startJoint, whyNotJoint } from "@/joint/mode";
 import { isJointing, whyNotBesideJoint } from "@/joint/state";
+import { startLink, whyNotLink } from "@/linking/mode";
+import { isLinking } from "@/linking/state";
 import { isNoting } from "@/notes/state";
 import { startNote, whyNotNote } from "@/notes/mode";
 import { isEnding, putBack, switchMove, whyNotMove, whyNotPutBack } from "@/move/mode";
@@ -794,6 +796,16 @@ const list = [
     isOn: isJointing,
     whyNot: whyNotJoint,
     run: startJoint,
+  },
+  {
+    id: "motionLink",
+    name: "Motion link",
+    menu: "Assemble",
+    icon: "link",
+    help: "Ties how two joints move, such as gears, a rack and pinion, or a screw.",
+    isOn: isLinking,
+    whyNot: whyNotLink,
+    run: startLink,
   },
   {
     id: "insertPart",

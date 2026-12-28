@@ -20,6 +20,8 @@ import { escapeQuick, finishQuick } from "@/quick/mode";
 import { isQuick } from "@/quick/state";
 import { escapeJoint, finishJoint } from "@/joint/mode";
 import { isJointing } from "@/joint/state";
+import { escapeLink, finishLink } from "@/linking/mode";
+import { isLinking } from "@/linking/state";
 import { escapePickAgain, finishPickAgain, isPickingAgain } from "@/model/pickAgain";
 import { editSelected, onListKey } from "@/list/actions";
 import { select } from "@/model/selection";
@@ -122,6 +124,7 @@ export function onKeyDown(event: KeyboardEvent) {
         escapeHole() ||
         escapeQuick() ||
         escapeJoint() ||
+        escapeLink() ||
         escapeNote() ||
         escapePlacing() ||
         escapeSection() ||
@@ -143,6 +146,7 @@ export function onKeyDown(event: KeyboardEvent) {
     isDrilling() ||
     isQuick() ||
     isJointing() ||
+    isLinking() ||
     isPlacing() ||
     isNoting() ||
     isSectioning() ||
@@ -163,6 +167,7 @@ export function onKeyDown(event: KeyboardEvent) {
     else if (isDrilling()) finishHole();
     else if (isQuick()) finishQuick();
     else if (isJointing()) finishJoint();
+    else if (isLinking()) finishLink();
     else if (isNoting()) finishNote();
     else if (isPlacing()) finishPlacing();
     else if (isSectioning()) finishSection();

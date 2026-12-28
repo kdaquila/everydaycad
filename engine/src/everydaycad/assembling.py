@@ -20,6 +20,7 @@ from everydaycad.format_types import (
     EcadDocument,
     EcadFile,
     Joint,
+    MotionLink,
     PartPlace,
     PointRef,
     UcsPlace,
@@ -27,12 +28,15 @@ from everydaycad.format_types import (
 from everydaycad.joints import (
     FITS,
     Frame,
+    Key,
     Link,
     Mechanism,
+    Motion,
     Pose,
     Ranges,
     Value,
     cross,
+    renumbered,
     values_of,
 )
 from everydaycad.placing import DRAWN, Placing, moving, turning
@@ -48,7 +52,12 @@ type Frames = Mapping[str, tuple[Frame, Frame]]
 """The same, without the CAD libraries."""
 type Limits = Mapping[str, Ranges]
 """Where joints stop, in degrees and mm, by the joint's id."""
+type Rates = Mapping[str, float]
+"""How far the second joint of each Motion Link goes, as `ratio` in the file says. Below
+0 it goes the other way."""
 
+LINKS = "links/"
+"""In front of the id of a Motion Link, among those of joints."""
 WITHOUT_SLIDING = {
     "slider": "rigid",
     "cylindrical": "revolute",
@@ -73,7 +82,8 @@ class Loose:
     """The joints that do nothing, as the others hold everything that they hold. Of two
     that do the same, both are here, and only one of them can go."""
     clashing: list[list[str]] = field(default_factory=list)
-    """Joints that can't all be met. The last of each doesn't hold anything now."""
+    """Joints and Motion Links that can't all be met. The last of each doesn't hold
+    anything now."""
 
 
 @dataclass(frozen=True)
@@ -86,6 +96,8 @@ class _Group:
     mechanism: Mechanism
     pose: Pose
     clashing: list[list[str]]
+    locking: list[str]
+    """The Motion Links that were left out, as nothing could move with them."""
     is_afloat: bool
     """Whether nothing grounds it. Then its first part stays, as something has to."""
 
@@ -100,24 +112,95 @@ class Assembly:
         limits: Limits,
         memory: "Memory | None" = None,
         hold: str | None = None,
+        rates: Rates | None = None,
     ) -> None:
         """`hold` is the part that stays, if nothing grounds what it hangs together
-        with."""
+        with. Only the Motion Links with a rate count."""
         self.document = document
         self._limits = limits
+        self._rates = rates or {}
         self._hold = hold
         self._memory = memory
         self.placings = {it.id: Placing.of(it.place) for it in document.parts}
         """Where each part is, seen from where it was drawn."""
         self.problems: list[Problem] = []
         self._still = set(format.grounded(document))
+        self._links = self._sound_links(seats)
         self._groups = [
             self._solve(joints, seats) for joints in self._hanging_together(seats)
         ]
         for group in self._groups:
             self.placings |= self.read(group, group.pose)
             self._report(group.clashing)
+            self._report_locking(group.locking)
             self._report_past(group)
+
+    def _sound_links(self, seats: Seats | Frames) -> list[MotionLink]:
+        """The Motion Links between joints that hold, but not one that would have others
+        move a joint in two ways at once."""
+        kinds = {it.id: it.kind for it in self.document.joints if it.id in seats}
+        found: list[MotionLink] = []
+        for link in self.document.links or []:
+            keys = self._keys_of(link)
+            if not self._rates.get(link.id) or keys[0] == keys[1]:
+                continue
+            if any(
+                id not in kinds or what not in values_of(kinds[id]) for id, what in keys
+            ):
+                continue
+            around = self._around(found, link)
+            if around is None:
+                found.append(link)
+                continue
+            names = _listed(f'"{it.name}"' for it in around)
+            message = f"Together with {names}, this link would turn or slide a joint in"
+            message += (
+                " two ways at once. It does nothing until one of them is changed or"
+            )
+            self._add_problem("links", link.id, f"{message} removed.")
+        return found
+
+    def _around(
+        self, links: Sequence[MotionLink], new: MotionLink
+    ) -> list[MotionLink] | None:
+        """The links that tie the same two joints already, one by way of the other, if
+        they don't agree with the new one."""
+        start, end = self._keys_of(new)
+        found: dict[tuple[str, Value], tuple[float, list[MotionLink]]] = {
+            start: (1.0, [])
+        }
+        waiting = [start]
+        while waiting:
+            at = waiting.pop(0)
+            rate, way = found[at]
+            for link in links:
+                a, b = self._keys_of(link)
+                for own, other, by in (
+                    (a, b, self._rate_of(link)),
+                    (b, a, 1 / self._rate_of(link)),
+                ):
+                    if own == at and other not in found:
+                        found[other] = rate * by, [*way, link]
+                        waiting.append(other)
+        if end not in found:
+            return None
+        rate, way = found[end]
+        return None if math.isclose(rate, self._rate_of(new), rel_tol=1e-9) else way
+
+    def _keys_of(self, link: MotionLink) -> tuple[tuple[str, Value], tuple[str, Value]]:
+        (a, b), (first, second) = link.joints, link.moves
+        return (a, format.VALUES[first]), (b, format.VALUES[second])
+
+    def _rate_of(self, link: MotionLink) -> float:
+        """In radians and mm."""
+        rate = self._rates[link.id]
+        match link.moves:
+            case "turn", "slide":
+                return rate / math.tau
+            case "slide", "turn":
+                return math.tau / rate
+            case _:
+                return rate
 
     def _hanging_together(self, seats: Seats | Frames) -> list[list[Joint]]:
         """The joints, by what hangs together. Nothing goes through a grounded part, as
@@ -134,11 +217,16 @@ class Assembly:
             if self._still.isdisjoint(joint.parts):
                 a, b = map(find, joint.parts)
                 root[a] = b
-        found: dict[object, list[Joint]] = {}
+        names: dict[str, object] = {}
         for joint in there:
             loose = [id for id in joint.parts if id not in self._still]
-            name = find(loose[0]) if loose else joint.parts
-            found.setdefault(name, []).append(joint)
+            names[joint.id] = find(loose[0]) if loose else joint.parts
+        for link in self._links:  # What one of them moves, the other moves too.
+            a, b = (names[id] for id in link.joints)
+            names = {id: a if name == b else name for id, name in names.items()}
+        found: dict[object, list[Joint]] = {}
+        for joint in there:
+            found.setdefault(names[joint.id], []).append(joint)
         return list(found.values())
 
     def _solve(self, joints: list[Joint], seats: Seats | Frames) -> _Group:
@@ -155,14 +243,25 @@ class Assembly:
             on_a, on_b = map(_frame, seats[joint.id])
             limits = _in_radians(self._limits.get(joint.id, {}), joint.kind)
             links.append(Link(joint.id, joint.kind, a, b, on_a, on_b, limits))
-        mechanism = Mechanism(len(parts), links, still)
+        place = {joint.id: at for at, joint in enumerate(joints)}
+        motions: list[Motion] = []
+        for link in self._links:
+            if link.joints[0] in place:
+                (a, first), (b, second) = self._keys_of(link)
+                keys: tuple[Key, Key] = (place[a], first), (place[b], second)
+                motions.append(Motion(f"{LINKS}{link.id}", *keys, self._rate_of(link)))
+        mechanism = Mechanism(len(parts), links, still, motions)
         start = mechanism.pose([self.placings[id] for id in parts])
+        # They tie how far things go from where the file has them.
+        mechanism = mechanism.tied(start)
         solved = self._put_together(mechanism, start)
-        pose, holding, clashing = solved
-        if clashing:
-            joints = [joints[it] for it in holding]
-            mechanism = mechanism.only(holding)
-        return _Group(parts, joints, mechanism, pose or start, clashing, is_afloat)
+        pose, holding, clashing, locking = solved
+        if len(holding) < len(links) + len(motions):
+            mechanism = mechanism.without(holding)
+            joints = [joints[it] for it in holding if it < len(joints)]
+        return _Group(
+            parts, joints, mechanism, pose or start, clashing, locking, is_afloat
+        )
 
     def _put_together(self, mechanism: Mechanism, start: Pose) -> "Solved":
         """The same as last time, if the memory has it."""
@@ -175,6 +274,10 @@ class Assembly:
             tuple(sorted(mechanism.still)),
             tuple(
                 (it.id, it.kind, it.a, it.b, *sorted(it.limits.items())) for it in links
+            ),
+            tuple(
+                (it.id, it.first, it.second, it.rate, it.apart)
+                for it in mechanism.motions
             ),
             *(on.at.tobytes() + on.ways.tobytes() for it in links for on in _ons(it)),
             start.at.tobytes(),
@@ -192,7 +295,8 @@ class Assembly:
         return _read(self.placings, group.parts, group.mechanism, pose)
 
     def _report(self, clashing: list[list[str]]) -> None:
-        names = {joint.id: joint.name for joint in self.document.joints}
+        names = {it.id: it.name for it in self.document.joints}
+        names |= {f"{LINKS}{it.id}": it.name for it in self._links}
         for clash in clashing:
             *others, last = clash
             message = "The sizes don't fit, so this joint can't be met."
@@ -200,8 +304,20 @@ class Assembly:
                 listed = _listed(f'"{names[id]}"' for id in others)
                 message = f"This can't be met together with {listed}."
             message += " It holds nothing until one of them is changed or removed."
-            where = f"documents/{self.document.id}/joints/{last}"
-            self.problems.append(Problem(where, message))
+            among = "links" if last.startswith(LINKS) else "joints"
+            self._add_problem(among, last.removeprefix(LINKS), message)
+
+    def _report_locking(self, links: list[str]) -> None:
+        for id in links:
+            message = (
+                "Its joints can't move at this ratio, as something else holds them."
+            )
+            message += " So this link does nothing until one of those is changed or"
+            self._add_problem("links", id.removeprefix(LINKS), f"{message} removed.")
+
+    def _add_problem(self, among: str, id: str, message: str) -> None:
+        where = f"documents/{self.document.id}/{among}/{id}"
+        self.problems.append(Problem(where, message))
 
     def _report_past(self, group: _Group) -> None:
         for number, what in group.mechanism.past(group.pose, FITS):
@@ -210,8 +326,7 @@ class Assembly:
             now = _shown(group.mechanism.value(group.pose, number, what), what)
             message = f"The other joints hold this one at {now:.4g}{unit}, which is"
             message += " outside its limits. Change those, or what holds it."
-            where = f"documents/{self.document.id}/joints/{joint.id}"
-            self.problems.append(Problem(where, message))
+            self._add_problem("joints", joint.id, message)
 
     # New and changed joints
 
@@ -227,7 +342,7 @@ class Assembly:
         joints = [still if it is found else it for it in document.joints]
         trial = document.model_copy(update={"joints": joints})
         free = {id: ends for id, ends in self._limits.items() if id != joint}
-        made = Assembly(trial, seats, free, self._memory, self._hold)
+        made = Assembly(trial, seats, free, self._memory, self._hold, self._rates)
         if len(made.problems) > len(self.problems):
             return self
         parts = [
@@ -235,7 +350,9 @@ class Assembly:
             for part in document.parts
         ]
         there = document.model_copy(update={"parts": parts})
-        return Assembly(there, seats, self._limits, self._memory, self._hold)
+        return Assembly(
+            there, seats, self._limits, self._memory, self._hold, self._rates
+        )
 
     # Moving
 
@@ -251,11 +368,13 @@ class Assembly:
             others = mechanism.still - {number}
             if group.is_afloat or (number in mechanism.still and not others):
                 by = self.placings[part].undone.then(goal)
-                found |= {id: self.placings[id].then(by) for id in group.parts}
+                found |= {
+                    id: self.placings[id].then(by) for id in _joined_to(part, group)
+                }
                 continue
             if number in mechanism.still:
                 placings = {**self.placings, part: goal}
-                start = mechanism.pose([placings[id] for id in group.parts])
+                start = mechanism.pose([placings[id] for id in group.parts], group.pose)
                 pose = mechanism.together(start)
                 pose = pose and mechanism.inside(pose)
                 if pose and mechanism.past(pose, FITS):
@@ -315,8 +434,26 @@ class Assembly:
         group, number = found
         return _shown(group.mechanism.value(group.pose, number, what), what)
 
-    def drive(self, joint: str, wanted: Mapping[Value, float]) -> dict[str, Placing]:
-        """Where parts are once a joint is at an angle, in degrees, or a distance."""
+    def counts(self, joint: str) -> bool:
+        """Whether full turns of a joint matter, as a Motion Link ties how far it turns
+        and nothing stops it within one."""
+        low, high = self._limits.get(joint, {}).get("angle", (-math.inf, math.inf))
+        if high - low < 360 - 1e-9 or not (found := self._joint(joint)):
+            return False
+        group, _ = found
+        return joint in self._turns(group, group.pose)
+
+    def _turns(self, group: _Group, pose: Pose) -> dict[str, float]:
+        """How far joints turned to get there, in degrees. Only those that a Motion Link
+        turns."""
+        turns = group.mechanism.turns(group.pose, pose)
+        return {group.joints[it].id: math.degrees(by) for it, by in turns.items()}
+
+    def drive(
+        self, joint: str, wanted: Mapping[Value, float]
+    ) -> tuple[dict[str, Placing], dict[str, float]]:
+        """Where parts are once a joint is at an angle, in degrees, or a distance, and
+        how far each joint turned that a Motion Link turns."""
         if not (found := self._joint(joint)):
             raise Stuck(f'Joint "{joint}" has a problem. Fix that first.')
         group, number = found
@@ -340,7 +477,7 @@ class Assembly:
             message += " limits hold it."
             raise Stuck(f"{message} Nothing was moved.")
         placings = {id: self.placings[id] for id in group.parts}
-        return placings | self.read(group, pose)
+        return placings | self.read(group, pose), self._turns(group, pose)
 
     # What is free
 
@@ -367,7 +504,11 @@ class Assembly:
             [id for id in self.placings if id in parts],
             those(joints),
             those(idle),
-            [clash for group in self._groups for clash in group.clashing],
+            [
+                [id.removeprefix(LINKS) for id in clash]
+                for group in self._groups
+                for clash in group.clashing
+            ],
         )
 
     def together_with(self, part: str) -> set[str]:
@@ -414,8 +555,17 @@ class Swing:
         if not goal:
             return True
         mechanism = self._group.mechanism
-        pose, share = mechanism.reach(pose, self._number, goal, now)
+        if mechanism.is_tied(self._number):
+            # A screw goes on when it turns. So only what is new counts, and that first.
+            fresh = [what for what in goal if abs(goal[what] - now[what]) > 1e-9]
+            goal = {what: goal[what] for what in fresh[:1]}
+            if not goal:
+                return True
+        there, share = mechanism.reach(pose, self._number, goal, now)
         by = {what: share * (value - now[what]) for what, value in goal.items()}
+        if mechanism.is_tied(self._number):
+            by |= mechanism.gone(pose, there, self._number, by)
+        pose = there
         self._now = pose, {what: at + by.get(what, 0) for what, at in now.items()}
         if not is_play:
             self._kept = self._now
@@ -606,6 +756,7 @@ class Grip:
         if self.is_grounded and tied:
             self._tied, mechanism = _joined(tied)
             pose = mechanism.pose([assembly.placings[id] for id in self._tied])
+            mechanism = mechanism.tied(pose)
             self._carry = Carry(mechanism, pose, self._tied.index(part))
 
     def _held(self, goal: Goal) -> Drag:
@@ -725,6 +876,13 @@ class Grip:
         )
 
     @property
+    def turns(self) -> dict[str, float]:
+        """How far each joint turned that a Motion Link turns, in degrees."""
+        if self._is_free or not self._drag:
+            return {}
+        return self._assembly._turns(self._groups[0], self._drag.pose)
+
+    @property
     def places(self) -> dict[str, PartPlace | None]:
         """The same, as the file would have it."""
         return _places(self._assembly.document, self.placings)
@@ -761,6 +919,13 @@ def _read(
 def _joined(groups: list[_Group]) -> tuple[list[str], Mechanism]:
     """The parts of several groups, and one mechanism for all of them."""
     parts = list(dict.fromkeys(id for group in groups for id in group.parts))
+    motions: list[Motion] = []
+    count = 0
+    for group in groups:
+        own = range(len(group.mechanism.links))
+        place = {it: count + it for it in own}
+        motions += [renumbered(it, place) for it in group.mechanism.motions]
+        count += len(own)
     number = {id: at for at, id in enumerate(parts)}
     links = [
         replace(it, a=number[group.parts[it.a]], b=number[group.parts[it.b]])
@@ -770,24 +935,43 @@ def _joined(groups: list[_Group]) -> tuple[list[str], Mechanism]:
     still = {
         number[group.parts[it]] for group in groups for it in group.mechanism.still
     }
-    return parts, Mechanism(len(parts), links, still)
+    return parts, Mechanism(len(parts), links, still, motions)
 
 
-type Solved = tuple[Pose | None, list[int], list[list[str]]]
-"""Where the parts go, or None if they stay, which joints hold, and what clashes."""
+type Solved = tuple[Pose | None, list[int], list[list[str]], list[str]]
+"""Where the parts go, or None if they stay, which joints and Motion Links hold, by
+their number, what clashes, and which links would lock their joints."""
 
 
 def _put_together(mechanism: Mechanism, start: Pose) -> Solved:
-    holding = list(range(len(mechanism.links)))
+    holding = list(range(len(mechanism.links) + len(mechanism.motions)))
+    ids = [it.id for it in (*mechanism.links, *mechanism.motions)]
+    whole = mechanism
+    ties = {
+        at: {it.first[0], it.second[0]}
+        for at, it in enumerate(mechanism.motions, len(mechanism.links))
+    }
     clashing: list[list[str]] = []
     while (pose := mechanism.together(start)) is None:
         numbers = mechanism.clashing(start)
-        clashing.append([mechanism.links[it].id for it in numbers])
-        left = [it for it in range(len(holding)) if it != numbers[-1]]
-        mechanism = mechanism.only(left)
-        holding = [holding[it] for it in left]
+        clashing.append([ids[holding[it]] for it in numbers])
+        gone = holding[numbers[-1]]
+        holding = [it for it in holding if it != gone]
+        # A link of a joint that holds nothing doesn't either.
+        holding = [it for it in holding if ties.get(it, set()) <= {*holding}]
+        mechanism = whole.without(holding)
+    count = len(mechanism.links)
+    locking = [holding[count + it] for it in mechanism.locking(pose)]
+    if locking:
+        holding = [it for it in holding if it not in locking]
+        mechanism = whole.without(holding)
     pose = mechanism.inside(pose)
-    return None if pose is start else pose, holding, clashing
+    return (
+        None if pose is start else pose,
+        holding,
+        clashing,
+        [ids[it] for it in locking],
+    )
 
 
 def shared(on: Frame, parts: Sequence[Placing]) -> Frame:
@@ -818,8 +1002,26 @@ def _listed(names: Iterable[str]) -> str:
     return f"{', '.join(most)} and {last}" if most else last
 
 
+def _joined_to(part: str, group: _Group) -> set[str]:
+    """The parts that joints hold to this one, but not those that only move when it
+    does."""
+    found, before = {part}, 0
+    while before != len(found):
+        before = len(found)
+        for joint in group.joints:
+            if not found.isdisjoint(joint.parts):
+                found |= {*joint.parts}
+    return found
+
+
 def assemblies(
-    file: EcadFile, seats: Seats, limits: Limits, memory: "Memory | None" = None
+    file: EcadFile,
+    seats: Seats,
+    limits: Limits,
+    rates: Rates,
+    memory: "Memory | None" = None,
 ) -> dict[str, Assembly]:
     """That of each document, by the document's id."""
-    return {it.id: Assembly(it, seats, limits, memory) for it in file.documents}
+    return {
+        it.id: Assembly(it, seats, limits, memory, rates=rates) for it in file.documents
+    }

@@ -4,7 +4,7 @@ import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadFile, Position, Size } from "@/format";
 import { isDrilling, whyNotBesideHole } from "@/hole/state";
 import { isQuick, whyNotBesideQuick } from "@/quick/state";
-import { isJointing, whyNotBesideJoint } from "@/joint/state";
+import { whyNotBesideJoint } from "@/joint/state";
 import { isSame } from "@/isSame";
 import { hover, type Picked, select, useSelection } from "@/model/selection";
 import { isNoting } from "@/notes/state";
@@ -79,7 +79,7 @@ export function whyNotPlace() {
   if (isBlending()) return whyNotBesideBlend();
   if (isDrilling()) return whyNotBesideHole();
   if (isQuick()) return whyNotBesideQuick();
-  if (isJointing()) return whyNotBesideJoint();
+  if (whyNotBesideJoint()) return whyNotBesideJoint();
   if (isDeleting()) return whyNotBesideDeleting();
   return useSketch.getState().open ? "Finish the sketch first." : whyNotBesideSection();
 }

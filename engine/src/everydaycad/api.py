@@ -311,6 +311,8 @@ class JointPlace:
 
 type Span = tuple[Size | None, Size | None]
 """From where to where something goes. None if it doesn't stop on that side."""
+type Move = Literal["turn", "slide"]
+"""What a Motion Link ties of a joint."""
 type Seated = "JointPlace | Spotted"
 """Where a joint sits: a face, an edge, a corner, a point, a plane, a UCS, or a
 `JointPlace` made of those."""
@@ -359,6 +361,9 @@ class Model:
         """Files to import from that `save` still has to put beside the file."""
         self._in_place: dict[str, tuple[Placing, Measured]] = {}
         self._assembled: dict[str, tuple[object, Assembly]] = {}
+        self._counted: dict[tuple[str, str], float] = {}
+        """The angle that a joint was last brought to, by document and joint, with full
+        turns. Only for those that a Motion Link turns, and not in the file."""
 
     # What is in it. Each of these finds things by id, or by name.
 
@@ -453,6 +458,13 @@ class Model:
     def joints(self) -> Lookup["Joint"]:
         found = {j.id: Joint(self, j, d) for d in self.file.documents for j in d.joints}
         return Lookup("joint", found, {id: it.name for id, it in found.items()})
+
+    @property
+    def links(self) -> Lookup["MotionLink"]:
+        """The Motion Links, which tie joints to each other."""
+        homes = self.file.documents
+        found = {it.id: MotionLink(self, it, d) for d in homes for it in d.links or []}
+        return Lookup("link", found, {id: it.name for id, it in found.items()})
 
     @property
     def notes(self) -> Lookup["Note"]:
@@ -1190,6 +1202,71 @@ class Model:
             self._write_places(home, {id: made.placings[id] for id in all_of_it})
         return Joint(self, joint, home)
 
+    def add_motion_link(
+        self,
+        name: str,
+        first: "Joint",
+        second: "Joint",
+        ratio: Size = 1,
+        *,
+        reverse: bool = False,
+        moves: "tuple[Move, Move] | None" = None,
+        note: str | None = None,
+    ) -> "MotionLink":
+        """Tie how one joint moves to how another one does, such as two gears.
+
+        For two joints that turn, or two that slide, `ratio` is how far the second goes
+        while the first goes 1. For gears that is the teeth of the first over those of
+        the second: `ratio="20 / 40"`. If one turns and the other slides, as a rack and
+        pinion do, it is how many mm the slide goes in one full turn, whichever of them
+        is first. `reverse` lets the second go the opposite way, as gears that touch do.
+
+        `moves` says for each of the two whether it is its "turn" or its "slide". That
+        is only needed for a joint that does both, such as a cylindrical one. The same
+        cylindrical joint twice is a screw, with the pitch of the thread as the ratio.
+
+        They are tied from where the parts are now, and that is where they stay. The
+        link goes on for any number of turns, and a limit of one joint stops the other.
+        """
+        for joint in (first, second):
+            if joint._model is not self:
+                raise ValueError(f'Joint "{joint.id}" isn\'t in this model.')
+            joint._check_here()
+        home = first._home
+        if home is not second._home:
+            raise ValueError("Both joints have to be in the same document.")
+        link = _make(
+            ft.MotionLink,
+            id=format.new_id(self.file, "link", name),
+            name=name,
+            note=note,
+            joints=(first.id, second.id),
+            moves=moves or _only_moves(first, second),
+            ratio=ratio,
+            reverse=reverse,
+        )
+        self._ratio(link, ratio)
+        self._keep_places(home)
+        home.links = [*(home.links or []), link]
+        here = f"documents/{home.id}/links/{link.id}"
+        wrong = [
+            it for it in format.check(self.file) if it.where.startswith(f"{here}/")
+        ]
+        built = self.rebuild()
+        if not wrong and self._built and built is self._built[1]:
+            wrong = [it for it in self._assembly(home).problems if it.where == here]
+        if wrong:
+            home.links = [it for it in home.links if it is not link] or None
+            raise ValueError(f"{wrong[0].message} Nothing was added.")
+        return MotionLink(self, link, home)
+
+    def _ratio(self, link: ft.MotionLink, ratio: Size) -> None:
+        """Raises for one that can't be used."""
+        formulas = Formulas(self.file.variables)
+        is_mixed = link.moves[0] != link.moves[1]
+        if not (formulas.length(ratio) if is_mixed else formulas.number(ratio)):
+            raise ValueError(format.NO_RATIO)
+
     def _stay(
         self, home: ft.EcadDocument, joint: ft.Joint, placings: Mapping[str, Placing]
     ) -> None:
@@ -1220,7 +1297,17 @@ class Model:
         key = (self._built[0], places, hold)
         known = self._assembled.get(home.id)
         if known is None or known[0] != key:
-            known = key, Assembly(home, built.joints, built.limits, self._memory, hold)
+            known = (
+                key,
+                Assembly(
+                    home,
+                    built.joints,
+                    built.limits,
+                    self._memory,
+                    hold,
+                    built.rates,
+                ),
+            )
             self._assembled[home.id] = known
         return known[1]
 
@@ -1241,6 +1328,26 @@ class Model:
                 part.place = placings[part.id].written()
         if is_built:  # Moving parts builds nothing again.
             self._built_from = self._contents()
+
+    def _angle(self, home: ft.EcadDocument, joint: str) -> float | None:
+        """Where a joint is, in degrees. If a Motion Link turns it, full turns count."""
+        assembly = self._assembly(home)
+        value = assembly.value(joint, "angle")
+        last = self._counted.get((home.id, joint))
+        if value is None or last is None or not assembly.counts(joint):
+            return value
+        return value + 360 * round((last - value) / 360)
+
+    def _go_on(
+        self,
+        home: ft.EcadDocument,
+        placings: Mapping[str, Placing],
+        turns: Mapping[str, float],
+    ) -> None:
+        """Bring parts to where joints take them, which turn by this many degrees."""
+        for joint, by in turns.items():
+            self._counted[home.id, joint] = (self._angle(home, joint) or 0) + by
+        self._write_places(home, placings)
 
     def _document(self, document: "Document | str | None") -> ft.EcadDocument:
         if document is None:
@@ -1407,6 +1514,7 @@ class Model:
         if dependents == "refuse" and steps_broken:
             home.parts[:], home.steps[:] = old.parts, old.steps
             home.joints[:], home.notes = old.joints, old.notes
+            home.links = old.links
             for part, place in places:
                 part.place = place
             said = "\n".join(map(str, steps_broken))
@@ -1421,6 +1529,7 @@ class Model:
             ],
             parts=[*removal.parts, *(id for it in others for id in it.parts)],
             joints=[*removal.joints, *(id for it in others for id in it.joints)],
+            links=[*removal.links, *(id for it in others for id in it.links)],
             notes=[*removal.notes, *(id for it in others for id in it.notes)],
             freed=[*removal.freed, *(id for it in others for id in it.freed)],
             moved=effects.moved,
@@ -1929,7 +2038,7 @@ def _yes(value: bool) -> bool:
     return value
 
 
-def _shown(thing: "Document | Part | Joint | Step[Any]") -> str:
+def _shown(thing: "Document | Part | Joint | MotionLink | Step[Any]") -> str:
     """What `print` shows."""
     return f"{type(thing).__name__} {thing.id} ({thing.name})"
 
@@ -1974,6 +2083,13 @@ class Document:
     def joints(self) -> Lookup["Joint"]:
         found = {it.id: Joint(self._model, it, self.data) for it in self.data.joints}
         return Lookup("joint", found, {id: it.name for id, it in found.items()})
+
+    @property
+    def links(self) -> Lookup["MotionLink"]:
+        """Its Motion Links, which tie joints to each other."""
+        links = self.data.links or []
+        found = {it.id: MotionLink(self._model, it, self.data) for it in links}
+        return Lookup("link", found, {id: it.name for id, it in found.items()})
 
     def loose(self) -> "Loose":
         """What the joints leave free: in how many ways it can still move (`count`), the
@@ -2040,6 +2156,10 @@ class Document:
             joints=[
                 *(it.id for it in joints),
                 *(i for it in others for i in it.joints),
+            ],
+            links=[
+                *(it.id for it in home.links or []),
+                *(i for it in others for i in it.links),
             ],
             notes=[*(it.id for it in notes), *(i for it in others for i in it.notes)],
             freed=[id for it in others for id in it.freed],
@@ -2180,7 +2300,7 @@ class Part:
         for _ in range(MOST_PULLS):
             if grip.pull(end):
                 break
-        self._model._write_places(self._home, grip.placings)
+        self._model._go_on(self._home, grip.placings, grip.turns)
         return grip.off
 
     def put_back(self) -> None:
@@ -3163,7 +3283,10 @@ class Joint:
     @property
     def angle(self) -> float | None:
         """How far the second part is turned from the first, from -180 to 180 degrees,
-        or within its limits. None for a joint without one angle, or with a problem."""
+        or within its limits. None for a joint without one angle, or with a problem.
+
+        If a Motion Link ties how far it turns, full turns count, so this can be 720.
+        They aren't in the file, so after opening it starts within one turn again."""
         return self._value("angle")
 
     @property
@@ -3180,7 +3303,10 @@ class Joint:
     def _value(self, what: "Value") -> float | None:
         if what not in self._values():
             return None
-        value = self._model._assembly(self._home).value(self.id, what)
+        if what == "angle":
+            value = self._model._angle(self._home, self.id)
+        else:
+            value = self._model._assembly(self._home).value(self.id, what)
         return None if value is None else _tidy(value)
 
     def drive(self, *, angle: Size | None = None, distance: Size | None = None) -> None:
@@ -3188,7 +3314,8 @@ class Joint:
         hangs together comes along, and stays there.
 
         If its limits or other joints don't let it get there, this raises and nothing
-        moves.
+        moves. With a Motion Link, full turns count, here and in `angle`: from 0 to 720
+        degrees is two turns, and what is linked to it goes all that way.
         """
         self._check_here()
         formulas = Formulas(self._model.file.variables)
@@ -3202,15 +3329,22 @@ class Joint:
         for what in wanted:
             if what not in self._values():
                 raise ValueError(f"A {self.kind} joint has no {what} to set.")
-        placings = self._model._assembly(self._home).drive(self.id, wanted)
-        self._model._write_places(self._home, placings)
+        assembly = self._model._assembly(self._home)
+        if "angle" in wanted:  # The assembly itself starts within one turn.
+            counted = self._model._angle(self._home, self.id) or 0
+            wanted["angle"] -= counted - (assembly.value(self.id, "angle") or 0)
+        self._model._go_on(self._home, *assembly.drive(self.id, wanted))
 
     def remove(self) -> None:
-        """Take it out. The parts stay where they are."""
+        """Take it out, with its Motion Links. The parts stay where they are."""
         self._check_here()
         self._model._keep_places(self._home)
-        joints = self._home.joints
+        home = self._home
+        gone = removing.links_of(home, [self.id])
+        home.links = [it for it in home.links or [] if it not in gone] or None
+        joints = home.joints
         joints[:] = [joint for joint in joints if joint is not self.data]
+        self._model._counted.pop((home.id, self.id), None)
 
     def _check_here(self) -> None:
         here = self._home in self._model.file.documents
@@ -3218,12 +3352,121 @@ class Joint:
             raise ValueError(f'Joint "{self.id}" isn\'t in this model any more.')
 
 
+class MotionLink:
+    """Ties how one joint moves to how another one does, such as two gears."""
+
+    def __init__(
+        self, model: Model, data: ft.MotionLink, home: ft.EcadDocument
+    ) -> None:
+        self._model = model
+        self._home = home
+        self.data = data
+        """The link as it is in the file. Changing a field changes the model."""
+
+    @override
+    def __repr__(self) -> str:
+        return _shown(self)
+
+    @property
+    def id(self) -> str:
+        return self.data.id
+
+    @property
+    def name(self) -> str:
+        return self.data.name
+
+    def rename(self, name: str) -> None:
+        """Change the name. The id stays."""
+        self._check_here()
+        _make(ft.Part, id=self.id, name=name)
+        self.data.name = name
+
+    @property
+    def note(self) -> str | None:
+        return self.data.note
+
+    @note.setter
+    def note(self, note: str | None) -> None:
+        self._check_here()
+        self.data.note = _make(ft.Part, id=self.id, name=self.name, note=note).note
+
+    @property
+    def joints(self) -> tuple[Joint, Joint]:
+        """The first and the second joint. For a screw they are the same."""
+        first, second = self.data.joints
+        return self._model.joints[first], self._model.joints[second]
+
+    @property
+    def moves(self) -> "tuple[Move, Move]":
+        """What the link ties of each joint: its "turn" or its "slide"."""
+        return self.data.moves
+
+    @property
+    def ratio(self) -> Size:
+        """How far the second joint goes while the first goes 1, or how many mm the
+        slide goes in one full turn. The parts stay where they are when it changes."""
+        return self.data.ratio
+
+    @ratio.setter
+    def ratio(self, ratio: Size) -> None:
+        self._check_here()
+        self._model._ratio(self.data, ratio)
+        self._model._keep_places(self._home)
+        self.data.ratio = ratio
+
+    @property
+    def reverse(self) -> bool:
+        """Whether the second joint goes the opposite way."""
+        return self.data.reverse
+
+    @reverse.setter
+    def reverse(self, reverse: bool) -> None:
+        self._check_here()
+        self._model._keep_places(self._home)
+        self.data.reverse = reverse
+
+    def remove(self) -> None:
+        """Take it out. The joints stay, and the parts stay where they are."""
+        self._check_here()
+        self._model._keep_places(self._home)
+        links = self._home.links or []
+        self._home.links = [it for it in links if it is not self.data] or None
+
+    def _check_here(self) -> None:
+        here = self._home in self._model.file.documents
+        if not here or not any(it is self.data for it in self._home.links or []):
+            raise ValueError(f'Link "{self.id}" isn\'t in this model any more.')
+
+
+def _only_moves(first: Joint, second: Joint) -> "tuple[Move, Move]":
+    """What each joint does. Raises if it could be two things."""
+    if first.id == second.id:
+        return "turn", "slide"
+
+    def only(joint: Joint) -> "Move":
+        turns, slides = joint.kind in format.TURNS, joint.kind in format.SLIDES
+        if turns and slides:
+            raise ValueError(
+                f'Joint "{joint.id}" turns and slides. Say which one to link, such as'
+                ' moves=("turn", "slide").'
+            )
+        if not turns and not slides:
+            raise ValueError(
+                f'Joint "{joint.id}" is {joint.kind}, so it has no single way to'
+                " turn or slide that could be linked."
+            )
+        return "turn" if turns else "slide"
+
+    return only(first), only(second)
+
+
 def _joins_as_drawn(home: ft.EcadDocument) -> bool:
     """Whether every joint plainly fits, without looking at any solid: all parts are
     where they were drawn, and each joint is one place that both parts share there, with
-    no limits that 0 could be outside of."""
+    no limits that 0 could be outside of. Links can still contradict each other."""
     return not home.joints or not (
-        any(part.place for part in home.parts)
+        bool(home.links)
+        or any(part.place for part in home.parts)
         or any(format.limits_of(joint) for joint in home.joints)
         or any(len(joint.places or ()) == 2 for joint in home.joints)
     )
@@ -3412,7 +3655,7 @@ def _blocks(problem: Problem, document: str, steps: set[str]) -> bool:
     match problem.where.split("/"):
         case ["documents", id, "steps", step, *_]:
             return id == document and step in steps
-        case ["documents", _, "joints" | "notes", *_] | ["variables", *_]:
+        case ["documents", _, "joints" | "links" | "notes", *_] | ["variables", *_]:
             return False  # a step that uses a bad variable has a problem of its own
         case _:
             return True
@@ -4829,6 +5072,7 @@ class Removed:
     steps: list[str]
     parts: list[str]
     joints: list[str]
+    links: list[str]
     notes: list[str]
     freed: list[str]
     """Sketches, planes and so on that were in a part that went. Other parts use them,

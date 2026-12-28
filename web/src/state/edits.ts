@@ -10,6 +10,7 @@ import type {
   Insert,
   Joint,
   Material,
+  MotionLink,
   Note,
   NoteSpot,
   Part,
@@ -56,9 +57,11 @@ export const SIZES = new Set([
   "depth",
   "out",
   "diameter",
+  "ratio",
 ]);
 export const PARTS = new Set(["part", "parts"]);
 export const STEPS = new Set(["sketch"]);
+export const JOINTS = new Set(["joints"]);
 /** Fields that can name a face or edge, or what another step made. */
 export const GEOMETRY = new Set([
   "on",
@@ -130,7 +133,7 @@ function mapText<Data>(
 
 // Ids
 
-type Kind = "document" | "part" | "step" | "joint" | "note";
+type Kind = "document" | "part" | "step" | "joint" | "link" | "note";
 
 /** Every id of this kind that is in use, or is still mentioned after its owner was deleted. */
 function takenIds(file: EcadFile, kind: Kind) {
@@ -141,6 +144,7 @@ function takenIds(file: EcadFile, kind: Kind) {
   const taken = new Set(things.map((thing) => thing.id));
   mapText(file, (text, field) => {
     if (kind === "part" && (PARTS.has(field) || field === "original")) taken.add(text);
+    if (kind === "joint" && JOINTS.has(field)) taken.add(text);
     if (kind === "step" && STEPS.has(field)) taken.add(text);
     if (kind === "step" && GEOMETRY.has(field)) {
       for (const [id] of text.matchAll(ANY_STEP_IN_NAME)) taken.add(id);
@@ -278,13 +282,15 @@ export function duplicateDocument(file: EcadFile, id: string): EcadFile {
   const part = newIds("part", original.parts);
   const step = newIds("step", original.steps);
   const joint = newIds("joint", original.joints);
-  const { notes } = original;
+  const { links, notes } = original;
+  const link = newIds("link", links ?? []);
   const note = newIds("note", notes?.map(({ id: old, text }) => ({ id: old, name: text })) ?? []);
 
   const follow = <Data>(data: Data) =>
     mapText(data, (text, field) => {
       if (PARTS.has(field)) return part(text);
       if (STEPS.has(field)) return step(text);
+      if (JOINTS.has(field)) return joint(text);
       return GEOMETRY.has(field) ? text.replace(STEP_IN_NAME, step) : text;
     });
   const name = `${original.name} copy`;
@@ -294,6 +300,7 @@ export function duplicateDocument(file: EcadFile, id: string): EcadFile {
     parts: original.parts.map((each) => ({ ...each, id: part(each.id) })),
     steps: original.steps.map((each) => ({ ...follow(each), id: step(each.id) })),
     joints: original.joints.map((each) => ({ ...follow(each), id: joint(each.id) })),
+    ...(links && { links: links.map((each) => ({ ...follow(each), id: link(each.id) })) }),
     ...(notes && { notes: notes.map((each) => ({ ...follow(each), id: note(each.id) })) }),
   };
   return { ...file, documents: file.documents.toSpliced(index + 1, 0, copy) };
@@ -415,10 +422,12 @@ export function withNewIds<Data>(
   };
   const part = find("parts");
   const step = find("steps");
+  const joint = find("joints");
   const sketches = sketchesOf(document);
   return mapText(data, (text, field) => {
     if (PARTS.has(field)) return part(text);
     if (STEPS.has(field)) return step(text);
+    if (JOINTS.has(field)) return joint(text);
     if (!GEOMETRY.has(field)) return text;
     const renamed = text.replace(ITEM_OF_STEP, (_, from: string, item: string) => {
       const sketch = sketches.get(from);
@@ -478,7 +487,7 @@ export const newIdOf = (ids: NewId[], ...where: string[]) =>
 export function makeRoom(file: EcadFile, ids: NewId[]): NewId[] {
   const things = ids.filter(({ where }) => where.length < 6);
   const wanted = new Set(things.map(({ id }) => id));
-  const kinds = ["document", "part", "step", "joint", "note"] as const;
+  const kinds = ["document", "part", "step", "joint", "link", "note"] as const;
   const taken = new Set([...wanted, ...kinds.flatMap((kind) => [...takenIds(file, kind)])]);
   const room: NewId[] = [];
   const move = (...where: string[]) => {
@@ -488,9 +497,9 @@ export function makeRoom(file: EcadFile, ids: NewId[]): NewId[] {
     taken.add(id);
     room.push({ where, id });
   };
-  for (const { id, parts, steps, joints, notes = [] } of file.documents) {
+  for (const { id, parts, steps, joints, links = [], notes = [] } of file.documents) {
     move("documents", id);
-    for (const [kind, items] of Object.entries({ parts, steps, joints, notes }))
+    for (const [kind, items] of Object.entries({ parts, steps, joints, links, notes }))
       for (const item of items) move("documents", id, kind, item.id);
     for (const step of steps) if (step.kind === "sketch") room.push(...roomIn(file, id, step, ids));
   }
@@ -537,6 +546,7 @@ function putIds(file: EcadFile, ids: NewId[]): EcadFile {
           ...document.parts,
           ...document.steps,
           ...document.joints,
+          ...(document.links ?? []),
           ...(document.notes ?? []),
         ].some((it) => it.id === id);
       return document.steps.some(
@@ -575,6 +585,7 @@ function putIds(file: EcadFile, ids: NewId[]): EcadFile {
       parts: follow("parts", document.parts),
       steps: follow("steps", steps),
       joints: follow("joints", document.joints),
+      ...(document.links && { links: follow("links", document.links) }),
       ...(document.notes && { notes: follow("notes", document.notes) }),
     };
     return isOwn || !isSame(next, document) ? next : document;
@@ -1076,6 +1087,30 @@ export const renameJoint = (file: EcadFile, documentId: string, id: string, name
     joints.map((joint) => (joint.id === id ? { ...joint, name } : joint)),
   );
 
+const changeLinks = (
+  file: EcadFile,
+  documentId: string,
+  change: (links: MotionLink[]) => MotionLink[],
+): EcadFile => ({
+  ...file,
+  documents: file.documents.map((document) =>
+    document.id === documentId ? { ...document, links: change(document.links ?? []) } : document,
+  ),
+});
+
+/** Adds a Motion Link at the end, or puts it in the place of the one with its id. */
+export const putLink = (file: EcadFile, documentId: string, link: MotionLink): EcadFile =>
+  changeLinks(file, documentId, (links) =>
+    links.some(({ id }) => id === link.id)
+      ? links.map((each) => (each.id === link.id ? link : each))
+      : [...links, link],
+  );
+
+export const renameLink = (file: EcadFile, documentId: string, id: string, name: string) =>
+  changeLinks(file, documentId, (links) =>
+    links.map((link) => (link.id === id ? { ...link, name } : link)),
+  );
+
 // Planes
 
 /** A step that makes something to build on or measure from, and nothing solid. */
@@ -1349,10 +1384,13 @@ function countUses(data: unknown, name: string) {
   return count;
 }
 
-/** What uses a variable, by name: other variables, and the steps and joints of every document. */
+/** What uses a variable, by name: other variables, and the steps, joints and links of every document. */
 export function usesOf(file: EcadFile, name: string): { name: string; count: number }[] {
   const { variables, documents } = file;
-  const things = [...variables, ...documents.flatMap(({ steps, joints }) => [...steps, ...joints])];
+  const things = [
+    ...variables,
+    ...documents.flatMap(({ steps, joints, links = [] }) => [...steps, ...joints, ...links]),
+  ];
   return things.flatMap((thing) => {
     const count = countUses(thing, name);
     return count ? [{ name: thing.name, count }] : [];

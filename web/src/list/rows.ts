@@ -1,4 +1,4 @@
-import type { EcadDocument, Joint, Part, Step } from "@/format";
+import type { EcadDocument, Joint, MotionLink, Part, Step } from "@/format";
 import type { Picked } from "@/model/selection";
 import { builds, usesOfStep } from "@/state/removing";
 
@@ -23,6 +23,7 @@ export interface Section {
 export const partKey = (id: string) => `part ${id}`;
 export const stepKey = (id: string) => `step ${id}`;
 export const jointKey = (id: string) => `joint ${id}`;
+export const linkKey = (id: string) => `link ${id}`;
 export const groupKey = (part: string, name: string) => `group ${part} ${name}`;
 
 function itemsOf(steps: Step[], part: string) {
@@ -66,6 +67,7 @@ export const partThing = (id: string): Picked => ({ kind: "part", part: id, name
 export const stepThing = ({ id, part = "" }: Step): Picked => ({ kind: "step", part, name: id });
 
 export const jointThing = ({ id }: Joint): Picked => ({ kind: "joint", part: "", name: id });
+export const linkThing = ({ id }: MotionLink): Picked => ({ kind: "link", part: "", name: id });
 
 const rowOf = (step: Step, parent?: string): Row => ({
   key: stepKey(step.id),
@@ -98,7 +100,12 @@ export function rowsOf(document: EcadDocument): Row[] {
     things: [jointThing(joint)],
     canFold: false,
   }));
-  return [...rows, ...joints];
+  const links = (document.links ?? []).map((link) => ({
+    key: linkKey(link.id),
+    things: [linkThing(link)],
+    canFold: false,
+  }));
+  return [...rows, ...joints, ...links];
 }
 
 /** The rows that a row is folded under, from the nearest one. */

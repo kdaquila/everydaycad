@@ -80,7 +80,7 @@ class Formulas:
         return result.value
 
     def number(self, size: Size) -> float:
-        """A plain number, such as a percentage."""
+        """A plain number, such as a percentage or a ratio."""
         result = self.quantity(size)
         if not result.plain:
             message = f"This needs a plain number, but the result is {result}."

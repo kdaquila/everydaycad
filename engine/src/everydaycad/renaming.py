@@ -69,6 +69,7 @@ def uses_of(file: EcadFile, variable: str) -> list[str]:
     for document in file.documents:
         found += [f'step "{step.id}"' for step in document.steps if is_used(step)]
         found += [f'joint "{it.id}"' for it in document.joints if is_used(it)]
+        found += [f'link "{it.id}"' for it in document.links or [] if is_used(it)]
     return found
 
 
@@ -80,10 +81,11 @@ def duplicate(
     copy = original.model_copy(deep=True)
     copy.name = f"{original.name} copy" if name is None else name
     copy.id = format.new_id(file, "document", copy.name)
-    notes = copy.notes or []
+    links, notes = copy.links or [], copy.notes or []
     parts = _new_ids(file, "part", ((it.id, it.name) for it in copy.parts))
     steps = _new_ids(file, "step", ((it.id, it.name) for it in copy.steps))
     joints = _new_ids(file, "joint", ((it.id, it.name) for it in copy.joints))
+    linked = _new_ids(file, "link", ((it.id, it.name) for it in links))
     pinned = _new_ids(file, "note", ((it.id, it.text) for it in notes))
 
     def step_in(match: re.Match[str]) -> str:
@@ -92,17 +94,19 @@ def duplicate(
     def change(text: str, field: str) -> str:
         if field in {"part", "parts"}:
             return parts.get(text, text)
+        if field == "joints":
+            return joints.get(text, text)
         if field == "sketch":
             return steps.get(text, text)
         if field in format.GEOMETRY:
             return format.STEP_IN_NAME.sub(step_in, text)
         return text
 
-    for thing in (*copy.steps, *copy.joints, *notes):
+    for thing in (*copy.steps, *copy.joints, *links, *notes):
         change_texts(thing, change)
     for things, ids in (
         *((copy.parts, parts), (copy.steps, steps)),
-        *((copy.joints, joints), (notes, pinned)),
+        *((copy.joints, joints), (links, linked), (notes, pinned)),
     ):
         for thing in things:
             thing.id = ids[thing.id]

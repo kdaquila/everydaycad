@@ -30,6 +30,7 @@
         { "$ref": "#/$defs/Trim" },
         { "$ref": "#/$defs/LookJoints" },
         { "$ref": "#/$defs/MeetJoint" },
+        { "$ref": "#/$defs/TryLink" },
         { "$ref": "#/$defs/DriveJoint" },
         { "$ref": "#/$defs/HoldPart" },
         { "$ref": "#/$defs/PullPart" }
@@ -577,6 +578,11 @@
           "items": { "$ref": "#/$defs/JointSeat" },
           "description": "Where every joint sits whose places were found. The others hold nothing. Left out if there are none."
         },
+        "links": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/LinkRate" },
+          "description": "Every Motion Link that has nothing wrong with it. Left out if there are none."
+        },
         "problems": {
           "$ref": "#/$defs/Problems",
           "description": "Everything wrong with the file, steps that couldn't be built included. The parts are built without those steps."
@@ -620,6 +626,16 @@
           "$ref": "#/$defs/JointRange",
           "description": "The same for sliding, in mm."
         }
+      }
+    },
+    "LinkRate": {
+      "type": "object",
+      "description": "The ratio of a Motion Link, with its formula worked out. Below 0 its second joint goes the other way.",
+      "additionalProperties": false,
+      "required": ["id", "rate"],
+      "properties": {
+        "id": { "type": "string" },
+        "rate": { "type": "number" }
       }
     },
     "JointRange": {
@@ -1785,7 +1801,8 @@
         "kind": { "const": "look_joints" },
         "id": { "type": "integer" },
         "document": { "$ref": "#/$defs/JointedDocument" },
-        "seats": { "type": "array", "items": { "$ref": "#/$defs/JointSeat" } }
+        "seats": { "type": "array", "items": { "$ref": "#/$defs/JointSeat" } },
+        "links": { "type": "array", "items": { "$ref": "#/$defs/LinkRate" } }
       }
     },
     "JointsLooked": {
@@ -1827,6 +1844,7 @@
         "id": { "type": "integer" },
         "document": { "$ref": "#/$defs/JointedDocument" },
         "seats": { "type": "array", "items": { "$ref": "#/$defs/JointSeat" } },
+        "links": { "type": "array", "items": { "$ref": "#/$defs/LinkRate" } },
         "joint": { "type": "string" },
         "stays": {
           "type": "boolean",
@@ -1872,9 +1890,23 @@
         }
       }
     },
+    "TryLink": {
+      "type": "object",
+      "description": "Ask what is wrong with a Motion Link that was just made or changed, and open its first joint for drive_joint. The document has that link already, and its parts where the view has them. The reply is joint_met or failed.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "document", "seats", "links", "link"],
+      "properties": {
+        "kind": { "const": "try_link" },
+        "id": { "type": "integer" },
+        "document": { "$ref": "#/$defs/JointedDocument" },
+        "seats": { "type": "array", "items": { "$ref": "#/$defs/JointSeat" } },
+        "links": { "type": "array", "items": { "$ref": "#/$defs/LinkRate" } },
+        "link": { "type": "string" }
+      }
+    },
     "DriveJoint": {
       "type": "object",
-      "description": "Turn or slide the joint of the last meet_joint, as far as its limits and the other joints let it. Send the next one after the reply. The reply is joint_driven or failed.",
+      "description": "Turn or slide the joint of the last meet_joint or try_link, as far as its limits and the other joints let it. Send the next one after the reply. The reply is joint_driven or failed.",
       "additionalProperties": false,
       "required": ["kind", "id", "to"],
       "properties": {
@@ -1919,6 +1951,7 @@
         "id": { "type": "integer" },
         "document": { "$ref": "#/$defs/JointedDocument" },
         "seats": { "type": "array", "items": { "$ref": "#/$defs/JointSeat" } },
+        "links": { "type": "array", "items": { "$ref": "#/$defs/LinkRate" } },
         "part": { "type": "string" },
         "at": {
           "$ref": "#/$defs/Place",

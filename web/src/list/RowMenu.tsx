@@ -7,13 +7,14 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { MenuAction } from "@/pieces/MenuAction";
 import { editJoint } from "@/joint/mode";
+import { editLink } from "@/linking/mode";
 import { showDocument } from "@/leaving/moves";
 import { select } from "@/model/selection";
 import { homesOf, insertOf } from "@/state/copies";
 import { currentDocument, openFile, useCurrentDocument } from "@/state/file";
 
 import { openerOf } from "./actions";
-import { jointKey, partKey, partThing, rowsOf } from "./rows";
+import { jointKey, linkKey, partKey, partThing, rowsOf } from "./rows";
 import { setFolded, useList } from "./state";
 
 /** Commands work on what is selected, and opening the menu selects its row. */
@@ -60,7 +61,9 @@ export function RowMenu() {
   const [kind] = key.split(" ");
   const step = kind === "step" && document.steps.find(({ id }) => key === `step ${id}`);
   const joint = document.joints.find(({ id }) => key === jointKey(id));
-  const open = step ? openerOf(step) : joint && (() => editJoint(joint.id));
+  const link = document.links?.find(({ id }) => key === linkKey(id));
+  const editor = link ? () => editLink(link.id) : joint && (() => editJoint(joint.id));
+  const open = step ? openerOf(step) : editor;
   const anchor = { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) };
   const made = document.parts.find(({ id }) => key === partKey(id))?.id;
   const insert = insertOf(document, step ? (step.kind === "insert" ? step.part : undefined) : made);

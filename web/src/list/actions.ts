@@ -3,7 +3,8 @@ import { isDeleting } from "@/deleting/state";
 import { editExtrude } from "@/extrude/mode";
 import type { EcadDocument, Step } from "@/format";
 import { editJoint } from "@/joint/mode";
-import { jointOf, stepOf } from "@/model/effects";
+import { editLink } from "@/linking/mode";
+import { jointOf, linkOf, stepOf } from "@/model/effects";
 import { isIn, type Picked, select, useSelection } from "@/model/selection";
 import { editPlaced } from "@/plane/mode";
 import type { Problem } from "@/server/messages";
@@ -18,6 +19,7 @@ import { say, showPanel } from "@/state/window";
 import {
   groupKey,
   jointKey,
+  linkKey,
   parentsOf,
   partKey,
   type Row,
@@ -35,7 +37,7 @@ const rowsNow = () => {
   return document ? rowsOf(document) : [];
 };
 const selectedNow = () => useSelection.getState().selected;
-const isListed = ({ kind }: Picked) => kind === "step" || kind === "part" || kind === "joint";
+const isListed = ({ kind }: Picked) => ["step", "part", "joint", "link"].includes(kind);
 
 /** Whether the row and all that is in it is selected. */
 export const isWhole = (things: Picked[], selected: Picked[]) =>
@@ -127,11 +129,15 @@ function selectedStep() {
   return files.currentDocument()?.steps.find(({ id }) => id === thing.name);
 }
 
-/** Opens the step or joint that is selected. Gives back whether there is one. */
+/** Opens the step, joint or motion link that is selected. Gives back whether there is one. */
 export function editSelected() {
   const [thing, ...others] = selectedNow();
   if (thing?.kind === "joint" && !others.length) {
     editJoint(thing.name);
+    return true;
+  }
+  if (thing?.kind === "link" && !others.length) {
+    editLink(thing.name);
     return true;
   }
   const step = selectedStep();
@@ -250,6 +256,8 @@ export function flaggedRows(rows: Row[], problems: Problem[]) {
   const wrong = new Set(
     problems.flatMap((problem) => {
       const [step, part, joint] = [stepOf(problem), partOf(problem), jointOf(problem)];
+      const link = linkOf(problem);
+      if (link !== undefined) return [linkKey(link)];
       if (step !== undefined) return [stepKey(step)];
       if (joint !== undefined) return [jointKey(joint)];
       return part !== undefined ? [partKey(part)] : [];

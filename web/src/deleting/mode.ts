@@ -3,7 +3,7 @@ import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadDocument, EcadFile } from "@/format";
 import { isDrilling, whyNotBesideHole } from "@/hole/state";
 import { isQuick, whyNotBesideQuick } from "@/quick/state";
-import { isJointing, whyNotBesideJoint } from "@/joint/state";
+import { whyNotBesideJoint } from "@/joint/state";
 import { compareBuilds, stepOf } from "@/model/effects";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { hover, type Picked, select, useSelection } from "@/model/selection";
@@ -31,11 +31,12 @@ import { inWords, listed } from "./words";
 const { getState: get, setState: set } = useDeleting;
 const NOTHING: ReadonlySet<string> = new Set();
 
-/** The steps, parts and joints among these. */
+/** The steps, parts, joints and motion links among these. */
 export const asked = (selected: Picked[]) => ({
   steps: selected.flatMap(({ kind, name }) => (kind === "step" ? [name] : [])),
   parts: selected.flatMap(({ kind, part }) => (kind === "part" ? [part] : [])),
   joints: selected.flatMap(({ kind, name }) => (kind === "joint" ? [name] : [])),
+  links: selected.flatMap(({ kind, name }) => (kind === "link" ? [name] : [])),
 });
 
 export function whyNotDelete(things = useSelection.getState().selected) {
@@ -47,13 +48,13 @@ export function whyNotDelete(things = useSelection.getState().selected) {
   if (isBlending()) return whyNotBesideBlend();
   if (isDrilling()) return whyNotBesideHole();
   if (isQuick()) return whyNotBesideQuick();
-  if (isJointing()) return whyNotBesideJoint();
+  if (whyNotBesideJoint()) return whyNotBesideJoint();
   if (isNoting()) return "Finish the note first.";
   if (whyNotBesideSection()) return whyNotBesideSection();
   if (hasDraft()) return "Finish the new variable first.";
   if (usePickAgain.getState().chosen) return "Finish picking the face first.";
-  const { steps, parts, joints } = asked(things);
-  return steps.length || parts.length || joints.length
+  const { steps, parts, joints, links } = asked(things);
+  return steps.length || parts.length || joints.length || links.length
     ? undefined
     : "Select a step, part or joint in the list first.";
 }
@@ -76,8 +77,8 @@ export function startDeleting(things = useSelection.getState().selected) {
   hover(null);
   const wanted = asked(things);
   const planned = plan(document, wanted);
-  const { dependents, joints, notes } = planned.removal;
-  const others = joints.length > wanted.joints.length;
+  const { dependents, joints, links, notes } = planned.removal;
+  const others = joints.length > wanted.joints.length || links.length > wanted.links.length;
   const isShown = others || [dependents, notes, planned.copies].some(({ length }) => length > 0);
   put({ documentId: document.id, asked: wanted, ...planned, withDependents: true, isShown });
   clearTimeout(timer);
@@ -204,12 +205,13 @@ function keepUp() {
   const steps = deletion.asked.steps.filter((id) => document?.steps.some((it) => it.id === id));
   const parts = deletion.asked.parts.filter((id) => document?.parts.some((it) => it.id === id));
   const joints = deletion.asked.joints.filter((id) => document?.joints.some((it) => it.id === id));
-  const isLeft = steps.length || parts.length || joints.length;
+  const links = deletion.asked.links.filter((id) => document?.links?.some((it) => it.id === id));
+  const isLeft = steps.length || parts.length || joints.length || links.length;
   if (document?.id !== deletion.documentId || !isLeft) {
     cancelDeleting();
     return;
   }
-  const wanted = { steps, parts, joints };
+  const wanted = { steps, parts, joints, links };
   asking = undefined;
   put({
     ...deletion,
@@ -235,6 +237,7 @@ function followIds(ids: NewId[]) {
         steps: things.steps.map((id) => newIdOf(ids, "documents", old, "steps", id)),
         parts: things.parts.map((id) => newIdOf(ids, "documents", old, "parts", id)),
         joints: things.joints.map((id) => newIdOf(ids, "documents", old, "joints", id)),
+        links: things.links.map((id) => newIdOf(ids, "documents", old, "links", id)),
       },
     },
   });

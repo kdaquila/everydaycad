@@ -11,7 +11,16 @@ from collections.abc import Callable
 
 import numpy as np
 
-from everydaycad.joints import Frame, Link, Mechanism
+from everydaycad.dragging import Drag, Spot
+from everydaycad.joints import (
+    Array,
+    Frame,
+    Link,
+    Mechanism,
+    Motion,
+    matrix,
+    quaternions,
+)
 from everydaycad.placing import DRAWN
 
 UP = np.eye(3)
@@ -49,6 +58,21 @@ def linkage(first: int = 1) -> list[Link]:
         hinge(h, i, frame(340, y + 20), frame(340, y + 20)),
         hinge(i, 0, frame(350, y), frame(350, y)),
     ]
+
+
+def gears(count: int, ratio: float) -> Mechanism:
+    """Wheels on one base, each tied to the one before by a Motion Link."""
+    links = [hinge(0, i + 1, frame(50 * i), frame(50 * i)) for i in range(count)]
+    ties = [
+        Motion(f"g{i}", (i, "angle"), (i + 1, "angle"), ratio) for i in range(count - 1)
+    ]
+    return Mechanism(count + 1, links, {0}, ties)
+
+
+def geared_linkage() -> Mechanism:
+    """The linkage, with a wheel that turns three times as fast as its crank."""
+    links = [*linkage(), hinge(0, 10, frame(-50, 100), frame(-50, 100))]
+    return Mechanism(11, links, {0}, [Motion("g", (0, "angle"), (13, "angle"), -3)])
 
 
 def timed[T](work: Callable[[], T]) -> tuple[T, float]:
@@ -92,11 +116,39 @@ def measure(name: str, mechanism: Mechanism, turns: int, moves: int) -> None:
     )
 
 
+def drag(name: str, mechanism: Mechanism, part: int, at: Array, moves: int) -> None:
+    """Pull a spot on a part around its hinge, 2 degrees with every move of the mouse,
+    for as long as the app gives each pull."""
+    pose = mechanism.pose([DRAWN] * mechanism.count)
+    mechanism = mechanism.tied(pose)
+    spot = Spot(at - mechanism.middle(part))
+    drag = Drag(mechanism, pose, part, spot)
+    about = mechanism.links[0].on_a.at
+    times: list[float] = []
+    behind = 0.0
+    for step in range(1, moves + 1):
+        turn = quaternions(np.array([0, 0, math.radians(2 * step)]))
+        spot.towards(about + matrix(turn) @ (at - about))
+        _, took = timed(lambda: drag.pull(0.006))
+        times.append(took)
+        behind = max(behind, drag.left())
+    print(
+        f"{name:32} dragged | a move {statistics.median(times):5.1f} ms, slowest 5% "
+        f"{statistics.quantiles(times, n=20)[-1]:5.1f} ms | {behind:.3f} mm behind",
+        flush=True,
+    )
+
+
 if __name__ == "__main__":
     warm = Mechanism(10, linkage(), {0})
     warm.freedom(warm.pose([DRAWN] * 10))
     measure("Linkage of 10", warm, 0, 60)
     measure("Chain of 10", chain(10), 0, 60)
+    drag("Linkage of 10", warm, 1, np.array([0, 130.0, 0]), 180)
+    drag("Chain of 10", chain(10), 9, np.array([200.0, 0, 0]), 180)
+    drag("Two gears", gears(2, -0.5), 1, np.array([20.0, 0, 0]), 540)
+    drag("Ten gears in a row", gears(10, -1), 1, np.array([20.0, 0, 0]), 180)
+    drag("Linkage of 10 with a gear", geared_linkage(), 1, np.array([0, 130.0, 0]), 180)
     # Parts that only hang together through what is grounded are solved apart, so ten
     # linkages on one base are as quick as one. This is the worst case.
     measure("Chain of 100", chain(100), 0, 20)

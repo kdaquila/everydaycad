@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import type { EcadFile, Joint, Revolute, UcsPlace } from "@/format";
+import { isLinking } from "@/linking/state";
 import type { Places } from "@/move/state";
 import type { Taken } from "@/plane/state";
 import type { JointRange, JointValues } from "@/server/messages";
@@ -109,5 +110,8 @@ export const joinedPlaces = ({ look, slid, play }: JointState) =>
 /** Whether the mouse is needed to pick what a joint sits on. */
 export const isJointing = () => useJoint.getState().draft !== undefined;
 
-/** Why nothing else can start meanwhile. */
-export const whyNotBesideJoint = () => (isJointing() ? "Finish the joint first." : undefined);
+/** Why nothing else can start meanwhile, beside a joint or a Motion Link. */
+export const whyNotBesideJoint = () => {
+  if (isJointing()) return "Finish the joint first.";
+  return isLinking() ? "Finish the motion link first." : undefined;
+};
