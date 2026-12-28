@@ -452,7 +452,7 @@ function inOrder(text: string, steps: string[]): string {
     const made = /^(?:[a-z0-9-]+\/)*/.exec(name)?.[0] ?? "";
     const isLate =
       !/^(?:top|bottom|start|end|[a-z]+[0-9]+|(?:[a-z]+[0-9]+|ledge)\((?:[a-z]+[0-9]+|back)\)|.+ at(?: -?[0-9.]+){3} size [0-9.]+)$/.test(
-        name.slice(made.length),
+        name.slice(made.length).replace(/^tip\((.+)\)$/, "$1"),
       );
     const place = steps.indexOf(made.slice(0, -1));
     const first = made.slice(0, made.indexOf("/"));

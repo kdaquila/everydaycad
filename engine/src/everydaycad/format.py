@@ -617,6 +617,12 @@ TAGGED = re.compile(rf"([a-z]+[0-9]+|{LEDGE})\(([a-z]+[0-9]+|{BACK})\)")
 """What an extrude calls something on one of its widths, such as `l1(w1)`."""
 
 
+TIP = "tip"
+"""The flat bit that a curve goes on with up to a corner that opens, as in `tip(s1)`, or
+`tip(s1(w1))` on a width."""
+TIP_OF = re.compile(rf"{TIP}\(([a-z]+[0-9]+(?:\((?:[a-z]+[0-9]+|{BACK})\))?)\)")
+
+
 def tagged(item: str, tag: str) -> str:
     return f"{item}({tag})" if tag else item
 
@@ -703,15 +709,18 @@ def kind_of(document: EcadDocument, name: str) -> Literal["face", "edge"] | None
     sketch = steps.get(made.sketch) if isinstance(made, FROM_SKETCH) else None
     if not isinstance(made, FROM_SKETCH) or not isinstance(sketch, Sketch):
         return None
+    tip = TIP_OF.fullmatch(item) if isinstance(made, Extrude) else None
+    if tip:
+        item = tip[1]
     if isinstance(made, Extrude) and (part := TAGGED.fullmatch(item)):
         if part[2] not in {BACK, *(width.id for width in made.widths or [])}:
             return None
         item = part[1]
         if item == LEDGE:
-            return "face"
-    if any(point.id == item for point in sketch.points):
+            return None if tip else "face"
+    if not tip and any(point.id == item for point in sketch.points):
         return "edge"
-    faces = ENDS[made.kind] | {shape.id for shape in sketch.shapes}
+    faces = (set() if tip else ENDS[made.kind]) | {shape.id for shape in sketch.shapes}
     return "face" if item in faces else None
 
 
@@ -729,6 +738,8 @@ def age(name: str, steps: Sequence[str]) -> tuple[int, bool, str]:
         within, own = f"{step}/{nested[0][:-1]}", own[nested.end() :]
         step = within if within in steps else step
     place = steps.index(step) if step in steps else -1
+    if tip := TIP_OF.fullmatch(own):
+        own = tip[1]
     has_id = re.fullmatch("top|bottom|start|end|[a-z]+[0-9]+", own)
     is_best = has_id or TAGGED.fullmatch(own) or WITH_PLACE.fullmatch(own)
     return place, not is_best, name
@@ -1396,7 +1407,7 @@ def shape_name_problem(name: str, kinds: Collection[str] = tuple(ENDS)) -> str |
         if kind in kinds and name.casefold() in ends:
             message = f'"{name}" is what the ends of {_a(kind)} are called.'
             return f"{message} Pick another."
-    if TAGGED.fullmatch(name):
+    if TAGGED.fullmatch(name) or TIP_OF.fullmatch(name):
         return f'"{name}" is what an extrude calls one of its faces. Pick another.'
     if re.fullmatch("[a-z]+[0-9]+", name):
         return f'"{name}" looks like an id. Put a space in it, or pick another.'

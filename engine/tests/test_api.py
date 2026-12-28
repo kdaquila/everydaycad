@@ -357,6 +357,7 @@ def test_notes_on_parts_and_dimensions(tmp_path: Path):
         ("a & b", "mean something"),
         ("Top", "ends of an extrude"),
         ("l3", "looks like an id"),
+        ("tip(s1)", "what an extrude calls one of its faces"),
         ("seat2", "looks like an id"),
     ],
 )
