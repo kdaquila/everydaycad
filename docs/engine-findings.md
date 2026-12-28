@@ -334,9 +334,9 @@ A trial for [issue 42](https://github.com/kdaquila/everydaycad/issues/42), measu
 - **MuJoCo would do for dragging alone.** It is four times faster, and also stayed on the right side in the folds. What speaks against it:
   - It can't say what is free or what clashes. We would have to write that anyway, and it is most of a solver.
   - It simulates weights and springs, so it lags behind the mouse, and a drag depends on how fast the mouse moves.
-  - It has to be tuned. Of nine settings, three threw parts far away from the mouse, and three went wrong in slow folds. The numbers above are from the best one.
+  - It has to be tuned. Of nine settings, three threw parts far away from the mouse, and three went wrong in slow folds. The numbers above are from one of the best two. The other lags 1.9 mm at most.
   - It would be a new dependency of about 60 MB.
-- **SciPy** is quick enough, but went wrong at every fold.
+- **SciPy** is quick enough, but ended on the wrong side in every run through a fold.
 - **Through a local server and back**, a move of the piano action took 3.4 ms, and 4.2 ms for the slowest 1%, with a Python program in place of the page. The aim was well under 16 ms.
 - **The PC was about 30% busy** while these times were taken, partly with the test itself. When it was fully busy, a move of the piano action once took 6 ms, and 14 ms for the slowest 1%.
 - **Bigger mechanisms** take longer. A scissor lift of 20 bars took 7 ms a move, and 12 ms for the slowest 1%.

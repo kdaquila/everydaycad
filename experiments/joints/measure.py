@@ -278,7 +278,7 @@ def print_settings() -> None:
     """MuJoCo has a spring for the mouse and syrup to calm things. Which are best?"""
     print("\n## MuJoCo with other settings\n")
     print("| Syrup | Spring | Furthest from the mouse, beyond what is possible, mm | "
-          "Largest gap, mm | Right in slow folds |")  # fmt: skip
+          "Largest gap at the end, mm | Right in slow folds |")  # fmt: skip
     print("|---|---|---|---|---|")
     cases = {}
     for name, (m, part, spot, path) in drags().items():
