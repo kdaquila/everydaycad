@@ -1,0 +1,11 @@
+{
+  "M2": { "close": 2.2, "normal": 2.4, "loose": 2.6, "countersink": 4.4 },
+  "M2.5": { "close": 2.7, "normal": 2.9, "loose": 3.1, "countersink": 5.5 },
+  "M3": { "close": 3.2, "normal": 3.4, "loose": 3.6, "counterbore": [6.5, 3.4], "countersink": 6.94 },
+  "M4": { "close": 4.3, "normal": 4.5, "loose": 4.8, "counterbore": [8, 4.4], "countersink": 9.18 },
+  "M5": { "close": 5.3, "normal": 5.5, "loose": 5.8, "counterbore": [10, 5.4], "countersink": 11.47 },
+  "M6": { "close": 6.4, "normal": 6.6, "loose": 7, "counterbore": [11, 6.4], "countersink": 13.71 },
+  "M8": { "close": 8.4, "normal": 9, "loose": 10, "counterbore": [15, 8.6], "countersink": 18.25 },
+  "M10": { "close": 10.5, "normal": 11, "loose": 12, "counterbore": [18, 10.6], "countersink": 22.73 },
+  "M12": { "close": 13, "normal": 13.5, "loose": 14.5, "counterbore": [20, 12.6], "countersink": 27.21 }
+}
