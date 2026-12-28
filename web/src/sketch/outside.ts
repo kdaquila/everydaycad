@@ -10,6 +10,7 @@ import { currentDocument } from "@/state/file";
 
 import { placeOf, useBuilt } from "./built";
 import { type Plane, planeOf } from "./plane";
+import { tidySpot } from "./snap";
 
 /* What a sketch can be tied to outside itself: the edges and faces of parts that earlier steps made. */
 
@@ -21,6 +22,8 @@ export const WHOLE = "|whole";
 
 /** How far an edge may rise, for its size, and still lie flat. These numbers are rounded ones. */
 const LEVEL = 1e-5;
+/** How far a drawn point can be off, for how far away it is, as those are 32-bit numbers. */
+const DRAWN = 2e-7;
 const tidy = (value: number) => Math.round(value * 1e4) / 1e4 + 0;
 
 /** A line that points to the right, or straight up, as an angle needs to know which way it goes. */
@@ -30,20 +33,15 @@ function pointing(a: Position, b: Position): OutsideShape {
   return { points: (isUpright ? up : across) < 0 ? [b, a] : [a, b] };
 }
 
-/** The middle of a circle through three points. */
-function middleOf(a: Vector3, b: Vector3, c: Vector3) {
-  const [u, v] = [b.clone().sub(a), c.clone().sub(a)];
-  const out = u.clone().cross(v);
-  const size = 2 * out.lengthSq();
-  if (!size) return undefined;
-  return a
-    .clone()
-    .addScaledVector(v.clone().cross(out), u.lengthSq() / size)
-    .addScaledVector(u.clone().cross(out), -v.lengthSq() / size);
-}
-
 const pointsAlong = ({ line }: Edge) =>
   Array.from({ length: line.length / 3 }, (_, index) => new Vector3().fromArray(line, index * 3));
+
+/** The center of a round edge. The engine sends that itself, so it is exact. */
+function centerOf(plane: Plane, { center }: Edge): Position | undefined {
+  if (!center) return undefined;
+  const way = new Vector3(...center).sub(plane.at);
+  return tidySpot([way.dot(plane.x), way.dot(plane.y)]);
+}
 
 /**
  * What an edge is to a sketch on this plane, as `seen_from` in the engine has it: a line, the point
@@ -67,12 +65,14 @@ export function seenFrom(plane: Plane, edge: Edge): OutsideShape | undefined {
       ? undefined
       : { points: [spot(first.clone().lerp(last, part))] };
   }
-  if (radius === undefined) return undefined;
-  if (points.some((at) => Math.abs(height(at) - height(first)) > LEVEL * (radius + 1)))
-    return undefined;
-  const at = (part: number) => points[Math.floor((points.length - 1) * part)]!;
-  const middle = middleOf(at(0), at(0.35), at(0.7));
-  return middle && { points: [spot(middle)], radius };
+  const center = centerOf(plane, edge);
+  if (radius === undefined || !center) return undefined;
+  // Next to its center, as a very short arc is nearly level by itself however it leans.
+  const middle = new Vector3(...edge.center!);
+  const level = height(middle.clone().sub(plane.at));
+  const limit = LEVEL * (radius + 1) + DRAWN * (middle.length() + radius);
+  if (points.some((at) => Math.abs(height(at) - level) > limit)) return undefined;
+  return { points: [center], radius };
 }
 
 /** An edge that looks shorter than this stands up from the sketch, in millimeters. */
@@ -91,7 +91,8 @@ export function wholeFrom(plane: Plane, edge: Edge): OutsideShape | string {
   const along = pointsAlong(edge).map(spot);
   const [first, last] = [along[0], along.at(-1)];
   if (!first || !last) return "That edge can't be found.";
-  if (edge.radius !== undefined) {
+  const { radius } = edge;
+  if (radius !== undefined) {
     const flat = seenFrom(plane, edge);
     const center = flat?.points[0];
     if (!flat || !center) return "Seen from this sketch, that round edge isn't round.";
@@ -99,7 +100,13 @@ export function wholeFrom(plane: Plane, edge: Edge): OutsideShape | string {
     const turn = ([x, y]: Position) => Math.atan2(y - center[1], x - center[0]);
     const after = (at: Position) => (turn(at) - turn(first) + 4 * Math.PI) % (2 * Math.PI);
     const isBack = after(along[Math.floor(along.length / 2)]!) > after(last);
-    return { ...flat, points: isBack ? [center, last, first] : [center, first, last] };
+    // Exactly on the circle. These can't move, so the engine can't solve an arc that isn't.
+    const onCircle = (at: Position): Position => [
+      center[0] + radius * Math.cos(turn(at)),
+      center[1] + radius * Math.sin(turn(at)),
+    ];
+    const [start, end] = isBack ? [last, first] : [first, last];
+    return { ...flat, points: [center, onCircle(start), onCircle(end)] };
   }
   const size = Math.max(...along.map(([x, y]) => Math.hypot(x - first[0], y - first[1])));
   if (size < SEEN_LEAST)
@@ -129,16 +136,9 @@ export function seenAsFace(
   if (face.axis) {
     const isUpright = new Vector3(...face.axis).cross(plane.out).length() <= LEVEL;
     const rim = around.find(({ radius, line }) => radius !== undefined && line.length > 9);
-    const points = rim && pointsAlong(rim);
-    if (!isUpright || !points || face.radius === undefined) return undefined;
-    const at = (part: number) => points[Math.floor((points.length - 1) * part)]!;
-    const center = middleOf(at(0), at(0.35), at(0.7))?.sub(plane.at);
-    return (
-      center && {
-        points: [[tidy(center.dot(plane.x)), tidy(center.dot(plane.y))]],
-        radius: face.radius,
-      }
-    );
+    const center = rim && centerOf(plane, rim);
+    if (!isUpright || !center || face.radius === undefined) return undefined;
+    return { points: [center], radius: face.radius };
   }
   if (!face.plane) return undefined;
   const { out, at } = planeOf(face.plane);
