@@ -164,12 +164,15 @@ function showForALook(head: string) {
     console.log(["", "To look at:", ...notes.map((note) => `- ${note}`)].join("\n"));
 }
 
+/** Whether it may go to `main`. */
 function look(head: string, more: string[]) {
   showForALook(head);
   const problems = [...more, ...problemsOf(head)];
-  if (problems.length)
-    stop(["", `NOT READY: ${head}`, ...problems.map((problem) => `- ${problem}`)].join("\n"));
-  console.log(`\nREADY: ${head}\n${resultsOf(head).at(-1)}`);
+  if (problems.length) {
+    console.log(["", `NOT READY: ${head}`, ...problems.map((one) => `- ${one}`)].join("\n"));
+    process.exitCode = 1;
+  } else console.log(`\nREADY: ${head}\n${resultsOf(head).at(-1)}`);
+  return !problems.length;
 }
 
 function pullRequest(number: string): PullRequest {
@@ -240,13 +243,12 @@ if (number) {
   if (values.land !== undefined && values.land !== head)
     stop(`The pull request is at ${head} now, not at ${values.land}. Nothing was done.`);
   git("fetch", "--quiet", "origin", head);
-  if (values.land === undefined || !isIn(head, MAIN)) {
-    look(head, problemsOfText(request));
-    console.log(issues.length ? `Closes ${issues.join(", ")}.` : "It closes no issue.");
-  }
-  if (values.land === undefined)
+  const isReady =
+    (values.land !== undefined && isIn(head, MAIN)) || look(head, problemsOfText(request));
+  console.log(issues.length ? `Closes ${issues.join(", ")}.` : "It closes no issue.");
+  if (isReady && values.land === undefined)
     console.log(`\nTo put it on main: npm run finish -- ${number} --land ${head}`);
-  else {
+  else if (isReady) {
     // Not forced, so it is refused if `main` got something new in the meantime.
     if (!isIn(head, MAIN)) git("push", "origin", `${head}:refs/heads/main`);
     console.log(`\nOn main: ${head}`);
