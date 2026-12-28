@@ -131,6 +131,8 @@ export interface Command {
   startsGroup?: boolean;
   /** For things that are switched on and off. */
   isOn?: () => boolean;
+  /** `isOn` says something about what is selected, and not that a tool is open. */
+  isAboutSelected?: boolean;
   /** Why it can't be used right now, or nothing when it can. */
   whyNot?: () => string | undefined;
   run: () => void;
@@ -823,6 +825,7 @@ const list = [
     icon: "ground",
     help: "Says which parts stay still when joints move the others. Without this, the first part does.",
     isOn: isGroundOn,
+    isAboutSelected: true,
     whyNot: whyNotGround,
     run: switchGround,
   },

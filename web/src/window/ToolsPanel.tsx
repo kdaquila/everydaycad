@@ -20,7 +20,11 @@ function SectionFlapOut({
 }) {
   const place = useWindow((state) => placeOf("tools", state));
   const isSeen = useWindow((state) => isShown("tools", state));
-  const inUse = useAnswer(() => flapOut.map(commandOf).find(({ isOn }) => isOn?.())?.name);
+  const inUse = useAnswer(
+    () =>
+      flapOut.map(commandOf).find(({ isOn, isAboutSelected }) => !isAboutSelected && isOn?.())
+        ?.name,
+  );
   const side = place === "right" || place === "under" ? "left" : "right";
   return (
     <FlapOut

@@ -311,7 +311,7 @@ class _Words:
             case "joints", _:
                 return " with ".join(value)
             case "parts", _:
-                return " and ".join(value)
+                return _and(value)
             case "moves", _:
                 return " with ".join(value)
             case "places", list():

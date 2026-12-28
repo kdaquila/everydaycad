@@ -183,6 +183,8 @@ test("a part is grounded in place of the first one, and let go again", () => {
   run("ground");
   expect(said()).toBe("Shaft stays still now. Base can move.");
   expect(stays()).toEqual(["Shaft"]);
+  // A part that is selected isn't a tool that is open.
+  expect(screen.getByRole("button", { name: "More in Assemble" }).ariaDescription).toBeFalsy();
   built();
   makeGroup("shaft", "gear");
   expect(stays()).toEqual(["Shaft", "Gear"]);

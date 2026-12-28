@@ -314,7 +314,7 @@ export function heldTogether({ sides: [one, two], kind }: Draft) {
   const groups = groupsWith(document, [one.part, two.part]).map(({ name }) => name);
   if (!groups.length) return undefined;
   const what = isRelated(kind) ? "relationship" : "joint";
-  return `${listed(groups)} ${groups.length > 1 ? "hold" : "holds"} these parts together, so a ${what} between them can't move. Take one of them out of the group first.`;
+  return `${listed(groups)} ${groups.length > 1 ? "hold" : "holds"} these parts together, so a ${what} between them would do nothing. Take one of them out of the group first.`;
 }
 
 /** What the engine hasn't looked at yet doesn't hold it up. */
