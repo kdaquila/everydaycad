@@ -312,10 +312,10 @@ def find[T: (Face, Edge, Vertex)](
             raise NameLost(f"{message} apart. Use another {what}.")
         names = ", ".join(sorted(things[index].name for index in fitting))
         raise NameLost(f'"{name}" is now {len(fitting)} {plural}: {names}. Pick one.')
-    if counted := _counted(name):
+    counted = _counted(name)
+    if counted and (there := [thing for thing in things if thing.fits(counted)]):
         message = f'"{name}" only counts {plural} that nothing tells apart, so it '
         message += "can't be used."
-        there = [thing for thing in things if thing.fits(counted)]
         names = ", ".join(f'"{thing.name}"' for thing in there if thing.lasting)
         if names:
             raise NameLost(f"{message} There is: {names}.")

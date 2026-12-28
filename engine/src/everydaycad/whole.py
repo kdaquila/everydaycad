@@ -2,10 +2,11 @@
 
 A round face has a seam, a line along it where its circle starts and ends. Where that
 comes out in the middle of an edge, Open CASCADE splits the edge there. The pieces have
-the same two faces beside them and run on into each other smoothly.
+the same two faces beside them and run on into each other smoothly. That can stay so
+when a later cut takes the seam away, so the seam itself doesn't have to be there.
 """
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 
 from build123d import Edge, Face, Vector, Vertex
 from nanocct.BRep import BRep_Tool
@@ -24,8 +25,7 @@ def whole_edges(beside: Mapping[Edge, Sequence[Face]]) -> dict[Edge, tuple[Edge,
     `beside` has the faces of every edge of a solid, and only one for a seam.
     """
     real = {edge: faces for edge, faces in beside.items() if len(faces) == 2}
-    seams = [edge for edge, faces in beside.items() if len(faces) == 1]
-    links = _links(real, seams) if seams else {}
+    links = _links({edge: it for edge, it in beside.items() if len(it) != 1})
     whole: dict[Edge, tuple[Edge, ...]] = {}
     done: set[Edge] = set()
     for edge in real:
@@ -41,26 +41,25 @@ def whole_edges(beside: Mapping[Edge, Sequence[Face]]) -> dict[Edge, tuple[Edge,
     return whole
 
 
-def _links(
-    real: Mapping[Edge, Sequence[Face]], seams: Iterable[Edge]
-) -> dict[Edge, list[Edge]]:
-    """What each edge goes on into at a seam."""
-    meeting: dict[Vertex, list[Edge]] = {
-        vertex: [] for seam in seams for vertex in seam.vertices()
-    }
-    for edge in real:
-        ends = set(edge.vertices())
+def _links(beside: Mapping[Edge, Sequence[Face]]) -> dict[Edge, list[Edge]]:
+    """What each edge goes on into, where nothing else but a seam ends."""
+    meeting: dict[Vertex, list[Edge]] = {}
+    for edge in beside:
+        ends = dict.fromkeys(edge.vertices())
         for vertex in ends:
-            if vertex in meeting and len(ends) == 2:
-                meeting[vertex].append(edge)
-            elif vertex in meeting:  # A full circle, which nothing goes on from.
-                meeting[vertex] += [edge, edge]
+            # Nothing goes on from a full circle, so that counts twice.
+            meeting.setdefault(vertex, []).extend([edge] * (3 - len(ends)))
     links: dict[Edge, list[Edge]] = {}
     for vertex, edges in meeting.items():
         if len(edges) != 2 or edges[0] == edges[1]:
             continue
         one, other = edges
-        if set(real[one]) == set(real[other]) and _is_smooth(one, other, vertex):
+        faces = set(beside[one])
+        if (
+            len(faces) == 2
+            and faces == set(beside[other])
+            and _is_smooth(one, other, vertex)
+        ):
             links.setdefault(one, []).append(other)
             links.setdefault(other, []).append(one)
     return links

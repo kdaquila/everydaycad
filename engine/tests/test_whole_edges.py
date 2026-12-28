@@ -24,6 +24,10 @@ FLOOR = "disc/o1 & slot/bottom"
 def holed() -> str:
     """The file of a house with a hole that goes in at the left of its roof, and comes
     out across the edge between the right wall and the floor."""
+    return house(15)
+
+
+def house(up: float) -> str:
     model = ecad.new("Test")
     part = model.add_part("House")
     outline = part.add_sketch("Outline", on="YZ")
@@ -33,7 +37,7 @@ def holed() -> str:
         outline._line(start, end)
     part.extrude(outline, 100, name="House")
     hole = part.add_sketch("Hole outline", on="house/l2")
-    hole.circle(6.6, at=(65, 15))
+    hole.circle(6.6, at=(65, up))
     part.cut(hole, name="Hole")
     return to_text(model.file)
 
@@ -70,6 +74,14 @@ def test_the_rim_of_a_hole_is_one_edge(holed: str):
     assert sorted(rim.ends) == [(61.813455, 20, 0), (68.186545, 20, 0)]
     # Where its pieces meet isn't a corner.
     assert len([it for it in part.corners if "hole/" in it.name]) == 2
+
+
+def test_the_rim_stays_one_edge_when_the_hole_is_open_along_its_side():
+    # It cuts the top of the roof too, which takes the seam away.
+    model, part = opened(house(26))
+    assert part.edge(RIM).length == pytest.approx(19.42, abs=0.01)
+    part.fillet(RIM, 0.5)
+    assert model.problems == []
 
 
 @pytest.mark.parametrize("kind", ["fillet", "chamfer"])
@@ -150,6 +162,8 @@ def test_a_name_that_only_counts_says_why_it_cannot_be_used():
     assert "Did you mean" not in str(error.value)
     with pytest.raises(NameLost, match="only counts faces"):
         part.face("disc/top (1 of 2)")
+    with pytest.raises(NameLost, match="There is no edge"):
+        part.edge("disc/nope (1 of 2)")
     part.fillet(name, 1, name="Soft")
     [problem] = model.problems
     assert "only counts edges that nothing tells apart" in problem.message
