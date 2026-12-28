@@ -6,6 +6,7 @@ import path from "node:path";
 import { Vector3 } from "three";
 import { expect, test } from "vite-plus/test";
 
+import type { Position } from "@/format";
 import type { OutsideShape } from "@/server/messages";
 import { readShapes } from "@/server/shapes";
 
@@ -54,6 +55,18 @@ bent.path([
 part.extrude(bent, 7)
 bent_drawings = [draw(f"bends-{id}", part) for id, part in rebuild(bends.file).parts.items()]
 drawings += bent_drawings
+
+# Arcs from hardly any to nearly all of a circle.
+discs = ecad.new("Discs")
+for wide in (0.05, 7, 39.97):
+    part = discs.add_part(f"Disc {wide}")
+    outline = part.add_sketch("Outline")
+    outline.circle(40, at=(1 / 3, 2 / 7))
+    disc = part.extrude(outline, 8)
+    slot = part.add_sketch("Slot", on=disc.top)
+    slot.rectangle(30, wide, at=(1 / 3, 2 / 7 - wide / 2))
+    part.cut(slot, 3)
+drawings += [draw(f"discs-{id}", part) for id, part in rebuild(discs.file).parts.items()]
 
 def plain(fixed):
     if isinstance(fixed, str):
@@ -123,7 +136,8 @@ test("edges and faces are seen from a sketch as the engine sees them", () => {
     const plane: Plane = { at: a!, x: b!, y: c!, out: d! };
     for (const [index, solid] of parts.entries()) {
       // Only roughly the same for a face with a bent edge, which the engine works out again.
-      for (const [nth, face] of solid.id.startsWith("bends") ? [] : solid.faces.entries()) {
+      const isRough = /^(bends|discs)/.test(solid.id);
+      for (const [nth, face] of isRough ? [] : solid.faces.entries()) {
         const ours = seenAsFace(plane, solid, face);
         const theirs = faces[index]![nth]!;
         if (!isNear(ours, theirs)) wrong.push([`${solid.id} ${face.name}`, ours, theirs]);
@@ -141,7 +155,13 @@ test("edges and faces are seen from a sketch as the engine sees them", () => {
         if (typeof all === "string") continue;
         count.wholes++;
         if (all.points.length === 4) count.curves++;
-        if (all.points.length === 3) count.arcs++;
+        if (all.points.length === 3) {
+          count.arcs++;
+          // Otherwise the engine can't solve it, as nothing can move these.
+          const [[x, y], ...ends] = all.points as [Position, Position, Position];
+          for (const end of ends)
+            expect(Math.hypot(end[0] - x, end[1] - y)).toBeCloseTo(all.radius!, 9);
+        }
       }
     }
   }
@@ -151,5 +171,5 @@ test("edges and faces are seen from a sketch as the engine sees them", () => {
   expect(count.edges).toBeGreaterThan(20);
   expect(count.wholes).toBeGreaterThan(20);
   expect(count.curves).toBeGreaterThan(5);
-  expect(count.arcs).toBeGreaterThan(3);
+  expect(count.arcs).toBeGreaterThan(9);
 }, 60_000);
