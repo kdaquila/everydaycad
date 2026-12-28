@@ -208,7 +208,7 @@ def upgrade(data: Json) -> Json:
     current = len(UPGRADES) + 1
     version = data.get("version")
     if type(version) is not int or version < 1:
-        message = f"should be a whole number, and the current one is {current}."
+        message = f"has to be a whole number, and the current one is {current}."
         raise FormatError(Problem("version", message))
     if version > current:
         message = (
@@ -236,6 +236,7 @@ def _no_repeats(pairs: list[tuple[str, Any]]) -> Json:
 
 
 def _fit_schema(data: Json) -> EcadFile:
+    unusable: list[Problem] = []
     try:
         unusable = list(_unusable(data))
         # Strict, so "10" isn't taken as 10. Only JSON input lets a list be a tuple.

@@ -39,9 +39,11 @@ from pydantic import BaseModel, ValidationError
 
 from everydaycad import apart, bending, format, removing, renaming, reshape, saving
 from everydaycad import format_types as ft
+from everydaycad.closest import closest, instead, is_typo
 from everydaycad.format import FormatError, NotFound, Problem
 from everydaycad.format_types import Size
 from everydaycad.formulas import Formulas
+from everydaycad.guard import guard_all
 from everydaycad.kept import SUFFIX, Author, Seen, Source, look, sha256
 from everydaycad.merge import Side, shared_parts
 
@@ -71,6 +73,9 @@ type Dependents = Literal["refuse", "remove", "keep"]
 """What to do with the steps that need one that is taken out."""
 
 MOST_PULLS = 200  # for one drag, which takes a second or two at worst
+HERE = str(Path(__file__).parent)
+"""So that warnings point at the script, not in here."""
+
 CORNERS = ((0, 0), (1, 0), (1, 1), (0, 1))
 
 
@@ -104,8 +109,14 @@ class Lookup[T](Mapping[str, T]):
         if ids:
             message = f'More than one {self._what} is called "{key}". Use an id: '
             raise NotFound(f"{message}{', '.join(ids)}.")
+        if not isinstance(key, str):  # a script can pass anything
+            message = f"Find a {self._what} by its id or name, not {key!r}. There is: "
+            raise NotFound(f"{message}{', '.join(self._things) or 'none'}.")
+        near = closest(key, [*self._things, *self._names.values()])
+        message = f'There is no {self._what} "{key}".'
+        message += f' Did you mean "{near}"?' if near else ""
         there = ", ".join(self._things) or "none"
-        raise NotFound(f'There is no {self._what} "{key}". There is: {there}.')
+        raise NotFound(f"{message} There is: {there}.")
 
     def __setitem__(self, key: str, value: object) -> None:
         raise TypeError(f"This is only for looking things up. {self._hint}".strip())
@@ -169,7 +180,7 @@ def _make[T: BaseModel](model: type[T], /, **fields: object) -> T:
     try:
         return model.model_validate(fields)
     except ValidationError as error:
-        raise ValueError(format.explain(error)) from None
+        raise ValueError(format.explain(error, fields)) from None
 
 
 def new(name: str) -> "Model":
@@ -388,7 +399,12 @@ class Model:
                 variable.value = value
                 variable.note = variable.note if note is None else changed.note
                 return
+        others = [it.name for it in self.file.variables if is_typo(name, it.name)]
         self.file.variables.append(changed)
+        if others:
+            text = f'Added a new variable "{name}", next to "{others[0]}". If you '
+            text += f'meant that one, use remove_variable("{name}") and set it instead.'
+            warnings.warn(text, skip_file_prefixes=(HERE,))
 
     def work_out(self, size: Size) -> float:
         """The number that a formula or a variable comes to, in mm or degrees."""
@@ -813,8 +829,6 @@ class Model:
         path = Path(path)
         if path.suffix.lower() != ".png":
             raise ValueError("A picture's name has to end in .png.")
-        if cut is not None and not isinstance(cut, Mapping):
-            raise TypeError('A cut says which way and where: cut={"y": 20}.')
         if isinstance(close_up, Part):
             self._these([close_up])  # refuses one from another model
         shown = self._these(parts)
@@ -923,8 +937,6 @@ class Model:
         """The parts asked for, or every part that has something in it."""
         if parts is None:
             return [part for part in self.parts.values() if part._has_steps()]
-        if isinstance(parts, Part | str):
-            raise TypeError("Give a list of parts, even for one: parts=[arm].")
         asked = list(parts)
         for part in asked:
             if not isinstance(part, Part):  # a script may pass an id
@@ -1025,8 +1037,9 @@ class Model:
         except saving.Clash as clash:
             from everydaycad.versions import ConflictError
 
+            about = saving.why_still_open(clash, choose or {})
             self._asked = clash.asked
-            raise ConflictError(clash.conflicts) from None
+            raise ConflictError(clash.conflicts, about) from None
         except saving.Taken:
             message = f"{target} already exists. Pass overwrite=True to replace it."
             raise FileExistsError(message) from None
@@ -1144,7 +1157,7 @@ class Model:
                 "back to this version later."
             )
         for text in said:
-            warnings.warn(text, stacklevel=3)
+            warnings.warn(text, skip_file_prefixes=(HERE,))
 
 
 def _kept(seen: Seen) -> Source | None:
@@ -1618,9 +1631,6 @@ class Part:
             sketch.data.part = self.id
 
     def _check_sketch(self, sketch: "Sketch") -> None:
-        if not isinstance(sketch, Sketch):  # a script may pass an id
-            message = "Pass the sketch itself, as add_sketch gave it back"
-            raise TypeError(f'{message}, or model.sketches["its id"].')
         if sketch._model is not self._model or not sketch._is_here():
             raise ValueError(f'Sketch "{sketch.id}" isn\'t in this model.')
         if sketch._home is not self._home:
@@ -1734,7 +1744,9 @@ class Part:
         if blocking:
             raise BuildError(blocking)
         if self.id not in built.parts:
-            nothing = [Problem(f"parts/{self.id}", "Nothing makes it yet.")]
+            message = "Nothing makes it yet. Add an extrude or a revolve."
+            nothing = [Problem(f"parts/{self.id}", message)]
+            nothing = format.in_words(self._model.file, nothing)
             raise BuildError(built.problems if self._has_steps() else nothing)
         return built.parts[self.id].shape
 
@@ -1834,6 +1846,9 @@ class Part:
         edge is meant. `by` is your name.
         """
         self._check_here()
+        if isinstance(on, str) and "/" in text and "/" not in on:
+            message = "text and on are the wrong way round"
+            raise ValueError(f"{message}. It goes add_note(text, on, at, by=).")
         model, home = self._model, self._home
         note = _make(
             ft.Note,
@@ -2497,8 +2512,6 @@ def _point(
 def _ucs(
     model: Model, home: ft.EcadDocument, at: Spotted, words: UcsWords
 ) -> ft.UcsPlace:
-    if unknown := words.keys() - {"z", "x", "reverse", "turn", "offset"}:
-        raise TypeError(f"There is no {min(unknown)} here.")
     turn, z, x = words.get("turn", 0), words.get("z"), words.get("x")
     Formulas(model.file.variables).angle(turn)
     return _make(
@@ -3032,7 +3045,7 @@ class Revolve(_FromSketch[ft.Revolve]):
         self.data.axis = _name(self._home, around)
 
 
-type Edged = Edge | str
+type Edged = "Edge | str"
 
 
 def _edges(home: ft.EcadDocument, edges: "Edged | Iterable[Edged]") -> list[str]:
@@ -3503,8 +3516,10 @@ class Sketch(Step[ft.Sketch]):
     def point_name(self, point: str) -> str:
         """The name of one of its points, by its id, to build a plane, axis, point or
         UCS on."""
-        if point not in [each.id for each in self.data.points]:
-            raise NotFound(f'Sketch "{self.id}" has no point "{point}".')
+        points = [each.id for each in self.data.points]
+        if point not in points:
+            message = f'Sketch "{self.id}" has no point "{point}".'
+            raise NotFound(f"{message} {instead(point, points)}")
         return f"{self.id}/{point}"
 
     def put_on(self, on: Flat) -> None:
@@ -3537,7 +3552,8 @@ class Sketch(Step[ft.Sketch]):
             message = f'Sketch "{self.id}" has more than one "{id}". Use an id: {ids}.'
             raise NotFound(message)
         message = f'Sketch "{self.id}" has no line, arc, circle or curve "{id}".'
-        raise NotFound(f"{message} There is: {', '.join(shapes) or 'none'}.")
+        known = [*shapes, *(it.name for it in shapes.values() if it.name)]
+        raise NotFound(f"{message} {instead(id, known)}")
 
     def rename_shape(self, id: str, name: str | None) -> None:
         """Name a line or circle, and the side it makes. None takes the name away. The
@@ -3571,8 +3587,6 @@ class Sketch(Step[ft.Sketch]):
         raise BuildError(problems or built.problems)
 
     def _name_areas(self, areas: Iterable[AreaName]) -> list[ft.Area]:
-        if isinstance(areas, Area | str):
-            raise TypeError("Give a list of areas, even for one: areas=[area].")
         named: list[ft.Area] = []
         for area in areas:
             if isinstance(area, str):
@@ -4599,3 +4613,6 @@ class Sketch(Step[ft.Sketch]):
             return -value
         single = re.fullmatch(r"\s*-\s*([^-+]+)", value)
         return single[1] if single else f"-({value})"
+
+
+guard_all(__name__, made=(PathPoint, Width))

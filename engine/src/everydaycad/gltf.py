@@ -25,7 +25,7 @@ from nanocct.TopLoc import TopLoc_Location
 from numpy.typing import NDArray
 
 from everydaycad.api import BuildError
-from everydaycad.format import Problem
+from everydaycad.format import Problem, in_words
 from everydaycad.format_types import EcadDocument, EcadFile, Joint, Part
 from everydaycad.formulas import Formulas
 from everydaycad.looks import Look, linear_color, look_of
@@ -268,7 +268,7 @@ def _holders(home: EcadDocument, solids: Mapping[str, NamedSolid]) -> dict[str, 
         for id in groups[fixed]:
             groups[id] = groups[fixed]
     if problems:
-        raise BuildError(problems)
+        raise BuildError(in_words({"documents": [home]}, problems))
     return holders
 
 

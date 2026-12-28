@@ -1,0 +1,555 @@
+"""Checks what a script passes to the Python API, before anything runs.
+
+Python itself only finds a wrong argument deep inside, in words about something else.
+Here the types that are written on each method say what fits, so a new method is checked
+as well, without doing anything for it. The checks only look at types. Whether a size is
+too big, or a name is there, is up to the method.
+"""
+
+import inspect
+import sys
+import types
+import typing
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, is_dataclass
+from functools import partial, wraps
+from typing import Annotated, Literal, TypeAliasType, TypeVar, Union
+
+from everydaycad.closest import closest, quoted
+
+
+class ArgumentError(TypeError, ValueError):
+    """A method can't use what was passed to it."""
+
+
+# What the types are called. Only those that need more than their name.
+SKETCHED = 'the id or name of something in the sketch, such as "l1"'
+FLAT = '"XY", "XZ" or "YZ", a flat face, a plane or a UCS'
+STRAIGHT = '"X", "Y" or "Z", an edge, a round face, a line of a sketch or an axis'
+WORDS = {
+    "Size": 'a number, or a formula in text such as "width / 2"',
+    "Flat": FLAT,
+    "Straight": STRAIGHT,
+    "Spotted": 'a corner, an edge, a face, a point that was added, or "origin"',
+    "Edged": 'an edge, or its name, such as "plate/l1 & plate/top"',
+    "Measurable": "a part, face, edge, corner, note or point",
+    "Place3": "three numbers, such as (10, 5, 0)",
+    "AreaName": 'an area from sketch.area_at((x, y)), or a list such as ["l1", "-l2"]',
+    "WidthName": 'one of its widths, or the id of one, such as "w1"',
+    "Drawn": 'an id such as "l1", or what a method such as rectangle gave back',
+    "Side": '"ours" or "theirs"',
+    "Sketch": 'the sketch itself, as add_sketch gave it back, or model.sketches["id"]',
+    "Part": 'the part itself, as add_part gave it back, or model.parts["id"]',
+    "Document": 'a document, such as model.documents["id"]',
+    "Face": 'a face, such as part.face("plate/top")',
+    "Edge": 'an edge, such as part.edge("plate/l1 & plate/top")',
+    "Corner": "a corner, from part.corners",
+    "Width": "Width(depth, diameter=...)",
+    "Path": "a path",
+    "PathPoint": "PathPoint(x, y, ahead=(0, 10))",
+    "str": "text",
+    "bool": "True or False",
+    "float": "a number",
+    "int": "a whole number",
+}
+IN_SKETCH = {"a", "b", "line", "shape", "curve", "id", "ids", "items", "shapes", "item"}
+"""What methods of a sketch call the things in it."""
+
+# What people try, and what it is called here.
+ALSO = {
+    "depth": "distance",
+    "length": "distance",
+    "height": "distance",
+    "thickness": "distance",
+    "amount": "distance",
+    "to": "up_to",
+    "until": "up_to",
+    "symmetric": "back",
+    "both": "back",
+    "draft": "taper",
+    "flip": "reverse",
+    "reversed": "reverse",
+    "center": "at",
+    "position": "at",
+    "origin": "at",
+    "location": "at",
+    "plane": "on",
+    "face": "on",
+    "axis": "around",
+    "angle": "toward_x",
+    "tilt": "toward_x",
+    "label": "name",
+    "title": "name",
+    "author": "by",
+    "message": "note",
+    "comment": "note",
+    "radius": "diameter",
+    "size": "value",
+    "colour": "color",
+    "force": "overwrite",
+}
+HINTS = {
+    ("cut", "through"): "Without a distance it goes all the way through.",
+    ("cut", "through_all"): "Without a distance it goes all the way through.",
+    ("extrude", "operation"): "The first extrude makes the part, and later ones add to "
+    "it. To take away, use cut.",
+    ("extrude", "cut"): "To take away, use part.cut.",
+    ("circle", "radius"): "A circle goes by its diameter, which is twice that.",
+    ("circle", "r"): "A circle goes by its diameter, which is twice that.",
+}
+READ_ONLY = {
+    "id": "An id never changes.",
+    "name": 'Use rename("...").',
+    "on": "Use put_on(...).",
+    "sizes": "Use resize(...).",
+    "edges": "Use add_edges(...) and remove_edges(...).",
+    "areas": "Use pick_areas(...).",
+    "axis": "Use turn_around(...).",
+    "variables": "Use set_variable(name, value).",
+    "dimensions": "Use set_dimension(id, value).",
+}
+
+BRACKETS: tuple[type, ...] = (tuple, list)
+PLAIN = (*BRACKETS, str, int, float, dict)
+NOT_GUARDED: tuple[type, ...] = (Exception, Mapping)
+
+type Fits = Callable[[object], bool]
+
+
+@dataclass(frozen=True)
+class Kind:
+    """What can be passed for one argument."""
+
+    fits: Fits
+    words: str
+    names: frozenset[str]
+    """The types it can have, by name."""
+
+
+@dataclass(frozen=True)
+class Later:
+    """A type that only exists once the CAD libraries are loaded."""
+
+    name: str
+
+    def __or__(self, other: object) -> "Either":
+        return Either((self, other))
+
+    def __ror__(self, other: object) -> "Either":
+        return Either((other, self))
+
+
+@dataclass(frozen=True)
+class Either:
+    every: tuple[object, ...]
+
+    def __or__(self, other: object) -> "Either":
+        return Either((*self.every, other))
+
+    def __ror__(self, other: object) -> "Either":
+        return Either((other, *self.every))
+
+
+KNOWN_LATER = {"Face", "Edge", "Corner"}
+
+
+class _Names(dict[str, object]):
+    """The names of a module, with stand-ins for those that aren't loaded."""
+
+    def __missing__(self, name: str) -> object:
+        builtins = vars(sys.modules["builtins"])
+        return builtins[name] if name in builtins else Later(name)
+
+
+ANYTHING = Kind(lambda _: True, "", frozenset())
+UNSURE = Kind(lambda _: True, "", frozenset({"?"}))
+
+
+def _kind(annotation: object, names: _Names) -> Kind:
+    match annotation:
+        case str():
+            return _kind(eval(annotation, {}, names), names)  # our own source
+        case typing.ForwardRef():
+            return _kind(annotation.__forward_arg__, names)
+        case Later(name):
+            if name not in KNOWN_LATER:
+                return UNSURE
+            return Kind(partial(_is_called, name), WORDS[name], frozenset({name}))
+        case Either(every):
+            return _any_of([_kind(each, names) for each in every])
+        case TypeAliasType():
+            name = annotation.__name__
+            if name == "Size":
+                return Kind(_is_size, WORDS[name], frozenset({name}))
+            inner = _kind(annotation.__value__, names)
+            return Kind(inner.fits, WORDS.get(name, inner.words), inner.names | {name})
+        case TypeVar():
+            bound = annotation.__bound__
+            return ANYTHING if bound is None else _kind(bound, names)
+        case _:
+            pass
+    origin, inside = typing.get_origin(annotation), typing.get_args(annotation)
+    if origin in (Annotated, typing.Required):
+        return _kind(inside[0], names)
+    if origin in (Union, types.UnionType):
+        return _any_of([_kind(each, names) for each in inside])
+    if origin is Literal:
+        options = frozenset(inside)
+        fits: Fits = lambda value: isinstance(value, str) and value in options  # noqa: E731
+        return Kind(fits, quoted(map(str, inside)), frozenset({"Literal"}))
+    if origin is tuple and Ellipsis not in inside:
+        return _fixed([_kind(each, names) for each in inside])
+    if isinstance(origin, type) and issubclass(origin, Mapping):
+        return _mapping(*(_kind(each, names) for each in inside))
+    if isinstance(origin, type) and issubclass(origin, Iterable):
+        return _several(_kind(inside[0], names))
+    if annotation is None or annotation is types.NoneType:
+        return Kind(lambda value: value is None, "", frozenset({"None"}))
+    if isinstance(annotation, type) and annotation is not object:
+        return _instance(annotation)
+    return ANYTHING
+
+
+def _is_called(name: str, value: object) -> bool:
+    return any(it.__name__ == name for it in type(value).__mro__)
+
+
+def _is_size(value: object) -> bool:
+    # Formulas says what is wrong with other numbers, such as those of numpy.
+    return isinstance(value, str) or _is_number(value)
+
+
+def _is_number(value: object) -> bool:
+    return hasattr(value, "__float__") and not isinstance(value, bool)
+
+
+def _instance(wanted: type) -> Kind:
+    name = wanted.__name__
+    words = WORDS.get(name, f"a {name}")
+    fits: Fits = lambda value: isinstance(value, wanted)  # noqa: E731
+    if wanted is float:
+        fits = _is_number
+    elif wanted is int:
+        fits = lambda value: hasattr(value, "__index__") and not isinstance(value, bool)  # noqa: E731
+    return Kind(fits, words, frozenset({name}))
+
+
+def _any_of(kinds: Sequence[Kind]) -> Kind:
+    checks = [kind.fits for kind in kinds]
+    words = " or ".join(dict.fromkeys(kind.words for kind in kinds if kind.words))
+    return Kind(
+        lambda value: any(fits(value) for fits in checks),
+        words,
+        frozenset().union(*(kind.names for kind in kinds)),
+    )
+
+
+def _fixed(kinds: Sequence[Kind]) -> Kind:
+    """That many in brackets. A list will do too."""
+    checks = [kind.fits for kind in kinds]
+
+    def fits(value: object) -> bool:
+        return (
+            isinstance(value, BRACKETS)
+            and len(value) == len(checks)
+            and all(check(each) for check, each in zip(checks, value, strict=True))
+        )
+
+    count = {2: "two", 3: "three"}.get(len(kinds), str(len(kinds)))
+    if kinds[0].names <= {"Size", "float", "int"}:
+        what = "sizes" if "Size" in kinds[0].names else "numbers"
+        example = ", ".join(["10", "5", "0"][: len(kinds)])
+        words = f"{count} {what} in brackets, such as ({example})"
+    else:
+        words = f"{count} things in brackets, each {kinds[0].words}"
+    return Kind(fits, words, frozenset({"tuple"}))
+
+
+def _several(kind: Kind) -> Kind:
+    def fits(value: object) -> bool:
+        if isinstance(value, str | bytes) or not isinstance(value, Iterable):
+            return False
+        # Anything else could only be gone through once.
+        return not isinstance(value, BRACKETS) or all(map(kind.fits, value))
+
+    words = f"a list, and each in it {kind.words}" if kind.words else "a list"
+    return Kind(fits, words, frozenset({"list"}))
+
+
+def _mapping(key: Kind, item: Kind) -> Kind:
+    def fits(value: object) -> bool:
+        return isinstance(value, Mapping) and all(
+            key.fits(name) and item.fits(each) for name, each in value.items()
+        )
+
+    words = f"{{name: value}}, and each value {item.words}"
+    if item.words == WORDS["Side"]:
+        words = 'such as {"variables/length/value": "theirs"}, with "ours" or "theirs"'
+    return Kind(fits, words, frozenset({"dict"}))
+
+
+class _Rules:
+    """What one method takes."""
+
+    def __init__(self, method: Callable[..., object], owner: str) -> None:
+        self.owner, self.name = owner, method.__name__
+        names = _Names(vars(sys.modules[method.__module__]))
+        self.kinds: dict[str, Kind] = {}
+        self.places: list[str] = []
+        self.needed: list[str] = []
+        self.rest: Kind | None = None
+        self.rest_name = ""
+        self.takes_any = False
+        shown: list[str] = []
+        for each in inspect.signature(method).parameters.values():
+            if each.annotation is inspect.Parameter.empty:
+                kind = ANYTHING
+            elif each.kind is each.VAR_KEYWORD:
+                self._add_words(each.annotation, names, shown)
+                continue
+            else:
+                kind = _kind(each.annotation, names)
+            if each.kind is each.VAR_POSITIONAL:
+                self.rest, self.rest_name = kind, each.name
+                shown.append(f"*{each.name}")
+                continue
+            if each.kind is each.KEYWORD_ONLY:
+                shown.append(f"{each.name}=")
+            else:
+                self.places.append(each.name)
+                if each.name != "self":
+                    shown.append(each.name)
+            self.kinds[each.name] = kind
+            if each.default is each.empty:
+                self.needed.append(each.name)
+        called = owner if self.name == "__init__" else self.name
+        self.called = called
+        self.how = f"{called}({', '.join(shown)})"
+
+    def _add_words(self, annotation: object, names: _Names, shown: list[str]) -> None:
+        """The names in a TypedDict that `Unpack` spreads out."""
+        if isinstance(annotation, str):
+            annotation = eval(annotation, {}, names)
+        inside = typing.get_args(annotation)
+        if not inside or not hasattr(inside[0], "__annotations__"):
+            self.takes_any = True
+            return
+        for name, each in inside[0].__annotations__.items():
+            each = each.__forward_arg__ if isinstance(each, typing.ForwardRef) else each
+            self.kinds[name] = _kind(each, names)
+            shown.append(f"{name}=")
+
+    def check(self, args: tuple[object, ...], named: dict[str, object]) -> None:
+        """This runs for every call, so it is quick as long as all is well."""
+        places, kinds = self.places, self.kinds
+        for name, value in zip(places, args, strict=False):
+            if not kinds[name].fits(value):
+                raise self._wrong(name, value, args, named)
+        if len(args) > len(places):
+            for value in args[len(places) :]:
+                if self.rest is None:
+                    raise self._too_many(args)
+                if not self.rest.fits(value):
+                    raise self._misfit(self.rest_name, self.rest, value)
+        for name, value in named.items():
+            if name not in kinds:
+                if not self.takes_any:
+                    raise self._unknown(name)
+            elif name in places[: len(args)]:
+                message = f"{self.called} got {name} twice. It goes {self.how}."
+                raise ArgumentError(message)
+            elif not kinds[name].fits(value):
+                raise self._wrong(name, value, args, named)
+        for name in self.needed:
+            if name not in named and name not in places[: len(args)]:
+                message = f"{self.called} also needs {name}"
+                words = kinds[name].words
+                message += f", which is {words}" if words else ""
+                raise ArgumentError(f"{message}. It goes {self.how}.")
+
+    def _wrong(
+        self,
+        name: str,
+        value: object,
+        args: tuple[object, ...],
+        named: dict[str, object],
+    ) -> ArgumentError:
+        for a, b in self._pairs(len(args)):
+            swapped = list(args)
+            swapped[a], swapped[b] = swapped[b], swapped[a]
+            if name in (self.places[a], self.places[b]) and all(
+                self.kinds[place].fits(each)
+                for place, each in zip(self.places, swapped, strict=False)
+            ):
+                first, second = self.places[a], self.places[b]
+                message = f"{first} and {second} are the wrong way round"
+                return ArgumentError(f"{message}. It goes {self.how}.")
+        return self._misfit(name, self.kinds[name], value)
+
+    def _pairs(self, count: int) -> Iterable[tuple[int, int]]:
+        start = 1 if self.places[:1] == ["self"] else 0
+        count = min(count, len(self.places))
+        return ((a, b) for a in range(start, count) for b in range(a + 1, count))
+
+    def _misfit(self, name: str, kind: Kind, value: object) -> ArgumentError:
+        words = kind.words or "something else"
+        if self.owner == "Sketch" and name in IN_SKETCH and kind.names <= {"str"}:
+            words = SKETCHED
+        message = f"{name} has to be {words}, not {shown(value)}."
+        hint = self._hint(name, kind, value)
+        return ArgumentError(f"{message} {hint}".rstrip())
+
+    def _hint(self, name: str, kind: Kind, value: object) -> str:
+        """What to pass in place of this one."""
+        if isinstance(value, str) and "Literal" in kind.names:
+            near = closest(value, [it for it in kind.words.split('"')[1::2]])
+            return f'Did you mean "{near}"?' if near else ""
+        if name == "direction" and isinstance(value, str) and value.upper() in AXES:
+            return f'For "{value}" that is {AXES[value.upper()]}.'
+        is_place = "tuple" in kind.names and "str" not in kind.names
+        if is_place and type(value).__name__ == "Point":
+            return "To use where it is, pass its .at."
+        if is_place and _is_number(value) and name == "limits":
+            return "Give the lowest and the highest, such as (-90, 90)."
+        if "str" in kind.names and kind.names <= {"str"}:
+            if self.owner == "Sketch" and _is_number(value) and "value" in self.kinds:
+                return f"Give a size by its name: value={value}."
+            if self.owner == "Sketch" and isinstance(value, tuple):
+                return 'For 0, 0 use "origin". Elsewhere, add sketch.point(...).'
+            if ids := _ids_of(value):
+                return f"Pass one id of it: .{', .'.join(ids)}."
+            if isinstance(getattr(value, "id", None), str):
+                return "Pass its .id."
+        if isinstance(value, str) and "str" not in kind.names:
+            for one, many in (("Sketch", "sketches"), ("Part", "parts")):
+                if one in kind.names:
+                    return f'By its id or name, that is model.{many}["{value}"].'
+        is_one = not isinstance(value, Iterable) or is_dataclass(value)
+        if "list" in kind.names and "tuple" not in kind.names and is_one:
+            return f"Give a list, even for one: {name}=[...]."
+        return ""
+
+    def _unknown(self, name: str) -> ArgumentError:
+        message = f'{self.called} has no "{name}".'
+        hint = HINTS.get((self.called, name))
+        if hint is None:
+            near = closest(name, [it for it in self.kinds if it != "self"])
+            also = ALSO.get(name)
+            near = near or (also if also in self.kinds else None)
+            hint = f'Did you mean "{near}"?' if near else ""
+        return ArgumentError(f"{message} {hint}".rstrip() + f" It goes {self.how}.")
+
+    def _too_many(self, args: tuple[object, ...]) -> ArgumentError:
+        extra = args[len(self.places)]
+        message = f"{self.called} doesn't take {shown(extra)} there"
+        if any(it not in self.places for it in self.kinds):
+            message += ". The ones with = go by name"
+        return ArgumentError(f"{message}. It goes {self.how}.")
+
+
+AXES = {"X": (1, 0, 0), "Y": (0, 1, 0), "Z": (0, 0, 1)}
+
+
+def shown(value: object) -> str:
+    """A value in a message."""
+    if value is None or isinstance(value, PLAIN):
+        text = f'"{value}"' if isinstance(value, str) else repr(value)
+        return text if len(text) <= 60 else f"{text[:57]}..."
+    name = type(value).__name__
+    id = getattr(value, "id", None)
+    return f'{name} "{id}"' if isinstance(id, str) else f"a {name}"
+
+
+def _ids_of(value: object) -> list[str]:
+    """The ids that a method such as `rectangle` gave back."""
+    if not is_dataclass(value) or hasattr(value, "id"):
+        return []
+    return [name for name, each in vars(value).items() if isinstance(each, str)]
+
+
+def guarded[**P, R](method: Callable[P, R], owner: str = "") -> Callable[P, R]:
+    """The same function, which checks what it gets first."""
+    rules: _Rules | None = None
+
+    @wraps(method)
+    def checked(*args: P.args, **named: P.kwargs) -> R:
+        nonlocal rules
+        if rules is None:  # The types can name what comes further down in a module.
+            rules = _Rules(inspect.unwrap(method), owner)
+        rules.check(args, named)
+        return method(*args, **named)
+
+    return checked
+
+
+def guard(cls: type, *, makes: bool = False) -> None:
+    """Let the methods of a class check what they get, and let it know its attributes.
+    `makes` is whether scripts make one of these themselves."""
+    for name, each in list(vars(cls).items()):
+        if isinstance(each, types.FunctionType) and not name.startswith("_"):
+            setattr(cls, name, guarded(each, cls.__name__))
+        elif isinstance(each, property) and each.fset:
+            setattr(cls, name, each.setter(guarded(each.fset, cls.__name__)))
+    if makes:
+        setattr(cls, "__init__", guarded(cls.__init__, cls.__name__))  # noqa: B010
+    if not is_dataclass(cls):
+        setattr(cls, "__setattr__", _set)  # noqa: B010
+        setattr(cls, "__getattr__", _missing)  # noqa: B010
+
+
+def _set(self: object, name: str, value: object) -> None:
+    if name[0] != "_" and name not in self.__dict__:
+        cls = type(self)
+        there = getattr(cls, name, None)
+        if isinstance(there, property):
+            if there.fset is None:
+                raise AttributeError(_read_only(self, name))
+        elif sys._getframe(1).f_code.co_name != "__init__":
+            raise AttributeError(_no_attribute(self, name, can_set=True))
+    object.__setattr__(self, name, value)
+
+
+def _missing(self: object, name: str) -> object:
+    """Only for what isn't there, or for a property that itself ran into this."""
+    if name.startswith("_"):
+        raise AttributeError(name)
+    if hasattr(type(self), name):
+        return object.__getattribute__(self, name)
+    raise AttributeError(_no_attribute(self, name))
+
+
+def _read_only(self: object, name: str) -> str:
+    hint = READ_ONLY.get(name, "It follows from the rest of the model.")
+    return f"{name} of a {type(self).__name__} can't be set. {hint}"
+
+
+def _no_attribute(self: object, name: str, can_set: bool = False) -> str:
+    cls = type(self)
+    there = [it for it in dir(cls) if not it.startswith("_")]
+    there += [it for it in vars(self) if not it.startswith("_")]
+    if can_set:
+        there = [
+            it
+            for it in there
+            if not callable(getattr(cls, it, None))
+            and getattr(getattr(cls, it, None), "fset", True)
+        ]
+    message = f'A {cls.__name__} has no "{name}"'
+    message += " to set." if can_set else "."
+    also = ALSO.get(name)
+    if near := closest(name, there) or (also if also in there else None):
+        return f'{message} Did you mean "{near}"?'
+    return f"{message} There is: {', '.join(sorted(there))}."
+
+
+def guard_all(module: str, made: Collection[type] = ()) -> None:
+    """Check everything public that a module of the API defines. Of classes that only
+    hold data, just those in `made`, which scripts make themselves."""
+    there = vars(sys.modules[module])
+    for name, each in list(there.items()):
+        if name.startswith("_") or getattr(each, "__module__", "") != module:
+            continue
+        if isinstance(each, types.FunctionType):
+            there[name] = guarded(each)
+        elif isinstance(each, type) and not issubclass(each, NOT_GUARDED):
+            guard(each, makes=each in made)

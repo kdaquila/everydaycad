@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from everydaycad.api import BuildError, Model, Part
-from everydaycad.format import Problem
+from everydaycad.format import Problem, in_words
 from everydaycad.format_types import EcadFile
 from everydaycad.looks import look_of
 
@@ -80,11 +80,15 @@ def _check_parts(parts: Sequence[Part]) -> None:
         try:
             if not part.solid.is_valid:
                 message = "Its solid is broken. Change one of its last steps a little."
-                raise BuildError([Problem(f"parts/{part.id}", message)])
+                raise BuildError(_about(part, message))
         except BuildError as error:
             found.append((part, error.problems))
     if found:
         raise _refusal(found)
+
+
+def _about(part: Part, message: str) -> list[Problem]:
+    return in_words(part._model.file, [Problem(f"parts/{part.id}", message)])
 
 
 def _refusal(found: Sequence[tuple[Part, Sequence[Problem]]]) -> BuildError:
@@ -134,7 +138,7 @@ def _stl(parts: Sequence[Part], fineness: "Fineness | float") -> Exported:
             meshes.append(to_triangles(part.solid, fineness))
         except NotClosed:
             message = "Its triangles leave a gap. Try another fineness, or use STEP."
-            open_ones.append((part, [Problem(f"parts/{part.id}", message)]))
+            open_ones.append((part, _about(part, message)))
     if open_ones:
         raise _refusal(open_ones)
     return Exported(to_stl(meshes), len(parts), sum(map(len, meshes)))

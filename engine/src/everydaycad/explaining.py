@@ -104,7 +104,7 @@ def find(data: object, start: type[BaseModel], detail: ErrorDetails) -> Spot:
             )
             path.append(field)
             data = data.get(key)
-        elif isinstance(data, list | tuple) and isinstance(key, int):
+        elif isinstance(data, Sequence) and isinstance(key, int):
             around, field = data, field
             wanted = _items(wanted, key)
             data = data[key] if key < len(data) else None
@@ -195,6 +195,7 @@ def describe(wanted: Iterable[Any], field: str = "") -> str:
 
 FIXED = "XY|XZ|YZ|X|Y|Z|origin|x-axis|y-axis"
 """Names that are always there."""
+NESTED: tuple[type, ...] = (dict, list)
 PLAIN = {str: "text", float: "a number", int: "a whole number", bool: "true or false"}
 
 
@@ -214,7 +215,7 @@ def shown(value: object) -> str:
     """A value as the file has it, unless it is long. A script can pass anything."""
     if isinstance(value, dict):
         return "an object, {...}"
-    if isinstance(value, list) and value and isinstance(value[0], dict | list):
+    if isinstance(value, list) and value and isinstance(value[0], NESTED):
         return "a list, [...]"
     try:
         text = json.dumps(value, ensure_ascii=False)
@@ -263,6 +264,8 @@ def _wanted(spot: Spot) -> str:
     around = {each.__name__ for each in spot.inside}
     if spot.field == "name" and "Variable" in around:
         return VARIABLE
+    if spot.field == "on" and "Sketch" in around:
+        return CALLED["FlatName"]
     if spot.field == "id" and (
         short := {ID_LIKE.get(name) for name in around} - {None}
     ):
@@ -391,7 +394,7 @@ SYNTAX = {
     "Expecting property name": "the name of a field has to be here, in double quotes",
     "Expecting value": "a value is missing here",
     "Unterminated string": "this text has no closing quote",
-    "Invalid control character": "text has to stay on one line. Write \\n for a new one",
+    "Invalid control character": "text has to stay on one line, with \\n for a new one",
     "Invalid \\": "a backslash in text has to be written as \\\\",
     "Illegal trailing comma": "there is a comma after the last one. Take it out",
     "Extra data": "the file goes on after its end. Take out what is extra, or a "
