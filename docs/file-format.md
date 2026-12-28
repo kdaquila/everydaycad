@@ -53,6 +53,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
 }
 ```
 
+- **`needs`** is the oldest release that can open the file, such as `"needs": "0.2"`. EverydayCAD works it out from what is in the file each time it saves one, and leaves it out if every release can open it. An older release then says to update. If you write a file by hand with something that is newer than release 0.1, add it, or save the file once in the app or with Python.
 - **Sizes** are in millimetres and angles in degrees. Each is a number, or a formula in text.
 - **Ids never change**, even when the name does. No two parts in the file share an id, and the same goes for documents, steps and joints. A part and the step that makes it can. Ids inside a sketch are unique in that sketch.
 - **Faces and edges** are named after the step that made them, such as `disc/top`.
@@ -352,7 +353,9 @@ file.variables[0].value = 80
 write(file, "coaster.ecad.json")
 ```
 
-A file that doesn't fit the schema, or comes from a newer version, isn't opened. The `FormatError` has all that doesn't fit in `problems`, not only the first. A file that fits but doesn't make sense, such as a step using a missing sketch, still opens, and the second thing that `read` gives back is what is wrong.
+A file that needs a newer EverydayCAD isn't opened, and never replaced. `read` and `write` raise `TooNew` then, which is a `FormatError` too.
+
+A file that doesn't fit the schema isn't opened either. The `FormatError` has all that doesn't fit in `problems`, not only the first. A file that fits but doesn't make sense, such as a step using a missing sketch, still opens, and the second thing that `read` gives back is what is wrong.
 
 Either way, each problem says where it is by name (`place`) and by its place in the file (`where`), and then what is wrong and what to do (`message`). Printed, that is:
 
@@ -364,4 +367,15 @@ Things in a list go by their `id` there, variables by their `name`, and what has
 
 ## Changing the format
 
-Edit `schema/ecad.schema.json`, then run `npm run generate` to remake the Python and TypeScript types. `npm run check` fails if you forget. Once people have files, a change that breaks them also needs a new version number and an entry in `UPGRADES` in `engine/src/everydaycad/format.py`.
+Edit `schema/ecad.schema.json`, then run `npm run generate`. It remakes the Python and TypeScript types, and writes down in `engine/src/everydaycad/since.json` which release each new thing comes in. The checks fail if you forget. Commit that file too.
+
+That is all for a new field, a new kind of something, a new word to choose from, or another type of value. A file that uses it gets `needs` when it is saved.
+
+`npm run generate` stops and says so when it can't work out what a change means:
+
+- **A rule changed**, such as a higher limit, another pattern, or a field that can now be left out. The same goes for a new function or unit in formulas, and for what a constraint or dimension can hold. Add it to `BY_HAND` in `engine/src/everydaycad/since.py`, with a function that says whether a file uses it.
+- **Something is gone**, or older files don't fit any more. Raise `version` in the schema, and add a function to `UPGRADES` in `engine/src/everydaycad/format.py` that turns an older file into a new one. From then on, every file that is saved needs the new release.
+
+Nothing notices a change that is in neither the schema nor those lists, such as a new way to name a face. If older versions can't use a file with that, give it a line in `BY_HAND` as well, under any name with a colon in it, such as `"names: seam"`.
+
+**With a release:** set `next` in `since.json` to the one after it. A test fails until you do. A release with something new in the format has to get the number that is in `next`, as files already say that they need it.

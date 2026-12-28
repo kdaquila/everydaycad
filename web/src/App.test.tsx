@@ -563,6 +563,17 @@ test("a clash shows both sides, and either can be used", () => {
   act(() => useServer.setState({ apply }));
 });
 
+test("after an update, the page asks to be loaded again once all is saved", () => {
+  act(() => useServer.setState({ isOutdated: true, saved: false }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(news()).toContain("EverydayCAD was updated while this page was open.");
+
+  act(() => useServer.setState({ saved: true }));
+  const dialog = screen.getByRole("dialog", { name: "EverydayCAD was updated" });
+  within(dialog).getByRole("button", { name: "Reload the page" });
+  act(() => useServer.setState({ isOutdated: false }));
+});
+
 const hour = 60 * 60 * 1000;
 const versions: PastVersion[] = [
   { id: "3", time: Date.now(), by: [claude], note: "Thicker.", changes: ["A.", "B."], now: true },

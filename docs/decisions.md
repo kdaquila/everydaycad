@@ -31,6 +31,9 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - Easy to diff: permanent ids, and always the same order and layout.
 - Two checks on opening: the schema, then the meaning (a step that points at a missing sketch, a fillet too big for its edge).
 - A version number, with older files upgraded automatically.
+- A file says in `needs` which release can open it, but only if it uses something that came after 0.1. That is worked out on every save, from a list of what came in which release, which is made from the schema. So nobody has to remember it, and files without anything new still open in older releases. A number that goes up with each release would block those too. Guessing from what a file has that isn't known would tell people to update when a field is only misspelled.
+- A file that needs a newer release is never replaced, not even when a script says `overwrite`.
+- A page that was open before an update saves what it has, and then has to be loaded again.
 - Sizes are a number in millimeters or a formula in text. Every step can carry a note.
 - Faces and edges have readable names, such as `plate/top`. When a face is split, each piece is named by what it touches.
 - Notes can be pinned to a spot on a face, edge or corner, by people and agents. They go by the same names, and one that lost its spot is flagged.
