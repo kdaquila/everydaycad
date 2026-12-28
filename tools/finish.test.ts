@@ -39,6 +39,14 @@ child.execFileSync = (command, args, options) => {
     writeFileSync(file, JSON.stringify({ ...state, closed: [...state.closed, args[2]] }));
     return "";
   }
+  // Newest first, as GitHub does.
+  const runs = state.runs.toReversed().map((run, index) => ({ databaseId: index, attempt: 1, url: "https://run", ...run }));
+  if (args[0] === "run") return JSON.stringify(runs.filter(({ commit }) => commit === args[args.indexOf("--commit") + 1]));
+  if (args[1].includes("/actions/runs/")) {
+    const { minutes } = runs[Number(args[1].split("/")[5])];
+    const job = (name, minute) => ({ name, conclusion: "success", started_at: "2026-01-01T00:00:00Z", completed_at: \`2026-01-01T00:0\${minute}:30Z\` });
+    return JSON.stringify({ jobs: [job("page on windows", minutes), job("page on ubuntu", 1), job("result", 9)] });
+  }
   const isClosed = state.closed.includes("3");
   const parent = { number: 1, title: "All", state: "OPEN", subIssuesSummary: { total: 2, completed: 1 + isClosed } };
   return JSON.stringify({ data: { repository: { issue: { state: isClosed ? "CLOSED" : "OPEN", parent } } } });
@@ -75,12 +83,11 @@ function start() {
     git("commit", "-qm", message);
   };
   const head = () => git("rev-parse", "HEAD");
-  const result = (line: string, of = head()) => {
-    const results = path.join(clone, ".git", "everydaycad-checks");
-    mkdirSync(results, { recursive: true });
-    writeFileSync(path.join(results, of), `${line}\n`, { flag: "a" });
-  };
-  const pass = () => result("CHECK PASSED: made up. Took 3:12 of 4:00.");
+  const runs: object[] = [];
+  /** Says how the check on GitHub went for the current commit. */
+  const check = (conclusion: string, minutes = 2) =>
+    runs.push({ commit: head(), status: conclusion ? "completed" : "queued", conclusion, minutes });
+  const pass = () => check("success");
   const finish = async (...args: string[]) => {
     const request = {
       title: "Something",
@@ -96,7 +103,7 @@ function start() {
         { number: 4, url: "https://github.com/other/thing/issues/4" },
       ],
     };
-    writeFileSync(env.FAKE_GITHUB ?? "", JSON.stringify({ request, closed: [] }));
+    writeFileSync(env.FAKE_GITHUB ?? "", JSON.stringify({ request, runs, closed: [] }));
     const all = ["--import", pathToFileURL(fake).href, "tools/finish.ts", ...args];
     const run = spawn(process.execPath, all, { cwd: clone, env });
     let text = "";
@@ -107,8 +114,11 @@ function start() {
   };
   const main = () => git("ls-remote", "origin", "refs/heads/main").slice(0, 40);
 
-  const here = { clone, git, write, commit, head, result, pass, finish, main, env };
-  if (count > 1) return here;
+  const here = { clone, git, write, commit, head, check, pass, finish, main, env };
+  if (count > 1) {
+    pass();
+    return here;
+  }
 
   mkdirSync(clone, { recursive: true });
   writeFileSync(global, `[user]\n\tname = Real DName\n\temail = ${SECRET}\n`);
@@ -122,6 +132,7 @@ function start() {
     // Not this test, as names that `main` has already count as public.
     filter: (file) => file === tools || /(?<!\.test)\.ts$/.test(file),
   });
+  cpSync(path.join(tools, "../test-budget.json"), path.join(clone, "test-budget.json"));
   commit("a.txt", "one\n", "First");
   git("push", "-q", "origin", "main");
   git("switch", "-qc", "work");
@@ -163,19 +174,35 @@ void describe("npm run finish", { concurrency: 5 }, () => {
 
   void test("refuses without a check, after a failed one, and with that of another commit", async () => {
     const here = start();
+    const land = async () => (await here.finish("7", "--land", here.head())).text;
+    const before = here.main();
     here.commit("a.txt", "three\n");
-    await refuses(here, /No full check ran/);
-    here.result("CHECK FAILED (the errors are above): made up.");
-    await refuses(here, /last check failed/);
+    assert.match(await land(), /NOT READY[^]*hasn't checked this commit/);
+    here.check("");
+    assert.match(await land(), /NOT READY[^]*isn't done yet/);
+    here.check("failure");
+    assert.match(await land(), /NOT READY[^]*last check failed/);
     here.pass();
+    here.check("cancelled");
+    const { status, text } = await here.finish("7");
+    assert.equal(status, 0, text);
+    assert.match(text, /ran 3 times/);
+    here.check("success", 4);
+    assert.match(
+      (await here.finish("7")).text,
+      /Over the target.* 4:30 of 4:00 \(page on windows\)/,
+    );
+    here.check("failure");
+    assert.match(await land(), /NOT READY[^]*last check failed/);
+    assert.equal(here.main(), before);
+  });
+
+  void test("before a push, needs no check", async () => {
+    const here = start();
+    here.commit("a.txt", "three\n");
     const { status, text } = await here.finish();
     assert.equal(status, 0, text);
-    assert.match(text, /Of 2 checks of this commit, 1 failed/);
-    here.result("CHECK PASSED: made up. Took 4:21 of 4:00.");
-    here.pass();
-    assert.match((await here.finish()).text, /Over the target: CHECK PASSED: made up\. Took 4:21/);
-    here.result("CHECK FAILED (files changed while it ran): made up.");
-    await refuses(here, /last check failed/);
+    assert.match(text, /READY TO PUSH/);
   });
 
   void test("refuses changes that aren't committed", async () => {

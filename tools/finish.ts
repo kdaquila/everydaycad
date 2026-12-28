@@ -1,9 +1,9 @@
 /**
  * The last step of a pull request.
  *
- * - `npm run finish` looks at the commit you are on, and says what is in the way. Changes nothing.
+ * - `npm run finish` looks at the commit you are on, before it is pushed. Changes nothing.
  * - `npm run finish -- --text <file>` also looks for private things in the text of a pull request.
- * - `npm run finish -- 12` does so for pull request 12.
+ * - `npm run finish -- 12` looks at pull request 12, and at its check on GitHub.
  * - `npm run finish -- 12 --land <commit>` then puts exactly that commit on `main`, and closes the issues.
  *
  * `node --test tools/finish.test.ts` tries it on bad cases. The full check leaves those out.
@@ -16,7 +16,7 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
-import { resultsOf } from "./results.ts";
+import { gh, machinesOf } from "./machines.ts";
 import { git } from "./turns.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -50,10 +50,6 @@ interface Private {
 function stop(message: string): never {
   console.error(message);
   process.exit(1);
-}
-
-function gh(...args: string[]) {
-  return execFileSync("gh", args, { cwd: root, encoding: "utf8", stdio: "pipe" }); // It gives hints.
 }
 
 const lines = (text: string) => text.split("\n").filter(Boolean);
@@ -158,14 +154,42 @@ function leaksIn(commits: string[]) {
   return [...found];
 }
 
-/** Everything that keeps a commit from `main`. */
+interface Run {
+  databaseId: number;
+  status: string;
+  conclusion: string;
+  attempt: number;
+  url: string;
+}
+
+/** How the check on GitHub went for exactly this commit. */
+function checkOf(head: string) {
+  const which = ["--workflow", "check.yml", "--commit", head];
+  const fields = "databaseId,status,conclusion,attempt,url";
+  const all: Run[] = JSON.parse(gh("run", "list", ...which, "--json", fields));
+  // Newest first. A later push cancels the check of an earlier one.
+  const runs = all.filter(({ conclusion }) => conclusion !== "cancelled");
+  const [last] = runs;
+  if (!last) return { problems: ["GitHub hasn't checked this commit."], notes: [], result: "" };
+  if (last.status !== "completed")
+    return { problems: [`Its check isn't done yet: ${last.url}`], notes: [], result: "" };
+  if (last.conclusion !== "success")
+    return { problems: [`Its last check failed: ${last.url}`], notes: [], result: "" };
+  const { slowest, isOverTarget } = machinesOf(String(last.databaseId));
+  const tries = runs.reduce((sum, { attempt }) => sum + attempt, 0);
+  return {
+    problems: [],
+    notes: [
+      ...(isOverTarget ? [`Over the target. ${slowest}.`] : []),
+      ...(tries > 1 ? [`The check ran ${tries} times on this commit. Did it fail at first?`] : []),
+    ],
+    result: `Its check passed. ${slowest}. ${last.url}`,
+  };
+}
+
+/** Everything else that keeps a commit from `main`. */
 function problemsOf(head: string) {
   const problems: string[] = [];
-  const results = resultsOf(head);
-  const last = results.at(-1);
-  if (!last)
-    problems.push("No full check ran on this commit. Commit everything, then `npm run check`.");
-  else if (!last.startsWith("CHECK PASSED:")) problems.push(`Its last check failed: ${last}`);
   if (!isIn(MAIN, head)) problems.push("It doesn't have the newest `main`. Merge that in.");
 
   const [own] = config("--local", "user.email");
@@ -184,17 +208,10 @@ function problemsOf(head: string) {
 }
 
 /** Shows what isn't wrong, but has to be meant. */
-function showForALook(head: string) {
+function showForALook(head: string, more: string[]) {
   const change = `${MAIN}...${head}`;
   const changed = lines(git("diff", "--name-only", "--no-renames", change));
   const among = (pattern: RegExp) => changed.filter((file) => pattern.test(file));
-  const results = resultsOf(head);
-  const slow = results.filter((line) => {
-    const [, took, target] = /Took (\d+:\d\d) of (\d+:\d\d)/.exec(line) ?? [];
-    return took && target && took.padStart(5, "0") > target.padStart(5, "0");
-  });
-  const failed = results.filter((line) => !line.startsWith("CHECK PASSED:")).length;
-
   const decided = among(
     /^(docs\/decisions\.md|test-budget\.json|(web\/)?package\.json|engine\/pyproject\.toml)$/,
   );
@@ -219,8 +236,7 @@ function showForALook(head: string) {
   console.log(`Commits:\n${git("log", "--oneline", "--no-decorate", `${MAIN}..${head}`)}`);
   if (decided.length) console.log(`\n${git("diff", "--no-color", change, "--", ...decided)}`);
   const notes = [
-    ...slow.map((line) => `Over the target: ${line}`),
-    ...(failed ? [`Of ${results.length} checks of this commit, ${failed} failed.`] : []),
+    ...more,
     ...(decided.length ? [`Is every change above wanted? ${decided.join(", ")}`] : []),
     ...among(/^(package-lock\.json|engine\/uv\.lock)$/).map((file) => `Changes versions: ${file}`),
     ...(dormant ? [`Makes tests dormant, or awake: ${dormant} lines`] : []),
@@ -233,14 +249,16 @@ function showForALook(head: string) {
     console.log(["", "To look at:", ...notes.map((note) => `- ${note}`)].join("\n"));
 }
 
-/** Whether it may go to `main`. */
-function look(head: string, more: string[]) {
-  showForALook(head);
-  const problems = [...more, ...problemsOf(head)];
+/** Whether it may go to `main`, or before there is a pull request, whether it may be pushed. */
+function look(head: string, more: string[], isPushed: boolean) {
+  const check = isPushed ? checkOf(head) : { problems: [], notes: [], result: "" };
+  showForALook(head, check.notes);
+  const problems = [...more, ...check.problems, ...problemsOf(head)];
   if (problems.length) {
     console.log(["", `NOT READY: ${head}`, ...problems.map((one) => `- ${one}`)].join("\n"));
     process.exitCode = 1;
-  } else console.log(`\nREADY: ${head}\n${resultsOf(head).at(-1)}`);
+  } else if (isPushed) console.log(`\nREADY: ${head}\n${check.result}`);
+  else console.log(`\nREADY TO PUSH: ${head}`);
   return !problems.length;
 }
 
@@ -322,7 +340,7 @@ if (number) {
     stop(`The pull request is at ${head} now, not at ${values.land}. Nothing was done.`);
   git("fetch", "--quiet", "origin", head);
   const isReady =
-    (values.land !== undefined && isIn(head, MAIN)) || look(head, problemsOfRequest(request));
+    (values.land !== undefined && isIn(head, MAIN)) || look(head, problemsOfRequest(request), true);
   console.log(issues.length ? `Closes ${issues.join(", ")}.` : "It closes no issue.");
   if (isReady && values.land === undefined)
     console.log(`\nTo put it on main: npm run finish -- ${number} --land ${head}`);
@@ -332,11 +350,13 @@ if (number) {
     console.log(`\nOn main: ${head}`);
     await closeIssues(number, issues);
   }
-} else
-  look(git("rev-parse", "HEAD"), [
+} else {
+  const more = [
     ...problemsOfBranch(git("branch", "--show-current")),
     ...(git("status", "--porcelain") ? ["There are changes that aren't committed."] : []),
     ...(values.text && privateIn(readFileSync(values.text, "utf8")).length
       ? [`There is something private in ${values.text}.`]
       : []),
-  ]);
+  ];
+  look(git("rev-parse", "HEAD"), more, false);
+}
