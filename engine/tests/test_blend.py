@@ -395,11 +395,11 @@ def test_one_edge_by_two_names():
 
 def test_a_script_can_pass_anything():
     model, part, _ = plate()
-    with pytest.raises(TypeError, match="not int"):
+    with pytest.raises(TypeError, match=r"or a list of those, not 5\."):
         part.fillet(5, 1)  # pyrefly: ignore[bad-argument-type]
     soft = part.fillet(["plate/p1", "plate/p2"], 1)
     before = model.file.model_copy(deep=True)
-    with pytest.raises(ValueError, match="one edge"):
+    with pytest.raises(ValueError, match="Pass one, not a list"):
         soft.resize(2, ["plate/p1", "plate/p2"])  # pyrefly: ignore[bad-argument-type]
     assert model.file == before
 
@@ -489,7 +489,7 @@ def test_what_python_refuses_right_away():
         part.fillet("plate/p2", 0)
     with pytest.raises(ValueError, match="at least one"):
         part.fillet([], 1)
-    with pytest.raises(TypeError, match="not int"):
+    with pytest.raises(TypeError, match=r"not \[3\]"):
         part.fillet([3], 1)  # type: ignore[arg-type]
 
 

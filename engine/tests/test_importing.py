@@ -597,5 +597,5 @@ def test_a_lost_name_lists_only_what_is_most_like_it(make: Make):
     with pytest.raises(ecad.NotFound) as error:
         part.face("sieve/hole z 20 10 d 7")
     said = str(error.value)
-    assert "There is sieve/hole z 20 10 d 6, " in said
-    assert said.endswith(" and 21 more.")
+    assert "There is: sieve/hole z 20 10 d 6, " in said
+    assert said.endswith(" and 19 more.")

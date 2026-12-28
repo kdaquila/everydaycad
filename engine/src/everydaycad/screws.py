@@ -18,7 +18,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from everydaycad.closest import closest
 from everydaycad.format import NotFound
+from everydaycad.guard import guard_all
 
 
 @dataclass(frozen=True)
@@ -54,6 +56,11 @@ SCREWS = _read()
 def screw(name: str) -> Screw:
     """The holes for a screw, such as "M6". There are sizes from M2 to M12."""
     if name not in SCREWS:
+        near = closest(name, SCREWS)
+        meant = f' Did you mean "{near}"?' if near else ""
         there = ", ".join(SCREWS)
-        raise NotFound(f"There are no sizes for {name}. There are for {there}.")
+        raise NotFound(f"There are no sizes for {name}.{meant} There are for {there}.")
     return SCREWS[name]
+
+
+guard_all(__name__)

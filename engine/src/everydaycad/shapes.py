@@ -20,12 +20,11 @@ from typing import Any
 
 from build123d import Edge, Face, Vertex
 
+from everydaycad.closest import MOST, closest, listing
 from everydaycad.format import NotFound
 from everydaycad.naming import NamedSolid
 
 AND = " & "
-
-MOST_LISTED = 10  # names in one message. An imported part can have hundreds.
 
 
 class NameLost(NotFound):
@@ -295,17 +294,14 @@ def _names(solids: Iterable[NamedSolid]) -> Iterator[str]:
             yield from names
 
 
-def and_more(names: Sequence[str], most: int = MOST_LISTED) -> str:
-    more = f" and {len(names) - most} more" if names[most:] else ""
-    return ", ".join(names[:most]) + more
-
-
 def _missing(what: str, name: str, there: Iterable[str]) -> NameLost:
     every = sorted(set(there))
     step = name.partition("/")[0] + "/"
     others = [other for other in every if other.startswith(step)] or every
-    if others[MOST_LISTED:]:  # Those that have the most in common with it.
+    if others[MOST:]:  # Those that have the most in common with it.
         words = set(name.split())
         others = sorted(others, key=lambda it: -len(words.intersection(it.split())))
-    hint = f"There is {and_more(others)}." if others else "Pick another."
+    hint = listing(others) if others else "Pick another."
+    if near := closest(name, others):
+        hint = f'Did you mean "{near}"? {hint}'
     return NameLost(f'There is no {what} "{name}" at this point. {hint}')

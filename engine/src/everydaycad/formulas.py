@@ -10,7 +10,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 
-from everydaycad.format import UNITS
+from everydaycad.format import UNITS, no_variable
 from everydaycad.format_types import Size, Variable
 
 
@@ -95,7 +95,10 @@ class Formulas:
         elif isinstance(size, int | float):
             result = Quantity(size)
         else:
-            raise FormulaError("This has to be a number, or a formula in text.")
+            message = "This has to be a number, or a formula in text"
+            if hasattr(size, "__float__"):
+                message += f", not {type(size).__name__}. Write float(...) around it"
+            raise FormulaError(f"{message}.")
         if not math.isfinite(result.value):
             raise FormulaError("That doesn't work out to a number.")
         return result
@@ -131,14 +134,15 @@ class Formulas:
                 path.pop()
             elif need in path:
                 loop = [*path[path.index(need) :], need]
-                raise FormulaError(f"Going in circles: {' needs '.join(loop)}.")
+                message = f"Going in circles: {' needs '.join(loop)}."
+                raise FormulaError(f"{message} Give one of them a number.")
             else:
                 path.append(need)
         return self._known[name]
 
     def _size(self, name: str) -> Size:
         if name not in self._variables:
-            raise FormulaError(f'There is no variable called "{name}".')
+            raise FormulaError(no_variable(name, self._variables))
         if self._times[name] > 1:
             raise FormulaError(f'Two variables are called "{name}". Rename one.')
         return self._variables[name]

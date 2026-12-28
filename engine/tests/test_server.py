@@ -149,7 +149,7 @@ def test_says_what_does_not_make_sense(tmp_path: Path):
         file["documents"][0]["parts"] = []
         saved = await ask(ws, kind="save", name=NAME, file=file, base=base)
         assert saved["kind"] == "saved"
-        assert saved["problems"][0].keys() == {"where", "message"}
+        assert saved["problems"][0].keys() == {"where", "message", "place"}
 
         before = browser.path.read_bytes()
         bad = {**file, "variables": "none"}

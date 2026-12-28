@@ -24,7 +24,7 @@ from threading import Thread
 from typing import TYPE_CHECKING, Any, Protocol
 
 from everydaycad import message_types as mt
-from everydaycad.format import FormatError, Problem, parse
+from everydaycad.format import FormatError, Problem, in_words, parse
 from everydaycad.imports import ImportFiles, NotImported, named_in
 from everydaycad.imports import Stamp as ImportStamp
 from everydaycad.message_types import Measure, Measured, Pictures, Previewed, Shapes
@@ -374,6 +374,7 @@ def to_messages(problems: Iterable[Problem]) -> list[mt.Problem]:
     return [
         mt.Problem(
             where=problem.where,
+            place=problem.place or None,
             message=problem.message,
             choices=[
                 mt.Thing(kind=it.kind, part=it.part, name=it.name)
@@ -597,6 +598,7 @@ class _Desk:
                 # A note that is written wrong says so already.
                 known = {problem.where for problem in problems}
                 problems += [it for it in lost if it.where not in known]
+            problems = in_words(file, problems)
         except Outdated:
             raise
         except Exception as error:
@@ -674,9 +676,7 @@ class _Desk:
         for look, side in zip(job.looks, reply.sides, strict=True):
             try:
                 file, built = self._rebuild(look.data)
-                side.problems = [
-                    mt.Problem(where=p.where, message=p.message) for p in built.problems
-                ]
+                side.problems = to_messages(built.problems)
                 if built.parts:
                     homes = file.documents
                     parts = {part.id: part for home in homes for part in home.parts}
