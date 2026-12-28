@@ -557,28 +557,30 @@ test("a file that needs a newer release says so, and is left alone", async () =>
 });
 
 test("a page from another release saves what it has, and takes nothing in", async () => {
-  const other = createServerStore(`ws://127.0.0.1:${port}/ws`, undefined, "0.0.1");
-  // As if the page was open already, and changed something while the connection was down.
-  const revision = state().revision;
-  other.setState({ name: "a.ecad.json", file: wide(1), revision });
-  other.getState().change(both(1, 5));
-  await write(wide(3));
-  const leave = other.getState().connect();
-  await until(() => expect(other.getState()).toMatchObject({ isOutdated: true, saved: true }));
+  // As if the server was updated while this page had the file open.
+  store.setState({ isOutdated: true });
+  await write(both(3, 1));
+  state().change({ ...wide(1), variables: [...wide(1).variables, { name: "mine", value: 5 }] });
+  await isSaved();
+  expect(values(state().file)).toEqual([1, 5]);
+  const saved = JSON.parse(await readFile(path.join(folder, "a.ecad.json"), "utf8"));
+  expect(values(saved)?.toSorted()).toEqual([1, 3, 5]);
+  expect(state()).toMatchObject({ name: "a.ecad.json", notice: null, clashes: [] });
 
-  expect(values(other.getState().file)).toEqual([1, 5]);
-  await write(wide(4));
-  await until(() => expect(width(state().file)).toBe(4));
-  expect(values(other.getState().file)).toEqual([1, 5]);
-  leave();
+  // What changes after that is still saved, and a clash is told.
+  state().change({ ...wide(2), variables: [...wide(2).variables, { name: "mine", value: 6 }] });
+  await until(() => expect(state().clashes).toHaveLength(1));
+  await isSaved();
+  expect(values(state().file)).toEqual([2, 6]);
+  expect(await onDisk()).toBe(3);
 
-  // With nothing to save, it does nothing at all.
+  // With nothing to save, it opens nothing.
   const idle = createServerStore(`ws://127.0.0.1:${port}/ws`, undefined, "0.0.1");
   idle.getState().open("a.ecad.json");
-  const leaveToo = idle.getState().connect();
+  const leave = idle.getState().connect();
   await until(() => expect(idle.getState().isOutdated).toBe(true));
-  expect(idle.getState()).toMatchObject({ saved: true, file: null });
-  leaveToo();
+  expect(idle.getState()).toMatchObject({ connection: "connected", saved: true, file: null });
+  leave();
 });
 
 test("starts the server again when it dies", async () => {

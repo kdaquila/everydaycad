@@ -508,10 +508,7 @@ function serverState(
     /** The first thing the server says. Only now it is safe to send it anything. */
     function start() {
       const { name, isOutdated } = get();
-      if (isOutdated) {
-        if (waiting?.kind === "open") waiting = null;
-        if (!waiting && !unsent && !asides.length && !wanted?.contents) return;
-      }
+      if (isOutdated && waiting?.kind === "open") waiting = null;
       set({ connection: "connected" });
       if (get().notice?.kind === "no-folder") clearNotice();
       // The open file may have changed in the meantime.
@@ -592,8 +589,8 @@ function serverState(
             const { isOutdated } = get();
             if (isOutdated && message.kind === "saved") {
               // What others did could have something that this page doesn't know.
-              const { kind, reply_to, name, revision, problems } = message;
-              receiveSaved({ kind, reply_to, name, revision, problems }, waiting);
+              const { file: _, news: _news, before: _before, shown: _shown, ...known } = message;
+              receiveSaved(known, waiting);
             } else receiveSaved(message, waiting);
           }
           return;
@@ -678,7 +675,7 @@ function serverState(
         set({ file, newIds: renamed });
       }
       const shown = get().file;
-      const now = reply.file ?? request.file;
+      const now = reply.file ?? sent;
       const more = { ...(combined && { combined }), ...(warning && { warning }) };
       const { clashes: known } = get();
       const isUndoable = !request.aside || (reply.before !== undefined && !reply.shown);

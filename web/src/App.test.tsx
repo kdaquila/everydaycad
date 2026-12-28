@@ -565,7 +565,13 @@ test("after an update, the page asks to be loaded again once all is saved", () =
   act(() => useServer.setState({ saved: true }));
   const dialog = screen.getByRole("dialog", { name: "EverydayCAD was updated" });
   within(dialog).getByRole("button", { name: "Reload the page" });
-  act(() => useServer.setState({ isOutdated: false }));
+  expect(dialog.textContent).not.toContain("history");
+
+  const same = newFile("Document 1");
+  const clash = { by: [claude], mine: [], theirs: [], file: same, base: same, isUndoable: false };
+  act(() => useServer.setState({ clashes: [clash] }));
+  expect(dialog.textContent).toContain("the file has their version. Yours is in the history.");
+  act(() => useServer.setState({ isOutdated: false, clashes: [] }));
 });
 
 const hour = 60 * 60 * 1000;
