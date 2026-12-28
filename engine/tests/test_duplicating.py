@@ -374,6 +374,43 @@ def test_two_points_can_not_hold_a_copy_elsewhere():
     assert model.problems == []
 
 
+def test_round_things_can_go_around_each_other():
+    model = ecad.new("Rail")
+    pins = [model.add_part(name) for name in ("Sun", "Planet")]
+    for number, pin in enumerate(pins):
+        outline = pin.add_sketch(f"{pin.name} outline")
+        outline.circle(10, at=(10 * number, 0))
+        pin.extrude(outline, 5, name=pin.name)
+    sun, planet = pins
+    faces = [next(it for it in pin.faces if "/o" in it.name) for pin in pins]
+    model.add_tangent("Touch", planet, sun, (faces[1], faces[0]))
+    home = action_of(model)
+    around = home.duplicate_parts([planet], (-10, 10, 3))
+    assert list(around.relationships) == ["touch"]
+    assert apart(planet, around.parts["planet"]) == close((-10, 10, 3), abs=1e-6)
+    away = home.duplicate_parts([sun], (0, 30, 0), outside=False)
+    assert away.left_out == {}
+    off = home.duplicate_parts([planet], (0, 10, 0))
+    assert "don't touch" in off.left_out["touch"]
+    assert model.problems == []
+
+
+def test_one_that_holds_nothing_does_not_hold_the_copy():
+    """It can't be met with another one, which the copy doesn't have."""
+    model = ecad.new("Rail")
+    table, slab = (bar(model, it, "rail") for it in ("Table", "Slab"))
+    model.add_align("Flat", table, slab, ("table-plate/top", "slab-plate/bottom"))
+    tilt = model.add_angle(
+        "Tilt", table, slab, ("table-plate/top", "slab-plate/l1"), 90
+    )
+    tilt.angle = 50
+    assert [it.where for it in model.problems] == ["documents/rail/joints/tilt"]
+    made = action_of(model).duplicate_parts([slab], (0, 0, 30))
+    assert set(made.left_out) == {"flat", "tilt"}
+    assert "has a problem" in made.left_out["tilt"]
+    assert apart(slab, made.parts["slab"]) == close((0, 0, 30), abs=1e-6)
+
+
 def test_names_get_the_same_number(model: ecad.Model):
     home = action(model)
     bar(model, "Hammer 2", "action")

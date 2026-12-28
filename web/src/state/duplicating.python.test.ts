@@ -44,10 +44,11 @@ def compare(name, parts, by, **more):
     model._keep_places(home.data)
     before = json.loads(format.to_text(model.file))
     built = model.rebuild()
+    broken = {it.where.split("/")[3] for it in model.problems}
     seats = [
         {"id": id, "on": [draw_plane(id, on).plane.model_dump() for on in both],
          "tie": built.ties.get(id) and _tie(built.ties[id]).model_dump(exclude_none=True)}
-        for id, both in built.joints.items()
+        for id, both in built.joints.items() if id not in broken
     ]
     outside = more.get("outside")
     home.duplicate_parts(parts, by, **more)
@@ -124,6 +125,20 @@ model.add_align("Tips", table, peg, (table.add_point("Tip", on="table-plate/top"
 compare("relationships that slide along", ["slab", "peg"], (0, 60, 0))
 compare("relationships that would pull it back", ["slab"], (0, 7, 30))
 compare("along the line of one", ["peg"], (0, 0, 30))
+
+model = ecad.new("Rail")
+sun, planet = pins = [model.add_part(name) for name in ("Sun", "Planet")]
+for number, pin in enumerate(pins):
+    outline = pin.add_sketch(f"{pin.name} outline")
+    outline.circle(10, at=(10 * number, 0))
+    pin.extrude(outline, 5, name=pin.name)
+sides = [next(it for it in pin.faces if "/o" in it.name) for pin in pins]
+model.add_tangent("Touch", planet, sun, (sides[1], sides[0]))
+tilt = model.add_angle("Tilt", sun, planet, ("sun/top", "planet/top"), 0)
+model.add_align("Flat", sun, planet, ("sun/top", "planet/top"))
+tilt.angle = 40
+compare("around another one, and one with a problem", ["planet"], (-10, 10, 0))
+compare("where it is, with the one that has a problem", ["planet"], (0, 0, 0))
 print(json.dumps(cases))
 `;
 
@@ -153,7 +168,7 @@ test("the page and the Python API make the same copies", () => {
     encoding: "utf8",
   });
   const cases: Case[] = JSON.parse(output);
-  expect(cases.length).toBe(19);
+  expect(cases.length).toBe(21);
   for (const { name, before, after, seats, parts, by, outside } of cases) {
     const [document] = before.documents;
     const chosen = new Set(parts);

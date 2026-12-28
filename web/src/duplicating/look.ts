@@ -4,6 +4,7 @@ import { isHolding, stopHolding } from "@/extrude/look";
 import type { EcadFile } from "@/format";
 import { isSame } from "@/isSame";
 import { makeAsker } from "@/model/asking";
+import { jointOf } from "@/model/effects";
 import { shownNow } from "@/model/open";
 import { usePreview } from "@/model/preview";
 import type { Problem } from "@/server/messages";
@@ -33,7 +34,10 @@ export const isWaiting = () =>
   useServer.getState().solids === null || useBuilt.getState().file !== openFile();
 
 export function builtNow(): Built {
-  const { joints: seats = [], placed = [] } = useServer.getState().solids ?? {};
+  const { joints = [], placed = [], problems = [] } = useServer.getState().solids ?? {};
+  // One that holds nothing now could hold the copy, and so move that.
+  const broken = new Set(problems.map(jointOf));
+  const seats = joints.filter(({ id }) => !broken.has(id));
   return { seats, placed, shown: shownNow() };
 }
 

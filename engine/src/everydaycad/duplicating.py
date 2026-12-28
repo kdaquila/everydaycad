@@ -51,13 +51,14 @@ LEANS = (
 )
 LOST = "It has a problem. Fix that first."
 OFF_FLAT = (
-    "It would pull the copy back, as it only leaves the parts free to slide along"
-    " something flat, and this distance doesn't go along that."
+    "It would pull the copy back. It only lets the parts slide along something flat,"
+    " and this distance doesn't go along that."
 )
 OFF_LINE = (
-    "It would pull the copy back, as it only leaves the parts free to slide along a"
-    " line, and this distance doesn't go along that."
+    "It would pull the copy back. It only lets the parts slide along a line, and this"
+    " distance doesn't go along that."
 )
+APART = "It would pull the copy back, as the two don't touch at this distance."
 ONE_POINT = "It would pull the copy back, as it holds two points together."
 
 STRAIGHT = 1e-6
@@ -139,7 +140,7 @@ def duplicate(
             continue
         if not isinstance(joint, Relationship):
             away.append(joint)
-        elif why := pulls_back(document, joint, by, seats, ties):
+        elif why := pulls_back(document, joint, parts, by, seats, ties):
             raise CantFollow(joint, why)
     spots = [joint for joint in away if _needs_spot(document, joint)]
     copies = _new_ids(file, names, originals, steps, joints, links, spots)
@@ -432,6 +433,7 @@ def _moved(place: PartPlace | None, by: Triple) -> PartPlace | None:
 def pulls_back(
     document: EcadDocument,
     joint: Relationship,
+    parts: Collection[str],
     by: Triple,
     seats: Mapping[str, Seat],
     ties: Mapping[str, "Tie"],
@@ -441,20 +443,34 @@ def pulls_back(
     The places in the file have to be where the parts are."""
     from everydaycad.assembling import frame_of
 
+    if not any(by):
+        return None
     seat, tie = seats.get(joint.id), ties.get(joint.id)
     if seat is None or tie is None:
         return LOST
-    if not any(by) or tie.kind in {"parallel", "leaning"}:
+    if tie.kind in {"parallel", "leaning"}:
         return None
     if tie.kind == "point":
         return ONE_POINT
     base = 1 if tie.swaps else 0  # what is flat or straight
-    part = next(it for it in document.parts if it.id == joint.parts[base])
-    x, y, z = (float(it) for it in frame_of(seat[base]).ways[:, 2])
-    way = Placing.of(part.place).way((x, y, z))
+    places = {part.id: Placing.of(part.place) for part in document.parts}
+    placings = [places[id] for id in joint.parts]
+    frames = [frame_of(each) for each in seat]
+    x, y, z = (float(it) for it in frames[base].ways[:, 2])
+    way = placings[base].way((x, y, z))
     along = sum(a * b for a, b in zip(by, way, strict=True))
     if tie.kind in {"flush", "point-on-flat", "line-on-flat"}:
         return OFF_FLAT if abs(along) > ALONG else None
+    if tie.away is not None:  # The second line can go around the first one.
+        a, b = (
+            it.point([float(x) for x in on.at])
+            for it, on in zip(placings, frames, strict=True)
+        )
+        side = 1 if joint.parts[1] in parts else -1
+        apart = [q - p + side * far for p, q, far in zip(a, b, by, strict=True)]
+        along = sum(a * b for a, b in zip(apart, way, strict=True))
+        far = math.hypot(*(a - along * b for a, b in zip(apart, way, strict=True)))
+        return APART if abs(far - tie.away) > ALONG else None
     aside = math.hypot(*(a - along * b for a, b in zip(by, way, strict=True)))
     return OFF_LINE if aside > ALONG else None
 

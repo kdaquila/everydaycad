@@ -15,7 +15,7 @@ import type {
   Step,
   UcsPlace,
 } from "@/format";
-import { placingOf, undone, wayIn } from "@/move/placing";
+import { placingOf, pointIn, undone, wayIn } from "@/move/placing";
 import type { JointSeat } from "@/server/messages";
 
 import { allSteps, homesOf } from "./copies";
@@ -48,11 +48,12 @@ const LEANS =
   "Give it a place on each part first.";
 const LOST = "It has a problem. Fix that first.";
 const OFF_FLAT =
-  "It would pull the copy back, as it only leaves the parts free to slide along something flat, and " +
-  "this distance doesn't go along that.";
+  "It would pull the copy back. It only lets the parts slide along something flat, and this distance " +
+  "doesn't go along that.";
 const OFF_LINE =
-  "It would pull the copy back, as it only leaves the parts free to slide along a line, and this " +
-  "distance doesn't go along that.";
+  "It would pull the copy back. It only lets the parts slide along a line, and this distance doesn't " +
+  "go along that.";
+const APART = "It would pull the copy back, as the two don't touch at this distance.";
 const ONE_POINT = "It would pull the copy back, as it holds two points together.";
 
 type PlacedJoint = Revolute | OtherJoint;
@@ -361,20 +362,32 @@ const ALONG = 1e-4;
 function pullsBack(
   { parts: all }: EcadDocument,
   joint: Relationship,
+  parts: Set<string>,
   { by, seats }: Pick<Wanted, "by" | "seats">,
 ): string | undefined {
+  if (!by.some(Boolean)) return undefined;
   const { on, tie } = seats.find(({ id }) => id === joint.id) ?? {};
   if (!on || !tie) return LOST;
-  if (!by.some(Boolean) || tie.holds === "parallel" || tie.holds === "leaning") return undefined;
+  if (tie.holds === "parallel" || tie.holds === "leaning") return undefined;
   if (tie.holds === "point") return ONE_POINT;
   const base = tie.swaps ? 1 : 0; // What is flat or straight.
-  const place = all.find(({ id }) => id === joint.parts[base])?.place;
+  const placingAt = (number: 0 | 1) =>
+    placingOf(all.find(({ id }) => id === joint.parts[number])?.place);
   const z = new Vector3(...on[base].x).cross(new Vector3(...on[base].y));
-  const way = wayIn(placingOf(place), z);
+  const way = wayIn(placingAt(base), z);
   const far = new Vector3(...by);
   const along = far.dot(way);
   if (["flush", "point-on-flat", "line-on-flat"].includes(tie.holds))
     return Math.abs(along) > ALONG ? OFF_FLAT : undefined;
+  if (tie.away !== undefined) {
+    // The second line can go around the first one.
+    const spot = (number: 0 | 1) => pointIn(placingAt(number), new Vector3(...on[number].at));
+    const apart = spot(1)
+      .sub(spot(0))
+      .addScaledVector(far, parts.has(joint.parts[1]) ? 1 : -1);
+    const between = apart.addScaledVector(way, -apart.dot(way)).length();
+    return Math.abs(between - tie.away) > ALONG ? APART : undefined;
+  }
   return far.addScaledVector(way, -along).length() > ALONG ? OFF_LINE : undefined;
 }
 
@@ -385,7 +398,7 @@ export function whyNotThere(
   parts: Set<string>,
   wanted: Pick<Wanted, "by" | "seats">,
 ): string | undefined {
-  if (isRelated(joint)) return pullsBack(document, joint, wanted);
+  if (isRelated(joint)) return pullsBack(document, joint, parts, wanted);
   const there = placesThere(document, joint, parts, wanted);
   return typeof there === "string" ? there : undefined;
 }
@@ -398,7 +411,7 @@ export interface Wanted {
   by: Triple;
   /** The joints to parts that aren't copied, which the copies get as well. */
   outside: string[];
-  /** Where the engine found the joints. */
+  /** Where the engine found the joints. One that has a problem isn't among them. */
   seats: JointSeat[];
 }
 
