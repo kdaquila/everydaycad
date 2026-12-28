@@ -1,5 +1,5 @@
 {
-  "about": "How long `npm run check` may take. Over the target it warns, and over the limit it fails. Changing a number needs the owner's yes.",
+  "about": "How long the slowest machine of the check on GitHub may take, with setting it up. Over the target it warns, and over the limit it fails. Changing a number needs the owner's yes.",
   "target": "4:00",
   "limit": "6:00"
 }

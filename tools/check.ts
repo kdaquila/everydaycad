@@ -16,7 +16,8 @@ const root = path.resolve(import.meta.dirname, "..");
 const MOST_MINUTES = 12;
 
 const [part = "all"] = process.argv.slice(2);
-if (!process.env.GITHUB_ACTIONS) await takeTurn();
+// That part takes seconds, and has no tests.
+if (part !== "package" && !process.env.GITHUB_ACTIONS) await takeTurn();
 forgetReports();
 const checks = spawn(`vp run --log grouped part:${part}`, {
   cwd: root,

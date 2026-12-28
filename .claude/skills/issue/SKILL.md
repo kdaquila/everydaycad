@@ -41,10 +41,11 @@ Go through all four parts, in order. The issue is the yes to do it, so don't wai
 ## 4. Pull request
 
 1. Merge `origin/main` in again, then `npm ci`. Never rebase or force-push.
-2. If `CLAUDE.md` asks for them here, run the dormant tests of what you changed, and `npm run check:package`. Once, here, and not after every fix, as they are heavy. A check, or dormant tests, that wait for their turn say so. Don't stop those of others.
-3. Commit everything, then `npm run check`, in the background. It keeps its result for `npm run finish`, so a commit after it needs a new check.
-4. Write the text of the pull request in a file outside the worktree. Say what it does and why, what the review found and what you left, and plainly **what you didn't test**. Fill in the template, with `Closes #12` and the last line of the check, copied whole. Any "close" or "fix" before a number closes that issue, also in "doesn't close #13", and in commit messages.
-5. `npm run finish -- --text <that file>`. It has to say `READY`. It also finds private things (it doesn't see the title, so look at that yourself), which can't be taken back once they are public. If it finds some, take them out of the commits that have them, before you push. Then push, and open the pull request with that file.
-6. Set the issue to In review: the command above, with `IS_kgAI`. The parent stays In progress.
+2. Run the dormant tests of what you changed. Once, here, and not after every fix, as they are heavy. If they wait for their turn, they say so. Don't stop those of others.
+3. `npm run check -- package`, then commit everything.
+4. Write the text of the pull request in a file outside the worktree. Say what it does and why, what the review found and what you left, and plainly **what you didn't test**. Fill in the template, with `Closes #12`. Any "close" or "fix" before a number closes that issue, also in "doesn't close #13", and in commit messages.
+5. `npm run finish -- --text <that file>`. It has to say `READY TO PUSH`. It also finds private things (it doesn't see the title, so look at that yourself), which can't be taken back once they are public. If it finds some, take them out of the commits that have them, before you push. Then push, and open the pull request with that file.
+6. Wait for the check in the background: `gh pr checks 12 --watch`. If it fails or is over its target, fix that, as `CLAUDE.md` says, and push again. In the end `npm run finish -- 12` has to say `READY`.
+7. Set the issue to In review: the command above, with `IS_kgAI`. The parent stays In progress.
 
-Then stop. Merging is another step, `finish`, and only for who was told to. Report the link, the full commit, the line of the check, and what you didn't test.
+Then stop. Merging is another step, `finish`, and only for who was told to. Report the link, the full commit, what `npm run finish -- 12` says about the check, and what you didn't test.
