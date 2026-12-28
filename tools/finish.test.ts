@@ -89,7 +89,11 @@ function start() {
       isDraft: false,
       baseRefName: "main",
       headRefOid: head(),
-      closingIssuesReferences: [{ number: 3 }],
+      url: "https://github.com/someone/everydaycad/pull/7",
+      closingIssuesReferences: [
+        { number: 3, url: "https://github.com/someone/everydaycad/issues/3" },
+        { number: 4, url: "https://github.com/other/thing/issues/4" },
+      ],
     };
     writeFileSync(env.FAKE_GITHUB ?? "", JSON.stringify({ request, closed: [] }));
     const all = ["--import", pathToFileURL(fake).href, "tools/finish.ts", ...args];
@@ -114,7 +118,8 @@ function start() {
   git("remote", "add", "origin", "../../remote.git");
   cpSync(tools, path.join(clone, "tools"), {
     recursive: true,
-    filter: (file) => file === tools || file.endsWith(".ts"),
+    // Not this test, as names that `main` has already count as public.
+    filter: (file) => file === tools || /(?<!\.test)\.ts$/.test(file),
   });
   commit("a.txt", "one\n", "First");
   git("push", "-q", "origin", "main");
@@ -150,6 +155,7 @@ void describe("npm run finish", { concurrency: 5 }, () => {
     assert.equal(land.status, 0, land.text);
     assert.equal(here.main(), here.head());
     assert.match(land.text, /Issue 3 is closed[^]*LAST ONE/);
+    assert.doesNotMatch(land.text, /Issue 4/, "one of another repository");
     // Again, such as after GitHub was too slow.
     assert.equal((await here.finish("7", "--land", here.head())).status, 0);
   });
@@ -176,6 +182,17 @@ void describe("npm run finish", { concurrency: 5 }, () => {
     assert.match(text, /aren't committed/);
   });
 
+  void test("refuses private things in the text for a pull request", async () => {
+    const here = start();
+    const file = path.join(here.clone, "..", "text.md");
+    writeFileSync(file, "Fine.\n");
+    assert.equal((await here.finish("--text", file)).status, 0);
+    writeFileSync(file, `Made by ${SECRET}.\n`);
+    const { status, text } = await here.finish("--text", file);
+    assert.equal(status, 1);
+    assert.match(text, /something private in/);
+  });
+
   void test("refuses without the newest main", async () => {
     const here = start();
     const work = here.head();
@@ -188,12 +205,12 @@ void describe("npm run finish", { concurrency: 5 }, () => {
   });
 
   void test("refuses another address, of the author or the committer", async () => {
-    for (const who of ["AUTHOR", "COMMITTER"]) {
+    for (const who of ["AUTHOR_EMAIL", "COMMITTER_EMAIL", "AUTHOR_NAME"]) {
       const here = start();
-      here.env[`GIT_${who}_EMAIL`] = "other@example.com";
+      here.env[`GIT_${who}`] = "other@example.com";
       here.commit("a.txt", "three\n");
       here.pass();
-      await refuses(here, /another address/);
+      await refuses(here, /another name or address/);
     }
   });
 
@@ -204,7 +221,8 @@ void describe("npm run finish", { concurrency: 5 }, () => {
       ["b.md", "Run D:\\hidden_place\\everydaycad\\x.\n"],
       ["b.json", '{"folder": "D:\\\\Hidden_Place\\\\x"}\n'],
       ["b.md", "In projects/D--hidden-place-everydaycad.\n"],
-      ["hidden_place/b.md", "Fine.\n"],
+      ["hidden_place/\u00e9.md", ""],
+      ["b.txt", Buffer.from(`Ask\n${SECRET}\n`, "utf16le")],
       ["b.png", Buffer.concat([Buffer.from([137, 80, 0, 10, 0]), Buffer.from(` ${SECRET} `)])],
       ["b.md", "Fine.\n", `Change\n\nFor ${SECRET}`],
     ];
