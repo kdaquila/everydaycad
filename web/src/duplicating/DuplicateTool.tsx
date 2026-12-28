@@ -39,7 +39,7 @@ function PartsWhich({
   return (
     <section aria-label={title}>
       <h3 className="text-small text-muted">{title}</h3>
-      <ul className="my-1 flex flex-col gap-0.5">
+      <ul className="my-1 flex max-h-32 flex-col gap-0.5 overflow-y-auto">
         {parts.map(({ id, name, of }) => (
           <li key={id} className="flex items-center gap-2">
             <Icon name="part" />
@@ -94,6 +94,16 @@ function Panel({ draft, plan }: { draft: Draft; plan: Plan }) {
   const names = leftBehind.map(({ name }) => name);
   return (
     <>
+      <Small>Click a part in the view to add it or leave it out.</Small>
+      {AXES.map((axis, index) => (
+        <NumberField
+          key={axis}
+          label={`Move ${axis}`}
+          value={draft.far?.[axis].typed ?? String(by?.[index] ?? 0)}
+          problem={draft.far?.[axis].problem}
+          onChange={(typed) => typeFar(axis, typed)}
+        />
+      ))}
       <PartsWhich
         title="Separate copies"
         says="They get steps of their own. Changing the original doesn't change them."
@@ -104,15 +114,6 @@ function Panel({ draft, plan }: { draft: Draft; plan: Plan }) {
         says="Each is one more copy of the same original, and changes with that."
         parts={followers.map(({ part: { id, name }, original }) => ({ id, name, of: original }))}
       />
-      {AXES.map((axis, index) => (
-        <NumberField
-          key={axis}
-          label={`Move ${axis}`}
-          value={draft.far?.[axis].typed ?? String(by?.[index] ?? 0)}
-          problem={draft.far?.[axis].problem}
-          onChange={(typed) => typeFar(axis, typed)}
-        />
-      ))}
       {(drawn.length + followers.length > 1 || inside.length + links.length > 0) && (
         <Small>{comesAlong(plan)}</Small>
       )}
@@ -168,7 +169,6 @@ export function DuplicateTool() {
       ) : (
         <Small>Select the parts to copy, in the view or in the list.</Small>
       )}
-      {plan && <Small>Click a part in the view to add it or leave it out.</Small>}
     </ToolPanel>
   );
 }

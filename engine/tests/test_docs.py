@@ -24,7 +24,7 @@ def test_the_python_api_examples(
     examples = re.findall(r"```python\n(.*?)```", page, re.DOTALL)
     first, second, areas, turned, placing, joining, linking, *others = examples
     documents, *others = others
-    copying, *others = others
+    copying, duplicating, *others = others
     holding, sizes, *others = others
     moving, mirroring, projecting, checking, *others = others
     rounding, planes, markers, importing, updating, drawing, exporting = others
@@ -49,6 +49,7 @@ def test_the_python_api_examples(
     run(placing)
     run(joining)
     run(linking)
+    run(duplicating)
     run(rounding)
     run(areas)
     run(turned)

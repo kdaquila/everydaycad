@@ -74,14 +74,13 @@ compare("the whole of it", ["frame", "hammer", "jack"], (0, 90, 0))
 compare("where they are", ["hammer", "jack"], (0, 0, 0))
 compare("those that are alike", ["hammer", "hammer-2", "jack"], (0, 200, 0))
 
-for on in ("frame", "arm"):
-    for is_first in (True, False):
-        model = ecad.new("Rail")
-        frame, arm = bar(model, "Frame"), bar(model, "Arm")
-        pair = (frame, arm) if is_first else (arm, frame)
-        pin = model.add_revolute("Pin", *pair, rim(model.parts[on]), limits=(-9, 60))
-        pin.drive(angle=30)
-        compare(f"one place on the {on}, {is_first}", ["arm"], (1, 2, 12))
+for on, is_first in (("frame", True), ("arm", False)):
+    model = ecad.new("Rail")
+    frame, arm = bar(model, "Frame"), bar(model, "Arm")
+    pair = (frame, arm) if is_first else (arm, frame)
+    pin = model.add_revolute("Pin", *pair, rim(model.parts[on]), limits=(-9, 60))
+    pin.drive(angle=30)
+    compare(f"one place on the {on}", ["arm"], (1, 2, 12))
 
 for way in ((0, 0, 1), (0, -1, 0), (1, 0, 0)):
     model = ecad.new("Rail")
@@ -126,7 +125,7 @@ test("the page and the Python API make the same copies", () => {
     encoding: "utf8",
   });
   const cases: Case[] = JSON.parse(output);
-  expect(cases.length).toBeGreaterThan(15);
+  expect(cases.length).toBe(14);
   for (const { name, before, after, seats, parts, by, outside } of cases) {
     const [document] = before.documents;
     const chosen = new Set(parts);

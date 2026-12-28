@@ -487,6 +487,44 @@ print([part.name for part in wheel.copies])  # ['Front wheel', 'Back wheel']
 - When you remove a part that has copies, those are in the way. The error names them.
 - `picture` and `export` take every document, so pass the parts you want to see: `model.picture("cart.png", parts=cart.parts.values())`.
 
+## More of the same mechanism
+
+`document.duplicate_parts` copies parts together with the joints and motion links between them. The second argument is how far from the originals the copies are:
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Keys")
+rail = model.add_part("Rail")
+outline = rail.add_sketch("Rail outline")
+outline.rectangle(10, 100)
+rail.extrude(outline, 5, name="Rail")
+
+key = model.add_part("Key")
+outline = key.add_sketch("Key outline")
+outline.rectangle(60, 10, at=(0, 0))
+key.extrude(outline, 5, name="Key")
+swing = model.add_revolute(
+    "Key hinge", rail, key, at=(5, 0, 0), direction=(0, 1, 0), limits=(-5, 20)
+)
+
+keys = model.documents["Keys"]
+made = keys.duplicate_parts([key], (0, 12, 0))
+print(made.parts["Key"].name)  # Key 2
+print(made.joints["Key hinge"].name)  # Key hinge 2
+
+# It has the same limits, and moves on its own.
+made.joints["Key hinge"].drive(angle=20)
+print(swing.angle, made.joints["Key hinge"].angle)  # 0.0 20.0
+```
+
+- **What it gives back** has `parts`, `steps`, `joints` and `links`. In each, the copy is under the id or name of the original.
+- **A part that is a copy from another document** becomes one more copy of the same original, and follows that. **Any other part** gets steps of its own, so changing the original doesn't change it. For parts that should change together, draw them in a document of their own and use `insert_part`.
+- **A joint to a part that isn't copied** is made for the copy too if it leads to what is grounded, such as the rail here. It sits as much farther along that part. What only hangs on the copied parts stays with the originals. `outside=True` takes every such joint along, `outside=False` none, and `outside=["Key hinge"]` only those.
+- Limits, materials and notes on parts, steps, joints and links come along. Notes that are pinned to a spot don't, and neither does a motion link that needs a joint that isn't copied.
+- Sketches and planes that the copied steps use come along, whatever part they are in. Faces of a part that isn't copied stay the same faces.
+- All copies get the same number, so Hammer 2 is on Shank 2.
+
 ## Holding shapes together
 
 Constraints are for what should stay true when sizes change. Each of these gives back the new constraint's id:
