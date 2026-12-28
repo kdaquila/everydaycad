@@ -26,7 +26,7 @@ def test_the_python_api_examples(
     grouping, linking, *others = others
     relating, *others = others
     documents, *others = others
-    copying, *others = others
+    copying, duplicating, *others = others
     holding, sizes, *others = others
     moving, mirroring, projecting, checking, *others = others
     rounding, planes, markers, importing, updating, drawing, exporting = others
@@ -52,6 +52,7 @@ def test_the_python_api_examples(
     run(joining)
     run(grouping)
     run(linking)
+    run(duplicating)
     run(relating)
     run(rounding)
     run(areas)

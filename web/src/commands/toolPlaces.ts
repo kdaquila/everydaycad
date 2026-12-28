@@ -29,7 +29,14 @@ export const TOOL_SECTIONS: ToolSection[] = [
   {
     title: "Assemble",
     column: ["insertPart", "movePart", "joint"],
-    flapOut: ["putBack", "relationship", "motionLink", "rigidGroup", "ground"],
+    flapOut: [
+      "putBack",
+      "relationship",
+      "motionLink",
+      "rigidGroup",
+      "ground",
+      "duplicateWithJoints",
+    ],
   },
   { title: "Notes", column: ["note"], flapOut: [] },
 ];

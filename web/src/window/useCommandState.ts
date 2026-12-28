@@ -2,6 +2,7 @@ import { useAreas } from "@/area/state";
 import { useBlend } from "@/blend/state";
 import type { Command } from "@/commands/commands";
 import { useDeleting } from "@/deleting/state";
+import { useDuplicate } from "@/duplicating/state";
 import { useExport } from "@/export/state";
 import { useExtrude } from "@/extrude/state";
 import { useImport } from "@/importing/state";
@@ -50,6 +51,7 @@ export function useAnswer<Answer>(ask?: () => Answer) {
   useExport(answer);
   useImport(answer);
   useInsert(answer);
+  useDuplicate(answer);
   useBringing(answer);
   useNotes(answer);
   useSection(answer);

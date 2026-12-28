@@ -122,7 +122,7 @@ class _Bodies:
 
     def seat(self, part: str, on: "Plane | Frame") -> Frame:
         """A place on a part, as one on the first part of its body."""
-        frame, by = _frame(on), self.on_first(part)
+        frame, by = frame_of(on), self.on_first(part)
         if by is DRAWN:
             return frame
         ways = np.column_stack([by.way(way) for way in frame.ways.T.tolist()])
@@ -212,7 +212,7 @@ class Assembly:
             a, b = self._bodies.ends(joint)
             if a != b or not self._is_there(joint, seats):
                 continue
-            link = self._link(joint, (0, 1), *map(_frame, seats[joint.id]))
+            link = self._link(joint, (0, 1), *map(frame_of, seats[joint.id]))
             mechanism = Mechanism(2, [link], {0, 1})
             pose = mechanism.pose([self.placings[id] for id in joint.parts])
             found[joint.id] = mechanism, pose
@@ -869,7 +869,7 @@ def sharing(
     first, second = parts
     if first.then(second.undone).is_drawn:
         return [own]
-    on_a, on_b = map(_frame, seats)
+    on_a, on_b = map(frame_of, seats)
     there = shared(on_a, parts)
     at, ways = there.at, there.ways
     bases = [(it, on_b) for it in others]
@@ -915,7 +915,7 @@ def is_nearer_reversed(
     if tie.faces or tie.kind not in {"flush", "in-line", "parallel", "leaning"}:
         return False
     a, b = (
-        np.array(part.way(_frame(seat).ways[:, 2].tolist()))
+        np.array(part.way(frame_of(seat).ways[:, 2].tolist()))
         for part, seat in zip(parts, seats, strict=True)
     )
     angle = math.acos(min(1.0, max(-1.0, float(a @ b))))
@@ -1199,7 +1199,7 @@ def _ons(link: Link) -> tuple[Frame, Frame]:
     return link.on_a, link.on_b
 
 
-def _frame(plane: "Plane | Frame") -> Frame:
+def frame_of(plane: "Plane | Frame") -> Frame:
     if isinstance(plane, Frame):
         return plane
     at, x, y, z = (

@@ -109,6 +109,7 @@ export function RowMenu() {
           <CommandAction id="ground" name={isGroundOn() ? "Unground" : "Ground"} />
         )}
         {kind === "part" && <CommandAction id="rigidGroup" />}
+        {kind === "part" && <CommandAction id="duplicateWithJoints" />}
         {canPutBack && <CommandAction id="putBack" />}
         <DropdownMenuSeparator />
         <CommandAction id="delete" />

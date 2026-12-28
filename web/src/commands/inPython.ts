@@ -163,6 +163,7 @@ export const COMMANDS: Record<CommandId, InPython> = {
   rigidGroup: ["Model.add_rigid_group", "RigidGroup.parts"],
   ground: ["Part.grounded"],
   insertPart: ["Model.insert_part", "Insert.original"],
+  duplicateWithJoints: ["Document.duplicate_parts"],
 
   front: ["Model.picture(view)"],
   right: ["Model.picture(view)"],

@@ -40,6 +40,7 @@ from pydantic import BaseModel, ValidationError
 from everydaycad import (
     apart,
     bending,
+    duplicating,
     format,
     imports,
     pictures,
@@ -2371,6 +2372,131 @@ class Document:
         copy = renaming.duplicate(self._model.file, self.data, name)
         return Document(self._model, copy)
 
+    def duplicate_parts(
+        self,
+        parts: "Iterable[Part | str]",
+        moved: tuple[Size, Size, Size],
+        *,
+        outside: "bool | Iterable[_Holding | str] | None" = None,
+    ) -> "Duplicated":
+        """Copy parts together with the joints, relationships, rigid groups and Motion
+        Links between them, such as one more key of a piano. `moved` is how far from the
+        originals the copies are.
+
+        A part that is a copy from another document (see `Model.insert_part`) becomes
+        one more copy of the same original, and follows that. Any other part gets steps
+        of its own, so nothing that you change in the original changes the copy. The
+        sketches and planes that those steps use come along, whatever part they are in.
+
+        A joint to a part that isn't copied is made again for the copy if it leads to
+        what is grounded, such as a frame. It sits as much farther along that part, so
+        its limits and its angle mean the same. What only hangs on these parts stays
+        with the originals. `outside` says it another way: True for every joint to a
+        part that isn't copied, False for none, or the joints to take along. One that
+        can't be made there raises `ValueError`, and nothing is added.
+
+        The same goes for relationships, but those never change. So one comes along if
+        it still holds where the copy is: an angle always does, and an align does if
+        `moved` goes along the face. If you don't set `outside`, those that would pull
+        the copy back, or have a problem already, are left out, and `left_out` of the
+        result says why.
+
+        A rigid group whose parts are all copied gets a copy. If only some of them are,
+        the copies are put in the original group if that leads to what is grounded. They
+        then need no joint of their own to what the group hangs on. Otherwise two or
+        more of them get a group of their own. `outside` works for these groups as it
+        does for joints: with True the copies are put in all of them, with False in
+        none, and otherwise in those that it names.
+
+        Materials, limits and notes on parts, steps and joints come along. Notes that
+        are pinned to a spot stay with the original, and so does a Motion Link to a
+        joint that isn't copied. What stays where it is among these parts does so among
+        the copies too, unless they hang on something that isn't copied. The first part,
+        which stays without saying so, needs a joint to another copied part for that.
+
+        A joint can have a single place, on a face or edge of one of its parts. If only
+        one of them is copied, the copy gets a coordinate system there for its joint.
+        """
+        self._check_here()
+        model, home = self._model, self.data
+        chosen = [self.parts[it] if isinstance(it, str) else it for it in parts]
+        if not chosen:
+            raise ValueError("Say which parts to copy.")
+        for part in chosen:
+            if part._model is not model or part._home is not home:
+                raise ValueError(f'Part "{part.id}" isn\'t in this document.')
+            part._check_here()
+        ids = {part.id for part in chosen}
+        by = chosen[0]._lengths(moved)
+        there = [it.id for it in duplicating.outside_joints(home, ids)]
+        partly = [it.id for it in duplicating.outside_groups(home, ids)]
+        built = model.rebuild()
+        here = f"documents/{home.id}/joints/"
+        wrong = [it.where for it in model.problems if it.where.startswith(here)]
+        broken = {where.removeprefix(here).partition("/")[0] for where in wrong}
+        # One that holds nothing now could hold the copy, and so move that.
+        seats = {id: on for id, on in built.joints.items() if id not in broken}
+        model._keep_places(home)
+        left_out: dict[str, str] = {}
+        into: list[str] = []
+        if outside is None:
+            into = [it.id for it in duplicating.grouped_with_ground(home, ids)]
+            kept: list[str] = []
+            for it in duplicating.held_by_ground(home, ids, into):
+                why = None
+                if isinstance(it, ft.Relationship):
+                    why = duplicating.pulls_back(home, it, ids, by, seats, built.ties)
+                if why:
+                    left_out[it.id] = why
+                else:
+                    kept.append(it.id)
+        elif isinstance(outside, bool):
+            kept, into = (there, partly) if outside else ([], [])
+        else:
+            joints = {**self.joints, **self.relationships}
+            every: dict[str, _Holding] = {**self.rigid_groups, **joints}
+            names = {id: it.name for id, it in every.items()}
+            find = Lookup("joint, relationship or rigid group", every, names)
+            kept = []
+            for it in outside:
+                if isinstance(it, str) and it in joints and it in self.rigid_groups:
+                    message = f'There is a joint and a rigid group "{it}". Pass the one'
+                    message += f' you mean, such as model.rigid_groups["{it}"].'
+                    raise ValueError(message)
+                thing = find[it] if isinstance(it, str) else it
+                is_group = isinstance(thing, RigidGroup)
+                if thing.id not in (partly if is_group else there):
+                    message = f'"{thing.id}" doesn\'t hold one of these parts to one'
+                    message += f" that stays. Those that do: {[*there, *partly]}."
+                    raise ValueError(message)
+                (into if is_group else kept).append(thing.id)
+        try:
+            made = duplicating.duplicate(
+                model.file, home, ids, by, kept, seats, built.ties, into
+            )
+        except duplicating.CantFollow as error:
+            called = removing.word(error.joint).capitalize()
+            message = f'{called} "{error.joint.id}" can\'t come along. {error} Or leave'
+            message += " it out with outside=. Nothing was added."
+            raise ValueError(message) from None
+
+        def copied[T: Part | AnyStep | Joint | Relationship | MotionLink | RigidGroup](
+            what: str, there: Lookup[T], ids: Mapping[str, str]
+        ) -> Lookup[T]:
+            names = {old: there[old].name for old in ids if old in there}
+            found = {old: there[id] for old, id in ids.items() if old in there}
+            return Lookup(f"copied {what}", found, names)
+
+        return Duplicated(
+            parts=copied("part", self.parts, made.parts),
+            steps=copied("step", self.steps, made.steps),
+            joints=copied("joint", self.joints, made.joints),
+            relationships=copied("relationship", self.relationships, made.joints),
+            links=copied("link", self.links, made.links),
+            rigid_groups=copied("rigid group", self.rigid_groups, made.groups),
+            left_out=left_out,
+        )
+
     def remove(self, dependents: Dependents = "refuse") -> "Removed":
         """Take out the document, with all that is in it. A file needs at least one.
 
@@ -3854,6 +3980,9 @@ def _only_moves(first: Joint, second: Joint) -> "tuple[Move, Move]":
         return "turn" if turns else "slide"
 
     return only(first), only(second)
+
+
+type _Holding = Joint | Relationship | RigidGroup
 
 
 def _joins_as_drawn(home: ft.EcadDocument) -> bool:
@@ -5491,6 +5620,23 @@ class Trimmed:
     plane that leans from this line counts from its start, so it goes to the new one.
     What goes by the middle of the line goes to the new middle. What used an end point
     that went with the piece has lost its place, and is in `model.problems`."""
+
+
+@dataclass(frozen=True)
+class Duplicated:
+    """What `Document.duplicate_parts` made. Each copy goes by the id or the name of its
+    original: `copies.parts["hammer"]`."""
+
+    parts: Lookup[Part]
+    steps: "Lookup[AnyStep]"
+    joints: Lookup[Joint]
+    relationships: "Lookup[Relationship]"
+    links: Lookup[MotionLink]
+    rigid_groups: "Lookup[RigidGroup]"
+    """Those that the copies have to themselves. Copies that were put in the original
+    group are in the `parts` of that."""
+    left_out: dict[str, str]
+    """The relationships that a copy couldn't have where it is, by id, each with why."""
 
 
 @dataclass(frozen=True)
