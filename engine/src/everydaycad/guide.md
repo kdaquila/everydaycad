@@ -75,7 +75,7 @@ model.set_variable("height", 60)
 plate, slab = model.parts["Plate"], model.extrudes["Slab"]
 on_top = [edge for edge in plate.edges if slab.top in edge.name.split(" & ")]
 long = [edge for edge in on_top if edge.length > 30]
-plate.chamfer(long, 1, name="Soft top edges")
+plate.chamfer(long, 1, name="Soft top edges")  # It goes on around the round corners.
 
 assert not model.problems, "\n".join(map(str, model.problems))
 print(plate.size)  # (80.0, 60.0, 5.0)
@@ -103,11 +103,12 @@ A sketch is done when `sketch.loose` is `[]`. Then it keeps its shape when a siz
 - The first `part.extrude(sketch, 5)` makes the part. Later ones add to it, and have to touch it. `part.cut(sketch)` goes all the way through, `part.cut(sketch, 3)` 3 mm deep.
 - `part.revolve(sketch, "Z")` turns a sketch around an axis. `part.hole`, `part.fillet` and `part.chamfer` do what they say. `ecad.screw("M6")` has the hole sizes for screws.
 - To make a part that fits another, build its first sketch on a face of the other one: `lid.add_sketch("Lid outline", on=slab.top)`. Use the same variables. Then check that `model.overlaps()` is empty, and measure the gaps with `ecad.distance(face, other_face)`.
+- Where one part turns on another, add the hinge too: `model.add_revolute("Pivot", base, arm, at=(10, 0, 4), direction=(0, 0, 1))`. It moves nothing yet, but the file and an export have it.
 
 ## Names
 
 - A face goes by the step that made it and a side: `slab/top`, `slab/l2`. An edge goes by its two faces: `slab/l2 & slab/top`. An upright edge of an extrude goes by its corner in the sketch: `slab/p1`. The app shows the person the same names.
-- Don't guess ids such as `p1` or `l2`. What drew the shape gives them back, such as `box.corners` and `box.right_line`, and a step gives the names of its faces: `slab.top`, `slab.side(box.right_line)`. For what is there, print `[edge.name for edge in part.edges]`, with `length` and `center`.
+- Don't guess ids such as `p1` or `l2`. What drew the shape gives them back, such as `box.corners` and `box.right_line`, and a step gives the names of its faces: `slab.top`, `slab.side(box.right_line)`. For what is there, print the `name`, `length` and `ends` of each edge in `part.edges`. Only a round edge has a `center` and a `radius`. For a straight one they are `None`.
 - They stay the same when sizes change. An id never changes, also after a rename.
 - Give steps and parts names that say what they are for, such as "Screw holes". Leave the person's names alone.
 - When a name is lost, the error or problem lists what there is instead. Take one only if it is clear from a picture that it is what was meant. Otherwise ask.
