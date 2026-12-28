@@ -324,6 +324,7 @@ def close_gap(sketch: Sketch, places: Places, id: str) -> tuple[Sketch, str, str
         "start": from_ if is_forward else to,
         "end": to if is_forward else from_,
         "construction": first.construction,
+        "drawing": first.drawing if first.drawing == other.drawing else None,
     }
     joined: Line | Curve = Line.model_validate({**fields, "kind": "line"})
     if not is_line:

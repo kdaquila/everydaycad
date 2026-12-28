@@ -385,6 +385,7 @@ class _Trimmer:
                     start=after,
                     end=before,
                     construction=own.construction,
+                    drawing=own.drawing,
                 )
             ]
         left: list[Line | Arc | Curve | Conic] = []

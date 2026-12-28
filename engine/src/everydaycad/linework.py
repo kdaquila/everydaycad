@@ -9,8 +9,9 @@ Keep this free of the CAD libraries.
 import json
 import ntpath
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal
 
 from everydaycad.copying import free_name
@@ -25,6 +26,7 @@ from everydaycad.format_types import (
     Sketch,
 )
 from everydaycad.helper import Helper, TookTooLong
+from everydaycad.relations import points_of
 
 PATIENCE = 30  # seconds that reading one file may take
 BIGGEST = 20 * 1024 * 1024  # bytes
@@ -45,6 +47,9 @@ UNITS: Mapping[str, float] = {
 """How many mm each is. A px is what browsers take it for, 96 to the inch."""
 FAR = 10
 """A drawing that is this many times its own size away from 0, 0 isn't kept there."""
+SMALLEST, LARGEST = 0.1, 1e6
+"""mm. Outside of these it is the unit that is wrong. In a smaller one, short lines
+would be nothing once their ends are rounded."""
 
 
 class NotRead(ValueError):
@@ -211,6 +216,12 @@ def read_lines(called: str, data: bytes) -> Linework:
     )
 
 
+def read_file(path: Path) -> Linework:
+    if path.stat().st_size > BIGGEST:
+        raise NotRead(WHY["size"])
+    return read_lines(path.name, path.read_bytes())
+
+
 PREFIXES = {"line": "l", "arc": "a", "circle": "o", "curve": "s", "conic": "k"}
 
 
@@ -223,6 +234,10 @@ def add_lines(
 ) -> tuple[str, list[str]]:
     """Add everything to a sketch, as one drawing: first times `scale`, and then moved.
     Gives back what the drawing is called, and the ids of its shapes."""
+    size = max(lines.size) * scale
+    if not SMALLEST <= size <= LARGEST:
+        message = f"That would make it {size:g} mm big, and it has to be between"
+        raise ValueError(f"{message} {SMALLEST:g} mm and {LARGEST / 1e6:g} km.")
     name = free_name([shape.drawing for shape in sketch.shapes], lines.name)
     smooth = set(lines.smooth)
     ids: list[str] = []
@@ -292,3 +307,25 @@ def _shape(
                 corner=point("corner"),
                 rho=round(shape["rho"], 9),
             )
+
+
+def scale_shapes(
+    sketch: Sketch, shapes: Collection[str], by: float, about: tuple[float, float]
+) -> None:
+    """Make these shapes this many times as big. The place `about` stays."""
+    points: set[str] = set()
+    for shape in sketch.shapes:
+        if shape.id not in shapes:
+            continue
+        points.update(points_of(shape))
+        if isinstance(shape, Circle):
+            shape.radius = _rounded(shape.radius * by)
+        if isinstance(shape, Curve):
+            for side in ("start_handle", "end_handle"):
+                if handle := getattr(shape, side):
+                    x, y = handle
+                    setattr(shape, side, (_rounded(x * by), _rounded(y * by)))
+    for point in sketch.points:
+        if point.id in points:
+            x, y = (a + (at - a) * by for a, at in zip(about, point.at, strict=True))
+            point.at = _rounded(x), _rounded(y)

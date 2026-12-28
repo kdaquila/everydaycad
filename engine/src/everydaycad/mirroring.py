@@ -154,7 +154,8 @@ def add_mirrored(
 
 
 def _image(shape: Shape, id: str, twins: Mapping[str, str], mirror: Mirror) -> Shape:
-    update: dict[str, object] = {"id": id, "name": None}
+    # What it mirrors is held to it, so it is no drawing by itself.
+    update: dict[str, object] = {"id": id, "name": None, "drawing": None}
     if isinstance(shape, Circle | Arc):
         update["center"] = twins[shape.center]
     if isinstance(shape, Conic):

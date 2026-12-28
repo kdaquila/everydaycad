@@ -19,7 +19,8 @@ import os
 import re
 import sys
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import Path
@@ -159,7 +160,15 @@ class Bow:
         return Bow(by(self.a), by(self.corner), by(self.b), self.rho)
 
     def furthest(self) -> Iterator[complex]:
-        yield from (self.at(n / 32) for n in range(33))
+        yield from (self.a, self.b)
+        weight = self.rho / (1 - self.rho)
+        out, back = self.corner - self.a, self.b - self.corner
+        for axis in ("real", "imag"):
+            p, r = (weight * float(getattr(it, axis)) for it in (out, back))
+            q = float(getattr(self.b - self.a, axis))
+            for t in _roots(p - q + r, q - 2 * p, p):
+                if 0 < t < 1:
+                    yield self.at(t)
 
 
 @dataclass(frozen=True)
@@ -935,6 +944,7 @@ def read_dxf(data: bytes) -> Drawing:
     from ezdxf.document import Drawing as Document
     from ezdxf.lldxf.tagger import binary_tags_loader
 
+    lost: list[str] = []
     is_binary = data.startswith(b"AutoCAD Binary DXF")
     if not is_binary:
         start = data[:2000].lstrip(b"\xef\xbb\xbf \t\r\n")
@@ -946,14 +956,39 @@ def read_dxf(data: bytes) -> Drawing:
         if is_binary:
             document = Document.load(binary_tags_loader(data))
         else:
-            document, _ = recover.read(io.BytesIO(data))
+            with _trashed() as lost:
+                document, _ = recover.read(io.BytesIO(data))
         reader = _Dxf(document)
+        reader.drawing.left.update(lost)
         reader.whole()
     except Failed:
         raise
     except Exception:
         raise Failed("unreadable") from None
     return reader.drawing
+
+
+@contextmanager
+def _trashed() -> Generator[list[str]]:
+    """What ezdxf takes out of a file by itself, because something is wrong with it."""
+    from ezdxf.audit import Auditor
+    from ezdxf.entities import DXFGraphic
+
+    found: dict[int, str] = {}
+    plain = Auditor.trash
+
+    def trash(self: Any, entity: Any) -> None:
+        if isinstance(entity, DXFGraphic) and entity.is_alive:
+            found[id(entity)] = "link" if entity.dxftype() == "INSERT" else "broken"
+        plain(self, entity)
+
+    lost: list[str] = []
+    Auditor.trash = trash  # pyrefly: ignore
+    try:
+        yield lost
+    finally:
+        Auditor.trash = plain  # pyrefly: ignore
+        lost += found.values()
 
 
 class _Dxf:
