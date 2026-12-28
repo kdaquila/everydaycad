@@ -23,6 +23,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
+      # What `tools/test-budget.ts` counts from.
+      - run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+        shell: bash
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -35,11 +38,16 @@ jobs:
           version: 0.13.9
           cache-dependency-glob: engine/uv.lock
       - run: npm ci
+      - run: echo "CHECK_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+        shell: bash
       - run: npm run ${{ matrix.run }}
         env:
           # The other disk of the Windows machines is several times slower.
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
+      # Fails over the limit in `test-budget.json`, and says which tests are slow.
+      - if: ${{ !cancelled() && env.CHECK_STARTED && matrix.run == 'check' }}
+        run: node tools/test-budget.ts
       # Temporary, to measure.
       - if: always() && matrix.run == 'check'
         shell: bash

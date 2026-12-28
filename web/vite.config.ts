@@ -15,5 +15,6 @@ export default defineConfig({
     // A busy computer can take several times longer than usual.
     testTimeout: 20_000,
     hookTimeout: 20_000,
+    tags: [{ name: "dormant", description: "Only runs when asked for, with `npm run dormant`." }],
   },
 });

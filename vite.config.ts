@@ -61,10 +61,10 @@ export default defineConfig({
       "messages:typescript":
         "json2ts schema/messages.schema.json node_modules/.tmp/messages.ts && git diff --no-index --exit-code web/src/server/messages.ts node_modules/.tmp/messages.ts",
       "web:check": "vp check --continue-on-error --deny-warnings",
-      // Some of these start the Python server.
+      // Some of these start the Python server. `tools/test-budget.ts` reads both reports of the tests.
       "web:test": {
         command:
-          "vp test run --reporter=default --reporter=junit --outputFile.junit=../node_modules/.tmp/page-tests.xml",
+          "vp test run --tagsFilter=!dormant --reporter=default --reporter=junit --outputFile.junit=../node_modules/.tmp/page-tests.xml",
         cwd: "web",
         dependsOn: ["engine:install"],
       },
