@@ -58,6 +58,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
 - **Faces and edges** are named after the step that made them, such as `disc/top`.
   - An extrude's `top` is the end on the side its sketch faces, even when it goes the opposite way. The other end is `bottom`, and each side is named after the line, arc, circle or curve that made it, such as `plate/l1`. If that made several sides, each says what it touches, like a piece of a face that was split.
   - A revolve's `start` is the end where its sketch is, and `end` the other one. If it turns both ways, `start` is the one behind the sketch. After a full turn there is neither. Its sides are named as in an extrude. A line that lies on the axis makes no side.
+  - An imported part's faces are named after what they are and where: `motor/flat z 4`. See [imports](#imports).
   - A piece of a face that was split says what it touches, such as `plate/top[near plate/l4]`.
   - An edge is named after the two faces that meet there, such as `plate/l1 & plate/top`. An edge between two sides of the same extrude or revolve is named after the sketch point it starts from, such as `plate/p2`, and keeps that name when other steps change the faces beside it. Where two lines cross without a point, it goes by the two sides: `plate/l1 & plate/o1`.
   - If an edge is cut in two, each piece says what it touches: `plate/l1 & plate/top[near plate/l2]`. What a name says can come to fit another piece of the same line, if the first one is cut away.
@@ -199,6 +200,55 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
 - **Two files can be compared and combined** without the app or the CAD libraries: `compare` in `everydaycad.changes`, and `merge` in `everydaycad.merge`.
 
 Which way each sketch plane faces, and where its 0, 0 is, is written under `on` in the schema.
+
+## Imports
+
+A step of the kind `import` makes a part from one solid of a STEP file:
+
+```json
+{ "id": "motor", "name": "Motor", "kind": "import", "part": "motor", "file": "motor-3f9a1c2b.step", "solid": "Motor" }
+```
+
+- **The STEP file is in a folder called `imports`** beside this file, so take that along when you move or send the file. `file` is only its name there. A path that leads anywhere else is refused, and so is a link.
+  - The end of its name comes from what is in it, so another version never has the same name. If what is in it doesn't fit its name, it isn't used. Line ends don't count, as Git may change those.
+  - One that is missing is a problem at `file`. The file still opens, and everything that doesn't need it is built. Nothing deletes these, as older versions of the file may need them.
+- **`solid`** is what the solid is called in there. If several have the same name, or none, where the middle is comes after it, such as `Screw at 10 20 5`. If that is the same too, its size and something short that stands for its shape come after that. One that isn't in the file is a problem at `solid`.
+- **The part is where the STEP file has it**, in mm, whatever unit the file uses. Its name, color and material were copied to the part once, and are like those of any other part after that.
+- **Only solids come in.** How they were made isn't in a STEP file, so there are no sketches or sizes to change.
+
+Its faces have no sketch to be named after, so they are named after their surface, in thousandths of a mm:
+
+| Name | What it is |
+|---|---|
+| `motor/flat z 4` | Flat, facing up, at z = 4. `flat -z 0` faces down, at z = 0 |
+| `motor/flat 0.6 0 0.8 12` | Flat and at a slant: which way it faces, and how far along that way it is |
+| `motor/hole z 20 10 d 8` | The wall of a hole of 8 mm across, along z, through (20, 10) |
+| `motor/round z 20 10 d 8` | The same from outside, as on a pin |
+| `cone`, `ball`, `ring` | Other simple surfaces. With `inner` before it, it is the inside |
+| `motor/curved at 1 2 3 size 40` | Anything else: where its middle is, and its area |
+
+- Edges are named after the two faces that meet there, as everywhere. Pieces of one surface say what they touch. If that isn't enough, where the middle is and the size come after it. An edge that has only one face beside it is `motor/edge at 1 2 3 size 40`.
+- If two flat or round faces lie on one surface and touch, with only a line between them, they are one face here.
+
+**What survives a newer version of the STEP file:** a name holds if exactly one face still lies on that same surface, and at least partly where the old one was.
+
+| In the newer file | Names |
+|---|---|
+| The face has another outline, or more holes in it | Hold, unless the name already ends in `at … size …` |
+| Something was added or taken away elsewhere | Hold |
+| Another face was added on the same surface, such as a second post of the same height | Lost, as the short name fits both now |
+| The face moved, even by 0.01 mm | Lost, and so are its edges |
+| A hole has another size or place | Lost, and so are its edges |
+| The whole part was moved or turned | All are lost |
+| A curved face without a simple surface has another shape | Lost |
+| Only a face somewhere else on the same surface is left, such as when two posts swap heights | Lost |
+| Another face now lies where this one was | Goes to that one. The two can't be told apart |
+
+Whatever used a lost name is a problem, and isn't built until you pick again.
+
+A name alone doesn't say where on its surface a face was. So when a newer file comes in, the app and `update_import` compare the two files. A name whose face is gone, or that would come to mean a face somewhere else, gets the middle and size of the old face as well, such as `motor/flat z 14 at 10 10 14 size 64`. So it stays lost in later versions too, unless one has a face with exactly that surface, middle and size. Then the name is short again, and what used it works. **This needs the old file.** If it is missing, or if you change `file` in the text yourself, nothing is compared, so look closely at what was built on the part.
+
+Open CASCADE repairs small errors in a STEP file while it reads it, and doesn't say so. If a corner is a little off in the file, the part can have a slightly different shape than in the program that it came from.
 
 ## Reading and writing
 

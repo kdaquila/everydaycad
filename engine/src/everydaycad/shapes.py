@@ -20,7 +20,7 @@ from typing import Any
 
 from build123d import Edge, Face, Vertex
 
-from everydaycad.closest import closest, listing
+from everydaycad.closest import MOST, closest, listing
 from everydaycad.format import NotFound
 from everydaycad.naming import NamedSolid
 
@@ -298,6 +298,9 @@ def _missing(what: str, name: str, there: Iterable[str]) -> NameLost:
     every = sorted(set(there))
     step = name.partition("/")[0] + "/"
     others = [other for other in every if other.startswith(step)] or every
+    if others[MOST:]:  # Those that have the most in common with it.
+        words = set(name.split())
+        others = sorted(others, key=lambda it: -len(words.intersection(it.split())))
     hint = listing(others) if others else "Pick another."
     if near := closest(name, others):
         hint = f'Did you mean "{near}"? {hint}'

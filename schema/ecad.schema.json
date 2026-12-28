@@ -314,6 +314,9 @@
         },
         {
           "$ref": "#/$defs/Chamfer"
+        },
+        {
+          "$ref": "#/$defs/Import"
         }
       ],
       "discriminator": {
@@ -1756,6 +1759,45 @@
             "$ref": "#/$defs/ChamferGroup"
           },
           "minItems": 1
+        }
+      }
+    },
+    "Import": {
+      "type": "object",
+      "description": "Makes a part of one solid from a STEP file. The part is where the file has it, and has no history. Its faces are named after what they are and where they lie, such as motor/flat z 4 and motor/hole z 20 10 d 8.",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "part", "file", "solid"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "import"
+        },
+        "note": {
+          "type": "string"
+        },
+        "part": {
+          "$ref": "#/$defs/Id"
+        },
+        "group": {
+          "$ref": "#/$defs/StepGroup"
+        },
+        "file": {
+          "type": "string",
+          "maxLength": 120,
+          "pattern": "^[^/\\\\:*?\"<>|\\x00-\\x1f.][^/\\\\:*?\"<>|\\x00-\\x1f]*-[0-9a-f]{8}\\.step$",
+          "description": "Its name in the folder called imports, beside this file. It can't be anywhere else. It ends in the first 8 digits of its SHA-256. If it isn't there, this step is a problem, and the rest still works."
+        },
+        "solid": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What the solid is called in the STEP file. If several there have the same name, its middle comes after that, as in Screw at 10 20 5."
         }
       }
     },

@@ -5,16 +5,19 @@ other is in `schema/messages.schema.json`. To add a message, put it there, run
 `npm run generate`, and answer it in `Server._answer`.
 
 It listens on this computer only, turns other websites away, and only touches the
-`.ecad.json` files directly inside its folder, and the pictures in `pictures` there.
+`.ecad.json` files directly inside its folder, and what is in `pictures` and `imports`
+there.
 """
 
 import argparse
 import asyncio
+import itertools
 import json
 import logging
 import time
 from collections.abc import Callable
 from contextlib import suppress
+from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
@@ -23,7 +26,7 @@ from aiohttp import WSMsgType, web
 from aiohttp.typedefs import Handler
 from pydantic import Field, TypeAdapter, ValidationError
 
-from everydaycad import format, pictures, worker
+from everydaycad import format, imports, pictures, worker
 from everydaycad.disk import Busy
 from everydaycad.folder import Folder, NoSuchFile, NotNow, Stamp, is_allowed, plain
 from everydaycad.format import FormatError
@@ -85,6 +88,8 @@ BUILT_PAGE = Path(__file__).parents[3] / "web" / "dist"
 READ_MESSAGE: TypeAdapter[PageMessage] = TypeAdapter(
     Annotated[PageMessage, Field(discriminator="kind")]
 )
+TO_COMPARE = TypeAdapter(worker.Versions)
+NO_ENGINE = "The CAD engine isn't running, so nothing can be imported."
 log = logging.getLogger(__name__)
 
 
@@ -131,8 +136,14 @@ class Server:
         self.pages: set[Page] = set()
         self.engine = Engine(kind="engine", status="loading")
         self._worker = (
-            Worker(load_engine, self._hear, self._is_wanted) if load_engine else None
+            Worker(load_engine, self._hear, self._is_wanted, self.folder.path)
+            if load_engine
+            else None
         )
+        # Who waits to hear what is in a file to import from, by a number of its own.
+        self._reading: dict[int, asyncio.Future[worker.Imported]] = {}
+        self._comparing: dict[int, asyncio.Future[worker.Compared]] = {}
+        self._numbers = itertools.count(1)
         # The last shapes of each file that a page has open.
         self._shapes: dict[str, Built] = {}
         # Held while files are read, written or compared, so that news and replies
@@ -162,9 +173,11 @@ class Server:
 
     def _show(self, page: Page, name: str, revision: str, data: bytes) -> None:
         """Send a page the shapes of what it now has open, once they are built."""
-        page.showing = Build(name, revision, data)
+        stamps = self._import_stamps(data)
+        page.showing = Build(name, revision, data, stamps)
         built = self._shapes.get(name)
-        page.is_drawn = built is not None and built.revision == revision
+        now = (revision, stamps)
+        page.is_drawn = built is not None and (built.revision, built.imports) == now
         if built and page.is_drawn:
             page.send(built.message)
         elif self._worker:
@@ -172,7 +185,15 @@ class Server:
         if self._worker:  # What it showed before may be under way.
             self._worker.look_again()
 
+    def _import_stamps(self, data: bytes) -> tuple[imports.Stamp | None, ...]:
+        names = imports.named_in(data)
+        return imports.ImportFiles(self.folder.path).stamps(names) if names else ()
+
     def _is_wanted(self, job: Job) -> bool:
+        if isinstance(job, worker.Import):
+            return job.asker in self._reading
+        if isinstance(job, worker.Compare):
+            return job.asker in self._comparing
         if isinstance(job, Build):
             return any(page.showing == job and not page.is_drawn for page in self.pages)
         if isinstance(job, Draw):
@@ -196,6 +217,12 @@ class Server:
                 self.engine = Engine(kind="engine", status="ready")
                 self._tell_all(self.engine)
             case Loaded(error=error):
+                for waiting in self._reading.values():
+                    if not waiting.done():
+                        waiting.set_result(worker.Imported(problem=NO_ENGINE))
+                for waiting in self._comparing.values():
+                    if not waiting.done():
+                        waiting.set_result(worker.Compared({}, NO_ENGINE))
                 message = f"The CAD libraries didn't load: {error}"
                 self.engine = Engine(kind="engine", status="failed", message=message)
                 self._tell_all(self.engine)
@@ -213,13 +240,24 @@ class Server:
                     del self._shapes[name]
                 for page in self.pages:
                     now = page.showing
-                    if now and (now.name, now.revision) == (news.name, news.revision):
+                    made = (news.name, news.revision, news.imports)
+                    if now and (now.name, now.revision, now.imports) == made:
                         page.is_drawn = True
                         page.send(news.message)
-            case Answer():
+            case Answer(reply=worker.Imported()):
+                waiting = self._reading.get(news.asker)
+                if waiting and not waiting.done():
+                    waiting.set_result(news.reply)
+            case Answer(reply=worker.Compared()):
+                waiting = self._comparing.get(news.asker)
+                if waiting and not waiting.done():
+                    waiting.set_result(news.reply)
+            case Answer(reply=reply) if not isinstance(
+                reply, worker.Imported | worker.Compared
+            ):
                 for page in self.pages:
                     if id(page) == news.asker:
-                        page.send(news.reply)
+                        page.send(reply)
 
     def _files(self) -> Files:
         return Files(kind="files", folder=self.folder.id, names=sorted(self._stamps))
@@ -441,6 +479,78 @@ class Server:
         size = {"width": seen.width, "height": seen.height}
         return web.json_response({"name": name, **size})
 
+    # Files to import from
+
+    async def add_import(self, request: web.Request) -> web.StreamResponse:
+        """Find out what is in a file, and keep it if there is something in it."""
+        _refuse_others(request)
+        if "Origin" not in request.headers:
+            raise web.HTTPForbidden(text="Only the EverydayCAD page can do this.")
+        called = request.query.get("name", "")
+        try:
+            request = request.clone(client_max_size=imports.BIGGEST)
+            data = await request.read()
+            name = await asyncio.to_thread(imports.name_for, called, data)
+            found = await self._look_in(name, data)
+            async with self._lock:
+                await asyncio.to_thread(self.folder.keep_import, name, data)
+        except web.HTTPRequestEntityTooLarge:
+            raise web.HTTPBadRequest(text=str(imports.too_big())) from None
+        except imports.NotImported as error:
+            raise web.HTTPBadRequest(text=str(error)) from None
+        except OSError as error:
+            why = f"The disk said no: {error.strerror or error}."
+            raise web.HTTPInternalServerError(text=why) from None
+        return _found(name, found)
+
+    async def get_import(self, request: web.Request) -> web.StreamResponse:
+        """What is in one that was kept before."""
+        _refuse_others(request)
+        name = request.match_info["name"]
+        try:
+            data = await asyncio.to_thread(self.folder.imported, name)
+            return _found(name, await self._look_in(name, data))
+        except imports.NotImported as error:
+            raise web.HTTPNotFound(text=str(error)) from None
+
+    async def compare_imports(self, request: web.Request) -> web.StreamResponse:
+        """What would mean another face after a newer file replaces an older one."""
+        _refuse_others(request)
+        if "Origin" not in request.headers:
+            raise web.HTTPForbidden(text="Only the EverydayCAD page can do this.")
+        try:
+            files = TO_COMPARE.validate_json(await request.read())
+        except ValidationError:
+            raise web.HTTPBadRequest(text="That can't be compared.") from None
+        if not self._worker or self.engine.status == "failed":
+            raise web.HTTPServiceUnavailable(text=NO_ENGINE)
+        number = next(self._numbers)
+        waiting = asyncio.get_running_loop().create_future()
+        self._comparing[number] = waiting
+        try:
+            self._worker.give(worker.Compare(number, files))
+            found: worker.Compared = await waiting
+        finally:
+            del self._comparing[number]
+            self._worker.look_again()
+        return web.json_response(asdict(found))
+
+    async def _look_in(self, name: str, data: bytes) -> worker.Imported:
+        if not self._worker or self.engine.status == "failed":
+            raise imports.NotImported(NO_ENGINE)
+        number = next(self._numbers)
+        waiting = asyncio.get_running_loop().create_future()
+        self._reading[number] = waiting
+        try:
+            self._worker.give(worker.Import(number, name, data))
+            found: worker.Imported = await waiting
+        finally:
+            del self._reading[number]
+            self._worker.look_again()
+        if found.problem:
+            raise imports.NotImported(found.problem)
+        return found
+
     # Watching the folder
 
     async def _watch(self) -> None:
@@ -468,6 +578,7 @@ class Server:
         now = self._stamps = await asyncio.to_thread(self.folder.look)
         if now.keys() != before.keys():
             self._tell_all(self._files())
+        await self._look_at_imports()
         for name in {name for page in self.pages for name in page.known}:
             stamp = now.get(name)
             # Only once it has settled, as it may still be half written.
@@ -475,6 +586,16 @@ class Server:
             if settled and self._compared.get(name, ()) != stamp:
                 await self._compare(name, stamp)
                 self._compared[name] = stamp
+
+    async def _look_at_imports(self) -> None:
+        """Someone can put a missing one back, or take one away."""
+        for page in list(self.pages):
+            now = page.showing
+            if not now or not now.imports:
+                continue
+            stamps = await asyncio.to_thread(self._import_stamps, now.data)
+            if stamps != now.imports and page.showing is now:
+                self._show(page, now.name, now.revision, now.data)
 
     async def _compare(self, name: str, stamp: Stamp | None) -> None:
         """Tell the pages that know this file if it isn't what they last knew."""
@@ -509,6 +630,13 @@ def _failed(
     *problems: format.Problem,
 ) -> Failed:
     return Failed(kind="failed", reply_to=id, reason=reason, problems=plain(problems))
+
+
+def _found(name: str, found: worker.Imported) -> web.Response:
+    solids = [asdict(solid) for solid in found.solids]
+    return web.json_response(
+        {"name": name, "solids": solids, "warnings": found.warnings}
+    )
 
 
 def _refuse_others(request: web.Request) -> None:
@@ -551,6 +679,9 @@ def make_app(
     app.router.add_get("/ws", server.connect)
     app.router.add_get("/pictures/{name}", server.get_picture)
     app.router.add_post("/pictures", server.add_picture)
+    app.router.add_get("/imports/{name}", server.get_import)
+    app.router.add_post("/imports", server.add_import)
+    app.router.add_post("/imports/compare", server.compare_imports)
 
     async def index(_request: web.Request) -> web.StreamResponse:
         if not (page / "index.html").is_file():

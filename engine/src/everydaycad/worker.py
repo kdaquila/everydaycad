@@ -17,13 +17,16 @@ from asyncio import FIRST_COMPLETED
 from base64 import b64encode
 from collections.abc import Callable, Iterable, Sequence
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from pathlib import Path
 from queue import Queue
 from threading import Thread
 from typing import TYPE_CHECKING, Any, Protocol
 
 from everydaycad import message_types as mt
 from everydaycad.format import FormatError, Problem, in_words, parse
+from everydaycad.imports import ImportFiles, NotImported, named_in
+from everydaycad.imports import Stamp as ImportStamp
 from everydaycad.message_types import Measure, Measured, Pictures, Previewed, Shapes
 
 if TYPE_CHECKING:
@@ -38,6 +41,10 @@ KEPT = 4  # builds whose solids stay ready for measuring
 PICTURE_SIZE = (640, 480)
 PATIENCE = 5  # seconds that other work waits for a job that doesn't end
 EXPORT_PATIENCE = 60  # the same for an export, as a person asked for that and waits
+IMPORT_PATIENCE = 75  # and for the first build with an import, which has to be read
+# After that, drawing one with many holes takes seconds that nothing can break into.
+# Stopping the process would cost more, as it had to read the file again.
+IMPORTED_PATIENCE = 30
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +54,8 @@ class Build:
     name: str
     revision: str
     data: bytes
+    imports: tuple[ImportStamp | None, ...] = ()
+    """Changes when a file does that parts are imported from."""
 
 
 @dataclass(frozen=True)
@@ -54,6 +63,7 @@ class Built:
     name: str
     revision: str
     message: bytes
+    imports: tuple[ImportStamp | None, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -80,6 +90,70 @@ class Export:
     asker: int
     ask: mt.Export
     data: bytes
+
+
+@dataclass(frozen=True)
+class Import:
+    """A file to import from, to find out what is in it."""
+
+    asker: int
+    name: str
+    data: bytes
+
+
+@dataclass(frozen=True)
+class Solid:
+    """One solid in such a file."""
+
+    name: str
+    """Empty if nobody gave it a name."""
+    solid: str
+    color: str | None
+    material: str | None
+
+
+@dataclass(frozen=True)
+class Imported:
+    """What is in it, or why it can't be used."""
+
+    solids: tuple[Solid, ...] = ()
+    warnings: tuple[str, ...] = ()
+    problem: str | None = None
+
+
+@dataclass(frozen=True)
+class Swap:
+    """A step that gets a solid from a newer file, and the names that use it.
+    Its solid can be gone from either file."""
+
+    step: str
+    before: str
+    now: str
+    names: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Versions:
+    """An older file and a newer one, by their names in the folder `imports`."""
+
+    before: str
+    now: str
+    steps: tuple[Swap, ...]
+
+
+@dataclass(frozen=True)
+class Compare:
+    """To find names that would mean something else in the newer one."""
+
+    asker: int
+    files: Versions
+
+
+@dataclass(frozen=True)
+class Compared:
+    names: dict[str, str]
+    """What to call those, so that they are flagged. See `elsewhere.py`."""
+    problem: str | None = None
 
 
 @dataclass(frozen=True)
@@ -113,7 +187,9 @@ class Dropped:
 @dataclass(frozen=True)
 class Answer:
     asker: int
-    reply: Measured | Pictures | Previewed | mt.NotExported | bytes
+    reply: (
+        Measured | Pictures | Previewed | mt.NotExported | Imported | Compared | bytes
+    )
 
 
 @dataclass(frozen=True)
@@ -123,11 +199,11 @@ class Loaded:
     error: str | None = None
 
 
-type Job = Build | Question | Preview | Export | Draw
+type Job = Build | Question | Preview | Export | Draw | Import | Compare
 type News = Built | Answer | Loaded
 type Reply = Built | Answer | Dropped
 
-ORDER = (Question, Build, Export, Preview, Draw)
+ORDER = (Question, Build, Import, Compare, Export, Preview, Draw)
 
 
 class Pipe(Protocol):
@@ -146,10 +222,13 @@ class Worker:
         load: Callable[[], None],
         hear: Callable[[News], None],
         is_wanted: Callable[[Job], bool],
+        folder: Path | None = None,
     ) -> None:
         self._load = load
         self._hear = hear
         self._is_wanted = is_wanted
+        self._folder = folder
+        self._imported: set[str] = set()  # files that the process has read by now
         self._waiting: list[tuple[float, Job]] = []  # with when each was given
         self._stopped: Build | None = None  # the last one that took too long
         self._wake = asyncio.Event()
@@ -170,9 +249,11 @@ class Worker:
 
     async def _run_once(self) -> bool:
         """Whether it got as far as loading, so that trying again makes sense."""
+        self._imported.clear()
         context = multiprocessing.get_context("spawn")
         ours, theirs = context.Pipe()
-        process = context.Process(target=work, args=(theirs, self._load), daemon=True)
+        args = (theirs, self._load, self._folder)
+        process = context.Process(target=work, args=args, daemon=True)
         try:
             await asyncio.to_thread(process.start)
             theirs.close()  # Or its end would never seem to close.
@@ -210,12 +291,16 @@ class Worker:
             await asyncio.to_thread(pipe.send, job)
         receiving = asyncio.create_task(self._receive(pipe))
         dropped = False
+        used = _imports_in(job)
         while not receiving.done():
             self._wake.clear()
             self._forget_unwanted()
-            # A preview can wait, so nothing else is stopped for one.
-            others = [it for it in self._waiting if not isinstance(it[1], Preview)]
-            steps_aside = bool(others) and isinstance(job, Preview)
+            # A preview can wait, so nothing else is stopped for one. Neither is it for
+            # reading an import, which goes on meanwhile.
+            reads = isinstance(job, Import | Compare)
+            can_wait = (Preview, Import, Compare) if reads else Preview
+            others = [it for it in self._waiting if not isinstance(it[1], can_wait)]
+            steps_aside = bool(others) and (reads or isinstance(job, Preview))
             if not dropped and (steps_aside or not self._is_wanted(job)):
                 dropped = True
                 with suppress(OSError):
@@ -225,6 +310,10 @@ class Worker:
                 first = min(given for given, _ in others or self._waiting)
                 is_awaited = isinstance(job, Export) and not dropped
                 patience = EXPORT_PATIENCE if is_awaited else PATIENCE
+                if used:
+                    patience = max(patience, IMPORTED_PATIENCE)
+                if not dropped and not self._imported.issuperset(used):
+                    patience = IMPORT_PATIENCE
                 left = max(first, started) + patience - time.monotonic()
                 if left <= 0:
                     self._give_up(job)
@@ -237,11 +326,14 @@ class Worker:
 
         reply: Reply | None = receiving.result()
         if isinstance(reply, Built | Answer):
+            self._imported.update(used)
             self._hear(reply)
         elif isinstance(job, Preview | Export) and reply is None:
             what = "Building" if isinstance(job, Preview) else "Exporting"
             self._hear(_no_answer(job, f"{what} this crashes the CAD engine."))
-        elif isinstance(job, Preview) and self._is_wanted(job):
+        elif isinstance(job, Import | Compare) and reply is None:
+            self._hear(_no_answer(job, "Reading this crashes the CAD engine."))
+        elif isinstance(job, Preview | Import | Compare) and self._is_wanted(job):
             self._waiting.append((time.monotonic(), job))  # It stepped aside.
         elif not isinstance(job, Build):
             self._hear(_no_answer(job))
@@ -270,9 +362,26 @@ class Worker:
         return None
 
 
+def _imports_in(job: Job) -> tuple[str, ...]:
+    match job:
+        case Build() | Export():
+            return named_in(job.data)
+        case Question() | Preview():
+            return named_in(job.build.data)
+        case Draw():
+            return tuple(name for look in job.looks for name in named_in(look.data))
+        case Import() | Compare():
+            return ()
+
+
 def _no_answer(
-    job: Question | Preview | Export | Draw, problem: str | None = None
+    job: Question | Preview | Export | Draw | Import | Compare,
+    problem: str | None = None,
 ) -> Answer:
+    if isinstance(job, Compare):
+        return Answer(job.asker, Compared({}, problem or "Nothing was compared."))
+    if isinstance(job, Import):
+        return Answer(job.asker, Imported(problem=problem or "Nothing was imported."))
     if isinstance(job, Export):
         return Answer(job.asker, not_exported(job.ask.id, problem or ""))
     if isinstance(job, Draw):
@@ -304,7 +413,8 @@ def not_exported(
 
 def _failed(build: Build, what: str) -> Built:
     problem = Problem("", f"Building this file {what}")
-    return Built(build.name, build.revision, pack(build, [], [problem]))
+    message = pack(build, [], [problem])
+    return Built(build.name, build.revision, message, build.imports)
 
 
 def to_messages(problems: Iterable[Problem]) -> list[mt.Problem]:
@@ -367,7 +477,8 @@ def with_name(built: Built, name: str) -> Built:
     start = 4 + int.from_bytes(built.message[:4], "little")
     shapes = Shapes.model_validate_json(built.message[4:start])
     shapes.name = name
-    return Built(name, built.revision, _binary(shapes, built.message[start:]))
+    message = _binary(shapes, built.message[start:])
+    return replace(built, name=name, message=message)
 
 
 def _binary(message: Shapes | mt.Exported, *data: bytes) -> bytes:
@@ -379,7 +490,7 @@ def _binary(message: Shapes | mt.Exported, *data: bytes) -> bytes:
 # In the other process
 
 
-def work(pipe: Pipe, load: Callable[[], None]) -> None:
+def work(pipe: Pipe, load: Callable[[], None], folder: Path | None = None) -> None:
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # The server stops this process.
     with suppress(OSError):  # The server is gone.
         error = None
@@ -393,7 +504,7 @@ def work(pipe: Pipe, load: Callable[[], None]) -> None:
             from everydaycad.blend import prepare
 
             prepare()  # Or the first fillet would wait for this.
-            _Desk(pipe).work()
+            _Desk(pipe, folder).work()
 
 
 @dataclass(frozen=True)
@@ -408,8 +519,9 @@ class _Ready:
 class _Desk:
     """Does the jobs one by one."""
 
-    def __init__(self, pipe: Pipe) -> None:
+    def __init__(self, pipe: Pipe, folder: Path | None = None) -> None:
         self._pipe = pipe
+        self._imports = ImportFiles(folder)
         self._jobs = Queue[Job]()
         self._is_dropped = False
         self._ready: dict[Build, _Ready] = {}
@@ -434,6 +546,10 @@ class _Desk:
                 return Answer(job.asker, built.message)
             if isinstance(job, Export):
                 return self._export(job)
+            if isinstance(job, Import):
+                return self._import(job)
+            if isinstance(job, Compare):
+                return self._compare(job)
             if job.build not in self._ready:
                 self._build(job.build)
             return self._measure(job)
@@ -456,8 +572,59 @@ class _Desk:
 
         self._memory = self._memory or Memory()
         file, found = parse(data)
-        built = rebuild(file, lambda: self._is_dropped, self._memory, found)
+        built = rebuild(
+            file, lambda: self._is_dropped, self._memory, found, self._imports
+        )
         return file, built
+
+    def _import(self, job: Import) -> Answer:
+        from everydaycad.importing import READER
+        from everydaycad.rebuild import Outdated
+
+        def keep_going() -> None:
+            if self._is_dropped:
+                raise Outdated
+
+        try:
+            held = ImportFiles(held={job.name: job.data})
+            contents = READER.contents(job.name, held, keep_going)
+        except NotImported as error:
+            return Answer(job.asker, Imported(problem=str(error)))
+        except Outdated:
+            raise
+        except Exception as error:
+            log.exception("Something went wrong while reading a file to import.")
+            return Answer(job.asker, Imported(problem=f"That can't be read: {error}"))
+        solids = tuple(
+            Solid(it.name, it.solid, it.color, it.material) for it in contents.solids
+        )
+        return Answer(job.asker, Imported(solids, tuple(contents.warnings())))
+
+    def _compare(self, job: Compare) -> Answer:
+        from everydaycad.elsewhere import elsewhere
+        from everydaycad.importing import READER
+        from everydaycad.rebuild import Outdated
+
+        def keep_going() -> None:
+            if self._is_dropped:
+                raise Outdated
+
+        found: dict[str, str] = {}
+        try:
+            before = READER.contents(job.files.before, self._imports, keep_going)
+            now = READER.contents(job.files.now, self._imports, keep_going)
+            for swap in job.files.steps:
+                old, new = before.solid(swap.before), now.solid(swap.now)
+                found |= elsewhere(swap.step, old, new, swap.names, keep_going)
+        except NotImported as error:
+            return Answer(job.asker, Compared({}, str(error)))
+        except Outdated:
+            raise
+        except Exception as error:
+            log.exception("Something went wrong while comparing two imports.")
+            problem = f"Those files can't be compared: {error}"
+            return Answer(job.asker, Compared({}, problem))
+        return Answer(job.asker, Compared(found))
 
     def _drawn(self, id: str, solid: "NamedSolid") -> "Drawing | None":
         """The drawing that was made of this very solid, if it is still there."""
@@ -548,7 +715,7 @@ class _Desk:
             placed,
             reply_to,
         )
-        return Built(build.name, build.revision, message)
+        return Built(build.name, build.revision, message, build.imports)
 
     def _measure(self, question: Question) -> Answer:
         from everydaycad.measure import Exact, angle, distance, in_place
@@ -576,7 +743,8 @@ class _Desk:
         ask = job.ask
         self._memory = self._memory or Memory()
         try:
-            model = Model(parse(job.data)[0], memory=self._memory)
+            file = parse(job.data)[0]
+            model = Model(file, memory=self._memory, folder=self._imports.beside)
             known = model.parts
             parts = [known[id] for id in ask.parts]
             made = export(model, ask.format, parts, fineness=ask.fineness)

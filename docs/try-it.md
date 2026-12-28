@@ -28,7 +28,7 @@ mkdir $HOME\hinge
 Paste this to your agent:
 
 ```text
-Read docs/python-api.md. Then build a small hinge with the Python API and save it as hinge.ecad.json in the folder "hinge" in my home folder.
+Read engine/src/everydaycad/guide.md. Then build a small hinge with the Python API and save it as hinge.ecad.json in the folder "hinge" in my home folder.
 
 - Base: a plate 60 x 40 mm and 4 mm thick. A round 6 mm pin stands on it near one end, with a wider flat head on top.
 - Arm: a plate 20 x 70 mm and 4 mm thick, with a hole that fits loosely on the pin. It lies on the base, under the pin's head.

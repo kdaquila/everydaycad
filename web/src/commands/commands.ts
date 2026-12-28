@@ -5,6 +5,8 @@ import { editBlend, startBlend, whyNotBlend, whyNotEditBlend } from "@/blend/mod
 import { type Kind as BlendKind, useBlend, whyNotBesideBlend } from "@/blend/state";
 import { startExport, whyNotExport } from "@/export/mode";
 import { isExporting } from "@/export/state";
+import { pickImport, whyNotImport } from "@/importing/mode";
+import { isImporting } from "@/importing/state";
 import {
   editExtrude,
   startExtrude,
@@ -285,7 +287,17 @@ const list = [
       if (file) change(file);
     },
   },
-  later({ id: "import", name: "Import…", menu: "File", icon: "part", startsGroup: true }),
+  {
+    id: "import",
+    name: "Import…",
+    menu: "File",
+    icon: "import",
+    startsGroup: true,
+    help: "Brings in the parts of a STEP file from another CAD program.",
+    isOn: isImporting,
+    whyNot: whyNotImport,
+    run: pickImport,
+  },
   {
     id: "export",
     name: "Export…",

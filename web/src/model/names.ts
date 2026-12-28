@@ -10,6 +10,16 @@ export const stepsIn = (name: string) =>
 /** Which width of an extrude it is on, as in `hole/o1(w1)`. */
 const ON_WIDTH = /\((?:[a-z]+\d+|back)\)$/;
 
+/** What the engine calls the faces of an imported part, such as `motor/flat z 4`. */
+const SURFACES: [RegExp, string][] = [
+  [/^flat /, "Flat face"],
+  [/^hole /, "Hole"],
+  [/^round /, "Round face"],
+  [/^(?:inner )?cone /, "Cone"],
+  [/^(?:inner )?ball /, "Ball"],
+  [/^(?:inner )?ring /, "Ring"],
+];
+
 /** What to call something, such as "Top of Base plate". */
 export function describe({ kind, part, name }: Picked, document: EcadDocument | undefined) {
   const partName = document?.parts.find(({ id }) => id === part)?.name ?? part;
@@ -23,6 +33,11 @@ export function describe({ kind, part, name }: Picked, document: EcadDocument | 
   const side = tagged?.replace(ON_WIDTH, "");
   const step = document?.steps.find(({ id }) => id === stepId);
   if (kind === "step" || isMarker(step)) return step?.name ?? name;
+  if (step?.kind === "import") {
+    const what = SURFACES.find(([start]) => start.test(tagged ?? ""))?.[1] ?? "Curved face";
+    // By its step, as not everyone who asks knows the part.
+    return `${what} of ${document?.parts.find(({ id }) => id === step.part)?.name ?? step.name}`;
+  }
   const made = isFromSketch(step) ? step : undefined;
   const isCut = made?.operation === "cut";
   const ends: Record<string, string> =
@@ -54,8 +69,9 @@ export function describeEdge(name: string, document: EcadDocument | undefined) {
   const sides = base.split(" & ");
   const [first, second] = sides.map((side) => side.split("/")[0]);
   // A corner of the outline goes round, so it isn't a corner of the part.
-  const isTurned = document?.steps.find(({ id }) => id === first)?.kind === "revolve";
-  if (second === undefined) return `${isTurned ? "Edge" : "Corner"} of ${nameOf(first)}`;
+  const kind = document?.steps.find(({ id }) => id === first)?.kind;
+  if (second === undefined)
+    return `${kind === "revolve" || kind === "import" ? "Edge" : "Corner"} of ${nameOf(first)}`;
   if (first !== second) return `Between ${nameOf(first)} and ${nameOf(second)}`;
   const end = sides
     .map((side) => /\/(top|bottom|start|end|ledge)(?:\(|$)/.exec(side)?.[1])

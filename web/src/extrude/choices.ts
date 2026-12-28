@@ -10,7 +10,7 @@ import {
   changeExtrude,
   extrudePart,
   type FromSketch,
-  isFromSketch,
+  makesPart,
   toAreas,
   toSize,
   valueProblem,
@@ -45,9 +45,7 @@ export function madeBefore(document: EcadDocument | undefined, id?: string) {
   const { parts = [], steps = [] } = document ?? {};
   const end = steps.findIndex((step) => step.id === id);
   const made = new Set(
-    (end < 0 ? steps : steps.slice(0, end)).flatMap((step) =>
-      isFromSketch(step) && step.operation === "new" ? [step.part] : [],
-    ),
+    (end < 0 ? steps : steps.slice(0, end)).flatMap((step) => (makesPart(step) ? [step.part] : [])),
   );
   return parts.filter((part) => made.has(part.id));
 }

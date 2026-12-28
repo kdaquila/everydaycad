@@ -1,10 +1,13 @@
 """The examples in the docs run, and print what they say they print."""
 
 import re
+import runpy
 from pathlib import Path
 
 import pytest
+from build123d import Box, Pos, export_step
 
+import everydaycad as ecad
 from everydaycad.format import read, write
 
 ROOT = Path(__file__).parents[2]
@@ -19,7 +22,7 @@ def test_the_python_api_examples(
     first, second, areas, turned, placing, joining, documents, *others = examples
     holding, sizes, *others = others
     moving, mirroring, projecting, checking, *others = others
-    rounding, planes, markers, exporting = others
+    rounding, planes, markers, importing, updating, exporting = others
     monkeypatch.chdir(tmp_path)
 
     def run(script: str) -> None:
@@ -51,6 +54,9 @@ def test_the_python_api_examples(
     run(mirroring)
     run(projecting)
     run(exporting)
+    for name, wide in (("motor", 40), ("motor v2", 50)):
+        export_step(Pos(0, 0, 20) * Box(wide, wide, 40), f"{name}.step")
+    run(importing + updating)
     run(documents)
     assert (tmp_path / "Shoe box.ecad.json").exists()
     assert (tmp_path / "plates.step").exists()
@@ -66,3 +72,48 @@ def test_the_python_api_examples(
     file.variables[1].value = 8
     write(file, "two-plates.ecad.json")
     run(second)
+
+
+def test_the_guide_for_agents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    """Its examples run, one after the other, and `python -m everydaycad` prints it."""
+    runpy.run_module("everydaycad", run_name="__main__")
+    guide = capsys.readouterr().out
+    assert guide.isascii()  # so that any terminal can print it
+    monkeypatch.chdir(tmp_path)
+    new, change = re.findall(r"```python\n(.*?)```", guide, re.DOTALL)
+    exec(compile(new, "guide.md", "exec"), {})
+    printed = re.findall(r"^(?:print.*  )?# (\(.*\))$", new, re.MULTILINE)
+    assert capsys.readouterr().out.splitlines() == printed
+    exec(compile(change, "guide.md", "exec"), {})
+    assert "(80.0, 60.0, 5.0)" in capsys.readouterr().out
+    # What it points to is there.
+    for link in re.findall(r"everydaycad/(?:blob|tree)/main/([^)]+)\)", guide):
+        assert (ROOT / link).exists()
+    scripts = ROOT / "examples" / "scripts"
+    for name in re.findall(r"`(\w+\.py)`", guide):
+        assert (scripts / name).exists()
+
+
+def test_what_the_guide_says_about_sketches():
+    """Its ways to hold a path and to change a loose one do what it says."""
+    model = ecad.new("Outlines")
+    part = model.add_part("Part")
+    held = part.add_sketch("Held")
+    path = held.path([(10, 5), (70, 5), ecad.PathPoint(70, 40, ahead=(0, 9))])
+    held.horizontal(path.shapes[0])
+    for point in path.points:
+        x, y = next(p.at for p in held.data.points if p.id == point)
+        held.dimension(point, "origin", value=x, kind="horizontal")
+        if point != path.points[1]:  # That one is level with the first.
+            held.dimension(point, "origin", value=y, kind="vertical")
+    assert held.loose == []
+
+    loose = part.add_sketch("Loose")
+    lines = loose.path([(0, 0), (60, 0), (60, 30), (0, 30)], closed=True).shapes
+    for flat, upright in ((lines[0], lines[1]), (lines[2], lines[3])):
+        loose.horizontal(flat)
+        loose.vertical(upright)
+    loose.move(lines[1], by=(20, 0))
+    assert [p.at[0] for p in loose.data.points] == [0, 80, 80, 0]

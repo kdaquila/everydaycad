@@ -1,6 +1,7 @@
 import { isBlending, useBlend, whyNotBesideBlend } from "@/blend/state";
 import { isDeleting, useDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { useExport } from "@/export/state";
+import { isImporting, useImport } from "@/importing/state";
 import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
 import { isDrilling, useHole, whyNotBesideHole } from "@/hole/state";
 import { isSame } from "@/isSame";
@@ -234,4 +235,5 @@ useHole.subscribe(stopFor(isDrilling));
 useDeleting.subscribe(stopFor(isDeleting));
 useSection.subscribe(stopFor(isSectioning));
 useExport.subscribe(stopFor(() => useExport.getState().draft !== undefined));
+useImport.subscribe(stopFor(isImporting));
 usePickAgain.subscribe(stopFor(isPickingAgain));

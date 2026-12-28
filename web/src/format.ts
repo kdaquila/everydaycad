@@ -17,7 +17,7 @@ export type Id = string;
  * What a part is made of. It says how the part looks, and other programs can read it. It changes no shape.
  */
 export type Material = "steel" | "cast iron" | "brass" | "aluminum" | "wood" | "felt" | "plastic" | "acrylic";
-export type Step = Sketch | PlaneStep | AxisStep | PointStep | UcsStep | Extrude | Revolve | Fillet | Chamfer;
+export type Step = Sketch | PlaneStep | AxisStep | PointStep | UcsStep | Extrude | Revolve | Fillet | Chamfer | Import;
 /**
  * What the list of steps shows this one under, with the others of its part that have the same text here. It only keeps the list tidy, and changes no shape. The steps still run in the order they are in.
  */
@@ -854,6 +854,25 @@ export interface ChamferGroup {
    */
   edges: [GeometryName, ...GeometryName[]];
   distance: Size;
+}
+/**
+ * Makes a part of one solid from a STEP file. The part is where the file has it, and has no history. Its faces are named after what they are and where they lie, such as motor/flat z 4 and motor/hole z 20 10 d 8.
+ */
+export interface Import {
+  id: Id;
+  name: string;
+  kind: "import";
+  note?: string;
+  part: Id;
+  group?: StepGroup;
+  /**
+   * Its name in the folder called imports, beside this file. It can't be anywhere else. It ends in the first 8 digits of its SHA-256. If it isn't there, this step is a problem, and the rest still works.
+   */
+  file: string;
+  /**
+   * What the solid is called in the STEP file. If several there have the same name, its middle comes after that, as in Screw at 10 20 5.
+   */
+  solid: string;
 }
 /**
  * A hinge. The second part turns around a line fixed to the first. It has either places, or a line in plain numbers: at and direction.

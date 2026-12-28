@@ -68,6 +68,19 @@ test("solids are shown until another file is opened, and late ones are ignored",
   expect(store.getState().solids).toBeNull();
 });
 
+test("a problem that comes or goes is shown, even if the file is the same", () => {
+  const solid = solidForTest();
+  socket().hear(messageForTest(solid));
+  const { solids } = store.getState();
+  socket().hear(messageForTest(solid));
+  expect(store.getState().solids).toBe(solids);
+  const problem = { where: "documents/d/steps/motor/file", message: "It isn't there." };
+  socket().hear(messageForTest(solid, [problem]));
+  expect(store.getState().solids?.problems).toEqual([problem]);
+  socket().hear(messageForTest(solid));
+  expect(store.getState().solids?.problems).toEqual([]);
+});
+
 test("a version that isn't saved goes to whoever asked, and never to what is saved", async () => {
   socket().hear(messageForTest(solidForTest()));
   const saved = store.getState().solids;

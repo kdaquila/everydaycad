@@ -2,7 +2,7 @@ import type { EcadDocument, EcadFile, Part, Step } from "@/format";
 import { isSame } from "@/isSame";
 import type { PlacedPart } from "@/server/messages";
 
-import { GEOMETRY, isFromSketch, isMarker, STEPS, stepsNamedIn, textsIn } from "./edits";
+import { GEOMETRY, isMarker, makesPart, STEPS, stepsNamedIn, textsIn } from "./edits";
 
 /*
  * What goes when steps or parts are taken out, and what needs them. `removing.py` works it out in
@@ -46,11 +46,7 @@ export function usesOfStep(step: Step): ReadonlySet<string> {
 export function needing({ steps }: EcadDocument, gone: Iterable<string>): Set<string> {
   const found = new Set(gone);
   const makes = new Map(
-    steps
-      .toReversed()
-      .flatMap((step) =>
-        isFromSketch(step) && step.operation === "new" ? [[step.part, step.id]] : [],
-      ),
+    steps.toReversed().flatMap((step) => (makesPart(step) ? [[step.part, step.id]] : [])),
   );
   // Once is enough if they are in a working order.
   for (let before = -1; before !== found.size;) {

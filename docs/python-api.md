@@ -1,6 +1,6 @@
 # Python API
 
-For scripts and AI agents. It edits the same `.ecad.json` file as the app, and uses the same engine to build it.
+For scripts and AI agents. An agent starts with the [guide](../engine/src/everydaycad/guide.md), which also says how to work, and looks up the rest here. It edits the same `.ecad.json` file as the app, and uses the same engine to build it.
 
 Write a script, and run it from this repo's folder with uv, which fetches everything it needs:
 
@@ -10,12 +10,13 @@ uv run --project engine python path/to/script.py
 
 Your files can be anywhere. Paths in a script start from the folder you run it in.
 
-There are four complete scripts to start from:
+There are five complete scripts to start from:
 
 - [bracket.py](../examples/scripts/bracket.py): a plate that is bent, slotted and drilled, with every size in a variable
 - [knob.py](../examples/scripts/knob.py): a turned part with a curved side, a groove and fillets
 - [four_bar.py](../examples/scripts/four_bar.py): a linkage of four bars on hinges, which moves
 - [change_a_file.py](../examples/scripts/change_a_file.py): changes a file that someone may have open in the app
+- [answer_a_note.py](../examples/scripts/answer_a_note.py): does what a person's notes ask, and asks where they aren't clear
 
 This makes two plates that turn on a pin, measures them, then opens the file again and makes one longer:
 
@@ -93,7 +94,7 @@ print(before.open().variables)  # {'length': 90.0, 'pin': 6.0}
 ```
 
 - `changes_in(path)` lists what changed since a script last saved the file. So read the changes first, and save after. With `by`, it counts from the last save under that name. A change to a variable is one sentence, and everything whose formula uses it follows.
-- `history(path)` has every version that is kept, the newest first. Each has `time`, `by` ("you" is the person in the app), `note`, `name` and `changes`.
+- `history(path)` has every version that is kept, the newest first. Each has `time`, `by` ("you" is the person in the app), `note`, `name` and `changes`. With `is_unused`, the file never had it: it is what someone tried to save when there was a clash.
   - `open()` gives an old version as a model. Saving that goes back to it, as one more change, so nothing after it is lost.
   - `undo()` gives the file as it is now without what that version changed, to save: `newest.undo().save(by="Claude")`. What came later stays. If that changed the same things, it raises `ConflictError`, and takes `choose`: "ours" is without the change, "theirs" as it is now.
   - `rename("Fits the bolt")` gives a version a name, and then it is always kept. Of the others, all of the last 3 days and the newest 50 stay, and before that the last of each day.
@@ -582,7 +583,7 @@ Everything between points, lines, arcs and circles can be solved. A distance bet
 `extrude` and `cut` give back the step they made, which names its faces for you. For `revolve`, see [above](#turning-a-sketch-around-an-axis).
 
 - `plate.top` is the end on the side its sketch faces, and `plate.bottom` is the other end. For a pocket cut into a face, `bottom` is its floor.
-- `plate.side(shape.right_line)` is the side that one line, arc, circle or curve made. `rectangle` gives back `bottom_line`, `right_line`, `top_line` and `left_line`, and `circle` gives back `circle_id`.
+- `plate.side(shape.right_line)` is the side that one line, arc, circle or curve made. `rectangle` gives back `bottom_line`, `right_line`, `top_line` and `left_line`, and its `corners`, which also name the upright edges of the extrude, as in `f"{plate.id}/{corner}"`. `circle` gives back `circle_id`.
 - A side also has the name of its line. After `outline.rename_shape(shape.right_line, "felt seat")`, `part.face("plate/felt seat")` finds the same face as `plate/l2`, and `add_sketch` takes that name too. The id is still what the file keeps and what lists show, so renaming breaks nothing. If two lines share a name, `add_sketch` and `side` raise an error with their ids. `part.face` does too, as long as both still have a side.
 - `hole.side("o1", "w1")` is the side of one of its [widths](#building-parts), and `hole.ledge("w1")` the flat ring where that ends, such as the floor of a counterbore. Both also take one of `hole.widths` in place of its id.
 
@@ -851,7 +852,7 @@ After a change, only the steps it affects are built again, so asking for measure
 
 An `extrude` or `revolve` that adds nothing or doesn't touch the part, and a cut that misses it, are problems too.
 
-**Can't be built yet:** joints. They are checked and saved, but nothing moves. New steps always go at the end. A file that uses these still opens and saves.
+New steps always go at the end.
 
 ## Pictures
 
@@ -897,6 +898,42 @@ An `extrude` or `revolve` that adds nothing or doesn't touch the part, and a cut
 - Neither changes a shape, so nothing is built again.
 - An export has the material's name and look, for Blender, Godot, or your own program: `{part.id: part.material for part in model.parts.values()}` lists them too.
 - It is only a name and a look. For calculations, look up stiffness, density and the like by the name.
+
+## Importing from other programs
+
+A STEP file brings in the parts of another CAD program, to look at and build around:
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Gearbox")
+[motor] = model.import_file("motor.step")  # a part for each solid in it
+bracket = model.add_part("Bracket")
+sketch = bracket.add_sketch("Bracket outline", on=motor.face("motor/flat z 40"))
+sketch.circle(30, at=(0, 0))
+bracket.extrude(sketch, 5)
+model.save("gearbox.ecad.json")
+```
+
+- Every solid becomes a part, where the file has it and at the right size, also if the file is in inches. Its name, color and material come along if there are any, and are yours to change after that. A solid without a name is called after the file.
+- Sketches, holes, fillets, "up to face", notes, measuring and exporting work as on any other part. How it was made isn't in a STEP file, so there are no sizes to change.
+- Its faces are named after what they are and where, such as `motor/flat z 4` and `motor/hole z 20 10 d 8`. [All of them](file-format.md#imports) are in the file format. Take names from `part.faces`, and don't work them out yourself.
+- `save` copies the STEP file into a folder called `imports` beside the file. Take that along when you move or send the file.
+- What was left out, such as faces that no solid has, gives a warning. A solid that is broken in the file does too. It can be looked at, but building on it may not work.
+- A file that can't be used raises `ValueError` with what to do about it, and changes nothing. That is one that is empty, broken, over 50 MB, takes more than 60 seconds to read, only has surfaces, or points to other files.
+
+**A newer version** of the STEP file takes the place of the older one:
+
+```python
+done = model.update_import(motor, "motor v2.step")
+print(done.added, done.lost, done.broken)  # [] [] []
+```
+
+- This is for every part that came from that file. Each keeps its id, name, look and place, and all that was built on it. It gets the shape of the solid with the same name. If both files have only one solid, the name doesn't matter.
+- `parts` got a new shape, `added` are new parts, for solids that the old file didn't have, and `lost` are parts whose solid isn't there any more.
+- If a solid only has another name now, say so: `model.update_import(motor, "motor v2.step", {"motor": "Motor v2"})`. You can also do it later, with `model.imports["motor"].solid = "Motor v2"`. But by then that solid is a new part too, so remove that one, and only faces that are exactly the same keep what was built on them. `solids` there lists what is in the file.
+- **A face keeps its name if it is still on the same surface, and at least partly where it was**, whatever its outline is now. What was built on a face that moved, or on a hole that has another size, is in `broken` and in `model.problems`, with the faces to pick from. Nothing is guessed. That needs the old file in `imports`, to compare with. [What survives](file-format.md#imports) has it all in a table.
+- `model.imports["motor"].is_missing` says whether the STEP file isn't in `imports`. Put it back there, or use `update_import`.
 
 ## Exporting to other programs
 

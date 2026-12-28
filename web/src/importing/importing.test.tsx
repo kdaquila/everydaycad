@@ -1,0 +1,356 @@
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
+
+import { App } from "@/App";
+import { commandOf, runCommand } from "@/commands/commands";
+import { onKeyDown } from "@/commands/shortcuts";
+import { editExtrude } from "@/extrude/mode";
+import type { EcadFile } from "@/format";
+import { stay, useLeaving } from "@/leaving/leaving";
+import { showDocument } from "@/leaving/moves";
+import { describe as say } from "@/model/names";
+import { select } from "@/model/selection";
+import { useServer } from "@/server/store";
+import type { FoundSolid } from "@/state/edits";
+import { canUndo, currentDocument, openFile, undo } from "@/state/file";
+import { openForTest } from "@/state/openForTest";
+import { startingWindow, useWindow } from "@/state/window";
+
+import { putImport } from "./mode";
+import { useImport } from "./state";
+
+const solid = (name: string, more: Partial<FoundSolid> = {}): FoundSolid => ({
+  name,
+  solid: name,
+  color: null,
+  material: null,
+  ...more,
+});
+const OLD = "kit-0a1b2c3d.step";
+const NEW = "kit-4e5f6a7b.step";
+const step = (id: string, name: string) =>
+  ({ id, name, kind: "import", part: id, file: OLD, solid: name }) as const;
+const file: EcadFile = {
+  version: 1,
+  variables: [],
+  documents: [
+    {
+      id: "d",
+      name: "D",
+      parts: [
+        { id: "motor", name: "Drive" },
+        { id: "arm", name: "Arm" },
+      ],
+      steps: [step("motor", "Motor"), step("arm", "Arm")],
+      joints: [],
+    },
+    { id: "e", name: "E", parts: [], steps: [], joints: [] },
+  ],
+};
+
+/** What the server is asked to compare, and what it finds. */
+let elsewhere: Record<string, string>;
+/** What the server says about each file, by its name there or the one it is sent with. */
+let answers: Record<string, { name: string; solids: FoundSolid[]; warnings?: string[] } | string>;
+
+beforeEach(() => {
+  openForTest(file);
+  useImport.setState(useImport.getInitialState(), true);
+  useWindow.setState(startingWindow(1366));
+  select(null);
+  answers = { [OLD]: { name: OLD, solids: [solid("Motor"), solid("Arm")] } };
+  elsewhere = {};
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (address: string) => {
+      if (address === "/imports/compare")
+        return new Response(JSON.stringify({ names: elsewhere, problem: null }));
+      const name = decodeURIComponent(address.replace(/^\/imports(?:\/|\?name=)/, ""));
+      const answer = answers[name] ?? "That isn't here.";
+      return typeof answer === "string"
+        ? new Response(answer, { status: 400 })
+        : new Response(JSON.stringify({ warnings: [], ...answer }));
+    }),
+  );
+  render(<App />);
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const put = (name: string) => act(() => putImport(new File(["x"], name)));
+const panel = () => screen.queryByRole("form", { name: "Import" });
+const button = (name: string) => screen.getByRole("button", { name });
+const press = (name: string) => act(async () => void fireEvent.click(button(name)));
+const choose = (label: string, value: string) =>
+  act(
+    async () =>
+      void fireEvent.change(screen.getByRole("combobox", { name: label }), { target: { value } }),
+  );
+const key = (name: string) =>
+  act(async () => onKeyDown(new KeyboardEvent("keydown", { key: name })));
+const steps = () => currentDocument()?.steps ?? [];
+const parts = () => currentDocument()?.parts.map(({ name }) => name);
+const said = () => useWindow.getState().notice;
+
+test("the command asks for a file, and nothing opens before there is one", async () => {
+  const asked: string[] = [];
+  vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(function click(
+    this: HTMLInputElement,
+  ) {
+    asked.push(`${this.type} ${this.accept}`);
+  });
+  act(() => runCommand(commandOf("import")));
+  expect(asked).toEqual(["file .step,.stp"]);
+  expect(panel()).toBeNull();
+});
+
+test("each solid becomes a part, in one step", async () => {
+  answers["Side plate.stp"] = {
+    name: "side-plate-11112222.step",
+    solids: [solid("Rod", { color: "#ff0000", material: "steel" }), solid("", { solid: "solid" })],
+    warnings: ["2 faces left out, as they aren't part of a solid."],
+  };
+  await put("Side plate.stp");
+  expect(fetch).toHaveBeenCalledWith("/imports?name=Side%20plate.stp", expect.anything());
+  expect(panel()?.textContent).toContain("2 new parts: Rod, Side plate");
+  expect(panel()?.textContent).toContain("2 faces left out");
+  expect(canUndo()).toBe(false);
+  await press("OK");
+  expect(panel()).toBeNull();
+  expect(parts()).toEqual(["Drive", "Arm", "Rod", "Side plate"]);
+  expect(currentDocument()?.parts[2]).toMatchObject({ color: "#ff0000", material: "steel" });
+  expect(said()).toBe("Imported 2 parts from Side plate.stp.");
+  act(() => void undo());
+  expect(openFile()).toEqual(file);
+});
+
+test("what the server can't use is said, and OK does nothing", async () => {
+  answers["a.step"] = "There is no solid in that STEP file.";
+  await put("a.step");
+  expect(panel()?.textContent).toContain("There is no solid in that STEP file.");
+  expect(button("OK").ariaDisabled).toBe("true");
+  await key("Enter");
+  expect(canUndo()).toBe(false);
+  await key("Escape");
+  expect(panel()).toBeNull();
+});
+
+test("a file with the name of one in use is a newer version of it", async () => {
+  answers["kit.step"] = {
+    name: NEW,
+    solids: [solid("Motor"), solid("Shoulder"), solid("Leg")],
+  };
+  await put("kit.step");
+  expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "This is" }).value).toBe(OLD);
+  expect(panel()?.textContent).toContain("New shape: Drive");
+  expect(panel()?.textContent).toContain("2 new parts: Shoulder, Leg");
+  expect(panel()?.textContent).toContain("The solid of 1 part isn't in this file.");
+  await choose("Arm", "Shoulder");
+  expect(panel()?.textContent).not.toContain("isn't in this file");
+  expect(panel()?.textContent).toContain("1 new part: Leg");
+  await key("Enter");
+  expect(parts()).toEqual(["Drive", "Arm", "Leg"]);
+  expect(steps()).toMatchObject([
+    { id: "motor", file: NEW, solid: "Motor" },
+    { id: "arm", file: NEW, solid: "Shoulder" },
+    { id: "leg", file: NEW, solid: "Leg" },
+  ]);
+  expect(said()).toBe("Updated 2 parts, 1 part new.");
+  act(() => void undo());
+  expect(openFile()).toEqual(file);
+});
+
+test("one that is left for later keeps the name that it can't find", async () => {
+  answers["kit.step"] = { name: NEW, solids: [solid("Motor"), solid("Leg")] };
+  await put("kit.step");
+  await press("OK");
+  expect(steps()[1]).toMatchObject({ file: NEW, solid: "Arm" });
+  expect(said()).toBe("Updated 1 part, 1 part new, 1 not in it any more.");
+});
+
+const withNote: EcadFile = {
+  ...file,
+  documents: file.documents.map((document) =>
+    document.id === "d"
+      ? {
+          ...document,
+          notes: [
+            { id: "n", text: "Up", spot: { part: "motor", kind: "face", on: "motor/flat z 4" } },
+          ],
+        }
+      : document,
+  ),
+};
+
+test("a name that would mean another face is lost instead", async () => {
+  openForTest(withNote);
+  answers["kit.step"] = { name: NEW, solids: [solid("Motor"), solid("Arm")] };
+  elsewhere = { "motor/flat z 4": "motor/flat z 4 at 1 1 4 size 9" };
+  await put("kit.step");
+  const asked = vi.mocked(fetch).mock.calls.find(([address]) => address === "/imports/compare");
+  const sent = asked?.[1]?.body;
+  expect(typeof sent === "string" && JSON.parse(sent)).toEqual({
+    before: OLD,
+    now: NEW,
+    steps: [{ step: "motor", before: "Motor", now: "Motor", names: ["motor/flat z 4"] }],
+  });
+  await press("OK");
+  expect(currentDocument()?.notes?.[0]).toMatchObject({
+    spot: { on: "motor/flat z 4 at 1 1 4 size 9" },
+  });
+  act(() => void undo());
+  expect(openFile()).toEqual(withNote);
+});
+
+test("a comparison that failed is tried again with the file", async () => {
+  openForTest(withNote);
+  answers["kit.step"] = { name: NEW, solids: [solid("Motor"), solid("Arm")] };
+  const { fetch: usual } = globalThis;
+  let isDown = true;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (address: string) =>
+      isDown && address === "/imports/compare"
+        ? new Response("Not now.", { status: 503 })
+        : usual(address),
+    ),
+  );
+  await put("kit.step");
+  expect(panel()?.textContent).toContain("Pick the file again.");
+  expect(button("OK").ariaDisabled).toBe("true");
+  isDown = false;
+  await put("kit.step");
+  await press("OK");
+  expect(steps()[0]).toMatchObject({ file: NEW });
+});
+
+test("OK waits until the older file is known, as nothing is guessed", async () => {
+  const { fetch: usual } = globalThis;
+  let done: (() => void) | undefined;
+  const slow = async (address: string) => {
+    if (address === `/imports/${OLD}`) await new Promise<void>((resolve) => (done = resolve));
+    return usual(address);
+  };
+  vi.stubGlobal("fetch", vi.fn(slow));
+  answers["kit.step"] = { name: NEW, solids: [solid("Motor")] };
+  await put("kit.step");
+  expect(button("OK").ariaDisabled).toBe("true");
+  await key("Enter");
+  expect(canUndo()).toBe(false);
+  await act(async () => done?.());
+  await press("OK");
+  expect(steps()[0]).toMatchObject({ file: NEW });
+});
+
+test("without the older file, it says that nothing was compared", async () => {
+  answers = { "kit.step": { name: NEW, solids: [solid("Motor")] } };
+  await put("kit.step");
+  expect(panel()?.textContent).toContain("nothing to compare with");
+  await press("OK");
+  expect(steps()[0]).toMatchObject({ file: NEW });
+});
+
+test("it can still be something new", async () => {
+  answers["kit.step"] = { name: NEW, solids: [solid("Motor")] };
+  await put("kit.step");
+  await choose("This is", "");
+  await press("OK");
+  expect(steps().map(({ id }) => id)).toEqual(["motor", "arm", "motor-2"]);
+  expect(steps()[0]).toMatchObject({ file: OLD });
+});
+
+test("only the last file that was picked counts", async () => {
+  let done: ((response: Response) => void) | undefined;
+  vi.mocked(fetch).mockImplementationOnce(() => new Promise((resolve) => (done = resolve)));
+  answers["b.step"] = { name: "b-11112222.step", solids: [solid("B")] };
+  act(() => void putImport(new File(["x"], "a.step")));
+  expect(panel()?.textContent).toContain("Reading the file…");
+  await put("b.step");
+  await act(async () =>
+    done?.(new Response(JSON.stringify({ name: "a-1.step", solids: [solid("A")], warnings: [] }))),
+  );
+  expect(panel()?.textContent).toContain("1 new part: B");
+});
+
+test("a double-click on the step picks another solid of the same file", async () => {
+  await act(async () => void fireEvent.doubleClick(screen.getAllByText("Arm").at(-1)!));
+  expect(panel()?.textContent).toContain(OLD);
+  await key("Enter");
+  expect(canUndo()).toBe(false);
+  await act(async () => void fireEvent.doubleClick(screen.getAllByText("Arm").at(-1)!));
+  await choose("Arm", "Motor");
+  await press("OK");
+  expect(steps()[1]).toMatchObject({ file: OLD, solid: "Motor" });
+  expect(parts()).toEqual(["Drive", "Arm"]);
+});
+
+test("a problem with the file or the solid opens the panel", async () => {
+  answers = {};
+  act(() =>
+    useServer.setState({
+      solids: {
+        name: "test.ecad.json",
+        revision: "1",
+        parts: [],
+        sketches: [],
+        planes: [],
+        problems: [{ where: "documents/d/steps/arm/file", message: "It isn't there." }],
+      },
+    }),
+  );
+  await press("Pick again: Arm");
+  expect(panel()?.textContent).toContain("That isn't here.");
+  expect(button("Newer version…")).toBeTruthy();
+});
+
+test("going to another document asks what to do with it", async () => {
+  answers["a.step"] = { name: "a-11112222.step", solids: [solid("A")] };
+  await put("a.step");
+  act(() => showDocument({ id: "e", name: "E" }));
+  expect(useLeaving.getState().asking?.what).toBe("import");
+  act(stay);
+  expect(panel()).toBeTruthy();
+});
+
+test("it waits until another tool is done", async () => {
+  openForTest({
+    ...file,
+    documents: [
+      {
+        ...file.documents[0]!,
+        steps: [
+          {
+            id: "push",
+            name: "Push",
+            kind: "extrude",
+            part: "arm",
+            operation: "new",
+            sketch: "none",
+            extent: { kind: "distance", distance: 1 },
+          },
+        ],
+      },
+    ],
+  });
+  act(() => editExtrude("push"));
+  await put("a.step");
+  expect(panel()).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(said()).toMatch(/first/);
+});
+
+const face = (name: string) =>
+  say({ kind: "face", part: "motor", name: `motor/${name}` }, currentDocument());
+
+test("faces are called what they are", () => {
+  expect(face("flat z 4")).toBe("Flat face of Drive");
+  expect(face("hole z 20 10 d 8")).toBe("Hole of Drive");
+  expect(face("curved at 1 2 3 size 4")).toBe("Curved face of Drive");
+  const alone = { kind: "face", part: "", name: "motor/flat z 4" } as const;
+  expect(say(alone, currentDocument())).toBe("Flat face of Drive");
+  const edge = { kind: "edge", part: "motor", name: "motor/edge at 0 0 0 size 4" } as const;
+  expect(say(edge, currentDocument())).toBe("Edge of Drive");
+});

@@ -8,6 +8,7 @@ import { editPlaced } from "@/plane/mode";
 import type { Problem } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { editSketch } from "@/sketch/mode";
+import { editImport } from "@/importing/mode";
 import { isFromSketch, isMarker } from "@/state/edits";
 import * as files from "@/state/file";
 import { say, showPanel } from "@/state/window";
@@ -103,6 +104,7 @@ export function openerOf(step: Step) {
   if (kind === "sketch") return () => editSketch(id);
   if (isMarker(step)) return () => editPlaced(id);
   if (isRounds(step)) return () => editBlend(id);
+  if (kind === "import") return () => editImport(id);
   return isFromSketch(step) ? () => editExtrude(id) : undefined;
 }
 

@@ -336,6 +336,14 @@ export function addSketch(on: string, part?: string) {
   return currentDocument()?.steps.at(-1)?.id;
 }
 
+/** Adds the parts of a file from another CAD program. */
+export const addImports = (from: edits.ImportedFile) =>
+  change((file) => edits.addImports(file, get().currentId, from));
+
+/** Puts a newer version of such a file in the place of an older one. */
+export const updateImports = (newer: Parameters<typeof edits.updateImports>[2]) =>
+  change((file) => edits.updateImports(file, get().currentId, newer));
+
 /** Changes a sketch. Call it once for each finished action, as each call is one step to undo. */
 export const changeSketch = (id: string, edit: (sketch: Sketch, file: EcadFile) => Sketch) =>
   change((file) => edits.changeSketch(file, id, (sketch) => edit(sketch, file)));

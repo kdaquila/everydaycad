@@ -11,6 +11,8 @@ A free, lightweight CAD app for hobbyists, with a modern interface and a Python 
 - **Two ways in, one file.** The app and the Python API edit the same plain JSON file and share one engine. An agent can build a part, you can open it and change it, and the agent can read what you changed.
 - **Runs on your machine.** You start it from a terminal, and it opens in your browser.
 
+**Are you an AI agent asked to build or change a part?** Read the [guide for agents](engine/src/everydaycad/guide.md). `uv run --project engine python -m everydaycad` prints it too.
+
 ## Planned pieces
 
 | Piece | Built with |
@@ -21,7 +23,7 @@ A free, lightweight CAD app for hobbyists, with a modern interface and a Python 
 
 ## Trying it
 
-You can draw sketches, extrude them, and round or bevel the edges. An AI agent can build parts too, and you can open and change them. [Try it](docs/try-it.md) walks you through that in about 15 minutes, up to a picture in Blender and a hinge that swings in Godot.
+You can draw sketches, extrude them, and round or bevel the edges. An AI agent can build parts too, and you can open and change them. STEP files from other CAD programs come in as parts to build around. [Try it](docs/try-it.md) walks you through that in about 15 minutes, up to a picture in Blender and a hinge that swings in Godot.
 
 `npm start` opens the app on the EverydayCAD folder in your Documents, and makes that folder the first time. Click New file to begin.
 
@@ -65,6 +67,7 @@ npm run dev
 - [Design decisions](docs/decisions.md)
 - [Interface](docs/interface.md), how to build a panel that fits in
 - [File format](docs/file-format.md), with an example
+- [Guide for agents](engine/src/everydaycad/guide.md), what an AI agent reads first to build and change parts
 - [Python API](docs/python-api.md), with [example scripts](examples/scripts/)
 - [Blender and Godot](docs/blender-and-godot.md), for good-looking pictures and parts you can swing
 - [Interactive mockup](docs/mockup/), a throwaway prototype of the interface. Its geometry is faked. To try it, serve the folder (for example `python -m http.server --directory docs/mockup`) and open the address it prints.

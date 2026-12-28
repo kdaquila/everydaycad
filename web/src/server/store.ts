@@ -308,7 +308,15 @@ function serverState(url: () => string): StateCreator<ServerState> {
         return;
       }
       const { name, solids: before, revision } = get();
-      const isNews = solids.name !== before?.name || solids.revision !== before.revision;
+      // The file can stay the same while one that it imports is taken away or put back.
+      const isNews =
+        solids.name !== before?.name ||
+        solids.revision !== before.revision ||
+        !isSame(solids.problems, before.problems) ||
+        !isSame(
+          solids.parts.map(({ key }) => key),
+          before.parts.map(({ key }) => key),
+        );
       if (solids.name !== name) return;
       if (isNews) set({ solids });
       set({ isBuilding: solids.revision !== revision });

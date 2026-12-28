@@ -1,21 +1,13 @@
 """The pictures that sketches are traced from. They are in a folder called `pictures`
-beside the `.ecad.json` files, and a file only holds their names.
-
-Nothing here ever deletes one, as an older version of a file may need it.
+beside the `.ecad.json` files, and a file only holds their names. `beside.py` has the
+rules for that folder.
 """
 
-import ntpath
-import os
-import re
-from contextlib import suppress
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Literal
-from uuid import uuid4
 
-from everydaycad.disk import patiently, read, write_through
+from everydaycad.beside import Beside, name_with_hash
 from everydaycad.format_types import EcadFile, Picture, Sketch
-from everydaycad.kept import sha256
 
 FOLDER = "pictures"
 BIGGEST = 20 * 1024 * 1024  # bytes
@@ -50,41 +42,6 @@ class Kept:
     seen: Seen
 
 
-# Finding them
-
-
-def is_plain(name: str) -> bool:
-    """Whether it can only be something right inside the folder, on any system."""
-    return (
-        name.lower().endswith(ENDINGS)
-        and not name.startswith(".")
-        and name.isprintable()
-        and ntpath.basename(name) == name
-        and not ntpath.isreserved(name)
-    )
-
-
-def find(beside: Path, name: str) -> Path | None:
-    """The picture with this name, for the files in this folder. None if it isn't there,
-    or if a link would lead somewhere else."""
-    folder = beside / FOLDER
-    path = folder / name
-    if not is_plain(name) or _is_link(folder) or _is_link(path):
-        return None
-    return path if path.is_file() else None
-
-
-def _is_link(path: Path) -> bool:
-    return path.is_symlink() or path.is_junction()
-
-
-def load(path: Path) -> bytes:
-    """Read a picture, but not all of something that is far too big."""
-    if path.stat().st_size > BIGGEST:
-        raise too_big()
-    return read(path)
-
-
 def used_in(file: EcadFile) -> list[Picture]:
     return [
         step.picture
@@ -94,41 +51,22 @@ def used_in(file: EcadFile) -> list[Picture]:
     ]
 
 
-# Keeping them
-
-
 def name_for(called: str, data: bytes) -> tuple[str, Seen]:
     """The name to keep a picture under, and what it is. The same picture always gets
     the same one, and another one never does."""
     seen = look(data)
-    stem = re.sub(r"\.[^.]*$", "", ntpath.basename(called))
-    slug = "-".join(re.findall("[a-z0-9]+", stem.lower()))[:40].strip("-")
-    return f"{slug or 'picture'}-{sha256(data)[:8]}.{seen.kind}", seen
+    return name_with_hash(called, data, seen.kind, "picture"), seen
 
 
-def keep(beside: Path, name: str, data: bytes) -> None:
-    """Put a picture in the folder, unless it is there already."""
-    folder = beside / FOLDER
-    if not is_plain(name) or _is_link(folder):
-        raise NotAPicture("Pictures can only be kept in the folder called pictures.")
-    path = folder / name
-    if path.exists(follow_symlinks=False):
-        if find(beside, name) and read(path) == data:
-            return
-        message = f"There is another file called {name} in the folder called pictures."
-        raise NotAPicture(f"{message} Move that first.")
-    if folder.exists() and not folder.is_dir():
-        message = "Pictures go in a folder called pictures, and a file has that name."
-        raise NotAPicture(f"{message} Give it another one first.")
-    folder.mkdir(exist_ok=True)
-    # Nobody should see half of it.
-    part = folder / f".{uuid4().hex}.part"
-    try:
-        write_through(part, data)
-        patiently(lambda: os.replace(part, path))
-    finally:
-        with suppress(OSError):
-            part.unlink(missing_ok=True)
+def too_big() -> NotAPicture:
+    most = BIGGEST // 1024 // 1024
+    return NotAPicture(
+        f"That is bigger than {most} MB. Make the picture smaller first."
+    )
+
+
+KEPT = Beside(FOLDER, "Pictures", ENDINGS, BIGGEST, NotAPicture, too_big)
+is_plain, find, load, keep = KEPT.is_plain, KEPT.find, KEPT.load, KEPT.keep
 
 
 # What they are
@@ -151,13 +89,6 @@ def look(data: bytes) -> Seen:
         message = f"That picture is {size} pixels, and {most} million is the most."
         raise NotAPicture(f"{message} Make it smaller first.")
     return seen
-
-
-def too_big() -> NotAPicture:
-    most = BIGGEST // 1024 // 1024
-    return NotAPicture(
-        f"That is bigger than {most} MB. Make the picture smaller first."
-    )
 
 
 def _number(data: bytes, at: int, size: int, order: Literal["big", "little"]) -> int:

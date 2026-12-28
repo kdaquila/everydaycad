@@ -6,6 +6,8 @@ import { cancelDeleting, finishDeleting } from "@/deleting/mode";
 import { isDeleting } from "@/deleting/state";
 import { cancelExport, finishExport } from "@/export/mode";
 import { isExporting } from "@/export/state";
+import { cancelImport, finishImport } from "@/importing/mode";
+import { isImporting } from "@/importing/state";
 import { escapeExtrude, finishExtrude } from "@/extrude/mode";
 import { isExtruding } from "@/extrude/state";
 import { escapeHole, finishHole } from "@/hole/mode";
@@ -100,6 +102,8 @@ export function onKeyDown(event: KeyboardEvent) {
       say("");
     } else if (isExporting()) {
       cancelExport();
+    } else if (isImporting()) {
+      cancelImport();
     } else if (
       useWindow.getState().draft ||
       !(
@@ -132,10 +136,12 @@ export function onKeyDown(event: KeyboardEvent) {
   // Inside a tool panel, Enter reaches its OK button by itself.
   if (key === "Enter" && !isBusy && !isOnButton) {
     // Or the row that has the focus would be clicked too.
-    if (isBesideTool || isExporting() || useWindow.getState().draft) event.preventDefault();
+    if (isBesideTool || isExporting() || isImporting() || useWindow.getState().draft)
+      event.preventDefault();
     if (isDeleting()) finishDeleting();
     else if (isPickingAgain()) finishPickAgain();
     else if (isExporting()) void finishExport();
+    else if (isImporting()) finishImport();
     else if (useWindow.getState().draft) finishTool();
     else if (isExtruding()) finishExtrude();
     else if (isBlending()) finishBlend();

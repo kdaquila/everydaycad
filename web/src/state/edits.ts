@@ -6,6 +6,8 @@ import type {
   EcadFile,
   Extrude,
   Fillet,
+  Import,
+  Material,
   Note,
   NoteSpot,
   Part,
@@ -378,7 +380,7 @@ function inOrder(text: string, steps: string[]): string {
     const name = inOrder(each, steps);
     const slash = name.indexOf("/");
     const isLate =
-      !/^(?:top|bottom|start|end|[a-z]+[0-9]+|(?:[a-z]+[0-9]+|ledge)\((?:[a-z]+[0-9]+|back)\))$/.test(
+      !/^(?:top|bottom|start|end|[a-z]+[0-9]+|(?:[a-z]+[0-9]+|ledge)\((?:[a-z]+[0-9]+|back)\)|.+ at(?: -?[0-9.]+){3} size [0-9.]+)$/.test(
         name.slice(slash + 1),
       );
     return { name, step: steps.indexOf(name.slice(0, slash)), isLate };
@@ -554,6 +556,118 @@ export const changeSketch = (
     return sketch?.kind === "sketch" ? steps.with(index, change(sketch)) : steps;
   });
 
+// Imports
+
+/** One solid in a file of another CAD program. */
+export interface FoundSolid {
+  /** Empty if nobody gave it one. */
+  name: string;
+  /** What a step calls it. No other in the file has the same. */
+  solid: string;
+  color: string | null;
+  material: Material | null;
+}
+
+export interface ImportedFile {
+  /** What it is called in the folder `imports`. */
+  file: string;
+  /** What to call a part when the file has no name for it. */
+  called: string;
+  solids: FoundSolid[];
+}
+
+/** Adds a part for each solid, like `Model.import_file`. */
+export const addImports = (
+  file: EcadFile,
+  documentId: string,
+  { file: from, called, solids }: ImportedFile,
+): EcadFile =>
+  solids.reduce((before, { name: given, solid, color, material }) => {
+    const name = given || called;
+    const part: Part = {
+      id: newId(before, "part", name),
+      name,
+      ...(material && { material }),
+      ...(color && { color }),
+    };
+    const id = newId(before, "step", name);
+    const step: Import = { id, name, kind: "import", part: part.id, file: from, solid };
+    const added = {
+      ...before,
+      documents: before.documents.map((document) =>
+        document.id === documentId ? { ...document, parts: [...document.parts, part] } : document,
+      ),
+    };
+    return addStep(added, documentId, step);
+  }, file);
+
+/** A newer version of a file: what is in it, what was in the old one if that is known, and what to
+ * use for steps whose solid isn't there any more. */
+export interface Newer {
+  solids: FoundSolid[];
+  known?: string[];
+  picks: Record<string, string>;
+  /** Names that would come to mean another face, and what to call them so that they are lost. */
+  elsewhere?: Record<string, string>;
+}
+
+/** Which solid each of these steps gets, which ones have none, and which solids are new. */
+export function matchSolids(steps: Import[], { solids, known, picks }: Newer) {
+  const before = new Set(known ?? steps.map(({ solid }) => solid));
+  const there = new Set(solids.map(({ solid }) => solid));
+  const [only] = there;
+  // With one in each file, it is that one, whatever it is called now.
+  const isAlone = known !== undefined && before.size === 1 && there.size === 1;
+  const now = (solid: string) =>
+    isAlone && before.has(solid) && only !== undefined ? only : solid;
+  const own = new Map(steps.map(({ id, solid }) => [id, now(solid)]));
+  const solidOf = new Map(steps.map(({ id }) => [id, picks[id] ?? own.get(id) ?? ""]));
+  const old = new Set([...before].map(now));
+  const used = new Set(solidOf.values());
+  return {
+    solidOf,
+    lost: steps.filter(({ id }) => !there.has(own.get(id) ?? "")),
+    added: solids.filter(({ solid }) => !old.has(solid) && !used.has(solid)),
+  };
+}
+
+/** Puts a newer version in the place of a file, like `Model.update_import`. */
+export function updateImports(
+  file: EcadFile,
+  documentId: string,
+  { from, ...newer }: ImportedFile & Newer & { from: string },
+): EcadFile {
+  const home = file.documents.find(({ id }) => id === documentId);
+  const steps = home?.steps.filter((step) => step.kind === "import" && step.file === from) ?? [];
+  const { solidOf, added } = matchSolids(
+    steps.filter((step) => step.kind === "import"),
+    newer,
+  );
+  const updated = changeSteps(file, (all) =>
+    all.some(({ id }) => solidOf.has(id))
+      ? all.map((step) =>
+          step.kind === "import" && solidOf.has(step.id)
+            ? { ...step, file: newer.file, solid: solidOf.get(step.id) ?? step.solid }
+            : step,
+        )
+      : all,
+  );
+  const elsewhere = new Map(Object.entries(newer.elsewhere ?? {}));
+  const flagged = !elsewhere.size
+    ? updated
+    : {
+        ...updated,
+        documents: updated.documents.map((document) =>
+          document.id === documentId
+            ? mapText(document, (text, field) =>
+                GEOMETRY.has(field) ? (elsewhere.get(text) ?? text) : text,
+              )
+            : document,
+        ),
+      };
+  return addImports(flagged, documentId, { ...newer, solids: added });
+}
+
 /** Moves a sketch to another plane or face. */
 export const putOn = (file: EcadFile, sketch: string, on: string): EcadFile =>
   changeSketch(file, sketch, (before) => ({ ...before, on }));
@@ -570,6 +684,10 @@ export function toAreas(areas: string[][]): Extrude["areas"] {
 
 /** A step that makes something solid out of the areas of a sketch. */
 export type FromSketch = Extrude | Revolve;
+
+/** Whether a part starts with this step. */
+export const makesPart = (step: Step): step is FromSketch | Import =>
+  step.kind === "import" || (isFromSketch(step) && step.operation === "new");
 
 export const isFromSketch = (step: Step | undefined): step is FromSketch =>
   step?.kind === "extrude" || step?.kind === "revolve";

@@ -783,6 +783,36 @@ class Chamfer(BaseModel):
     groups: Annotated[list[ChamferGroup], Field(min_length=1)]
 
 
+class Import(BaseModel):
+    """
+    Makes a part of one solid from a STEP file. The part is where the file has it, and has no history. Its faces are named after what they are and where they lie, such as motor/flat z 4 and motor/hole z 20 10 d 8.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Id
+    name: Annotated[str, Field(min_length=1)]
+    kind: Literal["import"]
+    note: str | None = None
+    part: Id
+    group: StepGroup | None = None
+    file: Annotated[
+        str,
+        Field(
+            max_length=120,
+            pattern='^[^/\\\\:*?"<>|\\x00-\\x1f.][^/\\\\:*?"<>|\\x00-\\x1f]*-[0-9a-f]{8}\\.step$',
+        ),
+    ]
+    """
+    Its name in the folder called imports, beside this file. It can't be anywhere else. It ends in the first 8 digits of its SHA-256. If it isn't there, this step is a problem, and the rest still works.
+    """
+    solid: Annotated[str, Field(min_length=1)]
+    """
+    What the solid is called in the STEP file. If several there have the same name, its middle comes after that, as in Screw at 10 20 5.
+    """
+
+
 type JointPlaces = Annotated[list[UcsPlace], Field(max_length=2, min_length=1)]
 """
 Where the joint sits. Two places are one on each part, in the order of parts, and the joint brings them together. One place is shared by both parts, as they were drawn. Each is found on the parts as they were drawn, and goes along with its part from there. A face, edge or corner has to be on the part itself. z is the line that a joint turns around and slides along, except that a pin-slot slides along the x of the first place. Angles count from x to x.
@@ -1186,7 +1216,8 @@ type Step = Annotated[
     | Extrude
     | Revolve
     | Fillet
-    | Chamfer,
+    | Chamfer
+    | Import,
     Field(discriminator="kind"),
 ]
 

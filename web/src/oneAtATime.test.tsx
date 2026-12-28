@@ -1,5 +1,5 @@
 import { act, cleanup, render } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test } from "vite-plus/test";
+import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { App } from "@/App";
 import { useAreas } from "@/area/state";
@@ -12,6 +12,8 @@ import { useExport } from "@/export/state";
 import { editExtrude } from "@/extrude/mode";
 import { useExtrude } from "@/extrude/state";
 import type { EcadFile, Note, Sketch } from "@/format";
+import { editImport, putImport } from "@/importing/mode";
+import { useImport } from "@/importing/state";
 import { useHole } from "@/hole/state";
 import { startPickAgain, usePickAgain } from "@/model/pickAgain";
 import { solidForTest } from "@/model/solidForTest";
@@ -54,7 +56,10 @@ const file: EcadFile = {
     {
       id: "d",
       name: "D",
-      parts: [{ id: "plate", name: "Plate" }],
+      parts: [
+        { id: "plate", name: "Plate" },
+        { id: "motor", name: "Motor" },
+      ],
       steps: [
         sketch,
         {
@@ -83,6 +88,14 @@ const file: EcadFile = {
           axis: "X",
           extent: { kind: "full" },
         },
+        {
+          id: "motor",
+          name: "Motor",
+          kind: "import",
+          part: "motor",
+          file: "motor-1a2b3c4d.step",
+          solid: "Motor",
+        },
         { id: "far", name: "Far", kind: "plane", place: { kind: "lean", on: "XY", offset: 5 } },
         { id: "frame", name: "Frame", kind: "ucs", place: { at: { kind: "point", on: "origin" } } },
       ],
@@ -103,6 +116,11 @@ beforeEach(() => {
   useSection.setState(useSection.getInitialState(), true);
   useDeleting.setState(useDeleting.getInitialState(), true);
   useExport.setState(useExport.getInitialState(), true);
+  useImport.setState(useImport.getInitialState(), true);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => new Promise(() => {})),
+  );
   useMove.setState(useMove.getInitialState(), true);
   useWindow.setState(startingWindow(1366));
   openForTest(file);
@@ -122,7 +140,10 @@ beforeEach(() => {
   });
   render(<App />);
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const run = (id: Parameters<typeof commandOf>[0]) => () => runCommand(commandOf(id));
 const starts = {
@@ -143,11 +164,13 @@ const starts = {
   "a variable": run("newVariable"),
   "a section": run("section"),
   "an export": run("export"),
+  "an import": () => void putImport(new File(["x"], "a.step")),
   "moving a part": run("movePart"),
   "changing a sketch": () => editSketch("drawn"),
   "changing an extrude": () => editExtrude("plate"),
   "changing a fillet": () => editBlend("soft"),
   "changing a revolve": () => editExtrude("ball"),
+  "changing an import": () => editImport("motor"),
   "changing a plane": () => editPlaced("far"),
   "changing a UCS": () => editPlaced("frame"),
   "changing a note": () => editNote("n"),
@@ -177,6 +200,7 @@ const now = () => ({
   blend: useBlend.getState().draft,
   hole: useHole.getState().draft,
   export: useExport.getState().draft,
+  import: useImport.getState().draft,
   areas: useAreas.getState().picking,
   note: useNotes.getState().draft,
   sketch: useSketch.getState().open?.id,
@@ -208,6 +232,17 @@ test.each(Object.entries(open))("a material can be picked beside %s", (_, begin)
   expect(now()).toEqual(before);
   expect(openFile()?.documents[0]?.parts[0]?.material).toBe("brass");
 });
+
+test.each(["a section", "deleting a step", "an export", "a sketch on a face"] as const)(
+  "%s closes an import",
+  (name) => {
+    act(starts["an import"]);
+    expect(useImport.getState().draft).toBeDefined();
+    act(name === "a sketch on a face" ? starts["changing a sketch"] : starts[name]);
+    expect(useImport.getState().draft).toBeUndefined();
+    expect(isOpen()).toBe(1);
+  },
+);
 
 test.each(["a section", "deleting a step"] as const)("%s closes an export", (name) => {
   act(starts["an export"]);
