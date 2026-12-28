@@ -99,7 +99,7 @@ def test_a_folder_that_is_not_there_is_named(tmp_path: Path):
         lambda: model.export(folder / "plate.glb"),
         lambda: model.picture(folder / "plate.png"),
     ):
-        with pytest.raises(FileNotFoundError, match="There is no folder .*nowhere"):
+        with pytest.raises(FileNotFoundError, match=r"There is no folder .*nowhere"):
             write()
     assert not folder.exists()
 
