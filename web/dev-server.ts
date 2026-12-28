@@ -46,6 +46,7 @@ export function pythonServer(): Plugin {
           proxy: {
             "/ws": { target: python.address, ws: true },
             "/pictures": { target: python.address },
+            "/imports": { target: python.address },
           },
         },
       };

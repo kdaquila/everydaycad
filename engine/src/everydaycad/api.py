@@ -540,7 +540,12 @@ class Model:
         home.steps.append(step)
         return Part(self, part, home)
 
-    def update_import(self, old: "Part | Import", path: str | Path) -> "Updated":
+    def update_import(
+        self,
+        old: "Part | Import",
+        path: str | Path,
+        solids: Mapping[str, str] | None = None,
+    ) -> "Updated":
         """Put a newer version of a file in place of the one that this part came from.
 
         This is for every part that came from that file. Each keeps its id, its name and
@@ -551,7 +556,9 @@ class Model:
         A face keeps its name if one still lies on the same surface, whatever its
         outline is now. What was built on a face that moved, or on a hole that has
         another size, has a problem after this, and so does a part whose solid is gone.
-        Nothing is ever guessed. Look at what this gives back, and see `Import.solid`.
+        Nothing is ever guessed, so look at what this gives back. If a solid has another
+        name now, say so in `solids`, by part: `{"motor": "Motor v2"}`. Or set
+        `Import.solid` later.
         """
         from everydaycad.importing import READER
 
@@ -576,10 +583,16 @@ class Model:
             renamed = dict(zip(known, there, strict=True))
         else:
             renamed = {name: name for name in known}
+        picks = dict(solids or {})
+        for part, solid in picks.items():
+            if part not in {step.part for step in ours}:
+                raise NotFound(f'No part "{part}" came from that file.')
+            if solid not in there:
+                raise NotFound(f'There is no "{solid}" in {Path(path).name}.')
         built = self._with_notes()
         for step in ours:
             step.file = file
-            step.solid = renamed.get(step.solid, step.solid)
+            step.solid = picks.get(step.part, renamed.get(step.solid, step.solid))
         new = [it for it in contents.solids if it.solid not in renamed.values()]
         new = [it for it in new if it.solid not in {step.solid for step in ours}]
         added = [self._add_import(home, file, path, it) for it in new]

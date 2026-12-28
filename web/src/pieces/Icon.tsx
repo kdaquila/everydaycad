@@ -17,6 +17,12 @@ const drawings = {
       <path {...f} d="M3 13L8 4l9-1.5-5 9z" />
     </>
   ),
+  import: (
+    <>
+      <path d="M3 9v7a1 1 0 001 1h12a1 1 0 001-1V9" />
+      <path {...f} d="M10 13l-4-4h2.5V3h3v6H14z" />
+    </>
+  ),
   axis: (
     <>
       <path d="M3.5 16.5L16 4" strokeDasharray="4 2 1 2" />

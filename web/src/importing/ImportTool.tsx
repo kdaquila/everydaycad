@@ -1,0 +1,150 @@
+import { Button } from "@/components/ui/button";
+import type { EcadDocument } from "@/format";
+import { SelectField } from "@/pieces/fields";
+import { ToolPanel } from "@/pieces/ToolPanel";
+import type { FoundSolid } from "@/state/edits";
+import { useCurrentDocument } from "@/state/file";
+
+import {
+  cameAs,
+  cancelImport,
+  chooseReplaced,
+  finishImport,
+  importsIn,
+  pickImport,
+  pickSolid,
+  planFor,
+  whyNotReady,
+} from "./mode";
+import { type Draft, useImport } from "./state";
+
+const MOST_LISTED = 50;
+
+function listed(names: string[]) {
+  const more = names.length - MOST_LISTED;
+  return names.slice(0, MOST_LISTED).join(", ") + (more > 0 ? ` and ${more} more` : "");
+}
+
+const partName = (document: EcadDocument, id: string) =>
+  document.parts.find((part) => part.id === id)?.name ?? id;
+
+const nameOf = ({ name, solid }: FoundSolid) => name || solid;
+
+/** The files in use, each with the parts that came from it. */
+function filesIn(document: EcadDocument) {
+  const files = new Map<string, string[]>();
+  for (const { file, part } of importsIn(document))
+    files.set(file, [...(files.get(file) ?? []), partName(document, part)]);
+  return [...files];
+}
+
+function NewParts({ solids }: { solids: FoundSolid[] }) {
+  return (
+    <p>
+      {solids.length === 1 ? "1 new part" : `${solids.length} new parts`}:{" "}
+      <span className="text-muted">{listed(solids.map(nameOf))}</span>
+    </p>
+  );
+}
+
+/** What happens to the parts from the older version. */
+function Update({ document, draft }: { document: EcadDocument; draft: Draft }) {
+  const { steps, lost, added } = planFor(document, draft);
+  const all = draft.found?.solids ?? [];
+  const isLost = new Set(lost.map(({ id }) => id));
+  const kept = steps.filter(({ id }) => !isLost.has(id));
+  // The one it was opened for can be another solid, even if its own is still there.
+  const asked = steps.filter(({ id }) => isLost.has(id) || (id === draft.step && all.length > 1));
+  return (
+    <>
+      {draft.called && kept.length > 0 && (
+        <p>
+          New shape:{" "}
+          <span className="text-muted">
+            {listed(kept.map(({ part }) => partName(document, part)))}
+          </span>
+        </p>
+      )}
+      {draft.called && added.length > 0 && <NewParts solids={added} />}
+      {lost.length > 0 && (
+        <p className="text-error-text">
+          {lost.length === 1
+            ? "The solid of 1 part isn't"
+            : `The solids of ${lost.length} parts aren't`}{" "}
+          in this file. Pick which one it is now, or leave it for later.
+        </p>
+      )}
+      {asked.map(({ id, part, solid }) => (
+        <SelectField
+          key={id}
+          label={partName(document, part)}
+          value={draft.picks[id] ?? (isLost.has(id) ? "" : solid)}
+          options={[
+            ...(isLost.has(id) ? [["", "Not in the file"] as const] : []),
+            ...all.map((each) => [each.solid, each.solid] as const),
+          ]}
+          onChange={(chosen) => pickSolid(id, chosen)}
+        />
+      ))}
+    </>
+  );
+}
+
+/** The panel that brings in parts from another CAD program. */
+export function ImportTool() {
+  const { draft } = useImport();
+  const document = useCurrentDocument();
+  if (!draft || !document) return null;
+  const { called, found, problem, replaces, isReading, step } = draft;
+  const files = filesIn(document);
+  return (
+    <ToolPanel
+      title="Import"
+      whyNotOk={whyNotReady(draft)}
+      onOk={finishImport}
+      onCancel={cancelImport}
+      keepsFocus
+      scrolls
+    >
+      <div className="flex items-center gap-2">
+        <span className="min-w-0 flex-1 wrap-anywhere">{called || (replaces ?? "")}</span>
+        <Button variant="link" className="shrink-0" onClick={pickImport}>
+          {step && !called ? "Newer version…" : "Other file…"}
+        </Button>
+      </div>
+      {called && files.length > 0 && !step && (
+        <SelectField
+          label="This is"
+          value={replaces ?? ""}
+          options={[
+            ["", "Something new"],
+            ...files.map(
+              ([file, parts]) => [file, `A newer ${cameAs(file)} (${listed(parts)})`] as const,
+            ),
+          ]}
+          onChange={(chosen) => chooseReplaced(chosen || undefined)}
+        />
+      )}
+      {found &&
+        (replaces ? (
+          <Update document={document} draft={draft} />
+        ) : (
+          <NewParts solids={found.solids} />
+        ))}
+      {found && replaces && called && (
+        <p className="text-small text-muted">
+          What you built on a face stays if the face is still on the same surface. The rest gets a
+          mark in the list.
+        </p>
+      )}
+      {/* Always here, because screen readers only notice changes to something that already was. */}
+      <output className="flex flex-col gap-1.5 text-small wrap-anywhere empty:hidden">
+        {isReading && <p className="text-muted">Reading the file…</p>}
+        {problem && <p className="text-error-text">{problem}</p>}
+        {found?.warnings.map((warning) => (
+          <p key={warning}>{warning}</p>
+        ))}
+      </output>
+    </ToolPanel>
+  );
+}

@@ -7,6 +7,8 @@ import { cancelExtrude, finishExtrude, whyNotDone } from "@/extrude/mode";
 import { useExtrude } from "@/extrude/state";
 import { cancelHole, finishHole, whyNotDone as whyNotDrilled } from "@/hole/mode";
 import { useHole } from "@/hole/state";
+import { cancelImport, finishImport, isTouched, whyNotReady } from "@/importing/mode";
+import { useImport } from "@/importing/state";
 import { cancelPickAgain, finishPickAgain, usePickAgain, whyNotPickAgain } from "@/model/pickAgain";
 import { cancelNote, finishNote, hasNewInNote, whyNotFinish as whyNotNoted } from "@/notes/mode";
 import { useNotes } from "@/notes/state";
@@ -69,6 +71,14 @@ export function unfinished(): Unfinished | undefined {
   const { draft: note } = useNotes.getState();
   if (note && hasNewInNote())
     return { what: "note", whyNot: whyNotNoted(note), finish: finishNote, drop: cancelNote };
+  const { draft: imported } = useImport.getState();
+  if (imported && isTouched(imported))
+    return {
+      what: "import",
+      whyNot: whyNotReady(imported),
+      finish: finishImport,
+      drop: cancelImport,
+    };
   const picking = usePickAgain.getState();
   if (picking.chosen)
     return {

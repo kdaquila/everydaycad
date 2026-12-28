@@ -6,6 +6,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { BlendTool } from "@/blend/BlendTool";
 import { DeleteTool } from "@/deleting/DeleteTool";
 import { ExportTool } from "@/export/ExportTool";
+import { ImportTool } from "@/importing/ImportTool";
 import { ExtrudeTool } from "@/extrude/ExtrudeTool";
 import { HoleTool } from "@/hole/HoleTool";
 import { unfinishedInFile } from "@/leaving/leaving";
@@ -116,6 +117,7 @@ export function App() {
       <SectionTool />
       <DeleteTool />
       <ExportTool />
+      <ImportTool />
       <CommandSearch />
       <FileDialog />
       <SidesDialog />
