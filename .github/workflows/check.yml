@@ -1,16 +1,15 @@
 name: Check
 
+# Only by hand, for Linux and a clean machine, such as before a release. The check that every pull
+# request needs is `npm run check` on the computer.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
@@ -44,7 +43,3 @@ jobs:
       # On that other disk, as an install that it cuts off would be done too soon on this one.
       - if: matrix.run != 'check'
         run: npm run ${{ matrix.run }}
-      # Temporary, to measure.
-      - if: always() && matrix.run == 'check'
-        shell: bash
-        run: grep -oE '<testcase [^>]*>' node_modules/.tmp/*-tests.xml | sed 's/^/TIMED /'

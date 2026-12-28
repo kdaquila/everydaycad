@@ -1,14 +1,12 @@
 /**
  * `npm run check`: runs every check, one full check at a time on this computer, and ends with one line
- * that says how it went. It fails too when it takes longer than the limit in `test-budget.json`.
- *
- * The time is that of the checks themselves, without waiting for a turn. On GitHub, setting up the
- * machine isn't in it, because no test can make up for a slow download.
+ * that says how it went. Fails too when it takes longer than the limit in `test-budget.json`. Waiting
+ * for a turn doesn't count.
  */
 
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { appendFileSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { forgetReports, readReports, written } from "./test-times.ts";
@@ -32,9 +30,11 @@ const [target, limit] = [seconds(budget.target), seconds(budget.limit)];
 
 await takeTurn();
 forgetReports();
-// What is checked is what is there now, whatever is committed while it runs.
 const commit = git("rev-parse", "--short", "HEAD");
-const changes = git("status", "--porcelain") ? ", with changes that aren't committed" : "";
+const isCommitted = !git("status", "--porcelain");
+const contents = () =>
+  git("rev-parse", "HEAD") + git("status", "--porcelain") + git("diff", "HEAD");
+const before = contents();
 const started = performance.now();
 const checks = spawn("vp run --log grouped check:all", {
   cwd: root,
@@ -55,18 +55,15 @@ if (took > target)
     "Make slow tests faster first. Then make dormant those that add the least. Delete none for being slow. CLAUDE.md has the rules.",
     "",
   );
-const isGood = status === 0 && areComplete && !isOver;
-const why = isGood
-  ? ""
-  : status !== 0
-    ? " (the errors are above)"
-    : areComplete
-      ? " (only for taking too long)"
-      : " (tests are missing)";
+const problems = [
+  ...(status === 0 ? [] : ["the errors are above"]),
+  ...(status === 0 && !areComplete ? ["tests are missing"] : []),
+  ...(isOver ? [`it took longer than ${budget.limit}`] : []),
+  ...(contents() === before ? [] : ["files changed while it ran"]),
+];
+const at = isCommitted ? `At ${commit}.` : `NOT COMMITTED: at ${commit} with other changes.`;
 lines.push(
-  `CHECK ${isGood ? "PASSED" : "FAILED"}${why}: ${counts}. ${written(took)} of ${budget.target}, at ${commit}${changes}.`,
+  `CHECK ${problems.length ? `FAILED (${problems.join(", ")})` : "PASSED"}: ${counts}. Took ${written(took)} of ${budget.target}. ${at}`,
 );
 console.log(lines.join("\n"));
-if (process.env.GITHUB_STEP_SUMMARY)
-  appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\`\`\`text\n${lines.join("\n")}\n\`\`\`\n`);
-process.exitCode = isGood ? 0 : 1;
+process.exitCode = problems.length ? 1 : 0;

@@ -53,9 +53,9 @@ npm run dev
 ```
 
 - `npm run dev` starts the page and the [local server](engine/src/everydaycad/server.py) that opens and saves files. The page opens files, draws, constrains and sizes sketches, changes documents and variables, pushes sketches out or turns them into solids, rounds and bevels their edges, exports parts, and saves by itself, with undo and redo. The server uses the files in `examples/`, or in the folder named by `EVERYDAYCAD_FOLDER`. Add `/gallery.html` to the page's address to see every shared piece of the interface.
-- `npm run check` runs every check on the page (`web/`) and the engine (`engine/`). GitHub runs the same command on Windows and Linux. The first run downloads the CAD libraries, about 240 MB.
-- `npm run dormant` runs the tests that the check leaves out, because it should take no more than 4 minutes. After a change to one area, run those of that area, such as `npm run dormant -- saving`. [CLAUDE.md](CLAUDE.md) has the rules for the time that tests may take.
-- `npm run check:package` packs the app, then installs and starts that copy in a temporary folder, cuts an install off to see that it recovers, and checks that stopping leaves nothing running. It takes about a minute, and GitHub runs it too.
+- `npm run check` runs every check on the page (`web/`) and the engine (`engine/`). It ends with one line that says how it went. Only one runs at a time on a computer, and others wait for their turn. On GitHub it can be started by hand, for Windows and Linux. The first run downloads the CAD libraries, about 240 MB.
+- `npm run dormant` runs the tests that the check leaves out, because that should take no more than 4 minutes. After a change to one area, run those of that area, such as `npm run dormant -- saving`. [CLAUDE.md](CLAUDE.md) has the rules for the time that tests may take.
+- `npm run check:package` packs the app, then installs and starts that copy in a temporary folder, cuts an install off to see that it recovers, and checks that stopping leaves nothing running. It takes about a minute. Run it after a change to the packaging, the dependencies or the launcher.
 - `npm run fix` fixes formatting and the simpler lint problems.
 - `npm run generate` remakes the Python and TypeScript types after a change to the [file format](docs/file-format.md) or to the [messages](schema/messages.schema.json) between the page and the server.
 

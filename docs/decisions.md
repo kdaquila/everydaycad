@@ -17,7 +17,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - The page uses three.js through React Three Fiber, Zustand for state, Tailwind CSS for styling, and shadcn/ui (on Base UI) for its controls. [Interface](interface.md) says how to use them.
 - Checked with Vite+ (Vitest, Oxlint, Oxfmt) for the page, and Ruff, Pyrefly and pytest for the engine.
 - Installed and started through npm. uv fetches Python and the engine.
-- The check has a budget of 4 minutes, and fails over 6. Each pull request keeps to it, whoever wrote the slow tests. Tests that add the least are dormant: kept, and run by hand. [The rules](../CLAUDE.md).
+- The check runs on the computer before a pull request is merged, one at a time. GitHub's only starts by hand, for Linux and a clean machine. It has a budget of 4 minutes and fails over 6. Each pull request keeps to it, whoever wrote the slow tests. Tests that add the least are dormant: kept, and run by hand. [The rules](../CLAUDE.md).
 - The Python API is the engine itself, and can do everything the app can. A thin version comes early and is used to test every later piece. No MCP server.
 - Steps that change a shape call Open CASCADE directly through its bindings (`nanocct`), so faces keep their names. build123d does the rest.
 - A small solver of our own handles dragging and Rattle, because `planegcs` is too slow for that on big slanted sketches. Solving stays in the local server.
