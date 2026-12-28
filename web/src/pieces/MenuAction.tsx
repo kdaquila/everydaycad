@@ -8,11 +8,18 @@ export function MenuAction({
   icon,
   name,
   shortcut,
+  detail,
   help,
   whyNot,
   isOn,
   onClick,
-}: TipText & { icon: IconName; isOn?: boolean; onClick: () => void }) {
+}: TipText & {
+  icon: IconName;
+  /** More about it, in small text at the end, such as the folder that a file is in. */
+  detail?: string;
+  isOn?: boolean;
+  onClick: () => void;
+}) {
   const item = (
     <DropdownMenuItem closeOnClick={!whyNot} onClick={() => !whyNot && onClick()}>
       <Icon name={icon} />
@@ -20,6 +27,12 @@ export function MenuAction({
       <span className="ml-auto pl-3.5 text-small text-muted group-data-highlighted:text-current">
         {isOn && "✓ "}
         {shortcut}
+        {detail && (
+          <span className="block max-w-40 truncate">
+            <span className="sr-only">, in </span>
+            {detail}
+          </span>
+        )}
       </span>
     </DropdownMenuItem>
   );

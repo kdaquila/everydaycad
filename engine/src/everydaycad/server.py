@@ -783,8 +783,9 @@ class NotThere(Exception):
 class Folders:
     """All folders that pages work in. The server is started for the first one.
 
-    A page names its folder by an id, and only gets one that the person at the app chose:
-    when starting the server, or in the system's own window, which no page can fill in.
+    A page names its folder by an id, and only gets one that the person at the app
+    chose: when starting the server, or in the system's own window, which no page can
+    fill in.
     """
 
     def __init__(

@@ -47,8 +47,8 @@ function textOf(notice: Notice) {
       return `Something changed this file, and it can't be opened any more. You still have the last good version here. It's saved in a copy when you change it or open another file. ${list(notice.problems)}`;
     case "removed":
       return "This file was deleted, or moved out of its folder. You still have it here. It's saved again when you change it or open another file.";
-    case "elsewhere":
-      return "EverydayCAD was started again for another folder, and this file isn't in it. You still have it here, but changes aren't saved. Start it for the old folder to go on, or open another file.";
+    case "no-folder":
+      return `${notice.problem} What was open is still here, but changes aren't saved until the folder is back. Leave this page open to keep them.`;
     default: {
       const what = `Couldn't ${notice.doing} ${shortName(notice.name)}.`;
       const kept = notice.doing === "save" ? " Your changes are still here." : "";
@@ -137,7 +137,10 @@ function clashItem(clash: OpenClash, index: number): Item {
 function useItems(): Item[] {
   const notice = useServer((server) => server.notice);
   const clashes = useServer((server) => server.clashes);
-  const isLost = useServer((server) => server.connection === "lost");
+  // The notice about the folder says enough.
+  const isLost = useServer(
+    ({ connection, notice: news }) => connection === "lost" && news?.kind !== "no-folder",
+  );
   /** The file that has to wait before it can open. */
   const next = useServer(({ opening, name, stuck, connection }) =>
     opening !== name && (stuck || connection !== "connected") ? opening : null,
@@ -169,7 +172,7 @@ function useItems(): Item[] {
       close: () => useServer.getState().dismissNotice(),
     };
     // A clash can wait, but not being able to save can't.
-    if (["broken", "removed", "failed", "elsewhere"].includes(notice.kind)) items.unshift(item);
+    if (["broken", "removed", "failed", "no-folder"].includes(notice.kind)) items.unshift(item);
     else items.push(item);
   }
   return items;

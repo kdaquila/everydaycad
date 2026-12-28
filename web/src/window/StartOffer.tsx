@@ -11,7 +11,9 @@ import { useWindow } from "@/state/window";
 
 function Offer() {
   const files = useServer((state) => state.files);
+  const folder = useServer((state) => state.folderName);
   const newFile = commandOf("newFile");
+  const elsewhere = commandOf("openElsewhere");
   const button = useRef<HTMLButtonElement>(null);
   const isAsking = useWindow((state) => state.fileDialog !== undefined);
   // Enter makes the first file, and Tab goes on to the others. Also after Esc in a file window, which
@@ -38,7 +40,9 @@ function Offer() {
         </Button>
         {files?.length ? (
           <>
-            <h2 className="px-2 pt-3 pb-1 text-small text-muted">Files in this folder</h2>
+            <h2 className="truncate px-2 pt-3 pb-1 text-small text-muted">
+              Files in {folder ?? "this folder"}
+            </h2>
             <ul className="min-h-0 overflow-y-auto">
               {files.map((name) => (
                 <li key={name}>
@@ -49,9 +53,13 @@ function Offer() {
           </>
         ) : (
           <p className="px-2 pt-3 pb-1 text-center text-small text-muted">
-            {files ? "There are no files in this folder yet." : "Looking for files…"}
+            {files ? `There are no files in ${folder ?? "this folder"} yet.` : "Looking for files…"}
           </p>
         )}
+        <Button className="mt-1.5 h-tool w-full shrink-0" onClick={() => runCommand(elsewhere)}>
+          <Icon name={elsewhere.icon} />
+          {elsewhere.name}
+        </Button>
       </section>
     </div>
   );

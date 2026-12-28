@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { commandOf } from "@/commands/commands";
-import { showFile } from "@/leaving/moves";
+import { openRecent } from "@/leaving/folders";
 import { Icon } from "@/pieces/Icon";
 import { MenuAction } from "@/pieces/MenuAction";
 import { useServer } from "@/server/store";
@@ -20,18 +20,19 @@ import { CommandMenuItem } from "./CommandMenuItem";
 
 function RecentFiles() {
   // As it was when the menu opened, so that nothing moves under the mouse.
-  const [names] = useState(recentFiles);
-  if (!names.length) return null;
+  const [files] = useState(recentFiles);
+  if (!files.length) return null;
   return (
     <>
       <DropdownMenuSeparator />
       <DropdownMenuGroup label="Recent files">
-        {names.map((name) => (
+        {files.map((file) => (
           <MenuAction
-            key={name}
+            key={`${file.folder} ${file.name}`}
             icon="file"
-            name={shortName(name)}
-            onClick={() => showFile(name)}
+            name={shortName(file.name)}
+            detail={file.called}
+            onClick={() => void openRecent(file)}
           />
         ))}
       </DropdownMenuGroup>
@@ -39,10 +40,16 @@ function RecentFiles() {
   );
 }
 
-/** The name of the open file, and whether it is saved. Click it to rename it or to open another. */
+const Path = ({ path }: { path: string }) => (
+  <span className="block max-w-80 wrap-anywhere">In {path}</span>
+);
+
+/** The names of the open file and its folder, and whether it is saved. Click it to rename it or to open another. */
 export function FileMenu() {
   const name = useServer((server) => server.name);
   const opening = useServer((server) => server.opening);
+  const folder = useServer((server) => server.folderName);
+  const path = useServer((server) => server.folderPath);
   // Saving takes a moment after every change. Only say so when something is in the way.
   const isStuck = useServer(
     ({ saved, stuck, connection }) => !saved && (stuck || connection !== "connected"),
@@ -72,14 +79,21 @@ export function FileMenu() {
           <TooltipTrigger
             render={
               <DropdownMenuTrigger
-                aria-label={name ? `File: ${title}` : title}
+                aria-label={`${name ? `File: ${title}` : title}${folder ? `, in the folder ${folder}` : ""}`}
                 className="flex h-full min-w-0 items-center gap-1 rounded-control pr-1 pl-2.5 font-semibold hover:bg-raised aria-expanded:bg-raised"
                 onPointerEnter={measure}
                 onFocus={measure}
               />
             }
           >
-            <span ref={shown} className="truncate">
+            {/* Which folder is open. In a small window, only the menu has room to say it. */}
+            {folder && (
+              <span className="flex min-w-0 shrink-9 font-normal text-muted max-md:hidden">
+                <span className="max-w-50 truncate">{folder}</span>
+                <span className="pl-1">/</span>
+              </span>
+            )}
+            <span ref={shown} className="min-w-0 truncate">
               {title}
             </span>
             <Icon name="down" />
@@ -93,8 +107,11 @@ export function FileMenu() {
         <DropdownMenuContent sideOffset={2}>
           {name && <CommandMenuItem command={commandOf("renameFile")} />}
           {name && <DropdownMenuSeparator />}
-          <CommandMenuItem command={commandOf("open")} />
-          <CommandMenuItem command={commandOf("newFile")} />
+          <DropdownMenuGroup label={path ? <Path path={path} /> : undefined}>
+            <CommandMenuItem command={commandOf("open")} />
+            <CommandMenuItem command={commandOf("newFile")} />
+            <CommandMenuItem command={commandOf("openElsewhere")} />
+          </DropdownMenuGroup>
           <RecentFiles />
         </DropdownMenuContent>
       </DropdownMenu>

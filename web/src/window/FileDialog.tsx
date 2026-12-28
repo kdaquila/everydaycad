@@ -9,6 +9,7 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
+import { openTyped, pickElsewhere } from "@/leaving/folders";
 import { makeFile, showFile } from "@/leaving/moves";
 import { Icon } from "@/pieces/Icon";
 import { TextField } from "@/pieces/fields";
@@ -22,9 +23,11 @@ function FileList() {
   const answer = useServer((server) => server.files);
   const files = answer ?? [];
   const current = useServer((server) => server.name);
+  const path = useServer((server) => server.folderPath);
   return (
     <Command label="Open file" loop>
       <CommandInput placeholder="Search files" />
+      {path && <p className="px-2.5 pt-2 text-small wrap-anywhere text-muted">In {path}</p>}
       <CommandList>
         <CommandEmpty>
           {!answer && "Looking for files…"}
@@ -52,6 +55,14 @@ function FileList() {
         >
           <Icon name="plus" />
           New file…
+        </CommandItem>
+        <CommandItem
+          forceMount
+          value="Look in another folder…"
+          onSelect={() => void pickElsewhere()}
+        >
+          <Icon name="folder" />
+          Look in another folder…
         </CommandItem>
       </CommandList>
     </Command>
@@ -125,9 +136,50 @@ const makeNew = (name: string) => {
   return undefined;
 };
 
-const TITLES = { open: "Open file", new: "New file", rename: "Rename file" };
+/** Only on a computer without a window to pick a file in, such as a Linux without a desktop. */
+function PathForm() {
+  const [path, setPath] = useState("");
+  const [problem, setProblem] = useState<string>();
+  const submit = async () => {
+    const why = path.trim() ? await openTyped(path) : "Type where the file is.";
+    if (why) setProblem(why);
+    else close();
+  };
+  return (
+    <form
+      className="flex flex-col gap-2.5 p-1"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void submit();
+      }}
+    >
+      <p className="text-muted">
+        This computer has no window to pick a file in, so type where it is. A folder is fine too.
+      </p>
+      <TextField
+        label="File or folder"
+        value={path}
+        problem={problem}
+        onChange={(now) => {
+          setPath(now);
+          setProblem(undefined);
+        }}
+      />
+      <Button type="submit" variant="link" className="self-end">
+        Open
+      </Button>
+    </form>
+  );
+}
 
-/** Opens a file from the folder, makes a new one, or gives the open one another name. */
+const TITLES = {
+  open: "Open file",
+  new: "New file",
+  rename: "Rename file",
+  elsewhere: "Open from another folder",
+};
+
+/** Opens a file from the folder or from another one, makes a new one, or gives the open one another name. */
 export function FileDialog() {
   const dialog = useWindow((state) => state.fileDialog);
   return (
@@ -139,6 +191,7 @@ export function FileDialog() {
       {dialog === "new" && <NameForm action="Create file" give={makeNew} />}
       {dialog === "rename" && <RenameForm />}
       {dialog === "open" && <FileList />}
+      {dialog === "elsewhere" && <PathForm />}
     </CommandDialog>
   );
 }

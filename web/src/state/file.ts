@@ -247,6 +247,13 @@ export function openAnother(name: string) {
   useServer.getState().open(name);
 }
 
+/** Does this once all of the open file is saved. `name` is what opens then, in another folder. */
+export function leaveFile(name: string, go: () => void) {
+  finish();
+  keepUnsaved();
+  useServer.getState().leave(name, go);
+}
+
 export function createFile(typed: string) {
   const name = shortName(typed.trim());
   finish();

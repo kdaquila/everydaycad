@@ -403,7 +403,7 @@ test("every kind of news is shown, and can be closed", async () => {
     [{ kind: "kept-copy", original: name, copy: "plate (kept copy).ecad.json" }, "both versions"],
     [{ kind: "broken", problems }, "Variable wall (variables/wall): is missing."],
     [{ kind: "removed" }, "This file was deleted"],
-    [{ kind: "elsewhere" }, "for another folder"],
+    [{ kind: "no-folder", problem: "It is gone." }, "It is gone. What was open is still here"],
     [{ kind: "warning", text: "Careful." }, "Careful."],
     [{ kind: "failed", doing: "save", name, problems }, "Couldn't save plate."],
   ] as const;
