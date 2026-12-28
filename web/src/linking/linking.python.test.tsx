@@ -31,7 +31,12 @@ const AT: Record<string, SketchPlane> = {
   axle: { at: [60, 0, 0], x: [1, 0, 0], y: [0, 1, 0] },
   rail: { at: [0, 50, 0], x: [0, 1, 0], y: [0, 0, 1] },
 };
-const joint = (id: string, name: string, part: string, kind: "revolute" | "slider"): Joint => ({
+const joint = (
+  id: string,
+  name: string,
+  part: string,
+  kind: "revolute" | "slider" | "cylindrical",
+): Joint => ({
   id,
   name,
   kind,
@@ -258,10 +263,21 @@ test("play goes back from where a joint stops", async () => {
   fireEvent.click(panel().getByRole("button", { name: "Stop" }));
 });
 
+const slidBy = () => useJoint.getState().slid?.at?.distance ?? 0;
+/** Moves a slider of the joint, until it has slid by this. */
+const slideThere = async (way: "angle" | "distance", value: number, distance: number) => {
+  act(() => slideTo(way, value));
+  await act(async () => {
+    for (let tries = 0; Math.abs(slidBy() - distance) > 0.01 && tries < 200; tries++)
+      await settled();
+  });
+  expect(slidBy()).toBeCloseTo(distance);
+};
+
 test("the angle slider of a screw keeps the full turns that it was slid by", async () => {
   const threaded = structuredClone(file);
   const [home] = threaded.documents;
-  home!.joints[0] = { ...home!.joints[0]!, kind: "cylindrical" } as Joint;
+  home!.joints[0] = joint("pin", "Pin", "small", "cylindrical");
   home!.links = [
     { id: "l", name: "L", joints: ["pin", "pin"], moves: ["turn", "slide"], ratio: 5 },
   ];
@@ -272,15 +288,6 @@ test("the angle slider of a screw keeps the full turns that it was slid by", asy
   await act(async () => {
     for (let tries = 0; isWaiting() && tries < 100; tries++) await settled();
   });
-  const slideThere = async (way: "angle" | "distance", value: number, distance: number) => {
-    act(() => slideTo(way, value));
-    const now = () => useJoint.getState().slid?.at?.distance ?? 0;
-    await act(async () => {
-      for (let tries = 0; Math.abs(now() - distance) > 0.01 && tries < 200; tries++)
-        await settled();
-    });
-    expect(now()).toBeCloseTo(distance);
-  };
   await slideThere("distance", 21, 21); // 4 turns and 72 degrees.
   await slideThere("angle", 90, 21.25);
   await slideThere("angle", -90, 18.75);
