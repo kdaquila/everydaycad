@@ -22,6 +22,8 @@ export const WHOLE = "|whole";
 
 /** How far an edge may rise, for its size, and still lie flat. These numbers are rounded ones. */
 const LEVEL = 1e-5;
+/** How far a drawn point can be off, for how far away it is, as those are 32-bit numbers. */
+const DRAWN = 2e-7;
 const tidy = (value: number) => Math.round(value * 1e4) / 1e4 + 0;
 
 /** A line that points to the right, or straight up, as an angle needs to know which way it goes. */
@@ -66,8 +68,10 @@ export function seenFrom(plane: Plane, edge: Edge): OutsideShape | undefined {
   const center = centerOf(plane, edge);
   if (radius === undefined || !center) return undefined;
   // Next to its center, as a very short arc is nearly level by itself however it leans.
-  const level = height(new Vector3(...edge.center!).sub(plane.at));
-  if (points.some((at) => Math.abs(height(at) - level) > LEVEL * (radius + 1))) return undefined;
+  const middle = new Vector3(...edge.center!);
+  const level = height(middle.clone().sub(plane.at));
+  const limit = LEVEL * (radius + 1) + DRAWN * (middle.length() + radius);
+  if (points.some((at) => Math.abs(height(at) - level) > limit)) return undefined;
   return { points: [center], radius };
 }
 

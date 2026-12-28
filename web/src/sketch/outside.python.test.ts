@@ -67,6 +67,15 @@ for wide in (0.05, 7, 39.97):
     part.cut(slot, 3)
 drawings += [draw(f"discs-{id}", part) for id, part in rebuild(discs.file).parts.items()]
 
+# A small hole far away, where the numbers of a drawing are rounded the most.
+far = ecad.new("Far")
+part = far.add_part("Far")
+block = part.add_sketch("Block", on=part.add_plane("High", offset=1000.1))
+block.rectangle(9, 9)
+block.circle(1, at=(4, 4))
+part.extrude(block, 5.3)
+drawings += [draw(f"far-{id}", part) for id, part in rebuild(far.file).parts.items()]
+
 def plain(fixed):
     if isinstance(fixed, str):
         return fixed
