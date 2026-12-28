@@ -776,7 +776,7 @@ def session(seed: int, edits: int, make: Callable[[], Memory] = Memory) -> int:
 
 
 # These two have every kind of step except a point, which the ones below have.
-@pytest.mark.parametrize("seed", only_awake((2, 5), range(12)))
+@pytest.mark.parametrize("seed", only_awake((2,), range(12)))
 def test_random_edits_give_the_same_as_from_scratch(seed: int):
     session(seed, 8)
 
@@ -823,7 +823,7 @@ def test_all_that_is_measured_from_a_part_follows_it():
             assert model.problems == []
 
 
-@pytest.mark.parametrize("seed", only_awake((102, 104), range(100, 106)))
+@pytest.mark.parametrize("seed", only_awake((102,), range(100, 106)))
 def test_the_same_with_hardly_any_memory(seed: int):
     def tiny() -> Memory:
         memory = Memory()

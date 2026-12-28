@@ -112,6 +112,7 @@ def test_the_four_bar(
     assert format.to_text(example.file) == format.to_text(made.file)
 
 
+@pytest.mark.dormant  # The app and the format are tested with the file it makes.
 def test_the_walker(
     play: Callable[[str, Path], None],
     tmp_path: Path,

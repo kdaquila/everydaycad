@@ -1271,6 +1271,7 @@ def test_a_crash_is_blamed_on_what_was_being_built(tmp_path: Path):
     run(tmp_path, test, strange_engine)
 
 
+@pytest.mark.dormant
 def test_after_a_crash_everything_is_as_built_from_scratch(tmp_path: Path):
     async def test(browser: Browser) -> None:
         page = await Showing.open(browser)
@@ -1501,6 +1502,7 @@ def test_another_name_stops_no_export_and_builds_nothing_again(
     run(tmp_path, test, strange_engine)
 
 
+@pytest.mark.dormant
 def test_another_name_from_outside_stops_no_preview(tmp_path: Path):
     async def test(browser: Browser) -> None:
         page = await Showing.open(browser)

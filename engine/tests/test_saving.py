@@ -416,7 +416,11 @@ def test_renaming_a_file_that_was_replaced_by_the_same_contents(path: Path):
 
 @pytest.mark.parametrize(
     ("to", "is_error"),
-    [("lid.ecad.json", False), ("lid.ecad.json", True), ("Hinge.ecad.json", False)],
+    [
+        dormant("lid.ecad.json", False),
+        ("lid.ecad.json", True),
+        ("Hinge.ecad.json", False),
+    ],
 )
 def test_renaming_that_is_cut_off_anywhere_is_finished_later(
     path: Path,

@@ -291,7 +291,7 @@ def test_a_circle_sways_in_size():
 
 
 @pytest.mark.parametrize("number", range(len(every_kind())))
-@pytest.mark.parametrize("anchor", [False, True])
+@pytest.mark.parametrize("anchor", [False, dormant(True)])
 @pytest.mark.parametrize("times", [1, dormant(3)])
 def test_everything_holds_whatever_moves(number: int, anchor: bool, times: int):
     drawing = every_kind()[number]

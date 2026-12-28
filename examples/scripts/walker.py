@@ -1,8 +1,8 @@
 """Two legs that walk, moved by one crank: Theo Jansen's linkage.
 
-Fourteen parts with nineteen hinges, and still only one way to move. Open the file in the
-app, press Move part, and drag the crank or a foot. Saves walker.ecad.json and a picture
-in this folder, or in the one that you name:
+Fourteen parts with nineteen hinges, and still only one way to move. Open the file in
+the app, press Move part, and drag the crank or a foot. Saves walker.ecad.json and a
+picture in this folder, or in the one that you name:
 `uv run --project engine python examples/scripts/walker.py my/folder`
 """
 
