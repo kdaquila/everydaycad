@@ -79,8 +79,8 @@ export function App() {
                     <ViewBar />
                     <ViewCube />
                   </div>
-                  <StartOffer />
                   <Footer />
+                  <StartOffer />
                 </main>
               </ResizablePanel>
               <ResizableHandle />

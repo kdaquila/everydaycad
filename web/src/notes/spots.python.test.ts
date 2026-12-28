@@ -1,7 +1,8 @@
 // @vitest-environment node
 // Spots that are made here have to be found again by the engine, in the same place.
-import { execFileSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import path from "node:path";
+import { createInterface } from "node:readline";
 
 import { Vector3 } from "three";
 import { expect, test } from "vite-plus/test";
@@ -14,7 +15,7 @@ import { makeSpot } from "./spots";
 
 const root = path.resolve(import.meta.dirname, "../../..");
 
-const start = `
+const script = `
 import base64, json, sys
 import everydaycad as ecad
 from everydaycad.drawing import draw
@@ -28,11 +29,9 @@ for name in ("two-plates", "bracket", "swing-arm"):
     file = ecad.open(f"../examples/{name}.ecad.json").file
     parts = rebuild(file).parts
     drawings += [draw(f"{name}-{id}", part) for id, part in parts.items()]
-`;
-const send = `
 message = pack(Build("a.ecad.json", "r", b""), drawings, [])
-print(base64.b64encode(message).decode())`;
-const find = `
+print(base64.b64encode(message).decode(), flush=True)
+
 measured = {drawing.part.id: drawing.measured for drawing in drawings}
 results = []
 for data, at in json.load(sys.stdin):
@@ -43,13 +42,21 @@ for data, at in json.load(sys.stdin):
     results.append({"at": place, "same": ours.measured_from == spot.measured_from})
 print(json.dumps(results))`;
 
-const python = (script: string, input = "") =>
-  execFileSync("uv", ["run", "--locked", "python", "-X", "utf8", "-c", script], {
+/** Python sends the parts, waits for the clicks on them, and answers. */
+async function withEngine(answer: (message: string) => string): Promise<string> {
+  const python = spawn("uv", ["run", "--locked", "python", "-X", "utf8", "-c", script], {
     cwd: path.join(root, "engine"),
-    encoding: "utf8",
-    maxBuffer: 1e9,
-    input,
+    stdio: ["pipe", "pipe", "inherit"],
   });
+  const lines = createInterface(python.stdout)[Symbol.asyncIterator]();
+  const next = async () => {
+    const { done, value } = await lines.next();
+    if (done) throw new Error("The engine stopped. The reason is above.");
+    return value;
+  };
+  python.stdin.end(answer(await next()));
+  return next();
+}
 
 /** A click on each thing of a part: in the middle of a triangle, along an edge, and on a corner. */
 function clicksOn({ id: part, faces, edges, corners, positions, triangles }: Solid): Spotted[] {
@@ -74,18 +81,19 @@ function clicksOn({ id: part, faces, edges, corners, positions, triangles }: Sol
   ];
 }
 
-test("the engine finds every spot that was clicked here", () => {
-  const { buffer } = Uint8Array.from(Buffer.from(python(start + send), "base64"));
-  const solids = readShapes(buffer).parts;
-  const clicks = solids.flatMap((solid) =>
-    clicksOn(solid).flatMap((click): [NoteSpot, Vector3][] => {
-      const spot = makeSpot(click, solid);
-      return typeof spot === "string" ? [] : [[spot, click.place]];
-    }),
-  );
-  const results: { at: [number, number, number]; same: boolean }[] = JSON.parse(
-    python(start + find, JSON.stringify(clicks)),
-  );
+test("the engine finds every spot that was clicked here", async () => {
+  let clicks: [NoteSpot, Vector3][] = [];
+  const answer = await withEngine((message) => {
+    const { buffer } = Uint8Array.from(Buffer.from(message, "base64"));
+    clicks = readShapes(buffer).parts.flatMap((solid) =>
+      clicksOn(solid).flatMap((click): [NoteSpot, Vector3][] => {
+        const spot = makeSpot(click, solid);
+        return typeof spot === "string" ? [] : [[spot, click.place]];
+      }),
+    );
+    return JSON.stringify(clicks);
+  });
+  const results: { at: [number, number, number]; same: boolean }[] = JSON.parse(answer);
 
   expect(clicks.length).toBeGreaterThan(100);
   const wrong = clicks.flatMap(([spot, place], index) => {

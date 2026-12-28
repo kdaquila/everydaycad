@@ -20,7 +20,7 @@ function Offer() {
     <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-2">
       <section
         aria-label="Start"
-        className="pointer-events-auto flex max-h-full w-72 max-w-full flex-col rounded-float bg-float p-2 shadow-float"
+        className="pointer-events-auto flex max-h-[min(100%,--spacing(96))] w-72 max-w-full flex-col rounded-float bg-float p-2 shadow-float"
       >
         <Button
           ref={button}

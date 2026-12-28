@@ -64,7 +64,8 @@ export default defineConfig({
       // Some of these start the Python server.
       "web:test": { command: "vp test run", cwd: "web", dependsOn: ["engine:install"] },
       "web:build": { command: "vp build", cwd: "web" },
-      "engine:install": "uv sync --locked --directory engine",
+      // Compiled once here, or every Python that a test starts would do it again at the same time.
+      "engine:install": "uv sync --locked --compile-bytecode --directory engine",
       "engine:lint": { command: `${engine} ruff check . ../tools`, dependsOn: ["engine:install"] },
       "engine:format": {
         command: `${engine} ruff format --check . ../tools`,
