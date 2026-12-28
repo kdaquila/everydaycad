@@ -102,16 +102,15 @@ def find_shapes(solid: NamedSolid) -> Shapes:
         faces: Iterable[Face],
         pieces: Iterable[tuple[T, Set[Face]]],
         points: list[str],
+        *,
         on_seam: bool = False,
+        is_shared: bool = True,
     ) -> _Unnamed[T]:
         ordered = sorted(
             faces, key=lambda face: ([*map(solid.age, names[face])], places[face])
         )
         own = set(ordered)
         apart = [(piece, beside - own) for piece, beside in pieces]
-        is_shared = len(apart) == 1 or all(
-            points[:1] == solid.edge_names.get(piece, [])[:1] for piece, _ in apart
-        )
         return _Unnamed(shape, ordered, apart, points, on_seam, is_shared)
 
     def at_ends(edge: Edge) -> set[Face]:
@@ -137,13 +136,15 @@ def find_shapes(solid: NamedSolid) -> Shapes:
                     edges[pieces[0]],
                     [(piece, at_ends(piece)) for piece in pieces],
                     of_points(pieces),
+                    is_shared=len({(*solid.edge_names.get(it, []),) for it in pieces})
+                    == 1,
                 )
                 for edge, pieces in whole.items()
             ]
         ),
         namer.name(
             [
-                named(v, faces, [(v, onward[v])], [], v in inside)
+                named(v, faces, [(v, onward[v])], [], on_seam=v in inside)
                 for v, faces in around.items()
             ]
         ),
@@ -169,7 +170,7 @@ class _Unnamed[T: (Face, Edge, Vertex)]:
     points: list[str]
     on_seam: bool
     is_shared: bool
-    """Whether all its pieces have the first of `points`."""
+    """Whether all its pieces have the same `points`."""
 
 
 class _Namer:

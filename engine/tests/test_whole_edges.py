@@ -123,7 +123,7 @@ def test_names_of_the_pieces_in_older_files_mean_the_whole_edge():
 
 
 def test_what_older_files_built_on_one_piece_stays_as_it_was():
-    model, part = slotted(0)
+    model, _ = slotted(0)
     solids = [*model.rebuild().parts.values()]
     whole, _ = find_edge(FLOOR, solids)
     piece, faces = find_edge(f"{FLOOR}[near slot/l1]", solids)
