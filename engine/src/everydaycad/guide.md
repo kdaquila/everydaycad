@@ -29,18 +29,22 @@ model.set_variable("edge", 10, note="From the middle of a hole to the edge")
 
 plate = model.add_part("Plate", material="steel")
 outline = plate.add_sketch("Plate outline")  # on XY, unless you say on="XZ" or a face
-outline.rectangle("width", "height")
+box = outline.rectangle("width", "height")
 slab = plate.extrude(outline, 5, name="Slab")
+plate.fillet([f"{slab.id}/{corner}" for corner in box.corners], 6, name="Round corners")
 
 holes = [("edge", "height / 2"), ("width - edge", "height / 2")]
 plate.hole(slab.top, holes, 6.6, name="Screw holes")
 
-# Check it.
-assert not model.problems, model.problems
+# Check it. This prints any problem, and then stops.
+assert not model.problems, "\n".join(map(str, model.problems))
 assert not outline.loose, outline.loose
 print(plate.size)  # (80.0, 50.0, 5.0)
-rims = [edge for edge in plate.edges if edge.radius == 3.3 and edge.center[2] == 5]
-print([rim.center for rim in rims])  # [(10.0, 25.0, 5.0), (70.0, 25.0, 5.0)]
+for edge in plate.edges:
+    if edge.radius == 3.3 and edge.center[2] == 5:
+        print(edge.center)
+# (10.0, 25.0, 5.0)
+# (70.0, 25.0, 5.0)
 model.save("wall-plate.ecad.json", by="Claude", note="First version")
 model.picture("wall-plate.png")
 ```
@@ -68,13 +72,14 @@ for step in model.parts["Plate"].steps.values():
 model.picture("before.png")
 
 model.set_variable("height", 60)
-slab = model.extrudes["Slab"]
-corners = [f"{slab.id}/p{n}" for n in (1, 2, 3, 4)]
-model.parts["Plate"].fillet(corners, 6, name="Round corners")
+plate, slab = model.parts["Plate"], model.extrudes["Slab"]
+on_top = [edge for edge in plate.edges if slab.top in edge.name.split(" & ")]
+long = [edge for edge in on_top if edge.length > 30]
+plate.chamfer(long, 1, name="Soft top edges")
 
-assert not model.problems, model.problems
-print(model.parts["Plate"].size)
-model.save(by="Claude", note="Taller, with round corners")
+assert not model.problems, "\n".join(map(str, model.problems))
+print(plate.size)  # (80.0, 60.0, 5.0)
+model.save(by="Claude", note="Taller, with soft edges on top")
 model.picture("after.png")
 ```
 
@@ -94,14 +99,15 @@ A sketch is done when `sketch.loose` is `[]`. Then it keeps its shape when a siz
 
 ## Solids
 
+- **A part is one solid piece.** Anything that comes off, moves, or is made separately is a part of its own: a lid, a pin, a wheel. Start it with `model.add_part("Lid")`, also in a file that has other parts. What you extrude into a part becomes one with it.
 - The first `part.extrude(sketch, 5)` makes the part. Later ones add to it, and have to touch it. `part.cut(sketch)` goes all the way through, `part.cut(sketch, 3)` 3 mm deep.
 - `part.revolve(sketch, "Z")` turns a sketch around an axis. `part.hole`, `part.fillet` and `part.chamfer` do what they say. `ecad.screw("M6")` has the hole sizes for screws.
-- Two parts that belong together: make both in one file, and build the second on a face of the first. Check with `model.overlaps()` and `ecad.distance(a, b)`.
+- To make a part that fits another, build its first sketch on a face of the other one: `lid.add_sketch("Lid outline", on=slab.top)`. Use the same variables. Then check that `model.overlaps()` is empty, and measure the gaps with `ecad.distance(face, other_face)`.
 
 ## Names
 
-- A face goes by the step that made it and a side: `slab/top`, `slab/l2`. An edge goes by its two faces: `slab/l2 & slab/top`. An upright edge of an extrude also goes by its corner in the sketch: `slab/p1`. The app shows the person the same names.
-- Don't work them out in your head. A step gives them: `slab.top`, `slab.side(shape.right_line)`. For what is there, print `[edge.name for edge in part.edges]`, with `length` and `center`.
+- A face goes by the step that made it and a side: `slab/top`, `slab/l2`. An edge goes by its two faces: `slab/l2 & slab/top`. An upright edge of an extrude goes by its corner in the sketch: `slab/p1`. The app shows the person the same names.
+- Don't guess ids such as `p1` or `l2`. What drew the shape gives them back, such as `box.corners` and `box.right_line`, and a step gives the names of its faces: `slab.top`, `slab.side(box.right_line)`. For what is there, print `[edge.name for edge in part.edges]`, with `length` and `center`.
 - They stay the same when sizes change. An id never changes, also after a rename.
 - Give steps and parts names that say what they are for, such as "Screw holes". Leave the person's names alone.
 - When a name is lost, the error or problem lists what there is instead. Take one only if it is clear from a picture that it is what was meant. Otherwise ask.

@@ -77,7 +77,7 @@ def test_the_guide_for_agents(
     monkeypatch.chdir(tmp_path)
     new, change = re.findall(r"```python\n(.*?)```", guide, re.DOTALL)
     exec(compile(new, "guide.md", "exec"), {})
-    printed = re.findall(r"print\(.*\)  # (.*)", new)
+    printed = re.findall(r"^(?:print.*  )?# (\(.*\))$", new, re.MULTILINE)
     assert capsys.readouterr().out.splitlines() == printed
     exec(compile(change, "guide.md", "exec"), {})
     assert "(80.0, 60.0, 5.0)" in capsys.readouterr().out

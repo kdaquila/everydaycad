@@ -518,7 +518,7 @@ Everything between points, lines, arcs and circles can be solved. A distance bet
 `extrude` and `cut` give back the step they made, which names its faces for you. For `revolve`, see [above](#turning-a-sketch-around-an-axis).
 
 - `plate.top` is the end on the side its sketch faces, and `plate.bottom` is the other end. For a pocket cut into a face, `bottom` is its floor.
-- `plate.side(shape.right_line)` is the side that one line, arc, circle or curve made. `rectangle` gives back `bottom_line`, `right_line`, `top_line` and `left_line`, and `circle` gives back `circle_id`.
+- `plate.side(shape.right_line)` is the side that one line, arc, circle or curve made. `rectangle` gives back `bottom_line`, `right_line`, `top_line` and `left_line`, and its `corners`, which also name the upright edges of the extrude, as in `f"{plate.id}/{corner}"`. `circle` gives back `circle_id`.
 - A side also has the name of its line. After `outline.rename_shape(shape.right_line, "felt seat")`, `part.face("plate/felt seat")` finds the same face as `plate/l2`, and `add_sketch` takes that name too. The id is still what the file keeps and what lists show, so renaming breaks nothing. If two lines share a name, `add_sketch` and `side` raise an error with their ids. `part.face` does too, as long as both still have a side.
 - `hole.side("o1", "w1")` is the side of one of its [widths](#building-parts), and `hole.ledge("w1")` the flat ring where that ends, such as the floor of a counterbore. Both also take one of `hole.widths` in place of its id.
 
