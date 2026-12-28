@@ -12,7 +12,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
-from everydaycad import disk, format, saving
+from everydaycad import disk, format, pictures, saving
 from everydaycad import message_types as mt
 from everydaycad.disk import read_if_there
 from everydaycad.format import FormatError, parse, to_text
@@ -108,6 +108,25 @@ class Folder:
                 if home.of(name):
                     saving.note_outside(home, self.path / name, data)
             yield home
+
+    # Pictures
+
+    def picture(self, name: str) -> tuple[bytes, pictures.Seen] | None:
+        """A picture that is there and can be shown."""
+        path = pictures.find(self.path, name)
+        if path is None:
+            return None
+        try:
+            data = pictures.load(path)
+            return data, pictures.look(data)
+        except (FileNotFoundError, pictures.NotAPicture):
+            return None
+
+    def keep_picture(self, called: str, data: bytes) -> tuple[str, pictures.Seen]:
+        """Copy a picture in, and say what it is called there."""
+        name, seen = pictures.name_for(called, data)
+        pictures.keep(self.path, name, data)
+        return name, seen
 
     # Opening
 

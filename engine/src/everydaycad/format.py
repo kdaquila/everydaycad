@@ -307,6 +307,11 @@ def _plain(detail: ErrorDetails) -> str:
             return "should be a file name with no folder, or a SHA-256 in small letters"
         case "string_pattern_mismatch" if detail["loc"][-1] == "color":
             return 'should be a # and six digits or small letters, such as "#c0392b"'
+        case "string_pattern_mismatch" if detail["loc"][-2:] == ("picture", "file"):
+            return (
+                "should be the name of a PNG, JPEG or WebP file in the folder called "
+                "pictures, without any folder in it"
+            )
         case "string_pattern_mismatch":
             return (
                 f'"{detail["input"]}" isn\'t written the right way. Ids look like '

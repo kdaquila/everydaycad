@@ -37,7 +37,16 @@ from typing import (
 
 from pydantic import BaseModel, ValidationError
 
-from everydaycad import apart, bending, format, removing, renaming, reshape, saving
+from everydaycad import (
+    apart,
+    bending,
+    format,
+    pictures,
+    removing,
+    renaming,
+    reshape,
+    saving,
+)
 from everydaycad import format_types as ft
 from everydaycad.format import FormatError, NotFound, Problem
 from everydaycad.format_types import Size
@@ -276,6 +285,8 @@ class Model:
         self._built: tuple[str, Rebuild] | None = None
         self._memory = memory
         self._measured: dict[str, Measured] = {}
+        self._pictures: dict[str, bytes] = {}
+        """Pictures to trace that `save` still has to put beside the file."""
 
     # What is in it. Each of these finds things by id, or by name.
 
@@ -1007,6 +1018,7 @@ class Model:
         if self._source and not in_place:
             file.based_on = self._source
         format.to_text(file)  # refuses bad data before any writing
+        self._save_pictures(target.resolve().parent)
         others = self._seen[1:] if in_place else self._seen
         request = saving.Request(
             path=target.resolve(),
@@ -1052,6 +1064,20 @@ class Model:
         self._remember(seen)
         self._warn(saved, ours, base)
         return target
+
+    def _save_pictures(self, folder: Path) -> None:
+        """Put the pictures that are used beside the file. One that is missing stays
+        missing, and doesn't stop anything."""
+        for picture in pictures.used_in(self.file):
+            data = self._pictures.get(picture.file)
+            if data is None and not pictures.find(folder, picture.file):
+                found = self._find_picture(picture.file)
+                data = pictures.load(found) if found else None
+            if data is not None:
+                pictures.keep(folder, picture.file, data)
+
+    def _find_picture(self, name: str) -> Path | None:
+        return pictures.find(self.path.resolve().parent, name) if self.path else None
 
     def rename_file(self, name: str) -> Path:
         """Give the file you opened or saved another name, in the same folder, and
@@ -3534,6 +3560,120 @@ class Sketch(Step[ft.Sketch]):
         self._check_here()
         on = _name(self._home, on)
         self.data.on = _make(ft.Sketch, **{**self.data.model_dump(), "on": on}).on
+
+    # A picture to draw over
+
+    @property
+    def picture(self) -> ft.Picture | None:
+        """The picture behind the sketch: its `file`, the place of its middle `at`, its
+        `size`, `turn` and `fade`."""
+        return self.data.picture
+
+    @property
+    def picture_is_missing(self) -> bool:
+        """Whether the sketch has a picture that isn't in the folder called `pictures`.
+        Everything else still works. Use `trace` to pick it again."""
+        picture = self.data.picture
+        if picture is None or picture.file in self._model._pictures:
+            return False
+        return self._model._find_picture(picture.file) is None
+
+    def trace(
+        self,
+        picture: str | Path,
+        width: float | None = None,
+        *,
+        at: tuple[float, float] | None = None,
+        turn: float | None = None,
+        fade: float | None = None,
+    ) -> ft.Picture:
+        """Put a picture behind the sketch, to draw over. A sketch has one at most.
+
+        `width` is how wide the picture is, in mm, and its height follows. `at` is where
+        its middle goes, `turn` is in degrees counter-clockwise, and `fade` is from 0,
+        for a picture that nothing shows through, to 1. Another picture takes the place
+        of the one that was there, and what you leave out stays as it was.
+
+        `save` copies it into a folder called `pictures` beside the file. It can be a
+        PNG, JPEG or WebP file.
+        """
+        self._check_here()
+        path = Path(picture)
+        name, seen = pictures.name_for(path.name, data := pictures.load(path))
+        was = self.data.picture
+        if width is None:
+            if was is None:
+                raise ValueError("Say how wide the picture is, in mm.")
+            width = was.size[0]
+        height = round(width * seen.height / seen.width, 6)
+        made = _make(
+            ft.Picture,
+            file=name,
+            at=at or (was.at if was else (0, 0)),
+            size=(width, height),
+            turn=turn if turn is not None else was.turn if was else 0,
+            fade=fade if fade is not None else was.fade if was else 0.5,
+        )
+        self._model._pictures[name] = data
+        self.data.picture = made
+        return made
+
+    def place_picture(
+        self,
+        *,
+        width: float | None = None,
+        at: tuple[float, float] | None = None,
+        turn: float | None = None,
+        fade: float | None = None,
+    ) -> ft.Picture:
+        """Change the place, size or fade of the picture, as in `trace`. What you leave
+        out stays as it was."""
+        was = self._picture()
+        w, h = was.size
+        size = was.size if width is None else (width, round(h * width / w, 6))
+        self.data.picture = _make(
+            ft.Picture,
+            file=was.file,
+            at=was.at if at is None else at,
+            size=size,
+            turn=was.turn if turn is None else turn,
+            fade=was.fade if fade is None else fade,
+        )
+        return self.data.picture
+
+    def scale_picture(
+        self, a: tuple[float, float], b: tuple[float, float], distance: float
+    ) -> ft.Picture:
+        """Give the picture its real size. `a` and `b` are two places on it, as it lies
+        in the sketch now, that are really `distance` mm apart. `a` stays where it is.
+        """
+        was = self._picture()
+        now = math.dist(a, b)
+        if now < 1e-6 or not distance > 0:
+            message = "Two different places are needed, and a distance above 0."
+            raise ValueError(message)
+        by = distance / now
+        x, y = (
+            round(fixed + (old - fixed) * by, 6)
+            for fixed, old in zip(a, was.at, strict=True)
+        )
+        w, h = (round(size * by, 6) for size in was.size)
+        fields = {**was.model_dump(), "at": (x, y), "size": (w, h)}
+        self.data.picture = _make(ft.Picture, **fields)
+        return self.data.picture
+
+    def remove_picture(self) -> None:
+        """Take the picture away from the sketch. The file in `pictures` stays, as older
+        versions may need it."""
+        self._picture()
+        self.data.picture = None
+
+    def _picture(self) -> ft.Picture:
+        self._check_here()
+        if self.data.picture is None:
+            message = f'Sketch "{self.id}" has no picture. Add one with trace.'
+            raise ValueError(message)
+        return self.data.picture
 
     @property
     def dimensions(self) -> Lookup[Size]:

@@ -311,6 +311,9 @@
             }
           ]
         },
+        "picture": {
+          "$ref": "#/$defs/Picture"
+        },
         "points": {
           "type": "array",
           "items": {
@@ -334,6 +337,46 @@
           "items": {
             "$ref": "#/$defs/Dimension"
           }
+        }
+      }
+    },
+    "Picture": {
+      "type": "object",
+      "description": "A picture behind a sketch, to draw over. It is never part of a solid.",
+      "additionalProperties": false,
+      "required": ["file", "at", "size"],
+      "properties": {
+        "file": {
+          "type": "string",
+          "maxLength": 120,
+          "pattern": "^[^/\\\\:*?\"<>|\\x00-\\x1f.][^/\\\\:*?\"<>|\\x00-\\x1f]*\\.(png|jpg|jpeg|webp)$",
+          "description": "Its name in the folder called pictures, beside this file. It can't be anywhere else. If it isn't there, everything else still works."
+        },
+        "at": {
+          "$ref": "#/$defs/Position",
+          "description": "Where its middle is."
+        },
+        "size": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "How wide and how high it is, in mm, before it is turned."
+        },
+        "turn": {
+          "type": "number",
+          "default": 0,
+          "description": "In degrees, counter-clockwise."
+        },
+        "fade": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.5,
+          "description": "How much shows through it, from 0 for nothing to 1 for all."
         }
       }
     },

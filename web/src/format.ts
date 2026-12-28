@@ -27,16 +27,16 @@ export type StepGroup = string;
  */
 export type GeometryName = string;
 /**
- * The short id of something inside a sketch, such as p1. Unique in that sketch.
- */
-export type ItemId = string;
-/**
  * x and y in the sketch.
  *
  * @minItems 2
  * @maxItems 2
  */
 export type Position = [number, number];
+/**
+ * The short id of something inside a sketch, such as p1. Unique in that sketch.
+ */
+export type ItemId = string;
 export type Shape = Line | Arc | Circle | Curve | Conic;
 /**
  * What people call a line, arc, circle or curve, such as felt seat. The side it makes has this name too. The file always refers to it by id, as names can change and two shapes can share one. It can't be top, bottom, start or end, look like an id, or have / & , [ or ] in it.
@@ -154,10 +154,39 @@ export interface Sketch {
    * The plane the sketch lies in. XY faces +Z, with x along +X and y along +Y. XZ faces -Y, with x along +X and y along +Z. YZ faces +X, with x along +Y and y along +Z. Their 0, 0 is the document's origin. On a flat face, the sketch faces out of the solid. Its x direction is world Z crossed with the facing direction, or +X when the face points straight up or down. Its y direction is the facing direction crossed with x. Its 0, 0 is the document's origin moved straight onto the plane of the face. A plane that a step made is that step's id and /plane, such as pin-plane/plane. PlanePlace says which way that one faces. A coordinate system is its id and /ucs, such as mount/ucs. A sketch on that has its 0, 0, x and y.
    */
   on: "XY" | "XZ" | "YZ" | GeometryName;
+  picture?: Picture;
   points: Point[];
   shapes: Shape[];
   constraints: Constraint[];
   dimensions: Dimension[];
+}
+/**
+ * A picture behind a sketch, to draw over. It is never part of a solid.
+ */
+export interface Picture {
+  /**
+   * Its name in the folder called pictures, beside this file. It can't be anywhere else. If it isn't there, everything else still works.
+   */
+  file: string;
+  /**
+   * Where its middle is.
+   */
+  at: Position;
+  /**
+   * How wide and how high it is, in mm, before it is turned.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  size: [number, number];
+  /**
+   * In degrees, counter-clockwise.
+   */
+  turn?: number;
+  /**
+   * How much shows through it, from 0 for nothing to 1 for all.
+   */
+  fade?: number;
 }
 /**
  * A point in a sketch. Shapes that share a point are joined there.
