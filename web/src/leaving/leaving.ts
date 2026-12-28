@@ -34,7 +34,7 @@ import { finishSketch } from "@/sketch/mode";
 import { useSketch } from "@/sketch/state";
 import { useServer } from "@/server/store";
 import { askToSave } from "@/state/askToSave";
-import { emptyDraft, hasUnsavedDraft, openFile, undo } from "@/state/file";
+import { emptyDraft, hasUnsavedDraft, openFile, shortName, undo } from "@/state/file";
 import { cancelTool, finishTool, hasDraft, say, useWindow, whyNotFinish } from "@/state/window";
 
 /*
@@ -243,10 +243,12 @@ function backIfItFails() {
     if (now.name !== name || now.file !== empty) stop();
     else if (now.notice?.kind === "failed" && now.notice.doing === "open") {
       stop();
-      // After everyone has heard about the failure.
+      const why = now.notice.problems.map((it) => it.message).join(" ");
+      const what = shortName(now.notice.name);
+      // After everyone has heard about it. Saving the draft again takes that message away.
       queueMicrotask(() => {
         undo();
-        say("That didn't open, so your draft is back.");
+        say(`Couldn't open ${what}, so your draft is back. ${why}`);
       });
     }
   });
