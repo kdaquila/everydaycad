@@ -96,9 +96,10 @@ function Slot({
 }
 
 /** What was clicked, which is what z goes by if that is the same thing. */
-const clicked = (side: Side | undefined) => {
+const clicked = (side: Side | undefined, isSecond = false) => {
   if (!side?.at) return undefined;
-  const { at, z } = side;
+  const { at, z, x } = side;
+  if (isSecond && x && isLost(x)) return x;
   if (z && isLost(z)) return z;
   return z?.on === at.on && !isLost(at) ? z : at;
 };
@@ -122,14 +123,14 @@ function Slots({ draft }: { draft: Draft }) {
         slot={1}
         label={isSlotted ? "Pin" : "Second"}
         empty={stays ? "Click the other part" : "Click a place on it"}
-        pick={clicked(two)}
+        pick={clicked(two, true)}
         part={two?.part}
       />
-      {isSlotted && (
+      {(isSlotted || one?.x) && (
         <Slot
           draft={draft}
           slot={2}
-          label="Along"
+          label={isSlotted ? "Along" : "x along"}
           empty={one?.at ? "The red line, or click an edge" : ""}
           pick={one?.x}
           part={undefined}

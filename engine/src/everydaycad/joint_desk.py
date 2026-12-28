@@ -10,7 +10,7 @@ from pydantic import ValidationError
 
 from everydaycad import format
 from everydaycad import message_types as mt
-from everydaycad.assembling import CANT_STAY, Assembly, Grip, sharing
+from everydaycad.assembling import CANT_STAY, Assembly, Grip, carried, sharing
 from everydaycad.format import FormatError, Problem
 from everydaycad.format_types import EcadDocument, PartPlace
 from everydaycad.joints import Frame, cross
@@ -110,6 +110,12 @@ def _meet(message: mt.MeetJoint) -> mt.JointMet:
     first = joint.parts[0]
     assembly = Assembly(document, seats, hold=first)
     met = assembly.meeting(joint.id, seats)
+    if message.was and joint.kind != "ball":  # That can't slide, and turns anyway.
+        was = _frame(message.was[0]), _frame(message.was[1])
+        there = carried(document, joint, was, seats[joint.id])
+        kept = Assembly(there, seats, hold=first)
+        if len(kept.problems) <= len(assembly.problems):
+            assembly = met = kept
     together = assembly.together_with(first)
     return mt.JointMet(
         kind="joint_met",

@@ -525,6 +525,13 @@ export interface MeetJoint {
    * Whether the parts stay where they are. Then the reply has the places that the joint needs for that. Its second place, if it has one, says what to measure from, without a reverse, turn or offset.
    */
   stays: boolean;
+  /**
+   * Where the joint sat on both parts before it was changed. The parts then stay as far slid and turned as they were. Left out for a new joint, and for one that sits somewhere else now: its places meet.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  was?: [SketchPlane, SketchPlane];
 }
 /**
  * Take hold of a part that has joints, to drag it. The page's last drag of a part ends. Sent again during a drag if something else changed the document, with the parts where the drag has them. The reply is part_held or failed.

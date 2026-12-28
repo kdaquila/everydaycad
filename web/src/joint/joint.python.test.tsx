@@ -12,19 +12,21 @@ import type { SketchPlane } from "@/server/messages";
 import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { settled, stopEngine, useEngine } from "@/sketch/engineForTest";
-import { currentDocument, openFile, undo, useFile } from "@/state/file";
+import { currentDocument, openFile, placeParts, undo, useFile } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
 import { select, useSelection } from "@/model/selection";
 
 import { isLooked } from "./look";
 import {
+  askFor,
   chooseKind,
   choose,
   chooseStays,
   editJoint,
   escapeJoint,
   flipOver,
+  unpick,
   whyNotDone,
 } from "./mode";
 import { type Kind, useJoint } from "./state";
@@ -236,6 +238,30 @@ test("a joint that lost its place can be picked again", async () => {
   });
   act(() => void undo());
   expect(joints()).toEqual([lost]);
+
+  // Another program can bring back what was gone, while the panel is open.
+  await answered();
+  act(() => editJoint("j", ["places/item 2/at/on", "places/item 2/z"]));
+  expect(whyNotDone(useJoint.getState().draft!)).toMatch(/what is gone/);
+  act(() => useServer.setState({ solids: { ...build(broken), problems: [] } }));
+  expect(useJoint.getState().draft?.sides[1]?.at?.isGone).toBeUndefined();
+  expect(whyNotDone(useJoint.getState().draft!)).toBeUndefined();
+});
+
+test("a hinge in numbers asks for a place before its parts can move", () => {
+  const plain: Joint = {
+    id: "j",
+    name: "Hinge",
+    kind: "revolute",
+    parts: ["base", "arm"],
+    at: [0, 0, 0],
+    direction: [0, 0, 1],
+  };
+  act(() => openForTest({ ...file, documents: [{ ...file.documents[0]!, joints: [plain] }] }));
+  act(() => editJoint("j"));
+  expect(askFor(useJoint.getState().draft!)).toBeUndefined();
+  act(() => chooseStays(false));
+  expect(askFor(useJoint.getState().draft!)).toMatch(/place on the first part/);
 });
 
 test("a joint that can't be met with another one warns, and can still be kept", async () => {
@@ -248,6 +274,41 @@ test("a joint that can't be met with another one warns, and can still be kept", 
   await press("OK");
   expect(joints()).toHaveLength(2);
   expect(joints()[1]?.name).toBe("Joint 2");
+});
+
+test("a face that is taken out and picked again gives the same joint", async () => {
+  await begin();
+  const before = useJoint.getState().draft;
+  act(() => unpick(1));
+  act(() => choose(top("arm")));
+  expect(useJoint.getState().draft).toEqual(before);
+  act(flipOver); // By hand, which stays too.
+  act(() => unpick(0));
+  act(() => choose(top("base")));
+  expect(useJoint.getState().draft?.flip).toBe(false);
+});
+
+test("a slider that is opened stays as far out as it is", async () => {
+  await begin("slider");
+  await press("OK");
+  const { moved, ...turned } = armAt()!;
+  const [x, y, z] = moved!;
+  act(() => placeParts({ arm: { ...turned, moved: [x, y, z + 50] } }));
+  await answered();
+  act(() => editJoint("joint-1"));
+  await answered();
+  expect(useJoint.getState().look?.places?.arm?.moved?.[2]).toBeCloseTo(z + 50);
+  await type("Offset", "1");
+  await press("OK");
+  expect(armAt()?.moved?.[2]).toBeCloseTo(z + 51);
+});
+
+test("the way of a slot goes with the slot", async () => {
+  await begin("pin-slot");
+  act(() => choose({ on: "base/side", as: "flat", part: "base" }));
+  expect(useJoint.getState().draft?.sides[0]?.x?.on).toBe("base/side");
+  act(() => chooseKind("rigid"));
+  expect(useJoint.getState().draft?.sides[0]).not.toHaveProperty("x");
 });
 
 test("nothing is kept while something is missing or wrong", async () => {

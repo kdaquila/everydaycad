@@ -29,8 +29,10 @@ import {
   choiceOf,
   type Field,
   FIELDS,
+  flipFor,
   FRESH,
   hasTurn,
+  isAmong,
   isChanged,
   withPick,
 } from "./choice";
@@ -97,6 +99,13 @@ export function startJoint() {
   }
 }
 
+/** The fields of one place among these. */
+const lostAt = (fields: string[], place: 1 | 2) =>
+  fields.flatMap((field) => {
+    const [, own] = field.split(`places/item ${place}/`);
+    return own === undefined ? [] : [own];
+  });
+
 /** Opens one. `lost` are the fields that name something the engine couldn't find, to pick again. */
 export function editJoint(id: string | undefined, lost: string[] = []) {
   const joint = files.jointIn(files.currentDocument(), id);
@@ -105,20 +114,17 @@ export function editJoint(id: string | undefined, lost: string[] = []) {
     say(problem ?? "");
     return;
   }
-  const at = (place: 1 | 2) =>
-    lost.flatMap((field) => {
-      const [, own] = field.split(`places/item ${place}/`);
-      return own === undefined ? [] : [own];
-    });
-  const choice = choiceOf(joint, isLine, [at(1), at(2)]);
+  const choice = choiceOf(joint, isLine, [lostAt(lost, 1), lostAt(lost, 2)]);
   const { sides } = choice;
   // The next click is for what is gone.
-  const gone = sides.findIndex((side) => side && lostIn(side).some((name) => name !== "x"));
+  const gone = sides.findIndex(
+    (side) => side && lostIn(side).some((name) => name !== "x" || side === sides[1]),
+  );
   const isSlotGone = sides[0] !== undefined && lostIn(sides[0]).includes("x");
   begin(choice, {
     id: joint.id,
     before: joint,
-    slot: gone === 1 ? 1 : gone < 0 && isSlotGone ? 2 : 0,
+    slot: gone >= 0 ? (gone === 1 ? 1 : 0) : isSlotGone ? 2 : 0,
   });
 }
 
@@ -152,7 +158,10 @@ export function chooseKind(kind: Kind) {
   const [one] = draft.sides;
   const isSlotNext = kind === "pin-slot" && one?.at && !one.x && draft.sides[1]?.at;
   const slot = isSlotNext ? 2 : draft.slot === 2 && kind !== "pin-slot" ? 0 : draft.slot;
-  change({ kind, slot });
+  // Only a slot goes some way, so what was picked for that goes too.
+  const isSlotOver = draft.kind === "pin-slot" && one?.x;
+  const rest = isSlotOver && { part: one.part, at: one.at, z: one.z };
+  change({ kind, slot, ...(rest && { sides: [rest, draft.sides[1]] }) });
 }
 
 export function chooseStays(stays: boolean) {
@@ -171,9 +180,12 @@ export function unpick(slot: Draft["slot"]) {
   const { draft } = get();
   if (!draft) return;
   const [one, two] = draft.sides;
-  if (slot === 0) change({ sides: [undefined, two], slot });
-  else if (slot === 1) change({ sides: [one, undefined], slot });
-  else if (one) change({ sides: [{ part: one.part, at: one.at, z: one.z }, two], slot });
+  const take = (sides: Choice["sides"], next = slot) =>
+    change({ sides, slot: next, flip: flipFor(draft, sides) });
+  if (slot === 0) take([undefined, two]);
+  else if (slot === 1) take([one, undefined]);
+  else if (one)
+    take([{ part: one.part, at: one.at, z: one.z }, two], draft.kind === "pin-slot" ? 2 : 0);
 }
 
 // What is wrong
@@ -200,7 +212,7 @@ export function askFor(draft: Draft) {
   const { sides, stays, plain, kind } = draft;
   const [one, two] = sides;
   if (sides.some((side) => side && lostIn(side).length)) return "Pick again what is gone.";
-  if (plain && kind === "revolute" && !one?.at) return undefined;
+  if (plain && kind === "revolute" && stays && !one?.at) return undefined;
   if (!one?.at) return "Pick a place on the first part: a face, an edge, a hole or a corner.";
   if (!two) return stays ? "Pick the second part." : "Pick a place on the second part.";
   return two.at || stays ? undefined : "Pick a place on the second part.";
@@ -301,6 +313,36 @@ useJoint.subscribe(({ look, isFinishing }, before) => {
 
 // Keeping up with the file
 
+/** What was gone can be back after an undo, and is as good as before then. */
+function findAgain() {
+  const { draft } = get();
+  const { solids } = useServer.getState();
+  if (!draft?.id || !solids || !draft.sides.some((side) => side && lostIn(side).length)) return;
+  const path = `documents/${draft.documentId}/joints/${draft.id}/`;
+  const lost = solids.problems.flatMap(({ where }) =>
+    where.startsWith(path) ? [where.slice(path.length)] : [],
+  );
+  const found = ([one, two]: Choice["sides"]): Choice["sides"] => [
+    one && back(one, lostAt(lost, 1)),
+    two && back(two, lostAt(lost, 2)),
+  ];
+  const sides = found(draft.sides);
+  if (!isSame(sides, draft.sides))
+    change({ sides, start: { ...draft.start, sides: found(draft.start.sides) } });
+}
+
+/** A place without the marks on what isn't among these any more. */
+function back(side: Side, lost: string[]): Side {
+  const next = { ...side };
+  for (const name of NAMES) {
+    const pick = next[name];
+    if (!pick?.isGone || isAmong(lost, name)) continue;
+    const { isGone: _, ...found } = pick;
+    next[name] = found;
+  }
+  return next;
+}
+
 let followed = useServer.getState().newIds;
 
 /** Undo, another program or another document can take it away, or one of its parts. */
@@ -373,6 +415,7 @@ useServer.subscribe((now, before) => {
       followNames(before.file, now.file);
       follow();
     }
+    if (now.solids !== before.solids) findAgain();
   }
 });
 files.useFile.subscribe((now, before) => {

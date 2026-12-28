@@ -8,7 +8,7 @@ import { useBuilt } from "@/sketch/built";
 import { newId, putJoint } from "@/state/edits";
 import * as files from "@/state/file";
 
-import { jointOf } from "./choice";
+import { isOnSame, jointOf } from "./choice";
 import { type Draft, type Look, useJoint } from "./state";
 
 /*
@@ -70,12 +70,14 @@ async function ask(file: EcadFile, { joints: seats = [], problems }: Solids): Pr
   if (!joint.places) return { file, warnings: [] }; // Its line is where it was.
   const placeOf = savedPlaces();
   const parts = document.parts.map((part) => ({ ...part, place: placeOf(part.id) }));
+  const was = useServer.getState().solids?.joints?.find(({ id }) => id === draft.id)?.on;
   const there = new Set(document.joints.map(({ id }) => id));
   const reply = await useServer.getState().askJoints("meet_joint", {
     document: { ...document, parts, steps: [], notes: [] },
     seats: seats.filter(({ id }) => there.has(id)),
     joint: joint.id,
     stays: draft.stays,
+    ...(was && isOnSame(draft) && { was }),
   });
   if (typeof reply === "string") return { file, problem: reply, warnings: [] };
   if (draft.stays) return { file, sits: reply.places, warnings: [] };

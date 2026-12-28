@@ -327,6 +327,56 @@ class Assembly:
         return {part, *(id for group in self._with(part) for id in group.parts)}
 
 
+def carried(
+    document: EcadDocument,
+    joint: Joint,
+    was: tuple[Frame, Frame],
+    now: tuple[Frame, Frame],
+) -> EcadDocument:
+    """The document with the places of a joint as far apart, and turned as much, as they
+    were before the joint was changed. So a drawer stays as far open as it was. The
+    second part goes along, unless that one is grounded."""
+    still = format.grounded(document)
+    at = {it.id: Placing.of(it.place) for it in document.parts}
+    first, second = joint.parts
+    if second in still and first in still:
+        return document
+    (a, b), (new_a, new_b) = map(_spots, (was, now))
+    apart = b.then(at[second]).then(a.then(at[first]).undone)
+    if second in still:
+        moved = first
+        place = new_a.undone.then(apart.undone).then(new_b).then(at[second])
+    else:
+        moved = second
+        place = new_b.undone.then(apart).then(new_a).then(at[first])
+    parts = [
+        it.model_copy(update={"place": place.written()}) if it.id == moved else it
+        for it in document.parts
+    ]
+    return document.model_copy(update={"parts": parts})
+
+
+def _spots(on: tuple[Frame, Frame]) -> tuple[Placing, Placing]:
+    """What brings the origin to each of these places."""
+    a, b = (Placing(_quaternion(it.ways), tuple(it.at.tolist())) for it in on)
+    return a, b
+
+
+def _quaternion(ways: np.ndarray) -> tuple[float, float, float, float]:
+    """A turn, from its x, y and z as columns."""
+    (a, b, c), (d, e, f), (g, h, i) = ways.tolist()
+    # All four rows are the same up to their length. The longest one is the most exact.
+    rows = (
+        (1 + a + e + i, h - f, c - g, d - b),
+        (h - f, 1 + a - e - i, b + d, c + g),
+        (c - g, b + d, 1 - a + e - i, f + h),
+        (d - b, c + g, f + h, 1 - a - e + i),
+    )
+    best = max(rows, key=lambda row: math.hypot(*row))
+    w, x, y, z = (it / math.hypot(*best) for it in best)
+    return w, x, y, z
+
+
 def sharing(
     joint: Joint,
     seats: "tuple[Plane, Plane] | tuple[Frame, Frame]",
@@ -353,6 +403,11 @@ def sharing(
         place = UcsPlace(at=PointRef(kind="point", on="origin"), z=z, x="XYZ"[x])
         frame = np.eye(3)[:, [x, (number + 2) % 3, number]]
         bases.append((place, Frame(np.zeros(3), frame)))
+    if joint.kind == "ball":  # It only holds a point, so no way has to be the same.
+        place, base = bases[0]
+        offset = [round(float(it), 10) + 0 for it in (at - base.at) @ base.ways]
+        apart = tuple(offset) if any(offset) else None
+        return [own, place.model_copy(update={"offset": apart})]
     for place, base in bases:
         x, y, z = base.ways.T
         if np.linalg.norm(cross(z, ways[:, 2])) > SQUARE:

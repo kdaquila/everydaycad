@@ -1697,6 +1697,10 @@ class MeetJoint(BaseModel):
     """
     Whether the parts stay where they are. Then the reply has the places that the joint needs for that. Its second place, if it has one, says what to measure from, without a reverse, turn or offset.
     """
+    was: tuple[SketchPlane, SketchPlane] | None = None
+    """
+    Where the joint sat on both parts before it was changed. The parts then stay as far slid and turned as they were. Left out for a new joint, and for one that sits somewhere else now: its places meet.
+    """
 
 
 class JointMet(BaseModel):

@@ -479,6 +479,19 @@ def test_the_page_asks_where_a_new_joint_puts_the_parts():
     assert there and found["two"]
     assert found["two"].moved == close((0, 0, 3))
 
+    # A joint that is only changed leaves its parts as far apart as they were.
+    slid = ask.model_copy(deep=True)
+    slid.document["parts"][1]["place"] = {"moved": (0, 0, 53)}
+    (seat,) = slid.seats
+    slid.was = (seat.on[0].model_copy(deep=True), seat.on[1])
+    x, y, z = seat.on[0].at
+    seat.on[0].at = (x, y, z + 1)  # As with an offset of 1.
+    changed = hand.desk.answer(slid)
+    assert isinstance(changed, mt.JointMet)
+    moved = {it.id: it.place for it in changed.parts}["two"]
+    assert moved
+    assert moved.moved == close((0, 0, 54))
+
     stays = hand.desk.answer(ask.model_copy(update={"stays": True}))
     assert isinstance(stays, mt.JointMet)
     assert stays.parts == []

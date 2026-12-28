@@ -94,7 +94,8 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - **Joint** makes and changes joints, in `web/src/joint/`. Nothing is in the file until OK, which is one step to undo.
   - `mode.ts` has the tool, `choice.ts` turns what is in the panel into a joint and back, `pickPlace.ts` is the mouse, and `JointView.tsx` draws the lines and what is picked. A place is picked like one for a coordinate system, with the same code.
   - `look.ts` asks the engine twice. A preview says where the joint sits on both parts, and `meet_joint` then says where the parts go. The view already shows that (`look.places`), and OK writes the same places with the joint. The page never works them out itself.
-  - With Stay, no part moves. The engine answers what the joint has to say for that: one place for both parts if they are as drawn, and otherwise two with an offset, turn and flip. It can't if the parts are at an odd angle, with nothing that points the same way, and says so.
+  - With Stay, no part moves. The engine answers what the joint has to say for that: one place for both parts if they are as drawn, and otherwise two with an offset, turn and flip. It can't if the parts are at an odd angle, with nothing that points the same way, and says so. A ball always can.
+  - A joint that is changed leaves its parts as far slid and turned as they were, unless one of its places is picked anew. For that, the page also sends where the joint sat before.
   - A joint that can't be met together with others is a warning, as in Python. One that names something that is gone can't be kept. "Pick again" in the list opens it at that place.
   - To add a field to a joint, put it in `Choice`, read it in `choiceOf`, write it in `jointOf`, and add it to `contentOf`, or a change of it alone isn't noticed.
 - The Material panel is in `web/src/material/`. A color that is still being picked is in `trying.ts` and only the view shows it. The file gets it once, at the end.

@@ -279,6 +279,17 @@ def test_a_place_that_points_elsewhere_is_measured_from_the_origin():
     assert off(joint) == close(0, abs=1e-9)
 
 
+def test_a_ball_stays_at_any_angle():
+    model, one, two = two_plates()
+    two.turn(30, (1, 1, 0))
+    two.move((3, 4, 25))
+    before = places(model)
+    joint = model.add_ball("J", one, two, (rim(one, 1), rim(two, 2)), stay=True)
+    assert model.problems == []
+    assert places(model) == before
+    assert off(joint) == close(0, abs=1e-8)
+
+
 def test_what_cannot_stay():
     model, one, two = two_plates()
     two.turn(33, (1, 2, 3))

@@ -50,6 +50,10 @@ export const hasTurn = ({ kind, turn }: Choice) =>
 
 // From the file
 
+/** Whether a field of a place is one of these, or in one. */
+export const isAmong = (lost: string[], field: string) =>
+  lost.some((name) => !name || `${name}/`.startsWith(`${field}/`));
+
 /** What a place is measured from, as if it had been clicked. */
 function sideOf(
   part: string,
@@ -58,7 +62,7 @@ function sideOf(
   lost: string[] = [],
 ): Side {
   const picks = picksIn("ucs", place, isLine).map(({ field, pick }): [string, Taken] => {
-    const isGone = lost.some((name) => !name || `${name}/`.startsWith(`${field}/`));
+    const isGone = isAmong(lost, field);
     return [field, { ...pick, part, ...(isGone && { isGone }) }];
   });
   return { part, ...Object.fromEntries(picks) };
@@ -151,6 +155,9 @@ export const losesFormulas = ({ before }: Pick<Draft, "before">) => {
 export const isChanged = ({ start, ...draft }: Draft) =>
   !isSame(contentOf(draft), contentOf(start));
 
+/** Whether it still sits on what it sat on when it was opened. */
+export const isOnSame = ({ sides, start }: Draft) => isSame(sides.map(bare), start.sides.map(bare));
+
 const bare = (side: Side | undefined) =>
   side && [side.part, ...[side.at, side.z, side.x].map((pick) => pick && [pick.at, pick.on])];
 
@@ -197,15 +204,24 @@ export function withPick(draft: Draft, pick: Taken): Partial<Draft> | string {
   const side = sideFrom(pick);
   if (typeof side === "string") return side;
   if (slot === 2 && !two?.at) return put(draft, 1, side);
-  if (slot === 2) return "Pick an edge or a face on the first part, which has the slot.";
+  if (slot === 2) return "Pick an edge or a face on the first part for this.";
   const there = sides.findIndex((each) => each?.part === side.part);
   // The line of a hinge in numbers isn't on a part, so any click starts with a new one.
   const index = plain && !one?.at ? 0 : there < 0 ? slot : there;
   return put(draft, index === 0 ? 0 : 1, side);
 }
 
+/**
+ * Whether a new joint is flipped with other places. Two flat faces turn it over by themselves, and
+ * what was flipped by hand stays on top of that.
+ */
+export const flipFor = (draft: Draft, sides: Choice["sides"]) =>
+  draft.id === undefined && areFacing(draft) !== areFacing({ ...draft, sides })
+    ? !draft.flip
+    : draft.flip;
+
 function put(draft: Draft, index: 0 | 1, side: Side): Partial<Draft> {
-  const { sides, flip, id, kind } = draft;
+  const { sides, kind } = draft;
   const [one, two] = sides;
   const other = index === 0 ? two : one;
   // A slot goes where it went, as long as it is on the same part.
@@ -214,17 +230,14 @@ function put(draft: Draft, index: 0 | 1, side: Side): Partial<Draft> {
   // Clicking the other part first swaps them.
   const rest = other?.part === side.part ? undefined : other;
   const chosen: Choice["sides"] = index === 0 ? [next, rest] : [rest, next];
-  const wasFacing = areFacing(draft);
-  const isFacing = areFacing({ ...draft, sides: chosen });
   // The panel doesn't show that the old place was turned over, so a new one starts without it.
   const reverse = index === 0 ? false : draft.reverse;
-  const isAgainst = id === undefined && wasFacing !== isFacing;
   const isDone = chosen.every((each) => each?.at);
   return {
     sides: chosen,
     plain: undefined,
     reverse,
-    flip: isAgainst ? !flip : flip,
+    flip: flipFor(draft, chosen),
     slot: !chosen[0]?.at ? 0 : !isDone ? 1 : kind === "pin-slot" && !chosen[0].x ? 2 : index,
   };
 }
