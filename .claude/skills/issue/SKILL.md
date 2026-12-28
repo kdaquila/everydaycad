@@ -10,7 +10,7 @@ Go through all four parts, in order. The issue is the yes to do it, so don't wai
 
 ## 1. Start
 
-- Read the issue with its comments, its parent, and `docs/decisions.md`. If someone else has a branch or an open pull request for it, stop and say so.
+- Read `gh issue view 12 --json title,body,comments,parent`, the parent in the same way, and `docs/decisions.md`. If someone else has a branch or an open pull request for it, stop and say so.
 - Set the issue and its parent to In progress right away:
 
   ```bash
@@ -25,7 +25,7 @@ Go through all four parts, in order. The issue is the yes to do it, so don't wai
 - Do what the issue asks. For other problems that you find, open an issue or mention them.
 - Write the app and the docs in plain words, and match what is there.
 - Add a test that fails without your change. Run only the tests of what you change.
-- Commit at every good point, with the issue's number in the message. Never change the name and address that the clone is set to.
+- Commit at every good point, with the issue's number in the message, as `(#12)`. Never change the name and address that the clone is set to.
 - If there is something to see, try it in the running app (`npm run dev`), the way a person would. `docs/try-it.md` helps. Stop only programs that you started.
 
 ## 3. Review
@@ -37,11 +37,11 @@ Go through all four parts, in order. The issue is the yes to do it, so don't wai
 
 ## 4. Pull request
 
-1. Merge `origin/main` in again. Never rebase or force-push.
+1. Merge `origin/main` in again, then `npm ci`. Never rebase or force-push.
 2. If `CLAUDE.md` asks for them here, run the dormant tests of what you changed, and `npm run check:package`.
 3. Commit everything, then `npm run check`, in the background. It keeps its result for `npm run finish`, so a commit after it needs a new check.
-4. Write the text of the pull request in a file outside the worktree. Say what it does and why, what the review found and what you left, and plainly **what you didn't test**. Fill in the template, with `Closes #12` and the last line of the check, copied whole. Any "close" or "fix" before a number closes that issue, also in "doesn't close #13".
-5. `npm run finish -- --text <that file>`. It has to say `READY`. It also finds private things, which can't be taken back once they are public. If it finds some, take them out of the commits that have them, before you push. Then push, and open the pull request with that file.
+4. Write the text of the pull request in a file outside the worktree. Say what it does and why, what the review found and what you left, and plainly **what you didn't test**. Fill in the template, with `Closes #12` and the last line of the check, copied whole. Any "close" or "fix" before a number closes that issue, also in "doesn't close #13", and in commit messages.
+5. `npm run finish -- --text <that file>`. It has to say `READY`. It also finds private things (it doesn't see the title, so look at that yourself), which can't be taken back once they are public. If it finds some, take them out of the commits that have them, before you push. Then push, and open the pull request with that file.
 6. Set the issue to In review: the command above, with `IS_kgAI`. The parent stays In progress.
 
 Then stop. Merging is another step, `finish`, and only for who was told to. Report the link, the full commit, the line of the check, and what you didn't test.

@@ -36,6 +36,7 @@ interface PullRequest {
   state: "OPEN" | "CLOSED" | "MERGED";
   isDraft: boolean;
   baseRefName: string;
+  headRefName: string;
   headRefOid: string;
   url: string;
   closingIssuesReferences: { number: number; url: string }[];
@@ -98,7 +99,11 @@ function privateThings(): Private[] {
   ];
   return all.map(({ what, text }) => {
     // Some programs write other signs between the words, such as "D--my-folder" for "D:\my_folder".
-    const words = text.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    // And a name can be written with an apostrophe that git doesn't have.
+    const words = text
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean)
+      .map((word) => (what === "a name" ? word.split(/(?!^)/u).join("['’]?") : word));
     const pattern = `(?<![\\p{L}\\p{N}])${words.join("[^\\p{L}\\p{N}]{1,3}")}(?![\\p{L}\\p{N}])`;
     return { what, pattern: new RegExp(pattern, "iu") };
   });
@@ -107,17 +112,31 @@ function privateThings(): Private[] {
 git("fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main");
 const things = privateThings();
 
-/** What kinds of private things are in a text. Without the zeros that UTF-16 has between letters. */
+/** What kinds of private things are in a text, also as other formats write it. */
 function privateIn(text: string) {
-  const plain = text.replaceAll("\0", "");
-  return things.filter(({ pattern }) => pattern.test(plain)).map(({ what }) => what);
+  const plain = text.replaceAll("\0", ""); // UTF-16 has these between letters.
+  const unescaped = plain.replaceAll(/\\+[nrt]/g, " ");
+  const decoded = plain.replaceAll(/%([0-7][\da-f])/gi, (_, code: string) =>
+    String.fromCodePoint(Number.parseInt(code, 16)),
+  );
+  return things
+    .filter(({ pattern }) => [plain, unescaped, decoded].some((some) => pattern.test(some)))
+    .map(({ what }) => what);
+}
+
+function onMain(file: string) {
+  const options = { cwd: root, encoding: "utf8", maxBuffer: Infinity } as const;
+  return spawnSync("git", ["show", `${MAIN}:${file}`], options).stdout;
 }
 
 /** Where private things are in what these commits add. Doesn't repeat them. */
 function leaksIn(commits: string[]) {
   const found = new Set<string>();
-  const search = (text: string, where: string) => {
-    for (const what of privateIn(text))
+  const search = (text: string, where: string, file?: string) => {
+    const kinds = privateIn(text);
+    // What this file has on `main` is public already.
+    const known = kinds.length && file ? privateIn(onMain(file)) : [];
+    for (const what of kinds.filter((kind) => !known.includes(kind)))
       found.add(`There is something private (${what}) in ${where}.`);
   };
   for (const commit of commits) {
@@ -128,11 +147,13 @@ function leaksIn(commits: string[]) {
     for (const file of git(...show, "--name-only", "-z").split("\0"))
       search(file, `the name of a file in ${short}`);
     const options = ["--text", "--no-color", "--no-ext-diff", "--no-textconv"];
+    const added = new Map<string, string[]>();
     let file = "";
-    for (const line of git(...show, ...options).split("\n")) {
+    for (const line of git(...show, ...options).split("\n"))
       if (line.startsWith("+++ ")) file = line.slice(4).replace(/^b\//, "");
-      if (line.startsWith("+")) search(line.slice(1), `${file}, added in ${short}`);
-    }
+      else if (line.startsWith("+")) added.set(file, [...(added.get(file) ?? []), line.slice(1)]);
+    // Together, as a name can be on two lines.
+    for (const [name, text] of added) search(text.join("\n"), `${name}, added in ${short}`, name);
   }
   return [...found];
 }
@@ -157,6 +178,8 @@ function problemsOf(head: string) {
   for (const [index, commit] of commits.entries())
     if (own && name && written[index] !== `${commit} ${own} ${own} ${name} ${name}`)
       problems.push(`${commit.slice(0, 7)} has another name or address than this clone's own.`);
+  for (const commit of lines(git("rev-list", "--min-parents=3", `${MAIN}..${head}`)))
+    problems.push(`${commit.slice(0, 7)} merges more than one branch, which can't be searched.`);
   return [...problems, ...leaksIn(commits)];
 }
 
@@ -172,6 +195,14 @@ function showForALook(head: string) {
   const decided = among(
     /^(docs\/decisions\.md|test-budget\.json|(web\/)?package\.json|engine\/pyproject\.toml)$/,
   );
+  const differences = lines(git("diff", "--no-color", "--unified=0", change));
+  const dormant = differences.filter((line) => /^[+-].*(\bdormant\b|only_awake)/.test(line)).length;
+  const messages = git("log", "--format=%B", `${MAIN}..${head}`);
+  const closing = [...messages.matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(#\d+)/gi)]
+    .map(([, issue]) => issue)
+    .filter((issue, index, all) => all.indexOf(issue) === index);
+
+  console.log(`Commits:\n${git("log", "--oneline", "--no-decorate", `${MAIN}..${head}`)}`);
   if (decided.length) console.log(`\n${git("diff", "--no-color", change, "--", ...decided)}`);
   const notes = [
     ...(took && target && took.padStart(5, "0") > target.padStart(5, "0")
@@ -180,9 +211,11 @@ function showForALook(head: string) {
     ...(failed ? [`Of ${results.length} checks of this commit, ${failed} failed.`] : []),
     ...(decided.length ? [`Is every change above wanted? ${decided.join(", ")}`] : []),
     ...among(/^(package-lock\.json|engine\/uv\.lock)$/).map((file) => `Changes versions: ${file}`),
-    ...among(/^(tools\/[^/]+\.ts|vite\.config\.ts|CLAUDE\.md|\.claude\/.*)$/).map(
-      (file) => `Changes how we work or check: ${file}`,
-    ),
+    ...(dormant ? [`Makes tests dormant, or awake: ${dormant} lines`] : []),
+    ...(closing.length ? [`Commit messages close issues too: ${closing.join(", ")}`] : []),
+    ...among(
+      /^(tools\/[^/]+\.ts|(web\/)?vite\.config\.ts|engine\/tests\/(conftest|dormant)\.py|CLAUDE\.md|\.(claude|github)\/.*)$/,
+    ).map((file) => `Changes how we work or check: ${file}`),
   ];
   if (notes.length)
     console.log(["", "To look at:", ...notes.map((note) => `- ${note}`)].join("\n"));
@@ -200,12 +233,18 @@ function look(head: string, more: string[]) {
 }
 
 function pullRequest(number: string): PullRequest {
-  const fields = "title,body,state,isDraft,baseRefName,headRefOid,url,closingIssuesReferences";
+  const fields =
+    "title,body,state,isDraft,baseRefName,headRefName,headRefOid,url,closingIssuesReferences";
   return JSON.parse(gh("pr", "view", number, "--json", fields));
 }
 
-function problemsOfText({ title, body, state, isDraft, baseRefName }: PullRequest) {
+function problemsOfBranch(name: string) {
+  return privateIn(name).length ? ["There is something private in the name of the branch."] : [];
+}
+
+function problemsOfRequest({ title, body, headRefName, state, isDraft, baseRefName }: PullRequest) {
   return [
+    ...problemsOfBranch(headRefName),
     ...(state === "OPEN" ? [] : ["The pull request isn't open."]),
     ...(isDraft ? ["The pull request is a draft."] : []),
     ...(baseRefName === "main" ? [] : ["The pull request isn't for `main`."]),
@@ -271,7 +310,7 @@ if (number) {
     stop(`The pull request is at ${head} now, not at ${values.land}. Nothing was done.`);
   git("fetch", "--quiet", "origin", head);
   const isReady =
-    (values.land !== undefined && isIn(head, MAIN)) || look(head, problemsOfText(request));
+    (values.land !== undefined && isIn(head, MAIN)) || look(head, problemsOfRequest(request));
   console.log(issues.length ? `Closes ${issues.join(", ")}.` : "It closes no issue.");
   if (isReady && values.land === undefined)
     console.log(`\nTo put it on main: npm run finish -- ${number} --land ${head}`);
@@ -283,6 +322,7 @@ if (number) {
   }
 } else
   look(git("rev-parse", "HEAD"), [
+    ...problemsOfBranch(git("branch", "--show-current")),
     ...(git("status", "--porcelain") ? ["There are changes that aren't committed."] : []),
     ...(values.text && privateIn(readFileSync(values.text, "utf8")).length
       ? [`There is something private in ${values.text}.`]

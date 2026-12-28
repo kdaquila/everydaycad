@@ -9,7 +9,7 @@ The repository is public. The user's name, address and folders never go in it.
 `npm run check` has to pass on this computer, for the commit that is pushed. GitHub doesn't check pull requests or `main`.
 
 - Commit first, then run it. Its last line says `CHECK PASSED` or `CHECK FAILED`, with the counts, the time and the commit. Go by that line and the exit code. If it says that there are changes that aren't committed, it didn't check what you push.
-- It keeps the result of each commit, and `npm run finish` lets nothing onto `main` without it.
+- It keeps the result of each commit, and `npm run finish` refuses a commit without a passed one. GitHub doesn't stop a push to `main`, so nothing goes there in another way.
 - One full check runs at a time, across all worktrees. Yours waits for its turn by itself, and that doesn't count as time. Run it in the background, as the wait can be longer than a command may take.
 - Don't change files in the worktree while it runs. Then it fails, as nobody knows what it checked.
 - While you work, run only the tests of what you change.
