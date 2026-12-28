@@ -32,10 +32,7 @@ function partOn(name: string, document: EcadDocument | undefined) {
 }
 
 /** What to call something, such as "Top of Base plate". */
-export function describe(
-  { kind, part, name }: Picked,
-  document: EcadDocument | undefined,
-): string {
+export function describe({ kind, part, name }: Picked, document: EcadDocument | undefined): string {
   const partName = document?.parts.find(({ id }) => id === part)?.name ?? part;
   if (kind === "part") return partName;
   if (kind === "edge") return `Edge of ${partName}`;

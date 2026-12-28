@@ -67,8 +67,8 @@ function Panel({ draft, sources }: { draft: Draft; sources: Source[] }) {
       )}
       {isLosing(draft) && (
         <p className="text-small text-muted">
-          What you built on this copy goes by the faces of the old one. What has no face any more gets
-          a mark in the list.
+          What you built on this copy goes by the faces of the old one. What has no face any more
+          gets a mark in the list.
         </p>
       )}
       <output className="text-small text-error-text empty:hidden">{problem}</output>

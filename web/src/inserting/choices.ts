@@ -24,7 +24,9 @@ export function sourcesFor(file: EcadFile, document: EcadDocument): Source[] {
     const parts = home.parts.filter(({ id }) =>
       home.steps.some((step) => makesPart(step) && step.part === id),
     );
-    return parts.length ? [{ document: home, parts, whyNot: whyNotFrom(file, document, home) }] : [];
+    return parts.length
+      ? [{ document: home, parts, whyNot: whyNotFrom(file, document, home) }]
+      : [];
   });
 }
 

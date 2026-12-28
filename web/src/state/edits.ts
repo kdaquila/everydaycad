@@ -799,7 +799,8 @@ export type FromSketch = Extrude | Revolve;
 /** Whether a part starts with this step. */
 export const makesPart = (step: Step): step is FromSketch | Import | Insert =>
   step.kind === "import" ||
-  step.kind === "insert" || (isFromSketch(step) && step.operation === "new");
+  step.kind === "insert" ||
+  (isFromSketch(step) && step.operation === "new");
 
 export const isFromSketch = (step: Step | undefined): step is FromSketch =>
   step?.kind === "extrude" || step?.kind === "revolve";

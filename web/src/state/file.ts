@@ -424,10 +424,7 @@ export const carryOut = (
       (before, each) => removing.settled(before, each, placed),
       file,
     );
-    return removing.carryOutCopies(
-      removing.carryOut(settled, id, removal, withDependents),
-      gone,
-    );
+    return removing.carryOutCopies(removing.carryOut(settled, id, removal, withDependents), gone);
   });
 
 export const removeStep = (id: string) => change((file) => edits.removeStep(file, id));

@@ -137,8 +137,7 @@ export const makersIn = (name: string) =>
   [...name.matchAll(MAKER)].map(([steps]) => steps.slice(0, -1));
 
 /** Whether a name has something on a copy of a part in it. */
-export const isOnCopy = (name: string) =>
-  makersIn(name).some((steps) => steps.includes("/"));
+export const isOnCopy = (name: string) => makersIn(name).some((steps) => steps.includes("/"));
 
 /**
  * All steps that made something in a document, in order, as they are called there: after the step of

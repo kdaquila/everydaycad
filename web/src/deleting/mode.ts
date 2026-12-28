@@ -97,10 +97,7 @@ function put(deletion: Deletion) {
 }
 
 const without = (file: EcadFile, { documentId, removal, copies, withDependents }: Deletion) =>
-  carryOutCopies(
-    carryOut(file, documentId, removal, withDependents),
-    withDependents ? copies : [],
-  );
+  carryOutCopies(carryOut(file, documentId, removal, withDependents), withDependents ? copies : []);
 
 let asking: { file: EcadFile; withDependents: boolean } | undefined;
 

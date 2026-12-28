@@ -143,8 +143,7 @@ export function onKeyDown(event: KeyboardEvent) {
   if (key === "Enter" && !isBusy && !isOnButton) {
     // Or the row that has the focus would be clicked too.
     const isInPanel = isExporting() || isImporting() || isInserting();
-    if (isBesideTool || isInPanel || useWindow.getState().draft)
-      event.preventDefault();
+    if (isBesideTool || isInPanel || useWindow.getState().draft) event.preventDefault();
     if (isDeleting()) finishDeleting();
     else if (isPickingAgain()) finishPickAgain();
     else if (isExporting()) void finishExport();

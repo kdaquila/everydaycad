@@ -8,6 +8,7 @@ import { isDrilling, useHole, whyNotBesideHole } from "@/hole/state";
 import { isImporting, useImport } from "@/importing/state";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { useSelection } from "@/model/selection";
+import { isMoving, useMove } from "@/move/state";
 import { isNoting, useNotes } from "@/notes/state";
 import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
 import { isSectioning, useSection, whyNotBesideSection } from "@/section/state";
@@ -155,8 +156,7 @@ function keepUp() {
   const { draft } = get();
   if (!draft) return;
   const document = files.currentDocument();
-  const isLost =
-    draft.step !== undefined && !document?.steps.some(({ id }) => id === draft.step);
+  const isLost = draft.step !== undefined && !document?.steps.some(({ id }) => id === draft.step);
   if (document?.id !== draft.documentId || isLost) cancelInsert();
 }
 
@@ -206,4 +206,5 @@ useDeleting.subscribe(stopFor(isDeleting));
 useSection.subscribe(stopFor(isSectioning));
 useExport.subscribe(stopFor(() => useExport.getState().draft !== undefined));
 useImport.subscribe(stopFor(isImporting));
+useMove.subscribe(stopFor(isMoving));
 usePickAgain.subscribe(stopFor(() => Boolean(usePickAgain.getState().where)));

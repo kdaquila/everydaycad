@@ -15,7 +15,14 @@ import { bringIn } from "@/sketch/bringing/bringing";
 import { useSketch } from "@/sketch/state";
 import { calledOnCopies, makersIn } from "@/state/copies";
 import { matchSolids, namesIn } from "@/state/edits";
-import { addImports, currentDocument, openFile, updateImports, useFile, whyNoDocument } from "@/state/file";
+import {
+  addImports,
+  currentDocument,
+  openFile,
+  updateImports,
+  useFile,
+  whyNoDocument,
+} from "@/state/file";
 import type { Linework } from "@/state/linework";
 import { hasDraft, say, useWindow } from "@/state/window";
 

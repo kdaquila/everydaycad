@@ -83,7 +83,10 @@ function inWords(
   const isNews = (id: string) => !told.has(id) && (isExact || near.has(id));
   const names = (ids: string[]) => namesOf(ids, [...document.parts, ...document.steps]);
   const everywhere = documents.flatMap(({ steps }) => steps);
-  const lost = namesOf([...new Set(broken.flatMap((it) => stepOf(it) ?? []))].filter(isNews), everywhere);
+  const lost = namesOf(
+    [...new Set(broken.flatMap((it) => stepOf(it) ?? []))].filter(isNews),
+    everywhere,
+  );
   const away = names(moved.filter((id) => !sketches.has(id) && isNews(id)));
   const other = names(reshaped);
   const notes = broken.filter(({ where }) => where.includes("/notes/")).length;
