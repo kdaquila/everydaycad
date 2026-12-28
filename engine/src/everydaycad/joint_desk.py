@@ -126,7 +126,7 @@ def _look(message: mt.LookJoints) -> mt.JointsLooked:
         reply_to=message.id,
         freedoms=loose.count,
         loose=loose.parts,
-        grounded=format.grounded(assembly.document),
+        grounded=[id for id in assembly.placings if id in assembly.staying],
     )
 
 
