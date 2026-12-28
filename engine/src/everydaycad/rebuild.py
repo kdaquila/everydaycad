@@ -159,6 +159,7 @@ from everydaycad.revolve import (
 )
 from everydaycad.shapes import (
     NameLost,
+    and_more,
     find,
     find_corner,
     find_edge,
@@ -1491,11 +1492,6 @@ class _Blending:
         else:
             message += ". Try another size, or another edge."
         return Wrong(f"{here}/{size_name}", message)
-
-
-def and_more(names: Sequence[str], most: int = 20) -> str:
-    more = f" and {len(names) - most} more" if names[most:] else ""
-    return ", ".join(names[:most]) + more
 
 
 def _a_little_less(size: float) -> str:

@@ -14,6 +14,7 @@ import {
   pickImport,
   pickSolid,
   planFor,
+  stem,
   whyNotReady,
 } from "./mode";
 import { type Draft, useImport } from "./state";
@@ -28,8 +29,6 @@ function listed(names: string[]) {
 const partName = (document: EcadDocument, id: string) =>
   document.parts.find((part) => part.id === id)?.name ?? id;
 
-const nameOf = ({ name, solid }: FoundSolid) => name || solid;
-
 /** The files in use, each with the parts that came from it. */
 function filesIn(document: EcadDocument) {
   const files = new Map<string, string[]>();
@@ -38,11 +37,11 @@ function filesIn(document: EcadDocument) {
   return [...files];
 }
 
-function NewParts({ solids }: { solids: FoundSolid[] }) {
+function NewParts({ solids, called }: { solids: FoundSolid[]; called: string }) {
   return (
     <p>
       {solids.length === 1 ? "1 new part" : `${solids.length} new parts`}:{" "}
-      <span className="text-muted">{listed(solids.map(nameOf))}</span>
+      <span className="text-muted">{listed(solids.map(({ name }) => name || stem(called)))}</span>
     </p>
   );
 }
@@ -65,8 +64,8 @@ function Update({ document, draft }: { document: EcadDocument; draft: Draft }) {
           </span>
         </p>
       )}
-      {draft.called && added.length > 0 && <NewParts solids={added} />}
-      {lost.length > 0 && (
+      {draft.called && added.length > 0 && <NewParts solids={added} called={draft.called} />}
+      {lost.some(({ id }) => !draft.picks[id]) && (
         <p className="text-error-text">
           {lost.length === 1
             ? "The solid of 1 part isn't"
@@ -112,7 +111,7 @@ export function ImportTool() {
           {step && !called ? "Newer version…" : "Other file…"}
         </Button>
       </div>
-      {called && files.length > 0 && !step && (
+      {called && !problem && files.length > 0 && !step && (
         <SelectField
           label="This is"
           value={replaces ?? ""}
@@ -129,7 +128,7 @@ export function ImportTool() {
         (replaces ? (
           <Update document={document} draft={draft} />
         ) : (
-          <NewParts solids={found.solids} />
+          <NewParts solids={found.solids} called={called} />
         ))}
       {found && replaces && called && (
         <p className="text-small text-muted">

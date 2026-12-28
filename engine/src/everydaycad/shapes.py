@@ -25,6 +25,8 @@ from everydaycad.naming import NamedSolid
 
 AND = " & "
 
+MOST_LISTED = 10  # names in one message. An imported part can have hundreds.
+
 
 class NameLost(NotFound):
     """A name that doesn't fit exactly one face, edge or corner."""
@@ -293,9 +295,17 @@ def _names(solids: Iterable[NamedSolid]) -> Iterator[str]:
             yield from names
 
 
+def and_more(names: Sequence[str], most: int = MOST_LISTED) -> str:
+    more = f" and {len(names) - most} more" if names[most:] else ""
+    return ", ".join(names[:most]) + more
+
+
 def _missing(what: str, name: str, there: Iterable[str]) -> NameLost:
     every = sorted(set(there))
     step = name.partition("/")[0] + "/"
     others = [other for other in every if other.startswith(step)] or every
-    hint = f"There is {', '.join(others)}." if others else "Pick another."
+    if others[MOST_LISTED:]:  # Those that have the most in common with it.
+        words = set(name.split())
+        others = sorted(others, key=lambda it: -len(words.intersection(it.split())))
+    hint = f"There is {and_more(others)}." if others else "Pick another."
     return NameLost(f'There is no {what} "{name}" at this point. {hint}')

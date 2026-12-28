@@ -110,7 +110,7 @@ test("each solid becomes a part, in one step", async () => {
   };
   await put("Side plate.stp");
   expect(fetch).toHaveBeenCalledWith("/imports?name=Side%20plate.stp", expect.anything());
-  expect(panel()?.textContent).toContain("2 new parts: Rod, solid");
+  expect(panel()?.textContent).toContain("2 new parts: Rod, Side plate");
   expect(panel()?.textContent).toContain("2 faces left out");
   expect(canUndo()).toBe(false);
   await press("OK");
@@ -144,6 +144,7 @@ test("a file with the name of one in use is a newer version of it", async () => 
   expect(panel()?.textContent).toContain("2 new parts: Shoulder, Leg");
   expect(panel()?.textContent).toContain("The solid of 1 part isn't in this file.");
   await choose("Arm", "Shoulder");
+  expect(panel()?.textContent).not.toContain("isn't in this file");
   expect(panel()?.textContent).toContain("1 new part: Leg");
   await key("Enter");
   expect(parts()).toEqual(["Drive", "Arm", "Leg"]);

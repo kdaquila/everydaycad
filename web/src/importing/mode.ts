@@ -52,7 +52,7 @@ export const importsIn = (document: EcadDocument | undefined): Import[] =>
 export const cameAs = (file: string) => file.replace(/-[0-9a-f]{8}\.[a-z]+$/, "");
 
 /** What parts are called when the file has no name for them. */
-const stem = (called: string) =>
+export const stem = (called: string) =>
   called
     .replace(/(?!^)\.[^.]*$/, "")
     .split(/\s+/)

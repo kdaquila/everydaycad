@@ -586,3 +586,16 @@ def test_a_build_gets_more_time_for_its_first_reading(make: Make):
         model.imports["block"].file,
     )
     assert imports.named_in(format.to_text(ecad.new("x").file).encode()) == ()
+
+
+def test_a_lost_name_lists_only_what_is_most_like_it(make: Make):
+    shape = block(hole=6, at=(20, 10))
+    for x in range(12):
+        shape -= Pos(2 + 3 * x, 3, 0) * Cylinder(1, 50)
+        shape -= Pos(2 + 3 * x, 17, 0) * Cylinder(1, 50)
+    _, part = imported(make("sieve", shape.solid()))
+    with pytest.raises(ecad.NotFound) as error:
+        part.face("sieve/hole z 20 10 d 7")
+    said = str(error.value)
+    assert "There is sieve/hole z 20 10 d 6, " in said
+    assert said.endswith(" and 21 more.")
