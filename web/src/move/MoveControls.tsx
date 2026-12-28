@@ -44,12 +44,13 @@ import { inSteps, isSnapping } from "./usePartMouse";
 
 /* Beside the part that is moved: arrows to move it, rings to turn it, and exact amounts to type. */
 
-const LONG = 88; // pixels from the middle to the tip of an arrow
-const RING = 0.62; // how far out the rings are, as a part of that
+const LONG = 112; // pixels from the middle to the tip of an arrow
+const RING = 0.72; // how far out the rings are, as a part of that
 const TIP = 11; // pixels
 const REACH = 14; // how wide the lines are for the mouse, in pixels
 const STEP = 15; // degrees that a ring stops at
 const ASIDE = 20; // pixels between the part and the box
+const FOOTER = 40; // pixels for what is said along the bottom
 const [WIDTH, HEIGHT] = [252, 116]; // about as big as the box gets
 
 const STROKES: Record<Axis, string> = {
@@ -59,6 +60,9 @@ const STROKES: Record<Axis, string> = {
 };
 const FILLS: Record<Axis, string> = { X: "fill-axis-x", Y: "fill-axis-y", Z: "fill-axis-z" };
 const TEXTS: Record<Axis, string> = { X: "text-axis-x", Y: "text-axis-y", Z: "text-axis-z" };
+
+/** Dark on both sides, so that they stand out on a part of any color. */
+const RIM = "stroke-bar/80 stroke-6";
 
 const inShort = (value: number) => String(Math.round(value * 100) / 100 + 0);
 const wayOf = (axis: Axis) => new Vector3(...WAYS[axis]);
@@ -120,7 +124,11 @@ function Beside({ part, element }: { part: ShownPart; element: HTMLElement }) {
   const { drawn, place } = part;
   const lens = lensOf(element);
   const middle = pointIn(placingOf(place), middleOf(drawn));
-  const spots = [...cornersOf(drawn, place), middle].map((at) => pixelOf(at, lens));
+  // During a drag the box stays where it is, or it would jump from side to side.
+  const rest = drag ? drag.before : place;
+  const spots = [...cornersOf(drawn, rest), pointIn(placingOf(rest), middleOf(drawn))].map((at) =>
+    pixelOf(at, lens),
+  );
   const center = spots.at(-1)!;
   // The arrows can stick out of a small part.
   const across = [...spots.map(({ x }) => x), center.x - LONG, center.x + LONG];
@@ -132,7 +140,8 @@ function Beside({ part, element }: { part: ShownPart; element: HTMLElement }) {
     bottom: Math.max(...down),
   };
   const size = { width: WIDTH, height: HEIGHT };
-  const box = keepClear(placeBeside(bounds, size, lens, ASIDE), size, panel, lens);
+  const view = { width: lens.width, height: lens.height - FOOTER };
+  const box = keepClear(placeBeside(bounds, size, view, ASIDE), size, panel, view);
   return (
     <>
       {drag?.handle.kind !== "part" && <Handles {...{ part, element, lens, middle }} />}
@@ -184,6 +193,7 @@ function Handles({ part, element, lens, middle }: HandlesProps) {
         dragTo({ by });
       };
     };
+    const line = `M${center.x} ${center.y}L${tip.x} ${tip.y}`;
     const angle = (Math.atan2(tip.y - center.y, tip.x - center.x) * 180) / Math.PI;
     return (
       <Handle
@@ -193,26 +203,14 @@ function Handles({ part, element, lens, middle }: HandlesProps) {
         part={id}
         handle={{ kind: "move", axis }}
       >
-        <line
-          x1={center.x}
-          y1={center.y}
-          x2={tip.x}
-          y2={tip.y}
-          className={cn(STROKES[axis], "stroke-3")}
-        />
+        <path d={line} className={RIM} />
+        <path d={line} className={cn(STROKES[axis], "stroke-3")} />
         <path
           d={`M0 0 L${-TIP} ${-TIP * 0.45} L${-TIP} ${TIP * 0.45} Z`}
           transform={`translate(${tip.x} ${tip.y}) rotate(${angle}) translate(${TIP * 0.7} 0)`}
-          className={FILLS[axis]}
+          className={cn(FILLS[axis], "stroke-bar")}
         />
-        <line
-          x1={center.x}
-          y1={center.y}
-          x2={tip.x}
-          y2={tip.y}
-          stroke="transparent"
-          strokeWidth={REACH}
-        />
+        <path d={line} stroke="transparent" strokeWidth={REACH} />
       </Handle>
     );
   };
@@ -267,8 +265,16 @@ function Handles({ part, element, lens, middle }: HandlesProps) {
         part={id}
         handle={{ kind: "turn", axis }}
       >
-        <path d={line} className={cn(STROKES[axis], "fill-none stroke-2")} />
-        {!isWhole && <circle cx={grip.x} cy={grip.y} r="4.5" className={FILLS[axis]} />}
+        <path d={line} className={cn(RIM, "fill-none")} />
+        <path d={line} className={cn(STROKES[axis], "fill-none stroke-[2.5]")} />
+        {!isWhole && (
+          <circle
+            cx={grip.x}
+            cy={grip.y}
+            r="6"
+            className={cn(FILLS[axis], "stroke-bar stroke-[1.5]")}
+          />
+        )}
         <path d={line} fill="none" stroke="transparent" strokeWidth={REACH} />
       </Handle>
     );
@@ -425,11 +431,11 @@ function MoveBox({ part, place }: { part: ShownPart; place: Pixel }) {
           ))}
         </fieldset>
       </div>
-      <div className="flex h-7 items-center justify-between gap-2 text-small">
+      <div className="flex min-h-7 items-center justify-between gap-2 text-small">
         {part.place ? (
           <>
-            <span className="truncate" title="How far it is from where it was drawn">
-              {howFar(part.drawn, part.place) || "Moved"} from its drawing
+            <span className="whitespace-normal" title="How far it is from where it was drawn">
+              Moved {howFar(part.drawn, part.place)}
             </span>
             <Tip name="Put back" help="Puts the part back where its steps drew it.">
               <Button variant="link" className="h-auto px-0" onClick={putBack}>

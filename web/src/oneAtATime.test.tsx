@@ -228,15 +228,12 @@ test("a step can be deleted and parts exported while the view is cut open", () =
 const besides = Object.entries(starts).filter(
   ([name]) => !["moving a part", "a dimension"].includes(name),
 );
-test.each(besides)(
-  "%s puts the tool that moves parts away",
-  (_, start) => {
-    act(starts["moving a part"]);
-    expect(now().move).toBe(true);
-    act(start);
-    expect(now().move).toBe(false);
-  },
-);
+test.each(besides)("%s puts the tool that moves parts away", (_, start) => {
+  act(starts["moving a part"]);
+  expect(now().move).toBe(true);
+  act(start);
+  expect(now().move).toBe(false);
+});
 
 test("every key does one thing", () => {
   const keys = commands.flatMap((command) => command.keys ?? []);

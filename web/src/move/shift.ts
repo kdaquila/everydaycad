@@ -60,7 +60,7 @@ export function shifted(drawn: Solid, place: PartPlace | undefined, shift: Shift
 
 const inShort = (value: number) => String(Math.round(value * 100) / 100 + 0);
 
-/** How far a part is from where it was drawn, such as "5, 0, 2.5 mm and 30° around Z". */
+/** How far a part is from where it was drawn, such as "by 5, 0, 2.5 mm, 30° around Z". */
 export function howFar(drawn: Solid, place: PartPlace): string {
   const middle = middleOf(drawn);
   const by = pointIn(placingOf(place), middle).sub(middle).toArray().map(inShort);
@@ -69,9 +69,9 @@ export function howFar(drawn: Solid, place: PartPlace): string {
     way.every((each, i) => each === around[i]),
   ) ?? ["a slanted line"];
   return [
-    by.some((each) => each !== "0") && `${by.join(", ")} mm`,
+    by.some((each) => each !== "0") && `by ${by.join(", ")} mm`,
     place.turned && `${inShort(angle)}° around ${name}`,
   ]
     .filter(Boolean)
-    .join(" and ");
+    .join(", ");
 }

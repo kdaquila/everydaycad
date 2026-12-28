@@ -115,8 +115,10 @@ export function dragTo(change: Partial<Shift>) {
 
 export function letGo() {
   const { moving } = get();
+  // First, or it would notice its own change. The part stays there until the file has it there.
+  set({ drag: undefined });
   if (moving) files.placeParts(moving);
-  dropDrag();
+  set({ moving: undefined });
 }
 
 /** Puts it back to where it was before the drag. */

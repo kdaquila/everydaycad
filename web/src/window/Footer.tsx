@@ -93,7 +93,7 @@ function AsDrawn() {
 /** Along the bottom of the view: what is going on at the left, and measurements at the right. */
 export function Footer() {
   return (
-    <div className="pointer-events-none absolute inset-x-2.5 bottom-2.5 flex flex-wrap-reverse items-end justify-between gap-2">
+    <div className="pointer-events-none absolute inset-x-2.5 bottom-2.5 flex flex-wrap-reverse items-start justify-between gap-2">
       {/* Always here, because screen readers only notice changes to something that already was. */}
       <div className="max-w-full">
         <AsDrawn />
