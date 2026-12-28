@@ -7,6 +7,7 @@ import { startExport, whyNotExport } from "@/export/mode";
 import { isExporting } from "@/export/state";
 import { pickImport, whyNotImport } from "@/importing/mode";
 import { isImporting } from "@/importing/state";
+import { isBringing } from "@/sketch/bringing/state";
 import {
   editExtrude,
   startExtrude,
@@ -293,8 +294,8 @@ const list = [
     menu: "File",
     icon: "import",
     startsGroup: true,
-    help: "Brings in the parts of a STEP file from another CAD program.",
-    isOn: isImporting,
+    help: "Brings in the parts of a STEP file, or the lines of a DXF or SVG file into a sketch.",
+    isOn: () => isImporting() || isBringing(),
     whyNot: whyNotImport,
     run: pickImport,
   },

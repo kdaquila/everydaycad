@@ -8,6 +8,8 @@ import { cancelExport, finishExport } from "@/export/mode";
 import { isExporting } from "@/export/state";
 import { cancelImport, finishImport } from "@/importing/mode";
 import { isImporting } from "@/importing/state";
+import { finishBringing } from "@/sketch/bringing/bringing";
+import { isBringing } from "@/sketch/bringing/state";
 import { escapeExtrude, finishExtrude } from "@/extrude/mode";
 import { isExtruding } from "@/extrude/state";
 import { escapeHole, finishHole } from "@/hole/mode";
@@ -150,6 +152,7 @@ export function onKeyDown(event: KeyboardEvent) {
     else if (isPlacing()) finishPlacing();
     else if (isSectioning()) finishSection();
     else if (isMoving()) escapeMove();
+    else if (isBringing()) finishBringing();
     else if (!onEnter() && editSelected()) event.preventDefault();
   }
   // A click on nothing in a tab gives the focus to the whole panel.

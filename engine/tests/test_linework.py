@@ -1,12 +1,15 @@
 """DXF and SVG files, written here, are brought into sketches and used there."""
 
+import json
 import math
 from collections import Counter
 from collections.abc import Callable
+from dataclasses import asdict
 from itertools import count
 from pathlib import Path
 
 import pytest
+from test_server import Browser, run, strange_engine
 
 import everydaycad as ecad
 from everydaycad import linework
@@ -461,3 +464,28 @@ def test_hundreds_of_shapes_come_in_and_move(brought: Import):
     sketch.move(first, (10, 0))
     assert not sketch._model.problems
     assert len(sketch.data.shapes) == 304
+
+
+def test_the_server_reads_it_and_keeps_nothing(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        url, post = f"{browser.address}/drawings", browser.session.post
+        ours = {"Origin": browser.address}
+        reply = await post(url, params={"name": "Plate.SVG"}, data=PLATE, headers=ours)
+        found = await reply.json()
+        assert reply.status == 200, found
+        assert found == json.loads(json.dumps(asdict(read_lines("Plate.SVG", PLATE))))
+        assert not (tmp_path / "imports").exists()
+        for name, sent, why in (
+            ("a.svg", b"<svg", "broken"),
+            ("a.step", PLATE, "Only DXF and SVG"),
+            ("a.svg", b" " * (linework.BIGGEST + 1), "20 MB"),
+        ):
+            reply = await post(url, params={"name": name}, data=sent, headers=ours)
+            assert reply.status == 400 and why in await reply.text()
+        for origin in ({"Origin": "http://evil.example"}, {}):
+            reply = await post(
+                url, params={"name": "a.svg"}, data=PLATE, headers=origin
+            )
+            assert reply.status == 403
+
+    run(tmp_path, test, engine=strange_engine)

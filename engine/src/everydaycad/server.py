@@ -26,7 +26,7 @@ from aiohttp import WSMsgType, web
 from aiohttp.typedefs import Handler
 from pydantic import Field, TypeAdapter, ValidationError
 
-from everydaycad import format, imports, pictures, worker
+from everydaycad import format, imports, linework, pictures, worker
 from everydaycad.disk import Busy
 from everydaycad.folder import Folder, NoSuchFile, NotNow, Stamp, is_allowed, plain
 from everydaycad.format import FormatError
@@ -503,6 +503,23 @@ class Server:
             raise web.HTTPInternalServerError(text=why) from None
         return _found(name, found)
 
+    async def read_drawing(self, request: web.Request) -> web.StreamResponse:
+        """What lines are in a DXF or SVG file. Nothing is kept, as those go into the
+        sketch itself."""
+        _refuse_others(request)
+        if "Origin" not in request.headers:
+            raise web.HTTPForbidden(text="Only the EverydayCAD page can do this.")
+        called = request.query.get("name", "")
+        try:
+            request = request.clone(client_max_size=linework.BIGGEST)
+            data = await request.read()
+            lines = await asyncio.to_thread(linework.read_lines, called, data)
+        except web.HTTPRequestEntityTooLarge:
+            raise web.HTTPBadRequest(text=linework.WHY["size"]) from None
+        except linework.NotRead as error:
+            raise web.HTTPBadRequest(text=str(error)) from None
+        return web.json_response(asdict(lines))
+
     async def get_import(self, request: web.Request) -> web.StreamResponse:
         """What is in one that was kept before."""
         _refuse_others(request)
@@ -682,6 +699,7 @@ def make_app(
     app.router.add_get("/imports/{name}", server.get_import)
     app.router.add_post("/imports", server.add_import)
     app.router.add_post("/imports/compare", server.compare_imports)
+    app.router.add_post("/drawings", server.read_drawing)
 
     async def index(_request: web.Request) -> web.StreamResponse:
         if not (page / "index.html").is_file():

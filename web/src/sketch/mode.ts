@@ -29,6 +29,7 @@ import { axes, lookFrom, type Pose, rollTo } from "@/view/orbit";
 import { flyTo, heading, useView } from "@/view/view";
 
 import { afterAdding } from "./adding";
+import { cornersOf, useBringing } from "./bringing/state";
 import { type Place, placeOf, solvedIn, useBuilt } from "./built";
 import { escapeBox, keepBox, useSizing } from "./dimensions/sizing";
 import { linesOf } from "./lines";
@@ -192,6 +193,8 @@ function boxOf(place: Place) {
     for (const line of linesOf(sketch)) line.points.forEach(add);
     for (const at of solvedIn(sketch).points.values()) add(at);
   }
+  const { draft } = useBringing.getState();
+  if (draft) cornersOf(draft).forEach(add);
   if (!box.isEmpty()) return box;
   // Nothing of its own yet, so show the parts it will have to fit.
   add([0, 0]);

@@ -174,7 +174,8 @@ export function withMirrored(
 }
 
 function imageOf(original: Shape, id: string, twin: (id: string) => string, mirror: Mirror): Shape {
-  const { name: _, ...shape } = original;
+  // What it mirrors is held to it, so it is no drawing by itself.
+  const { name: _, drawing: __, ...shape } = original;
   if (shape.kind === "circle") return { ...shape, id, center: twin(shape.center) };
   const [start, end] = [twin(shape.start), twin(shape.end)];
   // Arcs go counter-clockwise, so in the mirror they start at the other end.

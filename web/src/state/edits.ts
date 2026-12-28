@@ -172,6 +172,9 @@ function pickItemId(taken: Set<string>, prefix: string) {
   return `${prefix}${number}`;
 }
 
+/** Fields of a sketch that hold what someone typed, or the name of a file. */
+const WORDS_IN_SKETCH = new Set(["name", "note", "drawing"]);
+
 /** Every id in this sketch, and those still mentioned after what had them was deleted. */
 function takenItemIds(file: EcadFile, sketch: Sketch) {
   const taken = new Set<string>();
@@ -179,7 +182,7 @@ function takenItemIds(file: EcadFile, sketch: Sketch) {
     for (const [id] of text.matchAll(ITEM_IN_NAME)) taken.add(id);
     return text;
   };
-  mapText(sketch, (text, field) => (field === "name" || field === "note" ? text : take(text)));
+  mapText(sketch, (text, field) => (WORDS_IN_SKETCH.has(field) ? text : take(text)));
   // Areas and face names elsewhere can still mention a line that was deleted.
   for (const thing of file.documents.flatMap(({ steps, notes = [] }) => [...steps, ...notes])) {
     const isOnIt = "sketch" in thing && thing.sketch === sketch.id;

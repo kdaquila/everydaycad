@@ -32,7 +32,7 @@ export const COMMANDS: Record<CommandId, InPython> = {
   open: ["open"],
   renameFile: ["Model.rename_file"],
   save: ["Model.save"],
-  import: ["Model.import_file", "Model.update_import"],
+  import: ["Model.import_file", "Model.update_import", "Sketch.import_file"],
   export: ["Model.export"],
   undo: ["history", "PastVersion.open"],
   redo: ["history", "PastVersion.open"],
@@ -270,5 +270,7 @@ export const ELSEWHERE: Record<string, InPython> = {
   "choose between two changes": ["ConflictError", "Model.save(choose)"],
   "undo what someone else did": ["history", "PastVersion.undo", "Model.save"],
   "see which solids are in a file": ["Import.solids"],
+  "set the size of an imported drawing": ["Sketch.import_file(width)", "Sketch.scale_drawing"],
+  "let go of an imported drawing": ["Sketch.drawings", "Sketch.let_go"],
   "give a version a name": ["PastVersion.rename"],
 };

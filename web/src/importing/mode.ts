@@ -10,9 +10,11 @@ import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
 import { isSectioning, useSection, whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
 import { stopPicking } from "@/sketch/mode";
-import { isSketching, useSketch } from "@/sketch/state";
+import { bringIn } from "@/sketch/bringing/bringing";
+import { useSketch } from "@/sketch/state";
 import { matchSolids, namesIn, stepsNamedIn } from "@/state/edits";
 import { addImports, currentDocument, updateImports, useFile, whyNoDocument } from "@/state/file";
+import type { Linework } from "@/state/linework";
 import { hasDraft, say, useWindow } from "@/state/window";
 
 import { type Draft, type Found, isImporting, useImport } from "./state";
@@ -22,7 +24,10 @@ import { type Draft, type Found, isImporting, useImport } from "./state";
  * `imports` beside ours, and says which solids are in it. Nothing changes here before OK.
  */
 
-export const TAKES = ".step,.stp";
+/** Only lines can go into a sketch that is open. */
+const [SOLIDS, DRAWINGS] = [".step,.stp", ".dxf,.svg"];
+const takes = () => (useSketch.getState().open ? DRAWINGS : `${SOLIDS},${DRAWINGS}`);
+const isDrawing = (called: string) => /\.(?:dxf|svg)$/i.test(called);
 
 const { getState: get, setState: set } = useImport;
 const patch = (more: Partial<Draft>) => {
@@ -32,7 +37,6 @@ const patch = (more: Partial<Draft>) => {
 
 export function whyNotImport() {
   if (whyNoDocument()) return whyNoDocument();
-  if (useSketch.getState().open) return "Finish the sketch first.";
   if (isPlacing()) return whyNotBesidePlacing();
   if (isExtruding()) return whyNotBesideExtrude();
   if (isBlending()) return whyNotBesideBlend();
@@ -61,12 +65,12 @@ export const stem = (called: string) =>
 
 // Asking the server
 
-async function ask(address: string, sent?: File): Promise<Found | string> {
+async function ask<Answer = Found>(address: string, sent?: File): Promise<Answer | string> {
   try {
     const reply = await fetch(address, sent && { method: "POST", body: sent });
     if (!reply.ok) return (await reply.text()) || "The server couldn't read that file.";
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The server says this.
-    return (await reply.json()) as Found;
+    return (await reply.json()) as Answer;
   } catch {
     return "The file didn't get to the server. Try it again.";
   }
@@ -100,8 +104,30 @@ function guessReplaced(found: Found) {
   chooseReplaced(same?.file);
 }
 
+/** Reads the lines of a DXF or SVG file, and shows them in the open sketch, or in a new one. */
+async function readDrawing(file: File) {
+  reads += 1;
+  const mine = reads;
+  // It isn't a newer version of any part.
+  set({ draft: { called: file.name, isReading: true, picks: {} } });
+  const address = `/drawings?name=${encodeURIComponent(file.name)}`;
+  const lines = await ask<Linework>(address, file);
+  if (mine !== reads || !get().draft) return;
+  if (typeof lines === "string") {
+    patch({ isReading: false, problem: lines });
+    return;
+  }
+  set({ draft: undefined });
+  bringIn(file.name, lines);
+}
+
 /** Reads a file from this computer, and opens the panel if it isn't yet. */
 export async function putImport(file: File) {
+  const isLines = isDrawing(file.name);
+  if (!isLines && useSketch.getState().open) {
+    say("Finish the sketch first. Only the lines of a DXF or SVG file can go into it.");
+    return;
+  }
   if (!get().draft) {
     const problem = whyNotImport();
     if (problem) {
@@ -110,6 +136,10 @@ export async function putImport(file: File) {
     }
     open({});
   }
+  if (isLines) {
+    await readDrawing(file);
+    return;
+  }
   await read(file.name, ask(`/imports?name=${encodeURIComponent(file.name)}`, file));
 }
 
@@ -117,7 +147,7 @@ export async function putImport(file: File) {
 export function pickImport() {
   const input = document.createElement("input");
   input.type = "file";
-  input.accept = TAKES;
+  input.accept = takes();
   input.addEventListener("change", () => {
     const [file] = input.files ?? [];
     if (file) void putImport(file);
@@ -136,7 +166,8 @@ function open(draft: Partial<Draft>) {
 
 /** Shows what is in the file that a part came from, to pick another solid or a newer version. */
 export function editImport(id: string) {
-  const problem = whyNotImport();
+  const isDrawn = useSketch.getState().open !== undefined;
+  const problem = isDrawn ? "Finish the sketch first." : whyNotImport();
   const step = importsIn(currentDocument()).find((each) => each.id === id);
   if (problem || !step) {
     if (problem) say(problem);
@@ -218,7 +249,7 @@ export function planFor(document: EcadDocument | undefined, draft: Draft) {
 
 export function whyNotReady(draft: Draft) {
   if (draft.isReading) return "The file is being read. This can take a moment.";
-  if (!draft.found) return "Pick a STEP file.";
+  if (!draft.found) return "Pick another file.";
   if (draft.replaces && !draft.known && !draft.isOldLost)
     return "The older file is being read. This can take a moment.";
   const asked = toCompare(draft);
@@ -291,8 +322,11 @@ useFile.subscribe((now, before) => {
 useWindow.subscribe(({ draft }) => {
   if (draft) cancelImport();
 });
-useSketch.subscribe(() => {
-  if (isSketching()) cancelImport();
+useSketch.subscribe((now, before) => {
+  // Lines can be on their way into the sketch that is open.
+  if (now.isPicking && !before.isPicking) cancelImport();
+  if (now.open?.id !== before.open?.id) cancelImport();
+  if (now.tool && now.tool !== before.tool) cancelImport();
 });
 usePlane.subscribe(() => {
   if (isPlacing()) cancelImport();
