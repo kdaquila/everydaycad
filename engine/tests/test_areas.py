@@ -348,7 +348,7 @@ def test_a_cut_takes_areas_and_names():
     plate = part.extrude(sketch, 3)
     holes = part.add_sketch("Holes", on=plate.top)
     holes.circle(10, at=(10, 10))
-    holes.name_shape(holes.circle(10, at=(15, 10)).circle_id, "right")
+    holes.rename_shape(holes.circle(10, at=(15, 10)).circle_id, "right")
     part.cut(holes, areas=[["-o1", "right"]])
     lens = 2 * 25 * acos(0.5) - 5 / 2 * sqrt(4 * 25 - 25)
     assert part.volume == near(3 * (800 - 25 * pi + lens))

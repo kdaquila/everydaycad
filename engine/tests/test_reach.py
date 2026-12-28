@@ -325,7 +325,7 @@ def test_a_lost_face_is_said_with_what_there_is_to_pick():
     names = [choice.name for choice in lost.choices]
     assert names[0].startswith("plate/")
     assert wall.side(circle.circle_id) in names  # Round ones count here too.
-    beside_cut.go(up_to=wall.bottom)
+    beside_cut.resize(up_to=wall.bottom)
     assert model.problems == []
 
 
@@ -375,8 +375,8 @@ def test_the_api_takes_one_of_the_two():
         part.extrude(outline, up_to="everything")
     more = part.extrude(outline, 5)
     with pytest.raises(ValueError, match="Give a distance"):
-        more.go()
-    more.go("2 * 3", back=1)
+        more.resize()
+    more.resize("2 * 3", back=1)
     assert size(part) == near(24000 + 600)
 
 
@@ -554,7 +554,7 @@ def test_from_every_kind_of_plane_up_to_a_face(kind: str):
         assert size(post) == near(pi * 9 * (60 - z) / slope)
         assert from_scratch() == near(pi * 9 * (60 - z) / slope)
     # Other ways to go from there.
-    step.go(7)
+    step.resize(7)
     assert size(post) == near(pi * 9 * 7)
 
 
@@ -575,7 +575,7 @@ def test_a_cut_from_inside_a_part_goes_both_ways(kind: str):
     cut = slab.cut(disc)
     assert not cut.data.reverse
     assert size(slab) == near(40 * 40 * 10 - pi * 9 * 10)
-    cut.go(up_to="slab/top")
+    cut.resize(up_to="slab/top")
     assert size(slab) == near(40 * 40 * 10 - pi * 9 * 5)
 
 
@@ -676,7 +676,7 @@ def test_what_goes_by_the_middle_of_a_trimmed_line_moves_along():
     sketch = part.add_sketch("Lines")
     sketch.path([(0, 0), (40, 0)])
     sketch.path([(30, -10), (30, 10)])
-    line = sketch.line("l1")
+    line = sketch.line_name("l1")
     leaning = model.add_plane("Leaning", on=line, toward_x=0)
     along = model.add_axis("Along", line)
     middle = model.add_point("Middle", line)

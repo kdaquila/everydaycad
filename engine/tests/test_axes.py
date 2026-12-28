@@ -440,7 +440,7 @@ def test_what_is_deleted_takes_its_ties_along(sketch: Sketch):
 def test_half_of_a_line_keeps_its_angle(sketch: Sketch):
     leaning = line(sketch, (0, 0), (40, 20))
     size = sketch.dimension(leaning, "x-axis")
-    sketch.add_point(leaning, at=(20, 10))
+    sketch.split(leaning, at=(20, 10))
     assert {*the(sketch, size).items} == {leaning, "x-axis"}
 
 

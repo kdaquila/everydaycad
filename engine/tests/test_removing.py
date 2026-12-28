@@ -111,7 +111,7 @@ def test_rounded_edges_and_revolves_are_named_too():
     profile.rectangle(4, 20, at=(10, 0))
     around = part.add_sketch("Around", on="XZ")
     [axis] = around.path([(10, 0), (10, 30)], construction=True).shapes
-    part.revolve(profile, around.line(axis), name="Post")
+    part.revolve(profile, around.line_name(axis), name="Post")
     corners = part.fillet("slab/p1", 5, name="Corners")
     part.chamfer(f"slab/bottom & {corners.side('slab/p1')}", 1, name="Foot")
     part.fillet("slab/p3", 2, name="Alone")
@@ -220,9 +220,9 @@ def on_lines() -> ecad.Model:
     corners = [(0, 0), (20, 0), (60, 0), (60, 40), (0, 40)]
     sketch.path(corners, closed=True)
     part.extrude(sketch, 10, name="Block body", areas=[sketch.areas[0]])
-    part.add_point("Halfway", at=sketch.line("l1"))
-    part.add_axis("Along", along=sketch.line("l1"))
-    part.add_plane("Far side", on=sketch.line("l2"), toward_y=30)
+    part.add_point("Halfway", at=sketch.line_name("l1"))
+    part.add_axis("Along", along=sketch.line_name("l1"))
+    part.add_plane("Far side", on=sketch.line_name("l2"), toward_y=30)
     assert not model.problems
     return model
 
@@ -246,7 +246,7 @@ def test_closing_a_gap_says_what_moved_and_what_lost_its_line():
 def test_adding_a_point_says_what_moved():
     model = on_lines()
     sketch = model.sketches["outline"]
-    edited = sketch.add_point("l1", at=(10, 3))
+    edited = sketch.split("l1", at=(10, 3))
     assert edited.point == "p6"
     assert edited.shapes == ["l1", "l6"]
     assert edited.moved == ["halfway"]
@@ -283,7 +283,7 @@ def test_what_a_deleted_size_held_stays_where_it_is():
 
 @pytest.mark.parametrize(
     ("point", "message"),
-    [("p1", "isn't between two straight lines"), ("p9", "no point")],
+    [("p1", "isn't between two lines or curves"), ("p9", "no point")],
 )
 def test_a_gap_that_cannot_be_closed_is_explained(point: str, message: str):
     model = ecad.new("Bent")
@@ -303,16 +303,16 @@ def test_a_point_is_not_added_where_a_constraint_needs_the_whole_line():
     sketch.remove_items(*sketch.dimensions)
     sketch.equal(a, b)
     with pytest.raises(ecad.SketchError, match="in one piece"):
-        sketch.add_point(a, at=(1, 0))
+        sketch.split(a, at=(1, 0))
     with pytest.raises(ecad.SketchError, match="at an end"):
-        sketch.add_point(sketch.data.shapes[2].id, at=(500, 40))
+        sketch.split(sketch.data.shapes[2].id, at=(500, 40))
 
 
 def test_an_arc_becomes_two():
     model = ecad.new("Arc")
     sketch = model.add_part("Part").add_sketch("Outline")
     arc = sketch.arc((10, 0), (0, 10), 10)
-    edited = sketch.add_point(arc.arc_id, at=(5, 5))
+    edited = sketch.split(arc.arc_id, at=(5, 5))
     assert len(edited.shapes) == 2
     new = next(point for point in sketch.data.points if point.id == edited.point)
     assert new.at == pytest.approx((50**0.5, 50**0.5), abs=1e-5)
@@ -374,7 +374,7 @@ def test_an_area_beside_a_part_of_a_line_is_followed(x: float, name: list[str]):
     sketch.path([(-30, 20), (60, 20)])
     step = part.extrude(sketch, 5, areas=[sketch.area_at((10, 10))])
     size = part.volume
-    done = sketch.add_point("l1", at=(x, 0))
+    done = sketch.split("l1", at=(x, 0))
     assert not done.broken
     assert not model.problems
     assert part.volume == pytest.approx(size)

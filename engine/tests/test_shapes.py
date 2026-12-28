@@ -289,7 +289,7 @@ def test_curved_edges_and_faces_are_measured_exactly():
 def test_a_side_has_the_name_of_its_line_too():
     model, part = plate()
     outline = model.sketches["outline"]
-    outline.name_shape("l1", "felt seat")
+    outline.rename_shape("l1", "felt seat")
     seat = part.face("plate/felt seat")
     assert seat.names == ["plate/l1", "plate/felt seat"]
     assert seat.name == "plate/l1"  # the id goes first, so old references still fit
@@ -302,7 +302,7 @@ def test_a_side_has_the_name_of_its_line_too():
     assert peg.on == "plate/l1"
     peg.circle(4, at=(10, 4))
     part.extrude(peg, 5, name="Peg")
-    outline.name_shape("felt seat", "front")
+    outline.rename_shape("felt seat", "front")
     assert model.problems == []
     assert part.face("plate/front").names == ["plate/l1", "plate/front"]
     with pytest.raises(NameLost, match="There is no face"):
@@ -310,7 +310,7 @@ def test_a_side_has_the_name_of_its_line_too():
 
     groove(part)
     assert part.face("plate/l3[near plate/l4]") == part.face("plate/l3")
-    outline.name_shape("l4", "left end")
+    outline.rename_shape("l4", "left end")
     assert part.face("plate/top[near plate/left end]").center == (12.5, 20, 8)
 
 
@@ -318,7 +318,7 @@ def test_a_name_that_two_lines_share_is_never_a_guess():
     model, part = plate()
     outline = model.sketches["outline"]
     for line in ("l1", "l3"):
-        outline.name_shape(line, "rail")
+        outline.rename_shape(line, "rail")
     with pytest.raises(NameLost, match="is now 2 faces: plate/l1, plate/l3"):
         part.face("plate/rail")
     with pytest.raises(ValueError, match="Use an id: l1, l3"):

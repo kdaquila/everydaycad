@@ -7,7 +7,14 @@ step reads has to go into its key as well. When in doubt, put in more: that only
 time. `tests/test_memory.py` compares this with building from scratch.
 """
 
-from collections.abc import Callable, Collection, Iterable, Iterator
+from collections.abc import (
+    Callable,
+    Collection,
+    Iterable,
+    Iterator,
+    Mapping,
+    MutableMapping,
+)
 from dataclasses import dataclass, field, replace
 from math import floor, log10
 from typing import Any, Literal, override
@@ -208,17 +215,17 @@ class SketchResult:
 
 @dataclass(frozen=True)
 class Rebuild:
-    parts: dict[str, NamedSolid] = field(default_factory=dict)
+    parts: MutableMapping[str, NamedSolid] = field(default_factory=dict)
     """The solid of each part, by part id. A part that no step made yet isn't here."""
-    sketches: dict[str, SketchResult] = field(default_factory=dict)
+    sketches: MutableMapping[str, SketchResult] = field(default_factory=dict)
     """Where each sketch lies and how it was solved, by step id."""
-    places: dict[str, SketchPlace] = field(default_factory=dict)
+    places: MutableMapping[str, SketchPlace] = field(default_factory=dict)
     """Where each sketch lies, by step id, even if it couldn't be solved."""
-    planes: dict[str, Plane] = field(default_factory=dict)
+    planes: MutableMapping[str, Plane] = field(default_factory=dict)
     """Every plane that a step made, by step id."""
-    axes: dict[str, Axis] = field(default_factory=dict)
-    points: dict[str, Vector] = field(default_factory=dict)
-    ucs: dict[str, Plane] = field(default_factory=dict)
+    axes: MutableMapping[str, Axis] = field(default_factory=dict)
+    points: MutableMapping[str, Vector] = field(default_factory=dict)
+    ucs: MutableMapping[str, Plane] = field(default_factory=dict)
     """Every coordinate system, as the plane of its x and y."""
     problems: list[Problem] = field(default_factory=list)
     """What `format.check` found, and every step that couldn't be built. Such a step is
@@ -713,7 +720,7 @@ class _Builder:
                 return StepError(f'Step "{step}" has a problem. Fix that first.')
         return PickAgain(field, on, str(error))
 
-    def _made_by[T](self, on: str, made: dict[str, T]) -> T:
+    def _made_by[T](self, on: str, made: Mapping[str, T]) -> T:
         """What an earlier step made to build on."""
         id = on.partition("/")[0]
         if id not in made:

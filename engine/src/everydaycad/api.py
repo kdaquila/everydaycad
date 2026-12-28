@@ -8,13 +8,23 @@ CAD libraries, which take seconds. The first measurement does.
 import math
 import re
 import warnings
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence, Set
+from collections.abc import (
+    Callable,
+    Iterable,
+    Iterator,
+    Mapping,
+    MutableMapping,
+    Sequence,
+    Set,
+)
 from copy import deepcopy
 from dataclasses import dataclass, replace
+from functools import wraps
 from itertools import pairwise
 from pathlib import Path
 from typing import (
     TYPE_CHECKING,
+    Any,
     Literal,
     Required,
     TypedDict,
@@ -26,7 +36,7 @@ from typing import (
 
 from pydantic import BaseModel, ValidationError
 
-from everydaycad import apart, format, removing, reshape, saving
+from everydaycad import apart, bending, format, removing, renaming, reshape, saving
 from everydaycad import format_types as ft
 from everydaycad.format import FormatError, Problem
 from everydaycad.format_types import Size
@@ -72,7 +82,7 @@ class BuildError(ValueError):
         self.problems = problems
 
 
-class NotFound(KeyError):
+class NotFound(KeyError, ValueError):
     """Nothing, or more than one thing, has this id or name."""
 
     @override
@@ -118,6 +128,47 @@ class Lookup[T](Mapping[str, T]):
     @override
     def __repr__(self) -> str:
         return repr(self._things)
+
+
+class _Copies[T](MutableMapping[str, T]):
+    """A copy of each thing, made when it is first asked for. Copying all of a big model
+    takes longer than building one more step of it."""
+
+    def __init__(self, things: Mapping[str, T], copy: Callable[[T], T]) -> None:
+        self._things = dict(things)
+        self._copy = copy
+        self._copied: dict[str, T] = {}
+
+    @override
+    def __getitem__(self, key: str) -> T:
+        if key not in self._copied:
+            self._copied[key] = self._copy(self._things[key])
+        return self._copied[key]
+
+    @override
+    def __setitem__(self, key: str, value: T) -> None:
+        self._things[key] = self._copied[key] = value
+
+    @override
+    def __delitem__(self, key: str) -> None:
+        del self._things[key]
+        self._copied.pop(key, None)
+
+    @override
+    def __repr__(self) -> str:
+        return repr(dict(self))
+
+    @override
+    def __contains__(self, key: object) -> bool:
+        return key in self._things
+
+    @override
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._things)
+
+    @override
+    def __len__(self) -> int:
+        return len(self._things)
 
 
 def _make[T: BaseModel](model: type[T], /, **fields: object) -> T:
@@ -245,107 +296,73 @@ class Model:
         return Lookup("part", found, {id: part.name for id, part in found.items()})
 
     @property
-    def steps(self) -> Lookup["Step[ft.Step]"]:
-        return self._find("step", lambda step, home: Step(self, step, home))
+    def documents(self) -> Lookup["Document"]:
+        """Most files have one."""
+        found = {home.id: Document(self, home) for home in self.file.documents}
+        return Lookup("document", found, {id: it.name for id, it in found.items()})
+
+    @property
+    def steps(self) -> Lookup["AnyStep"]:
+        """Every step of any kind, in order."""
+        steps = [step for home in self.documents.values() for step in home.steps]
+        found = {step.id: step for step in steps}
+        return Lookup("step", found, {id: step.name for id, step in found.items()})
 
     @property
     def sketches(self) -> Lookup["Sketch"]:
-        return self._find(
-            "sketch",
-            lambda step, home: (
-                Sketch(self, step, home) if isinstance(step, ft.Sketch) else None
-            ),
-        )
+        return self._find("sketch", Sketch)
 
     @property
     def planes(self) -> Lookup["Plane"]:
         """Every plane that was added. XY, XZ and YZ are always there."""
-        return self._find(
-            "plane",
-            lambda step, home: (
-                Plane(self, step, home) if isinstance(step, ft.PlaneStep) else None
-            ),
-        )
+        return self._find("plane", Plane)
 
     @property
     def axes(self) -> Lookup["Axis"]:
         """Every axis that was added. X, Y and Z are always there."""
-        return self._find(
-            "axis",
-            lambda step, home: (
-                Axis(self, step, home) if isinstance(step, ft.AxisStep) else None
-            ),
-        )
+        return self._find("axis", Axis)
 
     @property
     def points(self) -> Lookup["Point"]:
         """Every point that was added. Those of a sketch are in the sketch."""
-        return self._find(
-            "point",
-            lambda step, home: (
-                Point(self, step, home) if isinstance(step, ft.PointStep) else None
-            ),
-        )
+        return self._find("point", Point)
 
     @property
     def ucs(self) -> Lookup["Ucs"]:
         """Every coordinate system that was added."""
-        return self._find(
-            "UCS",
-            lambda step, home: (
-                Ucs(self, step, home) if isinstance(step, ft.UcsStep) else None
-            ),
-        )
+        return self._find("UCS", Ucs)
 
     @property
     def extrudes(self) -> Lookup["Extrude"]:
         """Everything extruded or cut."""
-        return self._find(
-            "extrude",
-            lambda step, home: (
-                Extrude(self, step, home) if isinstance(step, ft.Extrude) else None
-            ),
-        )
-
-    @property
-    def fillets(self) -> Lookup["Fillet"]:
-        return self._find(
-            "fillet",
-            lambda step, home: (
-                Fillet(self, step, home) if isinstance(step, ft.Fillet) else None
-            ),
-        )
-
-    @property
-    def chamfers(self) -> Lookup["Chamfer"]:
-        return self._find(
-            "chamfer",
-            lambda step, home: (
-                Chamfer(self, step, home) if isinstance(step, ft.Chamfer) else None
-            ),
-        )
+        return self._find("extrude", Extrude)
 
     @property
     def revolves(self) -> Lookup["Revolve"]:
         """Everything revolved, cuts included."""
-        return self._find(
-            "revolve",
-            lambda step, home: (
-                Revolve(self, step, home) if isinstance(step, ft.Revolve) else None
-            ),
-        )
+        return self._find("revolve", Revolve)
 
-    def _find[T](
-        self, what: str, wrap: Callable[[ft.Step, ft.EcadDocument], T | None]
-    ) -> Lookup[T]:
-        found: dict[str, T] = {}
-        names: dict[str, str] = {}
-        for home in self.file.documents:
-            for step in home.steps:
-                if (thing := wrap(step, home)) is not None:
-                    found[step.id] = thing
-                    names[step.id] = step.name
-        return Lookup(what, found, names)
+    @property
+    def fillets(self) -> Lookup["Fillet"]:
+        return self._find("fillet", Fillet)
+
+    @property
+    def chamfers(self) -> Lookup["Chamfer"]:
+        return self._find("chamfer", Chamfer)
+
+    def _find[T: "AnyStep"](self, what: str, kind: type[T]) -> Lookup[T]:
+        found = {
+            step.id: step
+            for home in self.file.documents
+            for data in home.steps
+            if isinstance(step := _step(self, data, home), kind)
+        }
+        return Lookup(what, found, {id: step.name for id, step in found.items()})
+
+    @property
+    def joints(self) -> Lookup["Joint"]:
+        found = {j.id: Joint(self, j, d) for d in self.file.documents for j in d.joints}
+        return Lookup("joint", found, {id: it.name for id, it in found.items()})
 
     @property
     def notes(self) -> Lookup["Note"]:
@@ -357,25 +374,66 @@ class Model:
 
     # Changing it
 
-    def set_variable(self, name: str, value: Size, note: str | None = None) -> None:
-        """Add a variable, or change it. Leaving out the note keeps the old one."""
-        if name in format.RESERVED:
-            raise ValueError(f'Formulas already use the name "{name}". Pick another.')
-        changed = _make(ft.Variable, name=name, value=value, note=note)
+    @property
+    def variable_notes(self) -> Lookup[str]:
+        """What it says beside each variable that has a note."""
+        notes = {it.name: it.note for it in self.file.variables if it.note}
+        return Lookup("variable with a note", notes, {}, "Use set_variable.")
+
+    def set_variable(self, name: str, value: Size, *, note: str | None = None) -> None:
+        """Add a variable, or change it. Leaving out the note keeps the old one, and ""
+        takes it away."""
+        self._check_variable_name(name)
+        changed = _make(ft.Variable, name=name, value=value, note=note or None)
         variables = [v for v in self.file.variables if v.name != name]
         Formulas([*variables, changed]).quantity(name)  # refuses a bad formula
         for variable in self.file.variables:
             if variable.name == name:
                 variable.value = value
-                variable.note = note or variable.note
+                variable.note = variable.note if note is None else changed.note
                 return
         self.file.variables.append(changed)
+
+    def rename_variable(self, name: str, new: str) -> None:
+        """Give a variable another name. Every formula that uses it follows."""
+        variable = self._variable(name)
+        if new == name:
+            return
+        self._check_variable_name(new)
+        if new in self.variables:
+            raise ValueError(f'There is a variable "{new}" already.')
+        _make(ft.Variable, name=new, value=variable.value)
+        renaming.rename_variable(self.file, variable, new)
+
+    def remove_variable(self, name: str) -> None:
+        """Take out a variable. While a formula uses it, this is refused, and says
+        where."""
+        variable = self._variable(name)
+        _refuse_if_used(f'Variable "{name}"', renaming.uses_of(self.file, name))
+        self.file.variables.remove(variable)
+
+    def _variable(self, name: str) -> ft.Variable:
+        _ = self.variables[name]  # says what there is, if this isn't
+        return next(it for it in self.file.variables if it.name == name)
+
+    @staticmethod
+    def _check_variable_name(name: str) -> None:
+        if name in format.RESERVED:
+            raise ValueError(f'Formulas already use the name "{name}". Pick another.')
+
+    def add_document(self, name: str) -> "Document":
+        """Add an empty document, after the others. With more than one, say which one a
+        new part, sketch, plane and so on is for, with `document`."""
+        id = format.new_id(self.file, "document", name)
+        home = _make(ft.EcadDocument, id=id, name=name, parts=[], steps=[], joints=[])
+        self.file.documents.append(home)
+        return Document(self, home)
 
     def add_part(
         self,
         name: str,
-        document: str | None = None,
         *,
+        document: "Document | str | None" = None,
         material: ft.Material | None = None,
         color: str | None = None,
         note: str | None = None,
@@ -396,7 +454,7 @@ class Model:
         on: Flat = "XY",
         *,
         note: str | None = None,
-        document: str | None = None,
+        document: "Document | str | None" = None,
     ) -> "Sketch":
         """Start a sketch that isn't in a part yet. See `Part.add_sketch` for `on`."""
         return self._add_sketch(name, on, note, None, self._document(document))
@@ -431,7 +489,7 @@ class Model:
         on: "Flat | Straight | None" = None,
         *,
         note: str | None = None,
-        document: str | None = None,
+        document: "Document | str | None" = None,
         **place: "Unpack[PlaneWords]",
     ) -> "Plane":
         """Add a plane that isn't in a part. See `Part.add_plane`."""
@@ -444,7 +502,7 @@ class Model:
         along: "Straight | None" = None,
         *,
         note: str | None = None,
-        document: str | None = None,
+        document: "Document | str | None" = None,
         **place: "Unpack[AxisWords]",
     ) -> "Axis":
         """Add an axis that isn't in a part. See `Part.add_axis`."""
@@ -457,7 +515,7 @@ class Model:
         at: "Spotted | tuple[Size, Size] | tuple[Size, Size, Size] | None" = None,
         *,
         note: str | None = None,
-        document: str | None = None,
+        document: "Document | str | None" = None,
         **place: "Unpack[PointWords]",
     ) -> "Point":
         """Add a point that isn't in a part. See `Part.add_point`."""
@@ -470,7 +528,7 @@ class Model:
         at: "Spotted" = "origin",
         *,
         note: str | None = None,
-        document: str | None = None,
+        document: "Document | str | None" = None,
         **place: "Unpack[UcsWords]",
     ) -> "Ucs":
         """Add a coordinate system that isn't in a part. See `Part.add_ucs`."""
@@ -552,7 +610,7 @@ class Model:
         direction: tuple[float, float, float],
         limits: tuple[Size, Size] | None = None,
         note: str | None = None,
-    ) -> ft.Revolute:
+    ) -> "Joint":
         """Add a hinge through the point `at`. It is stored, but moves nothing yet."""
         for part in (fixed, turning):
             if part._model is not self or not part._is_here():
@@ -578,15 +636,20 @@ class Model:
             limits=_make(ft.Limits, min=limits[0], max=limits[1]) if limits else None,
         )
         fixed._home.joints.append(joint)
-        return joint
+        return Joint(self, joint, fixed._home)
 
-    def _document(self, id: str | None) -> ft.EcadDocument:
-        documents = {d.id: d for d in self.file.documents}
-        if id is None and len(documents) == 1:
-            return self.file.documents[0]
-        if id not in documents:
-            raise ValueError(f"Say which document: {', '.join(documents)}.")
-        return documents[id]
+    def _document(self, document: "Document | str | None") -> ft.EcadDocument:
+        if document is None:
+            if len(self.file.documents) == 1:
+                return self.file.documents[0]
+            there = ", ".join(self.documents)
+            raise ValueError(f"Say which document, with document=. There is: {there}.")
+        if isinstance(document, str):
+            document = self.documents[document]
+        if document._model is not self:
+            raise ValueError(f'Document "{document.id}" isn\'t in this model.')
+        document._check_here()
+        return document.data
 
     # Building, measuring and drawing it
 
@@ -616,13 +679,13 @@ class Model:
             # changes would be in what is remembered, and in every later rebuild.
             copies = replace(
                 built,
-                parts={id: solid.copy() for id, solid in built.parts.items()},
-                sketches=deepcopy(built.sketches),
-                places=deepcopy(built.places),
-                planes=deepcopy(built.planes),
-                axes=deepcopy(built.axes),
-                points=deepcopy(built.points),
-                ucs=deepcopy(built.ucs),
+                parts=_Copies(built.parts, lambda solid: solid.copy()),
+                sketches=_Copies(built.sketches, deepcopy),
+                places=_Copies(built.places, deepcopy),
+                planes=_Copies(built.planes, deepcopy),
+                axes=_Copies(built.axes, deepcopy),
+                points=_Copies(built.points, deepcopy),
+                ucs=_Copies(built.ucs, deepcopy),
             )
             self._built = (text, copies)
             self._measured = {}
@@ -989,6 +1052,45 @@ class Model:
         self._warn(saved, ours, base)
         return target
 
+    def rename_file(self, name: str) -> Path:
+        """Give the file you opened or saved another name, in the same folder, and
+        return its new path. Its history goes along, and an app that has it open
+        follows.
+
+        It needs no `.ecad.json` at the end. Changes that you didn't save yet stay
+        unsaved.
+        """
+        if self.path is None:
+            raise ValueError("This model isn't in a file yet. Give save a path.")
+        name = name.strip().removesuffix(SUFFIX)
+        if (
+            not name
+            or name.startswith(".")
+            or re.search(r'[<>:"/\\|?*\x00-\x1f]', name)
+        ):
+            message = "A file's name can't start with a dot, or have any of these in it"
+            raise ValueError(f'{message}: < > : " / \\ | ? *')
+        old = self.path.resolve()
+        target = old.with_name(f"{name}{SUFFIX}")
+        if target.name == old.name:
+            return self.path
+        try:
+            saving.rename(old, target)
+        except saving.Taken:
+            raise FileExistsError(f"There is a {target.name} already.") from None
+        except saving.HasHistory:
+            message = f"A file that is gone was called {target.name}, and its history"
+            raise FileExistsError(f"{message} is kept. Use another name.") from None
+        except saving.Gone:
+            raise FileNotFoundError(f"{old} was deleted or moved.") from None
+        except saving.CannotKeep:
+            message = "The history of this folder can't be written, so it can't go"
+            raise OSError(f"{message} along. The file has its old name.") from None
+        self.path = self.path.with_name(target.name)
+        seen = [replace(self._seen[0], path=target), *self._seen[1:]]
+        self._seen, self._source = seen, _source(seen[0])
+        return self.path
+
     def _remember(self, seen: Seen) -> None:
         """What the file held when this model had everything that is in it."""
         self._source = _source(seen)
@@ -1079,6 +1181,69 @@ def _name_of(item: object) -> object:
     return getattr(item, "id", None) or getattr(item, "name", None)
 
 
+class Document:
+    """One document of a file: a list of parts, with the steps that make them."""
+
+    def __init__(self, model: Model, data: ft.EcadDocument) -> None:
+        self._model = model
+        self.data = data
+        """The document as it is in the file."""
+
+    @property
+    def id(self) -> str:
+        return self.data.id
+
+    @property
+    def name(self) -> str:
+        return self.data.name
+
+    def rename(self, name: str) -> None:
+        """Change the name. The id stays, so nothing else changes."""
+        self._check_here()
+        _make(ft.Part, id=self.id, name=name)
+        self.data.name = name
+
+    @property
+    def parts(self) -> list["Part"]:
+        return [Part(self._model, part, self.data) for part in self.data.parts]
+
+    @property
+    def steps(self) -> list["AnyStep"]:
+        """Its steps, in the order in which they are built."""
+        return [_step(self._model, step, self.data) for step in self.data.steps]
+
+    def duplicate(self, name: str | None = None) -> "Document":
+        """Put a copy right after it, with all that is in it. The copy has ids of its
+        own, and goes by the same variables."""
+        self._check_here()
+        if name is not None:
+            _make(ft.Part, id=self.id, name=name)
+        copy = renaming.duplicate(self._model.file, self.data, name)
+        return Document(self._model, copy)
+
+    def remove(self) -> "Removed":
+        """Take out the document, with all that is in it. A file needs at least one."""
+        self._check_here()
+        if len(self._model.file.documents) == 1:
+            raise ValueError("This is the only document, and a file needs one.")
+        documents = self._model.file.documents
+        documents[:] = [each for each in documents if each is not self.data]
+        return Removed(
+            steps=[step.id for step in self.data.steps],
+            parts=[part.id for part in self.data.parts],
+            joints=[joint.id for joint in self.data.joints],
+            notes=[note.id for note in self.data.notes or []],
+            freed=[],
+            moved=[],
+            reshaped=[],
+            broken=[],
+        )
+
+    def _check_here(self) -> None:
+        if not any(each is self.data for each in self._model.file.documents):
+            raise ValueError(f'Document "{self.id}" isn\'t in this model any more.')
+
+
 class Part:
     """One part of a model."""
 
@@ -1134,6 +1299,15 @@ class Part:
         self._part.color = made.color
 
     @property
+    def steps(self) -> list["AnyStep"]:
+        """The steps that are in it, in the order in which they are built."""
+        return [
+            _step(self._model, step, self._home)
+            for step in self._home.steps
+            if step.part == self.id
+        ]
+
+    @property
     def dependents(self) -> list[str]:
         """The ids of the steps in other parts that can't be there without this one."""
         self._check_here()
@@ -1184,8 +1358,8 @@ class Part:
         - `on`, with `offset`, `toward_x`, `toward_y`, `at` and `face`: that far from
           something, and leaning that many degrees each way about the point `at`. `on`
           is "XY", "XZ", "YZ", another plane, a UCS, a flat face, a line of a sketch,
-          such as `sketch.line("l1")`, or a straight edge with one of its two faces in
-          `face`. All of these go by the x and y of what it is measured from.
+          such as `sketch.line_name("l1")`, or a straight edge with one of its two faces
+          in `face`. All of these go by the x and y of what it is measured from.
         - `between=(a, b)`: halfway between two flat things.
         - `through=(p, q, r)`: through three points. The first is its 0, 0, and x goes
           toward the second.
@@ -1273,7 +1447,8 @@ class Part:
     ) -> "Extrude":
         """Push a sketch into a solid, the way the sketch faces.
 
-        The first one makes the part, and is named after it. Later ones add to it.
+        The first one makes the part, and is named after it. A sketch that isn't in any
+        part goes into this one then. Later ones add to it.
         Give a distance, or what it goes up to: a face, such as `lid.bottom`, or "next"
         for whatever comes next. A new part stops at the other parts, and an add at its
         own. `back` is how far it goes the other way too, with a distance.
@@ -1345,8 +1520,8 @@ class Part:
         """Turn a sketch around an axis, all the way round unless given an angle.
 
         `around` is anything straight that lies in the plane of the sketch: a line of
-        the sketch, such as `sketch.line("l1")`, an edge, an axis, or "X", "Y" or "Z".
-        The sketch can touch it, but not cross it.
+        the sketch, such as `sketch.line_name("l1")`, an edge, an axis, or "X", "Y" or
+        "Z". The sketch can touch it, but not cross it.
 
         The first step of a part makes it, and later ones add to it, or cut it with
         `cut=True`. It turns by the right-hand rule around the axis. `reverse` turns it
@@ -1378,7 +1553,14 @@ class Part:
             keep_lines=keep_lines,
         )
         self._home.steps.append(step)
+        if first:
+            self._take_along(sketch)
         return Revolve(self._model, step, self._home)
+
+    def _take_along(self, sketch: "Sketch") -> None:
+        """What a part is made from is in that part, if it wasn't in one yet."""
+        if sketch.data.part is None:
+            sketch.data.part = self.id
 
     def _check_sketch(self, sketch: "Sketch") -> None:
         if not isinstance(sketch, Sketch):  # a script may pass an id
@@ -1421,6 +1603,8 @@ class Part:
             keep_lines=keep_lines,
         )
         self._home.steps.append(step)
+        if operation == "new":
+            self._take_along(sketch)
         return Extrude(self._model, step, self._home)
 
     def fillet(
@@ -1435,8 +1619,8 @@ class Part:
 
         Pass edges, or their names, such as `plate.edge("plate/p1")` or
         "plate/l1 & plate/top". Those that an edge runs on into smoothly are rounded
-        too. For more sizes in the same step, call `add` on what this gives back. That
-        makes corners where different sizes meet come out right.
+        too. For more sizes in the same step, call `add_edges` on what this gives back.
+        That makes corners where different sizes meet come out right.
         """
         self._check_here()
         group = _fillet_group(self._model, self._home, edges, radius)
@@ -1679,7 +1863,7 @@ class Note:
         """Why its spot can't be found any more, or None if it can."""
         try:
             self._find()
-        except (ValueError, NotFound) as error:
+        except ValueError as error:
             return str(error)
         return None
 
@@ -1737,6 +1921,55 @@ class Note:
         spot = self.data.spot
         state = ", done" if self.done else ""
         return f'Note("{self.text}" on {spot.on} of part {spot.part}{state})'
+
+
+class Joint:
+    """Something that two parts move by."""
+
+    def __init__(self, model: Model, data: ft.Joint, home: ft.EcadDocument) -> None:
+        self._model = model
+        self._home = home
+        self.data = data
+        """The joint as it is in the file. Changing a field changes the model."""
+
+    @property
+    def id(self) -> str:
+        return self.data.id
+
+    @property
+    def name(self) -> str:
+        return self.data.name
+
+    def rename(self, name: str) -> None:
+        """Change the name. The id stays."""
+        self._check_here()
+        _make(ft.Part, id=self.id, name=name)
+        self.data.name = name
+
+    @property
+    def note(self) -> str | None:
+        return self.data.note
+
+    @note.setter
+    def note(self, note: str | None) -> None:
+        self._check_here()
+        self.data.note = _make(ft.Part, id=self.id, name=self.name, note=note).note
+
+    @property
+    def parts(self) -> tuple[Part, Part]:
+        """The part that stays, and the one that moves."""
+        fixed, moving = self.data.parts
+        return self._model.parts[fixed], self._model.parts[moving]
+
+    def remove(self) -> None:
+        self._check_here()
+        joints = self._home.joints
+        joints[:] = [joint for joint in joints if joint is not self.data]
+
+    def _check_here(self) -> None:
+        here = self._home in self._model.file.documents
+        if not here or not any(joint is self.data for joint in self._home.joints):
+            raise ValueError(f'Joint "{self.id}" isn\'t in this model any more.')
 
 
 def _only_shapes(file: ft.EcadFile) -> ft.EcadFile:
@@ -1880,6 +2113,20 @@ class Step[T: ft.Step]:
         self.data.name = name
 
     @property
+    def note(self) -> str | None:
+        return self.data.note
+
+    @note.setter
+    def note(self, note: str | None) -> None:
+        self._check_here()
+        self.data.note = _make(ft.Part, id=self.id, name=self.name, note=note).note
+
+    @property
+    def part(self) -> Part | None:
+        """The part it is in, if any."""
+        return None if self.data.part is None else self._model.parts[self.data.part]
+
+    @property
     def group(self) -> str | None:
         """The name of the group it is shown in, in the list of the app, or None. Steps
         of one part with the same group are together. It changes no shape."""
@@ -1918,6 +2165,28 @@ class Step[T: ft.Step]:
     def _check_here(self) -> None:
         if not self._is_here():
             raise ValueError(f'Step "{self.id}" isn\'t in this model any more.')
+
+
+type AnyStep = (
+    Sketch | Plane | Axis | Point | Ucs | Extrude | Revolve | Fillet | Chamfer
+)
+type Operation = Literal["new", "add", "cut"]
+
+
+def _step(model: Model, data: ft.Step, home: ft.EcadDocument) -> AnyStep:
+    """A step as what it is, such as an `Extrude`."""
+    kinds: dict[str, Callable[[Model, Any, ft.EcadDocument], AnyStep]] = {
+        "sketch": Sketch,
+        "plane": Plane,
+        "axis": Axis,
+        "point": Point,
+        "ucs": Ucs,
+        "extrude": Extrude,
+        "revolve": Revolve,
+        "fillet": Fillet,
+        "chamfer": Chamfer,
+    }
+    return kinds[data.kind](model, data, home)
 
 
 KINDS: dict[type[format.Marker], str] = {
@@ -2172,7 +2441,7 @@ def _ucs(
 class _Marker[T: format.Marker](Step[T]):
     """What planes, axes, points and coordinate systems share."""
 
-    def _found[R](self, there: Callable[["Rebuild"], dict[str, R]]) -> R:
+    def _found[R](self, there: Callable[["Rebuild"], Mapping[str, R]]) -> R:
         built = self._model.rebuild()
         made = there(built)
         if self.id not in made:
@@ -2197,7 +2466,7 @@ class Plane(_Marker[ft.PlaneStep]):
         return _triple(self.exact.origin)
 
     @property
-    def facing(self) -> "Spot":
+    def normal(self) -> "Spot":
         """The way it faces, and so the way a pin that stands on it points."""
         return _triple(self.exact.z_dir)
 
@@ -2207,7 +2476,7 @@ class Plane(_Marker[ft.PlaneStep]):
         raises BuildError if something the plane needs has a problem."""
         return self._found(lambda built: built.planes)
 
-    def move(
+    def place(
         self, on: "Flat | Straight | None" = None, **place: Unpack[PlaneWords]
     ) -> None:
         """Place it afresh, in any of the ways of `Part.add_plane`. Nothing stays of how
@@ -2241,7 +2510,7 @@ class Plane(_Marker[ft.PlaneStep]):
         place = self.data.place
         if not isinstance(place, ft.LeanPlace):
             message = f'Plane "{self.id}" isn\'t measured from one flat thing, so it'
-            raise ValueError(f"{message} can't lean. Use move to place it afresh.")
+            raise ValueError(f"{message} can't lean. Use place to place it afresh.")
         self._check_here()
         words: PlaneWords = {
             "offset": place.offset,
@@ -2279,7 +2548,7 @@ class Axis(_Marker[ft.AxisStep]):
         """The build123d axis. Raises BuildError if something it needs has a problem."""
         return self._found(lambda built: built.axes)
 
-    def move(self, along: Straight | None = None, **place: Unpack[AxisWords]) -> None:
+    def place(self, along: Straight | None = None, **place: Unpack[AxisWords]) -> None:
         """Place it afresh, in any of the ways of `Part.add_axis`."""
         self._check_here()
         self.data.place = _axis(self._home, along, place)
@@ -2304,7 +2573,7 @@ class Point(_Marker[ft.PointStep]):
         problem."""
         return self._found(lambda built: built.points)
 
-    def move(
+    def place(
         self,
         at: "Spotted | tuple[Size, Size] | tuple[Size, Size, Size] | None" = None,
         **place: Unpack[PointWords],
@@ -2347,7 +2616,7 @@ class Ucs(_Marker[ft.UcsStep]):
         has a problem."""
         return self._found(lambda built: built.ucs)
 
-    def move(self, at: Spotted = "origin", **place: Unpack[UcsWords]) -> None:
+    def place(self, at: Spotted = "origin", **place: Unpack[UcsWords]) -> None:
         """Place it afresh, as in `Part.add_ucs`. What is left out goes back to how a
         new one has it."""
         self._check_here()
@@ -2402,6 +2671,53 @@ def _revolve_extent(
 class _FromSketch[T: format.FromSketch](Step[T]):
     """Something solid made from a sketch."""
 
+    @property
+    def operation(self) -> Operation:
+        """What it does to its part: "new" makes it, "add" and "cut" change it."""
+        return self.data.operation
+
+    @operation.setter
+    def operation(self, operation: Operation) -> None:
+        self._check_here()
+        if operation not in {"new", "add", "cut"}:
+            raise ValueError(f'It has to be "new", "add" or "cut", not "{operation}".')
+        if operation != "cut" and self.data.extent.kind == "all":
+            raise ValueError("Only a cut goes through all. Give it a size with resize.")
+        self.data.operation = operation
+        if operation != "add":
+            self.data.keep_lines = False
+
+    @property
+    def reverse(self) -> bool:
+        """Whether it goes the other way: against the way its sketch faces, or against
+        the right-hand rule."""
+        return self.data.reverse
+
+    @reverse.setter
+    def reverse(self, reverse: bool) -> None:
+        self._check_here()
+        self.data.reverse = reverse
+
+    @property
+    def keep_lines(self) -> bool:
+        """Whether the lines stay where a flush face of it meets the part."""
+        return self.data.keep_lines
+
+    @keep_lines.setter
+    def keep_lines(self, keep_lines: bool) -> None:
+        self._check_here()
+        if keep_lines and self.data.operation != "add":
+            raise ValueError("Only an add has lines to keep.")
+        self.data.keep_lines = keep_lines
+
+    def put_in(self, part: Part) -> None:
+        """Let it add to another part, or cut that one."""
+        self._check_here()
+        if part._model is not self._model or part._home is not self._home:
+            raise ValueError(f'Part "{part.id}" isn\'t in the same document.')
+        part._check_here()
+        self.data.part = part.id
+
     def side(self, shape: str) -> str:
         """The side that a line, arc, circle or curve of its sketch made, by the id or
         name of that."""
@@ -2433,7 +2749,7 @@ class Extrude(_FromSketch[ft.Extrude]):
         """The other end. For a pocket cut into a face, its floor."""
         return f"{self.id}/bottom"
 
-    def go(
+    def resize(
         self,
         distance: Size | None = None,
         *,
@@ -2468,7 +2784,7 @@ class Revolve(_FromSketch[ft.Revolve]):
         """What it turns around, by its name in the file."""
         return self.data.axis
 
-    def turn(self, angle: Size | None = None, *, both_ways: bool = False) -> None:
+    def resize(self, angle: Size | None = None, *, both_ways: bool = False) -> None:
         """Change how far it turns, as in `Part.revolve`. Without an angle it goes all
         the way round."""
         self._check_here()
@@ -2569,7 +2885,7 @@ class _Blend[T: ft.Fillet | ft.Chamfer](Step[T]):
         meeting.sort(key=lambda each: format.age(each, steps))
         return f"{self.id}/side({'+'.join(meeting)})"
 
-    def take_out(self, edges: "Edged | Iterable[Edged]") -> None:
+    def remove_edges(self, edges: "Edged | Iterable[Edged]") -> None:
         """Leave these edges as they were."""
         self._check_here()
         names = _edges(self._home, edges)
@@ -2588,7 +2904,7 @@ class _Blend[T: ft.Fillet | ft.Chamfer](Step[T]):
         self._check_here()
         if twice := [name for name in names if name in self.edges]:
             message = f'"{twice[0]}" has a size in this step already.'
-            raise ValueError(f"{message} Change it with resize, or take it out first.")
+            raise ValueError(f"{message} Change it with resize, or remove it first.")
 
     def _of(self, edge: "Edged | None") -> int | None:
         """Which of the sizes is the one of this edge."""
@@ -2611,7 +2927,7 @@ class Fillet(_Blend[ft.Fillet]):
         """Each radius, with the edges that have it."""
         return [(group.radius, [*group.edges]) for group in self.data.groups]
 
-    def add(self, edges: "Edged | Iterable[Edged]", radius: Size) -> None:
+    def add_edges(self, edges: "Edged | Iterable[Edged]", radius: Size) -> None:
         """Round more edges in the same step, with a radius of their own."""
         group = _fillet_group(self._model, self._home, edges, radius)
         self._new(group.edges)
@@ -2637,7 +2953,7 @@ class Chamfer(_Blend[ft.Chamfer]):
         """Each distance, with the edges that have it."""
         return [(group.distance, [*group.edges]) for group in self.data.groups]
 
-    def add(self, edges: "Edged | Iterable[Edged]", distance: Size) -> None:
+    def add_edges(self, edges: "Edged | Iterable[Edged]", distance: Size) -> None:
         """Bevel more edges in the same step, by a distance of their own."""
         group = _chamfer_group(self._model, self._home, edges, distance)
         self._new(group.edges)
@@ -2681,6 +2997,8 @@ class Rectangle:
     left_line: str
     width_id: str
     height_id: str
+    corners: list[str]
+    """Its points, counter-clockwise from the lower left one."""
 
 
 @dataclass(frozen=True)
@@ -2689,6 +3007,7 @@ class Circle:
 
     circle_id: str
     diameter_id: str
+    center: str
 
 
 @dataclass(frozen=True)
@@ -2829,9 +3148,9 @@ class Edited:
     """What a change to the lines of a sketch left, and what it did to the rest."""
 
     shapes: list[str]
-    """The ids of what the line or arc is now. Empty after `remove_items`."""
+    """The ids of what the line, arc or curve is now. Empty after `remove_items`."""
     point: str | None
-    """The id of the point that `add_point` added."""
+    """The id of the point that `split` added."""
     lost: list[str]
     """The constraints and dimensions that went too, as they aren't true any more."""
     moved: list[str]
@@ -2847,6 +3166,10 @@ class Edited:
 
 type Drawn = str | Rectangle | Circle | Arc | Polygon | Slot | DrawnPath
 """What can be moved: an id, or what a method such as `rectangle` gave back."""
+
+
+def _complex(place: "Place") -> dict[str, complex]:
+    return {id: complex(*at) for id, at in place.points.items()}
 
 
 def _ids_in(drawn: Drawn) -> list[str]:
@@ -2903,14 +3226,34 @@ def _with_ids[T: Drawn](drawn: T, ids: Mapping[str, str]) -> T:
     return replace(drawn, **fields)
 
 
+def _many_ids[**P, R](draw: Callable[P, R]) -> Callable[P, R]:
+    """For a method of `Sketch` that adds many things. Looking through the whole file
+    for each new id would make scripts for big models slow."""
+
+    @wraps(draw)
+    def drawing(*args: P.args, **kwargs: P.kwargs) -> R:
+        sketch = args[0]
+        assert isinstance(sketch, Sketch)
+        sketch._ids = format.item_ids(sketch._model.file, sketch.data)
+        try:
+            return draw(*args, **kwargs)
+        finally:
+            sketch._ids = None
+
+    return drawing
+
+
 class Sketch(Step[ft.Sketch]):
     """One sketch of a model."""
+
+    _ids: Callable[[str], str] | None = None
+    """Hands out ids while something is being drawn."""
 
     @property
     def on(self) -> str:
         return self.data.on
 
-    def line(self, shape: str) -> str:
+    def line_name(self, shape: str) -> str:
         """The name of one of its lines, arcs or circles, by its id or name, to build a
         plane, axis, point or UCS on."""
         return f"{self.id}/{self.shape(shape).id}"
@@ -2949,11 +3292,11 @@ class Sketch(Step[ft.Sketch]):
         if named:
             ids = ", ".join(shape.id for shape in named)
             message = f'Sketch "{self.id}" has more than one "{id}". Use an id: {ids}.'
-            raise ValueError(message)
+            raise NotFound(message)
         message = f'Sketch "{self.id}" has no line, arc, circle or curve "{id}".'
-        raise ValueError(f"{message} There is: {', '.join(shapes) or 'none'}.")
+        raise NotFound(f"{message} There is: {', '.join(shapes) or 'none'}.")
 
-    def name_shape(self, id: str, name: str | None) -> None:
+    def rename_shape(self, id: str, name: str | None) -> None:
         """Name a line or circle, and the side it makes. None takes the name away. The
         id stays, so nothing else changes."""
         shape = self.shape(id)
@@ -3064,11 +3407,11 @@ class Sketch(Step[ft.Sketch]):
         moved = [step.id for step in home if step.id in moving]
         return Trimmed(found.shapes, [*found.ends], found.constraints, lost, moved)
 
-    def add_point(self, shape: str, at: tuple[Size, Size]) -> Edited:
-        """Add a point to a line or arc, where it is nearest to `at`, which makes two of
-        it. The first half keeps the id. An extrude that takes areas beside it goes on
-        taking them. Raises `SketchError` if a constraint needs it in one piece. Then
-        nothing changes."""
+    def split(self, shape: str, at: tuple[Size, Size]) -> Edited:
+        """Add a point to a line, arc or curve, where it is nearest to `at`, which makes
+        two of it. The first half keeps the id. An extrude that takes areas beside it
+        goes on taking them. Raises `SketchError` if a constraint needs it in one piece.
+        Then nothing changes."""
         place = self._motion().start
         id, spot = self.shape(shape).id, self._spot(at)
         new, point, second = reshape.split(
@@ -3094,15 +3437,13 @@ class Sketch(Step[ft.Sketch]):
         )
 
     def close_gap(self, point: str) -> Edited:
-        """Take out a point between two lines, and make one line of them, straight
-        across. The first of the two keeps its id. An extrude that takes areas beside it
-        goes on taking them. Raises `SketchError` if it can't be done. Then nothing
-        changes."""
+        """Take out a point between two lines or curves, and make one of them. Two lines
+        become a straight one, and a curve keeps its shape as well as one curve can. The
+        first of the two keeps its id. An extrude that takes areas beside it goes on
+        taking them. Raises `SketchError` if it can't be done. Then nothing changes."""
         _ = self.point_name(point)  # says so if it isn't there
         place = self._motion().start
-        lines = {it.id: it for it in self.data.shapes if isinstance(it, ft.Line)}
-        new, kept, gone = reshape.close_gap(self.data, point)
-        same_way = (lines[kept].end == point) != (lines[gone].end == point)
+        new, kept, gone, same_way = reshape.close_gap(self.data, place.points, point)
         return self._edit(
             new,
             place,
@@ -3110,6 +3451,60 @@ class Sketch(Step[ft.Sketch]):
             None,
             lambda around: reshape.around_joined(around, kept, gone, same_way=same_way),
         )
+
+    def bend(self, line: str) -> Edited:
+        """Make a curve of a line. It is still straight, with handles to pull on, unless
+        a point at its end is smooth. Its corners become "free" points."""
+        return self._bend(line, bending.bend)
+
+    def straighten(self, curve: str) -> Edited:
+        """Make a straight line of a curve."""
+        return self._bend(curve, bending.straighten)
+
+    def _bend(
+        self,
+        shape: str,
+        change: Callable[[ft.Sketch, bending.Places, str], ft.Sketch],
+    ) -> Edited:
+        id, place = self.shape(shape).id, self._motion().start
+        new = change(self.data, _complex(place), id)
+        return self._edit(new, place, [id], None)
+
+    def set_point_type(self, point: str, type: PointType) -> Edited:
+        """Change how the curves on both sides of a point meet: "corner", "automatic",
+        "symmetric", "smooth" or "free", as in `PathPoint`. Lines beside it become
+        curves if it needs that, and curves become lines if nothing bends them any
+        more."""
+        _ = self.point_name(point)
+        if type not in {"corner", "automatic", "symmetric", "smooth", "free"}:
+            raise ValueError(f'There is no point type "{type}".')
+        place = self._motion().start
+        new = bending.set_type(self.data, _complex(place), point, type)
+        shapes = [shape.id for shape, _ in bending.ends_at(new, point)]
+        return self._edit(new, place, shapes, None)
+
+    def set_handle(
+        self, curve: str, end: Literal["start", "end"], to: tuple[Size, Size]
+    ) -> Edited:
+        """Pull at the handle at one end of a curve. `to` is how far it reaches out
+        from the point there. The handle across that point follows if the two are in
+        line, and an "automatic" point becomes a "smooth" one."""
+        if end not in {"start", "end"}:
+            raise ValueError(f'end has to be "start" or "end", not "{end}".')
+        id, place = self.shape(curve).id, self._motion().start
+        way = complex(*self._spot(to))
+        new = bending.set_handle(self.data, _complex(place), id, end, way)
+        return self._edit(new, place, [id], None)
+
+    def set_construction(self, *shapes: str, construction: bool = True) -> Edited:
+        """Make these lines, arcs, circles and curves only guide others, or not any more
+        with `construction=False`. Such a one never becomes part of a solid."""
+        ids = [self.shape(shape).id for shape in shapes]
+        new = self.data.model_copy(deep=True)
+        for shape in new.shapes:
+            if shape.id in ids:
+                shape.construction = construction
+        return self._edit(new, None, ids, None)
 
     def remove_items(self, *ids: str) -> Edited:
         """Take out points, lines, arcs, circles, curves, constraints and dimensions,
@@ -3153,14 +3548,26 @@ class Sketch(Step[ft.Sketch]):
             shapes, point, lost, effects.moved, effects.reshaped, effects.broken
         )
 
-    def set_dimension(self, id: str, value: Size, note: str | None = None) -> None:
-        """Change a dimension. Leaving out the note keeps the old one."""
+    def set_dimension(self, id: str, value: Size, *, note: str | None = None) -> None:
+        """Change a dimension. Leaving out the note keeps the old one, and "" takes it
+        away."""
         dimension = self._dimension_called(id)
         self._check_size(dimension.kind, id, value)
-        fields = {**dimension.model_dump(warnings=False), "value": value, "note": note}
-        note = _make(ft.Dimension, **fields).note  # refuses anything but text
+        fields = {
+            **dimension.model_dump(warnings=False),
+            "value": value,
+            "note": note or None,
+        }
+        made = _make(ft.Dimension, **fields)  # refuses anything but text
         dimension.value = value
-        dimension.note = note or dimension.note
+        dimension.note = dimension.note if note is None else made.note
+
+    def set_label(self, id: str, at: tuple[Size, Size] | None) -> None:
+        """Put the label of a dimension somewhere else in the drawing, or let the app
+        find a place with None. `at` is from the middle of what it measures."""
+        dimension = self._dimension_called(id)
+        spot = None if at is None else self._spot(at)
+        dimension.label = spot and (_tidy(spot[0]), _tidy(spot[1]))
 
     def _check_size(self, kind: str, what: str, value: Size) -> None:
         if kind == "angle":
@@ -3601,6 +4008,7 @@ class Sketch(Step[ft.Sketch]):
         _ = self.dimensions[id]  # says what there is, if this isn't
         return next(d for d in self.data.dimensions if d.id == id)
 
+    @_many_ids
     def rectangle(
         self, width: Size, height: Size, at: tuple[Size, Size] = (0, 0)
     ) -> Rectangle:
@@ -3619,8 +4027,9 @@ class Sketch(Step[ft.Sketch]):
         width_id = self._dimension("distance", [lines[0]], width)
         height_id = self._dimension("distance", [lines[1]], height)
         self._place(points[0], at)
-        return Rectangle(*lines, width_id=width_id, height_id=height_id)
+        return Rectangle(*lines, width_id=width_id, height_id=height_id, corners=points)
 
+    @_many_ids
     def circle(self, diameter: Size, at: tuple[Size, Size] = (0, 0)) -> Circle:
         """Add a circle, with its center at `at`. See `rectangle` for where 0, 0 is."""
         self._check_here()
@@ -3632,7 +4041,7 @@ class Sketch(Step[ft.Sketch]):
         self.data.shapes.append(shape)
         diameter_id = self._dimension("diameter", [id], diameter)
         self._place(center, at)
-        return Circle(id, diameter_id)
+        return Circle(id, diameter_id, center)
 
     def point(self, at: tuple[Size, Size]) -> str:
         """Add a point to build on, and give back its id."""
@@ -3641,6 +4050,7 @@ class Sketch(Step[ft.Sketch]):
         self._place(id, at)
         return id
 
+    @_many_ids
     def arc(
         self,
         start: tuple[Size, Size],
@@ -3676,6 +4086,7 @@ class Sketch(Step[ft.Sketch]):
         self._place(last, end)
         return Arc(id, first, last, center, radius_id)
 
+    @_many_ids
     def polygon(
         self,
         sides: int,
@@ -3717,6 +4128,7 @@ class Sketch(Step[ft.Sketch]):
         self._place(center, at)
         return Polygon(lines, center, size_id)
 
+    @_many_ids
     def slot(
         self, start: tuple[Size, Size], end: tuple[Size, Size], width: Size
     ) -> Slot:
@@ -3759,6 +4171,7 @@ class Sketch(Step[ft.Sketch]):
                 self._tie("tangent", line, end)
         self._tie("equal", *ends)
 
+    @_many_ids
     def path(
         self,
         points: Sequence[tuple[float, float] | PathPoint | str],
@@ -3875,6 +4288,8 @@ class Sketch(Step[ft.Sketch]):
         return Formulas(self._model.file.variables).length(size)
 
     def _new_id(self, prefix: str) -> str:
+        if self._ids:
+            return self._ids(prefix)
         return self._new_id_in(self.data, prefix)
 
     def _new_id_in(self, sketch: ft.Sketch, prefix: str) -> str:

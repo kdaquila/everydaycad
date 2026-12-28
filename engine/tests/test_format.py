@@ -488,3 +488,46 @@ def test_skipping_the_second_check_gives_the_same_text(path: Path):
     file, _ = read(path)
 
     assert to_text(file, just_parsed=True) == to_text(file)
+
+
+def test_ids_look_at_every_field_that_can_mention_one():
+    """`_mentions` goes past most fields of a sketch and an extrude to be fast. A new
+    field that can hold the id of something else has to be added there."""
+    can_mention = format.GEOMETRY | {"part", "sketch", "around"}
+
+    def fields(value: object) -> set[tuple[str, str]]:
+        return {it[1:] for it in format.strings(value) if it[1] in can_mention}
+
+    step = {"name": "S", "part": "lid", "sketch": "drawn"}
+    face = {"kind": "face", "face": "base/top"}
+    areas = [{"around": ["l1", "-l2"]}]
+    extrude = Extrude.model_validate(
+        {**step, "id": "e", "kind": "extrude", "operation": "add"}
+        | {"extent": face, "areas": areas}
+    )
+    sketch = Sketch.model_validate(
+        {"id": "s", "name": "S", "kind": "sketch", "part": "lid", "on": "base/top"}
+        | {
+            "points": [{"id": "p1", "at": [0, 0]}],
+            "shapes": [{"id": "o1", "kind": "circle", "center": "p1", "radius": 1}],
+            "constraints": [
+                {"id": "c1", "kind": "tangent", "items": ["o1", "base/l1"]},
+                {"id": "c2", "kind": "symmetric", "items": ["p1", "p2"]}
+                | {"about": "base/l3"},
+            ],
+            "dimensions": [
+                {"id": "d1", "kind": "distance", "items": ["p1", "base/l2"]}
+                | {"value": 3}
+            ],
+        }
+    )
+    for thing in (extrude, sketch):
+        assert {*format._mentions(thing)} == fields(thing.model_dump())
+    known = {
+        Extrude: {"part", "sketch", "extent", "areas"},
+        Sketch: {"part", "on", "points", "shapes", "constraints", "dimensions"},
+    }
+    plain = {"id", "name", "kind", "group", "note"}
+    plain |= {"operation", "reverse", "keep_lines"}
+    for kind, looked_at in known.items():
+        assert kind.model_fields.keys() - plain == looked_at

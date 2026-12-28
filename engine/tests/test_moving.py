@@ -212,7 +212,7 @@ def test_curves_turn_with_their_handles(sketch: Sketch):
 
 def test_a_copy_keeps_its_shape_and_no_ties(sketch: Sketch):
     shape = sketch.rectangle(60, 30, at=(10, 5))
-    sketch.name_shape(shape.top_line, "rim")
+    sketch.rename_shape(shape.top_line, "rim")
     other = sketch.copy(shape, by=(100, 0))
     assert not {other.bottom_line, other.width_id} & {shape.bottom_line, shape.width_id}
     assert sketch.dimensions[other.width_id] == 60

@@ -13,6 +13,7 @@ import { type From, type Landing, place } from "../sketch/tools/editing/penPath"
 import { turnAlong, withCopy, withFix } from "../sketch/moving/pieces";
 import { aroundSplit } from "../sketch/tools/editing/aroundSplit";
 import * as reshape from "../sketch/tools/editing/reshape";
+import { endsAt, handleAt, plus } from "../sketch/handles";
 import * as edits from "./edits";
 import { carryOut, planRemoval } from "./removing";
 
@@ -43,7 +44,7 @@ const extrasInPython = `
 base = model.parts["base"]
 base.note = "Birch, along the length"
 sketch = model.sketches["base-outline"]
-sketch.name_shape("l1", "length")
+sketch.rename_shape("l1", "length")
 sketch.set_dimension("d1", "length", note="The length of the tray")
 model.extrudes["base"].data.extent.back = "length / 30"
 model.extrudes["base"].data.keep_lines = True`;
@@ -219,6 +220,109 @@ function reshaped(
   return edits.followAreas(next, "base-outline", around);
 }
 
+/** Curves with every type of point: beside each other, and beside a line and an arc. */
+const wavy = edits.changeSketch(
+  edits.addSketch(edits.newFile("Pen"), "pen", { name: "Sketch 1", on: "XY" }),
+  "sketch-1",
+  (sketch) => ({
+    ...sketch,
+    points: [
+      { id: "p1", at: [0, 0] },
+      { id: "p2", at: [30, 0], type: "automatic" },
+      { id: "p3", at: [50, 25], type: "automatic" },
+      { id: "p4", at: [35, 60], type: "symmetric" },
+      { id: "p5", at: [5, 50], type: "smooth" },
+      { id: "p6", at: [-10, 30], type: "free" },
+      { id: "p7", at: [-10, 10] },
+      { id: "p8", at: [0, 10] },
+    ],
+    shapes: [
+      { id: "l1", name: "floor", kind: "line", start: "p1", end: "p2" },
+      { id: "s1", kind: "curve", start: "p2", end: "p3" },
+      { id: "s2", kind: "curve", start: "p3", end: "p4", end_handle: [9, -3] },
+      {
+        id: "s3",
+        kind: "curve",
+        start: "p5",
+        end: "p4",
+        start_handle: [8, 4],
+        end_handle: [-9, 3],
+      },
+      { id: "s4", kind: "curve", start: "p5", end: "p6", start_handle: [-4, -2] },
+      { id: "l2", kind: "line", start: "p7", end: "p6" },
+      { id: "a1", kind: "arc", start: "p7", end: "p1", center: "p8" },
+    ],
+    dimensions: [{ id: "d1", kind: "distance", items: ["l1"], value: 30, label: [2, -7] }],
+  }),
+);
+
+/** Changes to the lines and curves of a sketch. What the page doesn't allow raises an error. */
+function bends(name: string, file: EcadFile): typeof changes {
+  const sketch = file.documents[0]?.steps[0];
+  if (sketch?.kind !== "sketch") throw new Error("There is no sketch.");
+  const places = new Map(sketch.points.map(({ id, at }) => [id, at]));
+  const found: typeof changes = {};
+  const add = (what: string, next: Sketch | string | undefined, call: string) => {
+    const isLeft = !next || typeof next === "string";
+    found[`${name}: ${what}`] = [
+      isLeft ? file : edits.changeSketch(file, sketch.id, () => next),
+      `model.file, _ = format.parse(${JSON.stringify(JSON.stringify(file))})
+sketch = model.sketches["sketch-1"]
+try:
+    sketch.${call}
+except ecad.SketchError:
+    pass`,
+    ];
+  };
+  for (const { id } of sketch.points) {
+    if (reshape.hasType(sketch, id))
+      for (const { type } of reshape.TYPES)
+        add(
+          `${id} ${type}`,
+          reshape.setType(sketch, places, id, type),
+          `set_point_type("${id}", "${type}")`,
+        );
+    const joined = reshape.dissolve(sketch, places, id);
+    // Where the page takes the line out too, that is \`remove_items\` in Python.
+    if (endsAt(sketch, id).length === 2) add(`no gap at ${id}`, joined, `close_gap("${id}")`);
+  }
+  for (const shape of sketch.shapes) {
+    const { id, kind } = shape;
+    add(`${id} as a guide`, reshape.switchConstruction(sketch, [id]), `set_construction("${id}")`);
+    if (kind !== "line" && kind !== "curve") continue;
+    const call = kind === "line" ? "bend" : "straighten";
+    add(`${call} ${id}`, reshape.bendOrStraighten(sketch, places, id), `${call}("${id}")`);
+    if (kind === "line") continue;
+    const [start, end] = [places.get(shape.start)!, places.get(shape.end)!];
+    for (const side of ["start", "end"] as const)
+      for (const to of [
+        [7, 3],
+        [-2, -11],
+      ] as const)
+        add(
+          `the ${side} of ${id} at ${to.join()}`,
+          reshape.setHandle(sketch, places, id, side, [...to]),
+          `set_handle("${id}", "${side}", (${to.join()}))`,
+        );
+    for (const t of [0.3, 0.5]) {
+      const [b, c] = [
+        plus(start, handleAt(sketch, places, { shape, side: "start" })),
+        plus(end, handleAt(sketch, places, { shape, side: "end" })),
+      ];
+      const at = [0, 1].map(
+        (axis) =>
+          (1 - t) ** 3 * start[axis]! +
+          3 * (1 - t) ** 2 * t * b[axis]! +
+          3 * (1 - t) * t ** 2 * c[axis]! +
+          t ** 3 * end[axis]!,
+      );
+      const halves = reshape.split(file, sketch, places, id, t);
+      add(`${id} in two at ${t}`, halves?.sketch, `split("${id}", (${at.join()}))`);
+    }
+  }
+  return found;
+}
+
 /** Each change made here, and in Python. Without Python, the result only has to make sense. */
 const changes: Record<string, [EcadFile, python?: string]> = {
   "a new file": [edits.newFile("Two plates"), 'model = ecad.new("Two plates")'],
@@ -335,7 +439,7 @@ apart.rename(model.file, {tuple(each["where"]): each["id"] for each in ids})`,
     `arm = model.parts["arm"]
 bevel = arm.chamfer("arm/p1", 1.5, name="Chamfer 1")
 fillet = arm.fillet(["arm/top & " + bevel.side("arm/p1"), "arm/p2"], "pin / 4", name="Fillet 1")
-fillet.add("arm/p3", 2)`,
+fillet.add_edges("arm/p3", 2)`,
   ],
   "a chamfer with another size and fewer edges": [
     edits.changeRounds(
@@ -349,7 +453,7 @@ fillet.add("arm/p3", 2)`,
       { kind: "chamfer", groups: [{ edges: ["arm/p2"], distance: "pin / 8" }] },
     ),
     `bevel = model.parts["arm"].chamfer(["arm/p1", "arm/p2"], 1.5, name="Chamfer 1")
-bevel.take_out("arm/p1")
+bevel.remove_edges("arm/p1")
 bevel.resize("pin / 8")`,
   ],
   "a revolve": [
@@ -364,7 +468,7 @@ bevel.resize("pin / 8")`,
     }),
     `sketch = model.sketches["base-outline"]
 model.parts["base"].revolve(
-    sketch, sketch.line("l1"), "length / 2", both_ways=True, keep_lines=True, name="Revolve 1")`,
+    sketch, sketch.line_name("l1"), "length / 2", both_ways=True, keep_lines=True, name="Revolve 1")`,
   ],
   "a new part by a full turn, and then less of one": [
     edits.changeExtrude(
@@ -387,7 +491,7 @@ model.parts["base"].revolve(
     ),
     `step = model.add_part("Part 1").revolve(
     model.sketches["base-outline"], "X", name="Revolve 1", reverse=True)
-step.turn(90)
+step.resize(90)
 step.turn_around("Y")
 step.pick_areas([["l1", "l2", "l3", "l4"]])`,
   ],
@@ -466,7 +570,7 @@ outline, corner = model.sketches["base-outline"], "arm/l1 & arm/l2 & arm/top"
 model.add_plane("M", base.top, at=(3, 0), offset="pin", toward_y=5)
 model.add_plane("M", between=(base.top, arm.top))
 model.add_plane("M", through=("origin", outline.point_name("p2"), corner))
-model.add_plane("M", square_to=outline.line("l1"), through=arm.top)
+model.add_plane("M", square_to=outline.line_name("l1"), through=arm.top)
 model.add_plane("M", touching="base-hole/o1", angle="pin * 3")`,
   ],
   "each way to place an axis": [
@@ -520,7 +624,7 @@ model.add_point("M", where=("Z", "arm/top"))`,
 base = model.extrudes["base"]
 model.add_ucs("M", "origin")
 model.add_ucs(
-    "M", base.top, z=base.top, x=model.sketches["base-outline"].line("l1"),
+    "M", base.top, z=base.top, x=model.sketches["base-outline"].line_name("l1"),
     reverse=True, turn="pin", offset=(0, 0, "length / 2"),
 )`,
   ],
@@ -537,6 +641,10 @@ model.add_ucs(
       ),
       "two-plates",
     ),
+    `
+model.add_plane("Tilt", on="base/top", toward_x="length / 12")
+model.add_sketch("Pin", on="tilt/plane")
+model.documents["two-plates"].duplicate()`,
   ],
   "notes on a face and a corner": [
     noted,
@@ -612,7 +720,61 @@ base.add_note("Rounder here, please: again", "base/l1 & base/l2 & base/top")
 ids = ${JSON.stringify(newIds)}
 apart.rename(model.file, {tuple(each["where"]): each["id"] for each in ids})`,
   ],
-  "a copied document with notes": [edits.duplicateDocument(noted, "two-plates")],
+  "a copied document with notes": [
+    edits.duplicateDocument(noted, "two-plates"),
+    `
+base = model.parts["base"]
+base.add_note("Rounder here, please: by hand", "base/top", (46, 20, 4))
+base.add_note("Rounder here, please: again", "base/l1 & base/l2 & base/top")
+model.documents["two-plates"].duplicate()`,
+  ],
+  "a new document, with another name, and one that is taken out": [
+    edits.removeDocument(
+      edits.renameDocument(edits.addDocument(plates, "Lid"), "lid", "Cover"),
+      "two-plates",
+    ),
+    `
+model.add_document("Lid").rename("Cover")
+model.documents["two-plates"].remove()`,
+  ],
+  "a variable that is taken out": [
+    edits.removeVariable(edits.addVariable(plates, { name: "gap", value: 2 }), {
+      name: "gap",
+      value: 2,
+    }),
+    `
+model.set_variable("gap", 2)
+model.remove_variable("gap")`,
+  ],
+  "a variable without its note": [
+    edits.changeVariable(plates, pin, { note: "" }),
+    'model.set_variable("pin", 6, note="")',
+  ],
+  "a cut that adds to another part": [
+    edits.changeExtrude(plates, "base-hole", {
+      part: "arm",
+      operation: "add",
+      extent: { kind: "distance", distance: 5 },
+      reverse: true,
+      keep_lines: true,
+    }),
+    `
+cut = model.extrudes["base-hole"]
+cut.resize(5)
+cut.operation, cut.reverse, cut.keep_lines = "add", True, True
+cut.put_in(model.parts["arm"])`,
+  ],
+  "a label that was moved": [
+    edits.changeSketch(plates, "base-outline", (sketch) => ({
+      ...sketch,
+      dimensions: sketch.dimensions.map((size) =>
+        size.id === "d1" ? { ...size, label: [4, -9.5] } : size,
+      ),
+    })),
+    'model.sketches["base-outline"].set_label("d1", (4, -9.5))',
+  ],
+  ...bends("a leaf", leaf),
+  ...bends("a wavy outline", wavy),
   "a new point in a sketch": [
     edits.changeSketch(plates, "base-outline", (sketch) => ({
       ...sketch,
@@ -679,13 +841,12 @@ model.add_sketch("Sketch 1").path(
   "a renamed variable that an extrude uses both ways": [
     edits.changeVariable(withExtras(), length, { name: "long" }),
     `${extrasInPython}
-import json
-text = format.to_text(model.file).replace('"name": "length", "value"', '"name": "long", "value"')
-for old, new in (('"length"', '"long"'), ('"length ', '"long '), ('"name": "long", "kind"', '"name": "length", "kind"')):
-    text = text.replace(old, new)
-model.file = format.parse(text)[0]`,
+model.rename_variable("length", "long")`,
   ],
-  "a copied document that keeps its extras": [edits.duplicateDocument(withExtras(), "two-plates")],
+  "a copied document that keeps its extras": [
+    edits.duplicateDocument(withExtras(), "two-plates"),
+    `${extrasInPython}\nmodel.documents["two-plates"].duplicate()`,
+  ],
   "a copy of a shape, without its tie to the origin": [
     edits.changeSketch(
       plates,
@@ -823,7 +984,7 @@ model.steps["base-hole"].group = model.steps["base-hole-outline"].group = "Pin h
       (sketch, places) => reshape.split(picked, sketch, places, "l2", 0.25)?.sketch ?? "No.",
       () => aroundSplit("l2", "l5", 0.25, [], []),
     ),
-    `${pickedInPython}model.sketches["base-outline"].add_point("l2", (60, 10))`,
+    `${pickedInPython}model.sketches["base-outline"].split("l2", (60, 10))`,
   ],
   "a gap that is closed, beside an area that is picked": [
     reshaped(
@@ -836,9 +997,16 @@ model.steps["base-hole"].group = model.steps["base-hole-outline"].group = "Pin h
     edits.changeSketch(plates, "base-outline", (sketch) => reshape.remove(sketch, ["l3"])),
     'model.sketches["base-outline"].remove_items("l3")',
   ],
-  "a renamed variable": [edits.changeVariable(plates, length, { name: "long" })],
+  "a renamed variable": [
+    edits.changeVariable(plates, length, { name: "long" }),
+    'model.rename_variable("length", "long")',
+  ],
   "a copied document": [
     edits.duplicateDocument(edits.duplicateDocument(plates, "two-plates"), "two-plates"),
+    `
+document = model.documents["Two plates"]
+document.duplicate()
+document.duplicate()`,
   ],
 };
 
@@ -859,9 +1027,10 @@ for name, (page, python) in json.load(sys.stdin).items():
     scope = {"ecad": ecad, "json": json, "format": format, "model": ecad.open(sys.argv[1])}
     if python is not None:
         exec(python, scope)
+    ours, theirs = format.to_text(file), format.to_text(scope["model"].file)
+    is_same = python is None or ours == theirs
     results[name] = {
-        "page": format.to_text(file),
-        "python": format.to_text(scope["model"].file) if python is not None else None,
+        "different": [] if is_same else [ours, theirs],
         "problems": [str(problem) for problem in problems],
     }
 lists = {name: sorted(getattr(format, name)) for name in ("SIZES", "GEOMETRY", "UNITS", "FUNCTIONS")}
@@ -869,7 +1038,7 @@ print(json.dumps({"results": results, "lists": lists}))
 `;
 
 interface Output {
-  results: Record<string, { page: string; python: string | null; problems: string[] }>;
+  results: Record<string, { different: string[]; problems: string[] }>;
   lists: Record<string, string[]>;
 }
 
@@ -887,8 +1056,8 @@ test("the page and the Python API make the same changes", () => {
   const { results, lists }: Output = JSON.parse(output);
 
   const wrong = Object.entries(results).filter(
-    ([name, { page, python, problems }]) =>
-      problems.length > 0 !== TO_MEND.includes(name) || (python !== null && page !== python),
+    ([name, { different, problems }]) =>
+      problems.length > 0 !== TO_MEND.includes(name) || different.length > 0,
   );
   expect(Object.keys(results)).toEqual(Object.keys(changes));
   expect(wrong).toEqual([]);

@@ -216,7 +216,7 @@ def test_curves():
     assert {face.name for face in part.faces} == {
         *(step.start, step.end, step.side(drawn.shapes[0])),
     }
-    step.turn()
+    step.resize()
     assert size(part) == near(4 * quarter)
 
 
@@ -242,7 +242,7 @@ def test_two_areas_and_a_hole(angle: float | None):
 
 def test_a_line_of_its_sketch():
     model, part, sketch, step = ring()
-    step.turn_around(sketch.line("l4"))
+    step.turn_around(sketch.line_name("l4"))
     assert step.axis == f"{sketch.id}/l4"
     assert size(part) == near(pi * 100 * 5)
     assert {it.name for it in part.faces} == {"vase/l1", "vase/l2", "vase/l3"}
@@ -294,7 +294,7 @@ def test_it_adds_and_cuts():
     hub.rectangle(5, 6, at=(0, 10))
     part.revolve(hub, "Z", 90)
     assert size(part) == near(disc - 16 * 18 * 2 * pi + pi * 25 * 6 / 4)
-    cut.turn(180)
+    cut.resize(180)
     assert size(part) == near(disc - 16 * 18 * pi + pi * 25 * 6 / 4)
 
 
@@ -307,7 +307,7 @@ def test_a_cut_from_a_face():
     slab = part.extrude(base, 10)
     bowl = part.add_sketch("Bowl", on=slab.top)
     bowl.rectangle(3, 20, at=(10, 0))
-    cut = part.revolve(bowl, bowl.line("l4"), 180, cut=True)
+    cut = part.revolve(bowl, bowl.line_name("l4"), 180, cut=True)
     half = pi * 9 * 20 / 2
     assert "adds nothing" not in str(model.problems)
     results: list[float] = []
@@ -327,7 +327,7 @@ def test_names_survive_edits_to_the_sketch(angle: float | None):
     _, part, sketch, step = ring(angle)
     before = {face.name for face in part.faces}
     lines = edges(part)
-    step.turn(angle)
+    step.resize(angle)
     sketch.data.points[1].at = (40, -3)  # wider, and no longer level
     assert size(part) > 0
     assert {face.name for face in part.faces} == before
@@ -353,7 +353,7 @@ def test_a_later_step_keeps_its_face_and_edge():
     rim = part.edge("vase/l2 & vase/l3")
     model.add_axis("Rim", rim)
     for angle in (None, 300, 200, None):
-        step.turn(angle, both_ways=angle is not None)
+        step.resize(angle, both_ways=angle is not None)
         side.data.points[2].at = (25, 7)
         side.data.points[3].at = (10, 7)
         assert size(part) > 0
@@ -426,7 +426,7 @@ def test_an_arc_that_only_bulges_over_the_axis():
     sketch.data.dimensions[0].value = 10.2
     assert "crosses its axis" in problem(model).message
     sketch.data.dimensions[0].value = 9.8
-    step.turn(90)
+    step.resize(90)
     assert size(part) == near(pi / 2 * 5 * pi * 4.9**2)
 
 
@@ -510,23 +510,23 @@ def test_a_lost_area():
 def test_an_angle_that_cannot_be(angle: float, message: str):
     model, part, _, step = ring()
     model.set_variable("turn", 90)
-    step.turn("turn")
+    step.resize("turn")
     assert size(part) == near(RING / 4)
     model.set_variable("turn", angle)
     assert message in problem(model).message
     if angle != 0.0005:
         with pytest.raises(ValueError, match="more than 0, and at most 360"):
-            step.turn(angle)
+            step.resize(angle)
     with pytest.raises(ValueError, match="Give the angle"):
-        step.turn(both_ways=True)
+        step.resize(both_ways=True)
 
 
 def test_angles_can_have_units_and_formulas():
     model, part, _, step = ring(90)
     model.set_variable("holes", 5)
-    step.turn("360 / holes")
+    step.resize("360 / holes")
     assert size(part) == near(RING / 5)
-    step.turn("30 deg * 2")
+    step.resize("30 deg * 2")
     assert size(part) == near(RING / 6)
 
 
@@ -588,9 +588,9 @@ def test_a_sketch_on_a_leaning_side():
 def test_what_changed_is_said_in_words():
     model, _part, _side, step = ring(90)
     built = model.file.model_copy(deep=True)
-    step.turn(60, both_ways=True)
+    step.resize(60, both_ways=True)
     both = model.file.model_copy(deep=True)
-    step.turn()
+    step.resize()
     step.turn_around("X")
 
     def said(old: ft.EcadFile, new: ft.EcadFile) -> set[str]:
@@ -610,7 +610,7 @@ def test_trimming_follows_the_areas_and_the_axis():
     _, part, side, step = turned((0, 0), (10, 0), (10, 5), (0, 5))
     side.path([(3, 0), (3, 9)])
     step.pick_areas([side.area_at((1, 1))])
-    step.turn_around(side.line("l4"))
+    step.turn_around(side.line_name("l4"))
     inside = size(part)
     assert inside == near(9 * pi * 5)
     side.trim("l5", at=(3, 8))  # What sticks out at the top.
@@ -638,7 +638,7 @@ def test_a_hollow_inside(corners: list[Flat]):
     whole = size(part)
     names = {name for face in part.faces for name in face.names}
     assert names == {f"vase/l{n}" for n in range(1, len(corners) + 1)}
-    step.turn(90)
+    step.resize(90)
     assert whole == near(4 * size(part))
 
 
@@ -706,7 +706,7 @@ def test_an_old_name_that_a_revolve_would_need():
     side = part.add_sketch("Side", on="XZ")
     lines = side.rectangle(10, 5, at=(5, 0))
     with pytest.raises(ValueError, match="ends of a revolve"):
-        side.name_shape(lines.right_line, "start")
+        side.rename_shape(lines.right_line, "start")
     side.shape(lines.right_line).name = "start"
     part.extrude(side, 5)
     assert not model.problems

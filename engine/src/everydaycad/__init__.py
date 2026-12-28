@@ -5,6 +5,7 @@ from everydaycad.api import (
     BuildError,
     Model,
     Note,
+    NotFound,
     PathPoint,
     angle,
     closest_points,
@@ -12,6 +13,7 @@ from everydaycad.api import (
     new,
     open,
 )
+from everydaycad.format import FormatError
 from everydaycad.relations import SketchError
 from everydaycad.versions import (
     ConflictError,
@@ -27,8 +29,10 @@ __all__ = [
     "Area",
     "BuildError",
     "ConflictError",
+    "FormatError",
     "MissingVersion",
     "Model",
+    "NotFound",
     "Note",
     "PastVersion",
     "PathPoint",

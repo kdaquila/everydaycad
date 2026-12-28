@@ -182,9 +182,9 @@ def test_a_hinge_is_stored(tmp_path: Path):
         direction=(0, 0, 1),
         limits=(-90, "length"),
     )
-    assert joint.parts == ("plate", "arm")
+    assert [part.id for part in joint.parts] == ["plate", "arm"]
     [stored] = ecad.open(model.save(tmp_path / "a.ecad.json")).file.documents[0].joints
-    assert stored == Revolute.model_validate(joint.model_dump())
+    assert stored == Revolute.model_validate(joint.data.model_dump())
 
 
 def test_measuring_a_broken_part_says_what_to_fix():
@@ -345,7 +345,7 @@ def test_names_that_a_line_cannot_have(name: str, message: str):
     model = plate()
     sketch = model.sketches["outline"]
     with pytest.raises(ValueError, match=message):
-        sketch.name_shape("l1", name)
+        sketch.rename_shape("l1", name)
     assert sketch.shape("l1").name is None
     if name:  # a file can say it all the same, and still opens
         sketch.shape("l1").name = name
@@ -354,9 +354,9 @@ def test_names_that_a_line_cannot_have(name: str, message: str):
 
 def test_lines_are_found_by_id_or_name():
     sketch = plate().sketches["outline"]
-    sketch.name_shape("l1", "felt seat")
+    sketch.rename_shape("l1", "felt seat")
     assert sketch.shape("felt seat").id == "l1"
-    sketch.name_shape("felt seat", None)
+    sketch.rename_shape("felt seat", None)
     assert sketch.shape("l1").name is None
     with pytest.raises(ValueError, match="There is: l1, l2"):
         sketch.shape("felt seat")

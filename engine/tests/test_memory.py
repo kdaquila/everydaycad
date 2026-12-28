@@ -887,9 +887,9 @@ def test_a_fillet_is_built_again_when_its_edges_or_sizes_change(counter: Counter
 
     model.set_variable("soft", 3)
     assert counter.build(model)[1] == ["corners"]
-    corners.add("base/p3", 1)
+    corners.add_edges("base/p3", 1)
     assert counter.build(model)[1] == ["corners"]
-    corners.take_out("base/p1")
+    corners.remove_edges("base/p1")
     assert counter.build(model)[1] == ["corners"]
     model.set_variable("post", 7)
     assert counter.build(model)[1] == ["post", "pin", "corners"]
@@ -923,7 +923,7 @@ def test_what_it_goes_up_to_counts(counter: Counter):
     outline = model.sketches["lid-outline"]
     outline.put_on("XY")
     lid = model.extrudes["lid"]
-    lid.go(up_to=model.extrudes["post"].top)
+    lid.resize(up_to=model.extrudes["post"].top)
     built, _ = counter.build(model)
     assert built.problems == []
     assert built.parts["lid"].shape.volume == pytest.approx(8 * 30 * 11)
@@ -939,7 +939,7 @@ def test_what_it_goes_up_to_counts(counter: Counter):
     ends = slab.add_sketch("Slab end", on="XZ")
     ends.rectangle(60, 5, at=(0, 40))
     slab.extrude(ends, 30, reverse=True)
-    lid.go(up_to="next")
+    lid.resize(up_to="next")
     outline.data.on = "base/top"
     steps = model.file.documents[0].steps  # a new part can only stop at earlier ones
     steps.append(steps.pop(steps.index(lid.data)))
@@ -977,9 +977,9 @@ def test_what_it_turns_around_counts(counter: Counter):
     assert counter.build(model)[1] == ["vase"]
     slab.data.name = "Other"  # another step
     assert "vase" not in counter.build(model)[1]
-    step.turn(100)
+    step.resize(100)
     assert counter.build(model)[1] == ["vase"]
-    step.turn_around(side.line("l4"))
+    step.turn_around(side.line_name("l4"))
     assert counter.build(model)[1] == ["vase"]
     # The same axis by another name is remembered too, but its step says other words.
     model.set_variable("off", 0)

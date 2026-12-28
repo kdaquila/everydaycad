@@ -195,7 +195,7 @@ def test_split_and_renamed_faces(tmp_path: Path):
     part = model.add_part("Plate")
     outline = part.add_sketch("Outline")
     shape = outline.rectangle(60, 40)
-    outline.name_shape(shape.right_line, "felt seat")
+    outline.rename_shape(shape.right_line, "felt seat")
     plate = part.extrude(outline, 10)
     groove = part.add_sketch("Groove outline", on=plate.top)
     groove.rectangle(10, 40, at=(20, 0))

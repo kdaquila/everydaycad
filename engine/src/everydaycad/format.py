@@ -35,6 +35,7 @@ from everydaycad.format_types import (
     EcadDocument,
     EcadFile,
     Extrude,
+    FaceExtent,
     Fillet,
     FilletGroup,
     Joint,
@@ -1037,23 +1038,36 @@ def _fits(found: Sequence[str], option: str) -> bool:
 
 
 def new_id(file: EcadFile, kind: Kind, name: str) -> str:
-    """Make a permanent id from a name, for a new document, part, step or joint, or from
-    the first words of a note."""
-    plain = (
-        unicodedata.normalize("NFKD", name.casefold())
-        .encode("ascii", "ignore")
-        .decode()
-    )
-    words = re.findall("[a-z0-9]+", plain)
-    slug = "-".join(words[:4] if kind == "note" else words) or "item"
+    """Make a permanent id from a name. Notes have none, so theirs is the start of what
+    they say."""
+    return new_ids(file, kind)(name)
+
+
+def new_ids(file: EcadFile, kind: Kind) -> Callable[[str], str]:
+    """Hands out permanent ids for things with these names. It looks through the file
+    only once, so use it for many at a time, while nothing else changes."""
     taken = {thing.id for thing in _things(file, kind)}
-    for _, key, text in strings(file.model_dump(warnings=False)):
-        if kind == "part" and key in {"part", "parts"}:
-            taken.add(text)
-        elif kind == "step":
-            taken.update(steps_used(key, text))
-    names = (slug if n == 1 else f"{slug}-{n}" for n in count(1))
-    return next(id for id in names if id not in taken)
+    # Something can still mention one that was deleted.
+    if kind in {"part", "step"}:
+        for document in file.documents:
+            for thing in _with_mentions(document):
+                for key, text in _mentions(thing):
+                    if kind == "step":
+                        taken.update(steps_used(key, text))
+                    elif key in {"part", "parts"}:
+                        taken.add(text)
+
+    def next_id(name: str) -> str:
+        folded = unicodedata.normalize("NFKD", name.casefold())
+        plain = folded.encode("ascii", "ignore").decode()
+        words = re.findall("[a-z0-9]+", plain)
+        slug = "-".join(words[:4] if kind == "note" else words) or "item"
+        names = (slug if n == 1 else f"{slug}-{n}" for n in count(1))
+        id = next(id for id in names if id not in taken)
+        taken.add(id)
+        return id
+
+    return next_id
 
 
 def new_item_id(
@@ -1061,21 +1075,67 @@ def new_item_id(
 ) -> str:
     """Make an id for something in a sketch, such as p1 for the prefix "p". `also` are
     more ids to stay clear of."""
+    return item_ids(file, sketch, also)(prefix)
+
+
+def item_ids(
+    file: EcadFile, sketch: Sketch, also: Iterable[str] = ()
+) -> Callable[[str], str]:
+    """Hands out ids for things in a sketch. It looks through the file only once, so use
+    it for many at a time, while nothing else changes."""
     taken = {*also}
     for _, key, text in strings(sketch.model_dump(warnings=False)):
         if key not in {"name", "note"}:
             taken.update(ITEM_IN_NAME.findall(text))
     # Areas, notes and face names elsewhere can still mention a line that was deleted.
     for document in file.documents:
-        for item in (*document.steps, *(document.notes or [])):
-            for _, key, text in strings(item.model_dump(warnings=False)):
-                if (key in GEOMETRY and "/" in text) or (
-                    key == "around"
-                    and isinstance(item, FROM_SKETCH)
-                    and item.sketch == sketch.id
-                ):
+        for item in _with_mentions(document):
+            is_ours = isinstance(item, FROM_SKETCH) and item.sketch == sketch.id
+            for key, text in _mentions(item):
+                if ("/" in text and key in GEOMETRY) or (is_ours and key == "around"):
                     taken.update(ITEM_IN_NAME.findall(text))
-    return next(id for n in count(1) if (id := f"{prefix}{n}") not in taken)
+
+    def next_id(prefix: str) -> str:
+        id = next(id for n in count(1) if (id := f"{prefix}{n}") not in taken)
+        taken.add(id)
+        return id
+
+    return next_id
+
+
+def _with_mentions(document: EcadDocument) -> Iterator[Step | Joint | Note]:
+    yield from document.steps
+    yield from document.joints
+    yield from document.notes or []
+
+
+def _mentions(thing: Step | Joint | Note) -> Iterator[tuple[str, str]]:
+    """Every text in it that can hold the id of something else, with its field.
+
+    Making an id goes through the whole file, and a script makes hundreds. Sketches and
+    extrudes are most of a file, and only a few of their fields can mention anything.
+    """
+    if isinstance(thing, Extrude):
+        yield "part", thing.part
+        yield "sketch", thing.sketch
+        if isinstance(thing.extent, FaceExtent):
+            yield "face", thing.extent.face
+        for area in thing.areas or ():
+            for shape in area.around:
+                yield "around", shape
+        return
+    if not isinstance(thing, Sketch):
+        for _, key, text in strings(thing.model_dump(warnings=False)):
+            yield key, text
+        return
+    yield "on", thing.on
+    if thing.part is not None:
+        yield "part", thing.part
+    for rule in (*thing.constraints, *thing.dimensions):
+        for item in rule.items:
+            yield "items", item
+        if isinstance(rule, SymmetryConstraint):
+            yield "about", rule.about
 
 
 def strings(value: object, path: str = "") -> Iterator[tuple[str, str, str]]:

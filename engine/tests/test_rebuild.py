@@ -523,9 +523,9 @@ def test_joint_sizes_are_worked_out():
     assert problems(model) == [
         "documents/test/joints/pin/limits: min is more than max. Swap them."
     ]
-    joint.at = ("1 +", "5 deg", 0)
-    assert joint.limits
-    joint.limits.min = "5 mm"
+    joint.data.at = ("1 +", "5 deg", 0)
+    assert joint.data.limits
+    joint.data.limits.min = "5 mm"
     assert problems(model) == [
         "documents/test/joints/pin/at/item 1: The formula stops too early.",
         "documents/test/joints/pin/at/item 2: "

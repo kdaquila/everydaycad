@@ -50,7 +50,7 @@ def test_a_tuning_pin_that_leans_5_degrees():
     # A 60 mm pin that leans 5 degrees reaches 60 sin 5 = 5.2293 to the side, and
     # 60 cos 5 = 59.7717 up. It starts at (40, 20) on top of a block of 30.
     assert plane.origin == (40, 20, 30)
-    assert plane.facing == (0.087156, 0, 0.996195)
+    assert plane.normal == (0.087156, 0, 0.996195)
     assert pin.face("tuning-pin/top").center == near(45.229345, 20, 89.771682)
     assert pin.volume == pytest.approx(3.5**2 * 3.14159265 * 60)
 
@@ -74,11 +74,11 @@ def test_a_bridge_pin_that_leans_two_ways():
     # tan 20 = 0.363970 and tan 10 = 0.176327, so it faces along
     # (0.363970, 0.176327, 1), which is 1.078686 long.
     # 15 mm of that is (5.061296, 2.451966, 13.905795).
-    assert plane.facing == near(0.337420, 0.163464, 0.927053)
+    assert plane.normal == near(0.337420, 0.163464, 0.927053)
     top = pin.face("bridge-pin/top").center
     assert top == near(75.061296, 32.451967, 43.905795)
     # From the front it leans 20 degrees, and from the side 10, whichever comes first.
-    x, y, z = plane.facing
+    x, y, z = plane.normal
     assert (x / z, y / z) == near(tan(radians(20)), tan(radians(10)))
     # A cut goes the way the plane faces unless it is turned round, as from XY.
     assert bridge.volume < 100 * 60 * 30 - 15
@@ -98,7 +98,7 @@ def test_a_bridge_pin_that_leans_two_ways():
 def test_leaning_from_each_plane_and_from_a_face(on: str, facing: tuple[float, ...]):
     model, *_ = block()
     plane = model.add_plane("Plane", on, toward_x=30)
-    assert plane.facing == near(*facing)
+    assert plane.normal == near(*facing)
 
 
 @pytest.mark.parametrize("lean", [-180, -120, -90, 0, 45, 90, 135, 180])
@@ -107,10 +107,10 @@ def test_one_lean_can_go_all_the_way_round(lean: float):
     x = model.add_plane("X", toward_x=lean)
     y = model.add_plane("Y", toward_y=lean)
     s, c = sin(radians(lean)), cos(radians(lean))
-    assert x.facing == near(s, 0, c)
+    assert x.normal == near(s, 0, c)
     assert tuple(x.exact.x_dir) == near(c, 0, -s)
     assert tuple(x.exact.y_dir) == near(0, 1, 0)
-    assert y.facing == near(0, s, c)
+    assert y.normal == near(0, s, c)
     assert tuple(y.exact.x_dir) == near(1, 0, 0)
     assert tuple(y.exact.y_dir) == near(0, c, -s)
 
@@ -125,17 +125,17 @@ def test_leaning_from_an_edge_goes_by_the_face_that_is_named():
     # With the top on its left, the edge goes from the front to the back.
     assert top.origin == (100, 10, 30)
     assert tuple(top.exact.x_dir) == near(0, 1, 0)
-    assert top.facing == near(-0.5, 0, 0.866025)
+    assert top.normal == near(-0.5, 0, 0.866025)
     # With the side on its left, it comes back the other way.
     assert side.origin == (100, 60, 30)
     assert tuple(side.exact.x_dir) == near(0, -1, 0)
-    assert side.facing == (1, 0, 0)
+    assert side.normal == (1, 0, 0)
     assert problems(model) == []
 
     # The upright edge at the second corner is named after that corner.
     upright = model.add_plane("Upright", "block/p2", face="block/l1", toward_y=90)
     assert upright.origin[:2] == (100, 0)
-    assert upright.facing == near(-1, 0, 0)
+    assert upright.normal == near(-1, 0, 0)
     assert part.edge("block/p2").length == 30
 
 
@@ -154,13 +154,13 @@ def test_leaning_from_a_line_of_a_sketch():
     model = ecad.new("Test")
     row = model.add_sketch("Row", on="XZ")
     shape = row.rectangle(40, 10, at=(5, 2))
-    row.name_shape(shape.right_line, "pin row")
-    plane = model.add_plane("Plane", row.line("pin row"), toward_y=90)
+    row.rename_shape(shape.right_line, "pin row")
+    plane = model.add_plane("Plane", row.line_name("pin row"), toward_y=90)
     # That line goes up from (45, 0, 2), and the sketch faces -Y. Left of it is -X.
     assert leaning(plane).on == "row/l2"
     assert plane.origin == (45, 0, 2)
     assert tuple(plane.exact.x_dir) == near(0, 0, 1)
-    assert plane.facing == near(-1, 0, 0)
+    assert plane.normal == near(-1, 0, 0)
 
     row.set_dimension(shape.width_id, 50)
     assert plane.origin == (55, 0, 2)
@@ -171,10 +171,10 @@ def test_a_plane_can_lean_from_another():
     first = model.add_plane("First", toward_x=20, at=(10, 0))
     second = model.add_plane("Second", first, toward_x=25, at=(10, 0))
     assert leaning(second).on == "first/plane"
-    assert second.facing == near(sin(radians(45)), 0, cos(radians(45)))
+    assert second.normal == near(sin(radians(45)), 0, cos(radians(45)))
     assert second.origin == near(10 + 10 * cos(radians(20)), 0, -10 * sin(radians(20)))
     first.lean(toward_x=65)
-    assert second.facing == near(1, 0, 0)
+    assert second.normal == near(1, 0, 0)
 
 
 def test_a_cut_through_everything_from_a_plane_goes_both_ways():
@@ -194,7 +194,7 @@ def test_a_plane_follows_the_face_it_is_on():
     assert plane.origin == (40, 20, 30)
     base.data.extent = DistanceExtent(kind="distance", distance=45)
     assert plane.origin == (40, 20, 45)
-    assert hypot(*plane.facing) == pytest.approx(1)
+    assert hypot(*plane.normal) == pytest.approx(1)
 
 
 def test_a_lost_face_is_flagged_with_what_there_is():
@@ -219,7 +219,7 @@ def test_a_lost_face_is_flagged_with_what_there_is():
         'documents/test/steps/sketch: Plane "plane" has a problem. Fix that first.'
     )
     with pytest.raises(ecad.BuildError, match="is now 2 faces"):
-        _ = plane.facing
+        _ = plane.normal
 
     plane.put_on(first.choices[0].name)
     assert problems(model) == []
@@ -259,7 +259,7 @@ def test_a_line_that_is_gone_is_flagged():
     model = ecad.new("Test")
     row = model.add_sketch("Row")
     shape = row.rectangle(40, 10)
-    plane = model.add_plane("Plane", row.line(shape.top_line))
+    plane = model.add_plane("Plane", row.line_name(shape.top_line))
     row.data.shapes.pop(2)
     [problem] = [p for p in model.problems if "/plane/" in p.where]
     assert problem.where == "documents/test/steps/plane/place/on"
@@ -399,7 +399,7 @@ def test_combining_planes():
     assert not conflicts
     assert both
     assert leaning(ecad.Model(both).planes["pin"]).toward_y == 3
-    assert ecad.Model(both).planes["other"].facing == near(0, 0.034899, 0.999391)
+    assert ecad.Model(both).planes["other"].normal == near(0, 0.034899, 0.999391)
 
     # One takes the line away while the other leans a plane from it.
     ours.sketches["row"].data.shapes.pop(0)

@@ -229,9 +229,9 @@ def read_shapes(
     return found
 
 
-type _Side = Literal["start", "end"]
-type _End = tuple[Line | Arc | Curve, _Side]
-_SIDES: tuple[_Side, _Side] = ("start", "end")
+type Side = Literal["start", "end"]
+type End = tuple[Line | Arc | Curve, Side]
+SIDES: tuple[Side, Side] = ("start", "end")
 
 
 def _bend(sketch: Sketch, curve: Curve, places: Mapping[str, complex]) -> Flat:
@@ -259,34 +259,34 @@ def _bend(sketch: Sketch, curve: Curve, places: Mapping[str, complex]) -> Flat:
 # The same rules as in the page's `handles.ts`, and `docs/file-format.md`.
 
 
-def handle_of(sketch: Sketch, places: Mapping[str, complex], end: _End) -> complex:
+def handle_of(sketch: Sketch, places: Mapping[str, complex], end: End) -> complex:
     """Where the handle at one end of a curve is, from that end."""
     curve, side = end
     assert isinstance(curve, Curve)
     own = curve.start_handle if side == "start" else curve.end_handle
     if own is not None:
         return complex(*own)
-    here = _point(end)
+    here = point_of(end)
     if not any(p.id == here and p.type == "automatic" for p in sketch.points):
         return 0
-    partner = _partner(sketch, end)
+    partner = partner_of(sketch, end)
     if not partner:
         return 0
-    back = _way_out(places, partner)
+    back = way_out(places, partner)
     is_curve = isinstance(partner[0], Curve)
-    way = _way_out(places, end) - back if is_curve else -back
-    return _unit(way) * abs(places[curve.end] - places[curve.start]) * REACH
+    way = way_out(places, end) - back if is_curve else -back
+    return unit(way) * abs(places[curve.end] - places[curve.start]) * REACH
 
 
-def _partner(sketch: Sketch, end: _End) -> _End | None:
+def partner_of(sketch: Sketch, end: End) -> End | None:
     """What goes on from this end, if that is exactly one thing."""
     curve, side = end
-    others: list[_End] = [
+    others: list[End] = [
         (shape, other)
         for shape in sketch.shapes
         if not isinstance(shape, Circle) and shape.construction == curve.construction
-        for other in _SIDES
-        if _point((shape, other)) == _point(end)
+        for other in SIDES
+        if point_of((shape, other)) == point_of(end)
         and (shape.id, other) != (curve.id, side)
     ]
     return others[0] if len(others) == 1 else None
@@ -300,14 +300,14 @@ def line_up_handles(sketch: Sketch, solved: Place) -> None:
     for curve in sketch.shapes:
         if not isinstance(curve, Curve):
             continue
-        for side in _SIDES:
+        for side in SIDES:
             own = curve.start_handle if side == "start" else curve.end_handle
-            partner = _partner(sketch, (curve, side))
+            partner = partner_of(sketch, (curve, side))
             if own is None or partner is None or isinstance(partner[0], Curve):
                 continue
             handle = complex(*own)
-            turned = -_way_out(places, partner) * abs(handle)
-            if _point((curve, side)) not in kept or abs(turned) < 1e-6:
+            turned = -way_out(places, partner) * abs(handle)
+            if point_of((curve, side)) not in kept or abs(turned) < 1e-6:
                 continue
             if abs(turned - handle) > 1e-5:
                 now = round(turned.real, 6) + 0.0, round(turned.imag, 6) + 0.0
@@ -317,22 +317,22 @@ def line_up_handles(sketch: Sketch, solved: Place) -> None:
                     curve.end_handle = now
 
 
-def _point(end: _End) -> str:
+def point_of(end: End) -> str:
     shape, side = end
     return shape.start if side == "start" else shape.end
 
 
-def _way_out(places: Mapping[str, complex], end: _End) -> complex:
+def way_out(places: Mapping[str, complex], end: End) -> complex:
     """Which way a line or arc leaves its end, with a length of 1."""
     shape, side = end
-    here = places[_point(end)]
+    here = places[point_of(end)]
     if isinstance(shape, Arc):
-        out = _unit(here - places[shape.center])
+        out = unit(here - places[shape.center])
         return out * 1j if side == "start" else out * -1j
-    return _unit(places[shape.end if side == "start" else shape.start] - here)
+    return unit(places[shape.end if side == "start" else shape.start] - here)
 
 
-def _unit(way: complex) -> complex:
+def unit(way: complex) -> complex:
     return way / abs(way) if abs(way) >= 1e-6 else 0
 
 

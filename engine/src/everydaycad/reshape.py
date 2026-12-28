@@ -1,29 +1,29 @@
-"""Takes points and lines out of a sketch, and adds points to lines.
+"""Takes points and lines out of a sketch, and splits and joins them.
 
 The same as `web/src/sketch/tools/editing/reshape.ts`, which `edits.python.test.ts`
-checks. Curves can be deleted, but only the app can split or join them.
+checks. `bending.py` has the rest of it.
 """
 
 import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
+from dataclasses import dataclass
 from itertools import product
 from typing import TYPE_CHECKING
 
+from everydaycad import bending
+from everydaycad.flat import Bent, Side, handle_of, point_of
 from everydaycad.format_types import (
     Arc,
     Circle,
-    Constraint,
     Curve,
-    Dimension,
     Line,
     Point,
     PolygonConstraint,
     Shape,
     Sketch,
-    SymmetryConstraint,
 )
-from everydaycad.relations import SketchError, Spot
+from everydaycad.relations import SketchError, Spot, items_of, without_polygon
 
 if TYPE_CHECKING:
     from everydaycad.areas import SketchAreas
@@ -48,27 +48,16 @@ def points_of(shape: Shape) -> list[str]:
     return [shape.start, shape.end, *center]
 
 
-def _items_of(rule: Constraint | Dimension) -> set[str]:
-    items: set[str] = set(rule.items)
-    if isinstance(rule, SymmetryConstraint):
-        items.add(rule.about)
-    if isinstance(rule, PolygonConstraint) and rule.center:
-        items.add(rule.center)
-    return items
-
-
 def _without_rules(sketch: Sketch, gone: set[str]) -> None:
     """A polygon can do without its center, but every side has to be there."""
     for rule in sketch.constraints:
         if isinstance(rule, PolygonConstraint) and rule.center in gone:
             rule.center = None
     sketch.constraints = [
-        it
-        for it in sketch.constraints
-        if it.id not in gone and not _items_of(it) & gone
+        it for it in sketch.constraints if it.id not in gone and not items_of(it) & gone
     ]
     sketch.dimensions = [
-        it for it in sketch.dimensions if it.id not in gone and not _items_of(it) & gone
+        it for it in sketch.dimensions if it.id not in gone and not items_of(it) & gone
     ]
 
 
@@ -102,23 +91,29 @@ def split(
     at: Spot,
     new_id: Callable[[Sketch, str], str],
 ) -> tuple[Sketch, str, str]:
-    """Add a point to a line or arc, as near as it gets to `at`. The first half keeps
-    the id. Gives back the ids of the point and the second half too."""
-    sketch = sketch.model_copy(deep=True)
+    """Add a point to a line, arc or curve, as near as it gets to `at`. The first half
+    keeps the id. Gives back the ids of the point and the second half too."""
+    old = sketch
+    sketch = without_polygon(sketch.model_copy(deep=True), id)
     index, shape = next(
         (index, it) for index, it in enumerate(sketch.shapes) if it.id == id
     )
-    if not isinstance(shape, Line | Arc):
-        kind = "circle" if isinstance(shape, Circle) else "curve"
-        raise SketchError(f"{id} is a {kind}. This only works on lines and arcs.")
-    _without_polygon(sketch, id)
+    if isinstance(shape, Circle):
+        raise SketchError(f"{id} is a circle, which has no ends. Use trim to cut it.")
     if any(
-        rule.kind not in FITS_HALF and id in _items_of(rule)
+        id in items_of(rule)
+        and (rule.kind not in FITS_HALF or isinstance(shape, Curve))
         for rule in sketch.constraints
-    ):
+    ) or (isinstance(shape, Curve) and any(id in it.items for it in sketch.dimensions)):
         raise SketchError(f"A constraint needs {id} in one piece. Take that out first.")
     start, end = places[shape.start], places[shape.end]
-    if isinstance(shape, Line):
+    type: bending.PointType = "corner"
+    halves = None
+    if isinstance(shape, Curve):
+        halves = _halves(old, places, shape, at)
+        spot = halves.spot if halves else None
+        type = "smooth" if halves and halves.handles else "automatic"
+    elif isinstance(shape, Line):
         spot = _on_line(start, end, at)
         _about_ends(sketch, shape)
     else:
@@ -127,12 +122,74 @@ def split(
         raise SketchError(f"That is at an end of {id}, which has a point already.")
     point = new_id(sketch, "p")
     x, y = spot
-    sketch.points.append(Point(id=point, at=(round(x, 6) + 0, round(y, 6) + 0)))
-    second = new_id(sketch, "l" if isinstance(shape, Line) else "a")
+    there = round(x, 6) + 0, round(y, 6) + 0
+    sketch.points.append(Point(id=point, at=there, type=type))
+    second = new_id(sketch, {"line": "l", "arc": "a", "curve": "s"}[shape.kind])
     fields = {"id": second, "start": point, "name": None}
     sketch.shapes.insert(index + 1, shape.model_copy(update=fields))
     shape.end = point
+    if halves and halves.handles:
+        sketch = _bend_halves(sketch, old, places, (id, second), halves.handles)
     return sketch, point, second
+
+
+@dataclass(frozen=True)
+class _Halves:
+    """A curve in two, which lie exactly on the whole."""
+
+    spot: Spot
+    handles: tuple[complex, complex, complex, complex] | None
+    """Of the first half and then the second. None if they are all worked out."""
+
+
+def _halves(sketch: Sketch, places: Places, curve: Curve, at: Spot) -> _Halves | None:
+    there = _complex(places)
+    start, end = there[curve.start], there[curve.end]
+    out = handle_of(sketch, there, (curve, "start"))
+    back = handle_of(sketch, there, (curve, "end"))
+    t = Bent((start, start + out, end + back, end)).nearest(complex(*at))
+    if t * abs(end - start) < 1e-6 or (1 - t) * abs(end - start) < 1e-6:
+        return None
+    a = start + out * t
+    middle = start + out + (end + back - start - out) * t
+    c = end + back * (1 - t)
+    d, e = a + (middle - a) * t, middle + (c - middle) * t
+    spot = d + (e - d) * t
+    is_automatic = all(
+        bending.type_of(sketch, id) == "automatic" for id in (curve.start, curve.end)
+    )
+    own = curve.start_handle or curve.end_handle
+    handles = out * t, d - spot, e - spot, back * (1 - t)
+    return _Halves(
+        (spot.real, spot.imag), None if is_automatic and not own else handles
+    )
+
+
+def _bend_halves(
+    sketch: Sketch,
+    old: Sketch,
+    places: Places,
+    ids: tuple[str, str],
+    handles: tuple[complex, complex, complex, complex],
+) -> Sketch:
+    first, second = (bending.curve_in(sketch, id) for id in ids)
+    first = bending.with_handle(first, "start", handles[0])
+    first = bending.with_handle(first, "end", handles[1])
+    second = bending.with_handle(second, "start", handles[2])
+    second = bending.with_handle(second, "end", handles[3])
+    sketch = bending.with_shape(bending.with_shape(sketch, first), second)
+    outer = first.start, second.end
+    there = _complex(places)
+    # An automatic point would work its handle out again, and bend what was there.
+    for point in outer:
+        if bending.type_of(sketch, point) == "automatic":
+            sketch = bending.own_handles(sketch, old, there, point, first.id)
+    now = there | {first.end: complex(*sketch.points[-1].at)}
+    return bending.even_out(sketch, now, outer)
+
+
+def _complex(places: Places) -> dict[str, complex]:
+    return {id: complex(*at) for id, at in places.items()}
 
 
 def _on_line(start: Spot, end: Spot, at: Spot) -> Spot | None:
@@ -166,15 +223,6 @@ def _on_arc(start: Spot, end: Spot, center: Spot, at: Spot) -> Spot | None:
     )
 
 
-def _without_polygon(sketch: Sketch, side: str) -> None:
-    """A side can be changed by itself, and then it isn't a polygon any more."""
-    sketch.constraints = [
-        rule
-        for rule in sketch.constraints
-        if not isinstance(rule, PolygonConstraint) or side not in rule.items
-    ]
-
-
 def _about_ends(sketch: Sketch, line: Line) -> None:
     """What said something about the whole line says it about its ends."""
     for rule in (*sketch.constraints, *sketch.dimensions):
@@ -184,39 +232,81 @@ def _about_ends(sketch: Sketch, line: Line) -> None:
             rule.items = [line.start, line.end]
 
 
-def close_gap(sketch: Sketch, id: str) -> tuple[Sketch, str, str]:
-    """Take out a point between two lines, and make one line of them. The first of the
-    two keeps its id and its direction. Gives back the ids of that one and the other."""
-    sketch = sketch.model_copy(deep=True)
-    shapes = sketch.shapes
-    ends = [shape for shape in shapes if id in points_of(shape)]
-    if len(ends) != 2 or not all(isinstance(it, Line) for it in ends):
-        raise SketchError(f"{id} isn't between two straight lines, and nothing else.")
-    a, b = (shape for shape in ends if isinstance(shape, Line))
-    outer = [line.end if line.start == id else line.start for line in (a, b)]
-    if outer[0] == outer[1]:
-        raise SketchError("There would be nothing left. Take out the lines instead.")
-    if a.construction != b.construction:
-        message = f"One of {a.id} and {b.id} is a construction line, so they can't be"
-        raise SketchError(f"{message} one line.")
-    if any(isinstance(it, Line) and {it.start, it.end} == {*outer} for it in shapes):
-        raise SketchError("There is already a line across the gap.")
-    smooth = {it.id for it in sketch.points if it.type in {"smooth", "symmetric"}}
-    if any(
-        isinstance(it, Curve) and smooth & {*outer} & {it.start, it.end}
-        for it in shapes
+def close_gap(sketch: Sketch, places: Places, id: str) -> tuple[Sketch, str, str, bool]:
+    """Take out a point between two lines or curves, and make one of them, which keeps
+    the shape as well as one curve can. The first of the two keeps its id and its
+    direction. Gives back the ids of that one and the other, and whether both went the
+    same way."""
+    there = _complex(places)
+    ends = bending.ends_at(sketch, id)
+    if len(ends) != 2 or any(
+        isinstance(it, Arc | Circle) and id in points_of(it) for it in sketch.shapes
     ):
-        message = "A curve goes on smoothly from one of these lines, and would bend."
-        raise SketchError(f"{message} Only the app can do that.")
-    if a.end == id:
-        a.end = outer[1]
-    else:
-        a.start = outer[1]
-    sketch.points = [point for point in sketch.points if point.id != id]
-    sketch.shapes = [shape for shape in shapes if shape is not b]
+        raise SketchError(f"{id} isn't between two lines or curves, and nothing else.")
+    a, b = ends
+    first, other = a[0], b[0]
+    assert isinstance(first, Line | Curve)
+    from_, to = (point_of((shape, bending.far_side(side))) for shape, side in ends)
+    if from_ == to or id in {from_, to}:
+        raise SketchError("There would be nothing left. Take out the lines instead.")
+    if first.construction != other.construction:
+        message = f"One of {first.id} and {other.id} is a construction line, so they"
+        raise SketchError(f"{message} can't be one line.")
+    is_line = isinstance(first, Line) and isinstance(other, Line)
+    if is_line and any(
+        isinstance(it, Line) and {it.start, it.end} == {from_, to}
+        for it in sketch.shapes
+    ):
+        raise SketchError("There is already a line across the gap.")
+
+    def handle(shape: Shape, side: Side) -> complex:
+        is_curve = isinstance(shape, Curve)
+        return handle_of(sketch, there, (shape, side)) if is_curve else 0
+
+    def outer(shape: Shape, side: Side) -> complex | None:
+        """The other end's handle, unless that point works it out by itself."""
+        if not isinstance(shape, Curve):
+            return None
+        far = shape, bending.far_side(side)
+        is_automatic = bending.type_of(sketch, point_of(far)) == "automatic"
+        if is_automatic and bending.own_handle(far) is None:
+            return None
+        return handle(*far)
+
+    # Splitting a curve does it in this ratio, so this undoes that exactly.
+    near, far = abs(handle(*a)), abs(handle(*b))
+    if near <= bending.NOTHING or far <= bending.NOTHING:
+        near, far = bending.span_of(there, a), bending.span_of(there, b)
+    share = near / (near + far) if near + far > bending.NOTHING else 0.5
+    is_forward = a[1] == "end"
+    fields = {
+        "id": first.id,
+        "name": first.name,
+        "start": from_ if is_forward else to,
+        "end": to if is_forward else from_,
+        "construction": first.construction,
+    }
+    joined: Line | Curve = Line.model_validate({**fields, "kind": "line"})
+    if not is_line:
+        joined = Curve.model_validate({**fields, "kind": "curve"})
+        for end, part in ((a, share), (b, 1 - share)):
+            side: Side = "start" if (end is a) == is_forward else "end"
+            pull = outer(*end)
+            if pull is not None and part:
+                pull /= part
+            joined = bending.with_handle(joined, side, pull)
+    new = sketch.model_copy(deep=True)
+    new.points = [point for point in new.points if point.id != id]
+    new.shapes = [
+        joined if shape.id == first.id else shape
+        for shape in new.shapes
+        if shape.id != other.id
+    ]
     # What was said about the first one was about a shorter line.
-    _without_rules(sketch, {id, a.id, b.id})
-    return sketch, a.id, b.id
+    _without_rules(new, {id, first.id, other.id})
+    new = bending.even_out(new, there, (from_, to))
+    new = bending.settle(bending.straighten_at(new, joined.start), there)
+    return new, first.id, other.id, a[1] != b[1]
 
 
 # The names of areas, by the shapes around them

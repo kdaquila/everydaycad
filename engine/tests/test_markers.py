@@ -61,14 +61,14 @@ def test_a_plane_at_a_distance(model: ecad.Model, slab: Extrude):
     model.set_variable("gap", 12)
     above = model.add_plane("Above", slab.top, offset="gap")
     assert above.origin == (0, 0, 42)
-    assert above.facing == (0, 0, 1)
+    assert above.normal == (0, 0, 1)
     # The front faces -Y, so 5 back is 5 into the slab.
     inside = model.add_plane("Inside", "slab/l1", offset=-5, at=(10, 0))
     assert inside.origin == (10, 5, 0)
     # It leans about the point that is that far out.
     leaning = model.add_plane("Leaning", slab.top, offset=10, toward_x=90)
     assert leaning.origin == (0, 0, 40)
-    assert leaning.facing == near(1, 0, 0)
+    assert leaning.normal == near(1, 0, 0)
     leaning.lean(toward_x=0)
     assert leaning.origin == (0, 0, 40)
     leaning.put_on("XY")
@@ -78,22 +78,22 @@ def test_a_plane_at_a_distance(model: ecad.Model, slab: Extrude):
 def test_a_plane_halfway_between(model: ecad.Model, slab: Extrude):
     middle = model.add_plane("Middle", between=(slab.top, slab.bottom))
     assert middle.origin == near(0, 0, 15)
-    assert middle.facing == (0, 0, 1)
+    assert middle.normal == (0, 0, 1)
     turned = model.add_plane("Turned", between=(slab.bottom, slab.top))
     assert turned.origin == near(0, 0, 15)
-    assert turned.facing == (0, 0, -1)
+    assert turned.normal == (0, 0, -1)
 
 
 def test_a_plane_halfway_in_a_corner(model: ecad.Model, slab: Extrude):
     # The front faces -Y and the right side +X. They meet at x = 100, y = 0, and the
     # solid between them is halved by the line that goes back and to the left.
     plane = model.add_plane("Miter", between=("slab/l1", "slab/l2"))
-    assert plane.facing == near(-HALF, -HALF, 0)
+    assert plane.normal == near(-HALF, -HALF, 0)
     x, y, _ = plane.origin
     assert x + y == pytest.approx(100)
     inside = (100 - 20, 20, 7)
     out = [a - b for a, b in zip(inside, plane.origin, strict=True)]
-    assert sum(a * b for a, b in zip(out, plane.facing, strict=True)) == pytest.approx(
+    assert sum(a * b for a, b in zip(out, plane.normal, strict=True)) == pytest.approx(
         0, abs=1e-9
     )
 
@@ -106,10 +106,10 @@ def test_a_plane_through_three_points(model: ecad.Model, part: Part, slab: Extru
     assert plane.origin == (0, 0, 0)
     # From (0, 0, 0) to (100, 0, 0) and (0, 60, 30).
     length = sqrt(60**2 + 30**2)
-    assert plane.facing == near(0, -30 / length, 60 / length)
+    assert plane.normal == near(0, -30 / length, 60 / length)
     assert tuple(plane.exact.x_dir) == near(1, 0, 0)
 
-    plane.move(through=(a, b, a))
+    plane.place(through=(a, b, a))
     assert "These three points are in one line" in problems(model)[0]
 
 
@@ -117,7 +117,7 @@ def test_a_plane_square_to_a_line(model: ecad.Model, part: Part, slab: Extrude):
     edge = part.edge("slab/l1 & slab/top")
     plane = model.add_plane("Cross", square_to=edge, through=edge)
     assert plane.origin == (50, 0, 30)
-    assert plane.facing == (1, 0, 0)
+    assert plane.normal == (1, 0, 0)
     sketch = part.add_sketch("Slot", on=plane)
     sketch.circle(10)
     part.cut(sketch)
@@ -127,11 +127,11 @@ def test_a_plane_square_to_a_line(model: ecad.Model, part: Part, slab: Extrude):
 def test_a_plane_that_touches_a_rod(model: ecad.Model, rod: Extrude):
     plane = model.add_plane("Touch", touching="rod/o1", angle=30)
     turned = radians(30)
-    assert plane.facing == near(cos(turned), sin(turned), 0)
+    assert plane.normal == near(cos(turned), sin(turned), 0)
     # Halfway up the rod, which goes from 30 to 50.
     assert plane.origin == near(30 + 5 * cos(turned), 20 + 5 * sin(turned), 40)
     assert tuple(plane.exact.y_dir) == near(0, 0, 1)
-    plane.move(touching=rod.top)
+    plane.place(touching=rod.top)
     [lost] = model.problems
     assert "isn't round" in lost.message
     assert [choice.name for choice in lost.choices] == ["rod/o1"]
@@ -163,7 +163,7 @@ def test_an_axis_along_something(
     assert problems(model) == []
     assert axis.at == near(*at)
     assert axis.direction == near(*direction)
-    axis.move(along, reverse=True)
+    axis.place(along, reverse=True)
     assert axis.at == near(*at)
     assert axis.direction == near(*(-it for it in direction))
 
@@ -183,7 +183,7 @@ def test_other_axes(model: ecad.Model, part: Part, rod: Extrude):
     assert meeting.direction == near(-1, 0, 0)
     assert meeting.at == near(0, 0, 30)
 
-    meeting.move(where=("slab/bottom", rod.top))
+    meeting.place(where=("slab/bottom", rod.top))
     assert "These two are parallel" in problems(model)[0]
 
 
@@ -201,7 +201,7 @@ def test_points(model: ecad.Model, part: Part, rod: Extrude):
         (part.edge(RIM), (30, 20, 50)),
         (part.face("rod/o1"), (30, 20, 40)),
         ("slab/bottom", (50, 30, 0)),
-        (outline.line("l2"), (100, 30, 0)),
+        (outline.line_name("l2"), (100, 30, 0)),
         (outline.point_name("p3"), (100, 60, 0)),
         ("rod-outline/o1", (30, 20, 30)),
     ]:
@@ -222,13 +222,13 @@ def test_points_where_things_meet(model: ecad.Model, rod: Extrude):
     # That plane is where x + z = 100, and the rod stands at (30, 20).
     point = model.add_point("Hit", where=("rod/o1", slope))
     assert point.at == near(30, 20, 70)
-    point.move(where=("slab/l1 & slab/top", "slab/l1 & slab/l2"))
+    point.place(where=("slab/l1 & slab/top", "slab/l1 & slab/l2"))
     assert point.at == near(100, 0, 30)
-    point.move(where=("rod/o1", "X"))
+    point.place(where=("rod/o1", "X"))
     assert "pass 20 mm apart" in problems(model)[0]
-    point.move(where=("rod/o1", "slab/l1"))
+    point.place(where=("rod/o1", "slab/l1"))
     assert "never goes through" in problems(model)[0]
-    point.move(where=("rod/o1", "Z"))
+    point.place(where=("rod/o1", "Z"))
     assert "parallel" in problems(model)[0]
 
 
@@ -242,19 +242,19 @@ def test_a_ucs(model: ecad.Model, part: Part, rod: Extrude):
         *((0, 1, 0), (0, 0, 1)),
     )
     # z out of the right side, x up.
-    ucs.move("slab/l2", z="slab/l2", x="Z")
+    ucs.place("slab/l2", z="slab/l2", x="Z")
     assert ucs.origin == near(100, 30, 15)
     assert ucs.z == near(1, 0, 0)
     assert ucs.x == near(0, 0, 1)
     assert ucs.y == near(0, -1, 0)
     # Turned over, x stays. Then a quarter turn about the new z, -X, takes Z to Y.
-    ucs.move("slab/l2", z="slab/l2", x="Z", reverse=True, turn=90, offset=(1, 2, 3))
+    ucs.place("slab/l2", z="slab/l2", x="Z", reverse=True, turn=90, offset=(1, 2, 3))
     assert ucs.z == near(-1, 0, 0)
     assert ucs.x == near(0, 1, 0)
     assert ucs.y == near(0, 0, -1)
     assert ucs.origin == near(100 - 3, 30 + 1, 15 - 2)
 
-    ucs.move(rod.top, z=rod.top, x="Z")
+    ucs.place(rod.top, z=rod.top, x="Z")
     assert "x goes the same way as z" in problems(model)[0]
 
 
@@ -286,7 +286,7 @@ def test_they_build_on_each_other_and_follow(model: ecad.Model, part: Part):
     model.set_variable("wide", 40)
     assert ucs.origin == (40, 0, 30)
     assert axis.direction == near(0.8, 0, 0.6)
-    assert plane.facing == near(0.8, 0, 0.6)
+    assert plane.normal == near(0.8, 0, 0.6)
 
 
 def axis_x(model: ecad.Model) -> Any:
@@ -350,7 +350,7 @@ def test_a_step_that_is_gone_says_what_else_fits(model: ecad.Model, rod: Extrude
     assert problem.where.endswith("tip/place/on")
     assert 'There is no step "rod"' in problem.message
     assert {choice.kind for choice in problem.choices} == {"face"}
-    point.move(problem.choices[0].name)
+    point.place(problem.choices[0].name)
     assert problems(model) == []
 
 
@@ -471,9 +471,9 @@ def test_changes_read_well(model: ecad.Model, part: Part, rod: Extrude, tmp_path
     ]
     model.save()
     before = ecad.open(path)
-    axis.move("Z")
-    ucs.move(corner, z=axis)
-    plane.move(rod.top)
+    axis.place("Z")
+    ucs.place(corner, z=axis)
+    plane.place(rod.top)
     said = [change.text for change in ecad.compare(before, model)]
     assert said == [
         'Plane "Above" is now measured from rod/top instead of rod/top, "up" out.',

@@ -416,7 +416,7 @@ def test_a_plane_only_moves_if_the_start_of_its_line_goes():
     sketch.path([(40, -10), (40, 30)])
     # Only the half at the end is built on, which would give that one the id.
     part.extrude(sketch, 5, areas=[sketch.area_at((70, 10))])
-    plane = part.add_plane("Lean", on=sketch.line("l1"), toward_x=0)
+    plane = part.add_plane("Lean", on=sketch.line_name("l1"), toward_x=0)
     result = sketch.trim("l1", (30, 0))
     assert result.shapes[0] == "l1"
     assert result.moved == []
@@ -426,7 +426,7 @@ def test_a_plane_only_moves_if_the_start_of_its_line_goes():
     _, part, sketch = drawing()
     sketch.path([(0, 0), (100, 0)])
     sketch.path([(20, -10), (20, 30)])
-    plane = part.add_plane("Lean", on=sketch.line("l1"), toward_x=0)
+    plane = part.add_plane("Lean", on=sketch.line_name("l1"), toward_x=0)
     result = sketch.trim("l1", (5, 0))
     assert result.moved == [plane.id]
     assert plane.origin == near((20, 0, 0))

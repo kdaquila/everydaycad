@@ -142,7 +142,7 @@ The same as data: `both.files`, `both.started_from`, `both.ours`, `both.theirs`,
   - The face can lean or be round, and can be of any part made before. A flat face stops it as if it went on for ever, and a round one as a whole cylinder. Any other face has to be in the way of all of it.
   - For `"next"`, a new part stops at the other parts, and an add at its own part. A cut goes through the first wall it meets, and leaves the rest.
   - It goes the way the sketch faces, or the opposite way with `reverse=True`. If the face isn't that way, or the sketch touches it or is cut by it, `model.problems` says so.
-  - `step.go(8)` or `step.go(up_to=lid.bottom)` changes how far an extrude or a cut goes.
+  - `step.resize(8)` or `step.resize(up_to=lid.bottom)` changes how far an extrude or a cut goes.
 - Shapes never join because they touch or line up, only when you extrude into the same part. Flush faces then become one. `extrude(sketch, 8, keep_lines=True)` keeps the line where the new shape meets the part, and so a face on each side of it. A later add that is flush with both sides, past the end of the line, joins them, unless it has `keep_lines` too.
 - Where lines cross, or for only some of a sketch, say which [areas](#areas-of-a-sketch) to take: `extrude(sketch, 5, areas=[sketch.area_at((5, 5))])`. `cut` has `areas` too.
 - Every distance can be a formula, such as `"thickness + 0.4"`. `extrude` and `cut` take a `name` for the step.
@@ -207,16 +207,16 @@ slot.rectangle(3, 4, at=(10, 14))
 cut = pulley.revolve(slot, "Z", 90, cut=True, name="Slot")
 print(pulley.volume)  # 22527.83732
 
-cut.turn(120, both_ways=True)
+cut.resize(120, both_ways=True)
 print(pulley.volume)  # 22491.709005
 ```
 
 - `revolve(sketch, around)` goes all the way round, and `revolve(sketch, around, 90)` by an angle. That can be a formula too. The first one makes the part, and later ones add to it, or cut it with `cut=True`.
-- `around` is anything straight in the plane of the sketch: `sketch.line("l1")`, an edge, an axis, or `"X"`, `"Y"` or `"Z"`. The sketch can touch it, but not cross it. `model.problems` says so if it does. The sketch's own `"x-axis"` and `"y-axis"` don't work here. Draw a construction line along one instead.
+- `around` is anything straight in the plane of the sketch: `sketch.line_name("l1")`, an edge, an axis, or `"X"`, `"Y"` or `"Z"`. The sketch can touch it, but not cross it. `model.problems` says so if it does. The sketch's own `"x-axis"` and `"y-axis"` don't work here. Draw a construction line along one instead.
 - It turns by the right-hand rule: with your right thumb along the axis, it goes the way your fingers curl. `reverse=True` turns it the opposite way, and `both_ways=True` half of the angle each way.
 - `areas`, `keep_lines`, `name` and `note` are as in `extrude`.
 - `wheel.side(line)` is the side that a line made. After less than a full turn, `cut.start` is the end where the sketch is and `cut.end` the other one.
-- `cut.turn(120)` changes how far it goes, `cut.turn()` makes it a full turn, and `cut.turn_around("X")` changes the axis. `model.revolves` finds them.
+- `cut.resize(120)` changes how far it goes, `cut.resize()` makes it a full turn, and `cut.turn_around("X")` changes the axis. `model.revolves` finds them.
 
 ## Finding and changing things
 
@@ -226,8 +226,8 @@ print(pulley.volume)  # 22491.709005
 - `sketch.arc(...)` gives back `arc_id`, `start`, `end`, `center` and `radius_id`. `sketch.polygon(...)` gives back `lines`, `center` and `size_id`, and `sketch.slot(...)` gives back `right_line`, `left_line`, `start_arc`, `end_arc` and `width_id`.
 - `set_variable` and `set_dimension` take a `note`, and so do `add_part`, `add_sketch`, `add_revolute`, `extrude`, `cut`, `revolve`, `fillet` and `chamfer`. `part.note` reads or changes the one on a part.
 - `part.material = "brass"` says what a part is made of, and `part.color = "#c0392b"` gives it a color of its own. `None` takes either away, and `add_part` takes both too. See [Materials](#materials).
-- `sketch.name_shape(id, "felt seat")` names a line, arc, circle or curve, and `None` takes the name away. `sketch.shape("felt seat")` finds it again, by name or id.
-- `sketch.add_point("l1", at=(20, 0))` makes two lines of one, or two arcs. `sketch.close_gap("p2")` takes out a point between two lines and makes one of them. `sketch.remove_items("l1", "d2")` deletes lines, points, constraints and dimensions, with what can't be there without them.
+- `sketch.rename_shape(id, "felt seat")` names a line, arc, circle or curve, and `None` takes the name away. `sketch.shape("felt seat")` finds it again, by name or id.
+- `sketch.split("l1", at=(20, 0))` makes two lines of one, or two arcs. `sketch.close_gap("p2")` takes out a point between two lines and makes one of them. `sketch.remove_items("l1", "d2")` deletes lines, points, constraints and dimensions, with what can't be there without them.
   - Each gives back `lost`, `moved`, `reshaped` and `broken`: what went too, what is somewhere else now, which other parts changed shape, and which steps have a problem now. A plane that leans from a line moves when that line does, for example.
   - Areas that extrudes take are followed through `add_point` and `close_gap`.
 - `sketch.remove_dimension(id)` takes a size out. The shape stays as big as it is now.
@@ -374,7 +374,7 @@ Everything between points, lines, arcs and circles can be solved. A distance bet
 
 - `plate.top` is the end on the side its sketch faces, and `plate.bottom` is the other end. For a pocket cut into a face, `bottom` is its floor.
 - `plate.side(shape.right_line)` is the side that one line, arc, circle or curve made. `rectangle` gives back `bottom_line`, `right_line`, `top_line` and `left_line`, and `circle` gives back `circle_id`.
-- A side also has the name of its line. After `outline.name_shape(shape.right_line, "felt seat")`, `part.face("plate/felt seat")` finds the same face as `plate/l2`, and `add_sketch` takes that name too. The id is still what the file keeps and what lists show, so renaming breaks nothing. If two lines share a name, `add_sketch` and `side` raise an error with their ids. `part.face` does too, as long as both still have a side.
+- A side also has the name of its line. After `outline.rename_shape(shape.right_line, "felt seat")`, `part.face("plate/felt seat")` finds the same face as `plate/l2`, and `add_sketch` takes that name too. The id is still what the file keeps and what lists show, so renaming breaks nothing. If two lines share a name, `add_sketch` and `side` raise an error with their ids. `part.face` does too, as long as both still have a side.
 
 In a file you opened, `model.extrudes["base"].top` does the same. Faces that end up flush are joined, unless you keep the line between them, and the joined face has all their names. Any of them works.
 
@@ -448,7 +448,7 @@ slab = block.extrude(outline, 12, name="Slab")
 
 # Two corners by 6 mm, and the top edge between them and the back by 2 mm.
 corners = block.fillet(["slab/p1", "slab/p2"], 6, name="Corners")
-corners.add(f"{slab.side('l3')} & {slab.top}", "soft")
+corners.add_edges(f"{slab.side('l3')} & {slab.top}", "soft")
 print(block.face(corners.side("slab/p1")).radius)  # 6.0
 
 # This edge runs on into the rounded corners, so the bevel goes along.
@@ -514,11 +514,11 @@ print(block.face("tuning-pin/top").center)  # (45.229345, 20.0, 89.771682)
 # Two leans: 20 degrees toward x and 10 toward y, from a line that marks a row of pins.
 row = block.add_sketch("Row", on=slab.top)
 marks = row.path([(70, 30), (110, 30)], construction=True)
-bridge = block.add_plane("Bridge plane", on=row.line(marks.shapes[0]), toward_x=20, toward_y=10)
+bridge = block.add_plane("Bridge plane", on=row.line_name(marks.shapes[0]), toward_x=20, toward_y=10)
 round = block.add_sketch("Bridge pin outline", on=bridge)
 round.circle(3)
 block.extrude(round, 15, name="Bridge pin")
-print(bridge.facing)  # (0.33742, 0.163464, 0.927053)
+print(bridge.normal)  # (0.33742, 0.163464, 0.927053)
 print(block.face("bridge-pin/top").center)  # (75.061296, 32.451967, 43.905795)
 ```
 
@@ -529,13 +529,13 @@ print(block.face("bridge-pin/top").center)  # (75.061296, 32.451967, 43.905795)
 | --- | --- | --- | --- |
 | "XY", "XZ", "YZ", or a flat face | as for a sketch on it | as for a sketch | as for a sketch |
 | another plane, or a UCS | its own 0, 0 | as for a sketch on it | as for a sketch |
-| a straight line, `sketch.line(id)` | the line's start | along the line | to its left, in its sketch |
+| a straight line, `sketch.line_name(id)` | the line's start | along the line | to its left, in its sketch |
 | a straight edge, with `face=` one of its two faces | where the edge starts | along the edge, with that face on the left | into that face |
 
 - `offset=5` puts the plane 5 mm out from there, so without leans it is just a plane at a distance.
 - Leans, `at` and `offset` can be formulas. One lean can be anything from -180 to 180. If it leans both ways, each has to be between -90 and 90.
 - A sketch on it has its x along the plane's x, tipped down by `toward_x`. Its y completes that, at a right angle.
-- `plane.lean(toward_y=3)` changes a lean and keeps the other, and `plane.put_on(slab.top)` measures it from something else, with the same leans and offset. `plane.origin` and `plane.facing` say where it ended up, and `model.planes` finds one again.
+- `plane.lean(toward_y=3)` changes a lean and keeps the other, and `plane.put_on(slab.top)` measures it from something else, with the same leans and offset. `plane.origin` and `plane.normal` say where it ended up, and `model.planes` finds one again.
 - The plane follows what it is measured from. If that is gone, it is a problem in `model.problems`, with `choices` if it was a face or an edge.
 
 ## Planes, axes, points and coordinate systems
@@ -558,7 +558,7 @@ print(pivot.at, pivot.direction)  # (10.0, 10.0, 6.0) (0.0, 0.0, 1.0)
 
 # A plane halfway through the thickness.
 middle = lever.add_plane("Middle", between=(arm.top, arm.bottom))
-print(middle.origin, middle.facing)  # (0.0, 0.0, 6.0) (0.0, 0.0, 1.0)
+print(middle.origin, middle.normal)  # (0.0, 0.0, 6.0) (0.0, 0.0, 1.0)
 
 # A point on top, and a coordinate system there. Its x goes by Y, turned 30 degrees.
 tip = lever.add_point("Tip", on=arm.top, at=(70, 10))
@@ -588,7 +588,7 @@ print(lever.face("peg/top").center)  # (70.0, 10.0, 22.0)
 | | `where=(a, b)`: where something straight goes through something else |
 | `add_ucs(name, at, ...)` | `at`: a point that is there already. `z` and `x` say what those go by: anything straight, or anything flat, which counts as the way it faces. Then `reverse=True` turns it over, `turn` turns it around z, and `offset=(x, y, z)` moves it along its own directions |
 
-- **Something flat** is "XY", "XZ", "YZ", a flat face, a plane or a UCS. **Something straight** is "X", "Y", "Z", an edge, a round face, a line of a sketch such as `sketch.line("l1")`, an axis, or a UCS, which goes by its z.
+- **Something flat** is "XY", "XZ", "YZ", a flat face, a plane or a UCS. **Something straight** is "X", "Y", "Z", an edge, a round face, a line of a sketch such as `sketch.line_name("l1")`, an axis, or a UCS, which goes by its z.
 - **A point that is there already** is a corner, a straight edge (its middle), a round edge or a face (its center), "origin", a point of a sketch such as `sketch.point_name("p1")`, or a point, plane or UCS that was added.
 - `axis.at` and `axis.direction`, `point.at`, and `ucs.origin`, `ucs.x`, `ucs.y` and `ucs.z` say where they ended up. `exact` has the build123d one.
 - `move(...)` places one afresh, in any of the ways to add it. Nothing stays of how it was placed before, and its name does, so what is built on it comes along.

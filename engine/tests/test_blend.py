@@ -73,8 +73,8 @@ def test_several_sizes_in_one_step_with_formulas():
     model, part, _ = plate()
     model.set_variable("soft", 4)
     fillet = part.fillet("plate/p1", "soft")
-    fillet.add("plate/p2", "soft / 2")
-    fillet.add(["plate/p3", "plate/p4"], 6)
+    fillet.add_edges("plate/p2", "soft / 2")
+    fillet.add_edges(["plate/p3", "plate/p4"], 6)
     lost = CORNER * (4**2 + 2**2 + 2 * 6**2) * HIGH
     assert size_of(model) == pytest.approx(WIDE * DEEP * HIGH - lost)
     model.set_variable("soft", 8)
@@ -166,7 +166,7 @@ def test_later_steps_find_what_a_fillet_made():
 def test_too_big():
     model, part, _ = plate()
     fillet = part.fillet("plate/l1 & plate/top", 2, name="Rim")
-    fillet.add("plate/l3 & plate/top", 9)
+    fillet.add_edges("plate/l3 & plate/top", 9)
     where, message = problem(model)
     assert where == "rim/groups/item 2/radius"
     assert message.startswith('"plate/l3 & plate/top" can\'t be rounded by 9 mm. It ')
@@ -192,7 +192,7 @@ def test_two_sizes_that_run_on_into_each_other():
     model, part, _ = plate()
     part.fillet("plate/p1", 5, name="Corner")
     rim = part.fillet("plate/l1 & plate/top", 1, name="Rim")
-    rim.add("plate/l4 & plate/top", 2)
+    rim.add_edges("plate/l4 & plate/top", 2)
     where, message = problem(model)
     assert where.startswith("rim/groups/item ")
     assert "/edges/item 1" in where
@@ -211,7 +211,7 @@ def test_an_edge_that_is_smooth_already():
 def test_every_lost_edge_is_flagged_and_can_be_picked_again():
     model, part, _ = plate()
     fillet = part.fillet(["plate/p1", "plate/p9"], 2, name="Corners")
-    fillet.add("plate/l9 & plate/top", 1)
+    fillet.add_edges("plate/l9 & plate/top", 1)
     found = rebuild(model.file).problems
     places = [it.where.rpartition("steps/")[2] for it in found]
     assert places == [
@@ -389,7 +389,7 @@ def test_one_edge_by_two_names():
     soft = part.fillet("plate/l1 & plate/l2", 3, name="Soft")
     side = part.face(soft.side("plate/l1 & plate/l2"))
     assert (side.name, side.radius) == ("soft/side(plate/p2)", 3)
-    soft.add("plate/p2", 2)
+    soft.add_edges("plate/p2", 2)
     assert "has another size in this step already" in problem(model)[1]
 
 
@@ -464,10 +464,10 @@ def test_what_is_made_can_be_saved_as_step(tmp_path_factory: pytest.TempPathFact
 def test_sizes_can_be_read_and_changed():
     model, part, _ = plate()
     chamfer = part.chamfer(["plate/p1", "plate/p2"], 1, name="Corners", note="Soft")
-    chamfer.add(part.edge("plate/p3"), "2 + 1")
+    chamfer.add_edges(part.edge("plate/p3"), "2 + 1")
     assert chamfer.sizes == [(1, ["plate/p1", "plate/p2"]), ("2 + 1", ["plate/p3"])]
     chamfer.resize(2, "plate/p2")
-    chamfer.take_out("plate/p3")
+    chamfer.remove_edges("plate/p3")
     assert chamfer.sizes == [(2, ["plate/p1", "plate/p2"])]
     assert chamfer.edges == ["plate/p1", "plate/p2"]
     assert model.chamfers["Corners"].sizes == chamfer.sizes
@@ -478,9 +478,9 @@ def test_what_python_refuses_right_away():
     _, part, _ = plate()
     fillet = part.fillet("plate/p1", 1)
     with pytest.raises(ValueError, match="has a size in this step already"):
-        fillet.add("plate/p1", 2)
+        fillet.add_edges("plate/p1", 2)
     with pytest.raises(ValueError, match="Remove the step instead"):
-        fillet.take_out("plate/p1")
+        fillet.remove_edges("plate/p1")
     with pytest.raises(ValueError, match="isn't in this step"):
         fillet.resize(2, "plate/p2")
     with pytest.raises(ValueError, match="isn't an edge"):

@@ -558,3 +558,28 @@ def _together(a: str, b: str) -> Iterator[Gap]:
 def _not_yet(rule: Constraint | Dimension) -> SketchError:
     what = f"{rule.kind} on {' and '.join(rule.items)}"
     return SketchError(f"{rule.id} can't be solved yet: {what}.")
+
+
+def items_of(rule: Constraint | Dimension) -> set[str]:
+    """Everything a constraint or dimension is about."""
+    items: set[str] = set(rule.items)
+    if isinstance(rule, SymmetryConstraint):
+        items.add(rule.about)
+    if isinstance(rule, PolygonConstraint) and rule.center:
+        items.add(rule.center)
+    return items
+
+
+def is_tied(sketch: Sketch, id: str) -> bool:
+    """Whether a constraint or dimension is about this."""
+    return any(id in items_of(it) for it in (*sketch.constraints, *sketch.dimensions))
+
+
+def without_polygon(sketch: Sketch, side: str) -> Sketch:
+    """A side can be changed by itself, and then it isn't a polygon any more."""
+    kept = [
+        rule
+        for rule in sketch.constraints
+        if not isinstance(rule, PolygonConstraint) or side not in rule.items
+    ]
+    return sketch.model_copy(update={"constraints": kept})
