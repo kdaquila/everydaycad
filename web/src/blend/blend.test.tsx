@@ -69,12 +69,6 @@ const rim: Fillet = {
     { edges: [BOTTOM], radius: "soft / 2" },
   ],
 };
-const spot = (id: string, name: string, on: string): Step => ({
-  id,
-  name,
-  kind: "point",
-  place: { kind: "center", on },
-});
 const withStep = (...steps: Step[]): EcadFile => ({
   ...base,
   documents: base.documents.map((each) => ({ ...each, steps: [...each.steps, ...steps] })),
@@ -207,55 +201,35 @@ test("switching keeps the edges and their sizes, and the next one is a fillet ag
   expect(button("Fillet")).toHaveProperty("ariaPressed", "true");
 });
 
-test("an old one can be switched, and keeps its id, note and own name", async () => {
-  open(withStep(rim));
-  act(() => editBlend("rim"));
-  expect(button("Fillet")).toHaveProperty("ariaPressed", "true");
-  fireEvent.click(button("Chamfer"));
-  await settle();
-  await settle();
-  expect(usePreview.getState().preview?.step).toBe("rim");
-  press("Escape");
-  const { groups: _, ...others } = rim;
-  expect(last()).toEqual({
-    ...others,
-    kind: "chamfer",
-    groups: [
-      { edges: [TOP], distance: 1 },
-      { edges: [BOTTOM], distance: "soft / 2" },
-    ],
-  });
-  act(() => editBlend("rim"));
-  expect(button("Chamfer")).toHaveProperty("ariaPressed", "true");
-  act(() => void undo());
-  expect(button("Fillet")).toHaveProperty("ariaPressed", "true");
-  expect(last()).toEqual(rim);
+test("an old one opens on its own kind, and stays that", () => {
+  const { groups, ...others } = rim;
+  const [{ edges }] = groups;
+  const bevel: Step = { ...others, kind: "chamfer", groups: [{ edges, distance: 1 }] };
+  for (const [step, own, other] of [
+    [rim, "Fillet", "Chamfer"],
+    [bevel, "Chamfer", "Fillet"],
+  ] as const) {
+    const file = withStep(step);
+    open(file);
+    act(() => editBlend("rim"));
+    expect(button(own)).toHaveProperty("ariaPressed", "true");
+    expect(button(other)).toHaveProperty("ariaDisabled", "true");
+    expect(panel("Rim")?.textContent).toContain("Only a new one can be switched.");
+    fireEvent.click(button(other));
+    expect(notice()).toContain("Only a new one can be switched.");
+    expect(draft()).toMatchObject({ kind: step.kind, isTouched: false });
+    press("Escape");
+    expect(openFile()).toBe(file);
+  }
 });
 
-test("one that still has the name of its tool gets the other one", () => {
-  open(withStep({ ...rim, name: "Fillet 3" }));
-  act(() => editBlend("rim"));
+test("what was said about rounding goes away with the switch", () => {
+  press("f");
+  act(() => chooseEdge({ kind: "face", part: "plate", name: "plate/top" }));
+  expect(notice()).toBe("Click an edge to round it.");
   fireEvent.click(button("Chamfer"));
-  press("Enter");
-  expect(last()).toMatchObject({ id: "rim", name: "Chamfer 1", kind: "chamfer" });
-});
-
-test("switching stays when something else changes the step meanwhile", () => {
-  open(withStep(rim));
-  act(() => editBlend("rim"));
-  fireEvent.click(button("Chamfer"));
-  change(withStep({ ...rim, groups: [{ edges: [BOTTOM], radius: 3 }] }));
-  expect(draft()).toMatchObject({ kind: "chamfer", groups: [{ edges: [BOTTOM], size: "3" }] });
-});
-
-test("switching says what sits on a face of it and can move", () => {
-  const on = "rim/side(plate/l1+plate/top)";
-  open(withStep(rim, spot("a", "Middle", on), spot("b", "Rest", "plate/top")));
-  act(() => editBlend("rim"));
-  expect(panel("Rim")?.textContent).not.toContain("can end up");
-  fireEvent.click(button("Chamfer"));
-  expect(panel("Rim")?.textContent).toContain("Middle sits on a face that this makes");
-  expect(panel("Rim")?.textContent).not.toContain("Rest sits");
+  expect(notice()).toBe("");
+  expect(panel()?.textContent).not.toContain("Only a new one");
 });
 
 test("clicking an edge again leaves it out, also by an older name", () => {

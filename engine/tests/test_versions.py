@@ -355,18 +355,6 @@ def test_fillets_read_well():
     ]
 
 
-def test_a_fillet_that_became_a_chamfer_reads_well():
-    def turn(raw: Json) -> None:
-        fillet = step(raw, "round-corners")
-        fillet["kind"] = "chamfer"
-        for group in fillet["groups"]:
-            group["distance"] = group.pop("radius")
-
-    assert says(turn, name="bracket") == [
-        'Fillet "Round corners" is now chamfer "Round corners".'
-    ]
-
-
 def test_layout_defaults_and_order_are_no_change():
     def same(raw: Json) -> None:
         raw["variables"].reverse()

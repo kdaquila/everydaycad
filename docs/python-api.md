@@ -729,7 +729,6 @@ print(corners.sizes)  # [(5.0, ['slab/p1', 'slab/p2']), ('soft', ['slab/l3 & sla
 - Put edges that meet in a corner in one step, also when their sizes differ. In steps of their own, the second one has to work around the first.
 - An edge that runs on smoothly into others takes them along, all the way round. Leave those out of the list.
 - `add_edges(edges, size)` and `remove_edges(edges)` change which edges it takes, `resize(size, edge)` changes the size, `sizes` lists what there is, and `model.fillets` and `model.chamfers` find a step again.
-- `to_chamfer()` turns a fillet into a chamfer with the same edges and sizes, and `to_fillet()` the other way. Go on with what it gives back. The id and the names of the faces stay, so later steps still find them. What needs a flat face, such as a sketch, is a problem once it is round. A joint, point or coordinate system on such a face can end up somewhere else.
 - `side(edge)` is the name of the new face where that edge was, for a sketch or a measurement.
 - An edge that can't be done is a problem in `model.problems`, with the edge, its size and, if it finds one, a size that works. The part stays without that step, never with a broken solid. If an edge is lost, `choices` has the ones to pick from.
 - Finding out which edge is to blame takes up to a few seconds. So try a big list of edges with a small size first.

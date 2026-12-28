@@ -475,39 +475,6 @@ def test_sizes_can_be_read_and_changed():
     assert size_of(model) == pytest.approx(WIDE * DEEP * HIGH - 2 * 2 * HIGH)
 
 
-def test_turning_one_into_the_other_keeps_what_comes_after_it():
-    model, part, slab = plate()
-    top = f"{slab.side('l1')} & {slab.top}"
-    # Three edges in a corner, so there is a face of the corner as well.
-    fillet = part.fillet(["plate/p1", top, f"{slab.side('l4')} & {slab.top}"], 3)
-    rod = model.add_part("Rod")
-    circle = rod.add_sketch("Circle")
-    middle = part.face(fillet.side(top)).center
-    circle.circle(1, (middle[0], middle[1]))
-    rod.extrude(circle, up_to=fillet.side(top))
-    round_high, names = rod.size[2], {face.name for face in part.faces}
-
-    chamfer = fillet.to_chamfer()
-    assert model.problems == []
-    assert {face.name for face in part.faces} == names
-    assert rod.size[2] < round_high
-    assert (chamfer.id, chamfer.name) == ("fillet-1", "Chamfer 1")
-    assert chamfer.sizes == [(3, fillet.edges)]
-    assert list(model.chamfers) == ["fillet-1"] and not model.fillets
-    with pytest.raises(ValueError, match="isn't in this model any more"):
-        fillet.resize(2)
-
-    # What needs a flat face is a problem once it is round, and is fine again after.
-    part.add_sketch("On it", chamfer.side(top))
-    assert model.problems == []
-    chamfer.rename("Rim")
-    again = chamfer.to_fillet()
-    assert again.name == "Rim"
-    assert "isn't flat, so it can't hold a sketch" in problem(model)[1]
-    again.to_chamfer()
-    assert model.problems == []
-
-
 def test_what_python_refuses_right_away():
     _, part, _ = plate()
     fillet = part.fillet("plate/p1", 1)

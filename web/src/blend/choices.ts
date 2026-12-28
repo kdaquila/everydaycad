@@ -14,6 +14,15 @@ export const PICK_EDGES: Record<Kind, string> = {
   chamfer: "Click an edge to bevel it.",
 };
 
+/**
+ * Why a step that is in the file stays what it is. Both name their faces in the same way, but what goes
+ * by those can break or move, and mostly nothing would say so. `docs/interface.md` has the cases.
+ */
+export const whyNotKind = ({ id, kind }: Draft, other: Kind) =>
+  id !== undefined && other !== kind
+    ? "Only a new one can be switched. Later steps and joints may go by the faces of this one, and could break or move."
+    : undefined;
+
 /** What is wrong with a size, or nothing. Formulas are for the engine to check. */
 export function sizeProblem({ size }: Group) {
   const value: Size = toSize(size);
@@ -51,41 +60,11 @@ function roundsFor(draft: Draft): Rounds | undefined {
   return first && { kind: "chamfer", groups: [first, ...more] };
 }
 
-/** Whether a step that is in the file gets to be the other kind. */
-export const isTurned = ({ kind, before }: Draft) => before !== undefined && before.kind !== kind;
-
-/** A step that is called "Fillet 1" can't stay that as a chamfer. One that someone named can. */
-function nameOnceTurned({ kind, before }: Draft, document: EcadDocument) {
-  if (!before || before.kind === kind) return undefined;
-  const [tool, number, ...more] = before.name.split(" ");
-  const isOurs = tool === NAMES[before.kind] && /^\d+$/.test(number ?? "") && !more.length;
-  return isOurs ? nextName(document, NAMES[kind]) : undefined;
-}
-
-/**
- * What sits on a face that this step makes: joints, points and coordinate systems. On a flat face they
- * go by its middle, and on a round one by its axis. So they still work once it is the other kind, but
- * somewhere else, and nothing else would say so.
- */
-export function sitsOn({ id }: Draft, { joints, steps }: EcadDocument) {
-  if (!id) return [];
-  const face = new RegExp(`"${id}/(?:side|corner)\\([^"&]*"`);
-  return [...joints, ...steps.filter(({ kind }) => kind === "point" || kind === "ucs")]
-    .filter((thing) => face.test(JSON.stringify(thing)))
-    .map(({ name }) => name);
-}
-
 /** What the file would be with this, and which step it is there. Nothing while it isn't ready. */
 export function fileWith(draft: Draft, file: EcadFile, document: EcadDocument) {
   const rounds = whyNotReady(draft) ? undefined : roundsFor(draft);
   if (!rounds || !draft.part) return undefined;
-  if (draft.id) {
-    const name = nameOnceTurned(draft, document);
-    return {
-      file: changeRounds(file, draft.id, { ...rounds, ...(name && { name }) }),
-      step: draft.id,
-    };
-  }
+  if (draft.id) return { file: changeRounds(file, draft.id, rounds), step: draft.id };
   const name = nextName(document, NAMES[draft.kind]);
   const next = addRounds(file, document.id, { ...rounds, name, part: draft.part });
   const step = next.documents.find(({ id }) => id === document.id)?.steps.at(-1)?.id ?? "";

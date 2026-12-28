@@ -19,7 +19,7 @@ import { type NewId, newIdOf, renamedVariables, renameInFormulas, withNewIds } f
 import * as files from "@/state/file";
 import { hasDraft, say, useWindow } from "@/state/window";
 
-import { fileWith, groupsOf, isTurned, PICK_EDGES, usedGroups, whyNotReady } from "./choices";
+import { fileWith, groupsOf, PICK_EDGES, usedGroups, whyNotKind, whyNotReady } from "./choices";
 import { edgeCalled, problemNow } from "./look";
 import {
   type Draft,
@@ -131,8 +131,10 @@ const withGroup = ({ groups }: Draft, place: number, change: Partial<Group>) =>
 export function chooseKind(kind: Kind) {
   const { draft } = get();
   if (!draft || draft.kind === kind) return;
-  // For a new one that alone is nothing to keep.
-  set({ draft: { ...draft, kind, isTouched: draft.isTouched || draft.id !== undefined } });
+  // What was said may be about the other kind.
+  say(whyNotKind(draft, kind) ?? "");
+  // That alone is nothing to keep, so it doesn't count as touched.
+  if (!whyNotKind(draft, kind)) set({ draft: { ...draft, kind } });
 }
 
 export function chooseSize(place: number, size: string) {
@@ -282,7 +284,7 @@ function follow() {
   if (!draft || useServer.getState().newIds !== followed) return; // It gets its new ids first.
   const document = files.currentDocument();
   const step = files.roundsIn(document, draft.id);
-  const isGone = draft.id && !step;
+  const isGone = draft.id && step?.kind !== draft.kind;
   if (document?.id !== draft.documentId || isGone) {
     cancelBlend();
     return;
@@ -291,9 +293,8 @@ function follow() {
     // What was changed here as well stays.
     const isKept = draft.before && !isSame(draft.groups, groupsOf(draft.before));
     const { groups, part } = draftOf(step, draft.documentId);
-    const kind = isTurned(draft) ? draft.kind : step.kind;
     const next = isKept ? {} : { groups, active: 0, replacing: undefined };
-    set({ draft: { ...draft, before: step, part, kind, ...next } });
+    set({ draft: { ...draft, before: step, part, ...next } });
   } else if (!step && draft.part && !document.parts.some(({ id }) => id === draft.part)) {
     const groups = draft.groups.map((group) => ({ ...group, edges: [] }));
     set({ draft: { ...draft, part: undefined, groups, replacing: undefined } });

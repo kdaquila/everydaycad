@@ -5,13 +5,14 @@ import type { EcadDocument } from "@/format";
 import { describeEdge } from "@/model/names";
 import { hover } from "@/model/selection";
 import { NumberField } from "@/pieces/fields";
+import { Tip } from "@/pieces/Tip";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import { useServer } from "@/server/store";
 import { useCurrentDocument } from "@/state/file";
 import { say } from "@/state/window";
 
-import { isTurned, NAMES, sitsOn, SIZE_NAMES, sizeProblem, TOOL, usedGroups } from "./choices";
+import { NAMES, SIZE_NAMES, sizeProblem, TOOL, usedGroups, whyNotKind } from "./choices";
 import { type Trouble, useLook } from "./look";
 import {
   addSize,
@@ -30,22 +31,27 @@ import { type Draft, type Group, type Kind, useBlend } from "./state";
 
 const KINDS: Kind[] = ["fillet", "chamfer"];
 
-/** The switch between the two, also for a step that is there already. */
-function KindSwitch({ kind }: { kind: Kind }) {
+/** The switch between the two. A step that is there already only shows which one it is. */
+function KindSwitch({ draft }: { draft: Draft }) {
+  const whyNot = KINDS.map((each) => whyNotKind(draft, each)).find(Boolean);
   return (
-    <ToolGroup label="Round or bevel">
-      {KINDS.map((each) => (
-        <button
-          key={each}
-          type="button"
-          aria-pressed={kind === each}
-          className="h-control flex-1 hover:bg-raised aria-pressed:bg-accent aria-pressed:text-on-accent"
-          onClick={() => chooseKind(each)}
-        >
-          {NAMES[each]}
-        </button>
-      ))}
-    </ToolGroup>
+    <>
+      <ToolGroup label="Round or bevel">
+        {KINDS.map((each) => (
+          <Tip key={each} name={NAMES[each]} whyNot={whyNotKind(draft, each)} side="bottom">
+            <button
+              type="button"
+              aria-pressed={draft.kind === each}
+              className="h-control flex-1 hover:bg-raised aria-disabled:text-unavailable aria-pressed:bg-accent aria-pressed:text-on-accent"
+              onClick={() => chooseKind(each)}
+            >
+              {NAMES[each]}
+            </button>
+          </Tip>
+        ))}
+      </ToolGroup>
+      {whyNot && <p className="text-small text-muted">{whyNot}</p>}
+    </>
   );
 }
 
@@ -194,10 +200,9 @@ function GroupRows({ draft, document, group, at, troubles }: GroupProps) {
 
 const NONE: Trouble[] = [];
 
-/** What the engine says about it otherwise, and what moves without anything being wrong. */
-function Outcome({ draft, document }: { draft: Draft; document: EcadDocument }) {
+/** What the engine says about it otherwise. */
+function Outcome() {
   const { look, wanted } = useLook();
-  const moving = isTurned(draft) ? sitsOn(draft, document) : [];
   return (
     // Always here, because screen readers only notice changes to something that already was.
     <output className="flex flex-col gap-1.5 text-small wrap-anywhere empty:hidden">
@@ -207,11 +212,6 @@ function Outcome({ draft, document }: { draft: Draft; document: EcadDocument }) 
       {look?.breaks.map(({ name, message }) => (
         <p key={name} className="text-warning">
           {name} won't work after this. {message}
-        </p>
-      ))}
-      {moving.map((name) => (
-        <p key={name} className="text-warning">
-          {name} sits on a face that this makes, and can end up somewhere else.
         </p>
       ))}
     </output>
@@ -240,7 +240,7 @@ export function BlendTool() {
       scrolls
       keepsFocus={!usedGroups(draft).length || draft.replacing !== undefined}
     >
-      <KindSwitch kind={draft.kind} />
+      <KindSwitch draft={draft} />
       {draft.groups.map((group, at) => (
         <GroupRows
           // Their order is all that tells them apart.
@@ -260,7 +260,7 @@ export function BlendTool() {
       >
         + Another size
       </button>
-      <Outcome draft={draft} document={document} />
+      <Outcome />
     </ToolPanel>
   );
 }
