@@ -52,7 +52,10 @@ test("says which file is open, in the browser's tab too", () => {
   expect(document.title).toBe("test - EverydayCAD");
   expect(screen.getByText("Saved")).toBeDefined();
 
-  act(() => useServer.setState({ name: null, file: null }));
+  act(() => useServer.setState({ folderName: "pump" }));
+  expect(document.title).toBe("test - pump - EverydayCAD");
+
+  act(() => useServer.setState({ name: null, file: null, folderName: null }));
 
   expect(document.title).toBe("EverydayCAD");
   expect(screen.getByRole("button", { name: "No file open" })).toBeDefined();

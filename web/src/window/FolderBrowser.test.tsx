@@ -156,6 +156,7 @@ test("tells paths from names", () => {
   for (const text of ["", "lid", "räder & #1", "a/b"])
     expect([text, isPath(text)]).toEqual([text, false]);
   expect(pathOf(' "C:\\a b" ')).toBe("C:\\a b");
+  expect(pathOf("d:")).toBe("d:\\");
   expect([
     joined("/", "a"),
     joined("/a", "b\\c"),

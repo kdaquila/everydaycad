@@ -385,6 +385,8 @@ class Server:
             return _failed(message.id, "invalid", *error.problems)
         except NoSuchFile as error:
             problem = f'There is no file called "{error}" in this folder.'
+            if not await self._is_there():
+                return _failed(message.id, "disk", format.Problem("", self._gone()))
             return _failed(message.id, "missing", format.Problem("", problem))
         except NotNow as error:
             problem = "The file can't be read any more."
@@ -482,9 +484,15 @@ class Server:
                 return await asyncio.to_thread(page.moving.answer, message)
 
     async def _why(self, error: OSError) -> str:
-        if not await asyncio.to_thread(self.folder.path.is_dir):
-            return f"The folder {place_of(self.folder).path} can't be found any more."
+        if not await self._is_there():
+            return self._gone()
         return f"The disk said no: {error.strerror or error}."
+
+    async def _is_there(self) -> bool:
+        return await asyncio.to_thread(self.folder.path.is_dir)
+
+    def _gone(self) -> str:
+        return f"The folder {place_of(self.folder).path} can't be found any more."
 
     async def _in_folder[M, R](self, action: Callable[[M], R], message: M) -> R:
         async with self._lock:
@@ -680,7 +688,11 @@ class Server:
                         tidied = time.monotonic()
                         await asyncio.to_thread(self.folder.settle)
             except OSError:
-                pass  # Something is busy with the folder. Next time, then.
+                if self.pages and not await self._is_there():
+                    # They connect again, hear why that can't be, and try until it can.
+                    # Then they save what they still have.
+                    await asyncio.gather(*(page.socket.close() for page in self.pages))
+                # Else something is busy with the folder. Next time, then.
             except Exception:
                 log.exception("Something went wrong while looking for changed files.")
 
@@ -779,7 +791,7 @@ class NotThere(Exception):
     def __init__(self, problem: str, *, is_gone: bool = False) -> None:
         super().__init__(_shown(problem))
         self.is_gone = is_gone
-        """Whether the folder is there, and the file isn't."""
+        """Whether it won't come back, unlike a folder on a drive that is away."""
 
 
 class Folders:
@@ -837,7 +849,10 @@ class Folders:
         if id is not None:
             found = await asyncio.to_thread(self._known.find, id)
             if found is None:
-                raise NotThere("EverydayCAD doesn't know this folder any more.")
+                problem = (
+                    "EverydayCAD doesn't know this folder any more. Open it again."
+                )
+                raise NotThere(problem, is_gone=True)
             path = found
         folder = await self._folder(path)
         if id not in {None, folder.id}:  # It was a link, and leads elsewhere by now.

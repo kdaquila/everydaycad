@@ -20,6 +20,7 @@ from everydaycad.folder import is_allowed
 
 MOST = 1000  # folders, and as many files, as nobody looks through more
 LONGEST = 5  # seconds to go through a huge folder
+LONGEST_PATH = 32_000  # characters, about what Windows can have
 PATIENCE = 10  # seconds to wait for a drive that doesn't answer
 MOST_WAITING = 64  # So a drive that is gone doesn't collect threads without end.
 
@@ -70,6 +71,8 @@ async def aside[R](work: Callable[[], R]) -> R:
 
 def path_from(text: str) -> Path | None:
     """The full path that this means, or None if it isn't one."""
+    if len(text) > LONGEST_PATH:
+        return None
     # Windows has names for devices that look like this.
     if "\0" in text or text.replace("/", "\\").startswith(("\\\\?\\", "\\\\.\\")):
         return None

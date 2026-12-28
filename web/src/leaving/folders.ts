@@ -113,8 +113,12 @@ export async function openPath(path: string) {
 /** Whether this text is for a path, and not for a name. */
 export const isPath = (text: string) => /^\s*("|[/\\~]|[a-z]:)/i.test(text);
 
-/** Windows copies a path with quotes around it. */
-export const pathOf = (text: string) => text.trim().replace(/^"(.*?)"?$/, "$1");
+/** Windows copies a path with quotes around it, and a drive is often typed without its slash. */
+export const pathOf = (text: string) =>
+  text
+    .trim()
+    .replace(/^"(.*?)"?$/, "$1")
+    .replace(/^[a-z]:$/i, "$&\\");
 
 export const isFile = (path: string) => /\.ecad\.json$/i.test(path);
 

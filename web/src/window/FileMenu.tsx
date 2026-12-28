@@ -63,8 +63,10 @@ export function FileMenu() {
       : "No file open";
 
   useEffect(() => {
-    document.title = name ? `${shortName(name)} - EverydayCAD` : "EverydayCAD";
-  }, [name]);
+    // The usual folder is called EverydayCAD too. Once is enough.
+    const parts = name ? [shortName(name), folder ?? "", "EverydayCAD"] : ["EverydayCAD"];
+    document.title = [...new Set(parts)].filter(Boolean).join(" - ");
+  }, [name, folder]);
 
   /** Only a name that doesn't fit needs a card with all of it. */
   const measure = () => {
@@ -88,7 +90,7 @@ export function FileMenu() {
           >
             {/* Which folder is open. In a small window, only the menu has room to say it. */}
             {folder && (
-              <span className="flex min-w-0 shrink-9 font-normal text-muted max-md:hidden">
+              <span className="flex min-w-0 shrink-9 font-normal text-muted max-sm:hidden">
                 <span className="max-w-50 truncate">{folder}</span>
                 <span className="pl-1">/</span>
               </span>

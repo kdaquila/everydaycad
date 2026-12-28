@@ -133,6 +133,8 @@ export interface ServerState {
   revision: string | null;
   /** The file that opens next, once the current one is saved. */
   opening: string | null;
+  /** Whether that one is in another folder. It can have the same name as the open one. */
+  isLeaving: boolean;
   notice: Notice | null;
   /** What still has to be settled, oldest first. */
   clashes: OpenClash[];
@@ -365,7 +367,7 @@ function serverState(
 
     function want(request: typeof wanted) {
       wanted = request;
-      set({ opening: request?.name ?? null });
+      set({ opening: request?.name ?? null, isLeaving: request?.go !== undefined });
     }
 
     function send(message: Open | Save) {
@@ -771,6 +773,7 @@ function serverState(
       stuck: false,
       revision: null,
       opening: null,
+      isLeaving: false,
       notice: null,
       clashes: [],
       newIds: null,

@@ -142,8 +142,8 @@ function useItems(): Item[] {
     ({ connection, notice: news }) => connection === "lost" && news?.kind !== "no-folder",
   );
   /** The file that has to wait before it can open. */
-  const next = useServer(({ opening, name, stuck, connection }) =>
-    opening !== name && (stuck || connection !== "connected") ? opening : null,
+  const next = useServer(({ opening, isLeaving, name, stuck, connection }) =>
+    (isLeaving || opening !== name) && (stuck || connection !== "connected") ? opening : null,
   );
   const isSaved = useServer((server) => server.saved);
   const items: Item[] = [];

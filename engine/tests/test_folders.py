@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from aiohttp import ClientSession, ClientWebSocketResponse, web
+from aiohttp import ClientSession, ClientWebSocketResponse, WSMsgType, web
 from test_server import (
     BRACKET,
     NAME,
@@ -365,7 +365,18 @@ def test_finds_documents_on_linux(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
 
 def test_reads_paths():
     assert path_from("~") == Path.home()
-    for text in ("", " ", ".", "a/b", "../b", "a\0b", r"\\.\pipe\a", "//?/C:/a", "C:a"):
+    for text in (
+        "",
+        " ",
+        ".",
+        "a/b",
+        "../b",
+        "a\0b",
+        r"\\.\pipe\a",
+        "//?/C:/a",
+        "C:a",
+        f"{Path.home()}/{'a' * 40_000}",
+    ):
         assert path_from(text) is None, text
 
 
@@ -400,10 +411,9 @@ def test_a_folder_that_goes_away_and_comes_back(tmp_path: Path):
             except PermissionError:
                 await asyncio.sleep(0.02)
 
+        # The page hears of it by itself, as it has to connect again.
+        assert (await ws.receive(timeout=5)).type is WSMsgType.CLOSE
         save = {"kind": "save", "name": NAME, "file": with_width(file, 81)}
-        failed = await ask(ws, **save, base=file, make=True)
-        assert failed["reason"] == "disk"
-        assert "can't be found any more" in failed["problems"][0]["message"]
         assert not computer.other.exists()
         gone = await computer.connect(id)
         assert gone[1]["kind"] == "no_folder"
@@ -417,6 +427,24 @@ def test_a_folder_that_goes_away_and_comes_back(tmp_path: Path):
         saved = await ask(ws, **save, base=file)
         assert saved["kind"] == "saved"
         assert width(computer.other / NAME) == 81
+
+    run(tmp_path, test)
+
+
+def test_a_save_before_anyone_saw_that_the_folder_is_gone(tmp_path: Path):
+    async def test(computer: Computer) -> None:
+        ws, _ = await computer.connect()
+        file = (await ask(ws, kind="open", name=NAME))["file"]
+        with patch("everydaycad.server.LOOK_EVERY", 60):
+            await asyncio.sleep(0.2)
+            computer.first.rename(tmp_path / "away")
+            save = {"kind": "save", "name": NAME, "file": with_width(file, 81)}
+            for make in (False, True):
+                failed = await ask(ws, **save, base=file, make=make)
+                # Not that the file was deleted, or the page wouldn't try again.
+                assert failed["reason"] == "disk"
+                assert "can't be found any more" in failed["problems"][0]["message"]
+            assert not computer.first.exists()
 
     run(tmp_path, test)
 

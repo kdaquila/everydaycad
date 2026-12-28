@@ -729,8 +729,12 @@ test("says when another file has to wait", () => {
   act(() => useServer.setState({ saved: false, stuck: true, opening: "plate.ecad.json" }));
   expect(news()).toContain("plate opens once this file is saved.");
 
+  act(() => useServer.setState({ opening: "test.ecad.json", isLeaving: true }));
+  expect(news()).toContain("test opens once this file is saved.");
+
   act(() => useServer.setState({ stuck: false }));
   expect(news()).toBe("");
+  act(() => useServer.setState({ isLeaving: false }));
 });
 
 test("deleting a variable says how many sizes still use it", async () => {
