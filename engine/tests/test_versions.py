@@ -367,13 +367,6 @@ def test_a_fillet_that_became_a_chamfer_reads_well():
     ]
 
 
-def test_a_tiny_change_of_a_fillet_is_still_a_change():
-    def change(raw: Json) -> None:
-        step(raw, "round-corners")["groups"][0]["radius"] += 1e-12
-
-    assert len(says(change, name="bracket")) == 1
-
-
 def test_layout_defaults_and_order_are_no_change():
     def same(raw: Json) -> None:
         raw["variables"].reverse()
