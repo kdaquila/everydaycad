@@ -421,3 +421,12 @@ def test_changes_are_said_in_words(model: ecad.Model):
     assert any(
         'inserted part "Arm"' in it and "a copy of part bar" in it for it in said
     )
+
+
+def test_a_copy_that_lost_its_original_says_so(model: ecad.Model):
+    copy = model.insert_part("bar", document="machine")
+    model.parts["bar"].remove("keep")
+    assert copy.original is None
+    for ask in (lambda: copy.called("x/top"), lambda: model.inserts[copy.id].original):
+        with pytest.raises(ValueError, match="isn't in this file any more"):
+            ask()

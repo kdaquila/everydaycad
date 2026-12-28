@@ -2212,10 +2212,13 @@ class Part:
 
     @property
     def original(self) -> "Part | None":
-        """The part in another document that this is a copy of, or None. See
-        `Model.insert_part`, and `Insert.original` to make it a copy of another one."""
+        """The part in another document that this is a copy of. None if it isn't one, or
+        if that part is gone. See `Model.insert_part`, and `Insert.original` to make it
+        a copy of another one."""
         step = self._insert
-        return self._model.parts[step.original] if step else None
+        if step is None or step.original not in self._model.parts:
+            return None
+        return self._model.parts[step.original]
 
     @property
     def copies(self) -> list["Part"]:
@@ -2238,7 +2241,9 @@ class Part:
         if step is None:
             message = f'Part "{self.id}" isn\'t a copy of another part, so its faces'
             raise ValueError(f"{message} only have their own names.")
-        original = self._model.parts[step.original]
+        original = self.original
+        if original is None:
+            raise ValueError(_lost_original(step))
         return format.on_copy(step.id, _name(original._home, thing))
 
     # Building it
@@ -4444,6 +4449,13 @@ class Import(Step[ft.Import]):
         return self._model._import_files.stamp(self.file) is None
 
 
+def _lost_original(step: ft.Insert) -> str:
+    return (
+        f'The part that "{step.id}" is a copy of, "{step.original}", isn\'t in this '
+        "file any more. Set `original` of that step to another part."
+    )
+
+
 class Insert(Step[ft.Insert]):
     """A copy of a part from another document. See `Model.insert_part`."""
 
@@ -4452,6 +4464,8 @@ class Insert(Step[ft.Insert]):
         """The part that it is a copy of. Set this to make it a copy of another one.
         What you built on its faces goes by the steps of the original, so that has a
         problem then."""
+        if self.data.original not in self._model.parts:
+            raise ValueError(_lost_original(self.data))
         return self._model.parts[self.data.original]
 
     @original.setter
