@@ -484,6 +484,8 @@ class _Words:
             # Another kind of thing can have other fields.
             a, b = before.get(field), after.get(field)
             if a != b and field != "kind" and (a or b or None not in (a, b)):
+                if field == "groups" and self._show(field, a) == self._show(field, b):
+                    continue  # A fillet became a chamfer, with the same sizes.
                 kind = "renamed" if field == "name" else "changed"
                 subject = thing
                 if field == "name" and path[-2] == "shapes":  # only by its id
