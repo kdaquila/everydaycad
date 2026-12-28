@@ -3357,7 +3357,7 @@ class MotionLink:
     @property
     def reverse(self) -> bool:
         """Whether the second joint goes the opposite way."""
-        return bool(self.data.reverse)
+        return self.data.reverse
 
     @reverse.setter
     def reverse(self, reverse: bool) -> None:

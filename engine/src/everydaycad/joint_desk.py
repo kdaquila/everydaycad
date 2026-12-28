@@ -192,8 +192,8 @@ def _try_link(message: mt.TryLink) -> tuple[mt.JointMet, Swing | None]:
     """What is wrong with a Motion Link, and a joint of it to play it with: the one that
     turns, if one does."""
     document = _document(message)
-    # Of several that contradict each other, the last one is to blame. That has to be the
-    # one that is being changed, or OK would break another.
+    # Of several that contradict each other, the last one is to blame. That has to be
+    # the one that is being changed, or OK would break another.
     links = sorted(document.links or [], key=lambda it: it.id == message.link)
     document = document.model_copy(update={"links": links})
     seats, limits = _seats(message, document), _limits(message)
