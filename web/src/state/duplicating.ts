@@ -92,47 +92,102 @@ function reachedFrom(document: EcadDocument, parts: Set<string>) {
   return reached;
 }
 
-/** Those of them by which these parts hang on what is grounded, in the end. */
-export function groupedWithGround(document: EcadDocument, parts: Set<string>) {
-  const reached = reachedFrom(document, parts);
-  return outsideGroups(document, parts).filter((group) =>
-    group.parts.some((it) => reached.has(it)),
-  );
+/**
+ * For each of these parts, what is the same for all that rigid groups make one with it, and what is the
+ * same for all that hang together by joints as well.
+ */
+function hangingTogether(document: EcadDocument, parts: Set<string>) {
+  const body = new Map([...bodiesIn(document)].filter(([id]) => parts.has(id)));
+  const linked = new Map(body);
+  for (const joint of document.joints) {
+    if (countIn(joint, parts) !== 2) continue;
+    const [one, two] = joint.parts.map((id) => linked.get(id)!);
+    for (const [id, on] of linked) if (on === two) linked.set(id, one!);
+  }
+  return { body, linked };
 }
 
 /**
- * For each of these parts, the first one of all whose copies are one with its copy. And which of those
- * bodies are in one of these groups with parts that stay.
+ * Those of them by which these parts hang on what is grounded, in the end. Copies that hang together go
+ * with only one thing that moves, and with none if they go with something that stays. They would keep it
+ * from moving otherwise.
  */
-function copiedBodies(document: EcadDocument, parts: Set<string>, groups: string[]) {
-  const held = document.rigid_groups?.map((group) => ({
-    ...group,
-    parts: group.parts.filter((id) => parts.has(id)),
-  }));
-  const first = bodiesIn({ ...document, rigid_groups: held });
-  const hanging = new Set(
-    outsideGroups(document, parts).flatMap((group) =>
-      groups.includes(group.id)
-        ? group.parts.flatMap((id) => (parts.has(id) ? (first.get(id) ?? []) : []))
-        : [],
-    ),
+export function groupedWithGround(document: EcadDocument, parts: Set<string>) {
+  const reached = reachedFrom(document, parts);
+  const staying = stayingIn(document);
+  const { body, linked } = hangingTogether(document, parts);
+  const groups = outsideGroups(document, parts)
+    .filter((group) => group.parts.some((it) => reached.has(it)))
+    .map((group) => ({ group, id: group.parts.find((it) => parts.has(it))! }));
+  const goesWith = new Map<string, string>();
+  const first = groups.toSorted((a, b) => Number(staying.has(b.id)) - Number(staying.has(a.id)));
+  for (const { id } of first) {
+    const all = linked.get(id)!;
+    if (!goesWith.has(all)) goesWith.set(all, body.get(id)!);
+  }
+  return groups.flatMap(({ group, id }) =>
+    staying.has(id) || goesWith.get(linked.get(id)!) === body.get(id) ? [group] : [],
   );
-  return { first, hanging };
 }
 
 /**
  * The outside joints by which these parts hang on what is grounded, in the end. What only hangs on these
  * parts would hang on two of them, if the copies had it too. Copies that are put in `groups` are held by
- * those. The same joint somewhere else would only keep the group from moving.
+ * those. The same joint somewhere else would only keep the group from moving, and so would one on what
+ * hangs on them.
  */
 export function heldByGround(document: EcadDocument, parts: Set<string>, groups: string[] = []) {
   const reached = reachedFrom(document, parts);
-  const { first, hanging } = copiedBodies(document, parts, groups);
+  const staying = stayingIn(document);
+  const { body, linked } = hangingTogether(document, parts);
+  const into = outsideGroups(document, parts).flatMap((group) =>
+    groups.includes(group.id) ? group.parts.filter((id) => parts.has(id)) : [],
+  );
+  const held = new Set(into.map((id) => body.get(id)));
+  const moving = new Set(into.flatMap((id) => (staying.has(id) ? [] : [linked.get(id)])));
   return outsideJoints(document, parts).filter(
     (joint) =>
       joint.parts.some((it) => reached.has(it)) &&
-      !joint.parts.some((it) => parts.has(it) && hanging.has(first.get(it) ?? it)),
+      !joint.parts.some(
+        (it) => parts.has(it) && (held.has(body.get(it)) || moving.has(linked.get(it))),
+      ),
   );
+}
+
+/**
+ * The rigid groups that the copies get for themselves, with which of these parts each is for. What was
+ * one stays one, also if only something that isn't copied made it so.
+ */
+export function ownGroups(document: EcadDocument, parts: Set<string>, into: string[]) {
+  const { body } = hangingTogether(document, parts);
+  const chosenOf = (group: RigidGroup) => group.parts.filter((id) => parts.has(id));
+  const joined = outsideGroups(document, parts).filter(({ id }) => into.includes(id));
+  const others = (document.rigid_groups ?? []).filter((group) => !joined.includes(group));
+  const found = new Map(
+    others.flatMap((group) => {
+      const chosen = chosenOf(group);
+      return chosen.length > 1 ? [[group, chosen] as const] : [];
+    }),
+  );
+  for (const one of new Set(body.values())) {
+    const isOwn = (id: string | undefined) => id !== undefined && body.get(id) === one;
+    const hosts = others.filter((group) => isOwn(chosenOf(group)[0]));
+    const host = hosts.find((group) => found.has(group)) ?? hosts[0];
+    if (!host) continue;
+    // What goes in groups with parts that stay is one there.
+    const sets = [joined.flatMap(chosenOf).filter(isOwn), ...hosts.map(chosenOf)];
+    const withHost = new Set(chosenOf(host));
+    const isMore = (set: string[]) =>
+      set.some((id) => withHost.has(id)) && !set.every((id) => withHost.has(id));
+    for (let more = sets.find(isMore); more; more = sets.find(isMore))
+      for (const id of more) withHost.add(id);
+    const apart = [...body.keys()].filter((id) => isOwn(id) && !withHost.has(id));
+    if (apart.length) found.set(host, [...chosenOf(host), ...apart]);
+  }
+  return others.flatMap((group) => {
+    const own = found.get(group);
+    return own ? [{ group, parts: own }] : [];
+  });
 }
 
 const stepsIn = (thing: object) =>
@@ -475,14 +530,6 @@ export interface Wanted {
   seats: JointSeat[];
 }
 
-/** The rigid groups that the copies get for themselves: those that hold two of these parts or more. */
-export const groupsBetween = (document: EcadDocument, parts: Set<string>, into: string[]) => {
-  const joined = outsideGroups(document, parts).filter(({ id }) => into.includes(id));
-  return (document.rigid_groups ?? []).filter(
-    (group) => !joined.includes(group) && group.parts.filter((id) => parts.has(id)).length > 1,
-  );
-};
-
 /**
  * Adds copies of these parts, with all joints and rigid groups between them. The places in the file have to be where
  * the parts are. A joint that can't be made there stays out. `ids` has the new id of all that was
@@ -505,11 +552,12 @@ export function duplicateParts(file: EcadFile, documentId: string, wanted: Wante
   const spots = away.filter((joint) => needsSpot(document, joint));
   const own = new Set(joints.map(({ id }) => id));
   const joined = outsideGroups(document, parts).filter(({ id }) => wanted.into.includes(id));
+  const groups = ownGroups(document, parts, wanted.into);
   const copied: Copied = {
     part: document.parts.filter(({ id }) => parts.has(id)),
     joint: joints,
     link: document.links?.filter((link) => link.joints.every((id) => own.has(id))) ?? [],
-    rigid_group: groupsBetween(document, parts, wanted.into),
+    rigid_group: groups.map(({ group }) => group),
   };
   const owners = stepsToCopy(document, parts, joints);
   const steps = document.steps.filter(({ id }) => owners.has(id));
@@ -539,7 +587,7 @@ export function duplicateParts(file: EcadFile, documentId: string, wanted: Wante
 
   const held = new Set([
     ...joints.flatMap((it) => (countIn(it, parts) === 2 ? it.parts : [])),
-    ...copied.rigid_group.flatMap((group) => group.parts),
+    ...groups.flatMap((group) => group.parts),
   ]);
   // A relationship fits where the copy is, so that can stay there all the same.
   const tied = new Set(
@@ -547,11 +595,12 @@ export function duplicateParts(file: EcadFile, documentId: string, wanted: Wante
   );
   const said = new Set(copied.part.filter((part) => part.grounded).map(({ id }) => id));
   // What holds one part of a group holds all of it.
-  const { first: bodies, hanging } = copiedBodies(document, parts, wanted.into);
-  for (const id of tied) if (parts.has(id)) hanging.add(bodies.get(id)!);
+  const { body } = hangingTogether(document, parts);
+  for (const group of joined) for (const id of group.parts) tied.add(id);
+  const hanging = new Set([...tied].flatMap((id) => body.get(id) ?? []));
   const still = new Set(
     groundedIn(document).filter(
-      (id) => parts.has(id) && (held.has(id) || said.has(id)) && !hanging.has(bodies.get(id)!),
+      (id) => parts.has(id) && (held.has(id) || said.has(id)) && !hanging.has(body.get(id)!),
     ),
   );
   const newParts = copied.part.map((part): Part => {
@@ -619,17 +668,19 @@ export function duplicateParts(file: EcadFile, documentId: string, wanted: Wante
     id: get("link", link.id),
     name: names.link.get(link.id)!,
   }));
-  const copiesOf = (group: RigidGroup) =>
-    group.parts.filter((id) => parts.has(id)).map((id) => get("part", id));
-  const groups = [
+  const copiesOf = (originals: string[]) =>
+    originals.flatMap((id) => (parts.has(id) ? [get("part", id)] : []));
+  const allGroups = [
     ...(document.rigid_groups ?? []).map((group) =>
-      joined.includes(group) ? { ...group, parts: [...group.parts, ...copiesOf(group)] } : group,
+      joined.includes(group)
+        ? { ...group, parts: [...group.parts, ...copiesOf(group.parts)] }
+        : group,
     ),
-    ...copied.rigid_group.map((group) => ({
+    ...groups.map(({ group, parts: originals }) => ({
       ...group,
       id: get("rigid_group", group.id),
       name: names.rigid_group.get(group.id)!,
-      parts: copiesOf(group),
+      parts: copiesOf(originals),
     })),
   ];
 
@@ -644,7 +695,7 @@ export function duplicateParts(file: EcadFile, documentId: string, wanted: Wante
     parts: [...before, ...newParts],
     steps: [...document.steps, ...newSteps],
     joints: [...document.joints, ...newJoints],
-    ...(groups.length && { rigid_groups: groups }),
+    ...(allGroups.length && { rigid_groups: allGroups }),
     ...(links.length && { links }),
   };
   const putIn = (next: EcadDocument): EcadFile => ({

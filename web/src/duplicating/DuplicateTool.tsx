@@ -92,7 +92,7 @@ function OutsideBox({
 
 const counted = (many: number, what: string) => `${many} ${what}${many === 1 ? "" : "s"}`;
 
-function comesAlong({ inside, links, groups }: Plan) {
+function comesAlong({ inside, links, groups, outsideGroups }: Plan) {
   const related = inside.filter(isRelationship).length;
   const joints = inside.length - related;
   const what = [
@@ -102,8 +102,10 @@ function comesAlong({ inside, links, groups }: Plan) {
     ...(groups.length ? [counted(groups.length, "rigid group")] : []),
   ];
   const isOne = inside.length + links.length + groups.length === 1;
-  return what.length
-    ? `${listed(what)} between them ${isOne ? "comes" : "come"} along.`
+  if (what.length) return `${listed(what)} between them ${isOne ? "comes" : "come"} along.`;
+  // One that is ticked holds them as well.
+  return outsideGroups.some(({ isOn }) => isOn)
+    ? ""
     : "There are no joints or relationships between them.";
 }
 

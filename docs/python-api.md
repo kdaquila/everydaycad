@@ -605,9 +605,10 @@ print(swing.angle, made.joints["Key hinge"].angle)  # 0.0 20.0
 - **A rigid group** whose parts are all copied gets a copy, such as Rotor 2. If only some of its parts are copied, it depends on what the group hangs on without them:
   - If that leads to what is grounded, the copies are put in the same group. One more blade of a wheel is then on that wheel. It gets no joint of its own to the frame, as that would keep the wheel from turning.
   - Otherwise the copies get a group of their own, if there are two or more.
-  - `outside` works for these groups too: True puts the copies in all of them, False in none, and `outside=["Rotor"]` in that one.
+  - Copies that joints hold together go in only one group that moves, and in none if one of them goes with what stays.
+  - `outside` works for these groups too: True puts the copies in all of them, False in none, and `outside=["Rotor"]` in that one. With True, the copies also get their joints to the frame. If those are somewhere else than the original ones, nothing in the group can turn any more. So name the group instead.
 - A joint can have a single place, on a face or edge of one of its two parts. If only one of them is copied, the copy gets a coordinate system there, such as Key hinge 2 spot, and its joint goes by that.
-- Limits, materials and notes on parts, steps, joints, relationships and links come along. Notes that are pinned to a spot don't, and neither does a motion link that needs a joint that isn't copied.
+- Limits, materials and notes on parts, steps, joints, relationships, rigid groups and links come along. Notes that are pinned to a spot don't, and neither does a motion link that needs a joint that isn't copied.
 - Sketches and planes that the copied steps use come along, whatever part they are in. Faces of a part that isn't copied stay the same faces.
 - All copies get the same number, so Hammer 2 is on Shank 2.
 

@@ -9,10 +9,10 @@ import { homesOf, insertOf } from "@/state/copies";
 import {
   duplicateParts,
   groupedWithGround,
-  groupsBetween,
   heldByGround,
   outsideGroups,
   outsideJoints,
+  ownGroups,
   whyNotThere,
 } from "@/state/duplicating";
 import { settled } from "@/state/removing";
@@ -209,7 +209,7 @@ export function planFor(draft: Draft, file: EcadFile, home: EcadDocument, built:
     inside,
     outside,
     outsideGroups: asIn,
-    groups: groupsBetween(home, parts, into),
+    groups: ownGroups(home, parts, into).map(({ group }) => group),
     links,
     leftBehind:
       home.links?.filter((it) => !links.includes(it) && it.joints.some((id) => copied.has(id))) ??

@@ -2,6 +2,7 @@
 
 import json
 import math
+from typing import Any
 
 import pytest
 
@@ -252,6 +253,55 @@ def test_copies_of_what_a_group_keeps_still():
     made.joints["turning"].drive(angle=30)
     assert spot(made.parts["base"]) == close(before)
     assert model.problems == []
+
+
+def test_copies_do_not_keep_the_originals_from_moving():
+    """Both the frame and the rest of the rotor hold the originals here, so the copies
+    could hang on both at once."""
+    model = ecad.new("Action")
+    frame, bearing, shaft, blade, gear = (
+        bar(model, name, "action", 20 * at)
+        for at, name in enumerate(("Frame", "Bearing", "Shaft", "Blade", "Gear"))
+    )
+    model.add_rigid("Press", shaft, gear, "shaft-plate/top")
+    model.add_rigid_group("Stand", [frame, bearing])
+    model.add_rigid_group("Rotor", [shaft, blade])
+    back = model.add_revolute("Back", frame, blade, at=(5, 45, 0), direction=(0, 0, 1))
+    model.add_revolute("Front", bearing, gear, at=(5, 45, 0), direction=(0, 0, 1))
+    home = action(model)
+    # The gear hangs on the shaft that goes in the rotor, and needs no hinge.
+    made = home.duplicate_parts(["shaft", "gear"], (0, 30, 0))
+    assert held(model)["Rotor"] == ["shaft", "blade", "shaft-2"]
+    assert [*made.joints] == ["press"]
+    back.drive(angle=20)
+    # The bearing goes on the stand, and the shaft turns on that instead.
+    made = home.duplicate_parts(["bearing", "shaft", "gear"], (0, 60, 0))
+    assert held(model)["Stand"][-1] == made.parts["bearing"].id
+    assert made.parts["shaft"].id not in held(model)["Rotor"]
+    back.drive(angle=40)
+    made.joints["front"].drive(angle=-30)
+    assert model.problems == []
+
+
+@pytest.mark.parametrize("outside", [None, False, ["One"]])
+def test_what_is_one_by_a_part_that_stays_is_one_in_the_copy(outside: Any):
+    model = ecad.new("Action")
+    frame, shaft, hub, blade = (
+        bar(model, name, "action", 20 * at)
+        for at, name in enumerate(("Frame", "Shaft", "Hub", "Blade"))
+    )
+    model.add_rigid_group("One", [shaft, hub])
+    model.add_rigid_group("Two", [hub, blade])
+    model.add_revolute("Pin", frame, shaft, at=(5, 25, 0), direction=(0, 0, 1))
+    made = action(model).duplicate_parts(
+        ["shaft", "blade"], (0, 0, 30), outside=outside
+    )
+    pair = {it.id for it in made.parts.values()}
+    if outside == ["One"]:  # The blade goes along with the shaft.
+        assert held(model)["One"] == ["shaft", "hub", "shaft-2"]
+        assert {*held(model)["Two 2"]} == pair
+    else:
+        assert [{*it} for name, it in held(model).items() if name[-1] == "2"] == [pair]
 
 
 def test_a_formula_goes_on_working_on_the_part_that_stays(model: ecad.Model):

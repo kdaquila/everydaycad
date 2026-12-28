@@ -2404,15 +2404,18 @@ class Document:
         A rigid group whose parts are all copied gets a copy. If only some of them are,
         the copies are put in the original group if that leads to what is grounded. They
         then need no joint of their own to what the group hangs on. Otherwise two or
-        more of them get a group of their own. `outside` works for these groups as it
-        does for joints: with True the copies are put in all of them, with False in
-        none, and otherwise in those that it names.
+        more of them get a group of their own. Copies that joints hold together go in
+        only one group that moves, or in none if one of them goes with what stays.
+        `outside` works for these groups as it does for joints: with True the copies are
+        put in all of them, with False in none, and otherwise in those that it names.
+        Both the group and joints to what it hangs on can keep the original from moving.
 
         Materials, limits and notes on parts, steps and joints come along. Notes that
         are pinned to a spot stay with the original, and so does a Motion Link to a
         joint that isn't copied. What stays where it is among these parts does so among
         the copies too, unless they hang on something that isn't copied. The first part,
-        which stays without saying so, needs a joint to another copied part for that.
+        which stays without saying so, needs a joint or a rigid group with another
+        copied part for that.
 
         A joint can have a single place, on a face or edge of one of its parts. If only
         one of them is copied, the copy gets a coordinate system there for its joint.

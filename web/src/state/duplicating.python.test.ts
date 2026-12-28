@@ -166,6 +166,9 @@ compare("some of a group, with everything", ["gear", "blade"], (0, 0, 180), outs
 compare("one of a group that stays", ["base"], (0, 0, 210))
 compare("a group that stays, and what hangs on it", ["frame", "base", "shaft"], (0, 0, 240))
 compare("a group that stays, on its own", ["frame", "base"], (0, 0, 270), outside=False)
+model.add_rigid_group("Hoop", [key, model.parts["blade"], model.parts["base"]])
+compare("groups that share a part", ["shaft", "key"], (0, 0, 300))
+compare("groups that share a part, on their own", ["shaft", "key"], (0, 0, 330), outside=False)
 print(json.dumps(cases))
 `;
 
@@ -198,7 +201,7 @@ test("the page and the Python API make the same copies", () => {
     maxBuffer: 2 ** 24,
   });
   const cases: Case[] = JSON.parse(output);
-  expect(cases.length).toBe(30);
+  expect(cases.length).toBe(32);
   for (const { name, before, after, seats, parts, by, outside } of cases) {
     const [document] = before.documents;
     const chosen = new Set(parts);
