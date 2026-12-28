@@ -823,7 +823,7 @@ def test_all_that_is_measured_from_a_part_follows_it():
             assert model.problems == []
 
 
-@pytest.mark.parametrize("seed", only_awake((102, 104), range(100, 106)))
+@pytest.mark.parametrize("seed", only_awake((102,), range(100, 106)))
 def test_the_same_with_hardly_any_memory(seed: int):
     def tiny() -> Memory:
         memory = Memory()
