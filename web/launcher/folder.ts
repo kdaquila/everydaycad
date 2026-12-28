@@ -1,7 +1,7 @@
 /** Works out what to open from what was typed after `npm start` or `npx everydaycad`. */
 
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, statSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
@@ -21,11 +21,20 @@ export function whatToOpen(typed: string | undefined, from: string, command: str
   const full = path.resolve(from, typed);
   const found = statSync(full, { throwIfNoEntry: false });
   if (found?.isDirectory()) return { folder: full };
-  const isOurs = full.endsWith(SUFFIX);
-  if (found?.isFile() && isOurs) return { folder: path.dirname(full), file: path.basename(full) };
+  const folder = path.dirname(full);
+  const file = found ? nameIn(folder, path.basename(full)) : full;
+  const isOurs = file.endsWith(SUFFIX);
+  if (found?.isFile() && isOurs) return { folder, file };
   if (found) throw new Error(`${full} isn't a folder, or a file that ends in ${SUFFIX}.`);
   const kind = isOurs ? "file" : "folder";
   throw new Error(`There is no ${kind} ${full}. Make it first, or check its name.`);
+}
+
+/** Its name as it is in the folder, as Windows also finds it with other capitals. */
+function nameIn(folder: string, typed: string): string {
+  const names = readdirSync(folder);
+  const isSame = (name: string) => name.toLowerCase() === typed.toLowerCase();
+  return names.includes(typed) ? typed : (names.find(isSame) ?? typed);
 }
 
 /** The part of the page's address that opens this file, as in `address.ts`. */

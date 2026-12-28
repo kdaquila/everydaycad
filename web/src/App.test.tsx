@@ -425,7 +425,7 @@ test("without a file, the view offers a new one and those that are there", async
   await user.keyboard("{Enter}");
   await user.type(await screen.findByLabelText("File name"), "{Escape}");
   await waitFor(() => expect(screen.queryByLabelText("File name")).toBeNull());
-  act(() => offer.getByRole("button", { name: "New file…" }).focus());
+  expect(document.activeElement).toBe(offer.getByRole("button", { name: "New file…" }));
   await user.tab();
   await user.tab();
   await user.keyboard("{Enter}");

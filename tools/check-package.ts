@@ -319,20 +319,23 @@ async function check() {
       assert(![...all, third.process.pid].includes(Number(claim.split(".")[1])), claim);
   done("stopped them, and nothing is left running");
 
-  // This time by the file, and beside it one without a path.
+  // This time by the file.
   const last = start(process.execPath, [launcher, path.join(files, example)]);
-  const pathless = start(process.execPath, [launcher]);
   const again = await address(last);
   assert.doesNotMatch(last.output(), /Setting up/);
   assert(last.output().includes(`/#file=${example}`), last.output());
   assert.match(await history(again), /Saved from the package/);
-  await address(pathless);
-  const own = path.join(documents, "EverydayCAD");
-  assert(existsSync(own));
-  assert(pathless.output().includes(`files in ${own}`), pathless.output());
   await until("the old version to be removed", () => readdirSync(installs).length === 2);
   assert(existsSync(theirs));
-  done("started again without installing, with a file and with no path, and removed the old one");
+  done("started again without installing, with the history still there, and removed the old one");
+
+  // Only now, as two that start together would both remove the old one, and get in each other's way.
+  const pathless = start(process.execPath, [launcher]);
+  await address(pathless);
+  const own = path.join(documents, "EverydayCAD");
+  await until("the folder", () => pathless.output().includes(`files in ${own}`));
+  assert(existsSync(own));
+  done("started without a path, on a new folder in Documents");
 }
 
 try {

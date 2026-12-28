@@ -7,15 +7,20 @@ import { Icon } from "@/pieces/Icon";
 import { ListRow } from "@/pieces/ListRow";
 import { useServer } from "@/server/store";
 import { shortName } from "@/state/file";
+import { useWindow } from "@/state/window";
 
 function Offer() {
   const files = useServer((state) => state.files);
   const newFile = commandOf("newFile");
   const button = useRef<HTMLButtonElement>(null);
-  // Enter makes the first file, and Tab goes on to the others.
+  const isAsking = useWindow((state) => state.fileDialog !== undefined);
+  // Enter makes the first file, and Tab goes on to the others. Also after Esc in a file window, which
+  // can still have the keyboard while it closes.
   useEffect(() => {
-    if (document.activeElement === document.body) button.current?.focus();
-  }, []);
+    const at = document.activeElement;
+    if (!isAsking && (at === document.body || at?.closest("[role=dialog]")))
+      button.current?.focus();
+  }, [isAsking]);
   return (
     <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-2">
       <section

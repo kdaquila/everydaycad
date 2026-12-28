@@ -58,6 +58,14 @@ test("a path can be a folder, or one file in it", () => {
   expect(() => start("--help")).toThrow("Say which folder your files are in, such as: npm start");
 });
 
+test.runIf(process.platform === "win32")(
+  "a file goes by its own capitals, not the typed ones",
+  () => {
+    writeFileSync(path.join(temporary, "Plates.ecad.json"), "{}");
+    expect(start("plates.ECAD.json").file).toBe("Plates.ecad.json");
+  },
+);
+
 test.runIf(process.platform === "win32")("Windows says where Documents is", () => {
   const found = documentsFolder({ SystemRoot: process.env.SystemRoot });
   expect(found && path.isAbsolute(found)).toBe(true);

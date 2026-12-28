@@ -35,7 +35,7 @@ from everydaycad.format_types import EcadFile
 from everydaycad.kept import sha256
 from everydaycad.rebuild import Rebuild
 from everydaycad.server import BIGGEST_MESSAGE, make_app
-from everydaycad.worker import PATIENCE, Build, Loaded, _Desk, work
+from everydaycad.worker import Build, Loaded, _Desk, work
 
 ROOT = Path(__file__).parents[2]
 BRACKET = (ROOT / "examples" / "bracket.ecad.json").read_text(encoding="utf-8")
@@ -1167,7 +1167,7 @@ class DiskTime:
         return timed
 
     def between(self, start: float, end: float) -> float:
-        """How much of this time it was. The server's lock keeps them from overlapping."""
+        """How much of this time it was. The server's lock keeps them apart."""
         parts = (min(end, b) - max(start, a) for a, b in self.spans)
         return sum(part for part in parts if part > 0)
 
@@ -1188,7 +1188,7 @@ def test_a_slow_rebuild_never_holds_up_saving(
             start = time.perf_counter()
             took = await page.widen(size)
             on_disk = disk.between(start, start + took)
-            assert 0 < on_disk  # or it isn't measured any more
+            assert on_disk > 0  # or it isn't measured any more
             # The disk can be slow by itself. A build would hold it up for `PATIENCE`.
             assert took - on_disk < 1, (
                 f"Saving {size} took {took:.2f} s, and {on_disk:.2f} s of that was disk"
@@ -1249,7 +1249,9 @@ def test_after_a_crash_everything_is_as_built_from_scratch(tmp_path: Path):
 def test_a_build_that_never_ends_only_stops_when_others_wait(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setattr("everydaycad.worker.PATIENCE", 1)
+    # Shorter than in the app, but enough for the builds that do end on a busy computer.
+    # Those would be given up too, and each time the CAD libraries load again.
+    monkeypatch.setattr("everydaycad.worker.PATIENCE", 3)
     (tmp_path / "other.ecad.json").write_text(BRACKET, encoding="utf-8")
 
     async def test(browser: Browser) -> None:
@@ -1259,7 +1261,7 @@ def test_a_build_that_never_ends_only_stops_when_others_wait(
         await other.shapes()
         await page.widen(STUCK)
         with pytest.raises(TimeoutError):  # Nothing waits, so it may take its time.
-            await page.ws.receive(timeout=3)
+            await page.ws.receive(timeout=5)
         await other.widen(75)
         assert width_of(await other.shapes()) == 75
         # It gets a second try, until something waits for that too.
@@ -1499,7 +1501,15 @@ def test_a_preview_never_stops_a_slow_build(
     run(tmp_path, test, strange_engine)
 
 
-def test_a_preview_steps_aside_for_the_file_of_another_page(tmp_path: Path):
+# As long as this, a build is only ever given up if something waited for it. A busy
+# computer takes seconds for the real work, so 5 of them couldn't tell the two apart.
+LONG_PATIENCE = 25
+
+
+def test_a_preview_steps_aside_for_the_file_of_another_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr("everydaycad.worker.PATIENCE", LONG_PATIENCE)
     (tmp_path / "other.ecad.json").write_text(BRACKET, encoding="utf-8")
 
     async def test(browser: Browser) -> None:
@@ -1514,7 +1524,7 @@ def test_a_preview_steps_aside_for_the_file_of_another_page(tmp_path: Path):
         start = time.perf_counter()
         await page.widen(77)
         assert width_of(await page.shapes()) == 77
-        assert time.perf_counter() - start < PATIENCE - 1
+        assert time.perf_counter() - start < LONG_PATIENCE - 1
         # It is still there afterwards, until something newer takes over.
         file = with_width(other.file, 78)
         await other.ws.send_json({**message, "id": 401, "file": file})
@@ -1545,7 +1555,10 @@ def test_a_preview_right_after_saving_counts(tmp_path: Path):
     run(tmp_path, test, strange_engine)
 
 
-def test_a_new_file_does_not_wait_for_the_old_one(tmp_path: Path):
+def test_a_new_file_does_not_wait_for_the_old_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr("everydaycad.worker.PATIENCE", LONG_PATIENCE)
     (tmp_path / "other.ecad.json").write_text(BRACKET, encoding="utf-8")
 
     async def test(browser: Browser) -> None:
@@ -1558,7 +1571,7 @@ def test_a_new_file_does_not_wait_for_the_old_one(tmp_path: Path):
         page.last_id = 900
         page.revision, page.name = (await page.reply())["revision"], "other.ecad.json"
         await page.shapes()
-        assert time.perf_counter() - start < PATIENCE - 1
+        assert time.perf_counter() - start < LONG_PATIENCE - 1
 
     run(tmp_path, test, strange_engine)
 
