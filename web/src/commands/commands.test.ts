@@ -1,5 +1,8 @@
 import { beforeEach, expect, test } from "vite-plus/test";
 
+import { startOnPlane } from "@/sketch/mode";
+import { useSketch } from "@/sketch/state";
+import { drawingTools } from "@/sketch/tools";
 import { openFile } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { useWindow } from "@/state/window";
@@ -9,6 +12,7 @@ import { searchCommands } from "./search";
 import { keyOf } from "./shortcuts";
 
 beforeEach(() => {
+  useSketch.setState(useSketch.getInitialState(), true);
   openForTest();
   useWindow.setState({ notice: "" });
 });
@@ -20,6 +24,17 @@ test("a tool that isn't built yet says so instead of running", () => {
   runCommand(commandOf("shell"));
 
   expect(useWindow.getState().notice).toBe("Shell isn't built yet.");
+});
+
+test("everything that draws in a sketch needs an open one", () => {
+  const drawing = commands.filter(({ id }) => drawingTools.has(id));
+  const drawn = drawing.map(({ name }) => name);
+  expect(drawn).toEqual(expect.arrayContaining(["Pen", "Rectangle", "Circle", "Arc", "Slot"]));
+
+  for (const command of drawing) expect(command.whyNot?.()).toMatch(/^Open a sketch first\./);
+  runCommand(commandOf("sketch"));
+  startOnPlane("XY");
+  for (const command of drawing) expect(command.whyNot?.()).toBeUndefined();
 });
 
 test("undo and redo are only available when there is something to undo or redo", () => {

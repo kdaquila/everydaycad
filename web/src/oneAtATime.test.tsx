@@ -347,9 +347,9 @@ test("a step can be deleted and parts exported while the view is cut open", () =
   expect(useSection.getState()).toMatchObject({ isOn: true, isOpen: false });
 });
 
-// Without a sketch, there is nothing to put a dimension on.
+// Without a sketch, there is nothing to draw in or to put a dimension on.
 const besides = Object.entries(starts).filter(
-  ([name]) => !["moving a part", "a dimension"].includes(name),
+  ([name]) => !["moving a part", "the pen", "a rectangle", "a dimension"].includes(name),
 );
 test.each(besides)("%s puts the tool that moves parts away", (_, start) => {
   act(starts["moving a part"]);

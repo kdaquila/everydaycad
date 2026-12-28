@@ -351,15 +351,15 @@ test.each(["pen", "rectangle", "circle"] as const)("the %s doesn't throw a note 
   act(() => editNote("a"));
   act(() => type("Not saved yet"));
   act(() => runCommand(commandOf(tool)));
-  expect(said()).toBe("Finish the note first.");
+  expect(said()).toBe("Open a sketch first.");
   expect(field().value).toBe("Not saved yet");
   expect(currentDocument()?.steps).toEqual([]);
 });
 
-test("the pen doesn't leave a plane open behind it", () => {
+test("a new sketch doesn't leave a plane open behind it", () => {
   open();
   act(() => startPlacing("plane"));
-  expect(commandOf("pen").whyNot?.()).toBe("Finish the plane first.");
+  expect(commandOf("sketch").whyNot?.()).toBe("Finish the plane first.");
 });
 
 test("a note takes the place of a new variable that is still empty", () => {
