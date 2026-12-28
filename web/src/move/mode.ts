@@ -7,6 +7,7 @@ import { isImporting, useImport } from "@/importing/state";
 import { isInserting, useInsert } from "@/inserting/state";
 import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
 import { isDrilling, useHole, whyNotBesideHole } from "@/hole/state";
+import { isQuick, useQuick, whyNotBesideQuick } from "@/quick/state";
 import { isJointing, useJoint, whyNotBesideJoint } from "@/joint/state";
 import { isLinking, useLinking } from "@/linking/state";
 import { isSame } from "@/isSame";
@@ -71,6 +72,7 @@ function whyNotNow() {
     whyNotBesideExtrude() ??
     whyNotBesideBlend() ??
     whyNotBesideHole() ??
+    whyNotBesideQuick() ??
     whyNotBesideJoint() ??
     whyNotBesideDeleting() ??
     whyNotBesideSection()
@@ -442,6 +444,7 @@ useNotes.subscribe(stopFor(isNoting));
 useExtrude.subscribe(stopFor(isExtruding));
 useBlend.subscribe(stopFor(isBlending));
 useHole.subscribe(stopFor(isDrilling));
+useQuick.subscribe(stopFor(isQuick));
 useJoint.subscribe(stopFor(isJointing));
 useLinking.subscribe(stopFor(isLinking));
 useDeleting.subscribe(stopFor(isDeleting));

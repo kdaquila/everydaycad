@@ -10,6 +10,8 @@ import { ExtrudeView } from "@/extrude/ExtrudeView";
 import { useAimed } from "@/extrude/pickSketch";
 import { HoleView } from "@/hole/HoleView";
 import { useHole } from "@/hole/state";
+import { QuickView } from "@/quick/QuickView";
+import { useQuick } from "@/quick/state";
 import { JointView } from "@/joint/JointView";
 import { useJoint } from "@/joint/state";
 import { useSelection } from "@/model/selection";
@@ -18,6 +20,7 @@ import { PlaneView } from "@/plane/PlaneView";
 import { usePlane } from "@/plane/state";
 import { SectionView } from "@/section/SectionView";
 import { useSection } from "@/section/state";
+import { useAimedAbout } from "@/extrude/pickAbout";
 import { useAimedAxis } from "@/revolve/pickAxis";
 import { SketchView } from "@/sketch/SketchView";
 import { useSketch } from "@/sketch/state";
@@ -54,7 +57,9 @@ export function Viewport() {
   const isOverArea = useAreas((state) => state.aimed !== undefined);
   const isOverSketch = useAimed((state) => state.aimed !== undefined);
   const isOverAxis = useAimedAxis((state) => state.aimed !== undefined);
+  const isOverAbout = useAimedAbout((state) => state.aimed !== undefined);
   const isOverSpot = useHole((state) => state.aimed !== undefined);
+  const isOverStartOfQuick = useQuick((state) => state.aimed !== undefined);
   const isOverPlace = useJoint((state) => state.aimed !== undefined);
   const isOverArrow = useArrow((state) => state.isAimed || state.isHeld);
   const isDrawing = useSketch((state) => state.tool !== undefined);
@@ -72,8 +77,10 @@ export function Viewport() {
           isOverArea ||
           isOverSketch ||
           isOverSpot ||
+          isOverStartOfQuick ||
           isOverPlace ||
-          isOverAxis) &&
+          isOverAxis ||
+          isOverAbout) &&
           "cursor-pointer",
         isDrawing && "cursor-crosshair",
         isOverArrow && "cursor-grab",
@@ -92,6 +99,7 @@ export function Viewport() {
           <ExtrudeView />
           <BlendView />
           <HoleView />
+          <QuickView />
           <JointView />
           <SectionView />
         </Canvas>

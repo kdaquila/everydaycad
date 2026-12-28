@@ -4,6 +4,7 @@ import { Vector3 } from "three";
 
 import { useBlend } from "@/blend/state";
 import { useHole } from "@/hole/state";
+import { useQuick } from "@/quick/state";
 import { useJoint } from "@/joint/state";
 import { useLinking } from "@/linking/state";
 import { useExtrude } from "@/extrude/state";
@@ -436,6 +437,7 @@ export function NotePins() {
   const isExtruding = useExtrude((state) => state.draft !== undefined);
   const isBlending = useBlend((state) => state.draft !== undefined);
   const isDrilling = useHole((state) => state.draft !== undefined);
+  const isQuick = useQuick((state) => state.draft !== undefined);
   const isJointing = useJoint((state) => state.draft !== undefined);
   const isLinking = useLinking((state) => state.draft !== undefined);
   const isSectioning = useSection((state) => state.isOpen);
@@ -447,6 +449,7 @@ export function NotePins() {
     isExtruding ||
     isBlending ||
     isDrilling ||
+    isQuick ||
     isJointing ||
     isLinking ||
     isSectioning;

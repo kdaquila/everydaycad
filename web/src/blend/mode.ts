@@ -4,6 +4,7 @@ import { holdPreview } from "@/extrude/look";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { Chamfer, EcadFile, Fillet } from "@/format";
 import { isDrilling, whyNotBesideHole } from "@/hole/state";
+import { isQuick, whyNotBesideQuick } from "@/quick/state";
 import { whyNotBesideJoint } from "@/joint/state";
 import { isSame } from "@/isSame";
 import { shownParts } from "@/model/open";
@@ -45,6 +46,7 @@ function whyNotNow() {
   if (hasDraft()) return "Finish the new variable first.";
   if (isExtruding()) return whyNotBesideExtrude();
   if (isDrilling()) return whyNotBesideHole();
+  if (isQuick()) return whyNotBesideQuick();
   if (whyNotBesideJoint()) return whyNotBesideJoint();
   return whyNotBesideBlend() ?? whyNotBesideDeleting() ?? whyNotBesideSection();
 }

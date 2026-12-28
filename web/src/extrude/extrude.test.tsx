@@ -26,7 +26,7 @@ import { HOME } from "@/view/orbit";
 import { useView } from "@/view/view";
 
 import { alongLine, arrowOf, draggedTo } from "./arrow";
-import { chooseShown, chooseSketch } from "./mode";
+import { choose, chooseShown, chooseSketch } from "./mode";
 import { useAimed } from "./pickSketch";
 import { type Draft, isExtruding, useExtrude } from "./state";
 
@@ -389,6 +389,80 @@ test("with widths, what goes on as drawn is the last of the pieces", () => {
   expect(box("Taper").value).toBe("4");
   press("Enter");
   expect(last()).toMatchObject({ taper: 4 });
+});
+
+test("an end size instead of a taper, one at a time", () => {
+  start();
+  fireEvent.click(button("More"));
+  expect(button("Taper").getAttribute("aria-pressed")).toBe("true"); // As a new one starts.
+  type("Taper", "3");
+  fireEvent.click(button("End size"));
+  expect(screen.queryByRole("textbox", { name: /^Taper/ })).toBeNull();
+  expect(box("End size").value).toBe("90");
+  expect(panelOf().textContent).toContain("holes in it get smaller or bigger along with it");
+  type("End size", "0");
+  expect(box("End size").getAttribute("aria-invalid")).toBe("true");
+  type("End size", "height * 4");
+  type("Also back", "2");
+  expect(panelOf().textContent).toContain("Both ends have this size.");
+  pick("Goes", "next");
+  expect(panelOf().textContent).toContain("at the farthest place of its end");
+  pick("Goes", "distance");
+  press("Enter");
+  expect(last()).toMatchObject({ end_size: "height * 4" });
+  expect(last()).not.toHaveProperty("taper");
+  expect(last()).not.toHaveProperty("about");
+
+  open(openFile()!);
+  pickStep("extrude-1");
+  run("editExtrude");
+  expect(box("End size").value).toBe("height * 4");
+  fireEvent.click(button("Taper"));
+  expect(screen.queryByRole("textbox", { name: /^End size/ })).toBeNull();
+  expect(box("Taper").value).toBe("");
+  type("Taper", "2");
+  press("Enter");
+  expect(last()).toMatchObject({ taper: 2 });
+  expect(last()).not.toHaveProperty("end_size");
+});
+
+test("it scales about a point that is clicked, which goes along with the end size", () => {
+  start();
+  fireEvent.click(button("More"));
+  fireEvent.click(button("End size"));
+  const about = () => button(/^About/);
+  expect(about().textContent).toBe("The middle");
+  fireEvent.click(about());
+  expect(draft().isPickingAbout).toBe(true);
+  expect(about().textContent).toBe("Click a point");
+  fireEvent.click(button("More"));
+  expect(draft().isPickingAbout).toBe(false);
+  fireEvent.click(button("More"));
+  act(() => choose({ about: "boss/p1", isPickingAbout: false }));
+  expect(about().textContent).toContain("Center in Boss");
+  press("Enter");
+  expect(last()).toMatchObject({ end_size: 90, about: "boss/p1" });
+
+  open(openFile()!);
+  pickStep("extrude-1");
+  run("editExtrude");
+  expect(about().textContent).toContain("boss/p1");
+  fireEvent.click(button("Back to the middle"));
+  press("Enter");
+  expect(last()).toMatchObject({ end_size: 90 });
+  expect(last()).not.toHaveProperty("about");
+});
+
+test("what the engine finds wrong with the end size is said at its field", async () => {
+  const where = "documents/d/steps/extrude-1/end_size";
+  answer = solidsWith([{ where, message: "It closes up." }]);
+  start();
+  fireEvent.click(button("More"));
+  fireEvent.click(button("End size"));
+  await settle();
+  expect(said()).toBe("");
+  expect(box("End size").getAttribute("aria-invalid")).toBe("true");
+  expect(panelOf().textContent).toContain("It closes up.");
 });
 
 const depth = () => group("As drawn").querySelector("label")!.textContent;

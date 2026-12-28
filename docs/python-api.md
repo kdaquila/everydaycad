@@ -158,6 +158,10 @@ The same as data: `both.files`, `both.started_from`, `both.ours`, `both.theirs`,
   - It goes the way the sketch faces, or the opposite way with `reverse=True`. If the face isn't that way, or the sketch touches it or is cut by it, `model.problems` says so.
   - `step.resize(8)` or `step.resize(up_to=lid.bottom)` changes how far an extrude or a cut goes.
 - `extrude(sketch, 20, taper=3)` gets narrower on the way, by 3 degrees on every side, and with less than 0 wider. `cut` has `taper` too.
+- `extrude(sketch, 20, end_size=90)` ends at 90% of the sketch, in proportion, and `end_size=110` at 110%. An ellipse stays an exact ellipse, which it doesn't with a taper, and holes in the outline scale along. It has either this or a `taper`. `cut` has it too.
+  - It scales about the middle of each area: the center of gravity of its outline, without the holes. `about="p1"` takes a point of the sketch instead.
+  - With `back`, both ends have that size. With `up_to`, it has it at the farthest place of its end, and a cut all the way through where it comes out of the part. With `widths`, it scales after the last of them.
+  - `step.end_size = 80` and `step.about = "p1"` change them. To go from one to the other, set `step.taper = None` first, or `step.end_size = None`.
 - `cut(sketch, widths=[ecad.Width(6, diameter=11)])` makes a counterbore: 6 mm deep and 11 mm wide, and then on as the sketch has it. `extrude` has `widths` too, and there can be several, one after another from the sketch.
   - `ecad.Width(diameter=12.6, taper=45)` is a countersink. Without a depth it goes on until its taper gets it to the next width.
   - `ecad.Width(4, out=2)` works for any outline: 4 mm deep, and 2 mm further out on every side. Less than 0 moves it in. Holes in the outline do the opposite.

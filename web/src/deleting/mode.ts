@@ -2,6 +2,7 @@ import { isBlending, whyNotBesideBlend } from "@/blend/state";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadDocument, EcadFile } from "@/format";
 import { isDrilling, whyNotBesideHole } from "@/hole/state";
+import { isQuick, whyNotBesideQuick } from "@/quick/state";
 import { whyNotBesideJoint } from "@/joint/state";
 import { compareBuilds, stepOf } from "@/model/effects";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
@@ -46,6 +47,7 @@ export function whyNotDelete(things = useSelection.getState().selected) {
   if (isExtruding()) return whyNotBesideExtrude();
   if (isBlending()) return whyNotBesideBlend();
   if (isDrilling()) return whyNotBesideHole();
+  if (isQuick()) return whyNotBesideQuick();
   if (whyNotBesideJoint()) return whyNotBesideJoint();
   if (isNoting()) return "Finish the note first.";
   if (whyNotBesideSection()) return whyNotBesideSection();

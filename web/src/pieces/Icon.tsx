@@ -162,6 +162,18 @@ const drawings = {
     </>
   ),
   loft: <path d="M3 16h14M7 5h6M3 16L7 5M17 16L13 5" />,
+  box: (
+    <>
+      <path {...f} d="M3 8h9v9H3z" />
+      <path d="M3 8l5-5h9v9l-5 5M12 8l5-5" />
+    </>
+  ),
+  cylinder: (
+    <>
+      <path d="M4 5.5v9c0 3.3 12 3.3 12 0v-9" />
+      <ellipse {...f} cx="10" cy="5.5" rx="6" ry="2.5" />
+    </>
+  ),
   hole: (
     <>
       <path d="M3 6.5h14V16H3z" />

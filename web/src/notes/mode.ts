@@ -3,6 +3,7 @@ import { isDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { Note, NoteSpot } from "@/format";
 import { isDrilling, whyNotBesideHole } from "@/hole/state";
+import { isQuick, whyNotBesideQuick } from "@/quick/state";
 import { whyNotBesideJoint } from "@/joint/state";
 import { isSame as isSameData } from "@/isSame";
 import { shownParts } from "@/model/open";
@@ -31,6 +32,7 @@ export function whyNotNote() {
   if (isExtruding()) return whyNotBesideExtrude();
   if (isBlending()) return whyNotBesideBlend();
   if (isDrilling()) return whyNotBesideHole();
+  if (isQuick()) return whyNotBesideQuick();
   if (whyNotBesideJoint()) return whyNotBesideJoint();
   if (whyNotBesideSection()) return whyNotBesideSection();
   if (isDeleting()) return whyNotBesideDeleting();

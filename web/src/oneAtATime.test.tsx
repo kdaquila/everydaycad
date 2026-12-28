@@ -27,6 +27,7 @@ import { editNote, type } from "@/notes/mode";
 import { useNotes } from "@/notes/state";
 import { editPlaced } from "@/plane/mode";
 import { usePlane } from "@/plane/state";
+import { useQuick } from "@/quick/state";
 import { finishSection, openSection } from "@/section/mode";
 import { useSection } from "@/section/state";
 import type { SketchPlane } from "@/server/messages";
@@ -151,6 +152,7 @@ beforeEach(() => {
   useExtrude.setState(useExtrude.getInitialState(), true);
   useBlend.setState(useBlend.getInitialState(), true);
   useHole.setState(useHole.getInitialState(), true);
+  useQuick.setState(useQuick.getInitialState(), true);
   useJoint.setState(useJoint.getInitialState(), true);
   useLinking.setState(useLinking.getInitialState(), true);
   useSection.setState(useSection.getInitialState(), true);
@@ -200,6 +202,8 @@ const starts = {
   "a fillet": run("fillet"),
   "a chamfer": run("chamfer"),
   "a hole": run("hole"),
+  "a box": run("quickBox"),
+  "a cylinder": run("quickCylinder"),
   "a revolve": run("revolve"),
   "a joint": run("joint"),
   "a motion link": run("motionLink"),
@@ -232,6 +236,7 @@ const open = {
   "a fillet": starts["changing a fillet"],
   "a revolve": starts["changing a revolve"],
   "a hole": starts["a hole"],
+  "a box": starts["a box"],
   "a new joint": starts["a joint"],
   "a joint": starts["changing a joint"],
   "a motion link": starts["changing a motion link"],
@@ -248,6 +253,7 @@ const now = () => ({
   extrude: useExtrude.getState().draft,
   blend: useBlend.getState().draft,
   hole: useHole.getState().draft,
+  quick: useQuick.getState().draft,
   joint: useJoint.getState().draft,
   link: useLinking.getState().draft,
   export: useExport.getState().draft,

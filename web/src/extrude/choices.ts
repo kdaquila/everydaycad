@@ -18,7 +18,7 @@ import {
 import { nextName, sketchIn } from "@/state/file";
 
 import type { Draft, Typed } from "./state";
-import { shapeFor, taperProblem, whyNotWidths } from "./tapering";
+import { shapeFor, whyNotWidths } from "./tapering";
 
 /* What the choices in the panel come to: what can be chosen, and what the file would be with it. */
 
@@ -53,7 +53,7 @@ export function madeBefore(document: EcadDocument | undefined, id?: string) {
 /** Why it can't add, cut or make a new part, or nothing when it can. */
 export function whyNotOperation(
   operation: Extrude["operation"],
-  { before, id, kind }: Draft,
+  { before, id, kind }: Pick<Draft, "before" | "id" | "kind">,
   document: EcadDocument | undefined,
 ) {
   if (operation === before?.operation) return undefined;
@@ -66,12 +66,13 @@ export function whyNotOperation(
   return operation === "cut" ? "There's no part yet to cut." : "There's no part yet to add to.";
 }
 
-const isOnPlane = ({ on }: Sketch) => on in ORIGIN_PLANES || /\/(?:plane|ucs)$/.test(on);
+const isOnPlane = ({ on }: Pick<Sketch, "on">) =>
+  on in ORIGIN_PLANES || /\/(?:plane|ucs)$/.test(on);
 
 /** Whether it usually goes against the way the sketch faces: a cut goes into the face it is on. */
 export const usualReverse = (
   { kind, operation }: Pick<Draft, "kind" | "operation">,
-  sketch: Sketch | undefined,
+  sketch: Pick<Sketch, "on"> | undefined,
 ) => kind === "extrude" && operation === "cut" && sketch !== undefined && !isOnPlane(sketch);
 
 /**
@@ -96,10 +97,8 @@ export function problemsIn(draft: Draft): Partial<Record<keyof Typed, string>> {
   const { kind, goes, turns, distance, back, angle } = draft;
   if (kind === "revolve")
     return turns === "full" ? {} : { angle: valueProblem(angle) ?? angleProblem(angle) };
-  const lean = { taper: taperProblem(draft.taper) };
-  if (goes !== "distance") return lean;
+  if (goes !== "distance") return {};
   return {
-    ...lean,
     distance: valueProblem(distance) ?? lengthProblem(distance),
     back: back.trim() ? lengthProblem(back) : undefined,
   };

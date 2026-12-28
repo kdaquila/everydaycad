@@ -814,6 +814,18 @@ apart.rename(model.file, {tuple(each["where"]): each["id"] for each in ids})`,
     ),
     'model.extrudes["base"].taper = 3\nmodel.extrudes["base"].taper = None',
   ],
+  "an end size about a point instead of a taper": [
+    edits.changeExtrude(edits.changeExtrude(plates, "base", { ...plateBase, taper: 3 }), "base", {
+      ...plateBase,
+      end_size: "pin * 20",
+      about: "base-outline/p1",
+    }),
+    `base = model.extrudes["base"]
+base.taper = 3
+base.taper = None
+base.end_size = "pin * 20"
+base.about = "p1"`,
+  ],
   "widths on the way": [stepped, steppedInPython],
   "a width with an id that nothing mentions": [
     edits.changeExtrude(stepped, "base", {

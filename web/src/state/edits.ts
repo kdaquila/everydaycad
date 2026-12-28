@@ -53,6 +53,7 @@ export const SIZES = new Set([
   "angle",
   "turn",
   "taper",
+  "end_size",
   "depth",
   "out",
   "diameter",
@@ -821,7 +822,10 @@ export const isFromSketch = (step: Step | undefined): step is FromSketch =>
 type Chosen = Pick<Extrude, "part" | "operation" | "areas" | "reverse" | "keep_lines">;
 /** With an axis it is a revolve, and otherwise an extrude. */
 export type Push = Chosen &
-  (Pick<Extrude, "extent" | "taper" | "widths"> | Pick<Revolve, "axis" | "extent">);
+  (
+    | Pick<Extrude, "extent" | "taper" | "end_size" | "about" | "widths">
+    | Pick<Revolve, "axis" | "extent">
+  );
 
 /** The file leaves out what makes no difference, like the Python API does. */
 function solidFrom(
@@ -930,7 +934,8 @@ export const changeExtrude = (file: EcadFile, id: string, push: Push): EcadFile 
     const step = steps[index];
     if (step?.kind !== ("axis" in push ? "revolve" : "extrude")) return steps;
     const { areas: _a, reverse: _r, keep_lines: _k, ...same } = step;
-    const { taper: _t, widths: _w, ...rest } = { taper: 0, widths: [], ...same };
+    const shape = { taper: 0, end_size: 0, about: "", widths: [] };
+    const { taper: _t, end_size: _e, about: _p, widths: _w, ...rest } = { ...shape, ...same };
     return steps.with(index, solidFrom(rest, push));
   });
 

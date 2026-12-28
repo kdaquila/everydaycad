@@ -147,6 +147,9 @@ So the solid is built by hand. The outline is moved in the plane first, with cor
 - **It takes** 30 to 70 ms on average, and up to half a second for a long outline with curves.
 - **Refused:** an outline that closes up, a line or arc of which nothing is left, one that runs into itself or into a hole, and corners sharper than 1 degree. How far it can go is found by trying. A single curve that ends where it starts needs a point somewhere on it first.
 - **Exactly to a point doesn't work**, such as the tip of a drill. It has to stop just before.
+- **An end size is exact, and made in the same place** ([issue 168](https://github.com/kdaquila/everydaycad/issues/168)). Handles and conic weights are scaled, so no spline has to come close to anything. A circle that isn't scaled about its own center has a slanted cone for a side, which Open CASCADE has no surface for. It is an exact spline, between edges that are still real circles.
+  - `BRepGProp` without a precision is 0.1% off for the volume of such a side, so [measure.py](../engine/src/everydaycad/measure.py) asks for one.
+  - To end at the right size when something stops it, `settle` first pushes the outline at its end size straight on. The farthest place where that is stopped is where the real one ends. Then it checks, and tries again if something was only in the way of one of the two.
 - **Reused like any extrude.** The taper and widths are in the text of the step, and so in its key. In 108 random sessions of eight edits each, with tapers and widths in the files, every rebuild was the same as one from scratch.
 
 ### Where a corner runs into a curve

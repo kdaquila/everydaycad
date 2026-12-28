@@ -12,6 +12,7 @@ import { hover, select, useSelection } from "@/model/selection";
 import { isNoting, useNotes } from "@/notes/state";
 import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
 import { whyNotBesideSection } from "@/section/state";
+import { isQuick, whyNotBesideQuick } from "@/quick/state";
 import { useServer } from "@/server/store";
 import { toSketch } from "@/sketch/plane";
 import { tidy } from "@/sketch/snap";
@@ -55,7 +56,7 @@ const START = { kind: "plain", screw: "M6", fit: "normal" } as const;
 
 // Starting
 
-function whyNotNow() {
+export function whyNotNow() {
   if (files.whyNoDocument()) return files.whyNoDocument();
   if (useSketch.getState().open) return "Finish the sketch first.";
   if (isPlacing()) return whyNotBesidePlacing();
@@ -63,6 +64,7 @@ function whyNotNow() {
   if (hasDraft()) return "Finish the new variable first.";
   if (isExtruding()) return whyNotBesideExtrude();
   if (isBlending()) return whyNotBesideBlend();
+  if (isQuick()) return whyNotBesideQuick();
   if (whyNotBesideJoint()) return whyNotBesideJoint();
   return whyNotBesideHole() ?? whyNotBesideDeleting() ?? whyNotBesideSection();
 }
@@ -71,7 +73,7 @@ export const whyNotHole = () =>
   whyNotNow() ?? (shownParts().length ? undefined : "There's no part to make a hole in yet.");
 
 /** The spot that was clicked last, if its face is still selected. */
-function spotClicked(): Aimed | undefined {
+export function spotClicked(): Aimed | undefined {
   const { selected } = useSelection.getState();
   const { clicked } = useNotes.getState();
   const [thing, ...others] = selected;

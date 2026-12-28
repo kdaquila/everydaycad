@@ -268,9 +268,12 @@ def _in_pieces(shape: cad.Face | cad.Solid) -> TopoDS.TopoDS_Shape:
 
 
 def _is_simple(shape: cad.Face | cad.Solid | cad.Compound) -> bool:
-    """Whether the quick way is exact, which it is without any freely curved edges."""
+    """Whether the quick way is exact, which it is without any freely curved edges or
+    faces. A scaled arc is a curved face between circles."""
     simple = {GeomType.LINE, GeomType.CIRCLE}
-    return all(edge.geom_type in simple for edge in shape.edges())
+    return all(edge.geom_type in simple for edge in shape.edges()) and not any(
+        face.geom_type == GeomType.BSPLINE for face in shape.faces()
+    )
 
 
 def distance(a: Exact, b: Exact) -> float:

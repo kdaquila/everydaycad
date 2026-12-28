@@ -690,6 +690,14 @@ export interface Extrude {
    */
   taper?: Size;
   /**
+   * How big its outline is where it ends, in percent of the sketch, such as 90. All of it gets smaller or bigger in proportion on the way, with the holes in it. It has either this or a taper. If it goes both ways, both ends have this size. If something stops it, it has this size at the farthest place of its end. With widths, it starts after those.
+   */
+  end_size?: Size;
+  /**
+   * With end_size, the point of its sketch that stays where it is, such as base/p1. Left out, each area scales about its own middle, which is the center of gravity of its outline without the holes.
+   */
+  about?: GeometryName;
+  /**
    * Other widths on the way, one after another from the sketch, for steps such as a counterbore. After the last one, it goes on with the outline as it is drawn. They are only on the side it goes to, not on the one of back.
    *
    * @minItems 1

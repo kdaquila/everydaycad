@@ -9,6 +9,9 @@ export type Goes = "distance" | "face" | "next" | "all";
 /** How far a revolve turns. "both" is half of the angle each way. */
 export type Turns = "full" | "angle" | "both";
 
+/** How an extrude gets narrower or wider: by the angle of its sides, or by how big it ends. */
+export type NarrowsBy = "taper" | "size";
+
 /** One width of an extrude. It has either `out` or `diameter`, which can both be empty. */
 export interface TypedWidth {
   /** As in the file. */
@@ -30,6 +33,8 @@ export interface Typed {
   angle: string;
   /** How much its sides lean, in degrees. Empty when they don't. */
   taper: string;
+  /** How big it ends, in percent of the sketch. */
+  endSize: string;
   widths: TypedWidth[];
 }
 
@@ -53,11 +58,17 @@ export interface Draft extends Typed {
   target?: string;
   /** What that was, until it went away. */
   lost?: string;
+  /** Which of the two the file gets. What was typed for the other one is kept while this is open. */
+  narrowsBy: NarrowsBy;
+  /** The point of the sketch that an end size scales about. Nothing for the middle of each area. */
+  about?: string;
   /** As in the file. The panel shows whether it is the other way than usual. */
   reverse: boolean;
   keepsLines: boolean;
   /** Whether a click in the view picks the target, instead of areas. */
   isPickingTarget: boolean;
+  /** Whether a click in the view picks the point to scale about. */
+  isPickingAbout: boolean;
   /** Whether anything was chosen or typed here. */
   isTouched: boolean;
 }
@@ -79,6 +90,9 @@ export function whyNotBesideExtrude() {
   return draft && `Finish the ${draft.kind} first.`;
 }
 
-/** The sketch that is being turned. Its lines stay in the view, as one of them can be the axis. */
+/**
+ * The sketch whose lines stay in the view: the one that is being turned, as one of them can be the
+ * axis, or one that a point is being picked of.
+ */
 export const turnedSketch = ({ draft }: ExtrudeState) =>
-  draft?.kind === "revolve" ? draft.sketch : undefined;
+  draft?.kind === "revolve" || draft?.isPickingAbout ? draft.sketch : undefined;

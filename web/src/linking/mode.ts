@@ -9,6 +9,7 @@ import { cancelPickAgain } from "@/model/pickAgain";
 import { hover, select, useSelection } from "@/model/selection";
 import { isNoting } from "@/notes/state";
 import { isPlacing, whyNotBesidePlacing } from "@/plane/state";
+import { isQuick, whyNotBesideQuick } from "@/quick/state";
 import { whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
@@ -45,6 +46,7 @@ function whyNotNow() {
   if (isExtruding()) return whyNotBesideExtrude();
   if (isBlending()) return whyNotBesideBlend();
   if (isDrilling()) return whyNotBesideHole();
+  if (isQuick()) return whyNotBesideQuick();
   if (isDeleting()) return whyNotBesideDeleting();
   return useSketch.getState().open ? "Finish the sketch first." : whyNotBesideSection();
 }

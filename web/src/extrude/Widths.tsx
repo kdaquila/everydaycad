@@ -4,14 +4,16 @@ import type { ReactNode } from "react";
 import { Icon } from "@/pieces/Icon";
 import { LabelledRow, NumberField } from "@/pieces/fields";
 import { Tip } from "@/pieces/Tip";
+import { ToolGroup } from "@/pieces/ToolButton";
 import { newWidthId, toSize } from "@/state/edits";
 import { currentDocument, openFile } from "@/state/file";
 import { inWords, useWorkedOut } from "@/state/workOut";
 
 import { problemAt, useLook } from "./look";
-import { choose } from "./mode";
-import { type Draft, type Goes, type TypedWidth, useExtrude } from "./state";
-import { byOf, depthLeft, problemsOf, roundness, sizesOf, taperProblem } from "./tapering";
+import { choose, chooseNarrowing } from "./mode";
+import { nameOfPoint } from "./pickAbout";
+import { type Draft, type Goes, type NarrowsBy, type TypedWidth, useExtrude } from "./state";
+import { byOf, depthLeft, narrowingProblem, problemsOf, roundness, sizesOf } from "./tapering";
 
 /** What a new one starts with, so that it shows at once. */
 const DEPTH = "3";
@@ -138,17 +140,109 @@ function WidthFields({ width, number }: { width: TypedWidth; number: number }) {
   );
 }
 
-/** The taper of what is as drawn, which is all of it when there are no widths. */
-const Taper = ({ taper }: { taper: string }) => (
-  <NumberField
-    label="Taper"
-    unit="°"
-    placeholder="0"
-    value={taper}
-    problem={taperProblem(taper) ?? problemAt("taper")}
-    onChange={(typed) => choose({ taper: typed })}
-  />
-);
+const NARROWINGS: [NarrowsBy, string][] = [
+  ["taper", "Taper"],
+  ["size", "End size"],
+];
+
+/** The point of the sketch that stays where it is, to click in the view, or else the middle. */
+function AboutRow({ about, isPickingAbout }: Draft) {
+  const problem = problemAt("about");
+  return (
+    <div>
+      <div className="grid grid-cols-[78px_minmax(0,1fr)] items-center gap-2">
+        <span id="scales-about" className="text-muted">
+          About
+        </span>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            id="scales-about-button"
+            aria-labelledby="scales-about scales-about-button"
+            aria-pressed={isPickingAbout}
+            className="min-h-control min-w-0 flex-1 rounded-control bg-well px-2 py-1 text-left wrap-anywhere hover:bg-raised aria-pressed:bg-accent aria-pressed:text-on-accent"
+            onClick={() => choose({ isPickingAbout: !isPickingAbout })}
+          >
+            {isPickingAbout ? "Click a point" : about ? nameOfPoint(about) : "The middle"}
+            {about && !isPickingAbout && (
+              <span className="block text-small text-muted">{about}</span>
+            )}
+          </button>
+          {about && (
+            <Tip name="Back to the middle">
+              <button
+                type="button"
+                aria-label="Back to the middle"
+                className="rounded-control p-0.5 text-muted hover:text-text [&_svg]:size-3.5"
+                onClick={() => choose({ about: undefined, isPickingAbout: false })}
+              >
+                <Icon name="close" />
+              </button>
+            </Tip>
+          )}
+        </div>
+      </div>
+      {problem && <p className="mt-1 ml-21.5 text-small text-error-text">{problem}</p>}
+    </div>
+  );
+}
+
+/** Where it has its end size, if that isn't plain. */
+function whereItEnds({ goes, back }: Draft) {
+  if (goes === "all") return "It has this size where it comes out of the part.";
+  if (goes !== "distance") return "It has this size at the farthest place of its end.";
+  return back.trim() ? "Both ends have this size." : "";
+}
+
+/** How what is as drawn gets narrower or wider, which is all of it when there are no widths. */
+function Narrowing({ draft }: { draft: Draft }) {
+  const { narrowsBy, taper, endSize } = draft;
+  const field = narrowsBy === "taper" ? "taper" : "end_size";
+  const problem = narrowingProblem(draft) ?? problemAt(field);
+  return (
+    <>
+      <ToolGroup label="How it gets narrower or wider">
+        {NARROWINGS.map(([each, name]) => (
+          <button
+            key={each}
+            type="button"
+            aria-pressed={narrowsBy === each}
+            className="h-control flex-1 hover:bg-raised aria-pressed:bg-accent aria-pressed:text-on-accent"
+            onClick={() => chooseNarrowing(each)}
+          >
+            {name}
+          </button>
+        ))}
+      </ToolGroup>
+      {narrowsBy === "taper" ? (
+        <NumberField
+          label="Taper"
+          unit="°"
+          placeholder="0"
+          value={taper}
+          problem={problem}
+          onChange={(typed) => choose({ taper: typed })}
+        />
+      ) : (
+        <>
+          <NumberField
+            label="End size"
+            unit="%"
+            placeholder="100"
+            value={endSize}
+            problem={problem}
+            onChange={(typed) => choose({ endSize: typed })}
+          />
+          <AboutRow {...draft} />
+          <p className="text-small text-muted">
+            It keeps its proportions on the way, and holes in it get smaller or bigger along with
+            it. {whereItEnds(draft)}
+          </p>
+        </>
+      )}
+    </>
+  );
+}
 
 /** How deep it is where that isn't a number. */
 const ENDS: Record<Exclude<Goes, "distance">, string> = {
@@ -180,8 +274,8 @@ function AsDrawn({ draft }: { draft: Draft }) {
       <LabelledRow label="Depth">
         <span className="wrap-anywhere">{depth}</span>
       </LabelledRow>
-      <Taper taper={draft.taper} />
-      {draft.goes === "distance" && draft.back.trim() && (
+      <Narrowing draft={draft} />
+      {draft.narrowsBy === "taper" && draft.goes === "distance" && draft.back.trim() && (
         <p className="text-small text-muted">This taper is on the back too.</p>
       )}
     </Piece>
@@ -191,22 +285,23 @@ function AsDrawn({ draft }: { draft: Draft }) {
 /** How the width of an extrude changes along the way. */
 export function Widths({ draft }: { draft: Draft }) {
   useLook(); // What the engine found.
-  const { taper, widths } = draft;
+  const { narrowsBy, taper, widths } = draft;
   const hasWidths = widths.length > 0;
   const isAnyOut = widths.some((width) => byOf(width) === "out");
-  const isAnyTaper = [taper, ...widths.map((width) => width.taper)].some((each) => each.trim());
+  const own = narrowsBy === "taper" ? taper : "";
+  const isAnyTaper = [own, ...widths.map((width) => width.taper)].some((each) => each.trim());
   const whole = problemAt("widths");
   const aboutTaper = isAnyTaper && (
     <p className="text-small text-muted">
       {hasWidths ? "With a taper, it" : "It"} gets narrower on the way from the sketch, or wider
-      with less than 0.
+      with less than 0.{!isAnyOut && " Holes in it do the opposite."}
     </p>
   );
   return (
     <>
       {!hasWidths && (
         <>
-          <Taper taper={taper} />
+          <Narrowing draft={draft} />
           {aboutTaper}
         </>
       )}

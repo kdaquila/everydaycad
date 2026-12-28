@@ -6,10 +6,13 @@ import { aimEdge, clickEdge } from "@/blend/pickEdge";
 import { isBlending, useBlend } from "@/blend/state";
 import { useArrow } from "@/extrude/arrow";
 import { chooseShown as chooseFace } from "@/extrude/mode";
+import { aimAbout, clickAbout } from "@/extrude/pickAbout";
 import { aimSketch, clickSketch } from "@/extrude/pickSketch";
 import { useExtrude } from "@/extrude/state";
 import { aimSpot, clickSpot, type Mouse } from "@/hole/pickSpot";
 import { isDrilling, useHole } from "@/hole/state";
+import { aimStart, clickStart } from "@/quick/pickStart";
+import { isQuick, useQuick } from "@/quick/state";
 import { aimPlace, clickPlace } from "@/joint/pickPlace";
 import { isJointing, useJoint } from "@/joint/state";
 import { choosePart } from "@/linking/mode";
@@ -84,9 +87,11 @@ function takerOf() {
     return draft.kind === "revolve"
       ? { aim: aimAxis, click: clickAxis }
       : { aim: aimTarget, click: clickTarget };
+  if (draft?.isPickingAbout) return { aim: aimAbout, click: clickAbout };
   if (draft && !draft.sketch) return { aim: aimSketch, click: clickSketch };
   if (isBlending()) return { aim: aimEdge, click: clickEdge };
   if (isDrilling()) return { aim: aimSpot, click: clickSpot };
+  if (isQuick()) return { aim: aimStart, click: clickStart };
   if (isJointing()) return { aim: aimPlace, click: clickPlace };
   if (isLinking()) return { aim: aimPart, click: clickLinked };
   if (isMoving()) return { aim: aimPart, click: clickPart };
@@ -189,13 +194,21 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
       if (now.picking !== before.picking) look();
     });
     const stopExtrude = useExtrude.subscribe((now, before) => {
-      if (now.draft?.isPickingTarget !== before.draft?.isPickingTarget) look();
+      const [draft, was] = [now.draft, before.draft];
+      if (
+        draft?.isPickingTarget !== was?.isPickingTarget ||
+        draft?.isPickingAbout !== was?.isPickingAbout
+      )
+        look();
     });
     const stopBlend = useBlend.subscribe((now, before) => {
       if (!now.draft !== !before.draft) look();
     });
     const stopHole = useHole.subscribe((now, before) => {
       if (now.draft?.spots !== before.draft?.spots) look();
+    });
+    const stopQuick = useQuick.subscribe((now, before) => {
+      if (now.draft !== before.draft) look();
     });
     const stopJoint = useJoint.subscribe((now, before) => {
       if (now.draft !== before.draft || now.look !== before.look) look();
@@ -209,6 +222,7 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
       listeners.abort();
       stopBlend();
       stopHole();
+      stopQuick();
       stopJoint();
       stopLinking();
       stopSection();

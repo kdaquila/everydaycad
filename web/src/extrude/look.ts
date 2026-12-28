@@ -158,9 +158,10 @@ export function problemNow({ wanted, look }: LookState = get()) {
 /** What the engine found wrong with one field, such as `widths/w1/out`. */
 export const problemAt = (field: string) => (get().look?.at === field ? problemNow() : undefined);
 
-/** Whether what is wrong is said at the taper or the widths, and not under everything. */
+/** Whether what is wrong is said at the taper, the end size or the widths, and not under everything. */
 export const isAboutShape = () =>
-  problemNow() !== undefined && /^(?:taper|widths)(?:\/|$)/.test(get().look?.at ?? "");
+  problemNow() !== undefined &&
+  /^(?:taper|end_size|about|widths)(?:\/|$)/.test(get().look?.at ?? "");
 
 useExtrude.subscribe(keepUp);
 useAreas.subscribe((now, was) => {

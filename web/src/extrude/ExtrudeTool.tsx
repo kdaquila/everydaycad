@@ -75,7 +75,17 @@ function SketchRow({ draft, document }: { draft: Draft; document: EcadDocument }
 }
 
 /** Whether it adds, cuts or makes a part, and of which part. */
-function Operation({ draft, document }: { draft: Draft; document: EcadDocument }) {
+export function Operation({
+  draft,
+  document,
+  onChoose = chooseOperation,
+  onPart = (part) => choose({ part }),
+}: {
+  draft: Pick<Draft, "before" | "id" | "kind" | "operation" | "part">;
+  document: EcadDocument;
+  onChoose?: (operation: Extrude["operation"]) => void;
+  onPart?: (part: string) => void;
+}) {
   const parts = madeBefore(document, draft.id);
   return (
     <>
@@ -88,7 +98,7 @@ function Operation({ draft, document }: { draft: Draft; document: EcadDocument }
                 type="button"
                 aria-pressed={draft.operation === operation}
                 className="h-control flex-1 hover:bg-raised aria-disabled:text-unavailable aria-pressed:bg-accent aria-pressed:text-on-accent"
-                onClick={() => chooseOperation(operation)}
+                onClick={() => onChoose(operation)}
               >
                 {name}
               </button>
@@ -101,7 +111,7 @@ function Operation({ draft, document }: { draft: Draft; document: EcadDocument }
           label={draft.operation === "cut" ? "Out of" : "To"}
           value={draft.part ?? ""}
           options={parts.map(({ id, name }) => [id, name])}
-          onChange={(part) => choose({ part })}
+          onChange={onPart}
         />
       )}
     </>
@@ -171,15 +181,16 @@ function Extent({ draft, document }: { draft: Draft; document: EcadDocument }) {
 
 /** What is only needed now and then. It starts open when some of it is in use. */
 function More({ draft, document }: { draft: Draft; document: EcadDocument }) {
-  const { kind, operation, goes, back, reverse, keepsLines, taper, widths } = draft;
+  const { kind, operation, goes, back, reverse, keepsLines, widths } = draft;
   const sketch = sketchIn(document, draft.sketch);
   const usual = usualReverse(draft, sketch);
   const isExtrude = kind === "extrude";
   const isPushed = isExtrude && goes === "distance";
   // For a revolve that is with its angle.
   const canTurn = isExtrude && canTurnRound(draft, sketch);
+  const isNarrowing = Boolean(draft.narrowsBy === "taper" ? draft.taper : draft.endSize);
   const isUsed =
-    Boolean(back || taper || widths.length) || (canTurn && reverse !== usual) || keepsLines;
+    Boolean(back || isNarrowing || widths.length) || (canTurn && reverse !== usual) || keepsLines;
   const [wasOpened, setIsOpen] = useState(isUsed);
   // What is wrong in it can't be hidden.
   const isOpen =
@@ -193,7 +204,11 @@ function More({ draft, document }: { draft: Draft; document: EcadDocument }) {
         type="button"
         aria-expanded={isOpen}
         className="-mx-1 flex items-center gap-1 self-start rounded-control px-1 text-muted hover:text-text"
-        onClick={() => setIsOpen(!isOpen)}
+        onClick={() => {
+          setIsOpen(!isOpen);
+          // Its button goes away with the rest.
+          if (draft.isPickingAbout) choose({ isPickingAbout: false });
+        }}
       >
         <span className={cn("[&_svg]:size-3.5", !isOpen && "-rotate-90")}>
           <Icon name="down" />

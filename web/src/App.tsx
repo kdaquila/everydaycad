@@ -10,6 +10,7 @@ import { ImportTool } from "@/importing/ImportTool";
 import { InsertTool } from "@/inserting/InsertTool";
 import { ExtrudeTool } from "@/extrude/ExtrudeTool";
 import { HoleTool } from "@/hole/HoleTool";
+import { QuickTool } from "@/quick/QuickTool";
 import { JointTool } from "@/joint/JointTool";
 import { LinkTool } from "@/linking/LinkTool";
 import { unfinishedInFile } from "@/leaving/leaving";
@@ -117,6 +118,7 @@ export function App() {
       <ExtrudeTool />
       <BlendTool />
       <HoleTool />
+      <QuickTool />
       <JointTool />
       <LinkTool />
       <SectionTool />

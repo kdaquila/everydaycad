@@ -7,6 +7,8 @@ import { cancelExtrude, finishExtrude, whyNotDone } from "@/extrude/mode";
 import { useExtrude } from "@/extrude/state";
 import { cancelHole, finishHole, whyNotDone as whyNotDrilled } from "@/hole/mode";
 import { useHole } from "@/hole/state";
+import { cancelQuick, finishQuick, whyNotDone as whyNotMade } from "@/quick/mode";
+import { useQuick } from "@/quick/state";
 import { isChanged as isJointChanged } from "@/joint/choice";
 import { cancelJoint, finishJoint, whyNotYet } from "@/joint/mode";
 import { useJoint } from "@/joint/state";
@@ -69,6 +71,14 @@ export function unfinished(): Unfinished | undefined {
       whyNot: whyNotDrilled(hole),
       finish: finishHole,
       drop: cancelHole,
+    };
+  const { draft: quick } = useQuick.getState();
+  if (quick?.isTouched)
+    return {
+      what: quick.kind,
+      whyNot: whyNotMade(quick),
+      finish: finishQuick,
+      drop: cancelQuick,
     };
   const { draft: joint } = useJoint.getState();
   if (joint && isJointChanged(joint))

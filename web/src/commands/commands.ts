@@ -30,6 +30,8 @@ import {
 } from "@/list/actions";
 import { startHole, whyNotHole } from "@/hole/mode";
 import { isDrilling, whyNotBesideHole } from "@/hole/state";
+import { startQuick, whyNotQuick } from "@/quick/mode";
+import { useQuick, whyNotBesideQuick } from "@/quick/state";
 import { startJoint, whyNotJoint } from "@/joint/mode";
 import { isJointing, whyNotBesideJoint } from "@/joint/state";
 import { startLink, whyNotLink } from "@/linking/mode";
@@ -588,6 +590,27 @@ const list = [
   later({ id: "sweep", name: "Sweep", menu: "Create", icon: "sweep" }),
   later({ id: "loft", name: "Loft", menu: "Create", icon: "loft" }),
   {
+    id: "quickBox",
+    name: "Quick box",
+    menu: "Create",
+    icon: "box",
+    help: "Makes a box where you click. It's a shortcut for sketching a rectangle and pushing it out with Extrude.",
+    startsGroup: true,
+    isOn: () => useQuick.getState().draft?.kind === "box",
+    whyNot: whyNotQuick,
+    run: () => startQuick("box"),
+  },
+  {
+    id: "quickCylinder",
+    name: "Quick cylinder",
+    menu: "Create",
+    icon: "cylinder",
+    help: "Makes a cylinder where you click. It's a shortcut for sketching a circle and pushing it out with Extrude.",
+    isOn: () => useQuick.getState().draft?.kind === "cylinder",
+    whyNot: whyNotQuick,
+    run: () => startQuick("cylinder"),
+  },
+  {
     id: "note",
     name: "Note",
     menu: "Create",
@@ -738,6 +761,7 @@ const list = [
       whyNotBesideExtrude() ??
       whyNotBesideBlend() ??
       whyNotBesideHole() ??
+      whyNotBesideQuick() ??
       whyNotBesideJoint() ??
       whyNotBesideDeleting() ??
       whyNotBesideSection(),

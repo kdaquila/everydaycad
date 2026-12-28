@@ -6,6 +6,8 @@ import { areasOf } from "@/area/areas";
 import { isChosen } from "@/area/mode";
 import { useAreas } from "@/area/state";
 import type { AreaShape } from "@/server/messages";
+import { quickArrows } from "@/quick/arrows";
+import { isQuick, useQuick } from "@/quick/state";
 import { dragSection, sectionArrow } from "@/section/arrow";
 import { isSectioning, useSection } from "@/section/state";
 import { useBuilt } from "@/sketch/built";
@@ -24,7 +26,7 @@ import { type Draft, useExtrude } from "./state";
 /* The arrow at the end of an extrude or on a section. Dragging it changes the distance. */
 
 /** How long it is, as a part of the distance from the camera. */
-const LENGTH = 0.085;
+export const ARROW_LENGTH = 0.085;
 /** How near the mouse has to be, in pixels. */
 const REACH = 12;
 
@@ -38,10 +40,14 @@ export interface Arrow {
   out: Vector3;
   /** How far it goes that way. Less than 0 when it goes the opposite way. */
   distance: number;
+  /** What it changes, if there is more than one. */
+  name?: string;
+  /** What dragging it that far does, if that isn't for an extrude or a section. */
+  drag?: (distance: number, isSnapping: boolean) => void;
 }
 
 /** What the mouse does with it. */
-export const useArrow = create<{ isAimed: boolean; isHeld: boolean }>(() => ({
+export const useArrow = create<{ isAimed: boolean; isHeld: boolean; name?: string }>(() => ({
   isAimed: false,
   isHeld: false,
 }));
@@ -71,7 +77,7 @@ export function arrowOf(draft: Draft | undefined, far: number): Arrow | undefine
   const from = toSpace(plane, middleOf(areas));
   const distance = draft.reverse ? -size : size;
   const start = from.clone().addScaledVector(plane.out, distance);
-  const length = Math.sign(distance) * LENGTH * far;
+  const length = Math.sign(distance) * ARROW_LENGTH * far;
   const tip = start.clone().addScaledVector(plane.out, length);
   return { from, start, tip, out: plane.out, distance };
 }
@@ -116,27 +122,30 @@ export function useArrowMouse(ref: RefObject<HTMLElement | null>) {
     if (!element) return undefined;
     /** What is being dragged: where it was, and how far along the mouse was then. */
     let held: { arrow: Arrow; grip: number; x: number; y: number; isMoved: boolean } | undefined;
-    const arrowNow = () => {
+    const arrowsNow = () => {
       const far = useView.getState().pose.distance;
-      return isSectioning() ? sectionArrow(far) : arrowOf(useExtrude.getState().draft, far);
+      if (isQuick()) return quickArrows(far);
+      const arrow = isSectioning() ? sectionArrow(far) : arrowOf(useExtrude.getState().draft, far);
+      return arrow ? [arrow] : [];
     };
 
     function look(event: PointerEvent) {
-      const arrow = arrowNow();
       const { x, y } = pixelIn(element!, event);
-      if (!arrow || offBy(arrow, lensOf(element!), x, y) >= REACH) return undefined;
-      // Seen from its end it can't be dragged, so the mouse is for what is behind it.
-      return along(arrow, event) === undefined ? undefined : arrow;
+      const near = arrowsNow()
+        .map((arrow) => ({ arrow, off: offBy(arrow, lensOf(element!), x, y) }))
+        // Seen from its end it can't be dragged, so the mouse is for what is behind it.
+        .filter(({ arrow, off }) => off < REACH && along(arrow, event) !== undefined);
+      return near.toSorted((a, b) => a.off - b.off)[0]?.arrow;
     }
     function along({ from, out }: Arrow, event: PointerEvent) {
       const { x, y } = pixelIn(element!, event);
       return alongLine(from, out, rayAt(lensOf(element!), x, y));
     }
-    const set = (isAimed: boolean, isHeld: boolean) => {
+    const set = (isAimed: boolean, isHeld: boolean, name?: string) => {
       const now = useArrow.getState();
-      if (now.isAimed === isAimed && now.isHeld === isHeld) return;
+      if (now.isAimed === isAimed && now.isHeld === isHeld && now.name === name) return;
       if (now.isAimed && !isAimed) useWindow.setState({ hovered: "" });
-      useArrow.setState({ isAimed, isHeld });
+      useArrow.setState({ isAimed, isHeld, name });
     };
     const onDown = (event: PointerEvent) => {
       held = undefined;
@@ -144,14 +153,15 @@ export function useArrowMouse(ref: RefObject<HTMLElement | null>) {
       const grip = arrow && along(arrow, event);
       if (arrow && grip !== undefined)
         held = { arrow, grip, x: event.x, y: event.y, isMoved: false };
-      set(Boolean(arrow), Boolean(held));
+      set(Boolean(arrow), Boolean(held), arrow?.name);
     };
     const onMove = (event: PointerEvent) => {
       if (event.buttons === 0) held = undefined;
       if (!held) {
-        const isAimed = event.buttons === 0 && Boolean(look(event));
-        set(isAimed, false);
-        if (isAimed) useWindow.setState({ hovered: "Drag to change the distance" });
+        const arrow = event.buttons === 0 ? look(event) : undefined;
+        set(Boolean(arrow), false, arrow?.name);
+        if (arrow)
+          useWindow.setState({ hovered: `Drag to change the ${arrow.name ?? "distance"}` });
         return;
       }
       held.isMoved ||= Math.hypot(event.x - held.x, event.y - held.y) >= SLIP;
@@ -159,7 +169,12 @@ export function useArrowMouse(ref: RefObject<HTMLElement | null>) {
       const now = along(held.arrow, event);
       if (now === undefined) return;
       const isSnapping = useSketch.getState().isSnapping !== event.ctrlKey;
-      const distance = draggedTo(held.arrow.distance + now - held.grip, isSnapping);
+      const reached = held.arrow.distance + now - held.grip;
+      if (held.arrow.drag) {
+        held.arrow.drag(reached, isSnapping);
+        return;
+      }
+      const distance = draggedTo(reached, isSnapping);
       if (isSectioning()) {
         dragSection(distance);
         return;
@@ -169,7 +184,8 @@ export function useArrowMouse(ref: RefObject<HTMLElement | null>) {
     };
     const onEnd = () => {
       held = undefined;
-      set(useArrow.getState().isAimed, false);
+      const { isAimed, name } = useArrow.getState();
+      set(isAimed, false, name);
     };
     const onLeave = () => {
       if (!held) set(false, false);
@@ -189,6 +205,9 @@ export function useArrowMouse(ref: RefObject<HTMLElement | null>) {
     const stopDraft = useExtrude.subscribe(({ draft }) => {
       if (!draft && !isSectioning()) letGo();
     });
+    const stopQuick = useQuick.subscribe(({ draft }, before) => {
+      if (!draft && before.draft) letGo();
+    });
     const stopSection = useSection.subscribe(({ isOpen }, before) => {
       if (!isOpen && before.isOpen) letGo();
     });
@@ -196,6 +215,7 @@ export function useArrowMouse(ref: RefObject<HTMLElement | null>) {
       listeners.abort();
       stopDraft();
       stopSection();
+      stopQuick();
     };
   }, [ref]);
 }

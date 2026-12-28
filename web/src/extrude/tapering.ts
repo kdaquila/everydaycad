@@ -11,6 +11,8 @@ import type { Draft, TypedWidth } from "./state";
 
 /** The steepest that a side can lean. `format.py` has the same. */
 const STEEPEST = 89;
+/** The smallest and the biggest end size, in percent. `format.py` has the same. */
+const [LEAST_SIZE, MOST_SIZE] = [1, 1000];
 
 /** How wide the picked areas are, if all of them are plain circles. They can differ. */
 export function roundness() {
@@ -57,10 +59,13 @@ function widthFor({ id, depth, out, diameter, taper }: TypedWidth): Width {
 }
 
 /** What the file gets. It leaves out what makes no difference. */
-export function shapeFor({ taper, widths }: Draft): Pick<Extrude, "taper" | "widths"> {
+export function shapeFor(draft: Draft): Pick<Extrude, "taper" | "end_size" | "about" | "widths"> {
+  const { narrowsBy, taper, endSize, about, widths } = draft;
   const [first, ...others] = widths.map(widthFor);
+  const isScaled = narrowsBy === "size" && endSize.trim() && toSize(endSize) !== 100;
   return {
-    ...(!isNone(taper) && { taper: toSize(taper) }),
+    ...(narrowsBy === "taper" && !isNone(taper) && { taper: toSize(taper) }),
+    ...(isScaled && { end_size: toSize(endSize), ...(about && { about }) }),
     ...(first && { widths: [first, ...others] }),
   };
 }
@@ -74,6 +79,17 @@ const sizeProblem = (typed: string) => {
 
 export const taperProblem = (typed: string) =>
   Math.abs(Number(typed)) > STEEPEST ? `It can be ${STEEPEST} at most.` : undefined;
+
+export function endSizeProblem(typed: string) {
+  const size = typed.trim() ? toSize(typed) : 100;
+  return typeof size === "number" && (size < LEAST_SIZE || size > MOST_SIZE)
+    ? `It can be from ${LEAST_SIZE} to ${MOST_SIZE}%.`
+    : undefined;
+}
+
+/** What is wrong with whichever of the two is chosen. */
+export const narrowingProblem = ({ narrowsBy, taper, endSize }: Draft) =>
+  narrowsBy === "taper" ? taperProblem(taper) : endSizeProblem(endSize);
 
 export function problemsOf({ depth, diameter, taper }: TypedWidth) {
   return {
@@ -93,10 +109,11 @@ export function problemsOf({ depth, diameter, taper }: TypedWidth) {
 }
 
 /** The first thing that is wrong. */
-export const whyNotWidths = ({ taper, widths }: Draft) =>
-  [taperProblem(taper), ...widths.flatMap((width) => Object.values(problemsOf(width)))].find(
-    Boolean,
-  );
+export const whyNotWidths = (draft: Draft) =>
+  [
+    narrowingProblem(draft),
+    ...draft.widths.flatMap((width) => Object.values(problemsOf(width))),
+  ].find(Boolean);
 
 // How deep what is as drawn gets, after the widths.
 
