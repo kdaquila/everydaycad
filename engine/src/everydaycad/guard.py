@@ -52,6 +52,8 @@ WORDS = {
     "Flat": FLAT,
     "Straight": STRAIGHT,
     "Spotted": 'a corner, an edge, a face, a point that was added, or "origin"',
+    "Seated": "a face, an edge, a corner, a point, a plane, a UCS or a JointPlace",
+    "JointPlace": "JointPlace(at, z=..., offset=(0, 0, 5))",
     "Edged": 'an edge, or its name, such as "plate/l1 & plate/top"',
     "Measurable": "a part, face, edge, corner, note or point",
     "Around": '"X", "Y", "Z" or a direction, such as (1, 1, 0)',

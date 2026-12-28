@@ -78,7 +78,8 @@ test("a copied document has ids of its own, and only refers to itself", () => {
   expect(copy.steps[2]).toMatchObject({ id: "arm-outline-2", part: "arm-2", on: "base-2/top" });
   expect(copy.steps[3]).toMatchObject({ id: "arm-2", part: "arm-2", sketch: "arm-outline-2" });
   expect(copy.joints[0]).toMatchObject({ id: "pin-2", parts: ["base-2", "arm-2"] });
-  expect(copy.joints[0]?.at).toEqual(original.joints[0]?.at);
+  const { id: _id, parts: _parts, ...rest } = original.joints[0]!;
+  expect(copy.joints[0]).toMatchObject(rest);
 });
 
 test("both steps in a face's full name are followed", () => {

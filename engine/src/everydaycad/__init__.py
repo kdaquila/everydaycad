@@ -7,6 +7,7 @@ guide.md in this folder.
 from everydaycad.api import (
     Area,
     BuildError,
+    JointPlace,
     Model,
     Note,
     Part,
@@ -19,7 +20,7 @@ from everydaycad.api import (
     new,
     open,
 )
-from everydaycad.format import FormatError, NotFound
+from everydaycad.format import FormatError, NotFound, Stuck
 from everydaycad.formulas import FormulaError
 from everydaycad.guard import ArgumentError
 from everydaycad.relations import SketchError
@@ -41,6 +42,7 @@ __all__ = [
     "ConflictError",
     "FormatError",
     "FormulaError",
+    "JointPlace",
     "MissingVersion",
     "Model",
     "NotFound",
@@ -51,6 +53,7 @@ __all__ = [
     "Screw",
     "Sketch",
     "SketchError",
+    "Stuck",
     "Width",
     "angle",
     "changes_in",

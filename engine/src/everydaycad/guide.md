@@ -105,7 +105,7 @@ A sketch is done when `sketch.loose` is `[]`. Then it keeps its shape when a siz
 - The first `part.extrude(sketch, 5)` makes the part. Later ones add to it, and have to touch it. `part.cut(sketch)` goes all the way through, `part.cut(sketch, 3)` 3 mm deep.
 - `part.revolve(sketch, "Z")` turns a sketch around an axis. `part.hole`, `part.fillet` and `part.chamfer` do what they say. `ecad.screw("M6")` has the hole sizes for screws.
 - To make a part that fits another, build its first sketch on a face of the other one: `lid.add_sketch("Lid outline", on=slab.top)`. Use the same variables. Then check that `model.overlaps()` is empty, and measure the gaps with `ecad.distance(face, other_face)`.
-- Where one part turns on another, add the hinge too: `model.add_revolute("Pivot", base, arm, at=(10, 0, 4), direction=(0, 0, 1))`. It moves nothing yet, but the file and an export have it.
+- Where one part turns on another, add the hinge too. For parts drawn where they belong: `pin = model.add_revolute("Pin", base, arm, at=(10, 0, 4), direction=(0, 0, 1), limits=(0, 90))`. Then `pin.drive(angle=90)` swings the arm, so look at a picture and at `model.overlaps()` there too, and drive it back to 0. Nothing stops at `limits` yet. Other joints, such as a slider, are in `docs/python-api.md` under "Joints".
 
 ## Names
 
@@ -165,4 +165,4 @@ Use the API rather than writing the JSON yourself. It checks each step, and keep
 
 ## More examples
 
-In [examples/scripts](https://github.com/kdaquila/everydaycad/tree/main/examples/scripts): `bracket.py` (a bent plate from a path with constraints, slots, a chamfer), `knob.py` (a turned part), `change_a_file.py` (a clash with the person) and `answer_a_note.py`.
+In [examples/scripts](https://github.com/kdaquila/everydaycad/tree/main/examples/scripts): `bracket.py` (a bent plate from a path with constraints, slots, a chamfer), `knob.py` (a turned part), `four_bar.py` (four parts on hinges), `change_a_file.py` (a clash with the person) and `answer_a_note.py`.

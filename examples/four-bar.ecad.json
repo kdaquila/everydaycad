@@ -1,0 +1,275 @@
+{
+  "version": 1,
+  "variables": [
+    { "name": "pin", "value": 5, "note": "Diameter of the holes" },
+    { "name": "thickness", "value": 3 },
+    { "name": "base", "value": 100, "note": "From hole to hole" },
+    { "name": "crank", "value": 30, "note": "From hole to hole" },
+    { "name": "rod", "value": 90, "note": "From hole to hole" },
+    { "name": "rocker", "value": 60, "note": "From hole to hole" }
+  ],
+  "documents": [
+    {
+      "id": "four-bar",
+      "name": "Four-bar",
+      "parts": [
+        { "id": "base", "name": "Base", "color": "#8a8f98" },
+        { "id": "crank", "name": "Crank", "color": "#c0392b", "place": { "moved": [0, 0, 3], "turned": { "angle": 60, "around": [0, 0, 1] } } },
+        { "id": "rod", "name": "Rod", "color": "#d9a441", "place": { "moved": [15, 25.9807621135, 6], "turned": { "angle": 22.19338901484, "around": [0, 0, 1] } } },
+        { "id": "rocker", "name": "Rocker", "color": "#3a78b5", "place": { "moved": [100, 0, 3], "turned": { "angle": 91.59276446519, "around": [0, 0, 1] } } }
+      ],
+      "steps": [
+        {
+          "id": "base-outline",
+          "name": "Base outline",
+          "kind": "sketch",
+          "part": "base",
+          "on": "XY",
+          "points": [
+            { "id": "p1", "at": [0, 0] },
+            { "id": "p2", "at": [100, 0] },
+            { "id": "p3", "at": [0, -6.25] },
+            { "id": "p4", "at": [100, -6.25] },
+            { "id": "p5", "at": [100, 6.25] },
+            { "id": "p6", "at": [0, 6.25] },
+            { "id": "p7", "at": [0, 0] },
+            { "id": "p8", "at": [100, 0] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" },
+            { "id": "o1", "name": "near", "kind": "circle", "center": "p7", "radius": 2.5 },
+            { "id": "o2", "name": "far", "kind": "circle", "center": "p8", "radius": 2.5 }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] },
+            { "id": "c6", "kind": "coincident", "items": ["p1", "origin"] },
+            { "id": "c7", "kind": "horizontal", "items": ["origin", "p2"] },
+            { "id": "c8", "kind": "coincident", "items": ["p7", "origin"] },
+            { "id": "c9", "kind": "horizontal", "items": ["origin", "p8"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": "pin * 2.5" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p2"], "value": "base" },
+            { "id": "d3", "kind": "diameter", "items": ["o1"], "value": "pin" },
+            { "id": "d4", "kind": "diameter", "items": ["o2"], "value": "pin" },
+            { "id": "d5", "kind": "horizontal", "items": ["origin", "p8"], "value": "base" }
+          ]
+        },
+        {
+          "id": "base-bar",
+          "name": "Base bar",
+          "kind": "extrude",
+          "part": "base",
+          "operation": "new",
+          "sketch": "base-outline",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "crank-outline",
+          "name": "Crank outline",
+          "kind": "sketch",
+          "part": "crank",
+          "on": "XY",
+          "points": [
+            { "id": "p1", "at": [0, 0] },
+            { "id": "p2", "at": [30, 0] },
+            { "id": "p3", "at": [0, -6.25] },
+            { "id": "p4", "at": [30, -6.25] },
+            { "id": "p5", "at": [30, 6.25] },
+            { "id": "p6", "at": [0, 6.25] },
+            { "id": "p7", "at": [0, 0] },
+            { "id": "p8", "at": [30, 0] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" },
+            { "id": "o1", "name": "near", "kind": "circle", "center": "p7", "radius": 2.5 },
+            { "id": "o2", "name": "far", "kind": "circle", "center": "p8", "radius": 2.5 }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] },
+            { "id": "c6", "kind": "coincident", "items": ["p1", "origin"] },
+            { "id": "c7", "kind": "horizontal", "items": ["origin", "p2"] },
+            { "id": "c8", "kind": "coincident", "items": ["p7", "origin"] },
+            { "id": "c9", "kind": "horizontal", "items": ["origin", "p8"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": "pin * 2.5" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p2"], "value": "crank" },
+            { "id": "d3", "kind": "diameter", "items": ["o1"], "value": "pin" },
+            { "id": "d4", "kind": "diameter", "items": ["o2"], "value": "pin" },
+            { "id": "d5", "kind": "horizontal", "items": ["origin", "p8"], "value": "crank" }
+          ]
+        },
+        {
+          "id": "crank-bar",
+          "name": "Crank bar",
+          "kind": "extrude",
+          "part": "crank",
+          "operation": "new",
+          "sketch": "crank-outline",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "rod-outline",
+          "name": "Rod outline",
+          "kind": "sketch",
+          "part": "rod",
+          "on": "XY",
+          "points": [
+            { "id": "p1", "at": [0, 0] },
+            { "id": "p2", "at": [90, 0] },
+            { "id": "p3", "at": [0, -6.25] },
+            { "id": "p4", "at": [90, -6.25] },
+            { "id": "p5", "at": [90, 6.25] },
+            { "id": "p6", "at": [0, 6.25] },
+            { "id": "p7", "at": [0, 0] },
+            { "id": "p8", "at": [90, 0] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" },
+            { "id": "o1", "name": "near", "kind": "circle", "center": "p7", "radius": 2.5 },
+            { "id": "o2", "name": "far", "kind": "circle", "center": "p8", "radius": 2.5 }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] },
+            { "id": "c6", "kind": "coincident", "items": ["p1", "origin"] },
+            { "id": "c7", "kind": "horizontal", "items": ["origin", "p2"] },
+            { "id": "c8", "kind": "coincident", "items": ["p7", "origin"] },
+            { "id": "c9", "kind": "horizontal", "items": ["origin", "p8"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": "pin * 2.5" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p2"], "value": "rod" },
+            { "id": "d3", "kind": "diameter", "items": ["o1"], "value": "pin" },
+            { "id": "d4", "kind": "diameter", "items": ["o2"], "value": "pin" },
+            { "id": "d5", "kind": "horizontal", "items": ["origin", "p8"], "value": "rod" }
+          ]
+        },
+        {
+          "id": "rod-bar",
+          "name": "Rod bar",
+          "kind": "extrude",
+          "part": "rod",
+          "operation": "new",
+          "sketch": "rod-outline",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        },
+        {
+          "id": "rocker-outline",
+          "name": "Rocker outline",
+          "kind": "sketch",
+          "part": "rocker",
+          "on": "XY",
+          "points": [
+            { "id": "p1", "at": [0, 0] },
+            { "id": "p2", "at": [60, 0] },
+            { "id": "p3", "at": [0, -6.25] },
+            { "id": "p4", "at": [60, -6.25] },
+            { "id": "p5", "at": [60, 6.25] },
+            { "id": "p6", "at": [0, 6.25] },
+            { "id": "p7", "at": [0, 0] },
+            { "id": "p8", "at": [60, 0] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" },
+            { "id": "o1", "name": "near", "kind": "circle", "center": "p7", "radius": 2.5 },
+            { "id": "o2", "name": "far", "kind": "circle", "center": "p8", "radius": 2.5 }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] },
+            { "id": "c6", "kind": "coincident", "items": ["p1", "origin"] },
+            { "id": "c7", "kind": "horizontal", "items": ["origin", "p2"] },
+            { "id": "c8", "kind": "coincident", "items": ["p7", "origin"] },
+            { "id": "c9", "kind": "horizontal", "items": ["origin", "p8"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": "pin * 2.5" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p2"], "value": "rocker" },
+            { "id": "d3", "kind": "diameter", "items": ["o1"], "value": "pin" },
+            { "id": "d4", "kind": "diameter", "items": ["o2"], "value": "pin" },
+            { "id": "d5", "kind": "horizontal", "items": ["origin", "p8"], "value": "rocker" }
+          ]
+        },
+        {
+          "id": "rocker-bar",
+          "name": "Rocker bar",
+          "kind": "extrude",
+          "part": "rocker",
+          "operation": "new",
+          "sketch": "rocker-outline",
+          "extent": { "kind": "distance", "distance": "thickness" }
+        }
+      ],
+      "joints": [
+        {
+          "id": "main-pin",
+          "name": "Main pin",
+          "kind": "revolute",
+          "parts": ["base", "crank"],
+          "places": [
+            { "at": { "kind": "center", "on": "base-bar/o1 & base-bar/top" }, "z": "base-bar/o1 & base-bar/top" },
+            { "at": { "kind": "center", "on": "crank-bar/bottom & crank-bar/o1" }, "z": "crank-bar/bottom & crank-bar/o1" }
+          ]
+        },
+        {
+          "id": "crank-pin",
+          "name": "Crank pin",
+          "kind": "revolute",
+          "parts": ["crank", "rod"],
+          "places": [
+            { "at": { "kind": "center", "on": "crank-bar/o2 & crank-bar/top" }, "z": "crank-bar/o2 & crank-bar/top" },
+            { "at": { "kind": "center", "on": "rod-bar/bottom & rod-bar/o1" }, "z": "rod-bar/bottom & rod-bar/o1" }
+          ]
+        },
+        {
+          "id": "rocker-pin",
+          "name": "Rocker pin",
+          "kind": "revolute",
+          "parts": ["base", "rocker"],
+          "places": [
+            { "at": { "kind": "center", "on": "base-bar/o2 & base-bar/top" }, "z": "base-bar/o2 & base-bar/top" },
+            { "at": { "kind": "center", "on": "rocker-bar/bottom & rocker-bar/o1" }, "z": "rocker-bar/bottom & rocker-bar/o1" }
+          ]
+        },
+        {
+          "id": "rod-pin",
+          "name": "Rod pin",
+          "kind": "revolute",
+          "parts": ["rod", "rocker"],
+          "places": [
+            { "at": { "kind": "center", "on": "rod-bar/bottom & rod-bar/o2" }, "z": "rod-bar/bottom & rod-bar/o2" },
+            { "at": { "kind": "center", "on": "rocker-bar/o2 & rocker-bar/top" }, "z": "rocker-bar/o2 & rocker-bar/top" }
+          ]
+        }
+      ]
+    }
+  ]
+}

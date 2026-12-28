@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 
-import { isMoved } from "@/move/placing";
 import { useAreas } from "@/area/state";
 import { useBlend } from "@/blend/state";
 import { PICK_EDGES } from "@/blend/choices";
@@ -12,13 +11,12 @@ import { askFor, isChanged } from "@/plane/mode";
 import { Icon } from "@/pieces/Icon";
 import { usePlane } from "@/plane/state";
 import { useSection } from "@/section/state";
-import { useAsDrawn } from "@/model/open";
+import { useAsDrawn, useMovedParts } from "@/model/open";
 import { PartHint } from "@/move/PartHint";
 import { useMove } from "@/move/state";
 import { useServer } from "@/server/store";
 import { SketchHint } from "@/sketch/SketchHint";
 import { useSketch } from "@/sketch/state";
-import { useCurrentDocument } from "@/state/file";
 import { useWindow } from "@/state/window";
 
 import { Readout } from "./Readout";
@@ -80,8 +78,7 @@ function Message() {
 
 /** Says why moved parts are somewhere else for now, so that nobody thinks that they jumped. */
 function AsDrawn() {
-  const document = useCurrentDocument();
-  const moved = document?.parts.filter(isMoved) ?? [];
+  const moved = useMovedParts();
   if (!useAsDrawn() || !moved[0]) return null;
   const isOne = moved.length === 1;
   return (

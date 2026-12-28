@@ -48,15 +48,15 @@ godot_console --headless --path tools/godot --script check.gd -- C:/full/path/to
 
 It is ordinary glTF 2.0: in meters, with Y up, so x, y, z in the app is x, z, -y in the file.
 
-- **One node per part**, with the part's name. A part that turns sits under the part that holds it, and its origin is on the hinge, so turning the node about the hinge's axis swings the part. All other parts keep the document's origin.
+- **One node per part**, with the part's name. A part with a joint sits under the part it is joined to, whatever the kind of joint, so it goes where that goes. If it can swing on a hinge, its origin is on the hinge, so turning the node about the hinge's axis swings the part. All other parts keep the document's origin.
 - **A part that was [moved](python-api.md#moving-parts)** has its mesh as it was drawn, and its node says how far it is moved and turned. So a node can have a rotation from the start. Turn it on from there, and don't replace it.
 - **`extras` on a node** has `part`, the part's id. Go by this and not by the name, because names can repeat, and both programs change some of them.
-- **`extras.hinge`**, on the part that turns:
+- **`extras.hinge`**, on a part that can swing by itself, along with what sits under it:
 
   | Field | What it is |
   | --- | --- |
   | `id`, `name` | The joint's |
-  | `fixed`, `moving` | The ids of the two parts |
+  | `fixed`, `moving` | The ids of the part that holds it, and of the part itself |
   | `axis` | Which way the hinge points, in the file's own directions, for the parts as they were drawn. Positive angles turn by the right-hand rule. |
   | `min`, `max` | In degrees from where the part is in the file, also if it was turned about its hinge before. Both are missing if it turns freely. |
 
@@ -73,4 +73,4 @@ If you add the file to a Godot project of your own, Godot's importer gives a mea
 
 Parts that aren't made yet are left out. The parts of every document in the file are included.
 
-**Can't be exported yet:** joints that make a loop, and a part that turns on two others, because a node can only sit under one other. The error names the joint.
+**Not in the file yet:** how anything but a hinge moves. The parts are in the right places, but a slider or a ball joint has no `extras`. A hinge in a loop, as in a linkage, has none either: it only turns together with others, and turning one node would tear the loop apart. Joints that have a problem have to be fixed first, and the error names them.

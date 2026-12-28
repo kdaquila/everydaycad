@@ -89,10 +89,16 @@ class Snapshot:
                 for field in ("extent", "place", "spot"):  # what is left out stays out
                     if value := item.get(field):
                         item[field] = {k: v for k, v in value.items() if v is not None}
+                if places := item.get("places"):  # those of a joint
+                    item["places"] = [
+                        {k: v for k, v in place.items() if v is not None}
+                        for place in places
+                    ]
                 place = item.get("place") or {}
-                for field in ("at", "offset"):
-                    if place.get(field) in ([0, 0], [0, 0, 0]):
-                        del place[field]  # the same as leaving it out
+                for each in (place, *(item.get("places") or [])):
+                    for field in ("at", "offset"):
+                        if each.get(field) in ([0, 0], [0, 0, 0]):
+                            del each[field]  # the same as leaving it out
                 if name == "parts" and place:
                     item["place"] = _tidy_place(place)
                 self.things[here] = {}
@@ -270,6 +276,8 @@ class _Words:
                 )
             case "widths", _:
                 return " and ".join(map(self._width, value))
+            case "places", list():
+                return " and ".join(map(self._place, value))
             case "picture", _:
                 size = self._show("size", value["size"], " mm")
                 at = self._show("at", value["at"], " mm")
@@ -382,7 +390,10 @@ class _Words:
                 value = self._show("value", fields["value"], self._unit(path, "value"))
                 return f", {value}"
             case "joints":
-                return f" between {' and '.join(fields['parts'])}"
+                text = f" between {' and '.join(fields['parts'])}"
+                if places := fields.get("places"):
+                    text += f", {self._show('places', places)}"
+                return text
             case "notes":
                 return f" on {self._show('spot', fields['spot'])}"
             case "steps" if fields["kind"] == "sketch":
@@ -464,6 +475,12 @@ class _Words:
             if b is None:
                 return f"{_capital(thing)} is back where it was drawn."
             return f"{_capital(thing)} is now {self._part_place(b)}."
+        if field == "grounded":
+            if b is None:
+                again = "can stay" if a is False else "no longer stays"
+                return f"{_capital(thing)} {again} in place by itself."
+            what = "now stays" if b else "no longer stays"
+            return f"{_capital(thing)} {what} in place when joints move others."
         if field == "group":
             if b is None:
                 return f'{_capital(thing)} is no longer in group "{a}".'

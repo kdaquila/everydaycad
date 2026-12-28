@@ -28,7 +28,7 @@ from everydaycad.message_types import Measure, Measured, Pictures, Previewed, Sh
 
 if TYPE_CHECKING:
     from everydaycad.drawing import Drawing
-    from everydaycad.format_types import EcadFile
+    from everydaycad.format_types import EcadFile, Part, PartPlace
     from everydaycad.memory import Memory
     from everydaycad.naming import NamedSolid
     from everydaycad.placing import Placing
@@ -333,6 +333,7 @@ def pack(
     axes: Sequence[mt.AxisShape] = (),
     points: Sequence[mt.PointShape] = (),
     ucs: Sequence[mt.PlaneShape] = (),
+    placed: Sequence[mt.PlacedPart] = (),
     reply_to: int | None = None,
 ) -> bytes:
     """The binary `Shapes` message. The schema says how it is laid out."""
@@ -348,9 +349,17 @@ def pack(
         points=list(points) or None,
         ucs=list(ucs) or None,
         notes=list(notes) or None,
+        placed=list(placed) or None,
         problems=to_messages(problems),
     )
     return _binary(shapes, *(drawing.numbers for drawing in drawings))
+
+
+def _placed(part: "Part", now: "Placing") -> mt.PlacedPart:
+    def told(place: "PartPlace | None") -> mt.PartPlace | None:
+        return mt.PartPlace.model_validate(place.model_dump()) if place else None
+
+    return mt.PlacedPart(id=part.id, was=told(part.place), place=told(now.written()))
 
 
 def with_name(built: Built, name: str) -> Built:
@@ -459,6 +468,7 @@ class _Desk:
         return None
 
     def _build(self, build: Build, reply_to: int | None = None) -> Built:
+        from everydaycad.assembling import assemblies
         from everydaycad.drawing import (
             draw,
             draw_axis,
@@ -478,12 +488,22 @@ class _Desk:
         points: list[mt.PointShape] = []
         ucs: list[mt.PlaneShape] = []
         notes: list[mt.NotePlace] = []
+        placed: list[mt.PlacedPart] = []
         problems: list[Problem] = []
         try:
             file, built = self._rebuild(build.data)
             problems += built.problems
             homes = file.documents
             placings = {it.id: Placing.of(it.place) for at in homes for it in at.parts}
+            assembled = assemblies(file, built.joints, self._memory)
+            for home in homes:
+                assembly = assembled[home.id]
+                problems += assembly.problems
+                for part in home.parts:
+                    now = assembly.placings[part.id]
+                    if now != placings[part.id]:
+                        placings[part.id] = now
+                        placed.append(_placed(part, now))
             planes += [draw_plane(id, plane) for id, plane in built.planes.items()]
             axes += [draw_axis(id, axis) for id, axis in built.axes.items()]
             points += [draw_point(id, at) for id, at in built.points.items()]
@@ -525,6 +545,7 @@ class _Desk:
             axes,
             points,
             ucs,
+            placed,
             reply_to,
         )
         return Built(build.name, build.revision, message)
@@ -573,22 +594,27 @@ class _Desk:
         return Answer(job.asker, _binary(reply, made.data))
 
     def _draw(self, job: Draw) -> Answer:
+        from everydaycad.assembling import assemblies
         from everydaycad.looks import look_of
         from everydaycad.measure import in_place
         from everydaycad.picture import draw
-        from everydaycad.placing import Placing
         from everydaycad.rebuild import Outdated
 
         reply = without_pictures(job)
         for look, side in zip(job.looks, reply.sides, strict=True):
             try:
                 file, built = self._rebuild(look.data)
-                side.problems = to_messages(built.problems)
+                assembled = assemblies(file, built.joints, self._memory).values()
+                more = [problem for it in assembled for problem in it.problems]
+                side.problems = to_messages([*built.problems, *in_words(file, more)])
                 if built.parts:
                     homes = file.documents
                     parts = {part.id: part for home in homes for part in home.parts}
+                    placings = {
+                        id: at for it in assembled for id, at in it.placings.items()
+                    }
                     solids = [
-                        in_place(solid.shape, Placing.of(parts[id].place))
+                        in_place(solid.shape, placings[id])
                         for id, solid in built.parts.items()
                     ]
                     looks = [look_of(parts[id], i) for i, id in enumerate(built.parts)]

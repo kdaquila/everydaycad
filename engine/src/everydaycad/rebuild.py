@@ -71,6 +71,7 @@ from everydaycad.format_types import (
     PlaneStep,
     PointRef,
     PointStep,
+    Revolute,
     Revolve,
     Sketch,
     SquareAxis,
@@ -107,6 +108,7 @@ from everydaycad.places import (
     PLANES,
     NoPlace,
     SketchPlace,
+    across,
     all_of,
     axis_through,
     coordinate_system,
@@ -239,6 +241,9 @@ class Rebuild:
     points: MutableMapping[str, Vector] = field(default_factory=dict)
     ucs: MutableMapping[str, Plane] = field(default_factory=dict)
     """Every coordinate system, as the plane of its x and y."""
+    joints: MutableMapping[str, tuple[Plane, Plane]] = field(default_factory=dict)
+    """Where each joint sits on its first and its second part, by joint id, with the
+    parts as they were drawn. One that has a problem isn't here, and holds nothing."""
     problems: list[Problem] = field(default_factory=list)
     """What `format.check` found, and every step that couldn't be built. Such a step is
     left out, and the rest is built without it."""
@@ -282,10 +287,12 @@ def _rebuild(
             result.problems.append(problem)
     bench = _Bench(memory)
     for document in file.documents:
-        _Builder(document, formulas, result, bench, is_outdated).build()
+        builder = _Builder(document, formulas, result, bench, is_outdated)
+        builder.build()
         for joint in document.joints:
             here = f"documents/{document.id}/joints/{joint.id}"
-            problems = _check_joint(joint, formulas, here)
+            builder.seat(joint, here)
+            problems = _check_limits(joint, formulas, here)
             result.problems.extend(p for p in problems if p not in result.problems)
     for id, made in bench.parts.items():
         if is_outdated():
@@ -296,14 +303,9 @@ def _rebuild(
     return result
 
 
-def _check_joint(joint: Joint, formulas: Formulas, here: str) -> Iterator[Problem]:
-    """Nothing moves yet, but the sizes still have to make sense."""
-    for index, size in enumerate(joint.at, 1):
-        try:
-            formulas.length(size)
-        except FormulaError as error:
-            yield Problem(f"{here}/at/item {index}", str(error))
-    if not joint.limits:
+def _check_limits(joint: Joint, formulas: Formulas, here: str) -> Iterator[Problem]:
+    """Nothing keeps to them yet, but the sizes still have to make sense."""
+    if not isinstance(joint, Revolute) or not joint.limits:
         return
     angles: list[float] = []
     for name, size in (("min", joint.limits.min), ("max", joint.limits.max)):
@@ -443,6 +445,63 @@ class _Builder:
             ) as error:  # Open CASCADE's, and build123d's
                 message = f"Open CASCADE couldn't build this: {error}."
                 self._result.problems.append(Problem(here, message))
+
+    def seat(self, joint: Joint, here: str) -> None:
+        """Find where a joint sits on its parts, or say what is wrong with that."""
+        before = len(self._result.problems)
+        # `check` can have found something already. Limits don't matter here.
+        fields = tuple(f"{here}/{it}" for it in ("parts", "places", "at", "direction"))
+        is_wrong = any(
+            it.where == here or it.where.startswith(fields)
+            for it in self._result.problems
+        )
+        planes: list[Plane] = []
+        for number, place in enumerate(joint.places or (), 1):
+            field = f"places/item {number}"
+            # It is written like the place of a UCS step, and found the same way.
+            step = UcsStep(id=joint.id, name=joint.name, kind="ucs", place=place)
+            own = joint.parts if joint.places == [place] else (joint.parts[number - 1],)
+
+            def on_own(choices: Iterable[Choice], own: tuple[str, ...] = own):
+                return tuple(it for it in choices if it.part in own)
+
+            if is_wrong:
+                texts = strings(place.model_dump(warnings=False), "place")
+                names = {it: text for it, key, text in texts if key in GEOMETRY}
+                for index, problem in enumerate(self._result.problems):
+                    way = problem.where.removeprefix(f"{here}/{field}/")
+                    if name := names.get(f"place/{way}"):
+                        found = on_own(self._choices(step, f"place/{way}", name))
+                        changed = replace(problem, choices=found)
+                        self._result.problems[index] = changed
+                continue
+            try:
+                planes.append(self._ucs(step))
+            except PickAgain as error:
+                where = f"{here}/{field}{error.field.removeprefix('place')}"
+                choices = on_own(self._choices(step, error.field, error.name))
+                self._result.problems.append(Problem(where, str(error), choices))
+            except (StepError, NoPlace, SketchError, FormulaError) as error:
+                problem = Problem(f"{here}/{field}", str(error))
+                self._result.problems.append(problem)
+            except (RuntimeError, ValueError) as error:  # As in `build`.
+                message = f"Open CASCADE couldn't find this place: {error}."
+                self._result.problems.append(Problem(f"{here}/{field}", message))
+        if isinstance(joint, Revolute) and joint.at and joint.direction:
+            at: list[float] = []
+            for index, size in enumerate(joint.at, 1):
+                try:
+                    at.append(self._formulas.length(size))
+                except FormulaError as error:
+                    problem = Problem(f"{here}/at/item {index}", str(error))
+                    if problem not in self._result.problems:
+                        self._result.problems.append(problem)
+            if len(at) == 3 and not is_wrong:
+                most = max(map(abs, joint.direction))  # squaring a huge one is too much
+                out = Vector(*(it / most for it in joint.direction)).normalized()
+                planes.append(Plane(Vector(*at), across(out), out))
+        if not is_wrong and len(self._result.problems) == before:
+            self._result.joints[joint.id] = planes[0], planes[-1]
 
     def _wrong_field(self, step: Step, here: str, wrong: Wrong) -> Problem:
         where = f"{here}/{wrong.field}"

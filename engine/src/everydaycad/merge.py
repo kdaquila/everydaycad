@@ -356,6 +356,7 @@ class _Merge:
             together.setdefault(name, set()).add(unit)
         yield from together.values()
         yield from self._half_changes()
+        yield from self._half_moves()
         yield from self._two_names()
 
         for side, other in (SIDES, SIDES[::-1]):
@@ -402,6 +403,56 @@ class _Merge:
         for cells in halves.values():
             if all(cells & self.changed[side] for side in SIDES):
                 yield cells
+
+    def _half_moves(self) -> Iterator[set[Key]]:
+        """Places of parts that joints hold together, with some moved by each side. A
+        few from each would fit neither, so it is all of one side's or the other's."""
+        moved = [
+            cell
+            for cell in self.units
+            if cell[-1] == "place"
+            and cell[-3] == "parts"
+            and self.units[cell] == cell
+            and self.cells["ours"].get(cell) != self.cells["theirs"].get(cell)
+        ]
+        if len(moved) < 2:
+            return
+        things = [self.sides[side].things for side in SIDES]
+        # What stays holds others too, but they don't move each other through it.
+        still = {
+            path
+            for path in self.base.things
+            if path[-2] == "parts"
+            and (*path, "place") not in moved
+            and all(self._is_grounded(side, path) for side in SIDES)
+        }
+        root: dict[Key, Key] = {}
+
+        def find(path: Key) -> Key:
+            while (up := root.get(path, path)) != path:
+                path = up
+            return path
+
+        for path, fields in chain(*(it.items() for it in things)):
+            if path[-2] == "joints":
+                a, b = ((*path[:2], "parts", id) for id in fields["parts"])
+                if not still & {a, b}:
+                    root[find(a)] = find(b)
+        groups: dict[Key, set[Key]] = {}
+        for cell in moved:
+            groups.setdefault(find(cell[:-1]), set()).add(cell)
+        for cells in groups.values():
+            if all(cells & self.changed[side] for side in SIDES):
+                yield cells
+
+    def _is_grounded(self, side: Side, part: Key) -> bool:
+        """As `format.grounded` says."""
+        file = self.sides[side]
+        order = file.orders.get(part[:-1], [])
+        said = {id: file.things[*part[:-1], id].get("grounded") for id in order}
+        if any(said.values()):
+            return bool(said.get(part[-1]))
+        return order[:1] == [part[-1]] and said[part[-1]] is not False
 
     def _two_names(self) -> Iterator[set[Key]]:
         """A variable that each side gave another name."""
