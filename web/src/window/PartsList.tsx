@@ -467,6 +467,7 @@ function namesIn(document: EcadDocument) {
   const { id, parts, steps, joints } = document;
   return new Map<string, string>([
     ...parts.map((part) => [`parts/${part.id}`, part.name] as const),
+    ...parts.map((part) => [`documents/${id}/parts/${part.id}`, part.name] as const),
     ...steps.map((step) => [`documents/${id}/steps/${step.id}`, step.name] as const),
     ...joints.map((joint) => [`documents/${id}/joints/${joint.id}`, joint.name] as const),
   ]);
@@ -525,16 +526,11 @@ function OtherProblems({ document, problems }: { document?: EcadDocument; proble
       others.push(problem);
   }
   if (!others.length && !elsewhere.size) return null;
-  const names = document && namesIn(document);
   return (
     <section aria-label="Other problems" className="px-2 py-1.5 text-small">
-      {others.map(({ where, message }) => (
+      {others.map(({ where, place, message }) => (
         <p key={`${where} ${message}`} className="mb-1.5">
-          {where && (
-            <span className="block text-muted">
-              {names?.get(thingOf({ where, message })) ?? where.split("/").slice(-2).join(" ")}
-            </span>
-          )}
+          {place && <span className="block text-muted">{place}</span>}
           <span className="text-error-text">{message}</span>
         </p>
       ))}

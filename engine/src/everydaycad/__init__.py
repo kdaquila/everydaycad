@@ -16,6 +16,7 @@ from everydaycad.api import (
 )
 from everydaycad.format import FormatError, NotFound, Stuck
 from everydaycad.formulas import FormulaError
+from everydaycad.guard import ArgumentError
 from everydaycad.relations import SketchError
 from everydaycad.screws import Screw, screw
 from everydaycad.versions import (
@@ -30,6 +31,7 @@ from everydaycad.versions import (
 
 __all__ = [
     "Area",
+    "ArgumentError",
     "BuildError",
     "ConflictError",
     "FormatError",

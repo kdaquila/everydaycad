@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { onKeyDown } from "@/commands/shortcuts";
-import type { EcadFile, Joint } from "@/format";
+import type { EcadFile } from "@/format";
 import { hover, type Picked, select, useSelection } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
 import { useServer } from "@/server/store";
@@ -78,33 +78,19 @@ test("every problem of a step is shown on it, and the rest above the list", () =
   );
 });
 
-test("a problem of a joint has the name of the joint", () => {
-  const [document] = file.documents;
-  const joints: Joint[] = [
-    {
-      id: "pin-2",
-      name: "Crank pin",
-      kind: "ball",
-      parts: ["a", "b"],
-      places: [{ at: { kind: "point", on: "origin" } }],
-    },
-  ];
-  const problems = [
-    { where: `documents/${document!.id}/joints/pin-2`, message: "It can't be met." },
-  ];
-  useServer.setState({
-    file: { ...file, documents: [{ ...document!, joints }] },
-    solids: { ...solids, problems },
-  });
-  render(<PartsList />);
-  expect(otherProblems()).toEqual([["Crank pin", "It can't be met."]]);
-});
-
 /** Each one above the list, line by line. */
 const otherProblems = () =>
   [...screen.getByRole("region", { name: "Other problems" }).children].map((each) =>
     [...each.children].map(({ textContent }) => textContent),
   );
+
+test("a problem with a variable is under its name, without its place in the file", () => {
+  const message = "There is no variable called \u201cnope\u201d.";
+  const problem = { where: "variables/width/value", place: "Variable width", message };
+  useServer.setState({ solids: { ...useServer.getState().solids!, problems: [problem] } });
+  render(<PartsList />);
+  expect(otherProblems()).toEqual([["Variable width", message]]);
+});
 
 test("a problem in another document says where it is, and a click goes there", () => {
   const lid = {
@@ -124,6 +110,7 @@ test("a problem in another document says where it is, and a click goes there", (
     ...solids.problems,
     { where: "documents/d/steps/arm/start", message: "No size." }, // said once for each step
     { where: "parts/disc", message: "This part can't be drawn." },
+    { where: "documents/lid/parts/disc/place/turned/around", message: "This points nowhere." },
     { where: "documents/gone/steps/old", message: "Of a document that was just deleted." },
   ];
   useServer.setState({
@@ -135,7 +122,7 @@ test("a problem in another document says where it is, and a click goes there", (
   expect(otherProblems()).toEqual([
     ["Something else."],
     ["In D", "Arm: This sketch isn't closed.", "Arm: No size."],
-    ["In Lid", "Disc: This part can't be drawn."],
+    ["In Lid", "Disc: This part can't be drawn.", "Disc: This points nowhere."],
   ]);
 
   fireEvent.click(screen.getByRole("button", { name: /^In D/ }));
@@ -143,7 +130,7 @@ test("a problem in another document says where it is, and a click goes there", (
   expect(row("Arm ?This").textContent).toBe("Arm!This sketch isn't closed.No size.");
   expect(otherProblems()).toEqual([
     ["Something else."],
-    ["In Lid", "Disc: This part can't be drawn."],
+    ["In Lid", "Disc: This part can't be drawn.", "Disc: This points nowhere."],
   ]);
 });
 

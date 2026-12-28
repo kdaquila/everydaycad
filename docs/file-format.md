@@ -214,7 +214,15 @@ file.variables[0].value = 80
 write(file, "coaster.ecad.json")
 ```
 
-A file that doesn't fit the schema, or comes from a newer version, isn't opened, and the error says what to fix. A file that fits but doesn't make sense, such as a step using a missing sketch, still opens. `problems` lists what is wrong.
+A file that doesn't fit the schema, or comes from a newer version, isn't opened. The `FormatError` has all that doesn't fit in `problems`, not only the first. A file that fits but doesn't make sense, such as a step using a missing sketch, still opens, and the second thing that `read` gives back is what is wrong.
+
+Either way, each problem says where it is by name (`place`) and by its place in the file (`where`), and then what is wrong and what to do (`message`). Printed, that is:
+
+```
+Plate, step Hole outline (documents/bracket/steps/hole-outline/on): has to be "XY", "XZ", "YZ", or something flat that a step made, such as "plate/top", not "plate". Say what of that step you mean: "plate/top".
+```
+
+Things in a list go by their `id` there, variables by their `name`, and what has neither by its number, from 1.
 
 ## Changing the format
 

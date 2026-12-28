@@ -55,10 +55,14 @@ def is_fixed(id: str) -> bool:
 class SketchError(ValueError):
     """A sketch that can't be solved, with the reason in plain words."""
 
-    def __init__(self, message: str, clashing: list[str] | None = None) -> None:
+    def __init__(
+        self, message: str, clashing: list[str] | None = None, plain: str = ""
+    ) -> None:
         super().__init__(message)
         self.clashing = clashing or []
         """The constraints and dimensions that can't all be true at once."""
+        self.plain = plain or message
+        """The same without places in the file, for the page, which has none."""
 
 
 @dataclass(frozen=True)

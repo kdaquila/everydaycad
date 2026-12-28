@@ -5,9 +5,9 @@ The page saves the places it was sent when a drag ends.
 """
 
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from everydaycad import format
 from everydaycad import format_types as ft
@@ -81,7 +81,7 @@ class SketchDesk:
                 case mt.Trim():
                     return _trim(message)
         except SketchError as error:
-            raise FormatError(Problem("", str(error))) from error
+            raise FormatError(Problem("", error.plain)) from error
 
     def _grab(self, message: mt.Grab) -> mt.Grabbed:
         self._drag = None  # If this one fails, the last one mustn't go on.
@@ -157,7 +157,7 @@ def _look(message: mt.Look) -> mt.Looked:
         sketch, variables, outside = _read(message)
         motion = try_new(sketch, message.new or [], variables, outside)
     except SketchError as error:
-        looked.problem = str(error)
+        looked.problem = error.plain
         looked.clashing = error.clashing
     else:
         looked.freedoms = motion.freedoms
@@ -185,10 +185,14 @@ def _work_out(message: mt.WorkOut) -> mt.WorkedOut:
 
 
 def _variables(variables: mt.Variables) -> list[ft.Variable]:
+    return [_usable(ft.Variable, it) for it in variables]
+
+
+def _usable[T: BaseModel](model: type[T], sent: dict[str, Any]) -> T:
     try:
-        return [ft.Variable.model_validate(it) for it in variables]
+        return model.model_validate(sent)
     except ValidationError as error:
-        raise SketchError(format.explain(error)) from error
+        raise SketchError(format.explain(error, sent)) from error
 
 
 def _trim(message: mt.Trim) -> mt.Trimmed:
@@ -270,10 +274,7 @@ def _motion(message: mt.Grab | mt.Shift | mt.HoldTurn | mt.Rattle) -> "Motion":
 def _read(
     message: mt.Look | mt.Grab | mt.Shift | mt.HoldTurn | mt.Rattle | mt.Trim,
 ) -> tuple[ft.Sketch, list[ft.Variable], Outside]:
-    try:
-        sketch = ft.Sketch.model_validate(message.sketch)
-    except ValidationError as error:
-        raise SketchError(format.explain(error)) from error
+    sketch = _usable(ft.Sketch, message.sketch)
     variables = _variables(message.variables)
     for name, shape in (message.outside or {}).items():
         numbers = [shape.radius or 0, *(n for at in shape.points for n in at)]
@@ -288,7 +289,9 @@ def _read(
             or not all(map(math.isfinite, numbers))
             or (shape.radius is not None and shape.radius <= 0)
         ):
-            raise SketchError(f'"{name}" is not something outside that can be used.')
+            called = name.removesuffix(format.WHOLE)
+            wrong = f'"{called}" is not something outside that can be used.'
+            raise SketchError(wrong)
     outside = {
         name: Fixed(shape.points, shape.radius)
         for name, shape in (message.outside or {}).items()

@@ -822,7 +822,9 @@ The person can pin a note to a spot in the app, such as "rounder here". `model.n
 
 | Error | When |
 | --- | --- |
-| `NotFound` | Nothing has that id or name, or more than one thing has it. It lists what there is. |
+| `NotFound` | Nothing has that id or name, or more than one thing has it. It says which one you most likely meant, or lists what there is. |
+| `ArgumentError` | You passed the wrong kind of thing, in the wrong order, or by a name that isn't there. It says what fits, and how the call goes. It is a `TypeError` and a `ValueError`. |
+| `AttributeError` | You read or set something that isn't there, such as `part.colour`, or that can't be set. It says what to use. |
 | `ValueError` | What you asked for makes no sense. Most of the others are one too. |
 | `FormulaError` | A formula can't be worked out. |
 | `SketchError` | A sketch can't be like that. It is a `ValueError`, and `clashing` has the ids that are in the way. |
@@ -831,7 +833,17 @@ The person can pin a note to a spot in the app, such as "rounder here". `model.n
 | `MissingVersion` | The history doesn't have what this needs. |
 | `FormatError` | The file isn't a valid EverydayCAD file. |
 
-All of them are in `ecad`, apart from `ValueError`. When an edit raises one, the model is as it was before.
+All of them are in `ecad`, apart from `ValueError` and `AttributeError`. When an edit raises one, the model is as it was before.
+
+A problem says where it is by name and by its place in the file, then what is wrong, then what to do. The app has the same words for the same problem:
+
+```
+Plate, step Soft (documents/bracket/steps/soft/groups/item 1/edges/item 1): There is no edge "plate/top & plate/right" at this point. There is: plate/bottom & plate/l1, …
+```
+
+As data, each one in `model.problems` or `error.problems` has `place`, `where`, `message` and, for a lost face or edge, `choices`. Fix the first one first: what is built on it often says only that it waits.
+
+`set_variable` with a new name that is one slip away from another, such as "thikc" next to "thick", adds it and gives a warning. Read the warnings of a script too.
 
 Measuring a part raises `BuildError`, which says what to fix, if a step that part depends on has a problem. Problems elsewhere don't stop it. Drawing needs every part to be right. `model.problems` lists everything without raising, and `model.rebuild()` gives whatever could still be built.
 

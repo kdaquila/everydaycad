@@ -29,7 +29,7 @@ from numpy.typing import NDArray
 
 from everydaycad.api import BuildError
 from everydaycad.assembling import Assembly, Seats
-from everydaycad.format import Problem
+from everydaycad.format import Problem, in_words
 from everydaycad.format_types import EcadDocument, EcadFile, Joint, Part, Revolute
 from everydaycad.formulas import Formulas
 from everydaycad.looks import Look, linear_color, look_of
@@ -311,7 +311,7 @@ def _hangs(home: EcadDocument, solids: Mapping[str, NamedSolid]) -> dict[str, _H
         if id not in solids
     ]
     if problems:
-        raise BuildError(problems)
+        raise BuildError(in_words({"documents": [home]}, problems))
     joined: dict[str, list[Joint]] = {part.id: [] for part in home.parts}
     for joint in home.joints:
         for id in joint.parts:
