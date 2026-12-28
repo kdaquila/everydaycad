@@ -1,5 +1,6 @@
 """DXF and SVG files, written here, are brought into sketches and used there."""
 
+import io
 import json
 import math
 from collections import Counter
@@ -8,6 +9,7 @@ from dataclasses import asdict
 from itertools import count
 from pathlib import Path
 
+import ezdxf
 import pytest
 from test_server import Browser, run
 
@@ -482,8 +484,143 @@ def test_the_server_reads_it_and_keeps_nothing(tmp_path: Path):
         ):
             reply = await post(url, params={"name": name}, data=sent, headers=ours)
             assert reply.status == 400 and why in await reply.text()
-        for other in ({"Origin": "http://evil.example"}, {}):
-            reply = await post(url, params={"name": "a.svg"}, data=PLATE, headers=other)
+        for origin in ("http://evil.example", "null"):
+            reply = await post(
+                url, params={"name": "a.svg"}, data=PLATE, headers={"Origin": origin}
+            )
             assert reply.status == 403
 
     run(tmp_path, test)
+
+
+@pytest.mark.parametrize(
+    "root", ['stroke="black"', 'style="stroke:red"', 'class="ink"'], ids=str
+)
+def test_styles_of_the_whole_svg_count(root: str):
+    inside = '<style>.ink{stroke:#000}</style><path fill="none" d="M2 2H20V20Z"/>'
+    lines = read_lines(
+        "icon.svg",
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" {root}>'
+        f"{inside}</svg>".encode(),
+    )
+    assert len(lines.shapes) == 3 and not lines.warnings
+
+
+def svg_of(inside: str) -> linework.Linework:
+    return read_lines(
+        "it.svg",
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+        f"{inside}</svg>".encode(),
+    )
+
+
+@pytest.mark.parametrize(
+    ("inside", "count", "said"),
+    [
+        ('<path d="M0 0H9" marker-end="url(#a)" stroke="red"/>', 1, "arrowheads"),
+        ('<g mask="url(#m)"><path d="M0 0H9V9"/></g>', 2, "cut off"),
+        ('<svg width="20" height="20"><path d="M0 0H90V9"/></svg>', 2, "cut off"),
+        ("<style>g .h{display:none}</style><path d='M0 0H9V9'/>", 2, "style"),
+        ("<style>@media print{.h{display:none}}</style><path d='M0 0H9V9'/>", 2, "sty"),
+        ('<path style="transform:translate3d(1px,2px,0)" d="M0 0H9V9"/>', 2, "wrong"),
+    ],
+)
+def test_what_an_svg_does_that_is_not_done_here_is_said(
+    inside: str, count: int, said: str
+):
+    lines = svg_of(inside)
+    assert len(lines.shapes) == count
+    said_too = [it for it in lines.warnings if "ends meet nothing" not in it]
+    assert [said in it for it in said_too] == [True]
+
+
+@pytest.mark.parametrize(
+    "inside",
+    [
+        # Rounding leaves a line of no length at the end of the first one.
+        '<path d="m 0.1,0.2 0.1,0 0.1,0.3 -0.2,-0.3 z"/>',
+        '<polygon points="0,0 10,0 10,10 0,0"/>',
+        "<style>path.k{display:none} path.l{stroke:red}</style>"
+        '<path class="k" d="M0 0H50"/><path class="l" fill="none" d="M0 0H9V9Z"/>',
+    ],
+)
+def test_nothing_is_said_about_an_ordinary_outline(inside: str):
+    lines = svg_of(inside)
+    assert len(lines.shapes) == 3
+    assert not [it for it in lines.warnings if "hidden" not in it]
+
+
+def test_transforms_as_styles_write_them():
+    lines = svg_of(
+        '<path style="transform: translateX(1in) scaleY(2)" d="M0 0V10H9Z"/>'
+    )
+    assert not lines.warnings
+    assert lines.box == pytest.approx((96, -20, 105, 0))
+
+
+def test_a_curve_that_runs_past_its_ends_and_a_circle_squeezed_flat():
+    [shape] = svg_of('<path d="M0 0C-50 0 150 0 100 0"/>').shapes
+    assert shape["kind"] == "curve"
+    flat = svg_of('<circle transform="scale(1,0)" cx="50" cy="9" r="20"/>')
+    assert [it["kind"] for it in flat.shapes] == ["line"]
+    assert flat.size == pytest.approx((40, 0))
+
+
+@pytest.mark.parametrize("end", [6.28319, 6.283185, math.tau, 6.28318531])
+def test_a_whole_ellipse_with_a_rounded_end(end: float):
+    drawing = ezdxf.new()
+    drawing.modelspace().add_ellipse((0, 0), (10, 0), 0.5, 0, end)
+    file = io.StringIO()
+    drawing.write(file)
+    lines = read_lines("oval.dxf", file.getvalue().encode())
+    assert [it["kind"] for it in lines.shapes] == ["conic"] * 4
+    assert not lines.warnings
+
+
+def test_scaling_is_refused_where_a_size_holds_it(tmp_path: Path):
+    sketch = ecad.new("Plate").add_sketch("Outline")
+    path = tmp_path / "plate.svg"
+    path.write_bytes(PLATE)
+    drawing = sketch.import_file(path)
+    line = next(it.id for it in sketch.data.shapes if it.kind == "line")
+    sketch.dimension(line)
+    before = sketch.data.model_copy(deep=True)
+    with pytest.raises(ecad.SketchError, match="held as one piece"):
+        sketch.scale_drawing(drawing.name, (0, 0), (1, 0), 2)
+    assert sketch.data == before
+
+
+def test_two_people_who_import_other_files_with_one_name(tmp_path: Path):
+    file = tmp_path / "both.ecad.json"
+    model = ecad.new("Both")
+    model.add_sketch("Outline")
+    model.save(file)
+    ours, theirs = ecad.open(file), ecad.open(file)
+    for each, d in ((theirs, "M0 0H30V20Z"), (ours, "M0 0H50V10H9Z")):
+        path = tmp_path / "gasket.svg"
+        path.write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="60mm" viewBox="0 0 60 60">'
+            f'<path d="{d}"/></svg>'
+        )
+        each.sketches["outline"].import_file(path)
+    theirs.save()
+    with pytest.warns(UserWarning, match='yours is called "gasket 2"'):
+        ours.save()
+    found = ecad.open(file).sketches["outline"].drawings
+    assert {name: len(shapes) for name, shapes in found.items()} == {
+        "gasket": 3,
+        "gasket 2": 4,
+    }
+
+
+def test_two_drawings_with_a_point_together_move_together():
+    model = ecad.new("Two")
+    sketch = model.add_sketch("Outline")
+    sketch.path([(0, 0), (10, 0), (10, 9), (0, 9)])
+    for shape, name in zip(sketch.data.shapes, "abb", strict=True):
+        shape.drawing = name
+    first = sketch.data.shapes[0].id
+    before = [point.at for point in sketch.data.points]
+    sketch.move(first, by=(5, 0))
+    after = [point.at for point in sketch.data.points]
+    assert after == [(x + 5, y) for x, y in before]

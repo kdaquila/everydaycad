@@ -11,6 +11,7 @@ import ntpath
 import re
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any, Literal
 
@@ -91,6 +92,7 @@ LEFT: Mapping[str, tuple[str, str]] = {
     ),
     "solid": ("1 solid or surface", "{} solids or surfaces"),
     "slanted": ("1 line that doesn't lie flat", "{} lines that don't lie flat"),
+    "marker": ("the arrowheads on 1 line", "the arrowheads on {} lines"),
     "deep": ("1 block too deep inside others", "{} blocks too deep inside others"),
     "hidden": ("1 hidden thing", "{} hidden things"),
     "paper": ("1 thing on a paper layout", "{} things on paper layouts"),
@@ -108,6 +110,10 @@ SHOWN: Mapping[str, tuple[str, str]] = {
     "clipped": (
         "1 thing is cut off by another shape in the file. Here all of it came in.",
         "{} things are cut off by another shape in the file. Here all of them came in.",
+    ),
+    "styles": (
+        "1 style in the file can't be read here, so something hidden can have come in.",
+        "{} styles in the file can't be read here, so hidden things can have come in.",
     ),
     "pivot": (
         "1 thing turns about a place of its own in the file, and can be in the wrong "
@@ -254,8 +260,13 @@ def add_lines(
     return name, made
 
 
-def _rounded(value: float) -> float:
-    return round(value, 6) + 0.0
+def _rounded(value: float, digits: int = 6) -> float:
+    """A 5 goes up, as in the page. `round` goes to the even one."""
+    near = round(value, digits)
+    if abs(abs(value - near) * 10**digits - 0.5) < 1e-3:
+        one = Decimal(1).scaleb(-digits)
+        near = float(Decimal(value).quantize(one, ROUND_HALF_UP))
+    return near + 0.0
 
 
 def _shape(
@@ -305,7 +316,7 @@ def _shape(
                 start=start,
                 end=end,
                 corner=point("corner"),
-                rho=round(shape["rho"], 9),
+                rho=_rounded(shape["rho"], 9),
             )
 
 

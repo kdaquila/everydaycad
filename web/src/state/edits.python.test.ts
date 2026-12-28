@@ -575,6 +575,12 @@ const broughtShapes = (file: EcadFile) => {
   if (sketch?.kind !== "sketch") throw new Error("The example has changed.");
   return drawingsIn(sketch).get("gasket") ?? [];
 };
+const renamedDrawing = [
+  {
+    where: ["documents", "two-plates", "steps", "base-outline", "drawings", "gasket"],
+    id: "gasket 2",
+  },
+];
 const placesIn = (sketch: Sketch) => new Map(sketch.points.map(({ id, at }) => [id, at]));
 
 /** Each change made here, and in Python. Without Python, the result only has to make sense. */
@@ -1380,6 +1386,21 @@ model.steps["base-hole"].group = model.steps["base-hole-outline"].group = "Pin h
   "the same drawing again, under another name": [
     broughtIn(brought),
     `${broughtInPython}bring_in()`,
+  ],
+  "a drawing on a place that rounds to two sides": [
+    inSketch(
+      plates,
+      (sketch, file) =>
+        withLines(file, sketch, gasket, { scale: 1, shift: [1 / 128, -3 / 128] }).sketch,
+    ),
+    broughtInPython.replace("25.4, (-1 / 3, 200)", "1, (1 / 128, -3 / 128)"),
+  ],
+  "another name for a drawing, though a line has that id": [
+    edits.changeIds(brought, renamedDrawing),
+    `${broughtInPython}
+from everydaycad import apart
+ids = ${JSON.stringify(renamedDrawing)}
+apart.rename(model.file, {tuple(each["where"]): each["id"] for each in ids})`,
   ],
   "a drawing that is let go": [
     inSketch(brought, (sketch) => letGo(sketch, "gasket")),

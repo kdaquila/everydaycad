@@ -4819,8 +4819,12 @@ class Sketch(Step[ft.Sketch]):
         distance: float,
     ) -> None:
         """Give a drawing its real size. `a` and `b` are two places on it, as it lies in
-        the sketch now, that are really `distance` mm apart. `a` stays where it is."""
+        the sketch now, that are really `distance` mm apart. `a` stays where it is.
+
+        If a constraint or dimension holds the size it has now, this raises a
+        `SketchError` and changes nothing."""
         from everydaycad.linework import scale_shapes
+        from everydaycad.relations import SketchError
 
         self._check_here()
         shapes = self.drawings[drawing]
@@ -4828,7 +4832,15 @@ class Sketch(Step[ft.Sketch]):
         if now < 1e-6 or not distance > 0:
             message = "Two different places are needed, and a distance above 0."
             raise ValueError(message)
+        before = self.data.model_copy(deep=True)
         scale_shapes(self.data, shapes, distance / now, a)
+        if self.data.constraints or self.data.dimensions:
+            try:
+                self._motion()
+            except SketchError:
+                self.data.points[:] = before.points
+                self.data.shapes[:] = before.shapes
+                raise
 
     @property
     def dimensions(self) -> Lookup[Size]:

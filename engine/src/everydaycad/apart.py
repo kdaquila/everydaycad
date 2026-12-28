@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from everydaycad import format
 from everydaycad import format_types as ft
+from everydaycad.copying import free_name
 
 type Path = tuple[str, ...]
 type Renames = dict[Path, str]
@@ -112,20 +113,29 @@ def _renamer(
 
 
 def in_words(renames: Renames) -> list[str]:
+    said: list[str] = []
+    imported: list[str] = []
     drawn: dict[str, list[tuple[str, str]]] = {}
     for path, new in renames.items():
-        if len(path) == 6:
+        if len(path) < 6:
+            said.append(
+                f'Someone else added "{path[-1]}" to {path[-2]} too. Both are in it, '
+                f'and yours has the id "{new}" now.'
+            )
+        elif path[4] == "drawings":
+            imported.append(
+                f'Someone else imported "{path[-1]}" into sketch "{path[3]}" too. Both '
+                f'are in it, and yours is called "{new}" now.'
+            )
+        else:
             drawn.setdefault(path[3], []).append((path[-1], new))
-    return [
-        f'Someone else added "{path[-1]}" to {path[-2]} too. Both are in it, and '
-        f'yours has the id "{new}" now.'
-        for path, new in renames.items()
-        if len(path) < 6
-    ] + [
-        f'Someone else drew in sketch "{sketch}" too, with the same ids. Both are in '
-        f"it, and yours changed: {', '.join(f'{old} is {new}' for old, new in ids)}."
-        for sketch, ids in drawn.items()
-    ]
+    for sketch, ids in drawn.items():
+        changed = ", ".join(f"{old} is {new}" for old, new in ids)
+        said.append(
+            f'Someone else drew in sketch "{sketch}" too, with the same ids. Both are '
+            f"in it, and yours changed: {changed}."
+        )
+    return said + imported
 
 
 # Inside a sketch
@@ -175,6 +185,13 @@ def _drawn_apart(
             found |= {path for path in shared if moved & _drawn_on(mine[path])}
             if size == len(found):
                 found |= _met_by_chance(sketch, others[id], shared, found)
+        for old_name, new in _other_drawings(
+            [sketches[id] for sketches in old if id in sketches],
+            sketch,
+            others[id],
+            shared - found,
+        ).items():
+            renames["steps", id, "drawings", old_name] = new
         if not found:
             continue
         taken = {
@@ -192,6 +209,34 @@ def _drawn_apart(
                 taken.add(new)
                 renames["steps", id, *path] = new
     return renames
+
+
+def _other_drawings(
+    before: Sequence[ft.Sketch],
+    ours: ft.Sketch,
+    theirs: ft.Sketch,
+    same: set[tuple[str, str]],
+) -> dict[str, str]:
+    """New names for the drawings we imported, where they imported another one with the
+    same name. As one drawing, neither could be moved without the other."""
+    known, mine, other = (
+        {shape.drawing for sketch in sketches for shape in sketch.shapes} - {None}
+        for sketches in (before, [ours], [theirs])
+    )
+    drawn = {
+        shape.id: shape.drawing
+        for shape in theirs.shapes
+        if ("shapes", shape.id) in same
+    }
+    taken = {*known, *mine, *other}
+    found: dict[str, str] = {}
+    for name in sorted(it for it in (mine & other) - known if it):
+        shapes = [shape for shape in ours.shapes if shape.drawing == name]
+        if any(drawn.get(shape.id) == name for shape in shapes):
+            continue  # Both imported the same thing.
+        found[name] = free_name(taken, name)
+        taken.add(found[name])
+    return found
 
 
 def _met_by_chance(
@@ -235,8 +280,16 @@ def _drawn_on(item: InSketch) -> set[str]:
 
 def _rename_drawn(document: ft.EcadDocument, renames: Mapping[Path, str]) -> None:
     ids: dict[str, dict[str, str]] = {}
-    for (_, sketch, _, item), new in renames.items():
-        ids.setdefault(sketch, {})[item] = new
+    drawings: dict[str, dict[str, str]] = {}
+    for (_, sketch, kind, item), new in renames.items():
+        # What a drawing is called can look like an id.
+        there = drawings if kind == "drawings" else ids
+        there.setdefault(sketch, {})[item] = new
+    for id, sketch in _sketches(document).items():
+        names = drawings.get(id, {})
+        for shape in sketch.shapes:
+            if shape.drawing in names:
+                shape.drawing = names[shape.drawing]
     if not ids:
         return
     made_from = _made_from(document)

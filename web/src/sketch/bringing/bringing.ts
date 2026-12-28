@@ -116,11 +116,12 @@ export function finishBringing() {
   say(`Imported ${many} from ${draft.called} as one piece. Drag any of it to move all of it.`);
 }
 
-/** Without a plane there is no place for it. This comes after the sketch was opened, if one is. */
+/** Once another tool is used, or no plane is asked for any more, there is no place for it. */
 useSketch.subscribe((now, before) => {
-  if (!before.isPicking || now.isPicking) return;
+  if (!get().draft || (now.isPicking === before.isPicking && now.tool === before.tool)) return;
+  // The tool only starts after the sketch was opened.
   queueMicrotask(() => {
-    const { open, isPicking } = useSketch.getState();
-    if (!open && !isPicking) set({ draft: undefined });
+    const { isPicking, tool } = useSketch.getState();
+    if (!isPicking && tool !== BRING) set({ draft: undefined });
   });
 });

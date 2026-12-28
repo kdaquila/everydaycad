@@ -29,7 +29,7 @@ import { axes, lookFrom, type Pose, rollTo } from "@/view/orbit";
 import { flyTo, heading, useView } from "@/view/view";
 
 import { afterAdding } from "./adding";
-import { cornersOf, useBringing } from "./bringing/state";
+import { BRING, cornersOf, useBringing } from "./bringing/state";
 import { type Place, placeOf, solvedIn, useBuilt } from "./built";
 import { escapeBox, keepBox, useSizing } from "./dimensions/sizing";
 import { linesOf } from "./lines";
@@ -100,6 +100,8 @@ export const whyNotStart = () =>
 
 /** Starts on the plane or face that is selected, or else asks for one. */
 export function startSketch(tool?: string) {
+  // An imported drawing that waits for a plane goes in the sketch that this starts.
+  if (get().isPicking && toolAfterwards === BRING && tool === undefined) return;
   toolAfterwards = tool;
   const { selected } = useSelection.getState();
   const made = madePlanes().find(({ id }) => id === selectedStep());

@@ -267,7 +267,8 @@ The lines of a DXF or SVG file become shapes of a sketch like any other. The ske
 - **Exact** is as near as the file's own numbers. All of them are rounded to 1/1,000,000 mm.
 - **Ends that are within 1/10,000 of the size of the drawing become one point**, so that a closed outline has an area. That is 0.03 mm in a drawing of 300 mm. Bigger gaps stay open.
 - Transforms, `viewBox`, `use`, blocks, and units in the file are all worked in. Colors, line widths, layers and groups are not kept. A shape that is there twice comes in once.
-- **Left out, and said so:** text, pictures, hatches, sizes and leaders, 3D things, drawings in other files, what is hidden, and blocks that are more than 16 deep.
+- **Left out, and said so:** text, pictures, hatches, sizes and leaders, arrowheads of an SVG, 3D things, drawings in other files, what is hidden, and blocks that are more than 16 deep.
+- **Comes in, but can look different, and said so:** what a clip path, a mask or a frame inside an SVG cuts off, and styles with rules that are more than plain ones such as `path.thin`.
 - **The limits** are 20 MB, 3000 shapes and 30 seconds. Files are read in a process of their own, and nothing outside the file is ever opened.
 
 ## Reading and writing

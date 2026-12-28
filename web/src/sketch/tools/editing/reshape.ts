@@ -80,16 +80,19 @@ const refersTo = (rule: Rule, ids: Set<string>) => itemsOf(rule).some((item) => 
 
 /** These, and all of each drawing that any of them belongs to, as that goes along. */
 export function withDrawings(sketch: Sketch, items: string[]): string[] {
+  const held = sketch.shapes.filter(({ drawing }) => drawing !== undefined);
   const mine = new Set(items);
-  const touched = new Set(
-    sketch.shapes.flatMap((shape) =>
-      shape.drawing !== undefined && [shape.id, ...pointsOf(shape)].some((id) => mine.has(id))
-        ? [shape.drawing]
-        : [],
-    ),
-  );
+  const touched = new Set<string | undefined>();
+  for (let count = -1; count !== touched.size;) {
+    count = touched.size;
+    for (const shape of held)
+      if ([shape.id, ...pointsOf(shape)].some((id) => mine.has(id))) touched.add(shape.drawing);
+    // Two drawings can have a point together, and then the other one goes along.
+    for (const shape of held)
+      if (touched.has(shape.drawing)) for (const id of [shape.id, ...pointsOf(shape)]) mine.add(id);
+  }
   if (!touched.size) return items;
-  const more = sketch.shapes.filter(({ drawing }) => drawing !== undefined && touched.has(drawing));
+  const more = held.filter(({ drawing }) => touched.has(drawing));
   return [...new Set([...items, ...more.map(({ id }) => id)])];
 }
 

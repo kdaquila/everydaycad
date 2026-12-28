@@ -22,7 +22,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from itertools import pairwise
+from itertools import islice, pairwise
 from pathlib import Path
 from typing import Any, BinaryIO
 from xml.parsers import expat
@@ -33,6 +33,8 @@ MOST_PIECES = 100_000
 small."""
 DEEPEST_BLOCK = 16
 DEEPEST_ELEMENT = 100
+MOST_ELEMENTS = 300_000
+"""In an SVG, also those that aren't drawn. Each takes memory."""
 LONGEST_ENTITY = 200
 """Characters. Illustrator gives short names to long addresses this way."""
 
@@ -180,6 +182,18 @@ class Oval:
     v: complex
     start: float = 0
     end: float = math.tau
+
+    def line(self) -> Straight | None:
+        """What is left of it if it is squeezed flat."""
+        u, v = self.u, self.v
+        size = max(abs(u), abs(v))
+        if size == 0 or abs((u.conjugate() * v).imag) > 1e-9 * size * size:
+            return None
+        way = (u if abs(u) >= abs(v) else v) / size
+        flat = self.moved(Affine(way.conjugate(), way.conjugate() * 1j))
+        far = sorted(it.real for it in flat.furthest())
+        side = (self.center / way).imag * 1j
+        return Straight((far[0] + side) * way, (far[-1] + side) * way)
 
     @property
     def is_whole(self) -> bool:
@@ -417,8 +431,13 @@ def _parse_svg(data: bytes) -> tuple[Element, str]:
     top = Element("", {})
     stack = [top]
     styles: list[str] = []
+    count = 0
 
     def start(name: str, has: dict[str, str]) -> None:
+        nonlocal count
+        count += 1
+        if count > MOST_ELEMENTS:
+            raise Failed("many")
         if len(stack) > DEEPEST_ELEMENT:
             raise Failed("deep")
         where, _, plain = name.rpartition("}")
@@ -477,16 +496,34 @@ def _length(text: str | None, whole: float = 0) -> float:
     return size * IN_PX.get(unit, 1)
 
 
-def _transform(text: str) -> Affine:
+IN_DEGREES = {"": 1.0, "deg": 1.0, "rad": math.degrees(1), "turn": 360.0, "grad": 0.9}
+
+
+def _transform(text: str) -> tuple[Affine, bool]:
+    """Also as styles write it, such as `translateX(2mm)`. And whether all of it was
+    understood."""
     all = Affine()
-    for name, inside in re.findall(r"([a-zA-Z]+)\s*\(([^)]*)\)", text):
-        numbers = [float(it) for it in NUMBER.findall(inside)]
+    is_sure = True
+    for name, inside in re.findall(r"([a-zA-Z0-9]+)\s*\(([^)]*)\)", text):
+        numbers: list[float] = []
+        for size, unit in re.findall(rf"({NUMBER.pattern})([a-zA-Z%]*)", inside):
+            one = {**IN_PX, **IN_DEGREES}.get(unit.lower())
+            is_sure = is_sure and one is not None
+            numbers.append(float(size) * (one or 0))
         n = [*numbers, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
         match name.lower():
             case "matrix" if len(numbers) == 6:
                 one = Affine(complex(n[0], n[1]), complex(n[2], n[3]), complex(*n[4:6]))
             case "translate":
                 one = Affine(at=complex(n[0], n[1]))
+            case "translatex":
+                one = Affine(at=n[0])
+            case "translatey":
+                one = Affine(at=n[0] * 1j)
+            case "scalex" if numbers:
+                one = Affine(n[0])
+            case "scaley" if numbers:
+                one = Affine(1, n[0] * 1j)
             case "scale" if numbers:
                 y = numbers[1] if len(numbers) > 1 else n[0]
                 one = Affine(n[0], y * 1j)
@@ -501,15 +538,29 @@ def _transform(text: str) -> Affine:
             case "skewy":
                 one = Affine(complex(1, math.tan(math.radians(n[0]))))
             case _:
+                is_sure = False
                 continue
         all = all.after(one)
-    return all
+    return all, is_sure
+
+
+PLAIN = re.compile(r"([a-z]*)((?:[.#][\w-]+)*)", re.IGNORECASE)
+"""A kind of style rule that is understood, such as `path.cls-1`."""
+SPECIAL = re.compile(r"@[^{};]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}")
+"""Styles that only sometimes count, such as for printing."""
+MATTERS = re.compile(
+    r"(display|visibility|transform|clip-path|mask)\s*:"
+    r"|(fill|stroke)\s*:\s*(none|transparent)"
+)
+
+
+def _without_notes(styles: str) -> str:
+    return re.sub(r"/\*.*?\*/", "", styles, flags=re.DOTALL)
 
 
 def _rules(styles: str) -> list[tuple[str, dict[str, str]]]:
-    """Only the plainest kinds, such as `.cls-1 { fill: none }`, which is what drawing
-    programs write."""
-    styles = re.sub(r"/\*.*?\*/", "", styles, flags=re.DOTALL)
+    """Which things have which style, in plain rules such as `.cls-1 { fill: none }`."""
+    styles = SPECIAL.sub("", _without_notes(styles))
     return [
         (one.strip(), _declared(inside))
         for names, inside in re.findall(r"([^{}]+)\{([^{}]*)\}", styles)
@@ -529,8 +580,23 @@ class _Svg:
     def __init__(self, styles: str) -> None:
         self.drawing = Drawing()
         self._rules: dict[str, dict[str, str]] = {}
+        self._mixed: dict[str, list[tuple[set[str], dict[str, str]]]] = defaultdict(
+            list
+        )
+        """Those with more than one thing in front, by the last of these."""
+        special = " ".join(SPECIAL.findall(_without_notes(styles)))
+        self.drawing.left["styles"] += len(MATTERS.findall(special))
         for name, says in _rules(styles):
-            self._rules.setdefault(name, {}).update(says)
+            found = PLAIN.fullmatch(name)
+            if not found:
+                text = ";".join(f"{key}:{value}" for key, value in says.items())
+                self.drawing.left["styles"] += bool(MATTERS.search(text))
+                continue
+            names = re.findall(r"[.#][\w-]+", found[2]) + [found[1]] * bool(found[1])
+            if len(names) > 1:
+                self._mixed[names[0]].append((set(names), says))
+            else:
+                self._rules.setdefault(name, {}).update(says)
         self._ids: dict[str, Element] = {}
 
     def whole(self, root: Element) -> None:
@@ -557,7 +623,19 @@ class _Svg:
             place = Affine(PX, PX * 1j).after(place)
         # In an SVG, y goes down.
         place = Affine(1, -1j).after(place)
-        self._inside(root, place, {}, view or (0, 0, wide, high), 0)
+        style = self._style(root, {})
+        if style.get("display") == "none":
+            self.drawing.left["hidden"] += self._count(root)
+            return
+        if text := style.get("transform"):
+            place = place.after(self._turned(text, style))
+        self._inside(root, place, style, view or (0, 0, wide, high), 0)
+
+    def _turned(self, text: str, style: Mapping[str, str]) -> Affine:
+        by, is_sure = _transform(text)
+        if text.strip() != "none" and (style.get("transform-origin") or not is_sure):
+            self.drawing.left["pivot"] += 1
+        return by
 
     def _inside(
         self,
@@ -579,8 +657,14 @@ class _Svg:
             element.name,
             *(f".{it}" for it in element.has.get("class", "").split()),
         ]
-        for name in [*names, f"#{element.has.get('id', '')}"]:
+        names.append(f"#{element.has.get('id', '')}")
+        for name in names:
             style |= self._rules.get(name, {})
+        if self._mixed:
+            for name in names:
+                for needs, says in self._mixed.get(name, ()):
+                    if needs <= set(names):
+                        style |= says
         return style | _declared(element.has.get("style", ""))
 
     def _element(
@@ -603,10 +687,8 @@ class _Svg:
             drawing.left["hidden"] += self._count(element)
             return
         if text := style.get("transform"):
-            place = place.after(_transform(text))
-            if style.get("transform-origin"):
-                drawing.left["pivot"] += 1
-        if style.get("clip-path", "none") != "none":
+            place = place.after(self._turned(text, style))
+        if any(style.get(it, "none") != "none" for it in ("clip-path", "mask")):
             drawing.left["clipped"] += 1
         if name in {"g", "a", "switch"}:
             self._inside(element, place, style, view, depth)
@@ -618,8 +700,12 @@ class _Svg:
                 _length(has.get("x"), view[2]), _length(has.get("y"), view[3])
             )
             place = place.after(Affine(at=corner))
+            whole = place
             place = place.after(_fit(element, inner, wide, high))
+            before = len(drawing.pieces)
             self._inside(element, place, style, inner or (0, 0, wide, high), depth)
+            if style.get("overflow") not in {"visible", "auto"}:
+                self._cut_off(before, whole, wide, high)
         elif name == "use":
             self._use(element, place, style, view, depth)
         elif name in SHAPES:
@@ -630,11 +716,31 @@ class _Svg:
             if is_hidden or is_clear:
                 drawing.left["hidden"] += 1
                 return
+            if any(
+                style.get(it, "none") != "none"
+                for it in ("marker", "marker-start", "marker-mid", "marker-end")
+            ):
+                drawing.left["marker"] += 1
             pieces, is_broken = _svg_shape(element, view)
             drawing.left["broken"] += is_broken
             drawing.add(*(it.moved(place) for it in pieces))
         else:
             drawing.left[LEFT_OUT.get(name, "other")] += 1
+
+    def _cut_off(self, before: int, place: Affine, wide: float, high: float) -> None:
+        """Says so if what came in after `before` sticks out of this box."""
+        area = (place.x.conjugate() * place.y).imag
+        if not area or wide <= 0 or high <= 0:
+            return
+        slack = 1e-6 * max(wide, high)
+        for piece in self.drawing.pieces[before:]:
+            for at in piece.furthest():
+                off = at - place.at
+                x = (off.conjugate() * place.y).imag / area
+                y = (place.x.conjugate() * off).imag / area
+                if not (-slack <= x <= wide + slack and -slack <= y <= high + slack):
+                    self.drawing.left["clipped"] += 1
+                    return
 
     def _count(self, element: Element) -> int:
         """How many shapes there are inside, but at least one."""
@@ -665,9 +771,13 @@ class _Svg:
         inner = _view_box(target)
         wide = _length(has.get("width", "100%"), view[2])
         high = _length(has.get("height", "100%"), view[3])
+        whole = place
         place = place.after(_fit(target, inner, wide, high))
         style = self._style(target, style)
+        before = len(self.drawing.pieces)
         self._inside(target, place, style, inner or view, depth + 1)
+        if inner and style.get("overflow") not in {"visible", "auto"}:
+            self._cut_off(before, whole, wide, high)
 
 
 def _view_box(element: Element) -> tuple[float, float, float, float] | None:
@@ -721,7 +831,8 @@ def _svg_shape(
         case "line":
             return [Straight(place("x1", "y1"), place("x2", "y2"))], False
         case "polyline" | "polygon":
-            numbers = [float(it) for it in NUMBER.findall(has.get("points", ""))]
+            found = NUMBER.finditer(has.get("points", ""))
+            numbers = [float(it[0]) for it in islice(found, 2 * MOST_PIECES + 2)]
             at = [complex(*it) for it in zip(numbers[::2], numbers[1::2], strict=False)]
             if element.name == "polygon" and len(at) > 2:
                 at.append(at[0])
@@ -789,6 +900,8 @@ def _path(text: str) -> tuple[list[Piece], bool]:
     position = 0
     command = ""
     while not REST.match(text, position):
+        if len(pieces) > MOST_PIECES:
+            raise Failed("many")
         if found := COMMAND.match(text, position):
             if not command and found[1] not in "mM":
                 return pieces, True
@@ -1092,6 +1205,14 @@ def _dxf_line(entity: Any) -> Iterator[Piece]:
     yield Straight(a, b)
 
 
+def _turn(start: float, end: float) -> float:
+    """How far it goes round. A file that rounds its numbers can go a little further
+    than all the way, which isn't a tiny piece."""
+    turn = (end - start) % math.tau
+    is_whole = turn < 1e-9 or abs(abs(end - start) - math.tau) < 1e-4
+    return math.tau if is_whole else turn
+
+
 def _dxf_round(entity: Any) -> Iterator[Piece]:
     plane = _plane(entity)
     center = complex(entity.dxf.center[0], entity.dxf.center[1])
@@ -1099,8 +1220,7 @@ def _dxf_round(entity: Any) -> Iterator[Piece]:
     start, end = 0.0, math.tau
     if entity.dxftype() == "ARC":
         start = math.radians(entity.dxf.start_angle)
-        turn = (math.radians(entity.dxf.end_angle) - start) % math.tau
-        end = start + (turn or math.tau)
+        end = start + _turn(start, math.radians(entity.dxf.end_angle))
     yield Oval(center, radius, radius * 1j, start, end).moved(plane)
 
 
@@ -1112,10 +1232,8 @@ def _dxf_ellipse(entity: Any) -> Iterator[Piece]:
     center, u = entity.dxf.center, complex(major[0], major[1])
     v = u * (1j if way[2] > 0 else -1j) * abs(float(entity.dxf.ratio))
     start = float(entity.dxf.start_param)
-    turn = (float(entity.dxf.end_param) - start) % math.tau
-    if turn < 1e-9:
-        turn = math.tau
-    yield Oval(complex(center[0], center[1]), u, v, start, start + turn)
+    end = start + _turn(start, float(entity.dxf.end_param))
+    yield Oval(complex(center[0], center[1]), u, v, start, end)
 
 
 def _dxf_flat_polyline(entity: Any) -> Iterator[Piece]:
@@ -1231,12 +1349,17 @@ class _Sketcher:
         self._corners = _Places(self._near)
         self._middles = _Places(self._near)
         self._seen: dict[tuple[object, ...], list[float]] = {}
+        self._tiny: list[int] = []
         self.shapes: list[Shape] = []
         self.left = drawing.left
         for piece in drawing.pieces:
             self._add(piece)
             if len(self.shapes) > MOST_SHAPES:
                 raise Failed("many")
+        # A line of no length between others, such as one that closes a loop that was
+        # closed already, leaves nothing out.
+        meeting = self._meeting()
+        self.left["tiny"] += sum(corner not in meeting for corner in self._tiny)
         if not self.shapes:
             raise Failed("nothing")
 
@@ -1255,7 +1378,7 @@ class _Sketcher:
         """None if it is too small to be anything."""
         start, end = self._corners.number(a), self._corners.number(b)
         if start == end:
-            self.left["tiny"] += 1
+            self._tiny.append(start)
             return None
         return start, end
 
@@ -1280,7 +1403,11 @@ class _Sketcher:
         way = d - a
         if abs(way) > self._near:
             across = [((it - a) / way) for it in (curve.b, curve.c)]
-            if all(abs(it.imag) * abs(way) <= slack for it in across):
+            # Along the line but beyond an end, it would go further than the line.
+            if all(
+                abs(it.imag) * abs(way) <= slack and -EXACT <= it.real <= 1 + EXACT
+                for it in across
+            ):
                 self._line(a, d)
                 return
         elif max(abs(curve.b - a), abs(curve.c - a)) > self._near:
@@ -1301,6 +1428,9 @@ class _Sketcher:
             )
 
     def _oval(self, oval: Oval) -> None:
+        if flat := oval.line():
+            self._line(flat.a, flat.b)
+            return
         u, v = abs(oval.u), abs(oval.v)
         lean = (oval.u.conjugate() * oval.v).real
         if abs(u - v) > ALIKE * max(u, v) or abs(lean) > ALIKE * u * v:

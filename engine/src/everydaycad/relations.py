@@ -237,17 +237,24 @@ def with_drawings(sketch: Sketch, items: Iterable[str]) -> list[str]:
     """These points and shapes, and all of each drawing that any of them belongs to, as
     that goes along."""
     items = list(dict.fromkeys(items))
+    held = [shape for shape in sketch.shapes if shape.drawing is not None]
     mine = {*items}
-    touched = {
-        shape.drawing
-        for shape in sketch.shapes
-        if shape.drawing is not None
-        and (shape.id in mine or not mine.isdisjoint(points_of(shape)))
-    }
-    if not touched:
-        return items
-    more = [shape.id for shape in sketch.shapes if shape.drawing in touched]
-    return list(dict.fromkeys([*items, *more]))
+    touched: set[str | None] = set()
+    while True:
+        more = {
+            shape.drawing
+            for shape in held
+            if shape.id in mine or not mine.isdisjoint(points_of(shape))
+        }
+        if more == touched:
+            break
+        # Two drawings can have a point together, and then the other one goes along.
+        touched = more
+        for shape in held:
+            if shape.drawing in touched:
+                mine.update((shape.id, *points_of(shape)))
+    rest = [shape.id for shape in held if shape.drawing in touched]
+    return list(dict.fromkeys([*items, *rest]))
 
 
 def drawings(sketch: Sketch) -> list[Held]:

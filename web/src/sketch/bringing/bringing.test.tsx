@@ -148,6 +148,26 @@ test("Esc takes the sketch that was started for it away too", async () => {
   expect(useSketch.getState().open).toBeUndefined();
 });
 
+test("asking for a new sketch while it waits for a plane keeps the drawing", async () => {
+  await put();
+  await user.keyboard("s");
+  await press("XY plane");
+  expect(panel()).not.toBeNull();
+  await press("Cancel");
+  expect(sketches()).toEqual([]);
+});
+
+test("a drawing that made way for another tool doesn't come back", async () => {
+  await put();
+  act(() => runCommand(commandOf("pen")));
+  await press("XY plane");
+  expect(panel()).toBeNull();
+  expect(useBringing.getState().draft).toBeUndefined();
+  await put();
+  await press("Cancel");
+  expect(sketches()).toHaveLength(1);
+});
+
 test("a sketch that was there stays when the import is cancelled", async () => {
   await startSketch();
   await put();
