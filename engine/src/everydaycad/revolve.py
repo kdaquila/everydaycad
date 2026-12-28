@@ -106,12 +106,12 @@ def lay_flat(axis: Axis, plane: Plane) -> FlatAxis | None:
 
 def crosses(region: Region, axis: FlatAxis) -> bool:
     """Whether an area has something on both sides of the axis. Touching it is fine."""
-    offs = [
+    found = [
         off
         for run in region.outside
-        for off in _offs(run.shape, min(run.t0, run.t1), max(run.t0, run.t1), axis)
+        for off in distances(run.shape, min(run.t0, run.t1), max(run.t0, run.t1), axis)
     ]
-    return min(offs) < -TOUCH and max(offs) > TOUCH
+    return min(found) < -TOUCH and max(found) > TOUCH
 
 
 def join_along(region: Region, axis: FlatAxis) -> Region:
@@ -119,7 +119,7 @@ def join_along(region: Region, axis: FlatAxis) -> Region:
     Open CASCADE can't turn a corner between two of them."""
 
     def is_on(run: Run) -> bool:
-        offs = _offs(run.shape, min(run.t0, run.t1), max(run.t0, run.t1), axis)
+        offs = distances(run.shape, min(run.t0, run.t1), max(run.t0, run.t1), axis)
         return all(abs(off) <= TOUCH for off in offs)
 
     outside = region.outside
@@ -141,7 +141,7 @@ def _ends(run: Run) -> tuple[complex, complex]:
     return ends[::-1] if run.is_backward else ends
 
 
-def _offs(shape: Flat, t0: float, t1: float, axis: FlatAxis) -> Iterator[float]:
+def distances(shape: Flat, t0: float, t1: float, axis: FlatAxis) -> Iterator[float]:
     """How far from the axis a stretch is, at its ends and wherever it turns back."""
     yield axis.off(shape.at(t0))
     yield axis.off(shape.at(t1))

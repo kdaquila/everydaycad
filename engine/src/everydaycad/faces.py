@@ -4,6 +4,7 @@ Each edge lies exactly on the line, circle or curve it is a part of. So a side i
 smooth face, and the sides that two steps make from one line are in the same plane.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -18,6 +19,7 @@ from nanocct.BRepBuilderAPI import (
 from nanocct.Geom import (
     Geom_BezierCurve,
     Geom_Circle,
+    Geom_Curve,
     Geom_Line,
     Geom_TrimmedCurve,
 )
@@ -126,63 +128,23 @@ class _Maker:
         first, last = (run.end, run.start) if run.is_backward else (run.start, run.end)
         start = self._corner(first, shape.at(t0))
         end = self._corner(last, shape.at(t1))
-        match shape:
-            case Straight():
-                way = plane.x_dir * (shape.end - shape.start).real
-                way += plane.y_dir * (shape.end - shape.start).imag
-                line = gp_Lin(_point(self._place(shape.start)), gp_Dir(*way))
-                size = way.length
-                made = BRepBuilderAPI_MakeEdge(
-                    Geom_Line(line), start, end, t0 * size, t1 * size
-                )
-            case Round():
-                axes = gp_Ax2(
-                    _point(self._place(shape.center)),
-                    gp_Dir(*plane.z_dir),
-                    gp_Dir(*plane.x_dir),
-                )
-                circle = Geom_Circle(gp_Circ(axes, shape.radius))
-                first_at = shape.angle + shape.turn * t0
-                last_at = shape.angle + shape.turn * t1
-                if self._border and self._border.wants_spline(shape, t0, t1):
-                    curve = GeomConvert.CurveToBSplineCurve_s(
-                        Geom_TrimmedCurve(circle, first_at, last_at)
-                    )
-                    made = BRepBuilderAPI_MakeEdge(curve, start, end)
-                else:
-                    made = BRepBuilderAPI_MakeEdge(
-                        circle, start, end, first_at, last_at
-                    )
-            case Bent():
-                poles = shape.poles
-                if first == last:
-                    # As a part of a longer curve, Open CASCADE can lose a loop when it
-                    # cuts with it, and says nothing. So it gets a curve of its own.
-                    poles, t0, t1 = shape.hull(t0, t1), 0.0, 1.0
-                placed = NCollection_Array1[gp_Pnt](1, 4)
-                for number, pole in enumerate(poles, 1):
-                    placed.SetValue(number, _point(self._place(pole)))
-                made = BRepBuilderAPI_MakeEdge(
-                    Geom_BezierCurve(placed), start, end, t0, t1
-                )
-            case Bow():
-                placed = NCollection_Array1[gp_Pnt](1, 3)
-                weights = NCollection_Array1[float](1, 3)
-                pulls = (1.0, shape.weight, 1.0)
-                poles = shape.start, shape.corner, shape.end
-                for number, (pole, pull) in enumerate(
-                    zip(poles, pulls, strict=True), 1
-                ):
-                    placed.SetValue(number, _point(self._place(pole)))
-                    weights.SetValue(number, pull)
-                curve = GeomConvert.CurveToBSplineCurve_s(
-                    Geom_BezierCurve(placed, weights)
-                )
-                # The same curve in more pieces. Open CASCADE measures each by itself,
-                # and would be far off with one that hardly keeps one pace.
-                for t in shape.steady():
-                    curve.InsertKnot(t)
-                made = BRepBuilderAPI_MakeEdge(curve, start, end, t0, t1)
+        if isinstance(shape, Bent) and first == last:
+            # As a part of a longer curve, Open CASCADE can lose a loop when it cuts
+            # with it, and says nothing. So it gets a curve of its own.
+            a, b, c, d = shape.hull(t0, t1)
+            shape, t0, t1 = Bent((a, b, c, d)), 0.0, 1.0
+        curve, along = curve_in_space(shape, plane)
+        if (
+            self._border
+            and isinstance(shape, Round)
+            and self._border.wants_spline(shape, t0, t1)
+        ):
+            curve = GeomConvert.CurveToBSplineCurve_s(
+                Geom_TrimmedCurve(curve, along(t0), along(t1))
+            )
+            made = BRepBuilderAPI_MakeEdge(curve, start, end)
+        else:
+            made = BRepBuilderAPI_MakeEdge(curve, start, end, along(t0), along(t1))
         if not made.IsDone():
             raise RuntimeError(f"{run.ids[0]} makes no edge")
         return made.Edge()
@@ -200,8 +162,55 @@ class _Maker:
         return vertex
 
     def _place(self, at: complex) -> Vector:
-        plane = self._plane
-        return plane.origin + plane.x_dir * at.real + plane.y_dir * at.imag
+        return place_in_space(at, self._plane)
+
+
+def place_in_space(at: complex, plane: Plane) -> Vector:
+    return plane.origin + plane.x_dir * at.real + plane.y_dir * at.imag
+
+
+def curve_in_space(
+    shape: Flat, plane: Plane
+) -> tuple[Geom_Curve, Callable[[float], float]]:
+    """The exact line, circle or curve that a shape in a plane is on, and where on that
+    each place along the shape is."""
+    match shape:
+        case Straight():
+            start, end = (
+                place_in_space(at, plane) for at in (shape.start, shape.end)
+            )
+            way = end - start
+            line = Geom_Line(gp_Lin(_point(start), gp_Dir(*way)))
+            return line, lambda t: t * way.length
+        case Round():
+            axes = gp_Ax2(
+                _point(place_in_space(shape.center, plane)),
+                gp_Dir(*plane.z_dir),
+                gp_Dir(*plane.x_dir),
+            )
+            circle = Geom_Circle(gp_Circ(axes, shape.radius))
+            return circle, lambda t: shape.angle + shape.turn * t
+        case Bent():
+            placed = NCollection_Array1[gp_Pnt](1, 4)
+            for number, pole in enumerate(shape.poles, 1):
+                placed.SetValue(number, _point(place_in_space(pole, plane)))
+            return Geom_BezierCurve(placed), lambda t: t
+        case Bow():
+            placed = NCollection_Array1[gp_Pnt](1, 3)
+            weights = NCollection_Array1[float](1, 3)
+            pulls = (1.0, shape.weight, 1.0)
+            poles = shape.start, shape.corner, shape.end
+            for number, (pole, pull) in enumerate(zip(poles, pulls, strict=True), 1):
+                placed.SetValue(number, _point(place_in_space(pole, plane)))
+                weights.SetValue(number, pull)
+            curve = GeomConvert.CurveToBSplineCurve_s(
+                Geom_BezierCurve(placed, weights)
+            )
+            # The same curve in more pieces. Open CASCADE measures each by itself, and
+            # would be far off with one that hardly keeps one pace.
+            for t in shape.steady():
+                curve.InsertKnot(t)
+            return curve, lambda t: t
 
 
 def _point(at: Vector) -> gp_Pnt:
