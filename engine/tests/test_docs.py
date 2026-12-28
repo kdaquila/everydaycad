@@ -23,6 +23,7 @@ def test_the_python_api_examples(
     page = (ROOT / "docs" / "python-api.md").read_text(encoding="utf-8")
     examples = re.findall(r"```python\n(.*?)```", page, re.DOTALL)
     first, second, areas, turned, placing, joining, documents, *others = examples
+    copying, *others = others
     holding, sizes, *others = others
     moving, mirroring, projecting, checking, *others = others
     rounding, planes, markers, importing, updating, drawing, exporting = others
@@ -67,6 +68,7 @@ def test_the_python_api_examples(
     exec(compile(drawing, "python-api.md", "exec"), {})
     assert capsys.readouterr().out == "(90.0, 60.0) []\n"
     run(documents)
+    run(copying)
     assert (tmp_path / "Shoe box.ecad.json").exists()
     assert (tmp_path / "plates.step").exists()
     assert (tmp_path / "arm.stl").exists()

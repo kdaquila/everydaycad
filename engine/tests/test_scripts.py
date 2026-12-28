@@ -116,6 +116,25 @@ def test_the_four_bar(
     assert format.to_text(example.file) == format.to_text(made.file)
 
 
+def test_the_scissors(
+    play: Callable[[str, Path], None],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+):
+    play("scissors.py", tmp_path)
+    assert capsys.readouterr().out.splitlines()[0] == "Ways to move: 1"
+    names = {path.name for path in tmp_path.iterdir() if path.is_file()}
+    assert names == {"scissors.ecad.json", "scissors.png", "scissors-longer.png"}
+    # What is in the examples is what it makes, but for the last digits.
+    made = ecad.open(tmp_path / "scissors.ecad.json")
+    example = ecad.open(SCRIPTS.parent / "scissors.ecad.json")
+    assert example.problems == []
+    for part, same in zip(example.parts.values(), made.parts.values(), strict=True):
+        assert part.moved == pytest.approx(same.moved, abs=1e-6)
+        same._part.place = part._part.place
+    assert format.to_text(example.file) == format.to_text(made.file)
+
+
 def test_the_hammer(
     play: Callable[[str, Path], None],
     tmp_path: Path,

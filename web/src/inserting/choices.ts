@@ -43,10 +43,10 @@ export const manyProblem = (draft: Draft) =>
     ? undefined
     : `Type a whole number from 1 to ${MOST}.`;
 
-/** The lowest and highest x of a part. */
-function reachOf({ positions }: Solid): [number, number] {
+/** The lowest and highest x of a part, or y with 1 for `axis`. */
+function reachOf({ positions }: Solid, axis: 0 | 1): [number, number] {
   let [low, high] = [Infinity, -Infinity];
-  for (let at = 0; at < positions.length; at += 3) {
+  for (let at: number = axis; at < positions.length; at += 3) {
     low = Math.min(low, positions[at]!);
     high = Math.max(high, positions[at]!);
   }
@@ -54,8 +54,8 @@ function reachOf({ positions }: Solid): [number, number] {
 }
 
 /**
- * Where so many copies go: in a row, beside what is there. In an empty document the first one stays
- * where the original was drawn. `there` are the parts as the view has them.
+ * Where so many copies go: beside what is there, with their long sides next to each other. In an
+ * empty document the first one stays where the original was drawn. `there` are the parts as the view has them.
  */
 export function placesFor(
   original: Solid | undefined,
@@ -63,13 +63,18 @@ export function placesFor(
   many: number,
 ): (PartPlace | undefined)[] {
   if (!original) return Array.from({ length: many });
-  const [low, high] = reachOf(original);
-  let end = Math.max(...there.map((solid) => reachOf(solid)[1]), -Infinity);
+  const sizes = ([0, 1] as const).map((each) => {
+    const [from, to] = reachOf(original, each);
+    return to - from;
+  });
+  const axis = sizes[1]! < sizes[0]! ? 1 : 0;
+  const [low, high] = reachOf(original, axis);
+  let end = Math.max(...there.map((solid) => reachOf(solid, axis)[1]), -Infinity);
   return Array.from({ length: many }, () => {
     // Whole numbers are easier to go on from.
-    const x = Number.isFinite(end) ? Math.ceil(end + GAP - low) : 0;
-    end = high + x;
-    return x ? { moved: [x, 0, 0] } : undefined;
+    const by = Number.isFinite(end) ? Math.ceil(end + GAP - low) : 0;
+    end = high + by;
+    return by ? { moved: axis ? [0, by, 0] : [by, 0, 0] } : undefined;
   });
 }
 

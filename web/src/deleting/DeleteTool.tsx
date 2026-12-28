@@ -5,6 +5,7 @@ import { stepOf } from "@/model/effects";
 import { Icon } from "@/pieces/Icon";
 import { iconOf } from "@/pieces/stepIcon";
 import { ToolPanel } from "@/pieces/ToolPanel";
+import type { Problem } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { useCurrentDocument } from "@/state/file";
 
@@ -125,7 +126,14 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
       );
     }),
   ]);
-  const broken = effects?.broken.filter((problem) => !named.has(stepOf(problem) ?? "")) ?? [];
+  const loose = new Set(
+    copies.flatMap(({ documentId, removal: there }) =>
+      there.joints.map((id) => `documents/${documentId}/joints/${id}`),
+    ),
+  );
+  const isNamed = (problem: Problem) =>
+    named.has(stepOf(problem) ?? "") || loose.has(problem.where.split("/", 4).join("/"));
+  const broken = effects?.broken.filter((problem) => !isNamed(problem)) ?? [];
   const joints = document.joints.filter(({ id }) => removal.joints.includes(id));
   const notes = document.notes?.filter(({ id }) => removal.notes.includes(id)) ?? [];
   const parts = document.parts.filter(({ id }) => effects?.reshaped.includes(id));
