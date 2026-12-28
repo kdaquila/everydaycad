@@ -3789,7 +3789,7 @@ def _places(
 
 def _check_folder(path: Path) -> None:
     """A folder isn't made without a word, as its name may be a slip."""
-    if not path.parent.exists():
+    if not path.parent.is_dir():
         message = f'There is no folder "{path.parent}" for {path.name}. Make it first, '
         raise FileNotFoundError(f"{message}or use another one. Nothing was written.")
 
@@ -5781,6 +5781,7 @@ class Sketch(Step[ft.Sketch]):
         if r < across / 2 - 1e-6:
             message = f"The ends are {across:g} mm apart, so the radius has to be at"
             raise ValueError(f"{message} least {across / 2:g} mm.")
+        self._settle(start, end)
         # The center is on the left of the way from start to end, or for a long arc on
         # the right.
         off = math.sqrt(max(0, r**2 - (across / 2) ** 2)) / across
@@ -5821,6 +5822,7 @@ class Sketch(Step[ft.Sketch]):
             message = "The corner is in line with both ends, so there is no curve."
             raise ValueError(f"{message} Move it to one side.")
         _check_rho(rho)
+        self._settle(*given)
         ids = [self._joined(*pair) for pair in zip(given, places, strict=True)]
         id = self._new_id("k")
         ends = dict(zip(("start", "end", "corner"), ids, strict=True))
@@ -6031,6 +6033,13 @@ class Sketch(Step[ft.Sketch]):
         self._check_corners(points)
         places = self.places if any(isinstance(it, str) for it in points) else {}
         return [places[it] if isinstance(it, str) else self._spot(it) for it in points]
+
+    def _settle(self, *points: tuple[Size, Size] | str) -> None:
+        """Write down where everything is now if some of these are there already, as
+        solving starts from what is written. From old places, an arc could bend the
+        other way."""
+        if any(isinstance(it, str) for it in points):
+            self._put(self._motion().start)
 
     def _joined(self, given: tuple[Size, Size] | str, at: tuple[float, float]) -> str:
         """The point that is there already, or a new one."""

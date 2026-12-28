@@ -1,6 +1,6 @@
 """A grand piano hammer: a head of wood and two layers of felt, that swings on a pin.
 
-Eight parts, seven of which move together on one hinge. The felt is made of curves that
+Eight parts, six of which move together on one hinge. The felt is made of curves that
 follow the variables, and pulling one side of it in the app takes the other along. Saves
 hammer.ecad.json, two pictures, and a file each for Blender and Godot and for other CAD
 programs in this folder, or in the one that you name:

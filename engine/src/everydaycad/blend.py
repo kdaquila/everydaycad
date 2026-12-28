@@ -89,6 +89,13 @@ class NotBlended(ValueError):
         self.ran_out_of_time = False
         """Whether it may go better when the computer is less busy."""
 
+    def is_hopeless(self, size: float) -> bool:
+        """Whether this edge can have next to nothing of that size, even by itself, and
+        nothing else says why."""
+        if self.why in {*CERTAIN, "slow", "uneven"} or self.alone or self.is_unsure:
+            return False
+        return self.works is None or self.works < size / 10
+
 
 def blend(
     step: str,

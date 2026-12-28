@@ -578,7 +578,7 @@ A sketch with nothing loose keeps its shape when a size changes. These say what 
 
 If constraints or dimensions can't all be true at once, these raise `SketchError`. Its message names them, and its `clashing` has the ids.
 
-Everything between points, lines, arcs and circles can be solved. A distance between two lines also makes them parallel. So can ties to edges outside the sketch, which never move themselves. A curve or conic can only be held by its points, or mirror another one.
+Everything between points, lines, arcs and circles can be solved. A distance between two lines also makes them parallel. So can ties to edges outside the sketch, which never move themselves. A curve or conic can only be held by its points, mirror another one, or follow a projected edge.
 
 ## Faces
 

@@ -293,3 +293,17 @@ def test_curves_can_start_at_points_that_are_there():
         sketch.conic("p99", first.end, (3, 3))
     with pytest.raises(ValueError, match="can't end where it starts"):
         sketch.arc(first.end, first.end, 5)
+
+
+@pytest.mark.parametrize("before", [5, 10])
+def test_an_arc_from_points_that_moved_bends_the_right_way(before: float):
+    model = ecad.new("Moved")
+    model.set_variable("w", before)
+    sketch = model.add_part("Part").add_sketch("Outline")
+    ends = sketch.point(("w", 0)), sketch.point((0, 40))
+    model.set_variable("w", 80)
+    joined = sketch.arc(*ends, 60)
+    placed = sketch.arc(("w", 0), (0, 40), 60)
+    assert model.problems == []
+    center = sketch.places[placed.center]
+    assert sketch.places[joined.center] == pytest.approx(center, abs=1e-3)

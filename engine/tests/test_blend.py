@@ -563,3 +563,30 @@ def test_a_small_bend_is_named(is_turned: bool):
     others["bent"] = line((10, 0), (20, 0.5))
     said = bend_after(side, others.items())
     assert '"bent" with a small bend, of 2.9 degrees' in said
+
+
+@pytest.mark.parametrize(
+    ("rise", "high", "size", "is_said"),
+    [
+        (1, 10, 1, True),
+        (5, 10, 12, False),  # Too high for the part, and just as much without a bend.
+    ],
+)
+def test_a_small_bend_is_said_where_it_matters(
+    rise: float, high: float, size: float, is_said: bool
+):
+    model = ecad.new("Bent")
+    part = model.add_part("Part")
+    sketch = part.add_sketch("Outline")
+    outline = [(0, 0), (20, 0), (40, rise), (40, 30), (0, 30)]
+    lines = sketch.path(outline, closed=True).shapes
+    slab = part.extrude(sketch, high, name="Slab")
+    part.fillet(f"{slab.side(lines[0])} & {slab.top}", size, name="Soft")
+    assert ("with a small bend" in problem(model)[1]) == is_said
+
+
+def test_a_small_bend_is_not_blamed_for_the_other_edges():
+    assert NotBlended("failed", 0, 0, None).is_hopeless(1)
+    together = NotBlended("failed", 0, 0, None)
+    together.alone = True
+    assert not together.is_hopeless(1)
