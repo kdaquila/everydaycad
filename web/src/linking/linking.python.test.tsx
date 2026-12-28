@@ -264,14 +264,14 @@ test("play goes back from where a joint stops", async () => {
 });
 
 const slidBy = () => useJoint.getState().slid?.at?.distance ?? 0;
-/** Moves a slider of the joint, until it has slid by this. */
+/** Moves a slider of the joint, until it has slid by this. Gives back how far it came. */
 const slideThere = async (way: "angle" | "distance", value: number, distance: number) => {
   act(() => slideTo(way, value));
   await act(async () => {
     for (let tries = 0; Math.abs(slidBy() - distance) > 0.01 && tries < 200; tries++)
       await settled();
   });
-  expect(slidBy()).toBeCloseTo(distance);
+  return slidBy();
 };
 
 test("the angle slider of a screw keeps the full turns that it was slid by", async () => {
@@ -288,9 +288,9 @@ test("the angle slider of a screw keeps the full turns that it was slid by", asy
   await act(async () => {
     for (let tries = 0; isWaiting() && tries < 100; tries++) await settled();
   });
-  await slideThere("distance", 21, 21); // 4 turns and 72 degrees.
-  await slideThere("angle", 90, 21.25);
-  await slideThere("angle", -90, 18.75);
+  expect(await slideThere("distance", 21, 21)).toBeCloseTo(21); // 4 turns and 72 degrees.
+  expect(await slideThere("angle", 90, 21.25)).toBeCloseTo(21.25);
+  expect(await slideThere("angle", -90, 18.75)).toBeCloseTo(18.75);
 });
 
 test("a joint takes its links with it, and says so first", async () => {
