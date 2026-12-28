@@ -254,6 +254,7 @@ export const FILE_EDITS: Record<
   changeRounds: ["Fillet.resize", "Chamfer.resize"],
   putTrimmed: ["Sketch.trim"],
   followAreas: why("Every change to a sketch in Python does it."),
+  followPaths: why("Every change to a sketch in Python does it."),
   renameStep: ["Step.rename"],
   renamePart: ["Part.rename"],
   groupSteps: ["Step.group"],

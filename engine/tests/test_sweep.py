@@ -656,3 +656,38 @@ def test_a_replaced_helix():
     _, part, sweep = coil(helix)
     sweep.follow(replace(helix, pitch=10))
     assert part.face(sweep.end).center == near_place(10, 0, 20)
+
+
+def test_a_line_of_the_path_that_is_split_and_joined_again():
+    model, part, _, route, sweep = pipe((0, 0), (0, 30), (40, 30))
+    before = size(part)
+    done = route.split("l2", at=(20, 30))
+    assert not done.broken
+    assert not done.reshaped
+    assert sweep.path == ("route/l1", "route/l2", "route/l3")
+    assert size(part) == near(before)
+    assert done.point
+    assert not route.close_gap(done.point).reshaped
+    assert sweep.path == ("route/l1", "route/l2")
+    assert size(part) == near(before)
+    # In the middle it would fall apart.
+    route.split("l1", at=(0, 15))
+    assert not model.problems
+    assert size(part) == near(before)
+
+
+def test_two_turns_between_the_same_two_pieces():
+    model, part, _, route, sweep = pipe((0, 0), (0, 20))
+    route.arc((0, 20), (0, 0), 10)
+    sweep.follow(route)
+    sweep.round_corners = True
+    assert not model.problems
+    assert {"l2(s1-s2)", "l2(s2-s1)"} < names(part)
+    path = sweep.path
+    assert isinstance(path, tuple)
+    one, other = path
+    for pair in (one, other), (other, one):
+        with pytest.raises(
+            ValueError, match=r'"pipe/l2\(s1-s2\)" or "pipe/l2\(s2-s1\)"'
+        ):
+            sweep.side("l2", pair[0], to=pair[1])

@@ -21,7 +21,7 @@ from collections.abc import (
 from copy import deepcopy
 from dataclasses import KW_ONLY, dataclass, replace
 from functools import wraps
-from itertools import count, pairwise
+from itertools import chain, count, pairwise
 from pathlib import Path
 from typing import (
     TYPE_CHECKING,
@@ -5258,7 +5258,17 @@ class Sweep(_FromSketch[ft.Sweep]):
                 raise NotFound(f"{message}{quoted(there)}.")
             tags.append(ids[name])
         tags.sort(key=lambda id: (len(id), id))
-        return format.tagged(side, "-".join(tags))
+        name = format.tagged(side, "-".join(tags))
+        if to and len(there) == 2 and self.round_corners:
+            other = format.tagged(side, "-".join(reversed(tags)))
+            # Only a closed path can turn twice between the same two pieces.
+            back = f"({'-'.join(reversed(tags))})"
+            part = self._model.rebuild().parts.get(self.data.part)
+            names = chain.from_iterable(part.raw_names.values()) if part else ()
+            if any(it.startswith(f"{self.id}/") and back in it for it in names):
+                message = "The path turns twice between those two. Use the name of "
+                raise ValueError(f'{message}the one you mean: "{name}" or "{other}".')
+        return name
 
 
 type Edged = "Edge | str"
@@ -6306,6 +6316,7 @@ class Sketch(Step[ft.Sketch]):
             [id, second],
             point,
             lambda around: reshape.around_split(around, id, second, areas),
+            split=(id, second),
         )
 
     def close_gap(self, point: str) -> Edited:
@@ -6324,6 +6335,7 @@ class Sketch(Step[ft.Sketch]):
             [kept],
             None,
             lambda around: reshape.around_joined(around, kept, gone, same_way=same_way),
+            joined=(kept, gone),
         )
 
     def bend(self, line: str) -> Edited:
@@ -6436,8 +6448,13 @@ class Sketch(Step[ft.Sketch]):
         shapes: list[str],
         point: str | None,
         follow: Callable[[Sequence[str]], list[str]] = list,
+        *,
+        split: tuple[str, str] | None = None,
+        joined: tuple[str, str] | None = None,
     ) -> Edited:
-        """Take over the points and lines of `new`. `place` is where everything was."""
+        """Take over the points and lines of `new`. `place` is where everything was.
+        `split` are the halves of what was one, and `joined` the one that is left and
+        the one that went into it. Sweeps go on along those."""
         self._check_here()
         before = self._model._with_notes()
         left = {rule.id for rule in (*new.constraints, *new.dimensions)}
@@ -6455,10 +6472,33 @@ class Sketch(Step[ft.Sketch]):
                 made.add(step.part)
                 for area in step.areas or []:
                     area.around = follow(area.around)
+            if isinstance(step, ft.Sweep) and isinstance(step.path, ft.AlongPath):
+                self._follow_path(step.path, split, joined)
         effects = self._model._effects(before, self._home, made, self.id)
         return Edited(
             shapes, point, lost, effects.moved, effects.reshaped, effects.broken
         )
+
+    def _follow_path(
+        self,
+        path: ft.AlongPath,
+        split: tuple[str, str] | None,
+        joined: tuple[str, str] | None,
+    ) -> None:
+        there = {item.on: index for index, item in enumerate(path.items)}
+        if split:
+            first, second = (f"{self.id}/{id}" for id in split)
+            if first in there:
+                taken = format.width_ids(self._model.file, self._home)
+                id = next(id for n in count(1) if (id := f"s{n}") not in taken)
+                item = _make(ft.PathItem, id=id, on=second)
+                path.items.insert(there[first] + 1, item)
+        if joined:
+            kept, gone = (f"{self.id}/{id}" for id in joined)
+            if gone in there and kept in there:
+                del path.items[there[gone]]
+            elif gone in there:
+                path.items[there[gone]].on = kept
 
     def set_dimension(self, id: str, value: Size, *, note: str | None = None) -> None:
         """Change a dimension. Leaving out the note keeps the old one, and "" takes it

@@ -34,6 +34,7 @@ import { closeMenu, handlesShown, type MenuAt, selectItems, useEditing } from ".
 import { forget, startFrom } from "./penPath";
 import {
   aroundJoined,
+  joinedAt,
   bendOrStraighten,
   dissolve,
   hasType,
@@ -94,6 +95,7 @@ function apply(
   what: string,
   asked: string[] = [],
   follow: Follow = asIs,
+  remade?: ReturnType<typeof joinedAt>,
 ) {
   const next = edit(before);
   if (typeof next === "string") {
@@ -111,6 +113,7 @@ function apply(
         return typeof edited === "string" ? next : edited;
       }),
     follow,
+    () => remade,
   );
   const needs = sayWhatLost(before, currentDocument());
   const said = `Deleted ${what}${lost ? `, with ${lost}` : ""}. Ctrl+Z brings it back.`;
@@ -156,15 +159,26 @@ export function deleteItems(
   const isJoining = closeGap && isPoint && ids.length === 1;
   const edit = (now: Sketch) =>
     isJoining ? dissolve(now, solvedIn(now).points, ids[0]!) : also(remove(now, ids, kept));
-  apply(edit, sketch, what, ids, isJoining ? aroundJoined(sketch, ids[0]!) : asIs);
+  if (isJoining)
+    apply(edit, sketch, what, ids, aroundJoined(sketch, ids[0]!), joinedAt(sketch, ids[0]!));
+  else apply(edit, sketch, what, ids);
 }
 
 /** Changes the open sketch, and says so if a constraint can't stay. */
-function change(edit: Parameters<typeof changeLines>[1], follow: Follow = asIs) {
+function change(
+  edit: Parameters<typeof changeLines>[1],
+  follow: Follow = asIs,
+  remade?: Parameters<typeof changeLines>[3],
+) {
   const before = openSketch();
   if (!before) return;
   watchOthers({ sketch: before.id });
-  changeLines(before.id, (sketch, file) => keepingPlaces(sketch, (now) => edit(now, file)), follow);
+  changeLines(
+    before.id,
+    (sketch, file) => keepingPlaces(sketch, (now) => edit(now, file)),
+    follow,
+    remade,
+  );
   const after = openSketch();
   const lost = after && lostWords(before, after);
   if (lost) say(`That took ${lost} with it. Ctrl+Z brings it back.`);
@@ -348,6 +362,7 @@ function ShapeMenu({ sketch, menu: { id, along } }: { sketch: Sketch; menu: Menu
         return halves?.sketch ?? now;
       },
       (around) => (halves ? aroundSplit(id, halves.second, along, areas, lines)(around) : around),
+      () => halves && { split: [id, halves.second] },
     );
     if (halves) selectItems([halves.point]);
   }

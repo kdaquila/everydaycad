@@ -298,7 +298,7 @@ print(spring.volume)  # 1579.136707
 - `sketch.rename_shape(id, "felt seat")` names a line, arc, circle or curve, and `None` takes the name away. `sketch.shape("felt seat")` finds it again, by name or id.
 - `sketch.split("l1", at=(20, 0))` makes two lines of one, or two arcs, curves or conics. `sketch.close_gap("p2")` takes out a point between two lines or curves, and makes one of them. `sketch.remove_items("l1", "d2")` deletes lines, points, constraints and dimensions, with what can't be there without them.
   - Each gives back `lost`, `moved`, `reshaped` and `broken`: what went too, what is somewhere else now, which other parts changed shape, and which steps have a problem now. A plane that leans from a line moves when that line does, for example.
-  - Areas that extrudes take are followed through `split` and `close_gap`.
+  - Areas that extrudes take are followed through `split` and `close_gap`, and so are the paths of sweeps.
 - `sketch.bend("l1")` makes a curve of a line, and `sketch.straighten("l1")` makes it a line again. Then pull at its handles: `sketch.set_handle("l1", "start", (0, 10))`. That is how far it reaches out from the point at that end, as `ahead` and `behind` in a `path`. A formula is worked out once, and the handle doesn't follow when a variable changes. The points of a `conic` do.
 - `sketch.set_point_type("p2", "automatic")` says how the lines and curves at a point meet, with the types of a `path` or `"corner"`. It bends lines if it has to. These give back the same as `split`. A line that a constraint or dimension holds can't bend, and the error says which one it is.
 - `sketch.set_construction("l1", "l2")` makes them guide lines, which are in no solid. With `construction=False` they count again.

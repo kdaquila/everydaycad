@@ -1044,6 +1044,44 @@ export const followAreas = (
       : steps,
   );
 
+/** Two halves of what was one line, or the line that is left of two and the one that went into it. */
+export type Remade = { split: [string, string] } | { joined: [string, string] };
+
+const piecesOf = (step: Step | undefined) =>
+  step?.kind === "sweep" && step.path.kind === "along" ? step.path.items : [];
+
+/** Lets sweeps go on along lines of a sketch that were split or joined. `Sketch.split` does the same. */
+export function followPaths(file: EcadFile, sketch: string, remade: Remade): EcadFile {
+  const [a, b] = "split" in remade ? remade.split : remade.joined;
+  const [first, second] = [`${sketch}/${a}`, `${sketch}/${b}`];
+  let next = file;
+  for (const home of file.documents)
+    for (const { id } of home.steps) {
+      // Each one can take an id, so the next has to look at the file with that.
+      const document = next.documents.find((it) => it.id === home.id)!;
+      const items = piecesOf(document.steps.find((it) => it.id === id));
+      const has = (on: string) => items.some((item) => item.on === on);
+      if (!has("split" in remade ? first : second)) continue;
+      const now =
+        "split" in remade
+          ? items.flatMap((item) =>
+              item.on === first
+                ? [item, { id: newWidthId(next, document, [], "s"), on: second }]
+                : [item],
+            )
+          : has(first)
+            ? items.filter(({ on }) => on !== second)
+            : items.map((item) => (item.on === second ? { ...item, on: first } : item));
+      const [start, ...others] = now;
+      next = changeSome(next, [id], (step) =>
+        step.kind === "sweep" && step.path.kind === "along" && start
+          ? { ...step, path: { ...step.path, items: [start, ...others] } }
+          : step,
+      );
+    }
+  return next;
+}
+
 /** Changes some steps. What isn't different afterwards stays the same object. */
 const changeSome = (file: EcadFile, ids: string[], change: (step: Step) => Step): EcadFile =>
   changeSteps(file, (steps) =>

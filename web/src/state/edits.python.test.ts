@@ -339,6 +339,35 @@ function reshaped(
   return edits.followAreas(next, "base-outline", around);
 }
 
+/** Something swept along two sides of the outline. */
+const along = edits.addExtrude(plates, "two-plates", {
+  name: "Sweep 1",
+  sketch: "arm-outline",
+  part: "base",
+  operation: "add",
+  path: {
+    kind: "along",
+    items: [
+      { id: "s1", on: "base-outline/l2" },
+      { id: "s2", on: "base-outline/l3" },
+    ],
+  },
+});
+const alongInPython = `model.parts["base"].sweep(
+    model.sketches["arm-outline"], ["base-outline/l2", "base-outline/l3"], name="Sweep 1")
+`;
+function remade(
+  edit: (sketch: Sketch, places: Map<string, [number, number]>) => Sketch | string | undefined,
+  how: edits.Remade,
+) {
+  const next = edits.changeSketch(along, "base-outline", (sketch) => {
+    const after = edit(sketch, new Map(sketch.points.map(({ id, at }) => [id, [at[0], at[1]]])));
+    if (typeof after !== "object") throw new Error(after);
+    return after;
+  });
+  return edits.followPaths(next, "base-outline", how);
+}
+
 /** Curves with every type of point: beside each other, and beside a line and an arc. */
 const wavy = edits.changeSketch(
   edits.addSketch(edits.newFile("Pen"), "pen", { name: "Sketch 1", on: "XY" }),
@@ -1611,6 +1640,16 @@ model.steps["base-hole"].group = model.steps["base-hole-outline"].group = "Pin h
       (sketch) => reshape.aroundJoined(sketch, "p3"),
     ),
     `${pickedInPython}model.sketches["base-outline"].close_gap("p3")`,
+  ],
+  "a line of a path that is split": [
+    remade((sketch, places) => reshape.split(along, sketch, places, "l2", 0.25)?.sketch, {
+      split: ["l2", "l5"],
+    }),
+    `${alongInPython}model.sketches["base-outline"].split("l2", (60, 10))`,
+  ],
+  "two lines of a path that are joined": [
+    remade((sketch, places) => reshape.dissolve(sketch, places, "p3"), { joined: ["l2", "l3"] }),
+    `${alongInPython}model.sketches["base-outline"].close_gap("p3")`,
   ],
   "a line that is taken out": [
     edits.changeSketch(plates, "base-outline", (sketch) => reshape.remove(sketch, ["l3"])),

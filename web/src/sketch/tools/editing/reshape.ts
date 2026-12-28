@@ -740,6 +740,12 @@ export function split(
   return { sketch: evenOut(kept, places, [shape.start, shape.end]), point, second: second.id };
 }
 
+/** The line that is left of the two at a point once they are one, and the one that goes into it. */
+export function joinedAt(sketch: Sketch, point: string): { joined: [string, string] } | undefined {
+  const [a, b] = endsAt(sketch, point);
+  return a && b && { joined: [a.shape.id, b.shape.id] };
+}
+
 /**
  * What an area is called once the two lines at a point are one, which has the id of the first of them.
  * `aroundSplit.ts` is for the other way round, and `reshape.py` does both.
