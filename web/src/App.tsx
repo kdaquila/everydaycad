@@ -34,6 +34,7 @@ import { CommandSearch } from "@/window/CommandSearch";
 import { FileDialog } from "@/window/FileDialog";
 import { Footer } from "@/window/Footer";
 import { LayoutDialog } from "@/window/LayoutDialog";
+import { OutdatedDialog } from "@/window/OutdatedDialog";
 import { LEAST_HEIGHT, PanelGroup, VIEW_WIDTH } from "@/window/PanelGroup";
 import { PanelBody, PanelContents } from "@/window/panels";
 import { PickAgainTool } from "@/window/PickAgainTool";
@@ -133,6 +134,7 @@ export function App() {
       <SidesDialog />
       <LayoutDialog />
       <LeavingDialog />
+      <OutdatedDialog />
     </TooltipProvider>
   );
 }

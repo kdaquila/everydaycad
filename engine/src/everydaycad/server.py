@@ -18,6 +18,7 @@ import time
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import asdict
+from importlib.metadata import version
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
@@ -268,7 +269,12 @@ class Server:
                         page.send(reply)
 
     def _files(self) -> Files:
-        return Files(kind="files", folder=self.folder.id, names=sorted(self._stamps))
+        return Files(
+            kind="files",
+            release=version("everydaycad"),
+            folder=self.folder.id,
+            names=sorted(self._stamps),
+        )
 
     def _tell_all(self, message: ServerMessage) -> None:
         for page in self.pages:

@@ -170,6 +170,10 @@ class Files(BaseModel):
         extra="forbid",
     )
     kind: Literal["files"]
+    release: str
+    """
+    Which EverydayCAD the server is from, such as 0.1.0. A page that is still open can be from another one.
+    """
     folder: str
     """
     Tells one folder from another, without saying where it is. The server can be started again for another one while a page is open.

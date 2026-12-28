@@ -13,6 +13,7 @@ import sys
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field
 from itertools import count, pairwise
 from pathlib import Path
@@ -21,7 +22,7 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
-from everydaycad import explaining, format_types
+from everydaycad import explaining, format_types, since
 from everydaycad.closest import closest, instead, quoted
 from everydaycad.disk import patiently
 from everydaycad.format_types import (
@@ -132,6 +133,15 @@ class FormatError(ValueError):
         self.problems = problems
 
 
+class TooNew(FormatError):
+    """A later EverydayCAD made this file, and it has something that this one doesn't
+    know. Nothing is wrong with it, so it is never replaced."""
+
+    def __init__(self, needs: str) -> None:
+        message = f"This file needs {needs}. Update EverydayCAD to open it."
+        super().__init__(Problem("", message))
+
+
 def read(path: str | Path) -> tuple[EcadFile, list[Problem]]:
     """Open a file. See `parse`."""
     return parse(patiently(Path(path).read_bytes))
@@ -141,7 +151,8 @@ def parse(text: str | bytes) -> tuple[EcadFile, list[Problem]]:
     """Turn a file's text into data, plus the problems `check` finds.
 
     A file with those problems still opens, so they can be fixed in the app.
-    Anything that doesn't fit the schema raises `FormatError`.
+    Anything that doesn't fit the schema raises `FormatError`, and a file that needs a
+    later release raises `TooNew`.
     """
     try:
         data: object = json.loads(text, object_pairs_hook=_no_repeats)
@@ -154,16 +165,23 @@ def parse(text: str | bytes) -> tuple[EcadFile, list[Problem]]:
     if not isinstance(data, dict):
         raise FormatError(Problem("", "The file should be a JSON object, {...}."))
     file = _fit_schema(upgrade(data))
+    file.needs = None  # Only for opening it. `to_text` works it out again.
     return file, check(file)
 
 
 def write(
     file: EcadFile, path: str | Path, check_first: Callable[[], None] | None = None
 ) -> None:
-    """Save a file, replacing the old one only once the new one is complete.
+    """Save a file, replacing the old one only once the new one is complete. One that
+    needs a later release isn't replaced. That raises `TooNew`.
 
     `check_first` runs right before the old file is replaced, and can raise to stop it.
     """
+    old: object = None
+    with suppress(FileNotFoundError, ValueError, RecursionError):
+        old = json.loads(patiently(Path(path).read_bytes))
+    if isinstance(old, dict):
+        _refuse_newer(old)
     write_text(to_text(file), path, check_first)
 
 
@@ -211,25 +229,34 @@ def to_text(file: EcadFile, *, just_parsed: bool = False) -> str:
     if not just_parsed:
         # This also turns every size into the number it is read back as.
         file = _fit_schema(file.model_dump(exclude_defaults=True, warnings=False))
+    file = file.model_copy(update={"needs": since.needed_by(file)})
     return _layout(file.model_dump(exclude_defaults=True)) + "\n"
 
 
 def upgrade(data: Json) -> Json:
     """Bring data from an older version up to the current one."""
+    _refuse_newer(data)
     current = len(UPGRADES) + 1
     version = data.get("version")
     if type(version) is not int or version < 1:
         message = f"has to be a whole number, and the current one is {current}."
         raise FormatError(Problem("version", message))
-    if version > current:
-        message = (
-            f"This file is version {version}, but this EverydayCAD only knows up to "
-            f"version {current}. Update EverydayCAD to open it."
-        )
-        raise FormatError(Problem("", message))
     for step in UPGRADES[version - 1 :]:
         data = step(data)
     return {**data, "version": current}
+
+
+def _refuse_newer(data: Json) -> None:
+    needs, version = data.get("needs"), data.get("version")
+    # Anything else in there is a mistake, which the schema finds.
+    if (
+        isinstance(needs, str)
+        and re.fullmatch(r"[0-9]{1,9}(\.[0-9]{1,9})+", needs)
+        and since.order(needs) > since.order(since.newest())
+    ):
+        raise TooNew(f"EverydayCAD {needs} or newer")
+    if type(version) is int and version > len(UPGRADES) + 1:
+        raise TooNew("a newer EverydayCAD")
 
 
 # Checking against the schema

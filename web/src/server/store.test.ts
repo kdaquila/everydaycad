@@ -197,8 +197,8 @@ test("lists the history, reads an old version and names it", async () => {
   ]);
   const old = versions[1]?.id ?? "";
 
-  expect(width(await state().readVersion(old))).toBe(2);
-  expect(await state().readVersion("none")).toBeNull();
+  expect(await state().readVersion(old)).toEqual(wide(2));
+  expect(await state().readVersion("none")).toBe("This version isn't in the history any more.");
   expect(await state().nameVersion(old, "Two")).toBe(true);
   expect((await state().listVersions(2))?.versions[1]?.called).toBe("Two");
 });
@@ -482,6 +482,48 @@ test("refuses a file that is too big to send, and stays connected", async () => 
 
   expect(state()).toMatchObject({ connection: "connected", saved: false });
   expect(state().notice?.kind).toBe("failed");
+});
+
+test("a file that needs a newer release says so, and is left alone", async () => {
+  const needs = "This file needs EverydayCAD 99.1 or newer. Update EverydayCAD to open it.";
+  const text = JSON.stringify({ ...wide(7), needs: "99.1", waves: [] });
+  await writeFile(path.join(folder, "b.ecad.json"), text);
+  state().open("b.ecad.json");
+  await until(() => expect(state().notice).toMatchObject({ kind: "failed", doing: "open" }));
+  expect(state().notice).toMatchObject({ problems: [{ message: needs }] });
+  expect(state().name).toBe("a.ecad.json");
+
+  await writeFile(path.join(folder, "a.ecad.json"), text);
+  await until(() => expect(state().notice).toMatchObject({ kind: "broken" }));
+  expect(state().notice).toMatchObject({ problems: [{ message: needs }] });
+  state().change(wide(2));
+  await until(() => expect(state().notice?.kind).toBe("kept-copy"));
+  expect(await readFile(path.join(folder, "a.ecad.json"), "utf8")).toBe(text);
+});
+
+test("a page from another release saves what it has, and takes nothing in", async () => {
+  const other = createServerStore(`ws://127.0.0.1:${port}/ws`, "0.0.1");
+  // As if the page was open already, and changed something while the connection was down.
+  const revision = state().revision;
+  other.setState({ name: "a.ecad.json", file: wide(1), revision });
+  other.getState().change(both(1, 5));
+  await write(wide(3));
+  const leave = other.getState().connect();
+  await until(() => expect(other.getState()).toMatchObject({ isOutdated: true, saved: true }));
+
+  expect(values(other.getState().file)).toEqual([1, 5]);
+  await write(wide(4));
+  await until(() => expect(width(state().file)).toBe(4));
+  expect(values(other.getState().file)).toEqual([1, 5]);
+  leave();
+
+  // With nothing to save, it does nothing at all.
+  const idle = createServerStore(`ws://127.0.0.1:${port}/ws`, "0.0.1");
+  idle.getState().open("a.ecad.json");
+  const leaveToo = idle.getState().connect();
+  await until(() => expect(idle.getState().isOutdated).toBe(true));
+  expect(idle.getState()).toMatchObject({ saved: true, file: null });
+  leaveToo();
 });
 
 test("starts the server again when it dies", async () => {

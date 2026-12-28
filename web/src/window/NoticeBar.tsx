@@ -137,7 +137,8 @@ function clashItem(clash: OpenClash, index: number): Item {
 function useItems(): Item[] {
   const notice = useServer((server) => server.notice);
   const clashes = useServer((server) => server.clashes);
-  const isLost = useServer((server) => server.connection === "lost");
+  const isLost = useServer(({ connection, isOutdated }) => connection === "lost" && !isOutdated);
+  const isOutdated = useServer((server) => server.isOutdated);
   /** The file that has to wait before it can open. */
   const next = useServer(({ opening, name, stuck, connection }) =>
     opening !== name && (stuck || connection !== "connected") ? opening : null,
@@ -151,7 +152,14 @@ function useItems(): Item[] {
       actions: [],
       isProblem: true,
     });
-  if (next)
+  if (isOutdated && !isSaved)
+    items.push({
+      key: "outdated",
+      text: "EverydayCAD was updated while this page was open. Reload the page once your changes are saved.",
+      actions: [],
+      isProblem: true,
+    });
+  else if (next)
     items.push({
       key: "next",
       text: `${shortName(next)} opens once ${isSaved ? "the connection is back" : "this file is saved"}.`,

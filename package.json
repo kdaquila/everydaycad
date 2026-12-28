@@ -32,7 +32,7 @@
     "check:package": "node tools/check-package.ts",
     "finish": "node tools/finish.ts",
     "prepack": "vp -C web build && vp pack",
-    "generate": "json2ts schema/ecad.schema.json web/src/format.ts && json2ts schema/messages.schema.json web/src/server/messages.ts && uv run --directory engine datamodel-codegen && uv run --directory engine datamodel-codegen --profile messages",
+    "generate": "json2ts schema/ecad.schema.json web/src/format.ts && json2ts schema/messages.schema.json web/src/server/messages.ts && uv run --directory engine datamodel-codegen && uv run --directory engine datamodel-codegen --profile messages && uv run --directory engine python ../tools/since.py",
     "fix": "vp check --fix && uv run --directory engine ruff check --fix . ../tools ../examples && uv run --directory engine ruff format . ../tools ../examples"
   },
   "devDependencies": {

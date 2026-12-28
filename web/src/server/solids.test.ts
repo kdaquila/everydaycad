@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { messageForTest, solidForTest } from "@/model/solidForTest";
 
+import { version } from "../../../package.json";
 import type { ServerMessage, Thing } from "./messages";
 import { createServerStore } from "./store";
 
@@ -48,7 +49,7 @@ beforeEach(() => {
   store = createServerStore("ws://test");
   disconnect = store.getState().connect();
   socket().dispatchEvent(new Event("open"));
-  socket().hear({ kind: "files", folder: "home", names: [] });
+  socket().hear({ kind: "files", release: version, folder: "home", names: [] });
   openFile("a.ecad.json");
 });
 afterEach(() => {

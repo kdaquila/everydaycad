@@ -45,8 +45,8 @@ async function goBack({ id, time, called }: PastVersion) {
   // The date and not "Today", as the history shows this on other days as well.
   const date = new Date(time).toLocaleDateString([], { day: "numeric", month: "long" });
   const which = called ? `“${called}”` : `the version of ${date}, ${timeOf(time)}`;
-  if (!file) {
-    say("This version can't be read, so nothing has changed.");
+  if (!file || typeof file === "string") {
+    say(`This version can't be read, so nothing has changed.${file ? ` ${file}` : ""}`);
     return;
   }
   showVersion(file, () => {

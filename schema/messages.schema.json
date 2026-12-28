@@ -332,9 +332,13 @@
       "type": "object",
       "description": "The files in the folder. Sent on connecting, and whenever the list changes.",
       "additionalProperties": false,
-      "required": ["kind", "folder", "names"],
+      "required": ["kind", "release", "folder", "names"],
       "properties": {
         "kind": { "const": "files" },
+        "release": {
+          "type": "string",
+          "description": "Which EverydayCAD the server is from, such as 0.1.0. A page that is still open can be from another one."
+        },
         "folder": {
           "type": "string",
           "description": "Tells one folder from another, without saying where it is. The server can be started again for another one while a page is open."
