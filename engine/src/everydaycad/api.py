@@ -44,6 +44,7 @@ from everydaycad.format_types import Size
 from everydaycad.formulas import Formulas
 from everydaycad.kept import SUFFIX, Author, Seen, Source, look, sha256
 from everydaycad.merge import Side, shared_parts
+from everydaycad.mirroring import keep_mirrored
 
 if TYPE_CHECKING:
     from build123d import Axis as ExactAxis
@@ -3723,7 +3724,9 @@ class Sketch(Step[ft.Sketch]):
         if type not in {"corner", "automatic", "symmetric", "smooth", "free"}:
             raise ValueError(f'There is no point type "{type}".')
         place = self._motion().start
+        lead = [shape.id for shape, _ in bending.ends_at(self.data, point)]
         new = bending.set_type(self.data, _complex(place), point, type)
+        new = keep_mirrored(new, _complex(place), lead)
         shapes = [shape.id for shape, _ in bending.ends_at(new, point)]
         return self._edit(new, place, shapes, None)
 
@@ -3738,6 +3741,7 @@ class Sketch(Step[ft.Sketch]):
         id, place = self.shape(curve).id, self._motion().start
         way = complex(*self._spot(to))
         new = bending.set_handle(self.data, _complex(place), id, end, way)
+        new = keep_mirrored(new, _complex(place), [id])
         return self._edit(new, place, [id], None)
 
     def set_construction(self, *shapes: str, construction: bool = True) -> Edited:
@@ -4193,6 +4197,55 @@ class Sketch(Step[ft.Sketch]):
         copies = [_with_ids(thing, ids) for thing in these]
         return copies[0] if is_one else copies
 
+    @overload
+    def mirror[T: Drawn](self, things: T, about: str) -> T: ...
+    @overload
+    def mirror[T: Drawn](self, things: Iterable[T], about: str) -> list[T]: ...
+    def mirror(
+        self, things: Drawn | Iterable[Drawn], about: str
+    ) -> Drawn | list[Drawn]:
+        """Add the mirror image of them across a line, an axis or a straight edge of an
+        earlier part, and keep it that way. Gives back the same as `things`, with the
+        ids of the image.
+
+        Points on the line are in both, so half of an outline gets closed. What is its
+        own mirror image stays as it is. The symmetry constraints that hold the image
+        can be taken out again, and then it is a shape by itself.
+        """
+        from everydaycad.mirroring import add_mirrored
+        from everydaycad.relations import SketchError
+
+        self._check_here()
+        these, is_one = _each(things)
+        # A name works too, as in `shape`.
+        points = {point.id for point in self.data.points}
+        items = [id if id in points else self.shape(id).id for id in _all_ids(these)]
+        if "/" in about:
+            about = self._outside_by_id(about)
+        elif about not in format.SKETCH_AXES:
+            about = self.shape(about).id
+            if not isinstance(self.shape(about), ft.Line):
+                raise SketchError(f"{about} isn't a line, so nothing mirrors in it.")
+        before = self.data.model_copy(deep=True)
+        try:
+            outside = self._outside_with(about) if "/" in about else {}
+            self._put(self._motion().start)
+            places = {
+                f"{name}|{n}": complex(*at)
+                for name, it in outside.items()
+                for n, at in enumerate(it.points)
+            }
+            places |= {point.id: complex(*point.at) for point in self.data.points}
+            new_id = format.item_ids(self._model.file, self.data)
+            ids = add_mirrored(self.data, places, items, about, new_id)
+            self._put(self._motion().start)
+        except BaseException:
+            for name in ("points", "shapes", "constraints"):
+                setattr(self.data, name, getattr(before, name))
+            raise
+        images = [_with_ids(thing, ids) for thing in these]
+        return images[0] if is_one else images
+
     def _go(
         self,
         items: list[str],
@@ -4219,10 +4272,12 @@ class Sketch(Step[ft.Sketch]):
             what = "move" if by else "turn"
             message = f"This can't {what} that far. {why} Nothing was changed."
             raise SketchError(message, held)
-        self._put(body.place)
+        self._put(body.place, follow=False)
         if angle:
             turn_along(self.data, items, angle)
         line_up_handles(self.data, body.place)
+        alike = keep_mirrored(self.data, _complex(body.place), items)
+        self.data.points, self.data.shapes = alike.points, alike.shapes
 
     def _motion(self) -> "Motion":
         from everydaycad.motion import look_at
@@ -4237,8 +4292,32 @@ class Sketch(Step[ft.Sketch]):
         place = self._model.rebuild().places.get(self.id)
         return place.outside if place else {}
 
-    def _put(self, place: "Place") -> None:
-        """Write down where everything is. What didn't move stays as it was written."""
+    def _outside_with(self, line: str) -> "Outside":
+        """The same, with an edge or face that nothing in the sketch is tied to yet."""
+        from everydaycad.relations import SketchError
+
+        # A rebuild only looks for what is mentioned.
+        rule = ft.PairConstraint(
+            id=self._new_id("c"),
+            kind="coincident",
+            items=(self.data.points[0].id, line),
+        )
+        self.data.constraints.append(rule)
+        try:
+            outside = self._outside()
+            where = f"steps/{self.id}/constraints/{rule.id}"
+            wrong = [p.message for p in self._model.problems if where in p.where]
+        finally:
+            self.data.constraints.remove(rule)
+        if line not in outside:
+            raise SketchError(" ".join(wrong) or "That can't be found.")
+        if len(outside[line].points) != 2:
+            raise SketchError(f"{line} isn't straight, so nothing mirrors in it.")
+        return outside
+
+    def _put(self, place: "Place", *, follow: bool = True) -> None:
+        """Write down where everything is. What didn't move stays as it was written.
+        Curves that mirror others go along if they `follow`."""
         for point in self.data.points:
             x, y = place.points.get(point.id, point.at)  # one that is new is right
             if math.dist(point.at, (x, y)) > 1e-6:
@@ -4248,6 +4327,9 @@ class Sketch(Step[ft.Sketch]):
                 radius = place.radii[shape.id]
                 if abs(shape.radius - radius) > 1e-6:
                     shape.radius = _tidy(radius)
+        if follow:
+            alike = keep_mirrored(self.data, _complex(place))
+            self.data.points, self.data.shapes = alike.points, alike.shapes
 
     def _dimension_called(self, id: str) -> ft.Dimension:
         self._check_here()

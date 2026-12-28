@@ -38,6 +38,7 @@ from everydaycad.format_types import (
     SymmetryConstraint,
     Variable,
 )
+from everydaycad.mirroring import keep_mirrored
 from everydaycad.motion import look_at
 from everydaycad.outside import Outside
 from everydaycad.relations import Place, SketchError, Spot
@@ -118,6 +119,8 @@ def trim(
     if shape is None:
         raise SketchError(f"There is no line, arc, circle or curve {id}.")
     solved = look_at(sketch, variables, outside).start
+    places = {id: complex(*at) for id, at in solved.points.items()}
+    sketch = keep_mirrored(sketch, places)
     flats = read_shapes(sketch, solved, guides=True)
     flat = flats[id]
     cuts = _find_cuts(sketch, flats, id)

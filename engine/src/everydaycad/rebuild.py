@@ -90,6 +90,7 @@ from everydaycad.memory import (
     key_of,
     plane_key,
 )
+from everydaycad.mirroring import keep_mirrored
 from everydaycad.naming import (
     NamedSolid,
     combine,
@@ -607,7 +608,9 @@ class _Builder:
         if flat is None:
             try:
                 solved = solve(with_outside(sketch, outside), self._formulas)
-                flat = FlatSketch(sketch, inside(solved))
+                places = {id: complex(*at) for id, at in solved.points.items()}
+                alike = keep_mirrored(sketch, places)
+                flat = FlatSketch(alike, inside(solved))
             except (SketchError, FormulaError) as error:
                 _raise_if_too_deep(error)
                 flat = Refused(str(error))
