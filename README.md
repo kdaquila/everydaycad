@@ -25,7 +25,7 @@ A free, lightweight CAD app for hobbyists, with a modern interface and a Python 
 
 You can draw sketches, extrude them, and round or bevel the edges. An AI agent can build parts too, and you can open and change them. STEP files from other CAD programs come in as parts to build around, and DXF and SVG drawings as lines in a sketch. [Try it](docs/try-it.md) walks you through that in about 15 minutes, up to a picture in Blender and a hinge that swings in Godot.
 
-`npm start` opens the app on the EverydayCAD folder in your Documents, and makes that folder the first time. Click New file to begin.
+`npm start` opens the app on the EverydayCAD folder in your Documents, and makes that folder the first time. Look around first if you like, and click New file in the Outline or the File menu to begin.
 
 - `npm start C:\my\folder` opens another folder.
 - `npm start C:\my\folder\hinge.ecad.json` opens the folder that the file is in, with that file showing.

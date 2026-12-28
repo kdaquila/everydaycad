@@ -38,7 +38,6 @@ import { PanelBody, PanelContents } from "@/window/panels";
 import { PickAgainTool } from "@/window/PickAgainTool";
 import { SidePanel } from "@/window/SidePanel";
 import { SidesDialog } from "@/window/SidesDialog";
-import { StartOffer } from "@/window/StartOffer";
 import { TopBar } from "@/window/TopBar";
 import { VariableTool } from "@/window/VariableTool";
 import { ViewBar } from "@/window/ViewBar";
@@ -88,7 +87,6 @@ export function App() {
                     <ViewCube />
                   </div>
                   <Footer />
-                  <StartOffer />
                 </main>
               </ResizablePanel>
               <ResizableHandle />
