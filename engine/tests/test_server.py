@@ -568,6 +568,107 @@ def test_follows_a_new_name(tmp_path: Path):
     run(tmp_path, test)
 
 
+LID = "lid.ecad.json"
+
+
+def test_renames_a_file_for_everyone(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        other, _ = await browser.open()
+        file = with_width(opened["file"], 99)
+        await ask(ws, kind="save", name=NAME, file=file, base=opened["file"])
+        assert (await news(other))["kind"] == "changed"
+
+        lid = LID
+        await ws.send_json({"kind": "rename_file", "id": 1, "name": NAME, "to": lid})
+        assert await news(ws) == {"kind": "renamed", "name": NAME, "to": lid}
+        assert await news(ws) == {"kind": "file_renamed", "reply_to": 1, "name": lid}
+        assert await news(other) == {"kind": "renamed", "name": NAME, "to": lid}
+        for page in (ws, other):
+            assert (await hear(page))["kind"] == "files"
+            await hear_nothing(page)  # The same contents aren't news.
+
+        listed = await ask(ws, kind="list_versions", name=lid, count=9)
+        assert len(listed["versions"]) == 2
+        new = with_width(file, 98)
+        saved = await ask(other, kind="save", name=lid, file=new, base=file)
+        assert (saved["kind"], saved["name"]) == ("saved", lid)
+        assert (await news(ws))["kind"] == "changed"
+        assert not browser.path.exists()
+
+    run(tmp_path, test)
+
+
+@pytest.mark.parametrize(
+    ("to", "why"),
+    [
+        ("taken.ecad.json", "already a file"),
+        ("../lid.ecad.json", "can't be used"),
+        ("lid.json", "can't be used"),
+        (".lid.ecad.json", "can't be used"),
+        ("a:b.ecad.json", "can't be used"),
+        ("CON.ecad.json", "can't be used"),
+        ("gone.ecad.json", "Use another name"),
+    ],
+)
+def test_says_why_a_file_can_not_have_a_name(tmp_path: Path, to: str, why: str):
+    async def test(browser: Browser) -> None:
+        (browser.folder / "taken.ecad.json").write_text("mine")
+        ws, opened = await browser.open()
+        file = opened["file"]
+        gone = "gone.ecad.json"
+        await ask(ws, kind="save", name=gone, file=file)
+        (browser.folder / gone).unlink()
+        reply = await ask(ws, kind="rename_file", name=NAME, to=to)
+        assert reply["kind"] == "failed"
+        assert why in reply["problems"][0]["message"]
+        assert browser.path.exists()
+        assert (browser.folder / "taken.ecad.json").read_text() == "mine"
+
+        missing = await ask(ws, kind="rename_file", name="no.ecad.json", to=LID)
+        assert missing["reason"] == "missing"
+
+    run(tmp_path, test)
+
+
+def test_a_page_that_was_away_finds_its_file_by_the_old_name(tmp_path: Path):
+    """The file has another name since, and a new file has the one it had."""
+
+    async def test(browser: Browser) -> None:
+        ws, opened = await browser.open()
+        file = with_width(opened["file"], 99)
+        saved = await ask(ws, kind="save", name=NAME, file=file, base=opened["file"])
+        await ws.close()
+        ws = await browser.connect()
+        await ask(ws, kind="rename_file", name=NAME, to=LID)
+        browser.path.write_text(BRACKET.replace('"value": 60', '"value": 61', 1))
+        revision = saved["revision"]
+        ws = await browser.connect()
+        await ws.send_json(
+            {"kind": "open", "id": 1, "name": NAME, "revision": revision}
+        )
+        assert await news(ws) == {"kind": "renamed", "name": NAME, "to": LID}
+        again = await news(ws)
+        assert (again["name"], again["revision"]) == (LID, revision)
+        fresh = await ask(ws, kind="open", name=NAME)
+        assert fresh["name"] == NAME
+
+    run(tmp_path, test)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Capitals make another name")
+def test_tells_a_page_that_has_it_open_with_other_capitals(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        ws, _ = await browser.open()
+        other = await browser.connect()
+        await ask(other, kind="open", name="BRACKET.ecad.json")
+        await ask(ws, kind="rename_file", name=NAME, to=LID)
+        told = await news(other)
+        assert (told["kind"], told["to"]) == ("renamed", LID)
+
+    run(tmp_path, test)
+
+
 def test_only_makes_a_deleted_file_again_when_asked(tmp_path: Path):
     async def test(browser: Browser) -> None:
         ws, opened = await browser.open()
@@ -1293,6 +1394,48 @@ def test_an_export_that_nobody_waits_for_steps_aside(
         # Otherwise this would take a minute, and `shapes` doesn't wait that long.
         head, _ = await shapes(page.ws)
         assert head == {"kind": "exported", "reply_to": 202}
+
+    run(tmp_path, test, strange_engine)
+
+
+def test_another_name_stops_no_export_and_builds_nothing_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr("everydaycad.worker.EXPORT_PATIENCE", 0.3)
+
+    async def test(browser: Browser) -> None:
+        page = await Showing.open(browser)
+        known = await page.shapes()
+        stuck = with_width(page.file, STUCK)
+        ask = {"kind": "export", "format": "step", "parts": ["plate"]}
+        await page.ws.send_json({**ask, "id": 200, "file": stuck})
+        await asyncio.sleep(0.1)
+        rename = {"kind": "rename_file", "id": 201, "name": NAME, "to": LID}
+        await page.ws.send_json(rename)
+        # The engine is busy with the export, so these can't be new ones.
+        head, _ = await shapes(page.ws)
+        assert head == {**known, "name": LID}
+        while (message := await hear(page.ws))["kind"] != "files":
+            assert message["kind"] == "file_renamed"
+        await hear_nothing(page.ws)
+
+    run(tmp_path, test, strange_engine)
+
+
+def test_another_name_from_outside_stops_no_preview(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        page = await Showing.open(browser)
+        await page.shapes()
+        # The history is what finds the file again.
+        await page.widen(75)
+        await page.shapes()
+        file = with_width(page.file, SLOW)
+        message = {"kind": "preview", "id": 300, "name": page.name, "file": file}
+        await page.ws.send_json(message)
+        browser.path.rename(browser.path.with_name(LID))
+        heads = [(await shapes(page.ws))[0] for _ in range(2)]
+        assert {head.get("reply_to") for head in heads} == {None, 300}
+        assert {head["name"] for head in heads if "reply_to" not in head} == {LID}
 
     run(tmp_path, test, strange_engine)
 

@@ -27,6 +27,7 @@ from everydaycad import format, worker
 from everydaycad.disk import Busy
 from everydaycad.folder import Folder, NoSuchFile, NotNow, Stamp, is_allowed, plain
 from everydaycad.format import FormatError
+from everydaycad.kept import same_name
 from everydaycad.message_types import (
     Changed,
     Conflict,
@@ -49,6 +50,7 @@ from everydaycad.message_types import (
     Pull,
     Rattle,
     Renamed,
+    RenameFile,
     Save,
     ServerMessage,
     Shift,
@@ -294,6 +296,8 @@ class Server:
                 return await self._open(page, message)
             case Save():
                 return await self._save(page, message)
+            case RenameFile():
+                return await self._rename(message)
             case Measure():
                 now = page.showing
                 asked = (message.name, message.revision)
@@ -373,6 +377,29 @@ class Server:
             self._show_next(page, name, reply.revision, data)
             return reply
 
+    async def _rename(self, message: RenameFile) -> ServerMessage:
+        async with self._lock:
+            reply = await asyncio.to_thread(self.folder.rename, message)
+            name, to = message.name, message.to
+            for page in self.pages:
+                # On Windows, a page can know it with other capitals.
+                for old in [each for each in page.known if same_name(each, name)]:
+                    # If it hasn't heard of the newest contents yet, `_watch` tells it.
+                    known, now = page.known[old], page.showing
+                    self._follow(page, old, to)
+                    page.known[to] = known
+                    if now and now.name == old != to:
+                        self._keep_shapes(old, to)
+                        self._show(page, to, now.revision, now.data)
+            return reply
+
+    def _keep_shapes(self, name: str, now: str) -> None:
+        """A file with another name doesn't have to be built again. That could even stop
+        an export, as those only get so long while something else waits."""
+        built = self._shapes.get(name)
+        if built and now not in self._shapes:
+            self._shapes[now] = worker.with_name(built, now)
+
     def _follow(self, page: Page, name: str, now: str) -> None:
         """Tell a page that a file it knows has another name, if it has."""
         if name != now:
@@ -435,7 +462,9 @@ class Server:
                 can_be_shown = isinstance(news, Changed)
             is_other = is_new or now.name != name
             if is_open and is_other and can_be_shown and now.data is not None:
-                page.preview = None
+                if is_new:
+                    page.preview = None
+                self._keep_shapes(name, now.name)
                 self._show(page, now.name, now.revision or "", now.data)
 
 

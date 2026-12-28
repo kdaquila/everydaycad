@@ -351,6 +351,14 @@ def pack(
     return _binary(shapes, *(drawing.numbers for drawing in drawings))
 
 
+def with_name(built: Built, name: str) -> Built:
+    """The same shapes, for a file that has another name now."""
+    start = 4 + int.from_bytes(built.message[:4], "little")
+    shapes = Shapes.model_validate_json(built.message[4:start])
+    shapes.name = name
+    return Built(name, built.revision, _binary(shapes, built.message[start:]))
+
+
 def _binary(message: Shapes | mt.Exported, *data: bytes) -> bytes:
     text = message.model_dump_json(exclude_none=True).encode()
     text += b" " * (-len(text) % 4)

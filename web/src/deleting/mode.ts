@@ -218,7 +218,7 @@ useServer.subscribe((now, was) => {
   if (now.newIds && now.newIds !== followed) followIds(now.newIds);
   followed = now.newIds;
   // The ids can be the same in another file, such as a copy.
-  if (now.name !== was.name) cancelDeleting();
+  if (now.name !== was.name && now.file !== was.file) cancelDeleting();
   else if (now.file !== was.file) keepUp();
   else if (now.connection !== was.connection || now.engine !== was.engine) {
     const { deletion } = get();

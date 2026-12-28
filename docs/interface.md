@@ -21,7 +21,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 
 - Every tool is a command in `commands/commands.ts`. Menus, toolbars, search and shortcuts read from there, so add it once.
 - Colors, sizes, corners and type come from `theme.css`. Never write a color value. Tailwind's own colors are switched off. A size that only one piece needs, such as how wide it is, can stay in that piece. As soon as a second one needs it, name it in `theme.css`.
-- `h-control` (32 px) is for controls and rows, `h-tool` (36 px) for tools and title bars. Text is `text-base`, or `text-small` for hints, headings and problems.
+- `h-control` (32 px) is for controls and rows, `h-tool` (36 px) for tools and title bars. The top bar is `h-bar` (54 px), and each of its two lines `h-bar-line`. Text is `text-base`, or `text-small` for hints, headings and problems.
 - Every change to the file is a function in `state/edits.ts`, from one file to the next. Call it through `state/file.ts`, which saves the result and makes it something to undo. Do that when an action is finished, never during a drag or while typing. If the Python API can make the same change, add it to `edits.python.test.ts`.
 - Sketch lines are `held`, `loose` or `moving`. Things you picked are `selected`. A constraint's icon is on `rule`, `rule-hovered`, `rule-selected` or `rule-wrong`.
 - Controls from shadcn/ui are in `components/ui/`. After adding one, swap its colors and sizes for ours and drop the parts you don't use.
@@ -37,6 +37,15 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - `state/layouts.ts` saves, picks and changes layouts. "Model" isn't saved anywhere, so it can't change. The menu is `LayoutMenu.tsx`.
 - The browser keeps the layouts, and how the panels were left, in `localStorage`. Nothing of it goes in a file or to the server. Whatever is kept there may be damaged or from another version, so only what makes sense is used. What was kept before panels could change places is carried over by `fromBefore`.
 - The panel of a tool always opens in the same place.
+
+## The top bar
+
+`TopBar.tsx` has the open file's name on the first line, the menus under it, and what is always at hand on the right.
+
+- `FileMenu.tsx` is the first line: the name, and "Saved" beside it. That is only "Not saved" while something is in the way, as every change takes a moment to save. The name also goes in the browser's tab. It never makes the bar wider: it takes what is left, is cut short when that isn't enough, and then a tooltip has all of it.
+- Its menu renames the file, opens another, and has the last few that were open. `state/recent.ts` keeps those in `localStorage`, for each folder, and leaves out the ones that are gone.
+- Renaming goes through `renameFile` in `state/file.ts`. The new name comes back as news, just as when something else renames the file. So whatever remembers the file's name has to follow `name` in the server store, and only let go of its work if `file` changed as well.
+- News (`NoticeBar`) is between the name and the buttons. In a window under 1024 px it goes on the first line, beside a shorter name. The logo is left out under 768 px. All of it fits down to 520 px.
 
 ## Parts and picking
 
@@ -161,9 +170,13 @@ Notes that are pinned to a spot are in `web/src/notes/`. `mode.ts` writes, moves
 
 - `spots.ts` follows the same rules as `spots.py`, and `spots.python.test.ts` checks that the engine finds each spot again. Where a note is comes from the engine with every build (`solids.notes`). Only a note that was just pinned is shown where it was clicked until then.
 - T pins to the thing that is selected, right where it was clicked. After a rebuild that place may be somewhere else, so then it asks for a click.
-- One panel does it all: change the words, click another spot, or both. The words can also be changed when the spot is gone. If something else changes the note meanwhile, the panel takes that over. If both changed the words, it shows the other ones too.
-- Nothing is in the file until OK, which is one step to undo, and only what is different is changed.
-- A pin has the number that the note has in the list. Its words only show when you point at it or select it, so that a part full of notes stays readable. Behind a part it is faint, which is worked out once the view is still. Notes that are done have no pin, unless they are selected, and there are no pins while a tool needs the mouse.
+- A pin stands a little beside its spot, with a thin line to a dot on it (`standAside.ts`). The line and the dot never take the mouse, so what is under the spot can be hovered and clicked like anywhere else. It goes away from the part, stays in the view, and stays clear of other pins. If another side becomes the better one while the view turns, it glides there. Pins of notes on the same spot stand around it.
+- What a note is on isn't selected with the note, and selecting anything on a part closes the open note. Only the panel, where another spot can be picked, lights it up.
+- A click on a pin, or on its row in the list, opens the note beside the pin (`NoteCard.tsx`), with buttons to change, move, finish or delete it. If the spot is outside the view, only the row lights up. The panels stay as they are, as all of the note is there. A click elsewhere or Esc closes it. Turning and zooming the view doesn't.
+- The words are typed right there (`isAtPin` in the draft), after a click on them, the change button or a double-click on the pin. Enter, Esc or going on with something else keeps them, and ✗ doesn't. Ctrl+S saves them and leaves the field open. Without any words it stays open, and also if something else changed them meanwhile, until someone chooses with ✓, Enter, Esc or ✗. If the pin goes away while typing, the panel goes on with what was typed.
+- One panel does everything else: a new note, another spot, or both the words and the spot. "Move" and the list open it. The words can also be changed there when the spot is gone. If something else changes the note meanwhile, the panel takes that over. If both changed the words, it shows the other ones too.
+- Nothing is in the file until OK or going on with something else. That is one step to undo, and only what is different is changed.
+- A pin has the number that the note has in the list. Its words only show when you point at it or open it, so that a part full of notes stays readable. Behind a part it is faint, which is worked out once the view is still. Notes that are done have no pin, unless they are open, and there are no pins while a tool needs the mouse. A new tool that picks something in the view has to be in `isInTheWay` in `NotePins.tsx`.
 - A note that lost its spot has no pin. The list says why, with "Pin again", and the title of the panel counts them.
 
 ## Tool panels
@@ -183,7 +196,7 @@ That question is in `web/src/leaving/`. `leaving.ts` knows what each panel would
 - Plain and short. Sentence case. Name what you see, not how it works.
 - Buttons and menu lines start with a verb or are the tool's name. End one with "…" if it asks for a file.
 - Reasons and problems are full sentences that say what to do: "Draw a sketch first."
-- News about the open file, such as an agent changing it, goes in the middle of the top bar (`NoticeBar`) and stays until it is closed. Say who did it first, then what changed, with an Undo. It is one line, and More unfolds the rest until Esc or Less. Not being able to save comes first, then anything both sides changed, then news. It never moves the view, and only covers some of it when someone unfolds it, as they may be drawing. `whoMade` in `state/who.ts` has the words for who.
+- News about the open file, such as an agent changing it, goes in the top bar (`NoticeBar`) and stays until it is closed. Say who did it first, then what changed, with an Undo. It is one line, and More unfolds the rest until Esc or Less. Not being able to save comes first, then anything both sides changed, then news. It never moves the view, and only covers some of it when someone unfolds it, as they may be drawing. `whoMade` in `state/who.ts` has the words for who.
 - After deleting, say how to get it back: "Deleted wall. Ctrl+Z brings it back."
 - Write shortcuts as Ctrl+Z.
 

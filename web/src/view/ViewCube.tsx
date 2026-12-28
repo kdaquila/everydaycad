@@ -138,7 +138,7 @@ export function ViewCube() {
     <section
       ref={ref}
       aria-label="View cube"
-      className="group relative size-33 cursor-grab touch-none"
+      className="isolate group relative size-33 cursor-grab touch-none"
     >
       <div className="absolute z-20 opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
         <div className="overflow-hidden rounded-control bg-well">

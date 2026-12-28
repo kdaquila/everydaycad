@@ -110,11 +110,14 @@
   --text-large: 16px;
   --text-large--line-height: 1.4;
 
-  /* Heights: controls, menu rows and list rows; then tools, tabs and title bars. */
+  /* Heights: controls, menu rows and list rows; then tools, tabs and title bars. The top bar has
+     two lines. */
   --spacing: 4px;
   --spacing-control: 32px;
   --spacing-tool: 36px;
   --spacing-icon: 20px;
+  --spacing-bar: 54px;
+  --spacing-bar-line: 24px;
 
   /* Corners: controls, then anything that floats. */
   --radius-control: 6px;

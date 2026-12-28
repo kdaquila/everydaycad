@@ -93,7 +93,8 @@ Once a day, after a save, under the lock:
 
 ## Renaming, moving, sharing, copying
 
-- **Renamed** in its folder: the history follows, if the new file is the same one on the disk, holds the newest version, and the old name is gone. The open page follows too. A save to the old name finds it, if it was made from a version that this file held, and no other file has had the old name since. If it was also changed before anyone looked, it starts a new history, and the old one stays under the old name.
+- **Renamed** in its folder: the history follows, if the new file is the same one on the disk, holds the newest version, and the old name is gone. The open page follows too. A save to the old name finds it, if it was made from a version that this file held, also if another file has the old name by now. If it was also changed before anyone looked, it starts a new history, and the old one stays under the old name.
+- **Renamed in the app:** the same, but under the lock (`rename` in `saving.py`). It never takes the place of another file, also not of one that appears at that very moment. A name that a file had which is gone now is refused too, as its history is still there and the two would get mixed up. Every open page hears the new name at once. A script that has the file open finds it when it saves, also after several new names. What is going to happen is written down first (`.renaming.json`), with every version that goes along. So if this is cut off, the next look at the folder finishes it, or forgets about it if the file didn't have its new name yet.
 - **Moved with its folder:** the history comes along.
 - **Moved alone, or sent to someone:** it starts a new history there. The file itself never holds old versions. The old history stays where it was, and goes on if the file comes back.
 - **Copied:** the copy starts its own history, and knows which version it came from.

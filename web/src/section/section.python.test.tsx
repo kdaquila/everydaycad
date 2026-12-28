@@ -370,7 +370,7 @@ test("a face that nothing tells apart can't be used", () => {
 test("a sketch can't be tied to an edge that is cut away", () => {
   const solids = solidsWith();
   const lid = boxForTest("lid", [0, 0, 20], [20, 20, 24]);
-  const line = new Float32Array([0, 0, 24, 20, 0, 24]);
+  const line = new Float32Array([0, 5, 24, 20, 5, 24]); // Not on an axis.
   lid.edges = [
     {
       name: "early/s1 & early/s5",
@@ -389,7 +389,7 @@ test("a sketch can't be tied to an edge that is cut away", () => {
   act(() => useView.setState({ pose: lookFrom(useView.getState().pose, 0, 0, 1) }));
   const sketch = openFile()!.documents[0]!.steps.find((step) => step.kind === "sketch")!;
   const under = () => {
-    const at = pixelOf(new Vector3(10, 0, 24));
+    const at = pixelOf(new Vector3(10, 5, 24));
     const event = new MouseEvent("pointermove", at);
     const place: [number, number] = [10, 5];
     const spot = { at: place, exact: place, grid: place, pixel: 0.01, event };

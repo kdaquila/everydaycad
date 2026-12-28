@@ -95,11 +95,15 @@ function inWords(
     .join(" ");
 }
 
+useServer.subscribe((now, was) => {
+  // With only another name, it is the same file.
+  if (now.name !== was.name && now.file !== was.file) waiting = undefined;
+});
 useBuilt.subscribe(({ file }) => {
   if (!waiting) return;
   const { before, document: home } = waiting;
-  const { solids, name } = useServer.getState();
-  if (!solids || name !== before.name) {
+  const { solids } = useServer.getState();
+  if (!solids) {
     waiting = undefined;
     return;
   }

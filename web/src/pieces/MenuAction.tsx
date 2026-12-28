@@ -16,14 +16,15 @@ export function MenuAction({
   const item = (
     <DropdownMenuItem closeOnClick={!whyNot} onClick={() => !whyNot && onClick()}>
       <Icon name={icon} />
-      {name}
+      <span className="truncate">{name}</span>
       <span className="ml-auto pl-3.5 text-small text-muted group-data-highlighted:text-current">
         {isOn && "✓ "}
         {shortcut}
       </span>
     </DropdownMenuItem>
   );
-  return whyNot || help ? (
+  // A name that someone chose can be cut short, and is then all there on hover.
+  return whyNot || help || name.length > 40 ? (
     <Tip {...{ name, shortcut, help, whyNot }} side="right">
       {item}
     </Tip>

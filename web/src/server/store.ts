@@ -104,6 +104,8 @@ export interface ServerState {
   engine: Engine["status"];
   /** The files in the folder, once the server has said. */
   files: string[] | null;
+  /** Stands for the folder that they are in. */
+  folder: string | null;
   /** The open file's name. */
   name: string | null;
   file: EcadFile | null;
@@ -139,6 +141,11 @@ export interface ServerState {
   connect: () => () => void;
   /** Open a file, after saving the current one, or throwing away its unsaved changes. */
   open: (name: string, options?: { discard: boolean }) => void;
+  /**
+   * Give the open file another name. It stays open, with its history, and so it does for everyone
+   * else who has it open. Gives back why that didn't work, if it didn't.
+   */
+  rename: (to: string) => Promise<string | undefined>;
   /** Save a new file and open it, after saving the current one. */
   create: (name: string, file: EcadFile) => void;
   /**
@@ -475,7 +482,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
       switch (message.kind) {
         case "files":
           folder = message.folder;
-          set({ files: message.names });
+          set({ files: message.names, folder: message.folder });
           if (get().connection !== "connected") start();
           return;
         case "engine":
@@ -698,6 +705,7 @@ function serverState(url: () => string): StateCreator<ServerState> {
       connection: "connecting",
       engine: "loading",
       files: null,
+      folder: null,
       name: null,
       file: null,
       solids: null,
@@ -758,6 +766,21 @@ function serverState(url: () => string): StateCreator<ServerState> {
           }
         }
         next();
+      },
+
+      async rename(to) {
+        const { name } = get();
+        if (!name) return "Open a file first.";
+        // The new name comes as news, as it does when something else renames the file.
+        const reply = await askAnything({ kind: "rename_file", name, to });
+        if (!reply) return "There's no connection to EverydayCAD on this computer right now.";
+        if (reply.kind !== "failed") return undefined;
+        if (reply.reason === "missing") {
+          return get().name === name
+            ? "The file isn't there any more."
+            : "This file was just given another name in another window.";
+        }
+        return reply.problems.map((it) => it.message).join(" ");
       },
 
       create(name, contents) {

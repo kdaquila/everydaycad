@@ -329,6 +329,247 @@ def test_the_history_follows_a_new_name(path: Path):
     assert history(path) == []
 
 
+def test_renaming_twice_takes_the_history_and_open_scripts_along(path: Path):
+    app(path, variable("length", 90))
+    model = ecad.open(path)
+    model.set_variable("pin", 8)
+    lid, cap = (path.with_name(f"{name}.ecad.json") for name in ("lid", "cap"))
+    saving.rename(path, lid)
+    saving.rename(lid, cap)
+    assert not path.exists()
+    assert not lid.exists()
+    assert model.save() == cap
+    assert values(cap) == {"length": 90, "pin": 8}
+    assert len(history(cap)) == 3
+    saving.rename(cap, path)  # Its own old name is free again.
+    assert len(history(path)) == 3
+
+
+def test_renaming_never_takes_the_place_of_another_file(path: Path):
+    lid = path.with_name("lid.ecad.json")
+    lid.write_text("mine")
+    before = path.read_bytes()
+    with pytest.raises(saving.Taken):
+        saving.rename(path, lid)
+    assert (lid.read_text(), path.read_bytes()) == ("mine", before)
+    lid.unlink()
+
+    app(path, variable("length", 90))
+    lid.write_bytes(before)
+    app(lid, variable("length", 70))
+    lid.unlink()
+    with pytest.raises(saving.HasHistory):  # Two histories would get mixed up.
+        saving.rename(path, lid)
+    assert values(path)["length"] == 90
+    with pytest.raises(saving.Gone):
+        saving.rename(lid, path.with_name("cap.ecad.json"))
+
+
+def test_a_file_that_appears_while_renaming_is_not_replaced(
+    path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    lid, real = path.with_name("lid.ecad.json"), disk.move_to_free_name
+
+    def late(file: Path, free: Path) -> None:
+        lid.write_text("mine")
+        real(file, free)
+
+    monkeypatch.setattr(disk, "move_to_free_name", late)
+    with pytest.raises(saving.Taken):
+        saving.rename(path, lid)
+    assert lid.read_text() == "mine"
+    assert path.exists()
+
+
+def test_a_change_right_before_renaming_goes_along(
+    path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    app(path, variable("length", 90))
+    lid, real = path.with_name("lid.ecad.json"), disk.move_to_free_name
+
+    def late(file: Path, free: Path) -> None:
+        if free == lid:
+            text = path.read_text(encoding="utf-8").replace("90", "91")
+            path.write_text(text, encoding="utf-8")
+        real(file, free)
+
+    monkeypatch.setattr(disk, "move_to_free_name", late)
+    saving.rename(path, lid)
+    assert len(history(lid)) == 3
+    assert history(lid)[-1].by == (kept.OUTSIDE,)
+    assert history(path) == []
+
+
+def test_renaming_a_file_that_was_replaced_by_the_same_contents(path: Path):
+    app(path, variable("length", 90))
+    data = path.read_bytes()
+    other = path.with_name("other")
+    other.write_bytes(data)
+    os.replace(other, path)
+    lid = path.with_name("lid.ecad.json")
+    saving.rename(path, lid)
+    assert len(history(lid)) == 2
+
+
+@pytest.mark.parametrize(
+    ("to", "is_error"),
+    [("lid.ecad.json", False), ("lid.ecad.json", True), ("Hinge.ecad.json", False)],
+)
+def test_renaming_that_is_cut_off_anywhere_is_finished_later(
+    path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    to: str,
+    is_error: bool,
+):
+    """Stops before every single step on the disk, and after the last one."""
+    monkeypatch.setattr(os, "fsync", os.fstat)  # It would take most of the time.
+    folder = path.parent
+    real = {
+        "replace": disk.replace,
+        "move_to_free_name": disk.move_to_free_name,
+    }
+    unlink = Path.unlink
+    stopped = 0
+    for steps in range(100):
+        path = folder / str(steps) / path.name
+        path.parent.mkdir()
+        path.write_bytes((EXAMPLES / "two-plates.ecad.json").read_bytes())
+        # An undo, so that the same contents are there twice, and one that is unused.
+        app(path, variable("length", 90))
+        app(path, variable("length", 60))
+        Home(path.parent).add(path.name, b"late", unused=True)
+        model = ecad.open(path)
+        model.set_variable("pin", 8)
+        before = [version.id for version in history(path)]
+        lid = path.with_name(to)
+        left = [steps]
+
+        def step(
+            action: Callable[..., object], left: list[int] = left
+        ) -> Callable[..., object]:
+            def stop(*args: object, **more: object) -> object:
+                left[0] -= 1
+                if left[0] < 0:
+                    raise OSError(errno.EIO, "The disk is gone") if is_error else Crash
+                return action(*args, **more)
+
+            return stop
+
+        is_cut_off = False
+        with monkeypatch.context() as patch:
+            for name, action in real.items():
+                patch.setattr(disk, name, step(action))
+            patch.setattr(Path, "unlink", step(unlink))
+            try:
+                saving.rename(path, lid)
+            except (Crash, OSError):
+                is_cut_off = True
+        stopped += is_cut_off or left[0] < 0
+
+        names = [file.name for file in path.parent.glob("*.ecad.json")]
+        assert names in ([path.name], [lid.name])
+        now = path.with_name(names[0])
+        assert [version.id for version in ecad.history(now)][::-1] == before
+        assert not list((path.parent / kept.FOLDER).glob(f"*{kept.RENAMING}"))
+        if now == lid and to == "lid.ecad.json":
+            assert history(path) == []
+        assert model.save() == now or os.path.samefile(path, now)
+        assert values(now)["pin"] == 8
+        saving.rename(now, path.with_name("cap.ecad.json"))
+        saving.rename(path.with_name("cap.ecad.json"), path)
+        assert len(history(path)) == len(before) + 1
+        if left[0] >= 0:
+            break
+    else:
+        pytest.fail("It never got to the end.")
+    assert stopped > 3
+
+
+def test_a_cut_off_renaming_takes_nothing_from_another_file(
+    path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """It stopped before the file had its new name, and another one took that."""
+    app(path, variable("length", 90))
+    lid = path.with_name("lid.ecad.json")
+    with monkeypatch.context() as patch:
+        crash_at("rename", patch, after=False)
+        with pytest.raises(Crash):
+            saving.rename(path, lid)
+    lid.write_text("mine")
+    assert len(ecad.history(path)) == 2
+    assert len(ecad.history(lid)) == 1
+    path.unlink()
+    assert len(ecad.history(path)) == 2
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows does it in one step")
+def test_a_file_with_both_names_loses_the_old_one(
+    path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    app(path, variable("length", 90))
+    lid = path.with_name("lid.ecad.json")
+
+    def halfway(file: Path, free: Path) -> None:
+        os.link(file, free)
+        raise Crash
+
+    with monkeypatch.context() as patch:
+        patch.setattr(disk, "move_to_free_name", halfway)
+        with pytest.raises(Crash):
+            saving.rename(path, lid)
+    assert len(ecad.history(lid)) == 2
+    assert not path.exists()
+
+
+def test_a_new_file_with_the_old_name_is_not_mistaken_for_it(path: Path):
+    app(path, variable("length", 90))
+    model = ecad.open(path)
+    model.set_variable("pin", 8)
+    shown = format.read(path)[0]
+    lid = path.with_name("lid.ecad.json")
+    saving.rename(path, lid)
+    ecad.new("Something else").save(path)
+    other = path.read_bytes()
+    assert model.save() == lid
+    assert app(path, variable("length", 70), base=shown).path == lid
+    assert values(lid) == {"length": 70, "pin": 8}
+    assert path.read_bytes() == other
+    path.unlink()
+    model.set_variable("pin", 9)
+    with pytest.warns(UserWarning, match="from 90 to 70"):
+        assert model.save() == lid
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Capitals make another name")
+def test_finds_a_renamed_file_by_a_name_with_other_capitals(path: Path):
+    app(path, variable("length", 90))
+    model = ecad.open(path.with_name("HINGE.ecad.json"))
+    model.set_variable("pin", 8)
+    lid = path.with_name("lid.ecad.json")
+    saving.rename(path, lid)
+    assert model.save() == lid
+
+
+def test_only_the_capitals_of_a_name_can_change(path: Path):
+    app(path, variable("length", 90))
+    big = path.with_name("Hinge.ecad.json")
+    saving.rename(path, big)
+    assert [file.name for file in path.parent.glob("*.ecad.json")] == [big.name]
+    assert {version.file for version in history(big)} == {big.name}
+    app(big, variable("pin", 8))
+    lid = path.with_name("lid.ecad.json")
+    saving.rename(big, lid)
+    assert len(history(lid)) == 3
+
+
+def test_a_name_that_is_too_long_for_the_history_changes_nothing(path: Path):
+    app(path, variable("length", 90))
+    with pytest.raises(OSError):
+        saving.rename(path, path.with_name("x" * 240 + ".ecad.json"))
+    assert values(path)["length"] == 90
+    assert len(history(path)) == 2
+
+
 def test_a_backup_copy_does_not_take_the_history(path: Path):
     app(path, variable("length", 90))
     backup = path.with_name("backup.ecad.json")
@@ -442,7 +683,7 @@ def crash_at(place: str, monkeypatch: pytest.MonkeyPatch, after: bool) -> None:
         "note": (Home, "write"),
         "swap": (disk, "swap"),
         "exchange": (disk, "_exchange"),
-        "rename": (disk, "_move_to_free_name"),
+        "rename": (disk, "move_to_free_name"),
         "finish": (saving, "finish"),
     }[place]
     real: Callable[..., object] = getattr(owner, name)

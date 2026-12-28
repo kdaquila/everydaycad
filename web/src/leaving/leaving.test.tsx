@@ -16,14 +16,16 @@ import { editPlaced, type as typePlane } from "@/plane/mode";
 import { usePlane } from "@/plane/state";
 import type { SketchPlane } from "@/server/messages";
 import { type OutsideNews, type ServerState, useServer } from "@/server/store";
+import { watchIds } from "@/sketch/adding";
 import { askAgain, typeSize, useSizing } from "@/sketch/dimensions/sizing";
 import { editSketch } from "@/sketch/mode";
 import { useSketch } from "@/sketch/state";
 import { currentDocument, openDocument, openFile } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
+import { RECENT } from "@/state/recent";
 import { startingWindow, startVariable, useWindow } from "@/state/window";
 
-import { useLeaving } from "./leaving";
+import { stay, useLeaving } from "./leaving";
 import { holdFile, showDocument, showFile, showVersion } from "./moves";
 
 /* Every panel that can hold something unfinished, against every way to another document or file. */
@@ -252,6 +254,44 @@ test.each(Object.entries(ways))("%s asks first, and then does it", (_, go) => {
   press("Throw it away");
   expect(shown() !== "Base" || open.mock.calls.length === 1).toBe(true);
   expect(saved() ?? {}).not.toMatchObject(done);
+});
+
+test("a recent file and a new one ask first too, and their windows don't get in the way", async () => {
+  localStorage.setItem(RECENT, JSON.stringify([["here", ["other.ecad.json"]]]));
+  act(() => useServer.setState({ folder: "here", files: ["other.ecad.json", "test.ecad.json"] }));
+  act(panels.plane.begin);
+  act(panels.plane.change);
+  press("File: test");
+  fireEvent.click(await screen.findByRole("menuitem", { name: "other" }));
+  expect(asks()).toBe(true);
+  expect(open).not.toHaveBeenCalled();
+  act(stay);
+
+  act(() => useWindow.setState({ fileDialog: "new" }));
+  fireEvent.change(await screen.findByLabelText("File name"), { target: { value: "lid" } });
+  press("Create file");
+  expect(asks()).toBe(true);
+  expect(useWindow.getState().fileDialog).toBeUndefined();
+  expect(create).not.toHaveBeenCalled();
+  press("Throw it away");
+  expect(create).toHaveBeenCalledTimes(1);
+});
+
+test.each(each)("a changed %s stays when the file gets another name", (_, panel) => {
+  act(panel.begin);
+  act(panel.change);
+  const before = panel.now();
+  act(() => useServer.setState({ name: "lid.ecad.json" }));
+  expect(panel.now()).toEqual(before);
+  expect(asks()).toBe(false);
+});
+
+test("what waits for the engine goes on when the file gets another name", () => {
+  const isStale = watchIds();
+  act(() => useServer.setState({ name: "lid.ecad.json" }));
+  expect(isStale()).toBe(false);
+  act(() => useServer.setState({ name: "other.ecad.json", file: { ...file } }));
+  expect(isStale()).toBe(true);
 });
 
 test("what can't be finished says why, and isn't lost", () => {
