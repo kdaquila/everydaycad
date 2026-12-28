@@ -23,6 +23,7 @@ from everydaycad.format_types import (
     MotionLink,
     PartPlace,
     PointRef,
+    Relationship,
     UcsPlace,
 )
 from everydaycad.joints import (
@@ -34,6 +35,7 @@ from everydaycad.joints import (
     Motion,
     Pose,
     Ranges,
+    Tie,
     Value,
     cross,
     renumbered,
@@ -55,6 +57,9 @@ type Limits = Mapping[str, Ranges]
 type Rates = Mapping[str, float]
 """How far the second joint of each Motion Link goes, as `ratio` in the file says. Below
 0 it goes the other way."""
+
+type Ties = Mapping[str, Tie]
+"""What each relationship holds, by its id. One without a place isn't here either."""
 
 LINKS = "links/"
 """In front of the id of a Motion Link, among those of joints."""
@@ -113,10 +118,13 @@ class Assembly:
         memory: "Memory | None" = None,
         hold: str | None = None,
         rates: Rates | None = None,
+        ties: Ties | None = None,
     ) -> None:
         """`hold` is the part that stays, if nothing grounds what it hangs together
-        with. Only the Motion Links with a rate count."""
+        with. Only the Motion Links with a rate count, and the relationships with a
+        tie."""
         self.document = document
+        self._ties = ties or {}
         self._limits = limits
         self._rates = rates or {}
         self._hold = hold
@@ -205,7 +213,12 @@ class Assembly:
     def _hanging_together(self, seats: Seats | Frames) -> list[list[Joint]]:
         """The joints, by what hangs together. Nothing goes through a grounded part, as
         that never moves."""
-        there = [joint for joint in self.document.joints if joint.id in seats]
+        there = [
+            joint
+            for joint in self.document.joints
+            if joint.id in seats
+            and (not isinstance(joint, Relationship) or joint.id in self._ties)
+        ]
         root = {id: id for id in self.placings}
 
         def find(id: str) -> str:
@@ -242,6 +255,13 @@ class Assembly:
             a, b = (number[id] for id in joint.parts)
             on_a, on_b = map(_frame, seats[joint.id])
             limits = _in_radians(self._limits.get(joint.id, {}), joint.kind)
+            if isinstance(joint, Relationship):
+                tie = self._ties[joint.id]
+                if tie.swaps:
+                    a, b, on_a, on_b = b, a, on_b, on_a
+                kind, lean, away = tie.kind, tie.lean, tie.away
+                links.append(Link(joint.id, kind, a, b, on_a, on_b, {}, lean, away))
+                continue
             links.append(Link(joint.id, joint.kind, a, b, on_a, on_b, limits))
         place = {joint.id: at for at, joint in enumerate(joints)}
         motions: list[Motion] = []
@@ -273,7 +293,11 @@ class Assembly:
         key = key_of(
             tuple(sorted(mechanism.still)),
             tuple(
-                (it.id, it.kind, it.a, it.b, *sorted(it.limits.items())) for it in links
+                (
+                    *(it.id, it.kind, it.a, it.b, it.lean, it.away),
+                    *sorted(it.limits.items()),
+                )
+                for it in links
             ),
             tuple(
                 (it.id, it.first, it.second, it.rate, it.apart)
@@ -297,9 +321,11 @@ class Assembly:
     def _report(self, clashing: list[list[str]]) -> None:
         names = {it.id: it.name for it in self.document.joints}
         names |= {f"{LINKS}{it.id}": it.name for it in self._links}
+        related = {it.id for it in self.document.joints if isinstance(it, Relationship)}
         for clash in clashing:
             *others, last = clash
-            message = "The sizes don't fit, so this joint can't be met."
+            called = "relationship" if last in related else "joint"
+            message = f"The sizes don't fit, so this {called} can't be met."
             if others:
                 listed = _listed(f'"{names[id]}"' for id in others)
                 message = f"This can't be met together with {listed}."
@@ -336,13 +362,16 @@ class Assembly:
         one if it can't slide, or if other joints don't let them meet."""
         document = self.document
         found = next(it for it in document.joints if it.id == joint)
-        if found.kind not in WITHOUT_SLIDING or len(found.places or ()) != 2:
+        if isinstance(found, Relationship) or found.kind not in WITHOUT_SLIDING:
+            return self
+        if len(found.places or ()) != 2:
             return self
         still = found.model_copy(update={"kind": WITHOUT_SLIDING[found.kind]})
         joints = [still if it is found else it for it in document.joints]
         trial = document.model_copy(update={"joints": joints})
         free = {id: ends for id, ends in self._limits.items() if id != joint}
-        made = Assembly(trial, seats, free, self._memory, self._hold, self._rates)
+        more = self._rates, self._ties
+        made = Assembly(trial, seats, free, self._memory, self._hold, *more)
         if len(made.problems) > len(self.problems):
             return self
         parts = [
@@ -350,9 +379,7 @@ class Assembly:
             for part in document.parts
         ]
         there = document.model_copy(update={"parts": parts})
-        return Assembly(
-            there, seats, self._limits, self._memory, self._hold, self._rates
-        )
+        return Assembly(there, seats, self._limits, self._memory, self._hold, *more)
 
     # Moving
 
@@ -426,6 +453,14 @@ class Assembly:
     def holds(self, joint: str) -> bool:
         """Whether a joint does something, so it isn't left out for a clash."""
         return self._joint(joint) is not None
+
+    def left_between(self, joint: str) -> tuple[int, int] | None:
+        """In how many ways the two parts of a joint can still slide and turn against
+        each other. None if it holds nothing now."""
+        if not (found := self._joint(joint)):
+            return None
+        group, number = found
+        return group.mechanism.left_between(group.pose, number)
 
     def value(self, joint: str, what: Value) -> float | None:
         """In degrees or mm. None if the joint holds nothing now."""
@@ -673,7 +708,7 @@ def sharing(
     from what the joint has there, or from the origin. If the parts are to each other as
     they were drawn, one place is enough. None if nothing on the second part points the
     same way."""
-    if not joint.places:
+    if isinstance(joint, Relationship) or not joint.places:
         return None
     own, *others = joint.places
     first, second = parts
@@ -712,6 +747,26 @@ def sharing(
             ),
         ]
     return None
+
+
+def is_nearer_reversed(
+    seats: "tuple[Plane, Plane] | tuple[Frame, Frame]",
+    tie: Tie,
+    parts: Sequence[Placing],
+) -> bool:
+    """Whether a relationship turns its parts less with its second place turned over,
+    from where they are now. If both are as far, two flat things face each other."""
+    if tie.kind not in {"flush", "in-line", "parallel", "leaning"}:
+        return False
+    a, b = (
+        np.array(part.way(_frame(seat).ways[:, 2].tolist()))
+        for part, seat in zip(parts, seats, strict=True)
+    )
+    angle = math.acos(min(1.0, max(-1.0, float(a @ b))))
+    wanted = tie.lean or 0
+    if tie.kind == "leaning":  # Without a reason, it is measured as it was said.
+        return abs(math.pi - angle - wanted) < abs(angle - wanted) - 1e-6
+    return angle > math.pi / 2 - 1e-6
 
 
 CANT_STAY = (
@@ -1019,9 +1074,11 @@ def assemblies(
     seats: Seats,
     limits: Limits,
     rates: Rates,
+    ties: Ties,
     memory: "Memory | None" = None,
 ) -> dict[str, Assembly]:
     """That of each document, by the document's id."""
     return {
-        it.id: Assembly(it, seats, limits, memory, rates=rates) for it in file.documents
+        it.id: Assembly(it, seats, limits, memory, rates=rates, ties=ties)
+        for it in file.documents
     }

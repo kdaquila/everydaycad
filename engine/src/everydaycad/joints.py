@@ -16,7 +16,7 @@ from collections import deque
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cached_property
-from typing import Literal
+from typing import Literal, get_args
 
 import numpy as np
 from numpy.typing import NDArray
@@ -26,9 +26,22 @@ from everydaycad.format import TURNS
 from everydaycad.placing import Placing
 
 type Array = NDArray[np.float64]
-type Kind = Literal[
+type JointKind = Literal[
     "rigid", "revolute", "slider", "cylindrical", "pin-slot", "planar", "ball"
 ]
+type TieKind = Literal[
+    "flush",
+    "in-line",
+    "point",
+    "point-on-line",
+    "point-on-flat",
+    "line-on-flat",
+    "parallel",
+    "leaning",
+    "touching",
+]
+"""What a relationship holds. That is less than most joints do."""
+type Kind = JointKind | TieKind
 type Value = Literal["angle", "distance"]
 type Ranges = Mapping[Value, tuple[float, float]]
 """From where to where a joint can go. One that is left out doesn't stop."""
@@ -72,9 +85,20 @@ HOLDS: dict[Kind, tuple[tuple[int, ...], tuple[tuple[int, int], ...]]] = {
     "pin-slot": ((Y, Z), AXIS),  # turns about z, slides along x of the first part
     "planar": ((Z,), AXIS),
     "ball": ((X, Y, Z), ()),
+    "flush": ((Z,), AXIS),
+    "in-line": ((X, Y), AXIS),
+    "point": ((X, Y, Z), ()),
+    "point-on-line": ((X, Y), ()),
+    "point-on-flat": ((Z,), ()),
+    "line-on-flat": ((Z,), ()),  # and it leans by 90 degrees
+    "parallel": ((), AXIS),
+    "leaning": ((), ()),
+    "touching": ((), AXIS),  # and it is so far away
 }
 """What each joint holds: the directions of the first part's place along which the two
 stay together, and the pairs of directions, first and second part, that stay square."""
+
+TIES: frozenset[str] = frozenset(get_args(TieKind.__value__))
 
 BASE = -1
 """Stands for all parts that stay, as those are like one."""
@@ -93,8 +117,21 @@ class Frame:
 
 
 @dataclass(frozen=True)
+class Tie:
+    """What a relationship holds, besides its two places."""
+
+    kind: TieKind
+    swaps: bool = False
+    """Whether its first place, which it is measured from, is on the second part."""
+    lean: float | None = None
+    """The angle between both z, in radians."""
+    away: float | None = None
+    """How far apart both z run, in mm."""
+
+
+@dataclass(frozen=True)
 class Link:
-    """A joint between two parts, which go by their number."""
+    """A joint or a relationship between two parts, which go by their number."""
 
     id: str
     kind: Kind
@@ -104,6 +141,9 @@ class Link:
     on_b: Frame
     limits: Ranges = field(default_factory=dict)
     """In radians and mm. Only solving `within` them, and what uses that, minds them."""
+    lean: float | None = None
+    away: float | None = None
+    """These two are as in `Tie`."""
 
 
 @dataclass(frozen=True)
@@ -254,16 +294,31 @@ class Mechanism:
             for number, link in enumerate(links)
             for ways in HOLDS[link.kind][1]
         ]
+        aways = [it for it, link in enumerate(links) if link.away is not None]
+        leans = [it for it, link in enumerate(links) if link.lean is not None]
         self._along = np.array(along, dtype=int).reshape(-1, 2).T
         self._square = np.array(square, dtype=int).reshape(-1, 3).T
-        # Motion Links are numbered on after the joints.
+        self._aways = np.array(aways, dtype=int)
+        self._leans = np.array(leans, dtype=int)
+        self._away = np.array([links[it].away for it in aways], dtype=float)
+        self._lean = np.array([links[it].lean for it in leans], dtype=float)
+        # The order of the equations: distances, directions, and then Motion Links,
+        # which are numbered on after the joints.
+        self._slides = np.concatenate([self._along[0], self._aways])
+        """The joint of each equation that is a distance."""
+        self._turned = len(square) + len(leans)
+        """How many of them are about directions."""
         linked = range(len(links), len(links) + len(motions))
-        self._owner = np.array(
-            [*(number for number, *_ in (*along, *square)), *linked], dtype=int
-        )
+        numbers = (*(it[0] for it in square), *leans, *linked)
+        self._owner = np.concatenate([self._slides, np.array(numbers, dtype=int)])
         # Which of x, y and z have to point the same way on both parts.
         self._lines_up = np.array(
-            [[len(HOLDS[it.kind][1]) == 3] * 2 + [it.kind != "ball"] for it in links],
+            [
+                [len(HOLDS[it.kind][1]) == 3] * 2
+                # What only touches can run either way.
+                + [bool(HOLDS[it.kind][1]) and it.kind != "touching"]
+                for it in links
+            ],
             dtype=bool,
         ).reshape(-1, 3)
         moving = np.array([part not in self.still for part in range(count)], dtype=bool)
@@ -447,13 +502,43 @@ class Mechanism:
             angles[self._slot] = now + math.tau * np.round((near - now) / math.tau)
         return _Seen(a, b, apart, angles)
 
+    def _ways(self, seen: _Seen) -> Array:
+        """The direction in which each equation about a distance measures it."""
+        i, u = self._along
+        if not len(self._aways):
+            return seen.a[i, :, u]
+        return np.concatenate([seen.a[i, :, u], self._sideways(seen)[0]])
+
+    def _sideways(self, seen: _Seen) -> tuple[Array, Array]:
+        """For those that are so far away: the way from the z of the first place
+        straight to the second place, and how far that is."""
+        z, apart = seen.a[self._aways, :, Z], seen.apart[self._aways]
+        across = apart - z * (z * apart).sum(1, keepdims=True)
+        far = np.linalg.norm(across, axis=1)
+        is_on = far < 1e-9  # Then any way will do.
+        across[is_on] = seen.a[self._aways, :, X][is_on]
+        return across / np.where(is_on, 1, far)[:, None], far
+
+    def _leaning(self, seen: _Seen) -> tuple[Array, Array]:
+        """For those that lean: what both z turn away from each other around, and the
+        angle between them. That goes on evenly from 0 to 180 degrees."""
+        first, second = seen.a[self._leans, :, Z], seen.b[self._leans, :, Z]
+        around = cross(first, second)
+        long = np.linalg.norm(around, axis=1)
+        angle = np.arctan2(long, (first * second).sum(1))
+        is_same = long < 1e-9
+        around[is_same] = seen.a[self._leans, :, X][is_same]
+        return around / np.where(is_same, 1, long)[:, None], angle
+
     def _off(self, seen: _Seen) -> Array:
         """How far off every equation is, in mm."""
         (i, u), (j, v, w) = self._along, self._square
-        off = [
-            (seen.a[i, :, u] * seen.apart[i]).sum(1),
-            self.size * (seen.a[j, :, v] * seen.b[j, :, w]).sum(1),
-        ]
+        off = [(seen.a[i, :, u] * seen.apart[i]).sum(1)]
+        if len(self._aways):
+            off.append(self._sideways(seen)[1] - self._away)
+        off.append(self.size * (seen.a[j, :, v] * seen.b[j, :, w]).sum(1))
+        if len(self._leans):
+            off.append(self.size * (self._leaning(seen)[1] - self._lean))
         if self.motions:
             first, second = self._link_values(seen)
             off.append(self._scale * (second - self._rate * first - self._apart))
@@ -505,10 +590,10 @@ class Mechanism:
 
     def _rows(self, seen: _Seen) -> Array:
         """How that changes when the parts move that can."""
-        (i, u), (j, v, w) = self._along, self._square
+        i, (j, v, w) = self._slides, self._square
         first, second = len(i), len(j)
-        rows = np.zeros((first + second, self.count, 6))
-        ways, apart = seen.a[i, :, u], seen.apart[i]
+        rows = np.zeros((first + self._turned, self.count, 6))
+        ways, apart = self._ways(seen), seen.apart[i]
         r = np.arange(first)
         rows[r, self._a[i], :3] = -ways
         size_a, size_b = self._sizes[self._a, None], self._sizes[self._b, None]
@@ -519,6 +604,11 @@ class Mechanism:
         across = cross(seen.a[j, :, v], seen.b[j, :, w])
         rows[r, self._a[j], 3:] = across * (self.size / size_a[j])
         rows[r, self._b[j], 3:] = -across * (self.size / size_b[j])
+        if len(self._leans):
+            j, r = self._leans, np.arange(first + second, len(rows))
+            around = self._leaning(seen)[0]
+            rows[r, self._a[j], 3:] = -around * (self.size / size_a[j])
+            rows[r, self._b[j], 3:] = around * (self.size / size_b[j])
         if self.motions:
             rows = np.concatenate([rows, self._link_rows(seen)])
         return rows.reshape(len(rows), -1)[:, self._columns]
@@ -530,12 +620,12 @@ class Mechanism:
         parts, the pulls, and where on the part, from its middle. The last ones are how
         much these stops hold."""
         seen = self._see(pose)
-        i, u = self._along
+        i = self._slides
         each = np.zeros((len(self.links), 3))
-        np.add.at(each, i, tension[: len(i), None] * seen.a[i, :, u])
+        np.add.at(each, i, tension[: len(i), None] * self._ways(seen))
         if len(at := self._ends_slide):
             share = np.concatenate([-self._rate * self._scale, self._scale])[at]
-            joint, start = self._end_joint[at], len(i) + self._square.shape[1]
+            joint, start = self._end_joint[at], len(i) + self._turned
             push = share * tension[start + at % len(self.motions)]
             np.add.at(each, joint, push[:, None] * seen.a[joint, :, self._end_way])
         for stop, push in zip(stops, tension[len(tension) - len(stops) :], strict=True):
@@ -685,8 +775,8 @@ class Mechanism:
 
     def _gap(self, off: Array) -> float:
         """The most that an equation is off. Those of held joints come last."""
-        slides = self._along.shape[1]
-        count = slides + self._square.shape[1]
+        slides = len(self._slides)
+        count = slides + self._turned
         turned = float(np.abs(off[slides:count]).max(initial=0))
         others = np.concatenate([off[:slides], off[count:]])
         return max(
@@ -797,10 +887,84 @@ class Mechanism:
             if there := self.settle(start):
                 return there
         chance = np.random.default_rng(1)
+        if any(link.kind in TIES for link in self.links):
+            # Several of those between two parts can be far off in ways that going
+            # straight there never puts right.
+            tries = ((start, far) for start in (mated, pose) for far in (0, 0.3, 0.3))
+            missed = 0
+            for start, far in tries:
+                turned = self._lined_up(self._spun(start, chance, far))
+                if turned is None:
+                    continue
+                if there := self.settle(turned):
+                    return there
+                missed += 1
+                if missed == 2:  # So they do fit together, but not where they are.
+                    break
         for far in (0.1, 0.3, 1):
             step = chance.normal(0, far * self.size, 6 * len(self.moving))
             if there := self.settle(self.moved(mated, step)):
                 return there
+        return None
+
+    def _spun(self, pose: Pose, chance: np.random.Generator, far: float) -> Pose:
+        """With all parts turned a bit, at random."""
+        step = np.zeros((len(self.moving), 6))
+        step[:, 3:] = chance.normal(0, far, (len(step), 3)) * self.turn_sizes[:, None]
+        return self.moved(pose, step.ravel())
+
+    def _lined_up(self, pose: Pose) -> Pose | None:
+        """Turn all parts so that everything points the right way, without minding where
+        they are. This looks at whole angles, so unlike `settle` it knows that something
+        turned over is as far off as can be."""
+        full = [
+            it for it, on in enumerate(self.links) if HOLDS[on.kind][1] == ALL_TURNS
+        ]
+        axis = [it for it, on in enumerate(self.links) if HOLDS[on.kind][1] == AXIS]
+        either = np.array(
+            [self.links[it].kind == "touching" for it in axis], dtype=bool
+        )
+        ends = [(it, way) for it in full for way in (X, Y, Z)]
+        ends += [(it, way) for it in axis for way in (X, Y)]
+        number, way = np.array(ends, dtype=int).reshape(-1, 2).T
+        for _ in range(60):
+            seen = self._see(pose)
+            off = np.zeros((len(self.links), 3))
+            for it in full:
+                w, *turn = _quaternion_of(seen.a[it, :, :3] @ seen.b[it, :, :3].T)
+                long = float(np.linalg.norm(turn))
+                angle = 2 * math.atan2(long, abs(w)) * (1 if w >= 0 else -1)
+                off[it] = np.array(turn) * (angle / long if long > 1e-9 else 0)
+            first, second = seen.a[axis, :, Z], seen.b[axis, :, Z]
+            turns_over = either & ((first * second).sum(1) < 0)
+            second = np.where(turns_over[:, None], -second, second)
+            around = cross(second, first)
+            long = np.linalg.norm(around, axis=1)
+            angle = np.arctan2(long, (first * second).sum(1))
+            is_same = long < 1e-9
+            around[is_same] = seen.a[axis, :, X][is_same]
+            off[axis] = around * (angle / np.where(is_same, 1, long))[:, None]
+            leans, angles = self._leaning(seen)
+            ways = np.concatenate([seen.a[number, :, way], leans])
+            wanted = np.concatenate(
+                [(ways[: len(number)] * off[number]).sum(1), self._lean - angles]
+            )
+            if np.abs(wanted).max(initial=0) < 1e-6:
+                return pose
+            owner = np.concatenate([number, self._leans])
+            rows = np.zeros((len(ways), self.count, 3))
+            r = np.arange(len(ways))
+            rows[r, self._a[owner]] = -ways
+            rows[r, self._b[owner]] = ways
+            step = _least(
+                rows[:, self.moving].reshape(len(ways), -1),
+                wanted,
+                np.full(len(ways), LOOSE**2),
+            ).reshape(-1, 3)
+            step *= min(1.0, 0.5 / max(float(np.abs(step).max(initial=0)), 1e-12))
+            by = np.zeros((len(self.moving), 6))
+            by[:, 3:] = step * self.turn_sizes[:, None]
+            pose = self.moved(pose, by.ravel())
         return None
 
     def _mate(self, pose: Pose) -> Pose:
@@ -844,7 +1008,15 @@ class Mechanism:
         if turns == ALL_TURNS:
             by = _quaternion_of(other[:, :3] @ own[:, :3].T)
         elif turns:
-            by = _least_turn(own[:, Z], other[:, Z], own[:, X])
+            is_over = link.kind == "touching" and own[:, Z] @ other[:, Z] < 0
+            to = -other[:, Z] if is_over else other[:, Z]
+            by = _least_turn(own[:, Z], to, own[:, X])
+        elif link.lean is not None:
+            around = cross(other[:, Z], own[:, Z])
+            long = float(np.linalg.norm(around))
+            around = around / long if long > 1e-9 else other[:, X]
+            angle = math.atan2(long, float(other[:, Z] @ own[:, Z]))
+            by = quaternions(around * (link.lean - angle))
         else:
             by = np.array([1.0, 0, 0, 0])
         turned = multiply(by, turn[part])
@@ -854,6 +1026,11 @@ class Mechanism:
         apart = at[link.b] + b[:, 3] - at[link.a] - a[:, 3]
         held = a[:, list(slides)]
         by_far = held @ (held.T @ apart)
+        if link.away is not None:
+            across = apart - a[:, Z] * (a[:, Z] @ apart)
+            far = float(np.linalg.norm(across))
+            way = across / far if far > 1e-9 else a[:, X]
+            by_far = way * (far - link.away)
         at[part] += -by_far if part == link.b else by_far
 
     @one_thread
@@ -1148,7 +1325,7 @@ class Mechanism:
         back = matrix(pose.turn[link.b]).T
         spot = pose.at[link.a] + seen.a[number, :, 3] - pose.at[link.b]
         there = Frame(self._middles[link.b] + back @ spot, back @ seen.a[number, :, :3])
-        return replace(link, kind="rigid", on_b=there, limits={})
+        return replace(link, kind="rigid", on_b=there, limits={}, lean=None, away=None)
 
     def _riding(self, number: int) -> tuple[list[int], int]:
         """What each part moves along with when a joint is driven: itself if it is in a
@@ -1316,6 +1493,30 @@ class Mechanism:
             for at, split in (there if count else ())
             if np.abs(self._held(self._see(at), {key: 0})[1] @ split.free).max() > 1e-4
         }
+
+    @one_thread
+    def left_between(self, pose: Pose, number: int) -> tuple[int, int]:
+        """In how many ways the two parts of a joint can slide and turn against each
+        other, with everything else that holds them."""
+        count, there = self._splits(pose)
+        if not count:
+            return 0, 0
+        at, split = there[0]
+        ways = np.zeros((6 * self.count, count))
+        ways[self._columns] = split.free
+        by = ways.reshape(self.count, 6, count)
+        a, b = int(self._a[number]), int(self._b[number])
+        turn_a, turn_b = (by[it, 3:] / self._sizes[it] for it in (a, b))
+        # Seen from the first part, at the middle of the second.
+        carried = cross(turn_a.T, (at.at[b] - at.at[a])[None]).T
+        slide = by[b, :3] - by[a, :3] - carried
+        turn = (turn_b - turn_a) * self.size
+
+        def rank(rows: Array) -> int:
+            return int((np.linalg.svd(rows, compute_uv=False) > 1e-5).sum())
+
+        turns = rank(turn)
+        return rank(np.concatenate([slide, turn])) - turns, turns
 
     @one_thread
     def locking(self, pose: Pose) -> list[int]:

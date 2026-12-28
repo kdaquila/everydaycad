@@ -28,6 +28,7 @@ from everydaycad import message_types as mt
 from everydaycad.format import FormatError, Problem, in_words, parse
 from everydaycad.imports import ImportFiles, NotImported, named_in
 from everydaycad.imports import Stamp as ImportStamp
+from everydaycad.joints import Tie
 from everydaycad.message_types import Measure, Measured, Pictures, Previewed, Shapes
 
 if TYPE_CHECKING:
@@ -470,6 +471,17 @@ def pack(
     return _binary(shapes, *(drawing.numbers for drawing in drawings))
 
 
+def _tie(tie: Tie | None) -> mt.JointTie | None:
+    if tie is None:
+        return None
+    return mt.JointTie(
+        holds=tie.kind,
+        swaps=tie.swaps or None,
+        lean=None if tie.lean is None else math.degrees(tie.lean),
+        away=tie.away,
+    )
+
+
 def _range(ends: tuple[float, float] | None) -> mt.JointRange | None:
     if ends is None:
         return None
@@ -681,12 +693,16 @@ class _Desk:
                 limits = built.limits.get(id, {})
                 turns, slides = limits.get("angle"), limits.get("distance")
                 seat = mt.JointSeat(
-                    id=id, on=(a, b), turns=_range(turns), slides=_range(slides)
+                    id=id,
+                    on=(a, b),
+                    turns=_range(turns),
+                    slides=_range(slides),
+                    tie=_tie(built.ties.get(id)),
                 )
                 joints.append(seat)
             links += [mt.LinkRate(id=id, rate=by) for id, by in built.rates.items()]
             assembled = assemblies(
-                file, built.joints, built.limits, built.rates, self._memory
+                file, built.joints, built.limits, built.rates, built.ties, self._memory
             )
             for home in homes:
                 assembly = assembled[home.id]
@@ -800,7 +816,12 @@ class _Desk:
             try:
                 file, built = self._rebuild(look.data)
                 assembled = assemblies(
-                    file, built.joints, built.limits, built.rates, self._memory
+                    file,
+                    built.joints,
+                    built.limits,
+                    built.rates,
+                    built.ties,
+                    self._memory,
                 ).values()
                 more = [problem for it in assembled for problem in it.problems]
                 side.problems = to_messages([*built.problems, *in_words(file, more)])

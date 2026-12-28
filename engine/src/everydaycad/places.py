@@ -291,6 +291,18 @@ def edge_axis(edge: Edge) -> Axis | None:
     return None
 
 
+def is_hollow(face: Face) -> bool:
+    """Whether part of a cylinder faces its own axis, as the wall of a hole does."""
+    surface = BRepAdaptor_Surface(face.wrapped)
+    u = (surface.FirstUParameter() + surface.LastUParameter()) / 2
+    v = (surface.FirstVParameter() + surface.LastVParameter()) / 2
+    at, axis = Vector(surface.Value(u, v)), surface.Cylinder().Axis()
+    way = Vector(axis.Direction())
+    out = at - Vector(axis.Location())
+    out -= way * out.dot(way)
+    return face.normal_at(at).dot(out) < 0
+
+
 def round_axis(face: Face) -> Axis | None:
     """The axis of part of a cylinder, from halfway along the face."""
     if face.geom_type != GeomType.CYLINDER:
