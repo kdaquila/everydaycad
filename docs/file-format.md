@@ -58,6 +58,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
 - **Faces and edges** are named after the step that made them, such as `disc/top`.
   - An extrude's `top` is the end on the side its sketch faces, even when it goes the opposite way. The other end is `bottom`, and each side is named after the line, arc, circle or curve that made it, such as `plate/l1`. If that made several sides, each says what it touches, like a piece of a face that was split.
   - A revolve's `start` is the end where its sketch is, and `end` the other one. If it turns both ways, `start` is the one behind the sketch. After a full turn there is neither. Its sides are named as in an extrude. A line that lies on the axis makes no side.
+  - A sweep's `start` is the end where its sketch is, and `end` the other one. A closed path has neither. Its sides say which line of the outline made them, and along which piece of the path: `pipe/l1(s1)`. A rounded turn has both pieces, as in `pipe/l1(s1-s2)`. Along a helix it is just `coil/l1`.
   - An imported part's faces are named after what they are and where: `motor/flat z 4`. See [imports](#imports).
   - A piece of a face that was split says what it touches, such as `plate/top[near plate/l4]`.
   - An edge is named after the two faces that meet there, such as `plate/l1 & plate/top`. An edge between two sides of the same extrude or revolve is named after the sketch point it starts from, such as `plate/p2`, and keeps that name when other steps change the faces beside it. Where two lines cross without a point, it goes by the two sides: `plate/l1 & plate/o1`.
@@ -66,7 +67,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
 - **A line, arc, circle or curve can have a name** too, such as `"name": "felt seat"`, and the side it makes shares it. Going by names is only for looking things up: the file itself always uses the id.
   - So `plate/l1` stays right when the name changes, and `"on": "plate/felt seat"` is a problem that says to write `plate/l1`.
   - Two lines can share a name. Using that name to put a sketch on a side, or in the file, is refused, and the error says which ids have it.
-  - A name can't be `top`, `bottom`, `start` or `end`. The last two are fine in a file that has them already, as long as no revolve uses that sketch. It can't look like an id (`seat2`; use `seat 2`) either, or have `/`, `&`, `,`, `[` or `]` in it.
+  - A name can't be `top`, `bottom`, `start` or `end`. The last two are fine in a file that has them already, as long as no revolve or sweep uses that sketch. It can't look like an id (`seat2`; use `seat 2`) either, or have `/`, `&`, `,`, `[` or `]` in it.
 - **A curve's handles** are measured from their own points: `start_handle` from `start`, and `end_handle` from `end`. One that is left out has no length, unless its point is `automatic`. Then it is worked out, and follows when things move:
   - It is a third as long as the distance to the curve's other end.
   - Between two curves, the one towards the next point goes along the direction to that point minus the direction to the previous one, each with length 1. The other one goes the opposite way. Beside a straight line or an arc, it carries on in line with that.
@@ -121,6 +122,12 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - If the axis is lost, isn't in the plane or is crossed, the step is a problem at `axis`. If an area is lost, it is one at `areas`. Then it isn't built.
   - At exactly 180 degrees, areas that touch the axis leave `start` and `end` in one flat face, which has both names.
   - A version from before revolves can't open a file that has one. Other files stay as they were.
+- **A sweep runs areas of a sketch along a path**, and adds, cuts or makes a part, as an extrude does: `"kind": "sweep"` with a `path`, which is one of two kinds.
+  - `{ "kind": "along", "items": [{ "id": "s1", "on": "route/l1" }, …] }` goes along lines, arcs, circles and curves of sketches, and edges. They have to meet end to end, but can be in any order. The ids of the pieces are in the names of the faces, so they never change, and one that was taken out isn't used again while a name mentions it. With `"corners": "round"`, sharp turns go round the outside. Otherwise they are cut at an angle.
+  - The sketch has to be square to the path at one of its ends, or anywhere on a closed one. Areas can be beside the path.
+  - `{ "kind": "helix", "axis": "Z", "pitch": 5, "turns": 8 }` goes around an axis, which is found and has to lie as for a revolve. It has either `turns` or a `height`. `"left_handed": true` turns it the other way, and `"reverse": true` lets it go against the way the axis points.
+  - A piece that is lost, bends too tightly or is too short for the turns beside it is a problem at `path/items/s1`, and an axis at `path/axis`. Then the step isn't built. Neither is a sweep that would run into itself.
+  - A version from before sweeps can't open a file that has one. Other files stay as they were.
 - **Shapes never join because they touch or line up**, only when a step adds one to a part. Flush faces then become one. With `"keep_lines": true` on that step, they stay apart, with a line where the new shape meets the part. Where the two overlap, the face counts as the part's. A line lasts while it keeps two faces apart: a later step without `keep_lines` that lies flush with both sides, past the line's end, makes them one.
 - **Dimensions** are never negative. A horizontal or vertical one keeps its two points on the sides where they are drawn.
   - `label` is where the label was put, from the middle of what it measures. It only says how to draw it, so moving one never rebuilds anything.

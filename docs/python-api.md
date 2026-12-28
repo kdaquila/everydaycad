@@ -247,9 +247,45 @@ print(pulley.volume)  # 22491.709005
 - `wheel.side(line)` is the side that a line made. After less than a full turn, `cut.start` is the end where the sketch is and `cut.end` the other one.
 - `cut.resize(120)` changes how far it goes, `cut.resize()` makes it a full turn, and `cut.turn_around("X")` changes the axis. `model.revolves` finds them.
 
+## Running a sketch along a path
+
+```python
+import everydaycad as ecad
+from everydaycad import Helix
+
+model = ecad.new("Handle")
+model.set_variable("rise", 30)
+ring = model.add_sketch("Ring")
+ring.circle(8)
+ring.circle(6)
+route = model.add_sketch("Route", on="XZ")
+route.path([(0, 0), (0, 30), (80, 30), (80, 0)])
+route.coincident("p1", "origin")
+route.dimension("l1", value="rise")
+handle = model.add_part("Handle")
+grip = handle.sweep(ring, route, round_corners=True, name="Grip")
+print(handle.volume)  # 3057.586753
+
+model = ecad.new("Spring")
+spring = model.add_part("Spring")
+wire = spring.add_sketch("Wire", on="XZ")
+wire.circle(2, at=(10, 0))
+coil = spring.sweep(wire, Helix("Z", pitch=5, turns=8), name="Coil")
+print(spring.volume)  # 1579.136707
+```
+
+- `sweep(sketch, path)` starts from one sketch and goes along `path`: another sketch, for all that is drawn in it apart from construction lines, or a list of lines, arcs, curves and edges, such as `[route.line_name("l1"), "plate/l1 & plate/top"]`. They have to meet end to end, in any order. The path can be closed, and doesn't have to be flat.
+- The outline has to be at an end of the path, or anywhere on a closed one, in a plane that is square to it there. It can be beside the path. If both ends are in its plane, it starts at the one that is nearer.
+- Sharp turns are cut at an angle, as in a picture frame, or go round the outside with `round_corners=True`. Next to a curve only the second one works. Bends and turns that the outline has no room for are refused, and `model.problems` says where.
+- `Helix(around, pitch, turns)` is for coils and threads. `around` is an axis, as for `revolve`, and the outline is beside it, in one plane with it. `height=40` in place of `turns` says how far it goes in all. The outline's own size comes on top of that. `left_handed=True` turns it the other way, and `reverse=True` lets it go against the way the axis points. Every number can be a formula.
+- `areas`, `cut`, `keep_lines`, `name` and `note` are as in `extrude`.
+- `grip.start` is the end where the sketch is, and `grip.end` the other one. A closed path has neither. `grip.side("o1", along="route/l2")` is what the circle made along that line, and `grip.side("o1", along="route/l1", to="route/l2")` is its rounded turn between the two. For a helix, `coil.side("o1")` is enough.
+- `grip.follow(path)` changes the path. What was in it before keeps the names of its faces. `grip.round_corners` can be set too, and `model.sweeps` finds them all.
+- A coil of up to about 50 turns takes a second or two. Cutting it into something takes longer, up to 20 seconds for 50 turns.
+
 ## Finding and changing things
 
-- `model.parts`, `model.steps`, `model.sketches`, `model.planes`, `model.axes`, `model.points`, `model.ucs`, `model.extrudes`, `model.revolves`, `model.fillets`, `model.chamfers`, `model.joints` and `model.documents` find things by id, or by name if only one has it: `model.sketches["Base outline"]`. If nothing fits, the error lists the ids there are. `model.variables` works by name. A loop over any of them gives ids or names, so use `.values()` for the things themselves.
+- `model.parts`, `model.steps`, `model.sketches`, `model.planes`, `model.axes`, `model.points`, `model.ucs`, `model.extrudes`, `model.revolves`, `model.sweeps`, `model.fillets`, `model.chamfers`, `model.joints` and `model.documents` find things by id, or by name if only one has it: `model.sketches["Base outline"]`. If nothing fits, the error lists the ids there are. `model.variables` works by name. A loop over any of them gives ids or names, so use `.values()` for the things themselves.
 - `model.work_out("length / 2")` gives the number that a formula comes to now, in mm or degrees. `model.variables` has the formulas themselves.
 - `model.set_variable("length", 80)` and `sketch.set_dimension(id, 80)` change a size. Both refuse a formula that doesn't work out, and leave the model as it was.
 - `sketch.rectangle(...)` gives back `width_id` and `height_id`, and `sketch.circle(...)` gives back `diameter_id`, for `set_dimension`. `sketch.dimensions` lists them all.
@@ -268,7 +304,7 @@ print(pulley.volume)  # 22491.709005
 - `sketch.set_construction("l1", "l2")` makes them guide lines, which are in no solid. With `construction=False` they count again.
 - `sketch.remove_dimension(id)` takes a size out. The shape stays as big as it is now. `sketch.set_label(id, (0, -8))` puts its label somewhere else, and `None` leaves that to the app.
 - `sketch.put_on(plate.top)` moves a sketch to another face, plane or UCS.
-- `step.operation = "cut"` turns an extrude or revolve into a cut, and `"add"` turns it back. On a face that turns it round too, as a cut goes into the face and an add out of it. `reverse` and `keep_lines` can be changed the same way. `step.put_in(lid)` moves it to another part in the same document, which has to be made before that step. The step that makes a part stays as it is.
+- `step.operation = "cut"` turns an extrude, revolve or sweep into a cut, and `"add"` turns it back. On a face that turns it round too, as a cut goes into the face and an add out of it. `reverse` and `keep_lines` can be changed the same way. `step.put_in(lid)` moves it to another part in the same document, which has to be made before that step. The step that makes a part stays as it is.
 - Steps and parts have `rename(name)`, which keeps the id. `step.group = "Bolts"` puts a step in a group in the list of the app, and `None` takes it out. Neither builds any shape again.
 - `step.dependents` lists the steps that can't be there without this one, straight away or by way of another. `part.dependents` lists those in other parts.
 - `remove()` takes out a step or part. If another step would break it is refused, and says what. A note that loses its spot doesn't stop it, but is in `broken`. To go on anyway:
@@ -718,7 +754,7 @@ Everything between points, lines, arcs and circles can be solved. A distance bet
 
 ## Faces
 
-`extrude` and `cut` give back the step they made, which names its faces for you. For `revolve`, see [above](#turning-a-sketch-around-an-axis).
+`extrude` and `cut` give back the step they made, which names its faces for you. For `revolve`, see [above](#turning-a-sketch-around-an-axis), and for `sweep` [here](#running-a-sketch-along-a-path).
 
 - `plate.top` is the end on the side its sketch faces, and `plate.bottom` is the other end. For a pocket cut into a face, `bottom` is its floor.
 - `plate.side(shape.right_line)` is the side that one line, arc, circle or curve made. `rectangle` gives back `bottom_line`, `right_line`, `top_line` and `left_line`, and its `corners`, which also name the upright edges of the extrude, as in `f"{plate.id}/{corner}"`. `circle` gives back `circle_id`.
@@ -990,7 +1026,7 @@ Measuring a part raises `BuildError`, which says what to fix, if a step that par
 
 After a change, only the steps it affects are built again, so asking for measurements between changes is quick. In a big model, still draw first and measure after: with 190 parts, each round of changing and measuring took about 0.2 seconds, and adding a part without measuring 0.003.
 
-An `extrude` or `revolve` that adds nothing or doesn't touch the part, and a cut that misses it, are problems too.
+An `extrude`, `revolve` or `sweep` that adds nothing or doesn't touch the part, and a cut that misses it, are problems too.
 
 New steps always go at the end.
 

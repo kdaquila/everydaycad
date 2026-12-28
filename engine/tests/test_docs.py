@@ -22,8 +22,8 @@ def test_the_python_api_examples(
 ):
     page = (ROOT / "docs" / "python-api.md").read_text(encoding="utf-8")
     examples = re.findall(r"```python\n(.*?)```", page, re.DOTALL)
-    first, second, areas, turned, placing, joining, linking, *others = examples
-    relating, *others = others
+    first, second, areas, turned, swept, *others = examples
+    placing, joining, linking, relating, *others = others
     documents, *others = others
     copying, *others = others
     holding, sizes, *others = others
@@ -54,6 +54,7 @@ def test_the_python_api_examples(
     run(rounding)
     run(areas)
     run(turned)
+    run(swept)
     run(planes)
     run(markers)
     run(holding)

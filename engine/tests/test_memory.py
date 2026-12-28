@@ -920,7 +920,8 @@ class Counter:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.memory = Memory()
         self._done: list[str] = []
-        watched = ((reach, "extrude"), (module, "revolve"), (module, "blend"))
+        makers = ((module, name) for name in ("revolve", "along", "around", "blend"))
+        watched = ((reach, "extrude"), *makers)
         for where, name in watched:
             monkeypatch.setattr(where, name, self._counted(getattr(where, name)))
 
@@ -995,6 +996,33 @@ def test_only_what_changed_is_built_again(counter: Counter):
     model.steps["outline"].group = model.steps["base"].group = "Bottom"
     model.sketches["post-spot"].data.part = None
     assert counter.build(model)[1] == []
+
+
+def test_a_sweep_is_built_again_when_its_path_changes(counter: Counter):
+    model = two_parts()
+    base = model.parts["base"]
+    route = model.add_sketch("Route", on="XZ")
+    route.path([(3, 5), (3, 20), (10, 20)])
+    route.dimension("p1", "origin", value=5, kind="vertical")
+    route.dimension("p1", "origin", value=3, kind="horizontal")
+    route.vertical("l1")
+    route.horizontal("l2")
+    route.dimension("l2", value="post")
+    ring = model.add_sketch("Ring", on=model.extrudes["base"].top)
+    ring.circle(2, at=(3, 5))
+    base.sweep(ring, [route.line_name("l1"), route.line_name("l2")], name="Rail")
+    ring.set_dimension("d1", 2)
+    first, done = counter.build(model)
+    assert [str(problem) for problem in first.problems] == []
+    assert done == ["base", "post", "pin", "lid", "rail"]
+    assert counter.build(model)[1] == []
+
+    model.set_variable("lid", 4)  # another part
+    assert counter.build(model)[1] == ["lid"]
+    model.sweeps["rail"].round_corners = True
+    assert counter.build(model)[1] == ["rail"]
+    model.set_variable("post", 7)  # what a line of the path goes by
+    assert counter.build(model)[1] == ["post", "pin", "rail"]
 
 
 def test_a_fillet_is_built_again_when_its_edges_or_sizes_change(counter: Counter):

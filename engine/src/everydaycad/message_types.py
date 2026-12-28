@@ -441,7 +441,7 @@ class AreaShape(BaseModel):
     )
     around: list[str]
     """
-    Its name, ready to go in the areas of an extrude or a revolve.
+    Its name, ready to go in the areas of an extrude, a revolve or a sweep.
     """
     size: float
     """
@@ -453,7 +453,7 @@ class AreaShape(BaseModel):
     """
     is_in_whole: bool
     """
-    Whether an extrude or a revolve that names no areas takes it. None are where lines cross, as it can't do without names there.
+    Whether an extrude, a revolve or a sweep that names no areas takes it. None are where lines cross, as it can't do without names there.
     """
     problem: str | None = None
     """
@@ -1065,7 +1065,7 @@ class NewItemIds(BaseModel):
 
 type AreaPicks = dict[str, list[list[str]]]
 """
-The areas of a sketch that each extrude or revolve takes, by the id of that step. An area goes by the shapes around it.
+The areas of a sketch that each extrude, revolve or sweep takes, by the id of that step. An area goes by the shapes around it.
 """
 
 
@@ -1112,7 +1112,7 @@ class TrimCut(BaseModel):
     """
     picks: AreaPicks
     """
-    The extrudes and revolves whose areas go by other names then, with all the areas they take.
+    The extrudes, revolves and sweeps whose areas go by other names then, with all the areas they take.
     """
     not_held: int
     """
