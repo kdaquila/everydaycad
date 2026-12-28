@@ -21,7 +21,7 @@ outline.rectangle(200, 80)
 board = shelf.extrude(outline, 12, name="Board")
 shelf.add_note("I bump into this corner. Round it, 15 mm?", "board/p2")
 shelf.add_note("Hole for a cable here", board.top, (100, 65, 12))
-model.save(path, by="Someone", overwrite=True)
+model.save(path, by="Someone")
 
 # Here the agent starts. First read them all, and look at each spot.
 model = ecad.open(path)
@@ -31,13 +31,14 @@ for id, note in model.notes.items():
         model.picture(folder / f"{id}.png", note.view, close_up=note, across=60)
 
 # This one is clear, so do it. The edge is gone then, so the note goes on what is there.
-corner, cable = model.notes.values()
+corner = next(note for note in model.notes.values() if "corner" in note.text)
 shelf, edge = corner.part, corner.on.name
 fillet = shelf.fillet(edge, 15, name="Round corner")
 corner.pin(fillet.side(edge))
 corner.done = True
 
 # This one doesn't say how big. So don't make one up, and ask at the same spot.
+cable = next(note for note in model.notes.values() if "cable" in note.text)
 cable.text += " / How wide is the plug that has to go through?"
 
 # Check it, look at it, and save it.

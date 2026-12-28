@@ -71,8 +71,11 @@ def test_answering_notes(
 ):
     play("answer_a_note.py", tmp_path)
     assert "Rounded by 15.0 mm" in capsys.readouterr().out
-    notes = ecad.open(tmp_path / "shelf.ecad.json").notes.values()
-    assert [note.done for note in notes] == [True, False]
+    corner, cable = ecad.open(tmp_path / "shelf.ecad.json").notes.values()
+    assert (corner.done, corner.on.name) == (True, "round-corner/side(board/p2)")
+    assert (cable.done, cable.problem) == (False, None)
+    assert cable.text.endswith("How wide is the plug that has to go through?")
+    assert len([*tmp_path.glob("*.png")]) == 3
 
 
 @pytest.mark.parametrize("is_same_thing", [False, True])

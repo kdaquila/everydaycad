@@ -83,6 +83,7 @@ model.save(by="Claude", note="Taller, with soft edges on top")
 model.picture("after.png")
 ```
 
+- Once a file is saved, go on with `ecad.open`, also to fix your own first version. `ecad.new` with `overwrite=True` would replace what the person did since.
 - `save()` without a path changes the file you opened. There is one file with a history, so don't make numbered copies.
 - Use one name in `by` every time, and say in `note` what you did. The person sees both, with an Undo button.
 - `model.parts`, `steps`, `sketches`, `extrudes` and so on find by id or name. A loop over them gives ids, so use `.values()`.
@@ -92,10 +93,11 @@ model.picture("after.png")
 A sketch is done when `sketch.loose` is `[]`. Then it keeps its shape when a size changes.
 
 - `rectangle`, `circle`, `slot`, `polygon` and `arc` come with every size and place set. A rectangle is placed by its lower left corner, and a circle by its middle.
-- `path([(0, 0), (60, 0), ...], closed=True)` has none. Give it, in this order: `horizontal` and `vertical` for its lines, `coincident(path.points[0], "origin")`, then `dimension(line, value="width")` until nothing is loose. If `dimension` says that it clashes or says nothing new, that size is already decided by the others.
-- In a sketch that the person drew, change what you were asked for and leave the rest, also if it is loose. `sketch.data.points` and `sketch.data.shapes` say what is where, and `sketch.dimensions` which sizes there are. A size without a dimension changes with `sketch.dimension(line, value=...)`, or with `sketch.move("p5", by=(0, 13))`.
+- `path([(0, 0), (60, 0), ...], closed=True)` with plain numbers has none. Start it at 0, 0 and give it, in this order: `horizontal` and `vertical` for its lines, `coincident(path.points[0], "origin")`, then `dimension(line, value="width")` until nothing is loose. If `dimension` says that it clashes or says nothing new, that size is already decided by the others. If it can't start at 0, 0, give its first point a place as below, in place of `coincident`.
+- A point has its place by `dimension(point, "origin", value=20, kind="horizontal")`, and the same with `"vertical"`. For a curve, do that for its end points. Its handles stay as you set them. `knob.py`, below, has one.
+- In a sketch that the person drew, change what you were asked for and leave the rest, also if it is loose. `sketch.data.points` and `sketch.data.shapes` say what is where, and `sketch.dimensions` which sizes there are. To change a size that has no dimension, move the side that should go: `sketch.move("l2", by=(20, 0))`. A new dimension on a loose sketch can move both ends, and what is built on it then sits somewhere else. So compare where the points are before and after.
 - Make a size that matters a variable, and let other sizes follow it: `"width - edge"`. Then the person can change it in one place. Don't make one for every number.
-- A sketch on a face measures from the document's origin, straight onto that face, not from the face's corner. On a face that looks down, left or to the back, x or y is turned round. The table is under "Which way a sketch points".
+- A sketch on a face measures from the document's origin, straight onto that face, not from the face's corner. On a face that looks down, left or to the back, x or y is turned round. The table is in `docs/python-api.md`, under "Which way a sketch points".
 
 ## Solids
 
@@ -109,14 +111,14 @@ A sketch is done when `sketch.loose` is `[]`. Then it keeps its shape when a siz
 
 - A face goes by the step that made it and a side: `slab/top`, `slab/l2`. An edge goes by its two faces: `slab/l2 & slab/top`. An upright edge of an extrude goes by its corner in the sketch: `slab/p1`. The app shows the person the same names.
 - Don't guess ids such as `p1` or `l2`. What drew the shape gives them back, such as `box.corners` and `box.right_line`, and a step gives the names of its faces: `slab.top`, `slab.side(box.right_line)`. For what is there, print the `name`, `length` and `ends` of each edge in `part.edges`. Only a round edge has a `center` and a `radius`. For a straight one they are `None`.
-- They stay the same when sizes change. An id never changes, also after a rename.
+- They stay the same when sizes change. An id stays after a rename. Only when you and the person both added something with the same id does `save()` give yours a new one, and a warning says so. Then look it up again.
 - Give steps and parts names that say what they are for, such as "Screw holes". Leave the person's names alone.
 - When a name is lost, the error or problem lists what there is instead. Take one only if it is clear from a picture that it is what was meant. Otherwise ask.
 
 ## Look before you say it is done
 
 - `model.problems` has to be empty, unless a problem was there before you. Then say so.
-- Look at `model.problems` before you measure. A part with a problem can't be measured or drawn, and raises `BuildError`.
+- Look at `model.problems` before you measure. A part with a problem can't be measured, and a picture needs every part in it to be right. Both raise `BuildError`.
 - Measure what was asked for: `part.size`, `part.volume`, `part.face(name).radius`, `part.edge(name).center`, `ecad.distance(a, b)`. Compare each with the number in the request.
 - `model.picture("p.png", "front")` looks from "corner", "front", "back", "left", "right", "top" or "bottom". `cut={"y": 20}` cuts it open there, for what is inside. `close_up=part.face(name), across=20` shows 20 mm around it.
 - If a size you were asked for can't be made, such as a fillet that is too big, the problem says what works. Use that only if it makes no real difference, and say so.
@@ -127,17 +129,18 @@ A sketch is done when `sketch.loose` is `[]`. Then it keeps its shape when a siz
 `model.notes` has what they pinned to a spot. `note.text` is what it says, `note.on.name` the face or edge, `note.at` the place, and `note.part` the part.
 
 - Look at the spot: `model.picture("spot.png", note.view, close_up=note, across=30)`.
-- Done what it asks? Then `note.done = True`. If that took away the edge it was on, pin it to what came in its place: `note.pin(fillet.side(edge))`, with the name the edge had. Is it a question? Then answer in `note.text += " ..."`, or in your reply. Never remove their note.
-- If `note.problem` says that its spot is gone, ask where it belongs.
+- Done what it asks? Then `note.done = True`. Is it a question? Then answer in `note.text += " ..."`, or in your reply. Never remove their note.
+- A change of yours can take away the spot of a note, also of one nearby. So keep `note.on.name` and `note.at` of each before you start. If one has a `note.problem` after, pin it back: `note.pin(name, at)`, or `note.pin(fillet.side(name))` if its edge was rounded.
+- If a spot was gone before you came, ask where it belongs.
 - Pin a question of your own with `part.add_note("Is this side glued?", "slab/top", by="Claude")`.
 
-[answer_a_note.py](https://github.com/kdaquila/everydaycad/blob/main/examples/scripts/answer_a_note.py) does all of this.
+[answer_a_note.py](https://github.com/kdaquila/everydaycad/blob/main/examples/scripts/answer_a_note.py) shows most of this.
 
 ## Saving, and clashes
 
 - What the person changed while your script ran stays. It is in your model after `save()`, and a warning says what it was. Read it, then check `model.problems` and the sizes again, as both changes together may not fit.
 - If you both changed the same thing, `save()` raises `ConflictError` with both values, and saves nothing at all. Tell the person both values, and ask which one. Then run the same script with their choice, by the key in the message: `model.save(by="Claude", choose={"variables/height/value": "theirs"})`. "theirs" is what is in the file, and "ours" is yours. The rest of your changes go in either way.
-- **Don't just run the script again without `choose`.** It would open the file with their value in it, and replace that without a word.
+- Without `choose`, the same script only asks again. **Don't get around that** with another name in `by`, or by saving something else first: then your value replaces theirs without a word.
 - If nobody can answer, choose "theirs" and say what you would have set.
 - The history also keeps what you tried to save, marked "not used". It was never in the file.
 
@@ -154,7 +157,7 @@ What agents get wrong most:
 | `part.fillet("slab/top", 2)`, a face | a list of its edges |
 | `circle(5)` for a radius of 5 | `circle(10)`, the diameter |
 | `model.variables["width"] = 90` | `model.set_variable("width", 90)` |
-| `add_plane(..., angle=15)` | `toward_x=15` or `toward_y=15` |
+| `add_plane(..., angle=15)` to lean it | `toward_x=15` or `toward_y=15` |
 | `revolve(sketch, "Y")` for a sketch on XZ | `"Z"` or `"X"`: the axes of the document |
 | `sketch.dimension(line, 80)` | `sketch.dimension(line, value=80)` |
 

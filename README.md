@@ -11,7 +11,7 @@ A free, lightweight CAD app for hobbyists, with a modern interface and a Python 
 - **Two ways in, one file.** The app and the Python API edit the same plain JSON file and share one engine. An agent can build a part, you can open it and change it, and the agent can read what you changed.
 - **Runs on your machine.** You start it from a terminal, and it opens in your browser.
 
-**Are you an AI agent asked to build or change a part?** Read the [guide for agents](engine/src/everydaycad/guide.md). `python -m everydaycad` prints it too.
+**Are you an AI agent asked to build or change a part?** Read the [guide for agents](engine/src/everydaycad/guide.md). `uv run --project engine python -m everydaycad` prints it too.
 
 ## Planned pieces
 

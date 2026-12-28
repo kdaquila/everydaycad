@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+import everydaycad as ecad
 from everydaycad.format import read, write
 
 ROOT = Path(__file__).parents[2]
@@ -87,3 +88,26 @@ def test_the_guide_for_agents(
     scripts = ROOT / "examples" / "scripts"
     for name in re.findall(r"`(\w+\.py)`", guide):
         assert (scripts / name).exists()
+
+
+def test_what_the_guide_says_about_sketches():
+    """Its ways to hold a path and to change a loose one do what it says."""
+    model = ecad.new("Outlines")
+    part = model.add_part("Part")
+    held = part.add_sketch("Held")
+    path = held.path([(10, 5), (70, 5), ecad.PathPoint(70, 40, ahead=(0, 9))])
+    held.horizontal(path.shapes[0])
+    for point in path.points:
+        x, y = next(p.at for p in held.data.points if p.id == point)
+        held.dimension(point, "origin", value=x, kind="horizontal")
+        if point != path.points[1]:  # That one is level with the first.
+            held.dimension(point, "origin", value=y, kind="vertical")
+    assert held.loose == []
+
+    loose = part.add_sketch("Loose")
+    lines = loose.path([(0, 0), (60, 0), (60, 30), (0, 30)], closed=True).shapes
+    for flat, upright in ((lines[0], lines[1]), (lines[2], lines[3])):
+        loose.horizontal(flat)
+        loose.vertical(upright)
+    loose.move(lines[1], by=(20, 0))
+    assert [p.at[0] for p in loose.data.points] == [0, 80, 80, 0]
