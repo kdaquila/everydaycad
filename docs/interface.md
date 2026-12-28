@@ -69,6 +69,10 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - **The Fillet and Chamfer panel** is in `web/src/blend/`, and works the same way. `Draft` has a group for each size, and one of them is active: a click in the view adds an edge to it, or takes one out. The panel gives an edge that is lost, or too big a size, its own message, from the engine's `problems` of the preview.
   - Edges are always picked on the part as it was before the step (`solidsBefore` in `look.ts`), as the picked ones are gone after it. They are drawn over the preview.
   - `model/asking.ts` asks for a preview and waits for the answer. It is for any tool that changes a solid, and Extrude uses it too.
+- **The Hole panel** is in `web/src/hole/`, and is only a quick way to a sketch with circles and a cut. OK adds both as one undo step (`addHoles` in `state/edits.ts`). They have ordinary names and open in their own panels, so there is no panel for a hole that is there already, and nothing in the file says "hole".
+  - `pickSpot.ts` has the mouse. A click adds a spot, or takes out the one that is there. Spots land on the centers of round edges, the middle of the face, the origin and the grid, but nothing ties them there. All of them are on one face, picked on the part as it is saved.
+  - The first circle has the diameter, and the others are kept equal to it. So changing one number changes them all.
+  - A counterbore and a countersink are a width of the cut. `sizes.ts` fills in the sizes for a screw, from `screws.json` of the engine. They are plain numbers from then on. `screws.py` says which standards they are from.
 - A panel that can get long has `scrolls` on its `ToolPanel`, so that it never runs out of the window.
 - `view/pick.ts` finds what is at a pixel. Corners win over edges, and edges over faces.
 - A part the engine sends again unchanged has the same `key`, and stays the same object (`server/shapes.ts`). So `Parts.tsx` only draws the parts that changed. Never change a solid in place.

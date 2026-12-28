@@ -44,13 +44,13 @@ const openVariables = (...list: Variable[]) =>
   openForTest({ ...newFile("Document 1"), variables: list });
 
 test("a grey tool can still be focused, and says why", async () => {
-  const tool = screen.getByRole("button", { name: "Hole" });
+  const tool = screen.getByRole("button", { name: "Equal" });
   expect(tool).toHaveProperty("ariaDisabled", "true");
 
   act(() => tool.focus());
 
   expect(document.activeElement).toBe(tool);
-  expect(await screen.findAllByText("Hole isn't built yet.")).not.toHaveLength(0);
+  expect(await screen.findAllByText("Open a sketch first.")).not.toHaveLength(0);
 });
 
 test("Space opens the search, and Enter runs what it finds", async () => {

@@ -1,0 +1,345 @@
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { Vector3 } from "three";
+import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
+
+import { App } from "@/App";
+import { commandOf, runCommand } from "@/commands/commands";
+import { solidForTest } from "@/model/solidForTest";
+import type { EcadFile, Extrude, Position } from "@/format";
+import { usePreview } from "@/model/preview";
+import { select, useSelection } from "@/model/selection";
+import { useNotes } from "@/notes/state";
+import type { Problem } from "@/server/messages";
+import type { Solid, Solids } from "@/server/shapes";
+import { useServer } from "@/server/store";
+import { useSketch } from "@/sketch/state";
+import { changeVariable } from "@/state/edits";
+import { openFile, undo } from "@/state/file";
+import { openForTest } from "@/state/openForTest";
+import { startingWindow, useWindow } from "@/state/window";
+import { HOME } from "@/view/orbit";
+import { lensOf } from "@/view/lens";
+import { useView } from "@/view/view";
+
+import { isDrilling, useHole } from "./state";
+
+const [WIDTH, HEIGHT] = [800, 600];
+
+const base: EcadFile = {
+  version: 1,
+  variables: [{ name: "bolt", value: 3 }],
+  documents: [
+    {
+      id: "d",
+      name: "D",
+      parts: [{ id: "plate", name: "Plate" }],
+      steps: [
+        {
+          id: "outline",
+          name: "Sketch 1",
+          kind: "sketch",
+          on: "XY",
+          points: [{ id: "p1", at: [5, 5] }],
+          shapes: [{ id: "o1", kind: "circle", center: "p1", radius: 5 }],
+          constraints: [],
+          dimensions: [],
+        },
+        {
+          id: "plate",
+          name: "Slab",
+          kind: "extrude",
+          part: "plate",
+          operation: "new",
+          sketch: "outline",
+          extent: { kind: "distance", distance: "bolt + 7" },
+        },
+      ],
+      joints: [],
+    },
+  ],
+};
+
+/** The cube, with a flat top and front, and a round edge on the top. */
+function cube(): Solid {
+  const solid = solidForTest("plate");
+  const [top, ...others] = solid.faces;
+  const [rim, ...edges] = solid.edges;
+  return {
+    ...solid,
+    faces: [
+      {
+        ...top!,
+        plane: { at: [0, 0, 10], x: [1, 0, 0], y: [0, 1, 0] },
+        center: [5, 5, 10],
+      },
+      ...others,
+    ],
+    edges: [{ ...rim!, center: [2, 8, 10], radius: 1 }, ...edges],
+  };
+}
+const solidsWith = (problems: Problem[] = []): Solids => ({
+  name: "test.ecad.json",
+  revision: crypto.randomUUID(),
+  parts: [cube()],
+  sketches: [],
+  problems,
+});
+
+let looked: EcadFile[];
+let answer: Solids | string | null;
+
+const view = () => screen.getByRole("region", { name: "3D view" });
+const steps = () => openFile()!.documents[0]!.steps;
+const made = () => steps().slice(2);
+const cut = () => made().find((step): step is Extrude => step.kind === "extrude")!;
+const draft = () => useHole.getState().draft!;
+const notice = () => useWindow.getState().notice;
+const press = (key: string) => fireEvent.keyDown(document.body, { key });
+const start = () => act(() => runCommand(commandOf("hole")));
+/** Without the copy for screen readers at OK. */
+const shown = (text: string) => screen.queryAllByText(text, { ignore: "[hidden]" });
+const box = (name: string) =>
+  screen.getByRole<HTMLInputElement>("textbox", { name: new RegExp(`^${name}`) });
+const type = (name: string, value: string) => fireEvent.change(box(name), { target: { value } });
+const pick = (name: string, value: string) =>
+  fireEvent.change(screen.getByRole("combobox", { name }), { target: { value } });
+const button = (name: string) => screen.getByRole("button", { name });
+const settle = () => act(() => new Promise((done) => setTimeout(done, 0)));
+const nextFrame = () => act(() => new Promise((done) => requestAnimationFrame(done)));
+
+/** Where a place on the top of the cube is in the window. */
+function onTop([x, y]: Position, z = 10) {
+  const place = new Vector3(x, y, z).project(lensOf(view()).camera);
+  return { clientX: ((place.x + 1) / 2) * WIDTH, clientY: ((1 - place.y) / 2) * HEIGHT };
+}
+function click(at: Position, more: { ctrlKey?: boolean } = {}) {
+  const mouse = { ...onTop(at), ...more };
+  fireEvent.pointerDown(view(), { ...mouse, button: 0, buttons: 1 });
+  fireEvent.pointerUp(view(), mouse);
+  fireEvent.click(view(), { ...mouse, detail: 1 });
+}
+
+beforeEach(() => {
+  useHole.setState(useHole.getInitialState(), true);
+  useNotes.setState(useNotes.getInitialState(), true);
+  useSketch.setState(useSketch.getInitialState(), true);
+  usePreview.setState({ preview: undefined });
+  useWindow.setState(startingWindow(1366));
+  // From above, 25 mm away, so that the squares are 1 mm.
+  useView.setState({
+    pose: { ...HOME, target: new Vector3(5, 5, 10), distance: 25, pitch: Math.PI / 2 },
+    aspect: WIDTH / HEIGHT,
+  });
+  looked = [];
+  answer = solidsWith();
+  openForTest(base);
+  useServer.setState({
+    solids: solidsWith(),
+    showPreview: (file) => {
+      looked.push(file);
+      return Promise.resolve(answer);
+    },
+  });
+  select(null);
+  render(<App />);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.tagName === "SECTION" ? new DOMRect(0, 0, WIDTH, HEIGHT) : new DOMRect();
+  });
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+test("clicked spots become one sketch and one cut, and nothing says hole", async () => {
+  start();
+  expect(button("OK")).toHaveProperty("ariaDisabled", "true");
+  click([3, 3]);
+  click([7.1, 6.9]);
+  await settle();
+  expect(openFile()).toBe(base);
+  expect(usePreview.getState().preview?.step).toBe("cut-1");
+
+  press("Enter");
+  expect(made()).toEqual([
+    {
+      id: "sketch-2",
+      name: "Sketch 2",
+      kind: "sketch",
+      part: "plate",
+      on: "plate/top",
+      points: [
+        { id: "p1", at: [3, 3] },
+        { id: "p2", at: [7, 7] },
+      ],
+      shapes: [
+        { id: "o1", kind: "circle", center: "p1", radius: 3.3 },
+        { id: "o2", kind: "circle", center: "p2", radius: 3.3 },
+      ],
+      constraints: [{ id: "c1", kind: "equal", items: ["o1", "o2"] }],
+      dimensions: [{ id: "d1", kind: "diameter", items: ["o1"], value: 6.6 }],
+    },
+    {
+      id: "cut-1",
+      name: "Cut 1",
+      kind: "extrude",
+      part: "plate",
+      operation: "cut",
+      sketch: "sketch-2",
+      extent: { kind: "all" },
+      reverse: true,
+    },
+  ]);
+  expect(JSON.stringify(openFile()).toLowerCase()).not.toContain("hole");
+  expect(isDrilling()).toBe(false);
+  expect(useSelection.getState().selected).toEqual([
+    { kind: "step", part: "plate", name: "cut-1" },
+  ]);
+  act(() => void undo());
+  expect(openFile()).toEqual(base);
+});
+
+test("a counterbore and a countersink are widths of the cut", () => {
+  start();
+  click([5, 5]);
+  fireEvent.click(button("Counterbore"));
+  expect([box("Head width").value, box("Head depth").value]).toEqual(["11", "6.4"]);
+  pick("Screw", "M3");
+  pick("Fit", "loose");
+  expect(box("Diameter").value).toBe("3.6");
+  fireEvent.click(button("Countersink"));
+  expect([box("Head width").value, box("Angle").value]).toEqual(["6.94", "90"]);
+  type("Angle", "82");
+  pick("Goes", "distance");
+  type("Distance", "bolt * 2");
+  press("Enter");
+  expect(cut()).toMatchObject({
+    extent: { kind: "distance", distance: "bolt * 2" },
+    widths: [{ id: "w1", diameter: 6.94, taper: 41 }],
+  });
+  expect(cut().widths?.[0]).not.toHaveProperty("depth");
+
+  start();
+  click([5, 5]);
+  fireEvent.click(button("Counterbore"));
+  type("Head depth", "bolt");
+  press("Enter");
+  expect(steps().at(-1)).toMatchObject({ widths: [{ id: "w2", diameter: 11, depth: "bolt" }] });
+});
+
+test("a size that is typed is no longer for a screw", () => {
+  start();
+  type("Diameter", "7.5");
+  expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Screw" }).value).toBe("");
+  expect(screen.queryByRole("combobox", { name: "Fit" })).toBeNull();
+  fireEvent.click(button("Counterbore"));
+  expect([box("Head width").value, box("Head depth").value]).toEqual(["15", "7.5"]);
+  type("Head width", "7");
+  expect(screen.getByText("It has to be wider than the hole.")).not.toBeNull();
+  type("Head width", "9");
+  fireEvent.click(button("Countersink"));
+  expect(box("Head width").value).toBe("9");
+});
+
+test("a screw without a published counterbore isn't offered for one", () => {
+  start();
+  pick("Screw", "M2");
+  expect(box("Diameter").value).toBe("2.4");
+  fireEvent.click(button("Counterbore"));
+  const names = [...screen.getByRole<HTMLSelectElement>("combobox", { name: "Screw" }).options];
+  expect(names.map(({ value }) => value)).toEqual(["", "M3", "M4", "M5", "M6", "M8", "M10", "M12"]);
+  expect([draft().screw, box("Diameter").value, box("Head width").value]).toEqual([
+    "",
+    "2.4",
+    "4.8",
+  ]);
+});
+
+test("a spot lands on round edges and the middle of the face, and Ctrl leaves it free", () => {
+  start();
+  pick("Screw", "M2");
+  click([2.12, 8.1]);
+  expect(draft().spots).toEqual([[2, 8]]);
+  click([5.1, 4.95]);
+  expect(draft().spots).toHaveLength(2);
+  expect(draft().spots[1]).toEqual([5, 5]);
+  click([8.13, 1.88], { ctrlKey: true });
+  expect(draft().spots[2]).toEqual([expect.closeTo(8.13, 1), expect.closeTo(1.88, 1)]);
+  expect(draft().spots[2]).not.toEqual([8, 2]);
+});
+
+test("clicking a hole takes it out, and so does its button", () => {
+  start();
+  pick("Screw", "M2");
+  click([2, 2]);
+  click([8, 8]);
+  click([2.5, 2.5]);
+  expect(draft().spots).toEqual([[8, 8]]);
+  fireEvent.click(button("Remove spot 1"));
+  expect(draft().spots).toEqual([]);
+  press("Escape");
+  expect(isDrilling()).toBe(false);
+  expect(openFile()).toBe(base);
+});
+
+test("it starts where a face was just clicked", () => {
+  click([3.1, 3.1]);
+  expect(useSelection.getState().selected).toMatchObject([{ name: "plate/top" }]);
+  start();
+  expect(draft()).toMatchObject({ on: "plate/top", part: "plate", spots: [[3, 3]] });
+  press("Escape");
+  expect(made()).toHaveLength(2);
+});
+
+test("the mouse shows where the next hole would go", async () => {
+  start();
+  fireEvent.pointerMove(view(), { ...onTop([3, 3]), buttons: 0 });
+  await nextFrame();
+  expect(useHole.getState().aimed).toEqual({ on: "plate/top", part: "plate", at: [3, 3] });
+  fireEvent.pointerLeave(view());
+  expect(useHole.getState().aimed).toBeUndefined();
+});
+
+test("what is wrong is said at the field that it is about", async () => {
+  const at = "documents/d/steps";
+  start();
+  click([5, 5]);
+  fireEvent.click(button("Counterbore"));
+  answer = solidsWith([{ where: `${at}/cut-1/widths/w1/depth`, message: "Too deep." }]);
+  type("Head depth", "50");
+  await settle();
+  expect(box("Head depth").getAttribute("aria-invalid")).toBe("true");
+  expect(shown("Too deep.")).toHaveLength(1);
+  press("Enter");
+  expect(notice()).toBe("Too deep.");
+  expect(isDrilling()).toBe(true);
+
+  answer = solidsWith([
+    { where: `${at}/sketch-2/dimensions/d1/value`, message: "No such name." },
+    { where: `${at}/cut-1/sketch`, message: "Its sketch has a problem." },
+  ]);
+  type("Diameter", "nut");
+  await settle();
+  expect(box("Diameter").getAttribute("aria-invalid")).toBe("true");
+  expect(shown("No such name.")).toHaveLength(1);
+  expect(screen.queryByText(/won't work after this/)).toBeNull();
+});
+
+test("a variable that gets another name does so here too", () => {
+  start();
+  type("Diameter", "bolt + 1");
+  act(() => {
+    const file = changeVariable(openFile()!, openFile()!.variables[0]!, { name: "pin", value: 3 });
+    useServer.setState({ file });
+  });
+  expect(box("Diameter").value).toBe("pin + 1");
+});
+
+test("it closes with its document", () => {
+  start();
+  click([5, 5]);
+  act(() => useServer.setState({ file: { ...base, documents: [] } }));
+  expect(isDrilling()).toBe(false);
+});
