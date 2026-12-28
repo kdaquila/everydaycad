@@ -1,0 +1,138 @@
+// @vitest-environment node
+// Copies the same parts with the Python API, and compares the files.
+import { execFileSync } from "node:child_process";
+import path from "node:path";
+
+import { expect, test } from "vite-plus/test";
+
+import type { EcadFile } from "@/format";
+import type { JointSeat } from "@/server/messages";
+
+import { duplicateParts, heldByGround, outsideJoints } from "./duplicating";
+
+const script = `
+import json
+import everydaycad as ecad
+from everydaycad import format
+from everydaycad.api import JointPlace
+from everydaycad.drawing import draw_plane
+
+def bar(model, name, at=0, document="rail"):
+    part = model.add_part(name, document=document)
+    sketch = part.add_sketch(f"{name} outline")
+    box = sketch.rectangle(40, 10, at=(0, at))
+    plate = part.extrude(sketch, 5, name=f"{name} plate")
+    hole = part.add_sketch(f"{name} hole outline", on=plate.top)
+    hole.circle(4, at=(5, at + 5))
+    part.cut(hole, name=f"{name} hole")
+    part.fillet(f"{plate.side(box.right_line)} & {plate.top}", 1, name=f"{name} round")
+    return part
+
+def rim(part, side="top"):
+    own = part.original or part
+    [edge] = [
+        edge.name for edge in own.edges
+        if f"{own.id}-hole/" in edge.name and f"{own.id}-plate/{side}" in edge.name
+    ]
+    return part.called(edge) if part.original else edge
+
+cases = []
+
+def compare(name, parts, by, **more):
+    home = next(iter(model.documents.values()))
+    model._keep_places(home.data)
+    before = json.loads(format.to_text(model.file))
+    seats = [
+        {"id": id, "on": [draw_plane(id, on).plane.model_dump() for on in both]}
+        for id, both in model.rebuild().joints.items()
+    ]
+    outside = more.get("outside")
+    home.duplicate_parts(parts, by, **more)
+    after = json.loads(format.to_text(model.file))
+    cases.append(dict(name=name, before=before, seats=seats, parts=parts, by=by,
+        outside=outside, after=after))
+
+model = ecad.new("Rail")
+model.add_document("Library")
+model.set_variable("reach", 60)
+frame, hammer = bar(model, "Frame"), bar(model, "Hammer", 20)
+hammer.material, hammer.note = "wood", "Along the grain"
+frame.turn(35, around=(1, 2, 0))
+frame.move((3, 4, 5))
+jack = model.insert_part(bar(model, "Bar", 0, "library"), document="rail", name="Jack")
+on_frame = JointPlace("frame-plate/top", offset=("reach / 2", 0, 0))
+swing = model.add_revolute("Hammer hinge", frame, hammer, (on_frame, rim(hammer)), limits=(-30, 50))
+lift = model.add_revolute("Jack hinge", jack, hammer, (rim(jack), rim(hammer)))
+model.add_motion_link("Lift", swing, lift, "20 / 40", reverse=True)
+swing.drive(angle=10)
+compare("a drawn part and a copy", ["hammer", "jack"], (7, -8, 25))
+compare("copies of those", ["hammer-2", "jack-2"], (0.1, 0, -1e-3))
+compare("only one of them", ["hammer"], (0, 0, 50))
+compare("with all that it is joined to", ["hammer"], (0, 0, 70), outside=True)
+compare("only a copy", ["jack"], (0, 5, 0), outside=False)
+compare("the whole of it", ["frame", "hammer", "jack"], (0, 90, 0))
+compare("where they are", ["hammer", "jack"], (0, 0, 0))
+compare("those that are alike", ["hammer", "hammer-2", "jack"], (0, 200, 0))
+
+for on in ("frame", "arm"):
+    for is_first in (True, False):
+        model = ecad.new("Rail")
+        frame, arm = bar(model, "Frame"), bar(model, "Arm")
+        pair = (frame, arm) if is_first else (arm, frame)
+        pin = model.add_revolute("Pin", *pair, rim(model.parts[on]), limits=(-9, 60))
+        pin.drive(angle=30)
+        compare(f"one place on the {on}, {is_first}", ["arm"], (1, 2, 12))
+
+for way in ((0, 0, 1), (0, -1, 0), (1, 0, 0)):
+    model = ecad.new("Rail")
+    frame, arm = bar(model, "Frame"), bar(model, "Arm")
+    model.add_revolute("Pin", frame, arm, at=(5, 5, 0), direction=way)
+    compare(f"a line in numbers, {way}", ["arm"], (1, 2, 12))
+
+model = ecad.new("Rail")
+frame = bar(model, "Frame")
+plane = frame.add_plane("Above", on="frame-plate/top", offset=3)
+sketch = frame.add_sketch("Both", on=plane)
+sketch.rectangle(8, 6)
+arm = model.add_part("Arm")
+arm.extrude(sketch, 4, name="Arm")
+compare("a sketch on another part", ["arm"], (0, 0, 20))
+print(json.dumps(cases))
+`;
+
+interface Case {
+  name: string;
+  before: EcadFile;
+  after: EcadFile;
+  seats: JointSeat[];
+  parts: string[];
+  by: [number, number, number];
+  outside: boolean | null;
+}
+
+/** Without the last digits, as sums of sines aren't the same in both. */
+const inShort = (value: unknown): unknown =>
+  JSON.parse(JSON.stringify(value), (_, each: unknown) =>
+    typeof each === "number"
+      ? Number(each.toFixed(7)) + 0
+      : typeof each === "string"
+        ? each.replace(/\d+\.\d{7,}/g, (number) => String(Number(Number(number).toFixed(7))))
+        : each,
+  );
+
+test("the page and the Python API make the same copies", () => {
+  const output = execFileSync("uv", ["run", "--locked", "python", "-X", "utf8", "-c", script], {
+    cwd: path.resolve(import.meta.dirname, "../../../engine"),
+    encoding: "utf8",
+  });
+  const cases: Case[] = JSON.parse(output);
+  expect(cases.length).toBeGreaterThan(15);
+  for (const { name, before, after, seats, parts, by, outside } of cases) {
+    const [document] = before.documents;
+    const chosen = new Set(parts);
+    const asked = outside === null ? heldByGround : outside ? outsideJoints : () => [];
+    const kept = asked(document!, chosen).map(({ id }) => id);
+    const made = duplicateParts(before, document!.id, { parts: chosen, by, outside: kept, seats });
+    expect({ name, file: inShort(made?.file) }).toEqual({ name, file: inShort(after) });
+  }
+}, 60_000);

@@ -4,7 +4,7 @@ A part that is itself a copy of one in another document becomes one more copy of
 one. Any other part gets steps of its own. So nothing here follows a part of the same
 document.
 
-The same as `web/src/state/duplicating.ts`, which `edits.python.test.ts` checks.
+The same as `web/src/state/duplicating.ts`, and a test there compares them.
 """
 
 import re
