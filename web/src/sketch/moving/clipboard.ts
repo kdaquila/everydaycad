@@ -1,6 +1,7 @@
 import type { EcadFile, Position, Sketch } from "@/format";
 import { useServer } from "@/server/store";
 import { tryAdding } from "@/sketch/adding";
+import { backToSketch } from "@/sketch/mode";
 import { openSketch, useSketch } from "@/sketch/state";
 import { selectItems, useEditing } from "@/sketch/tools/editing/editing";
 import { changeSketch, openFile } from "@/state/file";
@@ -95,5 +96,8 @@ export async function paste() {
   } else changeSketch(target.id, edit);
   if (copied === source) pastes.set(target.id, count + 1);
   // Something else can have been started meanwhile.
-  if (openSketch()?.id === target.id && !useSketch.getState().tool) selectItems(ids);
+  if (openSketch()?.id !== target.id || useSketch.getState().tool) return;
+  selectItems(ids);
+  // The view of an empty sketch can be anywhere.
+  if (!target.points.length) backToSketch();
 }
