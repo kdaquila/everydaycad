@@ -15,6 +15,7 @@ import type { EcadFile, Note, Sketch } from "@/format";
 import { useHole } from "@/hole/state";
 import { startPickAgain, usePickAgain } from "@/model/pickAgain";
 import { solidForTest } from "@/model/solidForTest";
+import { useMove } from "@/move/state";
 import { editNote, type } from "@/notes/mode";
 import { useNotes } from "@/notes/state";
 import { editPlaced } from "@/plane/mode";
@@ -102,6 +103,7 @@ beforeEach(() => {
   useSection.setState(useSection.getInitialState(), true);
   useDeleting.setState(useDeleting.getInitialState(), true);
   useExport.setState(useExport.getInitialState(), true);
+  useMove.setState(useMove.getInitialState(), true);
   useWindow.setState(startingWindow(1366));
   openForTest(file);
   const plane: SketchPlane = { at: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0] };
@@ -141,6 +143,7 @@ const starts = {
   "a variable": run("newVariable"),
   "a section": run("section"),
   "an export": run("export"),
+  "moving a part": run("movePart"),
   "changing a sketch": () => editSketch("drawn"),
   "changing an extrude": () => editExtrude("plate"),
   "changing a fillet": () => editBlend("soft"),
@@ -178,6 +181,7 @@ const now = () => ({
   note: useNotes.getState().draft,
   sketch: useSketch.getState().open?.id,
   section: useSection.getState().isOpen,
+  move: useMove.getState().isOn,
   deleting: useDeleting.getState().deletion?.asked,
 });
 const isOpen = () => Object.entries(now()).filter(([name, it]) => it && name !== "areas").length;
@@ -223,6 +227,17 @@ test("a step can be deleted and parts exported while the view is cut open", () =
   act(finishDeleting);
   expect(openFile()?.documents[0]?.steps.some(({ id }) => id === "drawn")).toBe(false);
   expect(useSection.getState()).toMatchObject({ isOn: true, isOpen: false });
+});
+
+// Without a sketch, there is nothing to put a dimension on.
+const besides = Object.entries(starts).filter(
+  ([name]) => !["moving a part", "a dimension"].includes(name),
+);
+test.each(besides)("%s puts the tool that moves parts away", (_, start) => {
+  act(starts["moving a part"]);
+  expect(now().move).toBe(true);
+  act(start);
+  expect(now().move).toBe(false);
 });
 
 test("every key does one thing", () => {

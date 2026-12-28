@@ -1,6 +1,6 @@
 import { asLength, factsOf, show, useGap } from "@/model/readout";
+import { usePlacedSolids } from "@/model/open";
 import { useSelection } from "@/model/selection";
-import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
 import { say, useWindow } from "@/state/window";
 import { gridStep } from "@/view/orbit";
@@ -20,7 +20,7 @@ async function copy(text: string) {
 /** Says what is selected, and its measurements. Click a number to copy it. */
 export function Readout() {
   const selected = useSelection((state) => state.selected);
-  const solids = useServer((state) => state.solids);
+  const solids = usePlacedSolids();
   const facts = factsOf(selected, solids, useGap(selected));
   const isSketching = useSketch((state) => state.open !== undefined);
   const mark = useSketch((state) => state.mark);

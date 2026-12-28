@@ -575,7 +575,7 @@
     "PartShape": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "key", "volume", "points", "faces", "edges", "corners"],
+      "required": ["id", "key", "volume", "middle", "points", "faces", "edges", "corners"],
       "properties": {
         "id": { "type": "string" },
         "key": {
@@ -583,6 +583,10 @@
           "description": "Stands for everything here and all its numbers. If a part has the same key as before, it is the same in every way, and needn't be drawn again."
         },
         "volume": { "type": "number", "description": "In cubic mm." },
+        "middle": {
+          "$ref": "#/$defs/Place",
+          "description": "The exact middle of the box around it. The triangles don't reach as far as a round face does, so they don't give this."
+        },
         "points": { "type": "integer", "description": "How many points its faces have." },
         "faces": { "type": "array", "items": { "$ref": "#/$defs/FaceShape" } },
         "edges": { "type": "array", "items": { "$ref": "#/$defs/EdgeShape" } },

@@ -6,6 +6,7 @@ import { isDrilling, whyNotBesideHole } from "@/hole/state";
 import { isSame as isSameData } from "@/isSame";
 import { shownParts } from "@/model/open";
 import { hover, isSame, select, useSelection } from "@/model/selection";
+import { placingOf, pointIn, undone } from "@/move/placing";
 import { whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
@@ -36,13 +37,23 @@ export function whyNotNote() {
   return shownParts().length ? undefined : "There's no part to pin a note to yet.";
 }
 
-const solidOf = (part: string) => shownParts().find(({ solid }) => solid.id === part)?.solid;
+const shownPart = (part: string) => shownParts().find(({ solid }) => solid.id === part);
+
+/** Notes go by the part as it was drawn, wherever that part is now. */
+const solidOf = (part: string) => shownPart(part)?.drawn;
+
+/** What was clicked, on the part as it was drawn. */
+const asDrawn = (spotted: Spotted): Spotted => ({
+  ...spotted,
+  place: pointIn(undone(placingOf(shownPart(spotted.thing.part)?.place)), spotted.place),
+});
 
 /** Remembers where something was clicked, so that a note can go right there. */
 export function rememberClick(spotted: Spotted | null) {
   const solid = spotted ? solidOf(spotted.thing.part) : undefined;
   // An open note closes, also if the click was on the same face.
-  set({ clicked: spotted && solid ? { spotted, solid } : undefined, selected: undefined });
+  const clicked = spotted && solid ? { spotted: asDrawn(spotted), solid } : undefined;
+  set({ clicked, selected: undefined });
 }
 
 /** Starts a new note, on what was clicked last if that is still selected. */
@@ -55,7 +66,7 @@ export function startNote() {
     isSame(selected[0]!, clicked.spotted.thing) &&
     solidOf(clicked.spotted.thing.part) === clicked.solid;
   begin({ documentId: files.currentDocument()?.id ?? "", text: "" });
-  if (isStill) pinOn(clicked.spotted);
+  if (isStill) pinAt(clicked.spotted);
 }
 
 function begin(draft: Draft) {
@@ -97,7 +108,7 @@ export function moveNote(id: string) {
   if (spot && placeOf(id)) select(thingAt(spot, solidOf(spot.part)));
 }
 
-/** Where a note is in the view, unless its spot is gone. */
+/** Where a note is on its part as that was drawn, unless its spot is gone. */
 export function placeOf(id: string) {
   const { placed } = get();
   if (placed?.id === id) return placed.at;
@@ -111,9 +122,13 @@ export function type(text: string) {
 
 /** Puts the note where something was clicked, or says why it can't go there. */
 export function pinOn(spotted: Spotted | null) {
+  if (spotted) pinAt(asDrawn(spotted));
+}
+
+function pinAt(spotted: Spotted) {
   const { draft } = get();
-  const solid = spotted ? solidOf(spotted.thing.part) : undefined;
-  if (!draft || draft.isAtPin || !spotted || !solid) return;
+  const solid = solidOf(spotted.thing.part);
+  if (!draft || draft.isAtPin || !solid) return;
   const spot = makeSpot(spotted, solid);
   if (typeof spot === "string") {
     say(spot);

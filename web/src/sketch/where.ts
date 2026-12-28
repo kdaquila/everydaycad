@@ -2,6 +2,7 @@ import type { Position, Sketch } from "@/format";
 
 import { AXES, isAxis } from "./axes";
 import { solvedIn } from "./built";
+import { handleAt } from "./handles";
 import { edgeCalled, isOutside } from "./outside";
 
 /** Where something is that a constraint or dimension holds. */
@@ -47,8 +48,15 @@ export function finder(sketch: Sketch): Find {
           : start && at && Math.hypot(start[0] - at[0], start[1] - at[1]);
       return at && { at, radius, center: shape.center, isArc: shape.kind === "arc" };
     }
-    if (shape?.kind !== "line") return undefined;
+    if (!shape) return undefined;
     const [a, b] = [points.get(shape.start), points.get(shape.end)];
-    return a && b && { at: middle(a, b), ends: [a, b] };
+    if (!a || !b) return undefined;
+    const [x, y] = middle(a, b);
+    if (shape.kind === "line") return { at: [x, y], ends: [a, b] };
+    const [out, back] = (["start", "end"] as const).map((side) =>
+      handleAt(sketch, points, { shape, side }),
+    );
+    // Halfway along the curve.
+    return { at: [x + (out![0] + back![0]) * 0.375, y + (out![1] + back![1]) * 0.375] };
   };
 }

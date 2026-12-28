@@ -93,10 +93,23 @@ class Snapshot:
                 for field in ("at", "offset"):
                     if place.get(field) in ([0, 0], [0, 0, 0]):
                         del place[field]  # the same as leaving it out
+                if name == "parts" and place:
+                    item["place"] = _tidy_place(place)
                 self.things[here] = {}
                 self._add(item, here, name)
         if path:
             self.things[path] = fields
+
+
+def _tidy_place(place: Fields) -> Fields | None:
+    """Without what neither moves nor turns the part, which is the same as nothing."""
+    moved, turned = place.get("moved"), place.get("turned")
+    tidy: Fields = {}
+    if moved and any(moved):
+        tidy["moved"] = moved
+    if turned and turned["angle"]:
+        tidy["turned"] = turned
+    return tidy or None
 
 
 def compare(before: EcadFile, after: EcadFile) -> list[Change]:
@@ -243,6 +256,8 @@ class _Words:
                 return angle + (", half each way" if value["both_ways"] else "")
             case "extent", _:
                 return "all the way through"
+            case "place", {"moved": _} | {"turned": _}:
+                return self._part_place(value)
             case "place", _:
                 return self._place(value)
             case "spot", _:
@@ -323,6 +338,16 @@ class _Words:
                     words += f", moved {self._show('offset', place['offset'], ' mm')}"
         return f"{words}, turned round" if place.get("reverse") else words
 
+    def _part_place(self, place: Fields) -> str:
+        """Where a part is now, seen from where it was drawn."""
+        words: list[str] = []
+        if turned := place.get("turned"):
+            angle = self._show("angle", turned["angle"], " degrees")
+            words.append(f"turned {angle} around {self._show('at', turned['around'])}")
+        if moved := place.get("moved"):
+            words.append(f"moved by {self._show('at', moved, ' mm')}")
+        return f"{' and '.join(words)} from where it was drawn"
+
     def _out(self, place: Fields) -> str:
         out = place["offset"]
         return f", {self._show('offset', out, ' mm')} out" if out else ""
@@ -373,6 +398,8 @@ class _Words:
                 return f", which {verb} part {fields['part']}, {extent}"
             case "steps":
                 return f", {self._show('groups', fields['groups'])}"
+            case "parts" if fields.get("place"):
+                return f", {self._show('place', fields['place'])}"
             case _:
                 return ""
 
@@ -426,6 +453,10 @@ class _Words:
                 return f"{_capital(thing)} is no longer made of {a}."
             instead = f" instead of {a}" if a else ""
             return f"{_capital(thing)} is now made of {b}{instead}."
+        if field == "place" and path[-2] == "parts":
+            if b is None:
+                return f"{_capital(thing)} is back where it was drawn."
+            return f"{_capital(thing)} is now {self._part_place(b)}."
         if field == "group":
             if b is None:
                 return f'{_capital(thing)} is no longer in group "{a}".'

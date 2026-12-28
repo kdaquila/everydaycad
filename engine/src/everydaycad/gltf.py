@@ -2,7 +2,8 @@
 
 Each part is one named node, in meters with Y up. A part that turns on a hinge sits
 under the part that holds it, with its origin on the hinge, so turning the node swings
-the part. The other parts keep the document's origin. What glTF has no place for goes
+the part. The other parts keep the document's origin. A part that was moved has the mesh
+that was drawn, and its node puts it in its place. What glTF has no place for goes
 in `extras`, described in `docs/blender-and-godot.md`.
 
 This is our own writer because build123d's leaves every part at the document's origin
@@ -10,6 +11,7 @@ and has no room for the hinges.
 """
 
 import json
+import math
 import struct
 from collections.abc import Iterator, Mapping
 from typing import Any
@@ -30,6 +32,7 @@ from everydaycad.format_types import EcadDocument, EcadFile, Joint, Part
 from everydaycad.formulas import Formulas
 from everydaycad.looks import Look, linear_color, look_of
 from everydaycad.naming import NamedSolid
+from everydaycad.placing import ORIGIN, Placing, moving
 
 type Array = NDArray[np.float64]
 type Json = dict[str, Any]
@@ -91,50 +94,63 @@ class _Writer:
     def _document(self, home: EcadDocument) -> list[int]:
         """Add a document's parts, and return the nodes that sit under no other."""
         holders = _holders(home, self._solids)
-        pivots = {
-            id: np.array([self._formulas.length(size) for size in joint.at])
+        pivots: dict[str, tuple[float, ...]] = {
+            id: tuple(self._formulas.length(size) for size in joint.at)
             for id, joint in holders.items()
         }
-        origin = np.zeros(3)
+        placings = {
+            part.id: moving(pivots.get(part.id, ORIGIN)).then(Placing.of(part.place))
+            for part in home.parts
+        }
         nodes: dict[str, int] = {}
         for place, part in enumerate(home.parts):
             if part.id not in self._solids:
                 continue
-            pivot = pivots.get(part.id, origin)
+            pivot = np.array(pivots.get(part.id, ORIGIN))
             joint = holders.get(part.id)
-            above = pivots.get(joint.parts[0], origin) if joint else origin
+            placing = placings[part.id]
+            if joint:
+                placing = placing.then(placings[joint.parts[0]].undone)
             extras: Json = {"part": part.id}
             if part.material:
                 extras["material"] = part.material
             if joint:
-                extras["hinge"] = self._hinge(joint)
+                extras["hinge"] = self._hinge(joint, placing)
             nodes[part.id] = len(self._nodes)
-            self._nodes.append(
-                {
-                    "name": part.name,
-                    "mesh": self._mesh(part, place, pivot),
-                    "translation": _meters(pivot - above).tolist(),
-                    "extras": extras,
-                }
-            )
+            node: Json = {
+                "name": part.name,
+                "mesh": self._mesh(part, place, pivot),
+                "translation": _meters(np.array(placing.moved)).tolist(),
+                "extras": extras,
+            }
+            if placing.turned:
+                w, *axis = placing.turn
+                node["rotation"] = [*_y_up(np.array(axis)).tolist(), w]
+            self._nodes.append(node)
         for id, joint in holders.items():
             holder = self._nodes[nodes[joint.parts[0]]]
             holder.setdefault("children", []).append(nodes[id])
         return [node for id, node in nodes.items() if id not in holders]
 
-    def _hinge(self, joint: Joint) -> Json:
+    def _hinge(self, joint: Joint, placing: Placing) -> Json:
+        """`placing` is where the turning part is, seen from the part that holds it."""
         axis = np.array(joint.direction, dtype=float)
         axis /= np.abs(axis).max()  # first, as squaring a huge number is too much
+        axis /= np.linalg.norm(axis)
         hinge: Json = {
             "id": joint.id,
             "name": joint.name,
             "fixed": joint.parts[0],
             "moving": joint.parts[1],
-            "axis": _y_up(axis / np.linalg.norm(axis)).tolist(),
+            "axis": _y_up(axis).tolist(),
         }
         if joint.limits:
-            hinge["min"] = self._formulas.angle(joint.limits.min)
-            hinge["max"] = self._formulas.angle(joint.limits.max)
+            # They count from how the part was drawn, and a node turns on from now.
+            w, *way = placing.turn
+            now = math.degrees(2 * math.atan2(float(np.dot(way, axis)), w))
+            now = round(now - 360 * round(now / 360), 9)
+            hinge["min"] = self._formulas.angle(joint.limits.min) - now
+            hinge["max"] = self._formulas.angle(joint.limits.max) - now
         return hinge
 
     def _mesh(self, part: Part, place: int, pivot: Array) -> int:

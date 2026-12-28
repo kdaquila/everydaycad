@@ -70,12 +70,20 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - It is a third as long as the distance to the curve's other end.
   - Between two curves, the one towards the next point goes along the direction to that point minus the direction to the previous one, each with length 1. The other one goes the opposite way. Beside a straight line or an arc, it carries on in line with that.
   - If the point isn't shared by exactly two lines, it has no length. Construction lines and other lines don't count for each other.
+- **A curve can be the mirror image of another one**, with a `symmetric` constraint that has both. It holds the ends. The engine also gives the second curve the handles of the first, and its ends the same types. Both are in the file, but what the second one has there doesn't count. A version from before this opens the file, but calls the constraint a problem.
 - **A `note`** can go on variables, parts, dimensions, steps and joints.
 - **A part can say what it is made of**, in `material`: `steel`, `cast iron`, `brass`, `aluminum`, `wood`, `felt`, `plastic` or `acrylic`. `color` gives it a color of its own, such as `"#c0392b"`, always `#` and six digits or small letters. Either can be left out.
   - They change how the part looks, and no shape. Without a `color` it has the one of its material, and without either, one that goes by its place in the list.
   - Only the name is in the file. What each material looks like is in `engine/src/everydaycad/looks.json`. There are no physical properties, such as density, yet.
   - The light in the view isn't in the file.
   - A version from before materials can't open a file that has either. Files without them stay as they were.
+- **A part can be somewhere else than where it was drawn.** `place` says where: `"place": { "moved": [40, 0, 0], "turned": { "angle": 90, "around": [0, 0, 1] } }`. It is only there for such parts, and either half can be left out.
+  - First the part is turned around a line through 0, 0, 0 of the document, and then moved. `angle` is in degrees. `around` is the direction of that line. When it points at you, the part turns counter-clockwise.
+  - These are always plain numbers, never formulas.
+  - Steps always build the part where it was drawn. So its place changes no shape and no name, and nothing is built again. Sketches, and extrudes that go up to a face, also use every part as it was drawn.
+  - All that looks at the finished model uses the place: the view, measuring, overlaps, cuts, pictures and exports. The spot of a note is written as drawn, and comes along with its part.
+  - When two versions are combined, the whole place is one value.
+  - A version from before places can't open a file that has one. Other files stay as they were.
 - **An extrude can go both ways** from its sketch. `distance` is how far it goes forward, and `back` how far the other way: `{ "kind": "distance", "distance": 5, "back": 5 }`.
 - **An extrude can stop at something** instead of after a distance: `{ "kind": "face", "face": "lid/bottom" }` goes up to a face that an earlier step made, of any part, and `{ "kind": "next" }` up to whatever comes next. `{ "kind": "all" }` goes through everything, which only a cut can.
   - A flat face stops it as if it went on for ever, and a round one as a whole cylinder. Any other face has to be in the way of all of it.

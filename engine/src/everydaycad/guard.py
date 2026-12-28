@@ -45,6 +45,7 @@ WORDS = {
     "Spotted": 'a corner, an edge, a face, a point that was added, or "origin"',
     "Edged": 'an edge, or its name, such as "plate/l1 & plate/top"',
     "Measurable": "a part, face, edge, corner, note or point",
+    "Around": '"X", "Y", "Z" or a direction, such as (1, 1, 0)',
     "Place3": "three numbers, such as (10, 5, 0)",
     "AreaName": 'an area from sketch.area_at((x, y)), or a list such as ["l1", "-l2"]',
     "WidthName": 'one of its widths, or the id of one, such as "w1"',
@@ -68,6 +69,13 @@ WORDS = {
 LIST_OF = "a list, and each in it"
 IN_SKETCH = {"a", "b", "line", "shape", "curve", "id", "ids", "items", "shapes", "item"}
 """What methods of a sketch call the things in it."""
+
+# What an argument has to be, where its type says too little.
+FOR = {
+    ("place", "turned"): 'an angle and what to turn around, such as (30, "Z")',
+    ("mirror", "about"): 'the id of a line, such as "l1", "x-axis", "y-axis" or the '
+    "name of an edge",
+}
 
 # What people try, and what it is called here.
 ALSO = {
@@ -99,7 +107,13 @@ ALSO = {
     "size": "value",
     "colour": "color",
     "force": "overwrite",
+    "line": "path",
+    "rotate": "turn",
+    "translate": "move",
+    "degrees": "angle",
 }
+ABOUT = "Its middle stays where it is, unless you give about=(x, y, z)."
+ACROSS = 'Say what to mirror across: about="l1", or "x-axis" or "y-axis".'
 BOTH = "To go the other way as well, say how far: back=5."
 HINTS = {
     ("cut", "through"): "Without a distance it goes all the way through.",
@@ -109,6 +123,10 @@ HINTS = {
     ("extrude", "cut"): "To take away, use part.cut.",
     ("hole", "through"): "Without a depth it goes all the way through.",
     ("hole", "radius"): "A hole goes by its diameter, which is twice that.",
+    ("turn", "center"): ABOUT,
+    ("mirror", "axis"): ACROSS,
+    ("mirror", "line"): ACROSS,
+    ("mirror", "across"): ACROSS,
     ("extrude", "both"): BOTH,
     ("extrude", "symmetric"): BOTH,
     ("cut", "both"): BOTH,
@@ -127,6 +145,8 @@ CHANGES = {
     "around": ["turn_around"],
     "origin": ["place"],
     "part": ["put_in"],
+    "moved": ["place"],
+    "turned": ["place"],
     "variables": ["set_variable"],
     "dimensions": ["set_dimension"],
 }
@@ -486,6 +506,8 @@ class _Rules:
         return wrong(f"{message} {hint}".rstrip())
 
     def _words(self, name: str) -> str:
+        if words := FOR.get((self.called, name)):
+            return words
         kind = self.kinds.get(name, self.rest or ANYTHING)
         if self.owner == "Sketch" and name in IN_SKETCH and kind.names <= {"str"}:
             return SKETCHED
@@ -635,7 +657,8 @@ def _missing(self: object, name: str) -> object:
         raise AttributeError(name)
     if hasattr(type(self), name):
         return object.__getattribute__(self, name)
-    raise AttributeError(_no_attribute(self, name))
+    # With an object here, Python adds a guess of its own, such as a private name.
+    raise AttributeError(_no_attribute(self, name), name=name, obj=None)
 
 
 def _read_only(self: object, name: str) -> str:

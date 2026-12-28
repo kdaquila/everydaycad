@@ -100,6 +100,24 @@ class NoteSpot(BaseModel):
     """
 
 
+class Turn(BaseModel):
+    """
+    One turn around a line through 0, 0, 0 of the document. Any way that a part can be turned is one such turn. Left out if the part is only moved.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    angle: float
+    """
+    In degrees, counterclockwise when the line points at you.
+    """
+    around: tuple[float, float, float]
+    """
+    Which way the line points, such as 0, 0, 1 for upright. Its length doesn't matter, but it can't be zero.
+    """
+
+
 type Material = Literal[
     "steel", "cast iron", "brass", "aluminum", "wood", "felt", "plastic", "acrylic"
 ]
@@ -734,7 +752,7 @@ class Chamfer(BaseModel):
 
 class Limits(BaseModel):
     """
-    How far a joint can turn from where the parts were built.
+    How far a joint can turn from where the parts were drawn.
     """
 
     model_config = ConfigDict(
@@ -765,22 +783,19 @@ class Note(BaseModel):
     """
 
 
-class Part(BaseModel):
+class PartPlace(BaseModel):
     """
-    One solid thing. Steps build it.
+    Where a part is, seen from where its steps drew it: first turned, then moved. It changes no solid: steps, sketches and names go by the part as it was drawn. Left out for a part that is where it was drawn.
     """
 
     model_config = ConfigDict(
         extra="forbid",
     )
-    id: Id
-    name: Annotated[str, Field(min_length=1)]
-    material: Material | None = None
-    color: Annotated[str | None, Field(pattern="^#[0-9a-f]{6}$")] = None
+    moved: tuple[float, float, float] | None = None
     """
-    Its own color, instead of the one its material has. Red, green and blue, as written for a screen, such as #c0392b.
+    How far along x, y and z of the document, in mm. Left out if it is only turned.
     """
-    note: str | None = None
+    turned: Turn | None = None
 
 
 class UcsStep(BaseModel):
@@ -879,13 +894,32 @@ class Revolute(BaseModel):
     parts: tuple[Id, Id]
     at: tuple[Size, Size, Size]
     """
-    A point on the line, in the document.
+    A point on the line, in the document, with the parts as they were drawn.
     """
     direction: tuple[float, float, float]
     """
-    Which way the line points. Its length doesn't matter, but it can't be zero.
+    Which way the line points, with the parts as they were drawn. Its length doesn't matter, but it can't be zero.
     """
     limits: Limits | None = None
+
+
+class Part(BaseModel):
+    """
+    One solid thing. Steps build it.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Id
+    name: Annotated[str, Field(min_length=1)]
+    material: Material | None = None
+    color: Annotated[str | None, Field(pattern="^#[0-9a-f]{6}$")] = None
+    """
+    Its own color, instead of the one its material has. Red, green and blue, as written for a screen, such as #c0392b.
+    """
+    place: PartPlace | None = None
+    note: str | None = None
 
 
 class Sketch(BaseModel):

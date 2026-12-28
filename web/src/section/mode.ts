@@ -5,10 +5,11 @@ import { isDeleting, useDeleting, whyNotBesideDeleting } from "@/deleting/state"
 import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadFile } from "@/format";
 import { isDrilling, useHole, whyNotBesideHole } from "@/hole/state";
-import { shownParts } from "@/model/open";
+import { onAsDrawn, shownParts } from "@/model/open";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { usePreview } from "@/model/preview";
 import { hover, isOnlyCounted, type Picked, useSelection } from "@/model/selection";
+import { useMove } from "@/move/state";
 import { isNoting, useNotes } from "@/notes/state";
 import { frameOf, madePlanes } from "@/plane/bases";
 import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
@@ -316,6 +317,11 @@ useServer.subscribe((now, before) => {
   if (now.solids !== before.solids || now.file !== before.file) refresh();
 });
 usePreview.subscribe(refresh);
+// It goes along with a part that is moved, and to where that was drawn.
+useMove.subscribe((now, before) => {
+  if (now.moving !== before.moving) refresh();
+});
+onAsDrawn(refresh);
 files.useFile.subscribe((now, before) => {
   // A document that only gets another id is still the same one.
   if (now.currentId !== before.currentId && useServer.getState().newIds === followed) forget();

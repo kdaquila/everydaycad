@@ -269,6 +269,34 @@ print(pulley.volume)  # 22491.709005
 
 In a formula, a length is always worked out in mm, so `round(2.5 in)` is 64 mm (63.5 rounded), not 3 inches.
 
+## Moving parts
+
+Steps build a part where it was drawn. After that you can move and turn the whole part, as Move part does in the app:
+
+```python
+import everydaycad as ecad
+
+model = ecad.open("two-plates.ecad.json")
+arm = model.parts["arm"]
+hole = arm.edge("arm-hole/o1 & arm/top")
+print(hole.center)  # (80.0, 20.0, 8.0)
+
+arm.turn(90, about=hole.center)
+arm.move((0, 0, 10))
+print(arm.edge("arm-hole/o1 & arm/top").center)  # (80.0, 20.0, 18.0)
+print(ecad.distance(model.parts["base"], arm))  # 10.0
+print(arm.moved, arm.turned)  # (100.0, -60.0, 10.0) (90.0, (0.0, 0.0, 1.0))
+arm.put_back()
+```
+
+- `part.move((x, y, z))` and `part.turn(angle, around="Z")` go on from where the part is now. `around` is "X", "Y", "Z" or a direction. When that points at you, the part turns counter-clockwise. The line goes through the middle of the part, or through the point `about`.
+- `part.moved` and `part.turned` say where it is, seen from where it was drawn: first turned around a line through 0, 0, 0, then moved. `part.place(moved, turned)` says it afresh, and `part.put_back()` puts it back.
+- Sizes can be formulas, but the file keeps the numbers they come to. The part doesn't follow when a variable changes.
+- Nothing is built again, and the names of faces, edges and corners stay.
+- Measuring, `solid`, `overlaps`, `picture` and `export` go by where the part is now. `size` and `volume` are those of the part as drawn, so turning it changes neither.
+- Sketches, planes and extrudes that go up to a face use every part as it was drawn. So moving a part never changes a shape. `plane.exact`, `axis.at` and the like are as drawn too. But `distance`, `close_up` and `cut` use a point or plane where it is now, with its part.
+- Joints don't hold parts together yet when one is moved. `at` and `direction` of `add_revolute` are for the parts as they were drawn, so measure those before you move anything.
+
 ## Documents, joints and the name of the file
 
 Most files have one document. The app shows each as a tab, and parts in different documents have nothing to do with each other.
@@ -331,7 +359,7 @@ sketch.remove_constraint(level)
 
 - `coincident(a, b)` holds two points together, a point on a line or circle, or two lines in line. With two circles or arcs it is their centers.
 - `midpoint(point, line)`, `horizontal(...)` and `vertical(...)` for a line or two points, `tangent(a, b)`, `equal(a, b)`, `parallel(a, b)` and `perpendicular(a, b)`.
-- `symmetric(a, b, about)` mirrors two points, lines, circles or arcs across a line. `regular(lines, center=None)` keeps a closed shape's sides and corners equal, with the lines in order.
+- `symmetric(a, b, about)` mirrors two points, lines, circles, arcs or curves across a line. To make the second one too, use `mirror`, below. `regular(lines, center=None)` keeps a closed shape's sides and corners equal, with the lines in order.
 - Edges from earlier steps work too, by their name in quotes: `sketch.coincident("p1", "base/l3 & base/top")`. If a straight edge crosses the sketch instead of lying along it, `coincident` uses the place where it goes through. A round edge has to lie flat in the sketch. Corners don't work yet.
 - `"x-axis"` and `"y-axis"` are the sketch's own axes, as lines without ends: `sketch.parallel("l1", "x-axis")`, `sketch.symmetric("o1", "o2", about="y-axis")`. They never move, so at least one of the other things has to be in the sketch.
 - Shapes from methods such as `rectangle` come with every size and place set, so take out a dimension first if a constraint should decide instead. A `path` has no dimensions until you add them.
@@ -412,7 +440,27 @@ print(len(sketch.constraints))  # 6
 - `move(things, by=(x, y))` and `turn(things, angle)` do exactly that much, or raise `SketchError` with what holds them, and then nothing has changed. What hangs together with them follows as little as possible. Sizes can be formulas.
 - `turn` goes counter-clockwise, in degrees, about the middle of the things. If they are tied down in one place, it goes about that place. `about=(x, y)` is another one.
 - `let_turn(things)` changes what keeps them from turning. Level and upright lines become parallel or square to one of their own lines, so the shape stays the same. An angle to an axis is measured from one of its own lines along that axis, if there is one. A tie to something else is only taken out if they can't turn with it. It gives back the ids that are gone.
-- `copy(things, by=(x, y))` gives back the same as it was given, with the new ids. Constraints and dimensions inside the things come along, with new ids. Ties to anything else don't, not even to the origin or the axes, so the copy is loose. Names of lines stay with the original.
+- `copy(things, by=(x, y))` gives back the same as it was given, with the new ids. Constraints and dimensions inside the things come along, with new ids. Ties to anything else don't, not even to the origin or the axes, so the copy is loose. Names of lines stay with the original. With `to=other_sketch` the copy goes into another sketch of the same model, at the same x and y plus `by`.
+
+`mirror` makes the other half of something, and keeps the two alike:
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Vase")
+sketch = model.add_part("Vase").add_sketch("Outline")
+half = sketch.path([(0, 0), (30, 0), (20, 40), (0, 40)])
+image = sketch.mirror(half, "y-axis")
+print(image.shapes)  # ['l4', 'l5', 'l6']
+print(len(sketch.areas))  # 1
+
+sketch.drag(half.points[1], (50, 5))  # The other side goes along.
+```
+
+- `mirror(things, about)` takes a line of the sketch, `"x-axis"`, `"y-axis"` or the name of a straight edge of an earlier part. It gives back the same as it was given, with the ids of the image.
+- Points on the line are in both halves, so an open outline that ends there gets closed. What is its own mirror image stays as it is, and so does what has its image there already.
+- `symmetric` constraints hold the image. Drag either side and the other one follows, handles of curves and types of points too. Dimensions aren't copied, as the image has the same sizes already.
+- Only what moves goes along. Bending a line, or adding a point to one, is only on that side, and so is trimming or removing something. A mirrored curve that is trimmed stops following, and it has to be in one piece to be mirrored, so take its constraint out before you add a point to it. Take the constraints out and the image is a shape by itself.
 
 ## What is loose in a sketch
 
@@ -494,7 +542,7 @@ model.picture("pin.png", "front", cut={"y": 20}, close_up=overlap.center, across
 - `ecad.closest_points(a, b)` gives the two points where that shortest way starts and ends. If several ways are as short, as all round a pin, you get one of them.
 - `model.overlaps()` lists every place where two parts take up the same space, biggest first. Each has `parts` (their ids), `volume` in cubic mm, `center` and `size` of its box, and `exact`, a build123d solid. Parts that only touch don't overlap.
 - With many parts, `overlaps` can take a while, so it only runs when you call it. `model.overlaps(parts=[base, arm])` only compares those. Parts in different documents are never compared.
-- Everything is measured where the parts are built. Hinges don't turn yet, so an overlap that only happens partway round isn't found.
+- Everything is measured where the parts are now, also after [moving them](#moving-parts). Hinges don't turn yet, so an overlap that only happens partway round isn't found.
 - A face, edge or corner is a measurement of the model at that moment. After a change, ask the part for it again, or you get the old answer.
 
 ## Rounding and bevelling edges
@@ -772,7 +820,7 @@ model.export("arm.stl", [model.parts["arm"]], fineness="fine")
 - If a part has a problem, nothing is written, not even the parts that are fine. The `BuildError` names every such part. Give a list without them to export the rest.
 - The file only says EverydayCAD made it, and when. Your name and folders aren't in it.
 
-**STEP** keeps round faces round, so it is the one for calculations. Several parts become one assembly, with each part where it is in the model. The material is only its name, such as `steel`, without a density or stiffness, as those aren't in the model either. A part in several loose pieces stays one product with several solids. Programs that use Open CASCADE, such as FreeCAD, may not show the material of such a part, though it is in the file.
+**STEP** keeps round faces round, so it is the one for calculations. Several parts become one assembly, with each part where it is in the model, also if it was [moved](#moving-parts). The material is only its name, such as `steel`, without a density or stiffness, as those aren't in the model either. A part in several loose pieces stays one product with several solids. Programs that use Open CASCADE, such as FreeCAD, may not show the material of such a part, though it is in the file.
 
 **STL** is as fine as you ask for. A hole of 6 mm gets 24 sides with coarse, 48 with normal and 144 with fine:
 

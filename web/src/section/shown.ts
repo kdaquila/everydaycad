@@ -8,7 +8,7 @@ import { type Section, useSection } from "./state";
 
 /** A part as far as the section leaves it. */
 export interface VisiblePart extends ShownPart {
-  /** All of it, as the engine made it. */
+  /** All of it. This is the same one as `solid` if nothing was cut off. */
   whole: Solid;
   /** The lines around what the cut made. */
   outline: Float32Array[];

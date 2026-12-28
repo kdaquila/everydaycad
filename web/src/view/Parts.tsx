@@ -10,7 +10,9 @@ import {
 } from "three";
 
 import { useDeleting } from "@/deleting/state";
-import { useShownParts } from "@/model/open";
+import type { PartPlace } from "@/format";
+import { useAsDrawn, useShownParts } from "@/model/open";
+import { matrixOf, placingOf } from "@/move/placing";
 import { usePreview } from "@/model/preview";
 import { isIn, type Picked, useSelection } from "@/model/selection";
 import { useTrying } from "@/material/trying";
@@ -19,6 +21,7 @@ import { useVisibleParts, type VisiblePart } from "@/section/shown";
 import type { Face, Solid } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
+import { useCurrentDocument } from "@/state/file";
 
 import { edgePieces } from "./edgePieces";
 import { isDark, type Look, lookOf } from "./looks";
@@ -168,7 +171,9 @@ function stateOf(
       (thing.kind === "face" && thing.part === part && thing.name === face.name),
   );
   if (isSelected) return SELECTED;
-  const isHovered = hovered?.kind === "face" && hovered.part === part && hovered.name === face.name;
+  const isHovered =
+    hovered?.part === part &&
+    (hovered.kind === "part" || (hovered.kind === "face" && hovered.name === face.name));
   return isHovered ? HOVERED : PLAIN;
 }
 
@@ -193,7 +198,11 @@ function makeFaces({ positions, normals, triangles }: Solid) {
 
 /** In a big file most parts stay the same after a change, and those are left alone. */
 const Part = memo(function Part(part: VisiblePart) {
-  const { solid, whole, outline, index, material, color: saved } = part;
+  const { whole, drawn, place, outline, index, material, color: saved } = part;
+  // One that is moved doesn't have to be made again, unless a section view cuts through it.
+  const isCut = part.solid !== whole;
+  const solid = isCut ? part.solid : drawn;
+  const matrix = useMemo(() => matrixOf(placingOf(isCut ? undefined : place)), [isCut, place]);
   const shading = useView((view) => view.shading);
   const isXray = useView((view) => view.xray);
   const selected = useSelection((state) => state.selected);
@@ -249,7 +258,7 @@ const Part = memo(function Part(part: VisiblePart) {
   }, [solid, whole, faces, selected, hovered, isWhole, isOutlined, doomed, step, invalidate]);
 
   return (
-    <>
+    <group matrix={matrix} matrixAutoUpdate={false}>
       <mesh
         geometry={faces}
         material={materials}
@@ -262,7 +271,7 @@ const Part = memo(function Part(part: VisiblePart) {
           <lineBasicMaterial color={themeColor(edgeColor)} />
         </lineSegments>
       )}
-    </>
+    </group>
   );
 });
 
@@ -337,6 +346,43 @@ function Mark({ thing, isSelected }: { thing: Picked; isSelected: boolean }) {
   return corner && <Dot at={corner.at} color={color} />;
 }
 
+/** Where a part really is, while the view has it where it was drawn. */
+function Ghost({ solid, place }: { solid: Solid; place: PartPlace }) {
+  const edges = useMemo(
+    () =>
+      new BufferGeometry().setAttribute(
+        "position",
+        new BufferAttribute(
+          edgePieces(
+            solid,
+            solid.edges.map(({ line }) => line),
+          ),
+          3,
+        ),
+      ),
+    [solid],
+  );
+  useEffect(() => () => edges.dispose(), [edges]);
+  const matrix = useMemo(() => matrixOf(placingOf(place)), [place]);
+  return (
+    <group matrix={matrix} matrixAutoUpdate={false}>
+      <lineSegments geometry={edges}>
+        <lineBasicMaterial color={themeColor("edge-alone")} transparent opacity={0.3} />
+      </lineSegments>
+    </group>
+  );
+}
+
+function Ghosts() {
+  const solids = useServer((state) => state.solids);
+  const document = useCurrentDocument();
+  if (!useAsDrawn()) return null;
+  return document?.parts.map(({ id, place }) => {
+    const solid = place && solids?.parts.find((each) => each.id === id);
+    return solid && <Ghost key={id} solid={solid} place={place} />;
+  });
+}
+
 /** The parts of the open document. */
 export function Parts() {
   // The light and the shadows on the ground stay as they are when the view is cut open.
@@ -363,6 +409,7 @@ export function Parts() {
       {visible.map((part) => (
         <Part key={part.solid.id} {...part} />
       ))}
+      <Ghosts />
       {hovered && !isIn(selected, hovered) && <Mark thing={hovered} isSelected={false} />}
       {selected.map((thing) => (
         <Mark key={`${thing.kind} ${thing.part} ${thing.name}`} thing={thing} isSelected />

@@ -135,7 +135,7 @@ def _stl(parts: Sequence[Part], fineness: "Fineness | float") -> Exported:
     open_ones: list[tuple[Part, Sequence[Problem]]] = []
     for part in parts:
         try:
-            meshes.append(to_triangles(part.solid, fineness))
+            meshes.append(to_triangles(part._drawn_solid, fineness, part._placing))
         except NotClosed:
             message = "Its triangles leave a gap. Try another fineness, or use STEP."
             open_ones.append((part, _about(part, message)))

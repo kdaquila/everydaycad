@@ -6,6 +6,8 @@ it when the part gets longer. If the face turns, the spot turns along with it. I
 those names no longer fits exactly one thing, or the face doesn't reach that far any
 more, the spot is lost. It never moves to a guess.
 
+A spot goes by the part as it was drawn, so moving the part takes its notes along.
+
 The page makes spots by the same rules, in `web/src/notes/spots.ts`.
 """
 
@@ -20,6 +22,7 @@ from everydaycad.format import Problem, wrong_spot
 from everydaycad.format_types import EcadDocument, NoteSpot
 from everydaycad.measure import Corner, Edge, Face, Measured, Place, triple
 from everydaycad.places import cylinder_axis, face_plane
+from everydaycad.placing import DRAWN, Placing
 from everydaycad.shapes import Found, NameLost
 
 type Thing = Face | Edge | Corner
@@ -56,10 +59,15 @@ def find_spot(spot: NoteSpot, measured: Measured) -> tuple[Thing, Place]:
 
 
 def make_spot(
-    part: str, thing: Thing, at: Place | None, measured: Measured
+    part: str,
+    thing: Thing,
+    at: Place | None,
+    measured: Measured,
+    placing: Placing = DRAWN,
 ) -> NoteSpot:
     """A spot on something, near the point `at`, or all of it. A point that isn't on it
-    is refused."""
+    is refused. `placing` is where all of this is, if the part has been moved."""
+    drawn = placing.undone
     if not thing.lasting:
         what = _kind(thing)
         message = f"Nothing tells this {what} apart from another one"
@@ -87,8 +95,9 @@ def make_spot(
         from_end = (start - thing.exact @ 1).length < (start - thing.exact @ 0).length
         offset = [length - along if from_end else along]
     else:
-        offset = [*(nearest - start)]
-        x, y, z = (round(value, 6) + 0.0 for value in facing or Vector())
+        offset = [*drawn.way([*(nearest - start)])]
+        way = drawn.way([*(facing or Vector())])
+        x, y, z = (round(value, 6) + 0.0 for value in way)
         spot.facing = (x, y, z)
     spot.offset = [round(value, 3) + 0.0 for value in offset]
     return spot

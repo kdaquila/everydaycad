@@ -46,6 +46,8 @@ from everydaycad.formulas import Formulas
 from everydaycad.guard import ArgumentError, guard_all
 from everydaycad.kept import SUFFIX, Author, Seen, Source, look, sha256
 from everydaycad.merge import Side, shared_parts
+from everydaycad.mirroring import keep_mirrored, leading
+from everydaycad.placing import AXES, DRAWN, Placing, moving, turning
 
 if TYPE_CHECKING:
     from build123d import Axis as ExactAxis
@@ -221,6 +223,9 @@ type Flat = "str | Plane | Ucs | Face"
 type Straight = "str | Axis | Ucs | Edge | Face"
 """Something straight: "X", "Y", "Z", an edge, a round face, a line of a sketch, an
 axis, or a UCS, which goes by its z."""
+type Around = Literal["X", "Y", "Z"] | tuple[float, float, float]
+"""The line that a part turns around: an axis, or a direction."""
+
 type Spotted = "str | Point | Plane | Ucs | Corner | Edge | Face"
 """Something with one point that is meant, as in `Part.add_point`."""
 
@@ -298,6 +303,7 @@ class Model:
         self._built: tuple[str, Rebuild] | None = None
         self._memory = memory
         self._measured: dict[str, Measured] = {}
+        self._in_place: dict[str, tuple[Placing, Measured]] = {}
 
     # What is in it. Each of these finds things by id, or by name.
 
@@ -639,7 +645,10 @@ class Model:
         limits: tuple[Size, Size] | None = None,
         note: str | None = None,
     ) -> "Joint":
-        """Add a hinge through the point `at`. It is stored, but moves nothing yet."""
+        """Add a hinge through the point `at`. It is stored, but moves nothing yet.
+
+        `at` and `direction` are for the parts as they were drawn. So measure those
+        before you move the parts."""
         for part in (fixed, turning):
             if part._model is not self or not part._is_here():
                 raise ValueError(f'Part "{part.id}" isn\'t in this model.')
@@ -693,7 +702,7 @@ class Model:
             if (
                 grouped
                 or self.notes
-                or any(part.material or part.color for part in parts)
+                or any(part.material or part.color or part.place for part in parts)
             ):
                 # They build nothing, so what is built can stay.
                 text = format.to_text(_only_shapes(self.file))
@@ -717,6 +726,7 @@ class Model:
             )
             self._built = (text, copies)
             self._measured = {}
+            self._in_place = {}
         return self._built[1]
 
     @property
@@ -724,9 +734,10 @@ class Model:
         """What is wrong with the model, if anything. A note that has lost its spot, and
         isn't done yet, is a problem too."""
         problems = self.rebuild().problems
-        if not any(document.notes for document in self.file.documents):
+        homes = self.file.documents
+        if not any(home.notes or any(it.place for it in home.parts) for home in homes):
             return list(problems)
-        builds = format.check(_without_notes(self.file))
+        builds = format.check(_only_shapes(self.file))
         written = [it for it in format.check(self.file) if it not in builds]
         from everydaycad.spots import find_notes
 
@@ -805,7 +816,8 @@ class Model:
         )
 
     def _measure(self, part: str) -> "Measured | None":
-        """A part as far as it could be built, or None if there is nothing."""
+        """A part as far as it could be built, where it was drawn, or None if there is
+        nothing."""
         from everydaycad.measure import measure
 
         parts = self.rebuild().parts
@@ -887,7 +899,7 @@ class Model:
             case Plane() | Ucs():
                 if on._model is not self:
                     raise ValueError(f'"{on.id}" isn\'t in this model.')
-                return on.exact
+                return self._with_its_part(on)
             case Face():
                 plane = face_plane(on.exact)
                 if plane is None:
@@ -902,10 +914,19 @@ class Model:
             return PLANES[on]
         id, _, item = on.partition("/")
         if item == "plane" and id in self.planes:
-            return self.planes[id].exact
+            return self._with_its_part(self.planes[id])
         if item == "ucs" and id in self.ucs:
-            return self.ucs[id].exact
+            return self._with_its_part(self.ucs[id])
         return self._flat(self._face_called(on))
+
+    def _with_its_part(self, flat: "Plane | Ucs") -> "ExactPlane":
+        """Where a plane goes with its part, if that was moved."""
+        exact, part = flat.exact, flat.data.part
+        placing = self.parts[part]._placing if part else DRAWN
+        if placing.is_drawn:
+            return exact
+        x, z = (placing.way(_triple(way)) for way in (exact.x_dir, exact.z_dir))
+        return type(exact)(placing.point(_triple(exact.origin)), x, z)
 
     def _face_called(self, name: str) -> "Face":
         """The one face of any part with this name, such as `plate/top`."""
@@ -1358,6 +1379,87 @@ class Part:
         made = _make(ft.Part, id=self.id, name=self.name, color=color)
         self._part.color = made.color
 
+    # Where it is. Its steps always build it where it was drawn, so none of this changes
+    # its shape, its names, or anything that is made from it.
+
+    @property
+    def moved(self) -> "Place3":
+        """How far it is moved from where it was drawn, along x, y and z in mm."""
+        return self._placing.moved
+
+    @property
+    def turned(self) -> "tuple[float, Place3] | None":
+        """How it is turned from how it was drawn: the angle in degrees, and the
+        direction it is turned around, such as (30, (0, 0, 1)). None if it isn't.
+
+        Whatever it was turned around, this is what comes out as one turn about
+        (0, 0, 0). `moved` comes after it.
+        """
+        return self._placing.turned
+
+    def move(self, by: tuple[Size, Size, Size]) -> None:
+        """Move it by this much along x, y and z, from where it is now."""
+        self._put(self._placing.then(moving(self._lengths(by))))
+
+    def turn(
+        self,
+        angle: Size,
+        around: Around = "Z",
+        about: tuple[Size, Size, Size] | None = None,
+    ) -> None:
+        """Turn it by this many degrees, from how it is now.
+
+        `around` is "X", "Y", "Z" or a direction such as (1, 1, 0). When that points at
+        you, the part turns counter-clockwise. The line it turns around goes through the
+        middle of the part, or through the point `about`.
+        """
+        way = _way(around)
+        center = self._middle() if about is None else self._lengths(about)
+        self._put(self._placing.then(turning(self._degrees(angle), way, center)))
+
+    def place(
+        self,
+        moved: tuple[Size, Size, Size] = (0, 0, 0),
+        turned: tuple[Size, Around] | None = None,
+    ) -> None:
+        """Say afresh where it is, seen from where it was drawn. This takes what `moved`
+        and `turned` give, so `b.place(a.moved, a.turned)` moves b as a was."""
+        turn = DRAWN
+        if turned is not None:
+            angle, around = turned
+            turn = turning(self._degrees(angle), _way(around))
+        self._put(turn.then(moving(self._lengths(moved))))
+
+    def put_back(self) -> None:
+        """Put it back where it was drawn."""
+        self._put(DRAWN)
+
+    @property
+    def _placing(self) -> Placing:
+        where = f"documents/{self._home.id}/parts/{self.id}/place"
+        if wrong := format.place_problem(self._part, where):
+            raise BuildError(format.in_words(self._model.file, [wrong]))
+        return Placing.of(self._part.place)
+
+    def _put(self, placing: Placing) -> None:
+        self._check_here()
+        self._part.place = placing.written()
+
+    def _lengths(self, sizes: tuple[Size, Size, Size]) -> "Place3":
+        length = Formulas(self._model.file.variables).length
+        x, y, z = sizes
+        return length(x), length(y), length(z)
+
+    def _degrees(self, angle: Size) -> float:
+        return Formulas(self._model.file.variables).angle(angle)
+
+    def _middle(self) -> "Place3":
+        """The middle of the box around it as it was drawn, and where that is now. So it
+        is always the same spot on the part."""
+        from everydaycad.measure import middle
+
+        return self._placing.point(middle(self._drawn_solid))
+
     @property
     def steps(self) -> Lookup["AnyStep"]:
         """The steps that are in it, in the order in which they are built."""
@@ -1809,7 +1911,14 @@ class Part:
 
     @property
     def solid(self) -> "Solid | Compound":
-        """The build123d solid, for anything this API doesn't cover."""
+        """The build123d solid, for anything this API doesn't cover. Like all that is
+        measured, it is where the part is now."""
+        from everydaycad.measure import in_place
+
+        return in_place(self._drawn_solid, self._placing)
+
+    @property
+    def _drawn_solid(self) -> "Solid | Compound":
         built = self._model.rebuild()
         steps = self._depends_on()
         blocking = [p for p in built.problems if _blocks(p, self._home.id, steps)]
@@ -1850,14 +1959,15 @@ class Part:
         """In cubic mm."""
         from everydaycad.measure import volume
 
-        return _tidy(volume(self.solid))
+        return _tidy(volume(self._drawn_solid))
 
     @property
     def size(self) -> tuple[float, float, float]:
-        """The part's box in x, y and z."""
+        """The part's box in x, y and z, as it was drawn. Turning the part doesn't
+        change it."""
         from everydaycad.measure import triple
 
-        return triple(self.solid.bounding_box().size)
+        return triple(self._drawn_solid.bounding_box().size)
 
     @property
     def faces(self) -> list["Face"]:
@@ -1887,7 +1997,18 @@ class Part:
         return self._measured().corner(name)
 
     def _measured(self) -> "Measured":
-        _ = self.solid  # raises if it can't be built
+        """Everything on it, where it is now."""
+        from everydaycad.measure import all_in_place
+
+        drawn, placing = self._drawn(), self._placing
+        known = self._model._in_place
+        if self.id not in known or known[self.id][0] != placing:
+            known[self.id] = (placing, all_in_place(drawn, placing))
+        return known[self.id][1]
+
+    def _drawn(self) -> "Measured":
+        """The same, where it was drawn."""
+        _ = self._drawn_solid  # raises if it can't be built
         measured = self._model._measure(self.id)
         assert measured
         return measured
@@ -1953,7 +2074,7 @@ class Part:
                 raise TypeError("Pass a face, edge or corner of the part, or its name.")
         length = Formulas(self._model.file.variables).length
         point = None if at is None else (length(at[0]), length(at[1]), length(at[2]))
-        return make_spot(self.id, thing, point, self._measured())
+        return make_spot(self.id, thing, point, self._measured(), self._placing)
 
     def _called(self, name: str) -> "Face | Edge | Corner":
         """The one face, edge or corner with this name."""
@@ -2035,17 +2156,31 @@ class Note:
     @property
     def view(self) -> "Place3":
         """The direction to look from to see its spot, for `picture`."""
+        from everydaycad.measure import in_place
         from everydaycad.spots import open_view
 
         thing, place = self._find()
-        solids = [part.shape for part in self._model.rebuild().parts.values()]
+        built, parts = self._model.rebuild().parts, self._model.parts
+        solids = [
+            in_place(solid.shape, parts[id]._placing) for id, solid in built.items()
+        ]
         return open_view(place, thing, self.part._measured(), solids)
 
     def _find(self) -> "tuple[Face | Edge | Corner, Place3]":
         from everydaycad.spots import find_spot
 
         self._check_here()
-        return find_spot(self.data.spot, self.part._measured())
+        drawn, now = self.part._drawn(), self.part._measured()
+        found, at = find_spot(self.data.spot, drawn)
+        x, y, z = self.part._placing.point(at)
+        # Both lists have the same things in the same order.
+        things = zip(
+            (*drawn.faces, *drawn.edges, *drawn.corners),
+            (*now.faces, *now.edges, *now.corners),
+            strict=True,
+        )
+        thing = next(here for there, here in things if there is found)
+        return thing, (_tidy(x), _tidy(y), _tidy(z))
 
     def pin(
         self,
@@ -2131,6 +2266,15 @@ class Joint:
             raise ValueError(f'Joint "{self.id}" isn\'t in this model any more.')
 
 
+def _way(around: Around) -> "Place3":
+    way = AXES.get(around) if isinstance(around, str) else tuple(around)
+    if way is None:
+        raise ValueError(f'Turn around "X", "Y", "Z" or a direction, not "{around}".')
+    if len(way) != 3 or not all(map(math.isfinite, way)) or not any(way):
+        raise ValueError(f"{way} isn't a direction. Give x, y and z, not all 0.")
+    return way
+
+
 def _only_shapes(file: ft.EcadFile) -> ft.EcadFile:
     def plain(part: ft.Part) -> ft.Part:
         return ft.Part(id=part.id, name=part.name, note=part.note)
@@ -2208,8 +2352,13 @@ def _exact(
             return thing.solid
         case Face() | Edge() | Corner():
             return thing.exact
-        case Note() | Point():
+        case Note():
             return thing.at
+        case Point():
+            part = thing.data.part
+            placing = thing._model.parts[part]._placing if part else DRAWN
+            x, y, z = placing.point(thing.at)
+            return _tidy(x), _tidy(y), _tidy(z)
         case (x, y, z):
             return length(x), length(y), length(z)
         case _:  # a script may pass a name
@@ -3778,7 +3927,7 @@ class Sketch(Step[ft.Sketch]):
         place = self._motion().start
         id, spot = self.shape(shape).id, self._spot(at)
         new, point, second = reshape.split(
-            self.data, place.points, id, spot, self._new_id_in
+            self._as_shown(place), place.points, id, spot, self._new_id_in
         )
         from everydaycad.areas import find_areas
         from everydaycad.relations import Place, SketchError
@@ -3806,7 +3955,9 @@ class Sketch(Step[ft.Sketch]):
         taking them. Raises `SketchError` if it can't be done. Then nothing changes."""
         _ = self.point_name(point)  # says so if it isn't there
         place = self._motion().start
-        new, kept, gone, same_way = reshape.close_gap(self.data, place.points, point)
+        new, kept, gone, same_way = reshape.close_gap(
+            self._as_shown(place), place.points, point
+        )
         return self._edit(
             new,
             place,
@@ -3830,7 +3981,7 @@ class Sketch(Step[ft.Sketch]):
         change: Callable[[ft.Sketch, bending.Places, str], ft.Sketch],
     ) -> Edited:
         id, place = self.shape(shape).id, self._motion().start
-        new = change(self.data, _complex(place), id)
+        new = change(self._as_shown(place), _complex(place), id)
         return self._edit(new, place, [id], None)
 
     def set_point_type(self, point: str, type: PointType) -> Edited:
@@ -3842,7 +3993,9 @@ class Sketch(Step[ft.Sketch]):
         if type not in {"corner", "automatic", "symmetric", "smooth", "free"}:
             raise ValueError(f'There is no point type "{type}".')
         place = self._motion().start
-        new = bending.set_type(self.data, _complex(place), point, type)
+        lead = [shape.id for shape, _ in bending.ends_at(self.data, point)]
+        new = bending.set_type(self._as_shown(place), _complex(place), point, type)
+        new = keep_mirrored(new, _complex(place), lead)
         shapes = [shape.id for shape, _ in bending.ends_at(new, point)]
         return self._edit(new, place, shapes, None)
 
@@ -3856,7 +4009,8 @@ class Sketch(Step[ft.Sketch]):
             raise ValueError(f'end has to be "start" or "end", not "{end}".')
         id, place = self.shape(curve).id, self._motion().start
         way = complex(*self._spot(to))
-        new = bending.set_handle(self.data, _complex(place), id, end, way)
+        new = bending.set_handle(self._as_shown(place), _complex(place), id, end, way)
+        new = keep_mirrored(new, _complex(place), leading(new, id, end))
         return self._edit(new, place, [id], None)
 
     def set_construction(self, *shapes: str, construction: bool = True) -> Edited:
@@ -3879,7 +4033,13 @@ class Sketch(Step[ft.Sketch]):
         gone = [id if id in there else self.shape(id).id for id in ids]
         built = self._model.rebuild().sketches.get(self.id)
         place = built.solved if built else None
-        return self._edit(reshape.remove(self.data, gone), place, [], None)
+        now = self._as_shown(place) if place else self.data
+        return self._edit(reshape.remove(now, gone), place, [], None)
+
+    def _as_shown(self, place: "Place") -> ft.Sketch:
+        """With the handles that mirrored curves have there, which can be other ones
+        than were written."""
+        return keep_mirrored(self.data, _complex(place))
 
     def _edit(
         self,
@@ -4285,32 +4445,102 @@ class Sketch(Step[ft.Sketch]):
         return fix.remove
 
     @overload
-    def copy[T: Drawn](self, things: T, by: tuple[Size, Size] = (0, 0)) -> T: ...
+    def copy[T: Drawn](
+        self, things: T, by: tuple[Size, Size] = (0, 0), *, to: "Sketch | None" = None
+    ) -> T: ...
     @overload
     def copy[T: Drawn](
-        self, things: Iterable[T], by: tuple[Size, Size] = (0, 0)
+        self,
+        things: Iterable[T],
+        by: tuple[Size, Size] = (0, 0),
+        *,
+        to: "Sketch | None" = None,
     ) -> list[T]: ...
     def copy(
-        self, things: Drawn | Iterable[Drawn], by: tuple[Size, Size] = (0, 0)
+        self,
+        things: Drawn | Iterable[Drawn],
+        by: tuple[Size, Size] = (0, 0),
+        *,
+        to: "Sketch | None" = None,
     ) -> Drawn | list[Drawn]:
         """Add a copy of them, this much further along x and y. Gives back the same as
         `things`, with the new ids.
 
         The constraints and dimensions inside them come along. Ties to anything else
-        don't, not even to the origin, so the copy can move.
+        don't, not even to the origin, so the copy can move. It can go `to` another
+        sketch of the same model, where it has the same x and y.
         """
         from everydaycad.copying import add_copy
 
         self._check_here()
+        target = to or self
+        target._check_here()
+        if target._model is not self._model:
+            raise ValueError("That sketch is in another model, not in this one.")
         x, y = self._spot(by)
         these, is_one = _each(things)
         motion = self._motion()
         items = _all_ids(these)
         motion.body(items)  # This says so if one of them isn't there.
         self._put(motion.start)
-        ids = add_copy(self.data, items, (x, y), self._new_id)
+        ids = add_copy(self.data, items, (x, y), target._new_id, target.data)
         copies = [_with_ids(thing, ids) for thing in these]
         return copies[0] if is_one else copies
+
+    @overload
+    def mirror[T: Drawn](self, things: T, about: str) -> T: ...
+    @overload
+    def mirror[T: Drawn](self, things: Iterable[T], about: str) -> list[T]: ...
+    def mirror(
+        self, things: Drawn | Iterable[Drawn], about: str
+    ) -> Drawn | list[Drawn]:
+        """Add the mirror image of them across a line, an axis or a straight edge of an
+        earlier part, and keep it that way. Gives back the same as `things`, with the
+        ids of the image.
+
+        Points on the line are in both, so half of an outline gets closed. What is its
+        own mirror image stays as it is. The symmetry constraints that hold the image
+        can be taken out again, and then it is a shape by itself.
+        """
+        from everydaycad.mirroring import add_mirrored
+        from everydaycad.relations import SketchError
+
+        self._check_here()
+        these, is_one = _each(things)
+        if not these:
+            raise SketchError("There is nothing to mirror.")
+        # A name works too, as in `shape`.
+        points = {point.id for point in self.data.points}
+        items = [id if id in points else self.shape(id).id for id in _all_ids(these)]
+        if "/" in about:
+            about = self._outside_by_id(about)
+        elif about not in format.SKETCH_AXES:
+            try:
+                about = self.shape(about).id
+            except NotFound as error:
+                axes = 'Or use "x-axis" or "y-axis".'
+                raise NotFound(f"{error} {axes}") from None
+            if not isinstance(self.shape(about), ft.Line):
+                raise SketchError(f"{about} isn't a line, so nothing mirrors in it.")
+        before = self.data.model_copy(deep=True)
+        try:
+            outside = self._outside_with(about) if "/" in about else {}
+            self._put(self._motion().start)
+            places = {
+                f"{name}|{n}": complex(*at)
+                for name, it in outside.items()
+                for n, at in enumerate(it.points)
+            }
+            places |= {point.id: complex(*point.at) for point in self.data.points}
+            new_id = format.item_ids(self._model.file, self.data)
+            ids = add_mirrored(self.data, places, items, about, new_id)
+            self._put(self._motion().start)
+        except BaseException:
+            for name in ("points", "shapes", "constraints"):
+                setattr(self.data, name, getattr(before, name))
+            raise
+        images = [_with_ids(thing, ids) for thing in these]
+        return images[0] if is_one else images
 
     def _go(
         self,
@@ -4325,7 +4555,8 @@ class Sketch(Step[ft.Sketch]):
 
         self._check_here()
         angle = math.radians(degrees)
-        body = self._motion().body(items, about)
+        motion = self._motion()
+        body = motion.body(items, about)
         if not body.go(angle, by):
             held = body.held_by(angle, by)
             rules = (*self.data.constraints, *self.data.dimensions)
@@ -4338,10 +4569,14 @@ class Sketch(Step[ft.Sketch]):
             what = "move" if by else "turn"
             message = f"This can't {what} that far. {why} Nothing was changed."
             raise SketchError(message, held)
-        self._put(body.place)
+        shown = self._as_shown(motion.start)
+        self.data.points, self.data.shapes = shown.points, shown.shapes
+        self._put(body.place, follow=False)
         if angle:
             turn_along(self.data, items, angle)
         line_up_handles(self.data, body.place)
+        alike = keep_mirrored(self.data, _complex(body.place), items)
+        self.data.points, self.data.shapes = alike.points, alike.shapes
 
     def _motion(self) -> "Motion":
         from everydaycad.motion import look_at
@@ -4356,8 +4591,32 @@ class Sketch(Step[ft.Sketch]):
         place = self._model.rebuild().places.get(self.id)
         return place.outside if place else {}
 
-    def _put(self, place: "Place") -> None:
-        """Write down where everything is. What didn't move stays as it was written."""
+    def _outside_with(self, line: str) -> "Outside":
+        """The same, with an edge or face that nothing in the sketch is tied to yet."""
+        from everydaycad.relations import SketchError
+
+        # A rebuild only looks for what is mentioned.
+        rule = ft.PairConstraint(
+            id=self._new_id("c"),
+            kind="coincident",
+            items=("origin", line),
+        )
+        self.data.constraints.append(rule)
+        try:
+            outside = self._outside()
+            where = f"steps/{self.id}/constraints/{rule.id}"
+            wrong = [p.message for p in self._model.problems if where in p.where]
+        finally:
+            self.data.constraints.remove(rule)
+        if line not in outside:
+            raise SketchError(" ".join(wrong) or "That can't be found.")
+        if len(outside[line].points) != 2:
+            raise SketchError(f"{line} isn't straight, so nothing mirrors in it.")
+        return outside
+
+    def _put(self, place: "Place", *, follow: bool = True) -> None:
+        """Write down where everything is. What didn't move stays as it was written.
+        Curves that mirror others go along if they `follow`."""
         for point in self.data.points:
             x, y = place.points.get(point.id, point.at)  # one that is new is right
             if math.dist(point.at, (x, y)) > 1e-6:
@@ -4367,6 +4626,9 @@ class Sketch(Step[ft.Sketch]):
                 radius = place.radii[shape.id]
                 if abs(shape.radius - radius) > 1e-6:
                     shape.radius = _tidy(radius)
+        if follow:
+            alike = keep_mirrored(self.data, _complex(place))
+            self.data.points, self.data.shapes = alike.points, alike.shapes
 
     def _dimension_called(self, id: str) -> ft.Dimension:
         self._check_here()

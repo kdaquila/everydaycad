@@ -36,6 +36,8 @@ export const COMMANDS: Record<CommandId, InPython> = {
   export: ["Model.export"],
   undo: ["history", "PastVersion.open"],
   redo: ["history", "PastVersion.open"],
+  copy: ["Sketch.copy"],
+  paste: ["Sketch.copy", "Sketch.copy(to)"],
   delete: ["Step.remove", "Part.remove", "Joint.remove", "Note.remove", "Sketch.remove_items"],
   dissolve: ["Sketch.close_gap", "Sketch.remove_items"],
   rename: ["Step.rename", "Part.rename", "Joint.rename"],
@@ -101,7 +103,7 @@ export const COMMANDS: Record<CommandId, InPython> = {
   ],
   shell: NOT_BUILT,
   pattern: NOT_BUILT,
-  mirror: NOT_BUILT,
+  mirror: ["Sketch.mirror"],
   dimension: ["Sketch.dimension", "Sketch.set_dimension", "Sketch.remove_dimension"],
   coincident: ["Sketch.coincident", "Sketch.midpoint"],
   level: ["Sketch.horizontal", "Sketch.vertical"],
@@ -114,6 +116,8 @@ export const COMMANDS: Record<CommandId, InPython> = {
   rattle: ["Sketch.freedoms", "Sketch.sway", "Sketch.loose"],
   material: ["Part.material", "Part.color"],
   newVariable: ["Model.set_variable"],
+  movePart: ["Part.move", "Part.turn", "Part.place"],
+  putBack: ["Part.put_back"],
   joint: ["Model.add_revolute"],
   insertPart: NOT_BUILT,
 
@@ -203,6 +207,7 @@ export const FILE_EDITS: Record<
   addNote: ["Part.add_note"],
   changeNote: ["Note.text", "Note.pin", "Note.done"],
   changeLook: ["Part.material", "Part.color"],
+  placeParts: ["Part.place", "Part.put_back"],
   removeNote: ["Note.remove"],
   addVariable: ["Model.set_variable"],
   changeVariable: ["Model.set_variable", "Model.rename_variable"],
@@ -216,6 +221,7 @@ const SOLVED = why("A step on the way in other changes. Python writes down where
 /** Every change to the lines of a sketch. */
 export const SKETCH_EDITS: Record<Making<typeof reshape, Reshaped>, InPython> = {
   changePoint: SOLVED,
+  withType: SOLVED,
   whereShown: SOLVED,
   writeDown: SOLVED,
   settle: SOLVED,

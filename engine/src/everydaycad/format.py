@@ -931,6 +931,10 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
     for note in document.notes or []:
         yield from _check_note(document, note, path)
 
+    for part in document.parts:
+        if wrong := place_problem(part, f"{path}/parts/{part.id}/place"):
+            yield wrong
+
     for joint in document.joints:
         here = f"{path}/joints/{joint.id}"
         for part in joint.parts:
@@ -993,6 +997,16 @@ def _not_made(step: Step, document: EcadDocument) -> str:
     if isinstance(step, FROM_SKETCH) and step.operation == "add":
         return f'{message} Use "new" as the operation to make it here.'
     return f'{message} The first one needs the operation "new".'
+
+
+def place_problem(part: Part, where: str) -> Problem | None:
+    """What is wrong with where a part is, if anything."""
+    turned = part.place.turned if part.place else None
+    if turned and not any(turned.around):
+        message = "This points nowhere, as x, y and z are all 0. To turn it around z, "
+        message += "give [0, 0, 1]."
+        return Problem(f"{where}/turned/around", message)
+    return None
 
 
 STEEPEST = 89  # degrees

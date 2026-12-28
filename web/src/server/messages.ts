@@ -101,14 +101,14 @@ export type ServerMessage =
   | Trimmed;
 export type Problems = Problem[];
 /**
- * Unlike any other of its kind in the part. One that ends like (1 of 2) only counts pieces that nothing tells apart, so it means nothing after the next rebuild.
- */
-export type ShapeName = string;
-/**
  * @minItems 3
  * @maxItems 3
  */
 export type Place = [number, number, number];
+/**
+ * Unlike any other of its kind in the part. One that ends like (1 of 2) only counts pieces that nothing tells apart, so it means nothing after the next rebuild.
+ */
+export type ShapeName = string;
 /**
  * Places in the part's list of faces, starting at 0.
  */
@@ -736,6 +736,10 @@ export interface PartShape {
    * In cubic mm.
    */
   volume: number;
+  /**
+   * The exact middle of the box around it. The triangles don't reach as far as a round face does, so they don't give this.
+   */
+  middle: Place;
   /**
    * How many points its faces have.
    */

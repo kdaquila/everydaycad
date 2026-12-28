@@ -17,7 +17,7 @@ from nanocct.TopLoc import TopLoc_Location
 from numpy.typing import NDArray
 
 from everydaycad import message_types as mt
-from everydaycad.measure import Exact, Measured, measure, tidy, triple, volume
+from everydaycad.measure import Exact, Measured, measure, middle, tidy, triple, volume
 from everydaycad.naming import NamedSolid
 from everydaycad.places import SketchPlace, cylinder_axis, face_center, face_plane
 from everydaycad.rebuild import SketchResult
@@ -89,6 +89,7 @@ def draw(id: str, solid: NamedSolid) -> Drawing:
         id=id,
         key="",
         volume=volume(solid.shape),
+        middle=middle(solid.shape),
         points=int(before[-1]),
         faces=[
             mt.FaceShape(

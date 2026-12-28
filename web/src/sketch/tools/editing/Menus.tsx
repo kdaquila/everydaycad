@@ -14,10 +14,11 @@ import { Icon } from "@/pieces/Icon";
 import { MenuAction } from "@/pieces/MenuAction";
 import { watchOthers } from "@/sketch/afterwards";
 import { solvedIn } from "@/sketch/built";
-import { type PointType, typeOf } from "@/sketch/handles";
+import { endsAt, type PointType, typeOf } from "@/sketch/handles";
 import { toPixel } from "@/sketch/plane";
 import { askAgain, resetLabel, switchedIn, switchKind } from "@/sketch/dimensions/sizing";
 import { lostIn } from "@/sketch/lost";
+import { asShown, keepMirrored } from "@/sketch/mirroring";
 import { pickRuleAgain } from "@/sketch/pickRule";
 import { KINDS, type Rule, rulesOf } from "@/sketch/rules";
 import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
@@ -77,7 +78,9 @@ function keepingPlaces(now: Sketch, edit: (now: Sketch) => Sketch) {
   const next = edit(now);
   const { constraints, dimensions } = rulesLost(now, next);
   const lost = [...constraints, ...dimensions];
-  return lost.length ? edit(whereShown(now, solvedIn(now), lost)) : next;
+  if (!lost.length) return next;
+  const solved = solvedIn(now);
+  return edit(keepMirrored(whereShown(now, solved, lost), solved.points));
 }
 
 /** What the areas that extrudes take are called afterwards. */
@@ -161,7 +164,11 @@ function change(edit: Parameters<typeof changeLines>[1], follow: Follow = asIs) 
 }
 
 export const changeType = (id: string, type: PointType) =>
-  change((now) => setType(now, solvedIn(now).points, id, type));
+  change((now) => {
+    const { points } = solvedIn(now);
+    const lead = endsAt(now, id).map(({ shape }) => shape.id);
+    return keepMirrored(setType(asShown(now), points, id, type), points, lead);
+  });
 
 function TypeActions({ sketch, id }: { sketch: Sketch; id: string }) {
   const now = typeOf(sketch, id);

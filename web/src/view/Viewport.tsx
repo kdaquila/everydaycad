@@ -11,6 +11,7 @@ import { useAimed } from "@/extrude/pickSketch";
 import { HoleView } from "@/hole/HoleView";
 import { useHole } from "@/hole/state";
 import { useSelection } from "@/model/selection";
+import { isPartHeld, usePartMouse } from "@/move/usePartMouse";
 import { PlaneView } from "@/plane/PlaneView";
 import { usePlane } from "@/plane/state";
 import { SectionView } from "@/section/SectionView";
@@ -31,7 +32,7 @@ import { usePicking } from "./usePicking";
 const hasWebGL = () => Boolean(document.createElement("canvas").getContext("webgl2"));
 
 /** Whether the drag under way is for a tool, instead of turning the view. */
-const isTaken = () => isPressTaken() || isArrowHeld();
+const isTaken = () => isPressTaken() || isArrowHeld() || isPartHeld();
 
 /** The 3D view. It draws a new picture only when something in it changes. */
 export function Viewport() {
@@ -41,6 +42,7 @@ export function Viewport() {
   const [canDraw] = useState(hasWebGL);
   useSketchMouse(ref);
   useArrowMouse(ref);
+  usePartMouse(ref);
   useMouse(ref, isTaken);
   usePicking(ref);
   const isOverPart = useSelection((state) => state.hovered !== null);

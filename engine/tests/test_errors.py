@@ -13,6 +13,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from build123d import Vector
 
 import everydaycad as ecad
 from everydaycad import closest, format
@@ -195,6 +196,32 @@ def test_holes_in_every_form():
     part.hole("plate/top", ((x, 30) for x in (10, 25)), 3, countersink=m6.countersink)
     part.hole(model.extrudes["plate"].top, [45, 30], "thick")
     assert model.problems == []
+
+
+def test_parts_move_in_every_form():
+    model, part, _ = plate()
+    part.move(np.array([1.0, 2, 3]))
+    part.move((np.float64(1), "thick", 0))
+    part.move(Vector(1, 2, 3))
+    part.move([1, 2, 3])
+    assert part.moved == pytest.approx((4, 6 + 5, 9))
+    part.put_back()
+    for around in ("Z", (0, 0, 2), [0, 0, 1], np.array([0, 0, 1]), Vector(0, 0, 1)):
+        part.turn(np.float64(10), around, about=Vector(0, 0, 0))
+    angle, way = part.turned
+    assert (angle, way) == (pytest.approx(50), pytest.approx((0, 0, 1)))
+    part.place(part.moved, part.turned)
+    assert part.turned == (pytest.approx(50), pytest.approx((0, 0, 1)))
+
+
+def test_a_part_that_is_turned_around_nothing():
+    model, part, _ = plate()
+    part.turn(30)
+    document = json.loads(to_text(model.file))
+    document["documents"][0]["parts"][0]["place"]["turned"]["around"] = [0, 0, 0]
+    _, problems = parse(json.dumps(document))
+    assert [problem.place for problem in problems] == ["Part Plate"]
+    assert "To turn it around z, give [0, 0, 1]." in problems[0].message
 
 
 def test_the_page_gets_no_places_in_the_file():

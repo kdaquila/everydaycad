@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import type { Measured, Thing } from "@/server/messages";
-import type { Solids } from "@/server/shapes";
+import type { Solid, Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 
 import type { Picked } from "./selection";
@@ -37,9 +37,9 @@ export function pairOf(selected: Picked[]): [Thing, Thing] | undefined {
 }
 
 /** What to say about the selection. All of it was measured by the engine, not on the triangles. */
-export function factsOf(selected: Picked[], solids: Solids | null, gap?: Measured): Fact[] {
+export function factsOf(selected: Picked[], solids: Solid[] | undefined, gap?: Measured): Fact[] {
   const found = selected.map((thing) => {
-    const solid = solids?.parts.find(({ id }) => id === thing.part);
+    const solid = solids?.find(({ id }) => id === thing.part);
     const named = <Item extends { name: string }>(list?: Item[]) =>
       list?.find(({ name }) => name === thing.name);
     return {

@@ -182,7 +182,7 @@ def describe(wanted: Iterable[Any], field: str = "") -> str:
         elif origin is list:
             said.append(f"a list, [...], and each in it {describe(inner)}")
         elif origin is tuple:
-            example = ", ".join(["0"] * len(inner))
+            example = ", ".join(["0"] * (len(inner) - 1) + ["1"])
             is_same = len(set(map(str, inner))) == 1
             what = f"{len(inner)} in a list, and each {describe(inner[:1])}"
             if options(inner[:1]) == [float]:
@@ -216,6 +216,9 @@ def _object(objects: Sequence[type[BaseModel]]) -> str:
         for name, field in objects[0].model_fields.items()
         if field.is_required()
     ]
+    if not needed:
+        there = quoted(objects[0].model_fields)
+        return f"an object, {{...}}, which can have {there}"
     such = EXAMPLES.get(objects[0].__name__)
     example = f", such as {such}" if such else ""
     return f"an object, {{...}}, with {', '.join(needed)}{example}"

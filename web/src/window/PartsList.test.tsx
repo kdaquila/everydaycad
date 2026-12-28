@@ -110,6 +110,7 @@ test("a problem in another document says where it is, and a click goes there", (
     ...solids.problems,
     { where: "documents/d/steps/arm/start", message: "No size." }, // said once for each step
     { where: "parts/disc", message: "This part can't be drawn." },
+    { where: "documents/lid/parts/disc/place/turned/around", message: "This points nowhere." },
     { where: "documents/gone/steps/old", message: "Of a document that was just deleted." },
   ];
   useServer.setState({
@@ -121,7 +122,7 @@ test("a problem in another document says where it is, and a click goes there", (
   expect(otherProblems()).toEqual([
     ["Something else."],
     ["In D", "Arm: This sketch isn't closed.", "Arm: No size."],
-    ["In Lid", "Disc: This part can't be drawn."],
+    ["In Lid", "Disc: This part can't be drawn.", "Disc: This points nowhere."],
   ]);
 
   fireEvent.click(screen.getByRole("button", { name: /^In D/ }));
@@ -129,7 +130,7 @@ test("a problem in another document says where it is, and a click goes there", (
   expect(row("Arm ?This").textContent).toBe("Arm!This sketch isn't closed.No size.");
   expect(otherProblems()).toEqual([
     ["Something else."],
-    ["In Lid", "Disc: This part can't be drawn."],
+    ["In Lid", "Disc: This part can't be drawn.", "Disc: This points nowhere."],
   ]);
 });
 

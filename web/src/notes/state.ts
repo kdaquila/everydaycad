@@ -20,7 +20,7 @@ export interface Draft {
   theirs?: string;
   /** Where it goes. Nothing until something is clicked. It can be gone by now. */
   spot?: NoteSpot;
-  /** Where that is in the view, if it was picked just now. */
+  /** Where that is on the part as it was drawn, if it was picked just now. */
   at?: Place;
 }
 
@@ -28,9 +28,9 @@ interface NotesState {
   draft?: Draft;
   /** The note that is lit up in the list and in the view. */
   selected?: string;
-  /** Where a note was just put, until the engine has found it there too. */
+  /** Where a note was just put, in the same way, until the engine has found it there too. */
   placed?: { id: string; at: Place };
-  /** The last thing that was clicked, as long as its part stays the same. */
+  /** The last thing that was clicked, as long as its part stays the same. This goes by it as drawn. */
   clicked?: { spotted: Spotted; solid: Solid };
 }
 

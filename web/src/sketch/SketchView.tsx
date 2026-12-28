@@ -4,8 +4,9 @@ import { useDeleting } from "@/deleting/state";
 import { turnedSketch, useExtrude } from "@/extrude/state";
 import type { Sketch } from "@/format";
 import { isSame } from "@/isSame";
+import { usePlaces } from "@/model/open";
 import { useSelection } from "@/model/selection";
-import { useMadePlanes } from "@/plane/bases";
+import { placedPlane, useMadePlanes } from "@/plane/bases";
 import { useCurrentDocument } from "@/state/file";
 import { Dot } from "@/view/Parts";
 import { useView } from "@/view/view";
@@ -189,6 +190,7 @@ function OtherSketches() {
   const turned = useExtrude(turnedSketch);
   const openId = useSketch((state) => state.open?.id);
   const doomed = useDeleting((state) => state.doomed);
+  const partAt = usePlaces();
   if (!document) return null;
   const chosen = new Set(selected.map(({ kind, name }) => kind === "step" && name));
   return document.steps.map((step) => {
@@ -197,7 +199,7 @@ function OtherSketches() {
     const place = placeOf(step, built);
     if (!place) return null;
     return (
-      <OnPlane key={step.id} plane={place.plane}>
+      <OnPlane key={step.id} plane={placedPlane(place.plane, partAt(step.part))}>
         <Lines
           sketch={step}
           built={built}

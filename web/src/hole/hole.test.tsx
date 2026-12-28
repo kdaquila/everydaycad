@@ -5,16 +5,18 @@ import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import { App } from "@/App";
 import { commandOf, runCommand } from "@/commands/commands";
 import { solidForTest } from "@/model/solidForTest";
-import type { EcadFile, Extrude, Position } from "@/format";
+import type { EcadFile, Extrude, Part, Position } from "@/format";
+import { shownParts } from "@/model/open";
 import { usePreview } from "@/model/preview";
 import { select, useSelection } from "@/model/selection";
 import { useNotes } from "@/notes/state";
+import { isMoving } from "@/move/state";
 import type { Problem } from "@/server/messages";
 import type { Solid, Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
 import { changeVariable } from "@/state/edits";
-import { openFile, undo } from "@/state/file";
+import { openFile, placeParts, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { say, startingWindow, useWindow } from "@/state/window";
 import { HOME } from "@/view/orbit";
@@ -104,6 +106,7 @@ const type = (name: string, value: string) => fireEvent.change(box(name), { targ
 const pick = (name: string, value: string) =>
   fireEvent.change(screen.getByRole("combobox", { name }), { target: { value } });
 const button = (name: string) => screen.getByRole("button", { name });
+const isMovedNow = () => shownParts()[0]!.place !== undefined;
 const settle = () => act(() => new Promise((done) => setTimeout(done, 0)));
 const nextFrame = () => act(() => new Promise((done) => requestAnimationFrame(done)));
 
@@ -442,4 +445,45 @@ test("when the face is gone, a click on another one starts again", () => {
   expect(shown("That face is gone. Click another one to start again.")).toHaveLength(1);
   click([3, 3]);
   expect(draft()).toMatchObject({ on: "plate/other", spots: [[3, 3]] });
+});
+
+test("a hole in a moved part goes where it was clicked, on the part as it was drawn", () => {
+  const place = { moved: [3, 0, 0] } satisfies Part["place"];
+  act(() => placeParts({ plate: place }));
+  // It is shown 3 mm to the right, so this is at 4, 6 of the part itself.
+  click([7, 6]);
+  expect(isMovedNow()).toBe(true);
+  start();
+  expect(isMovedNow()).toBe(false);
+  expect(screen.getByText(/Plate is shown where it was drawn/)).toBeDefined();
+  expect(draft().spots).toEqual([[4, 6]]);
+  // From here on it is clicked where it was drawn.
+  click([7, 3]);
+  expect(draft().spots).toEqual([
+    [4, 6],
+    [7, 3],
+  ]);
+  type("Diameter", "1");
+  press("Escape");
+  expect(isDrilling()).toBe(false);
+  expect(cut().part).toBe("plate");
+  expect(openFile()!.documents[0]!.parts[0]!.place).toEqual(place);
+  expect(isMovedNow()).toBe(true);
+  act(() => void undo());
+  expect(made()).toEqual([]);
+  expect(openFile()!.documents[0]!.parts[0]!.place).toEqual(place);
+});
+
+test("moving parts waits for the hole, and a hole puts moving away", () => {
+  act(() => runCommand(commandOf("movePart")));
+  expect(isMoving()).toBe(true);
+  start();
+  expect([isMoving(), isDrilling()]).toEqual([false, true]);
+  act(() => runCommand(commandOf("movePart")));
+  expect([isMoving(), isDrilling()]).toEqual([false, true]);
+  press("Escape");
+  act(() => runCommand(commandOf("movePart")));
+  expect([isMoving(), isDrilling()]).toEqual([true, false]);
+  press("Escape");
+  expect(isMoving()).toBe(false);
 });

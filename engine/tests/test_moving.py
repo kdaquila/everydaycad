@@ -245,6 +245,31 @@ def test_a_list_gives_a_list_back(sketch: Sketch):
     assert len(set(copies) | {a.circle_id, b.circle_id}) == 4
 
 
+def test_a_copy_goes_into_another_sketch(sketch: Sketch):
+    model = sketch._model
+    model.set_variable("wide", 30)
+    shape = sketch.rectangle("wide", 20)
+    other = model.add_part("Other").add_sketch("Other", on="XZ")
+    taken = other.circle(4).center
+    copy = sketch.copy(shape, by=(5, 0), to=other)
+
+    assert not set(copy.corners) & {taken}
+    assert len(other.data.shapes) == 5
+    assert len(sketch.data.shapes) == 4
+    here, there = places(sketch), places(other)
+    x, y = here[shape.corners[0]]
+    assert near(there[copy.corners[0]], (x + 5, y))
+    assert other.dimensions[copy.width_id] == "wide"
+    assert check(model.file) == []
+
+
+def test_a_copy_stays_in_its_model(sketch: Sketch):
+    circle = sketch.circle(5).circle_id
+    other = ecad.new("Other").add_part("Part").add_sketch("Other")
+    with pytest.raises(ValueError, match="another model"):
+        sketch.copy(circle, to=other)
+
+
 def test_something_that_is_not_there(sketch: Sketch):
     for change in (
         lambda: sketch.move("l9", (1, 1)),
