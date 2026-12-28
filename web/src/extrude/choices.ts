@@ -18,6 +18,7 @@ import {
 import { nextName, sketchIn } from "@/state/file";
 
 import type { Draft, Typed } from "./state";
+import { shapeFor, taperProblem, whyNotWidths } from "./tapering";
 
 /* What the choices in the panel come to: what can be chosen, and what the file would be with it. */
 
@@ -75,11 +76,14 @@ export const usualReverse = (
   sketch: Sketch | undefined,
 ) => kind === "extrude" && operation === "cut" && sketch !== undefined && !isOnPlane(sketch);
 
-/** Everything both ways from a plane, or around an axis, is the same either way round. */
-export const canTurnRound = ({ kind, goes, turns }: Draft, sketch: Sketch | undefined) =>
+/**
+ * Everything both ways from a plane, or around an axis, is the same either way round. Widths are on
+ * one side only.
+ */
+export const canTurnRound = ({ kind, goes, turns, widths }: Draft, sketch: Sketch | undefined) =>
   kind === "revolve"
     ? turns === "angle"
-    : goes !== "all" || (sketch !== undefined && !isOnPlane(sketch));
+    : goes !== "all" || widths.length > 0 || (sketch !== undefined && !isOnPlane(sketch));
 
 const lengthProblem = (typed: string) => {
   const size: Size = toSize(typed);
@@ -94,8 +98,10 @@ export function problemsIn(draft: Draft): Partial<Record<keyof Typed, string>> {
   const { kind, goes, turns, distance, back, angle } = draft;
   if (kind === "revolve")
     return turns === "full" ? {} : { angle: valueProblem(angle) ?? angleProblem(angle) };
-  if (goes !== "distance") return {};
+  const lean = { taper: taperProblem(draft.taper) };
+  if (goes !== "distance") return lean;
   return {
+    ...lean,
     distance: valueProblem(distance) ?? lengthProblem(distance),
     back: back.trim() ? lengthProblem(back) : undefined,
   };
@@ -131,7 +137,8 @@ export function whyNotReady(
       : undefined) ??
     problems.distance ??
     problems.back ??
-    problems.angle
+    problems.angle ??
+    (draft.kind === "extrude" ? whyNotWidths(draft) : undefined)
   );
 }
 
@@ -175,7 +182,7 @@ export function fileWith(draft: Draft, file: EcadFile, document: EcadDocument) {
   const push = {
     ...(draft.kind === "revolve"
       ? { axis: draft.target ?? "", extent: turnFor(draft) }
-      : { extent: extentFor(draft) }),
+      : { extent: extentFor(draft), ...shapeFor(draft) }),
     reverse: canTurnRound(draft, sketch) ? draft.reverse : (before?.reverse ?? false),
     keep_lines: draft.keepsLines,
     areas: areas && toAreas(areas),

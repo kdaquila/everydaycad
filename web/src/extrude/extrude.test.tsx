@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { Vector3 } from "three";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
@@ -245,6 +245,120 @@ test("More has the other side, the opposite way and the lines", () => {
     keep_lines: true,
     extent: { distance: 10, back: 2 },
   });
+});
+
+/** A field of a width, by its number. */
+const ofWidth = (number: number, name: string) =>
+  within(screen.getByRole("group", { name: `Width ${number}` })).getByRole<HTMLInputElement>(
+    "textbox",
+    { name: new RegExp(`^${name}`) },
+  );
+/** The one of the extrude itself comes first. */
+const typeTaper = (value: string) =>
+  typeIn(screen.getAllByRole("textbox", { name: /^Taper/ })[0]!, value);
+const typeIn = (field: HTMLElement, value: string) =>
+  fireEvent.change(field, { target: { value } });
+
+test("a counterbore: a cut through all, with one width by its diameter", async () => {
+  start();
+  expect(screen.queryByRole("button", { name: "Add a width" })).toBeNull(); // Only under More.
+  fireEvent.click(button("Cut"));
+  pick("Goes", "all");
+  fireEvent.click(button("More"));
+  fireEvent.click(button("Add a width"));
+  expect(ofWidth(1, "Diameter").value).toBe("14"); // 4 more than the circle
+  typeIn(ofWidth(1, "Diameter"), "height / 2");
+  typeIn(ofWidth(1, "Depth"), "6");
+  await settle();
+  const widths = [{ id: "w1", depth: 6, diameter: "height / 2" }];
+  expect(looked.at(-1)?.documents[0]?.steps.at(-1)).toMatchObject({ widths });
+  press("Enter");
+  expect(last()).toMatchObject({ extent: { kind: "all" }, widths });
+  expect(last()).not.toHaveProperty("taper");
+});
+
+test("a countersink needs no depth, as its taper says when it is done", () => {
+  start();
+  fireEvent.click(button("Cut"));
+  fireEvent.click(button("More"));
+  fireEvent.click(button("Add a width"));
+  typeIn(ofWidth(1, "Depth"), "");
+  expect(panelOf().textContent).toContain("Type how deep it is, or give it a taper.");
+  press("Enter");
+  expect(notice()).toBe("Type how deep it is, or give it a taper.");
+  typeIn(ofWidth(1, "Taper"), "45");
+  press("Enter");
+  expect(last()).toMatchObject({ widths: [{ id: "w1", diameter: 14, taper: 45 }] });
+});
+
+test("other outlines are moved out, which the panel explains", () => {
+  const boss = { ...sketch("boss", "Boss", "plate/top", "plate"), shapes: [] };
+  const [document] = base.documents;
+  const swap = (step: Step) => (step.id === "boss" ? boss : step);
+  open({ ...base, documents: [{ ...document!, steps: document!.steps.map(swap) }] });
+  start();
+  fireEvent.click(button("More"));
+  typeTaper("3");
+  fireEvent.click(button("Add a width"));
+  expect(panelOf().textContent).toContain("Holes in it do the opposite.");
+  typeIn(ofWidth(1, "Out by"), "-1");
+  fireEvent.click(button("Add a width"));
+  fireEvent.click(button("Remove width 1"));
+  press("Enter");
+  expect(last()).toMatchObject({ taper: 3, widths: [{ id: "w2", depth: 3, out: 2 }] });
+});
+
+test("a step with widths opens with them, and changes only what was changed", () => {
+  const shaped: Extrude = {
+    ...plate,
+    taper: "height / 5",
+    widths: [
+      { id: "w4", depth: 1, out: 2, taper: -3 },
+      { id: "w1", depth: 1 },
+    ],
+  };
+  const [document] = base.documents;
+  const swap = (step: Step) => (step.id === "plate" ? shaped : step);
+  const file = { ...base, documents: [{ ...document!, steps: document!.steps.map(swap) }] };
+  open(file);
+  pickStep("plate");
+  run("editExtrude");
+  expect(ofWidth(1, "Taper").value).toBe("-3"); // More is open already.
+  type("Distance", "4");
+  const [variable] = file.variables;
+  act(() => useServer.setState({ file: changeVariable(file, variable!, { name: "tall" }) }));
+  press("Enter");
+  expect(steps()[1]).toEqual({
+    ...shaped,
+    extent: { kind: "distance", distance: 4 },
+    taper: "tall / 5",
+  });
+
+  open(file);
+  pickStep("plate");
+  run("editExtrude");
+  type("Distance", "4");
+  typeTaper("0");
+  fireEvent.click(button("Remove width 1"));
+  fireEvent.click(button("Remove width 1"));
+  press("Enter");
+  expect(steps()[1]).toEqual({ ...plate, extent: { kind: "distance", distance: 4 } });
+});
+
+test("what is wrong with a width is said at its field", async () => {
+  const where = "documents/d/steps/extrude-1/widths/w1/diameter";
+  answer = solidsWith([{ where, message: "It closes up." }]);
+  start();
+  fireEvent.click(button("More"));
+  fireEvent.click(button("Add a width"));
+  await settle();
+  expect(said()).toBe("");
+  expect(ofWidth(1, "Diameter").getAttribute("aria-invalid")).toBe("true");
+  expect(panelOf().textContent).toContain("It closes up.");
+  press("Enter");
+  expect(notice()).toBe("It closes up.");
+  typeTaper("95");
+  expect(panelOf().textContent).toContain("It can be 89 at most.");
 });
 
 test("up to a face that is clicked, which has to be there before the step", () => {

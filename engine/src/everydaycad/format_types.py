@@ -558,6 +558,36 @@ class Dimension(BaseModel):
     note: str | None = None
 
 
+class Width(BaseModel):
+    """
+    A piece of an extrude that is wider or narrower than its outline. Without out and diameter it starts as wide as the outline.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: ItemId
+    """
+    Its faces are named after this, such as bolt/l1(w1).
+    """
+    depth: Size | None = None
+    """
+    How deep this piece is by itself. Left out, it goes on until its taper gets it to the next width.
+    """
+    out: Size | None = None
+    """
+    How far the outline is moved out, all the way round. Less than 0 moves it in. Holes in the outline do the opposite, so out always means a bigger area.
+    """
+    diameter: Size | None = None
+    """
+    The same for circles, as a size of its own. Only out or diameter can be given.
+    """
+    taper: Size | None = None
+    """
+    As in the extrude. The width is that of the end nearest to the sketch.
+    """
+
+
 class FullExtent(BaseModel):
     """
     All the way round. There is no start and no end then.
@@ -957,6 +987,14 @@ class Extrude(BaseModel):
     Left out, it takes the whole sketch, and an outline inside another is a hole. That only works if nothing in the sketch crosses, touches or has a loose end. Areas side by side become one.
     """
     extent: Extent
+    taper: Size | None = None
+    """
+    How much its sides lean, in degrees. More than 0 makes it narrower on the way from the sketch, and less than 0 wider. If it goes both ways, that is so on both sides. With widths, it starts after those.
+    """
+    widths: Annotated[list[Width] | None, Field(min_length=1)] = None
+    """
+    Other widths on the way, one after another from the sketch, for steps such as a counterbore. After the last one, it goes on with the outline as it is drawn. They are only on the side it goes to, not on the one of back.
+    """
     reverse: bool = False
     """
     True to go the opposite way.

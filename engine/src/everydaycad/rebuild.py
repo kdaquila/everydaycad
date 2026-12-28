@@ -14,6 +14,7 @@ from collections.abc import (
     Iterator,
     Mapping,
     MutableMapping,
+    Sequence,
 )
 from dataclasses import dataclass, field, replace
 from math import floor, log10
@@ -125,9 +126,12 @@ from everydaycad.places import (
 )
 from everydaycad.reach import (
     MISSES,
+    ClosesUp,
     NotReached,
     Push,
     WrongFace,
+    heights,
+    in_the_way,
     own_copy,
     push_through_next,
     push_to_face,
@@ -154,6 +158,7 @@ from everydaycad.shapes import (
     find_shapes,
 )
 from everydaycad.solver import SketchError, SolvedSketch, solve
+from everydaycad.tapering import Shape, TaperedPush, WrongWidth, read_shape
 
 TARGET = "extent/face"
 """Where a step says which face it goes up to."""
@@ -1000,6 +1005,8 @@ class _Builder:
         if refused and refused.field == AXIS:
             assert isinstance(step, Revolve)
             raise PickAgain(AXIS, step.axis, refused.why)
+        if refused and refused.wrong:
+            raise WrongFields(refused.wrong)
         if refused:
             raise (AreaLost if refused.field == "areas" else StepError)(refused.why)
 
@@ -1036,6 +1043,9 @@ class _Builder:
             except WrongFields as error:
                 refused = Refused("", wrong=error.wrong)
                 has_run_out = error.ran_out_of_time
+            except WrongWidth as error:
+                _raise_if_too_deep(error)
+                refused = Refused("", wrong=(error.wrong,))
             except (StepError, SketchError, FormulaError, AreaLost) as error:
                 _raise_if_too_deep(error)
                 at = "areas" if isinstance(error, AreaLost) else ""
@@ -1044,7 +1054,9 @@ class _Builder:
                 at = AXIS if isinstance(error, _WrongAxis) else TARGET
                 refused = Refused(str(error), at)
             except NotReached as error:
-                refused = Refused(str(error))
+                is_taper = isinstance(error, ClosesUp)
+                wrong = (Wrong("taper", str(error)),) if is_taper else ()
+                refused = Refused("" if wrong else str(error), wrong=wrong)
             # Any other error is Open CASCADE's. Those are tried again every time.
             if not has_run_out:
                 self._memory.made.put(key, refused)
@@ -1137,6 +1149,9 @@ class _Making[S: FromSketch, G]:
         return changed
 
 
+ROUNDING = 1e-4  # mm. How much the box around a face can be off.
+
+
 class _Extruding(_Making[Extrude, _Stop]):
     MISSES = MISSES
 
@@ -1144,6 +1159,19 @@ class _Extruding(_Making[Extrude, _Stop]):
     def _pieces(self, part: NamedSolid | None) -> list[NamedSolid]:
         step, plane = self.step, self.result.plane
         way = plane.z_dir * (-1 if step.reverse else 1)
+        shape = read_shape(step, self.formulas)
+        pieces = self._pushed(way, part, shape)
+        # What is made of cones and curves can go wrong where an outline almost touches
+        # itself.
+        if shape and not all(piece.raw.is_valid for piece in pieces):
+            message = "Open CASCADE makes a broken solid here. Change the taper or a "
+            raise StepError(message + "width a little.")
+        return pieces
+
+    def _pushed(
+        self, way: Vector, part: NamedSolid | None, shape: Shape | None
+    ) -> list[NamedSolid]:
+        step, plane = self.step, self.result.plane
         match step.extent:
             case DistanceExtent():
                 distance = self.formulas.length(step.extent.distance)
@@ -1155,7 +1183,9 @@ class _Extruding(_Making[Extrude, _Stop]):
                     if back <= 0:
                         message = "The distance the other way has to be more than 0. "
                         raise StepError(message + "Leave it out to go one way.")
-                return self._by_distance(way, distance, back)
+                return self._by_distance(way, distance, back, shape)
+            case OpenExtent(kind="all") if step.operation == "cut" and part and shape:
+                return self._through(way, part, shape)
             case OpenExtent(kind="all") if step.operation == "cut" and part:
                 # Just past the far side of a ball around the part.
                 box = part.raw.bounding_box()
@@ -1165,13 +1195,14 @@ class _Extruding(_Making[Extrude, _Stop]):
                 # From a plane both ways, as the part can be on either side.
                 both = is_plane(self.sketch.on)
                 back = max(size / 2 - offset, 0) + 1 if both else 0.0
-                return self._by_distance(way, distance, back)
+                return self._by_distance(way, distance, back, None)
             case OpenExtent(kind="all"):
                 raise StepError("Going through all only works for a cut.")
             case OpenExtent():
+                pushes = self._pushes(way, 0, shape)
                 if step.operation == "cut":
                     assert part
-                    found = [push_through_next(it, part) for it in self._pushes(way)]
+                    several = [push_through_next(it, part) for it in pushes]
                 else:
                     parts = [part] if part and not callable(self.given) else []
                     if callable(self.given):
@@ -1179,28 +1210,97 @@ class _Extruding(_Making[Extrude, _Stop]):
                     if not parts:
                         message = "There is no other part yet to go up to. Use a "
                         raise StepError(message + "distance.")
-                    found = [push_to_next(it, parts) for it in self._pushes(way)]
-                return [solid for solids in found for solid in solids]
+                    several = [push_to_next(it, parts) for it in pushes]
+                    several = [
+                        [_fitting(push, solid) for solid in solids]
+                        for push, solids in zip(pushes, several, strict=True)
+                    ]
+                return [solid for solids in several for solid in solids]
             case FaceExtent():
                 assert isinstance(self.given, Face)
-                stop = self.given
-                return [push_to_face(it, stop) for it in self._pushes(way)]
+                pushes = self._pushes(way, 0, shape)
+                return [_fitting(it, push_to_face(it, self.given)) for it in pushes]
 
     def _by_distance(
-        self, way: Vector, distance: float, back: float
+        self, way: Vector, distance: float, back: float, shape: Shape | None
     ) -> list[NamedSolid]:
-        pushes = self._pushes(way, back)
-        return [push.by(distance + back) for push in pushes]
+        pushes = self._pushes(way, back, shape)
+        length = distance if shape else distance + back
+        return [push.by(length) for push in pushes]
 
-    def _pushes(self, way: Vector, back: float = 0) -> list[Push]:
+    def _through(self, way: Vector, part: NamedSolid, shape: Shape) -> list[NamedSolid]:
+        """All the way through. This goes no farther than it has to, as it may close up
+        soon after."""
+        low, high = heights(part.raw, self.result.plane)
+        if self.step.reverse:
+            low, high = -high, -low
+        all_far, all_back = max(high, 0.0), max(-low, 0.0)
+        room = 1.0
+        # From a plane both ways, as the part can be on either side.
+        both = is_plane(self.sketch.on)
+        found: list[NamedSolid] = []
+        for push in self._pushes(way, all_back + room if both else 0, shape):
+            assert isinstance(push, TaperedPush)
+            far, back = all_far, all_back
+            if shape.slope > 0:
+                # It stays inside its outline, so only what is ahead of that matters.
+                far = self._last(push, way, far + room, part)
+                back = self._last(push, way * -1, back + room, part) if both else 0.0
+            behind = push.back
+            if shape.slope and behind:
+                rest = replace(push, shape=replace(shape, pieces=()))
+                behind = max(min(rest.farthest(behind), behind), back + 1e-3)
+            there = max(far, push.depth)
+            length = max(push.farthest(there + room), there + 1e-3)
+            found.append(replace(push, back=behind).by(length))
+        return found
+
+    def _last(self, push: Push, way: Vector, length: float, part: NamedSolid) -> float:
+        """How far this way the last of the part is that is straight ahead."""
+        there = in_the_way(push.start, way * length, part.raw)
+        if there is None:
+            return 0.0
+        return max(map(abs, heights(there, self.result.plane)))
+
+    def _pushes(self, way: Vector, back: float, shape: Shape | None) -> Sequence[Push]:
         """Each area, ready to go this way, starting this far behind the sketch."""
         step, areas = self.step, self.result.areas
+        if shape:
+            plane, called = self.result.plane, self._called
+            return [
+                TaperedPush(
+                    step.id,
+                    make_face(areas, region, plane),
+                    way,
+                    step.reverse,
+                    called,
+                    areas,
+                    region,
+                    plane,
+                    shape,
+                    back,
+                )
+                for region in self._regions()
+            ]
         plane = _moved(self.result.plane, way * -back) if back else self.result.plane
         called = self._called
         return [
             Push(step.id, make_face(areas, region, plane), way, step.reverse, called)
             for region in self._regions()
         ]
+
+
+def _fitting(push: Push, made: NamedSolid) -> NamedSolid:
+    """What something stopped, if that is nowhere before the end of the widths."""
+    if not isinstance(push, TaperedPush) or not push.widths:
+        return made
+    ends = [face for face, names in made.raw_names.items() if push.far in names]
+    places = [abs(it) for face in ends for it in heights(face, push.plane)]
+    if min(places) < push.depth - ROUNDING:
+        message = "The widths go farther than what this goes up to. Make them less "
+        raise WrongWidth("widths", message + "deep, or go farther.")
+    # Then the last ledge is part of the end, as with a distance.
+    return made if max(places) > push.depth + ROUNDING else push.by(push.depth)
 
 
 class _Revolving(_Making[Revolve, Axis]):

@@ -528,6 +528,6 @@ def test_ids_look_at_every_field_that_can_mention_one():
         Sketch: {"part", "on", "points", "shapes", "constraints", "dimensions"},
     }
     plain = {"id", "name", "kind", "group", "note"}
-    plain |= {"operation", "reverse", "keep_lines"}
+    plain |= {"operation", "reverse", "keep_lines", "taper", "widths"}
     for kind, looked_at in known.items():
         assert kind.model_fields.keys() - plain == looked_at

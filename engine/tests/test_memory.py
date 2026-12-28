@@ -535,10 +535,39 @@ def new_steps(
             "sketch": f"{id}-s",
             "areas": some_areas(dice, sketch, variables) if has_areas else None,
             "extent": extent,
+            **shaped(dice, drawn, 0.1 if is_first else 0.3),
             "reverse": into if dice.random() < 0.9 else not into,
             "keep_lines": dice.random() < 0.2,
         },
     ]
+
+
+def shaped(dice: random.Random, drawn: Data, often: float = 0.3) -> Data:
+    """A taper and widths for an extrude, or neither."""
+
+    def small() -> float | str:
+        return dice.choice([0.2, 0.5, 1, 1.5, -0.3, -0.6, -1, "a / 10", "b / -20"])
+
+    def lean() -> float | str:
+        return dice.choice([2, 5, 12, -3, -8, "tilt / 2", 45, 88, 95, 0])
+
+    def width(number: int) -> Data:
+        made: Data = {"id": f"w{number}", "depth": dice.choice([0.5, 1, "a / 5", 2])}
+        if is_round and dice.random() < 0.6:
+            made["diameter"] = dice.choice([4, 7, "a + 2", 11])
+        elif dice.random() < 0.9:
+            made["out"] = small()
+        if dice.random() < 0.4:
+            made["taper"] = lean()
+            if dice.random() < 0.3:
+                del made["depth"]
+        return made
+
+    is_round = [it["kind"] for it in drawn.get("shapes", [])] == ["circle"]
+    taper = lean() if dice.random() < often else None
+    count = dice.choice([1, 1, 2, 3]) if dice.random() < often else 0
+    numbers = dice.sample(range(1, 6), count)
+    return {"taper": taper, "widths": [width(it) for it in numbers] or None}
 
 
 def new_file(dice: random.Random) -> Data:
@@ -577,7 +606,25 @@ def edit(dice: random.Random, data: Data, number: int) -> None:
     extrudes = [step for step in steps if step["kind"] in SOLID] or [step]
     # What breaks the most, less often.
     match dice.choice(
-        [*range(9), *range(15), 15, 15, 16, 16, 17, 17, 17, 18, 18, 19, 20, 20]
+        [
+            *range(9),
+            *range(15),
+            15,
+            15,
+            16,
+            16,
+            17,
+            17,
+            17,
+            18,
+            18,
+            19,
+            20,
+            20,
+            21,
+            21,
+            21,
+        ]
     ):
         case 0 | 1:
             variable = dice.choice(data["variables"][:3])
@@ -666,6 +713,12 @@ def edit(dice: random.Random, data: Data, number: int) -> None:
                 step = dice.choice(made)
                 other = dice.choice([0.4, 0.8, "a / 10", 9])
                 step.update(blended(dice, extrudes, step["part"], step["id"], other))
+        case 21:
+            made = [it for it in extrudes if it["kind"] == "extrude"]
+            if made:
+                step = dice.choice(made)
+                drawn = next((it for it in steps if it["id"] == step["sketch"]), {})
+                step.update(shaped(dice, drawn, 0.6))
         case _:
             document["parts"].reverse()
             step = dice.choice(extrudes)

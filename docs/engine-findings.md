@@ -125,6 +125,28 @@ Random parts of boxes and rods were filleted and chamfered, changed, and blended
 
 **Not tested:** real parts with hundreds of rounded edges, and curves drawn with handles beyond a few shapes.
 
+## Widths that change along the way
+
+Built for [issue 107](https://github.com/kdaquila/everydaycad/issues/107), in [moved.py](../engine/src/everydaycad/moved.py), [profile.py](../engine/src/everydaycad/profile.py) and [tapering.py](../engine/src/everydaycad/tapering.py), with build123d 0.15.0 and nanocct 8.0.2.2 on the same PC.
+
+Open CASCADE has two ways to lean the sides of an extrude. Both were tried on random outlines of lines, arcs and curves, some with holes, that got 0.6 mm narrower over 10 mm:
+
+| Way | Outcome |
+|---|---|
+| `BRepOffsetAPI_DraftAngle` | 41 right, and 60 gave an error |
+| `LocOpe_DPrism`, which is what `extrude(taper=)` in build123d uses | the whole process crashed at about the 30th outline |
+| Our own | 101 of 101 right |
+
+So the solid is built by hand. The outline is moved in the plane first, with corners kept sharp, and the faces are put between the outlines of each height.
+
+- **Lines make planes, and arcs make cones and cylinders**, all exact, so other programs see them as what they are. Only curves need splines, within 0.000001 mm where they are checked.
+- **Checked** on 280 random outlines with random widths. All 173 shapes that were built were valid, came back whole from STEP, had gaps up to 0.0000006 mm, and had the volume that was worked out without Open CASCADE.
+- **What was refused** was checked too, in the last 140. In 39 of 50 cases, some part of the outline did come too close to another part, a little beyond where it was said to stop working. The others were nearly all corners between curves that bend away from each other as they move. One of those was looked at closely, and was right.
+- **It takes** 30 to 70 ms on average, and up to half a second for a long outline with curves.
+- **Refused:** an outline that closes up, a line or arc of which nothing is left, one that runs into itself or into a hole, curves that no longer meet in their corner, and corners sharper than 1 degree. How far it can go is found by trying. A single curve that ends where it starts needs a point somewhere on it first.
+- **Exactly to a point doesn't work**, such as the tip of a drill. It has to stop just before.
+- **Reused like any extrude.** The taper and widths are in the text of the step, and so in its key. In 108 random sessions of eight edits each, with tapers and widths in the files, every rebuild was the same as one from scratch.
+
 ## Areas and curved outlines
 
 Tested for [issue 24](https://github.com/kdaquila/everydaycad/issues/24).

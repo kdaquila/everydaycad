@@ -322,8 +322,13 @@ def _plain(detail: ErrorDetails) -> str:
 # that uses the same names is covered.
 
 LEANS = {"toward_x", "toward_y"}
-ANGLES = {*LEANS, "angle", "turn"}
-SIZES = {"value", "distance", "back", "radius", "min", "max", "at", "offset", *ANGLES}
+ANGLES = {*LEANS, "angle", "turn", "taper"}
+WIDE = {"depth", "out", "diameter"}
+SIZES = {
+    *("value", "distance", "back", "radius", "min", "max", "at", "offset"),
+    *WIDE,
+    *ANGLES,
+}
 GEOMETRY = {
     "on",
     "face",
@@ -503,6 +508,38 @@ ALWAYS = {"extrude"}
 as they are, as long as no revolve uses them."""
 
 
+BACK = "back"
+"""What stands in place of a width's id on the side that an extrude goes back to."""
+LEDGE = "ledge"
+"""The flat ring where one width ends and another starts, as in `ledge(w1)`."""
+TAGGED = re.compile(rf"([a-z]+[0-9]+|{LEDGE})\(([a-z]+[0-9]+|{BACK})\)")
+"""What an extrude calls something on one of its widths, such as `l1(w1)`."""
+
+
+def tagged(item: str, tag: str) -> str:
+    return f"{item}({tag})" if tag else item
+
+
+def untagged(item: str) -> tuple[str, str]:
+    """`l1(w1)` is l1, on w1."""
+    found = TAGGED.fullmatch(item)
+    return (found[1], found[2]) if found else (item, "")
+
+
+def width_ids(document: EcadDocument) -> set[str]:
+    """Those in use, and those that a name still mentions after they were deleted. A new
+    width can't have one of these, or that name would come to mean another face."""
+    texts = [
+        text
+        for thing in (*document.steps, *(document.notes or []))
+        for _, key, text in strings(thing.model_dump(warnings=False))
+        if key in GEOMETRY
+    ]
+    mentioned = {found[2] for text in texts for found in TAGGED.finditer(text)}
+    steps = [step for step in document.steps if isinstance(step, Extrude)]
+    return mentioned | {width.id for step in steps for width in step.widths or []}
+
+
 def is_plane(on: str) -> bool:
     """Whether a sketch on this is on a plane, and not on a face."""
     return on in ORIGIN_PLANES or on.endswith(("/plane", "/ucs"))
@@ -537,6 +574,12 @@ def kind_of(document: EcadDocument, name: str) -> Literal["face", "edge"] | None
     sketch = steps.get(made.sketch) if isinstance(made, FROM_SKETCH) else None
     if not isinstance(made, FROM_SKETCH) or not isinstance(sketch, Sketch):
         return None
+    if isinstance(made, Extrude) and (part := TAGGED.fullmatch(item)):
+        if part[2] not in {BACK, *(width.id for width in made.widths or [])}:
+            return None
+        item = part[1]
+        if item == LEDGE:
+            return "face"
     if any(point.id == item for point in sketch.points):
         return "edge"
     faces = ENDS[made.kind] | {shape.id for shape in sketch.shapes}
@@ -548,7 +591,8 @@ def age(name: str, steps: Sequence[str]) -> tuple[int, bool, str]:
     order, and those with an id before those that people gave."""
     step, _, own = name.partition("/")
     place = steps.index(step) if step in steps else -1
-    return place, not re.fullmatch("top|bottom|start|end|[a-z]+[0-9]+", own), name
+    has_id = re.fullmatch("top|bottom|start|end|[a-z]+[0-9]+", own)
+    return place, not (has_id or TAGGED.fullmatch(own)), name
 
 
 def in_order(text: str, steps: Sequence[str]) -> str:
@@ -788,6 +832,8 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
         elif isinstance(step, FROM_SKETCH):
             if isinstance(step, Revolve):
                 yield from checker.straight(step.axis, f"{here}/axis")
+            else:
+                yield from _check_widths(step, here)
             sketch = steps.get(step.sketch)
             if isinstance(sketch, Sketch):
                 shapes = {shape.id for shape in sketch.shapes}
@@ -822,6 +868,38 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
             low, high = joint.limits.min, joint.limits.max
             if not isinstance(low, str) and not isinstance(high, str) and low > high:
                 yield Problem(f"{here}/limits", "min is more than max. Swap them.")
+
+
+STEEPEST = 89  # degrees
+
+
+def taper_problem(angle: float) -> str | None:
+    if abs(angle) > STEEPEST:
+        return f"A taper has to be from -{STEEPEST} to {STEEPEST} degrees."
+    return None
+
+
+def _check_widths(step: Extrude, here: str) -> Iterator[Problem]:
+    if not isinstance(step.taper, str) and (wrong := taper_problem(step.taper or 0)):
+        yield Problem(f"{here}/taper", wrong)
+    widths = step.widths or []
+    for id in _repeated(width.id for width in widths):
+        yield Problem(f"{here}/widths", f'Two widths have the id "{id}". Change one.')
+    for width in widths:
+        there = f"{here}/widths/{width.id}"
+        if width.out is not None and width.diameter is not None:
+            message = "Give how far out it is, or its diameter, but not both."
+            yield Problem(there, message)
+        for name in ("depth", "diameter"):
+            size = getattr(width, name)
+            if size is not None:
+                yield from _above_zero(size, f"{there}/{name}")
+        if width.depth is None and not width.taper:
+            message = "Give this a depth, or a taper that gets it to the next width."
+            yield Problem(f"{there}/depth", message)
+        lean = 0 if isinstance(width.taper, str) else width.taper or 0
+        if wrong := taper_problem(lean):
+            yield Problem(f"{there}/taper", wrong)
 
 
 def _check_blend(
@@ -900,6 +978,8 @@ def shape_name_problem(name: str, kinds: Collection[str] = tuple(ENDS)) -> str |
         if kind in kinds and name.casefold() in ends:
             message = f'"{name}" is what the ends of {_a(kind)} are called.'
             return f"{message} Pick another."
+    if TAGGED.fullmatch(name):
+        return f'"{name}" is what an extrude calls one of its faces. Pick another.'
     if re.fullmatch("[a-z]+[0-9]+", name):
         return f'"{name}" looks like an id. Put a space in it, or pick another.'
     return None

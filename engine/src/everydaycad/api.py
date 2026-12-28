@@ -19,9 +19,9 @@ from collections.abc import (
     Set,
 )
 from copy import deepcopy
-from dataclasses import dataclass, replace
+from dataclasses import KW_ONLY, dataclass, replace
 from functools import wraps
-from itertools import pairwise
+from itertools import count, pairwise
 from pathlib import Path
 from typing import (
     TYPE_CHECKING,
@@ -1476,6 +1476,8 @@ class Part:
         keep_lines: bool = False,
         note: str | None = None,
         areas: "Iterable[AreaName] | None" = None,
+        taper: Size | None = None,
+        widths: "Iterable[Width]" = (),
     ) -> "Extrude":
         """Push a sketch into a solid, the way the sketch faces.
 
@@ -1488,6 +1490,11 @@ class Part:
         Where a later one meets the part, flush faces become one, unless `keep_lines` is
         set. `areas` takes only some of the sketch, such as
         `[sketch.area_at((5, 5))]`. It is needed where lines cross.
+
+        `taper` is how many degrees the sides lean: more than 0 makes it narrower on the
+        way, and less than 0 wider. `widths` are other widths on the way, one after
+        another from the sketch, such as `[Width(depth=3, diameter=12)]` for a pin with
+        a head. See `Width`.
         """
         first = not self._has_steps()
         if first and keep_lines:
@@ -1507,6 +1514,8 @@ class Part:
             note,
             areas,
             keep_lines=keep_lines,
+            taper=taper,
+            widths=widths,
         )
 
     def cut(
@@ -1520,6 +1529,8 @@ class Part:
         reverse: bool | None = None,
         note: str | None = None,
         areas: "Iterable[AreaName] | None" = None,
+        taper: Size | None = None,
+        widths: "Iterable[Width]" = (),
     ) -> "Extrude":
         """Cut a sketch out of the part, all the way through unless given a distance.
 
@@ -1528,12 +1539,24 @@ class Part:
 
         From a face it goes into the solid. From a plane, all the way through is both
         ways, and anything else goes the way the plane faces. `reverse` turns it round,
-        and `back` is how far it goes the other way too. `areas` is as in `extrude`.
+        and `back` is how far it goes the other way too. `areas`, `taper` and `widths`
+        are as in `extrude`. A counterbore is `widths=[Width(depth=6, diameter=11)]`,
+        and a countersink `widths=[Width(diameter=12.6, taper=45)]`.
         """
         extent = _extent(self._model, self._home, distance, back, up_to)
         extent = extent or ft.OpenExtent(kind="all")
         name = f"{self.name} cut" if name is None else name
-        return self._extrude(sketch, extent, name, "cut", reverse, note, areas)
+        return self._extrude(
+            sketch,
+            extent,
+            name,
+            "cut",
+            reverse,
+            note,
+            areas,
+            taper=taper,
+            widths=widths,
+        )
 
     def revolve(
         self,
@@ -1616,8 +1639,11 @@ class Part:
         areas: "Iterable[AreaName] | None",
         *,
         keep_lines: bool = False,
+        taper: Size | None,
+        widths: "Iterable[Width]",
     ) -> "Extrude":
         self._check_sketch(sketch)
+        _check_taper(self._model, taper)
         if reverse is None:  # a cut from a face goes into the solid
             reverse = _usual_reverse(operation, sketch.on)
         step = _make(
@@ -1631,6 +1657,8 @@ class Part:
             sketch=sketch.id,
             areas=None if areas is None else sketch._name_areas(areas),
             extent=extent,
+            taper=taper,
+            widths=_widths(self._model, self._home, widths),
             reverse=reverse,
             keep_lines=keep_lines,
         )
@@ -2702,6 +2730,81 @@ def _extent(
     return _make(ft.DistanceExtent, kind="distance", distance=distance, back=back)
 
 
+@dataclass(frozen=True)
+class Width:
+    """A piece of an extrude that is wider or narrower than its sketch.
+
+    How wide it is where it starts, on the side of the sketch, is one of these:
+
+    - `diameter`, for circles.
+    - `out`: how far the outline is moved out, all the way round, for any shape. Less
+      than 0 moves it in. Holes in the outline do the opposite.
+    - Neither, for as wide as the sketch.
+
+    `depth` is how deep this piece is by itself. With a `taper` it can be left out. Then
+    it goes on until it is as wide as what comes next.
+    """
+
+    depth: Size | None = None
+    _: KW_ONLY
+    out: Size | None = None
+    diameter: Size | None = None
+    taper: Size | None = None
+    """In degrees, as in `Part.extrude`."""
+    id: str | None = None
+    """What its faces are named after. A new one gets its own."""
+
+
+type WidthName = Width | str
+
+
+def _widths(
+    model: Model, home: ft.EcadDocument, widths: Iterable[Width]
+) -> list[ft.Width] | None:
+    """As the file has them. New ones get an id of their own."""
+    widths = list(widths)
+    if not widths:
+        return None  # as nearly always, and looking for ids takes time in a big file
+    if wrong := [it for it in widths if not isinstance(it, Width)]:
+        message = f"Pass each as Width(...), not {type(wrong[0]).__name__}."
+        raise TypeError(message)
+    taken = format.width_ids(home) | {it.id for it in widths if it.id}
+    found: list[ft.Width] = []
+    for width in widths:
+        if width.out is not None and width.diameter is not None:
+            raise ValueError("Give how far out it is, or its diameter, but not both.")
+        if width.depth is None and not width.taper:
+            message = "Give a width its depth, or a taper that gets it to the next one."
+            raise ValueError(message)
+        if width.depth is not None:
+            _above_zero(model, "The depth", width.depth)
+        if width.diameter is not None:
+            _above_zero(model, "The diameter", width.diameter)
+        Formulas(model.file.variables).length(width.out or 0)  # whether it works out
+        _check_taper(model, width.taper)
+        id = width.id or next(n for i in count(1) if (n := f"w{i}") not in taken)
+        taken.add(id)
+        found.append(
+            _make(
+                ft.Width,
+                id=id,
+                depth=width.depth,
+                out=width.out,
+                diameter=width.diameter,
+                taper=width.taper,
+            )
+        )
+    if len({width.id for width in found}) < len(found):
+        raise ValueError("Two of these widths have the same id.")
+    return found
+
+
+def _check_taper(model: Model, taper: Size | None) -> None:
+    angle = Formulas(model.file.variables).angle(taper or 0)
+    if wrong := format.taper_problem(angle):
+        raise ValueError(wrong)
+
+
 def _revolve_extent(
     model: Model, angle: Size | None, both_ways: bool
 ) -> ft.RevolveExtent:
@@ -2829,6 +2932,56 @@ class Extrude(_FromSketch[ft.Extrude]):
         """The other end. For a pocket cut into a face, its floor."""
         return f"{self.id}/bottom"
 
+    @override
+    def side(self, shape: str, width: "WidthName | None" = None) -> str:
+        """The side that a line, arc, circle or curve of its sketch made, by the id or
+        name of that. `width` is for the side of one of its widths. With "back", it is
+        the one on the way back from the sketch, if that has a side of its own."""
+        side = super().side(shape)
+        return side if width is None else format.tagged(side, self._tag(width))
+
+    def ledge(self, width: "WidthName") -> str:
+        """The flat ring where one of its widths ends, such as the floor of a
+        counterbore. With "back", it is the one at the sketch."""
+        return f"{self.id}/{format.tagged(format.LEDGE, self._tag(width))}"
+
+    def _tag(self, width: "WidthName") -> str:
+        id = width.id or "" if isinstance(width, Width) else width
+        there = [it.id for it in self.data.widths or []]
+        if id not in {format.BACK, *there}:
+            message = f'"{self.id}" has no width "{id}". There is: '
+            raise ValueError(f"{message}{', '.join(there) or 'none'}.")
+        return id
+
+    @property
+    def taper(self) -> Size | None:
+        """How many degrees its sides lean, as in `Part.extrude`. None is straight."""
+        return self.data.taper
+
+    @taper.setter
+    def taper(self, taper: Size | None) -> None:
+        self._check_here()
+        _check_taper(self._model, taper)
+        self.data.taper = taper
+
+    @property
+    def widths(self) -> tuple[Width, ...]:
+        """Its other widths, from the sketch on, as in `Part.extrude`.
+
+        Set it to a list with all that it should have. One from here keeps its id, and
+        so the names of its faces. To change one, use `dataclasses.replace`. An empty
+        list takes all of them out.
+        """
+        return tuple(
+            Width(it.depth, out=it.out, diameter=it.diameter, taper=it.taper, id=it.id)
+            for it in self.data.widths or []
+        )
+
+    @widths.setter
+    def widths(self, widths: "Iterable[Width]") -> None:
+        self._check_here()
+        self.data.widths = _widths(self._model, self._home, widths)
+
     def resize(
         self,
         distance: Size | None = None,
@@ -2931,18 +3084,23 @@ def _point_between(home: ft.EcadDocument, sides: Sequence[str]) -> str | None:
     parts = [side.partition("/") for side in sides]
     if len(parts) != 2 or parts[0][0] != parts[1][0]:
         return None
+    # Both have to be on the same width, if they are on one.
+    items, tags = zip(*(format.untagged(part[2]) for part in parts), strict=True)
     step = next((it for it in home.steps if it.id == parts[0][0]), None)
-    if not isinstance(step, format.FROM_SKETCH):
+    if not isinstance(step, format.FROM_SKETCH) or tags[0] != tags[1]:
         return None
     for sketch in home.steps:
         if isinstance(sketch, ft.Sketch) and sketch.id == step.sketch:
             ends = [
                 {getattr(shape, "start", None), getattr(shape, "end", None)} - {None}
                 for shape in sketch.shapes
-                if shape.id in (parts[0][2], parts[1][2])
+                if shape.id in items
             ]
             shared = ends[0] & ends[1] if len(ends) == 2 else set()
-            return f"{step.id}/{shared.pop()}" if len(shared) == 1 else None
+            if len(shared) != 1:
+                return None
+            [point] = map(str, shared)
+            return f"{step.id}/{format.tagged(point, tags[0])}"
     return None
 
 

@@ -199,6 +199,24 @@ function removed(asked: { steps?: string[]; parts?: string[] }, withDependents: 
   return carryOut(shared, "two-plates", planRemoval(document, asked), withDependents);
 }
 
+/** The base with two widths, the first of which a sketch still mentions once it is gone. */
+const stepped = edits.putOn(
+  edits.changeExtrude(plates, "base", {
+    ...plateBase,
+    widths: [
+      { id: "w1", depth: 1, out: "pin / 8" },
+      { id: "w2", depth: "length / 100", out: -1, taper: 5 },
+    ],
+  }),
+  "arm-outline",
+  "base/ledge(w1)",
+);
+const steppedInPython = `
+base = model.extrudes["base"]
+base.widths = [ecad.Width(1, out="pin / 8"), ecad.Width("length / 100", out=-1, taper=5)]
+model.sketches["arm-outline"].put_on(base.ledge("w1"))
+`;
+
 /** The outline of the base, with an area picked beside its lines, and a change to those lines. */
 const picked = edits.changeExtrude(plates, "base", {
   ...plateBase,
@@ -416,6 +434,33 @@ apart.rename(model.file, {tuple(each["where"]): each["id"] for each in ids})`,
     }),
     `model.add_part("Part 1").extrude(
     model.sketches["base-outline"], up_to="next", reverse=True, name="Extrude 1")`,
+  ],
+  "a taper": [
+    edits.changeExtrude(plates, "base", { ...plateBase, taper: "pin / 4" }),
+    'model.extrudes["base"].taper = "pin / 4"',
+  ],
+  "no taper any more": [
+    edits.changeExtrude(
+      edits.changeExtrude(plates, "base", { ...plateBase, taper: 3 }),
+      "base",
+      plateBase,
+    ),
+    'model.extrudes["base"].taper = 3\nmodel.extrudes["base"].taper = None',
+  ],
+  "widths on the way": [stepped, steppedInPython],
+  "a width with an id that nothing mentions": [
+    edits.changeExtrude(stepped, "base", {
+      ...plateBase,
+      widths: [
+        {
+          id: edits.newWidthId(edits.changeExtrude(stepped, "base", plateBase).documents[0]!, []),
+          depth: 2,
+          out: 1,
+        },
+      ],
+    }),
+    `${steppedInPython}base.widths = []
+base.widths = [ecad.Width(2, out=1)]`,
   ],
   "a fillet with two sizes, on a chamfer": [
     edits.addRounds(

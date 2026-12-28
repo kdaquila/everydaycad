@@ -330,3 +330,82 @@ def test_one_change_can_be_undone_without_losing_later_ones(tmp_path: Path):
     first = ecad.history(path)[-1]
     with pytest.raises(ecad.MissingVersion):
         first.undo()
+
+
+def counterbored() -> tuple[ecad.Model, Extrude]:
+    model = box()
+    model.set_variable("head", 6)
+    part = model.parts["box"]
+    outline = part.add_sketch("Hole outline", on=model.extrudes["box"].top)
+    outline.circle(3, at=(5, 5))
+    widths = [ecad.Width("head / 2", diameter="head", taper="head / 6")]
+    return model, part.cut(outline, name="Hole", widths=widths)
+
+
+def test_widths_follow_a_renamed_variable_and_a_copied_document():
+    model, hole = counterbored()
+    part = model.parts["box"]
+    part.add_note("Deep enough?", hole.ledge("w1"))
+    floor = part.add_sketch("On the ledge", on=hole.ledge("w1"))
+    floor.point((5, 7))
+    volume = part.volume
+    with pytest.raises(ValueError, match='used by step "hole"'):
+        model.remove_variable("head")
+    model.rename_variable("head", "screw")
+    [width] = hole.widths
+    assert (width.depth, width.diameter) == ("screw / 2", "screw")
+    assert width.taper == "screw / 6"
+    assert part.volume == volume
+
+    copy = model.documents["box"].duplicate()
+    assert copy.parts["Box"].volume == volume
+    assert model.sketches["on-the-ledge-2"].on == "hole-2/ledge(w1)"
+    assert [note.data.spot.on for note in copy.parts["Box"].notes.values()] == [
+        "hole-2/ledge(w1)"
+    ]
+    assert model.problems == []
+
+
+def test_a_hole_with_widths_can_become_a_pin_and_go_back():
+    model, hole = counterbored()
+    part = model.parts["box"]
+    volume = part.volume
+    hole.resize(8)
+    hole.operation = "add"
+    assert part.volume > 8000
+    assert model.problems == []
+    hole.operation = "cut"
+    hole.resize()
+    assert part.volume == pytest.approx(volume)
+
+
+def test_measuring_with_widths_never_gives_an_old_result():
+    """Measurements keep what was built, and only copy what is asked for."""
+    model, hole = counterbored()
+    part = model.parts["box"]
+    volume, before = part.volume, model.rebuild()
+    for change in (
+        lambda: setattr(hole, "taper", 2),
+        lambda: setattr(hole, "widths", [ecad.Width(4, diameter=7)]),
+        lambda: model.set_variable("head", 7),
+        lambda: setattr(hole, "widths", []),
+        lambda: model.extrudes["box"].resize(30),
+    ):
+        change()
+        assert (
+            part.volume
+            == ecad.Model(model.file.model_copy(deep=True)).parts["box"].volume
+        )
+    assert part.volume != volume
+    assert before.parts["box"].raw.volume == pytest.approx(
+        volume
+    )  # first looked at now
+
+
+def test_the_widths_a_step_has_are_not_a_list_to_change():
+    _, hole = counterbored()
+    with pytest.raises(AttributeError):
+        hole.widths.append(ecad.Width(1, out=1))  # pyrefly: ignore[missing-attribute]
+    kept = hole.widths
+    hole.widths = [*kept, ecad.Width(2, out=0.5)]
+    assert [width.id for width in hole.widths] == ["w1", "w2"]

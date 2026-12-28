@@ -582,6 +582,16 @@ export interface Extrude {
   areas?: [Area, ...Area[]];
   extent: Extent;
   /**
+   * How much its sides lean, in degrees. More than 0 makes it narrower on the way from the sketch, and less than 0 wider. If it goes both ways, that is so on both sides. With widths, it starts after those.
+   */
+  taper?: Size;
+  /**
+   * Other widths on the way, one after another from the sketch, for steps such as a counterbore. After the last one, it goes on with the outline as it is drawn. They are only on the side it goes to, not on the one of back.
+   *
+   * @minItems 1
+   */
+  widths?: [Width, ...Width[]];
+  /**
    * True to go the opposite way.
    */
   reverse?: boolean;
@@ -624,6 +634,31 @@ export interface FaceExtent {
  */
 export interface OpenExtent {
   kind: "next" | "all";
+}
+/**
+ * A piece of an extrude that is wider or narrower than its outline. Without out and diameter it starts as wide as the outline.
+ */
+export interface Width {
+  /**
+   * Its faces are named after this, such as bolt/l1(w1).
+   */
+  id: ItemId;
+  /**
+   * How deep this piece is by itself. Left out, it goes on until its taper gets it to the next width.
+   */
+  depth?: Size;
+  /**
+   * How far the outline is moved out, all the way round. Less than 0 moves it in. Holes in the outline do the opposite, so out always means a bigger area.
+   */
+  out?: Size;
+  /**
+   * The same for circles, as a size of its own. Only out or diameter can be given.
+   */
+  diameter?: Size;
+  /**
+   * As in the extrude. The width is that of the end nearest to the sketch.
+   */
+  taper?: Size;
 }
 /**
  * Turns areas of a sketch around an axis that lies in the plane of the sketch. An area can touch the axis, but not cross it.

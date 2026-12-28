@@ -43,6 +43,10 @@ export const SIZES = new Set([
   "toward_y",
   "angle",
   "turn",
+  "taper",
+  "depth",
+  "out",
+  "diameter",
 ]);
 export const PARTS = new Set(["part", "parts"]);
 export const STEPS = new Set(["sketch"]);
@@ -371,7 +375,10 @@ function inOrder(text: string, steps: string[]): string {
   const names = inside.map((each) => {
     const name = inOrder(each, steps);
     const slash = name.indexOf("/");
-    const isLate = !/^(?:top|bottom|start|end|[a-z]+[0-9]+)$/.test(name.slice(slash + 1));
+    const isLate =
+      !/^(?:top|bottom|start|end|[a-z]+[0-9]+|(?:[a-z]+[0-9]+|ledge)\((?:[a-z]+[0-9]+|back)\))$/.test(
+        name.slice(slash + 1),
+      );
     return { name, step: steps.indexOf(name.slice(0, slash)), isLate };
   });
   names.sort(
@@ -568,7 +575,8 @@ export const isFromSketch = (step: Step | undefined): step is FromSketch =>
 /** What there is to choose about both. Without areas it takes the whole sketch. */
 type Chosen = Pick<Extrude, "part" | "operation" | "areas" | "reverse" | "keep_lines">;
 /** With an axis it is a revolve, and otherwise an extrude. */
-export type Push = Chosen & (Pick<Extrude, "extent"> | Pick<Revolve, "axis" | "extent">);
+export type Push = Chosen &
+  (Pick<Extrude, "extent" | "taper" | "widths"> | Pick<Revolve, "axis" | "extent">);
 
 /** The file leaves out what makes no difference, like the Python API does. */
 function solidFrom(
@@ -628,9 +636,28 @@ export const changeExtrude = (file: EcadFile, id: string, push: Push): EcadFile 
     const index = steps.findIndex((step) => step.id === id);
     const step = steps[index];
     if (step?.kind !== ("axis" in push ? "revolve" : "extrude")) return steps;
-    const { areas: _a, reverse: _r, keep_lines: _k, ...rest } = step;
+    const { areas: _a, reverse: _r, keep_lines: _k, ...same } = step;
+    const { taper: _t, widths: _w, ...rest } = { taper: 0, widths: [], ...same };
     return steps.with(index, solidFrom(rest, push));
   });
+
+/** What an extrude calls something on one of its widths, such as `l1(w1)`. As in `format.py`. */
+const TAGGED = /(?:[a-z]+[0-9]+|ledge)\(([a-z]+[0-9]+|back)\)/g;
+
+/**
+ * An id for another width of an extrude. It is none that is in use, or that a name still mentions
+ * after its width was deleted. `format.width_ids` finds the same ones.
+ */
+export function newWidthId(document: EcadDocument, others: string[]) {
+  const taken = new Set(others);
+  for (const step of document.steps)
+    if (step.kind === "extrude") for (const { id } of step.widths ?? []) taken.add(id);
+  mapText([document.steps, document.notes ?? []], (text, field) => {
+    if (GEOMETRY.has(field)) for (const [, id] of text.matchAll(TAGGED)) taken.add(id!);
+    return text;
+  });
+  return pickItemId(taken, "w");
+}
 
 // Fillets and chamfers
 
