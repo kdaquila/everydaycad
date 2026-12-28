@@ -1059,6 +1059,10 @@ class Problem(BaseModel):
     """
     A path of ids and field names in the file, or empty.
     """
+    place: str | None = None
+    """
+    The same place by its names in the model, such as: Plate, step Holes.
+    """
     message: str
     choices: list[Thing] | None = None
     """

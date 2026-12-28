@@ -35,6 +35,7 @@ from everydaycad.format import (
     Problem,
     check,
     goes_outside,
+    in_words,
     is_plane,
     kind_of,
     lean_problem,
@@ -285,6 +286,7 @@ def _rebuild(
             raise Outdated
         result.parts[id] = bench.solid(made)
     memory.last = {made.key: result.parts[id] for id, made in bench.parts.items()}
+    result.problems[:] = in_words(file, result.problems)
     return result
 
 

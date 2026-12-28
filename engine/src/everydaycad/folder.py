@@ -448,7 +448,10 @@ def _content(file: EcadFile) -> dict[str, object]:
 
 
 def plain(problems: Iterable[format.Problem]) -> list[mt.Problem]:
-    return [mt.Problem(where=p.where, message=p.message) for p in problems]
+    return [
+        mt.Problem(where=p.where, place=p.place or None, message=p.message)
+        for p in problems
+    ]
 
 
 def _authors(by: Iterable[Author]) -> list[mt.Author]:
