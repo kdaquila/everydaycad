@@ -12,7 +12,7 @@ from everydaycad.format_types import (
 )
 from everydaycad.relations import Spot
 
-ENDS = ("start", "end", "center")
+ENDS = ("start", "end", "center", "corner")
 
 
 def points_of(shape: Shape) -> list[str]:

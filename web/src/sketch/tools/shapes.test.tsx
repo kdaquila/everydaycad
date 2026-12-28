@@ -300,3 +300,63 @@ test("a half drawn shape stays on your own point when an agent's point gets its 
   expect(sketch().shapes[0]).toMatchObject({ start: "p9" });
   expect(linesOf(sketch()).flatMap(({ points }) => points)).not.toContainEqual([-40, -30]);
 });
+
+const rho = () => sketch().shapes.map((shape) => shape.kind === "conic" && shape.rho);
+
+const OFF_LINE = "Click further away from the line between the ends, so that the curve bends.";
+
+test("a conic curve goes from end to end towards its corner, through the last click", async () => {
+  pick("conic");
+  await click([0, 0], [20, 0]);
+  // In line with both ends there is no curve, and the click can be done over.
+  await click([30, 0]);
+  expect(isShown(OFF_LINE)).toBe(true);
+  await click([10, 20], [10, 14]);
+  expect(kinds()).toEqual(["conic"]);
+  expect(places()).toEqual([
+    [0, 0],
+    [20, 0],
+    [10, 20],
+  ]);
+  expect(sketch().shapes[0]).toMatchObject({ start: "p1", end: "p2", corner: "p3", rho: 0.7 });
+  act(() => void undo());
+  expect(kinds()).toEqual([]);
+});
+
+test("a conic snaps to a parabola and to part of a circle", async () => {
+  pick("conic");
+  await click([0, 0], [20, 0], [10, 10], [10, 4.2]);
+  const [shape] = sketch().shapes;
+  if (shape?.kind !== "conic") throw new Error("There is no conic.");
+  expect(shape.rho).toBeCloseTo(Math.SQRT2 - 1, 8);
+  const [line] = linesOf(sketch());
+  for (const [x, y] of line!.points) expect(Math.hypot(x - 10, y + 10)).toBeCloseTo(200 ** 0.5, 5);
+});
+
+test("a selected conic can be dragged by its top, and its rho typed", async () => {
+  pick("conic");
+  await click([0, 0], [20, 0], [10, 20], [10, 10]);
+  expect(rho()).toEqual([0.5]);
+  pick("select");
+  await click([4.32, 5.76]);
+  await move([10, 10]);
+  down([10, 10]);
+  await move([10, 13], 1);
+  await move([10, 16], 1);
+  up([10, 16]);
+  expect(rho()).toEqual([0.8]);
+  expect(places()).toEqual([
+    [0, 0],
+    [20, 0],
+    [10, 20],
+  ]);
+
+  const field = screen.getByLabelText(/How far the curve goes/);
+  act(() => field.focus());
+  await user.keyboard("2{Enter}");
+  expect(isShown("Rho has to be a number from 0.01 to 0.99. 0.5 is a parabola.")).toBe(true);
+  await user.keyboard("{Backspace}0.3{Enter}");
+  expect(rho()).toEqual([0.3]);
+  act(() => void undo());
+  expect(rho()).toEqual([0.8]);
+});

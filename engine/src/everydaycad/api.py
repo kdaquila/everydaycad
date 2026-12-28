@@ -37,7 +37,16 @@ from typing import (
 
 from pydantic import BaseModel, ValidationError
 
-from everydaycad import apart, bending, format, removing, renaming, reshape, saving
+from everydaycad import (
+    apart,
+    bending,
+    format,
+    pictures,
+    removing,
+    renaming,
+    reshape,
+    saving,
+)
 from everydaycad import format_types as ft
 from everydaycad.closest import closest, instead, is_typo
 from everydaycad.format import FormatError, NotFound, Problem
@@ -303,6 +312,8 @@ class Model:
         self._built: tuple[str, Rebuild] | None = None
         self._memory = memory
         self._measured: dict[str, Measured] = {}
+        self._pictures: dict[str, bytes] = {}
+        """Pictures to trace that `save` still has to put beside the file."""
         self._in_place: dict[str, tuple[Placing, Measured]] = {}
 
     # What is in it. Each of these finds things by id, or by name.
@@ -1051,6 +1062,7 @@ class Model:
         if self._source and not in_place:
             file.based_on = self._source
         format.to_text(file)  # refuses bad data before any writing
+        self._save_pictures(target.resolve().parent)
         others = self._seen[1:] if in_place else self._seen
         request = saving.Request(
             path=target.resolve(),
@@ -1097,6 +1109,25 @@ class Model:
         self._remember(seen)
         self._warn(saved, ours, base)
         return target
+
+    def _save_pictures(self, folder: Path) -> None:
+        """Put the pictures that are used beside the file. One that is missing stays
+        missing, and doesn't stop anything."""
+        for picture in pictures.used_in(self.file):
+            if data := self._pictures.get(picture.file):
+                pictures.keep(folder, picture.file, data)
+                continue
+            found = self._find_picture(picture.file)
+            if found is None or pictures.find(folder, picture.file):
+                continue
+            try:
+                pictures.keep(folder, picture.file, pictures.load(found))
+            except (pictures.NotAPicture, OSError) as error:
+                message = f"The picture {picture.file} wasn't copied along. {error}"
+                warnings.warn(message, stacklevel=4)
+
+    def _find_picture(self, name: str) -> Path | None:
+        return pictures.find(self.path.resolve().parent, name) if self.path else None
 
     def rename_file(self, name: str) -> Path:
         """Give the file you opened or saved another name, in the same folder, and
@@ -3330,6 +3361,11 @@ def _edges(home: ft.EcadDocument, edges: "Edged | Iterable[Edged]") -> list[str]
     return names
 
 
+def _faces_of(edge: str) -> frozenset[str]:
+    """The same for an edge whichever of its two faces is named first."""
+    return frozenset(edge.split(" & "))
+
+
 def _one_edge(home: ft.EcadDocument, edge: "Edged") -> str:
     names = _edges(home, edge)
     if len(names) > 1:
@@ -3536,6 +3572,17 @@ class Arc:
 
 
 @dataclass(frozen=True)
+class Conic:
+    """The ids of what a conic curve added."""
+
+    conic_id: str
+    start: str
+    end: str
+    corner: str
+    """The point that it leaves both of its ends towards."""
+
+
+@dataclass(frozen=True)
 class Polygon:
     """The ids of what a polygon added."""
 
@@ -3678,7 +3725,7 @@ class Edited:
     is in `model.problems` too."""
 
 
-type Drawn = str | Rectangle | Circle | Arc | Polygon | Slot | DrawnPath
+type Drawn = str | Rectangle | Circle | Arc | Conic | Polygon | Slot | DrawnPath
 """What can be moved: an id, or what a method such as `rectangle` gave back."""
 
 
@@ -3701,6 +3748,8 @@ def _ids_in(drawn: Drawn) -> list[str]:
             return [drawn.circle_id]
         case Arc():
             return [drawn.arc_id]
+        case Conic():
+            return [drawn.conic_id]
         case Polygon():
             return [*drawn.lines, drawn.center]
         case Slot():
@@ -3717,7 +3766,9 @@ def _ids_in(drawn: Drawn) -> list[str]:
 def _each(things: Drawn | Iterable[Drawn]) -> tuple[list[Drawn], bool]:
     """These as a list, and whether it was just one."""
     match things:
-        case str() | Rectangle() | Circle() | Arc() | Polygon() | Slot() | DrawnPath():
+        case str() | Rectangle() | Circle() | Arc() | Conic():
+            return [things], True
+        case Polygon() | Slot() | DrawnPath():
             return [things], True
         case _:
             return list(things), False
@@ -3738,6 +3789,16 @@ def _with_ids[T: Drawn](drawn: T, ids: Mapping[str, str]) -> T:
         for name, value in vars(drawn).items()
     }
     return replace(drawn, **fields)
+
+
+def _check_width(width: float) -> None:
+    if not width > 0:
+        raise ValueError(f"width has to be more than 0, not {width}.")
+
+
+def _check_rho(rho: float) -> None:
+    if not 0.01 <= rho <= 0.99:
+        raise ValueError(f"rho has to be from 0.01 to 0.99, not {rho}.")
 
 
 def _many_ids[**P, R](draw: Callable[P, R]) -> Callable[P, R]:
@@ -3789,6 +3850,123 @@ class Sketch(Step[ft.Sketch]):
         on = _name(self._home, on)
         self.data.on = _make(ft.Sketch, **{**self.data.model_dump(), "on": on}).on
 
+    # A picture to draw over
+
+    @property
+    def picture(self) -> ft.Picture | None:
+        """The picture behind the sketch: its `file`, the place of its middle `at`, its
+        `size`, `turn` and `fade`."""
+        return self.data.picture
+
+    @property
+    def picture_is_missing(self) -> bool:
+        """Whether the sketch has a picture that isn't in the folder called `pictures`.
+        Everything else still works. Use `trace` to pick it again."""
+        picture = self.data.picture
+        if picture is None or picture.file in self._model._pictures:
+            return False
+        return self._model._find_picture(picture.file) is None
+
+    def trace(
+        self,
+        picture: str | Path,
+        width: float | None = None,
+        *,
+        at: tuple[float, float] | None = None,
+        turn: float | None = None,
+        fade: float | None = None,
+    ) -> ft.Picture:
+        """Put a picture behind the sketch, to draw over. A sketch has one at most.
+
+        `width` is how wide the picture is, in mm, and its height follows. `at` is where
+        its middle goes, `turn` is in degrees counter-clockwise, and `fade` is from 0,
+        for a picture that nothing shows through, to 1. Another picture takes the place
+        of the one that was there, and what you leave out stays as it was.
+
+        `save` copies it into a folder called `pictures` beside the file. It can be a
+        PNG, JPEG or WebP file.
+        """
+        self._check_here()
+        path = Path(picture)
+        name, seen = pictures.name_for(path.name, data := pictures.load(path))
+        was = self.data.picture
+        if width is None:
+            if was is None:
+                raise ValueError("Say how wide the picture is, in mm.")
+            width = was.size[0]
+        _check_width(width)
+        height = round(width * seen.height / seen.width, 6)
+        made = _make(
+            ft.Picture,
+            file=name,
+            at=at if at is not None else (was.at if was else (0, 0)),
+            size=(width, height),
+            turn=turn if turn is not None else was.turn if was else 0,
+            fade=fade if fade is not None else was.fade if was else 0.5,
+        )
+        self._model._pictures[name] = data
+        self.data.picture = made
+        return made
+
+    def place_picture(
+        self,
+        *,
+        width: float | None = None,
+        at: tuple[float, float] | None = None,
+        turn: float | None = None,
+        fade: float | None = None,
+    ) -> ft.Picture:
+        """Change the place, size or fade of the picture, as in `trace`. What you leave
+        out stays as it was."""
+        was = self._picture()
+        w, h = was.size
+        if width is not None:
+            _check_width(width)
+        size = was.size if width is None else (width, round(h * width / w, 6))
+        self.data.picture = _make(
+            ft.Picture,
+            file=was.file,
+            at=was.at if at is None else at,
+            size=size,
+            turn=was.turn if turn is None else turn,
+            fade=was.fade if fade is None else fade,
+        )
+        return self.data.picture
+
+    def scale_picture(
+        self, a: tuple[float, float], b: tuple[float, float], distance: float
+    ) -> ft.Picture:
+        """Give the picture its real size. `a` and `b` are two places on it, as it lies
+        in the sketch now, that are really `distance` mm apart. `a` stays where it is.
+        """
+        was = self._picture()
+        now = math.dist(a, b)
+        if now < 1e-6 or not distance > 0:
+            message = "Two different places are needed, and a distance above 0."
+            raise ValueError(message)
+        by = distance / now
+        x, y = (
+            round(fixed + (old - fixed) * by, 6)
+            for fixed, old in zip(a, was.at, strict=True)
+        )
+        w, h = (round(size * by, 6) for size in was.size)
+        fields = {**was.model_dump(), "at": (x, y), "size": (w, h)}
+        self.data.picture = _make(ft.Picture, **fields)
+        return self.data.picture
+
+    def remove_picture(self) -> None:
+        """Take the picture away from the sketch. The file in `pictures` stays, as older
+        versions may need it."""
+        self._picture()
+        self.data.picture = None
+
+    def _picture(self) -> ft.Picture:
+        self._check_here()
+        if self.data.picture is None:
+            message = f'Sketch "{self.id}" has no picture. Add one with trace.'
+            raise ValueError(message)
+        return self.data.picture
+
     @property
     def dimensions(self) -> Lookup[Size]:
         values = {dimension.id: dimension.value for dimension in self.data.dimensions}
@@ -3811,7 +3989,7 @@ class Sketch(Step[ft.Sketch]):
             ids = ", ".join(shape.id for shape in named)
             message = f'Sketch "{self.id}" has more than one "{id}". Use an id: {ids}.'
             raise NotFound(message)
-        message = f'Sketch "{self.id}" has no line, arc, circle or curve "{id}".'
+        message = f'Sketch "{self.id}" has no line, arc, circle, curve or conic "{id}".'
         known = [*shapes, *(it.name for it in shapes.values() if it.name)]
         raise NotFound(f"{message} {instead(id, known)}")
 
@@ -3876,13 +4054,14 @@ class Sketch(Step[ft.Sketch]):
         self._check_here()
         old = self.shape(shape)
 
-        def new_ids(prefix: str) -> tuple[str, str]:
-            first = self._new_id(prefix)
-            file, data = self._model.file, self.data
-            return first, format.new_item_id(file, data, prefix, [first])
-
-        letter = {"line": "l", "arc": "a", "circle": "a", "curve": "s"}[old.kind]
-        ids = NewIds(new_ids("p"), self._new_id(letter), new_ids("c"))
+        letters = {"line": "l", "arc": "a", "circle": "a", "curve": "s", "conic": "k"}
+        letter = letters[old.kind]
+        new_id = format.item_ids(self._model.file, self.data)
+        ids = NewIds(
+            (new_id("p"), new_id("p"), new_id("p"), new_id("p")),
+            new_id(letter),
+            (new_id("c"), new_id("c"), new_id("c"), new_id("c")),
+        )
         steps = {
             step.id: step
             for step in self._home.steps
@@ -3939,7 +4118,7 @@ class Sketch(Step[ft.Sketch]):
         from everydaycad.relations import Place, SketchError
 
         now = Place(
-            {**place.points, point: new.points[-1].at},
+            {it.id: it.at for it in new.points} | {**place.points},
             {**place.radii, second: place.radii.get(id, 0)},
         )
         try:
@@ -3987,6 +4166,7 @@ class Sketch(Step[ft.Sketch]):
         change: Callable[[ft.Sketch, bending.Places, str], ft.Sketch],
     ) -> Edited:
         id, place = self.shape(shape).id, self._motion().start
+        self._check_own(id)
         new = change(self._as_shown(place), _complex(place), id)
         return self._edit(new, place, [id], None)
 
@@ -4000,6 +4180,8 @@ class Sketch(Step[ft.Sketch]):
             raise ValueError(f'There is no point type "{type}".')
         place = self._motion().start
         lead = [shape.id for shape, _ in bending.ends_at(self.data, point)]
+        for id in lead:
+            self._check_own(id)
         new = bending.set_type(self._as_shown(place), _complex(place), point, type)
         new = keep_mirrored(new, _complex(place), lead)
         shapes = [shape.id for shape, _ in bending.ends_at(new, point)]
@@ -4014,10 +4196,32 @@ class Sketch(Step[ft.Sketch]):
         if end not in {"start", "end"}:
             raise ValueError(f'end has to be "start" or "end", not "{end}".')
         id, place = self.shape(curve).id, self._motion().start
+        self._check_own(id)
         way = complex(*self._spot(to))
         new = bending.set_handle(self._as_shown(place), _complex(place), id, end, way)
         new = keep_mirrored(new, _complex(place), leading(new, id, end))
         return self._edit(new, place, [id], None)
+
+    def _check_own(self, id: str) -> None:
+        from everydaycad.projecting import edge_of
+        from everydaycad.relations import SketchError
+
+        if edge := edge_of(self.data, id):
+            message = f"{id} is projected from {edge}, so it has the shape of that."
+            raise SketchError(f"{message} Take out that constraint first.")
+
+    def set_rho(self, conic: str, rho: float) -> Edited:
+        """Make a conic curve go further towards its corner, or less far. `rho` is from
+        0.01 to 0.99, as in `conic`."""
+        shape, place = self.shape(conic), self._motion().start
+        if not isinstance(shape, ft.Conic):
+            raise ValueError(f"{shape.id} isn't a conic curve, so it has no rho.")
+        _check_rho(rho)
+        new = bending.with_shape(
+            self.data, shape.model_copy(update={"rho": float(rho)})
+        )
+        new = keep_mirrored(new, _complex(place), [shape.id])
+        return self._edit(new, place, [shape.id], None)
 
     def set_construction(self, *shapes: str, construction: bool = True) -> Edited:
         """Make these lines, arcs, circles and curves only guide others, or not any more
@@ -4548,6 +4752,72 @@ class Sketch(Step[ft.Sketch]):
         images = [_with_ids(thing, ids) for thing in these]
         return images[0] if is_one else images
 
+    @overload
+    def project(self, edges: "Edged") -> str: ...
+    @overload
+    def project(self, edges: "Iterable[Edged]") -> list[str]: ...
+    def project(self, edges: "Edged | Iterable[Edged]") -> str | list[str]:
+        """Add edges of earlier parts as shapes of this sketch, seen straight from above
+        it, and give back their ids. They follow the part when it changes.
+
+        A straight edge becomes a line, a round one that lies flat a circle or an arc,
+        and one along a curve of a sketch a curve. Raises `SketchError` for anything
+        else, and then nothing changes. A `projected` constraint holds each of them. If
+        that is taken out, it is a shape by itself.
+        """
+        from everydaycad.measure import Edge
+        from everydaycad.projecting import add_projected
+        from everydaycad.relations import SketchError
+
+        self._check_here()
+        names = _edges(self._home, edges)
+        there = {
+            _faces_of(rule.items[1])
+            for rule in self.data.constraints
+            if rule.kind == "projected"
+        }
+        for name in names:
+            if "/" not in name:
+                such = "plate/l1 & plate/top"
+                message = f'"{name}" isn\'t an edge. An edge goes by the two faces'
+                raise SketchError(f'{message} beside it, such as "{such}".')
+            if _faces_of(name) in there:
+                raise SketchError(f"{name} is in this sketch already.")
+            there.add(_faces_of(name))
+        seen = self._all_of(names)
+        new_id = format.item_ids(self._model.file, self.data)
+        ids = [add_projected(self.data, it, seen[it], new_id).id for it in names]
+        return ids[0] if isinstance(edges, str | Edge) else ids
+
+    def _all_of(self, edges: Sequence[str]) -> "Outside":
+        """These edges as the sketch sees them. A rebuild only looks for what is
+        mentioned, so this mentions them for a moment."""
+        from everydaycad.relations import SketchError
+
+        new_id = format.item_ids(self._model.file, self.data)
+        rules = {
+            name: ft.PairConstraint.model_construct(
+                id=new_id("c"),
+                kind="coincident",
+                items=("origin", f"{name}{format.WHOLE}"),
+            )
+            for name in edges
+        }
+        own = self.data.constraints
+        self.data.constraints = [*own, *rules.values()]
+        try:
+            outside = self._outside()
+            problems = self._model.problems
+        finally:
+            self.data.constraints = own
+        for name, rule in rules.items():
+            if f"{name}{format.WHOLE}" in outside:
+                continue
+            where = f"steps/{self.id}/constraints/{rule.id}"
+            wrong = dict.fromkeys(p.message for p in problems if where in p.where)
+            raise SketchError(" ".join(wrong) or f'"{name}" can\'t be found.')
+        return {name: outside[f"{name}{format.WHOLE}"] for name in edges}
+
     def _go(
         self,
         items: list[str],
@@ -4733,6 +5003,39 @@ class Sketch(Step[ft.Sketch]):
         self._place(first, start)
         self._place(last, end)
         return Arc(id, first, last, center, radius_id)
+
+    @_many_ids
+    def conic(
+        self,
+        start: tuple[Size, Size],
+        end: tuple[Size, Size],
+        corner: tuple[Size, Size],
+        rho: float = 0.5,
+    ) -> Conic:
+        """Add part of an ellipse, parabola or hyperbola from `start` to `end`.
+
+        It leaves both of them towards `corner`, so it goes on smoothly from a line that
+        points there. `rho` is how far it goes towards the corner, from 0.01 to 0.99,
+        measured from halfway between the ends: less than 0.5 is an ellipse, 0.5 a
+        parabola and more a hyperbola.
+        """
+        places = [self._spot(it) for it in (start, end, corner)]
+        (ax, ay), (bx, by), (cx, cy) = places
+        long = math.dist(*places[:2])
+        if long < 1e-5:
+            raise ValueError("A conic can't end where it starts.")
+        if abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) < 1e-9 * long**2:
+            message = "The corner is in line with both ends, so there is no curve."
+            raise ValueError(f"{message} Move it to one side.")
+        _check_rho(rho)
+        ids = [self._point(*place) for place in places]
+        id = self._new_id("k")
+        ends = dict(zip(("start", "end", "corner"), ids, strict=True))
+        conic = _make(ft.Conic, id=id, kind="conic", **ends, rho=rho)
+        self.data.shapes.append(conic)
+        for point, at in zip(ids, (start, end, corner), strict=True):
+            self._place(point, at)
+        return Conic(id, *ids)
 
     @_many_ids
     def polygon(

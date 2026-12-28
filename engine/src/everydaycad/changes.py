@@ -270,6 +270,13 @@ class _Words:
                 )
             case "widths", _:
                 return " and ".join(map(self._width, value))
+            case "picture", _:
+                size = self._show("size", value["size"], " mm")
+                at = self._show("at", value["at"], " mm")
+                turned = f", turned {_number(value['turn'])} degrees"
+                fade = f"{_number(round(value['fade'] * 100, 1))}% faded"
+                where = f"{size} around {at}{turned if value['turn'] else ''}"
+                return f"{value['file']}, {where}, {fade}"
             case "limits", {"min": low, "max": high}:
                 return self._show("value", [low, high], unit)
             case _, list():
@@ -508,6 +515,8 @@ class _Words:
                     return f"{said} from {was} to {now}."
                 return f"Lean of {thing} changed from {lean} to {new_lean}."
         what = CALLED.get(field, field.replace("_", " "))
+        if field == "rho":
+            unit = old_unit = ""
         if field == "radius" and path[-2] == "shapes":
             what = "drawn radius"  # a dimension may say otherwise
         if a is None and field != "areas":

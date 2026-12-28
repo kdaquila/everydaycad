@@ -84,6 +84,7 @@ FOR = {
     ("place", "turned"): 'an angle and what to turn around, such as (30, "Z")',
     ("mirror", "about"): 'the id of a line, such as "l1", "x-axis", "y-axis" or the '
     "name of an edge",
+    ("set_rho", "conic"): 'the id of a conic curve, such as "k1"',
 }
 
 # What people try, and what it is called here.
@@ -120,9 +121,18 @@ ALSO = {
     "rotate": "turn",
     "translate": "move",
     "degrees": "angle",
+    "spline": "path",
+    "ellipse": "conic",
+    "image": "trace",
+    "add_picture": "trace",
+    "add_image": "trace",
+    "opacity": "fade",
+    "rotation": "turn",
+    "weight": "rho",
 }
 ABOUT = "It turns about its middle. For another place, use about=."
 ACROSS = 'Say what to mirror across: about="l1", or "x-axis" or "y-axis".'
+HIGH = "Give its width, and its height follows."
 BOTH = "To go the other way as well, say how far: back=5."
 HINTS = {
     ("cut", "through"): "Without a distance it goes all the way through.",
@@ -133,6 +143,12 @@ HINTS = {
     ("hole", "through"): "Without a depth it goes all the way through.",
     ("hole", "radius"): "A hole goes by its diameter, which is twice that.",
     ("turn", "center"): ABOUT,
+    ("trace", "height"): HIGH,
+    ("trace", "size"): HIGH,
+    ("place_picture", "height"): HIGH,
+    ("place_picture", "size"): HIGH,
+    ("trace", "angle"): 'Did you mean "turn"?',
+    ("place_picture", "angle"): 'Did you mean "turn"?',
     ("mirror", "axis"): ACROSS,
     ("mirror", "line"): ACROSS,
     ("mirror", "across"): ACROSS,
@@ -155,6 +171,7 @@ CHANGES = {
     "origin": ["place"],
     "part": ["put_in"],
     "moved": ["place"],
+    "picture": ["trace"],
     "turned": ["place"],
     "variables": ["set_variable"],
     "dimensions": ["set_dimension"],

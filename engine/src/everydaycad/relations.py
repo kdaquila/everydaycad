@@ -11,10 +11,11 @@ from dataclasses import dataclass
 from itertools import pairwise
 from typing import Literal
 
-from everydaycad.format import SKETCH_AXES
+from everydaycad.format import SKETCH_AXES, WHOLE
 from everydaycad.format_types import (
     Arc,
     Circle,
+    Conic,
     Constraint,
     Curve,
     Dimension,
@@ -24,6 +25,7 @@ from everydaycad.format_types import (
     SymmetryConstraint,
 )
 from everydaycad.formulas import FormulaError, Formulas
+from everydaycad.projecting import NOT_ALIKE, pair_up
 
 type Spot = tuple[float, float]
 type Segment = tuple[str, str]
@@ -231,6 +233,7 @@ class _Reader:
         self._centers = centers(sketch)
         curves = (shape for shape in sketch.shapes if isinstance(shape, Curve))
         self._curves = {curve.id: (curve.start, curve.end) for curve in curves}
+        self._conics = {it.id: it for it in sketch.shapes if isinstance(it, Conic)}
         self._level: dict[frozenset[str], Literal[0, 1]] = {}
         self._same = {id: id for id in place.points}
         for rule in sketch.constraints:
@@ -303,12 +306,24 @@ class _Reader:
             yield from self._regular(rule)
             return
         items = list(rule.items)
+        if rule.kind == "projected":
+            yield from self._project(rule)
+            return
         if isinstance(rule, SymmetryConstraint) and self._curves.keys() >= {*items}:
             # What follows their handles is in `mirroring.py`.
             if rule.about not in self._lines:
                 raise _not_yet(rule)
             ends = [self._curves[id] for id in items]
             yield from self._mirror([], ends, [], self._lines[rule.about])
+            return
+        if isinstance(rule, SymmetryConstraint) and self._conics.keys() >= {*items}:
+            if rule.about not in self._lines:
+                raise _not_yet(rule)
+            line = self._lines[rule.about]
+            a, b = (self._conics[id] for id in items)
+            pairs = [(a.start, a.end), (b.start, b.end)]
+            yield from self._mirror([], pairs, [], line)
+            yield from self._mirror([a.corner, b.corner], [], [], line)
             return
         if rule.kind in {"horizontal", "vertical"} and (pair := self._pair(items)):
             along: Literal[0, 1] = 0 if rule.kind == "horizontal" else 1
@@ -355,6 +370,18 @@ class _Reader:
                 yield self._circles_touch(a, b)
             case _:
                 raise _not_yet(rule)
+
+    def _project(self, rule: Constraint) -> Iterator[Relation]:
+        """Every point of a shape where that of the edge is. `projecting.py` sees to
+        the handles of a curve."""
+        shape = next(it for it in self._sketch.shapes if it.id == rule.items[0])
+        pairs = pair_up(shape, rule.items[1], self._place.points)
+        if pairs is None:
+            raise SketchError(NOT_ALIKE)
+        for point, there in pairs:
+            yield from _together(point, there)
+        if shape.id in self._centers:
+            yield SameRadius(shape.id, f"{rule.items[1]}{WHOLE}")
 
     def _parallel(self, a: Segment, b: Segment) -> Relation:
         a, b = _axis_first(a, b)

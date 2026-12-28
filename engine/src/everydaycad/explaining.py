@@ -46,6 +46,7 @@ ID_LIKE = {
     "Arc": "a1",
     "Circle": "o1",
     "Curve": "s1",
+    "Conic": "k1",
     "Width": "w1",
     "Dimension": "d1",
     "LevelConstraint": "c1",
@@ -55,6 +56,16 @@ ID_LIKE = {
 }
 """What the ids in a sketch start with, by what they are for."""
 VARIABLE = 'a name with only letters, digits and _, such as "wall_width"'
+PICTURE = (
+    "the name of a PNG, JPEG or WebP file in the folder called pictures, without any "
+    'folder in it, such as "side.png"'
+)
+LIMITS = {
+    "greater_than": "more than",
+    "greater_than_equal": "at least",
+    "less_than": "less than",
+    "less_than_equal": "at most",
+}
 
 
 @dataclass(frozen=True)
@@ -262,6 +273,10 @@ def explain(spot: Spot, details: Sequence[ErrorDetails], data: object) -> str:
             return f"can't be empty. It has to be {_wanted(spot)}."
         case "json_invalid":
             return "is nested too deeply."
+        case kind if kind in LIMITS:
+            limit = next(iter(detail.get("ctx", {}).values()), 0)
+            most = f"{LIMITS[kind]} {limit:g}"
+            return f"has to be {most}, not {shown(spot.value)}."
         case _:
             pass
     wanted = _wanted(spot)
@@ -284,6 +299,10 @@ def _wanted(spot: Spot) -> str:
     around = {each.__name__ for each in spot.inside}
     if spot.field == "name" and "Variable" in around:
         return VARIABLE
+    if spot.field == "file" and "Picture" in around:
+        return PICTURE
+    if spot.field == "size" and "Picture" in around:
+        return "how wide and how high it is, in mm, such as [120, 60]"
     if spot.field == "on" and "Sketch" in around:
         return CALLED["FlatName"]
     if spot.field == "id" and (

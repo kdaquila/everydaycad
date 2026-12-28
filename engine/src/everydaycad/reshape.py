@@ -12,10 +12,12 @@ from itertools import product
 from typing import TYPE_CHECKING
 
 from everydaycad import bending
-from everydaycad.flat import Bent, Side, handle_of, point_of
+from everydaycad.copying import points_of
+from everydaycad.flat import Bent, Bow, Side, handle_of, point_of
 from everydaycad.format_types import (
     Arc,
     Circle,
+    Conic,
     Curve,
     Line,
     Point,
@@ -30,6 +32,8 @@ if TYPE_CHECKING:
 
 type Places = Mapping[str, Spot]
 
+LEAST_RHO = 0.01
+
 FITS_HALF = {
     "horizontal",
     "vertical",
@@ -39,13 +43,6 @@ FITS_HALF = {
     "perpendicular",
 }
 """Constraints that are as true for half of a line or arc."""
-
-
-def points_of(shape: Shape) -> list[str]:
-    if isinstance(shape, Circle):
-        return [shape.center]
-    center = [shape.center] if isinstance(shape, Arc) else []
-    return [shape.start, shape.end, *center]
 
 
 def _without_rules(sketch: Sketch, gone: set[str]) -> None:
@@ -100,19 +97,27 @@ def split(
     )
     if isinstance(shape, Circle):
         raise SketchError(f"{id} is a circle, which has no ends. Use trim to cut it.")
+    is_bent = isinstance(shape, Curve | Conic)
     if any(
-        id in items_of(rule)
-        and (rule.kind not in FITS_HALF or isinstance(shape, Curve))
+        id in items_of(rule) and (rule.kind not in FITS_HALF or is_bent)
         for rule in sketch.constraints
-    ) or (isinstance(shape, Curve) and any(id in it.items for it in sketch.dimensions)):
+    ) or (is_bent and any(id in it.items for it in sketch.dimensions)):
         raise SketchError(f"A constraint needs {id} in one piece. Take that out first.")
     start, end = places[shape.start], places[shape.end]
     type: bending.PointType = "corner"
-    halves = None
+    halves, whole, t = None, None, 0.0
     if isinstance(shape, Curve):
         halves = _halves(old, places, shape, at)
         spot = halves.spot if halves else None
         type = "smooth" if halves and halves.handles else "automatic"
+    elif isinstance(shape, Conic):
+        there = _complex(places)
+        a, corner, b = (there[it] for it in (shape.start, shape.corner, shape.end))
+        whole = Bow(a, corner, b, shape.rho / (1 - shape.rho))
+        t = whole.nearest(complex(*at))
+        here = whole.at(t)
+        is_end = min(abs(here - whole.at(end)) for end in (0, 1)) < 1e-6
+        spot = None if is_end else (here.real, here.imag)
     elif isinstance(shape, Line):
         spot = _on_line(start, end, at)
         _about_ends(sketch, shape)
@@ -121,16 +126,46 @@ def split(
     if spot is None:
         raise SketchError(f"That is at an end of {id}, which has a point already.")
     point = new_id(sketch, "p")
-    x, y = spot
-    there = round(x, 6) + 0, round(y, 6) + 0
-    sketch.points.append(Point(id=point, at=there, type=type))
-    second = new_id(sketch, {"line": "l", "arc": "a", "curve": "s"}[shape.kind])
+    sketch.points.append(Point(id=point, at=_tidy(*spot), type=type))
+    letters = {"line": "l", "arc": "a", "curve": "s", "conic": "k"}
+    second = new_id(sketch, letters[shape.kind])
     fields = {"id": second, "start": point, "name": None}
     sketch.shapes.insert(index + 1, shape.model_copy(update=fields))
     shape.end = point
+    if whole:
+        _halve(sketch, whole, t, (shape, sketch.shapes[index + 1]), new_id)
     if halves and halves.handles:
         sketch = _bend_halves(sketch, old, places, (id, second), halves.handles)
     return sketch, point, second
+
+
+def _tidy(x: float, y: float) -> Spot:
+    return round(x, 6) + 0.0, round(y, 6) + 0.0
+
+
+def _halve(
+    sketch: Sketch,
+    whole: Bow,
+    t: float,
+    halves: tuple[Shape, Shape],
+    new_id: Callable[[Sketch, str], str],
+) -> None:
+    """Give both halves of a conic a corner and rho that keep them on it. What held
+    the corner that it had goes with that."""
+    for half, ends in zip(halves, ((0, t), (t, 1)), strict=True):
+        assert isinstance(half, Conic)
+        old, part = half.corner, whole.part(*ends)
+        half.corner, half.rho = new_id(sketch, "p"), rho_of(part)
+        spot = _tidy(part.corner.real, part.corner.imag)
+        sketch.points.append(Point(id=half.corner, at=spot))
+        if not any(old in points_of(shape) for shape in sketch.shapes):
+            sketch.points = [it for it in sketch.points if it.id != old]
+            _without_rules(sketch, {old})
+
+
+def rho_of(bow: Bow) -> float:
+    rho = round(bow.weight / (1 + bow.weight), 9)
+    return min(max(rho, LEAST_RHO), 1 - LEAST_RHO)
 
 
 @dataclass(frozen=True)
@@ -242,7 +277,8 @@ def close_gap(sketch: Sketch, places: Places, id: str) -> tuple[Sketch, str, str
     there = _complex(places)
     ends = bending.ends_at(sketch, id)
     if len(ends) != 2 or any(
-        isinstance(it, Arc | Circle) and id in points_of(it) for it in sketch.shapes
+        isinstance(it, Arc | Circle | Conic) and id in points_of(it)
+        for it in sketch.shapes
     ):
         message = f"{id} isn't between two lines or curves, and nothing else."
         raise SketchError(f"{message} To delete it, use remove_items.")

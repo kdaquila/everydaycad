@@ -5,7 +5,7 @@ other is in `schema/messages.schema.json`. To add a message, put it there, run
 `npm run generate`, and answer it in `Server._answer`.
 
 It listens on this computer only, turns other websites away, and only touches the
-`.ecad.json` files directly inside its folder.
+`.ecad.json` files directly inside its folder, and the pictures in `pictures` there.
 """
 
 import argparse
@@ -23,7 +23,7 @@ from aiohttp import WSMsgType, web
 from aiohttp.typedefs import Handler
 from pydantic import Field, TypeAdapter, ValidationError
 
-from everydaycad import format, worker
+from everydaycad import format, pictures, worker
 from everydaycad.disk import Busy
 from everydaycad.folder import Folder, NoSuchFile, NotNow, Stamp, is_allowed, plain
 from everydaycad.format import FormatError
@@ -406,6 +406,41 @@ class Server:
             page.known.pop(name, None)
             page.send(Renamed(kind="renamed", name=name, to=now))
 
+    # Pictures
+
+    async def get_picture(self, request: web.Request) -> web.StreamResponse:
+        _refuse_others(request)
+        found = await asyncio.to_thread(self.folder.picture, request.match_info["name"])
+        if found is None:
+            raise web.HTTPNotFound(text="That picture isn't there.")
+        data, seen = found
+        headers = {
+            "Cache-Control": "no-cache",
+            "Cross-Origin-Resource-Policy": "same-origin",
+            "X-Content-Type-Options": "nosniff",
+        }
+        return web.Response(body=data, content_type=seen.media_type, headers=headers)
+
+    async def add_picture(self, request: web.Request) -> web.StreamResponse:
+        _refuse_others(request)
+        if "Origin" not in request.headers:
+            raise web.HTTPForbidden(text="Only the EverydayCAD page can do this.")
+        try:
+            data = await request.read()
+            async with self._lock:
+                name, seen = await asyncio.to_thread(
+                    self.folder.keep_picture, request.query.get("name", ""), data
+                )
+        except (pictures.NotAPicture, web.HTTPRequestEntityTooLarge) as error:
+            is_ours = isinstance(error, pictures.NotAPicture)
+            why = str(error if is_ours else pictures.too_big())
+            raise web.HTTPBadRequest(text=why) from None
+        except OSError as error:
+            why = f"The disk said no: {error.strerror or error}."
+            raise web.HTTPInternalServerError(text=why) from None
+        size = {"width": seen.width, "height": seen.height}
+        return web.json_response({"name": name, **size})
+
     # Watching the folder
 
     async def _watch(self) -> None:
@@ -476,6 +511,13 @@ def _failed(
     return Failed(kind="failed", reply_to=id, reason=reason, problems=plain(problems))
 
 
+def _refuse_others(request: web.Request) -> None:
+    """Another website can show a picture from here without saying who it is in Origin.
+    Browsers say in this header that it is another one."""
+    if request.headers.get("Sec-Fetch-Site", "none") not in {"none", "same-origin"}:
+        raise web.HTTPForbidden(text="Only the EverydayCAD page can see this.")
+
+
 # Starting and stopping
 
 
@@ -503,10 +545,12 @@ def make_app(
     """`load_engine` runs in the process that builds the solids. Without it, nothing is
     built, for tests that don't need it."""
     server = Server(folder, load_engine)
-    app = web.Application(middlewares=[only_our_page])
+    app = web.Application(middlewares=[only_our_page], client_max_size=pictures.BIGGEST)
     app.on_startup.append(server.start)
     app.on_shutdown.append(server.stop)
     app.router.add_get("/ws", server.connect)
+    app.router.add_get("/pictures/{name}", server.get_picture)
+    app.router.add_post("/pictures", server.add_picture)
 
     async def index(_request: web.Request) -> web.StreamResponse:
         if not (page / "index.html").is_file():

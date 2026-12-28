@@ -601,22 +601,22 @@ class SketchPlace(BaseModel):
 
 class OutsideShape(BaseModel):
     """
-    Something outside a sketch that it is tied to, as seen in the sketch: a point, a line between two points, or a circle around one point. Nothing can move it.
+    Something outside a sketch that it is tied to, as seen in the sketch: a point, a line between two points, or a circle around one point. Of a projected edge, it is all of it: the ends of a line, the ends of a curve with its two handles in between, or for part of a circle its center, start and end, going counter-clockwise. Nothing can move it.
     """
 
     model_config = ConfigDict(
         extra="forbid",
     )
-    points: Annotated[list[Spot], Field(max_length=2, min_length=1)]
+    points: Annotated[list[Spot], Field(max_length=4, min_length=1)]
     radius: float | None = None
     """
-    Of a circle.
+    Of a circle, or part of one.
     """
 
 
 type Outside = dict[str, OutsideShape]
 """
-What the sketch is tied to outside it, by the names that its constraints and dimensions use. One that is tied to anything else out there is left out.
+What the sketch is tied to outside it, by the names that its constraints and dimensions use. An edge that is projected has |whole after its name. One that is tied to anything else out there is left out.
 """
 
 
@@ -979,15 +979,15 @@ class Quantity(BaseModel):
 
 class NewItemIds(BaseModel):
     """
-    Ids that nothing in the file has or mentions, for what a trim adds. Not all of them are always used.
+    Ids that nothing in the file has or mentions, for what a trim adds. Of the points, the last two are corners of conic curves. Not all of them are always used.
     """
 
     model_config = ConfigDict(
         extra="forbid",
     )
-    points: tuple[str, str]
+    points: tuple[str, str, str, str]
     shape: str
-    constraints: tuple[str, str]
+    constraints: tuple[str, str, str, str]
 
 
 type AreaPicks = dict[str, list[list[str]]]
@@ -1342,6 +1342,10 @@ class EdgeShape(BaseModel):
     center: Place | None = None
     """
     Of a circle, or part of one.
+    """
+    poles: tuple[Place, Place, Place, Place] | None = None
+    """
+    Of a curve that a sketch could draw as one: its ends, with its handles in between.
     """
     closed: bool
     """

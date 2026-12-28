@@ -70,6 +70,10 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - It is a third as long as the distance to the curve's other end.
   - Between two curves, the one towards the next point goes along the direction to that point minus the direction to the previous one, each with length 1. The other one goes the opposite way. Beside a straight line or an arc, it carries on in line with that.
   - If the point isn't shared by exactly two lines, it has no length. Construction lines and other lines don't count for each other.
+- **A conic curve** (`"kind": "conic"`) is part of an ellipse, parabola or hyperbola from `start` to `end`. It leaves both of them towards its `corner`, which is a point like any other. `rho` says how far it goes: its top is that part of the way from halfway between the ends to the corner. Less than 0.5 is an ellipse, 0.5 a parabola and more a hyperbola. It is a number and not a formula, and nothing solves it.
+  - With the corner on the straight line between the ends, it is a line. In line with them but beyond one, it would fold back, which is a problem.
+  - Two of them can mirror each other, as curves can. Then the second one gets the `rho` of the first.
+  - Nothing else can be held to a conic yet. Constraints and dimensions can hold its points.
 - **A curve can be the mirror image of another one**, with a `symmetric` constraint that has both. It holds the ends. The engine also gives the second curve the handles of the first, and its ends the same types. Both are in the file, but what the second one has there doesn't count. A version from before this opens the file, but calls the constraint a problem.
 - **A `note`** can go on variables, parts, dimensions, steps and joints.
 - **A part can say what it is made of**, in `material`: `steel`, `cast iron`, `brass`, `aluminum`, `wood`, `felt`, `plastic` or `acrylic`. `color` gives it a color of its own, such as `"#c0392b"`, always `#` and six digits or small letters. Either can be left out.
@@ -115,6 +119,16 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - An angle is more than 0 and less than 360 degrees. It goes counter-clockwise from the first line to the second. `"reverse": true` takes the second line the other way round, which gives the angle beside it.
   - A `diameter` between something and a line is twice the distance, as if it went all the way around that line. The line comes last.
 - **A constraint or dimension can go outside its sketch**, to an edge that an earlier step made, or a face that stands straight up from the sketch: `{ "id": "c5", "kind": "tangent", "items": ["o1", "plate/l4 & plate/top"] }`. It is seen straight onto the sketch, and it never moves. If it can't be found, that is a problem, and the shapes stay where they are.
+- **A sketch can have a picture behind it** to draw over, which is never part of a solid: `"picture": { "file": "side-view-3f9a1c2b.png", "at": [0, 0], "size": [120, 80], "turn": 5, "fade": 0.5 }`.
+  - The picture itself is in a folder called `pictures` beside the file, so take that along when you move or send the file. `file` is only its name there. A path that leads anywhere else is refused.
+  - `at` is its middle, and `size` how wide and high it is in mm. These are numbers and not formulas. `fade` is from 0, when nothing shows through it, to 1.
+  - It is a PNG, JPEG or WebP, of 20 MB and 100 million pixels at most. The end of its name comes from what is in it, so another picture never has the same name.
+  - One that is missing is no problem: the file opens and builds as always. Nothing deletes pictures, as older versions of the file may need them. You can delete those that you don't need yourself.
+- **An edge can be projected into a sketch**, as a shape with a `projected` constraint: `{ "id": "c6", "kind": "projected", "items": ["l5", "plate/l4 & plate/top"] }`. The shape comes first, then the edge.
+  - The shape is all of the edge, ends included, as seen straight onto the sketch, and it follows the edge. A straight edge is a line, a round one that lies flat a circle or an arc, and one along a curve of a sketch a curve. No other edges can be projected.
+  - Handles of a projected curve are in the file, but the ones that count come from the edge. A line or curve keeps the direction it is drawn in.
+  - An edge that is gone, or has become another kind, is a problem at the constraint. The shape stays where it is. Without the constraint, it is a shape by itself.
+  - A version from before this can't open a file that has one. Files without them stay as they were.
 - **It can also use the sketch's axes**, called `x-axis` and `y-axis`: `{ "id": "d4", "kind": "angle", "items": ["x-axis", "l1"], "value": 15 }`. They are lines through 0, 0 along the sketch's x and y. They never move, and point the way that x and y grow, which matters for angles.
   - They have no ends. So nothing can be as long as one, and there is no middle to put a point on. Two things that can't move, such as both axes or an axis and `origin`, can't be tied to each other.
   - `symmetric` takes one as the line to mirror across (`about`), and a `diameter` as the line it goes around.

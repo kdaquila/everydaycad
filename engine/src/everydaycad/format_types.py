@@ -132,6 +132,9 @@ What the list of steps shows this one under, with the others of its part that ha
 """
 
 
+type SizeItem = Annotated[float, Field(gt=0.0)]
+
+
 type FlatName = Literal["XY", "XZ", "YZ"] | GeometryName
 """
 XY, XZ, YZ, a flat face, a plane or a coordinate system. Each has the 0, 0, x and y that a sketch on it has, and faces the same way.
@@ -491,6 +494,30 @@ class Curve(BaseModel):
     """
 
 
+class Conic(BaseModel):
+    """
+    Part of an ellipse, parabola or hyperbola between two points. It leaves both of them towards its corner, which is a point too.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: ItemId
+    name: ShapeName | None = None
+    kind: Literal["conic"]
+    start: ItemId
+    end: ItemId
+    corner: ItemId
+    rho: Annotated[float, Field(ge=0.01, le=0.99)]
+    """
+    How far it goes towards its corner, from halfway between its ends. Less than 0.5 is an ellipse, 0.5 a parabola and more a hyperbola.
+    """
+    construction: bool = False
+    """
+    True for a construction line, which only guides other shapes.
+    """
+
+
 class LevelConstraint(BaseModel):
     """
     Keeps one line, or two points, level or upright.
@@ -506,7 +533,7 @@ class LevelConstraint(BaseModel):
 
 class PairConstraint(BaseModel):
     """
-    Ties two things together. Coincident also covers a point on a line, and two lines in line. Midpoint takes the point first, then the line.
+    Ties two things together. Coincident also covers a point on a line, and two lines in line. Midpoint takes the point first, then the line. Projected takes a line, arc, circle or curve first, then an edge that an earlier step made. The shape is where that edge is, seen straight from above the sketch, ends and all. A line or curve goes the way it is drawn.
     """
 
     model_config = ConfigDict(
@@ -514,7 +541,13 @@ class PairConstraint(BaseModel):
     )
     id: ItemId
     kind: Literal[
-        "coincident", "midpoint", "tangent", "equal", "parallel", "perpendicular"
+        "coincident",
+        "midpoint",
+        "tangent",
+        "equal",
+        "parallel",
+        "perpendicular",
+        "projected",
     ]
     items: tuple[SketchReference, SketchReference]
 
@@ -798,6 +831,42 @@ class PartPlace(BaseModel):
     turned: Turn | None = None
 
 
+class Picture(BaseModel):
+    """
+    A picture behind a sketch, to draw over. It is never part of a solid.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    file: Annotated[
+        str,
+        Field(
+            max_length=120,
+            pattern='^[^/\\\\:*?"<>|\\x00-\\x1f.][^/\\\\:*?"<>|\\x00-\\x1f]*\\.(png|jpg|jpeg|webp)$',
+        ),
+    ]
+    """
+    Its name in the folder called pictures, beside this file. It can't be anywhere else. If it isn't there, everything else still works.
+    """
+    at: Position
+    """
+    Where its middle is.
+    """
+    size: tuple[SizeItem, SizeItem]
+    """
+    How wide and how high it is, in mm, before it is turned.
+    """
+    turn: float = 0
+    """
+    In degrees, counter-clockwise.
+    """
+    fade: Annotated[float, Field(ge=0.0, le=1.0)] = 0.5
+    """
+    How much shows through it, from 0 for nothing to 1 for all.
+    """
+
+
 class UcsStep(BaseModel):
     """
     A coordinate system of your own (a UCS): a point with its own x, y and z. Its name is its id and /ucs, such as mount/ucs. Sketches can go on it, and everything that takes a plane, a point or a straight line takes it too, as its x and y, its 0, 0 or its z.
@@ -856,7 +925,7 @@ class Point(BaseModel):
     """
 
 
-type Shape = Annotated[Line | Arc | Circle | Curve, Field(discriminator="kind")]
+type Shape = Annotated[Line | Arc | Circle | Curve | Conic, Field(discriminator="kind")]
 
 
 type Constraint = Annotated[
@@ -940,6 +1009,7 @@ class Sketch(BaseModel):
     """
     The plane the sketch lies in. XY faces +Z, with x along +X and y along +Y. XZ faces -Y, with x along +X and y along +Z. YZ faces +X, with x along +Y and y along +Z. Their 0, 0 is the document's origin. On a flat face, the sketch faces out of the solid. Its x direction is world Z crossed with the facing direction, or +X when the face points straight up or down. Its y direction is the facing direction crossed with x. Its 0, 0 is the document's origin moved straight onto the plane of the face. A plane that a step made is that step's id and /plane, such as pin-plane/plane. PlanePlace says which way that one faces. A coordinate system is its id and /ucs, such as mount/ucs. A sketch on that has its 0, 0, x and y.
     """
+    picture: Picture | None = None
     points: list[Point]
     shapes: list[Shape]
     constraints: list[Constraint]

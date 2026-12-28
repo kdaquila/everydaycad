@@ -1,10 +1,12 @@
 import { create } from "zustand";
 
-import type { Curve, Position, Sketch } from "@/format";
+import type { Conic, Curve, Position, Sketch } from "@/format";
 import { solvedIn } from "@/sketch/built";
+import { conicAt, endsOf } from "@/sketch/conic";
 import { type End, endsAt, handleAt, lengthOf, minus, NOTHING, plus } from "@/sketch/handles";
 import { linesOf } from "@/sketch/lines";
 import { keepMirrored } from "@/sketch/mirroring";
+import { projectedIn } from "@/sketch/projecting";
 import { openSketch, useSketch } from "@/sketch/state";
 import { useServer } from "@/server/store";
 import { newItemIdOf } from "@/state/edits";
@@ -127,8 +129,10 @@ export function handlesShown(saved: Sketch, selected: string[]): Handle[] {
   const those = new Set(selected);
   const { points } = solvedIn(saved);
   const sketch = keepMirrored(saved, points);
+  // One that is projected goes by its edge.
+  const projected = projectedIn(saved);
   return sketch.shapes.flatMap((shape) =>
-    shape.kind === "curve"
+    shape.kind === "curve" && !projected.has(shape.id)
       ? (["start", "end"] as const).flatMap((side): Handle[] => {
           if (!those.has(shape.id) && !those.has(shape[side])) return [];
           const from = points.get(shape[side]);
@@ -138,6 +142,31 @@ export function handlesShown(saved: Sketch, selected: string[]): Handle[] {
         })
       : [],
   );
+}
+
+/** Where to pull at a conic to change how far it goes towards its corner. */
+export interface Bulge {
+  shape: Conic;
+  /** Halfway between its ends, and the top of the curve. */
+  from: Position;
+  to: Position;
+  /** From one end to its corner, and on to the other. */
+  guide: Position[];
+}
+
+/** Those of the conics that are selected, or that have a selected point. */
+export function bulgesShown(saved: Sketch, selected: string[]): Bulge[] {
+  const those = new Set(selected);
+  const { points } = solvedIn(saved);
+  return keepMirrored(saved, points).shapes.flatMap((shape): Bulge[] => {
+    if (shape.kind !== "conic" || ![shape.id, ...pointsOf(shape)].some((id) => those.has(id)))
+      return [];
+    const ends = endsOf(points, shape);
+    if (!ends) return [];
+    const [start, , end] = ends;
+    const from: Position = [(start[0] + end[0]) / 2, (start[1] + end[1]) / 2];
+    return [{ shape, from, to: conicAt(ends, shape.rho, 0.5), guide: [...ends] }];
+  });
 }
 
 // Finding what is under the mouse
@@ -170,6 +199,11 @@ interface Aim {
 
 export const handleUnder = (sketch: Sketch, selected: string[], { exact, pixel }: Aim) =>
   nearest(handlesShown(sketch, selected), HANDLE_REACH * pixel, ({ to }) =>
+    lengthOf(minus(to, exact)),
+  );
+
+export const bulgeUnder = (sketch: Sketch, selected: string[], { exact, pixel }: Aim) =>
+  nearest(bulgesShown(sketch, selected), HANDLE_REACH * pixel, ({ to }) =>
     lengthOf(minus(to, exact)),
   );
 

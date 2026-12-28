@@ -7,11 +7,14 @@ is held to what it was cut against, and that is the only constraint that is adde
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
+from typing import Literal
 
 from everydaycad.areas import AreaLost, Run, SketchAreas, find_areas
+from everydaycad.copying import points_of
 from everydaycad.flat import (
     TOUCH,
     Bent,
+    Bow,
     Flat,
     Round,
     Straight,
@@ -25,6 +28,7 @@ from everydaycad.format_types import (
     Arc,
     Area,
     Circle,
+    Conic,
     Constraint,
     Curve,
     Dimension,
@@ -42,6 +46,7 @@ from everydaycad.mirroring import keep_mirrored
 from everydaycad.motion import look_at
 from everydaycad.outside import Outside
 from everydaycad.relations import Place, SketchError, Spot
+from everydaycad.reshape import rho_of
 
 SAME = 2 * TOUCH  # mm. As near as this is the same place, as for areas.
 MOVED = 1e-5  # mm. Less than this isn't worth writing down.
@@ -55,9 +60,11 @@ type Picks = Mapping[str, Sequence[Sequence[str]]]
 class NewIds:
     """Ids that nothing has yet, for what is added. Not all of them are always used."""
 
-    points: tuple[str, str]
+    points: tuple[str, str, str, str]
+    """Two for the new ends, and two for the corners of what is left of a conic."""
     shape: str
-    constraints: tuple[str, str]
+    constraints: tuple[str, str, str, str]
+    """Two for the new ends, and one for a round edge that was projected."""
 
 
 @dataclass(frozen=True)
@@ -142,7 +149,7 @@ def trim(
         if it.radius is None and len(it.points) == 2
     }
     work = _Trimmer(
-        sketch, solved, shape, flat, before, after, new_ids, picks or {}, lines
+        sketch, solved, shape, flat, before, after, new_ids, picks or {}, lines, outside
     )
     result = work.trim(keep_start)
     # Never hand over what can't be solved, or what jumps when it is.
@@ -226,6 +233,7 @@ class _Trimmer:
     picks: Picks
     lines: set[str]
     """Everything straight, also outside the sketch."""
+    outside: Outside
 
     def trim(self, keep_start: bool) -> Trimmed:
         result = self._cut([self.shape.id, self.new_ids.shape])
@@ -249,6 +257,7 @@ class _Trimmer:
         after = points[-1].id if self.after else None
         before = points[0].id if self.before else None
         left = self._what_is_left(ids, before, after)
+        corners = self._make_corners(left)
 
         # Constraints, dimensions and points.
         mine = next(shape for shape in left if shape.id == own.id)
@@ -265,20 +274,25 @@ class _Trimmer:
         constraints = [
             kept
             for rule in old.constraints
-            if (kept := self._constraint_after(rule, reached, is_split))
+            for kept in (
+                self._still_on(rule, is_split)
+                if rule.kind == "projected" and rule.items[0] == own.id
+                else [self._constraint_after(rule, reached, is_split)]
+            )
+            if kept
         ]
         dimensions = [
             kept
             for rule in old.dimensions
             if (kept := self._dimension_after(rule, mine, is_split))
         ]
-        used = {point for shape in shapes for point in _points_of(shape)}
+        used = {point for shape in shapes for point in points_of(shape)}
         used |= {
             rule.center
             for rule in constraints
             if isinstance(rule, PolygonConstraint) and rule.center
         }
-        gone = {point for point in _points_of(own) if point not in used}
+        gone = {point for point in points_of(own) if point not in used}
         added: list[Constraint] = [
             PairConstraint(id=id, kind="coincident", items=(end, target))
             for id, (end, target) in zip(
@@ -291,6 +305,7 @@ class _Trimmer:
                 "points": [
                     *(point for point in old.points if point.id not in gone),
                     *points,
+                    *corners,
                 ],
                 "shapes": shapes,
                 "constraints": [
@@ -300,7 +315,7 @@ class _Trimmer:
                 "dimensions": [it for it in dimensions if not _items_of(it) & gone],
             }
         )
-        sketch = self._keep_bends(sketch, {id for it in left for id in _points_of(it)})
+        sketch = self._keep_bends(sketch, {id for it in left for id in points_of(it)})
         sketch = _write_down(sketch, self.solved, _tied_to(old, own.id))
         return Trimmed(
             sketch,
@@ -346,13 +361,17 @@ class _Trimmer:
             if point:
                 return point
         kinds = {shape.id: shape for shape in self.old.shapes}
-        fine = [kinds[id] for id, _ in cut.others if not isinstance(kinds[id], Curve)]
+        fine = [
+            kinds[id]
+            for id, _ in cut.others
+            if not isinstance(kinds[id], Curve | Conic)
+        ]
         fine.sort(key=lambda shape: shape.construction)
         return fine[0].id if fine else None
 
     def _what_is_left(
         self, ids: list[str], before: str | None, after: str | None
-    ) -> list[Line | Arc | Curve]:
+    ) -> list[Line | Arc | Curve | Conic]:
         own, flat = self.shape, self.flat
         name = {"name": own.name} if own.name else {}
         if isinstance(own, Circle):
@@ -368,7 +387,7 @@ class _Trimmer:
                     construction=own.construction,
                 )
             ]
-        left: list[Line | Arc | Curve] = []
+        left: list[Line | Arc | Curve | Conic] = []
         if self.before:
             left.append(own.model_copy(update={"end": before}))
         if self.after:
@@ -388,6 +407,24 @@ class _Trimmer:
                     | ({} if ids[index] == own.id else {"name": None})
                 )
         return left
+
+    def _make_corners(self, left: list[Line | Arc | Curve | Conic]) -> list[Point]:
+        """Give what is left of a conic a corner and rho that keep it where it was."""
+        flat = self.flat
+        found: list[Point] = []
+        for index, part in enumerate(left):
+            if not isinstance(part, Conic) or not isinstance(flat, Bow):
+                continue
+            is_first = self.before is not None and index == 0
+            low = 0.0 if is_first or not self.after else self.after.t
+            high = self.before.t if is_first and self.before else 1.0
+            piece = flat.part(low, high)
+            corner = self.new_ids.points[2 + index]
+            found.append(Point(id=corner, at=_spot(piece.corner)))
+            left[index] = part.model_copy(
+                update={"corner": corner, "rho": rho_of(piece)}
+            )
+        return found
 
     def _bend(self, part: Curve, flat: Flat, t0: float, t1: float) -> Curve:
         """The handles of a stretch, so that it lies where it did."""
@@ -460,6 +497,27 @@ class _Trimmer:
 
     # What refers to them
 
+    def _still_on(self, rule: Constraint, is_split: bool) -> list[Constraint]:
+        """What is left of a projected edge isn't all of it, but still lies on it."""
+        edge = self.outside.get(rule.items[1])
+        name = rule.items[1]
+        if edge is None or edge.is_point or isinstance(self.shape, Curve | Conic):
+            return []
+
+        def tie(
+            id: str, kind: Literal["coincident", "equal"], shape: str
+        ) -> Constraint:
+            return PairConstraint(id=id, kind=kind, items=(shape, name))
+
+        own, other = self.shape.id, self.new_ids.shape
+        first, second = self.new_ids.constraints[2:]
+        ties = [tie(rule.id, "coincident", own)]
+        if edge.radius is None:
+            return [*ties, tie(first, "coincident", other)] if is_split else ties
+        # Both have the same center, but each has a size of its own.
+        ties.append(tie(first, "equal", own))
+        return [*ties, tie(second, "equal", other)] if is_split else ties
+
     def _constraint_after(
         self, rule: Constraint, reached: set[str], is_split: bool
     ) -> Constraint | None:
@@ -472,7 +530,7 @@ class _Trimmer:
         items = _items_of(rule)
         if own.id not in items:
             return rule
-        if isinstance(own, Curve) or isinstance(rule, PolygonConstraint):
+        if isinstance(own, Curve | Conic) or isinstance(rule, PolygonConstraint):
             return None
         if isinstance(rule, LevelConstraint):
             # Two parts are only level together if their far ends are.
@@ -496,7 +554,7 @@ class _Trimmer:
     ) -> Dimension | None:
         if self.shape.id not in rule.items:
             return rule
-        if isinstance(self.shape, Curve):
+        if isinstance(self.shape, Curve | Conic):
             return None
         if isinstance(self.shape, Line) and len(rule.items) == 1:
             # Its length, which is still the one from far end to far end.
@@ -618,13 +676,6 @@ def as_areas(names: Sequence[Sequence[str]]) -> list[Area]:
     return [Area(around=[*name]) for name in names]
 
 
-def _points_of(shape: Shape) -> list[str]:
-    if isinstance(shape, Circle):
-        return [shape.center]
-    ends = [shape.start, shape.end]
-    return [*ends, shape.center] if isinstance(shape, Arc) else ends
-
-
 def _items_of(rule: Constraint | Dimension) -> set[str]:
     """Everything a constraint or dimension is about."""
     items = {*rule.items}
@@ -638,7 +689,7 @@ def _items_of(rule: Constraint | Dimension) -> set[str]:
 def _tied_to(sketch: Sketch, id: str) -> set[str]:
     """All that hangs together with a shape, through shapes and constraints."""
     there = {it.id for it in (*sketch.points, *sketch.shapes)}
-    groups = [{shape.id, *_points_of(shape)} for shape in sketch.shapes]
+    groups = [{shape.id, *points_of(shape)} for shape in sketch.shapes]
     rules = (*sketch.constraints, *sketch.dimensions)
     groups += [_items_of(rule) & there for rule in rules]
     tied = {id}

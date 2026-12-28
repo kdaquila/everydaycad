@@ -12,7 +12,7 @@ from pydantic import BaseModel, ValidationError
 from everydaycad import format
 from everydaycad import format_types as ft
 from everydaycad import message_types as mt
-from everydaycad.format import FormatError, Problem
+from everydaycad.format import WHOLE, FormatError, Problem
 from everydaycad.formulas import FormulaError, Formulas
 from everydaycad.outside import Fixed, Outside
 from everydaycad.relations import Place, SketchError, inside
@@ -200,8 +200,8 @@ def _trim(message: mt.Trim) -> mt.Trimmed:
 
     sketch, variables, outside = _read(message)
     new = message.new_ids
-    (start, end), (first, second) = new.points, new.constraints
-    ids = NewIds((start, end), new.shape, (first, second))
+    a, b, c, d = new.points
+    ids = NewIds((a, b, c, d), new.shape, new.constraints)
     x, y = message.at
     found = trim(
         sketch,
@@ -278,7 +278,11 @@ def _read(
     variables = _variables(message.variables)
     for name, shape in (message.outside or {}).items():
         numbers = [shape.radius or 0, *(n for at in shape.points for n in at)]
-        count = {1, 2} if shape.radius is None else {1}
+        is_whole = name.endswith(WHOLE)
+        if shape.radius is None:
+            count = {2, 4} if is_whole else {1, 2}
+        else:
+            count = {1, 3} if is_whole else {1}
         if (
             "/" not in name
             or len(shape.points) not in count

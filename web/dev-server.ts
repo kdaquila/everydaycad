@@ -40,7 +40,15 @@ export function pythonServer(): Plugin {
       const folder = path.resolve(root, process.env.EVERYDAYCAD_FOLDER ?? "examples");
       python = await keepPythonRunning(["-m", "everydaycad.server", folder]);
       console.log(`Opening and saving files in ${folder}`);
-      return { server: { proxy: { "/ws": { target: python.address, ws: true } } } };
+      return {
+        server: {
+          // As objects, since a plain address would change Host, and the server looks at that.
+          proxy: {
+            "/ws": { target: python.address, ws: true },
+            "/pictures": { target: python.address },
+          },
+        },
+      };
     },
     configureServer(server) {
       const mine = python;

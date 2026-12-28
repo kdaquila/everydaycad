@@ -1,4 +1,4 @@
-import type { Arc, Curve, Line, Point, Position, Sketch } from "@/format";
+import type { Arc, Conic, Curve, Line, Point, Position, Sketch } from "@/format";
 
 /* Where the handles of a curve are, and what the type of a point says about them. */
 
@@ -6,8 +6,8 @@ export type PointType = NonNullable<Point["type"]>;
 export type Side = "start" | "end";
 export type Places = ReadonlyMap<string, Position>;
 
-/** One end of a line, arc or curve. */
-export interface End<Shape = Line | Arc | Curve> {
+/** One end of a line, arc, curve or conic. */
+export interface End<Shape = Line | Arc | Curve | Conic> {
   shape: Shape;
   side: Side;
 }
@@ -32,7 +32,7 @@ export function withLength(way: Position, length: number): Position {
 export const farSide = (side: Side): Side => (side === "start" ? "end" : "start");
 export const handleField = (side: Side) => `${side}_handle` as const;
 
-/** Every line, arc and curve that ends at a point. */
+/** Every line, arc, curve and conic that ends at a point. */
 export const endsAt = (sketch: Sketch, point: string): End[] =>
   sketch.shapes.flatMap((shape) =>
     shape.kind === "circle"
@@ -61,7 +61,7 @@ export function typeOf(sketch: Sketch, id: string): PointType {
   return hasHandle ? "free" : "corner";
 }
 
-/** Which way a line or arc leaves its end, with a length of 1. */
+/** Which way a line, arc or conic leaves its end, with a length of 1. */
 export function wayOut(places: Places, { shape, side }: End): Position {
   const here = places.get(shape[side]);
   if (!here) return [0, 0];
@@ -71,6 +71,11 @@ export function wayOut(places: Places, { shape, side }: End): Position {
     const [x, y] = withLength(minus(here, center), 1);
     // Arcs go counter-clockwise from their start.
     return side === "start" ? [-y, x] : [y, -x];
+  }
+  if (shape.kind === "conic") {
+    // Its corner can be right on an end.
+    const way = withLength(minus(places.get(shape.corner) ?? here, here), 1);
+    if (lengthOf(way) > NOTHING) return way;
   }
   const there = places.get(shape[farSide(side)]);
   return there ? withLength(minus(there, here), 1) : [0, 0];
@@ -83,7 +88,7 @@ export function spanOf(places: Places, { shape }: End) {
 }
 
 /**
- * The handle that an automatic point gives a curve. It goes in line with a straight line or an arc
+ * The handle that an automatic point gives a curve. It goes in line with a straight line, arc or conic
  * on the other side, and evenly between two curves. `docs/file-format.md` describes this too.
  */
 export function automaticHandle(sketch: Sketch, places: Places, end: End): Position {

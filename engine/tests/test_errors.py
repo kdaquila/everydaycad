@@ -14,6 +14,7 @@ from typing import Any
 import numpy as np
 import pytest
 from build123d import Vector
+from PIL import Image
 
 import everydaycad as ecad
 from everydaycad import closest, format
@@ -222,6 +223,36 @@ def test_a_part_that_is_turned_around_nothing():
     _, problems = parse(json.dumps(document))
     assert [problem.place for problem in problems] == ["Part Plate"]
     assert "To turn it around z, give [0, 0, 1]." in problems[0].message
+
+
+def test_edges_curves_and_pictures_in_every_form(tmp_path: Path):
+    model, part, _ = plate()
+    sketch = part.add_sketch("Over", on="plate/top")
+    edges = [f"plate/{line} & plate/top" for line in ("l1", "l2", "l3")]
+    assert sketch.project(edges[0]) == "l1"
+    assert sketch.project(edge for edge in edges[1:2]) == ["l2"]
+    assert sketch.project((part.edge(edges[2]),)) == ["l3"]
+    spot = np.array([5.0, 8])
+    conic = sketch.conic([0, 50], (10, "10 * thick"), (5, 58), np.float64(0.4))
+    sketch.set_rho(conic.conic_id, np.float32(0.6))
+    assert parse(to_text(model.file)) == (model.file, [])
+
+    picture = tmp_path / "side.png"
+    Image.new("RGB", (40, 20)).save(picture)
+    sketch.trace(picture, np.int64(100), at=spot, fade=None)
+    assert sketch.picture.at == (5, 8)
+    sketch.place_picture(width=np.float64(50), at=spot, turn=None)
+    sketch.scale_picture(spot, [9, 8], 8)
+    assert sketch.picture.size == (100, 50)
+    before = to_text(model.file)
+    with pytest.raises(ValueError, match="width has to be more than 0, not -5"):
+        sketch.place_picture(width=-5)
+    with pytest.raises(ValueError, match="fade has to be at most 1, not 3"):
+        sketch.place_picture(fade=3)
+    assert to_text(model.file) == before
+    text = before.replace(sketch.picture.file, "side.gif")
+    with pytest.raises(FormatError, match=r"Over .*/picture/file\): .* a PNG, JPEG"):
+        parse(text)
 
 
 def test_what_a_script_passes_on():

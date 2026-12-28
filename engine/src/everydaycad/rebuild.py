@@ -16,6 +16,7 @@ from collections.abc import (
     MutableMapping,
     Sequence,
 )
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from math import floor, log10
 from typing import Any, Literal, override
@@ -31,6 +32,7 @@ from everydaycad.format import (
     CALLED,
     GEOMETRY,
     MARKERS,
+    WHOLE,
     Choice,
     FromSketch,
     Problem,
@@ -105,6 +107,7 @@ from everydaycad.places import (
     PLANES,
     NoPlace,
     SketchPlace,
+    all_of,
     axis_through,
     coordinate_system,
     crossing,
@@ -127,6 +130,7 @@ from everydaycad.places import (
     square_plane,
     touching_plane,
 )
+from everydaycad.projecting import NOT_ALIKE, fits
 from everydaycad.reach import (
     MISSES,
     ClosesUp,
@@ -635,7 +639,7 @@ class _Builder:
         it. If it isn't there, all of them are searched, to say what there is instead.
         `more` is whatever else `find` depends on.
         """
-        steps = set(steps_used("on", on))
+        steps = set(steps_used("on", on.removesuffix(WHOLE)))
         near = [made for _, made in self._made() if steps & made.steps]
         key = key_of(on, more, tuple(made.key for made in near))
         found = shelf.get(key)
@@ -661,9 +665,20 @@ class _Builder:
                 if any(p.where.startswith(f"{where}/") for p in self._result.problems):
                     continue
                 try:
-                    found[name] = self._seen_from(plane, name)
+                    seen = self._seen_from(plane, name)
                 except StepError as error:
                     self._result.problems.append(Problem(where, str(error)))
+                    continue
+                if rule.kind == "projected":
+                    shape = next(it for it in sketch.shapes if it.id == rule.items[0])
+                    if not fits(shape, seen):
+                        self._result.problems.append(Problem(where, NOT_ALIKE))
+                        continue
+                    # Once a piece is trimmed off, it is only on the line of the edge.
+                    with suppress(StepError):
+                        plain = name.removesuffix(WHOLE)
+                        found.setdefault(plain, self._seen_from(plane, plain))
+                found[name] = seen
         return found
 
     def _seen_from(self, plane: Plane, name: str) -> Fixed:
@@ -675,8 +690,17 @@ class _Builder:
         )
 
     def _find_outside(self, plane: Plane, name: str, solids: list[NamedSolid]) -> Fixed:
+        is_whole = name.endswith(WHOLE)
+        name = name.removesuffix(WHOLE)
         is_face = kind_of(self._document, name) == "face"
         try:
+            if is_face and is_whole:
+                raise StepError("Only an edge can be projected, and this is a face.")
+            if is_whole:
+                seen = all_of(plane, find_edge(name, solids)[0])
+                if isinstance(seen, str):
+                    raise StepError(f"{seen} Delete this, or project something else.")
+                return seen
             if is_face:
                 fixed = seen_as_face(plane, find_face(name, solids))
             else:

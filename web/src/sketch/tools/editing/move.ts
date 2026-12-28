@@ -2,12 +2,13 @@ import type { Position, Sketch } from "@/format";
 import type { SketchPlace } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { solvedIn } from "@/sketch/built";
+import { endsOf, rhoTowards } from "@/sketch/conic";
 import { lengthOf, minus, plus, type Side } from "@/sketch/handles";
 import { asShown, keepMirrored, leading } from "@/sketch/mirroring";
 import { startCopy } from "@/sketch/moving/copyDrag";
 import { aboutSketch, notePull, useSolving } from "@/sketch/solving";
 
-import { setHandle, settle, tiedTo, writeDown } from "./reshape";
+import { setHandle, setRho, settle, tiedTo, writeDown } from "./reshape";
 
 /* Dragging things in a sketch. The engine works out what follows, so that every constraint holds. */
 
@@ -15,6 +16,8 @@ import { setHandle, settle, tiedTo, writeDown } from "./reshape";
 export type Hold =
   /** A curve's handle, which no constraint can hold. So that never leaves the page. */
   | { kind: "handle"; curve: string; side: Side }
+  /** The top of a conic, which says how far that goes towards its corner. */
+  | { kind: "bulge"; conic: string }
   /** A point or shape, and what is selected with it. A circle or arc by itself changes size. */
   | { kind: "item"; id: string; others: string[] }
   /** Shapes, by the filled middle of one of them. */
@@ -90,9 +93,15 @@ export function startDrag(
   show: (sketch: Sketch, moves: string[]) => void,
   refuse: (why: Refusal) => void,
 ): Drag {
-  if (hold.kind === "handle")
+  if (hold.kind === "handle" || hold.kind === "bulge")
     return {
-      pull: ({ at }) => show(withPull(sketch, hold, at), []),
+      pull: ({ at, exact }) =>
+        show(
+          hold.kind === "handle"
+            ? withPull(sketch, hold, at)
+            : withBulge(sketch, hold.conic, exact),
+          [],
+        ),
       finish: () => undefined,
       stop: () => {},
     };
@@ -172,6 +181,18 @@ export function startDrag(
     },
   };
 }
+
+/** How far a conic goes towards its corner isn't held by anything, so this stays here too. */
+function withBulge(sketch: Sketch, id: string, at: Position) {
+  const { points } = solvedIn(sketch);
+  const shape = sketch.shapes.find((each) => each.id === id);
+  const ends = shape?.kind === "conic" && endsOf(points, shape);
+  return ends ? withRho(sketch, id, rhoTowards(ends, at)) : sketch;
+}
+
+/** The sketch with this rho, also for what mirrors it. */
+export const withRho = (sketch: Sketch, id: string, rho: number) =>
+  keepMirrored(setRho(asShown(sketch), id, rho), solvedIn(sketch).points, [id]);
 
 function withPull(sketch: Sketch, hold: Hold & { kind: "handle" }, at: Position) {
   const { points } = solvedIn(sketch);

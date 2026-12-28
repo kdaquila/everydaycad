@@ -112,9 +112,9 @@ async function find(current: () => Piece | undefined): Promise<Found | undefined
       item: piece.id,
       at: piece.at,
       new_ids: {
-        points: [newId("p"), newId("p")],
-        shape: newId({ line: "l", arc: "a", circle: "a", curve: "s" }[shape.kind]),
-        constraints: [newId("c"), newId("c")],
+        points: [newId("p"), newId("p"), newId("p"), newId("p")],
+        shape: newId({ line: "l", arc: "a", circle: "a", curve: "s", conic: "k" }[shape.kind]),
+        constraints: [newId("c"), newId("c"), newId("c"), newId("c")],
       },
       picks: picksOf(sketch),
       keep_start: leaning.length > 0,

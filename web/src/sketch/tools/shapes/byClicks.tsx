@@ -26,6 +26,10 @@ interface ByClicks<Places extends Corner[]> {
   tooSmall?: string;
   /** Adds the shape, or gives back false if there is nothing to draw. */
   add: (draft: Draft, places: Places) => boolean;
+  /** Why the last of these can't go there, or nothing. */
+  whyNot?: (places: Corner[]) => string | undefined;
+  /** Lines that only help, for the places so far. */
+  guides?: (places: Corner[]) => Position[][];
   Options?: ComponentType;
 }
 
@@ -38,7 +42,7 @@ interface Drawing {
 
 const useDrawing = create<Drawing>(() => ({ placed: [] }));
 const forget = () => useDrawing.setState({ placed: [], next: undefined });
-const follow = ({ at, id }: Spot) => useDrawing.setState({ next: { at, id } });
+const follow = ({ at, id, exact }: Spot) => useDrawing.setState({ next: { at, id, exact } });
 
 /** The shape stays on your own points, also when someone else added one with the same id. */
 onNewItemIds((change) => {
@@ -79,7 +83,7 @@ function placesIn(sketch: Sketch, places: Corner[]): Corner[] {
     const at = place.id && points.get(place.id);
     if (at) return { ...place, at };
     const [id] = [...points].find(([, point]) => isSame(point, place.at)) ?? [];
-    return { at: place.at, id };
+    return { ...place, id };
   });
 }
 
@@ -99,34 +103,37 @@ function joined(lines: { points: Position[] }[]) {
 export function previewOf<Places extends Corner[]>(shape: ByClicks<Places>, places: Corner[]) {
   const isComplete = (each: Corner[]): each is Places => each.length === shape.hints.length;
   const sketch = isComplete(places) ? drawnAlone(shape, places) : undefined;
+  const guides = shape.guides?.(places) ?? [];
   if (!sketch) {
-    const points = places.slice(0, 2).map(({ at }) => at);
-    return { points, lines: points.length > 1 ? [points] : [] };
+    const points = places.slice(0, guides.length ? undefined : 2).map(({ at }) => at);
+    return { points, lines: guides.length ? guides : points.length > 1 ? [points] : [] };
   }
   const points = new Map(sketch.points.map(({ id, at }) => [id, at]));
   const lines = joined(linesOf(sketch, { points, radii: new Map() }));
-  return { points: [...points.values()], lines };
+  return { points: [...points.values()], lines: [...lines, ...guides] };
 }
 
 /** Makes the tool that draws a shape. Clicking each place works, and so does dragging to the second. */
 export function byClicks<Places extends Corner[]>(shape: ByClicks<Places>): DrawingTool {
-  const { id, hints, add, tooSmall, Options } = shape;
+  const { id, hints, add, tooSmall, whyNot, Options } = shape;
   const isComplete = (each: Corner[]): each is Places => each.length === hints.length;
   /** Whether the press under way is one of the clicks. Stopping gives it up. */
   let isHeld = false;
   /** Where the press was that placed the first point, which can also be a drag to the second. */
   let start: { x: number; y: number } | undefined;
 
-  function place({ at, id: on }: Spot) {
+  function place({ at, id: on, exact }: Spot) {
     const { open } = useSketch.getState();
     const drawnOn = openSketch();
     if (!open || !drawnOn) return;
-    const places = placesIn(drawnOn, [...useDrawing.getState().placed, { at, id: on }]);
+    const places = placesIn(drawnOn, [...useDrawing.getState().placed, { at, id: on, exact }]);
     if (!isComplete(places)) {
       const [last, now] = places.slice(-2);
       // Twice in the same place, such as a double click, is once.
       if (now && last && isSame(now.at, last.at)) return;
-      useDrawing.setState({ placed: places, next: undefined });
+      const problem = whyNot?.(places);
+      if (problem) say(problem);
+      else useDrawing.setState({ placed: places, next: undefined });
       return;
     }
     if (!drawnAlone(shape, places)) {

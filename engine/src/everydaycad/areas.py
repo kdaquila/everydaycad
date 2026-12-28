@@ -19,6 +19,7 @@ import numpy as np
 from everydaycad.flat import (
     TOUCH,
     Bent,
+    Bow,
     Flat,
     Round,
     Straight,
@@ -68,7 +69,7 @@ class Run:
         if isinstance(self.shape, Round):
             part = (self.t1 - self.t0) * self.shape.turn / math.tau
             count = max(2, math.ceil(part * PIECES))
-        elif isinstance(self.shape, Bent):
+        elif isinstance(self.shape, Bent | Bow):
             count = max(4, math.ceil((self.t1 - self.t0) * PIECES))
         step = (self.t1 - self.t0) / count
         points = [self.shape.at(self.t0 + step * i) for i in range(count + 1)]

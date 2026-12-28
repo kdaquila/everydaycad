@@ -1,10 +1,11 @@
 import type { Position } from "@/format";
 
+import { type Ends, hasBend, rhoThrough } from "../../conic";
 import type { Corner, Draft } from "./draft";
 
 /*
  * What each shape adds to a sketch, from the places that were clicked. The Python API adds the same,
- * down to the ids, and sizes on top: `rectangle`, `circle`, `arc`, `polygon`, `slot` and `point` in
+ * down to the ids, and sizes on top: `rectangle`, `circle`, `arc`, `conic`, `polygon`, `slot` and `point` in
  * `api.py`. `edits.python.test.ts` compares them.
  *
  * Each gives back whether there was anything to draw. If not, it hasn't added anything.
@@ -78,6 +79,27 @@ export function addArc(draft: Draft, [a, b, through]: [Corner, Corner, Corner]) 
   // An arc always goes counter-clockwise, so one that bends to the left runs the other way.
   if (off < 0) draft.arc(middle, start, end);
   else draft.arc(middle, end, start);
+  return true;
+}
+
+const endsIn = ([a, b, corner]: readonly [Corner, Corner, Corner, ...Corner[]]): Ends => [
+  a.at,
+  corner.at,
+  b.at,
+];
+/** Why a conic can't have its corner here, or nothing. */
+export function whyNotCorner([a, b, corner]: Corner[]) {
+  if (!a || !b || !corner || hasBend(endsIn([a, b, corner]))) return undefined;
+  return "Click further away from the line between the ends, so that the curve bends.";
+}
+
+/** From one end to the other, towards the corner, and through the last place. */
+export function addConic(draft: Draft, places: [Corner, Corner, Corner, Corner]) {
+  const [a, b, corner, through] = places;
+  const ends = endsIn(places);
+  if (!hasBend(ends)) return false;
+  const rho = rhoThrough(ends, (!through.id && through.exact) || through.at);
+  draft.conic(draft.point(a), draft.point(b), draft.point(corner), rho);
   return true;
 }
 
