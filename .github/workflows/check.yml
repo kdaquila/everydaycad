@@ -36,6 +36,10 @@ jobs:
           cache-dependency-glob: engine/uv.lock
       - run: npm ci
       - run: npm run ${{ matrix.run }}
+        env:
+          # The other disk of the Windows machines is several times slower.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
       # Temporary, to measure.
       - if: always() && matrix.run == 'check'
         shell: bash

@@ -64,4 +64,5 @@ search-path = ["src", "tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--strict-config --strict-markers"
+addopts = "--strict-config --strict-markers -m 'not dormant'"
+markers = ["dormant: only runs when asked for, with `npm run dormant`"]

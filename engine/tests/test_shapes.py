@@ -7,6 +7,7 @@ import pytest
 from build123d import Edge as CadEdge
 from build123d import Face as CadFace
 from build123d import Vector, Wire
+from dormant import only_awake
 
 import everydaycad as ecad
 from everydaycad.api import Part
@@ -223,7 +224,7 @@ def test_every_name_that_is_listed_can_be_looked_up():
     assert looked_up(part) > 30
 
 
-@pytest.mark.parametrize("seed", range(8))
+@pytest.mark.parametrize("seed", only_awake(range(3), range(8)))
 def test_names_in_random_models(seed: int):
     chance = random.Random(seed)
     _, part = plate()

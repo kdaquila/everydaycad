@@ -16,6 +16,7 @@ from contextlib import suppress
 from pathlib import Path
 from subprocess import PIPE
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -26,6 +27,8 @@ from aiohttp import (
     WSServerHandshakeError,
     web,
 )
+from dormant import dormant
+from kept_engine import Context
 
 import everydaycad as ecad
 from everydaycad import message_types as mt
@@ -73,7 +76,7 @@ async def hear(ws: ClientWebSocketResponse, wait: float = 5) -> Message:
 
 async def hear_nothing(ws: ClientWebSocketResponse) -> None:
     with pytest.raises(asyncio.TimeoutError):
-        await hear(ws, wait=1)
+        await hear(ws, wait=0.4)  # It looks several times in this.
 
 
 async def ask(ws: ClientWebSocketResponse, **message: object) -> Message:
@@ -115,7 +118,16 @@ def run(
             await runner.cleanup()
 
     (folder / NAME).write_text(BRACKET, encoding="utf-8", newline="\n")
-    asyncio.run(go())
+    with patch("everydaycad.server.LOOK_EVERY", 0.05):  # or many tests wait for it
+        if load_engine is not strange_engine:
+            asyncio.run(go())
+            return
+
+        def get_context(_: str) -> Context:
+            return Context(strange_engine)
+
+        with patch.object(multiprocessing, "get_context", get_context):
+            asyncio.run(go())
 
 
 def test_opens_and_saves(tmp_path: Path):
@@ -746,18 +758,19 @@ def test_names_the_agent_though_what_the_page_had_was_never_kept(tmp_path: Path)
     assert opened.news == mt.News(by=[claude], changes=[])
 
 
-def test_a_page_and_an_agent_working_at_the_same_moment(tmp_path: Path):
+@pytest.mark.parametrize("times", [5, dormant(15)])
+def test_a_page_and_an_agent_working_at_the_same_moment(tmp_path: Path, times: int):
     """Neither waits for the other, and everything both did is there in the end."""
 
     def agent() -> None:
-        for i in range(1, 16):
+        for i in range(1, times + 1):
             as_agent(tmp_path / NAME, "extra", i)
 
     async def test(browser: Browser) -> None:
         ws, opened = await browser.open()
         working = asyncio.create_task(asyncio.to_thread(agent))
         base, last = opened["file"], 0
-        while not working.done() or last < 100:
+        while not working.done() or last < 6 * times:
             last += 1
             file = with_width(base, 60 + last)
             save = {"kind": "save", "id": last, "name": NAME, "save_id": f"s{last}"}
@@ -774,7 +787,7 @@ def test_a_page_and_an_agent_working_at_the_same_moment(tmp_path: Path):
             assert values({"file": base})["width"] == 60 + last
         await working
         now = values({"file": json.loads(browser.path.read_text(encoding="utf-8"))})
-        assert (now["width"], now["extra"]) == (60 + last, 15)
+        assert (now["width"], now["extra"]) == (60 + last, times)
 
     run(tmp_path, test)
 
@@ -1251,7 +1264,7 @@ def test_a_build_that_never_ends_only_stops_when_others_wait(
 ):
     # Shorter than in the app, but enough for the builds that do end on a busy computer.
     # Those would be given up too, and each time the CAD libraries load again.
-    monkeypatch.setattr("everydaycad.worker.PATIENCE", 3)
+    monkeypatch.setattr("everydaycad.worker.PATIENCE", 2)
     (tmp_path / "other.ecad.json").write_text(BRACKET, encoding="utf-8")
 
     async def test(browser: Browser) -> None:
@@ -1261,7 +1274,7 @@ def test_a_build_that_never_ends_only_stops_when_others_wait(
         await other.shapes()
         await page.widen(STUCK)
         with pytest.raises(TimeoutError):  # Nothing waits, so it may take its time.
-            await page.ws.receive(timeout=5)
+            await page.ws.receive(timeout=2.5)
         await other.widen(75)
         assert width_of(await other.shapes()) == 75
         # It gets a second try, until something waits for that too.

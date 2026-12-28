@@ -5,6 +5,7 @@ from collections.abc import Iterable
 from itertools import product
 
 import pytest
+from dormant import only_awake
 
 import everydaycad as ecad
 from everydaycad.api import Part
@@ -236,7 +237,7 @@ def trial(dice: random.Random) -> tuple[str, list[str]] | None:
 
 
 @pytest.mark.parametrize("loose", [False, True])
-@pytest.mark.parametrize("seed", range(20))
+@pytest.mark.parametrize("seed", only_awake(range(5), range(20)))
 def test_random_blocks(seed: int, loose: bool):
     dice = random.Random(seed)
     while (found := trial(dice)) is None or (found[0] == LOOSE) != loose:

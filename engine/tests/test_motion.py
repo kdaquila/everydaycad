@@ -5,6 +5,7 @@ import random
 from collections.abc import Callable
 
 import pytest
+from dormant import dormant
 from sketches import Drawing, every_kind, flips, mixed, slanted, straight, worst
 
 from everydaycad.formulas import Formulas
@@ -291,7 +292,8 @@ def test_a_circle_sways_in_size():
 
 @pytest.mark.parametrize("number", range(len(every_kind())))
 @pytest.mark.parametrize("anchor", [False, True])
-def test_everything_holds_whatever_moves(number: int, anchor: bool):
+@pytest.mark.parametrize("times", [1, dormant(3)])
+def test_everything_holds_whatever_moves(number: int, anchor: bool, times: int):
     drawing = every_kind()[number]
     if anchor:
         if "origin" in str(drawing.dimensions):
@@ -311,7 +313,7 @@ def test_everything_holds_whatever_moves(number: int, anchor: bool):
             whole = Place(it.start.points | frame.points, it.start.radii | frame.radii)
             assert worst(sketch, whole) < 1e-8
 
-    for item in it.loose * 3:
+    for item in it.loose * times:
         drag = it.grab(item)
         x, y = drag.at
         step, way = chance.choice([0.5, 2, 30]), chance.uniform(0, math.tau)
@@ -350,11 +352,12 @@ def test_a_line_that_got_very_short_does_not_come_out_reversed():
 
 
 @pytest.mark.parametrize("number", range(len(every_kind())))
-def test_long_pulls_hold_everything(number: int):
+@pytest.mark.parametrize("pulls", [12, dormant(40)])
+def test_long_pulls_hold_everything(number: int, pulls: int):
     sketch = every_kind()[number].sketch()
     motion = Motion(sketch, Formulas())
     chance = random.Random(number)
-    for _ in range(40):
+    for _ in range(pulls):
         item = chance.choice(motion.loose)
         try:
             drag = motion.grab(item)

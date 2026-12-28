@@ -6,7 +6,10 @@ import os
 from pathlib import Path
 from threading import Timer
 
+from everydaycad import server
 from everydaycad.server import make_app, serve
+
+server.LOOK_EVERY = 0.05  # or many tests wait for it
 
 parser = argparse.ArgumentParser()
 parser.add_argument("folder", type=Path)

@@ -62,7 +62,12 @@ export default defineConfig({
         "json2ts schema/messages.schema.json node_modules/.tmp/messages.ts && git diff --no-index --exit-code web/src/server/messages.ts node_modules/.tmp/messages.ts",
       "web:check": "vp check --continue-on-error --deny-warnings",
       // Some of these start the Python server.
-      "web:test": { command: "vp test run --reporter=default --reporter=junit --outputFile.junit=../node_modules/.tmp/page-tests.xml", cwd: "web", dependsOn: ["engine:install"] },
+      "web:test": {
+        command:
+          "vp test run --reporter=default --reporter=junit --outputFile.junit=../node_modules/.tmp/page-tests.xml",
+        cwd: "web",
+        dependsOn: ["engine:install"],
+      },
       "web:build": { command: "vp build", cwd: "web" },
       // Compiled once here, or every Python that a test starts would do it again at the same time.
       "engine:install": "uv sync --locked --compile-bytecode --directory engine",
@@ -75,7 +80,10 @@ export default defineConfig({
         dependsOn: ["engine:install"],
       },
       "engine:types": { command: `${engine} pyrefly check`, dependsOn: ["engine:install"] },
-      "engine:test": { command: `${engine} pytest -q --junitxml=../node_modules/.tmp/engine-tests.xml`, dependsOn: ["engine:install"] },
+      "engine:test": {
+        command: `${engine} pytest -q --junitxml=../node_modules/.tmp/engine-tests.xml`,
+        dependsOn: ["engine:install"],
+      },
     },
   },
 });

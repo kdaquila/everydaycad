@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from dormant import dormant
 from test_versions import (
     EXAMPLES,
     Edit,
@@ -422,7 +423,6 @@ def test_renaming_that_is_cut_off_anywhere_is_finished_later(
     is_error: bool,
 ):
     """Stops before every single step on the disk, and after the last one."""
-    monkeypatch.setattr(os, "fsync", os.fstat)  # It would take most of the time.
     folder = path.parent
     real = {
         "replace": disk.replace,
@@ -844,25 +844,26 @@ def agent(path: str, name: str, times: int) -> None:
         model.save(by=name)
 
 
-def test_everyone_at_once(path: Path):
+@pytest.mark.parametrize(("theirs", "mine"), [(5, 12), dormant(15, 40)])
+def test_everyone_at_once(path: Path, theirs: int, mine: int):
     """Two agents and the app all save as fast as they can."""
     spawn = multiprocessing.get_context("spawn")
     names = ["ann", "bob"]
-    agents = [spawn.Process(target=agent, args=(str(path), n, 15)) for n in names]
+    agents = [spawn.Process(target=agent, args=(str(path), n, theirs)) for n in names]
     for process in agents:
         process.start()
     base = format.read(path)[0]
-    for i in range(1, 41):
+    for i in range(1, mine + 1):
         base = app(path, variable("mine", i), base=base).file
         time.sleep(0.02)
     for process in agents:
         process.join(60)
         assert process.exitcode == 0
     now = values(path)
-    assert (now["ann"], now["bob"], now["mine"]) == (15, 15, 40)
+    assert (now["ann"], now["bob"], now["mine"]) == (theirs, theirs, mine)
     versions = history(path)
     assert not any(version.unused for version in versions)
-    assert len(versions) == 1 + 15 + 15 + 40
+    assert len(versions) == 1 + theirs + theirs + mine
 
 
 def test_many_threads_of_one_program(path: Path):
@@ -1005,7 +1006,10 @@ def test_a_new_hole_from_each_side_goes_in(path: Path):
     assert (names["hole"], names["hole-2"]) == ("Hole", "My hole")
 
 
-def test_changes_in_counts_from_the_last_save_of_a_script(path: Path):
+def test_changes_in_counts_from_the_last_save_of_a_script(
+    path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(saving, "ALWAYS_KEEP", 5)
     with pytest.raises(ecad.MissingVersion, match="that a script saved"):
         ecad.changes_in(path)
     model = ecad.open(path)

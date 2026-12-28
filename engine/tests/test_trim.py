@@ -6,6 +6,7 @@ from math import cos, sin, sqrt, tau
 from typing import Any
 
 import pytest
+from dormant import dormant
 
 import everydaycad as ecad
 from everydaycad import flat, format
@@ -466,11 +467,12 @@ def place(sketch: Sketch) -> Any:
     return look_at(sketch.data, sketch._model.file.variables).start
 
 
-def test_only_the_piece_goes_whatever_is_drawn():
+@pytest.mark.parametrize("sketches", [15, dormant(60)])
+def test_only_the_piece_goes_whatever_is_drawn(sketches: int):
     """Everything else stays where it was, and it can still be solved."""
     chance = random.Random(20)
     trims = 0
-    for _ in range(60):
+    for _ in range(sketches):
         _, _, sketch = drawing()
 
         def spot() -> tuple[float, float]:
@@ -520,7 +522,7 @@ def test_only_the_piece_goes_whatever_is_drawn():
                 for part in range(21):
                     spot_there = before[other].at(part / 20)
                     assert away(spot_there, [after[other]]) < ENOUGH
-    assert trims > 100
+    assert trims > 1.6 * sketches
 
 
 def away(spot: complex, shapes: list[flat.Flat]) -> float:

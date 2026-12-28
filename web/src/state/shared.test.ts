@@ -54,7 +54,7 @@ const until = (check: () => unknown) => vi.waitFor(check, { timeout: 10_000, int
 const settled = async () => {
   await until(() => expect(state().saved).toBe(true));
   // The solids aren't built here, but news about the file can still be on its way.
-  await new Promise((done) => setTimeout(done, 400));
+  await new Promise((done) => setTimeout(done, 150));
   await until(() => expect(state().saved).toBe(true));
 };
 
