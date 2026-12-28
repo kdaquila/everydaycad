@@ -36,3 +36,7 @@ jobs:
           cache-dependency-glob: engine/uv.lock
       - run: npm ci
       - run: npm run ${{ matrix.run }}
+      # Temporary, to measure.
+      - if: always() && matrix.run == 'check'
+        shell: bash
+        run: grep -oE '<testcase [^>]*>' node_modules/.tmp/*-tests.xml | sed 's/^/TIMED /'
