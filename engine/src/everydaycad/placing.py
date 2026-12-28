@@ -112,7 +112,7 @@ class Placing:
         """As the file has it, without the last digits, where rounding errors add up. A
         part of a meter stays exact to a billionth of a mm. None for where it was drawn."""
         moved, turned = _rounded(self.moved, 10), self.turned
-        if turned is None and not any(moved):
+        if turned is None and max(map(abs, moved)) < 1e-9:
             return None
         return PartPlace(
             moved=moved if any(moved) else None,

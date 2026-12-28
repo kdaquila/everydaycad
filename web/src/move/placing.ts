@@ -92,6 +92,6 @@ export function writtenOf(placing: Placing): PartPlace | undefined {
   const { x, y, z } = placing.moved;
   const moved: Triple = [rounded(x, 10), rounded(y, 10), rounded(z, 10)];
   const turned = turnedBy(placing);
-  if (!turned && !moved.some(Boolean)) return undefined;
+  if (!turned && Math.max(...moved.map(Math.abs)) < 1e-9) return undefined;
   return { ...(moved.some(Boolean) && { moved }), ...(turned && { turned }) };
 }

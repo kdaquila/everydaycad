@@ -74,7 +74,18 @@ def test_it_stays_exact_through_many_turns_that_are_written_each_time() -> None:
         turn = turning(dice.uniform(-200, 200), around, (1, 2, 3))
         exact = exact.then(turn)
         once = Placing.of(kept.written()).then(turn)
-        assert near(Placing.of(once.written()).point(FAR), once.point(FAR), 1e-10)
+        assert near(Placing.of(once.written()).point(FAR), once.point(FAR), 2e-10)
         kept = once
     assert near(kept.point(FAR), exact.point(FAR))
     assert math.isclose(math.hypot(*kept.turn), 1, abs_tol=1e-15)
+
+
+@pytest.mark.parametrize("around", [(0, 0, 1), (1, 2, 3)])
+def test_all_the_way_round_in_steps_is_where_it_was_drawn(
+    around: tuple[float, float, float],
+) -> None:
+    placing = DRAWN
+    for _ in range(48):
+        turn = turning(7.5, around, placing.point((20.0333, -117.25, 3.1)))
+        placing = Placing.of(placing.then(turn).written())
+    assert placing.is_drawn

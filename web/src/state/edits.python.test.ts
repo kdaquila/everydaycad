@@ -755,6 +755,20 @@ model.parts["arm"].color = "#c0392b"`,
     ),
     "",
   ],
+  "parts that are moved, turned and put back": [
+    edits.placeParts(
+      edits.placeParts(plates, {
+        base: { moved: [1, 0, -2.5] },
+        arm: { moved: [0, 0, 3], turned: { angle: 30, around: [0, 0, 1] } },
+      }),
+      { base: undefined },
+    ),
+    `
+model.parts["base"].move((1, 0, -2.5))
+model.parts["arm"].turn(30, about=(0, 0, 0))
+model.parts["arm"].move((0, 0, 3))
+model.parts["base"].put_back()`,
+  ],
   "new ids for a note and what it is on": [
     edits.changeIds(noted, newIds),
     `
