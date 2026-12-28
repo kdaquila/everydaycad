@@ -69,6 +69,11 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - **The Fillet and Chamfer panel** is in `web/src/blend/`, and works the same way. `Draft` has a group for each size, and one of them is active: a click in the view adds an edge to it, or takes one out. The panel gives an edge that is lost, or too big a size, its own message, from the engine's `problems` of the preview.
   - Edges are always picked on the part as it was before the step (`solidsBefore` in `look.ts`), as the picked ones are gone after it. They are drawn over the preview.
   - `model/asking.ts` asks for a preview and waits for the answer. It is for any tool that changes a solid, and Extrude uses it too.
+- **The Hole panel** is in `web/src/hole/`, and is only a quick way to a sketch with circles and a cut. OK adds both as one undo step (`addHoles` in `state/edits.ts`). They have ordinary names and open in their own panels, so there is no panel for a hole that is there already, and nothing in the file says "hole".
+  - `pickSpot.ts` has the mouse. A click adds a spot, or takes out the one that is there. Spots land on the centers of round edges, the middle of the face, the origin and the grid, but nothing ties them there. All of them are on one face, picked on the part as it is saved.
+  - `worth.ts` asks the engine what the formulas come to, to compare the sizes: a head has to be wider than its hole, and holes can't touch.
+  - The first circle has the diameter, and the others are kept equal to it. So changing one number changes them all.
+  - A counterbore and a countersink are a width of the cut. `sizes.ts` fills in the sizes for a screw, from `screws.json` of the engine. They are plain numbers from then on. `screws.py` says which standards they are from.
 - A panel that can get long has `scrolls` on its `ToolPanel`, so that it never runs out of the window.
 - `view/pick.ts` finds what is at a pixel. Corners win over edges, and edges over faces.
 - A part the engine sends again unchanged has the same `key`, and stays the same object (`server/shapes.ts`). So `Parts.tsx` only draws the parts that changed. Never change a solid in place.
@@ -78,6 +83,10 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - `cut.ts` cuts the triangles, and the result is a solid like any other. So shadows, outlines, picking and Material preview need nothing extra. What it was cut through is one more face, without a name, as the engine doesn't know it. A click there picks the part, and it has the same stripes as in pictures from Python (`view/stripes.ts`).
   - Draw and pick from `visibleParts()` or `useVisibleParts()` in `section/shown.ts`, which are cut. `shownParts()` in `model/open.ts` are whole, for looking up a name or where something is.
   - Only its panel needs the mouse, so other tools wait for that with `whyNotBesideSection()`. The cut itself stays on in every tool, also in a sketch, as you may have picked a face inside. In a sketch it can be switched and flipped, but not moved.
+- **Move part** moves and turns whole parts, in `web/src/move/`. `mode.ts` has the tool, `usePartMouse.ts` drags a part in the view, and `MoveControls.tsx` has the arrows, the rings and the box to type in.
+  - Every drag and every typed amount is in the file right away, as one step to undo. During a drag only `moving` in `state.ts` has where the part is.
+  - `placing.ts` does the same maths as `placing.py`, and `placing.python.test.ts` checks that. `placedSolid.ts` gives a solid in its place, for whatever works with triangles.
+  - In `model/open.ts`, a shown part has `drawn`, and `solid`, which is where it is now. While a sketch is open, or something is made from faces, every part is shown as it was drawn. The footer says so, and a thin outline shows where the part really is. A new tool that picks faces to build from has to be added to `isAsDrawn`.
 - The Material panel is in `web/src/material/`. A color that is still being picked is in `trying.ts` and only the view shows it. The file gets it once, at the end.
 - Every measurement comes from the engine. Never measure the triangles, as those are only close.
 

@@ -241,3 +241,23 @@ def test_edges_follow_a_part_that_gets_another_name(plate: Plate):
     [rule] = again.constraints.values()
     assert "plate-2/" in rule.items[1]
     assert line in {shape.id for shape in again.data.shapes}
+
+
+def test_a_moved_part_is_projected_where_it_was_drawn(plate: Plate):
+    plate.part.move((30, 5, 7))
+    plate.part.turn(40, around="Z")
+    edges = [plate.edge("l1"), plate.edge(plate.hole.circle_id)]
+    line, circle = plate.top.project(edges)
+    on_edge = plate.shape(plate.top, line)
+    assert (on_edge.at(0), on_edge.at(1)) == (near(0), near(80))
+    # What is measured on it is somewhere else, but it is the same edge.
+    [arc] = plate.top.project([plate.part.edge(plate.edge("l3"))])
+    assert plate.shape(plate.top, arc).at(0.5) == near(40 + 50j)
+
+    before = plate.top.data.model_dump()
+    plate.part.move((-10, 0, 0))
+    plate.part.turn(90, around="X")
+    round_edge = plate.shape(plate.top, circle)
+    assert isinstance(round_edge, Round) and round_edge.center == near(20 + 20j)
+    assert plate.top.data.model_dump() == before
+    assert plate.model.problems == []

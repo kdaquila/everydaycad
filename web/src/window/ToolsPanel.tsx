@@ -21,6 +21,7 @@ const groups: { title: string; tools: CommandId[] }[] = [
     ],
   },
   { title: "Solid", tools: ["extrude", "revolve", "fillet", "hole"] },
+  { title: "Assemble", tools: ["movePart"] },
   { title: "Notes", tools: ["note"] },
 ];
 

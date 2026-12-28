@@ -1,11 +1,12 @@
 import { useMemo } from "react";
 import { Vector3 } from "three";
 
-import type { EcadDocument } from "@/format";
+import type { EcadDocument, PartPlace } from "@/format";
 import { fits } from "@/model/fits";
 import { describe, stepsIn } from "@/model/names";
-import { shownParts } from "@/model/open";
+import { places, shownParts, usePlaces } from "@/model/open";
 import { isOnlyCounted, type Picked } from "@/model/selection";
+import { placingOf, pointIn, wayIn } from "@/move/placing";
 import type { Solid, Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { placeOf, solvedIn } from "@/sketch/built";
@@ -29,25 +30,40 @@ export interface MadePlane {
   plane: Plane;
 }
 
-/** Every plane and UCS in the document that the engine could place. */
+/** A plane of a part, where that part is now. */
+export function placedPlane({ at, x, y, out }: Plane, place: PartPlace | undefined): Plane {
+  if (!place) return { at, x, y, out };
+  const placing = placingOf(place);
+  const [ownX, ownY, ownOut] = [x, y, out].map((way) => wayIn(placing, way));
+  return { at: pointIn(placing, at), x: ownX!, y: ownY!, out: ownOut! };
+}
+
+/** Every plane and UCS in the document that the engine could place, where the parts are now. */
 export function madePlanes(
   document: EcadDocument | undefined = currentDocument(),
   solids: Solids | null = useServer.getState().solids,
+  partAt = places(),
 ): MadePlane[] {
   const built = [...(solids?.planes ?? []), ...(solids?.ucs ?? [])];
-  const places = new Map(built.map(({ id, plane }) => [id, plane]));
+  const found = new Map(built.map(({ id, plane }) => [id, plane]));
   return (document?.steps ?? []).flatMap((step) => {
-    const plane = step.kind === "plane" || step.kind === "ucs" ? places.get(step.id) : undefined;
+    const plane = step.kind === "plane" || step.kind === "ucs" ? found.get(step.id) : undefined;
     if (!plane) return [];
     const { id, name, part, kind } = step;
-    return [{ on: `${id}/${kind}`, id, name, part, plane: planeOf(plane) }];
+    return [
+      { on: `${id}/${kind}`, id, name, part, plane: placedPlane(planeOf(plane), partAt(part)) },
+    ];
   });
 }
+
+/** The same, where the steps drew them, which is where a sketch goes. */
+export const drawnPlanes = () => madePlanes(undefined, undefined, () => undefined);
 
 export function useMadePlanes() {
   const document = useCurrentDocument();
   const solids = useServer((state) => state.solids);
-  return useMemo(() => madePlanes(document, solids), [document, solids]);
+  const partAt = usePlaces();
+  return useMemo(() => madePlanes(document, solids, partAt), [document, solids, partAt]);
 }
 
 /** An axis that a step made. */
@@ -61,12 +77,17 @@ export interface MadeAxis {
 export function madeAxes(
   document: EcadDocument | undefined = currentDocument(),
   solids: Solids | null = useServer.getState().solids,
+  partAt = places(),
 ): (MadeAxis & { part?: string })[] {
-  const places = new Map(solids?.axes?.map((axis) => [axis.id, axis]));
+  const built = new Map(solids?.axes?.map((axis) => [axis.id, axis]));
   return (document?.steps ?? []).flatMap((step) => {
-    const found = step.kind === "axis" ? places.get(step.id) : undefined;
+    const found = step.kind === "axis" ? built.get(step.id) : undefined;
     if (!found) return [];
-    const line = { at: new Vector3(...found.at), way: new Vector3(...found.way) };
+    const placing = placingOf(partAt(step.part));
+    const line = {
+      at: pointIn(placing, new Vector3(...found.at)),
+      way: wayIn(placing, new Vector3(...found.way)),
+    };
     return [{ on: `${step.id}/axis`, id: step.id, part: step.part, line }];
   });
 }
@@ -75,13 +96,14 @@ export function madeAxes(
 export function madePoints(
   document: EcadDocument | undefined = currentDocument(),
   solids: Solids | null = useServer.getState().solids,
+  partAt = places(),
 ) {
-  const places = new Map(solids?.points?.map(({ id, at }) => [id, at]));
+  const built = new Map(solids?.points?.map(({ id, at }) => [id, at]));
   return (document?.steps ?? []).flatMap((step) => {
-    const at = step.kind === "point" ? places.get(step.id) : undefined;
-    return at
-      ? [{ on: `${step.id}/point`, id: step.id, part: step.part, at: new Vector3(...at) }]
-      : [];
+    const found = step.kind === "point" ? built.get(step.id) : undefined;
+    if (!found) return [];
+    const at = pointIn(placingOf(partAt(step.part)), new Vector3(...found));
+    return [{ on: `${step.id}/point`, id: step.id, part: step.part, at }];
   });
 }
 

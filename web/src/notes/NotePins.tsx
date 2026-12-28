@@ -1,12 +1,15 @@
 import { cn } from "cn";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Vector3 } from "three";
 
 import { useBlend } from "@/blend/state";
+import { useHole } from "@/hole/state";
 import { useExtrude } from "@/extrude/state";
+import type { PartPlace } from "@/format";
 import { isSame as isSameData } from "@/isSame";
-import { useShownParts } from "@/model/open";
+import { usePlaces, useShownParts } from "@/model/open";
 import { usePickAgain } from "@/model/pickAgain";
+import { placingOf, pointIn } from "@/move/placing";
 import { usePlane } from "@/plane/state";
 import { cutNow, useVisibleParts, type VisiblePart } from "@/section/shown";
 import { useSection } from "@/section/state";
@@ -24,6 +27,19 @@ import { type Numbered, useNumbered } from "./open";
 import { isInside } from "./placeCard";
 import { type Flag, glide, type Stand, standAside, wayInView, wayOut } from "./standAside";
 import { type Draft, useNotes } from "./state";
+
+/** Where the notes are now. The engine only says where they are on their parts as those were drawn. */
+function useNotePlaces(notes: Numbered[]) {
+  const found = useServer((state) => state.solids?.notes);
+  const placeOf = usePlaces();
+  return useMemo(() => {
+    const parts = new Map(notes.map(({ note }) => [note.id, note.spot.part]));
+    return found?.map(({ id, at }) => ({ id, at: placed(at, placeOf(parts.get(id))) }));
+  }, [found, notes, placeOf]);
+}
+
+const placed = (at: Place, place: PartPlace | undefined): Place =>
+  place ? pointIn(placingOf(place), new Vector3(...at)).toArray() : at;
 
 /** Where a place is in the view, in pixels. */
 function pixelOf(at: Place, { camera, width, height }: Lens) {
@@ -258,16 +274,20 @@ function Pins({ element, notes }: { element: HTMLElement; notes: Numbered[] }) {
   const pose = useView((state) => state.pose);
   useView();
   const parts = useShownParts();
-  const found = useServer((state) => state.solids?.notes);
+  const placeOf = usePlaces();
+  const found = useNotePlaces(notes);
   const hidden = useHidden(element, useVisibleParts(), found);
   const places = new Map(found?.map(({ id, at }) => [id, at] as const));
   const draft = useNotes((state) => state.draft);
   const selected = useNotes((state) => state.selected);
-  const placed = useNotes((state) => state.placed);
-  if (placed) places.set(placed.id, placed.at);
+  const added = useNotes((state) => state.placed);
+  if (added) {
+    const part = notes.find(({ note }) => note.id === added.id)?.note.spot.part;
+    places.set(added.id, placed(added.at, placeOf(part)));
+  }
   const lens = lensOf(element);
   const at =
-    draft?.at ??
+    (draft?.at && placed(draft.at, placeOf(draft.spot?.part))) ??
     (draft?.id && isSameData(draft.spot, draft.before?.spot) ? places.get(draft.id) : undefined);
   const pixel = at && pixelOf(at, lens);
   const isAtPin = draft?.isAtPin;
@@ -397,10 +417,17 @@ export function NotePins() {
   const isPlacing = usePlane((state) => state.draft !== undefined);
   const isExtruding = useExtrude((state) => state.draft !== undefined);
   const isBlending = useBlend((state) => state.draft !== undefined);
+  const isDrilling = useHole((state) => state.draft !== undefined);
   const isSectioning = useSection((state) => state.isOpen);
   const isNoting = useNotes((state) => state.draft !== undefined);
   const isInTheWay =
-    isSketching || isPicking || isPlacing || isExtruding || isBlending || isSectioning;
+    isSketching ||
+    isPicking ||
+    isPlacing ||
+    isExtruding ||
+    isBlending ||
+    isDrilling ||
+    isSectioning;
   return (
     <section
       ref={setElement}

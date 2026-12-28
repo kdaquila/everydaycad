@@ -13,6 +13,7 @@ export function ListRow({
   icon,
   name,
   detail,
+  mark,
   isHeading,
   depth = 0,
   fold,
@@ -33,6 +34,8 @@ export function ListRow({
   name: string;
   /** More about it, in small text under the name. */
   detail?: string;
+  /** A small icon beside the name, for something that is good to know. */
+  mark?: { icon: IconName; name: string };
   /** For the first row of a group. */
   isHeading?: boolean;
   /** How many rows this one is inside. */
@@ -115,6 +118,12 @@ export function ListRow({
           >
             <Icon name={icon} />
             <span className="truncate">{name}</span>
+            {mark && (
+              <span title={mark.name} className="shrink-0 text-muted [&_svg]:size-3.5">
+                <Icon name={mark.icon} />
+                <span className="sr-only">, {mark.name.toLowerCase()}</span>
+              </span>
+            )}
             {(isFlagged || flags > 0) && (
               <span
                 className="ml-auto flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full bg-warning px-1 text-small leading-none font-bold text-on-tip"

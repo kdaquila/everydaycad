@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from everydaycad.format_types import EcadFile
     from everydaycad.memory import Memory
     from everydaycad.naming import NamedSolid
+    from everydaycad.placing import Placing
     from everydaycad.rebuild import Rebuild
 
 KEPT = 4  # builds whose solids stay ready for measuring
@@ -385,6 +386,15 @@ def work(pipe: Pipe, load: Callable[[], None]) -> None:
             _Desk(pipe).work()
 
 
+@dataclass(frozen=True)
+class _Ready:
+    """What is kept of a build, for measuring."""
+
+    drawings: "dict[str, Drawing]"
+    placings: "dict[str, Placing]"
+    """Where each part is, seen from where it was drawn."""
+
+
 class _Desk:
     """Does the jobs one by one."""
 
@@ -392,7 +402,7 @@ class _Desk:
         self._pipe = pipe
         self._jobs = Queue[Job]()
         self._is_dropped = False
-        self._ready: dict[Build, dict[str, Drawing]] = {}
+        self._ready: dict[Build, _Ready] = {}
         self._memory: Memory | None = None  # made once the CAD libraries are there
 
     def work(self) -> None:
@@ -441,9 +451,10 @@ class _Desk:
 
     def _drawn(self, id: str, solid: "NamedSolid") -> "Drawing | None":
         """The drawing that was made of this very solid, if it is still there."""
-        for drawings in self._ready.values():
-            if id in drawings and drawings[id].source is solid:
-                return drawings[id]
+        for ready in self._ready.values():
+            drawing = ready.drawings.get(id)
+            if drawing and drawing.source is solid:
+                return drawing
         return None
 
     def _build(self, build: Build, reply_to: int | None = None) -> Built:
@@ -454,10 +465,12 @@ class _Desk:
             draw_point,
             draw_sketch,
         )
+        from everydaycad.placing import Placing
         from everydaycad.rebuild import Outdated
         from everydaycad.spots import find_notes
 
         drawings: dict[str, Drawing] = {}
+        placings: dict[str, Placing] = {}
         sketches: list[mt.SketchShape] = []
         planes: list[mt.PlaneShape] = []
         axes: list[mt.AxisShape] = []
@@ -468,6 +481,8 @@ class _Desk:
         try:
             file, built = self._rebuild(build.data)
             problems += built.problems
+            homes = file.documents
+            placings = {it.id: Placing.of(it.place) for at in homes for it in at.parts}
             planes += [draw_plane(id, plane) for id, plane in built.planes.items()]
             axes += [draw_axis(id, axis) for id, axis in built.axes.items()]
             points += [draw_point(id, at) for id, at in built.points.items()]
@@ -495,7 +510,7 @@ class _Desk:
         except Exception as error:
             log.exception("Something went wrong while building a file.")
             problems.append(Problem("", f"This file can't be built: {error}"))
-        self._ready[build] = drawings
+        self._ready[build] = _Ready(drawings, placings)
         if len(self._ready) > KEPT:
             del self._ready[next(iter(self._ready))]
         message = pack(
@@ -513,12 +528,17 @@ class _Desk:
         return Built(build.name, build.revision, message)
 
     def _measure(self, question: Question) -> Answer:
-        from everydaycad.measure import angle, distance
+        from everydaycad.measure import Exact, angle, distance, in_place
 
         measured = Measured(kind="measured", reply_to=question.measure.id)
-        drawings = self._ready[question.build]
+        ready = self._ready[question.build]
+
+        def find(thing: mt.Thing) -> Exact:
+            exact = ready.drawings[thing.part].find(thing)
+            return in_place(exact, ready.placings[thing.part])
+
         try:
-            a, b = (drawings[it.part].find(it) for it in question.measure.items)
+            a, b = map(find, question.measure.items)
             measured.distance = distance(a, b)
             measured.angle = angle(a, b)
         except Exception:
@@ -552,7 +572,9 @@ class _Desk:
 
     def _draw(self, job: Draw) -> Answer:
         from everydaycad.looks import look_of
+        from everydaycad.measure import in_place
         from everydaycad.picture import draw
+        from everydaycad.placing import Placing
         from everydaycad.rebuild import Outdated
 
         reply = without_pictures(job)
@@ -562,9 +584,13 @@ class _Desk:
                 side.problems = [
                     mt.Problem(where=p.where, message=p.message) for p in built.problems
                 ]
-                if solids := [part.shape for part in built.parts.values()]:
+                if built.parts:
                     homes = file.documents
                     parts = {part.id: part for home in homes for part in home.parts}
+                    solids = [
+                        in_place(solid.shape, Placing.of(parts[id].place))
+                        for id, solid in built.parts.items()
+                    ]
                     looks = [look_of(parts[id], i) for i, id in enumerate(built.parts)]
                     picture = draw(solids, size=PICTURE_SIZE, looks=looks)
                     text = b64encode(picture).decode()

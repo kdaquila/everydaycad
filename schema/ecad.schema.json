@@ -225,8 +225,51 @@
           "description": "Its own color, instead of the one its material has. Red, green and blue, as written for a screen, such as #c0392b.",
           "pattern": "^#[0-9a-f]{6}$"
         },
+        "place": {
+          "$ref": "#/$defs/PartPlace"
+        },
         "note": {
           "type": "string"
+        }
+      }
+    },
+    "PartPlace": {
+      "type": "object",
+      "description": "Where a part is, seen from where its steps drew it: first turned, then moved. It changes no solid: steps, sketches and names go by the part as it was drawn. Left out for a part that is where it was drawn.",
+      "additionalProperties": false,
+      "properties": {
+        "moved": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "How far along x, y and z of the document, in mm. Left out if it is only turned."
+        },
+        "turned": {
+          "$ref": "#/$defs/Turn"
+        }
+      }
+    },
+    "Turn": {
+      "type": "object",
+      "description": "One turn around a line through 0, 0, 0 of the document. Any way that a part can be turned is one such turn. Left out if the part is only moved.",
+      "additionalProperties": false,
+      "required": ["angle", "around"],
+      "properties": {
+        "angle": {
+          "type": "number",
+          "description": "In degrees, counterclockwise when the line points at you."
+        },
+        "around": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Which way the line points, such as 0, 0, 1 for upright. Its length doesn't matter, but it can't be zero."
         }
       }
     },
@@ -1750,7 +1793,7 @@
           },
           "minItems": 3,
           "maxItems": 3,
-          "description": "A point on the line, in the document."
+          "description": "A point on the line, in the document, with the parts as they were drawn."
         },
         "direction": {
           "type": "array",
@@ -1759,7 +1802,7 @@
           },
           "minItems": 3,
           "maxItems": 3,
-          "description": "Which way the line points. Its length doesn't matter, but it can't be zero."
+          "description": "Which way the line points, with the parts as they were drawn. Its length doesn't matter, but it can't be zero."
         },
         "limits": {
           "$ref": "#/$defs/Limits"
@@ -1768,7 +1811,7 @@
     },
     "Limits": {
       "type": "object",
-      "description": "How far a joint can turn from where the parts were built.",
+      "description": "How far a joint can turn from where the parts were drawn.",
       "additionalProperties": false,
       "required": ["min", "max"],
       "properties": {

@@ -868,6 +868,10 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
     for note in document.notes or []:
         yield from _check_note(document, note, path)
 
+    for part in document.parts:
+        if wrong := place_problem(part, f"{path}/parts/{part.id}/place"):
+            yield wrong
+
     for joint in document.joints:
         here = f"{path}/joints/{joint.id}"
         for part in joint.parts:
@@ -883,6 +887,15 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
             low, high = joint.limits.min, joint.limits.max
             if not isinstance(low, str) and not isinstance(high, str) and low > high:
                 yield Problem(f"{here}/limits", "min is more than max. Swap them.")
+
+
+def place_problem(part: Part, where: str) -> Problem | None:
+    """What is wrong with where a part is, if anything."""
+    turned = part.place.turned if part.place else None
+    if turned and not any(turned.around):
+        message = "This points nowhere. At least one number can't be 0."
+        return Problem(f"{where}/turned/around", message)
+    return None
 
 
 STEEPEST = 89  # degrees

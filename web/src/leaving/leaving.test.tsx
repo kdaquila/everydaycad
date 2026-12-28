@@ -8,6 +8,8 @@ import { commandOf, runCommand } from "@/commands/commands";
 import { choose as chooseExtrude, editExtrude } from "@/extrude/mode";
 import { useExtrude } from "@/extrude/state";
 import type { EcadFile, Note, Sketch } from "@/format";
+import { addSpot } from "@/hole/mode";
+import { useHole } from "@/hole/state";
 import { choose as chooseFace, startPickAgain, usePickAgain } from "@/model/pickAgain";
 import { solidForTest } from "@/model/solidForTest";
 import { editNote, type as typeNote } from "@/notes/mode";
@@ -103,6 +105,7 @@ beforeEach(() => {
   useSketch.setState(useSketch.getInitialState(), true);
   useExtrude.setState(useExtrude.getInitialState(), true);
   useBlend.setState(useBlend.getInitialState(), true);
+  useHole.setState(useHole.getInitialState(), true);
   useSizing.setState(useSizing.getInitialState(), true);
   useLeaving.setState(useLeaving.getInitialState(), true);
   usePickAgain.setState(usePickAgain.getInitialState(), true);
@@ -160,6 +163,13 @@ const panels = {
     now: () => useBlend.getState().draft,
     saved: () => step("soft"),
     done: { groups: [{ radius: 2 }] },
+  },
+  hole: {
+    begin: run("hole"),
+    change: () => addSpot({ on: "plate/top", part: "plate", at: [3, 4] }),
+    now: () => useHole.getState().draft,
+    saved: () => home()?.steps.at(-1),
+    done: { operation: "cut", extent: { kind: "all" } },
   },
   plane: {
     begin: () => editPlaced("far"),

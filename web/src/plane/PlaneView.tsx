@@ -3,6 +3,7 @@ import { DoubleSide, Quaternion, Vector3 } from "three";
 
 import { useDeleting } from "@/deleting/state";
 import type { EcadDocument, Position } from "@/format";
+import { usePlaces } from "@/model/open";
 import { usePreview } from "@/model/preview";
 import { useSelection } from "@/model/selection";
 import { useServer } from "@/server/store";
@@ -217,9 +218,14 @@ function Made() {
   const saved = useServer((state) => state.solids);
   // They move along with a part that is previewed.
   const solids = usePreview((state) => state.preview?.solids) ?? saved;
+  const partAt = usePlaces();
   const [planes, axes, points] = useMemo(
-    () => [madePlanes(document, solids), madeAxes(document, solids), madePoints(document, solids)],
-    [document, solids],
+    () => [
+      madePlanes(document, solids, partAt),
+      madeAxes(document, solids, partAt),
+      madePoints(document, solids, partAt),
+    ],
+    [document, solids, partAt],
   );
   const draft = usePlane((state) => state.draft);
   const aimed = usePlane((state) => state.aimed);

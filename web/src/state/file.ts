@@ -12,6 +12,7 @@ import type {
   Variable,
 } from "@/format";
 import { isSame } from "@/isSame";
+import type { Places } from "@/move/state";
 import type { Author } from "@/server/messages";
 import { type OpenClash, type OutsideNews, useServer } from "@/server/store";
 
@@ -455,6 +456,9 @@ export const setMaterial = (parts: string[], material: Material | undefined) =>
 
 export const setColor = (parts: string[], color: string | undefined) =>
   change((file) => edits.changeLook(file, parts, { color }));
+
+/** Moves parts, as one step to undo. */
+export const placeParts = (places: Places) => change((file) => edits.placeParts(file, places));
 
 // Variables
 

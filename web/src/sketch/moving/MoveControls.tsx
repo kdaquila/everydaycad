@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { Position, Sketch } from "@/format";
 import { changeSketch } from "@/state/file";
+import { clamp, EDGE, type Pixel, placeBeside } from "@/pieces/beside";
 import { Icon } from "@/pieces/Icon";
 import { Tip } from "@/pieces/Tip";
 import { solvedIn, useBuilt } from "@/sketch/built";
@@ -47,7 +48,6 @@ import {
 // With room between them and the shape for the icons of its constraints, in pixels.
 const ASIDE = 34; // from the shape to the box
 const STEM = 44; // from the shape to the round handle
-const EDGE = 16; // pixels to stay clear of the edge of the view
 /** About as big as the box gets. */
 const [WIDTH, HEIGHT] = [268, 40];
 const HANDLE = 24; // how big the round handle is
@@ -74,26 +74,8 @@ function boundsOf(sketch: Sketch, items: string[], pixel: (at: Position) => Pixe
   };
 }
 type Bounds = ReturnType<typeof boundsOf>;
-interface Pixel {
-  x: number;
-  y: number;
-}
-
-const clamp = (value: number, low: number, high: number) =>
-  Math.max(low, Math.min(value, Math.max(low, high)));
-
 const isSeen = ({ left, right, top, bottom }: Bounds, { width, height }: Lens) =>
   right > 0 && left < width && bottom > 0 && top < height;
-
-/** Where the box goes: under the shape, or else beside it, so that it covers none of it. */
-function boxPlace({ left, right, top, bottom }: Bounds, { width, height }: Lens): Pixel {
-  const x = clamp((left + right - WIDTH) / 2, EDGE, width - WIDTH - EDGE);
-  const y = clamp((top + bottom - HEIGHT) / 2, EDGE, height - HEIGHT - EDGE);
-  if (bottom + ASIDE + HEIGHT + EDGE < height) return { x, y: bottom + ASIDE };
-  if (right + ASIDE + WIDTH + EDGE < width) return { x: right + ASIDE, y };
-  if (left - ASIDE - WIDTH - EDGE > 0) return { x: left - ASIDE - WIDTH, y };
-  return { x, y: height - HEIGHT - EDGE };
-}
 
 /** Asks the engine about turning these. A drag ends with a new sketch, and then it asks again. */
 function Asking({ sketch, items }: { sketch: Sketch; items: string }) {
@@ -148,7 +130,7 @@ function Beside({ sketch, items }: { sketch: Sketch; items: string[] }) {
     : turning && { x: "", y: "", turn: inShort(turning.angle) };
   const labels = labelsOf(moving ?? sketch, pixel, []).map(labelBounds);
   const size = { width: WIDTH, height: HEIGHT };
-  const box = keepClear(boxPlace(bounds, lens), size, panel, lens, labels);
+  const box = keepClear(placeBeside(bounds, size, lens, ASIDE), size, panel, lens, labels);
   return (
     <>
       <MoveBox {...{ sketch, items, hasTurn, now }} key={key} place={box} />

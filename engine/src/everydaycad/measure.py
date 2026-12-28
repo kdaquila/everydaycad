@@ -1,7 +1,8 @@
 """Measures parts, and their faces, edges and corners, from the exact shapes."""
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from typing import cast
 
 import build123d as cad
 from build123d import GeomType, Vector
@@ -11,9 +12,12 @@ from nanocct.BRepBuilderAPI import BRepBuilderAPI_NurbsConvert
 from nanocct.BRepGProp import BRepGProp
 from nanocct.GCPnts import GCPnts_AbscissaPoint
 from nanocct.GeomAbs import GeomAbs_CurveType
+from nanocct.gp import gp_Trsf
 from nanocct.GProp import GProp_GProps
+from nanocct.TopLoc import TopLoc_Location
 
 from everydaycad.naming import NamedSolid
+from everydaycad.placing import Placing
 from everydaycad.shapes import Found, Shapes, find, find_shapes
 
 PRECISE = 1e-7  # how far off an answer may be, for its size
@@ -109,6 +113,78 @@ def measure(solid: NamedSolid) -> Measured:
     )
 
 
+def in_place[T: Exact](shape: T, placing: Placing) -> T:
+    """A shape of a part where that part is now. It shares its surfaces with the one
+    that was drawn, so nothing is worked out again."""
+    return shape if placing.is_drawn else _moved(shape, _location(placing))
+
+
+def all_in_place(measured: Measured, placing: Placing) -> Measured:
+    """Everything on a part, where the part is now."""
+    if placing.is_drawn:
+        return measured
+    where = _location(placing)
+    faces = [_moved(face.exact, where) for face in measured.faces]
+    edges = [_moved(edge.exact, where) for edge in measured.edges]
+    corners = [_moved(corner.exact, where) for corner in measured.corners]
+    old = measured.shapes
+    shapes = Shapes(
+        [replace(it, shape=at) for it, at in zip(old.faces, faces, strict=True)],
+        [replace(it, shape=at) for it, at in zip(old.edges, edges, strict=True)],
+        [replace(it, shape=at) for it, at in zip(old.corners, corners, strict=True)],
+    )
+    return Measured(
+        [
+            replace(
+                face,
+                center=triple(exact.center()),
+                normal=triple(exact.normal_at()),
+                exact=exact,
+            )
+            for face, exact in zip(measured.faces, faces, strict=True)
+        ],
+        [
+            replace(
+                edge,
+                center=triple(exact.arc_center) if edge.center else None,
+                ends=[triple(exact @ 0), triple(exact @ 1)] if edge.ends else [],
+                exact=exact,
+            )
+            for edge, exact in zip(measured.edges, edges, strict=True)
+        ],
+        [
+            replace(corner, at=triple(Vector(exact)), exact=exact)
+            for corner, exact in zip(measured.corners, corners, strict=True)
+        ],
+        shapes,
+    )
+
+
+def _location(placing: Placing) -> TopLoc_Location:
+    x, y, z = zip(placing.matrix, placing.moved, strict=True)
+    move = gp_Trsf()
+    move.SetValues(*x[0], x[1], *y[0], y[1], *z[0], z[1])
+    return TopLoc_Location(move)
+
+
+def _moved[T: Exact](shape: T, where: TopLoc_Location) -> T:
+    # build123d's own way copies the whole solid for every face of it.
+    moved = shape.wrapped.Moved(where)
+    made: Exact
+    match shape:
+        case cad.Face():
+            made = cad.Face(TopoDS.Face(moved))
+        case cad.Edge():
+            made = cad.Edge(TopoDS.Edge(moved))
+        case cad.Vertex():
+            made = cad.Vertex(TopoDS.Vertex(moved))
+        case cad.Solid():
+            made = cad.Solid(TopoDS.Solid(moved))
+        case _:
+            made = cad.Compound(TopoDS.Compound(moved))
+    return cast("T", made)
+
+
 def _face(found: Found[cad.Face], names: list[str]) -> Face:
     face = found.shape
     kind = face.geom_type
@@ -163,6 +239,11 @@ def area(face: cad.Face) -> float:
 def volume(shape: cad.Solid | cad.Compound) -> float:
     # One piece at a time. Open CASCADE is far less exact with several at once.
     return sum(map(_volume, shape.solids()))
+
+
+def middle(shape: cad.Solid | cad.Compound) -> Place:
+    """The middle of the box around a part, which it turns around."""
+    return triple(shape.bounding_box().center())
 
 
 def _volume(solid: cad.Solid) -> float:

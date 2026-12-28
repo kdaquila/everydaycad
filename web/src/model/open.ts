@@ -1,9 +1,17 @@
 import { useMemo } from "react";
 
-import type { EcadDocument, Part } from "@/format";
+import { isMoved } from "@/move/placing";
+import { isBlending, useBlend } from "@/blend/state";
+import { isExtruding, useExtrude } from "@/extrude/state";
+import type { EcadDocument, Part, PartPlace } from "@/format";
+import { isDrilling, useHole } from "@/hole/state";
+import { placedSolid } from "@/move/placedSolid";
+import { type Places, useMove } from "@/move/state";
+import { isPlacing, usePlane } from "@/plane/state";
 import type { Problem } from "@/server/messages";
 import type { Solid, Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
+import { useSketch } from "@/sketch/state";
 import { currentDocument, useCurrentDocument } from "@/state/file";
 
 import { usePreview } from "./preview";
@@ -12,29 +20,106 @@ import { usePreview } from "./preview";
 
 /** A part that can be drawn. Its place in the list decides its color if it has none of its own. */
 export interface ShownPart {
+  /** Where the view has it. */
   solid: Solid;
+  /** The same, where its steps drew it. */
+  drawn: Solid;
+  /** How it got from there to where it is. Nothing if it is where it was drawn. */
+  place?: PartPlace;
   index: number;
   material: Part["material"];
   color: Part["color"];
 }
 
-function show(document: EcadDocument | undefined, solids: Solids | null): ShownPart[] {
+// Where the parts are
+
+/** Where a part is in the view, by its id. */
+type PlaceOf = (part: string | undefined) => PartPlace | undefined;
+
+/**
+ * Whether something is being made that goes by the parts as they were drawn. Moving a part never
+ * changes a shape, so until that is done the view has all of them where they were drawn.
+ */
+export const isAsDrawn = () =>
+  useSketch.getState().open !== undefined ||
+  isPlacing() ||
+  isExtruding() ||
+  isBlending() ||
+  isDrilling();
+
+export function useAsDrawn() {
+  const isSketching = useSketch((state) => state.open !== undefined);
+  const isPlacingNow = usePlane((state) => state.draft !== undefined);
+  const isExtrudingNow = useExtrude((state) => state.draft !== undefined);
+  const isBlendingNow = useBlend((state) => state.draft !== undefined);
+  const isDrillingNow = useHole((state) => state.draft !== undefined);
+  return isSketching || isPlacingNow || isExtrudingNow || isBlendingNow || isDrillingNow;
+}
+
+/** Tells when the parts go to where they were drawn, or back to their places. */
+export function onAsDrawn(tell: () => void) {
+  let before = isAsDrawn();
+  const look = () => {
+    const now = isAsDrawn();
+    if (now === before) return;
+    before = now;
+    tell();
+  };
+  for (const store of [useSketch, usePlane, useExtrude, useBlend, useHole]) store.subscribe(look);
+}
+
+/** Where they are, also while the view has them where they were drawn. */
+function placesIn(document: EcadDocument | undefined, moving: Places | undefined): PlaceOf {
+  const saved = new Map(document?.parts.filter(isMoved).map(({ id, place }) => [id, place]));
+  return (part = "") => (moving && part in moving ? moving[part] : saved.get(part));
+}
+
+const AS_DRAWN: PlaceOf = () => undefined;
+
+export function usePlaces(): PlaceOf {
+  const document = useCurrentDocument();
+  const moving = useMove((state) => state.moving);
+  const asDrawn = useAsDrawn();
+  return useMemo(
+    () => (asDrawn ? AS_DRAWN : placesIn(document, moving)),
+    [document, moving, asDrawn],
+  );
+}
+
+export const places = (): PlaceOf =>
+  isAsDrawn() ? AS_DRAWN : placesIn(currentDocument(), useMove.getState().moving);
+
+// What there is to see
+
+function show(
+  document: EcadDocument | undefined,
+  solids: Solids | null,
+  placeOf: PlaceOf,
+): ShownPart[] {
   if (!document || !solids) return [];
   const byId = new Map(solids.parts.map((solid) => [solid.id, solid]));
   return document.parts.flatMap(({ id, material, color }, index) => {
-    const solid = byId.get(id);
-    return solid ? [{ solid, index, material, color }] : [];
+    const drawn = byId.get(id);
+    const place = placeOf(id);
+    return drawn
+      ? [{ solid: placedSolid(drawn, place), drawn, place, index, material, color }]
+      : [];
   });
 }
 
 type Preview = NonNullable<ReturnType<typeof usePreview.getState>["preview"]>;
 
-/** Materials and colors come from the file that is open, as they can change under a preview. */
-function showPreview({ file, solids }: Preview, document: EcadDocument | undefined): ShownPart[] {
+/** Materials, colors and places are those of the open file, as they can change under a preview. */
+function showPreview(
+  { file, solids }: Preview,
+  document: EcadDocument | undefined,
+  placeOf: PlaceOf,
+): ShownPart[] {
   const looks = new Map(document?.parts.map((part) => [part.id, part]));
   const parts = show(
     file.documents.find(({ id }) => id === document?.id),
     solids,
+    placeOf,
   );
   return parts.map((shown) => {
     const { material, color } = looks.get(shown.solid.id) ?? shown;
@@ -47,16 +132,28 @@ export function useShownParts() {
   const document = useCurrentDocument();
   const solids = useServer((state) => state.solids);
   const preview = usePreview((state) => state.preview);
+  const placeOf = usePlaces();
   return useMemo(
-    () => (preview ? showPreview(preview, document) : show(document, solids)),
-    [document, solids, preview],
+    () => (preview ? showPreview(preview, document, placeOf) : show(document, solids, placeOf)),
+    [document, solids, preview, placeOf],
   );
 }
 
 export function shownParts() {
   const { preview } = usePreview.getState();
   const document = currentDocument();
-  return preview ? showPreview(preview, document) : show(document, useServer.getState().solids);
+  const { solids } = useServer.getState();
+  return preview ? showPreview(preview, document, places()) : show(document, solids, places());
+}
+
+/** The saved solids, where the view has them. For what doesn't go by a preview. */
+export function usePlacedSolids() {
+  const solids = useServer((state) => state.solids);
+  const placeOf = usePlaces();
+  return useMemo(
+    () => solids?.parts.map((solid) => placedSolid(solid, placeOf(solid.id))),
+    [solids, placeOf],
+  );
 }
 
 /** Everything wrong with the file. The rebuild finds more than opening does, so it wins. */

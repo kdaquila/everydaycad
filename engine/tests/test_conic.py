@@ -7,6 +7,7 @@ import pytest
 
 import everydaycad as ecad
 from everydaycad import format_types as ft
+from everydaycad import measure
 from everydaycad.api import Sketch
 from everydaycad.flat import Bow, Straight, meet, read_shapes
 from everydaycad.format import check, parse, to_text
@@ -247,3 +248,24 @@ def test_its_solid_is_measured_right(rho: float):
     side = part.face(f"{step.id}/{conic.conic_id}")
     edge = part.edge(f"{step.id}/{conic.conic_id} & {step.top}")
     assert side.area == pytest.approx(edge.length * 10, rel=1e-5)
+
+
+def test_a_moved_solid_is_measured_the_same():
+    part = ecad.new("Cap").add_part("Cap")
+    sketch = part.add_sketch("Outline")
+    conic = sketch.conic((0, 0), (20, 0), (5, 15), 0.95)
+    sketch.path([conic.start, conic.end])
+    step = part.extrude(sketch, 10)
+    name = f"{step.id}/{conic.conic_id}"
+    volume, side = part.volume, part.face(name)
+    top = part.edge(f"{name} & {step.top}")
+    part.move((3, 4, 5))
+    part.turn(35, around="X")
+    now = part.face(name)
+    assert part.volume == volume == pytest.approx(sketch.areas[0].size * 10, rel=1e-6)
+    assert now.area == side.area
+    assert part.edge(f"{name} & {step.top}").length == top.length
+    # Measured where it is now, and not only taken over from before.
+    assert measure.area(now.exact) == pytest.approx(side.area, rel=1e-6)
+    assert now.center != side.center
+    assert sketch.on == "XY" and sketch.data.shapes[0].id == conic.conic_id

@@ -1497,6 +1497,10 @@ class PartShape(BaseModel):
     """
     In cubic mm.
     """
+    middle: Place
+    """
+    The exact middle of the box around it. The triangles don't reach as far as a round face does, so they don't give this.
+    """
     points: int
     """
     How many points its faces have.

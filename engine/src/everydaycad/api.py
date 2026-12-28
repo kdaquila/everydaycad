@@ -54,6 +54,7 @@ from everydaycad.formulas import Formulas
 from everydaycad.kept import SUFFIX, Author, Seen, Source, look, sha256
 from everydaycad.merge import Side, shared_parts
 from everydaycad.mirroring import keep_mirrored, leading
+from everydaycad.placing import AXES, DRAWN, Placing, moving, turning
 
 if TYPE_CHECKING:
     from build123d import Axis as ExactAxis
@@ -208,6 +209,9 @@ type Flat = "str | Plane | Ucs | Face"
 type Straight = "str | Axis | Ucs | Edge | Face"
 """Something straight: "X", "Y", "Z", an edge, a round face, a line of a sketch, an
 axis, or a UCS, which goes by its z."""
+type Around = Literal["X", "Y", "Z"] | tuple[float, float, float]
+"""The line that a part turns around: an axis, or a direction."""
+
 type Spotted = "str | Point | Plane | Ucs | Corner | Edge | Face"
 """Something with one point that is meant, as in `Part.add_point`."""
 
@@ -287,6 +291,7 @@ class Model:
         self._measured: dict[str, Measured] = {}
         self._pictures: dict[str, bytes] = {}
         """Pictures to trace that `save` still has to put beside the file."""
+        self._in_place: dict[str, tuple[Placing, Measured]] = {}
 
     # What is in it. Each of these finds things by id, or by name.
 
@@ -623,7 +628,10 @@ class Model:
         limits: tuple[Size, Size] | None = None,
         note: str | None = None,
     ) -> "Joint":
-        """Add a hinge through the point `at`. It is stored, but moves nothing yet."""
+        """Add a hinge through the point `at`. It is stored, but moves nothing yet.
+
+        `at` and `direction` are for the parts as they were drawn. So measure those
+        before you move the parts."""
         for part in (fixed, turning):
             if part._model is not self or not part._is_here():
                 raise ValueError(f'Part "{part.id}" isn\'t in this model.')
@@ -677,7 +685,7 @@ class Model:
             if (
                 grouped
                 or self.notes
-                or any(part.material or part.color for part in parts)
+                or any(part.material or part.color or part.place for part in parts)
             ):
                 # They build nothing, so what is built can stay.
                 text = format.to_text(_only_shapes(self.file))
@@ -701,6 +709,7 @@ class Model:
             )
             self._built = (text, copies)
             self._measured = {}
+            self._in_place = {}
         return self._built[1]
 
     @property
@@ -708,9 +717,10 @@ class Model:
         """What is wrong with the model, if anything. A note that has lost its spot, and
         isn't done yet, is a problem too."""
         problems = self.rebuild().problems
-        if not any(document.notes for document in self.file.documents):
+        homes = self.file.documents
+        if not any(home.notes or any(it.place for it in home.parts) for home in homes):
             return list(problems)
-        builds = format.check(_without_notes(self.file))
+        builds = format.check(_only_shapes(self.file))
         written = [it for it in format.check(self.file) if it not in builds]
         from everydaycad.spots import find_notes
 
@@ -789,7 +799,8 @@ class Model:
         )
 
     def _measure(self, part: str) -> "Measured | None":
-        """A part as far as it could be built, or None if there is nothing."""
+        """A part as far as it could be built, where it was drawn, or None if there is
+        nothing."""
         from everydaycad.measure import measure
 
         parts = self.rebuild().parts
@@ -873,7 +884,7 @@ class Model:
             case Plane() | Ucs():
                 if on._model is not self:
                     raise ValueError(f'"{on.id}" isn\'t in this model.')
-                return on.exact
+                return self._with_its_part(on)
             case Face():
                 plane = face_plane(on.exact)
                 if plane is None:
@@ -888,10 +899,19 @@ class Model:
             return PLANES[on]
         id, _, item = on.partition("/")
         if item == "plane" and id in self.planes:
-            return self.planes[id].exact
+            return self._with_its_part(self.planes[id])
         if item == "ucs" and id in self.ucs:
-            return self.ucs[id].exact
+            return self._with_its_part(self.ucs[id])
         return self._flat(self._face_called(on))
+
+    def _with_its_part(self, flat: "Plane | Ucs") -> "ExactPlane":
+        """Where a plane goes with its part, if that was moved."""
+        exact, part = flat.exact, flat.data.part
+        placing = self.parts[part]._placing if part else DRAWN
+        if placing.is_drawn:
+            return exact
+        x, z = (placing.way(_triple(way)) for way in (exact.x_dir, exact.z_dir))
+        return type(exact)(placing.point(_triple(exact.origin)), x, z)
 
     def _face_called(self, name: str) -> "Face":
         """The one face of any part with this name, such as `plate/top`."""
@@ -1365,6 +1385,87 @@ class Part:
         made = _make(ft.Part, id=self.id, name=self.name, color=color)
         self._part.color = made.color
 
+    # Where it is. Its steps always build it where it was drawn, so none of this changes
+    # its shape, its names, or anything that is made from it.
+
+    @property
+    def moved(self) -> "Place3":
+        """How far it is moved from where it was drawn, along x, y and z in mm."""
+        return self._placing.moved
+
+    @property
+    def turned(self) -> "tuple[float, Place3] | None":
+        """How it is turned from how it was drawn: the angle in degrees, and the
+        direction it is turned around, such as (30, (0, 0, 1)). None if it isn't.
+
+        Whatever it was turned around, this is what comes out as one turn about
+        (0, 0, 0). `moved` comes after it.
+        """
+        return self._placing.turned
+
+    def move(self, by: tuple[Size, Size, Size]) -> None:
+        """Move it by this much along x, y and z, from where it is now."""
+        self._put(self._placing.then(moving(self._lengths(by))))
+
+    def turn(
+        self,
+        angle: Size,
+        around: Around = "Z",
+        about: tuple[Size, Size, Size] | None = None,
+    ) -> None:
+        """Turn it by this many degrees, from how it is now.
+
+        `around` is "X", "Y", "Z" or a direction such as (1, 1, 0). When that points at
+        you, the part turns counter-clockwise. The line it turns around goes through the
+        middle of the part, or through the point `about`.
+        """
+        way = _way(around)
+        center = self._middle() if about is None else self._lengths(about)
+        self._put(self._placing.then(turning(self._degrees(angle), way, center)))
+
+    def place(
+        self,
+        moved: tuple[Size, Size, Size] = (0, 0, 0),
+        turned: tuple[Size, Around] | None = None,
+    ) -> None:
+        """Say afresh where it is, seen from where it was drawn. This takes what `moved`
+        and `turned` give, so `b.place(a.moved, a.turned)` moves b as a was."""
+        turn = DRAWN
+        if turned is not None:
+            angle, around = turned
+            turn = turning(self._degrees(angle), _way(around))
+        self._put(turn.then(moving(self._lengths(moved))))
+
+    def put_back(self) -> None:
+        """Put it back where it was drawn."""
+        self._put(DRAWN)
+
+    @property
+    def _placing(self) -> Placing:
+        where = f"documents/{self._home.id}/parts/{self.id}/place"
+        if wrong := format.place_problem(self._part, where):
+            raise BuildError([wrong])
+        return Placing.of(self._part.place)
+
+    def _put(self, placing: Placing) -> None:
+        self._check_here()
+        self._part.place = placing.written()
+
+    def _lengths(self, sizes: tuple[Size, Size, Size]) -> "Place3":
+        length = Formulas(self._model.file.variables).length
+        x, y, z = sizes
+        return length(x), length(y), length(z)
+
+    def _degrees(self, angle: Size) -> float:
+        return Formulas(self._model.file.variables).angle(angle)
+
+    def _middle(self) -> "Place3":
+        """The middle of the box around it as it was drawn, and where that is now. So it
+        is always the same spot on the part."""
+        from everydaycad.measure import middle
+
+        return self._placing.point(middle(self._drawn_solid))
+
     @property
     def steps(self) -> Lookup["AnyStep"]:
         """The steps that are in it, in the order in which they are built."""
@@ -1660,6 +1761,66 @@ class Part:
         if not self._is_here():
             raise ValueError(f'Part "{self.id}" isn\'t in this model.')
 
+    def hole(
+        self,
+        on: "Flat",
+        at: "tuple[Size, Size] | Iterable[tuple[Size, Size]]",
+        diameter: Size,
+        depth: Size | None = None,
+        *,
+        counterbore: tuple[Size, Size] | None = None,
+        countersink: Size | None = None,
+        angle: Size | None = None,
+        name: str | None = None,
+        note: str | None = None,
+    ) -> "Extrude":
+        """Make a hole in a flat face, or several with the same size.
+
+        `at` is where the center is, or a list of places, as in a sketch on that face.
+        It goes all the way through unless given a depth. For the sizes that a screw
+        needs, see `everydaycad.screw`.
+
+        `counterbore` is a diameter and a depth, such as `(11, 6.4)`. `countersink` is
+        the diameter at the face, and `angle` how wide its cone is, 90 degrees unless
+        given.
+
+        This is a quick way to a sketch with circles and a cut, and nothing more. It
+        gives back the cut, and `model.sketches[cut.data.sketch]` is the sketch. The
+        first circle has the diameter, and the others are kept equal to it.
+        """
+        self._check_here()
+        places = _places(at)
+        if counterbore is not None and countersink is not None:
+            raise ValueError("Give a counterbore or a countersink, but not both.")
+        if angle is not None and countersink is None:
+            raise ValueError("The angle is for a countersink. Give its diameter too.")
+        widths: list[Width] = []
+        if counterbore is not None:
+            wide, deep = counterbore
+            widths = [Width(deep, diameter=wide)]
+        elif countersink is not None:
+            widths = [Width(diameter=countersink, taper=_half(angle))]
+        _widths(self._model, self._home, widths)  # before anything is added
+        across = _above_zero(self._model, "The diameter", diameter)
+        for wide in (width.diameter for width in widths):
+            if wide is not None and _above_zero(self._model, "It", wide) <= across:
+                what = "counterbore" if countersink is None else "countersink"
+                raise ValueError(f"The {what} has to be wider than the hole.")
+        if depth is not None:
+            _above_zero(self._model, "The depth", depth)
+        lengths = Formulas(self._model.file.variables)
+        for place in places:
+            for value in place:
+                lengths.length(value)
+
+        name = f"{self.name} cut" if name is None else name
+        sketch = self.add_sketch(f"{name} outline", on)
+        first, *others = places
+        made = sketch.circle(diameter, first)
+        for place in others:
+            sketch._same_circle(made.circle_id, place)
+        return self.cut(sketch, depth, name=name, note=note, widths=widths)
+
     def _extrude(
         self,
         sketch: "Sketch",
@@ -1759,7 +1920,14 @@ class Part:
 
     @property
     def solid(self) -> "Solid | Compound":
-        """The build123d solid, for anything this API doesn't cover."""
+        """The build123d solid, for anything this API doesn't cover. Like all that is
+        measured, it is where the part is now."""
+        from everydaycad.measure import in_place
+
+        return in_place(self._drawn_solid, self._placing)
+
+    @property
+    def _drawn_solid(self) -> "Solid | Compound":
         built = self._model.rebuild()
         steps = self._depends_on()
         blocking = [p for p in built.problems if _blocks(p, self._home.id, steps)]
@@ -1798,14 +1966,15 @@ class Part:
         """In cubic mm."""
         from everydaycad.measure import volume
 
-        return _tidy(volume(self.solid))
+        return _tidy(volume(self._drawn_solid))
 
     @property
     def size(self) -> tuple[float, float, float]:
-        """The part's box in x, y and z."""
+        """The part's box in x, y and z, as it was drawn. Turning the part doesn't
+        change it."""
         from everydaycad.measure import triple
 
-        return triple(self.solid.bounding_box().size)
+        return triple(self._drawn_solid.bounding_box().size)
 
     @property
     def faces(self) -> list["Face"]:
@@ -1835,7 +2004,18 @@ class Part:
         return self._measured().corner(name)
 
     def _measured(self) -> "Measured":
-        _ = self.solid  # raises if it can't be built
+        """Everything on it, where it is now."""
+        from everydaycad.measure import all_in_place
+
+        drawn, placing = self._drawn(), self._placing
+        known = self._model._in_place
+        if self.id not in known or known[self.id][0] != placing:
+            known[self.id] = (placing, all_in_place(drawn, placing))
+        return known[self.id][1]
+
+    def _drawn(self) -> "Measured":
+        """The same, where it was drawn."""
+        _ = self._drawn_solid  # raises if it can't be built
         measured = self._model._measure(self.id)
         assert measured
         return measured
@@ -1896,7 +2076,7 @@ class Part:
                 raise TypeError("Pass a face, edge or corner of the part, or its name.")
         length = Formulas(self._model.file.variables).length
         point = None if at is None else (length(at[0]), length(at[1]), length(at[2]))
-        return make_spot(self.id, thing, point, self._measured())
+        return make_spot(self.id, thing, point, self._measured(), self._placing)
 
     def _called(self, name: str) -> "Face | Edge | Corner":
         """The one face, edge or corner with this name."""
@@ -1978,17 +2158,31 @@ class Note:
     @property
     def view(self) -> "Place3":
         """The direction to look from to see its spot, for `picture`."""
+        from everydaycad.measure import in_place
         from everydaycad.spots import open_view
 
         thing, place = self._find()
-        solids = [part.shape for part in self._model.rebuild().parts.values()]
+        built, parts = self._model.rebuild().parts, self._model.parts
+        solids = [
+            in_place(solid.shape, parts[id]._placing) for id, solid in built.items()
+        ]
         return open_view(place, thing, self.part._measured(), solids)
 
     def _find(self) -> "tuple[Face | Edge | Corner, Place3]":
         from everydaycad.spots import find_spot
 
         self._check_here()
-        return find_spot(self.data.spot, self.part._measured())
+        drawn, now = self.part._drawn(), self.part._measured()
+        found, at = find_spot(self.data.spot, drawn)
+        x, y, z = self.part._placing.point(at)
+        # Both lists have the same things in the same order.
+        things = zip(
+            (*drawn.faces, *drawn.edges, *drawn.corners),
+            (*now.faces, *now.edges, *now.corners),
+            strict=True,
+        )
+        thing = next(here for there, here in things if there is found)
+        return thing, (_tidy(x), _tidy(y), _tidy(z))
 
     def pin(
         self,
@@ -2074,6 +2268,15 @@ class Joint:
             raise ValueError(f'Joint "{self.id}" isn\'t in this model any more.')
 
 
+def _way(around: Around) -> "Place3":
+    way = AXES.get(around) if isinstance(around, str) else around
+    if way is None:
+        raise ValueError(f'Turn around "X", "Y", "Z" or a direction, not "{around}".')
+    if len(way) != 3 or not all(map(math.isfinite, way)) or not any(way):
+        raise ValueError(f"{way} isn't a direction. Give x, y and z, not all 0.")
+    return way
+
+
 def _only_shapes(file: ft.EcadFile) -> ft.EcadFile:
     def plain(part: ft.Part) -> ft.Part:
         return ft.Part(id=part.id, name=part.name, note=part.note)
@@ -2151,8 +2354,13 @@ def _exact(
             return thing.solid
         case Face() | Edge() | Corner():
             return thing.exact
-        case Note() | Point():
+        case Note():
             return thing.at
+        case Point():
+            part = thing.data.part
+            placing = thing._model.parts[part]._placing if part else DRAWN
+            x, y, z = placing.point(thing.at)
+            return _tidy(x), _tidy(y), _tidy(z)
         case (x, y, z):
             return length(x), length(y), length(z)
         case _:  # a script may pass a name
@@ -2829,6 +3037,30 @@ def _widths(
     if len({width.id for width in found}) < len(found):
         raise ValueError("Two of these widths have the same id.")
     return found
+
+
+def _places(
+    at: tuple[Size, Size] | Iterable[tuple[Size, Size]],
+) -> list[tuple[Size, Size]]:
+    """One place, or several, as a list."""
+    given = list(at)
+    if len(given) == 2 and all(isinstance(value, int | float | str) for value in given):
+        given = [cast("tuple[Size, Size]", (given[0], given[1]))]
+    places: list[tuple[Size, Size]] = []
+    for place in given:
+        if isinstance(place, int | float | str) or len(place) != 2:
+            raise ValueError("Give each place as (x, y).")
+        places.append((place[0], place[1]))
+    if not places:
+        raise ValueError("Say where the hole goes, such as (10, 20).")
+    return places
+
+
+def _half(angle: Size | None) -> Size:
+    """How far the sides of a cone lean, which is half of its angle."""
+    if angle is None:
+        return 45
+    return f"({angle}) / 2" if isinstance(angle, str) else angle / 2
 
 
 def _check_taper(model: Model, taper: Size | None) -> None:
@@ -4654,6 +4886,20 @@ class Sketch(Step[ft.Sketch]):
         diameter_id = self._dimension("diameter", [id], diameter)
         self._place(center, at)
         return Circle(id, diameter_id, center)
+
+    def _same_circle(self, other: str, at: tuple[Size, Size]) -> None:
+        """Add a circle that stays as big as another one."""
+        [radius] = [
+            shape.radius
+            for shape in self.data.shapes
+            if isinstance(shape, ft.Circle) and shape.id == other
+        ]
+        center = self._point(*self._spot(at))
+        id = self._new_id("o")
+        shape = ft.Circle(id=id, kind="circle", center=center, radius=radius)
+        self.data.shapes.append(shape)
+        self._tie("equal", other, id)
+        self._place(center, at)
 
     def point(self, at: tuple[Size, Size]) -> str:
         """Add a point to build on, and give back its id."""

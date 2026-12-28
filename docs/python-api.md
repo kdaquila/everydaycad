@@ -159,6 +159,10 @@ The same as data: `both.files`, `both.started_from`, `both.ours`, `both.theirs`,
   - `ecad.Width(4, out=2)` works for any outline: 4 mm deep, and 2 mm further out on every side. Less than 0 moves it in. Holes in the outline do the opposite.
   - `step.taper = 5` and `step.widths = [...]` change them, and `None` takes either away. One that was in `step.widths` keeps its id, and so the names of its faces: `step.widths = [replace(step.widths[0], depth=8)]`, with `replace` from `dataclasses`.
   - If the outline closes up or runs into itself on the way, `model.problems` says so, and how far it can go.
+- `part.hole(plate.top, (15, 20), 6.6)` is a quick way to a sketch with a circle and a cut all the way through. Give a list of places for several holes, and a depth as the fourth value: `part.hole(plate.top, [(15, 20), (45, 20)], 6.6, 12)`.
+  - `counterbore=(11, 6.4)` is a diameter and a depth. `countersink=13.71` is the diameter at the face, with an `angle` of 90 degrees unless you give another.
+  - `ecad.screw("M6")` has the sizes for a metric screw, from M2 to M12: `close`, `normal` and `loose` for the hole, `counterbore` for a socket head, and `countersink` for a flat one. So `m6 = ecad.screw("M6")`, and then `part.hole(plate.top, (15, 20), m6.normal, counterbore=m6.counterbore)`. The file only gets the numbers. M2 and M2.5 have no `counterbore`, as published sizes differ.
+  - It gives back the cut, and `model.sketches[cut.data.sketch]` is the sketch. The first circle has the diameter, and the others are kept equal to it. Nothing in the file says that it was a hole.
 - Shapes never join because they touch or line up, only when you extrude into the same part. Flush faces then become one. `extrude(sketch, 8, keep_lines=True)` keeps the line where the new shape meets the part, and so a face on each side of it. A later add that is flush with both sides, past the end of the line, joins them, unless it has `keep_lines` too.
 - Where lines cross, or for only some of a sketch, say which [areas](#areas-of-a-sketch) to take: `extrude(sketch, 5, areas=[sketch.area_at((5, 5))])`. `cut` has `areas` too.
 - Every distance can be a formula, such as `"thickness + 0.4"`. `extrude` and `cut` take a `name` for the step. Without one, the first has the name of its part, and later ones are called "Plate add" and "Plate cut".
@@ -266,6 +270,34 @@ print(pulley.volume)  # 22491.709005
 - For anything else, `step.data` is the step as it is in the file, and changing a field changes the model: `model.extrudes["base"].data.reverse = True`. The [schema](../schema/ecad.schema.json) lists the fields. `model.file` is the whole file, as a Pydantic model.
 
 In a formula, a length is always worked out in mm, so `round(2.5 in)` is 64 mm (63.5 rounded), not 3 inches.
+
+## Moving parts
+
+Steps build a part where it was drawn. After that you can move and turn the whole part, as Move part does in the app:
+
+```python
+import everydaycad as ecad
+
+model = ecad.open("two-plates.ecad.json")
+arm = model.parts["arm"]
+hole = arm.edge("arm-hole/o1 & arm/top")
+print(hole.center)  # (80.0, 20.0, 8.0)
+
+arm.turn(90, about=hole.center)
+arm.move((0, 0, 10))
+print(arm.edge("arm-hole/o1 & arm/top").center)  # (80.0, 20.0, 18.0)
+print(ecad.distance(model.parts["base"], arm))  # 10.0
+print(arm.moved, arm.turned)  # (100.0, -60.0, 10.0) (90.0, (0.0, 0.0, 1.0))
+arm.put_back()
+```
+
+- `part.move((x, y, z))` and `part.turn(angle, around="Z")` go on from where the part is now. `around` is "X", "Y", "Z" or a direction. When that points at you, the part turns counter-clockwise. The line goes through the middle of the part, or through the point `about`.
+- `part.moved` and `part.turned` say where it is, seen from where it was drawn: first turned around a line through 0, 0, 0, then moved. `part.place(moved, turned)` says it afresh, and `part.put_back()` puts it back.
+- Sizes can be formulas, but the file keeps the numbers they come to. The part doesn't follow when a variable changes.
+- Nothing is built again, and the names of faces, edges and corners stay.
+- Measuring, `solid`, `overlaps`, `picture` and `export` go by where the part is now. `size` and `volume` are those of the part as drawn, so turning it changes neither.
+- Sketches, planes and extrudes that go up to a face use every part as it was drawn. So moving a part never changes a shape. `plane.exact`, `axis.at` and the like are as drawn too. But `distance`, `close_up` and `cut` use a point or plane where it is now, with its part.
+- Joints don't hold parts together yet when one is moved. `at` and `direction` of `add_revolute` are for the parts as they were drawn, so measure those before you move anything.
 
 ## Documents, joints and the name of the file
 
@@ -545,7 +577,7 @@ model.picture("pin.png", "front", cut={"y": 20}, close_up=overlap.center, across
 - `ecad.closest_points(a, b)` gives the two points where that shortest way starts and ends. If several ways are as short, as all round a pin, you get one of them.
 - `model.overlaps()` lists every place where two parts take up the same space, biggest first. Each has `parts` (their ids), `volume` in cubic mm, `center` and `size` of its box, and `exact`, a build123d solid. Parts that only touch don't overlap.
 - With many parts, `overlaps` can take a while, so it only runs when you call it. `model.overlaps(parts=[base, arm])` only compares those. Parts in different documents are never compared.
-- Everything is measured where the parts are built. Hinges don't turn yet, so an overlap that only happens partway round isn't found.
+- Everything is measured where the parts are now, also after [moving them](#moving-parts). Hinges don't turn yet, so an overlap that only happens partway round isn't found.
 - A face, edge or corner is a measurement of the model at that moment. After a change, ask the part for it again, or you get the old answer.
 
 ## Rounding and bevelling edges
@@ -811,7 +843,7 @@ model.export("arm.stl", [model.parts["arm"]], fineness="fine")
 - If a part has a problem, nothing is written, not even the parts that are fine. The `BuildError` names every such part. Give a list without them to export the rest.
 - The file only says EverydayCAD made it, and when. Your name and folders aren't in it.
 
-**STEP** keeps round faces round, so it is the one for calculations. Several parts become one assembly, with each part where it is in the model. The material is only its name, such as `steel`, without a density or stiffness, as those aren't in the model either. A part in several loose pieces stays one product with several solids. Programs that use Open CASCADE, such as FreeCAD, may not show the material of such a part, though it is in the file.
+**STEP** keeps round faces round, so it is the one for calculations. Several parts become one assembly, with each part where it is in the model, also if it was [moved](#moving-parts). The material is only its name, such as `steel`, without a density or stiffness, as those aren't in the model either. A part in several loose pieces stays one product with several solids. Programs that use Open CASCADE, such as FreeCAD, may not show the material of such a part, though it is in the file.
 
 **STL** is as fine as you ask for. A hole of 6 mm gets 24 sides with coarse, 48 with normal and 144 with fine:
 

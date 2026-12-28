@@ -4,10 +4,12 @@ import { isBlending, useBlend, whyNotBesideBlend } from "@/blend/state";
 import { isDeleting, useDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadFile } from "@/format";
-import { shownParts } from "@/model/open";
+import { isDrilling, useHole, whyNotBesideHole } from "@/hole/state";
+import { onAsDrawn, shownParts } from "@/model/open";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { usePreview } from "@/model/preview";
 import { hover, isOnlyCounted, type Picked, useSelection } from "@/model/selection";
+import { useMove } from "@/move/state";
 import { isNoting, useNotes } from "@/notes/state";
 import { frameOf, madePlanes } from "@/plane/bases";
 import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
@@ -52,7 +54,7 @@ function whyNotOpen() {
   if (isNoting()) return "Finish the note first.";
   if (hasDraft()) return "Finish the new variable first.";
   if (usePickAgain.getState().chosen) return "Finish picking the face first.";
-  return whyNotBesideExtrude() ?? whyNotBesideBlend();
+  return whyNotBesideExtrude() ?? whyNotBesideBlend() ?? whyNotBesideHole();
 }
 
 /** Turning it off is always possible, and so is going back to the last one. */
@@ -315,6 +317,11 @@ useServer.subscribe((now, before) => {
   if (now.solids !== before.solids || now.file !== before.file) refresh();
 });
 usePreview.subscribe(refresh);
+// It goes along with a part that is moved, and to where that was drawn.
+useMove.subscribe((now, before) => {
+  if (now.moving !== before.moving) refresh();
+});
+onAsDrawn(refresh);
 files.useFile.subscribe((now, before) => {
   // A document that only gets another id is still the same one.
   if (now.currentId !== before.currentId && useServer.getState().newIds === followed) forget();
@@ -332,4 +339,5 @@ usePlane.subscribe(closeFor(isPlacing));
 useNotes.subscribe(closeFor(isNoting));
 useExtrude.subscribe(closeFor(isExtruding));
 useBlend.subscribe(closeFor(isBlending));
+useHole.subscribe(closeFor(isDrilling));
 useDeleting.subscribe(closeFor(isDeleting));

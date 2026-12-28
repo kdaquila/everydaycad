@@ -7,8 +7,10 @@ import { BlendTool } from "@/blend/BlendTool";
 import { DeleteTool } from "@/deleting/DeleteTool";
 import { ExportTool } from "@/export/ExportTool";
 import { ExtrudeTool } from "@/extrude/ExtrudeTool";
+import { HoleTool } from "@/hole/HoleTool";
 import { unfinishedInFile } from "@/leaving/leaving";
 import { LeavingDialog } from "@/leaving/LeavingDialog";
+import { MoveControls } from "@/move/MoveControls";
 import { NotePins } from "@/notes/NotePins";
 import { NoteTool } from "@/notes/NoteTool";
 import { PlaneTool } from "@/plane/PlaneTool";
@@ -75,6 +77,7 @@ export function App() {
                   <Viewport />
                   <NotePins />
                   <SketchOverlay />
+                  <MoveControls />
                   <div className="pointer-events-none absolute top-2 right-2 flex flex-col items-end gap-2 pl-2 *:pointer-events-auto">
                     <ViewBar />
                     <ViewCube />
@@ -109,6 +112,7 @@ export function App() {
       <PickAgainTool />
       <ExtrudeTool />
       <BlendTool />
+      <HoleTool />
       <SectionTool />
       <DeleteTool />
       <ExportTool />

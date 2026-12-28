@@ -3,6 +3,7 @@ import { create } from "zustand";
 
 import { whyNotBesideBlend } from "@/blend/state";
 import { whyNotBesideExtrude } from "@/extrude/state";
+import { whyNotBesideHole } from "@/hole/state";
 
 import type { Variable } from "@/format";
 import { whyNotBesideSection } from "@/section/state";
@@ -178,7 +179,11 @@ export function removeDocument(id: string) {
 
 export function startVariable() {
   const problem =
-    whyNotBesideExtrude() ?? whyNotBesideBlend() ?? whyNotBesideDeleting() ?? whyNotBesideSection();
+    whyNotBesideExtrude() ??
+    whyNotBesideBlend() ??
+    whyNotBesideHole() ??
+    whyNotBesideDeleting() ??
+    whyNotBesideSection();
   if (problem) {
     say(problem);
     return;

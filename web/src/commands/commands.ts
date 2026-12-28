@@ -23,8 +23,12 @@ import {
   whyNotRename,
   whyNotUngroup,
 } from "@/list/actions";
+import { startHole, whyNotHole } from "@/hole/mode";
+import { isDrilling, whyNotBesideHole } from "@/hole/state";
 import { isNoting } from "@/notes/state";
 import { startNote, whyNotNote } from "@/notes/mode";
+import { putBack, switchMove, whyNotMove, whyNotPutBack } from "@/move/mode";
+import { isMoving } from "@/move/state";
 import { type Kind, usePlane } from "@/plane/state";
 import { editPlaced, startPlacing, whyNotEditPlaced, whyNotPlace } from "@/plane/mode";
 import {
@@ -576,13 +580,16 @@ const list = [
     run: startNote,
   },
 
-  later({
+  {
     id: "hole",
     name: "Hole",
     menu: "Modify",
     icon: "hole",
-    help: "Makes a hole, with its threads if you want them.",
-  }),
+    help: "Makes holes where you click, for a screw or in any size.",
+    isOn: isDrilling,
+    whyNot: whyNotHole,
+    run: startHole,
+  },
   blending("fillet", {
     id: "fillet",
     name: "Fillet",
@@ -710,14 +717,36 @@ const list = [
       whyNoFile() ??
       whyNotBesideExtrude() ??
       whyNotBesideBlend() ??
+      whyNotBesideHole() ??
       whyNotBesideDeleting() ??
       whyNotBesideSection(),
     isOn: () => Boolean(useWindow.getState().draft),
     run: startVariable,
   },
 
+  {
+    id: "movePart",
+    name: "Move part",
+    menu: "Assemble",
+    icon: "move",
+    keys: ["M"],
+    help: "Moves and turns a whole part. What it's made of stays the same.",
+    isOn: isMoving,
+    whyNot: whyNotMove,
+    run: switchMove,
+  },
+  {
+    id: "putBack",
+    name: "Put part back",
+    menu: "Assemble",
+    icon: "undo",
+    help: "Puts the selected part back where its steps drew it.",
+    whyNot: whyNotPutBack,
+    run: putBack,
+  },
   later({
     id: "joint",
+    startsGroup: true,
     name: "Joint",
     menu: "Assemble",
     icon: "joint",

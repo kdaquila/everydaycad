@@ -8,8 +8,11 @@ import { useArrow } from "@/extrude/arrow";
 import { chooseShown as chooseFace } from "@/extrude/mode";
 import { aimSketch, clickSketch } from "@/extrude/pickSketch";
 import { useExtrude } from "@/extrude/state";
+import { aimSpot, clickSpot, type Mouse } from "@/hole/pickSpot";
+import { isDrilling, useHole } from "@/hole/state";
 import { chooseShown, isPickingAgain } from "@/model/pickAgain";
 import { hover, select } from "@/model/selection";
+import { isMoving, useMove } from "@/move/state";
 import { leaveNote, pinOn, rememberClick } from "@/notes/mode";
 import { isNoting } from "@/notes/state";
 import { aimBase, clickBase } from "@/plane/pickBase";
@@ -22,7 +25,7 @@ import { useServer } from "@/server/store";
 import { isSketching, useSketch } from "@/sketch/state";
 
 import { lensOf, pixelIn } from "./lens";
-import { pickFace, spot } from "./pick";
+import { castRay, pickFace, rayAt, spot } from "./pick";
 import { SLIP } from "./useMouse";
 import { useView } from "./view";
 
@@ -50,6 +53,17 @@ const aimTarget = (element: HTMLElement, mouse: { x: number; y: number } | undef
 const clickTarget = (element: HTMLElement, mouse: { x: number; y: number }) =>
   chooseFace(faceAt(element, mouse));
 
+/* The part to move. Dragging it is in `usePartMouse`. */
+function partAt(element: HTMLElement, mouse: { x: number; y: number }) {
+  const { x, y } = pixelIn(element, mouse);
+  const part = castRay(visibleSolids(), rayAt(lensOf(element), x, y))?.thing.part;
+  return part === undefined ? null : ({ kind: "part", part, name: "" } as const);
+}
+const aimPart = (element: HTMLElement, mouse: { x: number; y: number } | undefined) =>
+  hover(mouse ? partAt(element, mouse) : null);
+const clickPart = (element: HTMLElement, mouse: { x: number; y: number }) =>
+  select(partAt(element, mouse));
+
 /** What has the mouse instead of the selection, for tools that pick more than parts. */
 function takerOf() {
   const { draft } = useExtrude.getState();
@@ -62,6 +76,8 @@ function takerOf() {
       : { aim: aimTarget, click: clickTarget };
   if (draft && !draft.sketch) return { aim: aimSketch, click: clickSketch };
   if (isBlending()) return { aim: aimEdge, click: clickEdge };
+  if (isDrilling()) return { aim: aimSpot, click: clickSpot };
+  if (isMoving()) return { aim: aimPart, click: clickPart };
   if (isPickingAreas()) return { aim: aimArea, click: clickArea };
   return isPlacing() ? { aim: aimBase, click: clickBase } : undefined;
 }
@@ -74,7 +90,7 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
   useEffect(() => {
     const element = ref.current;
     if (!element) return undefined;
-    let mouse: { x: number; y: number } | undefined;
+    let mouse: Mouse | undefined;
     let pressed: { x: number; y: number } | undefined;
     let wasDragged = false;
     let frame = 0;
@@ -90,10 +106,10 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
         else if (mouse) taker.aim(element, mouse);
       });
     };
-    const onMove = ({ clientX: x, clientY: y, buttons, pointerType }: PointerEvent) => {
+    const onMove = ({ clientX: x, clientY: y, buttons, pointerType, ctrlKey }: PointerEvent) => {
       if (buttons === 0) pressed = undefined;
       if (pressed && Math.hypot(x - pressed.x, y - pressed.y) >= SLIP) wasDragged = true;
-      mouse = pointerType === "touch" ? undefined : { x, y };
+      mouse = pointerType === "touch" ? undefined : { x, y, ctrlKey };
       look();
     };
     const onDown = ({ clientX: x, clientY: y }: PointerEvent) => {
@@ -166,11 +182,17 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     const stopBlend = useBlend.subscribe((now, before) => {
       if (!now.draft !== !before.draft) look();
     });
+    const stopHole = useHole.subscribe((now, before) => {
+      if (now.draft?.spots !== before.draft?.spots) look();
+    });
     const stopSection = useSection.subscribe(look);
+    const stopMove = useMove.subscribe(look);
     return () => {
       listeners.abort();
       stopBlend();
+      stopHole();
       stopSection();
+      stopMove();
       stopExtrude();
       stopAreas();
       stopPlane();
