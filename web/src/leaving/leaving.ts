@@ -8,7 +8,7 @@ import { useExtrude } from "@/extrude/state";
 import { cancelHole, finishHole, whyNotDone as whyNotDrilled } from "@/hole/mode";
 import { useHole } from "@/hole/state";
 import { isChanged as isJointChanged } from "@/joint/choice";
-import { cancelJoint, finishJoint, whyNotDone as whyNotJoined } from "@/joint/mode";
+import { cancelJoint, finishJoint, whyNotYet } from "@/joint/mode";
 import { useJoint } from "@/joint/state";
 import { cancelImport, finishImport, isTouched, whyNotReady } from "@/importing/mode";
 import { useImport } from "@/importing/state";
@@ -69,7 +69,7 @@ export function unfinished(): Unfinished | undefined {
   if (joint && isJointChanged(joint))
     return {
       what: "joint",
-      whyNot: whyNotJoined(joint),
+      whyNot: whyNotYet(joint),
       finish: finishJoint,
       drop: cancelJoint,
     };

@@ -1,0 +1,309 @@
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "vite-plus/test";
+
+import { App } from "@/App";
+import { commandOf, runCommand } from "@/commands/commands";
+import type { EcadFile, Joint, PartPlace, UcsPlace } from "@/format";
+import type { Taken } from "@/plane/state";
+import { showDocument } from "@/leaving/moves";
+import { boxForTest } from "@/section/solidsForTest";
+import type { SketchPlane } from "@/server/messages";
+import type { Solids } from "@/server/shapes";
+import { useServer } from "@/server/store";
+import { settled, stopEngine, useEngine } from "@/sketch/engineForTest";
+import { currentDocument, openFile, undo, useFile } from "@/state/file";
+import { openForTest } from "@/state/openForTest";
+import { startingWindow, useWindow } from "@/state/window";
+import { select, useSelection } from "@/model/selection";
+
+import { isLooked } from "./look";
+import {
+  chooseKind,
+  choose,
+  chooseStays,
+  editJoint,
+  escapeJoint,
+  flipOver,
+  whyNotDone,
+} from "./mode";
+import { type Kind, useJoint } from "./state";
+
+/* The panel with the real engine behind it, which says where the parts go. */
+
+const box = (id: string, name: string, place?: PartPlace) => ({
+  id,
+  name,
+  ...(place && { place }),
+});
+const file: EcadFile = {
+  version: 1,
+  variables: [{ name: "gap", value: 4 }],
+  documents: [
+    {
+      id: "d",
+      name: "D",
+      parts: [box("base", "Base"), box("arm", "Arm", { moved: [80, 0, 0] })],
+      steps: ["base", "arm"].map((id) => ({
+        id,
+        name: id,
+        kind: "extrude",
+        part: id,
+        operation: "new",
+        sketch: "none",
+        extent: { kind: "distance", distance: 10 },
+      })),
+      joints: [],
+    },
+  ],
+};
+const TOPS: Record<string, [number, number, number]> = {
+  "base/top": [30, 20, 10],
+  "arm/top": [25, 10, 6],
+};
+const top = (part: string): Taken => {
+  const on = `${part}/top`;
+  return { on, as: "flat", part, or: [{ on, as: "spot", at: "center" }] };
+};
+const isThere = ({ places }: Joint) =>
+  places?.every(({ at, offset }) => at.on in TOPS && offset?.[2] !== "2 *");
+
+/** What a build finds for a place on top of a box, with only an offset along z and a turn over. */
+function seatOf(place: UcsPlace): SketchPlane {
+  const [x, y, z] = TOPS[place.at.on]!;
+  const [, , offset = 0] = place.offset ?? [];
+  const up = typeof offset === "number" ? offset : 8; // As gap * 2 is.
+  return { at: [x, y, z + up], x: [1, 0, 0], y: [0, place.reverse ? -1 : 1, 0] };
+}
+
+/** Builds only joints. Those on something that isn't there are a problem, as in the engine. */
+function build(built: EcadFile): Solids {
+  const { joints } = built.documents[0]!;
+  return {
+    name: "test.ecad.json",
+    revision: "1",
+    parts: [boxForTest("base", [0, 0, 0], [60, 40, 10]), boxForTest("arm", [0, 0, 0], [50, 20, 6])],
+    sketches: [],
+    problems: joints
+      .filter((joint) => !isThere(joint))
+      .map(({ id }) => ({
+        where: `documents/d/joints/${id}/places/item 2/at/on`,
+        message: "It is gone.",
+        choices: [],
+      })),
+    joints: joints.filter(isThere).map(({ id, places }) => {
+      const [first, second = first] = places!;
+      return { id, on: [seatOf(first), seatOf(second)] };
+    }),
+  };
+}
+
+beforeAll(useEngine);
+afterAll(stopEngine);
+beforeEach(() => {
+  useJoint.setState(useJoint.getInitialState(), true);
+  useWindow.setState(startingWindow(1366));
+  openForTest(file);
+  useServer.setState({
+    solids: build(file),
+    showPreview: (asked) => Promise.resolve(build(asked)),
+  });
+  select(null);
+  render(<App />);
+});
+afterEach(cleanup);
+
+const joints = () => currentDocument()!.joints;
+const armAt = () => currentDocument()!.parts[1]!.place;
+const undos = () => useFile.getState().past.length;
+const isWaiting = () => {
+  const { draft, look } = useJoint.getState();
+  return draft !== undefined && !whyNotDone(draft) && !isLooked(look);
+};
+/** The page builds what is in the file by now, and the engine answers the panel. */
+const answered = () =>
+  act(async () => {
+    useServer.setState({ solids: build(openFile()!), saved: true, isBuilding: false });
+    do await settled();
+    while (isWaiting());
+  });
+const press = async (name: string) => {
+  fireEvent.click(screen.getByRole("button", { name }));
+  await answered();
+};
+const type = async (name: string, value: string) => {
+  fireEvent.change(screen.getByRole("textbox", { name: new RegExp(`^${name}`) }), {
+    target: { value },
+  });
+  await answered();
+};
+async function begin(kind: Kind = "rigid") {
+  act(() => {
+    runCommand(commandOf("joint"));
+    chooseKind(kind);
+    choose(top("base"));
+    choose(top("arm"));
+  });
+  await answered();
+}
+const ALL = [
+  "rigid",
+  "revolute",
+  "slider",
+  "cylindrical",
+  "pin-slot",
+  "planar",
+  "ball",
+] satisfies Kind[];
+const placesOf = (joint: Joint | undefined) => joint?.places as UcsPlace[] | undefined;
+
+test.each(ALL)(
+  "a %s joint is made, changed, flipped and deleted, each as one step to undo",
+  async (kind) => {
+    await begin(kind);
+    expect(openFile()).toBe(file); // Nothing before OK.
+    expect(useJoint.getState().look?.places?.arm).toBeDefined();
+    await press("OK");
+    expect(joints()).toMatchObject([{ kind, name: "Joint 1", parts: ["base", "arm"] }]);
+    // The two faces are against each other, so the arm is upside down on the base. A ball lets it
+    // stay upright.
+    expect(placesOf(joints()[0])?.[1]).toMatchObject({ reverse: true });
+    expect(armAt()?.moved?.[2]).toBeCloseTo(kind === "ball" ? 4 : 16);
+    expect(undos()).toBe(1);
+
+    await answered();
+    act(() => editJoint("joint-1"));
+    await answered();
+    await type("Offset", "3");
+    act(flipOver);
+    await answered();
+    await press("OK");
+    expect(placesOf(joints()[0])).toMatchObject([{ offset: [0, 0, 3] }, {}]);
+    expect(placesOf(joints()[0])?.[1]?.reverse).toBeUndefined();
+    expect(armAt()?.moved?.[2]).toBeCloseTo(7);
+    expect(undos()).toBe(2);
+
+    act(() => select({ kind: "joint", part: "", name: "joint-1" }));
+    act(() => runCommand(commandOf("delete")));
+    await answered();
+    expect(joints()).toEqual([]);
+    expect(undos()).toBe(3);
+    act(() => void undo());
+    expect(joints()).toHaveLength(1);
+    act(() => void undo());
+    expect(placesOf(joints()[0])?.[1]?.reverse).toBe(true);
+    act(() => void undo());
+    expect(openFile()).toEqual(file);
+  },
+);
+
+test("parts that stay keep their places, and the joint says how far apart they are", async () => {
+  await begin();
+  act(() => chooseStays(true));
+  await answered();
+  expect(useJoint.getState().look?.places).toBeUndefined();
+  await press("OK");
+  expect(armAt()).toEqual({ moved: [80, 0, 0] });
+  expect(placesOf(joints()[0])?.[1]?.offset).toEqual([-75, 10, 4]);
+});
+
+test("a joint that lost its place can be picked again", async () => {
+  const lost: Joint = {
+    id: "j",
+    name: "Hinge",
+    kind: "revolute",
+    parts: ["base", "arm"],
+    places: [
+      { at: { kind: "center", on: "base/top" }, z: "base/top" },
+      { at: { kind: "center", on: "arm/gone" }, z: "arm/gone" },
+    ],
+  };
+  const [document] = file.documents;
+  const broken = { ...file, documents: [{ ...document!, joints: [lost] }] };
+  act(() => {
+    openForTest(broken);
+    useServer.setState({ solids: build(broken) });
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Pick again: Hinge" }));
+  expect(useJoint.getState().draft).toMatchObject({ id: "j", slot: 1 });
+  expect(screen.getByText("Gone. Pick something else.")).toBeTruthy();
+  act(() => choose(top("arm")));
+  await answered();
+  await press("OK");
+  expect(joints()[0]).toMatchObject({
+    name: "Hinge",
+    places: [{ z: "base/top" }, { at: { on: "arm/top" }, z: "arm/top" }],
+  });
+  act(() => void undo());
+  expect(joints()).toEqual([lost]);
+});
+
+test("a joint that can't be met with another one warns, and can still be kept", async () => {
+  await begin();
+  await press("OK");
+  await answered();
+  await begin();
+  await type("Offset", "9");
+  expect(useJoint.getState().look?.warnings.join()).toMatch(/can't be met together/);
+  await press("OK");
+  expect(joints()).toHaveLength(2);
+  expect(joints()[1]?.name).toBe("Joint 2");
+});
+
+test("nothing is kept while something is missing or wrong", async () => {
+  act(() => runCommand(commandOf("joint")));
+  act(() => choose(top("base")));
+  await answered();
+  expect(screen.getByRole("button", { name: "OK" }).getAttribute("aria-disabled")).toBe("true");
+  act(() => choose({ on: "XY", as: "flat" }));
+  expect(useWindow.getState().notice).toMatch(/isn't in a part/);
+  act(() => choose(top("arm")));
+  for (const wrong of ["", "2 *"]) {
+    await type("Offset", wrong);
+    await press("OK");
+    expect(joints()).toEqual([]);
+  }
+  await type("Offset", "gap * 2");
+  expect(useJoint.getState().look?.problem).toBeUndefined();
+  act(() => void escapeJoint()); // Esc keeps what was done, as everywhere.
+  await answered();
+  expect(placesOf(joints()[0])?.[0]?.offset).toEqual([0, 0, "gap * 2"]);
+});
+
+test("OK right away waits for the engine", async () => {
+  act(() => {
+    runCommand(commandOf("joint"));
+    choose(top("base"));
+    choose(top("arm"));
+  });
+  fireEvent.click(screen.getByRole("button", { name: "OK" }));
+  expect(joints()).toEqual([]);
+  await answered();
+  expect(joints()).toHaveLength(1);
+  expect(useJoint.getState().draft).toBeUndefined();
+  expect(useSelection.getState().selected).toMatchObject([{ kind: "joint", name: "joint-1" }]);
+});
+
+test.each(["Finish it first", "Throw it away"])(
+  "going to another document asks what to do with it: %s",
+  async (answer) => {
+    const lid = { id: "lid", name: "Lid", parts: [], steps: [], joints: [] };
+    const two = { ...file, documents: [...file.documents, lid] };
+    act(() => openForTest(two));
+    await begin();
+    act(() => showDocument(lid));
+    expect(screen.getByRole("dialog", { name: "The joint isn't finished" })).toBeTruthy();
+    await press(answer);
+    expect(currentDocument()?.name).toBe("Lid");
+    expect(openFile()?.documents[0]?.joints).toHaveLength(answer === "Throw it away" ? 0 : 1);
+    expect(useJoint.getState().draft).toBeUndefined();
+  },
+);
+
+test("something else that deletes the joint closes its panel", async () => {
+  await begin();
+  await press("OK");
+  await answered();
+  act(() => editJoint("joint-1"));
+  act(() => useServer.setState({ file }));
+  expect(useJoint.getState().draft).toBeUndefined();
+});

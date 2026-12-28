@@ -228,6 +228,13 @@ export function whyNotDone(draft: Draft) {
   );
 }
 
+/** Why going somewhere else can't finish it right now. By itself, OK waits for the engine. */
+export const whyNotYet = (draft: Draft) =>
+  whyNotDone(draft) ??
+  (isLooked(get().look) || (draft.id && !isChanged(draft))
+    ? undefined
+    : "The engine is still working out where the parts go. Try again in a moment.");
+
 // Leaving
 
 export function cancelJoint() {
