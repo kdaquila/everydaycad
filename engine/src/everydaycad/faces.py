@@ -5,7 +5,8 @@ smooth face, and the sides that two steps make from one line are in the same pla
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from itertools import pairwise
 from typing import Protocol
 
 from build123d import Edge, Face, Plane, Vector, Vertex
@@ -57,6 +58,10 @@ class Border(Protocol):
         there."""
         ...
 
+    def cuts(self, shape: Flat, t0: float, t1: float) -> list[float]:
+        """Where a stretch of a shape has to be cut in two, in order."""
+        ...
+
     def wants_spline(self, shape: Round, t0: float, t1: float) -> bool:
         """Whether a stretch of a circle has to be written down as an exact spline."""
         ...
@@ -84,6 +89,8 @@ class _Maker:
         self._plane = plane
         self._builder = BRep_Builder()
         self._corners: dict[int, TopoDS.TopoDS_Vertex] = {}
+        self._between: dict[int, complex] = {}
+        """Where the corners are that only cutting made. They count down from -1."""
         self._edges: list[tuple[str, Edge]] = []
         self._points: dict[str, Vertex] = {}
 
@@ -104,6 +111,7 @@ class _Maker:
     def _wire(self, outline: Outline) -> TopoDS.TopoDS_Wire:
         wire = TopoDS.TopoDS_Wire()
         self._builder.MakeWire(wire)
+        outline = [part for run in outline for part in self._cut(run)]
         for before, run in zip([outline[-1], *outline], outline, strict=False):
             edge = self._edge(run)
             self._edges += [(id, Edge(edge)) for id in run.ids]
@@ -120,6 +128,32 @@ class _Maker:
                     break
         wire.Closed(True)
         return wire
+
+    def _cut(self, run: Run) -> list[Run]:
+        """The pieces of a stretch. The corners between those have no name."""
+        if not self._border:
+            return [run]
+        shape, t0, t1 = self._border.fit(run.shape, run.t0, run.t1)
+        cuts = self._border.cuts(shape, t0, t1)
+        if not cuts:
+            return [run]
+        run = replace(run, shape=shape, t0=t0, t1=t1)
+        corners = [run.end, run.start] if run.is_backward else [run.start, run.end]
+        corners[1:1] = [self._new_corner(run.shape.at(t)) for t in cuts]
+        pieces = [
+            replace(run, t0=t0, t1=t1, start=b, end=a)
+            if run.is_backward
+            else replace(run, t0=t0, t1=t1, start=a, end=b)
+            for (t0, t1), (a, b) in zip(
+                pairwise([run.t0, *cuts, run.t1]), pairwise(corners), strict=True
+            )
+        ]
+        return pieces[::-1] if run.is_backward else pieces
+
+    def _new_corner(self, place: complex) -> int:
+        corner = -1 - len(self._between)
+        self._between[corner] = place
+        return corner
 
     def _edge(self, run: Run) -> TopoDS.TopoDS_Edge:
         shape, plane, t0, t1 = run.shape, self._plane, run.t0, run.t1
@@ -151,9 +185,11 @@ class _Maker:
 
     def _corner(self, corner: int, end: complex) -> TopoDS.TopoDS_Vertex:
         """The vertex of a corner, wide enough to reach where a shape ends there."""
-        place = self._areas.corners[corner]
-        if self._border:
-            place = self._border.settle(place)
+        place = self._between.get(corner)
+        if place is None:
+            place = self._areas.corners[corner]
+            if self._border:
+                place = self._border.settle(place)
         if corner not in self._corners:
             made = BRepBuilderAPI_MakeVertex(_point(self._place(place)))
             self._corners[corner] = made.Vertex()

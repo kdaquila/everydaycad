@@ -35,12 +35,23 @@ from nanocct.BRepBuilderAPI import (
 from nanocct.BRepLib import BRepLib
 from nanocct.BRepOffsetAPI import BRepOffsetAPI_MakePipeShell
 from nanocct.GCPnts import GCPnts_AbscissaPoint
-from nanocct.Geom import Geom_Curve, Geom_CylindricalSurface
+from nanocct.Geom import (
+    Geom_Curve,
+    Geom_CylindricalSurface,
+    Geom_Line,
+    Geom_RectangularTrimmedSurface,
+    Geom_Surface,
+    Geom_SurfaceOfRevolution,
+    Geom_TrimmedCurve,
+)
 from nanocct.Geom2d import Geom2d_Line
 from nanocct.GeomAbs import GeomAbs_CurveType
 from nanocct.GeomAdaptor import GeomAdaptor_Curve
 from nanocct.GeomConvert import GeomConvert_CompCurveToBSplineCurve
-from nanocct.gp import gp_Ax3, gp_Dir, gp_Dir2d, gp_Pnt, gp_Pnt2d, gp_Vec
+from nanocct.gp import gp_Ax1, gp_Ax3, gp_Dir, gp_Dir2d, gp_Pnt, gp_Pnt2d, gp_Vec
+from nanocct.TopAbs import TopAbs_ShapeEnum
+from nanocct.TopExp import TopExp_Explorer
+from nanocct.TopLoc import TopLoc_Location
 
 from everydaycad.areas import Outline, Region
 from everydaycad.faces import FlatFace, curve_in_space
@@ -48,7 +59,7 @@ from everydaycad.flat import TOUCH, Flat, Round, dot
 from everydaycad.format import tagged
 from everydaycad.measure import volume
 from everydaycad.naming import NamedSolid, as_face
-from everydaycad.revolve import FlatAxis, crosses, distances
+from everydaycad.revolve import FlatAxis, crosses, crossings, distances
 
 NEAR = 1e-4  # mm. Two pieces of a path meet if their ends are this near.
 SQUARE = 0.01  # degrees. How far off square a path can leave the outline.
@@ -199,7 +210,7 @@ class Path:
         return sum(piece.length for piece in self.pieces)
 
 
-def _array(it: gp_Pnt | gp_Vec | Vector) -> Array:
+def _array(it: gp_Pnt | gp_Vec | gp_Dir | Vector) -> Array:
     if isinstance(it, Vector):
         return np.array([it.X, it.Y, it.Z])
     return np.array([it.X(), it.Y(), it.Z()])
@@ -232,6 +243,10 @@ def lay_path(pieces: Sequence[Piece], plane: Plane, middle: complex) -> Path:
         _refuse_leaning(min(off), here[0][0])
     chain = _nearest([(it, it[0].at(it[0].t0)) for it in square], at)
     return _look_along(chain, plane, is_closed=False)
+
+
+class Broken(NotSwept):
+    """Open CASCADE made something broken. It may do better with other seams."""
 
 
 def _refuse(why: str, piece: Piece | None = None) -> NoReturn:
@@ -536,6 +551,10 @@ class Seams:
 
     region: Region
     path: Path
+    is_rounded: bool = False
+    place: int = 0
+    """Which place to take, from the best on. A circle around the path can come out
+    broken with its seam in one of them, and right in another that is as good."""
 
     @cached_property
     def _way(self) -> complex:
@@ -550,7 +569,8 @@ class Seams:
             sides = [dot(way, it) for it in insides]
             return sum(it > -1e-9 for it in sides), min(sides)
 
-        return max(ways, key=worst, default=1)
+        best = sorted(ways, key=worst, reverse=True)
+        return best[self.place % len(best)] if best else 1
 
     @cached_property
     def _moved(self) -> dict[complex, complex]:
@@ -570,8 +590,31 @@ class Seams:
 
     def fit(self, shape: Flat, t0: float, t1: float) -> tuple[Flat, float, float]:
         if isinstance(shape, Round) and _is_whole(shape, t0, t1):
-            shape = replace(shape, angle=cmath.phase(self._way))
+            shape = replace(shape, angle=cmath.phase(self._way) % math.tau)
         return shape, t0, t1
+
+    def cuts(self, shape: Flat, t0: float, t1: float) -> list[float]:
+        """Where a rounded turn goes round something. Open CASCADE can make a broken
+        solid if it has to cut a side there itself."""
+        if not self.is_rounded:
+            return []
+        found: list[float] = []
+        for turn in self.path.turns:
+            if isinstance(shape, Round) and _is_whole(shape, t0, t1):
+                off = dot(shape.center - self.path.start, turn.inside)
+                if abs(off) <= CLEAR:  # It makes a piece of a sphere, and all is well.
+                    continue
+            line = FlatAxis(self.path.start, turn.inside * 1j)
+            places = crossings(shape, t0, t1, line)
+            found += places
+            # And it can't have a piece with both of its ends there.
+            found += [(a + b) / 2 for a, b in pairwise(places)]
+        apart: list[float] = []
+        for t in sorted(found):
+            at = shape.at(t)
+            if all(abs(at - shape.at(end)) > CLEAR for end in (t0, t1, *apart[-1:])):
+                apart.append(t)
+        return apart
 
     def wants_spline(self, shape: Round, t0: float, t1: float) -> bool:
         return False
@@ -717,6 +760,10 @@ BROKEN = "Open CASCADE makes a broken solid here. Move or resize something a lit
 # Sweeping
 
 
+PLACES = 4
+"""How many places for the seams are worth trying."""
+
+
 def along(
     step: str,
     flat: FlatFace,
@@ -750,14 +797,14 @@ def along(
         )
         want, room = _expected(path, region, flat, is_rounded=is_rounded)
         if not made.raw.is_valid or abs(volume(made.raw) - want) > room:
-            _refuse(BROKEN)
-    except NotSwept as error:
+            raise Broken(BROKEN)
+    except Broken as error:
         for turn in path.turns:
             for piece in turn.pieces:
                 if not piece.is_straight and not piece.is_round:
                     message = "Open CASCADE can't make the sharp turn beside "
                     message += f'"{piece.called}" with this outline. Let the path run '
-                    raise NotSwept(message + "smoothly into it.", piece.id) from error
+                    raise Broken(message + "smoothly into it.", piece.id) from error
         raise
     # Open CASCADE calls a solid that runs through itself valid.
     if not BRepAlgoAPI_Check(outer.wrapped, False, True).IsValid():
@@ -831,8 +878,8 @@ def _carry_out(
         if work.IsDone() and work.MakeSolid():
             return work
     except RuntimeError as error:  # What Open CASCADE says here is of no use.
-        raise NotSwept(BROKEN) from error
-    _refuse(BROKEN)
+        raise Broken(BROKEN) from error
+    raise Broken(BROKEN)
 
 
 def _faces(shapes: Iterable[TopoDS.TopoDS_Shape]) -> list[Face]:
@@ -887,16 +934,70 @@ def _put_together(
             for edge in _edges(work.Generated(point.wrapped)):
                 if len(between := beside.get(edge, set())) == 1:
                     long[edge] = [f"{step}/{tagged(id, *between)}"]
+        if not all(names.values()):
+            raise Broken(BROKEN)
+        _settle_turns(names)
         return NamedSolid(solid, names, (step,), long)
 
     outer_wire = flat.face.outer_wire()
     holes = [wire for wire in flat.face.wires() if wire != outer_wire]
     outer = made(outer_wire)
     whole = _hollow(step, outer, [made(hole) for hole in holes]) if holes else outer
-    if not all(whole.raw_names.values()):
-        _refuse(BROKEN)
     assert isinstance(outer.raw, Solid)
     return outer.raw, whole
+
+
+def _settle_turns(faces: Iterable[Face]) -> None:
+    """Open CASCADE makes every line that goes round a turn a surface of revolution.
+    Where that is a cylinder, this says so, so that it has a radius and an axis like any
+    other. A place on both has the same two numbers, so all the edges stay right."""
+    for face in faces:
+        trimmed = BRep_Tool.Surface_s(face.wrapped)
+        if not isinstance(trimmed, Geom_RectangularTrimmedSurface):
+            continue
+        turned = trimmed.BasisSurface()
+        if not isinstance(turned, Geom_SurfaceOfRevolution):
+            continue
+        line = turned.BasisCurve()
+        if isinstance(line, Geom_TrimmedCurve):
+            line = line.BasisCurve()
+        if isinstance(line, Geom_Line) and (tube := _cylinder(line, turned.Axis())):
+            _put_on(face, tube)
+
+
+def _cylinder(line: Geom_Line, around: gp_Ax1) -> Geom_CylindricalSurface | None:
+    """What this line makes when it turns, if it is a cylinder."""
+    if not line.Lin().Direction().IsParallel(around.Direction(), 1e-9):
+        return None
+    foot, up = _array(line.Lin().Location()), _array(line.Lin().Direction())
+    center = _array(around.Location())
+    out = foot - center
+    out -= up * (out @ up)
+    radius = float(np.linalg.norm(out))
+    if radius <= CLEAR:
+        return None
+    place = gp_Ax3(gp_Pnt(*(foot - out)), gp_Dir(*up), gp_Dir(*out))
+    if up @ _array(around.Direction()) < 0:
+        place.YReverse()  # It turns the way it did.
+    return Geom_CylindricalSurface(place, radius)
+
+
+def _put_on(face: Face, surface: Geom_Surface) -> None:
+    builder, here = BRep_Builder(), TopLoc_Location()
+    # An edge knows where it runs on a face by the surface of that. Those that are only
+    # a point have to come along too, and build123d leaves them out.
+    edges: list[TopoDS.TopoDS_Edge] = []
+    looking = TopExp_Explorer(face.wrapped, TopAbs_ShapeEnum.TopAbs_EDGE)
+    while looking.More():
+        edges.append(TopoDS.Edge(looking.Current()))
+        looking.Next()
+    if any(BRep_Tool.IsClosed_s(edge, face.wrapped) for edge in edges):
+        return  # It goes all the way round, and its seam runs there twice.
+    runs = [(edge, BRep_Tool.CurveOnSurface_s(edge, face.wrapped)[0]) for edge in edges]
+    room = BRep_Tool.Tolerance_s(face.wrapped)
+    builder.UpdateFace(face.wrapped, surface, here, room)
+    for edge, run in runs:
+        builder.UpdateEdge(edge, run, surface, here, BRep_Tool.Tolerance_s(edge))
 
 
 def _hollow(step: str, outer: NamedSolid, holes: list[NamedSolid]) -> NamedSolid:
@@ -910,12 +1011,15 @@ def _hollow(step: str, outer: NamedSolid, holes: list[NamedSolid]) -> NamedSolid
         ends = [face for face, own in outer.raw_names.items() if name in own]
         for end in ends:
             cap = BRepBuilderAPI_MakeFace(TopoDS.Face(end.wrapped))
+            left = end.area
             for hole in holes:
                 [face] = [it for it, own in hole.raw_names.items() if name in own]
+                left -= face.area
                 rim = face.outer_wire().wrapped
-                cap.Add(TopoDS.Wire(rim.Reversed()))
-            if not cap.IsDone():
-                _refuse(BROKEN)
+                same = face.normal_at().dot(end.normal_at()) > 0
+                cap.Add(TopoDS.Wire(rim.Reversed()) if same else rim)
+            if not cap.IsDone() or abs(Face(cap.Face()).area - left) > 1e-6 * left:
+                raise Broken(BROKEN)
             builder.Add(shells[0], cap.Face())
             names[as_face(cap.Face())] = [name]
     is_closed = not names
@@ -1004,7 +1108,7 @@ def around(
     _, made = _put_together(step, flat, sweep, (), called, is_closed=False)
     want = flat.face.area * math.tau * out.length * helix.turns
     if not made.raw.is_valid or abs(volume(made.raw) - want) > want * 1e-5:
-        _refuse(BROKEN)
+        raise Broken(BROKEN)
     return made
 
 

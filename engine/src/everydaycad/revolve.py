@@ -9,6 +9,7 @@ sketch. After a full turn there is neither. What lies on the axis makes no side.
 import math
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from itertools import pairwise
 
 import numpy as np
 from build123d import Axis, Edge, Face, Plane, Solid, Vector
@@ -61,6 +62,9 @@ class FlatAxis:
             if any(abs(self.off(end)) <= TOUCH for end in ends):
                 return Straight(self.settle(ends[0]), self.settle(ends[1])), 0.0, 1.0
         return shape, self._until(shape, t0), self._until(shape, t1)
+
+    def cuts(self, shape: Flat, t0: float, t1: float) -> list[float]:
+        return []
 
     def wants_spline(self, shape: Round, t0: float, t1: float) -> bool:
         """If a circle ends on the axis it is turned around, Open CASCADE saves it as
@@ -139,6 +143,25 @@ def _ends(run: Run) -> tuple[complex, complex]:
     """Where the outline comes in and goes out."""
     ends = run.shape.at(run.t0), run.shape.at(run.t1)
     return ends[::-1] if run.is_backward else ends
+
+
+def crossings(shape: Flat, t0: float, t1: float, axis: FlatAxis) -> list[float]:
+    """Where a stretch goes from one side of the axis to the other, in order. A place
+    where it only touches the axis isn't one."""
+    ts = np.linspace(t0, t1, 257).tolist()
+    offs = [axis.off(shape.at(t)) for t in ts]
+    found: list[float] = []
+    for (low, high), (a, b) in zip(pairwise(ts), pairwise(offs), strict=True):
+        if (a > 0) == (b > 0):
+            continue
+        for _ in range(60):
+            half = (low + high) / 2
+            if (axis.off(shape.at(half)) > 0) == (a > 0):
+                low = half
+            else:
+                high = half
+        found.append((low + high) / 2)
+    return found
 
 
 def distances(shape: Flat, t0: float, t1: float, axis: FlatAxis) -> Iterator[float]:

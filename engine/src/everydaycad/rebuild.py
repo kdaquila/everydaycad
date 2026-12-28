@@ -193,7 +193,17 @@ from everydaycad.shapes import (
     find_shapes,
 )
 from everydaycad.solver import SketchError, SolvedSketch, solve
-from everydaycad.sweep import Helix, NotSwept, Piece, Seams, along, around, lay_path
+from everydaycad.sweep import (
+    PLACES,
+    Broken,
+    Helix,
+    NotSwept,
+    Piece,
+    Seams,
+    along,
+    around,
+    lay_path,
+)
 from everydaycad.tapering import (
     ScaledPush,
     Shape,
@@ -1904,13 +1914,20 @@ class _Sweeping(_Making[Sweep, list[Piece]]):
         at = sum(map(middle, regions)) / len(regions)
         path = lay_path(self.given, self.result.plane, at)
         is_rounded, called = step.path.corners == "round", self._called
-        found: list[NamedSolid] = []
-        for region in regions:
-            face = make_face(areas, region, path.plane, Seams(region, path))
-            found.append(
-                along(step.id, face, region, path, is_rounded=is_rounded, called=called)
-            )
-        return found
+
+        def sweep(region: Region, place: int = 0) -> NamedSolid:
+            seams = Seams(region, path, is_rounded, place)
+            face = make_face(areas, region, path.plane, seams)
+            try:
+                return along(
+                    step.id, face, region, path, is_rounded=is_rounded, called=called
+                )
+            except Broken:
+                if not path.turns or place + 1 == PLACES:
+                    raise
+                return sweep(region, place + 1)
+
+        return [sweep(region) for region in regions]
 
 
 @dataclass(frozen=True)
