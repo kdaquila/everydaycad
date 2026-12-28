@@ -4736,6 +4736,17 @@ class Sketch(Step[ft.Sketch]):
             "Use dimension to add one, and set_dimension to change it.",
         )
 
+    @property
+    def places(self) -> dict[str, tuple[float, float]]:
+        """Where each point is now, by its id, with every size and variable as it is.
+
+        `data.points` only has where they were when the sketch was last drawn or moved.
+        """
+        at = self._motion().start.points
+        return {
+            it.id: (_tidy(at[it.id][0]), _tidy(at[it.id][1])) for it in self.data.points
+        }
+
     def shape(self, id: str) -> ft.Shape:
         """The line, arc, circle or curve with this id, or the only one of this name."""
         shapes = {shape.id: shape for shape in self.data.shapes}
@@ -4951,7 +4962,10 @@ class Sketch(Step[ft.Sketch]):
     ) -> Edited:
         """Pull at the handle at one end of a curve. `to` is how far it reaches out
         from the point there. The handle across that point follows if the two are in
-        line, and an "automatic" point becomes a "smooth" one."""
+        line, and an "automatic" point becomes a "smooth" one.
+
+        A formula is only worked out once here, so the handle doesn't follow when a
+        variable changes. The points of a `conic` do."""
         if end not in {"start", "end"}:
             raise ValueError(f'end has to be "start" or "end", not "{end}".')
         id, place = self.shape(curve).id, self._motion().start
@@ -5197,7 +5211,9 @@ class Sketch(Step[ft.Sketch]):
         return self._tie_on_purpose("perpendicular", a, b)
 
     def symmetric(self, a: str, b: str, about: str) -> str:
-        """Mirror two points, lines, circles or arcs across a line, or an axis."""
+        """Mirror two points, lines, circles, arcs, curves or conics across a line, or
+        an axis. The second of two curves gets the shape of the first, and after that
+        each follows the other. `mirror` draws the second one for you."""
         items = self._outside_by_id(a), self._outside_by_id(b)
         about = self._outside_by_id(about)
         id = self._new_id("c")
