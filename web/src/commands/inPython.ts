@@ -130,7 +130,7 @@ export const COMMANDS: Record<CommandId, InPython> = {
     "Model.add_planar",
     "Model.add_ball",
   ],
-  insertPart: NOT_BUILT,
+  insertPart: ["Model.insert_part", "Insert.original"],
 
   front: ["Model.picture(view)"],
   right: ["Model.picture(view)"],
@@ -207,6 +207,8 @@ export const FILE_EDITS: Record<
   ],
   addImports: ["Model.import_file"],
   updateImports: ["Model.update_import", "Import.solid"],
+  addInsert: ["Model.insert_part"],
+  changeInsert: ["Insert.original"],
   addRounds: ["Part.fillet", "Part.chamfer"],
   changeRounds: ["Fillet.resize", "Chamfer.resize"],
   putTrimmed: ["Sketch.trim"],
@@ -226,6 +228,7 @@ export const FILE_EDITS: Record<
   changeVariable: ["Model.set_variable", "Model.rename_variable"],
   removeVariable: ["Model.remove_variable"],
   carryOut: ["Step.remove", "Part.remove", "Step.dependents"],
+  carryOutCopies: ["Part.remove", "Document.remove"],
   settled: ["Document.settle"],
 };
 

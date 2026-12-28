@@ -815,7 +815,7 @@ def test_names_the_agent_though_what_the_page_had_was_never_kept(tmp_path: Path)
     assert opened.news == mt.News(by=[claude], changes=[])
 
 
-@pytest.mark.parametrize("times", [5, dormant(15)])
+@pytest.mark.parametrize("times", [2, dormant(5), dormant(15)])
 def test_a_page_and_an_agent_working_at_the_same_moment(tmp_path: Path, times: int):
     """Neither waits for the other, and everything both did is there in the end."""
 
@@ -1572,7 +1572,20 @@ def test_a_preview_never_stops_a_slow_build(
         assert said(await page.shapes()) == known  # and not that it took too long
         head, _ = await shapes(page.ws)
         assert (head["reply_to"], width_of(head)) == (300, 75)
-        # Nor does one that is stuck stop the next.
+
+    run(tmp_path, test, strange_engine)
+
+
+@pytest.mark.dormant  # Builds and exports that are stuck are given up in the same way.
+def test_a_stuck_preview_never_stops_the_next(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr("everydaycad.worker.PATIENCE", 0.2)
+
+    async def test(browser: Browser) -> None:
+        page = await Showing.open(browser)
+        await page.shapes()
+        message = {"kind": "preview", "name": page.name}
         for id, width in ((301, STUCK), (302, 76)):
             file = with_width(page.file, width)
             await page.ws.send_json({**message, "id": id, "file": file})

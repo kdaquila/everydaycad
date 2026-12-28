@@ -7,6 +7,7 @@ import type {
   Extrude,
   Fillet,
   Import,
+  Insert,
   Material,
   Note,
   NoteSpot,
@@ -23,6 +24,8 @@ import type {
 } from "@/format";
 import { isSame } from "@/isSame";
 import type { Places } from "@/move/state";
+
+import { allSteps, calledOnCopies, freePartName, homesOf, insertsOf, isOnCopy } from "./copies";
 
 /*
  * Every change the page makes to a file, as a function from one file to the next. Whatever
@@ -86,6 +89,8 @@ const RESERVED = new Set([...UNITS, ...FUNCTIONS, "pi"]);
 
 /** In a face or edge name, whatever stands right before a slash is a step id. */
 const STEP_IN_NAME = /(?<![a-z0-9/-])[a-z0-9-]+(?=\/)/g;
+/** The same, with the steps of the original in a name on a copy of a part. */
+const ANY_STEP_IN_NAME = /(?<![a-z0-9-])[a-z0-9-]+(?=\/)/g;
 
 /**
  * Finds variables in a formula. A number takes its unit along, so `3 m` isn't a variable.
@@ -133,10 +138,10 @@ function takenIds(file: EcadFile, kind: Kind) {
       : file.documents.flatMap((document): { id: string }[] => document[`${kind}s`] ?? []);
   const taken = new Set(things.map((thing) => thing.id));
   mapText(file, (text, field) => {
-    if (kind === "part" && PARTS.has(field)) taken.add(text);
+    if (kind === "part" && (PARTS.has(field) || field === "original")) taken.add(text);
     if (kind === "step" && STEPS.has(field)) taken.add(text);
     if (kind === "step" && GEOMETRY.has(field)) {
-      for (const [id] of text.matchAll(STEP_IN_NAME)) taken.add(id);
+      for (const [id] of text.matchAll(ANY_STEP_IN_NAME)) taken.add(id);
     }
     return text;
   });
@@ -162,6 +167,10 @@ const WORDS: Partial<Record<Kind, number>> = { note: 4 };
 
 export const newId = (file: EcadFile, kind: Kind, name: string) =>
   pickId(takenIds(file, kind), name, WORDS[kind]);
+
+/** One id for both a copy of a part and the step that makes it, like `format.new_copy_id`. */
+const newCopyId = (file: EcadFile, name: string) =>
+  pickId(new Set([...takenIds(file, "part"), ...takenIds(file, "step")]), name);
 
 /** Text such as p1, wherever it stands in something longer. */
 const ITEM_IN_NAME = /(?<![a-z0-9])[a-z]+[0-9]+(?![a-z0-9])/g;
@@ -336,11 +345,65 @@ export function withNewItems(sketch: Sketch, document: string, ids: NewId[]): Sk
   };
 }
 
+/** The sketch that each step was made from. */
+const sketchesOf = ({ steps }: EcadDocument) =>
+  new Map(
+    steps.flatMap((each) => {
+      if (isFromSketch(each)) return [[each.id, each.sketch]];
+      return each.kind === "sketch" ? [[each.id, each.id]] : []; // As in row/l1.
+    }),
+  );
+
+/** All the steps in front of a name, and the point or line after them, if that is what it has. */
+const NAMED = /(?<![a-z0-9/-])((?:[a-z0-9-]+\/)+)((?:[a-z]+[0-9]+(?![a-z0-9]))?)/g;
+
+/**
+ * Lets names on copies of parts follow what gets another id in the document of the original. The
+ * steps of the copy's own document are still called what they were after this.
+ */
+function followOriginals(file: EcadFile, document: EcadDocument, ids: NewId[]) {
+  const homes = homesOf(file);
+  const follow = (name: string) =>
+    name.replace(NAMED, (all: string, steps: string, item: string) => {
+      const [first = "", ...others] = steps.slice(0, -1).split("/");
+      if (!others.length) return all; // It is about something of this document itself.
+      let [home, step] = [document, first];
+      const said = [first];
+      for (const other of others) {
+        const insert = insertsOf(home).find(({ id }) => id === step);
+        const next = insert && homes.get(insert.original);
+        if (!next) return all;
+        [home, step] = [next, other];
+        said.push(newIdOf(ids, "documents", home.id, "steps", step));
+      }
+      const sketch = sketchesOf(home).get(step);
+      const now = sketch === undefined ? item : newItemIdOf(ids, home.id, sketch, item);
+      return `${said.join("/")}/${now}`;
+    });
+  const steps = allSteps(file, document, homes).map((step) => follow(`${step}/`).slice(0, -1));
+  const change = <Data>(data: Data) =>
+    mapText(data, (text, field) => {
+      if (field === "original") {
+        const home = homes.get(text);
+        return home ? newIdOf(ids, "documents", home.id, "parts", text) : text;
+      }
+      if (!GEOMETRY.has(field)) return text;
+      const renamed = follow(text);
+      return renamed === text ? text : inOrder(renamed, steps);
+    });
+  return { steps, change };
+}
+
 /**
  * Changes the text in something from a document to go with the new ids. The document is the one from
- * before, to see which sketch each step was made from.
+ * before, to see which sketch each step was made from. `steps` are all of its steps in order.
  */
-export function withNewIds<Data>(data: Data, document: EcadDocument, ids: NewId[]): Data {
+export function withNewIds<Data>(
+  data: Data,
+  document: EcadDocument,
+  ids: NewId[],
+  steps = document.steps.map(({ id }) => id),
+): Data {
   const find = (kind: string) => {
     const found = ids.filter(
       ({ where }) => where.length === 4 && where[1] === document.id && where[2] === kind,
@@ -350,13 +413,7 @@ export function withNewIds<Data>(data: Data, document: EcadDocument, ids: NewId[
   };
   const part = find("parts");
   const step = find("steps");
-  const sketches = new Map(
-    document.steps.flatMap((each) => {
-      if (isFromSketch(each)) return [[each.id, each.sketch]];
-      return each.kind === "sketch" ? [[each.id, each.id]] : []; // As in row/l1.
-    }),
-  );
-  const steps = document.steps.map(({ id }) => id);
+  const sketches = sketchesOf(document);
   return mapText(data, (text, field) => {
     if (PARTS.has(field)) return part(text);
     if (STEPS.has(field)) return step(text);
@@ -390,12 +447,15 @@ function inOrder(text: string, steps: string[]): string {
   }
   const names = inside.map((each) => {
     const name = inOrder(each, steps);
-    const slash = name.indexOf("/");
+    // On a copy, the steps of the original are in there too.
+    const made = /^(?:[a-z0-9-]+\/)*/.exec(name)?.[0] ?? "";
     const isLate =
       !/^(?:top|bottom|start|end|[a-z]+[0-9]+|(?:[a-z]+[0-9]+|ledge)\((?:[a-z]+[0-9]+|back)\)|.+ at(?: -?[0-9.]+){3} size [0-9.]+)$/.test(
-        name.slice(slash + 1),
+        name.slice(made.length),
       );
-    return { name, step: steps.indexOf(name.slice(0, slash)), isLate };
+    const place = steps.indexOf(made.slice(0, -1));
+    const first = made.slice(0, made.indexOf("/"));
+    return { name, step: place < 0 ? steps.indexOf(first) : place, isLate };
   });
   names.sort(
     (a, b) => a.step - b.step || Number(a.isLate) - Number(b.isLate) || (a.name < b.name ? -1 : 1),
@@ -488,11 +548,13 @@ function putIds(file: EcadFile, ids: NewId[]): EcadFile {
     });
   const free = ids.filter((each) => !isTaken(each));
   const documents = file.documents.map((document) => {
-    if (!free.some(({ where }) => where[1] === document.id)) return document;
+    const isOwn = free.some(({ where }) => where[1] === document.id);
+    if (!isOwn && !(free.length && insertsOf(document).length)) return document;
+    const originals = followOriginals(file, document, free);
     const follow = <Item extends { id: string }>(kind: string, items: Item[]) =>
       items.map((item) => {
         const id = newIdOf(free, "documents", document.id, kind, item.id);
-        const next = withNewIds(item, document, free);
+        const next = withNewIds(originals.change(item), document, free, originals.steps);
         return id === item.id ? next : { ...next, id };
       });
     const steps = document.steps.map((step) => {
@@ -505,7 +567,7 @@ function putIds(file: EcadFile, ids: NewId[]): EcadFile {
         return sign + newItemIdOf(free, document.id, step.sketch, item);
       });
     });
-    return {
+    const next: EcadDocument = {
       ...document,
       id: newIdOf(free, "documents", document.id),
       parts: follow("parts", document.parts),
@@ -513,6 +575,7 @@ function putIds(file: EcadFile, ids: NewId[]): EcadFile {
       joints: follow("joints", document.joints),
       ...(document.notes && { notes: follow("notes", document.notes) }),
     };
+    return isOwn || !isSame(next, document) ? next : document;
   });
   const isChanged = documents.some((document, index) => document !== file.documents[index]);
   return isChanged ? { ...file, documents } : file;
@@ -568,6 +631,34 @@ export const changeSketch = (
     const sketch = steps[index];
     return sketch?.kind === "sketch" ? steps.with(index, change(sketch)) : steps;
   });
+
+// Copies of parts
+
+/** Adds a part that is a copy of one in another document, like `Model.insert_part`. */
+export function addInsert(
+  file: EcadFile,
+  documentId: string,
+  { original, name: given, place }: { original: string; name?: string; place?: Part["place"] },
+): EcadFile {
+  const home = file.documents.find(({ id }) => id === documentId);
+  const made = file.documents.flatMap(({ parts }) => parts).find(({ id }) => id === original);
+  if (!home || !made) return file;
+  const name = given ?? freePartName(home, made.name);
+  // "Bar 2" gets bar-2 or bar-3, not bar-2-2.
+  const id = newCopyId(file, given ?? made.name);
+  const part: Part = { id, name, ...(place && { place }) };
+  const added = {
+    ...file,
+    documents: file.documents.map((document) =>
+      document.id === documentId ? { ...document, parts: [...document.parts, part] } : document,
+    ),
+  };
+  return addStep(added, documentId, { id, name, kind: "insert", part: id, original });
+}
+
+/** Makes it a copy of another part. */
+export const changeInsert = (file: EcadFile, id: string, original: string): EcadFile =>
+  changeSome(file, [id], (step) => (step.kind === "insert" ? { ...step, original } : step));
 
 // Imports
 
@@ -666,12 +757,19 @@ export function updateImports(
       : all,
   );
   const elsewhere = new Map(Object.entries(newer.elsewhere ?? {}));
+  // Copies of these parts in other documents have those faces too.
+  const homes = new Set([
+    documentId,
+    ...steps.flatMap(({ id, part }) =>
+      calledOnCopies(file, part ?? "", id).map(({ document }) => document.id),
+    ),
+  ]);
   const flagged = !elsewhere.size
     ? updated
     : {
         ...updated,
         documents: updated.documents.map((document) =>
-          document.id === documentId
+          homes.has(document.id)
             ? mapText(document, (text, field) =>
                 GEOMETRY.has(field) ? (elsewhere.get(text) ?? text) : text,
               )
@@ -699,8 +797,10 @@ export function toAreas(areas: string[][]): Extrude["areas"] {
 export type FromSketch = Extrude | Revolve;
 
 /** Whether a part starts with this step. */
-export const makesPart = (step: Step): step is FromSketch | Import =>
-  step.kind === "import" || (isFromSketch(step) && step.operation === "new");
+export const makesPart = (step: Step): step is FromSketch | Import | Insert =>
+  step.kind === "import" ||
+  step.kind === "insert" ||
+  (isFromSketch(step) && step.operation === "new");
 
 export const isFromSketch = (step: Step | undefined): step is FromSketch =>
   step?.kind === "extrude" || step?.kind === "revolve";
@@ -829,14 +929,18 @@ const TAGGED = /(?:[a-z]+[0-9]+|ledge)\(([a-z]+[0-9]+|back)\)/g;
  * An id for another width of an extrude. It is none that is in use, or that a name still mentions
  * after its width was deleted. `format.width_ids` finds the same ones.
  */
-export function newWidthId(document: EcadDocument, others: string[]) {
+export function newWidthId(file: EcadFile, document: EcadDocument, others: string[]) {
   const taken = new Set(others);
+  const take = (home: EcadDocument) =>
+    mapText([home.steps, home.joints, home.notes ?? []], (text, field) => {
+      // Another document can only mention them on copies of parts.
+      if (GEOMETRY.has(field) && (home.id === document.id || isOnCopy(text)))
+        for (const [, id] of text.matchAll(TAGGED)) taken.add(id!);
+      return text;
+    });
   for (const step of document.steps)
     if (step.kind === "extrude") for (const { id } of step.widths ?? []) taken.add(id);
-  mapText([document.steps, document.joints, document.notes ?? []], (text, field) => {
-    if (GEOMETRY.has(field)) for (const [, id] of text.matchAll(TAGGED)) taken.add(id!);
-    return text;
-  });
+  file.documents.forEach(take);
   return pickItemId(taken, "w");
 }
 

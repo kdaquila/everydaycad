@@ -4,7 +4,7 @@ import { Icon } from "@/pieces/Icon";
 import { NumberField } from "@/pieces/fields";
 import { Tip } from "@/pieces/Tip";
 import { newWidthId } from "@/state/edits";
-import { currentDocument } from "@/state/file";
+import { currentDocument, openFile } from "@/state/file";
 
 import { problemAt, useLook } from "./look";
 import { choose } from "./mode";
@@ -18,15 +18,15 @@ const OUT = 2;
 /** Adds one after the others. */
 function addWidth() {
   const { draft } = useExtrude.getState();
-  const document = currentDocument();
-  if (!draft || !document) return;
+  const [file, document] = [openFile(), currentDocument()];
+  if (!draft || !file || !document) return;
   const across = roundness();
   const taken = draft.widths.map(({ id }) => id);
   const size =
     across === undefined
       ? { out: String(OUT) }
       : { diameter: String(Number((across + 2 * OUT).toFixed(1))) };
-  const added = { id: newWidthId(document, taken), depth: DEPTH, taper: "", ...size };
+  const added = { id: newWidthId(file, document, taken), depth: DEPTH, taper: "", ...size };
   choose({ widths: [...draft.widths, added] });
 }
 

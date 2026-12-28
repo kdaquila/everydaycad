@@ -32,7 +32,7 @@ from everydaycad.assembling import Assembly, Seats
 from everydaycad.format import Problem, in_words
 from everydaycad.format_types import EcadDocument, EcadFile, Joint, Part, Revolute
 from everydaycad.formulas import Formulas
-from everydaycad.looks import Look, linear_color, look_of
+from everydaycad.looks import Look, dressed, linear_color, look_of
 from everydaycad.naming import NamedSolid
 from everydaycad.placing import ORIGIN, Placing, moving
 
@@ -94,8 +94,10 @@ class _Writer:
         self._meshes: list[Json] = []
         self._materials: list[Json] = []
         self._shared: dict[tuple[str, Look], int] = {}
+        self._dressed: dict[str, Part] = {}
 
     def write(self, file: EcadFile) -> bytes:
+        self._dressed = dressed(file)
         roots = [root for home in file.documents for root in self._document(home)]
         gltf = {
             "asset": {"version": "2.0", "generator": "EverydayCAD"},
@@ -137,9 +139,10 @@ class _Writer:
             for id, placing in assembly.placings.items()
         }
         nodes: dict[str, int] = {}
-        for place, part in enumerate(home.parts):
-            if part.id not in self._solids:
+        for place, plain in enumerate(home.parts):
+            if plain.id not in self._solids:
                 continue
+            part = self._dressed[plain.id]
             pivot = np.array(pivots.get(part.id, ORIGIN))
             hang = hangs.get(part.id)
             placing = placings[part.id]

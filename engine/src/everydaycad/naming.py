@@ -10,7 +10,7 @@ Open CASCADE reports what each step made or changed. build123d drops part of tha
 so the steps here call it directly. See "Lasting names" in `docs/engine-findings.md`.
 """
 
-from collections.abc import Callable, Iterable, Mapping, Sequence, Set
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass
 from functools import cached_property
 from typing import Literal
@@ -31,7 +31,7 @@ from nanocct.gp import gp_Vec
 from nanocct.NCollection import NCollection_List
 from nanocct.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 
-from everydaycad.format import age
+from everydaycad.format import age, on_copy
 
 THINNEST = 1e-6  # mm. Anything thinner is only rounding error.
 
@@ -130,6 +130,35 @@ class NamedSolid:
             {edge(old): [*names] for old, names in self.raw_edges.items()},
             tuple(map(edge, self.kept)),
         )
+
+    def as_copy(self, step: str, left_out: Collection[str]) -> "NamedSolid":
+        """The same solid, as the part that this step makes a copy of it for. `left_out`
+        are names that don't come along."""
+
+        def names[T: (Face, Edge)](things: Mapping[T, list[str]]) -> dict[T, list[str]]:
+            return {
+                thing: [on_copy(step, it) for it in own if it not in left_out]
+                for thing, own in things.items()
+            }
+
+        steps = (step, *(f"{step}/{it}" for it in self.steps))
+        copy = NamedSolid(
+            self._like_raw(self.raw.wrapped),
+            names(self.raw_names),
+            steps,
+            names(self.raw_edges),
+            self.kept,
+        )
+        # Working out what is flush takes a while, and it is the same for every copy.
+        merged = self._merged
+        copy.__dict__["_merged"] = _Merged(
+            self._like_raw(merged.shape.wrapped),
+            names(merged.names),
+            names(merged.edges),
+            merged.copy,
+            merged.history,
+        )
+        return copy
 
     def _like_raw(self, shape: TopoDS.TopoDS_Shape) -> Solid | Compound:
         if isinstance(self.raw, Solid):

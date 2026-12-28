@@ -440,6 +440,11 @@ class Model:
         """Everything that comes from another CAD program, one for each solid."""
         return self._find("import", Import)
 
+    @property
+    def inserts(self) -> Lookup["Insert"]:
+        """Every copy of a part from another document, by the step that makes it."""
+        return self._find("inserted part", Insert)
+
     def _find[T: "AnyStep"](self, what: str, kind: type[T]) -> Lookup[T]:
         found = {
             step.id: step
@@ -546,6 +551,55 @@ class Model:
         part = _make(ft.Part, id=id, name=name, **look, note=note)
         home.parts.append(part)
         return Part(self, part, home)
+
+    def insert_part(
+        self,
+        original: "Part | str",
+        *,
+        document: "Document | str | None" = None,
+        name: str | None = None,
+        note: str | None = None,
+    ) -> "Part":
+        """Put a copy of a part from another document of this file into this one.
+
+        The copy always has the shape of the original, also when that changes later, and
+        its material and color until you give it its own. It starts where the original
+        was drawn, and has a place, a name and joints of its own. Do this again for
+        another copy.
+
+        Everything works on it as on any other part, and what you add to it or cut from
+        it stays with the copy. Its faces and edges have the names of the original, with
+        the id of the copy's step in front: `crank-2/crank-bar/top`. `Part.called` gives
+        those. Two documents can't each have a part of the other.
+        """
+        home = self._document(document)
+        part = self.parts[original] if isinstance(original, str) else original
+        self._check_original(home, part)
+        chosen = format.free_part_name(home, part.name) if name is None else name
+        # "Bar 2" gets bar-2 or bar-3, not bar-2-2.
+        id = format.new_copy_id(self.file, part.name if name is None else name)
+        made = _make(ft.Part, id=id, name=chosen)
+        step = _make(
+            ft.Insert,
+            id=id,
+            name=chosen,
+            kind="insert",
+            note=note,
+            part=made.id,
+            original=part.id,
+        )
+        home.parts.append(made)
+        home.steps.append(step)
+        return Part(self, made, home)
+
+    def _check_original(self, home: ft.EcadDocument, part: "Part") -> None:
+        """Refuse a part that this document can't have a copy of."""
+        if part._model is not self:
+            raise ValueError(f'Part "{part.id}" isn\'t in this model.')
+        part._check_here()
+        direct = format.needs(self.file)
+        if wrong := format.why_not_from(self.file, home, part._home, direct):
+            raise ValueError(wrong)
 
     def import_file(
         self, path: str | Path, *, document: "Document | str | None" = None
@@ -692,16 +746,20 @@ class Model:
         that was, so that they never fit anything else."""
         from everydaycad.elsewhere import elsewhere
 
-        texts = format.strings(home.model_dump(warnings=False))
-        names = [text for _, key, text in texts if key in format.GEOMETRY]
-        lost = elsewhere(step.id, before, now, names)
+        # Copies of the part in other documents have those faces too.
+        copies = format.called_on_copies(self.file, step.part, step.id)
+        for document, called in [(home, step.id), *copies]:
+            texts = format.strings(document.model_dump(warnings=False))
+            names = [text for _, key, text in texts if key in format.GEOMETRY]
+            lost = elsewhere(called, before, now, names)
 
-        def other_name(key: str, text: str) -> str:
-            return lost.get(text, text) if key in format.GEOMETRY else text
+            def other_name(key: str, text: str, lost: dict[str, str] = lost) -> str:
+                return lost.get(text, text) if key in format.GEOMETRY else text
 
-        if lost:
-            for item in (*home.steps, *home.joints, *(home.notes or [])):
-                change_texts(item, other_name)
+            if lost:
+                things = (*document.steps, *document.joints, *(document.notes or []))
+                for item in things:
+                    change_texts(item, other_name)
 
     @property
     def _beside(self) -> Path | None:
@@ -1247,13 +1305,17 @@ class Model:
             message = 'dependents has to be "refuse", "remove" or "keep"'
             raise ValueError(f'{message}, not "{dependents}".')
         removal = removing.plan(home, steps, parts)
+        copies = removing.copies(self.file, parts)
         if dependents == "refuse":
             inside = [f'step "{s.id}"' for s in home.steps if s.part in parts]
             others = [it for it in removing.named(home, removal) if it not in inside]
-            _refuse_if_used(what, [*inside, *others])
+            _refuse_if_used(what, [*inside, *others, *removing.named_copies(copies)])
         # A joint that goes lets go of its parts, and they stay where they are.
         places = [(part, part.place) for part in home.parts]
         self._keep_places(home)
+        gone_too = copies if dependents == "remove" else []
+        for document, _ in gone_too:
+            self._keep_places(document)
         before = self._with_notes()
         old = home.model_copy(
             update={
@@ -1265,6 +1327,8 @@ class Model:
         in_parts = {step.id: step.part for step in home.steps}
         is_all = dependents != "keep"
         removing.carry_out(home, removal, with_dependents=is_all)
+        for document, more in gone_too:
+            removing.carry_out(document, more, with_dependents=True)
         gone = {*removal.steps, *(removal.dependents if is_all else ())}
         changed = {part for id, part in in_parts.items() if id in gone and part}
         effects = self._effects(before, home, changed)
@@ -1281,16 +1345,42 @@ class Model:
             raise ValueError(
                 f"{what} can't go without breaking something else.\n{said}"
             )
+        others = [more for _, more in gone_too]
         return Removed(
-            steps=[step.id for step in old.steps if step.id in gone],
-            parts=removal.parts,
-            joints=removal.joints,
-            notes=removal.notes,
-            freed=removal.freed,
+            steps=[
+                *(step.id for step in old.steps if step.id in gone),
+                *(id for it in others for id in (*it.steps, *it.dependents)),
+            ],
+            parts=[*removal.parts, *(id for it in others for id in it.parts)],
+            joints=[*removal.joints, *(id for it in others for id in it.joints)],
+            notes=[*removal.notes, *(id for it in others for id in it.notes)],
+            freed=[*removal.freed, *(id for it in others for id in it.freed)],
             moved=effects.moved,
             reshaped=effects.reshaped,
             broken=effects.broken,
         )
+
+    def _blocking(self, home: ft.EcadDocument, steps: set[str]) -> list[Problem]:
+        """The problems of these steps, and of those that make the originals of copies
+        among them."""
+        homes = format.homes_of(self.file)
+        needed: dict[str, set[str]] = {}
+        waiting = [(home, steps)]
+        while waiting:
+            home, steps = waiting.pop()
+            new = steps - needed.setdefault(home.id, set())
+            needed[home.id] |= new
+            for step in home.steps:
+                if step.id not in new or not isinstance(step, ft.Insert):
+                    continue
+                if other := homes.get(step.original):
+                    behind = Part._steps_behind(other, set(), {step.original})
+                    waiting.append((other, behind))
+        return [
+            problem
+            for problem in self.rebuild().problems
+            if any(_blocks(problem, id, steps) for id, steps in needed.items())
+        ]
 
     def _measure(self, part: str) -> "Measured | None":
         """A part as far as it could be built, where it was drawn, or None if there is
@@ -1324,7 +1414,7 @@ class Model:
         draws only those. `light` is "studio", "workshop" or "outdoors", to see what the
         materials look like.
         """
-        from everydaycad.looks import look_of
+        from everydaycad.looks import dressed, look_of
         from everydaycad.picture import draw
 
         path = Path(path)
@@ -1338,6 +1428,7 @@ class Model:
             raise ValueError("There is nothing to draw yet.")
         length = Formulas(self.file.variables).length
         order = [id for id, part in self.parts.items() if part._has_steps()]
+        as_seen = dressed(self.file)
         picture = draw(
             [part.solid for part in shown],
             view,
@@ -1345,7 +1436,7 @@ class Model:
             close_up=None if close_up is None else _exact(close_up, length),
             across=None if across is None else length(across),
             cut=self._cut(cut, length) if cut else None,
-            looks=[look_of(part._part, order.index(part.id)) for part in shown],
+            looks=[look_of(as_seen[part.id], order.index(part.id)) for part in shown],
             light=light,
         )
         path.write_bytes(picture)
@@ -1842,22 +1933,51 @@ class Document:
         copy = renaming.duplicate(self._model.file, self.data, name)
         return Document(self._model, copy)
 
-    def remove(self) -> "Removed":
-        """Take out the document, with all that is in it. A file needs at least one."""
+    def remove(self, dependents: Dependents = "refuse") -> "Removed":
+        """Take out the document, with all that is in it. A file needs at least one.
+
+        While other documents have copies of its parts, this is refused, and says which.
+        With `dependents="remove"` those go too, and with `dependents="keep"` they stay,
+        with a problem each.
+        """
         self._check_here()
-        if len(self._model.file.documents) == 1:
+        model, home = self._model, self.data
+        if len(model.file.documents) == 1:
             raise ValueError("This is the only document, and a file needs one.")
-        documents = self._model.file.documents
-        documents[:] = [each for each in documents if each is not self.data]
+        if dependents not in {"refuse", "remove", "keep"}:
+            message = 'dependents has to be "refuse", "remove" or "keep"'
+            raise ValueError(f'{message}, not "{dependents}".')
+        copies = removing.copies(model.file, {part.id for part in home.parts})
+        if dependents == "refuse":
+            _refuse_if_used(f'Document "{self.id}"', removing.named_copies(copies))
+        gone_too = copies if dependents == "remove" else []
+        for document, _ in gone_too:
+            model._keep_places(document)
+        before = model._with_notes() if copies else None
+        for document, removal in gone_too:
+            removing.carry_out(document, removal, with_dependents=True)
+        documents = model.file.documents
+        documents[:] = [each for each in documents if each is not home]
+        others = [removal for _, removal in gone_too]
+        joints, notes = home.joints, home.notes or []
         return Removed(
-            steps=[step.id for step in self.data.steps],
-            parts=[part.id for part in self.data.parts],
-            joints=[joint.id for joint in self.data.joints],
-            notes=[note.id for note in self.data.notes or []],
-            freed=[],
+            steps=[
+                *(step.id for step in home.steps),
+                *(id for it in others for id in (*it.steps, *it.dependents)),
+            ],
+            parts=[
+                *(part.id for part in home.parts),
+                *(id for it in others for id in it.parts),
+            ],
+            joints=[
+                *(it.id for it in joints),
+                *(i for it in others for i in it.joints),
+            ],
+            notes=[*(it.id for it in notes), *(i for it in others for i in it.notes)],
+            freed=[id for it in others for id in it.freed],
             moved=[],
             reshaped=[],
-            broken=[],
+            broken=model._effects(before, home, set()).broken if before else [],
         )
 
     def _check_here(self) -> None:
@@ -2085,6 +2205,44 @@ class Part:
     def _check_here(self) -> None:
         if not self._is_here():
             raise ValueError(f'Part "{self.id}" isn\'t in this model any more.')
+
+    # Copies in other documents
+
+    @property
+    def original(self) -> "Part | None":
+        """The part in another document that this is a copy of. None if it isn't one, or
+        if that part is gone. See `Model.insert_part`, and `Insert.original` to make it
+        a copy of another one."""
+        step = self._insert
+        if step is None or step.original not in self._model.parts:
+            return None
+        return self._model.parts[step.original]
+
+    @property
+    def copies(self) -> list["Part"]:
+        """The parts in other documents that are copies of this one."""
+        return [
+            self._model.parts[step.part]
+            for _, step in format.inserts_in(self._model.file)
+            if step.original == self.id
+        ]
+
+    @property
+    def _insert(self) -> ft.Insert | None:
+        steps = (step for step in self._home.steps if isinstance(step, ft.Insert))
+        return next((step for step in steps if step.part == self.id), None)
+
+    def called(self, thing: "str | Face | Edge | Corner") -> str:
+        """What this copy calls a face, edge or corner of its original:
+        `crank_2.called(bar.top)` is `crank-2/crank-bar/top`."""
+        step = self._insert
+        if step is None:
+            message = f'Part "{self.id}" isn\'t a copy of another part, so its faces'
+            raise ValueError(f"{message} only have their own names.")
+        original = self.original
+        if original is None:
+            raise ValueError(_lost_original(step))
+        return format.on_copy(step.id, _name(original._home, thing))
 
     # Building it
 
@@ -2500,7 +2658,8 @@ class Part:
 
     def _has_steps(self) -> bool:
         return any(
-            isinstance(step, (*format.FROM_SKETCH, ft.Import)) and step.part == self.id
+            isinstance(step, (*format.FROM_SKETCH, ft.Import, ft.Insert))
+            and step.part == self.id
             for step in self._home.steps
         )
 
@@ -2518,8 +2677,7 @@ class Part:
     @property
     def _drawn_solid(self) -> "Solid | Compound":
         built = self._model.rebuild()
-        steps = self._depends_on()
-        blocking = [p for p in built.problems if _blocks(p, self._home.id, steps)]
+        blocking = self._model._blocking(self._home, self._depends_on())
         if blocking:
             raise BuildError(blocking)
         if self.id not in built.parts:
@@ -3231,7 +3389,17 @@ class Step[T: ft.Step]:
 
 
 type AnyStep = (
-    Sketch | Plane | Axis | Point | Ucs | Extrude | Revolve | Fillet | Chamfer | Import
+    Sketch
+    | Plane
+    | Axis
+    | Point
+    | Ucs
+    | Extrude
+    | Revolve
+    | Fillet
+    | Chamfer
+    | Import
+    | Insert
 )
 type Operation = Literal["new", "add", "cut"]
 
@@ -3249,6 +3417,7 @@ def _step(model: Model, data: ft.Step, home: ft.EcadDocument) -> AnyStep:
         "fillet": Fillet,
         "chamfer": Chamfer,
         "import": Import,
+        "insert": Insert,
     }
     return kinds[data.kind](model, data, home)
 
@@ -3512,9 +3681,7 @@ class _Marker[T: format.Marker](Step[T]):
         made = there(built)
         if self.id not in made:
             needed = Part._steps_behind(self._home, {self.id})
-            raise BuildError(
-                [p for p in built.problems if _blocks(p, self._home.id, needed)]
-            )
+            raise BuildError(self._model._blocking(self._home, needed))
         return made[self.id]
 
 
@@ -3760,7 +3927,7 @@ def _widths(
     if wrong := [it for it in widths if not isinstance(it, Width)]:
         message = f"Pass each as Width(...), not {type(wrong[0]).__name__}."
         raise TypeError(message)
-    taken = format.width_ids(home) | {it.id for it in widths if it.id}
+    taken = format.width_ids(model.file, home) | {it.id for it in widths if it.id}
     found: list[ft.Width] = []
     for width in widths:
         if width.out is not None and width.diameter is not None:
@@ -4278,6 +4445,33 @@ class Import(Step[ft.Import]):
         """Whether the file isn't in the folder `imports`. Put it back there, or use
         `Model.update_import`."""
         return self._model._import_files.stamp(self.file) is None
+
+
+def _lost_original(step: ft.Insert) -> str:
+    return (
+        f'The part that "{step.id}" is a copy of, "{step.original}", isn\'t in this '
+        "file any more. Set `original` of that step to another part."
+    )
+
+
+class Insert(Step[ft.Insert]):
+    """A copy of a part from another document. See `Model.insert_part`."""
+
+    @property
+    def original(self) -> Part:
+        """The part that it is a copy of. Set this to make it a copy of another one.
+        What you built on its faces goes by the steps of the original, so that has a
+        problem then."""
+        if self.data.original not in self._model.parts:
+            raise ValueError(_lost_original(self.data))
+        return self._model.parts[self.data.original]
+
+    @original.setter
+    def original(self, original: "Part | str") -> None:
+        self._check_here()
+        part = self._model.parts[original] if isinstance(original, str) else original
+        self._model._check_original(self._home, part)
+        self.data.original = part.id
 
 
 @dataclass(frozen=True)

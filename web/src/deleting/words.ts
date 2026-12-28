@@ -32,8 +32,12 @@ export function whatGoes({ asked: { steps, parts } }: Deletion, document: EcadDo
 }
 
 /** What the message at the bottom says once it is done. `document` is the one from before. */
-export function inWords(deletion: Deletion, document: EcadDocument) {
-  const { asked, removal, withDependents, effects } = deletion;
+export function inWords(
+  deletion: Deletion,
+  document: EcadDocument,
+  documents: EcadDocument[] = [document],
+) {
+  const { asked, removal, copies, withDependents, effects } = deletion;
   const { dependents, freed, joints, notes } = removal;
   const inside = asked.parts.length ? removal.steps.length - asked.steps.length : 0;
   const isOne = asked.steps.length + asked.parts.length === 1;
@@ -43,16 +47,20 @@ export function inWords(deletion: Deletion, document: EcadDocument) {
     joints.length && count(joints.length, "joint"),
     notes.length && count(notes.length, "note"),
   ].filter((each): each is string => Boolean(each));
+  const others = withDependents ? copies.flatMap((each) => each.removal.parts).length : 0;
   const goes =
     whatGoes(deletion, document) +
     (also.length ? `, with ${listed(also)}` : "") +
     (along
       ? `${also.length ? "," : ""} and ${count(along, "step")} built on ${isOne ? "it" : "them"}`
-      : "");
-  const isAlone = isOne && !also.length && !along;
+      : "") +
+    (others ? `, and ${others === 1 ? "1 copy" : `${others} copies`} in other documents` : "");
+  const isAlone = isOne && !others && !also.length && !along;
   const broken = new Set(effects?.broken.flatMap((problem) => stepOf(problem) ?? []));
   const left = withDependents ? [...broken] : [...new Set([...dependents, ...broken])];
-  const names = (ids: string[]) => listed(namesOf(ids, [...document.parts, ...document.steps]));
+  const everywhere = documents.flatMap(({ steps }) => steps);
+  const names = (ids: string[]) =>
+    listed(namesOf(ids, [...everywhere, ...document.parts, ...document.steps]));
   return [
     `Deleted ${goes}. Ctrl+Z brings ${isAlone ? "it" : "them"} back.`,
     left.length && `${names(left)} ${left.length === 1 ? "needs" : "need"} a look.`,

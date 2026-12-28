@@ -20,7 +20,7 @@ import * as reshape from "../sketch/tools/editing/reshape";
 import { endsAt, handleAt, plus } from "../sketch/handles";
 import * as edits from "./edits";
 import { drawingsIn, letGo, type Linework, withLines } from "./linework";
-import { carryOut, planRemoval, settled } from "./removing";
+import { carryOut, carryOutCopies, planCopies, planRemoval, settled } from "./removing";
 
 const root = path.resolve(import.meta.dirname, "../../..");
 const example = path.join(root, "examples/two-plates.ecad.json");
@@ -181,6 +181,15 @@ const newIds: edits.NewId[] = (
   ] as const
 ).map(([where, id]) => ({ where: ["documents", "two-plates", ...where.split("/")], id }));
 
+/** For a part with copies: of its step, of points of its sketch, and of a copy. */
+const copiedIds: edits.NewId[] = [
+  { where: ["documents", "two-plates", "parts", "base"], id: "slab-9" },
+  { where: ["documents", "two-plates", "steps", "base"], id: "base-7" },
+  { where: ["documents", "two-plates", "steps", "base-outline", "points", "p1"], id: "p9" },
+  { where: ["documents", "two-plates", "steps", "base-outline", "points", "p3"], id: "p8" },
+  { where: ["documents", "works", "steps", "base-2"], id: "copy" },
+];
+
 /** The example with two notes. */
 const noted = edits.addNote(
   edits.addNote(plates, "two-plates", {
@@ -244,6 +253,48 @@ base = model.extrudes["base"]
 base.widths = [ecad.Width(1, out="pin / 8"), ecad.Width("length / 100", out=-1, taper=5)]
 model.sketches["arm-outline"].put_on(base.ledge("w1"))
 `;
+
+const widthAfter = (file: EcadFile) => edits.newWidthId(file, file.documents[0]!, []);
+
+/** The example, with a second document that has copies of the base, and one with a copy of those. */
+const worked = [
+  edits.addInsert(edits.addDocument(edits.addDocument(plates, "Works"), "Yard"), "works", {
+    original: "base",
+  }),
+]
+  .map((file) => edits.addInsert(file, "works", { original: "base", place: { moved: [90, 0, 0] } }))
+  .map((file) => edits.addInsert(file, "yard", { original: "base-2", name: "Slab" }))
+  .map((file) =>
+    edits.addRounds(file, "works", {
+      name: "Soft",
+      part: "base-2",
+      kind: "fillet",
+      groups: [{ edges: ["base-2/base/p1", "base-2/base/p2"], radius: 1 }],
+    }),
+  )
+  .map((file) =>
+    edits.addRounds(file, "yard", {
+      name: "Softer",
+      part: "slab",
+      kind: "chamfer",
+      groups: [{ edges: ["slab/base-2/base/p3"], distance: 1 }],
+    }),
+  )[0]!;
+const workedInPython = `
+model.add_document("Works")
+model.add_document("Yard")
+first = model.insert_part("base", document="works")
+model.insert_part("base", document="works").move((90, 0, 0))
+last = model.insert_part(first, document="yard", name="Slab")
+first.fillet(["base-2/base/p1", "base-2/base/p2"], 1, name="Soft")
+last.chamfer("slab/base-2/base/p3", 1, name="Softer")
+`;
+/** Without the base, and with or without its copies. */
+function withoutBase(withCopies: boolean) {
+  const removal = planRemoval(worked.documents[0]!, { parts: ["base"] });
+  const next = carryOut(worked, "two-plates", removal, withCopies);
+  return withCopies ? carryOutCopies(next, planCopies(worked, ["base"])) : next;
+}
 
 const drilled = {
   on: "base/top",
@@ -608,6 +659,30 @@ model.add_plane("Tilt", on="arm-outline/l2", toward_x=5)
 ids = ${JSON.stringify(newIds)}
 apart.rename(model.file, {tuple(each["where"]): each["id"] for each in ids})`,
   ],
+  "copies of a part, and copies of those": [worked, workedInPython],
+  "a copy of another part": [
+    edits.changeInsert(worked, "base-3", "arm"),
+    `${workedInPython}\nmodel.inserts["base-3"].original = "arm"`,
+  ],
+  "new ids for a part that has copies": [
+    edits.changeIds(worked, copiedIds),
+    `${workedInPython}
+from everydaycad import apart
+ids = ${JSON.stringify(copiedIds)}
+apart.rename(model.file, {tuple(each["where"]): each["id"] for each in ids})`,
+  ],
+  "a copied document with copies of parts": [
+    edits.duplicateDocument(worked, "works"),
+    `${workedInPython}\nmodel.documents["works"].duplicate()`,
+  ],
+  "a part that goes, with its copies": [
+    withoutBase(true),
+    `${workedInPython}\nmodel.parts["base"].remove("remove")`,
+  ],
+  "a part that goes, without its copies": [
+    withoutBase(false),
+    `${workedInPython}\nmodel.parts["base"].remove("keep")`,
+  ],
   "a new variable": [
     edits.addVariable(plates, { name: "gap", value: "length / 3", note: "Air" }),
     'model.set_variable("gap", "length / 3", note="Air")',
@@ -695,7 +770,7 @@ apart.rename(model.file, {tuple(each["where"]): each["id"] for each in ids})`,
       ...plateBase,
       widths: [
         {
-          id: edits.newWidthId(edits.changeExtrude(stepped, "base", plateBase).documents[0]!, []),
+          id: widthAfter(edits.changeExtrude(stepped, "base", plateBase)),
           depth: 2,
           out: 1,
         },
@@ -1458,6 +1533,7 @@ document.duplicate()`,
 const TO_MEND = [
   "a step without what needs it, which stays",
   "a part, but not its plane that another part uses",
+  "a part that goes, without its copies",
 ];
 
 const script = `
@@ -1534,7 +1610,7 @@ function fieldsWith(...types: string[]) {
 test("every field in the schema that holds a size or refers to something is known", () => {
   // Otherwise a copy could still refer to the original.
   expect(fieldsWith("Size")).toEqual(sorted(edits.SIZES));
-  expect(fieldsWith("Id")).toEqual(sorted(["id", ...edits.PARTS, ...edits.STEPS]));
+  expect(fieldsWith("Id")).toEqual(sorted(["id", "original", ...edits.PARTS, ...edits.STEPS]));
   const names = ["GeometryName", "FlatName", "StraightName", "DirectionName", "SketchReference"];
   expect(fieldsWith(...names)).toEqual(sorted(edits.GEOMETRY));
 });

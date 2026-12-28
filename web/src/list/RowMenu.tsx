@@ -6,10 +6,13 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { MenuAction } from "@/pieces/MenuAction";
-import { useCurrentDocument } from "@/state/file";
+import { showDocument } from "@/leaving/moves";
+import { homesOf, insertOf } from "@/state/copies";
+import { currentDocument, openFile, useCurrentDocument } from "@/state/file";
+import { select } from "@/model/selection";
 
 import { openerOf } from "./actions";
-import { partKey, rowsOf } from "./rows";
+import { partKey, partThing, rowsOf } from "./rows";
 import { setFolded, useList } from "./state";
 
 /** Commands work on what is selected, and opening the menu selects its row. */
@@ -27,6 +30,24 @@ function CommandAction({ id, name }: { id: CommandId; name?: string }) {
   );
 }
 
+/** Shows the part that a copy was made of, in its own document. */
+function GoToOriginal({ original }: { original: string }) {
+  const file = openFile();
+  const home = file && homesOf(file).get(original);
+  if (!home) return null;
+  return (
+    <MenuAction
+      icon="part"
+      name="Go to original"
+      help={`Opens ${home.name}. What you change there changes in every copy.`}
+      onClick={() => {
+        showDocument(home);
+        if (currentDocument()?.id === home.id) select(partThing(original));
+      }}
+    />
+  );
+}
+
 /** The menu of the row that was right-clicked, or whose button was clicked. */
 export function RowMenu() {
   const menu = useList((state) => state.menu);
@@ -39,6 +60,8 @@ export function RowMenu() {
   const step = kind === "step" && document.steps.find(({ id }) => key === `step ${id}`);
   const open = step ? openerOf(step) : undefined;
   const anchor = { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) };
+  const made = document.parts.find(({ id }) => key === partKey(id))?.id;
+  const insert = insertOf(document, step ? (step.kind === "insert" ? step.part : undefined) : made);
   const canPutBack = document.parts.some((part) => isMoved(part) && key === partKey(part.id));
   const isFolded = folded.has(key);
   return (
@@ -51,6 +74,7 @@ export function RowMenu() {
     >
       <DropdownMenuContent anchor={anchor}>
         {open && <MenuAction icon="dimension" name="Edit" shortcut="Enter" onClick={open} />}
+        {insert && <GoToOriginal original={insert.original} />}
         <CommandAction id="rename" />
         {row.canFold && (
           <MenuAction

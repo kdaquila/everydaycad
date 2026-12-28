@@ -39,6 +39,7 @@ def test_every_script_has_a_test():
         "four_bar.py",
         "hammer.py",
         "knob.py",
+        "scissors.py",
         "walker.py",
     }
 
@@ -91,7 +92,6 @@ def test_answering_notes(
     assert len([*tmp_path.glob("*.png")]) == 3
 
 
-@pytest.mark.dormant  # The app and the format are tested with the file it makes.
 def test_the_four_bar(
     play: Callable[[str, Path], None],
     tmp_path: Path,
@@ -117,7 +117,27 @@ def test_the_four_bar(
     assert format.to_text(example.file) == format.to_text(made.file)
 
 
-@pytest.mark.dormant  # What it draws and exports is tested by itself.
+@pytest.mark.dormant  # `test_inserting.py` has copies, and joints on them.
+def test_the_scissors(
+    play: Callable[[str, Path], None],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+):
+    play("scissors.py", tmp_path)
+    assert capsys.readouterr().out.splitlines()[0] == "Ways to move: 1"
+    names = {path.name for path in tmp_path.iterdir() if path.is_file()}
+    assert names == {"scissors.ecad.json", "scissors.png", "scissors-longer.png"}
+    # What is in the examples is what it makes, but for the last digits.
+    made = ecad.open(tmp_path / "scissors.ecad.json")
+    example = ecad.open(SCRIPTS.parent / "scissors.ecad.json")
+    assert example.problems == []
+    for part, same in zip(example.parts.values(), made.parts.values(), strict=True):
+        assert part.moved == pytest.approx(same.moved, abs=1e-6)
+        same._part.place = part._part.place
+    assert format.to_text(example.file) == format.to_text(made.file)
+
+
+@pytest.mark.dormant  # The other scripts and `test_exporting.py` make the same files.
 def test_the_hammer(
     play: Callable[[str, Path], None],
     tmp_path: Path,
@@ -153,7 +173,7 @@ def test_changing_the_hammer():
     assert crown == pytest.approx(50)
 
 
-@pytest.mark.dormant  # The app and the format are tested with the file it makes.
+@pytest.mark.dormant  # The four-bar is awake, and goes the same way with fewer parts.
 def test_the_walker(
     play: Callable[[str, Path], None],
     tmp_path: Path,

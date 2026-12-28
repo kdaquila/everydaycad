@@ -104,7 +104,7 @@ export function fileWith(draft: Draft, file: EcadFile, document: EcadDocument) {
     sketchName: nextName(document, "Sketch"),
     cutName: nextName(document, "Cut"),
     extent: goes === "all" ? { kind: "all" } : { kind: "distance", distance: toSize(distance) },
-    widths: widthsFor(draft, newWidthId(document, [])),
+    widths: widthsFor(draft, newWidthId(file, document, [])),
   });
   const steps = next.documents.find(({ id }) => id === document.id)?.steps ?? [];
   const [sketch, step] = steps.slice(-2).map(({ id }) => id);

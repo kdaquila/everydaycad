@@ -363,8 +363,15 @@ class _Merge:
             for cell, things in self.ties[side]:
                 removed = things & self.base.things.keys() - self.sides[other].things
                 if cell in self.changed[side] and removed:
-                    yield {self.units[cell], *removed}
+                    yield {self.units[cell], *removed, *self._made_with(side, cell)}
         yield from self._lost_widths()
+
+    def _made_with(self, side: Side, cell: Key) -> Iterator[Key]:
+        """The part that came with a copy. Without the copy it would be left empty."""
+        if cell[-1] == "original":
+            part = (*cell[:2], "parts", self.cells[side][*cell[:-1], "part"])
+            if part not in self.base.things:
+                yield part
 
     def _lost_widths(self) -> Iterator[set[Key]]:
         """A width that one side took out, and what the other builds on its faces.
@@ -380,13 +387,15 @@ class _Merge:
                     if key not in format.GEOMETRY:
                         continue
                     for step, _, width in ON_WIDTH.findall(text):
-                        widths = (*cell[:2], "steps", step, "widths")
-                        ours, theirs = (
-                            {it["id"] for it in cells.get(widths) or []}
-                            for cells in (self.cells[side], self.cells[other])
-                        )
-                        if width in ours - theirs and widths in self.changed[other]:
-                            yield {self.units[cell], self.units[widths]}
+                        # On a copy of a part, the step is in another document.
+                        for path in self.sides[side].steps_called(step):
+                            widths = (*path, "widths")
+                            ours, theirs = (
+                                {it["id"] for it in cells.get(widths) or []}
+                                for cells in (self.cells[side], self.cells[other])
+                            )
+                            if width in ours - theirs and widths in self.changed[other]:
+                                yield {self.units[cell], self.units[widths]}
 
     def _half_changes(self) -> Iterator[set[Key]]:
         """Fields that belong together, with one changed by each side."""
@@ -626,6 +635,23 @@ def _loops(file: EcadFile) -> Iterator[format.Problem]:
             yield format.Problem(f"variables/{variable.name}", str(error))
 
 
+def _on_originals(file: Snapshot, document: Key, text: str) -> Iterator[Key]:
+    """The steps, points and lines of an original that a name on a copy mentions."""
+    for name in format.NAMED.finditer(text):
+        here, step = document, ""
+        for place, step in enumerate(name[1][:-1].split("/")):
+            if place:
+                yield (*here, "steps", step)
+            copied = file.things.get((*here, "steps", step), {}).get("original")
+            homes = file.parts_called(copied) if copied else []
+            if not homes:
+                break
+            here = homes[0][:2]
+        made = file.things.get((*here, "steps", step), {})
+        for kind in ("points", "shapes"):
+            yield (*here, "steps", made.get("sketch") or "", kind, name[2])
+
+
 def _mentions(file: Snapshot, cell: Key, value: Any) -> Iterator[Key]:
     """The things in the same file that a field uses.
 
@@ -641,6 +667,8 @@ def _mentions(file: Snapshot, cell: Key, value: Any) -> Iterator[Key]:
             found += [("variables", name) for name in names]
         elif key in {"part", "parts"}:
             found.append((*document, "parts", text))
+        elif key == "original":
+            found += file.parts_called(text)
         elif key == "around":
             sketch = file.things[cell[:4]]["sketch"]
             found.append((*document, "steps", sketch, "shapes", text.lstrip("-")))
@@ -648,6 +676,8 @@ def _mentions(file: Snapshot, cell: Key, value: Any) -> Iterator[Key]:
             found += [(*cell[:4], name, text) for name in ("points", "shapes")]
         for step in format.steps_used(key, text):
             found.append((*document, "steps", step))
+        if key in format.GEOMETRY and format.is_on_copy(text):
+            found += _on_originals(file, document, text)
         if key in format.GEOMETRY:  # base/l2 is the side that line l2 made
             for step, item in ITEM_NAME.findall(text):
                 made = file.things.get((*document, "steps", step), {})

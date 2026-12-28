@@ -5,6 +5,7 @@ import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadDocument, Import } from "@/format";
 import { isDrilling, useHole, whyNotBesideHole } from "@/hole/state";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
+import { useInsert } from "@/inserting/state";
 import { isNoting, useNotes } from "@/notes/state";
 import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
 import { isSectioning, useSection, whyNotBesideSection } from "@/section/state";
@@ -12,8 +13,16 @@ import { useServer } from "@/server/store";
 import { stopPicking } from "@/sketch/mode";
 import { bringIn } from "@/sketch/bringing/bringing";
 import { useSketch } from "@/sketch/state";
-import { matchSolids, namesIn, stepsNamedIn } from "@/state/edits";
-import { addImports, currentDocument, updateImports, useFile, whyNoDocument } from "@/state/file";
+import { calledOnCopies, makersIn } from "@/state/copies";
+import { matchSolids, namesIn } from "@/state/edits";
+import {
+  addImports,
+  currentDocument,
+  openFile,
+  updateImports,
+  useFile,
+  whyNoDocument,
+} from "@/state/file";
 import type { Linework } from "@/state/linework";
 import { hasDraft, say, useWindow } from "@/state/window";
 
@@ -198,12 +207,17 @@ function toCompare(draft: Draft) {
   const document = currentDocument();
   if (!found || !replaces || !known || !document) return undefined;
   const { steps, solidOf } = planFor(document, draft);
-  const names = [...new Set(namesIn(document))];
-  const swaps = steps.flatMap(({ id, solid: before }) => {
+  const swaps = steps.flatMap(({ id, part, solid: before }) => {
     const now = solidOf.get(id) ?? before;
-    const isSame = found.name === replaces && now === before;
-    const used = names.filter((name) => stepsNamedIn(name).includes(id));
-    return isSame || !used.length ? [] : [{ step: id, before, now, names: used }];
+    if (found.name === replaces && now === before) return [];
+    // Copies of the part in other documents have those faces too.
+    const file = openFile();
+    const copies = file && part !== undefined ? calledOnCopies(file, part, id) : [];
+    return [{ document, called: id }, ...copies].flatMap(({ document: home, called }) => {
+      const names = [...new Set(namesIn(home))];
+      const used = names.filter((name) => makersIn(name).includes(called));
+      return used.length ? [{ step: called, before, now, names: used }] : [];
+    });
   });
   return swaps.length
     ? JSON.stringify({ before: replaces, now: found.name, steps: swaps })
@@ -354,4 +368,7 @@ useExport.subscribe(({ draft }) => {
 });
 usePickAgain.subscribe(({ where }) => {
   if (where) cancelImport();
+});
+useInsert.subscribe(({ draft }) => {
+  if (draft) cancelImport();
 });
