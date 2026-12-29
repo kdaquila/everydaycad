@@ -18,9 +18,12 @@ export function useClickSelects({
   return {
     onMouseDown(event) {
       onMouseDown?.(event);
+      if (isInUse.current || event.button !== 0) return;
       // Chrome drops a selection that is pressed on, such as that of a new panel, but only after the
       // click. Without one here, a click and a drag go the same way as in any other field.
-      if (!isInUse.current && event.button === 0) event.currentTarget.setSelectionRange(0, 0);
+      // It also brings the old one back when a field gets the keyboard, so that has to come first.
+      event.currentTarget.focus({ preventScroll: true });
+      event.currentTarget.setSelectionRange(0, 0);
     },
     onClick(event) {
       onClick?.(event);
