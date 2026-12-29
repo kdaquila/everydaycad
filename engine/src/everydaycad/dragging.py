@@ -38,6 +38,7 @@ from everydaycad.joints import (
     Stops,
     Value,
     cross,
+    give_way,
     least_square,
     matrix,
     multiply,
@@ -369,8 +370,7 @@ class Drag:
         if against:
             rows = np.concatenate([rows, stops.rows[list(against)]])
         # What is left of the pull after taking off what the joints hold.
-        square = least_square(rows)
-        square[np.diag_indices(len(rows))] += LOOSE**2
+        square = give_way(least_square(rows), LOOSE**2)
         held = np.linalg.solve(square, rows[:, self._own] @ ways.T)
         pull = -held.T @ rows
         pull[:, self._own] += ways
@@ -450,10 +450,8 @@ class Drag:
         by_part = wanted.reshape(len(wanted), -1, 6)
         by_part[:, :, :3] *= np.sqrt(most / give)
         by_part[:, :, 3:] = np.einsum("rpi,pij->rpj", by_part[:, :, 3:], turns)
-        square = least_square(wanted)
-        square[np.diag_indices(count)] += LOOSE**2
-        own = np.arange(count, len(wanted))
-        square[own, own] += most
+        gives = np.concatenate([np.full(count, LOOSE**2), np.full(len(ways), most)])
+        square = give_way(least_square(wanted), gives)
         right = np.concatenate([np.zeros(count), left])
         step = (np.linalg.solve(square, right) @ wanted).reshape(-1, 6)
         step[:, :3] *= np.sqrt(most / give)

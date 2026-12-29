@@ -7,6 +7,7 @@ import sys
 import weakref
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -21,7 +22,18 @@ from everydaycad.dragging import Carry, Drag, Spot, Trail
 from everydaycad.format import FormatError
 from everydaycad.format_types import EcadDocument, Joint, Part, PartPlace, Revolute
 from everydaycad.joint_desk import JointDesk
-from everydaycad.joints import Frame, Link, Mechanism, Pose, matrix
+from everydaycad.joints import (
+    LOOSE,
+    TIGHT,
+    Frame,
+    Link,
+    Mechanism,
+    Pose,
+    _least,
+    give_way,
+    matrix,
+    quaternions,
+)
 from everydaycad.placing import DRAWN, moving
 from everydaycad.worker import _tie
 
@@ -530,3 +542,54 @@ def test_a_part_without_joints_just_goes_there():
     part = model.add_part("Box")
     assert part.drag((0, 0, 0), (1, 2, 3)) == 0
     assert part.moved == (1, 2, 3)
+
+
+# Equations that say the same twice
+
+
+@pytest.mark.parametrize("least", [TIGHT, LOOSE])
+@pytest.mark.parametrize("long", [1, 10, 1000, 1e6])
+def test_equations_that_say_the_same_twice_are_solved(long: float, least: float):
+    """Rows get long where parts are far apart. What is added to solve them was lost
+    next to that. With as many rows as columns or fewer it solves for the rows, and
+    otherwise for the columns."""
+    chance = np.random.default_rng(1)
+    for count in (2, 3) * 10:
+        some = long * chance.integers(-3, 4, (2, 6)).astype(float)
+        rows = np.concatenate([some] * count + [some[:1] - some[1:]])
+        wanted = rows @ chance.normal(size=6)
+        step = _least(rows, wanted, np.full(len(rows), least**2))
+        assert rows @ step == close(wanted, abs=1e-6 * long)
+        assert np.abs(step).max() < 10
+
+
+def test_equations_of_unlike_sizes_keep_their_own_give():
+    square = give_way(np.diag([1.0, 1e12]), 1e-8)
+    assert square[0, 0] - 1 == close(1e-8)
+    assert square[1, 1] > 1e12
+
+
+def test_two_aligns_and_an_angle_that_clash_far_away():
+    """This stopped with "Singular matrix"."""
+    tilted, turned = (
+        matrix(quaternions(np.radians(it)))
+        for it in (np.array([30.0, 0, 0]), np.array([0, 0, 60.0]))
+    )
+    leaning = matrix(quaternions(np.radians(np.array([120.0, 0, 0]))))
+
+    def tie(
+        kind: str, ways: Any, a: Any, b: Any, more: Any, lean: float | None = None
+    ) -> Link:
+        on_a, on_b = (np.array(at, dtype=float) for at in (a, b))
+        ends = Frame(on_a, ways), Frame(on_b, ways @ more)
+        return Link(kind, kind, 1, 0, *ends, lean=lean)
+
+    links = [
+        tie("flush", tilted, (-2, 2, 2), (-85, -27, -15), np.eye(3)),
+        tie("flush", tilted, (2, 0, -5), (-94, -26, -15), turned),
+        tie("leaning", leaning, (-2, 1, -4), (-93, -29, -7), turned, lean=0.0),
+    ]
+    mechanism = Mechanism(2, links, {0})
+    assert mechanism.settle(drawn(mechanism)) is None
+    assert mechanism.together(drawn(mechanism)) is None
+    assert mechanism.clashing(drawn(mechanism)) == [0, 1]
