@@ -51,6 +51,7 @@ export function ListRow({
   name,
   description,
   detail,
+  tag,
   marks,
   isHeading,
   depth = 0,
@@ -74,6 +75,8 @@ export function ListRow({
   description?: string;
   /** More about it, in small text under the name. */
   detail?: string;
+  /** A short word in a box beside the name, and what it means. */
+  tag?: { text: string; meaning: string };
   /** Small icons beside the name, for things that are good to know. */
   marks?: { icon: IconName; name: string }[];
   /** For the first row of a group. */
@@ -160,6 +163,15 @@ export function ListRow({
             >
               <Icon name={icon} />
               <span className="truncate">{name}</span>
+              {tag && (
+                <span
+                  title={tag.meaning}
+                  className="shrink-0 rounded-control border border-current px-1 text-small leading-4 font-normal text-muted"
+                >
+                  <span aria-hidden="true">{tag.text}</span>
+                  <span className="sr-only">, {tag.meaning}</span>
+                </span>
+              )}
               {marks?.map((mark) => (
                 <span
                   key={mark.icon}
