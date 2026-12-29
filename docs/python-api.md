@@ -564,6 +564,98 @@ print(roller.moved)  # (0.0, 0.0, -24.0)
 - They work together with joints and limits. `move`, `drag` and `drive` go where all of them let the parts go.
 - One that contradicts others is in `model.problems`, and holds nothing until one of them is changed. That is always the newest of those. So is one that lost a face.
 
+### Where a joint is, for other programs
+
+`joint.where` has the place, the directions and the limits of a joint in plain numbers, with the parts where they are now. That is for a program that moves the parts itself, such as a simulation. Reading it changes nothing.
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Desk")
+model.set_variable("open", 110)
+
+def block(name, wide, deep, high):
+    part = model.add_part(name)
+    outline = part.add_sketch(f"{name} outline")
+    outline.rectangle(wide, deep)
+    part.extrude(outline, high, name=name)
+    return part
+
+desk, drawer, lid = block("Desk", 100, 60, 40), block("Drawer", 80, 50, 10), block("Lid", 100, 60, 3)
+lid.move((0, 0, 40))
+way = model.add_ucs("Way", z="Y", reverse=True)  # Out of the front.
+model.add_slider("Rail", desk, drawer, way, slide_limits=(0, 45))
+model.add_joint("Hinge", desk, lid, ("desk/l3 & desk/top", "lid/l3 & lid/bottom"), turns="z", limits=("-open", 0))
+model.joints["Rail"].drive(distance=30)
+
+for joint in model.joints.values():
+    first, second = joint.parts
+    where = joint.where
+    if where is None:
+        print(joint.name, "has a problem:", joint.problem)
+        continue
+    print(joint.name, joint.kind, first.id, second.id, where.at)
+    print(where.axis, joint.angle, where.limits)
+    print(where.slides, joint.distance, where.slide_limits)
+# Rail slider desk drawer (0.0, -30.0, 0.0)
+# None None None
+# ((0.0, -1.0, 0.0),) 30.0 (0.0, 45.0)
+# Hinge revolute desk lid (50.0, 60.0, 40.0)
+# (1.0, 0.0, 0.0) 0.0 (-110.0, 0.0)
+# () None None
+```
+
+Everything is in mm and degrees, and in the directions of the document.
+
+| | What it is |
+| --- | --- |
+| `at` | The point it sits at. It is on the second part, and also on the first one unless the joint has slid. |
+| `axis` | The direction that the second part turns around, or None if it can't turn. A ball turns every way around `at`, so it has None too, and `joint.turns` is `"free"`. |
+| `slides` | The directions that the second part can slide along. There are none for a hinge, one for a joint with a `distance`, and up to three for others. |
+| `limits`, `slide_limits` | From where to where `joint.angle` and `joint.distance` go, with formulas worked out. None if nothing stops it. A slide that only stops one way has None at the other end. |
+| `first`, `second` | The place of the joint on each part, with `at`, `x`, `y` and `z`. It moves along with its part. |
+
+- **Which way is positive:** everything says how the second part of `joint.parts` moves, seen from the first one. A larger angle turns it by the right-hand rule, so counterclockwise if `axis` points at you. A larger distance moves it along the one direction in `slides`. If the second part is the one that stays, the first one moves the opposite way.
+- **To move it yourself:** turn the second part around the line through `at` along `axis`, by as much as the angle grows. Then move it along `slides` by as much as the distance grows. Those directions stay with the first part, so turn them along if that turns.
+- **Starting at 0:** at angle 0, `x`, `y` and `z` of both places point the same way. At distance 0, both are in the same spot. In a pin-slot, `slides` is the way of the slot, and `at` is the pin.
+- **With a problem,** `where` is None, and `joint.problem` says what is wrong. The same goes for a joint that others hold outside its limits, and for one that is off because a combine used up its part. If something is wrong with the file as a whole, it raises `BuildError`, as measuring does.
+- A joint inside a [rigid group](#rigid-groups-several-parts-as-one) has its place too, but its parts can't move.
+- `joint.where` is how it is at that moment. Read it again after something moved.
+
+A relationship has `where` and `problem` too. It has no axis or angle of its own to drive, so its `where` says what has to stay true of its two sides:
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Shelf")
+
+def block(name, wide, deep, high):
+    part = model.add_part(name)
+    outline = part.add_sketch(f"{name} outline")
+    outline.rectangle(wide, deep)
+    part.extrude(outline, high, name=name)
+    return part
+
+shelf, box = block("Shelf", 100, 60, 10), block("Box", 20, 20, 15)
+model.add_align("On it", shelf, box, (shelf.face("shelf/top"), box.face("box/bottom")))
+where = model.relationships["On it"].where
+print(where.holds, where.first.way, where.second.way)  # flush (0.0, 0.0, 1.0) (0.0, 0.0, 1.0)
+```
+
+| `holds` | What stays true of `first` and `second` |
+| --- | --- |
+| `flush` | Two flat things are in one plane. Both `way` are the same. |
+| `in-line` | Two lines are on one line, and go the same way. |
+| `point` | Two points are in one spot. |
+| `point-on-line`, `point-on-flat` | The point is on the other one. |
+| `line-on-flat` | The line lies in the flat one, so both `way` are 90 degrees apart. |
+| `parallel` | Both `way` are the same. Where they are doesn't matter. |
+| `leaning` | Both `way` are `angle` degrees apart. Where they are doesn't matter. |
+| `touching` | Two lines run along each other, either way round, `apart` mm from each other. |
+
+- Each side has a `kind`: `flat`, `line`, `point`, or `way` if only its direction counts. `at` is a point of it. `way` is where something flat faces, or where a line goes, and None for a point. Flat things and lines count as endless.
+- The offset, `reverse` and the radius of what touches are in there already. So `at` can be beside the face that was picked, and `way` can be the opposite of how that faces.
+
 ## Documents and the name of the file
 
 Most files have one document. The app shows each as a tab, and parts in different documents have nothing to do with each other, except for [copies](#copies-of-a-part-from-another-document).
