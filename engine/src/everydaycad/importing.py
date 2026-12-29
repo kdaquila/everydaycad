@@ -31,7 +31,7 @@ from everydaycad.looks import MATERIALS, look_of
 from everydaycad.naming import NamedSolid
 from everydaycad.shapes import find_shapes
 
-PATIENCE = 60  # seconds that reading one file may take
+PATIENCE = 60  # seconds that it may work on reading one file
 BIG = 5 * 1024 * 1024  # bytes. The helper would keep the memory it took for these.
 
 WHY = {
@@ -42,6 +42,8 @@ WHY = {
     "surfaces": "That STEP file only has surfaces, and no solid. Close them where it "
     "was made, and export it as a solid.",
     "many": "There is too much in that STEP file. Export only the parts you need.",
+    "busy": "The computer was too busy to read that file, so it was stopped. Close "
+    "other programs, and try again.",
     "slow": f"That STEP file takes more than {PATIENCE} seconds to read, so it was "
     "stopped. Export only the parts you need.",
     "crashed": "Open CASCADE crashes on that STEP file. Export it again, or in another "
@@ -200,8 +202,8 @@ def read_step(data: bytes) -> Contents:
             reply, shapes = _helper.ask(job, data)
         except EOFError:  # Something else may have stopped it. A real crash comes back.
             reply, shapes = _helper.ask(job, data)
-    except TookTooLong:
-        raise _Unlucky(WHY["slow"]) from None
+    except TookTooLong as error:
+        raise _Unlucky(WHY["busy" if error.was_busy else "slow"]) from None
     except EOFError:
         raise _Unlucky(WHY["crashed"]) from None
     if len(data) > BIG:

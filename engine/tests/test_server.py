@@ -40,7 +40,7 @@ from everydaycad.format_types import EcadFile
 from everydaycad.kept import sha256
 from everydaycad.rebuild import Rebuild
 from everydaycad.server import BIGGEST_MESSAGE, make_app
-from everydaycad.worker import Build, Loaded, _Desk, work
+from everydaycad.worker import Build, Built, Loaded, Worker, _Desk, work
 
 ROOT = Path(__file__).parents[2]
 BRACKET = (ROOT / "examples" / "bracket.ecad.json").read_text(encoding="utf-8")
@@ -1325,6 +1325,7 @@ def test_a_build_that_never_ends_only_stops_when_others_wait(
     # Shorter than in the app, but enough for the builds that do end on a busy computer.
     # Those would be given up too, and each time the CAD libraries load again.
     monkeypatch.setattr("everydaycad.worker.PATIENCE", 3)
+    monkeypatch.setattr("everydaycad.worker.LAST_PATIENCE", 3)
     (tmp_path / "other.ecad.json").write_text(BRACKET, encoding="utf-8")
 
     async def test(browser: Browser) -> None:
@@ -1346,6 +1347,47 @@ def test_a_build_that_never_ends_only_stops_when_others_wait(
         assert width_of(await page.shapes()) == 77
 
     run(tmp_path, test, strange_engine)
+
+
+class SlowPipe:
+    """Of an engine that needs a while for a build."""
+
+    def send(self, obj: object, /) -> None: ...
+
+    def __init__(self, seconds: float, reply: Built) -> None:
+        self._end = time.monotonic() + seconds
+        self._reply = reply
+
+    def poll(self, timeout: float, /) -> bool:
+        time.sleep(0.01)
+        return time.monotonic() > self._end
+
+    def recv(self) -> Any:
+        return self._reply
+
+
+def test_a_slow_build_gets_longer_the_second_time(monkeypatch: pytest.MonkeyPatch):
+    # Too short for this one, as 5 seconds can be on a slow computer.
+    monkeypatch.setattr("everydaycad.worker.PATIENCE", 0.1)
+    heard: list[object] = []
+    slow, other = (Build(name, "", b"{}") for name in (NAME, LID))
+    built = Built(NAME, "", b"")
+
+    async def test() -> None:
+        worker = Worker(lambda: None, heard.append, lambda _: True)
+        worker.give(other)
+        assert not await worker._do(slow, SlowPipe(1, built))
+        assert heard == []  # It is only put off,
+        assert [job for _, job in worker._waiting] == [other, slow]
+        assert await worker._do(slow, SlowPipe(0.5, built))  # and may take longer now.
+        assert heard == [built]
+        monkeypatch.setattr("everydaycad.worker.LAST_PATIENCE", 0.1)
+        assert not await worker._do(slow, SlowPipe(1, built))
+        [_, failed] = heard
+        assert isinstance(failed, Built)
+        assert b"took too long" in failed.message
+
+    asyncio.run(test())
 
 
 def test_measures_whatever_is_shown(tmp_path: Path):

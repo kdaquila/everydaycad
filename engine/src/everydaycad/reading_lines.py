@@ -1560,13 +1560,13 @@ def main() -> None:
     # Whatever a library prints mustn't get between the replies.
     replies = os.fdopen(os.dup(1), "wb")
     os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
-    _send(replies, {}, b"")  # ready
+    _send(replies, {"pid": os.getpid()}, b"")  # ready
     with open(os.devnull, "w") as silent:
         while line := jobs.readline():
             job = json.loads(line)
             data = jobs.read(job["size"])
-            # This stops the process from outside Python, even if nobody waits for it
-            # any more.
+            # `helper.py` stops it when it has worked for too long. This is for when
+            # nobody waits for it any more, and stops it from outside Python.
             faulthandler.dump_traceback_later(job["seconds"], exit=True, file=silent)
             reply = json.dumps(_answer(job["kind"], data)).encode()
             faulthandler.cancel_dump_traceback_later()

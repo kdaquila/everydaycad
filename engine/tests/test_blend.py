@@ -1,6 +1,7 @@
 """Fillets and chamfers: sizes, messages, and never a broken solid."""
 
 import re
+from itertools import repeat
 from math import pi, radians, sqrt, tan
 from typing import IO, Any
 
@@ -22,6 +23,7 @@ from everydaycad.naming import combine
 from everydaycad.places import cubic
 from everydaycad.rebuild import Outdated
 from everydaycad.shapes import find, find_shapes
+from everydaycad.worked import Other
 
 WIDE, DEEP, HIGH = 60, 40, 8
 
@@ -260,16 +262,26 @@ def test_open_cascade_crashing_is_only_a_problem_of_that_edge():
     assert blend("soft", "fillet", part, [Group(3, [edge])]).shape.is_valid
 
 
-def test_taking_forever_ends(monkeypatch: pytest.MonkeyPatch):
+@pytest.mark.parametrize("why", ["slow", "busy"])
+def test_taking_forever_ends(monkeypatch: pytest.MonkeyPatch, why: str):
     part = box("plate", 20, 20, 8)
-    # All of them, as Windows can take 16 ms to notice that the time is up.
     edges = [edge.shape for edge in find_shapes(part).edges]
-    monkeypatch.setattr("everydaycad.blend.PATIENCE", 0.001 - 12 / 50)
+    blend("soft", "fillet", part, [Group(1, edges)])  # so that the helper is there
+    # As if it works all the time, or never gets to.
+    times = iter(range(0, 10**9, 1000)) if why == "slow" else repeat(0)
+
+    def worked(_: Other) -> float:
+        return next(times)
+
+    monkeypatch.setattr(Other, "worked", worked)
+    monkeypatch.setattr("everydaycad.helper.BUSY", 1 if why == "slow" else 0)
+    monkeypatch.setattr("everydaycad.blend.PATIENCE", 0.001 - 12 / 20)
     # Each edge that it tries to find out why would start the process again.
     monkeypatch.setattr("everydaycad.blend.BUDGET", 0)
     with pytest.raises(NotBlended) as caught:
         blend("soft", "fillet", part, [Group(1, edges)])
-    assert caught.value.why == "slow"
+    assert caught.value.why == why
+    assert caught.value.ran_out_of_time
     monkeypatch.undo()
     assert blend("soft", "fillet", part, [Group(1, edges)]).shape.is_valid
 
@@ -354,7 +366,7 @@ def test_a_helper_that_is_stopped_in_the_middle_gets_another_go(
 
     def stop_once(stream: IO[bytes]) -> Any:
         nonlocal stopped
-        if not stopped and _helper._is_ready and _helper._process:
+        if not stopped and _helper._other and _helper._process:
             stopped += 1
             _helper._process.kill()
         return receive(stream)

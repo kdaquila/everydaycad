@@ -14,18 +14,18 @@ Like a blend, it works on `raw` if it can, and else on the joined shape.
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from time import monotonic
 from typing import Literal
 
 from build123d import Compound, Edge, Face, Solid
 from nanocct.TopAbs import TopAbs_ShapeEnum
 
-from everydaycad.blend import BUDGET, Namer, Seams, Yes, ask, numbered
+from everydaycad.blend import STOPPED, Namer, Seams, Yes, ask, budget, numbered
 from everydaycad.naming import NamedSolid
 
-PATIENCE = 8
-"""Seconds that one may take, and a bit more for a large part. Nearly all take a tenth
-of one, but measuring the walls of a curve can take two or three."""
+PATIENCE = 25
+"""Seconds that it may work on one, and a bit more for a large part. Nearly all take a
+tenth of one, but measuring the walls of a curve can take 3 to 8, and some computers are
+a lot slower."""
 
 type Why = Literal[
     "clash",  # two faces that run on into each other need the same wall
@@ -47,8 +47,9 @@ type Why = Literal[
     "unsaved",
     "crashed",
     "slow",
+    "busy",  # the computer had no time for it, so nothing may be wrong
 ]
-CERTAIN = {"clash", "pieces", "nothing", "hollow", "slow"}
+CERTAIN = {"clash", "pieces", "nothing", "hollow", *STOPPED}
 
 
 class NotHollowed(ValueError):
@@ -96,7 +97,7 @@ def hollow(
         return done
     if done.why not in {*CERTAIN, "room", "end", "stands", "crashed"}:
         done.works = work.largest(walls.thickness)
-    done.ran_out_of_time = done.why == "slow"
+    done.ran_out_of_time = done.why in STOPPED
     raise done
 
 
@@ -161,7 +162,7 @@ class _Shell(Namer):
             "outward": self._is_outward,
             "joins": joins,
         }
-        found = ask(job, shape, PATIENCE + len(faces) / 15)
+        found = ask(job, shape, PATIENCE + len(faces) / 5)
         if isinstance(found, Yes):
             return found
         places = [found.get(it) for it in ("face", "other")]
@@ -197,16 +198,16 @@ class _Shell(Namer):
     def largest(self, thickness: Mapping[Face, float]) -> float | None:
         """About how much of these walls would work, a little below it."""
         low, high = 0.0, 1.0
-        end = monotonic() + BUDGET
+        left = budget()
         for _ in range(7):
             middle = (low + high) / 2
             tried = self.attempt({it: much * middle for it, much in thickness.items()})
             if isinstance(tried, NamedSolid):
                 low = middle
-            elif tried.why in {"crashed", "slow"}:
+            elif tried.why in {*STOPPED, "crashed"}:
                 return None
             else:
                 high = middle
-            if monotonic() > end:
+            if left.is_spent:
                 break
         return low or None

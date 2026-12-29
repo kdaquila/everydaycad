@@ -570,13 +570,13 @@ def main() -> None:
     messenger = Message.DefaultMessenger_s()
     for printer in list(messenger.Printers()):
         messenger.RemovePrinter(printer)
-    send(replies, {}, b"")  # ready
+    send(replies, {"pid": os.getpid()}, b"")  # ready
     with open(os.devnull, "w") as silent:
         while line := jobs.readline():
             job = json.loads(line)
             data = jobs.read(job["size"])
-            # This stops the process from outside Python, even if nobody waits for it
-            # any more.
+            # `helper.py` stops it when it has worked for too long. This is for when
+            # nobody waits for it any more, and stops it from outside Python.
             faulthandler.dump_traceback_later(job["seconds"], exit=True, file=silent)
             reply, data = _answer(data)
             faulthandler.cancel_dump_traceback_later()

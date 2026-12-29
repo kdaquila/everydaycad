@@ -2176,6 +2176,10 @@ type _Stop = Face | Callable[[], list[NamedSolid]] | None
 FIX_MAKER = "Fix the step that makes it."
 ARRAY_AXIS = "shape/axis"
 ACROSS = "across"
+TOO_BUSY = (
+    "The computer was too busy to finish this, so it was stopped. Close other "
+    "programs, and then change anything to try again."
+)
 MOST_IN_ALL = 2500
 """How many solids one array can add or cut, with those of the arrays in it."""
 
@@ -2977,9 +2981,11 @@ class _Blending:
             message += "Finding out which takes too long, so try them one by one."
             return Wrong(f"{here}/edges/item {place}", message)
         if error.why == "slow":
-            message = f'Open CASCADE doesn\'t finish when "{name}" is {done} by '
+            message = f'Open CASCADE takes too long when "{name}" is {done} by '
             message += f"{size:g} mm, so it was stopped. Try another size."
             return Wrong(f"{here}/{size_name}", message)
+        if error.why == "busy":
+            return Wrong(f"{here}/{size_name}", TOO_BUSY)
         message = f'"{name}" can\'t be {done} by {size:g} mm'
         if error.alone:
             message += " together with the edges before it in this step, though it "
@@ -3117,9 +3123,11 @@ class _Hollowing:
                 return Wrong("open", message)
             case "slow":
                 message = (
-                    "Open CASCADE doesn't finish with walls of this thickness, so "
+                    "Open CASCADE takes too long with walls of this thickness, so "
                 )
                 return Wrong(field, f"{message}it was stopped. Try another one.")
+            case "busy":
+                return Wrong(field, TOO_BUSY)
             case _:
                 where = f" at {name}" if face else ""
                 message = f"The walls don't come out right{where}."
