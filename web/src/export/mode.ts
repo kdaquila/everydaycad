@@ -25,6 +25,7 @@ import { makesPart } from "@/state/edits";
 import { currentDocument, useFile, whyNoDocument } from "@/state/file";
 import { hasDraft, say, useWindow } from "@/state/window";
 
+import { askedMotion, whyNoMotion } from "./motion";
 import { type Draft, isExporting, useExport } from "./state";
 
 /* Making a file for other programs. It has what is in the open file, and changes nothing in that. */
@@ -150,17 +151,19 @@ export async function finishExport() {
   if (!draft || !home) return;
   const { parts } = partsFor(home, useSelection.getState().selected, draft);
   const [only, ...others] = parts;
-  const problem = whyNotReady(draft, parts);
+  const problem = whyNotReady(draft, parts) ?? whyNoMotion(home);
   if (problem || !only) {
     say(problem ?? "");
     return;
   }
+  const motion = askedMotion(home);
   const busy = { ...draft, isBusy: true, refusal: undefined };
   set({ draft: busy });
   const made = await useServer.getState().exportParts({
     format,
     parts: [only.id, ...others.map(({ id }) => id)],
     ...(format === "stl" && { fineness }),
+    ...(motion && { motion }),
   });
   // Closing the panel meanwhile means that nobody wants it any more.
   if (get().draft !== busy) return;

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import { App } from "@/App";
 import { commandOf, runCommand } from "@/commands/commands";
 import { onKeyDown } from "@/commands/shortcuts";
-import type { EcadFile, Extrude, Sketch } from "@/format";
+import type { EcadFile, Extrude, Joint, Sketch } from "@/format";
 import { select } from "@/model/selection";
 import { startPlacing } from "@/plane/mode";
 import { usePlane } from "@/plane/state";
@@ -88,6 +88,12 @@ const ok = () => act(async () => press("OK"));
 const panel = () => screen.queryByRole("form", { name: "Export" });
 const key = (name: string) =>
   act(async () => onKeyDown(new KeyboardEvent("keydown", { key: name })));
+const field = (name: string | RegExp) => screen.getByLabelText<HTMLInputElement>(name);
+const type = (name: string | RegExp, value: string) =>
+  fireEvent.change(field(name), { target: { value } });
+const pickMotion = (value: string) =>
+  fireEvent.change(screen.getByRole("combobox", { name: "Motion" }), { target: { value } });
+const askedMotion = () => exportParts.mock.lastCall?.[0].motion;
 const said = () => useWindow.getState().notice;
 
 test("everything goes into one STEP file, except a part that nothing makes yet", async () => {
@@ -139,6 +145,65 @@ test("only STL asks how fine, and says its units", async () => {
   expect(said()).toContain("12,345 triangles");
   start(); // The next one starts with the same choices.
   expect(button("STL").ariaPressed).toBe("true");
+});
+
+test("a joint can move in a glTF file, from limit to limit or as typed", async () => {
+  const [home, other] = file.documents;
+  const joints: Joint[] = [
+    {
+      id: "pin",
+      name: "Pin",
+      kind: "revolute",
+      parts: ["plate", "arm"],
+      at: [0, 0, 0],
+      direction: [0, 0, 1],
+      limits: { min: -10, max: "wide" },
+    },
+    {
+      id: "drawer",
+      name: "Drawer",
+      kind: "slider",
+      parts: ["plate", "arm"],
+      places: [{ at: { kind: "point", on: "origin" } }],
+    },
+  ];
+  act(() => openForTest({ ...file, documents: [{ ...home!, joints }, other!] }));
+  start();
+  expect(screen.queryByLabelText("Motion")).toBeNull(); // Only for glTF.
+  press("glTF");
+  await ok();
+  expect(askedMotion()).toBeUndefined();
+
+  start();
+  pickMotion("turn pin");
+  expect([field("Where it starts"), field("Where it ends")].map((it) => it.placeholder)).toEqual([
+    "-10",
+    "wide",
+  ]);
+  await ok();
+  expect(askedMotion()).toEqual({ joint: "pin", moves: "turn", seconds: 2 });
+
+  start(); // It is still chosen.
+  type("Where it ends", "wide / 2");
+  type(/^Takes/, "0");
+  expect(button("OK").ariaDisabled).toBe("true");
+  type(/^Takes/, "1.5");
+  await ok();
+  expect(askedMotion()).toEqual({ joint: "pin", moves: "turn", end: "wide / 2", seconds: 1.5 });
+
+  start();
+  pickMotion("slide drawer"); // It has no limits to go by.
+  expect(button("OK").ariaDisabled).toBe("true");
+  type("Where it starts", "0");
+  type("Where it ends", "40");
+  await ok();
+  expect(askedMotion()).toEqual({
+    joint: "drawer",
+    moves: "slide",
+    start: 0,
+    end: 40,
+    seconds: 1.5,
+  });
 });
 
 test("a part with a problem is named in the panel, and nothing is saved", async () => {

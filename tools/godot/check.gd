@@ -1,5 +1,6 @@
 extends SceneTree
-## Swings every hinge with a pretend mouse, and says whether each did what it should:
+## Swings every hinge with a pretend mouse, plays the motion if there is one, and says
+## whether each did what it should:
 ## godot_console --headless --path tools/godot --script check.gd -- C:/full/path/to/model.glb
 
 var failed := 0
@@ -17,9 +18,14 @@ func _initialize() -> void:
 		_expect("it opens", opened)
 		await physics_frame
 		await physics_frame
-		_expect("it has hinges", opened and not viewer.hinges.is_empty())
+		if not opened:
+			viewer.free()
+			continue
+		_expect("it has hinges or a motion", viewer.player != null or not viewer.hinges.is_empty())
 		for hinge in viewer.hinges:
 			_check(viewer, hinge)
+		if viewer.player:
+			await _check_motion(viewer)
 		viewer.free()
 	print("FAILED: %d" % failed if failed else "All good")
 	quit(1 if failed else 0)
@@ -88,6 +94,34 @@ func _check(viewer: Node3D, hinge: RefCounted) -> void:
 	_mouse(InputEventMouseButton.new(), at.call(goal))
 	_expect("letting go lets go", viewer.held == null)
 	hinge.turn_to(0)
+
+
+func _check_motion(viewer: Node3D) -> void:
+	var player: AnimationPlayer = viewer.player
+	print("  ", player.assigned_animation, ", %.2f seconds" % player.current_animation_length)
+	var parts: Array[Node] = viewer.model.find_children("*", "MeshInstance3D", true, false)
+	var places := func() -> Array:
+		return parts.map(func(part: Node3D) -> Transform3D: return part.global_transform)
+	viewer.show_at(0)
+	var first: Array = places.call()
+	viewer.show_at(37)
+	_expect("something moves", places.call() != first)
+	for hinge in viewer.hinges:
+		var before: Basis = hinge.part.basis
+		hinge.look()
+		hinge.turn_to(hinge.angle)
+		_expect("a hinge can be swung on from there", hinge.part.basis.is_equal_approx(before))
+	viewer.show_at(0)
+	var space := InputEventKey.new()
+	space.keycode = KEY_SPACE
+	space.pressed = true
+	root.push_input(space)
+	_expect("Space plays it", player.is_playing())
+	for i in 5:
+		await process_frame
+	_expect("and the slider goes along", viewer.slider.value > 0)
+	root.push_input(space)
+	_expect("Space stops it", not player.is_playing())
 
 
 func _expect_angle(what: String, hinge: RefCounted, goal: float, margin: float) -> void:

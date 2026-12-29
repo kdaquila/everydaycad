@@ -8,7 +8,9 @@ Add --draft for a quick look. `docs/blender-and-godot.md` says more.
 
 import argparse
 import colorsys
+import json
 import math
+import struct
 import sys
 from pathlib import Path
 
@@ -26,6 +28,7 @@ def main() -> None:
     parts = [thing for thing in bpy.context.scene.objects if thing.type == "MESH"]
     if not parts:
         sys.exit("There are no parts in this file.")
+    pose(options.model, options.at)
     for part in parts:
         swing(part, options.swing)
     corners = fit(parts)
@@ -50,17 +53,58 @@ def read_options() -> argparse.Namespace:
         metavar="DEGREES",
         help="turn every hinge this far from where it is, within its limits",
     )
+    parser.add_argument(
+        "--at",
+        type=float,
+        metavar="PERCENT",
+        help="show the parts this far into the motion in the file, from 0 to 100",
+    )
     parser.add_argument("--width", type=int, default=1600)
     parser.add_argument("--height", type=int, default=1067)
     start = sys.argv.index("--") + 1 if "--" in sys.argv else len(sys.argv)
     options = parser.parse_args(sys.argv[start:])
     if not options.model.is_file():
         parser.error(f"There is no file {options.model}.")
+    if options.at is not None and not 0 <= options.at <= 100:
+        parser.error("--at goes from 0 to 100.")
+    if options.at is not None and options.swing:
+        parser.error("Use --at or --swing, not both.")
     if options.picture.suffix.lower() != ".png":
         parser.error("The picture's name has to end in .png.")
     if set("{}") & set(str(options.picture.resolve())):
         parser.error("Blender can't save to a path with { or } in it. Pick another.")
     return options
+
+
+def pose(model: Path, percent: float | None) -> None:
+    """Leave the parts where the motion has them, or where the file has them without a
+    percentage. Then let go of the motion, as it would undo whatever is moved later."""
+    scene = bpy.context.scene
+    moving = [thing for thing in scene.objects if thing.animation_data]
+    if percent is not None:
+        if not moving:
+            sys.exit("There is no motion in this file. Export it again with one.")
+        ends = [thing.animation_data.action.frame_range[1] for thing in moving]
+        frame = max(ends) * percent / 100  # the importer starts at frame 0
+        scene.frame_set(int(frame), subframe=frame % 1)
+    for thing in moving:
+        place = thing.matrix_basis.copy()
+        thing.animation_data_clear()
+        thing.matrix_basis = place
+    if percent is None and moving:  # The importer has them where the motion starts.
+        nodes = {node["extras"]["part"]: node for node in read_nodes(model)}
+        for thing in moving:
+            node = nodes[thing["part"]]
+            x, y, z = node["translation"]
+            thing.location = (x, -z, y)  # Blender has Z up
+            x, y, z, w = node.get("rotation", (0, 0, 0, 1))
+            thing.rotation_quaternion = (w, x, -z, y)
+
+
+def read_nodes(model: Path) -> list[dict]:
+    data = model.read_bytes()
+    [size] = struct.unpack_from("<I", data, 12)
+    return json.loads(data[20 : 20 + size])["nodes"]
 
 
 def swing(part: bpy.types.Object, degrees: float) -> None:
