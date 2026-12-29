@@ -31,8 +31,7 @@ class Effects:
     """The other parts that have another shape now, such as one with an extrude that
     goes up to a face that moved."""
     broken: list[Problem] = field(default_factory=list)
-    """What is wrong now and wasn't before, also with copies of its parts in other
-    documents."""
+    """What is wrong now and wasn't before, also with copies of its parts."""
 
 
 def compare_builds(

@@ -105,10 +105,14 @@ def plan(
 
 
 def copies(
-    file: EcadFile, parts: Collection[str]
+    file: EcadFile,
+    parts: Collection[str],
+    home: EcadDocument | None = None,
+    steps: Collection[str] = (),
 ) -> list[tuple[EcadDocument, Removal]]:
-    """What goes from other documents when these parts do: the copies of them, and
-    copies of those, with all that is in them or needs them."""
+    """What goes along when these parts do: the copies of them, and copies of those,
+    with all that is in them or needs them. For their own document `home`, that is what
+    goes on top of what `plan` says for these steps and parts."""
     gone = set(parts)
     before = -1
     while before != len(gone):
@@ -117,9 +121,32 @@ def copies(
     found: list[tuple[EcadDocument, Removal]] = []
     for document in file.documents:
         there = [part.id for part in document.parts if part.id in gone - {*parts}]
-        if there:
+        if there and document is home:
+            found.append((document, _more(document, steps, parts, there)))
+        elif there:
             found.append((document, plan(document, parts=there)))
     return found
+
+
+def _more(
+    document: EcadDocument,
+    steps: Collection[str],
+    parts: Collection[str],
+    copied: Collection[str],
+) -> Removal:
+    """What else goes when these copies in the same document go too. A sketch that only
+    they still needed isn't freed then, and goes as well."""
+    first, both = plan(document, steps, parts), plan(document, steps, {*parts, *copied})
+    gone = {*first.steps, *first.dependents}
+    return Removal(
+        parts=[it for it in both.parts if it not in first.parts],
+        steps=[it for it in both.steps if it not in gone],
+        dependents=[it for it in both.dependents if it not in gone],
+        freed=[it for it in both.freed if it not in first.freed],
+        joints=[it for it in both.joints if it not in first.joints],
+        groups=[it for it in both.groups if it not in first.groups],
+        back=[it for it in both.back if it not in first.back],
+    )
 
 
 def named_copies(found: Collection[tuple[EcadDocument, Removal]]) -> list[str]:

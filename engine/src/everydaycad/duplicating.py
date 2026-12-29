@@ -1,14 +1,12 @@
 """Copies of some parts of a document, together with the joints and groups between them.
 
-A part that is itself a copy of one in another document becomes one more copy of that
-one. Any other part gets steps of its own. So nothing here follows a part of the same
-document.
+A part that is itself a copy of another one becomes one more copy of that one. Any other
+part gets steps of its own, and doesn't follow the part that it was made from.
 
 The same as `web/src/state/duplicating.ts`, and a test there compares them.
 """
 
 import math
-import re
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
@@ -73,8 +71,6 @@ STRAIGHT = 1e-6
 """How far a line may lean and still count as X, Y or Z."""
 ALONG = 1e-4
 """How many mm a distance may go aside and still count as along something."""
-
-NUMBERED = re.compile(r"(.*[^ ]) +([0-9]{1,6})", re.DOTALL)
 
 
 class CantFollow(ValueError):
@@ -488,7 +484,7 @@ def _new_names(
         *(("part", parts), ("joint", joints), ("group", groups))
     ]
     split = [
-        (kind, thing.id, *_split(thing.name))
+        (kind, thing.id, *format.split_name(thing.name))
         for kind, things in copied
         for thing in things
     ]
@@ -510,11 +506,6 @@ def _new_names(
         names[kind][id] = f"{base} {free}"
         taken[kind].add(names[kind][id])
     return names
-
-
-def _split(name: str) -> tuple[str, int]:
-    found = NUMBERED.fullmatch(name)
-    return (found[1], int(found[2])) if found else (name, 1)
 
 
 def _new_ids(
