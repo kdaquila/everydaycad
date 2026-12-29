@@ -213,7 +213,7 @@ async function openElsewhere(path = "/there/lid.ecad.json") {
 const PLACES = { usual: [], recent: [] };
 
 const startVariable = () =>
-  act(() => useWindow.setState({ draft: { name: "wall", value: "", note: "" } }));
+  act(() => useWindow.setState({ draft: { name: "wall", value: "", description: "" } }));
 
 test("goes to a file in another folder, once this one is saved and nothing is unfinished", async () => {
   const { asked, went } = answers(PLACES, ELSEWHERE, PLACES, ELSEWHERE);

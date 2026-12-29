@@ -401,7 +401,7 @@ const list = [
     menu: "Edit",
     icon: "rename",
     keys: ["F2"],
-    help: "Gives the step, group or part that is selected in the list another name.",
+    help: "Gives the step, group or part that is selected in the list another name. A description goes under it, and shows when you hover over it in the list.",
     whyNot: whyNotRename,
     run: () => startRenaming(),
   },

@@ -238,14 +238,12 @@ test("a label is dragged, and saved once", async () => {
 test("a dimension is changed by a double click, and its label stays put", async () => {
   await openInPage({
     ...drawing,
-    dimensions: [
-      { id: "d1", kind: "distance", items: ["l2"], value: 30, label: [3, -9], note: "a" },
-    ],
+    dimensions: [{ id: "d1", kind: "distance", items: ["l2"], value: 30, label: [3, -9] }],
   });
   await user.dblClick(label("30"));
   await type("36");
   expect(sketchNow().dimensions).toEqual([
-    { id: "d1", kind: "distance", items: ["l2"], value: 36, label: [3, -9], note: "a" },
+    { id: "d1", kind: "distance", items: ["l2"], value: 36, label: [3, -9] },
   ]);
   expect(at("p4")[0] - at("p3")[0]).toBeCloseTo(36, 4);
 });
@@ -547,12 +545,12 @@ test("a new size leaves alone what someone else changed in the dimension meanwhi
   act(() =>
     changeSketch(sketchNow().id, (sketch) => ({
       ...sketch,
-      dimensions: sketch.dimensions.map((each) => ({ ...each, label: [20, 20], note: "b" })),
+      dimensions: sketch.dimensions.map((each) => ({ ...each, label: [20, 20] })),
     })),
   );
   await type("36");
   expect(sketchNow().dimensions).toEqual([
-    { id: "d1", kind: "distance", items: ["l2"], value: 36, label: [20, 20], note: "b" },
+    { id: "d1", kind: "distance", items: ["l2"], value: 36, label: [20, 20] },
   ]);
 });
 

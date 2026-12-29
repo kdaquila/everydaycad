@@ -63,7 +63,7 @@ const rim: Fillet = {
   name: "Rim",
   kind: "fillet",
   part: "plate",
-  note: "Soft to hold",
+  description: "Soft to hold",
   groups: [
     { edges: [TOP], radius: 1 },
     { edges: [BOTTOM], radius: "soft / 2" },

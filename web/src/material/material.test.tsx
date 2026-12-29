@@ -21,7 +21,13 @@ const withParts = (...parts: Part[]): EcadFile => {
   return { ...file, documents: file.documents.map((document) => ({ ...document, parts })) };
 };
 const base: Part = { id: "base", name: "Base" };
-const arm: Part = { id: "arm", name: "Arm", note: "Thin", material: "steel", color: "#112233" };
+const arm: Part = {
+  id: "arm",
+  name: "Arm",
+  description: "Thin",
+  material: "steel",
+  color: "#112233",
+};
 
 const renderPanel = () => render(<MaterialPanel />);
 const parts = () => openFile()?.documents[0]?.parts;
@@ -49,7 +55,7 @@ test("a material goes on every selected part in one step, and brings its own col
   fireEvent.click(swatch("Cast iron"));
   expect(parts()).toEqual([
     { ...base, material: "cast iron" },
-    { id: "arm", name: "Arm", note: "Thin", material: "cast iron" },
+    { id: "arm", name: "Arm", description: "Thin", material: "cast iron" },
   ]);
   expect(swatch("Cast iron").getAttribute("aria-pressed")).toBe("true");
 
@@ -61,7 +67,7 @@ test("None takes the material and the color off again", () => {
   renderPanel();
   pick("arm");
   fireEvent.click(swatch("None"));
-  expect(parts()?.[1]).toEqual({ id: "arm", name: "Arm", note: "Thin" });
+  expect(parts()?.[1]).toEqual({ id: "arm", name: "Arm", description: "Thin" });
 });
 
 test("a color shows while it is picked, and is saved once at the end", () => {
@@ -80,7 +86,7 @@ test("a color shows while it is picked, and is saved once at the end", () => {
   expect(useTrying.getState().color).toBeUndefined();
 
   fireEvent.click(screen.getByRole("button", { name: "Go back to the usual color" }));
-  expect(parts()?.[1]).toEqual({ id: "arm", name: "Arm", note: "Thin", material: "steel" });
+  expect(parts()?.[1]).toEqual({ id: "arm", name: "Arm", description: "Thin", material: "steel" });
   act(() => void undo());
   act(() => void undo());
   expect(parts()?.[1]).toEqual(arm);

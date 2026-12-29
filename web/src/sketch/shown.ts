@@ -86,7 +86,7 @@ function withoutShapes(was: Sketch, document: EcadDocument | undefined): Lost {
     if (areasFrom(step, was.id)?.some((area) => area.around.some((id) => around.has(id))))
       return true;
     if (step.kind === "loft" && mentionedBy(step, was.id).some((id) => around.has(id))) return true;
-    return names.test(JSON.stringify({ ...step, name: "", note: "" }));
+    return names.test(JSON.stringify({ ...step, name: "", description: "" }));
   });
   const placed = users.filter((step) => isMarker(step));
   return { placed, emptied, others: users.filter((step) => !isMarker(step)) };

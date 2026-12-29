@@ -40,7 +40,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
           "id": "disc",
           "name": "Disc",
           "kind": "extrude",
-          "note": "Thin enough to stack.",
+          "description": "Thin enough to stack.",
           "part": "disc",
           "operation": "new",
           "sketch": "outline",

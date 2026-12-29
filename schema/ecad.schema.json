@@ -95,7 +95,7 @@
         "value": {
           "$ref": "#/$defs/Size"
         },
-        "note": {
+        "description": {
           "type": "string"
         }
       }
@@ -169,7 +169,7 @@
           "type": "boolean",
           "description": "Whether it stays where it is when joints move the others. If no part of the document says true, the first part is grounded, unless it says false."
         },
-        "note": {
+        "description": {
           "type": "string"
         }
       }
@@ -292,7 +292,7 @@
           "type": "string",
           "const": "sketch"
         },
-        "note": {
+        "description": {
           "type": "string"
         },
         "part": {
@@ -399,7 +399,7 @@
           "type": "string",
           "const": "plane"
         },
-        "note": {
+        "description": {
           "type": "string"
         },
         "part": {
@@ -430,7 +430,7 @@
           "type": "string",
           "const": "axis"
         },
-        "note": {
+        "description": {
           "type": "string"
         },
         "part": {
@@ -461,7 +461,7 @@
           "type": "string",
           "const": "point"
         },
-        "note": {
+        "description": {
           "type": "string"
         },
         "part": {
@@ -492,7 +492,7 @@
           "type": "string",
           "const": "ucs"
         },
-        "note": {
+        "description": {
           "type": "string"
         },
         "part": {
@@ -1337,9 +1337,6 @@
         "label": {
           "$ref": "#/$defs/Position",
           "description": "Where its label was put, from the middle of what it measures: halfway along a distance, the center of a circle, or where the two lines of an angle meet. It only says how to draw it. Left out, the app finds a place."
-        },
-        "note": {
-          "type": "string"
         }
       }
     },
@@ -1360,7 +1357,7 @@
           "type": "string",
           "const": "extrude"
         },
-        "note": {
+        "description": {
           "type": "string"
         },
         "part": {
@@ -1465,7 +1462,7 @@
           "type": "string",
           "const": "revolve"
         },
-        "note": {
+        "description": {
           "type": "string"
         },
         "part": {
@@ -1573,7 +1570,7 @@
           "type": "string",
           "const": "sweep"
         },
-        "note": {
+        "description": {
           "type": "string"
         },
         "part": {
@@ -1718,7 +1715,7 @@
           "type": "string",
           "const": "loft"
         },
-        "note": {
+        "description": {
           "type": "string"
         },
         "part": {
@@ -1976,7 +1973,7 @@
           "type": "string",
           "const": "fillet"
         },
-        "note": {
+        "description": {
           "type": "string"
         },
         "part": {
@@ -2029,7 +2026,7 @@
           "type": "string",
           "const": "chamfer"
         },
-        "note": {
+        "description": {
           "type": "string"
         },
         "part": {
@@ -2082,7 +2079,7 @@
           "type": "string",
           "const": "shell"
         },
-        "note": {
+        "description": {
           "type": "string"
         },
         "part": {
@@ -2135,7 +2132,7 @@
           "type": "string",
           "const": "import"
         },
-        "note": {
+        "description": {
           "type": "string"
         },
         "part": {
@@ -2174,7 +2171,7 @@
           "type": "string",
           "const": "insert"
         },
-        "note": {
+        "description": {
           "type": "string"
         },
         "part": {
@@ -2206,7 +2203,7 @@
           "type": "string",
           "const": "combine"
         },
-        "note": {
+        "description": {
           "type": "string"
         },
         "part": {
@@ -2346,7 +2343,7 @@
           "type": "string",
           "const": "custom"
         },
-        "note": {
+        "description": {
           "type": "string"
         },
         "parts": {
@@ -2394,7 +2391,7 @@
           "type": "string",
           "enum": ["rigid", "slider", "cylindrical", "pin-slot", "planar", "ball"]
         },
-        "note": {
+        "description": {
           "type": "string"
         },
         "parts": {
@@ -2447,7 +2444,7 @@
           "type": "string",
           "const": "revolute"
         },
-        "note": {
+        "description": {
           "type": "string"
         },
         "parts": {
@@ -2508,7 +2505,7 @@
           "type": "string",
           "enum": ["align", "angle", "center", "tangent"]
         },
-        "note": {
+        "description": {
           "type": "string"
         },
         "parts": {
@@ -2581,7 +2578,7 @@
           "type": "string",
           "minLength": 1
         },
-        "note": {
+        "description": {
           "type": "string"
         },
         "parts": {

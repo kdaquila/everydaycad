@@ -371,7 +371,7 @@ export function jointOf(
   const more = {
     id,
     name: before?.name ?? name,
-    ...(before?.note !== undefined && { note: before.note }),
+    ...(before?.description !== undefined && { description: before.description }),
     parts: [one.part, two.part] satisfies Joint["parts"],
   };
   const limits = limitsOf(draft);

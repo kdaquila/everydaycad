@@ -322,7 +322,7 @@ test("what can't be finished says why, and isn't lost", () => {
 
 test("a new variable stays for another document, and is asked about for another file", () => {
   act(startVariable);
-  act(() => useWindow.setState({ draft: { name: "wall", value: "3", note: "" } }));
+  act(() => useWindow.setState({ draft: { name: "wall", value: "3", description: "" } }));
   goToLid();
   expect(asks()).toBe(false);
   expect(useWindow.getState().draft?.name).toBe("wall");
@@ -340,7 +340,7 @@ test("a plane and a new variable are each asked about", () => {
   act(panels.plane.begin);
   act(panels.plane.change);
   act(startVariable);
-  act(() => useWindow.setState({ draft: { name: "wall", value: "3", note: "" } }));
+  act(() => useWindow.setState({ draft: { name: "wall", value: "3", description: "" } }));
   act(() => showFile("other.ecad.json"));
   press("Finish it first");
   expect(screen.getByRole("dialog", { name: "The new variable isn't finished" })).toBeDefined();

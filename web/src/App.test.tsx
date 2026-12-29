@@ -113,7 +113,7 @@ test("the view follows the number pad, the view cube and Reset view", async () =
 });
 
 test("shortcuts stay out of the way while typing", async () => {
-  act(() => useWindow.setState({ draft: { name: "", value: "", note: "" } }));
+  act(() => useWindow.setState({ draft: { name: "", value: "", description: "" } }));
 
   await user.type(screen.getByLabelText("Name"), "h7");
 
@@ -122,7 +122,7 @@ test("shortcuts stay out of the way while typing", async () => {
 });
 
 test("Esc keeps a finished variable, and leaves an unfinished one open", async () => {
-  act(() => useWindow.setState({ draft: { name: "", value: "", note: "" } }));
+  act(() => useWindow.setState({ draft: { name: "", value: "", description: "" } }));
 
   await user.type(screen.getByLabelText("Name"), "wall{Escape}");
   expect(useWindow.getState().draft?.name).toBe("wall");
@@ -203,6 +203,26 @@ test("renaming a variable leaves the next cell ready for typing", async () => {
 
   act(() => void undo());
   expect(screen.getByLabelText("Value of side")).toHaveProperty("value", "3");
+});
+
+const cell = (name: string) => screen.getByLabelText<HTMLInputElement>(`Description of ${name}`);
+
+test("the description of a variable is typed beside its name", async () => {
+  act(() => {
+    openVariables({ name: "wall", value: 3 }, { name: "gap", value: 1, description: "Of\nair" });
+    showPanel("variables");
+  });
+  // In a narrow panel, an empty one has no line of its own until you are in that variable.
+  const isAside = (name: string) => cell(name).closest("td")!.classList.contains("@max-lg:hidden");
+  expect([isAside("wall"), isAside("gap")]).toEqual([true, false]);
+  expect(cell("gap").value).toBe("Of air");
+  act(() => screen.getByLabelText("Value of wall").focus());
+  expect(isAside("wall")).toBe(false);
+  await user.keyboard("{Tab}Of the lid{Enter}");
+  expect(openFile()?.variables).toEqual([
+    { name: "wall", value: 3, description: "Of the lid" },
+    { name: "gap", value: 1, description: "Of\nair" },
+  ]);
 });
 
 const fold = (isOpen: boolean) => act(() => setPlace("bottom", isOpen));
@@ -288,7 +308,7 @@ test("leaving asks first when something would be lost", () => {
   act(() => startVariable());
   expect(isAsked()).toBe(false);
 
-  act(() => useWindow.setState({ draft: { name: "wall", value: "", note: "" } }));
+  act(() => useWindow.setState({ draft: { name: "wall", value: "", description: "" } }));
   expect(isAsked()).toBe(true);
 });
 
@@ -751,7 +771,7 @@ test("deleting a variable says how many sizes still use it", async () => {
 });
 
 test("a half-filled variable goes away when another file opens", () => {
-  act(() => useWindow.setState({ draft: { name: "wall", value: "", note: "" } }));
+  act(() => useWindow.setState({ draft: { name: "wall", value: "", description: "" } }));
   act(() => useServer.setState({ name: "other.ecad.json", file: newFile("Other") }));
 
   expect(newVariable()).toBeNull();

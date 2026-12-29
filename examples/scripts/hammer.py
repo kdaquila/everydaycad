@@ -38,15 +38,19 @@ for name, size, note in (
     ("wire", 1.2, "Keeps the felt from coming off"),
     ("wire_at", "felt_end + 5", "From the middle of the shank up to the wire"),
 ):
-    model.set_variable(name, size, note=note)
+    model.set_variable(name, size, description=note)
 # Heights are from the middle of the shank, which is where 0 is, and so is the pin.
-model.set_variable("wood_height", "bore - felt_crown", note="Up to the top of the wood")
-model.set_variable("wood_low", "bore - head_length", note="Down to the end of the tail")
+model.set_variable(
+    "wood_height", "bore - felt_crown", description="Up to the top of the wood"
+)
+model.set_variable(
+    "wood_low", "bore - head_length", description="Down to the end of the tail"
+)
 slope = "(wood_tail - wood_top) / 2 / (wood_height - wood_low)"
 model.set_variable(
     "wood_there",
     f"wood_top / 2 + (wood_height - felt_end) * {slope}",
-    note="Half the width of the wood where the felt ends",
+    description="Half the width of the wood where the felt ends",
 )
 
 # The flange, with a slot for the shank. The first part is the one that stays.

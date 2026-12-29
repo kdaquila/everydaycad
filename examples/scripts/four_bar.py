@@ -15,13 +15,13 @@ from everydaycad.api import Part
 folder = Path(sys.argv[1] if len(sys.argv) > 1 else ".")
 
 model = ecad.new("Four-bar")
-model.set_variable("pin", 5, note="Diameter of the holes")
+model.set_variable("pin", 5, description="Diameter of the holes")
 model.set_variable("thickness", 3)
 
 
 def add_bar(name: str, length: float, color: str) -> Part:
     """A flat bar with a hole at each end, drawn along x. Its length is a variable."""
-    model.set_variable(name.lower(), length, note="From hole to hole")
+    model.set_variable(name.lower(), length, description="From hole to hole")
     part = model.add_part(name, color=color)
     sketch = part.add_sketch(f"{name} outline")
     sketch.slot((0, 0), (name.lower(), 0), "pin * 2.5")

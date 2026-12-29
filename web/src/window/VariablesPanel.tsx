@@ -27,6 +27,7 @@ function Cell({
   check?: (typed: string) => string | undefined;
   onKeep: (typed: string) => void;
   placeholder?: string;
+  title?: string;
   className?: string;
 }) {
   const [typed, setTyped] = useState(value);
@@ -81,18 +82,32 @@ function Cell({
   );
 }
 
+/** Waits for a mouse button that is down, as a row that moves away under it would lose the click. */
+function onceReleased(action: () => void) {
+  if (document.querySelector(":active"))
+    window.addEventListener("pointerup", () => setTimeout(action), { once: true });
+  else action();
+}
+
 const FIRST_LINE = "@max-lg:-order-1 @max-lg:border-t-0";
 
 const usedIn = (uses: ReturnType<typeof usesOf>) =>
   uses.map(({ name, count }) => (count > 1 ? `${name} (${count})` : name)).join(", ");
 
 function VariableRow({ variable, result }: { variable: Variable; result?: Quantity }) {
-  const { name, value, note } = variable;
+  const { name, value, description = "" } = variable;
+  const [isIn, setIn] = useState(false);
   const uses = useServer(({ file }) => (file ? usedIn(usesOf(file, name)) : ""));
   return (
-    // In a narrow panel, each variable takes a few lines: what it is, what it comes to, and its note.
-    // In a very narrow one, the value has a line of its own.
-    <tr className="@max-lg:grid @max-lg:grid-cols-[1fr_1fr_auto] @max-[13rem]:grid-cols-[1fr_auto] @max-lg:border-t @max-lg:border-raised @max-lg:py-1">
+    // In a narrow panel, each variable takes a few lines: its name and value, what it comes to, and
+    // its description. In a very narrow one, the value has a line of its own.
+    <tr
+      onFocus={() => setIn(true)}
+      onBlur={({ currentTarget: row, relatedTarget: next }) => {
+        if (!row.contains(next)) onceReleased(() => setIn(row.contains(document.activeElement)));
+      }}
+      className="@max-lg:grid @max-lg:grid-cols-[1fr_1fr_auto] @max-[13rem]:grid-cols-[1fr_auto] @max-lg:border-t @max-lg:border-raised @max-lg:py-1"
+    >
       <Cell
         className={cn(FIRST_LINE, "@max-lg:-order-3")}
         label="Name"
@@ -124,11 +139,17 @@ function VariableRow({ variable, result }: { variable: Variable; result?: Quanti
         {uses || "Not used"}
       </td>
       <Cell
-        className="@max-lg:col-span-3 @max-lg:border-t-0 @max-[13rem]:col-span-2"
-        label={`Note for ${name}`}
-        value={note ?? ""}
-        placeholder="Add a note"
-        onKeep={(typed) => changeVariable(variable, { note: typed })}
+        className={cn(
+          "@max-lg:col-span-3 @max-lg:border-t-0 @max-[13rem]:col-span-2",
+          // An empty one only has a line of its own while you are in this variable.
+          !description && !isIn && "@max-lg:hidden",
+        )}
+        label={`Description of ${name}`}
+        // This is one line. In the file it can be more.
+        value={description.replace(/\s*\n\s*/g, " ")}
+        title={description || undefined}
+        placeholder="Add a description"
+        onKeep={(typed) => changeVariable(variable, { description: typed })}
       />
       <td className={cn("w-control border-t border-raised @max-[13rem]:-order-2", FIRST_LINE)}>
         <Button size="icon" aria-label={`Delete ${name}`} onClick={() => removeVariable(variable)}>
@@ -151,7 +172,7 @@ export function VariablesPanel() {
         <table className="w-full table-fixed border-collapse text-left @max-lg:block @lg:min-w-160">
           <thead className="sticky top-0 bg-surface text-small text-muted @max-lg:hidden">
             <tr>
-              {["Name", "Value", "Result", "Used in", "Note"].map((heading) => (
+              {["Name", "Value", "Result", "Used in", "Description"].map((heading) => (
                 <th key={heading} className="px-2 py-1.5 font-medium">
                   {heading}
                 </th>

@@ -1,4 +1,4 @@
-import { memo, type MouseEvent, useMemo } from "react";
+import { type ComponentProps, memo, type MouseEvent, useMemo } from "react";
 
 import { isMoved } from "@/move/placing";
 import { editCombine } from "@/combining/mode";
@@ -240,6 +240,12 @@ const StepRow = memo(function StepRow({
   return <PlainRow {...{ step, depth, detail, isRenaming, ...state }} />;
 });
 
+/** The name of a row and its description, if it can have one, both ready to change. */
+function Rewording(props: Omit<ComponentProps<typeof RenameField>, "onClose" | "isDescribing">) {
+  const isDescribing = useList((state) => state.isDescribing);
+  return <RenameField {...props} isDescribing={isDescribing} onClose={stopRename} />;
+}
+
 function PlainRow({
   step,
   isRenaming,
@@ -256,10 +262,10 @@ function PlainRow({
   const [key, things] = [stepKey(step.id), [stepThing(step)]];
   if (isRenaming)
     return (
-      <RenameField
+      <Rewording
         name={step.name}
-        onKeep={(typed) => renameStep(step.id, typed)}
-        onClose={stopRename}
+        description={step.description ?? ""}
+        onKeep={(...typed) => renameStep(step.id, ...typed)}
       />
     );
   const open = openerOf(step);
@@ -268,6 +274,7 @@ function PlainRow({
       {...rest}
       icon={iconOf(step)}
       name={step.name}
+      description={step.description}
       problems={problems}
       fix={fix}
       onClick={(event) => {
@@ -311,11 +318,15 @@ const JointRow = memo(function JointRow({
   isRenaming,
   ...state
 }: RowState & { joint: Joint; between: string; isResting: boolean; problems: Problem[] }) {
-  const { id, name } = joint;
+  const { id, name, description } = joint;
   const [key, things] = [jointKey(id), [jointThing(joint)]];
   if (isRenaming)
     return (
-      <RenameField name={name} onKeep={(typed) => renameJoint(id, typed)} onClose={stopRename} />
+      <Rewording
+        name={name}
+        description={description ?? ""}
+        onKeep={(...typed) => renameJoint(id, ...typed)}
+      />
     );
   const open = () => editJoint(id);
   const lost = problems.flatMap(({ where }) =>
@@ -326,6 +337,7 @@ const JointRow = memo(function JointRow({
       {...state}
       icon="joint"
       name={name}
+      description={description}
       depth={0}
       detail={`${isResting ? "Off · " : ""}${nameOfKind(joint)} · ${between}`}
       problems={messagesOf(problems)}
@@ -345,14 +357,14 @@ const RigidGroupRow = memo(function RigidGroupRow({
   isRenaming,
   ...state
 }: RowState & { group: RigidGroup; holds: string; problems: Problem[] }) {
-  const { id, name } = group;
+  const { id, name, description } = group;
   const [key, things] = [rigidGroupKey(id), [rigidGroupThing(group)]];
   if (isRenaming)
     return (
-      <RenameField
+      <Rewording
         name={name}
-        onKeep={(typed) => renameRigidGroup(id, typed)}
-        onClose={stopRename}
+        description={description ?? ""}
+        onKeep={(...typed) => renameRigidGroup(id, ...typed)}
       />
     );
   const open = () => editRigidGroup(id);
@@ -361,6 +373,7 @@ const RigidGroupRow = memo(function RigidGroupRow({
       {...state}
       icon="rigidGroup"
       name={name}
+      description={description}
       depth={0}
       detail={holds}
       problems={messagesOf(problems)}
@@ -400,16 +413,25 @@ const HeadingRow = memo(function HeadingRow({
   const [key, things] = group
     ? [group.key, group.steps.map(stepThing)]
     : [partKey("id" in of ? of.id : ""), "id" in of ? [partThing(of.id)] : []];
-  const rename = (typed: string) => {
+  const description = "id" in of ? of.description : undefined;
+  const rename = (typed: string, described?: string) => {
     if (group) renameGroup(group.part, name, group.steps, typed);
-    else if ("id" in of) renamePart(of.id, typed);
+    else if ("id" in of) renamePart(of.id, typed, described);
   };
-  if (isRenaming) return <RenameField name={name} onKeep={rename} onClose={stopRename} />;
+  if (isRenaming)
+    return (
+      <Rewording
+        name={name}
+        description={group ? undefined : (description ?? "")}
+        onKeep={rename}
+      />
+    );
   return (
     <ListRow
       {...state}
       icon={group ? "group" : "part"}
       name={name}
+      description={description}
       detail={detail}
       isHeading={!group}
       marks={[

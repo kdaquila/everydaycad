@@ -1,8 +1,8 @@
 {
   "version": 1,
   "variables": [
-    { "name": "pin", "value": 4, "note": "Diameter of the pins" },
-    { "name": "bar", "value": 9, "note": "Width of the bars" },
+    { "name": "pin", "value": 4, "description": "Diameter of the pins" },
+    { "name": "bar", "value": 9, "description": "Width of the bars" },
     { "name": "thickness", "value": 3 }
   ],
   "documents": [

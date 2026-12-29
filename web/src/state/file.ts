@@ -426,11 +426,13 @@ export const changeLines = (
 
 // Steps and parts, for the list
 
-export const renameStep = (id: string, typed: string) =>
-  typed.trim() && change((file) => edits.renameStep(file, id, typed.trim()));
+/* An empty name keeps the old one. The name and the description are one step to undo. */
 
-export const renamePart = (id: string, typed: string) =>
-  typed.trim() && change((file) => edits.renamePart(file, id, typed.trim()));
+export const renameStep = (id: string, typed: string, description?: string) =>
+  change((file) => edits.renameStep(file, id, typed.trim(), description?.trim()));
+
+export const renamePart = (id: string, typed: string, description?: string) =>
+  change((file) => edits.renamePart(file, id, typed.trim(), description?.trim()));
 
 export const groupSteps = (ids: string[], group: string | undefined) =>
   change((file) => edits.groupSteps(file, ids, group));
@@ -509,9 +511,11 @@ export const putJoint = (joint: Joint, places: Places) =>
     return edits.putJoint(edits.placeParts(there, places), id, joint);
   });
 
-export const renameJoint = (id: string, typed: string) =>
-  typed.trim() &&
-  change((file) => edits.renameJoint(file, currentDocument()?.id ?? "", id, typed.trim()));
+export const renameJoint = (id: string, typed: string, description?: string) =>
+  change((file) => {
+    const home = currentDocument()?.id ?? "";
+    return edits.renameJoint(file, home, id, typed.trim(), description?.trim());
+  });
 
 export const rigidGroupIn = (document: EcadDocument | undefined, id: string | undefined) =>
   document?.rigid_groups?.find((group) => group.id === id);
@@ -528,9 +532,11 @@ const changeSettled = (edit: (file: EcadFile, documentId: string) => EcadFile) =
 export const putRigidGroup = (group: RigidGroup) =>
   changeSettled((file, id) => edits.putRigidGroup(file, id, group));
 
-export const renameRigidGroup = (id: string, typed: string) =>
-  typed.trim() &&
-  change((file) => edits.renameRigidGroup(file, currentDocument()?.id ?? "", id, typed.trim()));
+export const renameRigidGroup = (id: string, typed: string, description?: string) =>
+  change((file) => {
+    const home = currentDocument()?.id ?? "";
+    return edits.renameRigidGroup(file, home, id, typed.trim(), description?.trim());
+  });
 
 export const setGrounded = (parts: string[], isOn: boolean) =>
   changeSettled((file, id) => edits.setGrounded(file, id, parts, isOn));

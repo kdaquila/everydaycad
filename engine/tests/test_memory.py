@@ -703,7 +703,7 @@ def edit(dice: random.Random, data: Data, number: int) -> None:
             before, id = steps[:at], f"new{number}"
             steps[at:at] = new_steps(dice, before, part, id, data["variables"])
         case 12:  # the name of a step, or of a line, which names its side
-            step["name"], step["note"] = f"name {number}", "a"
+            step["name"], step["description"] = f"name {number}", "a"
             for shape in dice.choice(sketches).get("shapes", [])[:1]:
                 shape["name"] = f"line {number}"
         case 13:
@@ -997,7 +997,7 @@ def test_only_what_changed_is_built_again(counter: Counter):
     assert counter.build(model)[1] == []
     model.set_variable("unused", 1)
     model.steps["base"].rename("Another name")
-    model.steps["base"].data.note = "width"
+    model.steps["base"].data.description = "width"
     model.steps["outline"].group = model.steps["base"].group = "Bottom"
     model.sketches["post-spot"].data.part = None
     assert counter.build(model)[1] == []
@@ -1238,8 +1238,8 @@ def test_a_change_that_builds_nothing_draws_nothing(
     assert sorted(drawn) == ["base", "lid"]
     counter._done.clear()
     drawn.clear()
-    model.steps["base"].data.note = "Birch"
-    model.parts["lid"].note = "Birch too"
+    model.steps["base"].data.description = "Birch, as thick as width"
+    model.parts["lid"].description = "Birch too"
     sent(desk, format.to_text(model.file).encode())
     assert (counter._done, drawn) == ([], [])
 

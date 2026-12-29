@@ -33,7 +33,11 @@ export function VariableTool() {
         onChange={(name) => type({ name })}
       />
       <NumberField label="Value" value={draft.value} onChange={(value) => type({ value })} />
-      <TextField label="Note" value={draft.note} onChange={(note) => type({ note })} />
+      <TextField
+        label="Description"
+        value={draft.description}
+        onChange={(description) => type({ description })}
+      />
     </ToolPanel>
   );
 }
