@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
 type Question = (
     mt.Look
+    | mt.Reshape
     | mt.Grab
     | mt.Pull
     | mt.Shift
@@ -35,6 +36,7 @@ type Question = (
 )
 type Reply = (
     mt.Looked
+    | mt.Reshaped
     | mt.Grabbed
     | mt.Pulled
     | mt.Shifted
@@ -62,6 +64,8 @@ class SketchDesk:
             match message:
                 case mt.Look():
                     return _look(message)
+                case mt.Reshape():
+                    return _reshape(message)
                 case mt.Grab():
                     return self._grab(message)
                 case mt.Pull():
@@ -170,6 +174,16 @@ def _look(message: mt.Look) -> mt.Looked:
     return looked
 
 
+def _reshape(message: mt.Reshape) -> mt.Reshaped:
+    from everydaycad.motion import checked
+    from everydaycad.solver import follow
+
+    sketch, variables, outside = _read(message)
+    ready = checked(sketch, variables, outside)
+    place = follow(ready, Formulas(variables), message.curves)
+    return mt.Reshaped(kind="reshaped", reply_to=message.id, place=_plain(place))
+
+
 def _work_out(message: mt.WorkOut) -> mt.WorkedOut:
     formulas = Formulas(_variables(message.variables))
 
@@ -219,7 +233,6 @@ def _trim(message: mt.Trim) -> mt.Trimmed:
         piece=[(place.real, place.imag) for place in found.points()],
         sketch=found.sketch.model_dump(exclude_defaults=True, mode="json"),
         picks=found.picks,
-        not_held=len(found.loose),
     )
     return mt.Trimmed(kind="trimmed", reply_to=message.id, cut=cut)
 
@@ -272,7 +285,13 @@ def _motion(message: mt.Grab | mt.Shift | mt.HoldTurn | mt.Rattle) -> "Motion":
 
 
 def _read(
-    message: mt.Look | mt.Grab | mt.Shift | mt.HoldTurn | mt.Rattle | mt.Trim,
+    message: mt.Look
+    | mt.Reshape
+    | mt.Grab
+    | mt.Shift
+    | mt.HoldTurn
+    | mt.Rattle
+    | mt.Trim,
 ) -> tuple[ft.Sketch, list[ft.Variable], Outside]:
     sketch = _usable(ft.Sketch, message.sketch)
     variables = _variables(message.variables)

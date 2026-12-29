@@ -1,5 +1,5 @@
 import type { Conic, Curve, EcadFile, Line, Point, Position, Sketch } from "@/format";
-import { conicAt, endsOf, partOf } from "@/sketch/conic";
+import { conicAt, endsOf, partOf, rhoOf } from "@/sketch/conic";
 import {
   automaticHandle,
   type End,
@@ -171,12 +171,13 @@ const withoutPolygon = (sketch: Sketch, side: string): Sketch => ({
 });
 const isHeld = (sketch: Sketch, id: string) => isTied(withoutPolygon(sketch, id), id);
 
-/** Whether something holds the shape of a curve. A mirror image just follows. */
-const isShaped = (sketch: Sketch, id: string) =>
-  isTied(
-    { ...sketch, constraints: sketch.constraints.filter(({ kind }) => kind !== "symmetric") },
-    id,
+/** Whether a constraint keeps two things tangent where they meet at this point. */
+function isKeptSmooth(sketch: Sketch, id: string) {
+  const here = new Set(endsAt(sketch, id).map(({ shape }) => shape.id));
+  return sketch.constraints.some(
+    ({ kind, items }) => kind === "tangent" && items.every((item) => here.has(item)),
   );
+}
 
 // Lines and curves
 
@@ -310,8 +311,8 @@ export const TYPES: { type: PointType; name: string; help: string }[] = [
 export function whyNotType(sketch: Sketch, id: string, type: PointType) {
   if (type === typeOf(sketch, id)) return undefined;
   const ends = endsAt(sketch, id);
-  if (ends.some(({ shape }) => shape.kind === "curve" && isShaped(sketch, shape.id)))
-    return "A constraint or dimension holds the curve here. Delete that first.";
+  if (isKeptSmooth(sketch, id))
+    return "A constraint keeps the lines tangent here. Delete that first.";
   if (type === "corner") return undefined;
   if (type !== "free" && ends.length > 2) return "Only works where no more than two lines meet.";
   if (!ends.some(({ shape }) => shape.kind === "curve" || canBend(sketch, shape)))
@@ -625,15 +626,22 @@ const between = (a: Position, b: Position, t: number): Position => [
  * Both halves get a corner and rho that keep them on the whole. What held the corner that it had goes
  * with that, unless something else uses it.
  */
-function splitConic(file: EcadFile, sketch: Sketch, places: Places, shape: Conic, t: number) {
+function splitConic(
+  file: EcadFile,
+  sketch: Sketch,
+  places: Places,
+  shape: Conic,
+  t: number,
+  rho: number,
+) {
   const ends = endsOf(places, shape);
   if (!ends) return undefined;
   const point = newItemId(file, sketch, "p");
-  const [one, other] = [partOf(ends, shape.rho, 0, t), partOf(ends, shape.rho, t, 1)];
+  const [one, other] = [partOf(ends, rho, 0, t), partOf(ends, rho, t, 1)];
   const { name: _, ...rest } = shape;
   let next: Sketch = {
     ...sketch,
-    points: [...sketch.points, { id: point, at: tidySpot(conicAt(ends, shape.rho, t)) }],
+    points: [...sketch.points, { id: point, at: tidySpot(conicAt(ends, rho, t)) }],
   };
   const second = newItemId(file, next, "k");
   const corner = (at: Position) => {
@@ -657,7 +665,7 @@ function splitConic(file: EcadFile, sketch: Sketch, places: Places, shape: Conic
 }
 
 /** Makes a conic go further towards its corner, or less far. */
-export function setRho(sketch: Sketch, id: string, rho: number): Sketch {
+export function setRho(sketch: Sketch, id: string, rho: Conic["rho"]): Sketch {
   const shape = sketch.shapes.find((each) => each.id === id);
   return shape?.kind === "conic" ? replaceShape(sketch, { ...shape, rho }) : sketch;
 }
@@ -665,7 +673,7 @@ export function setRho(sketch: Sketch, id: string, rho: number): Sketch {
 /**
  * Adds a point to a line, arc, curve or conic, `t` of the way along, without changing how it looks. Only
  * between two automatic points the new one is automatic too, and that moves the curve a little. The
- * first half keeps the id. Gives back the new point's id too.
+ * first half keeps the id. Gives back the new point's id too. `rhos` is what the formulas of conics come to.
  */
 export function split(
   file: EcadFile,
@@ -673,6 +681,7 @@ export function split(
   places: Places,
   id: string,
   t: number,
+  rhos?: ReadonlyMap<string, number>,
 ): { sketch: Sketch; point: string; second: string } | undefined {
   const shape = sketch.shapes.find((each) => each.id === id);
   if (!shape || shape.kind === "circle" || whyNotSplit(sketch, id)) return undefined;
@@ -707,7 +716,8 @@ export function split(
     return { sketch: halve(next, { ...shape, end: point }, second), point, second: second.id };
   }
 
-  if (shape.kind === "conic") return splitConic(file, sketch, places, shape, t);
+  if (shape.kind === "conic")
+    return splitConic(file, sketch, places, shape, t, rhoOf(shape, { rhos }));
 
   // De Casteljau: the two halves lie exactly on the whole.
   const out = handleAt(sketch, places, { shape, side: "start" });

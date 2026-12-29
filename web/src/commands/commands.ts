@@ -778,7 +778,7 @@ const list = [
     id: "coincident",
     name: "Coincident",
     icon: "coincident",
-    help: "Holds a point on another point, a line, its middle, a circle, or an edge of a part. Two circles share a center, and two lines end up in line.",
+    help: "Holds a point on another point, a line, its middle, a circle, a curve, or an edge of a part. Two circles share a center, and two lines end up in line.",
   }),
   constraint({
     id: "level",
@@ -790,7 +790,7 @@ const list = [
     id: "tangent",
     name: "Tangent",
     icon: "tangent",
-    help: "Lets a circle or arc just touch a line, or another circle or arc.",
+    help: "Lets a line, circle or arc just touch a circle, arc or curve. Where two of them meet, they go on smoothly.",
   }),
   constraint({
     id: "equal",

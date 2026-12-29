@@ -4,6 +4,7 @@ import math
 from pathlib import Path
 
 import pytest
+from curves import Bends
 from sketches import Drawing, slanted, worst
 from test_server import Browser, Message, ask, run
 
@@ -116,6 +117,28 @@ def test_tries_out_a_constraint(tmp_path: Path):
     run(tmp_path, test)
 
 
+def test_what_is_tied_to_a_curve_follows_its_shape(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        ws = await browser.connect()
+        drawing = Bends()
+        a, b = drawing.point(0, 0), drawing.point(40, 0)
+        curve = drawing.bend(a, b, (10, 20), (-10, 20))
+        point = drawing.point(20, 15)
+        drawing.rule("coincident", point, curve)
+        asked = sent(drawing)
+        for high in (22, 25, 30):
+            shape = asked["sketch"]["shapes"][0]
+            shape["start_handle"], shape["end_handle"] = [10, high], [-10, high]
+            reply = await ask(ws, kind="reshape", curves=[curve], **asked)
+            points = reply["place"]["points"]
+            assert points[a] == [0, 0]
+            assert points[b] == [40, 0]
+            assert points[point] == pytest.approx([20, high * 0.75], abs=1e-6)
+            asked["sketch"]["points"][2]["at"] = points[point]
+
+    run(tmp_path, test)
+
+
 def test_ties_to_what_is_outside(tmp_path: Path):
     async def test(browser: Browser) -> None:
         ws = await browser.connect()
@@ -149,7 +172,6 @@ def test_takes_out_a_piece(tmp_path: Path):
         asked = {**sent(drawing), "kind": "trim", "item": "l1", "new_ids": ids}
         cut = (await ask(ws, **asked, at=[50, 1]))["cut"]
         assert cut["piece"] == [[40, 0], [60, 0]]
-        assert cut["not_held"] == 0
         assert cut["picks"] == {}
         assert cut["sketch"]["constraints"] == [
             {"id": "c8", "kind": "coincident", "items": ["p8", "l2"]}

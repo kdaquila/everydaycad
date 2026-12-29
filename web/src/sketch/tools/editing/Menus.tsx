@@ -358,7 +358,8 @@ function ShapeMenu({ sketch, menu: { id, along } }: { sketch: Sketch; menu: Menu
     let halves: ReturnType<typeof split>;
     change(
       (now, file) => {
-        halves = split(file, now, solvedIn(now).points, id, along);
+        const { points, rhos } = solvedIn(now);
+        halves = split(file, now, points, id, along, rhos);
         return halves?.sketch ?? now;
       },
       (around) => (halves ? aroundSplit(id, halves.second, along, areas, lines)(around) : around),

@@ -1,4 +1,4 @@
-import type { Curve, EcadFile, Position, Sketch } from "@/format";
+import type { Conic, Curve, EcadFile, Position, Sketch } from "@/format";
 import { itemIds } from "@/state/edits";
 
 import { AXES, isAxis } from "./axes";
@@ -217,7 +217,7 @@ function pairsWith(
   }
   if (shape.kind === "conic" || other.kind === "conic") {
     if (shape.kind !== "conic" || other.kind !== "conic") return undefined;
-    if (Math.abs(shape.rho - other.rho) > 1e-6) return undefined;
+    if (!isSameRho(shape.rho, other.rho)) return undefined;
     return SIDES.map((side): [string, string][] => [
       [shape.start, other[side]],
       [shape.end, other[farSide(side)]],
@@ -239,6 +239,9 @@ function pairsWith(
   }
   return undefined;
 }
+
+const isSameRho = (a: Conic["rho"], b: Conic["rho"]) =>
+  typeof a === "number" && typeof b === "number" ? Math.abs(a - b) <= 1e-6 : a === b;
 
 /** The points that are on this line anyway. */
 function heldOn(sketch: Sketch, about: string) {
@@ -334,6 +337,10 @@ function keepConics(sketch: Sketch, lead: string[]): Sketch {
 
 /** The sketch with the handles that mirrored curves are shown with, which can be other ones than were written. */
 export const asShown = (sketch: Sketch) => keepMirrored(sketch, solvedIn(sketch).points);
+
+/** The same, and with handles in line with what they go on from, as `lined_up` in Python has them. */
+export const asDrawn = (sketch: Sketch, places: Places) =>
+  keepMirrored(settle(sketch, places), places);
 
 /** What leads after one handle was pulled: its curve, and the one across the point, unless that is the mirror image. */
 export function leading(sketch: Sketch, id: string, side: Side): string[] {

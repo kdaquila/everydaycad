@@ -26,6 +26,7 @@ export type PageMessage =
   | NameVersion
   | ShowVersion
   | Look
+  | Reshape
   | Grab
   | Pull
   | Shift
@@ -108,6 +109,7 @@ export type ServerMessage =
   | VersionNamed
   | Pictures
   | Looked
+  | Reshaped
   | Grabbed
   | Pulled
   | Shifted
@@ -351,6 +353,20 @@ export interface OutsideShape {
    * Of a circle, or part of one.
    */
   radius?: number;
+}
+/**
+ * Ask where things go now that curves have another shape, as while a handle is dragged. What is tied to them comes along, and they only move if they have to. Start from the last answer, so that nothing jumps. The reply is reshaped or failed.
+ */
+export interface Reshape {
+  kind: "reshape";
+  id: number;
+  sketch: SketchContent;
+  variables: Variables;
+  outside?: Outside;
+  /**
+   * The curves and conics that have another shape.
+   */
+  curves: string[];
 }
 /**
  * Take hold of something in a sketch, to drag it. The page's last drag ends. The reply is grabbed or failed.
@@ -1475,6 +1491,11 @@ export interface SketchPlace {
     [k: string]: number;
   };
 }
+export interface Reshaped {
+  kind: "reshaped";
+  reply_to: number;
+  place: SketchPlace;
+}
 export interface Grabbed {
   kind: "grabbed";
   reply_to: number;
@@ -1659,10 +1680,6 @@ export interface TrimCut {
    * The extrudes, revolves and sweeps whose areas go by other names then, with all the areas they take.
    */
   picks: AreaPicks;
-  /**
-   * How many of the new ends aren't held to what they were cut against, as that is a curve.
-   */
-  not_held: number;
 }
 export interface JointsLooked {
   kind: "joints_looked";

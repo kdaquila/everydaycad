@@ -10,6 +10,7 @@ import type { DrawingTool, Spot } from "@/sketch/tools";
 import { say } from "@/state/window";
 
 import {
+  type NewRule,
   outcomeOf,
   outcomeOfSelected,
   type Pick,
@@ -20,6 +21,7 @@ import {
   withRules,
 } from "./constraints/pairing";
 import { Lit, pickUnder } from "./constraints/picking";
+import { changeType } from "./editing/Menus";
 import { clearEditing, hoverItem, onNewItemIds, selectItems, useEditing } from "./editing/editing";
 
 /** What was picked so far, and what a click would pick. Each constraint has its own tool, and they share this. */
@@ -78,8 +80,17 @@ function take(tool: ToolId, spot: Spot) {
     return true;
   }
   keep([]);
-  void tryAdding((now, file) => withRules(now, file, outcome.rules));
+  carryOut(outcome);
   return true;
+}
+
+function carryOut(outcome: { rules: NewRule[] } | { smooth: string }) {
+  if ("rules" in outcome) {
+    void tryAdding((now, file) => withRules(now, file, outcome.rules));
+    return;
+  }
+  changeType(outcome.smooth, "smooth");
+  say("The point where they meet is smooth now, so the curve goes on from there.");
 }
 
 onNewItemIds((follow) => {
@@ -98,9 +109,9 @@ useServer.subscribe((now, before) => {
 });
 
 const FIRST: Record<ToolId, string> = {
-  coincident: "Click a point, a line, its middle, or a circle.",
+  coincident: "Click a point, a line, its middle, a circle or a curve.",
   level: "Click a line, or two points.",
-  tangent: "Click a circle or arc.",
+  tangent: "Click a line, circle, arc or curve.",
   equal: "Click a line, circle or arc.",
   parallel: "Click a line.",
   perpendicular: "Click a line.",
@@ -114,11 +125,13 @@ function hintOf(tool: ToolId, picks: Pick[]) {
   const back = "Esc starts over.";
   if (tool === "symmetric" && second) return `Now the line to mirror across. ${back}`;
   if (tool === "coincident") {
-    const other = first.kind === "point" ? "what to put it on" : "what goes there";
-    return `Now ${other}: a point, a line, its middle, or a circle. ${back}`;
+    if (first.kind === "curve") return `Now the point that goes on it. ${back}`;
+    return first.kind === "point"
+      ? `Now what to put it on: a point, a line, its middle, a circle or a curve. ${back}`
+      : `Now what goes there: a point, a line, its middle, or a circle. ${back}`;
   }
   if (tool === "tangent")
-    return `Now ${first.kind === "line" ? "a circle or arc" : "a line, circle or arc"}. ${back}`;
+    return `Now ${first.kind === "line" ? "a circle, arc or curve" : "a line, circle, arc or curve"}. ${back}`;
   return `Now another ${first.kind === "round" ? "circle or arc" : first.kind}. ${back}`;
 }
 
@@ -142,7 +155,7 @@ export function constrainSelected(tool: ToolId) {
   const outcome = outcomeOfSelected(tool, sketch, useEditing.getState().selected);
   if (!outcome) return false;
   if ("problem" in outcome) say(outcome.problem);
-  else void tryAdding((now, file) => withRules(now, file, outcome.rules));
+  else carryOut(outcome);
   return true;
 }
 

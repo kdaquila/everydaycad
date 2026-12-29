@@ -89,7 +89,15 @@ class _Island:
 def look_at(
     sketch: Sketch, variables: Sequence[Variable], outside: Outside | None = None
 ) -> "Motion":
-    """What can move in a sketch that may have mistakes in it. Raises `SketchError`.
+    """What can move in a sketch that may have mistakes in it. Raises `SketchError`."""
+    return Motion(checked(sketch, variables, outside), Formulas(variables))
+
+
+def checked(
+    sketch: Sketch, variables: Sequence[Variable], outside: Outside | None = None
+) -> Sketch:
+    """The same sketch with what it is tied to outside, ready to be solved. Raises
+    `SketchError` if it has mistakes in it.
 
     `outside` is what its constraints are tied to outside the sketch. One that is tied
     to anything else out there is left out.
@@ -114,7 +122,7 @@ def look_at(
         said = "\n".join(str(problem).replace(f"{here}/", "") for problem in wrong)
         plain = " ".join(dict.fromkeys(problem.message for problem in wrong))
         raise SketchError(said, plain=plain)
-    return Motion(with_outside(sketch, outside or {}), Formulas(variables))
+    return with_outside(sketch, outside or {})
 
 
 def try_new(

@@ -4,7 +4,7 @@ Dragging is in `motion`, because planegcs is too slow for that on big sketches.
 """
 
 import math
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -49,6 +49,7 @@ from everydaycad.relations import (
     drawn,
     ids_in,
     is_fixed,
+    points_of,
     relations,
     rhos_of,
     segments,
@@ -61,6 +62,7 @@ __all__ = [
     "SketchError",
     "SolvedSketch",
     "check",
+    "follow",
     "solve",
 ]
 
@@ -69,6 +71,7 @@ MET = 1e-9  # mm, how well our own solving meets every equation
 SHORT = 0.01  # mm, what counts as nothing for a line, unless it was drawn that short
 TRUE = 0.001  # mm, how well what is said about a drawing has to fit it already
 BARELY = 0.01  # mm, how far things may shift when a sketch is all but solved
+FIRM = 1e-3  # how much more easily the rest moves than a curve that is being shaped
 
 CurveRule = OnCurve | CurveTouches | RunsOn
 
@@ -302,19 +305,57 @@ def check(sketch: Sketch, formulas: Formulas) -> SketchCheck:
     return _Checker(sketch, rules, solved).check()
 
 
-def _touch_up(sketch: Sketch, rules: Rules, start: Place) -> Place | None:
-    """Solve a sketch that is all but solved already, as most are. Else None."""
+@one_thread
+def follow(sketch: Sketch, formulas: Formulas, curves: Collection[str]) -> SolvedSketch:
+    """Solve a sketch in which these curves just got another shape, as while a handle is
+    dragged. What is tied to them comes along, and they only move if they have to.
+
+    It goes on from the places in the sketch. So with the last answer in there, nothing
+    jumps."""
+    start = replace(drawn(sketch), rhos=rhos_of(sketch, formulas))
+    rules = relations(sketch, formulas, start)
+    firm = {
+        id
+        for shape in sketch.shapes
+        if shape.id in curves
+        for id in points_of(shape)
+        if id in start.points
+    }
+    solved = _touch_up(sketch, rules, start, firm, math.inf)
+    if (
+        solved
+        and not _find_shrunk(sketch, start, solved)
+        and not _find_flips(sketch, start, solved)
+    ):
+        return solved
+    return solve(sketch, formulas)
+
+
+def _touch_up(
+    sketch: Sketch,
+    rules: Rules,
+    start: Place,
+    firm: Collection[str] = (),
+    far: float = BARELY,
+) -> Place | None:
+    """Solve a sketch that is all but solved already, as most are. Else None. That is if
+    something moves further than `far`. What is `firm` moves last."""
     layout = Layout(start, centers(sketch))
     equations, _ = make([rule for _, rule in rules], layout, start)
     unknowns = np.zeros(equations.count)
     before = layout.coordinates(start)
-    for _ in range(6):
-        if np.abs(equations.coordinates(unknowns) - before).max() > BARELY:
+    ease = np.ones(equations.count + 1)
+    for id in firm:
+        ease[equations.unknown[layout.items[id]]] = FIRM
+    ease = ease[:-1]
+    for _ in range(12 if firm else 6):
+        if np.abs(equations.coordinates(unknowns) - before).max() > far:
             return None
         errors, slopes = equations.both(unknowns)
         if np.abs(errors).max(initial=0) < MET / 100:
             break
-        unknowns -= np.linalg.lstsq(slopes, errors, rcond=1e-7)[0]
+        step = np.linalg.lstsq(slopes * ease, errors, rcond=1e-7)[0]
+        unknowns -= step * ease
     if np.abs(equations.errors(unknowns)).max(initial=0) > MET:
         return None
     found = equations.coordinates(unknowns)

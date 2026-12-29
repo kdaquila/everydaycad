@@ -2,10 +2,10 @@ import { create } from "zustand";
 
 import type { Conic, Curve, Position, Sketch } from "@/format";
 import { solvedIn } from "@/sketch/built";
-import { conicAt, endsOf } from "@/sketch/conic";
+import { conicAt, endsOf, rhoOf } from "@/sketch/conic";
 import { type End, endsAt, handleAt, lengthOf, minus, NOTHING, plus } from "@/sketch/handles";
 import { linesOf } from "@/sketch/lines";
-import { keepMirrored } from "@/sketch/mirroring";
+import { keepMirrored, asDrawn } from "@/sketch/mirroring";
 import { projectedIn } from "@/sketch/projecting";
 import { openSketch, useSketch } from "@/sketch/state";
 import { useServer } from "@/server/store";
@@ -131,7 +131,7 @@ export interface Handle extends End<Curve> {
 export function handlesShown(saved: Sketch, selected: string[]): Handle[] {
   const those = new Set(selected);
   const { points } = solvedIn(saved);
-  const sketch = keepMirrored(saved, points);
+  const sketch = asDrawn(saved, points);
   // One that is projected goes by its edge.
   const projected = projectedIn(saved);
   return sketch.shapes.flatMap((shape) =>
@@ -160,7 +160,8 @@ export interface Bulge {
 /** Those of the conics that are selected, or that have a selected point. */
 export function bulgesShown(saved: Sketch, selected: string[]): Bulge[] {
   const those = new Set(selected);
-  const { points } = solvedIn(saved);
+  const solved = solvedIn(saved);
+  const { points } = solved;
   return keepMirrored(saved, points).shapes.flatMap((shape): Bulge[] => {
     if (shape.kind !== "conic" || shape.drawing !== undefined) return [];
     if (![shape.id, ...pointsOf(shape)].some((id) => those.has(id))) return [];
@@ -168,7 +169,7 @@ export function bulgesShown(saved: Sketch, selected: string[]): Bulge[] {
     if (!ends) return [];
     const [start, , end] = ends;
     const from: Position = [(start[0] + end[0]) / 2, (start[1] + end[1]) / 2];
-    return [{ shape, from, to: conicAt(ends, shape.rho, 0.5), guide: [...ends] }];
+    return [{ shape, from, to: conicAt(ends, rhoOf(shape, solved), 0.5), guide: [...ends] }];
   });
 }
 

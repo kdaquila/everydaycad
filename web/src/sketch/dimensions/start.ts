@@ -21,6 +21,9 @@ export function startDimension() {
   }
   startTool("dimension");
   const fits =
-    sketch && isIdle && selected.length <= 2 && selected.every((id) => pickOf(sketch, id));
+    sketch &&
+    isIdle &&
+    selected.length <= 2 &&
+    selected.every((id) => (pickOf(sketch, id)?.kind ?? "curve") !== "curve");
   if (fits && selected.length && !whyNotMeasure(sketch, selected)) pick(selected);
 }

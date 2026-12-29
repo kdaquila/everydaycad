@@ -135,10 +135,13 @@ def _is_held(sketch: Sketch, id: str) -> bool:
     return is_tied(without_polygon(sketch, id), id)
 
 
-def _is_shaped(sketch: Sketch, id: str) -> bool:
-    """Whether something holds the shape of a curve. A mirror image just follows."""
-    rules = [rule for rule in sketch.constraints if rule.kind != "symmetric"]
-    return is_tied(sketch.model_copy(update={"constraints": rules}), id)
+def _is_kept_smooth(sketch: Sketch, id: str) -> bool:
+    """Whether a constraint keeps two things tangent where they meet at this point."""
+    here = {shape.id for shape, _ in ends_at(sketch, id)}
+    return any(
+        rule.kind == "tangent" and here.issuperset(rule.items)
+        for rule in sketch.constraints
+    )
 
 
 def _to_curve(sketch: Sketch, line: Line) -> Sketch:
@@ -275,10 +278,8 @@ def set_type(sketch: Sketch, places: Places, id: str, type: PointType) -> Sketch
         for shape, _ in ends
         if isinstance(shape, Line) and not _is_held(sketch, shape.id)
     }
-    for shape, _ in ends:
-        if isinstance(shape, Curve) and _is_shaped(sketch, shape.id):
-            message = f"A constraint or dimension holds {shape.id}, a curve at {id}."
-            raise SketchError(f"{message} Take that out first.")
+    if _is_kept_smooth(sketch, id):
+        raise SketchError(f"A constraint keeps {id} tangent. Take that out first.")
     if type != "corner":
         if type != "free" and len(ends) > 2:
             raise SketchError(f"More than two lines meet at {id}, so none go on.")

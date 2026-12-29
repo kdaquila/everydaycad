@@ -83,9 +83,6 @@ class Trimmed:
     ends: dict[str, str | None]
     """The new end points, and what each is held to. None for one where a loop was cut
     off, as nothing else is there."""
-    loose: list[str]
-    """The ones of those that nothing keeps in place. A loop that was cut off leaves an
-    end that isn't held but isn't loose, as both halves share it."""
     constraints: list[str]
     """The ones that hold those ends."""
     picks: dict[str, list[list[str]]]
@@ -256,7 +253,7 @@ class _Trimmer:
 
     def _cut(self, ids: list[str]) -> Trimmed:
         old, own = self.old, self.shape
-        points, held, loose = self._make_ends()
+        points, held = self._make_ends()
         after = points[-1].id if self.after else None
         before = points[0].id if self.before else None
         left = self._what_is_left(ids, before, after)
@@ -327,23 +324,20 @@ class _Trimmer:
             self.after.t if self.after else 1,
             [shape.id for shape in left],
             held,
-            loose,
             [rule.id for rule in added],
             self._follow(sketch, points),
         )
 
     # The shapes
 
-    def _make_ends(self) -> tuple[list[Point], dict[str, str | None], list[str]]:
-        """The points where what is left ends now, what each is held to, and which are
-        loose."""
+    def _make_ends(self) -> tuple[list[Point], dict[str, str | None]]:
+        """The points where what is left ends now, and what each is held to."""
         cuts = [cut for cut in (self.before, self.after) if cut]
         is_loop = len(cuts) == 2 and abs(cuts[0].place - cuts[1].place) <= SAME
         if is_loop:
             cuts.pop()  # A loop was cut off, so what is left stays joined there.
         points: list[Point] = []
         held: dict[str, str | None] = {}
-        loose: list[str] = []
         is_curve = isinstance(self.shape, Curve)
         for id, cut in zip(self.new_ids.points, cuts, strict=False):
             at = _spot(cut.place)
@@ -351,9 +345,7 @@ class _Trimmer:
                 Point(id=id, at=at, type="free") if is_curve else Point(id=id, at=at)
             )
             held[id] = self._holder(cut)
-            if not held[id] and (cut.others or not is_loop):
-                loose.append(id)
-        return points, held, loose
+        return points, held
 
     def _holder(self, cut: _Cut) -> str | None:
         """What an end can be held to: a point that is there, or else the line itself.

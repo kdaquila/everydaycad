@@ -138,7 +138,6 @@ def test_a_loop_is_cut_off_and_the_rest_stays_joined():
     spot = (top.real, top.imag)
     found = trim(sketch.data, [], {}, "s1", spot, ids)
     assert found
-    assert found.loose == []
     result = sketch.trim("s1", spot)
     assert len(result.shapes) == 2
     assert len(result.ends) == 1
