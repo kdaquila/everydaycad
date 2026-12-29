@@ -283,7 +283,7 @@ def test_saving_keeps_it_and_other_files_stay_as_they_were(
     again = ecad.open(tmp_path / "bars.ecad.json")
     assert again.problems == []
     assert again.parts["bar-2"].volume == pytest.approx(model.parts["bar"].volume)
-    assert again.inserts["bar-2"].description == "The left one."
+    assert again.parts["bar-2"].description == "The left one."
 
 
 def test_building_again_only_does_what_changed(model: ecad.Model):

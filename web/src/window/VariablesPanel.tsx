@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { useId, useState } from "react";
+import { type ChangeEvent, type FocusEvent, type KeyboardEvent, useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { commandOf, runCommand } from "@/commands/commands";
@@ -19,6 +19,7 @@ function Cell({
   value,
   check = () => undefined,
   onKeep,
+  lines,
   className,
   ...props
 }: {
@@ -26,6 +27,8 @@ function Cell({
   value: string;
   check?: (typed: string) => string | undefined;
   onKeep: (typed: string) => void;
+  /** For a text that can have several lines: whether all of them show, or just the first. */
+  lines?: "all" | "first";
   placeholder?: string;
   title?: string;
   className?: string;
@@ -46,28 +49,36 @@ function Cell({
       ? (check(typed) ?? "This can be used now. Click it and press Enter.")
       : undefined;
 
+  const Field = lines ? "textarea" : "input";
   return (
     <td className={cn("border-t border-raised", className)}>
-      <input
+      <Field
         aria-label={label}
         aria-invalid={Boolean(problem)}
         aria-describedby={problem && problemId}
         autoComplete="off"
-        className="h-control w-full px-2 placeholder:text-unavailable hover:bg-well focus:bg-input"
+        className={cn(
+          "w-full px-2 placeholder:text-unavailable hover:bg-well focus:bg-input",
+          lines && "block resize-none",
+          lines === "first" && "overflow-hidden leading-(--spacing-control) whitespace-pre",
+          lines === "all" ? "field-sizing-content max-h-40 min-h-control py-1.5" : "h-control",
+        )}
         value={typed}
-        onChange={(event) => {
+        onChange={(event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
           setTyped(event.target.value);
           setLeft(false);
         }}
-        onBlur={() => {
+        onBlur={({ currentTarget: field }: FocusEvent<HTMLElement>) => {
+          field.scrollTop = 0; // So that the first line shows.
           setLeft(true);
           if (typed === value || check(typed)) return;
           // The kept text may be tidier than what was typed, and it is what shows from now on.
           setTyped(value);
           if (typed.trim() !== value) onKeep(typed.trim());
         }}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter" && event.key !== "Escape") return;
+        onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
+          const isLine = lines && event.key === "Enter" && event.shiftKey;
+          if (isLine || (event.key !== "Enter" && event.key !== "Escape")) return;
           event.preventDefault();
           event.currentTarget.blur();
         }}
@@ -95,7 +106,9 @@ const usedIn = (uses: ReturnType<typeof usesOf>) =>
   uses.map(({ name, count }) => (count > 1 ? `${name} (${count})` : name)).join(", ");
 
 function VariableRow({ variable, result }: { variable: Variable; result?: Quantity }) {
-  const { name, value, description = "" } = variable;
+  const { name, value } = variable;
+  // The browser has one kind of line break, and the file can have another.
+  const description = variable.description?.replace(/\r\n?/g, "\n").trim() ?? "";
   const [isIn, setIn] = useState(false);
   const uses = useServer(({ file }) => (file ? usedIn(usesOf(file, name)) : ""));
   return (
@@ -145,8 +158,8 @@ function VariableRow({ variable, result }: { variable: Variable; result?: Quanti
           !description && !isIn && "@max-lg:hidden",
         )}
         label={`Description of ${name}`}
-        // This is one line. In the file it can be more.
-        value={description.replace(/\s*\n\s*/g, " ")}
+        value={description}
+        lines={isIn ? "all" : "first"}
         title={description || undefined}
         placeholder="Add a description"
         onKeep={(typed) => changeVariable(variable, { description: typed })}

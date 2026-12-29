@@ -95,7 +95,7 @@ export function RowMenu() {
         {described && (
           <MenuAction
             icon="describe"
-            name={described.description ? "Edit description" : "Add description"}
+            name={described.description?.trim() ? "Edit description" : "Add description"}
             help="Says what it is. It shows when you hover over the name."
             onClick={() => startRename(key, true)}
           />

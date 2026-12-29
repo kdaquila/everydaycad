@@ -215,7 +215,7 @@ test("the description of a variable is typed beside its name", async () => {
   // In a narrow panel, an empty one has no line of its own until you are in that variable.
   const isAside = (name: string) => cell(name).closest("td")!.classList.contains("@max-lg:hidden");
   expect([isAside("wall"), isAside("gap")]).toEqual([true, false]);
-  expect(cell("gap").value).toBe("Of air");
+  expect(cell("gap").value).toBe("Of\nair");
   act(() => screen.getByLabelText("Value of wall").focus());
   expect(isAside("wall")).toBe(false);
   await user.keyboard("{Tab}Of the lid{Enter}");
@@ -223,6 +223,11 @@ test("the description of a variable is typed beside its name", async () => {
     { name: "wall", value: 3, description: "Of the lid" },
     { name: "gap", value: 1, description: "Of\nair" },
   ]);
+  // It keeps its lines, and Shift+Enter makes another one.
+  act(() => cell("gap").focus());
+  cell("gap").setSelectionRange(6, 6);
+  await user.keyboard("!{Shift>}{Enter}{/Shift}Wide{Enter}");
+  expect(openFile()?.variables[1]?.description).toBe("Of\nair!\nWide");
 });
 
 const fold = (isOpen: boolean) => act(() => setPlace("bottom", isOpen));

@@ -644,13 +644,12 @@ class Model:
             chosen, id = format.name_copy(self.file, home, part.name)
         else:
             chosen, id = name, format.new_copy_id(self.file, name)
-        made = _make(ft.Part, id=id, name=chosen)
+        made = _make(ft.Part, id=id, name=chosen, description=description)
         step = _make(
             ft.Insert,
             id=id,
             name=chosen,
             kind="insert",
-            description=description,
             part=made.id,
             original=part.id,
         )
