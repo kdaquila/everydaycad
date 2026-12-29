@@ -23,7 +23,8 @@ function stop(why: unknown): never {
 
 const stopping = new AbortController();
 let askedAt = 0;
-for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
+const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+for (const signal of SIGNALS)
   process.on(signal, () => {
     // The second time, it doesn't wait for anything. But one Ctrl+C can arrive twice,
     // from the terminal and from npx.
@@ -56,9 +57,11 @@ async function runPython(args: string[]): Promise<number> {
   try {
     if (stopping.signal.aborted) return 1;
     const script = spawn(python.command, args, { stdio: "inherit" });
-    // Ctrl+C reaches the script by itself, and it may want to finish something first.
-    for (const signal of ["SIGTERM", "SIGHUP"] as const)
-      process.on(signal, () => script.kill(signal));
+    // Ctrl+C reaches the script by itself. What it does then, and how often, is up to the script.
+    for (const signal of SIGNALS) {
+      process.removeAllListeners(signal);
+      process.on(signal, () => signal !== "SIGINT" && script.kill(signal));
+    }
     python.removeOthers().catch(() => {}); // The next start tries again.
     return await new Promise((resolve, reject) => {
       script.on("error", reject);
@@ -114,9 +117,10 @@ async function openApp(start: Start) {
 }
 
 const [typed, ...others] = process.argv.slice(2);
-let code = 0;
+const isScript = typed === "python";
+let code = isScript ? 1 : 0; // An install that was stopped never ran the script.
 try {
-  if (typed === "python") code = await runPython(others);
+  if (isScript) code = await runPython(others);
   else await openApp(whatToOpen(typed, "", "npx everydaycad"));
 } catch (error) {
   if (!stopping.signal.aborted) stop(error);

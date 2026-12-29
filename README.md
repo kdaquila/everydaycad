@@ -139,6 +139,8 @@ npx --package ../everydaycad/everydaycad-0.0.0.tgz everydaycad python thicker.py
 
 Change it in what you paste to your agent as well.
 
+To update, run `git pull`, `npm ci` and `npm pack` in the folder `everydaycad`. **Then give the new file another name**, such as `everydaycad-2.tgz`, and use that in the commands. npx keeps what it installed from a file, and would go on with the old one if the name is the same.
+
 ## Working on EverydayCAD itself
 
 You need [Node](https://nodejs.org) 26 and [uv](https://docs.astral.sh/uv/). uv fetches the right Python by itself.
