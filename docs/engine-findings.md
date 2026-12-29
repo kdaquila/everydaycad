@@ -461,7 +461,7 @@ One mistake is left, and it isn't about reuse: an add that changes nothing is ac
 
 The differences are no more than between two runs of the same code.
 
-**Rigid groups** were built for [issue 130](https://github.com/kdaquila/everydaycad/issues/130). To the solver, all parts of a group are one body. Measured on 2026-12-28 with a gear on a shaft that is dragged by 2 degrees at a time, and turns a second gear through a Motion Link:
+**Rigid groups** were built for [issue 130](https://github.com/kdaquila/everydaycad/issues/130). To the solver, all parts of a group are one body. Measured on 2026-12-28 with a gear on a shaft that is dragged by 2 degrees at a time, and turns a second gear through a Motion Link (those are gone since, with [issue 236](https://github.com/kdaquila/everydaycad/issues/236)):
 
 | Second gear turns | Gear held to the shaft by a rigid joint | By a rigid group |
 |---|---|---|

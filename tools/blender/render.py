@@ -3,7 +3,7 @@
 blender --background --factory-startup --python-exit-code 1 --python render.py --
     model.glb picture.png --swing 40
 
-Add --draft for a quick look. `docs/blender-and-godot.md` says more.
+Add --draft for a quick look. `docs/blender-and-gltf.md` says more.
 """
 
 import argparse

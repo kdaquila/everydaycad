@@ -55,7 +55,6 @@ WORDS = {
     "Seated": "a face, an edge, a corner, a point, a plane, a UCS or a JointPlace",
     "Related": "a face, an edge, a corner, a point, a plane, an axis or a UCS",
     "Pair": "two flat things, such as (slot_left, slot_right)",
-    "Joint": "the joint itself, as add_revolute gave it back",
     "JointPlace": "JointPlace(at, z=..., offset=(0, 0, 5))",
     "Edged": 'an edge, or its name, such as "plate/l1 & plate/top"',
     "Measurable": "a part, face, edge, corner, note or point",

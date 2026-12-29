@@ -129,7 +129,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - `look.ts` asks the engine twice. A preview says where the joint sits on both parts, and `meet_joint` then says where the parts go. The view already shows that (`look.places`), and OK writes the same places with the joint. The page never works them out itself.
   - With Stay, no part moves. If only its numbers change, 0 stays where it was too, as its limits count from there. With another place, 0 is where the parts are now. The engine answers what the joint has to say for that: one place for both parts if they are as drawn, and otherwise two with an offset, turn and flip. It can't if the parts are at an odd angle, with nothing that points the same way, and says so. A ball always can.
   - A joint that is changed leaves its parts as far slid and turned as they were, unless one of its places is picked anew. For that, the page also sends where the joint sat before.
-  - **The sliders and playing** are in `slide.ts`, and `Movement.tsx` shows them with the limits. `drive_joint` moves the joint that `meet_joint` was last about, one question at a time. A slider changes `draft.to`, so OK keeps it, and what is played is only in `play` and goes back when it stops. `joinedPlaces` says which of the places counts. The engine keeps to the limits, also to those of other joints, and says where the joint really is.
+  - **The sliders** are in `slide.ts`, and `Movement.tsx` shows them with the limits. `drive_joint` moves the joint that `meet_joint` was last about, one question at a time. A slider changes `draft.to`, so OK keeps it. `joinedPlaces` says which of the places counts. The engine keeps to the limits, also to those of other joints, and says where the joint really is.
   - A joint can be outside of a limit that was just typed. It then goes to the nearest one, and the view shows that.
   - A joint that can't be met together with others is a warning, as in Python. One that names something that is gone can't be kept. "Pick again" in the list opens it at that place.
   - To add a field to a joint, put it in `Choice`, read it in `choiceOf`, write it in `jointOf`, and add it to `contentOf`, or a change of it alone isn't noticed.
@@ -144,10 +144,6 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - A group is selected as a `Picked` with the kind `rigid_group`. `Parts.tsx` lights up all of its parts.
   - Making a group, and **Ground**, first write down where the joints have the parts, as both go by that. So they wait until the parts are built.
   - Ground changes the selected parts at once, and has no panel. The mark for what stays is in the list, once something in the document can move.
-- **Motion link** ties two joints, in `web/src/linking/`. It is built like the Joint tool: `mode.ts`, `choice.ts`, and `look.ts`, which asks twice. A preview works out the ratio, and `try_link` says whether the joints can move like that.
-  - A joint is picked in the list, or by a click on a part that moves by just one. While the panel is open, a joint that gets selected goes into the panel and isn't selected.
-  - `play.ts` drives one of the two joints with `drive_joint`, and the engine moves the other. The places are only in `play`.
-  - The engine works out every ratio when it builds, and the page has them in `solids.links`. Whatever asks the engine about joints has to send them along, or the links are left out.
 - The Material panel is in `web/src/material/`. A color that is still being picked is in `trying.ts` and only the view shows it. The file gets it once, at the end.
 - Every measurement comes from the engine. Never measure the triangles, as those are only close.
 
@@ -159,7 +155,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - Selecting goes through `model/selection.ts`, like everywhere else. A group isn't a thing of its own there: clicking it selects its steps.
 - It has to stay quick with 200 parts. Every row is remembered (`memo`), so give it things that stay the same object while nothing about it changes, and never look through all steps or problems for each row.
 - To let a new kind of step be opened from the list, add it to `openerOf`.
-- Motion links have a list under the joints, with the kind `link`, and rigid groups one under that, with the kind `rigid_group`. What goes for joints here goes for them too.
+- Rigid groups have a list under the joints, with the kind `rigid_group`. What goes for joints here goes for them too.
 - Joints have one list of their own under the steps, with relationships in it, in the order of the file. `nameOfKind` says what kind each is. A joint is selected as a `Picked` with the kind `joint`, so tools that take whatever is selected have to skip it.
 - What no row can show is above the list. Problems in another document are under its name, with the names of the things they are about, and a click goes there.
 
@@ -287,7 +283,7 @@ That question is in `web/src/leaving/`. `leaving.ts` knows what each panel would
 - A double-click on the step opens it as "Copy of", to pick another original. So does Pick again, when the original is gone.
 - Deleting a part names its copies in other documents. They go along, or stay with a mark.
 
-**The Duplicate with joints panel** is in `web/src/duplicating/`. It copies the selected parts with the joints and motion links between them, as one step to undo. A click on a part adds it or leaves it out, and so does the list.
+**The Duplicate with joints panel** is in `web/src/duplicating/`. It copies the selected parts with the joints between them, as one step to undo. A click on a part adds it or leaves it out, and so does the list.
 
 - It says which parts get steps of their own, and which are one more copy of a part in another document that they follow.
 - `state/duplicating.ts` makes the copies, the same way as `duplicating.py`, and `duplicating.python.test.ts` compares the two. It needs to know where the engine found the joints, so OK waits while the parts are being built.

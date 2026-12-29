@@ -8,7 +8,7 @@ drawn, and its node puts it in its place.
 
 A node can only sit under one other, so some of the joints of a loop are left over. They
 are listed in `extras`, as is all that glTF has no place for. It is described in
-`docs/blender-and-godot.md`.
+`docs/blender-and-gltf.md`.
 
 This is our own writer because build123d's leaves every part at the document's origin
 and has no room for the hinges.

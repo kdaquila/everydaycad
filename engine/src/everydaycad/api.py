@@ -2039,7 +2039,7 @@ class Model:
 
         How the name ends says what it is. `.step` has exact solids, with names, colors
         and materials. `.stl` has only triangles, in mm. `.glb` is for Blender and Godot
-        and has the joints too: see `docs/blender-and-godot.md`.
+        and has the joints too: see `docs/blender-and-gltf.md`.
 
         `parts` exports only those. `fineness` is for STL: "coarse", "normal", "fine",
         or how many mm the triangles may stray. If a part has a problem, this raises
