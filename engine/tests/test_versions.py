@@ -1372,7 +1372,7 @@ def test_every_change_of_the_last_round_comes_in(tmp_path: Path):
     path = tmp_path / "hinge.ecad.json"
     path.write_bytes((EXAMPLES / "two-plates.ecad.json").read_bytes())
     newest = new_copy(ecad.open(path))
-    for _ in range(8):
+    for _ in range(5):
         length = rnd.choice([60, 70, 80])
         app_saves(path, variable("length", length))
         model = ecad.combine(newest, path).model

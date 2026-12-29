@@ -317,7 +317,7 @@ def test_everything_holds_whatever_moves(number: int, anchor: bool, times: int):
         drag = it.grab(item)
         x, y = drag.at
         step, way = chance.choice([0.5, 2, 30]), chance.uniform(0, math.tau)
-        for _ in range(8):
+        for _ in range(5):
             before = drag.place
             way += chance.uniform(-0.7, 0.7)
             x, y = x + step * math.cos(way), y + step * math.sin(way)

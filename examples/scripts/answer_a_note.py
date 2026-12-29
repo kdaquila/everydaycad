@@ -24,7 +24,7 @@ shelf.add_note("Hole for a cable here", board.top, (100, 65, 12))
 model.save(path, by="Someone")
 
 # Here the agent starts. First read them all, and look at each spot.
-model = ecad.open(path)
+model = ecad.open(path, by="Agent")
 for id, note in model.notes.items():
     if not note.done and not note.problem:
         print(f"{id}: {note.text} ({note.part.name}, {note.on.name}, {note.at})")

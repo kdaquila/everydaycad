@@ -35,11 +35,19 @@ from everydaycad import format, imports, linework, pictures, worker
 from everydaycad.browsing import aside, list_folder, path_from, usual_places
 from everydaycad.disk import Busy
 from everydaycad.drafts import Drafts, IsSaved, WentTo, is_draft
-from everydaycad.folder import Folder, NoSuchFile, NotNow, Stamp, is_allowed, plain
+from everydaycad.folder import (
+    Folder,
+    NoSuchFile,
+    NotNow,
+    Stamp,
+    is_allowed,
+    plain,
+    plain_authors,
+)
 from everydaycad.format import FormatError
 from everydaycad.format_types import EcadFile
 from everydaycad.joint_desk import JointDesk
-from everydaycad.kept import SUFFIX, same_name
+from everydaycad.kept import SUFFIX, Author, same_name
 from everydaycad.known_folders import KnownFolders, id_of
 from everydaycad.message_types import (
     Changed,
@@ -81,6 +89,7 @@ from everydaycad.message_types import (
     Trim,
     TryLink,
     Turn,
+    Working,
     WorkOut,
 )
 from everydaycad.sketch_desk import SketchDesk
@@ -121,6 +130,8 @@ class Page:
         self.socket = socket
         # Every file the page has opened, with the revision it was last told about.
         self.known: dict[str, str | None] = {}
+        # What it was told about scripts that work on those files.
+        self.working: dict[str, tuple[tuple[Author, ...], bool]] = {}
         # The same for the last draft. Nothing of that is on the disk.
         self.draft: tuple[str, str] | None = None
         # The contents of the file it has open, and whether it was sent their shapes.
@@ -579,6 +590,8 @@ class Server:
         """Tell a page that a file it knows has another name, if it has."""
         if name != now:
             page.known.pop(name, None)
+            if name in page.working:  # The page takes that along too.
+                page.working[now] = page.working.pop(name)
             page.send(Renamed(kind="renamed", name=name, to=now))
 
     # Drafts
@@ -794,6 +807,8 @@ class Server:
         now = self._stamps = await asyncio.to_thread(self.folder.look)
         if now.keys() != before.keys():
             self._tell_all(self._files())
+        await asyncio.to_thread(self.folder.scripts.look)
+        self._tell_who_works()
         await self._look_at_imports()
         for name in {name for page in self.pages for name in page.known}:
             stamp = now.get(name)
@@ -802,6 +817,18 @@ class Server:
             if settled and self._compared.get(name, ()) != stamp:
                 await self._compare(name, stamp)
                 self._compared[name] = stamp
+
+    def _tell_who_works(self) -> None:
+        """Tell each page about scripts that have its files open, if that is new."""
+        for page in self.pages:
+            for name in page.known:
+                now = by, is_over = self.folder.scripts.on(name)
+                if now != page.working.get(name, ((), True)):
+                    page.working[name] = now
+                    authors = plain_authors(by)
+                    page.send(
+                        Working(kind="working", name=name, by=authors, is_over=is_over)
+                    )
 
     async def _look_at_imports(self) -> None:
         """Someone can put a missing one back, or take one away."""

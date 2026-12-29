@@ -54,11 +54,17 @@ function Tool(props: { whyNot?: string; isOn?: boolean }) {
   );
 }
 
-const flapOut = (inUse?: string) => (
+const flapOut = (inUse?: string, areAllGrey?: boolean) => (
   <ToolGroup vertical>
     <ToolButton icon="extrude" name="Extrude" shortcut="E" onClick={nothing} />
-    <FlapOut icon="more" name="More" label="More in Solid" inUse={inUse}>
-      <MenuAction icon="revolve" name="Revolve" isOn={Boolean(inUse)} onClick={nothing} />
+    <FlapOut icon="more" name="More" label="More in Solid" inUse={inUse} areAllGrey={areAllGrey}>
+      <MenuAction
+        icon="revolve"
+        name="Revolve"
+        isOn={Boolean(inUse)}
+        whyNot={areAllGrey ? "Draw a sketch first." : undefined}
+        onClick={nothing}
+      />
       <MenuAction icon="hole" name="Quick hole" whyNot="Make a part first." onClick={nothing} />
     </FlapOut>
   </ToolGroup>
@@ -113,6 +119,7 @@ export function Gallery() {
           {flapOut()}
         </State>
         <State name="One of its tools is in use">{flapOut("Revolve")}</State>
+        <State name="All of its tools are grey">{flapOut(undefined, true)}</State>
       </Piece>
       <Piece name="LabelledRow, TextField and NumberField">
         <State name="Normal">{field}</State>

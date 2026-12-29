@@ -101,6 +101,7 @@ export type ServerMessage =
   | Exported
   | NotExported
   | Renamed
+  | Working
   | FileRenamed
   | DraftSaved
   | Versions
@@ -1267,6 +1268,21 @@ export interface Renamed {
   kind: "renamed";
   name: FileName;
   to: FileName;
+}
+/**
+ * Scripts have a file open that the page knows, or had until just now. Sent when that changes. It is only a hint, and the page goes on as usual.
+ */
+export interface Working {
+  kind: "working";
+  name: FileName;
+  /**
+   * Each name once. Nobody if the last one ended a while ago.
+   */
+  by: Author[];
+  /**
+   * Whether they have all ended.
+   */
+  is_over: boolean;
 }
 export interface FileRenamed {
   kind: "file_renamed";

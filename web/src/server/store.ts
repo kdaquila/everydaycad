@@ -32,6 +32,7 @@ import type {
   StopExport,
   Thing,
   Versions,
+  Working,
 } from "./messages";
 import { readHead, readShapes, type Solids } from "./shapes";
 
@@ -145,6 +146,8 @@ export interface ServerState {
   /** Whether that one is in another folder. It can have the same name as the open one. */
   isLeaving: boolean;
   notice: Notice | null;
+  /** What the server last said about scripts that work on a file, by the file's name. */
+  working: Record<string, Working>;
   /** What still has to be settled, oldest first. */
   clashes: OpenClash[];
   /**
@@ -614,6 +617,12 @@ function serverState(
           if (waiting?.name === message.name) waiting = { ...waiting, name: message.to };
           if (wanted && isWanted(message.name)) want({ ...wanted, name: message.to });
           if (message.name === get().name) set({ name: message.to });
+          set(({ working: { [message.name]: script, ...others } }) => ({
+            working: script ? { ...others, [message.to]: script } : others,
+          }));
+          return;
+        case "working":
+          set(({ working }) => ({ working: { ...working, [message.name]: message } }));
           return;
         case "draft_saved":
           goOnIn(message);
@@ -852,6 +861,7 @@ function serverState(
       opening: null,
       isLeaving: false,
       notice: null,
+      working: {},
       clashes: [],
       newIds: null,
       isHeld: () => false,
@@ -872,6 +882,7 @@ function serverState(
         folder = firstFolder();
 
         function begin() {
+          set({ working: {} }); // The server says it again, if it still holds.
           const current = new WebSocket(url(folder));
           current.binaryType = "arraybuffer";
           socket = current;
@@ -888,7 +899,7 @@ function serverState(
           current.addEventListener("close", () => {
             if (socket !== current) return;
             dropAsked();
-            set({ connection: "lost" });
+            set({ connection: "lost", working: {} });
             retry = setTimeout(begin, RECONNECT_AFTER);
           });
         }
@@ -898,7 +909,7 @@ function serverState(
           clearTimeout(saveAgain);
           reconnect = undefined;
           hangUp();
-          set({ connection: "lost" });
+          set({ connection: "lost", working: {} });
         };
       },
 

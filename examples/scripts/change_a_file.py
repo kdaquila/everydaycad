@@ -16,7 +16,7 @@ path = Path(sys.argv[1] if len(sys.argv) > 1 else "bracket.ecad.json")
 # What happened since your last save, and what they wrote down for you.
 for change in ecad.changes_in(path, by="Agent"):
     print("They changed:", change)
-model = ecad.open(path)
+model = ecad.open(path, by="Agent")
 for note in model.notes.values():
     if not note.done:
         print(f"Open note on {note.part.name}: {note.text}")

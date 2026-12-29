@@ -33,7 +33,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - `useWindow` says which panel is where: `shows` for the sides, `tabs` for the bottom, and `front` for the tab in front. Every panel is in exactly one place, and `choosePanel` swaps two of them. Sizes and folding belong to the place, not to the panel.
 - To show a panel, call `showPanel(name)`. It finds the panel, unfolds its place and brings its tab to the front. `isShown(name)` says whether it can be seen. Never count on a panel being in a certain place.
 - To add a panel, put its name in `PANELS` and in `tabs` in `state/window.ts`, and its title, icon and content in `window/panels.tsx`. In a layout that was saved before it existed, it is the last tab.
-- `commands/toolPlaces.ts` says which tools are in the tools panel, and which of them are in the column or in the flap-out of their section. A new tool starts in the flap-out. A section with nothing in its column is only the row of its flap-out, without a heading.
+- `commands/toolPlaces.ts` says which tools are in the tools panel, and which of them are in the column or in the flap-out of their section. A new tool starts in the flap-out. A section with nothing in its column is only the row of its flap-out, without a heading. That row is grey while all of its tools are, but never `aria-disabled`, as it still opens.
 - What is in a panel is drawn once, in an element that moves along with it, so half-typed text survives a swap. That element is a container: use `@md:` and `@max-lg:` for how wide the panel is. Every panel has to be usable from 150 px wide to the full width of the window.
 - `useWindow` also has which places someone wants `open`, and the `sizes` that they dragged them to, in pixels. `PanelGroup` arranges the panels by that, again whenever the window changes size. If there isn't enough room, `fitPanels.ts` makes them smaller, and then folds some. That never changes `open` or `sizes`, so they come back when there is room.
 - `state/layouts.ts` saves, picks and changes layouts. "Model" isn't saved anywhere, so it can't change. The menu is `LayoutMenu.tsx`.
@@ -296,6 +296,7 @@ That question is in `web/src/leaving/`. `leaving.ts` knows what each panel would
 - Buttons and menu lines start with a verb or are the tool's name. End one with "…" if it asks for a file.
 - Reasons and problems are full sentences that say what to do: "Draw a sketch first."
 - News about the open file, such as an agent changing it, goes in the top bar (`NoticeBar`) and stays until it is closed. Say who did it first, then what changed, with an Undo. It is one line, and More unfolds the rest until Esc or Less. Not being able to save comes first, then anything both sides changed, then news. It never moves the view, and only covers some of it when someone unfolds it, as they may be drawing. `whoMade` in `state/who.ts` has the words for who.
+- While a script has the open file open, there is a soft border around the view, and a label at the bottom left says who it is (`ScriptAtWork.tsx`). Both stay for a minute after it ends, and the border is fainter then. Nothing is blocked, and there is no button to stop the script. [How it works](shared-file.md#scripts-at-work).
 - After deleting, say how to get it back: "Deleted wall. Ctrl+Z brings it back."
 - Write shortcuts as Ctrl+Z.
 

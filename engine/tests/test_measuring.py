@@ -214,12 +214,12 @@ def test_split_and_renamed_faces(tmp_path: Path):
         assert ecad.distance(right, part.face("groove/bottom")) == 4
         assert seat.name == part.face(plate.side("felt seat")).name
 
-        # From above, 80 mm across 800 pixels, with this piece's middle in the middle.
+        # From above, 80 mm across 200 pixels, with this piece's middle in the middle.
         path = tmp_path / "piece.png"
-        model.picture(path, "top", (800, 600), close_up=right, across=80)
+        model.picture(path, "top", (200, 150), close_up=right, across=80)
         assert right.center == ((30 + length) / 2, 20, 10)
         by_point = tmp_path / "point.png"
-        model.picture(by_point, "top", (800, 600), close_up=right.center, across=80)
+        model.picture(by_point, "top", (200, 150), close_up=right.center, across=80)
         assert path.read_bytes() == by_point.read_bytes()
     with pytest.raises(ValueError, match='"plate/top" is now 2 faces'):
         part.face("plate/top")

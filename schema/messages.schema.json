@@ -56,6 +56,7 @@
         { "$ref": "#/$defs/Exported" },
         { "$ref": "#/$defs/NotExported" },
         { "$ref": "#/$defs/Renamed" },
+        { "$ref": "#/$defs/Working" },
         { "$ref": "#/$defs/FileRenamed" },
         { "$ref": "#/$defs/DraftSaved" },
         { "$ref": "#/$defs/Versions" },
@@ -996,6 +997,22 @@
         "kind": { "const": "renamed" },
         "name": { "$ref": "#/$defs/FileName" },
         "to": { "$ref": "#/$defs/FileName" }
+      }
+    },
+    "Working": {
+      "type": "object",
+      "description": "Scripts have a file open that the page knows, or had until just now. Sent when that changes. It is only a hint, and the page goes on as usual.",
+      "additionalProperties": false,
+      "required": ["kind", "name", "by", "is_over"],
+      "properties": {
+        "kind": { "const": "working" },
+        "name": { "$ref": "#/$defs/FileName" },
+        "by": {
+          "type": "array",
+          "description": "Each name once. Nobody if the last one ended a while ago.",
+          "items": { "$ref": "#/$defs/Author" }
+        },
+        "is_over": { "type": "boolean", "description": "Whether they have all ended." }
       }
     },
     "RenameFile": {

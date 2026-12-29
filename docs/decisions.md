@@ -56,6 +56,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - Saving a draft never takes the place of a file. A name that is taken is refused, and the draft stays as it was.
 - Agents and Python can't see a draft. They work on files, so save it first.
 - When an agent or another program changes the open file, the app shows it, says in plain words what changed and who did it, and has an Undo that only takes back that change. Changes made at the same time are combined.
+- The app also shows when a script is working on the open file, before anything is saved, so a person can hold off. It is a hint and not a lock, and there is no Stop button. Agents don't have to do anything for it: opening the file is enough, and it ends with the script. It stays for about 60 seconds after that, as an agent runs one script after another. [How it works](shared-file.md#scripts-at-work).
 - If both changed the same thing, nobody guesses. The file keeps what was saved first, and the one who saves second sees both values and picks. The app then has both versions, and pictures of them.
 - History, a tab in the panel at the bottom, lists every version. Going back to one is a change like any other, so it can be undone.
 
@@ -63,7 +64,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 
 - A "Model" layout plus layouts you save yourself. No separate rendering panel.
 - Tools on the left, Outline above Material on the right, and tabs for Variables, Notes and History at the bottom. The name of a side panel is a menu, as in Blender, that turns it into any other panel. Each panel is in one place, so choosing one that is somewhere else swaps the two. Layouts remember what is where.
-- The tools panel has the everyday tools in sight. The rarely used ones of a section are behind "More", in a flap-out that opens beside the panel on a click. Reference geometry (Plane, Axis, Point in space and UCS) is a flap-out of its own. New tools start in one, and all of them stay in the menus at the top.
+- The tools panel has the everyday tools in sight. The rarely used ones of a section are behind "More", in a flap-out that opens beside the panel on a click. Reference geometry (Plane, Axis, Point in space and UCS) is a flap-out of its own. While every tool in one is grey, its row is grey too, but it still opens, so that each can say why. New tools start in one, and all of them stay in the menus at the top.
 - Outline is the parts and steps list, grouped by part. Rename and group steps.
 - A sketch or plane is in the list once, in the part it was made in. When other parts use it, it says so there.
 - Before a delete, all that needs it is named and lights up. It goes too, unless you choose to keep it and pick something else for it. If nothing needs it, it goes right away.

@@ -25,6 +25,7 @@ function SectionFlapOut({
       flapOut.map(commandOf).find(({ isOn, isAboutSelected }) => !isAboutSelected && isOn?.())
         ?.name,
   );
+  const areAllGrey = useAnswer(() => flapOut.map(commandOf).every(({ whyNot }) => whyNot?.()));
   const side = place === "right" || place === "under" ? "left" : "right";
   return (
     <FlapOut
@@ -33,6 +34,7 @@ function SectionFlapOut({
         ? { icon: "more", name: "More", label: `More in ${title}` }
         : { icon: commandOf(flapOut[0]!).icon, name: title })}
       inUse={inUse}
+      areAllGrey={areAllGrey}
       side={side}
       // At the bottom, there is nothing beside the panel.
       panel={place === "bottom" ? undefined : panel}

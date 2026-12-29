@@ -47,6 +47,7 @@ def outline(file: EcadFile) -> Sketch:
     return step
 
 
+@pytest.mark.dormant  # `test_formulas.py` loads this too.
 def test_loads_without_the_cad_libraries():
     code = (
         "import sys, everydaycad.format;"
@@ -420,7 +421,11 @@ def test_a_blocked_save_keeps_the_old_file_and_cleans_up(
     def blocked(*_: object) -> None:
         raise PermissionError
 
+    def at_once(_: float) -> None:
+        pass
+
     monkeypatch.setattr(os, "replace", blocked)
+    monkeypatch.setattr("everydaycad.disk.time.sleep", at_once)
     with pytest.raises(PermissionError):
         format.write(bracket(), path)
 

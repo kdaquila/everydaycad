@@ -332,7 +332,9 @@ def test_parts_that_only_touch_have_no_red():
     assert isinstance(block, Solid)
     cuts: list[dict[Axis, float]] = [{"z": 10}, {"y": 3, "z": 5}]
     for cut in cuts:
-        assert not is_red(pixels(draw([pin, block], (0, -0.01, 1), cut=cut))).any()
+        assert not is_red(
+            pixels(draw([pin, block], (0, -0.01, 1), (600, 450), cut=cut))
+        ).any()
 
 
 def test_a_gap_beside_a_big_curve_is_the_right_width():
