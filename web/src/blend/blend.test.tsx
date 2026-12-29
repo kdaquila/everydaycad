@@ -96,6 +96,8 @@ const boxes = (name: string) =>
 const type = (name: string, value: string, at = 0) =>
   fireEvent.change(boxes(name)[at]!, { target: { value } });
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const asked = () =>
+  within(panel()!).queryAllByText("Click an edge to round it.", { selector: "p" });
 const settle = () => act(() => new Promise((done) => setTimeout(done, 0)));
 const edge = (name: string, part = "plate") => act(() => chooseEdge({ kind: "edge", part, name }));
 
@@ -157,6 +159,15 @@ test("F rounds the edges that are clicked, and shows it before it is saved", asy
   ]);
   act(() => void undo());
   expect(openFile()).toEqual(base);
+});
+
+test("Enter in the view says in the panel what is missing", () => {
+  press("f");
+  expect(asked()).toHaveLength(0);
+  press("Enter");
+  expect(asked()).toHaveLength(1);
+  edge(TOP);
+  expect(asked()).toHaveLength(0);
 });
 
 test("one tool does both, and is found by either name", () => {

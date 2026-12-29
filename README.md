@@ -64,7 +64,7 @@ npx everydaycad .
 
 - Click **Zoom to fit**, the square with corners around it, above the view.
 - Click **Fillet / Chamfer**. Click the short upright edge at three of the corners. The fourth is at the back: drag an empty spot to turn the view, and click it too. Scroll to zoom, and drag the panel by its title if it's in the way.
-- Double-click the number at **Radius**, type `5` and press Enter.
+- Click the number at **Radius**, type `5` and press Enter.
 
 **5. Save it.** Click **Save** at the top, type `Key tag` and press Enter. From now on, it saves by itself.
 

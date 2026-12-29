@@ -2,9 +2,11 @@ import { cn } from "cn";
 import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 
-import { say } from "@/state/window";
+import { say, useWindow } from "@/state/window";
 
 import { Icon } from "./Icon";
+import { afterEnter, onEnterTried } from "./refusal";
+import { Said } from "./Said";
 import { Tip } from "./Tip";
 
 interface Props {
@@ -42,12 +44,34 @@ function measure(element: HTMLElement | null) {
   usePanelBounds.setState({ bounds: { left, right, top, bottom } });
 }
 
+/** Whether a panel already shows what is wrong, where it isn't scrolled away or below the window. */
+function showsProblem(content: HTMLElement) {
+  const box = content.getBoundingClientRect();
+  return [...content.querySelectorAll("p.text-error-text")].some((each) => {
+    const { top, bottom } = each.getBoundingClientRect();
+    return top >= box.top && bottom <= Math.min(box.bottom, window.innerHeight);
+  });
+}
+
 /** The floating panel for the current tool. Drag it by its title bar, or double-click that to put it back. */
 export function ToolPanel(props: Props) {
   const { title, whyNotOk, onOk, onCancel, keepsFocus, isSecond, scrolls, children } = props;
   const [place, setPlace] = useState(() => startingPlace(isSecond));
   const grip = useRef({ x: 0, y: 0 });
   const form = useRef<HTMLFormElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  /** Why Enter did nothing, until that changes. */
+  const [refusal, setRefusal] = useState<string>();
+  if (refusal && refusal !== whyNotOk) setRefusal(undefined);
+  useEffect(
+    () =>
+      onEnterTried(() => {
+        // Another panel may be the one that was tried.
+        const isMine = whyNotOk && useWindow.getState().notice === whyNotOk;
+        if (isMine && content.current && !showsProblem(content.current)) setRefusal(whyNotOk);
+      }),
+    [whyNotOk],
+  );
   useEffect(() => {
     if (keepsFocus) return;
     const inputs = [...(form.current?.querySelectorAll("input") ?? [])];
@@ -106,8 +130,12 @@ export function ToolPanel(props: Props) {
       }}
       onSubmit={(event) => {
         event.preventDefault();
-        if (whyNotOk) say(whyNotOk);
-        else onOk();
+        if (!whyNotOk) {
+          onOk();
+          return;
+        }
+        say(whyNotOk);
+        afterEnter();
       }}
     >
       <header
@@ -138,10 +166,17 @@ export function ToolPanel(props: Props) {
         </Tip>
       </header>
       <div
+        ref={content}
         className={cn("flex flex-col gap-2.5 px-3 py-3", scrolls && "overflow-y-auto *:shrink-0")}
         // Below the title bar, but never too low to use when the panel is near the bottom.
         style={scrolls ? { maxHeight: `max(160px, 100vh - ${place.y + 48}px)` } : undefined}
       >
+        {refusal && (
+          // It stays at the top, as the rest may be scrolled, or below the window.
+          <p className="sticky -top-3 z-10 -mx-3 -mt-3 bg-float px-3 pt-3 pb-1 text-small wrap-anywhere text-error-text">
+            <Said text={refusal} />
+          </p>
+        )}
         {children}
       </div>
     </form>

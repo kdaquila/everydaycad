@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef } from "react";
 
-import { Input } from "@/components/ui/input";
+import { NumberInput } from "@/pieces/NumberInput";
 import { Tip } from "@/pieces/Tip";
 import { useOpenSketch, useSketch } from "@/sketch/state";
 import { useShown } from "@/sketch/SketchView";
@@ -93,7 +93,7 @@ function Field({ box, saved, spot }: { box: Box; saved: Sketch; spot: Pixel }) {
       }}
     >
       <div className="flex gap-1">
-        <Input
+        <NumberInput
           ref={input}
           aria-label={box.id ? "Size" : "Size of the new dimension"}
           aria-invalid={Boolean(problem)}
