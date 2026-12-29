@@ -14,6 +14,7 @@ const solid = (id: string, name: string, operation: Extrude["operation"]): Extru
   extent: { kind: "distance", distance: 5 },
 });
 const steps: Step[] = [
+  { id: "thin", name: "Thin", kind: "shell", part: "body", thickness: 2 },
   {
     id: "drawn",
     name: "Drawn",
@@ -90,6 +91,11 @@ test("faces and edges in a message are called what the panels call them", () => 
 test.each([
   ["row/3(peg/top)", "Top of Peg, copy 3 of Row", "face"],
   ["row/3(peg/l1) & block/top", "Between Peg and Block, copy 3 of Row", "edge"],
+  ["thin/inside(block/p1)", "Corner of Thin", "edge"],
+  ["thin/inside(block/p1)[near thin/inside(block/l1)]", "Corner of Thin", "edge"],
+  ["thin/outside(block/l1)", "Outside of Thin", "face"],
+  ["both/from(thin/inside(block/p1))", "Corner of Thin", "edge"],
+  ["rim/side(block/p1)", "Face of Rim", "face"],
   ["row/p2(peg/p1)", "Corner of Peg, copy p2 of Row", "edge"],
   ["both/from(peg/top)", "Top of Peg", "face"],
   ["rim/side(block/l1+block/top)", "Face of Rim", "face"],
@@ -132,6 +138,11 @@ test("a face that is gone isn't mixed up with those that are there", () => {
   expect(said(gone)).toBe(
     'The face "Side of Block" isn\'t there at this point. Did you mean another "Side of Block"?',
   );
+  const tied =
+    'What this is tied to is lost: There is no edge "block/l9 & block/top" at this point.';
+  expect(said(tied)).toBe(
+    'What this is tied to is lost: The edge "Top of Block" isn\'t there at this point.',
+  );
 });
 
 test.each([
@@ -143,6 +154,8 @@ test.each([
   '"block/2" has to be more than 0.',
   '"block/l1 & block/top|1" is held.',
   "It moves 3 mm/s and/or stops.",
+  'Use the name of an edge, such as "block/l1 & block/top".',
+  'Names can change, so write "block/l2" instead of "block/felt seat".',
   "Nothing to see here.",
 ])("what isn't known stays as it is: %s", (text) => {
   expect(said(text)).toBe(text);

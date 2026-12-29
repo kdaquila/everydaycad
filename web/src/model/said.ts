@@ -79,6 +79,9 @@ function endOfName(text: string, start: number, lines: string[]) {
   return /^(?:[\w/|[(-]|\.\w)/.test(text.slice(end, end + 2)) ? undefined : end;
 }
 
+/** What a shell calls the other side of a wall, such as `hollow/inside(plate/l1)`. */
+const BEHIND = /^[a-z0-9-]+\/(?:inside|outside)\((.+)\)/;
+
 function kindOf(
   name: string,
   before: string,
@@ -95,12 +98,17 @@ function kindOf(
   }
   const faces = base.split(" & ").length;
   if (faces > 1) return faces > 2 ? "corner" : "edge";
-  const own = offArrays(onOther(onOriginal(file, document, name).name)).name;
+  let own = offArrays(onOther(onOriginal(file, document, name).name)).name;
+  // The other side of a wall is the same sort of thing as the side that it is named after.
+  for (let behind = BEHIND.exec(own); behind; behind = BEHIND.exec(own)) own = behind[1] ?? "";
   // The edge that a point of the sketch made, or one of an imported part.
   return /^[a-z0-9-]+\/(?:p\d+(?![\w-])|edge at )/.test(own) ? "edge" : "face";
 }
 
-const GONE = /^There is no (face|edge|corner) "([^"]+\/[^"]+)" at this point\./;
+/** Messages that say how to write a name. The words of the panels are no use there. */
+const HOW_TO_WRITE = /\b(?:such as|write) "/;
+
+const GONE = /There is no (face|edge|corner) "([^"]+\/[^"]+)" at this point\./;
 
 /** What the panels call this, or nothing if it isn't all known in this document. */
 function called(name: string, before: string, document: EcadDocument, file: EcadFile | null) {
@@ -139,7 +147,7 @@ export function inPanelWords(
   documents: EcadDocument[],
   file = useServer.getState().file,
 ): Said[] {
-  if (!message.includes("/")) return [{ text: message }];
+  if (!message.includes("/") || HOW_TO_WRITE.test(message)) return [{ text: message }];
   const calledIn = (name: string, before: string) => {
     const [first, ...others] = documents.flatMap((each) => called(name, before, each, file) ?? []);
     return others.every(({ words }) => words === first?.words) ? first : undefined;
