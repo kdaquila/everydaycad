@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { type ReactNode, useRef } from "react";
+import { type ReactNode, useRef, useState } from "react";
 
 import {
   DropdownMenu,
@@ -50,9 +50,11 @@ export function FlapOut({
     },
   });
   const isGrey = areAllGrey && !inUse;
+  const [isOpen, setIsOpen] = useState(false);
   return (
-    <DropdownMenu>
-      <Tooltip disabled={!isGrey} disableHoverablePopup>
+    <DropdownMenu open={isOpen} onOpenChange={setIsOpen}>
+      {/* While it is open, the card would be on top of the menu. */}
+      <Tooltip disabled={!isGrey || isOpen} disableHoverablePopup>
         <TooltipTrigger
           render={
             <DropdownMenuTrigger

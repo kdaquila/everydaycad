@@ -102,6 +102,15 @@ test("a row is grey while all of its tools are, and says so without being disabl
   await waitFor(() => expect(screen.queryByText(ALL_GREY)).toBeNull());
 });
 
+test("the card of a grey row stays away from its open menu", async () => {
+  await openRow("More in Sketch");
+  await user.hover(document.body);
+  await user.hover(row("More in Sketch"));
+  await act(() => new Promise((done) => setTimeout(done, 700))); // Longer than a card takes.
+  expect(screen.getByRole("menu")).toBeDefined();
+  expect(screen.queryByText(ALL_GREY)).toBeNull();
+});
+
 test("Reference geometry goes grey like the others", () => {
   expect(saidOf("Reference geometry")).toBeNull();
   act(() => useServer.setState({ name: null, file: null }));

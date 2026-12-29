@@ -604,8 +604,8 @@ def test_from_a_leaning_plane_up_to_a_round_face():
     "kind",
     [
         # The test of going up to a face has the others awake.
-        *("middle", "leaning ucs"),
-        *map(dormant, ("square", "touching", "offset", "through", "leaning", "ucs")),
+        *("middle", "square", "touching", "leaning ucs"),
+        *map(dormant, ("offset", "through", "leaning", "ucs")),
     ],
 )
 def test_the_sketch_tools_on_every_kind_of_plane(kind: str):
