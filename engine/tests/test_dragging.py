@@ -569,27 +569,55 @@ def test_equations_of_unlike_sizes_keep_their_own_give():
     assert square[1, 1] > 1e12
 
 
+def aligned(places: Sequence[tuple[Any, Any]], ways: Any, leaning: Any) -> Mechanism:
+    """A part on a grounded one, by two aligns and an angle of 0. The second places are
+    turned about their z."""
+    links: list[Link] = []
+    for (at, other), kind, turn in zip(
+        places, ("flush", "flush", "leaning"), (0.0, 60.0, 60.0), strict=True
+    ):
+        own = leaning if kind == "leaning" else ways
+        on_a = Frame(np.array(at, dtype=float), own)
+        on_b = Frame(np.array(other, dtype=float), own @ turned(0, 0, turn))
+        lean = 0.0 if kind == "leaning" else None
+        links.append(Link(kind, kind, 1, 0, on_a, on_b, lean=lean))
+    return Mechanism(2, links, {0})
+
+
+def turned(*degrees: float) -> Any:
+    return matrix(quaternions(np.radians(np.array(degrees))))
+
+
+def test_two_aligns_and_an_angle_can_be_dragged():
+    """One in ten of these stopped with "Singular matrix"."""
+    places = [
+        ((0, 1, 5), (2, 10, -10)),
+        ((-3, -3, -2), (6, 13, -17)),
+        ((-3, 0, 3), (13, -5, -10)),
+    ]
+    mechanism = aligned(places, turned(180, 0, 0), turned(90, 0, 0))
+    start = mechanism.together(drawn(mechanism))
+    assert start
+    chance = np.random.default_rng(3)
+    for _ in range(25):
+        at, by = chance.integers(-5, 6, 3), 10.0 * chance.integers(-6, 7, 3)
+        spot = Spot(at.astype(float))
+        drag = Drag(mechanism, start, 1, spot)
+        spot.towards(start.at[1] + by)
+        assert any(drag.pull() for _ in range(30))
+        assert mechanism.gap(drag.pose) < 1e-6
+        # It slides along the faces, and can't leave them.
+        assert drag.left() == close(abs(by[2] - at[2]), abs=1e-3)
+
+
 def test_two_aligns_and_an_angle_that_clash_far_away():
     """This stopped with "Singular matrix"."""
-    tilted, turned = (
-        matrix(quaternions(np.radians(it)))
-        for it in (np.array([30.0, 0, 0]), np.array([0, 0, 60.0]))
-    )
-    leaning = matrix(quaternions(np.radians(np.array([120.0, 0, 0]))))
-
-    def tie(
-        kind: str, ways: Any, a: Any, b: Any, more: Any, lean: float | None = None
-    ) -> Link:
-        on_a, on_b = (np.array(at, dtype=float) for at in (a, b))
-        ends = Frame(on_a, ways), Frame(on_b, ways @ more)
-        return Link(kind, kind, 1, 0, *ends, lean=lean)
-
-    links = [
-        tie("flush", tilted, (-2, 2, 2), (-85, -27, -15), np.eye(3)),
-        tie("flush", tilted, (2, 0, -5), (-94, -26, -15), turned),
-        tie("leaning", leaning, (-2, 1, -4), (-93, -29, -7), turned, lean=0.0),
+    places = [
+        ((-2, 2, 2), (-85, -27, -15)),
+        ((2, 0, -5), (-94, -26, -15)),
+        ((-2, 1, -4), (-93, -29, -7)),
     ]
-    mechanism = Mechanism(2, links, {0})
+    mechanism = aligned(places, turned(30, 0, 0), turned(120, 0, 0))
     assert mechanism.settle(drawn(mechanism)) is None
     assert mechanism.together(drawn(mechanism)) is None
     assert mechanism.clashing(drawn(mechanism)) == [0, 1]
