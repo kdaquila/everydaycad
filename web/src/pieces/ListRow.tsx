@@ -160,7 +160,7 @@ export function ListRow({
               className={cn(
                 "flex h-control items-center gap-2.5",
                 // In a narrow panel the tag is under the name, which would have no room beside it.
-                tag && "@max-[14rem]/row:mb-4.5",
+                tag && "@max-[13rem]/row:mb-4.5",
                 isFlagged && Boolean(actions) && "group-hover/row:pr-16",
               )}
             >
@@ -170,7 +170,7 @@ export function ListRow({
                 {tag && (
                   <span
                     title={tag.meaning}
-                    className="shrink-0 rounded-control border border-current px-1 text-small leading-4 font-normal text-muted @max-[14rem]/row:absolute @max-[14rem]/row:top-full @max-[14rem]/row:left-0"
+                    className="shrink-0 rounded-control border border-current px-1 text-small leading-4 font-normal text-muted @max-[13rem]/row:absolute @max-[13rem]/row:top-full @max-[13rem]/row:left-0"
                   >
                     <span aria-hidden="true">{tag.text}</span>
                     <span className="sr-only">, {tag.meaning}</span>
