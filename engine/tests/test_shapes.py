@@ -419,3 +419,144 @@ def test_a_line_goes_when_a_later_add_joins_both_sides_round_its_end():
     assert part.solid.is_valid
     assert part.face("a/bottom").names == ["a/bottom", "b/bottom", "c/bottom"]
     assert looked_up(part) > 20
+
+
+def housing(
+    kind: str = "upright", x: float = 30, wide: float = 30
+) -> tuple[ecad.Model, Part]:
+    """A plate of 60 x 20 x 4 with a round housing that cuts its top in two, so that it
+    meets both halves of it."""
+    model = ecad.new("Test")
+    for name, value in {"x": x, "wide": wide, "length": 60}.items():
+        model.set_variable(name, value)
+    part = model.add_part("Plate")
+    leaning = part.add_plane("Leaning", toward_y=25 if kind == "slanted" else 0)
+    outline = part.add_sketch("Outline", on=leaning)
+    outline.rectangle("length", 20)
+    part.extrude(outline, 4, name="Plate")
+    if kind == "lying":
+        circle = part.add_sketch("Circle", on="XZ")
+        circle.circle("wide", at=("x", 2))
+        part.extrude(circle, 5, back=30, name="Housing")
+    else:
+        below = kind == "below"  # That sketch looks down, so its y goes the other way.
+        circle = part.add_sketch("Circle", on="plate/bottom" if below else "XY")
+        circle.circle("wide", at=("x", -9 if below else 9))
+        part.extrude(circle, 25, back=15, name="Housing")
+    return model, part
+
+
+LEFT, RIGHT = (
+    f"plate/top & housing/o1[near plate/top[near plate/{side}]]"
+    for side in ("l4", "l2")
+)
+
+
+def reach(part: Part, name: str) -> tuple[float, float]:
+    """How far an edge goes to the left and to the right."""
+    box = part.edge(name).exact.bounding_box()
+    return box.min.X, box.max.X
+
+
+@pytest.mark.parametrize("kind", ["upright", "below", "lying", "slanted"])
+def test_both_edges_of_a_wide_housing_can_be_rounded_and_bevelled(kind: str):
+    model, part = housing(kind, wide=30 if kind != "lying" else 14)
+    assert all(edge.lasting for edge in part.edges)
+    assert {LEFT, RIGHT} <= {edge.name for edge in part.edges}
+    assert reach(part, LEFT)[1] <= 30 <= reach(part, RIGHT)[0]
+    size = 0.4 if kind == "slanted" else 1.5  # There is less room at a sharp corner.
+    left = part.fillet(LEFT, size, name="Left")
+    right = part.chamfer(RIGHT, size, name="Right")
+    assert not model.problems
+    for step, its in ((left, LEFT), (right, RIGHT)):
+        # The seam of a slanted one leaves its face in two pieces.
+        new = [face for face in part.faces if step.side(its).split("[")[0] in face.name]
+        middles = [face.exact.bounding_box().center().X for face in new]
+        assert middles
+        assert all((middle < 30) == (its == LEFT) for middle in middles)
+
+
+def test_the_faces_of_two_such_fillets_have_names_of_their_own():
+    model, part = housing()
+    soft = part.fillet([LEFT, RIGHT], 1.5, name="Soft")
+    assert not model.problems
+    boxes = [part.face(soft.side(name)).exact.bounding_box() for name in (LEFT, RIGHT)]
+    assert boxes[0].max.X < 30 < boxes[1].min.X
+    assert all(thing.lasting for thing in (*part.faces, *part.edges))
+
+
+def test_an_edge_of_a_wide_housing_stays_the_same_one_or_is_lost():
+    model, part = housing()
+    for name, value in {"wide": 24, "x": 26, "length": 70}.items():
+        model.set_variable(name, value)
+        x = model.work_out("x")
+        assert reach(part, LEFT)[1] <= x <= reach(part, RIGHT)[0], name
+    part.fillet(["plate/p1", "plate/p3"], 2)
+    assert reach(part, LEFT)[1] <= 26 <= reach(part, RIGHT)[0]
+
+    # On the other side the sketch looks the other way, so the housing sticks out at one
+    # side only. The two edges are one then, and that has both names.
+    model.sketches["circle"].put_on("plate/bottom")
+    assert part.edge(LEFT) == part.edge(RIGHT) == part.edge("plate/top & housing/o1")
+
+    # Over one end, only the edge at the other end is left.
+    _, part = housing(x=5)
+    assert reach(part, RIGHT)[0] > 5
+    with pytest.raises(NameLost):
+        part.edge(LEFT)
+    _, part = housing(x=55)
+    assert reach(part, LEFT)[1] < 55
+    with pytest.raises(NameLost):
+        part.edge(RIGHT)
+
+
+def test_a_fillet_on_an_edge_that_is_gone_is_a_problem():
+    model, part = housing()
+    part.fillet(LEFT, 1.5, name="Soft")
+    before = part.volume
+    model.set_variable("x", 5)
+    [problem] = model.problems
+    assert LEFT in problem.message
+    model.set_variable("x", 30)
+    assert not model.problems
+    assert part.volume == pytest.approx(before)
+
+
+def test_where_two_halves_only_touch_each_edge_has_its_own():
+    # As wide as the plate, the housing leaves both halves of the top with one point in
+    # common at each side, and both edges end there.
+    model = ecad.new("Test")
+    part = model.add_part("Plate")
+    outline = part.add_sketch("Outline")
+    outline.rectangle(60, 20)
+    part.extrude(outline, 4, name="Plate")
+    circle = part.add_sketch("Circle", on="plate/top")
+    circle.circle(20, at=(30, 10))
+    part.extrude(circle, 10, back=14, name="Housing")
+    assert reach(part, LEFT)[1] == pytest.approx(30)
+    assert reach(part, RIGHT)[0] == pytest.approx(30)
+
+
+def test_names_that_go_by_a_seam_still_work_but_are_not_given_any_more():
+    # The seam of the housing splits the edge at the right, so this only fits the left
+    # one. If the seam came out at the left, it would fit the right one.
+    _, part = housing()
+    older = "housing/o1 & plate/top[near plate/l1, plate/l3]"
+    assert part.edge(older).name == LEFT
+
+
+def test_two_edges_between_all_the_same_faces_are_only_counted():
+    model = ecad.new("Test")
+    part = model.add_part("Plate")
+    outline = part.add_sketch("Outline")
+    outline.rectangle(60, 40)
+    part.extrude(outline, 4, name="Plate")
+    circle = part.add_sketch("Circle", on=part.add_plane("Inside", "YZ", offset=10))
+    circle.circle(10, at=(20, 4))
+    part.extrude(circle, 40, name="Housing")
+    alike = [
+        edge for edge in part.edges if edge.name.startswith("plate/top & housing/o1")
+    ]
+    assert [edge.lasting for edge in alike] == [False, False]
+    with pytest.raises(NameLost, match="nothing tells them apart"):
+        part.edge("plate/top & housing/o1")

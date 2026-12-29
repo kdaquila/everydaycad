@@ -96,7 +96,10 @@ class ImportedSolid:
     def _find_names(self) -> "_Names":
         """What a face lies on is enough, unless nothing tells it apart from another
         one. The longer names lose their face sooner in a newer file, so only those that
-        need one have it."""
+        need one have it.
+
+        Names that say near which piece of a face something is came later. They don't
+        count here, or files from before would lose the longer names that they use."""
         plain = [(face, names[:1]) for face, names in self.faces]
         solid = NamedSolid(
             self.shape,
@@ -106,7 +109,7 @@ class ImportedSolid:
         )
         alike = {
             raw
-            for found in find_shapes(solid).faces
+            for found in find_shapes(solid, by_piece=False).faces
             if not found.lasting
             for raw in solid.raw_faces_in[found.shape]
         }
@@ -118,7 +121,7 @@ class ImportedSolid:
         )
         alike_edges = {
             raw
-            for found in find_shapes(solid).edges
+            for found in find_shapes(solid, by_piece=False).edges
             # The pieces of a split edge had names of their own before they were one.
             if not found.lasting or len(found.pieces) > 1
             for piece, _ in found.pieces

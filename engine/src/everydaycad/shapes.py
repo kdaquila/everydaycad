@@ -7,6 +7,9 @@
 - A corner is named by all the faces that meet there: `plate/l1 & plate/l2 & plate/top`.
 - When a name fits several things, because a step split one, each is told apart by what
   else it touches: `plate/top[near plate/l4]`.
+- What it touches can be a piece as well, and then that says what it touches itself. A
+  wide housing cuts the top of a plate in two, and meets both halves. The edge at the
+  left half is `plate/top & housing/o1[near plate/top[near plate/l4]]`.
 - An edge that a seam splits is one edge. What tells it apart has to be true for one of
   its pieces, as it was when each piece had a name.
 
@@ -76,7 +79,8 @@ class Shapes:
     one."""
 
 
-def find_shapes(solid: NamedSolid) -> Shapes:
+def find_shapes(solid: NamedSolid, *, by_piece: bool = True) -> Shapes:
+    """`by_piece` is whether a name can say near which piece of a face something is."""
     names = _best_first(solid.names)
     edge_names = _best_first(solid.edge_names)
     edges = {edge: faces for edge, faces in solid.beside.items() if len(faces) == 2}
@@ -121,7 +125,7 @@ def find_shapes(solid: NamedSolid) -> Shapes:
         return {face for vertex in ends[edge] for face in around.get(vertex, ())}
 
     places = {face: place for place, face in enumerate(names)}
-    namer = _Namer(solid, names)
+    namer = _Namer(solid, names, next_to, by_piece=by_piece)
 
     def of_points(pieces: Sequence[Edge]) -> list[str]:
         found = [name for it in pieces for name in edge_names.get(it, ())]
@@ -204,11 +208,21 @@ class _Unnamed[T: (Face, Edge, Vertex)]:
 
 class _Namer:
     def __init__(
-        self, solid: NamedSolid, names: Mapping[Face, tuple[str, ...]]
+        self,
+        solid: NamedSolid,
+        names: Mapping[Face, tuple[str, ...]],
+        next_to: Mapping[Face, Set[Face]],
+        *,
+        by_piece: bool,
     ) -> None:
         self._age = solid.age
         self._names = names
         self._places = {face: place for place, face in enumerate(names)}
+        self._next_to = next_to
+        self._by_piece = by_piece
+        self._touching: dict[Face, set[str]] = {}
+        self._as_piece: dict[Face, set[str]] = {}
+        self._known_around: dict[Face | Edge | Vertex, set[str]] = {}
 
     def name[T: (Face, Edge, Vertex)](
         self, things: list[_Unnamed[T]]
@@ -242,6 +256,8 @@ class _Namer:
                 group = group or [index]
                 others = [things[i] for i in group if i != index]
                 near = self._near(thing, others)
+                if self._by_piece and (near is None or self._is_by_seam(near, others)):
+                    near = self._near_a_piece(thing, others) or near
                 if near is not None and "?" not in oldest:
                     told = f"{base}[near {', '.join(near)}]" if near else base
                     ways.append((told, True))
@@ -275,6 +291,87 @@ class _Namer:
         ]
         return min((way for way in ways if way is not None), key=len, default=None)
 
+    def _is_by_seam(self, near: list[str], others: list[_Unnamed[Any]]) -> bool:
+        """Whether only a seam that splits one of the others makes this tell them apart.
+        It could come to mean that one, if the seam comes out elsewhere."""
+        whole = [set[str]().union(*self._beside(other)) for other in others]
+        return any(one.issuperset(near) for one in whole)
+
+    def _near_a_piece(
+        self, thing: _Unnamed[Any], others: list[_Unnamed[Any]]
+    ) -> list[str] | None:
+        """The same with pieces of faces: `plate/top[near plate/l4]`. Those that it lies
+        on come first, as they are the nearest."""
+        around = [self._all_around(other) for other in others]
+        # A coil has hundreds of faces that are all alike, so this has to be quick.
+        if any(one >= self._all_around(thing) for one in around):
+            return None
+        useless = set[str]().union(*around[:1]).intersection(*around)
+        ways = [
+            _tell_apart(self._in_order(self._around(thing, at), useless), around)
+            for at in range(len(thing.pieces))
+        ]
+        return min((way for way in ways if way is not None), key=len, default=None)
+
+    def _all_around(self, thing: _Unnamed[Any]) -> set[str]:
+        """The same for all of its pieces together."""
+        if thing.shape not in self._known_around:
+            pieces = range(len(thing.pieces))
+            every = {
+                it for at in pieces for its in self._around(thing, at) for it in its
+            }
+            self._known_around[thing.shape] = every
+        return self._known_around[thing.shape]
+
+    def _around(self, thing: _Unnamed[Any], at: int) -> tuple[set[str], set[str]]:
+        """What `_is_near` is true for, with each single thing that a face touches:
+        pieces that it lies on, and others."""
+        own = {name for face in thing.faces for name in self._names[face]}
+        found = {it for face in thing.faces for it in self._pieces_of(face)}
+        others = {it for face in thing.pieces[at][1] for it in self._pieces_of(face)}
+        return found, {it for it in others if _split(it)[0] not in own}
+
+    def _in_order(self, around: Iterable[set[str]], useless: Set[str]) -> list[str]:
+        return [
+            it
+            for pieces in around
+            for it in sorted(pieces - useless, key=self._age_of_piece)
+        ]
+
+    def _is_near(self, thing: _Unnamed[Any], at: int, piece: str) -> bool:
+        """Whether one piece of a thing is near this piece of a face. If that is of a
+        face that the thing lies on, it has to lie on that very piece. Where two pieces
+        only just touch, it can touch the other one as well."""
+        base, near = _split(piece)
+        own = [face for face in thing.faces if base in self._names[face]]
+        there = own or [it for it in thing.pieces[at][1] if base in self._names[it]]
+        return any(self._touches(face) >= near for face in there)
+
+    def _age_of_piece(self, piece: str) -> tuple[tuple[int, bool, str], ...]:
+        base, near = _split(piece)
+        return self._age(base), *map(self._age, sorted(near))
+
+    def _touches(self, face: Face) -> set[str]:
+        """The names of all that is next to a face."""
+        if face not in self._touching:
+            self._touching[face] = {
+                name
+                for other in self._next_to[face]
+                if other != face
+                for name in self._names[other]
+            }
+        return self._touching[face]
+
+    def _pieces_of(self, face: Face) -> set[str]:
+        """What a face can be called as a piece, by each thing that it touches."""
+        if face not in self._as_piece:
+            self._as_piece[face] = {
+                f"{name}[near {near}]"
+                for name in self._names[face]
+                for near in self._touches(face)
+            }
+        return self._as_piece[face]
+
     def _at(self, faces: Iterable[Face]) -> list[int]:
         return sorted(self._places[face] for face in faces)
 
@@ -291,8 +388,13 @@ class _Namer:
             return []
         if not near:
             return [*range(len(thing.pieces))]
-        beside = self._beside(thing)
-        return [place for place, there in enumerate(beside) if there >= near]
+        plain = {each for each in near if "[" not in each}
+        return [
+            at
+            for at, there in enumerate(self._beside(thing))
+            if there >= plain
+            and all(self._is_near(thing, at, each) for each in near - plain)
+        ]
 
     def _is_called(self, thing: _Unnamed[Any], base: str) -> bool:
         if base in thing.points:
@@ -322,9 +424,19 @@ def _tell_apart(beside: list[str], others: list[set[str]]) -> list[str] | None:
 
 
 def _split(name: str) -> tuple[str, set[str]]:
-    """`plate/top[near plate/l4]` is `plate/top`, near `plate/l4`."""
-    match = re.fullmatch(r"(.+)\[near (.+)\]", name)
-    return (match[1], set(match[2].split(", "))) if match else (name, set())
+    """`plate/top[near plate/l4]` is `plate/top`, near `plate/l4`. What it is near can
+    say in the same way which piece that is."""
+    match = re.fullmatch(r"(.+?)\[near (.+)\]", name)
+    if not match:
+        return name, set()
+    # Not at a comma inside the brackets of a piece.
+    return match[1], set(re.split(r", (?![^\[]*\])", match[2]))
+
+
+def pieces_in(name: str) -> list[str]:
+    """The pieces of faces that a name says it is near, such as `plate/top[near
+    plate/l4]`."""
+    return sorted(each for each in _split(name)[1] if "[" in each)
 
 
 def find[T: (Face, Edge, Vertex)](
@@ -404,7 +516,10 @@ def find_edge(
     index = find("edge", name, every)
     found, fitting = every[index], every[index].fitting(name)
     # In files from before, what was built on one piece has to stay as it was.
-    edge = found.pieces[fitting[0]][0] if len(fitting) == 1 else found.shape
+    # Names with pieces of faces came later, and mean all of it.
+    is_older = not any("[" in each for each in _split(name)[1])
+    is_piece = is_older and len(fitting) == 1
+    edge = found.pieces[fitting[0]][0] if is_piece else found.shape
     return edge, faces[index]
 
 

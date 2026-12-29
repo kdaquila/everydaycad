@@ -6,6 +6,7 @@ import path from "node:path";
 import { Vector3 } from "three";
 import { expect, test } from "vite-plus/test";
 
+import { fits } from "@/model/fits";
 import type { OutsideShape } from "@/server/messages";
 import { readShapes } from "@/server/shapes";
 
@@ -76,6 +77,28 @@ block.circle(1, at=(4, 4))
 part.extrude(block, 5.3)
 drawings += [draw(f"far-{id}", part) for id, part in rebuild(far.file).parts.items()]
 
+# A round housing cuts the top of a plate in two, and meets both halves.
+wide = ecad.new("Housings")
+for name, size in (("Wide", 30), ("Touching", 20)):
+    part = wide.add_part(name)
+    outline = part.add_sketch("Outline")
+    outline.rectangle(60, 20)
+    plate = part.extrude(outline, 4, name=f"{name} plate")
+    circle = part.add_sketch("Circle", on=plate.top)
+    circle.circle(size, at=(30, 10))
+    part.extrude(circle, 10, back=14, name=f"{name} housing")
+housings = [draw(f"housings-{id}", part) for id, part in rebuild(wide.file).parts.items()]
+
+def fitting(kind, drawing):
+    """Which things each name fits, also with what tells the others apart."""
+    things = getattr(drawing.measured.shapes, kind)
+    named = {it.name for it in things if it.lasting}
+    ends = {name[name.index("["):] for name in named if "[" in name}
+    names = sorted(named | {name.partition("[")[0] + end for name in named for end in ends})
+    return {name: [at for at, it in enumerate(things) if it.fits(name)] for name in names}
+
+fits = [{kind: fitting(kind, it) for kind in ("faces", "edges", "corners")} for it in housings]
+
 def plain(fixed):
     if isinstance(fixed, str):
         return fixed
@@ -93,13 +116,16 @@ seen = [
     }
     for plane in planes
 ]
-message = base64.b64encode(pack(Build("a.ecad.json", "r", b""), drawings, [])).decode()
-print(json.dumps({"seen": seen, "message": message}))`;
+message = base64.b64encode(pack(Build("a.ecad.json", "r", b""), drawings + housings, [])).decode()
+print(json.dumps({"seen": seen, "fits": fits, "message": message}))`;
 
 type Place = [number, number, number];
 type Seen = (OutsideShape | null)[][];
+type Kind = "faces" | "edges" | "corners";
 interface Answer {
   message: string;
+  /** For each housing, the places of the things that a name fits. */
+  fits: Record<Kind, Record<string, number[]>>[];
   seen: {
     at: Place;
     x: Place;
@@ -127,22 +153,37 @@ function isNear(ours: OutsideShape | undefined, theirs: OutsideShape | null) {
   );
 }
 
+const answer: Answer = JSON.parse(
+  execFileSync("uv", ["run", "--locked", "python", "-X", "utf8", "-c", script], {
+    cwd: path.join(root, "engine"),
+    encoding: "utf8",
+    maxBuffer: 1e9,
+    timeout: 60_000,
+  }),
+);
+const { parts } = readShapes(new Uint8Array(Buffer.from(answer.message, "base64")).buffer);
+
+test("a name fits the same things here as in the engine", () => {
+  const housings = parts.filter(({ id }) => id.startsWith("housings-"));
+  expect(housings.length).toBe(2);
+  let pieces = 0;
+  for (const [index, solid] of housings.entries())
+    for (const kind of ["faces", "edges", "corners"] as const)
+      for (const [name, places] of Object.entries(answer.fits[index]![kind])) {
+        const found = [...solid[kind].entries()].filter(([, it]) => fits(name, it, solid.faces));
+        expect([name, found.map(([place]) => place)]).toEqual([name, places]);
+        if (/\[.*\[/.test(name) && places.length === 1) pieces++;
+      }
+  expect(pieces).toBeGreaterThan(10);
+});
+
 test("edges and faces are seen from a sketch as the engine sees them", () => {
-  const answer: Answer = JSON.parse(
-    execFileSync("uv", ["run", "--locked", "python", "-X", "utf8", "-c", script], {
-      cwd: path.join(root, "engine"),
-      encoding: "utf8",
-      maxBuffer: 1e9,
-    }),
-  );
-  const bytes = new Uint8Array(Buffer.from(answer.message, "base64"));
-  const { parts } = readShapes(bytes.buffer);
   const wrong: unknown[] = [];
   const count = { faces: 0, edges: 0, round: 0, wholes: 0, curves: 0, arcs: 0 };
   for (const { at, x, y, out, faces, edges, wholes } of answer.seen) {
     const [a, b, c, d] = [at, x, y, out].map((place) => new Vector3(...place));
     const plane: Plane = { at: a!, x: b!, y: c!, out: d! };
-    for (const [index, solid] of parts.entries()) {
+    for (const [index, solid] of parts.slice(0, faces.length).entries()) {
       // Only roughly the same for a face with a bent edge, which the engine works out again.
       const isRough = /^(bends|discs)/.test(solid.id);
       for (const [nth, face] of isRough ? [] : solid.faces.entries()) {
