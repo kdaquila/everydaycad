@@ -3,6 +3,7 @@ import type { EcadDocument, EcadFile, Step } from "@/format";
 import { combinedIn } from "./combining";
 import { insertsOf } from "./copies";
 import { GEOMETRY, isMarker, STEPS, stepsNamedIn, textsIn } from "./edits";
+import { firstPart, isArray, isOfParts } from "./repeating";
 
 /*
  * Which copies of parts can't be built, as their original needs them.
@@ -15,7 +16,7 @@ import { GEOMETRY, isMarker, STEPS, stepsNamedIn, textsIn } from "./edits";
  * `order.py` has the same rules for the engine, and `order.python.test.ts` compares the two.
  */
 
-const builds = (step: Step) => step.kind !== "sketch" && !isMarker(step);
+const builds = (step: Step) => step.kind !== "sketch" && !isMarker(step) && !isOfParts(step);
 
 /** What a combine brought is only looked up on the part that it brought it to, so
  * `combine-1/from(peg/top)` is about combine-1, and not about peg. */
@@ -61,7 +62,8 @@ interface Node {
 function nodesOf(file: EcadFile) {
   const nodes: Node[] = [];
   const places = new Map<Node, number>();
-  const copies: { node: Node; original: string }[] = [];
+  /** With the part whose middle says where the array of a copy starts. */
+  const copies: { node: Node; original: string; beside?: string }[] = [];
   /** The last step of each part. */
   const ends = new Map<string, Node>();
   for (const home of file.documents) {
@@ -99,7 +101,12 @@ function nodesOf(file: EcadFile) {
       places.set(node, places.size);
       nodes.push(node);
       steps.set(step.id, node);
-      if (step.kind === "insert") copies.push({ node, original: step.original });
+      if (step.kind === "insert") {
+        const array = steps.get(step.array ?? "")?.step;
+        const before = [...steps.values()].map((it) => it.step);
+        const beside = isArray(array) ? firstPart(before, array) : undefined;
+        copies.push({ node, original: step.original, beside });
+      }
       if (!builds(step) || step.part === undefined || wholes.has(step.part)) continue;
       parts.set(step.part, node);
       if (step.kind === "combine" && !step.keep)
@@ -108,11 +115,13 @@ function nodesOf(file: EcadFile) {
     for (const [part, node] of parts) ends.set(part, node);
   }
   const lasts = new Map<Node, Node>();
-  for (const { node, original } of copies) {
+  for (const { node, original, beside } of copies) {
     const last = ends.get(original);
     if (!last) continue;
     lasts.set(node, last);
     node.needs.push(last);
+    const first = ends.get(beside ?? "");
+    if (first) node.needs.push(first);
   }
   return { nodes, ends, lasts };
 }

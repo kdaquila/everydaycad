@@ -1880,10 +1880,8 @@ class Model(_Repeats["Part | Array"]):
     def _write_places(
         self, home: ft.EcadDocument, placings: Mapping[str, Placing]
     ) -> None:
-        is_built = self._built_from == self._contents()
-        for part in home.parts:
-            if part.id in placings:
-                part.place = placings[part.id].written()
+        is_built = self._built_from == self._contents() and not _has_part_arrays(home)
+        repeating.place_parts(home, placings)
         if is_built:  # Moving parts builds nothing again.
             self._built_from = self._contents()
 
@@ -3072,7 +3070,7 @@ class Part(_Repeats["AnyStep"]):
             assembly = self._model._assembly(self._home)
             self._model._write_places(self._home, assembly.put(self.id, placing))
         else:
-            self._part.place = placing.written()
+            repeating.place_parts(self._home, {self.id: placing})
 
     def _lengths(self, sizes: tuple[Size, Size, Size]) -> "Place3":
         length = Formulas(self._model.file.variables).length
@@ -4386,14 +4384,21 @@ def _way(around: Around) -> "Place3":
     return way
 
 
+def _has_part_arrays(home: ft.EcadDocument) -> bool:
+    return any(repeating.is_of_parts(step) for step in home.steps)
+
+
 def _only_shapes(file: ft.EcadFile) -> ft.EcadFile:
-    def plain(part: ft.Part) -> ft.Part:
-        return ft.Part(id=part.id, name=part.name, note=part.note)
+    def plain(part: ft.Part, place: ft.PartPlace | None) -> ft.Part:
+        return ft.Part(id=part.id, name=part.name, note=part.note, place=place)
+
+    def bare(home: ft.EcadDocument) -> list[ft.Part]:
+        # An array of whole parts goes by where they are.
+        keeps = _has_part_arrays(home)
+        return [plain(it, it.place if keeps else None) for it in home.parts]
 
     documents = [
-        it.model_copy(
-            update={"parts": [plain(part) for part in it.parts], "rigid_groups": None}
-        )
+        it.model_copy(update={"parts": bare(it), "rigid_groups": None})
         for it in file.documents
     ]
     for home in documents:

@@ -207,7 +207,7 @@ from everydaycad.places import (
     square_plane,
     touching_plane,
 )
-from everydaycad.placing import Placing
+from everydaycad.placing import DRAWN, Placing, in_wholes
 from everydaycad.projecting import NOT_ALIKE, fits
 from everydaycad.reach import (
     MISSES,
@@ -343,7 +343,7 @@ class SketchResult:
 @dataclass(frozen=True)
 class ArrayResult:
     middle: Vector
-    """Of the original, as it is drawn."""
+    """Of the original, as it is drawn. For whole parts, where it is now."""
     copies: list[Copy]
     """Also those that are skipped."""
 
@@ -1800,7 +1800,9 @@ class _Builder:
         self._change(step, key, None, build)
 
     def _place_of_copy(self, step: Insert) -> Placing | None:
-        """Where an array puts this copy of a part, if it is in one."""
+        """Where the solid of this copy is seen from its original, if it is in an array.
+        The array goes by where the parts are, and a copy has the same place as its
+        original on top of this. That place is taken back first here."""
         if step.array is None:
             return None
         array = self._arrays.get(step.array)
@@ -1812,7 +1814,9 @@ class _Builder:
         if found is None or own in skipped(array.step):
             message = f'"{array.step.name}" doesn\'t make {called} any more. Delete '
             raise StepError(f"{message}this part, or bring the copy back.")
-        return found.placing
+        # It can be of a part in the array that this one repeats.
+        place = self._placed.get(step.original, DRAWN)
+        return place.then(found.placing).then(place.undone)
 
     # Arrays
 
@@ -1882,8 +1886,15 @@ class _Builder:
         self._arrays[step.id] = array
 
     def _array_given(self, step: Array) -> tuple[Given, Plain]:
-        """What an array goes by that is in the model."""
+        """What an array goes by that is in the model. For whole parts that is where they
+        are now, and otherwise where they were drawn."""
         shape = step.shape
+        placed = self._placed if is_of_parts(step) else {}
+
+        def place_at(name: str) -> Placing:
+            made_by = self._steps.get(name.partition("/")[0])
+            return placed.get(made_by.part or "", DRAWN) if made_by else DRAWN
+
         if isinstance(shape, PointsArray):
             result = self._solved(shape.sketch)
             loose = {shape.first, *loose_points(result.source)}
@@ -1897,14 +1908,30 @@ class _Builder:
                 for it in result.source.points
                 if it.id in loose
             }
+            at = place_at(shape.sketch)
+            points = {id: Vector(*at.point(tuple(it))) for id, it in points.items()}
             return Given(points=points), self._bench.sketch_keys[shape.sketch]
         if isinstance(shape, CurveArray):
             pieces, keys = self._pieces_of(shape.path, "shape/path")
+            pieces = [
+                piece.moved(place_at(it.on))
+                for piece, it in zip(pieces, shape.path, strict=True)
+            ]
             return Given(pieces=pieces), keys
         if shape.axis is None:
             return Given(), None
         axis = self._straight(shape.axis, ARRAY_AXIS)
+        at = place_at(shape.axis)
+        if not at.is_drawn:
+            position = Vector(*at.point(tuple(axis.position)))
+            axis = Axis(position, Vector(*at.way(tuple(axis.direction))))
         return Given(axis), axis_key(axis)
+
+    @cached_property
+    def _placed(self) -> dict[str, Placing]:
+        """Where the file has each part. One that is used up is where its whole is."""
+        placings = {it.id: Placing.of(it.place) for it in self._document.parts}
+        return placings | in_wholes(self._document, placings)
 
     def _items(self, id: str) -> list[Item]:
         """A step that is repeated, or all that an array in there makes."""
@@ -1964,9 +1991,10 @@ class _Builder:
         if is_of_parts(step):
             first = first_part(self._steps, step)
             made = self._bench.original(first) if first in self._bench.homes else None
-            if made is None:
+            if first is None or made is None:
                 raise StepError(f'Part "{first}" wasn\'t made. {FIX_MAKER}')
-            return self._bench.solid(made).raw.center(CenterOf.MASS)
+            center = self._bench.solid(made).raw.center(CenterOf.MASS)
+            return Vector(*self._placed[first].point(tuple(center)))
         first = (step.repeats or [""])[0]
         while isinstance(inner := self._steps[first], Array):
             first = (inner.repeats or [""])[0]

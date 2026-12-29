@@ -36,7 +36,7 @@ from everydaycad.format_types import (
     UcsStep,
 )
 from everydaycad.freeing import opposite
-from everydaycad.placing import Placing, Triple
+from everydaycad.placing import DRAWN, Placing, Triple
 
 if TYPE_CHECKING:
     from build123d import Plane
@@ -323,6 +323,7 @@ def duplicate(
         if it in parts and it in held | said and body[it] not in hanging
     }
     in_arrays = {it.part: it for it in document.steps if isinstance(it, Insert)}
+    lead = {it.id: Placing.of(it.place) for it in document.parts}
     new_parts: list[Part] = []
     for part in originals:
         copy = part.model_copy(deep=True)
@@ -331,7 +332,9 @@ def duplicate(
         if (step := in_arrays.get(part.id)) and step.array:
             number = str(step.number)
             if at := arrays.get(step.array, {}).get(number):
-                place = at.then(Placing.of(place)).written()
+                source = lead.get(step.original, DRAWN)
+                drawn = source.then(at).then(source.undone)
+                place = drawn.then(Placing.of(place)).written()
         copy.place = _moved(place, by)
         copy.grounded = part.id in grounded or None
         new_parts.append(copy)

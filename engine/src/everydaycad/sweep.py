@@ -57,8 +57,9 @@ from everydaycad.areas import Outline, Region
 from everydaycad.faces import FlatFace, curve_in_space
 from everydaycad.flat import TOUCH, Flat, Round, dot
 from everydaycad.format import tagged
-from everydaycad.measure import volume
+from everydaycad.measure import location_of, volume
 from everydaycad.naming import NamedSolid, as_face
+from everydaycad.placing import Placing
 from everydaycad.revolve import FlatAxis, crosses, crossings, distances
 
 NEAR = 1e-4  # mm. Two pieces of a path meet if their ends are this near.
@@ -106,6 +107,14 @@ class Piece:
     @staticmethod
     def of_edge(id: str, called: str, edge: Edge) -> "Piece":
         return Piece(id, called, *BRep_Tool.Curve_s(edge.wrapped))
+
+    def moved(self, placing: Placing) -> "Piece":
+        """The same one, where a part is that it is on."""
+        if placing.is_drawn:
+            return self
+        curve = self.curve.Transformed(location_of(placing).Transformation())
+        assert isinstance(curve, Geom_Curve)
+        return Piece(self.id, self.called, curve, self.t0, self.t1)
 
     @cached_property
     def _adaptor(self) -> GeomAdaptor_Curve:

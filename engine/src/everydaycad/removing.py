@@ -20,6 +20,7 @@ from everydaycad.format_types import (
     Step,
 )
 from everydaycad.placing import Placing, in_wholes
+from everydaycad.repeating import place_parts
 
 
 @dataclass(frozen=True)
@@ -276,9 +277,7 @@ def bring_back(document: EcadDocument, were: Mapping[str, Placing]) -> None:
     """Put the parts that aren't used up any more where they are on the whole, which can
     have moved since. `were` is from before that changed."""
     used = format.used_up(document)
-    for part in document.parts:
-        if part.id in were and part.id not in used:
-            part.place = were[part.id].written()
+    place_parts(document, {id: it for id, it in were.items() if id not in used})
 
 
 def named(document: EcadDocument, removal: Removal) -> list[str]:

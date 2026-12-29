@@ -464,6 +464,57 @@ def test_a_copy_with_something_of_its_own_stays_and_says_so():
     assert model.parts["peg-4"].material == "steel"
 
 
+def spots_of(model: Model) -> list[tuple[float, ...]]:
+    middles = [part.solid.center() for part in model.parts.values()]
+    return [tuple(round(it, 3) for it in middle) for middle in middles]
+
+
+def test_an_array_of_parts_goes_by_where_they_are_now():
+    model = ecad.new("Test")
+    peg = model.add_part("Peg")
+    sketch = peg.add_sketch("Round")
+    sketch.circle(6)
+    peg.extrude(sketch, 10, name="Rod")
+    peg.move((20, 0, 0))
+    ring = model.array_circle(peg, "Z", count=4, name="Ring")
+    assert spots_of(model) == [(20, 0, 5), (0, 20, 5), (-20, 0, 5), (0, -20, 5)]
+    # One that goes somewhere by itself stays off by as much when the original moves.
+    model.parts["peg-3"].move((0, 0, 7))
+    peg.move((10, 0, 0))
+    assert spots_of(model) == [(30, 0, 5), (0, 30, 5), (-30, 0, 12), (0, -30, 5)]
+    ring.count = 2
+    assert [*model.parts] == ["peg", "peg-2", "peg-3"]
+    assert "doesn't make copy 3 any more" in problem(model)[1]
+    model.parts["peg-3"].remove(dependents="remove")
+    peg.put_back()
+    peg.turn(90, "Y", about=(0, 0, 0))
+    assert spots_of(model) == [(5, 0, 0), (-5, 0, 0)]
+
+
+def test_an_axis_on_a_part_that_moved():
+    model = ecad.new("Test")
+    base = model.add_part("Base")
+    sketch = base.add_sketch("Square")
+    sketch.rectangle(10, 10)
+    block = base.extrude(sketch, 10, name="Block")
+    peg = model.add_part("Peg")
+    sketch = peg.add_sketch("Round")
+    sketch.circle(6)
+    peg.extrude(sketch, 10, name="Rod")
+    base.turn(90, "Z", about=(0, 0, 0))
+    row = model.array_line(peg, "block/l1 & block/top", 20, count=3, name="Row")
+    assert spots_of(model)[2:] == [(0, 20, 5), (0, 40, 5)]
+    base.put_back()
+    assert spots_of(model)[2:] == [(20, 0, 5), (40, 0, 5)]
+    row.remove(dependents="remove")
+    lines = model.add_sketch("Lines")
+    lines.path([(0, 0), (30, 0), (30, 30)])
+    base.move((0, 0, 50))
+    model.array_curve(peg, lines, count=3)
+    assert spots_of(model)[2:] == [(30, 0, 5), (30, 30, 5)]
+    assert block.id
+
+
 def test_a_grid_of_parts():
     model, peg, ring = pegs()
     ring.remove(dependents="remove")

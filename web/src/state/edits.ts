@@ -71,12 +71,15 @@ export const SIZES = new Set([
   "pitch",
   "height",
   "turns",
+  "count",
+  "by",
   "depth",
   "out",
   "diameter",
 ]);
 export const PARTS = new Set(["part", "parts"]);
-export const STEPS = new Set(["sketch"]);
+/** Those with the id of a step, and nothing else. */
+export const STEPS = new Set(["sketch", "repeats", "array"]);
 /** Fields that can name a face or edge, or what another step made. */
 export const GEOMETRY = new Set([
   "on",
@@ -400,6 +403,9 @@ export function drawnIn({ steps }: Pick<EcadDocument, "steps">) {
     const step = byId.get(id);
     if (isFromSketch(step)) return step.sketch;
     if (step?.kind === "sketch") return id; // As in row/l1.
+    // `row/p4(peg/top)` is on the copy at a point.
+    if (step?.kind === "array")
+      return step.shape.kind === "points" ? step.shape.sketch : undefined;
     if (step?.kind !== "loft") return undefined;
     const outline = /^\(([a-z]+\d+)[-)]/.exec(after)?.[1];
     return outlinesOf(step).find((each) => each.id === outline)?.sketch;

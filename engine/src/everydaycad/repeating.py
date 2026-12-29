@@ -26,6 +26,7 @@ from everydaycad.format_types import (
     Step,
     Sweep,
 )
+from everydaycad.placing import Placing
 
 REPEATABLE = (Extrude, Revolve, Sweep, Loft, Array)
 
@@ -87,6 +88,39 @@ def first_part(steps: Mapping[str, Step], array: Array) -> str | None:
         seen.add(inner.id)
         array = inner
     return array.parts[0]
+
+
+def place_parts(document: EcadDocument, placings: Mapping[str, Placing]) -> None:
+    """Put parts in other places. The original leads: the copies that an array makes of
+    a part go along with it, and one that was moved by itself stays off by as much."""
+    were = {part.id: Placing.of(part.place) for part in document.parts}
+    parts = {part.id: part for part in document.parts}
+    own = {
+        step.part: step.original
+        for step in document.steps
+        if isinstance(step, Insert) and step.array
+    }
+    now: dict[str, Placing] = {}
+
+    def look(id: str) -> Placing:
+        if id in now:
+            return now[id]
+        now[id] = were[id]  # A file by hand could go around in a circle.
+        given, source = placings.get(id), own.get(id)
+        if given is not None and given.written() != were[id].written():
+            now[id] = given  # It goes somewhere by itself.
+        elif source in parts and (lead := look(source)) is not were[source]:
+            if parts[id].place == parts[source].place:
+                now[id] = lead
+            else:
+                now[id] = lead.then(were[source].undone).then(were[id])
+        return now[id]
+
+    for id in parts:
+        look(id)
+    for id, placing in now.items():
+        if placing is not were[id]:
+            parts[id].place = placing.written()
 
 
 def loose_points(sketch: Sketch) -> list[str]:

@@ -535,6 +535,8 @@ export interface Wanted {
   into: string[];
   /** Where the engine found the joints. One that has a problem isn't among them. */
   seats: JointSeat[];
+  /** Where the copies of each array are, as one that is copied has a place of its own from there on. */
+  arrays?: ArrayCopies[];
 }
 
 /**
@@ -610,7 +612,14 @@ export function duplicateParts(file: EcadFile, documentId: string, wanted: Wante
   );
   const newParts = copied.part.map((part): Part => {
     const { grounded: _grounded, place, ...rest } = part;
-    const there = movedPlace(place, by);
+    const inArray = document.steps.find((step) => isArrayCopy(step) && step.part === part.id);
+    const at =
+      isArrayCopy(inArray) &&
+      wanted.arrays
+        ?.find(({ id }) => id === inArray.array)
+        ?.copies.find(({ id }) => id === String(inArray.number))?.place;
+    const own = at ? writtenOf(andThen(placingOf(at), placingOf(place))) : place;
+    const there = movedPlace(own, by);
     return {
       ...rest,
       id: get("part", part.id),
@@ -622,6 +631,10 @@ export function duplicateParts(file: EcadFile, documentId: string, wanted: Wante
   const newSteps = steps.map((step): Step => {
     const next = { ...follow(step), id: get("step", step.id) };
     const { part } = step;
+    if (next.kind === "insert") {
+      delete next.array;
+      delete next.number;
+    }
     if (part !== undefined && !every.has(part)) next.part = get("part", owners.get(step.id)!);
     // It goes by the name of its part.
     const was = document.parts.find(({ id }) => id === part)?.name;
