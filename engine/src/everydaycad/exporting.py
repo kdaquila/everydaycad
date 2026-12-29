@@ -170,9 +170,7 @@ def _glb(
         raise BuildError(problems)
     solids = {id: solid for id, solid in built.parts.items() if id in ids}
     assemblies = {home.id: model._assembly(home) for home in model.file.documents}
-    data, triangles = to_glb(
-        file, solids, built.joints, built.limits, assemblies, fineness
-    )
+    data, triangles = to_glb(file, solids, built.joints, assemblies, fineness)
     return Exported(data, len(parts), triangles)
 
 
