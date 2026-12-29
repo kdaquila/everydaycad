@@ -264,7 +264,7 @@ export interface Export {
    */
   parts: [string, ...string[]];
   /**
-   * Only for stl. Normal if left out.
+   * Only for stl and glb. If left out, stl is normal and glb is fine.
    */
   fineness?: "coarse" | "normal" | "fine";
 }
@@ -1266,7 +1266,7 @@ export interface Exported {
   kind: "exported";
   reply_to: number;
   /**
-   * Only for stl.
+   * Only for stl and glb.
    */
   triangles?: number;
 }

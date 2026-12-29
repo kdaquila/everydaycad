@@ -85,6 +85,7 @@ if TYPE_CHECKING:
     from everydaycad.measure import Corner, Edge, Exact, Face, Measured
     from everydaycad.measure import Place as Spot
     from everydaycad.memory import Memory
+    from everydaycad.meshing import Fineness
     from everydaycad.motion import Motion, Sway
     from everydaycad.outside import Outside
     from everydaycad.overlaps import Overlap
@@ -92,7 +93,6 @@ if TYPE_CHECKING:
     from everydaycad.rebuild import Rebuild
     from everydaycad.relations import Place
     from everydaycad.sizes import Kind
-    from everydaycad.stl import Fineness
 
 type Dependents = Literal["refuse", "remove", "keep"]
 """What to do with the steps that need one that is taken out."""
@@ -373,6 +373,7 @@ class Model:
         self._built_from: tuple[object, ...] | None = None
         """What there was when it was last built, to see that nothing changed."""
         self._memory = memory
+        self._triangles: int | None = None
         self._measured: dict[str, Measured] = {}
         self._pictures: dict[str, bytes] = {}
         """Pictures to trace that `save` still has to put beside the file."""
@@ -2042,9 +2043,10 @@ class Model:
         and materials. `.stl` has only triangles, in mm. `.glb` is for Blender and Godot
         and has the joints too: see `docs/blender-and-gltf.md`.
 
-        `parts` exports only those. `fineness` is for STL: "coarse", "normal", "fine",
-        or how many mm the triangles may stray. If a part has a problem, this raises
-        `BuildError` and writes nothing.
+        `parts` exports only those. `fineness` is for STL and glTF: "coarse", "normal",
+        "fine", or how many mm the triangles may stray. Left out, STL is normal and glTF
+        is fine. `exported_triangles` says how many there are. If a part has a problem,
+        this raises `BuildError` and writes nothing.
         """
         from everydaycad.exporting import KINDS, export
 
@@ -2062,7 +2064,14 @@ class Model:
             is_all=parts is None,
         )
         format.write_bytes(exported.data, path)
+        self._triangles = exported.triangles
         return path
+
+    @property
+    def exported_triangles(self) -> int | None:
+        """How many triangles the last export made. None if it was STEP, which has
+        none, or if nothing was exported yet."""
+        return self._triangles
 
     # Saving it
 

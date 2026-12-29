@@ -1480,10 +1480,11 @@ def test_exports_what_the_page_has(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         # A stuck one doesn't hold up the rest forever.
         await send(203, with_width(page.file, STUCK), format="step", **both)
         await asyncio.sleep(0.1)
-        await send(204, page.file, format="glb", **both)
+        await send(204, page.file, format="glb", fineness="coarse", **both)
         assert (await answer(203))["about"] == "Exporting this takes too long."
         head, data = await shapes(page.ws)
         assert (head["reply_to"], data[:4]) == (204, b"glTF")
+        assert head["triangles"] > 0
 
         await send(205, page.file, format="step", parts=["gone"])
         assert (await answer(205))["kind"] == "not_exported"

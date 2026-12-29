@@ -1333,15 +1333,22 @@ model.export("arm.stl", [model.parts["arm"]], fineness="fine")
 
 **STEP** keeps round faces round, so it is the one for calculations. Several parts become one assembly, with each part where it is in the model, also if it was [moved](#moving-parts). The material is only its name, such as `steel`, without a density or stiffness, as those aren't in the model either. A part in several loose pieces stays one product with several solids. Programs that use Open CASCADE, such as FreeCAD, may not show the material of such a part, though it is in the file.
 
-**STL** is as fine as you ask for. A hole of 6 mm gets 24 sides with coarse, 48 with normal and 144 with fine:
+**STL** has only triangles:
+
+- An STL file can't say what its units are. If another program asks, it is mm.
+- Every mesh is checked before it is written, and has no gaps. Several parts are separate meshes in one file, and most programs show them as one thing. Export them one at a time to keep them apart.
+
+### How fine the triangles are
+
+STL and glTF are as fine as you ask for. A hole of 6 mm gets 24 sides with coarse, 48 with normal and 144 with fine:
 
 | `fineness` | At most this far off | At most this much turn between triangles |
 |---|---|---|
 | `"coarse"` | 0.5 mm | 30° |
-| `"normal"`, if you don't say | 0.1 mm | 15° |
-| `"fine"` | 0.01 mm | 5° |
+| `"normal"`, for STL if you don't say | 0.1 mm | 15° |
+| `"fine"`, for glTF if you don't say | 0.01 mm | 5° |
 | A number, such as `0.05` | That many mm | 15° |
 
+- `model.exported_triangles` is how many triangles the last export made.
+- Large parts with curves get many triangles with fine. If a file gets too big, use normal.
 - Curves smaller than about 0.2 mm can turn more than that, as triangles don't get any smaller.
-- An STL file can't say what its units are. If another program asks, it is mm.
-- Every mesh is checked before it is written, and has no gaps. Several parts are separate meshes in one file, and most programs show them as one thing. Export them one at a time to keep them apart.
