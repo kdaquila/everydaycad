@@ -13,7 +13,7 @@ export function HeldDrawings({ sketch }: { sketch: Sketch }) {
   const drawings = [...drawingsIn(sketch)];
   if (!drawings.length) return null;
   return (
-    <div className="flex max-h-32 flex-col overflow-y-auto">
+    <div className="scrollbar-room flex max-h-32 flex-col overflow-y-auto">
       {drawings.map(([name, ids]) => (
         <div key={name} className="flex items-center gap-2">
           <Tip

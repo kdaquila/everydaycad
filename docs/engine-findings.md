@@ -687,6 +687,43 @@ Looked up on 2026-12-27, for Python 3.13:
 
 **Not tested:** limits, contacts that open, real CAD parts, drawing in the page, many mechanisms in one file, slower PCs, Linux, and MuJoCo after a change of sizes.
 
+## Cuts that go wrong
+
+Built for [issue 261](https://github.com/kdaquila/everydaycad/issues/261), in [doubting.py](../engine/src/everydaycad/doubting.py), with build123d 0.15.0 and nanocct 8.0.2.2. A cut can take away the wrong amount, and Open CASCADE still says that it worked and that the solid is valid.
+
+**When it happens:** the side of a curve that gets wider or narrower on the way is a spline of about 200 pieces. Where such a side crosses a face, Open CASCADE finds the line between them only to about 0.007 mm. Now and then it then loses the corner where that line meets the next one. The corner becomes a loose spot of 0.01 to 31 mm, and all that is near it is taken for the same place. So a bit of the hole is missing, or all of it. The solid that is cut away is right.
+
+- 5 of 256 cuts with random outlines through a plate were wrong, all with a taper, by 0.6 to 89 mm³. For one of them nothing was taken away, and it said that the cut misses the part.
+- For some outlines it goes wrong at nearly every taper, so a slightly different one doesn't always help.
+- None of about 100 curved outlines without a taper went wrong, and none of 729 pairs of boxes, balls, rods, cones, tubes, rings and rounded boxes, cut and joined, many of them flush or only touching. One join of those came out broken, which was refused before too.
+
+**How it is noticed:** a wrong result always had a sign, and looking for those takes 0.04 to 1.3 ms for all of a sample file, and 4.5 ms for a part of 162 steps that takes 7 seconds. No join or cut in the samples has one.
+
+| Sign | Wrong results with it |
+|---|---|
+| A warning that Open CASCADE keeps to itself, other than `UnableToOrientTheShape` | all 5 above |
+| A corner that is loose by more than 0.01 mm, and wasn't there before | all of them, and 2 more that had no warning |
+
+`UnableToOrientTheShape` is common with whole balls and rounded corners, and all 26 results with it were right. Of 136 cuts that were measured, the ones with no corner looser than 0.01 mm were right to 0.0015 mm³.
+
+A sign alone doesn't mean that it is wrong: many with a corner loose by up to 0.19 mm are right. So only then, more is done:
+
+1. **A cut is made again with a solid that stops right at the flat face where the part ends.** That solid has an edge there already, so there is nothing to find. This was right each time. Copies and mirror images of a cut get the same. Only what is above and below the cut counts, so a higher block beside it doesn't matter.
+2. **If that can't be, or is doubtful too, it is measured.** What is left and what both have in common has to add up to the part. Open CASCADE knows already where the solids meet, so making those is quick, but measuring curved sides can take seconds. If the part can't be measured, the solid that is cut away has to add up instead. What is right is kept. That lets through what is off by about 0.002%: up to 0.16 mm³ of 8380 was seen. If the two have nothing in common, it looks whether an edge of one runs through the other, as whole holes were lost that way.
+3. **What is wrong is refused**, with a message to change the taper, the widths or the size.
+
+The same check is on whole parts that are combined, on `model.overlaps()`, and on parts that a picture cuts open. Those can't be made again in another way, so there it only refuses. Before, `overlaps()` found nothing where two parts share 7607 mm³, and one picture showed 13,596 mm³ of a piece of 7607.
+
+A cut that is made again takes about a second longer, and one that is measured up to about 3 seconds. Both are remembered like any other step.
+
+**Tried at the end** on 133 random models, with holes, bosses, widths, end sizes and arrays on plates, wedges and rods, each measured on its own as well. Five were doubtful: two were made again, and three were right and kept. None was refused, and none without a sign was wrong. Outlines that close up on the way don't get this far.
+
+**What didn't help:** a tolerance of 0.00001 to 0.001 mm, the two solids in the other order, turning both, cutting off what is past the plate first, a hole that goes farther past the plate, sides made as another kind of spline, and splines of fewer pieces. The last one helped for half of them.
+
+**Measured each time instead**, a cut with curved sides would take 0.4 to 2 seconds longer, and it wouldn't find more.
+
+**Not solved:** where such a hole comes out through a round or slanted face, or where something with such sides is joined on, there is no other way to make it yet. Those that are wrong are refused. A part that comes with corners loose by 1 mm or more can hide a new fault near them. That was only seen with a box made that way on purpose.
+
 ## Combining whole parts
 
 A combine goes the same way as an add or a cut: on `raw`, with what Open CASCADE reports for each face. So faces keep the names they had on their own parts. The code is in [combining.py](../engine/src/everydaycad/combining.py).

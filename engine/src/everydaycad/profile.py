@@ -98,6 +98,30 @@ class Section:
         """Whether it goes from wider than the sketch to narrower, or the other way."""
         return self.out_low * self.out_high < 0
 
+    def part(self, low: float, high: float) -> "list[Section]":
+        """What of it is between these heights, if there is any."""
+        low, high = max(self.low, low), min(self.high, high)
+        if (low, high) == (self.low, self.high):
+            return [self]
+        if high - low <= SAME:
+            return []
+
+        def at(height: float, start: float, end: float) -> float:
+            part = (height - self.low) / (self.high - self.low)
+            return start if start == end else _between(start, end, part)
+
+        return [
+            replace(
+                self,
+                low=low,
+                high=high,
+                out_low=at(low, self.out_low, self.out_high),
+                out_high=at(high, self.out_low, self.out_high),
+                size_low=at(low, self.size_low, self.size_high),
+                size_high=at(high, self.size_low, self.size_high),
+            )
+        ]
+
     def halves(self) -> "tuple[Section, Section]":
         """What is on each side of where it is as wide as the sketch."""
         part = self.out_low / (self.out_low - self.out_high)

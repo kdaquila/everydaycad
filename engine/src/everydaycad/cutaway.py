@@ -9,6 +9,7 @@ from build123d import Compound, Edge, Face, GeomType, Plane, Solid, Vector
 from nanocct import TopoDS
 from nanocct.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut
 
+from everydaycad.doubting import WrongResult, check
 from everydaycad.overlaps import TOO_SMALL, meet, run
 
 type Axis = Literal["x", "y", "z"]
@@ -134,6 +135,11 @@ def _cut(part: Solid | Compound, space: Solid, slices: Sequence[Slice]) -> Opene
     left = run(work, part, space)
     if left is None:
         raise RuntimeError("Open CASCADE couldn't cut the parts open there.")
+    try:
+        check(work, [part], [space])
+    except WrongResult as error:
+        message = "Open CASCADE can't cut the parts open right there. Move the cut a "
+        raise RuntimeError(f"{message}little.") from error
 
     came_from = {
         Face(TopoDS.Face(piece)): face

@@ -7,6 +7,7 @@ step reads has to go into its key as well. When in doubt, put in more: that only
 time. `tests/test_memory.py` compares this with building from scratch.
 """
 
+import math
 from bisect import bisect_right
 from collections.abc import (
     Callable,
@@ -53,6 +54,7 @@ from everydaycad.arraying import (
 from everydaycad.blend import Group, NotBlended, bend_after, blend, sharp_end_after
 from everydaycad.closest import instead, quoted
 from everydaycad.combining import NotCombined, Other, called_from, combine_parts, put
+from everydaycad.doubting import WrongResult
 from everydaycad.faces import make_face
 from everydaycad.flat import lined_up, read_shapes
 from everydaycad.format import (
@@ -2048,12 +2050,37 @@ class _Builder:
                         which = "On the other side,"
                     message = f'{which} "{step.name}" doesn\'t work: {error}'
                     raise NotRepeated(message) from error
+                except WrongResult as error:
+                    raise NotRepeated(_missed(step)) from error
             if not made:
                 before = self._bench.solid(shaped.before) if shaped.before else None
                 made.extend(solid.pieces(before))
             return moved(made, item)
 
-        return Tool(step, solid.MISSES, solid.IS_CHECKED, pieces)
+        def closely(
+            part: NamedSolid, item: Item, copy: list[NamedSolid]
+        ) -> list[NamedSolid] | None:
+            # What stops at a face doesn't go past the part.
+            if not isinstance(solid, _Extruding):
+                return None
+            if isinstance(solid.step.extent, FaceExtent):
+                return None
+            place = item.placing
+            there = solid if place.flipped else solid.elsewhere(item)
+            if place.flipped:
+                part = put(part, place.undone)
+                copy = [put(it, place.undone) for it in copy]
+            try:
+                closer = there.closely(part, copy)
+                found = closer.pieces(part) if closer else None
+                if found and place.flipped:
+                    return [put(it, place) for it in found]
+                return found
+            except (StepError, NotReached, WrongWidth, WrongResult) as error:
+                return [] if str(error) == solid.MISSES else None
+
+        wrong = _missed(step)
+        return Tool(step, solid.MISSES, solid.IS_CHECKED, pieces, closely, wrong)
 
     def _inside(self, array: str) -> set[str]:
         step = self._steps[array]
@@ -2139,6 +2166,8 @@ class _Builder:
                 is_taper = isinstance(error, ClosesUp)
                 wrong = (Wrong("taper", str(error)),) if is_taper else ()
                 refused = Refused("" if wrong else str(error), wrong=wrong)
+            except WrongResult:
+                refused = Refused(_missed(step))
             # Any other error is Open CASCADE's. Those are tried again every time.
             if not has_run_out:
                 self._memory.made.put(key, refused)
@@ -2262,6 +2291,15 @@ MISSED = (
 )
 
 
+def _missed(step: Step) -> str:
+    if isinstance(step, Extrude) and (step.taper or step.widths or step.end_size):
+        message = (
+            "Open CASCADE can't work out where the slanted sides of this meet the "
+        )
+        return message + "part. Change its taper, its widths or its size a little."
+    return MISSED
+
+
 @dataclass(frozen=True)
 class _Solid[S: MakesSolid]:
     """One step that makes something solid from sketches, and adds it, cuts it or makes
@@ -2277,16 +2315,41 @@ class _Solid[S: MakesSolid]:
         """What to add or cut, one solid or more for each area."""
         raise NotImplementedError
 
+    def closely(
+        self, part: NamedSolid, pieces: Sequence[NamedSolid]
+    ) -> "_Solid[S] | None":
+        """The same, but it stops right where the part ends, if it goes past a flat
+        face there. Then Open CASCADE has less to work out. `pieces` are what it is made
+        of without that."""
+        return None
+
+    def _combined(
+        self, part: NamedSolid, *, keep: bool
+    ) -> tuple[list[NamedSolid], NamedSolid | None]:
+        """What it was made with too. Raises `WrongResult` if nothing works."""
+        operation = self.step.operation
+        assert operation != "new"
+        pieces = self.pieces(part)
+        with suppress(WrongResult):
+            changed = combine(operation, part, pieces, keep_lines=keep, no_doubt=True)
+            return pieces, changed
+        if closer := self.closely(part, pieces):
+            with suppress(WrongResult, NotReached, StepError, WrongWidth):
+                others = closer.pieces(part)
+                return others, combine(operation, part, others, keep_lines=keep)
+        # Now it is worth measuring, which can take seconds.
+        return pieces, combine(operation, part, pieces, keep_lines=keep)
+
     def build(self, part: NamedSolid | None) -> NamedSolid:
         step = self.step
-        pieces = self.pieces(part)
         if part is None or step.operation == "new":
+            pieces = self.pieces(part)
             new = combine("add", pieces[0], pieces[1:]) if pieces[1:] else pieces[0]
             assert new
             return new
 
         keep = step.operation == "add" and step.keep_lines
-        changed = combine(step.operation, part, pieces, keep_lines=keep)
+        pieces, changed = self._combined(part, keep=keep)
         if self.IS_CHECKED and not adds_up(step.operation, part, pieces, changed):
             raise StepError(MISSED)
         if changed is None:
@@ -2342,8 +2405,23 @@ def _called_in(sketch: Sketch) -> dict[str, str]:
 ROUNDING = 1e-4  # mm. How much the box around a face can be off.
 
 
+@dataclass(frozen=True)
 class _Extruding(_Making[Extrude, _Stop]):
     MISSES = MISSES
+
+    within: tuple[float, float] = (-math.inf, math.inf)
+    """See `TaperedPush`."""
+
+    @override
+    def closely(
+        self, part: NamedSolid, pieces: Sequence[NamedSolid]
+    ) -> "_Extruding | None":
+        if self.step.operation != "cut" or not read_shape(self.step, self.formulas):
+            return None
+        low, high = _flat_ends(part, self.result.plane, pieces)
+        if (low, high) == self.within:
+            return None
+        return replace(self, within=(low, high))
 
     @override
     def pieces(self, part: NamedSolid | None) -> list[NamedSolid]:
@@ -2575,6 +2653,7 @@ class _Extruding(_Making[Extrude, _Stop]):
                     plane,
                     shape,
                     back,
+                    self.within,
                 )
                 for region in self._regions()
             ]
@@ -2608,6 +2687,7 @@ class _Extruding(_Making[Extrude, _Stop]):
             plane,
             shape,
             back,
+            self.within,
             about,
             reach,
             back or 1.0,
@@ -2628,6 +2708,41 @@ def _farthest(shape: Solid | Compound, push: ScaledPush) -> float:
         if abs(end - far) < 1e-4:
             return end
     return far
+
+
+def _flat_ends(
+    part: NamedSolid, plane: Plane, pieces: Sequence[NamedSolid]
+) -> tuple[float, float]:
+    """Where a part ends below and above a plane, on the sides where it ends in a face
+    that lies along the plane. Only what is above or below these pieces counts, so a
+    higher block beside them doesn't matter."""
+    back = plane.location.inverse()
+    tools = [it.raw.moved(back).bounding_box() for it in pieces]
+    near: list[tuple[Face, float, float]] = []
+    for face in part.raw_names:
+        box = face.moved(back).bounding_box()
+        if any(
+            box.min.X < it.max.X + ROUNDING
+            and it.min.X < box.max.X + ROUNDING
+            and box.min.Y < it.max.Y + ROUNDING
+            and it.min.Y < box.max.Y + ROUNDING
+            for it in tools
+        ):
+            near.append((face, box.min.Z, box.max.Z))
+    ends = [-math.inf, math.inf]
+    if not near:
+        return ends[0], ends[1]
+    low, high = min(it[1] for it in near), max(it[2] for it in near)
+    for face, _, _ in near:
+        if face.geom_type != GeomType.PLANE:
+            continue
+        if abs(face.normal_at().dot(plane.z_dir)) < 1 - 1e-12:
+            continue
+        at = (face.center() - plane.origin).dot(plane.z_dir)
+        for side, end in enumerate((low, high)):
+            if abs(at - end) < ROUNDING:
+                ends[side] = at
+    return ends[0], ends[1]
 
 
 def _fitting(push: Push, made: NamedSolid) -> NamedSolid:

@@ -6,6 +6,7 @@ import { commandOf, runCommand } from "@/commands/commands";
 import type { Variable } from "@/format";
 import { EmptyState } from "@/pieces/EmptyState";
 import { Icon } from "@/pieces/Icon";
+import { useClickSelects } from "@/pieces/NumberInput";
 import type { Quantity } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { toSize, usesOf, valueProblem } from "@/state/edits";
@@ -20,6 +21,7 @@ function Cell({
   value,
   check = () => undefined,
   onKeep,
+  isSize,
   lines,
   className,
   ...props
@@ -28,6 +30,7 @@ function Cell({
   value: string;
   check?: (typed: string) => string | undefined;
   onKeep: (typed: string) => void;
+  isSize?: boolean;
   /** For a text that can have several lines: whether all of them show, or just the first. */
   lines?: "all" | "first";
   placeholder?: string;
@@ -50,6 +53,23 @@ function Cell({
       ? (check(typed) ?? "This can be used now. Click it and press Enter.")
       : undefined;
 
+  const handlers = {
+    onBlur({ currentTarget: field }: FocusEvent<HTMLElement>) {
+      field.scrollTop = 0; // So that the first line shows.
+      setLeft(true);
+      if (typed === value || check(typed)) return;
+      // The kept text may be tidier than what was typed, and it is what shows from now on.
+      setTyped(value);
+      if (typed.trim() !== value) onKeep(typed.trim());
+    },
+    onKeyDown(event: KeyboardEvent<HTMLElement>) {
+      const isLine = lines && event.key === "Enter" && event.shiftKey;
+      if (isLine || (event.key !== "Enter" && event.key !== "Escape")) return;
+      event.preventDefault();
+      event.currentTarget.blur();
+    },
+  };
+  const sizeHandlers = useClickSelects(handlers);
   const Field = lines ? "textarea" : "input";
   return (
     <td className={cn("border-t border-raised", className)}>
@@ -69,20 +89,7 @@ function Cell({
           setTyped(event.target.value);
           setLeft(false);
         }}
-        onBlur={({ currentTarget: field }: FocusEvent<HTMLElement>) => {
-          field.scrollTop = 0; // So that the first line shows.
-          setLeft(true);
-          if (typed === value || check(typed)) return;
-          // The kept text may be tidier than what was typed, and it is what shows from now on.
-          setTyped(value);
-          if (typed.trim() !== value) onKeep(typed.trim());
-        }}
-        onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
-          const isLine = lines && event.key === "Enter" && event.shiftKey;
-          if (isLine || (event.key !== "Enter" && event.key !== "Escape")) return;
-          event.preventDefault();
-          event.currentTarget.blur();
-        }}
+        {...(isSize ? sizeHandlers : handlers)}
         {...props}
       />
       {problem && (
@@ -133,6 +140,7 @@ function VariableRow({ variable, result }: { variable: Variable; result?: Quanti
         className={cn(FIRST_LINE, "@max-[13rem]:col-span-2")}
         label={`Value of ${name}`}
         value={String(value)}
+        isSize
         check={valueProblem}
         onKeep={(typed) => changeVariable(variable, { value: toSize(typed) })}
       />

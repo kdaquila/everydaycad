@@ -11,7 +11,7 @@ import { RECENT, recentFiles, rememberFiles } from "@/state/recent";
 import { startingWindow, useWindow } from "@/state/window";
 
 const { open, rename, leave } = useServer.getState();
-const user = userEvent.setup();
+const user = userEvent.setup({ delay: null });
 let forget: () => void;
 
 beforeEach(() => {

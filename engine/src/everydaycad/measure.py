@@ -1,6 +1,7 @@
 """Measures parts, and their faces, edges and corners, from the exact shapes."""
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from itertools import pairwise
 from typing import cast
@@ -13,12 +14,17 @@ from nanocct.Adaptor3d import Adaptor3d_Surface
 from nanocct.BRep import BRep_Builder, BRep_Tool
 from nanocct.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from nanocct.BRepBuilderAPI import BRepBuilderAPI_Copy, BRepBuilderAPI_NurbsConvert
-from nanocct.BRepGProp import BRepGProp
+from nanocct.BRepGProp import (
+    BRepGProp,
+    BRepGProp_Domain,
+    BRepGProp_Face,
+    BRepGProp_Vinert,
+)
 from nanocct.GCPnts import GCPnts_AbscissaPoint
 from nanocct.Geom import Geom_BSplineSurface, Geom_RectangularTrimmedSurface
 from nanocct.Geom2dAdaptor import Geom2dAdaptor_Curve
 from nanocct.GeomAbs import GeomAbs_CurveType, GeomAbs_SurfaceType
-from nanocct.gp import gp_Pnt2d, gp_Trsf, gp_Vec, gp_Vec2d
+from nanocct.gp import gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec, gp_Vec2d
 from nanocct.GProp import GProp_GProps
 from nanocct.NCollection import NCollection_Array1
 from nanocct.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum
@@ -45,6 +51,7 @@ GAUSS = [
     for at, by in np.transpose(np.polynomial.legendre.leggauss(12))
 ]
 PIECES = 4
+STRAIGHT = 1e-8  # how far off the lines on a side may be, for their length
 NOT_MEASURED = (
     "One of its curved faces can't be measured exactly, so there is no volume or area. "
     "A slightly different size often helps."
@@ -264,24 +271,71 @@ def length(edge: cad.Edge) -> float:
 
 
 def area(face: cad.Face) -> float:
-    if _is_simple(face):
+    if is_simple(face):
         return _quick_area(face.wrapped)
-    surface = BRepAdaptor_Surface(face.wrapped)
-    if surface.GetType() == GeomAbs_SurfaceType.GeomAbs_SurfaceOfExtrusion:
-        return _extruded_area(face, surface)
+    if _is_extruded(face):
+        close = PRECISE / 1000 * _quick_area(face.wrapped)
+        return abs(_along_outline(face, lambda _, out: out.Magnitude(), close))
     return _area(_in_pieces(face))
 
 
-def _extruded_area(face: cad.Face, surface: BRepAdaptor_Surface) -> float:
-    """Of a face that was extruded from a curve. Open CASCADE takes too few places along
-    a tall curve, and was up to 2% off.
+def _is_extruded(face: cad.Face) -> bool:
+    """From any curve, or moved out from such a face."""
+    surface: Adaptor3d_Surface = BRepAdaptor_Surface(face.wrapped)
+    is_moved = _is_moved(surface)
+    while _is_moved(surface):
+        surface = surface.BasisSurface()
+    if surface.GetType() == GeomAbs_SurfaceType.GeomAbs_SurfaceOfExtrusion:
+        return True
+    # Open CASCADE makes some longer before it moves them out, as splines.
+    is_spline = is_moved and surface.GetType() == SPLINE_SURFACE
+    return is_spline and _is_straight(surface.BSpline())
 
-    It is added up along the outline: how far each bit of that goes along the curve,
-    times how high up it is. What is on the way back is taken away again. The height
-    counts from the middle of the face, as the ends of its edges don't quite meet, and
-    that would count for more from further away."""
-    curve, way = surface.BasisCurve(), surface.Direction()
-    base = (surface.FirstVParameter() + surface.LastVParameter()) / 2
+
+def _is_straight(surface: Geom_BSplineSurface) -> bool:
+    """Whether it is a curve that was moved along a line, from its start to its end."""
+    ups = range(2, surface.NbVPoles() + 1)
+    first = [gp_Vec(surface.Pole(1, 1), surface.Pole(1, up)) for up in ups]
+    size = first[-1].Magnitude()
+    if any(first[-1].Crossed(it).Magnitude() > STRAIGHT * size**2 for it in first):
+        return False
+    for across in range(1, surface.NbUPoles() + 1):
+        start, weight = surface.Pole(across, 1), surface.Weight(across, 1)
+        for up, way in zip(ups, first, strict=True):
+            moved = gp_Vec(start, surface.Pole(across, up)).Subtracted(way)
+            if (
+                moved.Magnitude() > STRAIGHT * size
+                or abs(surface.Weight(across, up) - weight) > STRAIGHT * weight
+            ):
+                return False
+    return True
+
+
+def _along_outline(
+    face: cad.Face, much: Callable[[gp_Pnt, gp_Vec], float], close: float
+) -> float:
+    """Adds up something over an extruded face that is the same all the way up. Open
+    CASCADE takes too few places along a tall curve, so areas were up to 6% off, and
+    volumes 25%.
+
+    `much` gets a place, and which way out is there, as long as the area it stands for.
+    This goes along the outline: how far each bit of that goes along the curve, times
+    how high up it is. What is on the way back is taken away again."""
+    surface = BRepAdaptor_Surface(face.wrapped)
+    base, up = gp_Pnt(), gp_Vec()
+    surface.D1(
+        (surface.FirstUParameter() + surface.LastUParameter()) / 2,
+        (surface.FirstVParameter() + surface.LastVParameter()) / 2,
+        base,
+        gp_Vec(),
+        up,
+    )
+    up.Normalize()
+
+    def here(at: gp_Pnt2d) -> float:
+        there, across = gp_Pnt(), gp_Vec()
+        surface.D1(at.X(), at.Y(), there, across, gp_Vec())
+        return gp_Vec(base, there).Dot(up) * much(there, across.Crossed(up))
 
     def under(line: Geom2dAdaptor_Curve, start: float, end: float) -> float:
         middle, half = (start + end) / 2, (end - start) / 2
@@ -289,8 +343,7 @@ def _extruded_area(face: cad.Face, surface: BRepAdaptor_Surface) -> float:
         for place, weight in GAUSS:
             at, along = gp_Pnt2d(), gp_Vec2d()
             line.D1(middle + half * place, at, along)
-            pace = curve.DN(at.X(), 1).Crossed(gp_Vec(way)).Magnitude()
-            found += weight * (at.Y() - base) * along.X() * pace
+            found += weight * along.X() * here(at)
         return found * half
 
     def closer(
@@ -298,14 +351,17 @@ def _extruded_area(face: cad.Face, surface: BRepAdaptor_Surface) -> float:
     ) -> float:
         middle = (start + end) / 2
         halves = under(line, start, middle), under(line, middle, end)
-        if not depth or abs(sum(halves) - rough) <= close:
+        # The second is as close as numbers of this size get.
+        enough = max(close, 1e-13 * abs(rough))
+        if not depth or abs(sum(halves) - rough) <= enough:
             return sum(halves)
         return closer(line, start, middle, halves[0], depth - 1) + closer(
             line, middle, end, halves[1], depth - 1
         )
 
-    close = PRECISE / 1000 * _quick_area(face.wrapped)
     total = 0.0
+    starts: list[gp_Pnt2d] = []
+    ends: list[gp_Pnt2d] = []
     explorer = TopExp_Explorer(face.wrapped, TopAbs_ShapeEnum.TopAbs_EDGE)
     while explorer.More():
         edge = TopoDS.Edge(explorer.Current())
@@ -313,9 +369,17 @@ def _extruded_area(face: cad.Face, surface: BRepAdaptor_Surface) -> float:
         line = Geom2dAdaptor_Curve(flat, start, end)
         sum_ = closer(line, start, end, under(line, start, end), 30)
         is_back = edge.Orientation() == TopAbs_Orientation.TopAbs_REVERSED
-        total += -sum_ if is_back else sum_
+        total += sum_ if is_back else -sum_
+        starts.append(line.Value(end if is_back else start))
+        ends.append(line.Value(start if is_back else end))
         explorer.Next()
-    return abs(total)
+    # The edges don't quite meet. A gap of 0.001 mm counts for much on a high face, so
+    # this goes on from the end of each edge to the start that is closest.
+    for at in ends:
+        next_ = min(starts, key=at.SquareDistance)
+        starts.remove(next_)
+        total -= (next_.X() - at.X()) * (here(at) + here(next_)) / 2
+    return total
 
 
 def _area(shape: TopoDS.TopoDS_Shape, exact: float = STRICT) -> float:
@@ -342,11 +406,38 @@ def middle(shape: cad.Solid | cad.Compound) -> Place:
 
 def _volume(solid: cad.Solid) -> float:
     result = GProp_GProps()
-    if _is_simple(solid):
+    if is_simple(solid):
         BRepGProp.VolumeProperties_s(solid.wrapped, result)
-    else:
-        BRepGProp.VolumeProperties_s(_in_pieces(solid), result, STRICT)
+        return result.Mass()
+    if any(
+        _is_moved(BRepAdaptor_Surface(face.wrapped)) and _is_extruded(face)
+        for face in solid.faces()
+    ):
+        return _volume_by_face(solid)
+    BRepGProp.VolumeProperties_s(_in_pieces(solid), result, STRICT)
     return result.Mass()
+
+
+def _volume_by_face(solid: cad.Solid) -> float:
+    """What is between one place and each face, added up. A face that looks at the place
+    counts as less than nothing. Only this way can some be measured in their own way."""
+    rough = GProp_GProps()
+    BRepGProp.VolumeProperties_s(solid.wrapped, rough)
+    close = PRECISE / 1000 * abs(rough.Mass())
+    seen_from = BRep_Tool.Pnt_s(solid.vertices()[0].wrapped)
+
+    def much(there: gp_Pnt, out: gp_Vec) -> float:
+        return gp_Vec(seen_from, there).Dot(out) / 3
+
+    total = 0.0
+    for face in solid.faces():
+        if _is_extruded(face):
+            total += _along_outline(face, much, close)
+        else:
+            ready = TopoDS.Face(_ready(face))  # Held on to, as the outline doesn't.
+            surface, outline = BRepGProp_Face(ready), BRepGProp_Domain(ready)
+            total += BRepGProp_Vinert(surface, outline, seen_from, STRICT).Mass()
+    return total
 
 
 def _in_pieces(shape: cad.Face | cad.Solid) -> TopoDS.TopoDS_Shape:
@@ -501,7 +592,7 @@ def _uneven(
     return found
 
 
-def _is_simple(shape: cad.Face | cad.Solid | cad.Compound) -> bool:
+def is_simple(shape: cad.Face | cad.Solid | cad.Compound) -> bool:
     """Whether the quick way is exact, which it is without any freely curved edges or
     faces. A scaled arc is a curved face between circles."""
     simple = {GeomType.LINE, GeomType.CIRCLE}

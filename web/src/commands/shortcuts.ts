@@ -44,6 +44,7 @@ import { isMoving } from "@/move/state";
 import { isPlacing } from "@/plane/state";
 import { escapeSection, finishSection } from "@/section/mode";
 import { isSectioning } from "@/section/state";
+import { afterEnter } from "@/pieces/refusal";
 import { onEnter, onEscape } from "@/sketch/mode";
 import { useSketch } from "@/sketch/state";
 import { escape, finishTool, say, useWindow } from "@/state/window";
@@ -196,6 +197,7 @@ export function onKeyDown(event: KeyboardEvent) {
     else if (isMoving()) escapeMove();
     else if (isBringing()) finishBringing();
     else if (!onEnter() && editSelected()) event.preventDefault();
+    afterEnter();
   }
   // A click on nothing in a tab gives the focus to the whole panel.
   const isInView = !target || target === document.body || target.matches("[role=tabpanel]");

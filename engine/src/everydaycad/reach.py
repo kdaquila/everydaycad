@@ -26,6 +26,7 @@ from nanocct.BRepTools import BRepTools
 from nanocct.gp import gp_Dir, gp_Pln, gp_Pnt, gp_Vec
 from nanocct.TopAbs import TopAbs_ShapeEnum
 
+from everydaycad.doubting import WrongResult, check, check_split
 from everydaycad.faces import FlatFace
 from everydaycad.naming import (
     THINNEST,
@@ -141,7 +142,11 @@ def push_to_face(push: Push, target: Face) -> NamedSolid:
     else:
         length, ends = _length_past(start, way, [target]), [target]
     long = push.toward(length)
-    found, cuts = _stopped_by(push, long, ends, target)
+    found, cuts, wrong = None, False, None
+    try:
+        found, cuts = _stopped_by(push, long, ends, target)
+    except WrongResult as error:
+        wrong = error
     if not found and push.corners(length) != push.corners():
         # Where a leaning side just happens to end on the edge of what stops it, Open
         # CASCADE can miss that they meet. Then going on a bit farther helps.
@@ -149,6 +154,8 @@ def push_to_face(push: Push, target: Face) -> NamedSolid:
         found, _ = _stopped_by(push, longer, ends, target)
     if found:
         return found
+    if wrong:
+        raise wrong
     if far := push.closes_before(length):
         message = f"With this taper, it closes up after about {far:.3g} mm, before it "
         raise ClosesUp(message + "gets there. Make the taper smaller.")
@@ -172,9 +179,13 @@ def _stopped_by(
 ) -> tuple[NamedSolid | None, bool]:
     """The piece from the sketch to the first of these that stops all of it, and
     whether one of them cut it up."""
-    cuts = False
+    cuts, wrong = False, None
     for end in ends:
-        started = _started(push, long, end)
+        try:
+            started = _started(push, long, end)
+        except WrongResult as error:
+            wrong = error  # Another one can still stop it.
+            continue
         if len(started) == 1 and started[0].is_stopped(push.way):
             return started[0].solid, cuts
         cuts = cuts or len(started) > 1
@@ -182,6 +193,8 @@ def _stopped_by(
         is_round = target.geom_type == GeomType.CYLINDER
         if is_round and end is not target and _touches(long, end):
             break
+    if wrong:
+        raise wrong
     return None, cuts
 
 
@@ -213,6 +226,7 @@ def push_to_next(push: Push, parts: Sequence[NamedSolid]) -> list[NamedSolid]:
     long = push.toward(far)
     work = BRepAlgoAPI_Cut()
     _do(work, [long.raw], [part.raw for part in parts])
+    check(work, [long.raw], [part.raw for part in parts])
     pieces = _pieces(work, push, long, _faces_of(parts))
     started = [piece for piece in pieces if piece.starts]
     if not started:
@@ -238,6 +252,7 @@ def push_through_next(push: Push, part: NamedSolid) -> list[NamedSolid]:
     long = push.toward(length)
     work = BRepAlgoAPI_Common()
     _do(work, [long.raw], [part.raw])
+    check(work, [long.raw], [part.raw])
     pieces = list(_pieces(work, push, long, _faces_of([part])))
     if not pieces:
         raise Misses
@@ -291,6 +306,7 @@ def _started(push: Push, long: NamedSolid, end: Face) -> list[_Piece]:
     """What touches the sketch, once a face has split a long push."""
     work = BRepAlgoAPI_Splitter()
     _do(work, [long.raw], [end])
+    check_split(work, long.raw, end)
     return [it for it in _pieces(work, push, long, [end]) if it.starts]
 
 

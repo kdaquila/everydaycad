@@ -38,7 +38,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const user = userEvent.setup();
+const user = userEvent.setup({ delay: null });
 const documents = () => openFile()?.documents ?? [];
 const variables = () => openFile()?.variables.map(({ name, value }) => `${name} = ${value}`);
 const openVariables = (...list: Variable[]) =>
@@ -341,6 +341,21 @@ const newsOf = (before: EcadFile, after: EcadFile): OutsideNews => ({
 });
 
 const news = () => screen.getByRole("region", { name: "News" }).textContent;
+
+test("a click on the value of a variable selects it, to type over", async () => {
+  act(() => {
+    openVariables({ name: "wall", value: 60 });
+    showPanel("variables");
+  });
+  // Without sizes here, a whole click would go to the line between two panels.
+  const value = screen.getByLabelText<HTMLInputElement>("Value of wall");
+  act(() => value.focus());
+  value.setSelectionRange(1, 1);
+  fireEvent.mouseDown(value);
+  fireEvent.click(value);
+  await user.keyboard("90{Enter}");
+  expect(variables()).toEqual(["wall = 90"]);
+});
 
 test("typing is kept when another program changes the file, and undo brings back what was there", async () => {
   act(() => {

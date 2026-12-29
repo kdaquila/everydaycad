@@ -20,7 +20,7 @@ import {
 } from "@/state/window";
 import { useView } from "@/view/view";
 
-const user = userEvent.setup();
+const user = userEvent.setup({ delay: null });
 const now = () => useWindow.getState();
 
 beforeEach(() => {

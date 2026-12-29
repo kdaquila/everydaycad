@@ -10,7 +10,7 @@ import {
 import { Vector3 } from "three";
 
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { NumberInput } from "@/pieces/NumberInput";
 import { alongLine } from "@/extrude/arrow";
 import { type ShownPart, useShownParts } from "@/model/open";
 import { groundedIn, hangsOnJoints } from "@/state/bodies";
@@ -421,7 +421,7 @@ function MoveBox({ part, place }: { part: ShownPart; place: Pixel }) {
   }
 
   const field = (label: string, name: keyof Typed) => (
-    <Input
+    <NumberInput
       aria-label={label}
       placeholder="0"
       inputMode="text"

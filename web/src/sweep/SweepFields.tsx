@@ -134,7 +134,10 @@ export function PathRow({ draft, document, onChoose, trouble }: PathRowProps) {
       <span className="pt-1 text-muted">Path</span>
       <div className="flex min-w-0 flex-col gap-1">
         {path.length > 0 && (
-          <ul className="flex max-h-56 flex-col gap-1 overflow-y-auto" aria-label="Path">
+          <ul
+            className="scrollbar-room flex max-h-56 flex-col gap-1 overflow-y-auto"
+            aria-label="Path"
+          >
             {path.map((piece) => (
               <PieceRow
                 key={piece.id}

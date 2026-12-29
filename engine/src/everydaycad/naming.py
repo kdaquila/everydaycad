@@ -34,6 +34,7 @@ from nanocct.NCollection import NCollection_List
 from nanocct.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from nanocct.TopLoc import TopLoc_Location
 
+from everydaycad.doubting import WrongResult, check, is_doubtful
 from everydaycad.format import age, on_copy
 from everydaycad.whole import whole_edges
 
@@ -388,13 +389,15 @@ def combine(
     *,
     keep_lines: bool = False,
     only_touch: bool = False,
+    no_doubt: bool = False,
 ) -> NamedSolid | None:
     """Join solids, cut the others out of the first, or keep what they share with it.
-    None if nothing is left.
+    None if nothing is left. Raises `WrongResult` if Open CASCADE got it wrong.
 
     `keep_lines` keeps the lines where the others meet the first, between flush faces.
     `only_touch` is for solids that lie against each other and share no room. That is
-    many times faster, and wrong if they do.
+    many times faster, and wrong if they do. `no_doubt` takes any doubt as wrong,
+    instead of measuring.
     """
     match operation:
         case "add" | "join":
@@ -407,6 +410,11 @@ def combine(
         work.SetGlue(BOPAlgo_GlueEnum.BOPAlgo_GlueShift)
     if not carry_out(work, _shapes([first]), _shapes(others)):
         raise RuntimeError("the solids can't be combined")
+    raw = [it.raw for it in others]
+    if not no_doubt:
+        check(work, [first.raw], raw)
+    elif is_doubtful(work, [first.raw, *raw]):
+        raise WrongResult
 
     result = Compound(TopoDS.Compound(work.Shape()))
 

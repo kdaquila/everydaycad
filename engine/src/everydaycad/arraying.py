@@ -13,12 +13,14 @@ A mirror that repeats steps is made here too, as an array with one copy that is 
 """
 
 from collections.abc import Callable, Collection, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, replace
 
 from build123d import Edge
 
 from everydaycad.blend import Group, NotBlended, blend
 from everydaycad.combining import put, ready_to_mirror
+from everydaycad.doubting import WrongResult
 from everydaycad.format_types import (
     Chamfer,
     Extrude,
@@ -93,6 +95,11 @@ class Tool:
     """Whether to measure if Open CASCADE did it right."""
     pieces: Callable[[NamedSolid, Item], list[NamedSolid]]
     """What is added or cut there, by the names of the original."""
+    closely: Callable[[NamedSolid, Item, list[NamedSolid]], list[NamedSolid] | None]
+    """The same, but stopping right where the part ends. None if that can't be. It
+    takes what `pieces` gave."""
+    wrong: str
+    """What to say if Open CASCADE gets it wrong."""
 
 
 @dataclass(frozen=True)
@@ -166,10 +173,11 @@ class Making:
         if not items:  # A count of 1, or all of them are skipped.
             return part
         step = tool.step
-        pieces: list[NamedSolid] = []
+        copies: list[list[NamedSolid]] = []
         for item in items:
             self.keep_going()
-            pieces += [self._called(it, item) for it in tool.pieces(part, item)]
+            copies.append([self._called(it, item) for it in tool.pieces(part, item)])
+        pieces = [it for copy in copies for it in copy]
         misses = self._say(
             f'None of the copies of "{step.name}" meet the part.',
             f'On the other side, "{step.name}" doesn\'t meet the part.',
@@ -179,7 +187,6 @@ class Making:
         is_cut = step.operation == "cut"
         operation = "cut" if is_cut else "add"
         keep = not is_cut and step.keep_lines
-        changed = combine(operation, part, pieces, keep_lines=keep)
         self.keep_going()
         missed = self._say(
             "Open CASCADE can't work out where the copies meet the part. Move them a "
@@ -187,6 +194,11 @@ class Making:
             "Open CASCADE can't work out where the other side meets the part. Move the "
             "plane a little.",
         )
+        try:
+            pieces, changed = self._combined(part, tool, items, copies, keep=keep)
+        except WrongResult:
+            raise NotRepeated(tool.wrong) from None
+        self.keep_going()
         if tool.is_checked and not adds_up(operation, part, pieces, changed):
             raise missed
         if changed is None:
@@ -209,6 +221,37 @@ class Making:
             if not adds_up(operation, part, pieces, changed):
                 raise missed
         return changed
+
+    def _combined(
+        self,
+        part: NamedSolid,
+        tool: Tool,
+        items: list[Item],
+        copies: list[list[NamedSolid]],
+        *,
+        keep: bool,
+    ) -> tuple[list[NamedSolid], NamedSolid | None]:
+        """What it was made with too. Raises `WrongResult` if nothing works."""
+        operation = "cut" if tool.step.operation == "cut" else "add"
+        pieces = [it for copy in copies for it in copy]
+        with suppress(WrongResult):
+            changed = combine(operation, part, pieces, keep_lines=keep, no_doubt=True)
+            return pieces, changed
+        closer: list[NamedSolid] = []
+        is_closer = False
+        for item, copy in zip(items, copies, strict=True):
+            self.keep_going()
+            found = tool.closely(part, item, copy)
+            if found is None:
+                closer += copy
+            else:
+                is_closer = True
+                closer += [self._called(it, item) for it in found]
+        if is_closer and closer:
+            with suppress(WrongResult):
+                return closer, combine(operation, part, closer, keep_lines=keep)
+        # Now it is worth measuring, which can take seconds.
+        return pieces, combine(operation, part, pieces, keep_lines=keep)
 
     def _called(self, solid: NamedSolid, item: Item) -> NamedSolid:
         def names[T](things: dict[T, list[str]]) -> dict[T, list[str]]:
@@ -318,7 +361,11 @@ def other_half(
         steps=(id,),
     )
     keep_going()
-    whole = combine("add", part, [image])
+    try:
+        whole = combine("add", part, [image])
+    except WrongResult:
+        message = "Open CASCADE can't work out where the two halves meet. Move the "
+        raise NotRepeated(f"{message}plane a little.") from None
     keep_going()
     if whole is not None and has_loose_piece(whole, part):
         message = "The other half wouldn't touch the part. Pick a plane that the part "
