@@ -486,27 +486,39 @@ def test_nothing_jumps_while_a_handle_is_pulled() -> None:
     curve = d.bend(d.point(0, 0), d.point(40, 0), (12, 14), (-12, 14))
     line = d.line(d.point(-40, 0), d.point(-50, -25))
     d.rule("tangent", line, curve)
-    formulas = Formulas()
+    _pull_handle(d, curve, line, [(12, 14 - n) for n in range(1, 41)])
+
+
+def test_a_handle_stops_where_the_hump_that_a_line_touches_is_gone() -> None:
+    d = Bends()
+    curve = d.bend(d.point(0, 0), d.point(40, 30), (8, 70), (-8, -20))
+    line = d.line(d.point(0, 32), d.point(20, 32))
+    d.rule("horizontal", line)
+    d.rule("tangent", line, curve)
+    d.fix(*list(d.points)[:2])
+    handles = [(8.0, 70.0 - n) for n in range(1, 66)]
+    assert _pull_handle(d, curve, line, handles) > 10
+
+
+def _pull_handle(d: Bends, curve: str, line: str, handles: list[Spot]) -> int:
+    """How often it couldn't follow."""
     now = d.sketch()
-    now = _written_down(now, inside(solve(now, formulas)))
+    now = _written_down(now, inside(solve(now, Formulas())))
     refused = 0
-    for n in range(1, 41):
+    for handle in handles:
         bent = now.model_copy(deep=True)
         shape = next(it for it in bent.shapes if isinstance(it, Curve))
-        shape.start_handle = (12, 14 - n)
+        shape.start_handle = handle
         try:
-            place = follow(bent, formulas, now)
+            place = follow(bent, Formulas(), now)
         except SketchError:
             refused += 1
             continue
-        moves = [
-            math.dist(at, place.points[id]) for id, at in drawn(now).points.items()
-        ]
-        assert max(moves) < 12
+        was = drawn(now).points
+        assert max(math.dist(at, place.points[id]) for id, at in was.items()) < 5
         assert off_touch(bent, place, line, curve) < GOOD
         now = _written_down(bent, inside(place))
-    # Once the curve swings the other way, the line would have to leap across it.
-    assert 0 < refused < 40
+    return refused
 
 
 def test_a_change_of_a_formula_for_rho_brings_things_along() -> None:
@@ -544,3 +556,18 @@ def test_a_curve_that_is_pulled_pushes_a_point_along_at_its_end(off: float) -> N
         drag.pull(to)
         assert math.dist(drag.at, to) < 0.01
         assert off_curve(sketch, drag.place, point, curve) < GOOD
+
+
+def test_only_what_is_linked_to_a_curve_is_solved_when_it_is_bent() -> None:
+    d = Bends()
+    curve = conic(d)
+    point = d.point(28, 20)
+    d.rule("coincident", point, curve)
+    away = [d.point(100, 0), d.point(140, 3)]
+    d.rule("horizontal", d.line(*away))  # Not met yet, and it isn't about the curve.
+    before = d.sketch()
+    after = before.model_copy(deep=True)
+    next(it for it in after.shapes if isinstance(it, Conic)).rho = 0.52
+    place = follow(after, Formulas(), before)
+    assert off_curve(after, place, point, curve) < GOOD
+    assert [place.points[id] for id in away] == [(100, 0), (140, 3)]

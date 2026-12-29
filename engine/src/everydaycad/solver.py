@@ -73,7 +73,8 @@ SHORT = 0.01  # mm, what counts as nothing for a line, unless it was drawn that 
 TRUE = 0.001  # mm, how well what is said about a drawing has to fit it already
 BARELY = 0.01  # mm, how far things may shift when a sketch is all but solved
 NEAR_BY = 0.5  # mm, how far things can go in one step of a drag without a second look
-BITS = 8  # steps to take when they go further
+LEVER = 4  # or how many times as far as the curve itself
+HALVINGS = 3  # of the way, to find out whether something jumps
 FIRM = 1e-3  # how much more easily the rest moves than a curve that is being shaped
 
 CurveRule = OnCurve | CurveTouches | RunsOn
@@ -322,43 +323,66 @@ def follow(sketch: Sketch, formulas: Formulas, before: Sketch) -> SolvedSketch:
         for shape in sketch.shapes
         if isinstance(shape, Curve | Conic) and shape != old.get(shape.id)
     ]
-    start = replace(drawn(sketch), rhos=rhos_of(sketch, formulas))
-    solved = _keep_up(sketch, formulas, start, bent)
-    if solved and _how_far(start, solved) < NEAR_BY:
-        return solved
-    # The far end of a line goes a long way too, but bit by bit.
     was = rhos_of(before, formulas)
-    now, moves = start, list[float]()
-    for part in range(1, BITS + 1):
-        between = sketch.model_copy(
-            update={
-                "shapes": [
-                    _part_way(old.get(it.id), it, part / BITS, was, start.rhos)
-                    if it in bent
-                    else it
-                    for it in sketch.shapes
-                ]
-            }
-        )
-        next = _keep_up(between, formulas, now, bent)
-        if not next:
+    start = replace(drawn(sketch), rhos=rhos_of(sketch, formulas))
+    bends = max((_bend(old.get(it.id), it, was, start) for it in bent), default=0)
+    fine = max(NEAR_BY, LEVER * bends)
+
+    def keep_up(now: Place, part: float) -> Place | None:
+        shapes = [
+            _part_way(old.get(it.id), it, part, was, start.rhos) if it in bent else it
+            for it in sketch.shapes
+        ]
+        between = sketch.model_copy(update={"shapes": shapes})
+        return _keep_up(between, formulas, now, bent)
+
+    def go(now: Place, first: float, last: float, halvings: int) -> Place:
+        next = keep_up(now, last)
+        whole = _how_far(now, next) if next else math.inf
+        if next and whole < fine:
+            return next
+        if not halvings:
             raise SketchError(CANT_FOLLOW)
-        moves.append(_how_far(now, next))
-        now = next
-    if max(moves) > max(NEAR_BY, sum(moves) / 2):
-        raise SketchError(CANT_FOLLOW)
-    return replace(now, rhos=start.rhos)
+        # The far end of a line can go a long way too, but then each half of the way
+        # takes it about half as far. A jump is all in one of them.
+        middle = (first + last) / 2
+        half = keep_up(now, middle)
+        there = keep_up(half, last) if half else None
+        if next and half and there:
+            most = max(_how_far(now, half), _how_far(half, there))
+            if most < 0.75 * whole:
+                return there
+        return go(go(now, first, middle, halvings - 1), middle, last, halvings - 1)
+
+    return go(start, 0, 1, HALVINGS)
 
 
 CANT_FOLLOW = "What is tied to this can't follow it that far."
+
+
+def _bend(
+    old: Shape | None, new: Curve | Conic, was: Mapping[str, float], now: Place
+) -> float:
+    """About how far the middle of a curve goes when it gets another shape, in mm."""
+    if isinstance(new, Conic):
+        ends = (np.array(now.points[new.start]) + now.points[new.end]) / 2
+        height = math.dist(ends, now.points[new.corner])
+        return height * abs(now.rhos[new.id] - was.get(new.id, now.rhos[new.id]))
+    if not isinstance(old, Curve):
+        return 0
+    handles = (
+        (old.start_handle, new.start_handle),
+        (old.end_handle, new.end_handle),
+    )
+    return 0.4 * sum(math.dist(a, b) for a, b in handles if a and b)
 
 
 def _keep_up(
     sketch: Sketch, formulas: Formulas, start: Place, bent: Sequence[Curve | Conic]
 ) -> Place | None:
     start = replace(start, rhos=rhos_of(sketch, formulas))
-    rules = relations(sketch, formulas, start)
     firm = {id for shape in bent for id in points_of(shape) if id in start.points}
+    rules = _linked(relations(sketch, formulas, start), firm, centers(sketch))
     solved = _touch_up(sketch, rules, start, firm, math.inf)
     if (
         not solved
@@ -367,6 +391,22 @@ def _keep_up(
     ):
         return None
     return solved
+
+
+def _linked(rules: Rules, points: Collection[str], centers: Mapping[str, str]) -> Rules:
+    """Those that have to do with these points, also by way of others. The rest is met
+    already, and leaving it out is a lot quicker."""
+    left = []
+    for name, rule in rules:
+        ids = {it for it in ids_in(rule) if not is_fixed(it)}
+        left.append((name, rule, ids | {centers[it] for it in ids if it in centers}))
+    reached, size = set(points), 0
+    while len(reached) > size:
+        size = len(reached)
+        for *_, ids in left:
+            if ids & reached:
+                reached |= ids
+    return [(name, rule) for name, rule, ids in left if ids & reached]
 
 
 def _how_far(a: Place, b: Place) -> float:
