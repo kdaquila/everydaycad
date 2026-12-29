@@ -852,6 +852,25 @@ def test_windows_can_not_send_a_save_into_the_history(
     assert values(path)["pin"] == 8
 
 
+@pytest.mark.parametrize(
+    ("link", "to"),
+    [
+        (r"\\?\UNC\server\parts\a.ecad.json", r"\\server\parts\a.ecad.json"),
+        (r"\\?\C:\parts\a.ecad.json", r"C:\parts\a.ecad.json"),
+        ("../a.ecad.json", "../a.ecad.json"),
+    ],
+)
+def test_links_go_where_windows_means(link: str, to: str):
+    assert disk._plain(link) == to
+
+
+def test_notices_a_swap_of_a_file_with_brackets_in_its_name(tmp_path: Path):
+    path = tmp_path / "arm [1].ecad.json"
+    assert not disk._is_swapped_out(path)
+    (tmp_path / f".{path.name}.7.partial.old").touch()
+    assert disk._is_swapped_out(path)
+
+
 def test_saves_into_the_file_behind_a_link(path: Path):
     folder = path.with_name("links")
     folder.mkdir()

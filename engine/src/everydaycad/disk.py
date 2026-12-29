@@ -7,6 +7,7 @@ checked afterwards. docs/shared-file.md says how saving uses it.
 
 import ctypes
 import errno
+import glob
 import os
 import sys
 import time
@@ -64,8 +65,16 @@ def _is_swapped_out(path: Path) -> bool:
     """Whether a file is waiting for the last step of `_exchange`. It can be another
     one, but then this only waits a bit longer."""
     folder = path.parent
-    slots = chain((folder / HISTORY).glob("*.old"), folder.glob(f".{path.name}.*.old"))
+    beside = folder.glob(f".{glob.escape(path.name)}.*.old")
+    slots = chain((folder / HISTORY).glob("*.old"), beside)
     return next(slots, None) is not None
+
+
+def _plain(link: str) -> str:
+    """Where a link goes, without what Windows puts before it."""
+    if link.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + link.removeprefix("\\\\?\\UNC\\")
+    return link.removeprefix("\\\\?\\")
 
 
 def real_path(path: Path) -> Path:
@@ -81,7 +90,7 @@ def real_path(path: Path) -> Path:
             to = os.readlink(path)
         except OSError:  # It isn't a link, or isn't there.
             break
-        path = path.parent / to.removeprefix("\\\\?\\")
+        path = path.parent / _plain(to)
     if sys.platform == "win32":  # The name as it is written there, for the history.
         with suppress(OSError):
             names = os.listdir(path.parent)
