@@ -17,6 +17,7 @@ from typing import Literal
 
 from build123d import Compound, Edge, Face, GeomType, Solid, Vector, Vertex
 from nanocct import TopoDS
+from nanocct.BRep import BRep_Tool
 from nanocct.BRepAlgoAPI import (
     BRepAlgoAPI_BooleanOperation,
     BRepAlgoAPI_Common,
@@ -240,10 +241,12 @@ class NamedSolid:
     @cached_property
     def first_piece(self) -> dict[Face, Face]:
         """For every face, the first one of its side. They only differ where a side is
-        in pieces that run smoothly into each other, and so have the same names."""
+        in pieces that run smoothly into each other, and so have the same names: the
+        quarter turns of a coil, or what a thread leaves of a round face, which its seam
+        cuts in one strip for each turn."""
         between: dict[Edge, list[Face]] = {}
         for face, names in self.names.items():
-            if names and face.geom_type == GeomType.BSPLINE:
+            if names:
                 for edge in set(face.edges()):
                     between.setdefault(edge, []).append(face)
         onward: dict[Face, list[Face]] = {}
@@ -251,7 +254,9 @@ class NamedSolid:
             if len(faces) != 2:
                 continue
             a, b = faces
-            if self.names[a] == self.names[b] and _runs_on(edge, a, b):
+            if self.names[a] != self.names[b] or not _runs_on(edge, a, b):
+                continue
+            if a.geom_type == GeomType.BSPLINE or _is_seam(edge, a, b):
                 onward.setdefault(a, []).append(b)
                 onward.setdefault(b, []).append(a)
         first: dict[Face, Face] = {}
@@ -281,6 +286,11 @@ def _runs_on(edge: Edge, a: Face, b: Face) -> bool:
     middle = edge.position_at(0.5)
     ways = a.normal_at(middle), b.normal_at(middle)
     return ways[0].cross(ways[1]).length < 1e-3 and ways[0].dot(ways[1]) > 0
+
+
+def _is_seam(edge: Edge, a: Face, b: Face) -> bool:
+    """Whether two faces lie on one round surface, and meet where that closes."""
+    return all(BRep_Tool.IsClosed_s(edge.wrapped, face.wrapped) for face in (a, b))
 
 
 @dataclass(frozen=True)

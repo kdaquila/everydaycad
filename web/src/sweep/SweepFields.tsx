@@ -14,7 +14,7 @@ import { AxisRow } from "@/revolve/AxisRow";
 import type { Thing } from "@/server/messages";
 import { useServer } from "@/server/store";
 
-import { chooseEdge, removePiece, showPiece } from "./pickPath";
+import { chooseEdge, clearPath, removePiece, showPiece } from "./pickPath";
 
 const FOLLOWS: [Follows, string][] = [
   ["along", "Along lines"],
@@ -153,6 +153,16 @@ function PathRow({ draft, document }: { draft: Draft; document: EcadDocument }) 
               : "Change the path"
             : "Click lines or edges in the view"}
         </button>
+        {isPicking && path.length > 1 && (
+          <button
+            type="button"
+            title="Take all of it out, to pick another path"
+            className="rounded-control px-2 py-1 text-left text-muted hover:bg-raised"
+            onClick={clearPath}
+          >
+            Clear the path
+          </button>
+        )}
       </div>
     </div>
   );

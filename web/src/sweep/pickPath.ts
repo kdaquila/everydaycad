@@ -209,5 +209,11 @@ export function removePiece(id: string) {
   aimAt([]);
 }
 
+/** Takes all of it out, so that another path can be picked. */
+export function clearPath() {
+  choose({ path: [], replacing: undefined, isPickingPath: true });
+  aimAt([]);
+}
+
 /** Lights up a piece from the panel. */
 export const showPiece = (on: string | undefined) => aimAt(on === undefined ? [] : [on]);

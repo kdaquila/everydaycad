@@ -501,6 +501,18 @@ def threaded(on: Literal["XZ", "YZ"], start: float, turns: float, *, is_nut: boo
     return part, before - size(part, draws=False)
 
 
+@pytest.mark.parametrize("is_nut", [False, True])
+def test_a_thread_shows_no_seam_of_the_round_face(is_nut: bool):
+    """It leaves a strip of that for each turn, and Open CASCADE ends each one there."""
+    part, _ = threaded("XZ", -2.25, 9, is_nut=is_nut)
+    between = [edge.name.partition("[")[0].split(" & ") for edge in part.edges]
+    assert not [names for names in between if len(names) == 2 and names[0] == names[1]]
+    # The long edges on both sides of a strip are whole, over all the turns.
+    long = [edge for edge in part.edges if edge.length > 100]
+    assert len(long) == 3
+    assert all(edge.lasting for edge in long)
+
+
 @pytest.mark.parametrize("on", ["XZ", "YZ"])
 @pytest.mark.parametrize("is_nut", [False, True])
 def test_a_thread_through_both_ends(on: Literal["XZ", "YZ"], is_nut: bool):

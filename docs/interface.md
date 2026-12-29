@@ -74,7 +74,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - **The Sweep panel** is the Extrude panel too, with the path in `web/src/sweep/`.
   - The switch "Along lines / Helix" is the draft's `follows`. A helix goes around the draft's `target`, and shares the axis of a revolve with all that belongs to it. `goesRound` is for both.
   - After the outline is chosen, clicks go to the path (`isPickingPath`), and it is built after each one. A click on a line of a sketch takes all that goes on from it until that ends or splits (`chainFrom`). A click on one that is in takes it out. Edges are picked one by one.
-  - A new sweep picks edges from the parts as they are saved, and not from the preview, which has the sweep in it. For one that is there already, "Change the path" shows the parts from before that step.
+  - A new sweep picks edges from the parts as they are saved, and not from the preview, which has the sweep in it. For one that is there already, "Change the path" shows the parts from before that step. "Clear the path" takes all of it out, to pick another one.
   - A piece that is lost or doesn't work turns red, with "Pick again" below it. Another one takes its place then and keeps its id (`replacing`), so the names of the faces stay.
   - Sketches that a sweep goes along are hidden like those that something was made of. `keptSketches` says which ones the open panel needs.
 - **The Fillet / Chamfer panel** is in `web/src/blend/`, and works the same way. `Draft` has a group for each size, and one of them is active: a click in the view adds an edge to it, or takes one out. The panel gives an edge that is lost, or too big a size, its own message, from the engine's `problems` of the preview.

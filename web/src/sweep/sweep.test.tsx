@@ -303,6 +303,19 @@ test("a piece that goes and comes back keeps its id, and no id is used twice", (
   expect(names()).toEqual(["s3 route/l1", "s6 plate/l1 & plate/bottom"]);
 });
 
+test("a saved sweep gets another path once the old one is cleared", () => {
+  edit(pipe);
+  expect(screen.queryByRole("button", { name: "Clear the path" })).toBeNull();
+  fireEvent.click(button("Change the path"));
+  fireEvent.click(button("Clear the path"));
+  expect(draft()).toMatchObject({ path: [], isPickingPath: true });
+  expect(screen.queryByRole("button", { name: "Clear the path" })).toBeNull();
+  act(() => useWindow.setState({ showOrigin: false }));
+  clickAt(5, 0, 0);
+  // Its id is new, so no name of the old path ends up on it.
+  expect(names()).toEqual(["s3 plate/l1 & plate/bottom"]);
+});
+
 test("a lost piece can be picked again, in its place and with its id", async () => {
   const where = "documents/d/steps/pipe/path/items/s2";
   const lost: Sweep = {
