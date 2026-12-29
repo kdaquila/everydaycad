@@ -7,7 +7,6 @@ var failed := 0
 
 
 func _initialize() -> void:
-	root.size = Vector2i(1280, 800)  # Without a screen it is so small that the slider is everywhere.
 	await process_frame
 	var files := OS.get_cmdline_user_args()
 	_expect("a file was given", not files.is_empty())
@@ -23,8 +22,11 @@ func _initialize() -> void:
 			viewer.free()
 			continue
 		_expect("it has hinges or a motion", viewer.player != null or not viewer.hinges.is_empty())
+		# The window is tiny without a screen, so the slider would be in the mouse's way.
+		viewer.slider.hide()
 		for hinge in viewer.hinges:
 			_check(viewer, hinge)
+		viewer.slider.visible = viewer.player != null
 		if viewer.player:
 			await _check_motion(viewer)
 		viewer.free()
