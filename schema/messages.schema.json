@@ -583,6 +583,11 @@
           "items": { "$ref": "#/$defs/PlaneShape" },
           "description": "The same for coordinate systems. Each is where a sketch on it lies."
         },
+        "lofts": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/LoftShape" },
+          "description": "Which corners meet in every loft whose outlines were found, also if nothing could be made of that. Left out if there are none."
+        },
         "notes": {
           "type": "array",
           "items": { "$ref": "#/$defs/NotePlace" },
@@ -815,6 +820,55 @@
       "properties": {
         "id": { "type": "string", "description": "The step's id." },
         "at": { "$ref": "#/$defs/Place" }
+      }
+    },
+    "LoftShape": {
+      "type": "object",
+      "description": "Which places on the outlines of a loft meet.",
+      "additionalProperties": false,
+      "required": ["id", "lines"],
+      "properties": {
+        "id": { "type": "string", "description": "The step's id." },
+        "lines": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/MeetingLine" },
+          "description": "From every outline to the next. What meets in a point isn't here."
+        }
+      }
+    },
+    "MeetingLine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["places", "at"],
+      "properties": {
+        "places": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/MeetingPlace" },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "What the two places are called, ready to go in a match of the loft."
+        },
+        "at": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Place" },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Where they are."
+        },
+        "match": {
+          "type": "string",
+          "description": "The match that says so. Left out if EverydayCAD found it."
+        }
+      }
+    },
+    "MeetingPlace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["section", "item"],
+      "properties": {
+        "section": { "type": "string", "description": "The id of the outline in the loft." },
+        "item": { "type": "string", "description": "A point, line, arc, circle or curve of its sketch." },
+        "along": { "type": "number", "description": "How far along that it is, from 0 to 1. Left out for a point." }
       }
     },
     "SketchShape": {

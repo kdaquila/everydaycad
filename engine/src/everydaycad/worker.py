@@ -467,6 +467,7 @@ def pack(
     placed: Sequence[mt.PlacedPart] = (),
     joints: Sequence[mt.JointSeat] = (),
     links: Sequence[mt.LinkRate] = (),
+    lofts: Sequence[mt.LoftShape] = (),
     reply_to: int | None = None,
 ) -> bytes:
     """The binary `Shapes` message. The schema says how it is laid out."""
@@ -481,6 +482,7 @@ def pack(
         axes=list(axes) or None,
         points=list(points) or None,
         ucs=list(ucs) or None,
+        lofts=list(lofts) or None,
         notes=list(notes) or None,
         placed=list(placed) or None,
         joints=list(joints) or None,
@@ -684,6 +686,7 @@ class _Desk:
         from everydaycad.drawing import (
             draw,
             draw_axis,
+            draw_loft,
             draw_plane,
             draw_point,
             draw_sketch,
@@ -703,6 +706,7 @@ class _Desk:
         placed: list[mt.PlacedPart] = []
         joints: list[mt.JointSeat] = []
         links: list[mt.LinkRate] = []
+        lofts: list[mt.LoftShape] = []
         problems: list[Problem] = []
         try:
             file, built = self._rebuild(build.data)
@@ -737,6 +741,7 @@ class _Desk:
             axes += [draw_axis(id, axis) for id, axis in built.axes.items()]
             points += [draw_point(id, at) for id, at in built.points.items()]
             ucs += [draw_plane(id, plane) for id, plane in built.ucs.items()]
+            lofts += [draw_loft(id, it.lines()) for id, it in built.lofts.items()]
             for id, place in built.places.items():
                 sketches.append(draw_sketch(id, place, built.sketches.get(id)))
             for id, solid in built.parts.items():
@@ -777,6 +782,7 @@ class _Desk:
             placed,
             joints,
             links,
+            lofts,
             reply_to,
         )
         return _built(build, message)

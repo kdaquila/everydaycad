@@ -3,6 +3,7 @@
 How they are laid out is under `Shapes` in `schema/messages.schema.json`.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from hashlib import sha256
 
@@ -17,6 +18,7 @@ from nanocct.TopLoc import TopLoc_Location
 from numpy.typing import NDArray
 
 from everydaycad import message_types as mt
+from everydaycad.loft import MeetingLine
 from everydaycad.measure import Exact, Measured, measure, middle, tidy, triple, volume
 from everydaycad.naming import NamedSolid
 from everydaycad.places import (
@@ -217,6 +219,21 @@ def draw_axis(id: str, axis: Axis) -> mt.AxisShape:
 
 def draw_point(id: str, at: Vector) -> mt.PointShape:
     return mt.PointShape(id=id, at=(*at,))
+
+
+def draw_loft(id: str, lines: Iterable[MeetingLine]) -> mt.LoftShape:
+    """Which corners meet. The places have the names that a match in the file has."""
+    drawn: list[mt.MeetingLine] = []
+    for line in lines:
+        one, other = (
+            mt.MeetingPlace(section=section, item=spot.on, along=spot.at)
+            for section, spot in zip(line.sections, line.spots, strict=True)
+        )
+        a, b = line.places
+        at = (a.X, a.Y, a.Z), (b.X, b.Y, b.Z)
+        pin = line.pin or None
+        drawn.append(mt.MeetingLine(places=(one, other), at=at, match=pin))
+    return mt.LoftShape(id=id, lines=drawn)
 
 
 def _plane(plane: Plane) -> mt.SketchPlane:

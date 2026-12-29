@@ -455,6 +455,24 @@ class PointShape(BaseModel):
     at: Place
 
 
+class MeetingPlace(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    section: str
+    """
+    The id of the outline in the loft.
+    """
+    item: str
+    """
+    A point, line, arc, circle or curve of its sketch.
+    """
+    along: float | None = None
+    """
+    How far along that it is, from 0 to 1. Left out for a point.
+    """
+
+
 class AreaShape(BaseModel):
     """
     An area of a sketch.
@@ -1565,6 +1583,24 @@ class PlaneShape(BaseModel):
     plane: SketchPlane
 
 
+class MeetingLine(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    places: tuple[MeetingPlace, MeetingPlace]
+    """
+    What the two places are called, ready to go in a match of the loft.
+    """
+    at: tuple[Place, Place]
+    """
+    Where they are.
+    """
+    match: str | None = None
+    """
+    The match that says so. Left out if EverydayCAD found it.
+    """
+
+
 class SketchShape(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -1858,6 +1894,24 @@ class PartShape(BaseModel):
     corners: list[CornerShape]
 
 
+class LoftShape(BaseModel):
+    """
+    Which places on the outlines of a loft meet.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: str
+    """
+    The step's id.
+    """
+    lines: list[MeetingLine]
+    """
+    From every outline to the next. What meets in a point isn't here.
+    """
+
+
 class Pictures(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -2121,6 +2175,10 @@ class Shapes(BaseModel):
     ucs: list[PlaneShape] | None = None
     """
     The same for coordinate systems. Each is where a sketch on it lies.
+    """
+    lofts: list[LoftShape] | None = None
+    """
+    Which corners meet in every loft whose outlines were found, also if nothing could be made of that. Left out if there are none.
     """
     notes: list[NotePlace] | None = None
     """

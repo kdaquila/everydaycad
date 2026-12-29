@@ -6,6 +6,7 @@ height / 3 * (A + B + sqrt(A * B)).
 
 from collections.abc import Sequence
 from math import cos, pi, sin, sqrt, tau
+from multiprocessing import Pipe
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,7 @@ from dormant import dormant
 import everydaycad as ecad
 from everydaycad import LoftPoint, Outline, format
 from everydaycad import format_types as ft
+from everydaycad import message_types as mt
 from everydaycad.api import Loft, Part, Sketch
 from everydaycad.changes import compare
 from everydaycad.drawing import draw
@@ -23,6 +25,7 @@ from everydaycad.format import parse, to_text
 from everydaycad.measure import volume
 from everydaycad.merge import merge
 from everydaycad.rebuild import rebuild
+from everydaycad.worker import Build, _Desk
 
 
 def near(value: float, rel: float = 1e-6) -> Any:
@@ -552,7 +555,8 @@ def test_a_line_that_the_other_side_took_out_is_a_conflict() -> None:
         for it in sketch.shapes
         if isinstance(it, ft.Line) and "p2" not in {it.start, it.end}
     ]
-    sketch.constraints, sketch.dimensions = [], []
+    sketch.constraints.clear()
+    sketch.dimensions.clear()
     _, conflicts = merge(base, ours, theirs)
     assert conflicts
 
@@ -594,3 +598,30 @@ def test_splitting_a_line_keeps_the_area_that_a_loft_takes() -> None:
     other.split(line, (0, -20))
     assert len(other.data.shapes) == 6
     assert size(stack.part) == near(want)
+
+
+def test_the_page_hears_which_corners_meet() -> None:
+    stack, loft = vase(40, 20)
+    loft.match([("a/p1", "b/p2")])
+
+    def lines() -> list[mt.MeetingLine]:
+        desk = _Desk(Pipe()[0])
+        data = to_text(stack.model.file).encode()
+        message = desk._build(Build("a.ecad.json", "r", data)).message
+        end = 4 + int.from_bytes(message[:4], "little")
+        [shape] = mt.Shapes.model_validate_json(message[4:end]).lofts or []
+        assert shape.id == loft.id
+        return shape.lines
+
+    found = lines()
+    assert len(found) == 4
+    [pinned] = [line for line in found if line.match]
+    assert [(it.section, it.item) for it in pinned.places] == [
+        ("s1", "p1"),
+        ("s2", "p2"),
+    ]
+    assert pinned.at[0][2] == near(0) and pinned.at[1][2] == near(30)
+    # Also when nothing can be made of it, as that is when somebody has to see them.
+    loft.match([("a/p1", "b/p3"), ("a/p2", "b/p2")])
+    assert problem(stack.model)
+    assert len(lines()) >= 2

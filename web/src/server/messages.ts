@@ -990,6 +990,10 @@ export interface Shapes {
    */
   ucs?: PlaneShape[];
   /**
+   * Which corners meet in every loft whose outlines were found, also if nothing could be made of that. Left out if there are none.
+   */
+  lofts?: LoftShape[];
+  /**
    * Where the notes are now. One whose spot is gone isn't here.
    */
   notes?: NotePlace[];
@@ -1211,6 +1215,53 @@ export interface PointShape {
    */
   id: string;
   at: Place;
+}
+/**
+ * Which places on the outlines of a loft meet.
+ */
+export interface LoftShape {
+  /**
+   * The step's id.
+   */
+  id: string;
+  /**
+   * From every outline to the next. What meets in a point isn't here.
+   */
+  lines: MeetingLine[];
+}
+export interface MeetingLine {
+  /**
+   * What the two places are called, ready to go in a match of the loft.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  places: [MeetingPlace, MeetingPlace];
+  /**
+   * Where they are.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  at: [Place, Place];
+  /**
+   * The match that says so. Left out if EverydayCAD found it.
+   */
+  match?: string;
+}
+export interface MeetingPlace {
+  /**
+   * The id of the outline in the loft.
+   */
+  section: string;
+  /**
+   * A point, line, arc, circle or curve of its sketch.
+   */
+  item: string;
+  /**
+   * How far along that it is, from 0 to 1. Left out for a point.
+   */
+  along?: number;
 }
 export interface NotePlace {
   id: string;
