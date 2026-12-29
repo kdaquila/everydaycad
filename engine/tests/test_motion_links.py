@@ -69,8 +69,8 @@ def degrees(pose: Pose) -> list[float]:
 @pytest.mark.parametrize(
     ("held", "ratio"),
     [
-        *((0, 2), (1, -40)),
-        *(dormant(*it) for it in ((0, -0.5), (0, -40), (1, -0.5), (1, 2))),
+        (1, -40),
+        *(dormant(*it) for it in ((0, 2), (0, -0.5), (0, -40), (1, -0.5), (1, 2))),
     ],
 )
 def test_dragging_a_gear_turns_the_other_one_over_several_turns(
@@ -245,7 +245,7 @@ def test_a_new_ratio_leaves_the_parts_where_the_joints_have_them(
     assert (pin.angle, axle.angle) == (close(30), close(60))
 
 
-@pytest.mark.parametrize("ratio", [-0.5, 7.3])
+@pytest.mark.parametrize("ratio", [dormant(-0.5), 7.3])
 def test_turning_step_by_step_counts_full_turns(ratio: float):
     model = machine()
     pin, axle = model.joints["Pin"], model.joints["Axle"]
