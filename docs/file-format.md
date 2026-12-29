@@ -125,7 +125,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - A version from before shells can't open a file that has one.
 - **A combine uses whole parts on another one**: `{ "id": "combine-1", "name": "Combine 1", "kind": "combine", "part": "base", "operation": "join", "others": [{ "part": "peg", "place": { "moved": [10, 0, 5] } }] }`. A `join` makes them one, a `cut` takes the others out of `part`, and an `intersect` keeps only what is in all of them.
   - `place` is where the other part is, seen from `part` as it was drawn. It is written down when they are combined, and doesn't follow when a part or a joint moves later. Left out, both are where they were drawn.
-  - **The others are used up.** They stay in the file with their steps, but have no solid, and are wherever `part` has them. Joints, motion links and notes that need them are off, and rigid groups go on without them. If one of them was grounded, `part` is instead, unless it has `"grounded": false`. All of it is back when the step is gone. What takes the step out has to write down where the parts are then, as the app and Python do.
+  - **The others are used up.** They stay in the file with their steps, but have no solid, and are wherever `part` has them. Joints and notes that need them are off, and rigid groups go on without them. If one of them was grounded, `part` is instead, unless it has `"grounded": false`. All of it is back when the step is gone. What takes the step out has to write down where the parts are then, as the app and Python do.
   - With `"keep": true`, they stay parts of their own too, and nothing is off.
   - A part can be used up only once, and no step after that can build on it. Build on `part` instead.
   - Faces keep their names, such as `peg/top`. With `keep` there are two of each, so those on `part` are `combine-1/from(peg/top)`. Whoever changes `keep` has to change those names as well, in later steps, joints and notes, as the app and Python do.
@@ -230,7 +230,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
     }
     ```
 
-  - There is one way to write each joint. A `custom` that has a name, such as one that only leaves a turn, isn't valid, and nor is one that leaves everything free. A `custom` has no limits, and can't be in a Motion Link.
+  - There is one way to write each joint. A `custom` that has a name, such as one that only leaves a turn, isn't valid, and nor is one that leaves everything free. A `custom` has no limits.
   - What a place names has to be on its own part. Planes, axes, points and coordinate systems can be on another part, or on none.
   - A `revolute` can have `at` and `direction` in place of `places`: a point and a way in numbers, for the parts as they were drawn.
   - `limits` are the lowest and the highest angle in degrees, for a `revolute`, `cylindrical`, `pin-slot` or `planar`. They need both `min` and `max`. If those are 360 or more apart, the joint doesn't stop, as nothing counts full turns.
@@ -261,7 +261,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - `tangent` lets a round face touch something flat or another round face, all along a line. A pin touches a hole from inside, and everything else touches from outside.
   - `reverse` left out lets both face or point the same way. With `true`, they face opposite ways, as two faces do that lie against each other. For a `tangent`, it is the other side.
   - `offset` in mm is how far the other thing is from the flat one, the way that it faces. With two flat ones, it is measured from the first. For a `tangent` it is a gap. `angle` and `center` have none.
-  - Everything is taken as endless: a face goes on past its edges. What else goes for joints goes for these too, such as `place`, `grounded`, and that the last one is the problem if several can't be met together. They have no `places` or `limits`, and can't be in a Motion Link.
+  - Everything is taken as endless: a face goes on past its edges. What else goes for joints goes for these too, such as `place`, `grounded`, and that the last one is the problem if several can't be met together. They have no `places` or `limits`.
   - A version from before these can't open a file that has one. Older files stay as they were.
 - **Rigid groups** are in a document's `rigid_groups`, which is left out if there are none. Each holds two or more parts together as one:
 
@@ -272,30 +272,13 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - The parts stay to each other as their `place`s in the file have them, also when a size changes. So whoever moves one of them in the file has to move the others along, or the group holds them in the new way.
   - A part can be in several groups. All parts of those are then held together as one.
   - If one of them is grounded, all of them stay.
-  - A joint, a relationship or limits between two parts that are held together can be in the file, and rest. That is a problem only if the parts are somewhere that the joint doesn't allow. A Motion Link that needs such a joint is a problem, and does nothing.
+  - A joint, a relationship or limits between two parts that are held together can be in the file, and rest. That is a problem only if the parts are somewhere that the joint doesn't allow.
   - A group that names the same part twice, one that is gone, or fewer than two parts, is a problem.
   - A version from before these can't open a file with `rigid_groups`. Older files stay as they were.
-- **Motion Links** are in a document's `links`, which is left out if there are none. Each ties how two joints move:
-
-  ```json
-  {
-    "id": "gears",
-    "name": "Gears",
-    "joints": ["small-axle", "big-axle"],
-    "moves": ["turn", "turn"],
-    "ratio": "20 / 40",
-    "reverse": true
-  }
-  ```
-
-  - `moves` says what is tied of each joint, in the order of `joints`: its `turn` or its `slide`. A `revolute` only turns and a `slider` only slides. A `cylindrical` and a `pin-slot` do both. A `planar` can turn. The others can't be linked.
-  - **`ratio` with two turns or two slides** is how far the second goes while the first goes 1. For gears, that is the teeth of the first over those of the second.
-  - **`ratio` with a turn and a slide** is how many mm the slide goes in one full turn, whichever of them comes first.
-  - `reverse` lets the second go the opposite way. Which way is forward comes from z of each joint, by the right-hand rule. A ratio can also be below 0, but not 0.
-  - The same cylindrical joint twice, as `turn` and `slide`, is a screw, and the ratio its pitch.
-  - **It counts from where the parts are in the file.** With a and b for how far the two joints have moved from there, b = ratio × a. For a turn and a slide, it is slide = ratio × turn / 360. So the file needs no number of full turns. Wherever the parts are left is where the next movement counts from.
-  - A link to a joint that is gone, or one that contradicts the others, is a problem of the link and does nothing. If several contradict each other, it is the last one.
-  - A version from before these can't open a file with `links`. Older files stay as they were.
+- **`links` is gone.** Before release 0.1, a document could have Motion Links there, which tied how one joint moves to how another one does. A file that has some still opens, without them.
+  - The app and Python say which ones were left out. All parts stay where they are, and the joints still work. A variable that only a link used stays too.
+  - Opening changes nothing on the disk. The first save that changes something writes the file without `links`, and the version before that is in the history with them. Going back to that version leaves them out again, and says so.
+  - Such a file has no `needs`. If something else in it needs a newer release, it isn't opened at all, as with any other file.
 - **Areas** are what the lines of a sketch close off, cut up wherever they cross. An extrude or a revolve takes the ones in `areas`, each by the shapes around it: `"areas": [{ "around": ["l1", "l6", "-o1"] }]`.
   - The shapes are in order, walking round the outside with the area on the left. A minus sign means that the area is on the right of a line, going from its start to its end, or outside a circle. Which one comes first doesn't matter, but the order does: a band across a ring leaves two pieces with the same shapes around them, in another order.
   - Only the outside counts. So a hole can be added, moved or taken out, and the name stays. What is inside the hole is an area of its own.
@@ -435,7 +418,7 @@ That is all for a new field that can be left out, a new kind of something, a new
 `npm run generate` stops and says so when it can't work out what a change means:
 
 - **A rule changed**, such as a higher limit, another pattern, or a field that can now be left out. The same goes for a new function or unit in formulas, and for what a constraint or dimension that is there already can hold. Add it to `BY_HAND` in `engine/src/everydaycad/since.py`, with a function that says whether a file uses it.
-- **Something is gone**, or older files don't fit any more, such as when a new field is always needed. Raise `version` in the schema, and add a function to `UPGRADES` in `engine/src/everydaycad/format.py` that turns an older file into a new one. From then on, every file that is saved needs the new release.
+- **Something is gone**, or older files don't fit any more, such as when a new field is always needed. Raise `version` in the schema, and add a function to `UPGRADES` in `engine/src/everydaycad/format.py` that turns an older file into a new one. From then on, every file that is saved needs the new release. Until release 0.1 is out, something can also go without a new number, if older files still open and people are told what is left out. `left_out` there does that for `links`.
 
 Nothing notices a change that is in neither the schema nor those lists, such as a new way to name a face. If older versions can't use a file with that, give it a line in `BY_HAND` as well, under any name with a colon in it, such as `"names: seam"`.
 

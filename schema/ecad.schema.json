@@ -35,7 +35,7 @@
     "Id": {
       "type": "string",
       "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
-      "description": "A permanent id, made from the name when the thing is created. Renaming never changes it. No two documents, parts, steps, joints, rigid groups or links in the file share one, but a part and a step can."
+      "description": "A permanent id, made from the name when the thing is created. Renaming never changes it. No two documents, parts, steps, joints or rigid groups in the file share one, but a part and a step can."
     },
     "ItemId": {
       "type": "string",
@@ -137,13 +137,6 @@
           "description": "Parts that are held together as one. Left out when there are none.",
           "items": {
             "$ref": "#/$defs/RigidGroup"
-          }
-        },
-        "links": {
-          "type": "array",
-          "description": "Joints that move together, such as two gears. Left out when there are none.",
-          "items": {
-            "$ref": "#/$defs/MotionLink"
           }
         },
         "notes": {
@@ -2672,52 +2665,6 @@
           "items": {
             "$ref": "#/$defs/Id"
           }
-        }
-      }
-    },
-    "MotionLink": {
-      "type": "object",
-      "description": "Ties the movement of one joint to that of another, such as two gears, a rack and its pinion, or a screw and its nut. It ties how far they move, counted from where the parts are in the file, and not where they are. So the parts fit it wherever they are, and nothing has to count full turns.",
-      "additionalProperties": false,
-      "required": ["id", "name", "joints", "moves", "ratio"],
-      "properties": {
-        "id": {
-          "$ref": "#/$defs/Id"
-        },
-        "name": {
-          "type": "string",
-          "minLength": 1
-        },
-        "note": {
-          "type": "string"
-        },
-        "joints": {
-          "type": "array",
-          "description": "The two joints. For a screw, it can be the same cylindrical joint twice.",
-          "items": {
-            "$ref": "#/$defs/Id"
-          },
-          "minItems": 2,
-          "maxItems": 2
-        },
-        "moves": {
-          "type": "array",
-          "description": "What each of them does in this link. turn is the angle of a revolute, cylindrical, pin-slot or planar joint, and slide the distance of a slider, cylindrical or pin-slot.",
-          "items": {
-            "type": "string",
-            "enum": ["turn", "slide"]
-          },
-          "minItems": 2,
-          "maxItems": 2
-        },
-        "ratio": {
-          "$ref": "#/$defs/Size",
-          "description": "Between two turns, or two slides: how far the second goes while the first goes 1. A gear with 20 teeth that drives one with 40 has 20 / 40. Between a turn and a slide, whichever is first: how far the slide goes, in mm, in one full turn. It can't be 0. Less than 0 is the same as reverse."
-        },
-        "reverse": {
-          "type": "boolean",
-          "default": false,
-          "description": "True if the second goes down when the first goes up, as two gears do whose joints point the same way."
         }
       }
     },

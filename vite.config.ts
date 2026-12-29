@@ -102,7 +102,7 @@ export default defineConfig({
       },
       "engine:types": { command: `${engine} pyrefly check`, dependsOn: ["engine:install"] },
       // Two of them side by side on one machine. `test_server.py` takes as long as the others of its
-      // machine together. All new files go by their first letters: up to `test_mn`, and from `test_mo`.
+      // machine together. All new files go by their first letters: up to `test_mot`, and what is after.
       "engine:test:server": {
         command: `${pytest} tests/test_server.py --junitxml=../node_modules/.tmp/server-tests.xml`,
         dependsOn: ["engine:install"],

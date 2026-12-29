@@ -71,7 +71,7 @@ export const isLooked = (answer: Look | undefined) =>
 const textOf = (problems: Problem[]) =>
   problems.length ? [...new Set(problems.map(({ message }) => message))].join(" ") : undefined;
 
-async function ask(file: EcadFile, { joints: seats = [], links, problems }: Solids): Promise<Look> {
+async function ask(file: EcadFile, { joints: seats = [], problems }: Solids): Promise<Look> {
   const draft = get().draft!;
   const document = file.documents.find(({ id }) => id === draft.documentId)!;
   const joint = draft.id
@@ -97,7 +97,6 @@ async function ask(file: EcadFile, { joints: seats = [], links, problems }: Soli
   const reply = await useServer.getState().askJoints("meet_joint", {
     document: { ...now, parts, steps: [], notes: [] },
     seats: seats.filter(({ id }) => there.has(id)),
-    ...(links && { links }),
     joint: joint.id,
     // One that isn't put anywhere else keeps the places that it has.
     stays: draft.stays && !isSettled(draft),
@@ -131,12 +130,12 @@ export const placesFrom = (parts: PartAt[]): Places =>
 
 const asker = makeAsker(wanted, (file, answer) => {
   if (typeof answer === "string") {
-    set({ look: { file, problem: answer, warnings: [] }, slid: undefined, play: undefined });
+    set({ look: { file, problem: answer, warnings: [] }, slid: undefined });
     return;
   }
   void ask(file, answer).then((found) => {
     // It knows of the sliders as well, so what they did since the last one is in it.
-    if (wanted() === file) set({ look: found, slid: undefined, play: undefined });
+    if (wanted() === file) set({ look: found, slid: undefined });
   });
 });
 
@@ -145,7 +144,7 @@ function look() {
   const { draft } = get();
   if (!draft) asker.forget();
   else if (last?.draft === draft && last.made === undefined && get().look)
-    set({ look: undefined, slid: undefined, play: undefined });
+    set({ look: undefined, slid: undefined });
   asker.ask();
 }
 
@@ -158,7 +157,7 @@ useServer.subscribe((now, before) => {
   if (now.connection === before.connection) return;
   // Whatever was on its way when it dropped never gets an answer.
   asker.forget();
-  if (get().draft) set({ look: undefined, slid: undefined, play: undefined });
+  if (get().draft) set({ look: undefined, slid: undefined });
   look();
 });
 useBuilt.subscribe(look);

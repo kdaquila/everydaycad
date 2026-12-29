@@ -54,19 +54,18 @@ export function wholeOf(document: EcadDocument, part: string) {
   return whole;
 }
 
-/** The document without what rests: the parts that are used up, and their joints, links and places in
- * rigid groups. */
+/** The document without what rests: the parts that are used up, and their joints and places in rigid
+ * groups. */
 export function awake(document: EcadDocument): EcadDocument {
   const used = usedUp(document);
   if (!used.size) return document;
-  const { parts, rigid_groups: groups, links } = document;
+  const { parts, rigid_groups: groups } = document;
   const isResting = (joint: Joint) => joint.parts.some((id) => used.has(id));
   const resting = new Set(document.joints.filter(isResting).map(({ id }) => id));
   return {
     ...document,
     parts: parts.filter(({ id }) => !used.has(id)),
     joints: document.joints.filter(({ id }) => !resting.has(id)),
-    ...(links && { links: links.filter((link) => !link.joints.some((id) => resting.has(id))) }),
     ...(groups && {
       rigid_groups: groups.map((group) => ({
         ...group,

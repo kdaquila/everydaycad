@@ -120,7 +120,6 @@ function begin(choice: Choice, more: Partial<Draft> = {}) {
     aimed: undefined,
     look: undefined,
     slid: undefined,
-    play: undefined,
     isFinishing: false,
   });
 }
@@ -187,7 +186,7 @@ export function change(chosen: Partial<Draft>) {
   // How far it was slid says nothing about another kind, or somewhere else.
   const isOther = !isSame(waysOfIt(next), waysOfIt(draft));
   if (isOther || !isOnSame({ ...next, start: draft })) next.to = chosen.to;
-  set({ draft: next, play: undefined, isFinishing: false });
+  set({ draft: next, isFinishing: false });
 }
 
 export function choose(pick: Taken | string) {
@@ -391,7 +390,6 @@ export function cancelJoint() {
     aimed: undefined,
     look: undefined,
     slid: undefined,
-    play: undefined,
     isFinishing: false,
   });
   hover(null);
@@ -416,8 +414,6 @@ function roundIn(joint: Joint, { flips = false, halves = false }: Look): Partial
 
 /** If the engine is still at it, it is done as soon as that has an answer. */
 export function finishJoint() {
-  // What plays was only to look at.
-  if (get().play) set({ play: undefined });
   const { draft, look } = get();
   const file = files.openFile();
   if (!draft || !file) return;

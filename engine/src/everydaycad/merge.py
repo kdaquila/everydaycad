@@ -53,7 +53,6 @@ TOGETHER = {
     "dimensions": {"items", "value", "reverse"},
     "steps": {"sketch", "areas", "open", "walls", "sections", "matches"},
     "rigid_groups": {"parts"},
-    "links": {"joints", "moves", "ratio", "reverse"},
     "joints": {
         *("kind", "parts", "sides", "reverse", "offset", "angle"),
         *("slides", "turns_around", "z_is", "x_is"),
@@ -483,19 +482,6 @@ class _Merge:
                 held = [(*path[:2], "parts", id) for id in fields["parts"]]
                 for a, b in pairwise(held):
                     root[find(a)] = find(b)
-        for there in things:
-            for path, fields in there.items():
-                if path[-2] != "links":
-                    continue
-                # What one joint moves, the other moves too.
-                joints = [(*path[:2], "joints", id) for id in fields["joints"]]
-                parts = {
-                    (*path[:2], "parts", id)
-                    for joint in joints
-                    for id in there.get(joint, {}).get("parts", ())
-                } - still
-                for part in parts:
-                    root[find(part)] = find(min(parts))
         groups: dict[Key, set[Key]] = {}
         for cell in moved:
             groups.setdefault(find(cell[:-1]), set()).add(cell)
@@ -685,7 +671,7 @@ class _Merge:
             for name in LISTS.get(kind, []):
                 here = (*path, name)
                 order = self._order(here, inside.get(here, set()), cells)
-                if order or name not in {"rigid_groups", "links", "notes"}:
+                if order or name not in {"rigid_groups", "notes"}:
                     fields[name] = [things[*here, id] for id in order]
         return things[()]
 
@@ -755,8 +741,6 @@ def _mentions(file: Snapshot, cell: Key, value: Any) -> Iterator[Key]:
             found += [("variables", name) for name in names]
         elif key in {"part", "parts"}:
             found.append((*document, "parts", text))
-        elif key == "joints":
-            found.append((*document, "joints", text))
         elif key == "original":
             found += file.parts_called(text)
         elif key == "around":

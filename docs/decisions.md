@@ -166,8 +166,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
   - Older files and scripts are the same as before, as z is what counts if nothing else is said. The older Python functions still turn two flat faces against each other.
 - `align`, `angle`, `center` and `tangent` stay kinds in the file, with their Python functions. They open in the same panel and are written back as they were. An `align` or `center` only becomes a joint once a switch or its kind is changed. An edge on a face is saved as one of these two.
 - The solver has one row for each way that is held, so a custom joint needs nothing of its own: it picks its rows from the same ones. Places are turned by `z_is` once, when the parts are put together, and never while dragging. So the other joints are as quick as before.
-- The joint's panel has limits, offset, a slider and a play button. Planar has no limits for its slides, and Custom has no limits at all. Motion Link ties movements together.
-- A Motion Link counts from where the parts are in the file, so nothing jumps when it is made or opened, and the file needs no number of turns.
+- The joint's panel has limits, offset and a slider. Planar has no limits for its slides, and Custom has no limits at all.
 - All joints are in one list, and the newest one is the problem if several can't be met together.
   - For Angle, Tangent and Edge on a face, faces count as endless. A tangent is for flat faces and cylinders, and two cylinders have to lie along each other.
 - Rigid Group, Ground, Duplicate With Joints, and dragging parts to move them.
@@ -175,13 +174,11 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
   - A part can be in several groups. All parts of those are then one.
   - If one part of a group is grounded, all of them stay. Only that one says so in the file.
   - A joint that is already between two parts of a group stays in the file and rests. A new one there is refused, as it could do nothing.
-- Animation happens in Blender or a game engine.
+- **One pose at a time.** An assembly shows how its parts sit and how far they can go, and the file holds where they are now. There are no animations, and no parts that are tied to move together by a set amount. What happens over time belongs in other programs, such as Blender, a game engine or a simulation. The glTF file has the joints for them.
 - Joints are solved by our own small solver.
 - Dragging a mechanism changes the file. Parts stay where they are left, and one undo takes back the whole drag.
 - The first part of an assembly is grounded, unless that is changed.
 - Sketches and "up to face" use parts as they were drawn, so moving a part never changes a shape. A new sketch on a moved part shows that part back where it was drawn, and the app says so.
-- Grabbing parts of a loop in Blender or Godot is left out.
-- Contacts that open are for later.
 
 ## Import and export
 
@@ -197,3 +194,8 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 ## Left out on purpose
 
 Bill of materials, 2D drawings, sheet metal, surfaces, sculpting, simulation, motion studies, a renderer, and editing parts that have no history.
+
+For assemblies also:
+
+- **Motion Link**, which tied two joints together, such as two gears or a screw. It was built, and taken out again before 0.1 with issue 236. Files that have some still open, without them.
+- **Contacts that open**, such as a hammer that leaves its string.

@@ -40,14 +40,7 @@ from everydaycad.freeing import free_in
 from everydaycad.joints import Frame, Ranges, Tie, Value, cross
 from everydaycad.placing import Placing
 
-type Question = (
-    mt.LookJoints
-    | mt.MeetJoint
-    | mt.TryLink
-    | mt.DriveJoint
-    | mt.HoldPart
-    | mt.PullPart
-)
+type Question = mt.LookJoints | mt.MeetJoint | mt.DriveJoint | mt.HoldPart | mt.PullPart
 type Reply = (
     mt.JointsLooked | mt.JointMet | mt.JointDriven | mt.PartHeld | mt.PartPulled
 )
@@ -73,10 +66,6 @@ class JointDesk:
                 self._swing = None
                 reply, self._swing = _meet(message)
                 return reply
-            case mt.TryLink():
-                self._swing = None
-                reply, self._swing = _try_link(message)
-                return reply
             case mt.DriveJoint():
                 return self._drive(message)
             case mt.HoldPart():
@@ -88,7 +77,7 @@ class JointDesk:
         swing = self._swing
         if swing is None:
             raise _wrong("No joint is open that can move.")
-        is_there = swing.to(_wanted(message.to), message.is_play or False)
+        is_there = swing.to(_wanted(message.to))
         return mt.JointDriven(
             kind="joint_driven",
             reply_to=message.id,
@@ -147,7 +136,7 @@ def _meet(message: mt.MeetJoint) -> tuple[mt.JointMet, Swing | None]:
     seats = _seats(message, document)
     if joint is None or joint.id not in seats:
         raise _wrong("That joint has no place yet.")
-    limits, rates, ties = _limits(message), _rates(message), _ties(message)
+    limits, ties = _limits(message), _ties(message)
     flips: bool | None = None
     halves: bool | None = None
     at = {it.id: Placing.of(it.place) for it in document.parts}
@@ -182,12 +171,12 @@ def _meet(message: mt.MeetJoint) -> tuple[mt.JointMet, Swing | None]:
         if places is None:
             raise _wrong(CANT_STAY)
     # What is free stays where it is, so a new joint moves as little as can be.
-    met = Assembly(document, seats, limits, None, first, rates, ties)
+    met = Assembly(document, seats, limits, None, first, ties)
     # What turns every way has no angle to keep. A relationship takes what it needs.
     is_kept = not is_related and free_in(joint)[1] != "free"
     if message.was and not message.stays and is_kept:
         there = carried(document, joint, _sat(message.was), seats[joint.id])
-        kept = Assembly(there, seats, limits, None, first, rates, ties)
+        kept = Assembly(there, seats, limits, None, first, ties)
         if len(kept.problems) <= len(met.problems):
             met = kept
     together = met.together_with(first)
@@ -215,37 +204,6 @@ def _meet(message: mt.MeetJoint) -> tuple[mt.JointMet, Swing | None]:
         left=mt.WaysLeft(slides=left[0], turns=left[1]) if left else None,
         flips=flips,
         halves=halves,
-    )
-    return reply, swing
-
-
-def _try_link(message: mt.TryLink) -> tuple[mt.JointMet, Swing | None]:
-    """What is wrong with a Motion Link, and a joint of it to play it with: the one that
-    turns, if one does."""
-    document = _document(message)
-    # Of several that contradict each other, the last one is to blame. That has to be
-    # the one that is being changed, or OK would break another.
-    links = sorted(document.links or [], key=lambda it: it.id == message.link)
-    document = document.model_copy(update={"links": links})
-    seats, limits = _seats(message, document), _limits(message)
-    ties = _ties(message)
-    assembly = Assembly(document, seats, limits, rates=_rates(message), ties=ties)
-    link = next((it for it in document.links or [] if it.id == message.link), None)
-    if link is None:
-        raise _wrong("That link isn't there any more.")
-    joint = link.joints[link.moves.index("turn") if "turn" in link.moves else 0]
-    swing = Swing(assembly, joint) if assembly.holds(joint) else None
-    where = f"documents/{document.id}/links/{link.id}"
-    reply = mt.JointMet(
-        kind="joint_met",
-        reply_to=message.id,
-        parts=[],
-        problems=[
-            mt.Problem(where=it.where, message=it.message)
-            for it in assembly.problems
-            if it.where == where
-        ],
-        at=_at(swing) if swing else None,
     )
     return reply, swing
 
@@ -279,7 +237,7 @@ def _parts(places: Mapping[str, PartPlace | None]) -> list[mt.PartAt]:
     return [mt.PartAt(id=id, place=_told(place)) for id, place in places.items()]
 
 
-type About = mt.LookJoints | mt.MeetJoint | mt.TryLink | mt.HoldPart
+type About = mt.LookJoints | mt.MeetJoint | mt.HoldPart
 
 
 def _document(message: About) -> EcadDocument:
@@ -317,10 +275,6 @@ def _limits(message: About) -> dict[str, Ranges]:
     return found
 
 
-def _rates(message: About) -> dict[str, float]:
-    return {it.id: it.rate for it in message.links or []}
-
-
 def _ties(message: About) -> dict[str, Tie]:
     return {
         seat.id: Tie(
@@ -338,8 +292,7 @@ def _ties(message: About) -> dict[str, Tie]:
 def _assembly(message: mt.LookJoints | mt.HoldPart) -> Assembly:
     document = _document(message)
     seats = _seats(message, document)
-    rates, ties = _rates(message), _ties(message)
-    return Assembly(document, seats, _limits(message), rates=rates, ties=ties)
+    return Assembly(document, seats, _limits(message), ties=_ties(message))
 
 
 def _frame(plane: mt.SketchPlane) -> Frame:

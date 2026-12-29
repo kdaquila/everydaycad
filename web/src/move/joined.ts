@@ -5,7 +5,7 @@ import type { EcadDocument, PartPlace } from "@/format";
 import { awake } from "@/state/combining";
 import { isSame } from "@/isSame";
 import { places } from "@/model/open";
-import type { JointedDocument, JointSeat, LinkRate, PartShift, PullPart } from "@/server/messages";
+import type { JointedDocument, JointSeat, PartShift, PullPart } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { stayingIn } from "@/state/bodies";
 import { currentDocument, useFile } from "@/state/file";
@@ -47,16 +47,13 @@ export const isStaying = (part: string, document = currentDocument()) =>
 function asked(whole: EcadDocument): {
   document: JointedDocument;
   seats: JointSeat[];
-  links?: LinkRate[];
 } {
   const document = awake(whole);
-  const { links } = useServer.getState().solids ?? {};
   const placeOf = places();
   const parts = document.parts.map((part) => ({ ...part, place: placeOf(part.id) }));
   return {
     document: { ...document, parts, steps: [], notes: [] },
     seats: seatsNow(),
-    ...(links && { links }),
   };
 }
 

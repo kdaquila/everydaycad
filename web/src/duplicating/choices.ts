@@ -1,4 +1,4 @@
-import type { EcadDocument, EcadFile, Joint, MotionLink, Part, RigidGroup } from "@/format";
+import type { EcadDocument, EcadFile, Joint, Part, RigidGroup } from "@/format";
 import type { ShownPart } from "@/model/open";
 import { placingOf, wayIn } from "@/move/placing";
 import { cornersOf } from "@/move/shift";
@@ -148,9 +148,6 @@ export interface Plan {
   outsideGroups: OutsideGroup[];
   /** The rigid groups that the copies get for themselves. */
   groups: RigidGroup[];
-  links: MotionLink[];
-  /** The Motion Links of joints that are copied, which stay as another joint in them isn't. */
-  leftBehind: MotionLink[];
 }
 
 function distanceOf({ far }: Draft): Triple | undefined {
@@ -185,10 +182,6 @@ export function planFor(draft: Draft, file: EcadFile, home: EcadDocument, built:
     return { joint, to, isOn: !whyNot && wants(joint), whyNot };
   });
   const inside = home.joints.filter((joint) => joint.parts.every((id) => parts.has(id)));
-  const copied = new Set(
-    [...inside, ...outside.flatMap(({ joint, isOn }) => (isOn ? [joint] : []))].map(({ id }) => id),
-  );
-  const links = home.links?.filter((link) => link.joints.every((id) => copied.has(id))) ?? [];
   const homes = homesOf(file);
   const drawn: Part[] = [];
   const followers: Plan["followers"] = [];
@@ -209,10 +202,6 @@ export function planFor(draft: Draft, file: EcadFile, home: EcadDocument, built:
     outside,
     outsideGroups: asIn,
     groups: ownGroups(home, parts, into).map(({ group }) => group),
-    links,
-    leftBehind:
-      home.links?.filter((it) => !links.includes(it) && it.joints.some((id) => copied.has(id))) ??
-      [],
   };
 }
 

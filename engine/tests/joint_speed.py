@@ -17,7 +17,6 @@ from everydaycad.joints import (
     Frame,
     Link,
     Mechanism,
-    Motion,
     free_of,
     matrix,
     quaternions,
@@ -70,21 +69,6 @@ def related(hinged: Mechanism) -> Mechanism:
     return Mechanism(hinged.count, links, hinged.still)
 
 
-def gears(count: int, ratio: float) -> Mechanism:
-    """Wheels on one base, each tied to the one before by a Motion Link."""
-    links = [hinge(0, i + 1, frame(50 * i), frame(50 * i)) for i in range(count)]
-    ties = [
-        Motion(f"g{i}", (i, "angle"), (i + 1, "angle"), ratio) for i in range(count - 1)
-    ]
-    return Mechanism(count + 1, links, {0}, ties)
-
-
-def geared_linkage() -> Mechanism:
-    """The linkage, with a wheel that turns three times as fast as its crank."""
-    links = [*linkage(), hinge(0, 10, frame(-50, 100), frame(-50, 100))]
-    return Mechanism(11, links, {0}, [Motion("g", (0, "angle"), (13, "angle"), -3)])
-
-
 def timed[T](work: Callable[[], T]) -> tuple[T, float]:
     start = time.perf_counter()
     result = work()
@@ -130,7 +114,6 @@ def drag(name: str, mechanism: Mechanism, part: int, at: Array, moves: int) -> N
     """Pull a spot on a part around its hinge, 2 degrees with every move of the mouse,
     for as long as the app gives each pull."""
     pose = mechanism.pose([DRAWN] * mechanism.count)
-    mechanism = mechanism.tied(pose)
     spot = Spot(at - mechanism.middle(part))
     drag = Drag(mechanism, pose, part, spot)
     about = mechanism.links[0].on_a.at
@@ -165,9 +148,6 @@ if __name__ == "__main__":
     ]
     custom = Mechanism(10, loose, {0})
     drag("Chain, custom", custom, 9, np.array([200.0, 0, 0]), 180)
-    drag("Two gears", gears(2, -0.5), 1, np.array([20.0, 0, 0]), 540)
-    drag("Ten gears in a row", gears(10, -1), 1, np.array([20.0, 0, 0]), 180)
-    drag("Linkage of 10 with a gear", geared_linkage(), 1, np.array([0, 130.0, 0]), 180)
     # Parts that only hang together through what is grounded are solved apart, so ten
     # linkages on one base are as quick as one. This is the worst case.
     measure("Chain of 100", chain(100), 0, 20)

@@ -10,7 +10,7 @@ import os
 import time
 from collections.abc import Iterable, Mapping
 from contextlib import nullcontext, suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from itertools import count
 from pathlib import Path
@@ -124,6 +124,9 @@ class Saved:
     """When the file got to hold this."""
     is_kept: bool = True
     """Whether this is in the history."""
+    left_out: str = ""
+    """What the file held that EverydayCAD doesn't have any more, in words, if it came
+    after what the caller has seen."""
 
 
 @dataclass(frozen=True)
@@ -167,7 +170,8 @@ def save(request: Request, patience: float = disk.LOCK_PATIENCE) -> Saved:
             recover(home)
         for _ in range(50):
             try:
-                saved = _Attempt(request, home if has_history else None).save()
+                attempt = _Attempt(request, home if has_history else None)
+                saved = replace(attempt.save(), left_out=attempt.left_out)
                 break
             except SomethingElse:
                 continue  # Another program was just ahead. So combine with that.
@@ -205,6 +209,8 @@ class _Attempt:
         ):  # Another file has the old name of this one by now.
             self.path = now
             self.current = read_if_there(now)
+        is_news = request.seen and sha256(self.current or b"") != request.seen
+        self.left_out = format.left_out(self.current or b"") if is_news else ""
         self.renamed: Renames = {}
         self.versions: list[Version] = []
         if home:

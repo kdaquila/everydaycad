@@ -10,7 +10,7 @@
  */
 export type Size = number | string;
 /**
- * A permanent id, made from the name when the thing is created. Renaming never changes it. No two documents, parts, steps, joints, rigid groups or links in the file share one, but a part and a step can.
+ * A permanent id, made from the name when the thing is created. Renaming never changes it. No two documents, parts, steps, joints or rigid groups in the file share one, but a part and a step can.
  */
 export type Id = string;
 /**
@@ -165,10 +165,6 @@ export interface EcadDocument {
    * Parts that are held together as one. Left out when there are none.
    */
   rigid_groups?: RigidGroup[];
-  /**
-   * Joints that move together, such as two gears. Left out when there are none.
-   */
-  links?: MotionLink[];
   /**
    * Remarks pinned to spots on the parts, for people and agents. They build nothing. Left out when there are none.
    */
@@ -1395,36 +1391,6 @@ export interface RigidGroup {
    * Two or more, in any order.
    */
   parts: Id[];
-}
-/**
- * Ties the movement of one joint to that of another, such as two gears, a rack and its pinion, or a screw and its nut. It ties how far they move, counted from where the parts are in the file, and not where they are. So the parts fit it wherever they are, and nothing has to count full turns.
- */
-export interface MotionLink {
-  id: Id;
-  name: string;
-  note?: string;
-  /**
-   * The two joints. For a screw, it can be the same cylindrical joint twice.
-   *
-   * @minItems 2
-   * @maxItems 2
-   */
-  joints: [Id, Id];
-  /**
-   * What each of them does in this link. turn is the angle of a revolute, cylindrical, pin-slot or planar joint, and slide the distance of a slider, cylindrical or pin-slot.
-   *
-   * @minItems 2
-   * @maxItems 2
-   */
-  moves: ["turn" | "slide", "turn" | "slide"];
-  /**
-   * Between two turns, or two slides: how far the second goes while the first goes 1. A gear with 20 teeth that drives one with 40 has 20 / 40. Between a turn and a slide, whichever is first: how far the slide goes, in mm, in one full turn. It can't be 0. Less than 0 is the same as reverse.
-   */
-  ratio: Size;
-  /**
-   * True if the second goes down when the first goes up, as two gears do whose joints point the same way.
-   */
-  reverse?: boolean;
 }
 /**
  * Something to say about one spot, such as "rounder here".

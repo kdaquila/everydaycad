@@ -35,7 +35,6 @@ from everydaycad.format import (
     CALLED,
     GEOMETRY,
     MARKERS,
-    NO_RATIO,
     SLIDES,
     TURNED_ROUND,
     TURNS,
@@ -92,7 +91,6 @@ from everydaycad.format_types import (
     MeetingAxis,
     MeetingPoint,
     MiddlePlace,
-    MotionLink,
     OpenExtent,
     OutlineSection,
     PlanePlace,
@@ -325,9 +323,6 @@ class Rebuild:
     """Where joints stop, by joint id, in degrees and mm. Only those with limits."""
     ties: MutableMapping[str, Tie] = field(default_factory=dict)
     """What each relationship among those joints holds, by its id."""
-    rates: dict[str, float] = field(default_factory=dict)
-    """The ratio of each Motion Link, by its id, below 0 if it goes the other way. One
-    that has a problem isn't here, and does nothing."""
     lofts: MutableMapping[str, "_Lofting"] = field(default_factory=dict)
     """Every loft whose outlines were found, by step id, to ask which corners meet."""
     problems: list[Problem] = field(default_factory=list)
@@ -381,25 +376,15 @@ def _rebuild(
         builder = _Builder(document, formulas, result, bench, is_outdated, homes)
         builder.build()
         used = used_up(document)
-        resting = {
-            it.id for it in document.joints if not used.keys().isdisjoint(it.parts)
-        }
         for joint in document.joints:
-            if joint.id in resting:
-                continue
+            if not used.keys().isdisjoint(joint.parts):
+                continue  # It rests.
             here = f"documents/{document.id}/joints/{joint.id}"
             builder.seat(joint, here)
             limits, problems = _limits_of(joint, formulas, here)
             result.problems.extend(p for p in problems if p not in result.problems)
             if limits:
                 result.limits[joint.id] = limits
-        for link in document.links or []:
-            if not resting.isdisjoint(link.joints):
-                continue
-            here = f"documents/{document.id}/links/{link.id}"
-            rate = _rate_of(link, formulas, here, result.problems)
-            if rate is not None:
-                result.rates[link.id] = rate
     for id, made in bench.parts.items():
         if is_outdated():
             raise Outdated
@@ -459,25 +444,6 @@ def _limits_of(
         elif len(problems) == before and (not is_turn or isfinite(high - low)):
             found["angle" if is_turn else "distance"] = low, high
     return found, problems
-
-
-def _rate_of(
-    link: MotionLink, formulas: Formulas, here: str, problems: list[Problem]
-) -> float | None:
-    """How far the second joint goes, or what is wrong with that."""
-    is_wrong = any(f"{it.where}/".startswith(f"{here}/") for it in problems)
-    try:
-        # From a turn to a slide it is in mm, and otherwise just a number.
-        mixed = link.moves[0] != link.moves[1]
-        rate = formulas.length(link.ratio) if mixed else formulas.number(link.ratio)
-    except FormulaError as error:
-        problem = Problem(f"{here}/ratio", str(error))
-        if problem not in problems:
-            problems.append(problem)
-        return None
-    if not is_wrong and not rate:
-        problems.append(Problem(f"{here}/ratio", NO_RATIO))
-    return None if is_wrong or not rate else -rate if link.reverse else rate
 
 
 @dataclass(frozen=True)

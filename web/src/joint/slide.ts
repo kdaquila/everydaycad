@@ -4,7 +4,6 @@ import { isSame } from "@/isSame";
 import type { JointValues } from "@/server/messages";
 import type { Solid } from "@/server/shapes";
 import { useServer } from "@/server/store";
-import { currentDocument } from "@/state/file";
 import { say } from "@/state/window";
 
 import { waysOf } from "./choice";
@@ -12,9 +11,8 @@ import { isLooked, placesFrom } from "./look";
 import { type Draft, type Look, type Slid, useJoint, type Way } from "./state";
 
 /*
- * The sliders of a joint, and playing it. The engine moves the joint that it was last asked about,
- * with all that hangs on it, as far as limits and other joints let it. Nothing is in the file until
- * OK. What a slider does is kept then, and what is played goes back as soon as it stops.
+ * The sliders of a joint. The engine moves the joint that it was last asked about, with all that hangs
+ * on it, as far as limits and other joints let it. Nothing is in the file until OK.
  */
 
 const { getState: get, setState: set } = useJoint;
@@ -76,46 +74,18 @@ export function tidied(value: number, { min, max, step }: Track) {
 export const valuesNow = ({
   look,
   slid,
-  play,
-}: Pick<ReturnType<typeof get>, "look" | "slid" | "play">): JointValues =>
-  play?.at ?? slid?.at ?? look?.at ?? {};
-
-/** How many full turns it is past what the slider shows. Right at an end, it is on this side of it. */
-const turnsOf = (angle: number) =>
-  Math.sign(angle) * Math.max(0, Math.ceil(Math.abs(angle) / 360 - 0.5 - 1e-6));
-
-/** The angle that a slider shows, for one that was counted past a full turn. */
-export const withinTurn = (angle: number) => angle - 360 * turnsOf(angle);
-
-/** Whether Motion Links tie how far this joint turns to how far it slides, as in a screw. */
-function isScrew({ id }: Draft) {
-  const links = currentDocument()?.links ?? [];
-  const found = new Set([`turn ${id}`]);
-  for (const _ of links)
-    for (const { joints, moves } of links) {
-      const ends = [`${moves[0]} ${joints[0]}`, `${moves[1]} ${joints[1]}`];
-      if (ends.some((end) => found.has(end))) for (const end of ends) found.add(end);
-    }
-  return found.has(`slide ${id}`);
-}
-
-/** The angle that a slider means. A screw that was slid along has made full turns, and keeps them. */
-function counted(value: number) {
-  const turns = turnsOf(valuesNow({ ...get(), play: undefined }).angle ?? 0);
-  // The very end would already be the next turn.
-  return turns ? Math.min(Math.max(value, -179.99), 179.99) + 360 * turns : value;
-}
+}: Pick<ReturnType<typeof get>, "look" | "slid">): JointValues => slid?.at ?? look?.at ?? {};
 
 // Moving it
 
-/** Moves the joint in the engine. `isPlay` is only to look at. */
-async function drive(to: JointValues, isPlay: boolean) {
+/** Moves the joint in the engine. */
+async function drive(to: JointValues) {
   const { look } = get();
-  const reply = await useServer.getState().askJoints("drive_joint", { to, is_play: isPlay });
+  const reply = await useServer.getState().askJoints("drive_joint", { to });
   // What comes too late is about a joint that isn't there any more like that.
   if (get().look !== look || !isLooked(look)) return undefined;
   if (typeof reply === "string") return reply;
-  return { at: reply.at, places: placesFrom(reply.parts), isThere: reply.is_there };
+  return { at: reply.at, places: placesFrom(reply.parts) };
 }
 
 let isBusy = false;
@@ -139,7 +109,7 @@ async function follow() {
   while (isNew()) {
     const { draft, look } = get();
     const to = draft?.to ?? {};
-    const reached = await drive(to, false);
+    const reached = await drive(to);
     if (reached === undefined) continue;
     done = { to, look };
     if (typeof reached === "string") {
@@ -147,7 +117,7 @@ async function follow() {
       set({ isFinishing: false }); // OK would wait for good.
       break;
     }
-    slid = { at: reached.at, places: reached.places };
+    slid = reached;
     if (isNew()) set({ slid });
   }
   isBusy = false;
@@ -157,18 +127,9 @@ async function follow() {
 
 /** Puts a slider somewhere. */
 export function slideTo(way: Way, value: number) {
-  const { draft, look } = get();
+  const { draft } = get();
   if (!draft) return;
-  // What a screw is told last is what counts, as both go together.
-  const isTied = isScrew(draft);
-  const others = isTied ? {} : draft.to;
-  const isRound = way === "angle" && look && trackOf(draft, look, way)?.isEndless;
-  const to = isTied && isRound ? counted(value) : value;
-  set({
-    draft: { ...draft, to: { ...others, [way]: to } },
-    play: undefined,
-    isFinishing: false,
-  });
+  set({ draft: { ...draft, to: { ...draft.to, [way]: value } }, isFinishing: false });
   void follow();
 }
 
@@ -176,71 +137,6 @@ export function slideTo(way: Way, value: number) {
 useJoint.subscribe((now, before) => {
   if (now.look !== before.look) void follow();
 });
-
-// Playing
-
-/** Degrees in a second. */
-const SPEED = 90;
-/** Seconds from one end to the other, for what doesn't turn far or slides. */
-const SWAY = 1.5;
-/** The longest time that one picture stands for, in seconds. A window in the background has none. */
-const LONGEST = 0.1;
-
-const nextFrame = () => new Promise<number>((resolve) => requestAnimationFrame(resolve));
-
-export const stopPlay = () => set({ play: undefined });
-
-/**
- * Turns the joint round and round, or moves it to and fro between where it stops. That can also be
- * where another joint holds it.
- */
-export async function startPlay(way: Way) {
-  stopPlay();
-  const { draft, look } = get();
-  const track = draft && look && trackOf(draft, look, way);
-  if (!track) return;
-  const mine = { way };
-  set({ play: mine });
-  let shown: ReturnType<typeof get>["play"] = mine;
-  const isMine = () => get().play === shown;
-  // It starts from where the sliders have it.
-  while (isSliding()) await nextFrame();
-  if (isMine()) await drive({}, false);
-  const wide = track.max - track.min;
-  const speed = way === "angle" ? Math.min(SPEED, wide / SWAY) : wide / SWAY;
-  let at = valuesNow({ ...get(), play: undefined })[way] ?? 0;
-  let forth = at < track.max || track.isEndless ? 1 : -1;
-  let blocked = 0;
-  let before = await nextFrame();
-  while (isMine()) {
-    const now = await nextFrame();
-    const seconds = Math.min(Math.max((now - before) / 1000, 0.001), LONGEST);
-    before = now;
-    if (!isMine()) return;
-    const next = at + forth * speed * seconds;
-    const to = track.isEndless ? next : Math.min(track.max, Math.max(track.min, next));
-    const reached = await drive({ [way]: to }, true);
-    if (!isMine()) return;
-    if (!reached || typeof reached === "string") {
-      stopPlay();
-      say(reached ?? "");
-      return;
-    }
-    const { at: values, places, isThere } = reached;
-    const last = at;
-    at = values[way] ?? at;
-    // At an end, or where something else stops it.
-    if (!isThere || to !== next) forth = -forth;
-    blocked = isThere || Math.abs(at - last) > 1e-3 * speed * seconds ? 0 : blocked + 1;
-    if (blocked === 3) {
-      stopPlay();
-      say("Something holds this joint, so it can't move.");
-      return;
-    }
-    shown = { way, at: values, places };
-    set({ play: shown });
-  }
-}
 
 /** The ways that a joint of this kind can be slid now. */
 export const slidable = (draft: Draft, look: Look | undefined) =>

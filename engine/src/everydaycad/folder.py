@@ -175,6 +175,8 @@ class Folder:
         )
         if known and known != opened.revision:
             opened.news = self._news(now, known)
+        if known != opened.revision:
+            opened.left_out = format.left_out(now.data) or None
         return opened, now.data
 
     def _went_on(self, now: Now, known: str) -> Now:
@@ -229,6 +231,7 @@ class Folder:
             revision=sha256(now.data),
             file=content(file),
             problems=plain(problems),
+            left_out=format.left_out(now.data) or None,
         )
         if known and (news := self._news(now, known)):
             changed.news = news
@@ -393,9 +396,11 @@ class Folder:
     def version(self, message: mt.GetVersion) -> mt.VersionContents:
         with self._history(message.name) as home:
             _, data = self._find(home, message.name, message.version)
-        file = content(parse(data)[0])
         return mt.VersionContents(
-            kind="version_contents", reply_to=message.id, file=file
+            kind="version_contents",
+            reply_to=message.id,
+            file=content(parse(data)[0]),
+            left_out=format.left_out(data) or None,
         )
 
     def name_version(self, message: mt.NameVersion) -> mt.VersionNamed:
@@ -481,6 +486,8 @@ def saved_reply(
     warnings: list[str] = []
     if saved.theirs and saved.ours and base:
         warnings += shared_parts(base, saved.ours, saved.theirs, saved.file)
+    if saved.left_out:
+        warnings.append(saved.left_out)
     if not saved.is_kept:
         warnings.append(
             "The history of this folder can't be written, so there is no going "

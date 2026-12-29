@@ -568,6 +568,7 @@ const versions: PastVersion[] = [
 function withHistory() {
   const asked: unknown[] = [];
   const old = { ...newFile("Document 1"), variables: [{ name: "wall", value: 1 }] };
+  const leftOut = "Gears is left out.";
   useServer.setState({
     listVersions: (count) => {
       asked.push(count);
@@ -579,7 +580,7 @@ function withHistory() {
         versions,
       });
     },
-    readVersion: (id) => Promise.resolve(id === "1" ? old : null),
+    readVersion: (id) => Promise.resolve(id === "1" ? { file: old, leftOut } : null),
     nameVersion: (id, called) => {
       asked.push([id, called]);
       return Promise.resolve(true);
@@ -610,6 +611,7 @@ test("the history says who changed what, and goes back to a version", async () =
   await choose(/^Options for Start/, "Go back");
   await waitFor(() => expect(variables()).toEqual(["wall = 1"]));
   expect(footer()).toContain("This is “Start”. Ctrl+Z undoes that.");
+  expect(useServer.getState().notice).toEqual({ kind: "warning", text: "Gears is left out." });
   act(() => void undo());
   expect(variables()).toEqual([]);
 

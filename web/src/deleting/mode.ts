@@ -34,13 +34,12 @@ import { inWords, listed } from "./words";
 const { getState: get, setState: set } = useDeleting;
 const NOTHING: ReadonlySet<string> = new Set();
 
-/** The steps, parts, joints, rigid groups and motion links among these. */
+/** The steps, parts, joints and rigid groups among these. */
 export const asked = (selected: Picked[]) => ({
   steps: selected.flatMap(({ kind, name }) => (kind === "step" ? [name] : [])),
   parts: selected.flatMap(({ kind, part }) => (kind === "part" ? [part] : [])),
   joints: selected.flatMap(({ kind, name }) => (kind === "joint" ? [name] : [])),
   groups: selected.flatMap(({ kind, name }) => (kind === "rigid_group" ? [name] : [])),
-  links: selected.flatMap(({ kind, name }) => (kind === "link" ? [name] : [])),
 });
 
 export function whyNotDelete(things = useSelection.getState().selected) {
@@ -60,8 +59,8 @@ export function whyNotDelete(things = useSelection.getState().selected) {
   if (whyNotBesideSection()) return whyNotBesideSection();
   if (hasDraft()) return "Finish the new variable first.";
   if (usePickAgain.getState().chosen) return "Finish picking the face first.";
-  const { steps, parts, joints, groups, links } = asked(things);
-  return steps.length || parts.length || joints.length || groups.length || links.length
+  const { steps, parts, joints, groups } = asked(things);
+  return steps.length || parts.length || joints.length || groups.length
     ? undefined
     : "Select a step, part or joint in the list first.";
 }
@@ -84,11 +83,8 @@ export function startDeleting(things = useSelection.getState().selected) {
   hover(null);
   const wanted = asked(things);
   const planned = plan(document, wanted);
-  const { dependents, joints, groups, links, notes, back } = planned.removal;
-  const others =
-    joints.length > wanted.joints.length ||
-    groups.length > wanted.groups.length ||
-    links.length > wanted.links.length;
+  const { dependents, joints, groups, notes, back } = planned.removal;
+  const others = joints.length > wanted.joints.length || groups.length > wanted.groups.length;
   const isShown =
     others ||
     [dependents, notes, planned.copies].some(({ length }) => length > 0) ||
@@ -222,13 +218,12 @@ function keepUp() {
   const groups = deletion.asked.groups.filter((id) =>
     document?.rigid_groups?.some((it) => it.id === id),
   );
-  const links = deletion.asked.links.filter((id) => document?.links?.some((it) => it.id === id));
-  const isLeft = steps.length || parts.length || joints.length || groups.length || links.length;
+  const isLeft = steps.length || parts.length || joints.length || groups.length;
   if (document?.id !== deletion.documentId || !isLeft) {
     cancelDeleting();
     return;
   }
-  const wanted = { steps, parts, joints, groups, links };
+  const wanted = { steps, parts, joints, groups };
   asking = undefined;
   put({
     ...deletion,
@@ -255,7 +250,6 @@ function followIds(ids: NewId[]) {
         parts: things.parts.map((id) => newIdOf(ids, "documents", old, "parts", id)),
         joints: things.joints.map((id) => newIdOf(ids, "documents", old, "joints", id)),
         groups: things.groups.map((id) => newIdOf(ids, "documents", old, "rigid_groups", id)),
-        links: things.links.map((id) => newIdOf(ids, "documents", old, "links", id)),
       },
     },
   });

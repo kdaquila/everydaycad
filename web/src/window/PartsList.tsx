@@ -11,11 +11,10 @@ import { Button } from "@/components/ui/button";
 import { useDeleting } from "@/deleting/state";
 import { pieceAt, targetField } from "@/extrude/choices";
 import { editExtrude } from "@/extrude/mode";
-import type { EcadDocument, Joint, MotionLink, Part, RigidGroup, Sketch, Step } from "@/format";
+import type { EcadDocument, Joint, Part, RigidGroup, Sketch, Step } from "@/format";
 import { editRigidGroup } from "@/grouping/mode";
 import { nameOfKind } from "@/joint/choice";
 import { editJoint } from "@/joint/mode";
-import { editLink } from "@/linking/mode";
 import {
   cursorIn,
   flaggedRows,
@@ -33,8 +32,6 @@ import {
   type Group,
   jointKey,
   jointThing,
-  linkKey,
-  linkThing,
   partKey,
   partThing,
   rigidGroupKey,
@@ -48,7 +45,7 @@ import {
 } from "@/list/rows";
 import { setFolded, useList } from "@/list/state";
 import { showDocument } from "@/leaving/moves";
-import { jointOf, linkOf, rigidGroupOf, stepOf } from "@/model/effects";
+import { jointOf, rigidGroupOf, stepOf } from "@/model/effects";
 import { stepsIn } from "@/model/names";
 import { useProblems } from "@/model/open";
 import { startPickAgain } from "@/model/pickAgain";
@@ -74,7 +71,6 @@ import { isFromSketch, isMarker } from "@/state/edits";
 import { canMove, stayingIn } from "@/state/bodies";
 import {
   renameJoint,
-  renameLink,
   renamePart,
   renameRigidGroup,
   renameStep,
@@ -157,18 +153,15 @@ function byOwner(problems: Problem[]) {
     const step = stepOf(problem);
     const part = /^parts\/([^/]+)/.exec(problem.where)?.[1];
     const joint = jointOf(problem);
-    const link = linkOf(problem);
     const group = rigidGroupOf(problem);
     const key =
-      link !== undefined
-        ? linkKey(link)
-        : group !== undefined
-          ? rigidGroupKey(group)
-          : step !== undefined
-            ? stepKey(step)
-            : joint !== undefined
-              ? jointKey(joint)
-              : part !== undefined && partKey(part);
+      group !== undefined
+        ? rigidGroupKey(group)
+        : step !== undefined
+          ? stepKey(step)
+          : joint !== undefined
+            ? jointKey(joint)
+            : part !== undefined && partKey(part);
     if (key) found.set(key, [...(found.get(key) ?? []), problem]);
   }
   return found;
@@ -345,41 +338,6 @@ const JointRow = memo(function JointRow({
   );
 });
 
-/** What a link ties, such as "Pin and Axle · 20 / 40". */
-const ratioOf = ({ moves: [one, two], ratio, reverse }: MotionLink) =>
-  `${one === two ? ratio : `${ratio} mm/turn`}${reverse ? ", opposite" : ""}`;
-
-const LinkRow = memo(function LinkRow({
-  link,
-  between,
-  isResting,
-  problems,
-  isRenaming,
-  ...state
-}: RowState & { link: MotionLink; between: string; isResting: boolean; problems: Problem[] }) {
-  const { id, name } = link;
-  const [key, things] = [linkKey(id), [linkThing(link)]];
-  if (isRenaming)
-    return (
-      <RenameField name={name} onKeep={(typed) => renameLink(id, typed)} onClose={stopRename} />
-    );
-  const open = () => editLink(id);
-  return (
-    <ListRow
-      {...state}
-      icon="link"
-      name={name}
-      depth={0}
-      detail={`${isResting ? "Off · " : ""}${between} · ${ratioOf(link)}`}
-      problems={messagesOf(problems)}
-      onClick={(event) => selectRow({ key, things }, event.shiftKey)}
-      onDoubleClick={open}
-      onContextMenu={(event) => openMenu(event, key, things)}
-      actions={<RowActions name={name} things={things} rowKey={key} onEdit={open} />}
-    />
-  );
-});
-
 const RigidGroupRow = memo(function RigidGroupRow({
   group,
   holds,
@@ -482,17 +440,9 @@ function Flagged({ rows }: { rows: Row[] }) {
   const count = rows.length;
   if (!count) return null;
   const joints = rows.filter(({ things: [thing] }) => thing?.kind === "joint").length;
-  const links = rows.filter(({ things: [thing] }) => thing?.kind === "link").length;
   const groups = rows.filter(({ things: [thing] }) => thing?.kind === "rigid_group").length;
-  const alike =
-    joints === count
-      ? "joint"
-      : links === count
-        ? "motion link"
-        : groups === count
-          ? "rigid group"
-          : "thing";
-  const what = joints + links + groups === 0 ? "step" : alike;
+  const alike = joints === count ? "joint" : groups === count ? "rigid group" : "thing";
+  const what = joints + groups === 0 ? "step" : alike;
   return (
     <Button
       variant="link"
@@ -519,7 +469,6 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
   const doomedParts = useDeleting((state) => state.deletion?.removal.parts);
   const doomedJoints = useDeleting((state) => state.deletion?.removal.joints);
   const doomedGroups = useDeleting((state) => state.deletion?.removal.groups);
-  const doomedLinks = useDeleting((state) => state.deletion?.removal.links);
   const { sections, rows, users, parts, staying } = useMemo(
     () => ({
       sections: sectionsOf(document),
@@ -541,8 +490,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
     // Where a sketch or plane is used, wherever that is.
     ...[...chosen].flatMap((id) => users.get(id)?.map((step) => step.id) ?? []),
   ]);
-  const { links = [], rigid_groups: groups = [] } = document;
-  const joints = new Map(document.joints.map(({ id, name }) => [id, name]));
+  const { rigid_groups: groups = [] } = document;
   const at = cursorIn(rows, selected, cursor)?.key;
   // Without one, Tab goes back to where you were.
   const current = at ?? (rows.find(({ key }) => key === cursor) ?? rows[0])?.key;
@@ -665,28 +613,6 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
           ))}
         </section>
       )}
-      {links.length > 0 && (
-        <section aria-label="Motion links">
-          <h3 className="px-2 py-1.5 text-small text-muted">Motion links</h3>
-          {links.map((link) => (
-            <LinkRow
-              key={link.id}
-              link={link}
-              isResting={link.joints.some(isResting)}
-              between={[...new Set(link.joints)]
-                .map((id) => joints.get(id) ?? "a joint that is gone")
-                .join(" and ")}
-              problems={wrong.get(linkKey(link.id)) ?? NONE}
-              isSelected={selected.some((thing) => thing.kind === "link" && thing.name === link.id)}
-              isRelated={selected.some(
-                (thing) => thing.kind === "joint" && link.joints.includes(thing.name),
-              )}
-              isDoomed={doomedLinks?.includes(link.id) ?? false}
-              {...stateOf(linkKey(link.id))}
-            />
-          ))}
-        </section>
-      )}
       {groups.length > 0 && (
         <section aria-label="Rigid groups">
           <h3 className="px-2 py-1.5 text-small text-muted">Rigid groups</h3>
@@ -729,14 +655,13 @@ function byPlace(documents: EcadDocument[]) {
 
 /** What a problem in another document is about, by the name that it has there. */
 function namesIn(document: EcadDocument) {
-  const { id, parts, steps, joints, rigid_groups: groups = [], links = [] } = document;
+  const { id, parts, steps, joints, rigid_groups: groups = [] } = document;
   return new Map<string, string>([
     ...parts.map((part) => [`parts/${part.id}`, part.name] as const),
     ...parts.map((part) => [`documents/${id}/parts/${part.id}`, part.name] as const),
     ...steps.map((step) => [`documents/${id}/steps/${step.id}`, step.name] as const),
     ...joints.map((joint) => [`documents/${id}/joints/${joint.id}`, joint.name] as const),
     ...groups.map((group) => [`documents/${id}/rigid_groups/${group.id}`, group.name] as const),
-    ...links.map((link) => [`documents/${id}/links/${link.id}`, link.name] as const),
   ]);
 }
 
@@ -781,7 +706,6 @@ function OtherProblems({ document, problems }: { document?: EcadDocument; proble
     ...(document?.joints.map(({ id }) => `documents/${document.id}/joints/${id}`) ?? []),
     ...(document?.rigid_groups?.map(({ id }) => `documents/${document.id}/rigid_groups/${id}`) ??
       []),
-    ...(document?.links?.map(({ id }) => `documents/${document.id}/links/${id}`) ?? []),
     // The list of notes shows these.
     ...(document?.notes?.map(({ id }) => `documents/${document.id}/notes/${id}`) ?? []),
   ]);

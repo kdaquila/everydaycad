@@ -15,7 +15,6 @@ import { HoleTool } from "@/hole/HoleTool";
 import { QuickTool } from "@/quick/QuickTool";
 import { JointTool } from "@/joint/JointTool";
 import { GroupTool } from "@/grouping/GroupTool";
-import { LinkTool } from "@/linking/LinkTool";
 import { browser } from "@/leaving/folders";
 import { unfinishedInFile } from "@/leaving/leaving";
 import { DraftDialog, LeavingDialog } from "@/leaving/LeavingDialog";
@@ -134,7 +133,6 @@ export function App() {
       <HoleTool />
       <QuickTool />
       <JointTool />
-      <LinkTool />
       <GroupTool />
       <SectionTool />
       <DeleteTool />

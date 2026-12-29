@@ -6,7 +6,6 @@ import type {
   EcadFile,
   Joint,
   JointPlace,
-  MotionLink,
   OtherJoint,
   Part,
   PartPlace,
@@ -28,7 +27,6 @@ import {
   GEOMETRY,
   inOrder,
   isMarker,
-  JOINTS,
   mapText,
   PARTS,
   pickId,
@@ -267,12 +265,11 @@ function stepsToCopy(document: EcadDocument, parts: Set<string>, joints: Joint[]
 interface Copied {
   part: Part[];
   joint: Joint[];
-  link: MotionLink[];
   /** Those that the copies get for themselves. */
   rigid_group: RigidGroup[];
 }
 type Kind = keyof Copied;
-const KINDS: Kind[] = ["part", "joint", "link", "rigid_group"];
+const KINDS: Kind[] = ["part", "joint", "rigid_group"];
 type Names = Record<Kind, Map<string, string>>;
 
 const namesOf = (things: { name: string }[]) => new Set(things.map(({ name }) => name));
@@ -288,11 +285,10 @@ function splitName(name: string): [base: string, number: number] {
  * get the next free one.
  */
 function newNames(document: EcadDocument, copied: Copied): Names {
-  const { parts, joints, links = [], rigid_groups: groups = [] } = document;
+  const { parts, joints, rigid_groups: groups = [] } = document;
   const taken = {
     part: namesOf(parts),
     joint: namesOf(joints),
-    link: namesOf(links),
     rigid_group: namesOf(groups),
   };
   const split = KINDS.flatMap((kind) =>
@@ -307,7 +303,6 @@ function newNames(document: EcadDocument, copied: Copied): Names {
   const names: Names = {
     part: new Map(),
     joint: new Map(),
-    link: new Map(),
     rigid_group: new Map(),
   };
   const give = ({ kind, id, base }: (typeof split)[number], number: number) => {
@@ -337,7 +332,6 @@ function newIds(file: EcadFile, names: Names, copied: Copied, steps: Step[], spo
     part: takenIds(file, "part"),
     step: takenIds(file, "step"),
     joint: takenIds(file, "joint"),
-    link: takenIds(file, "link"),
     rigid_group: takenIds(file, "rigid_group"),
   };
   const both = new Set([...taken.part, ...taken.step]);
@@ -377,7 +371,6 @@ function newIds(file: EcadFile, names: Names, copied: Copied, steps: Step[], spo
     ),
     spot: new Map(spots.map((joint) => [joint.id, give("step", spotName(names, joint))])),
     joint: named("joint"),
-    link: named("link"),
     rigid_group: named("rigid_group"),
   };
 }
@@ -569,14 +562,12 @@ export function duplicateParts(file: EcadFile, documentId: string, wanted: Wante
     isMoving && countIn(joint, parts) === 1 && !isRelated(joint) ? [joint] : [],
   );
   const spots = away.filter((joint) => needsSpot(document, joint));
-  const own = new Set(joints.map(({ id }) => id));
   const joined = outsideGroups(document, parts).filter(({ id }) => wanted.into.includes(id));
   const groups = ownGroups(document, parts, wanted.into);
   const every = withUsed(document, parts);
   const copied: Copied = {
     part: document.parts.filter(({ id }) => every.has(id)),
     joint: joints,
-    link: document.links?.filter((link) => link.joints.every((id) => own.has(id))) ?? [],
     rigid_group: groups.map(({ group }) => group),
   };
   const owners = stepsToCopy(document, every, joints);
@@ -601,7 +592,6 @@ export function duplicateParts(file: EcadFile, documentId: string, wanted: Wante
     mapText(data, (text, field) => {
       if (PARTS.has(field)) return get("part", text);
       if (STEPS.has(field)) return get("step", text);
-      if (JOINTS.has(field)) return get("joint", text);
       return GEOMETRY.has(field) ? text.replace(STEP_IN_NAME, (id) => get("step", id)) : text;
     });
 
@@ -684,11 +674,6 @@ export function duplicateParts(file: EcadFile, documentId: string, wanted: Wante
       ...renamed,
     } as Joint;
   });
-  const newLinks = copied.link.map((link) => ({
-    ...follow(link),
-    id: get("link", link.id),
-    name: names.link.get(link.id)!,
-  }));
   const copiesOf = (originals: string[]) =>
     originals.flatMap((id) => (parts.has(id) ? [get("part", id)] : []));
   const allGroups = [
@@ -710,14 +695,12 @@ export function duplicateParts(file: EcadFile, documentId: string, wanted: Wante
   const before = document.parts.map((part, index) =>
     still.size && !isSaid && index === 0 ? { ...part, grounded: true } : part,
   );
-  const links = [...(document.links ?? []), ...newLinks];
   const added: EcadDocument = {
     ...document,
     parts: [...before, ...newParts],
     steps: [...document.steps, ...newSteps],
     joints: [...document.joints, ...newJoints],
     ...(allGroups.length && { rigid_groups: allGroups }),
-    ...(links.length && { links }),
   };
   const putIn = (next: EcadDocument): EcadFile => ({
     ...file,

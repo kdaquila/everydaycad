@@ -1,23 +1,13 @@
 import { Input } from "@/components/ui/input";
-import { ToolButton } from "@/pieces/ToolButton";
 import { useServer } from "@/server/store";
 
 import { ENDS, waysOf } from "./choice";
 import { isLooked } from "./look";
 import { change, problemsIn } from "./mode";
-import {
-  slidable,
-  slideTo,
-  startPlay,
-  stopPlay,
-  tidied,
-  trackOf,
-  valuesNow,
-  withinTurn,
-} from "./slide";
+import { slidable, slideTo, tidied, trackOf, valuesNow } from "./slide";
 import { type Draft, useJoint, type Way } from "./state";
 
-/* The part of the joint's panel about moving: where it stops, a slider, and playing it. */
+/* The part of the joint's panel about moving: where it stops, and a slider. */
 
 const WORDS = {
   angle: {
@@ -72,16 +62,13 @@ const shown = (value: number) => String(Math.round(value * 10) / 10 + 0);
 function Slider({ draft, way }: { draft: Draft; way: Way }) {
   const look = useJoint((state) => state.look);
   const slid = useJoint((state) => state.slid);
-  const play = useJoint((state) => state.play);
   const { name, unit } = WORDS[way];
   const track = look && trackOf(draft, look, way);
   if (!track) return null;
-  const { [way]: at = 0 } = valuesNow({ look, slid, play });
-  const value = track.isEndless ? withinTurn(at) : at;
-  const isPlaying = play?.way === way;
+  const { [way]: value = 0 } = valuesNow({ look, slid });
   const text = `${shown(value)}${unit === "mm" ? " mm" : unit}`;
   return (
-    <div className="grid grid-cols-[78px_minmax(0,1fr)_auto] items-center gap-2">
+    <div className="grid grid-cols-[78px_minmax(0,1fr)] items-center gap-2">
       <span className="text-muted">
         {name}
         <span className="block text-small text-text tabular-nums">{text}</span>
@@ -98,18 +85,6 @@ function Slider({ draft, way }: { draft: Draft; way: Way }) {
         // While something is typed, the engine hasn't looked at this joint yet.
         disabled={!isLooked(look)}
         onChange={({ target }) => slideTo(way, tidied(Number(target.value), track))}
-      />
-      <ToolButton
-        compact
-        icon={isPlaying ? "stop" : "play"}
-        name={isPlaying ? "Stop" : "Play"}
-        help={
-          isPlaying
-            ? "Everything goes back to where it was."
-            : "Shows how it moves. Stopping puts everything back."
-        }
-        isOn={isPlaying}
-        onClick={() => (isPlaying ? stopPlay() : void startPlay(way))}
       />
     </div>
   );

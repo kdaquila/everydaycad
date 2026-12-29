@@ -31,7 +31,6 @@
         { "$ref": "#/$defs/Trim" },
         { "$ref": "#/$defs/LookJoints" },
         { "$ref": "#/$defs/MeetJoint" },
-        { "$ref": "#/$defs/TryLink" },
         { "$ref": "#/$defs/DriveJoint" },
         { "$ref": "#/$defs/HoldPart" },
         { "$ref": "#/$defs/PullPart" }
@@ -242,6 +241,10 @@
         "news": {
           "$ref": "#/$defs/News",
           "description": "What changed since the revision that the page sent."
+        },
+        "left_out": {
+          "type": "string",
+          "description": "What the file has that EverydayCAD doesn't have any more, in words. The contents come without it. Not told again for the revision that the page sent."
         }
       }
     },
@@ -387,6 +390,10 @@
         "news": {
           "$ref": "#/$defs/News",
           "description": "What is different from what the page last knew."
+        },
+        "left_out": {
+          "type": "string",
+          "description": "What the file has that EverydayCAD doesn't have any more, in words. The contents come without it."
         }
       }
     },
@@ -603,11 +610,6 @@
           "items": { "$ref": "#/$defs/JointSeat" },
           "description": "Where every joint sits whose places were found. The others hold nothing. Left out if there are none."
         },
-        "links": {
-          "type": "array",
-          "items": { "$ref": "#/$defs/LinkRate" },
-          "description": "Every Motion Link that has nothing wrong with it. Left out if there are none."
-        },
         "problems": {
           "$ref": "#/$defs/Problems",
           "description": "Everything wrong with the file, steps that couldn't be built included. The parts are built without those steps."
@@ -693,16 +695,6 @@
           "type": "boolean",
           "description": "True for an angle between two flat things. It says which way round they are, so nearest does nothing."
         }
-      }
-    },
-    "LinkRate": {
-      "type": "object",
-      "description": "The ratio of a Motion Link, with its formula worked out. Below 0 its second joint goes the other way.",
-      "additionalProperties": false,
-      "required": ["id", "rate"],
-      "properties": {
-        "id": { "type": "string" },
-        "rate": { "type": "number" }
       }
     },
     "JointRange": {
@@ -1202,7 +1194,11 @@
       "properties": {
         "kind": { "const": "version_contents" },
         "reply_to": { "type": "integer" },
-        "file": { "$ref": "#/$defs/Content" }
+        "file": { "$ref": "#/$defs/Content" },
+        "left_out": {
+          "type": "string",
+          "description": "What that version has that EverydayCAD doesn't have any more, in words. The contents come without it."
+        }
       }
     },
     "NameVersion": {
@@ -1967,8 +1963,7 @@
         "kind": { "const": "look_joints" },
         "id": { "type": "integer" },
         "document": { "$ref": "#/$defs/JointedDocument" },
-        "seats": { "type": "array", "items": { "$ref": "#/$defs/JointSeat" } },
-        "links": { "type": "array", "items": { "$ref": "#/$defs/LinkRate" } }
+        "seats": { "type": "array", "items": { "$ref": "#/$defs/JointSeat" } }
       }
     },
     "JointsLooked": {
@@ -2010,7 +2005,6 @@
         "id": { "type": "integer" },
         "document": { "$ref": "#/$defs/JointedDocument" },
         "seats": { "type": "array", "items": { "$ref": "#/$defs/JointSeat" } },
-        "links": { "type": "array", "items": { "$ref": "#/$defs/LinkRate" } },
         "joint": { "type": "string" },
         "stays": {
           "type": "boolean",
@@ -2082,23 +2076,9 @@
         "turns": { "type": "integer" }
       }
     },
-    "TryLink": {
-      "type": "object",
-      "description": "Ask what is wrong with a Motion Link that was just made or changed, and open its first joint for drive_joint. The document has that link already, and its parts where the view has them. The reply is joint_met or failed.",
-      "additionalProperties": false,
-      "required": ["kind", "id", "document", "seats", "links", "link"],
-      "properties": {
-        "kind": { "const": "try_link" },
-        "id": { "type": "integer" },
-        "document": { "$ref": "#/$defs/JointedDocument" },
-        "seats": { "type": "array", "items": { "$ref": "#/$defs/JointSeat" } },
-        "links": { "type": "array", "items": { "$ref": "#/$defs/LinkRate" } },
-        "link": { "type": "string" }
-      }
-    },
     "DriveJoint": {
       "type": "object",
-      "description": "Turn or slide the joint of the last meet_joint or try_link, as far as its limits and the other joints let it. Send the next one after the reply. The reply is joint_driven or failed.",
+      "description": "Turn or slide the joint of the last meet_joint, as far as its limits and the other joints let it. Send the next one after the reply. The reply is joint_driven or failed.",
       "additionalProperties": false,
       "required": ["kind", "id", "to"],
       "properties": {
@@ -2107,10 +2087,6 @@
         "to": {
           "$ref": "#/$defs/JointValues",
           "description": "Without limits, an angle can go on past a full turn. What is left out stays."
-        },
-        "is_play": {
-          "type": "boolean",
-          "description": "Only to look at. The first one that isn't goes on from where the joint was before."
         }
       }
     },
@@ -2143,7 +2119,6 @@
         "id": { "type": "integer" },
         "document": { "$ref": "#/$defs/JointedDocument" },
         "seats": { "type": "array", "items": { "$ref": "#/$defs/JointSeat" } },
-        "links": { "type": "array", "items": { "$ref": "#/$defs/LinkRate" } },
         "part": { "type": "string" },
         "at": {
           "$ref": "#/$defs/Place",

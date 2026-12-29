@@ -6,9 +6,7 @@ __pycache__/
 .DS_Store
 .pytest_cache/
 .ruff_cache/
-.godot/
 *.glb
-*.glb.import
 # Only the skills of this folder are shared. The rest is private.
 .claude/*
 !.claude/skills/

@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef } from "react";
 
 import type { EcadDocument, Step } from "@/format";
-import { jointOf, linkOf, stepOf } from "@/model/effects";
+import { jointOf, stepOf } from "@/model/effects";
 import { Icon } from "@/pieces/Icon";
 import { iconOf } from "@/pieces/stepIcon";
 import { ToolPanel } from "@/pieces/ToolPanel";
@@ -57,7 +57,7 @@ function JointLine({
 }: {
   name: string;
   why?: string;
-  icon?: "joint" | "rigidGroup" | "link";
+  icon?: "joint" | "rigidGroup";
 }) {
   return (
     <li className="flex gap-2 py-0.5">
@@ -108,14 +108,12 @@ function Copies({ copies, documents }: Pick<Deletion, "copies"> & { documents: E
     const parts = home?.parts.filter(({ id }) => removal.parts.includes(id)) ?? [];
     const joints = home?.joints.filter(({ id }) => removal.joints.includes(id)) ?? [];
     const groups = home?.rigid_groups?.filter(({ id }) => removal.groups.includes(id)) ?? [];
-    const links = home?.links?.filter(({ id }) => removal.links.includes(id)) ?? [];
     const steps = home?.steps.filter(({ id }) => removal.dependents.includes(id)) ?? [];
     return [
       ...parts.map(({ id, name }) => ({ id, name, icon: "part" as const, home })),
       ...steps.map((step) => ({ id: step.id, name: step.name, icon: iconOf(step), home })),
       ...joints.map((joint) => ({ id: joint.id, name: joint.name, icon: "joint" as const, home })),
       ...groups.map(({ id, name }) => ({ id, name, icon: "rigidGroup" as const, home })),
-      ...links.map(({ id, name }) => ({ id, name, icon: "link" as const, home })),
     ];
   });
   if (!lines.length) return null;
@@ -176,9 +174,6 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
     document.rigid_groups?.filter(
       ({ id }) => removal.groups.includes(id) && !asked.groups.includes(id),
     ) ?? [];
-  const links =
-    document.links?.filter(({ id }) => removal.links.includes(id) && !asked.links.includes(id)) ??
-    [];
   const notes = document.notes?.filter(({ id }) => removal.notes.includes(id)) ?? [];
   const parts = document.parts.filter(({ id }) => effects?.reshaped.includes(id));
   const back = partsBack(deletion, document);
@@ -222,8 +217,6 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
             const joint = home.joints.find(({ id }) => id === jointOf(problem));
             if (joint)
               return <JointLine key={where} name={joint.name} why={message} icon={"joint"} />;
-            const link = home.links?.find(({ id }) => id === linkOf(problem));
-            if (link) return <JointLine key={where} name={link.name} why={message} icon="link" />;
             const step = home.steps.find(({ id }) => id === stepOf(problem));
             return step ? (
               <StepLine
@@ -241,16 +234,13 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
           })}
         </Things>
       )}
-      {joints.length + groups.length + links.length + notes.length > 0 && (
+      {joints.length + groups.length + notes.length > 0 && (
         <Things title="Goes too">
           {joints.map((joint) => (
             <JointLine key={joint.id} name={joint.name} icon={"joint"} />
           ))}
           {groups.map(({ id, name }) => (
             <JointLine key={`group ${id}`} name={name} icon="rigidGroup" />
-          ))}
-          {links.map(({ id, name }) => (
-            <JointLine key={`link ${id}`} name={name} icon="link" />
           ))}
           {notes.map(({ id, text }) => (
             <li key={id} className="flex gap-2 py-0.5">

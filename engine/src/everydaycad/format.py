@@ -11,6 +11,7 @@ import os
 import re
 import sys
 import unicodedata
+import warnings
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import suppress
@@ -59,7 +60,6 @@ from everydaycad.format_types import (
     MeetingAxis,
     MeetingPoint,
     MiddlePlace,
-    MotionLink,
     Note,
     NoteSpot,
     OtherJoint,
@@ -94,7 +94,10 @@ from everydaycad.format_types import (
 from everydaycad.freeing import is_all_free, named
 
 type Json = dict[str, Any]
-type Kind = Literal["document", "part", "step", "joint", "group", "link", "note"]
+type Kind = Literal["document", "part", "step", "joint", "group", "note"]
+
+HERE = str(Path(__file__).parent)
+"""So that warnings point at the script, not in here."""
 
 # The first entry turns version 1 into version 2, and so on.
 UPGRADES: list[Callable[[Json], Json]] = []
@@ -159,8 +162,17 @@ class TooNew(FormatError):
 
 
 def read(path: str | Path) -> tuple[EcadFile, list[Problem]]:
-    """Open a file. See `parse`."""
-    return parse(patiently(Path(path).read_bytes))
+    """Open a file. See `parse`. What is left out of it is a warning."""
+    data = patiently(Path(path).read_bytes)
+    found = parse(data)
+    say_left_out(Path(path), data)
+    return found
+
+
+def say_left_out(path: Path, data: bytes) -> None:
+    """Warn about what this file has that EverydayCAD doesn't have any more."""
+    if text := left_out(data):
+        warnings.warn(f"{path.name}: {text}", skip_file_prefixes=(HERE,))
 
 
 def parse(text: str | bytes) -> tuple[EcadFile, list[Problem]]:
@@ -172,6 +184,34 @@ def parse(text: str | bytes) -> tuple[EcadFile, list[Problem]]:
     """
     file = _read_text(text)
     return file, check(file)
+
+
+def left_out(text: str | bytes) -> str:
+    """What `parse` leaves out of a file, in words for whoever opens it. Empty if it
+    takes in everything, or can't read the file, as it says that itself.
+
+    Before release 0.1 there were Motion Links, which tied how one joint moves to how
+    another one does. Only the file that is opened has them. The next save writes it
+    without them."""
+    try:
+        if isinstance(text, bytes):
+            text = text.decode(json.detect_encoding(text))
+        if '"links"' not in text:
+            return ""  # That is quick, and nearly always so.
+        data: object = json.loads(text)
+    except (ValueError, RecursionError):
+        return ""
+    links = _take_out_links(data) if isinstance(data, dict) else []
+    if not links:
+        return ""
+    names = [f'"{_called(it)}"' for it in links]
+    *most, last = names if len(names) < 6 else [*names[:4], f"{len(names) - 4} more"]
+    listed = f"{', '.join(most)} and {last} are" if most else f"{last} is"
+    return (
+        f"EverydayCAD has no Motion Links any more, so {listed} left out. All parts "
+        "stay where they are, and the joints still work. They just don't move each "
+        "other by a set amount."
+    )
 
 
 def reread(file: EcadFile) -> EcadFile:
@@ -190,9 +230,24 @@ def _read_text(text: str | bytes) -> EcadFile:
         raise FormatError(Problem("", explaining.not_json(error))) from error
     if not isinstance(data, dict):
         raise FormatError(Problem("", "The file should be a JSON object, {...}."))
-    file = _fit_schema(upgrade(data))
+    data = upgrade(data)
+    _take_out_links(data)
+    file = _fit_schema(data)
     file.needs = None  # Only for opening it. `to_text` works it out again.
     return file
+
+
+def _take_out_links(data: Json) -> list[object]:
+    """See `left_out`. Anything else called `links` stays, and is a mistake that the
+    schema finds."""
+    found: list[object] = []
+    for document in _list(data, "documents"):
+        if not isinstance(document, dict):
+            continue
+        links = document.get("links")
+        if isinstance(links, list) and all(_get(it, "joints") for it in links):
+            found += document.pop("links")
+    return found
 
 
 def write(
@@ -428,9 +483,6 @@ def in_words(file: object, problems: Iterable[Problem]) -> list[Problem]:
         for group in _list(document, "rigid_groups"):
             where = ("documents", home, "rigid_groups", str(_get(group, "id")))
             places[where] = f"{before}rigid group {_called(group)}"
-        for link in _list(document, "links"):
-            where = ("documents", home, "links", str(_get(link, "id")))
-            places[where] = f"{before}link {_called(link)}"
         for note in _list(document, "notes"):
             where = ("documents", home, "notes", str(_get(note, "id")))
             text = str(_get(note, "text"))
@@ -479,12 +531,6 @@ SLIDES = {"slider", "cylindrical", "pin-slot"}
 """Those with one distance, which can have `slide_limits`."""
 RELATED = {"align", "angle", "center", "tangent"}
 """The kinds of joint that are a relationship."""
-VALUES: dict[Literal["turn", "slide"], Literal["angle", "distance"]] = {
-    "turn": "angle",
-    "slide": "distance",
-}
-"""What a joint is measured by, for what it does in a Motion Link."""
-NO_RATIO = "The ratio can't be 0, as nothing would move."
 TURNED_ROUND = "min is more than max. Swap them."
 ANGLES = {*LEANS, "angle", "turn", "taper"}
 WIDE = {"depth", "out", "diameter"}
@@ -493,7 +539,7 @@ PERCENT = {"end_size"}
 COUNTS = {"turns"}
 """Plain numbers, like percents."""
 SIZES = {
-    *("value", "distance", "back", "radius", "min", "max", "at", "offset", "ratio"),
+    *("value", "distance", "back", "radius", "min", "max", "at", "offset"),
     "thickness",
     *WIDE,
     *COILED,
@@ -573,7 +619,7 @@ def check(file: EcadFile) -> list[Problem]:
     variables = [variable.name for variable in file.variables]
     problems = [
         Problem(id, f"More than one {kind} has this id. Give each its own.")
-        for kind in ("document", "part", "step", "joint", "group", "link", "note")
+        for kind in ("document", "part", "step", "joint", "group", "note")
         for id in _repeated(thing.id for thing in _things(file, kind))
     ]
     problems += [
@@ -609,7 +655,7 @@ def no_variable(name: str, there: Collection[str]) -> str:
 
 def _things(
     file: EcadFile, kind: Kind
-) -> Iterator[EcadDocument | Part | Step | Joint | RigidGroup | MotionLink | Note]:
+) -> Iterator[EcadDocument | Part | Step | Joint | RigidGroup | Note]:
     for document in file.documents:
         match kind:
             case "document":
@@ -622,8 +668,6 @@ def _things(
                 yield from document.joints
             case "group":
                 yield from document.rigid_groups or []
-            case "link":
-                yield from document.links or []
             case "note":
                 yield from document.notes or []
 
@@ -1362,8 +1406,6 @@ def _check_document(document: EcadDocument, data: Json) -> Iterator[Problem]:
         yield from _check_joint(document, checker, joint, inside, there)
     for group in document.rigid_groups or []:
         yield from _check_group(document, group, f"{path}/rigid_groups/{group.id}")
-    for link in document.links or []:
-        yield from _check_link(document, link, f"{path}/links/{link.id}")
 
 
 # Copies of parts from other documents
@@ -1636,30 +1678,6 @@ def _check_group(
         yield Problem(f"{here}/parts", "It needs at least two parts to hold together.")
     for id in _repeated(group.parts):
         yield Problem(f"{here}/parts", f'Part "{id}" is in it twice. Keep one.')
-
-
-def _check_link(
-    document: EcadDocument, link: MotionLink, here: str
-) -> Iterator[Problem]:
-    joints = {joint.id: joint for joint in document.joints}
-    for id, what in zip(link.joints, link.moves, strict=True):
-        if id not in joints:
-            called = [it.id for it in document.joints if it.name == id]
-            message = f'There is no joint "{id}".'
-            if called:
-                message += f" That is a name. Use the id: {', '.join(called)}."
-            elif joints:
-                message += f" {instead(id, sorted(joints))}"
-            message += " Until then this link does nothing."
-            yield Problem(f"{here}/joints", message)
-        elif joints[id].kind not in (TURNS if what == "turn" else SLIDES):
-            does = "turn around one line" if what == "turn" else "slide one way"
-            message = f'Joint "{id}" is {joints[id].kind}, so it doesn\'t {does}.'
-            yield Problem(f"{here}/moves", f"{message} Pick another joint.")
-    if link.joints[0] == link.joints[1] and link.moves[0] == link.moves[1]:
-        yield Problem(f"{here}/joints", "This ties a joint to itself. Pick two.")
-    if link.ratio == 0:
-        yield Problem(f"{here}/ratio", NO_RATIO)
 
 
 def limits_of(joint: Joint) -> dict[str, Limits]:
@@ -2323,9 +2341,6 @@ def _handing_out(taken: set[str], kind: Kind) -> Callable[[str], str]:
 def _taken_ids(file: EcadFile, kind: Kind) -> set[str]:
     taken = {thing.id for thing in _things(file, kind)}
     # Something can still mention one that was deleted.
-    if kind == "joint":
-        links = (link for document in file.documents for link in document.links or [])
-        taken.update(id for link in links for id in link.joints)
     if kind in {"part", "step"}:
         for document in file.documents:
             for thing in _with_mentions(document):
@@ -2480,7 +2495,7 @@ def _repeated(names: Iterable[str]) -> list[str]:
 
 # Layout. Points, lines, constraints and so on get one line each.
 
-OPENED = {"", "documents", "steps", "joints", "rigid_groups", "links"}
+OPENED = {"", "documents", "steps", "joints", "rigid_groups"}
 _name = cache(json.dumps)  # There are only as many as the format has fields.
 _single = json.JSONEncoder(ensure_ascii=False).encode
 

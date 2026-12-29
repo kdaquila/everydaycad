@@ -20,9 +20,6 @@ import { cancelJoint, finishJoint, whyNotYet } from "@/joint/mode";
 import { useJoint } from "@/joint/state";
 import { cancelRigidGroup, finishRigidGroup, whyNotDone as whyNotGrouped } from "@/grouping/mode";
 import { isGroupChanged, useGrouping } from "@/grouping/state";
-import { isChanged as isLinkChanged } from "@/linking/choice";
-import { cancelLink, finishLink, whyNotYet as whyNotLinked } from "@/linking/mode";
-import { useLinking } from "@/linking/state";
 import { cancelImport, finishImport, isTouched, whyNotReady } from "@/importing/mode";
 import { useImport } from "@/importing/state";
 import { cancelDuplicate, finishDuplicate, whyNotReady as whyNotCopied } from "@/duplicating/mode";
@@ -124,14 +121,6 @@ export function unfinished(): Unfinished | undefined {
       whyNot: whyNotYet(joint),
       finish: finishJoint,
       drop: cancelJoint,
-    };
-  const { draft: link } = useLinking.getState();
-  if (link && isLinkChanged(link))
-    return {
-      what: "motion link",
-      whyNot: whyNotLinked(link),
-      finish: finishLink,
-      drop: cancelLink,
     };
   const { draft: group } = useGrouping.getState();
   if (group && isGroupChanged(group))

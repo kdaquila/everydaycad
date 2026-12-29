@@ -23,7 +23,6 @@ from everydaycad.format_types import (
     Insert,
     Joint,
     JointPlace,
-    MotionLink,
     OtherJoint,
     Part,
     PartPlace,
@@ -93,7 +92,6 @@ class Copies:
     parts: dict[str, str] = field(default_factory=dict)
     steps: dict[str, str] = field(default_factory=dict)
     joints: dict[str, str] = field(default_factory=dict)
-    links: dict[str, str] = field(default_factory=dict)
     groups: dict[str, str] = field(default_factory=dict)
     """Only those that the copies got for themselves, not those they were put in."""
     spots: dict[str, str] = field(default_factory=dict)
@@ -273,8 +271,6 @@ def duplicate(
         if parts_in(joint, parts) == 2
         or (parts_in(joint, parts) == 1 and joint.id in outside)
     ]
-    own = {joint.id for joint in joints}
-    links = [link for link in document.links or [] if own.issuperset(link.joints)]
     owners = _steps_to_copy(document, every, joints)
     steps = [step for step in document.steps if step.id in owners]
 
@@ -283,7 +279,7 @@ def duplicate(
     groups = _own_groups(document, parts, into)
     own_groups = [group for group, _ in groups]
 
-    names = _new_names(document, originals, joints, links, own_groups)
+    names = _new_names(document, originals, joints, own_groups)
     away: list[Seated] = []
     for joint in joints:
         if not any(by) or parts_in(joint, parts) == 2:
@@ -296,7 +292,7 @@ def duplicate(
     for joint in spots:
         if any(place.between for place in joint.places or ()):
             raise CantFollow(joint, HALFWAY)
-    copies = _new_ids(file, names, originals, steps, joints, links, own_groups, spots)
+    copies = _new_ids(file, names, originals, steps, joints, own_groups, spots)
     leaning = _leaning(document, every)
     places = {
         joint.id: _places_there(
@@ -373,12 +369,6 @@ def duplicate(
         copy.parts = first, second
         copy.id, copy.name = copies.joints[joint.id], names["joint"][joint.id]
         new_joints.append(copy)
-    new_links: list[MotionLink] = []
-    for link in links:
-        copy = link.model_copy(deep=True)
-        change_texts(copy, follow)
-        copy.id, copy.name = copies.links[link.id], names["link"][link.id]
-        new_links.append(copy)
 
     if grounded and not any(part.grounded for part in document.parts):
         # The first part only is without saying so while no other part is.
@@ -386,8 +376,6 @@ def duplicate(
     document.parts += new_parts
     document.steps += new_steps
     document.joints += new_joints
-    if new_links:
-        document.links = [*(document.links or []), *new_links]
     new_groups: list[RigidGroup] = []
     for group, own_parts in groups:
         copy = group.model_copy(deep=True)
@@ -478,7 +466,7 @@ def _steps_in(thing: Step | JointPlace | RelationshipSide) -> Iterator[str]:
 
 # Names and ids
 
-type Named = Literal["part", "joint", "link", "group"]
+type Named = Literal["part", "joint", "group"]
 type Names = dict[Named, dict[str, str]]
 
 
@@ -486,7 +474,6 @@ def _new_names(
     document: EcadDocument,
     parts: Iterable[Part],
     joints: Iterable[Joint],
-    links: Iterable[MotionLink],
     groups: Iterable[RigidGroup],
 ) -> Names:
     """What the copies are called. All get the same number, so that Hammer 2 is on
@@ -495,11 +482,10 @@ def _new_names(
     taken: dict[Named, set[str]] = {
         "part": {it.name for it in document.parts},
         "joint": {it.name for it in document.joints},
-        "link": {it.name for it in document.links or []},
         "group": {it.name for it in document.rigid_groups or []},
     }
-    copied: list[tuple[Named, Iterable[Part | Joint | MotionLink | RigidGroup]]] = [
-        *(("part", parts), ("joint", joints), ("link", links), ("group", groups))
+    copied: list[tuple[Named, Iterable[Part | Joint | RigidGroup]]] = [
+        *(("part", parts), ("joint", joints), ("group", groups))
     ]
     split = [
         (kind, thing.id, *_split(thing.name))
@@ -511,7 +497,7 @@ def _new_names(
     number = max((it[3] for it in alone), default=1) + 1
     while any(f"{base} {number}" in taken[kind] for kind, _, base, _ in alone):
         number += 1
-    names: Names = {"part": {}, "joint": {}, "link": {}, "group": {}}
+    names: Names = {"part": {}, "joint": {}, "group": {}}
     for kind, id, base, _ in alone:
         names[kind][id] = f"{base} {number}"
         taken[kind].add(names[kind][id])
@@ -537,7 +523,6 @@ def _new_ids(
     parts: Iterable[Part],
     steps: Sequence[Step],
     joints: Iterable[Joint],
-    links: Iterable[MotionLink],
     groups: Iterable[RigidGroup],
     spots: Iterable[Joint],
 ) -> Copies:
@@ -558,9 +543,8 @@ def _new_ids(
     for joint in spots:
         name = f"{names['joint'][joint.id]} spot"
         copies.spots[joint.id] = _unused(next_step, name, used)
-    next_joint, next_link = format.new_ids(file, "joint"), format.new_ids(file, "link")
+    next_joint = format.new_ids(file, "joint")
     copies.joints.update({it.id: next_joint(names["joint"][it.id]) for it in joints})
-    copies.links.update({it.id: next_link(names["link"][it.id]) for it in links})
     next_group = format.new_ids(file, "group")
     copies.groups.update({it.id: next_group(names["group"][it.id]) for it in groups})
     return copies
@@ -578,8 +562,6 @@ def _follower(copies: Copies) -> Callable[[str, str], str]:
     def change(key: str, text: str) -> str:
         if key in {"part", "parts"}:
             return copies.parts.get(text, text)
-        if key == "joints":
-            return copies.joints.get(text, text)
         if key == "sketch":
             return copies.steps.get(text, text)
         if key in format.GEOMETRY:
